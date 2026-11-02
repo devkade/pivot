@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1300 860" font-family="-apple-system,'Apple SD Gothic Neo','Noto Sans KR',sans-serif">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#333"/></marker><marker id="ahg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#7b4fa0"/></marker><marker id="ahr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#c0392b"/></marker></defs>
+<rect width="1300" height="860" fill="#fff"/>
+<text x="30" y="36" text-anchor="start" font-size="22" fill="#333" font-weight="700">구조 지도 ② 메시지 · 수신 상태 · 작업 상태의 도출</text>
+<text x="30" y="58" text-anchor="start" font-size="12" fill="#666">작업 상태는 저장하지 않는다. 메시지 로그와 수신 상태(receipt)를 foldJob이 접어서 만든다. 답 대기와 blocked는 로그의 서로 다른 패턴이다.</text>
+<rect x="40" y="90" width="570" height="190" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="325.0" y="112" text-anchor="middle" font-size="15" font-weight="700" fill="#222">아래로: Lead → Lane (DownMsg)</text>
+<rect x="60" y="130" width="125" height="100" rx="9" fill="#e6f4ea" stroke="#3d8b4f" stroke-width="1.6"/>
+<text x="122.5" y="152" text-anchor="middle" font-size="13" font-weight="700" fill="#222">handoff</text>
+<text x="122.5" y="172" text-anchor="middle" font-size="11" fill="#444">목표·조건·맥락</text>
+<rect x="195" y="130" width="125" height="100" rx="9" fill="#e6f4ea" stroke="#3d8b4f" stroke-width="1.6"/>
+<text x="257.5" y="152" text-anchor="middle" font-size="13" font-weight="700" fill="#222">revise</text>
+<text x="257.5" y="172" text-anchor="middle" font-size="11" fill="#444">방향 변경</text>
+<rect x="330" y="130" width="125" height="100" rx="9" fill="#e6f4ea" stroke="#3d8b4f" stroke-width="1.6"/>
+<text x="392.5" y="152" text-anchor="middle" font-size="13" font-weight="700" fill="#222">answer</text>
+<text x="392.5" y="172" text-anchor="middle" font-size="11" fill="#444">답할 ask를 지목</text>
+<rect x="465" y="130" width="125" height="100" rx="9" fill="#e6f4ea" stroke="#3d8b4f" stroke-width="1.6"/>
+<text x="527.5" y="152" text-anchor="middle" font-size="13" font-weight="700" fill="#222">cancel</text>
+<text x="527.5" y="172" text-anchor="middle" font-size="11" fill="#444">기록 즉시 확정</text>
+<text x="60" y="260" text-anchor="start" font-size="11" fill="#333">id는 보내는 쪽이 도구 호출 id로 정함 → 재생해도 같은 id → no-op</text>
+<rect x="650" y="90" width="610" height="190" rx="9" fill="#f3e8fd" stroke="#7b4fa0" stroke-width="1.6"/>
+<text x="955.0" y="112" text-anchor="middle" font-size="15" font-weight="700" fill="#222">위로: Lane → Lead (UpMsg)</text>
+<rect x="665" y="130" width="112" height="100" rx="9" fill="#e6f4ea" stroke="#3d8b4f" stroke-width="1.6"/>
+<text x="721.0" y="152" text-anchor="middle" font-size="13" font-weight="700" fill="#222">ask</text>
+<text x="721.0" y="172" text-anchor="middle" font-size="10" fill="#444">blocking은 Lane 선언</text>
+<rect x="783" y="130" width="112" height="100" rx="9" fill="#e6f4ea" stroke="#3d8b4f" stroke-width="1.6"/>
+<text x="839.0" y="152" text-anchor="middle" font-size="13" font-weight="700" fill="#222">progress</text>
+<text x="839.0" y="172" text-anchor="middle" font-size="10" fill="#444">문구만, % 없음</text>
+<rect x="901" y="130" width="112" height="100" rx="9" fill="#e6f4ea" stroke="#3d8b4f" stroke-width="1.6"/>
+<text x="957.0" y="152" text-anchor="middle" font-size="13" font-weight="700" fill="#222">stalled</text>
+<text x="957.0" y="172" text-anchor="middle" font-size="10" fill="#444">인프라 정지</text>
+<rect x="1019" y="130" width="112" height="100" rx="9" fill="#e6f4ea" stroke="#3d8b4f" stroke-width="1.6"/>
+<text x="1075.0" y="152" text-anchor="middle" font-size="13" font-weight="700" fill="#222">result</text>
+<text x="1075.0" y="172" text-anchor="middle" font-size="10" fill="#444">결과 본문</text>
+<rect x="1137" y="130" width="112" height="100" rx="9" fill="#e6f4ea" stroke="#3d8b4f" stroke-width="1.6"/>
+<text x="1193.0" y="152" text-anchor="middle" font-size="13" font-weight="700" fill="#222">failed</text>
+<text x="1193.0" y="172" text-anchor="middle" font-size="10" fill="#444">원인 + 출처</text>
+<text x="665" y="260" text-anchor="start" font-size="11" fill="#333">result 없이 run이 끝났고 열린 blocking ask도 없으면 failed(transport) — 엄격 규칙 (미결)</text>
+<rect x="40" y="310" width="1220" height="150" rx="9" fill="#fff1e0" stroke="#c77c1e" stroke-width="1.6"/>
+<text x="650.0" y="332" text-anchor="middle" font-size="15" font-weight="700" fill="#222">Down 메시지의 수신 상태 (Receipt, 단조 증가)</text>
+<rect x="60" y="350" width="215" height="70" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="167.5" y="372" text-anchor="middle" font-size="13" font-weight="700" fill="#222">recorded</text>
+<text x="167.5" y="392" text-anchor="middle" font-size="10" fill="#444">로그에 존재 (암묵)</text>
+<path d="M275,385 H295" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#ah)"/>
+<rect x="295" y="350" width="215" height="70" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="402.5" y="372" text-anchor="middle" font-size="13" font-weight="700" fill="#222">sending</text>
+<text x="402.5" y="392" text-anchor="middle" font-size="10" fill="#444">전달 직전 표시 (크래시 표식)</text>
+<path d="M510,385 H530" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#ah)"/>
+<rect x="530" y="350" width="215" height="70" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="637.5" y="372" text-anchor="middle" font-size="13" font-weight="700" fill="#222">received</text>
+<text x="637.5" y="392" text-anchor="middle" font-size="10" fill="#444">Lane이 인수했음</text>
+<path d="M745,385 H765" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#ah)"/>
+<rect x="765" y="350" width="215" height="70" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="872.5" y="372" text-anchor="middle" font-size="13" font-weight="700" fill="#222">applied</text>
+<text x="872.5" y="392" text-anchor="middle" font-size="10" fill="#444">Lane이 전달했다고 증언</text>
+<rect x="1000" y="350" width="240" height="32" rx="9" fill="#fdecea" stroke="#c0392b" stroke-width="1.6"/>
+<text x="1120.0" y="372" text-anchor="middle" font-size="11" font-weight="700" fill="#222">refused: 전달하지 않음</text>
+<rect x="1000" y="388" width="240" height="32" rx="9" fill="#fdecea" stroke="#c0392b" stroke-width="1.6"/>
+<text x="1120.0" y="410" text-anchor="middle" font-size="11" font-weight="700" fill="#222">uncertain: 자동 재생 금지</text>
+<text x="60" y="448" text-anchor="start" font-size="11" fill="#333">applied = 내용이 전달됨(모델이 따랐다는 뜻 아님). at-most-once Lane에서 sending 상태로 끊기면 uncertain: 중복 실행보다 사용자에게 알리는 쪽을 택함</text>
+<rect x="40" y="490" width="760" height="200" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="420.0" y="512" text-anchor="middle" font-size="15" font-weight="700" fill="#222">foldJob → 사용자에게 보이는 상태</text>
+<text x="60" y="534" text-anchor="start" font-size="12" fill="#333" font-weight="700">로그 패턴</text>
+<text x="300" y="534" text-anchor="start" font-size="12" fill="#333" font-weight="700">상태</text>
+<text x="60" y="556" text-anchor="start" font-size="12" fill="#333">cancel이 하나라도 있음</text>
+<text x="300" y="556" text-anchor="start" font-size="12" fill="#333">cancelled (이후 up 메시지는 증거로만 남고 무시)</text>
+<text x="60" y="578" text-anchor="start" font-size="12" fill="#333">result 있음</text>
+<text x="300" y="578" text-anchor="start" font-size="12" fill="#333">done</text>
+<text x="60" y="600" text-anchor="start" font-size="12" fill="#333">열린 blocking ask</text>
+<text x="300" y="600" text-anchor="start" font-size="12" fill="#333">blocked (needs_answer)</text>
+<text x="60" y="622" text-anchor="start" font-size="12" fill="#333">가장 최근 up이 stalled</text>
+<text x="300" y="622" text-anchor="start" font-size="12" fill="#333">blocked (stalled)</text>
+<text x="60" y="644" text-anchor="start" font-size="12" fill="#333">열린 비-blocking ask만 있음</text>
+<text x="300" y="644" text-anchor="start" font-size="12" fill="#333">진행 중 + 답 기다리는 중 (awaiting_answer)</text>
+<text x="60" y="666" text-anchor="start" font-size="12" fill="#333">그 외</text>
+<text x="300" y="666" text-anchor="start" font-size="12" fill="#333">running</text>
+<rect x="830" y="490" width="430" height="200" rx="9" fill="#f3e8fd" stroke="#7b4fa0" stroke-width="1.6"/>
+<text x="1045.0" y="512" text-anchor="middle" font-size="14" font-weight="700" fill="#222">observe: 근거가 있어야 말한다</text>
+<text x="1045.0" y="532" text-anchor="middle" font-size="11" fill="#444">Evidence = { lane, coordination, surface }</text>
+<text x="1045.0" y="548" text-anchor="middle" font-size="11" fill="#444">가 각각 live / unknown / missing…</text>
+<text x="1045.0" y="564" text-anchor="middle" font-size="11" fill="#444"></text>
+<text x="1045.0" y="580" text-anchor="middle" font-size="11" fill="#444">running이어도 Lane 근거가 없으면</text>
+<text x="1045.0" y="596" text-anchor="middle" font-size="11" fill="#444">cannot_verify (어느 층이 불명인지 표시)</text>
+<text x="1045.0" y="612" text-anchor="middle" font-size="11" fill="#444">→ 진척률을 지어내지 않음</text>
+<rect x="40" y="710" width="1220" height="125" rx="9" fill="#fff1e0" stroke="#c77c1e" stroke-width="1.6"/>
+<text x="650.0" y="732" text-anchor="middle" font-size="15" font-weight="700" fill="#222">지켜야 하는 불변식</text>
+<text x="60" y="754" text-anchor="start" font-size="11" fill="#333">• cancel은 기록되는 순간 작업이 cancelled로 확정된다(수신 확인 전에도). 다른 메시지는 전달 없이 refused 처리되고, 늦은 result도 상태를 바꾸지 못한다.</text>
+<text x="60" y="774" text-anchor="start" font-size="11" fill="#333">• 같은 id의 메시지·receipt는 no-op. 복구는 먼저 취소를 재전달(abort는 멱등)하고, 그 다음에 resume. 취소 작업은 새로 만들지 않는다.</text>
+<text x="60" y="794" text-anchor="start" font-size="11" fill="#333">• 알림(entry)은 같은 commit에서 fold 전후 차이로 만들어진다 → 상태와 알림이 어긋나지 않고, "끝났어요" → 결과 순서가 entry 순서로 보장된다.</text>
+<text x="60" y="814" text-anchor="start" font-size="11" fill="#333">• Lead 모델은 receipt만 주장한다 ("받았지만 아직 적용 전"). 외부 하네스의 실행 복구는 약속하지 않고 우리 기록과 근거만 약속한다.</text>
+</svg>

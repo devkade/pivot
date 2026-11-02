@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 760" font-family="-apple-system,'Apple SD Gothic Neo','Noto Sans KR',sans-serif">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#333"/></marker><marker id="ahg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#7b4fa0"/></marker><marker id="ahr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#c0392b"/></marker></defs>
+<rect width="1400" height="760" fill="#fff"/>
+<text x="30" y="36" text-anchor="start" font-size="22" fill="#333" font-weight="700">구조 지도 ③ 같은 계약, 나중에 바뀌는 쪽: Lane 구현과 봇 간 통신</text>
+<text x="30" y="58" text-anchor="start" font-size="12" fill="#666">1st는 왼쪽 한 가지만 만든다. 나머지는 만들지 않고, 무엇이 바뀌는지만 적어 둔 것이다. 모두 미승인 구상.</text>
+<rect x="40" y="90" width="300" height="110" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="190.0" y="112" text-anchor="middle" font-size="15" font-weight="700" fill="#222">Lead (Main conversation)</text>
+<text x="190.0" y="132" text-anchor="middle" font-size="12" fill="#444">대화 · 감독 · 조율</text>
+<text x="190.0" y="149" text-anchor="middle" font-size="12" fill="#444">ledger에 Msg를 쓴다</text>
+<rect x="40" y="260" width="300" height="110" rx="9" fill="#fff1e0" stroke="#c77c1e" stroke-width="1.6"/>
+<text x="190.0" y="282" text-anchor="middle" font-size="15" font-weight="700" fill="#222">Lane 경계</text>
+<text x="190.0" y="302" text-anchor="middle" font-size="11" fill="#444">Lane { caps, deliver, observe, attach }</text>
+<text x="190.0" y="318" text-anchor="middle" font-size="11" fill="#444">LanePort { post, ack }</text>
+<text x="190.0" y="334" text-anchor="middle" font-size="11" fill="#444">메시지 + receipt만 오감</text>
+<path d="M190,200 V260" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#ah)" marker-start="url(#ah)"/>
+<rect x="430" y="90" width="280" height="230" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="570.0" y="112" text-anchor="middle" font-size="14" font-weight="700" fill="#222">1st: DurableLane</text>
+<text x="570.0" y="132" text-anchor="middle" font-size="11" fill="#444">Lane = 소유자 없는 Durable conversation</text>
+<text x="570.0" y="148" text-anchor="middle" font-size="11" fill="#444">caps: idempotent / durable</text>
+<text x="570.0" y="164" text-anchor="middle" font-size="11" fill="#444">조율 + 실행이 같이 복구됨</text>
+<text x="570.0" y="180" text-anchor="middle" font-size="11" fill="#444">Subagent는 Lane tool(플러그인)</text>
+<text x="570.0" y="196" text-anchor="middle" font-size="11" fill="#444">→ 지금 만든다</text>
+<rect x="730" y="90" width="280" height="230" rx="9" fill="#f5f5f5" stroke="#888" stroke-width="1.6" stroke-dasharray="6 4"/>
+<text x="870.0" y="112" text-anchor="middle" font-size="14" font-weight="700" fill="#222">나중: 외부 하네스 Lane</text>
+<text x="870.0" y="132" text-anchor="middle" font-size="11" fill="#444">Pi · Claude Code · Codex 등</text>
+<text x="870.0" y="148" text-anchor="middle" font-size="11" fill="#444">caps: at-most-once 가능 / external</text>
+<text x="870.0" y="164" text-anchor="middle" font-size="11" fill="#444">우리 기록만 복구, 실행 복구는 약속 안 함</text>
+<text x="870.0" y="180" text-anchor="middle" font-size="11" fill="#444">probe로 확인, 근거 없으면 cannot_verify</text>
+<text x="870.0" y="196" text-anchor="middle" font-size="11" fill="#444">→ 어댑터 하나</text>
+<rect x="1030" y="90" width="280" height="230" rx="9" fill="#f5f5f5" stroke="#888" stroke-width="1.6" stroke-dasharray="6 4"/>
+<text x="1170.0" y="112" text-anchor="middle" font-size="14" font-weight="700" fill="#222">나중: 다른 봇 (RemoteBotLane)</text>
+<text x="1170.0" y="132" text-anchor="middle" font-size="11" fill="#444">Msg에 from/to 주소 (bot:이름)</text>
+<text x="1170.0" y="148" text-anchor="middle" font-size="11" fill="#444">수신 봇이 자기 ledger에 사본을 기록</text>
+<text x="1170.0" y="164" text-anchor="middle" font-size="11" fill="#444">각 봇은 자기 저장소의 단일 writer</text>
+<text x="1170.0" y="180" text-anchor="middle" font-size="11" fill="#444">ask/result 등 kind는 그대로</text>
+<text x="1170.0" y="196" text-anchor="middle" font-size="11" fill="#444">→ 어댑터 + 권한 정책</text>
+<path d="M340,300 H380 V205 H430" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M340,325 H690 V300 H730" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#ah)" stroke-dasharray="5 4"/>
+<path d="M340,345 H990 V300 H1030" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#ah)" stroke-dasharray="5 4"/>
+<rect x="40" y="430" width="1270" height="130" rx="9" fill="#f3e8fd" stroke="#7b4fa0" stroke-width="1.6"/>
+<text x="675.0" y="452" text-anchor="middle" font-size="15" font-weight="700" fill="#222">추가가 필요해지는 시점에 바뀌는 것 (지금은 만들지 않음)</text>
+<text x="60" y="478" text-anchor="start" font-size="12" fill="#333">• 2nd 검증: handoff에 criteria, result는 phase "claimed", down 메시지 accept·fix 2종, Lead tool 1개 → foldJob·announce만 변경</text>
+<text x="60" y="502" text-anchor="start" font-size="12" fill="#333">• 다중 봇: Msg 주소 확장 + RemoteBotLane 1개 + 수신 쪽 ledger.accept(peerMsg) + 권한 정책. registry·manager·공유 저장소·그룹챗은 이 변경에 포함되지 않음</text>
+<text x="60" y="526" text-anchor="start" font-size="12" fill="#333">• 그룹챗·전문 봇 직접 대화는 별도 구상(multi-bot-structure.md). 메시지 계약과 같은 메커니즘일지는 미정</text>
+<rect x="40" y="590" width="1270" height="150" rx="9" fill="#fdecea" stroke="#c0392b" stroke-width="1.6"/>
+<text x="675.0" y="612" text-anchor="middle" font-size="15" font-weight="700" fill="#222">이 구조가 틀렸다는 신호 (Scrap 기준)</text>
+<text x="60" y="636" text-anchor="start" font-size="12" fill="#333">• Lane 구현마다 foldJob이나 ledger에 예외 분기가 반복해서 필요해진다</text>
+<text x="60" y="660" text-anchor="start" font-size="12" fill="#333">• receipt 상태를 Lane 어댑터가 서로 다르게 해석해서 Lead가 어댑터 종류를 알아야 한다</text>
+<text x="60" y="684" text-anchor="start" font-size="12" fill="#333">• relay task와 ledger가 서로 어긋나 reconcile이 "수리"를 자주 해야 한다</text>
+<text x="60" y="708" text-anchor="start" font-size="12" fill="#333">• 1st만 보면 reducer 하나(round 1)가 더 단순했는데 경계를 쓸 일이 끝내 오지 않는다 → 되돌릴 근거</text>
+</svg>

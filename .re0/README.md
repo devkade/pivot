@@ -1,0 +1,10 @@
+# re0 작업 사이클
+
+기록은 작업 사이클별 `iteration/<version>-<workname>/` 폴더에 둔다. 이 버전은 패키지 릴리스 버전과 별개다. 같은 사이클의 회고와 계획은 같은 폴더에서 관리하고, 새 사이클을 시작할 때 다음 버전 폴더를 만든다. 빈 미래 버전 폴더는 미리 만들지 않는다.
+
+현재 기록 버전: **v2**. 현재 목표와 다음 인터뷰는 v2부터 읽는다. 1st 사용 경험과 2nd의 lead–lane 핵심 협업 흐름을 기록했다. v1은 과거 설계·실험 근거이며 현재 구현이나 확정 구조를 뜻하지 않는다.
+
+| 버전 | 범위                                         | 기록                                                                                                                                                                                    |
+| ---- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v2 | Pi 패키지 중심 방향·1st 사용 경험(수정안 적용: Lead–Lane, 동시 작업, 완료 신호·검증)·2nd 남은 범위·1st 설계(B, Durable 최대 활용) | [메모](iteration/v2-pi-native-gateway/re0-memo.md), [인터뷰 계획](iteration/v2-pi-native-gateway/plan.md), [스토리 케이스·출처](iteration/v2-pi-native-gateway/story-cases.md), [Durable 구조안](iteration/v2-pi-native-gateway/durable-structure.md), [다중 봇 구상](iteration/v2-pi-native-gateway/multi-bot-structure.md), [Dori 사용 증거](iteration/v2-pi-native-gateway/dori-usage-evidence.md), [1st 합의 수정안](iteration/v2-pi-native-gateway/memo-amendment-1st.md), [1st 설계 스케치](iteration/v2-pi-native-gateway/1st-design/rationale.md), [1st 시나리오 재정렬](iteration/v2-pi-native-gateway/1st-design/scenario-realigned.md) |
+| v1 | 최초 설계·실험과 Gateway Harness 경계 재확정 | [회고](iteration/v1-gateway-harness/re0-memo.md), [Gateway 연결 설계 초안](iteration/v1-gateway-harness/gateway-design.md) |

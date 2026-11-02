@@ -1,0 +1,705 @@
+{
+  "command": "node /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/research/agent-systems/rakazo/architecture-deps.mjs /Users/devkade/src/lab/supervisor-bot/rakazo",
+  "cycles": [
+    [
+      "@rakazo/api",
+      "@rakazo/testkit"
+    ]
+  ],
+  "edges": [
+    {
+      "count": 4,
+      "from": "@rakazo/adapter-kit",
+      "to": "@rakazo/contracts"
+    },
+    {
+      "count": 408,
+      "from": "@rakazo/adapters",
+      "to": "@rakazo/adapter-kit"
+    },
+    {
+      "count": 171,
+      "from": "@rakazo/adapters",
+      "to": "@rakazo/contracts"
+    },
+    {
+      "count": 157,
+      "from": "@rakazo/adapters",
+      "to": "@rakazo/core"
+    },
+    {
+      "count": 232,
+      "from": "@rakazo/adapters",
+      "to": "@rakazo/db"
+    },
+    {
+      "count": 113,
+      "from": "@rakazo/adapters",
+      "to": "@rakazo/logging"
+    },
+    {
+      "count": 70,
+      "from": "@rakazo/api",
+      "to": "@rakazo/adapter-kit"
+    },
+    {
+      "count": 99,
+      "from": "@rakazo/api",
+      "to": "@rakazo/adapters"
+    },
+    {
+      "count": 10,
+      "from": "@rakazo/api",
+      "to": "@rakazo/auth"
+    },
+    {
+      "count": 146,
+      "from": "@rakazo/api",
+      "to": "@rakazo/contracts"
+    },
+    {
+      "count": 59,
+      "from": "@rakazo/api",
+      "to": "@rakazo/core"
+    },
+    {
+      "count": 169,
+      "from": "@rakazo/api",
+      "to": "@rakazo/db"
+    },
+    {
+      "count": 44,
+      "from": "@rakazo/api",
+      "to": "@rakazo/logging"
+    },
+    {
+      "count": 2,
+      "from": "@rakazo/api",
+      "to": "@rakazo/memory"
+    },
+    {
+      "count": 2,
+      "from": "@rakazo/api",
+      "to": "@rakazo/testkit"
+    },
+    {
+      "count": 6,
+      "from": "@rakazo/auth",
+      "to": "@rakazo/adapter-kit"
+    },
+    {
+      "count": 5,
+      "from": "@rakazo/auth",
+      "to": "@rakazo/core"
+    },
+    {
+      "count": 7,
+      "from": "@rakazo/auth",
+      "to": "@rakazo/db"
+    },
+    {
+      "count": 2,
+      "from": "@rakazo/auth",
+      "to": "@rakazo/ui-tokens"
+    },
+    {
+      "count": 3,
+      "from": "@rakazo/chat-ui",
+      "to": "@rakazo/contracts"
+    },
+    {
+      "count": 8,
+      "from": "@rakazo/chat-ui",
+      "to": "@rakazo/ui-tokens"
+    },
+    {
+      "count": 2,
+      "from": "@rakazo/chat-ui",
+      "to": "@rakazo/ui-web"
+    },
+    {
+      "count": 99,
+      "from": "@rakazo/core",
+      "to": "@rakazo/contracts"
+    },
+    {
+      "count": 9,
+      "from": "@rakazo/db",
+      "to": "@rakazo/adapter-kit"
+    },
+    {
+      "count": 44,
+      "from": "@rakazo/db",
+      "to": "@rakazo/contracts"
+    },
+    {
+      "count": 23,
+      "from": "@rakazo/db",
+      "to": "@rakazo/core"
+    },
+    {
+      "count": 8,
+      "from": "@rakazo/db",
+      "to": "@rakazo/logging"
+    },
+    {
+      "count": 2,
+      "from": "@rakazo/desktop",
+      "to": "@rakazo/adapters"
+    },
+    {
+      "count": 18,
+      "from": "@rakazo/desktop",
+      "to": "@rakazo/contracts"
+    },
+    {
+      "count": 3,
+      "from": "@rakazo/desktop",
+      "to": "@rakazo/logging"
+    },
+    {
+      "count": 1,
+      "from": "@rakazo/desktop",
+      "to": "@rakazo/ui-tokens"
+    },
+    {
+      "count": 4,
+      "from": "@rakazo/memory",
+      "to": "@rakazo/adapter-kit"
+    },
+    {
+      "count": 4,
+      "from": "@rakazo/memory",
+      "to": "@rakazo/db"
+    },
+    {
+      "count": 14,
+      "from": "@rakazo/mobile",
+      "to": "@rakazo/chat-ui"
+    },
+    {
+      "count": 188,
+      "from": "@rakazo/mobile",
+      "to": "@rakazo/contracts"
+    },
+    {
+      "count": 173,
+      "from": "@rakazo/mobile",
+      "to": "@rakazo/core"
+    },
+    {
+      "count": 4,
+      "from": "@rakazo/mobile",
+      "to": "@rakazo/logging"
+    },
+    {
+      "count": 58,
+      "from": "@rakazo/mobile",
+      "to": "@rakazo/ui-tokens"
+    },
+    {
+      "count": 16,
+      "from": "@rakazo/sandbox-supervisor",
+      "to": "@rakazo/core"
+    },
+    {
+      "count": 4,
+      "from": "@rakazo/sandbox-supervisor",
+      "to": "@rakazo/logging"
+    },
+    {
+      "count": 39,
+      "from": "@rakazo/testkit",
+      "to": "@rakazo/adapter-kit"
+    },
+    {
+      "count": 70,
+      "from": "@rakazo/testkit",
+      "to": "@rakazo/adapters"
+    },
+    {
+      "count": 42,
+      "from": "@rakazo/testkit",
+      "to": "@rakazo/api"
+    },
+    {
+      "count": 16,
+      "from": "@rakazo/testkit",
+      "to": "@rakazo/contracts"
+    },
+    {
+      "count": 23,
+      "from": "@rakazo/testkit",
+      "to": "@rakazo/core"
+    },
+    {
+      "count": 28,
+      "from": "@rakazo/testkit",
+      "to": "@rakazo/db"
+    },
+    {
+      "count": 1,
+      "from": "@rakazo/testkit",
+      "to": "@rakazo/logging"
+    },
+    {
+      "count": 1,
+      "from": "@rakazo/testkit",
+      "to": "@rakazo/memory"
+    },
+    {
+      "count": 4,
+      "from": "@rakazo/testkit",
+      "to": "@rakazo/sandbox-supervisor"
+    },
+    {
+      "count": 3,
+      "from": "@rakazo/ui-web",
+      "to": "@rakazo/contracts"
+    },
+    {
+      "count": 10,
+      "from": "@rakazo/ui-web",
+      "to": "@rakazo/core"
+    },
+    {
+      "count": 2,
+      "from": "@rakazo/ui-web",
+      "to": "@rakazo/ui-tokens"
+    },
+    {
+      "count": 58,
+      "from": "@rakazo/ui-web",
+      "to": "@rakazo/ui-web"
+    },
+    {
+      "count": 3,
+      "from": "@rakazo/updater",
+      "to": "@rakazo/contracts"
+    },
+    {
+      "count": 5,
+      "from": "@rakazo/updater",
+      "to": "@rakazo/core"
+    },
+    {
+      "count": 4,
+      "from": "@rakazo/updater",
+      "to": "@rakazo/logging"
+    },
+    {
+      "count": 2,
+      "from": "@rakazo/web",
+      "to": "@rakazo/adapters"
+    },
+    {
+      "count": 17,
+      "from": "@rakazo/web",
+      "to": "@rakazo/chat-ui"
+    },
+    {
+      "count": 264,
+      "from": "@rakazo/web",
+      "to": "@rakazo/contracts"
+    },
+    {
+      "count": 173,
+      "from": "@rakazo/web",
+      "to": "@rakazo/core"
+    },
+    {
+      "count": 2,
+      "from": "@rakazo/web",
+      "to": "@rakazo/db"
+    },
+    {
+      "count": 4,
+      "from": "@rakazo/web",
+      "to": "@rakazo/logging"
+    },
+    {
+      "count": 5,
+      "from": "@rakazo/web",
+      "to": "@rakazo/ui-tokens"
+    },
+    {
+      "count": 151,
+      "from": "@rakazo/web",
+      "to": "@rakazo/ui-web"
+    },
+    {
+      "count": 2,
+      "from": "@rakazo/worker",
+      "to": "@rakazo/adapter-kit"
+    },
+    {
+      "count": 5,
+      "from": "@rakazo/worker",
+      "to": "@rakazo/adapters"
+    },
+    {
+      "count": 4,
+      "from": "@rakazo/worker",
+      "to": "@rakazo/core"
+    },
+    {
+      "count": 1,
+      "from": "@rakazo/worker",
+      "to": "@rakazo/db"
+    },
+    {
+      "count": 3,
+      "from": "@rakazo/worker",
+      "to": "@rakazo/logging"
+    },
+    {
+      "count": 1,
+      "from": "@rakazo/worker",
+      "to": "@rakazo/memory"
+    },
+    {
+      "count": 1,
+      "from": "@rakazo/www",
+      "to": "@rakazo/core"
+    },
+    {
+      "count": 1,
+      "from": "@rakazo/www",
+      "to": "@rakazo/ui-web"
+    }
+  ],
+  "external_top": [
+    {
+      "count": 1175,
+      "name": "vitest"
+    },
+    {
+      "count": 762,
+      "name": "react"
+    },
+    {
+      "count": 286,
+      "name": "react-dom"
+    },
+    {
+      "count": 265,
+      "name": "react-native"
+    },
+    {
+      "count": 178,
+      "name": "@playwright/test"
+    },
+    {
+      "count": 141,
+      "name": "@lingui/react"
+    },
+    {
+      "count": 107,
+      "name": "@earendil-works/pi-ai"
+    },
+    {
+      "count": 96,
+      "name": "expo-router"
+    },
+    {
+      "count": 92,
+      "name": "lucide-react"
+    },
+    {
+      "count": 62,
+      "name": "@tanstack/react-query"
+    },
+    {
+      "count": 56,
+      "name": "@lingui/core"
+    },
+    {
+      "count": 56,
+      "name": "@orpc/server"
+    },
+    {
+      "count": 55,
+      "name": "@expo/ui"
+    },
+    {
+      "count": 50,
+      "name": "zod"
+    },
+    {
+      "count": 40,
+      "name": "hono"
+    },
+    {
+      "count": 40,
+      "name": "react-native-safe-area-context"
+    },
+    {
+      "count": 35,
+      "name": "expo-secure-store"
+    },
+    {
+      "count": 28,
+      "name": "@modelcontextprotocol/sdk"
+    },
+    {
+      "count": 26,
+      "name": "react-router-dom"
+    },
+    {
+      "count": 25,
+      "name": "@base-ui/react"
+    },
+    {
+      "count": 25,
+      "name": "better-auth"
+    },
+    {
+      "count": 25,
+      "name": "pg"
+    },
+    {
+      "count": 17,
+      "name": "astro"
+    },
+    {
+      "count": 16,
+      "name": "react-native-reanimated"
+    },
+    {
+      "count": 15,
+      "name": "class-variance-authority"
+    }
+  ],
+  "notes": [
+    "Units are pnpm workspace packages declared in pnpm-workspace.yaml (apps/*, packages/*, infra/sandboxes/supervisor, infra/updater); package name is the unit name.",
+    "files/loc count .ts/.tsx/.js/.jsx/.mjs/.cjs source files including tests; no test exclusion applied.",
+    "Skipped when scanning: node_modules, dist, build, out, .next, coverage, target, vendored, third_party, .turbo, .cache, .git directories.",
+    "Edges count import/from, dynamic import(), and require() specifiers resolving to another unit by package name, or a relative path crossing a unit boundary.",
+    "Cycles are Tarjan SCCs of size > 1 over unit-level edges.",
+    "Deterministic scan: sorted output, no timestamps; files are read as text only, repo code is never imported or executed."
+  ],
+  "repo": "elie222/rakazo",
+  "sha": "ee157300cf5ef2bfc1ae5fd7ba08ea7423a94e08",
+  "units": [
+    {
+      "entrypoints": [
+        "./src/index.ts"
+      ],
+      "files": 21,
+      "kind": "workspace-package",
+      "loc": 3202,
+      "name": "@rakazo/adapter-kit",
+      "path": "packages/adapter-kit"
+    },
+    {
+      "entrypoints": [
+        "./src/host-computer-server.ts",
+        "./src/index.ts",
+        "./src/user-device-client.ts"
+      ],
+      "files": 637,
+      "kind": "workspace-package",
+      "loc": 232013,
+      "name": "@rakazo/adapters",
+      "path": "packages/adapters"
+    },
+    {
+      "entrypoints": [
+        "./src/app.ts"
+      ],
+      "files": 173,
+      "kind": "workspace-package",
+      "loc": 64100,
+      "name": "@rakazo/api",
+      "path": "apps/api"
+    },
+    {
+      "entrypoints": [
+        "./src/index.ts"
+      ],
+      "files": 15,
+      "kind": "workspace-package",
+      "loc": 4709,
+      "name": "@rakazo/auth",
+      "path": "packages/auth"
+    },
+    {
+      "entrypoints": [
+        "./src/markdown.native.tsx",
+        "./src/markdown.web.tsx",
+        "./src/mermaid.ts"
+      ],
+      "files": 23,
+      "kind": "workspace-package",
+      "loc": 7693,
+      "name": "@rakazo/chat-ui",
+      "path": "packages/chat-ui"
+    },
+    {
+      "entrypoints": [
+        "./src/client-build.ts",
+        "./src/content-security-policy.ts",
+        "./src/index.ts",
+        "./src/local-settings.js",
+        "./src/network-host.ts"
+      ],
+      "files": 75,
+      "kind": "workspace-package",
+      "loc": 10415,
+      "name": "@rakazo/contracts",
+      "path": "packages/contracts"
+    },
+    {
+      "entrypoints": [
+        "./src/approval-effect-key.ts",
+        "./src/egress.ts",
+        "./src/index.ts",
+        "./src/message-quote.ts",
+        "./src/node/desktop-runtime.ts",
+        "./src/node/load-root-env.ts",
+        "./src/node/screen-capability.ts",
+        "./src/node/screen-proxy-response.ts",
+        "./src/plot/plot-spec.ts",
+        "./src/query.ts",
+        "./src/screen-reconnect.ts",
+        "./src/user-error.ts"
+      ],
+      "files": 231,
+      "kind": "workspace-package",
+      "loc": 39855,
+      "name": "@rakazo/core",
+      "path": "packages/core"
+    },
+    {
+      "entrypoints": [
+        "./src/index.ts"
+      ],
+      "files": 126,
+      "kind": "workspace-package",
+      "loc": 30315,
+      "name": "@rakazo/db",
+      "path": "packages/db"
+    },
+    {
+      "entrypoints": [
+        "dist/main.js"
+      ],
+      "files": 59,
+      "kind": "workspace-package",
+      "loc": 11216,
+      "name": "@rakazo/desktop",
+      "path": "apps/desktop"
+    },
+    {
+      "entrypoints": [
+        "./src/axiom.ts",
+        "./src/hono.ts",
+        "./src/index.ts",
+        "./src/monitoring.ts"
+      ],
+      "files": 29,
+      "kind": "workspace-package",
+      "loc": 2878,
+      "name": "@rakazo/logging",
+      "path": "packages/logging"
+    },
+    {
+      "entrypoints": [
+        "./src/index.ts"
+      ],
+      "files": 3,
+      "kind": "workspace-package",
+      "loc": 509,
+      "name": "@rakazo/memory",
+      "path": "packages/memory"
+    },
+    {
+      "entrypoints": [
+        "index.ts"
+      ],
+      "files": 600,
+      "kind": "workspace-package",
+      "loc": 110489,
+      "name": "@rakazo/mobile",
+      "path": "apps/mobile"
+    },
+    {
+      "entrypoints": [
+        "./src/computer-spec.ts",
+        "./src/index.ts"
+      ],
+      "files": 22,
+      "kind": "workspace-package",
+      "loc": 12450,
+      "name": "@rakazo/sandbox-supervisor",
+      "path": "infra/sandboxes/supervisor"
+    },
+    {
+      "entrypoints": [
+        "./src/index.ts"
+      ],
+      "files": 140,
+      "kind": "workspace-package",
+      "loc": 41163,
+      "name": "@rakazo/testkit",
+      "path": "packages/testkit"
+    },
+    {
+      "entrypoints": [
+        "./src/index.ts",
+        "./src/tokens.css"
+      ],
+      "files": 5,
+      "kind": "workspace-package",
+      "loc": 889,
+      "name": "@rakazo/ui-tokens",
+      "path": "packages/ui-tokens"
+    },
+    {
+      "entrypoints": [
+        "./src/components/ui/*.tsx",
+        "./src/hooks/*.ts",
+        "./src/index.ts",
+        "./src/lib/utils.ts",
+        "./src/styles.css"
+      ],
+      "files": 62,
+      "kind": "workspace-package",
+      "loc": 6199,
+      "name": "@rakazo/ui-web",
+      "path": "packages/ui-web"
+    },
+    {
+      "entrypoints": [],
+      "files": 16,
+      "kind": "workspace-package",
+      "loc": 3451,
+      "name": "@rakazo/updater",
+      "path": "infra/updater"
+    },
+    {
+      "entrypoints": [],
+      "files": 569,
+      "kind": "workspace-package",
+      "loc": 110235,
+      "name": "@rakazo/web",
+      "path": "apps/web"
+    },
+    {
+      "entrypoints": [],
+      "files": 6,
+      "kind": "workspace-package",
+      "loc": 611,
+      "name": "@rakazo/worker",
+      "path": "apps/worker"
+    },
+    {
+      "entrypoints": [],
+      "files": 50,
+      "kind": "workspace-package",
+      "loc": 12075,
+      "name": "@rakazo/www",
+      "path": "apps/www"
+    }
+  ]
+}

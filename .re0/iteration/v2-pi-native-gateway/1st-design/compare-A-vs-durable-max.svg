@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 900" font-family="-apple-system,'Apple SD Gothic Neo','Noto Sans KR',sans-serif">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#333"/></marker><marker id="ahg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#7b4fa0"/></marker><marker id="ahr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#c0392b"/></marker></defs>
+<rect width="1400" height="900" fill="#fff"/>
+<text x="30" y="36" text-anchor="start" font-size="22" fill="#333" font-weight="700">비교 그림: A (자체 원장) vs B (Durable 최대 활용 혼합안)</text>
+<text x="30" y="58" text-anchor="start" font-size="12" fill="#666">같은 요구를 두 방식으로 푼 것. 가운데는 "A의 개념이 B에서 무엇이 되는가". B는 r3c2를 뼈대로 r3c1·r3c3·A에서 일부를 합친 혼합안 (판정 권고, 미승인).</text>
+<rect x="30" y="85" width="410" height="640" rx="12" fill="#fffaf3" stroke="#c77c1e" stroke-width="1.8"/>
+<text x="46" y="108" text-anchor="start" font-size="15" fill="#8a5410" font-weight="700">A. 메시지 원장 (현재 합성안)</text>
+<rect x="50" y="125" width="370" height="46" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="235.0" y="147" text-anchor="middle" font-size="13" font-weight="700" fill="#222">Lead conversation</text>
+<rect x="50" y="183" width="370" height="46" rx="9" fill="#fff1e0" stroke="#c77c1e" stroke-width="1.6"/>
+<text x="235.0" y="205" text-anchor="middle" font-size="13" font-weight="700" fill="#222">doc gw.ledger: Msg 로그 + Receipt</text>
+<rect x="50" y="241" width="370" height="46" rx="9" fill="#fff1e0" stroke="#c77c1e" stroke-width="1.6"/>
+<text x="235.0" y="263" text-anchor="middle" font-size="13" font-weight="700" fill="#222">foldJob (순수)</text>
+<rect x="50" y="299" width="370" height="46" rx="9" fill="#fff1e0" stroke="#c77c1e" stroke-width="1.6"/>
+<text x="235.0" y="321" text-anchor="middle" font-size="13" font-weight="700" fill="#222">ledger.ts: 유일한 writer</text>
+<rect x="50" y="357" width="370" height="46" rx="9" fill="#fff1e0" stroke="#c77c1e" stroke-width="1.6"/>
+<text x="235.0" y="379" text-anchor="middle" font-size="13" font-weight="700" fill="#222">Relay task (down 메시지마다)</text>
+<rect x="50" y="415" width="370" height="46" rx="9" fill="#fff1e0" stroke="#c77c1e" stroke-width="1.6"/>
+<text x="235.0" y="437" text-anchor="middle" font-size="13" font-weight="700" fill="#222">Lane / LanePort (경계 객체)</text>
+<rect x="50" y="473" width="370" height="46" rx="9" fill="#fff1e0" stroke="#c77c1e" stroke-width="1.6"/>
+<text x="235.0" y="495" text-anchor="middle" font-size="13" font-weight="700" fill="#222">알림 entry + announce</text>
+<rect x="50" y="531" width="370" height="46" rx="9" fill="#fff1e0" stroke="#c77c1e" stroke-width="1.6"/>
+<text x="235.0" y="553" text-anchor="middle" font-size="13" font-weight="700" fill="#222">egress 커서 (원장 안)</text>
+<rect x="50" y="589" width="370" height="46" rx="9" fill="#fff1e0" stroke="#c77c1e" stroke-width="1.6"/>
+<text x="235.0" y="611" text-anchor="middle" font-size="13" font-weight="700" fill="#222">reconcile / sweep</text>
+<rect x="50" y="647" width="370" height="46" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="235.0" y="669" text-anchor="middle" font-size="13" font-weight="700" fill="#222">Lane conversation (소유자 없음)</text>
+<rect x="960" y="85" width="410" height="640" rx="12" fill="#f7faff" stroke="#4a6fa5" stroke-width="1.8"/>
+<text x="976" y="108" text-anchor="start" font-size="15" fill="#2f4d7a" font-weight="700">B. Durable 최대 활용 (혼합안)</text>
+<rect x="980" y="125" width="370" height="46" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="1165.0" y="147" text-anchor="middle" font-size="13" font-weight="700" fill="#222">Lead conversation (root)</text>
+<rect x="980" y="183" width="370" height="46" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="1165.0" y="205" text-anchor="middle" font-size="13" font-weight="700" fill="#222">저장소 없음: 문서 원장 삭제</text>
+<rect x="980" y="241" width="370" height="46" rx="9" fill="#fff1e0" stroke="#c77c1e" stroke-width="1.6"/>
+<text x="1165.0" y="263" text-anchor="middle" font-size="13" font-weight="700" fill="#222">viewJob (순수, Durable 기록을 읽음)</text>
+<rect x="980" y="299" width="370" height="46" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="1165.0" y="321" text-anchor="middle" font-size="13" font-weight="700" fill="#222">쓰기 규칙: job task가 Lead에 쓰는 유일한 쪽</text>
+<rect x="980" y="357" width="370" height="46" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="1165.0" y="379" text-anchor="middle" font-size="13" font-weight="700" fill="#222">task gw.job (background anchor)</text>
+<rect x="980" y="415" width="370" height="46" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="1165.0" y="437" text-anchor="middle" font-size="13" font-weight="700" fill="#222">Lane conversation (job task 소유)</text>
+<rect x="980" y="473" width="370" height="46" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="1165.0" y="495" text-anchor="middle" font-size="13" font-weight="700" fill="#222">display-only note entry (같은 commit)</text>
+<rect x="980" y="531" width="370" height="46" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="1165.0" y="553" text-anchor="middle" font-size="13" font-weight="700" fill="#222">task gw.egress 체크포인트가 커서</text>
+<rect x="980" y="589" width="370" height="46" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="1165.0" y="611" text-anchor="middle" font-size="13" font-weight="700" fill="#222">resume + abort mark (복구는 Durable)</text>
+<rect x="980" y="647" width="370" height="46" rx="9" fill="#e6f4ea" stroke="#3d8b4f" stroke-width="1.6"/>
+<text x="1165.0" y="669" text-anchor="middle" font-size="13" font-weight="700" fill="#222">외부 Lane만: LaneDriver + deliver task</text>
+<path d="M420,148 H960" fill="none" stroke="#7b4fa0" stroke-width="1.2" marker-end="url(#ahg)" stroke-dasharray="5 4"/>
+<rect x="560" y="137" width="260" height="20" rx="6" fill="#fff" stroke="#7b4fa0" stroke-width="1"/>
+<text x="690" y="152" text-anchor="middle" font-size="12" fill="#5a3a80" font-weight="700">그대로</text>
+<path d="M420,206 H960" fill="none" stroke="#7b4fa0" stroke-width="1.2" marker-end="url(#ahg)" stroke-dasharray="5 4"/>
+<rect x="560" y="195" width="260" height="20" rx="6" fill="#fff" stroke="#7b4fa0" stroke-width="1"/>
+<text x="690" y="210" text-anchor="middle" font-size="12" fill="#5a3a80" font-weight="700">삭제</text>
+<path d="M420,264 H960" fill="none" stroke="#7b4fa0" stroke-width="1.2" marker-end="url(#ahg)" stroke-dasharray="5 4"/>
+<rect x="560" y="253" width="260" height="20" rx="6" fill="#fff" stroke="#7b4fa0" stroke-width="1"/>
+<text x="690" y="268" text-anchor="middle" font-size="12" fill="#5a3a80" font-weight="700">유지 (입력만 바뀜)</text>
+<path d="M420,322 H960" fill="none" stroke="#7b4fa0" stroke-width="1.2" marker-end="url(#ahg)" stroke-dasharray="5 4"/>
+<rect x="560" y="311" width="260" height="20" rx="6" fill="#fff" stroke="#7b4fa0" stroke-width="1"/>
+<text x="690" y="326" text-anchor="middle" font-size="12" fill="#5a3a80" font-weight="700">삭제 (writer 하나가 규칙)</text>
+<path d="M420,380 H960" fill="none" stroke="#7b4fa0" stroke-width="1.2" marker-end="url(#ahg)" stroke-dasharray="5 4"/>
+<rect x="560" y="369" width="260" height="20" rx="6" fill="#fff" stroke="#7b4fa0" stroke-width="1"/>
+<text x="690" y="384" text-anchor="middle" font-size="12" fill="#5a3a80" font-weight="700">대체</text>
+<path d="M420,438 H960" fill="none" stroke="#7b4fa0" stroke-width="1.2" marker-end="url(#ahg)" stroke-dasharray="5 4"/>
+<rect x="560" y="427" width="260" height="20" rx="6" fill="#fff" stroke="#7b4fa0" stroke-width="1"/>
+<text x="690" y="442" text-anchor="middle" font-size="12" fill="#5a3a80" font-weight="700">Lane은 Durable conversation으로 흡수</text>
+<path d="M420,496 H960" fill="none" stroke="#7b4fa0" stroke-width="1.2" marker-end="url(#ahg)" stroke-dasharray="5 4"/>
+<rect x="560" y="485" width="260" height="20" rx="6" fill="#fff" stroke="#7b4fa0" stroke-width="1"/>
+<text x="690" y="500" text-anchor="middle" font-size="12" fill="#5a3a80" font-weight="700">유지</text>
+<path d="M420,554 H960" fill="none" stroke="#7b4fa0" stroke-width="1.2" marker-end="url(#ahg)" stroke-dasharray="5 4"/>
+<rect x="560" y="543" width="260" height="20" rx="6" fill="#fff" stroke="#7b4fa0" stroke-width="1"/>
+<text x="690" y="558" text-anchor="middle" font-size="12" fill="#5a3a80" font-weight="700">대체</text>
+<path d="M420,612 H960" fill="none" stroke="#7b4fa0" stroke-width="1.2" marker-end="url(#ahg)" stroke-dasharray="5 4"/>
+<rect x="560" y="601" width="260" height="20" rx="6" fill="#fff" stroke="#7b4fa0" stroke-width="1"/>
+<text x="690" y="616" text-anchor="middle" font-size="12" fill="#5a3a80" font-weight="700">삭제</text>
+<path d="M420,670 H960" fill="none" stroke="#7b4fa0" stroke-width="1.2" marker-end="url(#ahg)" stroke-dasharray="5 4"/>
+<rect x="560" y="659" width="260" height="20" rx="6" fill="#fff" stroke="#7b4fa0" stroke-width="1"/>
+<text x="690" y="674" text-anchor="middle" font-size="12" fill="#5a3a80" font-weight="700">대체</text>
+<rect x="30" y="745" width="640" height="135" rx="9" fill="#e6f4ea" stroke="#3d8b4f" stroke-width="1.6"/>
+<text x="350.0" y="767" text-anchor="middle" font-size="14" font-weight="700" fill="#222">B가 얻는 것</text>
+<text x="350.0" y="787" text-anchor="middle" font-size="11" fill="#444">· 저장소 하나 줄고, 전달 경로가 하나 (Durable의 submission/requestId)</text>
+<text x="350.0" y="803" text-anchor="middle" font-size="11" fill="#444">· 취소 = abortTask 한 번 (mark가 commit, 아래부터 정리, 재시작 뒤에도 유지)</text>
+<text x="350.0" y="819" text-anchor="middle" font-size="11" fill="#444">· 모델 답변 전달은 submission의 answer EntryId로 정확히 (추측 규칙 불필요)</text>
+<text x="350.0" y="835" text-anchor="middle" font-size="11" fill="#444">· 복구 순서 코드(sweep)가 사라짐</text>
+<rect x="700" y="745" width="670" height="135" rx="9" fill="#fdecea" stroke="#c0392b" stroke-width="1.6"/>
+<text x="1035.0" y="767" text-anchor="middle" font-size="14" font-weight="700" fill="#222">B가 잃거나 어려워지는 것</text>
+<text x="1035.0" y="787" text-anchor="middle" font-size="11" fill="#444">· 상태 변경 이력을 되돌려 계산 못함 (Durable는 task 최신 기록만 보관)</text>
+<text x="1035.0" y="803" text-anchor="middle" font-size="11" fill="#444">· uncertain/refused 같은 수신 상태가 core에서 사라짐 (외부 Lane 어댑터가 맡음)</text>
+<text x="1035.0" y="819" text-anchor="middle" font-size="11" fill="#444">· 외부 Lane·봇 간 통신의 경계가 Durable entry 어휘에 의존</text>
+<text x="1035.0" y="835" text-anchor="middle" font-size="11" fill="#444">· Lead가 상태를 항상 보는 section 대신 job_status tool을 호출해야 함</text>
+</svg>

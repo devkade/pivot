@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 930" font-family="-apple-system,'Apple SD Gothic Neo','Noto Sans KR',sans-serif">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#333"/></marker><marker id="ahg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#7b4fa0"/></marker><marker id="ahr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#c0392b"/></marker></defs>
+<rect width="1400" height="930" fill="#fff"/>
+<text x="30" y="36" text-anchor="start" font-size="22" fill="#333" font-weight="700">구조 지도 ① Lead · Lane · Subagent 구조 (확정 방향 반영, 설계 스케치)</text>
+<text x="30" y="58" text-anchor="start" font-size="12" fill="#666">Lead(Main)는 대화·감독·조율만 하고, 실제 작업은 Lane이, 필요하면 Lane이 Subagent로 나눠 수행한다. 미승인 스케치이며 이름은 후보.</text>
+<rect x="30" y="80" width="180" height="50" rx="9" fill="#f5f5f5" stroke="#888" stroke-width="1.6"/>
+<text x="120.0" y="102" text-anchor="middle" font-size="15" font-weight="700" fill="#222">사용자</text>
+<path d="M120,130 V160" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#ah)" marker-start="url(#ah)"/>
+<rect x="20" y="160" width="195" height="470" rx="12" fill="#f7fcf8" stroke="#3d8b4f" stroke-width="1.6"/>
+<text x="34" y="182" text-anchor="start" font-size="13" fill="#2d6a3b" font-weight="700">플러그인 (definePlugin)</text>
+<rect x="32" y="195" width="171" height="66" rx="9" fill="#f5f5f5" stroke="#888" stroke-width="1.6" stroke-dasharray="6 4"/>
+<text x="117.5" y="217" text-anchor="middle" font-size="14" font-weight="700" fill="#222">Surface</text>
+<text x="117.5" y="237" text-anchor="middle" font-size="12" fill="#444">CLI / Telegram / …</text>
+<text x="117.5" y="254" text-anchor="middle" font-size="12" fill="#444">첫 표면 미정</text>
+<rect x="32" y="272" width="171" height="56" rx="9" fill="#e6f4ea" stroke="#3d8b4f" stroke-width="1.6"/>
+<text x="117.5" y="294" text-anchor="middle" font-size="13" font-weight="700" fill="#222">pulse</text>
+<text x="117.5" y="314" text-anchor="middle" font-size="11" fill="#444">무진척 시 실제 상태 확인</text>
+<text x="117.5" y="330" text-anchor="middle" font-size="11" fill="#444">침묵 기준은 미정</text>
+<rect x="32" y="340" width="171" height="56" rx="9" fill="#e6f4ea" stroke="#3d8b4f" stroke-width="1.6"/>
+<text x="117.5" y="362" text-anchor="middle" font-size="13" font-weight="700" fill="#222">subagent (lane tool)</text>
+<text x="117.5" y="382" text-anchor="middle" font-size="11" fill="#444">Lane이 일을 나눔</text>
+<text x="117.5" y="398" text-anchor="middle" font-size="11" fill="#444">재귀 위임 불가</text>
+<rect x="32" y="408" width="171" height="56" rx="9" fill="#e6f4ea" stroke="#3d8b4f" stroke-width="1.6"/>
+<text x="117.5" y="430" text-anchor="middle" font-size="13" font-weight="700" fill="#222">consoleOpsLog</text>
+<text x="117.5" y="450" text-anchor="middle" font-size="11" fill="#444">운영 로그 (형식은 플러그인)</text>
+<rect x="32" y="476" width="171" height="56" rx="9" fill="#e6f4ea" stroke="#3d8b4f" stroke-width="1.6"/>
+<text x="117.5" y="498" text-anchor="middle" font-size="13" font-weight="700" fill="#222">telemetry store</text>
+<text x="117.5" y="518" text-anchor="middle" font-size="11" fill="#444">sqlite 등 (선택)</text>
+<rect x="32" y="544" width="171" height="56" rx="9" fill="#e6f4ea" stroke="#3d8b4f" stroke-width="1.6"/>
+<text x="117.5" y="566" text-anchor="middle" font-size="13" font-weight="700" fill="#222">renderNotice / persona</text>
+<text x="117.5" y="586" text-anchor="middle" font-size="11" fill="#444">알림 문구·말투 override</text>
+<text x="34" y="622" text-anchor="start" font-size="11" fill="#666">기여 항목은 닫힌 목록</text>
+<rect x="240" y="80" width="560" height="560" rx="14" fill="#fffaf3" stroke="#c77c1e" stroke-width="2"/>
+<text x="256" y="102" text-anchor="start" font-size="13" fill="#8a5410" font-weight="700">Gateway core (자체 코드, 파일 4개 + 상태 없는 obs)</text>
+<rect x="260" y="115" width="520" height="125" rx="9" fill="#fff1e0" stroke="#c77c1e" stroke-width="1.6"/>
+<text x="520.0" y="137" text-anchor="middle" font-size="14" font-weight="700" fill="#222">gateway.ts — 공개 면 (createGateway)</text>
+<text x="520.0" y="157" text-anchor="middle" font-size="12" fill="#444">receive: 입력 → Main submit (requestId = 메시지 ID)</text>
+<text x="520.0" y="174" text-anchor="middle" font-size="12" fill="#444">start: open → reconcile → resume → surface</text>
+<text x="520.0" y="191" text-anchor="middle" font-size="12" fill="#444">egress pump: Main transcript → Surface.deliver (커서)</text>
+<text x="520.0" y="208" text-anchor="middle" font-size="12" fill="#444">supervise: storage 닫히면 재열기</text>
+<rect x="260" y="260" width="520" height="140" rx="9" fill="#fff1e0" stroke="#c77c1e" stroke-width="1.6"/>
+<text x="520.0" y="282" text-anchor="middle" font-size="14" font-weight="700" fill="#222">work.ts — 작업 상태의 단일 소유자</text>
+<text x="520.0" y="302" text-anchor="middle" font-size="12" fill="#444">Work 기록 · WorkEvent(닫힌 union) · applyWork(순수 reducer + 한 commit)</text>
+<text x="520.0" y="319" text-anchor="middle" font-size="12" fill="#444">phaseOf: running / blocked 는 열린 blocking 질문에서 도출 (저장 안 함)</text>
+<text x="520.0" y="336" text-anchor="middle" font-size="12" fill="#444">observe: 실제 근거로 cannot_verify 판정</text>
+<text x="520.0" y="353" text-anchor="middle" font-size="12" fill="#444">cancelled는 흡수, 반복 이벤트는 no-op</text>
+<rect x="260" y="420" width="250" height="100" rx="9" fill="#fff1e0" stroke="#c77c1e" stroke-width="1.6"/>
+<text x="385.0" y="442" text-anchor="middle" font-size="13" font-weight="700" fill="#222">builtin.ts (비공개)</text>
+<text x="385.0" y="462" text-anchor="middle" font-size="11" fill="#444">Lead: hand_off · revise · answer · cancel</text>
+<text x="385.0" y="478" text-anchor="middle" font-size="11" fill="#444">Lane: ask · report_progress</text>
+<text x="385.0" y="494" text-anchor="middle" font-size="11" fill="#444">section: 열린 작업·질문 렌더</text>
+<rect x="530" y="420" width="250" height="100" rx="9" fill="#fff1e0" stroke="#c77c1e" stroke-width="1.6"/>
+<text x="655.0" y="442" text-anchor="middle" font-size="13" font-weight="700" fill="#222">Relay task (유일한 task 종류)</text>
+<text x="655.0" y="462" text-anchor="middle" font-size="11" fill="#444">Lead 메시지를 Lane에 전달</text>
+<text x="655.0" y="478" text-anchor="middle" font-size="11" fill="#444">Lane run 결과를 기록에 반영</text>
+<text x="655.0" y="494" text-anchor="middle" font-size="11" fill="#444">requestId로 재시작 중복 방지</text>
+<rect x="260" y="540" width="520" height="80" rx="9" fill="#fff1e0" stroke="#c77c1e" stroke-width="1.6"/>
+<text x="520.0" y="562" text-anchor="middle" font-size="14" font-weight="700" fill="#222">plugin.ts — 경계</text>
+<text x="520.0" y="582" text-anchor="middle" font-size="12" fill="#444">Surface 계약 · GatewayEvent · PluginApi(읽기 + check만 쓰기)</text>
+<rect x="830" y="80" width="550" height="560" rx="12" fill="#f7faff" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="846" y="102" text-anchor="start" font-size="13" fill="#2f4d7a" font-weight="700">pi-durable (상태 정본, SQLite)</text>
+<rect x="850" y="115" width="510" height="110" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="1105.0" y="137" text-anchor="middle" font-size="14" font-weight="700" fill="#222">Main conversation = LEAD</text>
+<text x="1105.0" y="157" text-anchor="middle" font-size="12" fill="#444">사용자와 대화 · 맥락 · 감독 · 조율</text>
+<text x="1105.0" y="174" text-anchor="middle" font-size="12" fill="#444">gateway.notice / gateway.result entry: model 없음 (모델에 안 보임)</text>
+<text x="1105.0" y="191" text-anchor="middle" font-size="12" fill="#444">= 전달 로그</text>
+<rect x="850" y="250" width="510" height="95" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="1105.0" y="272" text-anchor="middle" font-size="14" font-weight="700" fill="#222">Lane conversation (소유자 없음, 작업마다 1개)</text>
+<text x="1105.0" y="292" text-anchor="middle" font-size="12" fill="#444">실제 작업 수행. tool: ask · report_progress (+ 플러그인 tool)</text>
+<text x="1105.0" y="309" text-anchor="middle" font-size="12" fill="#444">자기 transcript를 가짐. 블록된 채 오래 있어도 task 0개</text>
+<rect x="870" y="360" width="470" height="48" rx="9" fill="#e6f4ea" stroke="#3d8b4f" stroke-width="1.6" stroke-dasharray="6 4"/>
+<text x="1105.0" y="382" text-anchor="middle" font-size="12" font-weight="700" fill="#222">Subagent conversations (플러그인, Lane 소유, foreground)</text>
+<rect x="850" y="425" width="250" height="90" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="975.0" y="447" text-anchor="middle" font-size="13" font-weight="700" fill="#222">doc gateway.works</text>
+<text x="975.0" y="467" text-anchor="middle" font-size="11" fill="#444">작업 기록의 유일한 정본</text>
+<text x="975.0" y="483" text-anchor="middle" font-size="11" fill="#444">질문·방향·이력 포함</text>
+<rect x="1110" y="425" width="250" height="90" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="1235.0" y="447" text-anchor="middle" font-size="13" font-weight="700" fill="#222">doc gateway.outbox</text>
+<text x="1235.0" y="467" text-anchor="middle" font-size="11" fill="#444">표면별 전달 커서</text>
+<text x="1235.0" y="483" text-anchor="middle" font-size="11" fill="#444">쓰는 쪽은 pump 하나</text>
+<rect x="850" y="530" width="510" height="95" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="1105.0" y="552" text-anchor="middle" font-size="13" font-weight="700" fill="#222">Harness 기능</text>
+<text x="1105.0" y="572" text-anchor="middle" font-size="11" fill="#444">requestId 중복 제거 · checkpoint 복구 · 소유 트리 abort</text>
+<text x="1105.0" y="588" text-anchor="middle" font-size="11" fill="#444">background task 경계 · onReport · restartLimit</text>
+<rect x="830" y="660" width="550" height="120" rx="9" fill="#f3e8fd" stroke="#7b4fa0" stroke-width="1.6"/>
+<text x="1105.0" y="682" text-anchor="middle" font-size="14" font-weight="700" fill="#222">관측 (정본 아님)</text>
+<text x="1105.0" y="702" text-anchor="middle" font-size="12" fill="#444">telemetry span: gateway.receive · gateway.deliver · 전이 이벤트</text>
+<text x="1105.0" y="719" text-anchor="middle" font-size="12" fill="#444">운영 이벤트(시작·종료·재연결·복구·오류) · onReport</text>
+<text x="1105.0" y="736" text-anchor="middle" font-size="12" fill="#444">IDs: messageId = requestId, workId, rev, taskId, entryId</text>
+<path d="M215,228 H240 V150 H260" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#ah)"/>
+<circle cx="228" cy="190" r="11" fill="#222"/><text x="228" y="194.5" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">1</text>
+<path d="M780,150 H830 V160 H850" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#ah)"/>
+<circle cx="812" cy="140" r="11" fill="#222"/><text x="812" y="144.5" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">2</text>
+<path d="M520,420 V400" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#ah)"/>
+<circle cx="536" cy="412" r="11" fill="#222"/><text x="536" y="416.5" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">3</text>
+<path d="M650,420 V400" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#ah)"/>
+<circle cx="666" cy="412" r="11" fill="#222"/><text x="666" y="416.5" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">4</text>
+<path d="M780,330 H830 V470 H850" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#ah)"/>
+<text x="785" y="322" text-anchor="start" font-size="10" fill="#333">한 commit</text>
+<circle cx="812" cy="345" r="11" fill="#222"/><text x="812" y="349.5" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">5</text>
+<path d="M780,470 H800 V288 H850" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#ah)" stroke-dasharray="5 4"/>
+<circle cx="800" cy="380" r="11" fill="#222"/><text x="800" y="384.5" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">6</text>
+<path d="M215,300 H228 V330 H260" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#ah)" stroke-dasharray="5 4"/>
+<circle cx="228" cy="315" r="11" fill="#222"/><text x="228" y="319.5" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">7</text>
+<path d="M520,240 V260" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M600,640 V690 H830" fill="none" stroke="#7b4fa0" stroke-width="1.6" marker-end="url(#ahg)" stroke-dasharray="5 4"/>
+<path d="M1105,345 V360" stroke="#333" stroke-width="1.6" marker-end="url(#ah)"/>
+<text x="1" y="1" text-anchor="start" font-size="1" fill="#333"></text>
+<text x="30" y="895" text-anchor="start" font-size="13" fill="#333" font-weight="700">범례</text>
+<rect x="80" y="881" width="22" height="16" rx="3" fill="#fff1e0" stroke="#c77c1e" stroke-width="1.5"/>
+<text x="110" y="894" text-anchor="start" font-size="12" fill="#333">Gateway core</text>
+<rect x="268" y="881" width="22" height="16" rx="3" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.5"/>
+<text x="298" y="894" text-anchor="start" font-size="12" fill="#333">Durable 제공</text>
+<rect x="438" y="881" width="22" height="16" rx="3" fill="#e6f4ea" stroke="#3d8b4f" stroke-width="1.5"/>
+<text x="468" y="894" text-anchor="start" font-size="12" fill="#333">플러그인</text>
+<rect x="554" y="881" width="22" height="16" rx="3" fill="#f5f5f5" stroke="#888" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="584" y="894" text-anchor="start" font-size="12" fill="#333">미정</text>
+<rect x="652" y="881" width="22" height="16" rx="3" fill="#f3e8fd" stroke="#7b4fa0" stroke-width="1.5"/>
+<text x="682" y="894" text-anchor="start" font-size="12" fill="#333">관측</text>
+<text x="30" y="820" text-anchor="start" font-size="11" fill="#333">① 표면이 입력을 gateway.receive에 전달  ② Main에 submit (requestId로 중복 제거)  ③ Lead 모델이 tool 호출 → applyWork  ④ Lane의 ask/progress도 applyWork를 거침</text>
+<text x="30" y="838" text-anchor="start" font-size="11" fill="#333">⑤ 한 commit으로 doc · entry · Lane conversation · Relay task를 함께 기록  ⑥ Relay가 Lane에 메시지를 전달하고 run 결과를 applyWork로 반영</text>
+<text x="30" y="856" text-anchor="start" font-size="11" fill="#333">⑦ pulse 플러그인은 읽기 + check만 가능하며 상태를 직접 쓰지 못함.  전달: pump가 Main transcript를 읽어 Surface.deliver, 성공 뒤 커서 전진 (at-least-once)</text>
+<text x="30" y="874" text-anchor="start" font-size="11" fill="#a33">Lead가 Lane/Subagent의 작업을 대신하지 않음. 검증기준·결과 검증 프로토콜은 2nd에서 정한다 (아직 미결).</text>
+</svg>

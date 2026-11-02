@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pivot 동작 구조 (설계 제안)</title>
+<style>
+:root{--bg:#fbfaf7;--fg:#1d1d1f;--mut:#6b6b70;--line:#e3e1db;--card:#fff;--acc:#2f5bd3}
+@media (prefers-color-scheme:dark){:root{--bg:#15161a;--fg:#e8e8ea;--mut:#9a9aa2;--line:#2b2d33;--card:#1c1e23;--acc:#7aa2ff}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",sans-serif}
+.wrap{display:grid;grid-template-columns:260px 1fr;max-width:1400px;margin:0 auto}
+nav{position:sticky;top:0;height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line)}
+nav h1{font-size:17px;margin:0 0 4px}nav .sub{color:var(--mut);font-size:12px;margin-bottom:16px}
+nav ol{padding-left:0;list-style:none;margin:0}nav li{margin:2px 0}nav a{color:var(--fg);text-decoration:none;font-size:13px;display:block;padding:4px 8px;border-radius:6px}nav a:hover{background:var(--line)}
+main{padding:28px 36px 80px;min-width:0}
+.banner{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:14px 18px;margin-bottom:28px;font-size:14px}
+.banner b{color:var(--acc)}
+section{margin:0 0 44px;scroll-margin-top:16px}h2{font-size:19px;margin:0 0 12px}
+.fig{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px;overflow-x:auto}
+pre.ascii{margin:0;font:13px/1.45 "SF Mono",Menlo,"D2Coding",monospace;white-space:pre}
+pre.mermaid{margin:0;text-align:center;background:transparent}
+.note{color:var(--mut);font-size:14px;margin:10px 2px 0}
+@media (max-width:860px){.wrap{grid-template-columns:1fr}nav{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px 14px}}
+</style></head><body><div class="wrap">
+<nav><h1>Pivot 동작 구조</h1><div class="sub">설계 제안 · 2026-11-02 · 결정 아님</div><ol><li><a href="#components">1. 구성 요소: 누가 누구를 부르나</a></li><li><a href="#layers">2. 층으로 보기 (DeepSeek 용어 기준)</a></li><li><a href="#flow-new">3. 흐름 A: 사용자가 새 일을 맡김</a></li><li><a href="#flow-followup">4. 흐름 B: 같은 스레드의 후속 메시지 (fan-out)</a></li><li><a href="#flow-verify">5. 흐름 C: 완료 → 검증 → 전달</a></li><li><a href="#flow-question">6. 흐름 D: 질문과 blocked</a></li><li><a href="#flow-restart">7. 흐름 E: 재시작</a></li><li><a href="#ticket-state">8. 상태 기계: Ticket</a></li><li><a href="#assignment-state">9. 상태 기계: Assignment (실행 한 번)</a></li><li><a href="#ownership">10. Durable 소유 트리와 취소 범위</a></li><li><a href="#data">11. 데이터 모델</a></li><li><a href="#commit">12. 한 commit의 내부 (effect sandwich)</a></li><li><a href="#timeline">13. 시간축: Main Session은 짧게, 일은 길게</a></li><li><a href="#port-swap">14. 포트 교체 예: 실행기만 바꾸기</a></li></ol></nav>
+<main>
+<div class="banner"><b>원칙:</b> 모든 상태 변경은 core 명령을 거치고, core 명령은 Pi Durable commit 하나입니다. 외부로 나가는 일(LLM 호출, 메시지 전송, 다른 대화에 넣기)은 commit 안에서 task로 예약만 하고 task가 실행합니다.<br><b>미확인 전제:</b> 호스트 코드가 Durable commit을 직접 열 수 있는지 아직 확인하지 않았습니다. 1·3·12번 그림이 이 전제에 기대고 있습니다.</div>
+<section id="components"><h2>1. 구성 요소: 누가 누구를 부르나</h2><div class="fig"><pre class="mermaid">flowchart TB
+  subgraph EXT[외부]
+    DC[Discord]
+    CLK[시계]
+  end
+  subgraph PIVOT[Pivot 프로세스]
+    subgraph PORTS[포트]
+      SM[Source: messenger]
+      ST[Source: timer]
+      SW[Source: watchdog]
+      EX[Executor 포트]
+      VF[Verifier 포트]
+      CH[Channel.send]
+    end
+    subgraph CORE[Pivot core - 결정론]
+      RCV[receive]
+      CT[createTicket]
+      RPT[report]
+      VFD[verified]
+      RPL[reply]
+      STP[stop / retry]
+    end
+    subgraph DUR[Pi Durable]
+      DOCS[(문서: trigger, thread, ticket, index, receipt, source)]
+      TASKS[[task: relay, delivery, anchor, verify, outbox, watchdog]]
+      MAIN([Main Session 대화])
+      EXE([Executor 대화 N개])
+    end
+  end
+  DC --&gt; SM --&gt; RCV
+  CLK --&gt; ST --&gt; RCV
+  SW --&gt; RCV
+  RCV --&gt; DOCS
+  RCV --&gt; TASKS
+  TASKS -- relay --&gt; MAIN
+  TASKS -- delivery --&gt; EXE
+  MAIN -- 도구 --&gt; CT
+  MAIN -- 도구 --&gt; RPL
+  MAIN -- 도구 --&gt; STP
+  CT --&gt; EX
+  EXE -- 도구 --&gt; RPT
+  RPT -- verify task --&gt; VF --&gt; VFD
+  VFD -- relay --&gt; MAIN
+  RPL -- outbox task --&gt; CH --&gt; DC</pre></div><p class="note">core로 들어가는 화살표는 commit 하나, core에서 나가는 화살표는 task를 만들어 예약할 뿐입니다. LLM(Main, Executor)은 도구 호출로만 core를 부릅니다.</p></section>
+<section id="layers"><h2>2. 층으로 보기 (DeepSeek 용어 기준)</h2><div class="fig"><pre class="ascii">┌─────────────────────────────── Pivot (Super-agent) ───────────────────────────────┐
+│                                                                                   │
+│  Router layer = Gateway                                                           │
+│  ┌────────────────────────────── 결정론 (코드) ─────────────────────────────────┐ │
+│  │ Source 어댑터 │ Intake │ Thread·Subscription │ Ticket 장부 │ outbox │ Health │ │
+│  └──────────────────────────────────────────────────────────────────────────────┘ │
+│  ┌────────────────────────────── LLM ───────────────────────────────────────────┐ │
+│  │ Main Session: 새 일 판단, Ticket 만들기, 답하기, 멈추기  (실행 도구 없음)   │ │
+│  └──────────────────────────────────────────────────────────────────────────────┘ │
+│                                                                                   │
+│  Worker layer                                                                     │
+│  ┌─────────────┐ ┌─────────────┐ ┌─────────────┐                                  │
+│  │ Executor A  │ │ Executor B  │ │ Executor C  │   Ticket마다 하나, 실행 도구 있음 │
+│  │  └ subagent │ │             │ │  └ subagent │                                  │
+│  └─────────────┘ └─────────────┘ └─────────────┘                                  │
+│                                                                                   │
+│  Watchdog L1 (task) ─ Health 문서 읽기 → timer Trigger                            │
+└───────────────────────────────────────────────────────────────────────────────────┘
+          ▲ 모두 하나의 Pi Durable Harness 위 (storage 하나, writer 하나)</pre></div></section>
+<section id="flow-new"><h2>3. 흐름 A: 사용자가 새 일을 맡김</h2><div class="fig"><pre class="mermaid">sequenceDiagram
+  autonumber
+  actor U as 사용자
+  participant S as messenger Source
+  participant C as core
+  participant T as task
+  participant M as Main Session
+  participant E as Executor (새 대화)
+  U-&gt;&gt;S: 이 논문 셋 정리해줘
+  S-&gt;&gt;C: receive(Trigger discord:msg41)
+  Note over C: commit 1&lt;br/&gt;Trigger 저장, Thread 갱신&lt;br/&gt;구독 없음 → relay task
+  S-&gt;&gt;S: 커서 전진 (receive 성공 후)
+  C-&gt;&gt;T: relay (requestId relay:msg41)
+  T-&gt;&gt;M: steer submit
+  M-&gt;&gt;C: create_ticket 도구
+  Note over C: commit 2 (전부 한 번에)&lt;br/&gt;Ticket, 첫 Assignment, Executor 대화,&lt;br/&gt;anchor, 구독, delivery, 확인 reply
+  M--&gt;&gt;M: turn 끝 (기다리지 않음)
+  C-&gt;&gt;T: delivery (requestId trigger:msg41)
+  T-&gt;&gt;E: submit 과제
+  C-&gt;&gt;T: outbox
+  T-&gt;&gt;U: 맡았어요, 정리해서 알려드릴게요
+  E-&gt;&gt;E: 작업 (긴 것은 background)</pre></div></section>
+<section id="flow-followup"><h2>4. 흐름 B: 같은 스레드의 후속 메시지 (fan-out)</h2><div class="fig"><pre class="mermaid">sequenceDiagram
+  autonumber
+  actor U as 사용자
+  participant C as core
+  participant T as task
+  participant E as Executor A
+  participant M as Main Session
+  U-&gt;&gt;C: (같은 Thread) 표로 만들어줘
+  Note over C: commit&lt;br/&gt;Thread에 Ticket A 구독 있음
+  C-&gt;&gt;T: delivery (requestId trigger:msg42)
+  T-&gt;&gt;E: steer (작업 중이면 끼어듦)
+  alt 라우팅 모드 (b) - 1st 권장
+    C-&gt;&gt;T: relay followUp
+    T-&gt;&gt;M: Ticket A에 후속 지시가 갔음
+    M-&gt;&gt;M: 기준 갱신 (필요하면)
+  else 라우팅 모드 (a) - superagent 방식
+    C--&gt;&gt;M: display write만 (깨우지 않음)
+  end</pre></div><p class="note">어느 모드든 Executor로 가는 전달은 LLM을 거치지 않습니다. 차이는 Main Session을 깨우는지 여부뿐입니다.</p></section>
+<section id="flow-verify"><h2>5. 흐름 C: 완료 → 검증 → 전달</h2><div class="fig"><pre class="mermaid">sequenceDiagram
+  autonumber
+  participant E as Executor A
+  participant C as core
+  participant V as verify task
+  participant M as Main Session
+  participant O as outbox task
+  actor U as 사용자
+  E-&gt;&gt;C: report(ready, 근거)
+  Note over C: commit: Report 기록, verify task 생성
+  C-&gt;&gt;V: 시작
+  V-&gt;&gt;V: Verifier 실행 (파일 조건, 명령 결과)
+  alt 통과
+    V-&gt;&gt;C: verified(pass)
+    Note over C: Ticket = completed, relay
+    C-&gt;&gt;M: followUp: A 검증 통과
+    M-&gt;&gt;C: reply 도구
+    C-&gt;&gt;O: 영수증 + outbox
+    O-&gt;&gt;U: 끝났어요 + 결과
+  else 실패
+    V-&gt;&gt;C: verified(fail, 이유)
+    C-&gt;&gt;M: followUp: A 미통과, 이유
+    M-&gt;&gt;U: 미통과 사실 전달 (후속 처리 방식 미정)
+  end</pre></div><p class="note">검증은 Router(Main Session)의 몫이 아닙니다. Router 밖의 별도 구성요소인 Verification이 판정하고, Main Session은 결과를 전달만 합니다(사용자 결정, 2026-11-02). 미통과 후속 처리는 아직 정하지 않았습니다.</p></section>
+<section id="flow-question"><h2>6. 흐름 D: 질문과 blocked</h2><div class="fig"><pre class="mermaid">sequenceDiagram
+  participant E as Executor A
+  participant C as core
+  participant M as Main Session
+  actor U as 사용자
+  E-&gt;&gt;C: report(progress, question: 범위를 2020 이후로?)
+  Note over C: Attention 설정 (단계 person/answer)
+  C-&gt;&gt;M: relay 질문
+  M-&gt;&gt;U: 질문 전달
+  E-&gt;&gt;E: 답 없이 가능한 부분 계속
+  E-&gt;&gt;C: report(blocked, 범위 없이는 진행 불가)
+  Note over C: 단계 person/blocked
+  U-&gt;&gt;C: 2020 이후로
+  Note over C: 같은 Thread → delivery
+  C-&gt;&gt;E: steer 답
+  Note over C: Attention 해제, 단계 working</pre></div></section>
+<section id="flow-restart"><h2>7. 흐름 E: 재시작</h2><div class="fig"><pre class="mermaid">flowchart TD
+  K[프로세스 종료 / 크래시] --&gt; O[Harness.open + resume]
+  O --&gt; T1[진행 중 task 재개&lt;br/&gt;relay, delivery, verify, outbox]
+  O --&gt; T2[Executor generation 재개]
+  O --&gt; T3[watchdog: sleepUntil 시각에 깨어남]
+  O --&gt; S[Source 재시작&lt;br/&gt;커서는 마지막 receive 이후]
+  T1 --&gt; D1{submit 재시도}
+  D1 --&gt;|같은 requestId| OK1[기존 submission 반환&lt;br/&gt;중복 없음]
+  T2 --&gt; D2{재생 안전한 도구?}
+  D2 --&gt;|예| OK2[다시 실행]
+  D2 --&gt;|아니오| INT[interrupted 결과&lt;br/&gt;Executor가 상태 재확인]
+  T1 --&gt; OB{outbox 단계}
+  OB --&gt;|의도만 commit| UNC[영수증 uncertain&lt;br/&gt;메신저에서 대조]
+  OB --&gt;|결과 commit 완료| DONE[끝]
+  S --&gt; RE[놓친 메시지 재수신&lt;br/&gt;Trigger id 같으면 duplicate]</pre></div></section>
+<section id="ticket-state"><h2>8. 상태 기계: Ticket</h2><div class="fig"><pre class="mermaid">stateDiagram-v2
+  direction LR
+  [*] --&gt; queued: createTicket
+  queued --&gt; Active: Assignment 시작
+  state Active {
+    [*] --&gt; working
+    working --&gt; answer: 질문
+    answer --&gt; working: 답
+    working --&gt; blocked: blocked
+    blocked --&gt; working: 사용자 메시지
+    working --&gt; idle: waiting
+    idle --&gt; working: 후속 Trigger
+  }
+  Active --&gt; verifying: ready
+  verifying --&gt; completed: 검증 통과
+  verifying --&gt; Active: 미통과, 보완 지시
+  verifying --&gt; review: 미통과, 사용자 판단
+  Active --&gt; failed: failed
+  failed --&gt; queued: retry
+  Active --&gt; dropped: 할 일 없음
+  dropped --&gt; Active: 사람의 후속 메시지
+  Active --&gt; stopped: stop
+  queued --&gt; stopped: stop
+  completed --&gt; [*]
+  stopped --&gt; [*]</pre></div><p class="note">Active 안의 working, answer, blocked, idle은 사람 화면에 보이는 세부 단계이고, stop은 Active 어디서든 가능합니다. verifying과 review는 superagent에 없는 우리 고유 단계입니다. superagent는 ready가 곧 리뷰 대기입니다.</p></section>
+<section id="assignment-state"><h2>9. 상태 기계: Assignment (실행 한 번)</h2><div class="fig"><pre class="mermaid">stateDiagram-v2
+  [*] --&gt; pending: Ticket 생성 또는 retry
+  pending --&gt; running: delivery 성공
+  running --&gt; ended: Report / stop / retry
+  running --&gt; running: 재개
+  ended --&gt; [*]</pre></div><p class="note">Ticket은 그대로이고 Assignment만 갈아 끼웁니다. 재시도 이력이 Ticket 하나 아래에 남습니다.</p></section>
+<section id="ownership"><h2>10. Durable 소유 트리와 취소 범위</h2><div class="fig"><pre class="ascii">Main Session 대화 (root, 소유자 없음)
+├─ generation ─ tool(create_ticket) ........ foreground: Main abort 시 같이 중단
+│
+├─ [bg] anchor A ◆─── Executor A 대화 ........ Main abort와 무관
+│                      ├─ generation ─ tool(bash...)
+│                      └─ tool(subagent) ── subagent 대화 (foreground)
+├─ [bg] anchor B ◆─── Executor B 대화
+│
+├─ [bg] relay:msg41      (끝나면 terminal)
+├─ [bg] delivery:msg42
+├─ [bg] verify:A
+├─ [bg] outbox:r17
+└─ [bg] watchdog         sleepUntil ↻
+
+◆ = background 경계: 위에서 오는 취소·idle 대기가 아래로 내려가지 않음
+
+동작                               영향
+Main Session의 현재 생각 abort      Main만 멈춤. Executor·task는 계속
+stop(A)                            Executor A 대화와 그 subagent만
+비상 정지 abort({background:true})  전부</pre></div></section>
+<section id="data"><h2>11. 데이터 모델</h2><div class="fig"><pre class="mermaid">erDiagram
+  SOURCE ||--o{ TRIGGER : "만든다"
+  THREAD ||--o{ TRIGGER : "묶는다"
+  THREAD }o--o{ TICKET : "Subscription"
+  TICKET ||--|{ ASSIGNMENT : "시도들"
+  ASSIGNMENT ||--|| EXECUTOR_CONV : "실행"
+  TICKET ||--o{ RECEIPT : "보낸 메시지"
+  TRIGGER ||--o| TICKET : "origin"
+  INDEX ||--o{ TICKET : "열린 목록"
+  TRIGGER { string id string threadKey bool human string disposition }
+  THREAD { string key string subscriptions }
+  TICKET { string id string originTrigger string channel string ended string attention string verdict }
+  ASSIGNMENT { string id string state string lastReport }
+  RECEIPT { string id string status int failures }
+  INDEX { string openTickets string pendingTriggers }</pre></div><p class="note">INDEX가 필요한 이유: Durable Tx에는 문서 스캔이 없습니다(1.4.0 타입 정의 확인). 열린 Ticket 전부는 색인 문서로만 알 수 있습니다. Assignment는 Ticket 문서 안에 둡니다.</p></section>
+<section id="commit"><h2>12. 한 commit의 내부 (effect sandwich)</h2><div class="fig"><pre class="ascii"> core.createTicket                         ← LLM 도구 호출이 시작점
+ ┌────────────────── Durable commit (원자) ──────────────────┐
+ │ doc  pivot.ticket[T1]      = { origin, channel, ... }      │
+ │ doc  pivot.ticket[T1].assignments += A1(pending)           │
+ │ doc  pivot.thread[th]      .subscriptions += T1            │
+ │ doc  pivot.index           .openTickets += T1              │
+ │ conv createConversation    → E1 (owner: anchor A)          │
+ │ task createTask anchor     (즉시 terminal)                 │
+ │ task createTask delivery   (E1에 과제, requestId 고정)     │
+ │ doc  pivot.receipt[ack:T1] = waiting                       │
+ │ task createTask outbox     (확인 메시지)                   │
+ └────────────────────────────────────────────────────────────┘
+        │ commit 성공 뒤에만
+        ▼
+   task들이 각자 실행 → 외부 효과 → 결과 commit</pre></div><p class="note">commit이 실패하면 아무것도 없습니다. Ticket은 있는데 실행기가 없는 반쪽 상태가 생기지 않습니다.</p></section>
+<section id="timeline"><h2>13. 시간축: Main Session은 짧게, 일은 길게</h2><div class="fig"><pre class="ascii">시간 →
+사용자     ●맡김        ●잡담         ●후속지시                 ●"됐어?"
+Main       ▇▇ ticket    ▇ 답          ▇ 기준갱신(b)              ▇ 상태 읽고 답
+Executor A    ░░░░░░░░░░░░░░░░░▓(steer)░░░░░░░░░░░░ ready
+verify                                                ▒▒ pass
+Main                                                     ▇ "끝났어요"
+watchdog   z  z  z  ✓  z  z  z  ✓  z  z  z  ✓ (진척 확인, 이상 없으면 조용)
+
+▇ Main turn (짧음)   ░ Executor 작업   ▓ 끼어든 입력   ▒ 검증 task   z sleep</pre></div></section>
+<section id="port-swap"><h2>14. 포트 교체 예: 실행기만 바꾸기</h2><div class="fig"><pre class="mermaid">flowchart LR
+  C[core.createTicket] --&gt; P{Executor 포트}
+  P --&gt;|1st| D[Durable 대화&lt;br/&gt;commit 안에서 대화+anchor 생성]
+  P --&gt;|나중| X[외부 하네스&lt;br/&gt;Claude Code / Codex]
+  X --&gt; XT[commit 안에서는&lt;br/&gt;실행 예약 task만]
+  XT --&gt; XR[외부 실행 결과를&lt;br/&gt;report로 되돌림]
+  D --&gt; R[report]
+  XR --&gt; R
+  R --&gt; C2[core.report&lt;br/&gt;동일]</pre></div><p class="note">core와 Main Session은 어느 실행기인지 모릅니다. 바뀌는 것은 start가 돌려주는 계획뿐입니다.</p></section>
+</main></div>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+const dark=matchMedia("(prefers-color-scheme: dark)").matches;
+mermaid.initialize({startOnLoad:false,theme:dark?"dark":"neutral",securityLevel:"strict",flowchart:{htmlLabels:true},sequence:{mirrorActors:false}});
+await mermaid.run({querySelector:"pre.mermaid"});
+document.body.dataset.rendered="1";
+</script>
+</body></html>

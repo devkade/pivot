@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 820" font-family="-apple-system,'Apple SD Gothic Neo','Noto Sans KR',sans-serif">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#333"/></marker><marker id="ahg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#7b4fa0"/></marker><marker id="ahr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#c0392b"/></marker></defs>
+<rect width="1400" height="820" fill="#fff"/>
+<text x="30" y="36" text-anchor="start" font-size="22" fill="#333" font-weight="700">구조 지도 ③ 결정 비교: Work를 별도 conversation으로 둘까?</text>
+<text x="30" y="58" text-anchor="start" font-size="12" fill="#666">왼쪽이 합성안(c3), 오른쪽이 판정이 추천한 대안(c1). 둘 다 상태 문서 하나·순수 reducer·커서 전달은 같다.</text>
+<rect x="30" y="80" width="660" height="600" rx="14" fill="#fcfcfc" stroke="#555" stroke-width="1.8"/>
+<text x="46" y="106" text-anchor="start" font-size="16" fill="#333" font-weight="700">A. 대화 하나 + 작업 task (합성안)</text>
+<text x="46" y="126" text-anchor="start" font-size="12" fill="#666">작업은 모델을 직접 호출하는 task</text>
+<rect x="60" y="150" width="300" height="90" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="210.0" y="172" text-anchor="middle" font-size="14" font-weight="700" fill="#222">Main conversation</text>
+<text x="210.0" y="192" text-anchor="middle" font-size="12" fill="#444">사용자와 대화·알림 entry</text>
+<text x="210.0" y="209" text-anchor="middle" font-size="12" fill="#444">gw.work 문서</text>
+<rect x="60" y="290" width="300" height="100" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="210.0" y="312" text-anchor="middle" font-size="14" font-weight="700" fill="#222">task gw.work</text>
+<text x="210.0" y="332" text-anchor="middle" font-size="12" fill="#444">background · 1개</text>
+<text x="210.0" y="349" text-anchor="middle" font-size="12" fill="#444">kind.step() → 모델 호출 (WorkKind)</text>
+<text x="210.0" y="366" text-anchor="middle" font-size="12" fill="#444">tool 없음, 에이전트 루프 없음</text>
+<path d="M210,240 V290" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#ah)" marker-start="url(#ah)"/>
+<text x="220" y="268" text-anchor="start" font-size="11" fill="#333">commitEvent로만</text>
+<rect x="60" y="440" width="300" height="60" rx="9" fill="#e6f4ea" stroke="#3d8b4f" stroke-width="1.6"/>
+<text x="210.0" y="462" text-anchor="middle" font-size="14" font-weight="700" fill="#222">WorkKind 플러그인</text>
+<text x="210.0" y="482" text-anchor="middle" font-size="12" fill="#444">draft: 대화 맥락으로 초안 작성</text>
+<path d="M210,440 V390" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#ah)" stroke-dasharray="5 4"/>
+<rect x="400" y="150" width="265" height="150" rx="9" fill="#f5f5f5" stroke="#888" stroke-width="1.6"/>
+<text x="532.5" y="172" text-anchor="middle" font-size="14" font-weight="700" fill="#222">좋은 점</text>
+<text x="532.5" y="192" text-anchor="middle" font-size="12" fill="#444">· task 종류 1개, conversation 1개</text>
+<text x="532.5" y="209" text-anchor="middle" font-size="12" fill="#444">· 취소 = 문서 전이 + abortTask</text>
+<text x="532.5" y="226" text-anchor="middle" font-size="12" fill="#444">· "일 하나 = task 하나" 직관적</text>
+<text x="532.5" y="243" text-anchor="middle" font-size="12" fill="#444">· 구현·검증 대상이 가장 작음</text>
+<rect x="400" y="320" width="265" height="180" rx="9" fill="#fdecea" stroke="#c0392b" stroke-width="1.6"/>
+<text x="532.5" y="342" text-anchor="middle" font-size="14" font-weight="700" fill="#222">치르는 값</text>
+<text x="532.5" y="362" text-anchor="middle" font-size="12" fill="#444">· 작업이 파일·도구·서브에이전트를 못 씀</text>
+<text x="532.5" y="379" text-anchor="middle" font-size="12" fill="#444">· 2nd lane은 WorkKind를 conversation</text>
+<text x="532.5" y="396" text-anchor="middle" font-size="12" fill="#444">  기반으로 새로 구현해 끼워야 함</text>
+<text x="532.5" y="413" text-anchor="middle" font-size="12" fill="#444">  (가능하다는 주장은 미검증)</text>
+<text x="532.5" y="430" text-anchor="middle" font-size="12" fill="#444">· 작업 내용을 transcript로 보기 어려움</text>
+<rect x="60" y="540" width="605" height="110" rx="9" fill="#f3e8fd" stroke="#7b4fa0" stroke-width="1.6"/>
+<text x="362.5" y="562" text-anchor="middle" font-size="14" font-weight="700" fill="#222">1st 요구와의 적합도</text>
+<text x="362.5" y="582" text-anchor="middle" font-size="12" fill="#444">초안 작성(대화 맥락 기반)은 충분. 도구가 필요한 일이 1st에</text>
+<text x="362.5" y="599" text-anchor="middle" font-size="12" fill="#444">들어오면 전제가 깨짐. memo의 "미래를 이유로 미리 만들지 않는다"와 일치.</text>
+<rect x="710" y="80" width="660" height="600" rx="14" fill="#fcfcfc" stroke="#555" stroke-width="1.8"/>
+<text x="726" y="106" text-anchor="start" font-size="16" fill="#333" font-weight="700">B. Main + Work conversation (c1 방식)</text>
+<text x="726" y="126" text-anchor="start" font-size="12" fill="#666">작업이 자기 conversation을 가짐 (소유자 없는 형제 conversation)</text>
+<rect x="740" y="150" width="300" height="90" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="890.0" y="172" text-anchor="middle" font-size="14" font-weight="700" fill="#222">Main conversation</text>
+<text x="890.0" y="192" text-anchor="middle" font-size="12" fill="#444">사용자와 대화</text>
+<text x="890.0" y="209" text-anchor="middle" font-size="12" fill="#444">알림은 Notice로 받아 문장화</text>
+<rect x="740" y="290" width="300" height="90" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="890.0" y="312" text-anchor="middle" font-size="14" font-weight="700" fill="#222">Work conversation</text>
+<text x="890.0" y="332" text-anchor="middle" font-size="12" fill="#444">작업 하나 전용, tool = ask · report</text>
+<text x="890.0" y="349" text-anchor="middle" font-size="12" fill="#444">자기 transcript를 가짐</text>
+<rect x="1055" y="150" width="300" height="60" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="1205.0" y="172" text-anchor="middle" font-size="13" font-weight="700" fill="#222">Relay task</text>
+<text x="1205.0" y="192" text-anchor="middle" font-size="12" fill="#444">Main → Work 전달 + 결과 회수</text>
+<rect x="1055" y="230" width="300" height="60" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="1205.0" y="252" text-anchor="middle" font-size="13" font-weight="700" fill="#222">Notice task</text>
+<text x="1205.0" y="272" text-anchor="middle" font-size="12" fill="#444">사실을 Main에 제출 (모델이 문장화)</text>
+<path d="M890,240 V290" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#ah)" marker-start="url(#ah)"/>
+<text x="900" y="268" text-anchor="start" font-size="11" fill="#333">Relay / Notice 경유</text>
+<rect x="740" y="440" width="300" height="60" rx="9" fill="#e8f0fe" stroke="#4a6fa5" stroke-width="1.6"/>
+<text x="890.0" y="462" text-anchor="middle" font-size="14" font-weight="700" fill="#222">doc gw.works</text>
+<text x="890.0" y="482" text-anchor="middle" font-size="12" fill="#444">상태는 여기 하나 (c3와 같음)</text>
+<rect x="1055" y="330" width="300" height="170" rx="9" fill="#e6f4ea" stroke="#3d8b4f" stroke-width="1.6"/>
+<text x="1205.0" y="352" text-anchor="middle" font-size="14" font-weight="700" fill="#222">좋은 점</text>
+<text x="1205.0" y="372" text-anchor="middle" font-size="12" fill="#444">· 2nd lane(에이전트 루프, 서브에이전트)</text>
+<text x="1205.0" y="389" text-anchor="middle" font-size="12" fill="#444">  으로 자연스럽게 자람</text>
+<text x="1205.0" y="406" text-anchor="middle" font-size="12" fill="#444">· 작업 transcript가 남아 확인·재개 쉬움</text>
+<text x="1205.0" y="423" text-anchor="middle" font-size="12" fill="#444">· 블록된 채 며칠 있어도 task 0개</text>
+<rect x="740" y="540" width="615" height="110" rx="9" fill="#fdecea" stroke="#c0392b" stroke-width="1.6"/>
+<text x="1047.5" y="562" text-anchor="middle" font-size="14" font-weight="700" fill="#222">치르는 값</text>
+<text x="1047.5" y="582" text-anchor="middle" font-size="12" fill="#444">· Relay·Notice task 종류가 늘고 outbox가 중복됨</text>
+<text x="1047.5" y="599" text-anchor="middle" font-size="12" fill="#444">· 취소 정확성이 "흡수 reducer + 재확인"에 달림 (Durable 소유권 전파 안 씀)</text>
+<text x="1047.5" y="616" text-anchor="middle" font-size="12" fill="#444">· 알림마다 모델 호출 1번. 1st에는 크다는 판단이 갈림</text>
+<text x="30" y="712" text-anchor="start" font-size="14" fill="#333" font-weight="700">핵심 질문:</text>
+<text x="30" y="734" text-anchor="start" font-size="12" fill="#333">1st의 "초안 작성"이 파일·도구를 쓰는 일로 곧 커지는가? 그렇다면 B, 대화 맥락으로 충분하면 A. 2nd가 오면 A에서도 WorkKind로 B 모양을 추가할 수 있다는 것이 A의 주장이다.</text>
+<text x="30" y="754" text-anchor="start" font-size="12" fill="#a33">선택은 사용자가 한다. 합성안은 A, 교차 판정(다른 모델)은 B를 추천했다.</text>
+</svg>

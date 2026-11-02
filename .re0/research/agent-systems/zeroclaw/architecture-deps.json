@@ -1,0 +1,1039 @@
+{
+  "command": "node /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/research/agent-systems/zeroclaw/architecture-deps.mjs /tmp/ragna-github-research/zeroclaw",
+  "cycles": [
+    [
+      "xtask",
+      "zeroclaw",
+      "zeroclaw-channels",
+      "zeroclaw-eval",
+      "zeroclaw-gateway",
+      "zeroclaw-plugins",
+      "zeroclaw-runtime"
+    ]
+  ],
+  "edges": [
+    {
+      "count": 3,
+      "from": "fill-translations",
+      "to": "xtask"
+    },
+    {
+      "count": 1,
+      "from": "fill-translations",
+      "to": "zeroclaw-api"
+    },
+    {
+      "count": 1,
+      "from": "fill-translations",
+      "to": "zeroclaw-providers"
+    },
+    {
+      "count": 2,
+      "from": "xtask",
+      "to": "zeroclaw-api"
+    },
+    {
+      "count": 22,
+      "from": "xtask",
+      "to": "zeroclaw-config"
+    },
+    {
+      "count": 2,
+      "from": "xtask",
+      "to": "zeroclaw-gateway"
+    },
+    {
+      "count": 3,
+      "from": "xtask",
+      "to": "zeroclaw-hardware"
+    },
+    {
+      "count": 14,
+      "from": "xtask",
+      "to": "zeroclaw-providers"
+    },
+    {
+      "count": 3,
+      "from": "xtask",
+      "to": "zeroclaw-runtime"
+    },
+    {
+      "count": 1,
+      "from": "xtask",
+      "to": "zerocode"
+    },
+    {
+      "count": 14,
+      "from": "zeroclaw",
+      "to": "xtask"
+    },
+    {
+      "count": 4698,
+      "from": "zeroclaw",
+      "to": "zeroclaw-api"
+    },
+    {
+      "count": 2,
+      "from": "zeroclaw",
+      "to": "zeroclaw-buildinfo"
+    },
+    {
+      "count": 51,
+      "from": "zeroclaw",
+      "to": "zeroclaw-channels"
+    },
+    {
+      "count": 1,
+      "from": "zeroclaw",
+      "to": "zeroclaw-commands"
+    },
+    {
+      "count": 5837,
+      "from": "zeroclaw",
+      "to": "zeroclaw-config"
+    },
+    {
+      "count": 2,
+      "from": "zeroclaw",
+      "to": "zeroclaw-desktop"
+    },
+    {
+      "count": 1,
+      "from": "zeroclaw",
+      "to": "zeroclaw-dist"
+    },
+    {
+      "count": 7,
+      "from": "zeroclaw",
+      "to": "zeroclaw-eval"
+    },
+    {
+      "count": 10,
+      "from": "zeroclaw",
+      "to": "zeroclaw-gateway"
+    },
+    {
+      "count": 10,
+      "from": "zeroclaw",
+      "to": "zeroclaw-hardware"
+    },
+    {
+      "count": 487,
+      "from": "zeroclaw",
+      "to": "zeroclaw-infra"
+    },
+    {
+      "count": 12509,
+      "from": "zeroclaw",
+      "to": "zeroclaw-log"
+    },
+    {
+      "count": 111,
+      "from": "zeroclaw",
+      "to": "zeroclaw-macros"
+    },
+    {
+      "count": 441,
+      "from": "zeroclaw",
+      "to": "zeroclaw-memory"
+    },
+    {
+      "count": 194,
+      "from": "zeroclaw",
+      "to": "zeroclaw-plugins"
+    },
+    {
+      "count": 1068,
+      "from": "zeroclaw",
+      "to": "zeroclaw-providers"
+    },
+    {
+      "count": 24,
+      "from": "zeroclaw",
+      "to": "zeroclaw-relay-proto"
+    },
+    {
+      "count": 1738,
+      "from": "zeroclaw",
+      "to": "zeroclaw-runtime"
+    },
+    {
+      "count": 1,
+      "from": "zeroclaw",
+      "to": "zeroclaw-sop-graph"
+    },
+    {
+      "count": 849,
+      "from": "zeroclaw",
+      "to": "zeroclaw-spawn"
+    },
+    {
+      "count": 180,
+      "from": "zeroclaw",
+      "to": "zeroclaw-tls"
+    },
+    {
+      "count": 34,
+      "from": "zeroclaw",
+      "to": "zeroclaw-tool-call-parser"
+    },
+    {
+      "count": 220,
+      "from": "zeroclaw",
+      "to": "zeroclaw-tools"
+    },
+    {
+      "count": 1,
+      "from": "zeroclaw",
+      "to": "zerocode"
+    },
+    {
+      "count": 9,
+      "from": "zeroclaw",
+      "to": "zerorelay"
+    },
+    {
+      "count": 1330,
+      "from": "zeroclaw-channels",
+      "to": "zeroclaw-api"
+    },
+    {
+      "count": 1963,
+      "from": "zeroclaw-channels",
+      "to": "zeroclaw-config"
+    },
+    {
+      "count": 160,
+      "from": "zeroclaw-channels",
+      "to": "zeroclaw-infra"
+    },
+    {
+      "count": 4462,
+      "from": "zeroclaw-channels",
+      "to": "zeroclaw-log"
+    },
+    {
+      "count": 62,
+      "from": "zeroclaw-channels",
+      "to": "zeroclaw-memory"
+    },
+    {
+      "count": 163,
+      "from": "zeroclaw-channels",
+      "to": "zeroclaw-providers"
+    },
+    {
+      "count": 791,
+      "from": "zeroclaw-channels",
+      "to": "zeroclaw-runtime"
+    },
+    {
+      "count": 204,
+      "from": "zeroclaw-channels",
+      "to": "zeroclaw-spawn"
+    },
+    {
+      "count": 19,
+      "from": "zeroclaw-channels",
+      "to": "zeroclaw-tool-call-parser"
+    },
+    {
+      "count": 10,
+      "from": "zeroclaw-channels",
+      "to": "zeroclaw-tools"
+    },
+    {
+      "count": 32,
+      "from": "zeroclaw-config",
+      "to": "zeroclaw-api"
+    },
+    {
+      "count": 5,
+      "from": "zeroclaw-config",
+      "to": "zeroclaw-infra"
+    },
+    {
+      "count": 553,
+      "from": "zeroclaw-config",
+      "to": "zeroclaw-log"
+    },
+    {
+      "count": 110,
+      "from": "zeroclaw-config",
+      "to": "zeroclaw-macros"
+    },
+    {
+      "count": 3,
+      "from": "zeroclaw-config",
+      "to": "zeroclaw-spawn"
+    },
+    {
+      "count": 9,
+      "from": "zeroclaw-eval",
+      "to": "zeroclaw-api"
+    },
+    {
+      "count": 4,
+      "from": "zeroclaw-eval",
+      "to": "zeroclaw-config"
+    },
+    {
+      "count": 1,
+      "from": "zeroclaw-eval",
+      "to": "zeroclaw-memory"
+    },
+    {
+      "count": 6,
+      "from": "zeroclaw-eval",
+      "to": "zeroclaw-runtime"
+    },
+    {
+      "count": 149,
+      "from": "zeroclaw-gateway",
+      "to": "zeroclaw-api"
+    },
+    {
+      "count": 27,
+      "from": "zeroclaw-gateway",
+      "to": "zeroclaw-channels"
+    },
+    {
+      "count": 601,
+      "from": "zeroclaw-gateway",
+      "to": "zeroclaw-config"
+    },
+    {
+      "count": 26,
+      "from": "zeroclaw-gateway",
+      "to": "zeroclaw-infra"
+    },
+    {
+      "count": 589,
+      "from": "zeroclaw-gateway",
+      "to": "zeroclaw-log"
+    },
+    {
+      "count": 30,
+      "from": "zeroclaw-gateway",
+      "to": "zeroclaw-memory"
+    },
+    {
+      "count": 13,
+      "from": "zeroclaw-gateway",
+      "to": "zeroclaw-plugins"
+    },
+    {
+      "count": 73,
+      "from": "zeroclaw-gateway",
+      "to": "zeroclaw-providers"
+    },
+    {
+      "count": 548,
+      "from": "zeroclaw-gateway",
+      "to": "zeroclaw-runtime"
+    },
+    {
+      "count": 52,
+      "from": "zeroclaw-gateway",
+      "to": "zeroclaw-spawn"
+    },
+    {
+      "count": 3,
+      "from": "zeroclaw-gateway",
+      "to": "zeroclaw-tls"
+    },
+    {
+      "count": 3,
+      "from": "zeroclaw-gateway",
+      "to": "zeroclaw-tools"
+    },
+    {
+      "count": 47,
+      "from": "zeroclaw-hardware",
+      "to": "zeroclaw-api"
+    },
+    {
+      "count": 9,
+      "from": "zeroclaw-hardware",
+      "to": "zeroclaw-config"
+    },
+    {
+      "count": 369,
+      "from": "zeroclaw-hardware",
+      "to": "zeroclaw-log"
+    },
+    {
+      "count": 13,
+      "from": "zeroclaw-hardware",
+      "to": "zeroclaw-spawn"
+    },
+    {
+      "count": 6,
+      "from": "zeroclaw-hardware",
+      "to": "zeroclaw-tools"
+    },
+    {
+      "count": 14,
+      "from": "zeroclaw-infra",
+      "to": "zeroclaw-api"
+    },
+    {
+      "count": 27,
+      "from": "zeroclaw-infra",
+      "to": "zeroclaw-log"
+    },
+    {
+      "count": 7,
+      "from": "zeroclaw-infra",
+      "to": "zeroclaw-spawn"
+    },
+    {
+      "count": 6,
+      "from": "zeroclaw-log",
+      "to": "zeroclaw-api"
+    },
+    {
+      "count": 75,
+      "from": "zeroclaw-memory",
+      "to": "zeroclaw-api"
+    },
+    {
+      "count": 56,
+      "from": "zeroclaw-memory",
+      "to": "zeroclaw-config"
+    },
+    {
+      "count": 273,
+      "from": "zeroclaw-memory",
+      "to": "zeroclaw-log"
+    },
+    {
+      "count": 3,
+      "from": "zeroclaw-memory",
+      "to": "zeroclaw-providers"
+    },
+    {
+      "count": 7,
+      "from": "zeroclaw-memory",
+      "to": "zeroclaw-spawn"
+    },
+    {
+      "count": 97,
+      "from": "zeroclaw-plugins",
+      "to": "zeroclaw"
+    },
+    {
+      "count": 46,
+      "from": "zeroclaw-plugins",
+      "to": "zeroclaw-api"
+    },
+    {
+      "count": 2,
+      "from": "zeroclaw-plugins",
+      "to": "zeroclaw-config"
+    },
+    {
+      "count": 4,
+      "from": "zeroclaw-plugins",
+      "to": "zeroclaw-infra"
+    },
+    {
+      "count": 99,
+      "from": "zeroclaw-plugins",
+      "to": "zeroclaw-log"
+    },
+    {
+      "count": 34,
+      "from": "zeroclaw-plugins",
+      "to": "zeroclaw-spawn"
+    },
+    {
+      "count": 592,
+      "from": "zeroclaw-providers",
+      "to": "zeroclaw-api"
+    },
+    {
+      "count": 262,
+      "from": "zeroclaw-providers",
+      "to": "zeroclaw-config"
+    },
+    {
+      "count": 1276,
+      "from": "zeroclaw-providers",
+      "to": "zeroclaw-log"
+    },
+    {
+      "count": 162,
+      "from": "zeroclaw-providers",
+      "to": "zeroclaw-spawn"
+    },
+    {
+      "count": 2036,
+      "from": "zeroclaw-runtime",
+      "to": "zeroclaw-api"
+    },
+    {
+      "count": 1,
+      "from": "zeroclaw-runtime",
+      "to": "zeroclaw-commands"
+    },
+    {
+      "count": 2414,
+      "from": "zeroclaw-runtime",
+      "to": "zeroclaw-config"
+    },
+    {
+      "count": 262,
+      "from": "zeroclaw-runtime",
+      "to": "zeroclaw-infra"
+    },
+    {
+      "count": 3255,
+      "from": "zeroclaw-runtime",
+      "to": "zeroclaw-log"
+    },
+    {
+      "count": 1,
+      "from": "zeroclaw-runtime",
+      "to": "zeroclaw-macros"
+    },
+    {
+      "count": 307,
+      "from": "zeroclaw-runtime",
+      "to": "zeroclaw-memory"
+    },
+    {
+      "count": 81,
+      "from": "zeroclaw-runtime",
+      "to": "zeroclaw-plugins"
+    },
+    {
+      "count": 762,
+      "from": "zeroclaw-runtime",
+      "to": "zeroclaw-providers"
+    },
+    {
+      "count": 12,
+      "from": "zeroclaw-runtime",
+      "to": "zeroclaw-relay-proto"
+    },
+    {
+      "count": 1,
+      "from": "zeroclaw-runtime",
+      "to": "zeroclaw-sop-graph"
+    },
+    {
+      "count": 296,
+      "from": "zeroclaw-runtime",
+      "to": "zeroclaw-spawn"
+    },
+    {
+      "count": 131,
+      "from": "zeroclaw-runtime",
+      "to": "zeroclaw-tls"
+    },
+    {
+      "count": 14,
+      "from": "zeroclaw-runtime",
+      "to": "zeroclaw-tool-call-parser"
+    },
+    {
+      "count": 132,
+      "from": "zeroclaw-runtime",
+      "to": "zeroclaw-tools"
+    },
+    {
+      "count": 5,
+      "from": "zeroclaw-runtime",
+      "to": "zerorelay"
+    },
+    {
+      "count": 7,
+      "from": "zeroclaw-spawn",
+      "to": "zeroclaw-log"
+    },
+    {
+      "count": 4,
+      "from": "zeroclaw-tls",
+      "to": "zeroclaw-log"
+    },
+    {
+      "count": 1,
+      "from": "zeroclaw-tool-call-parser",
+      "to": "zeroclaw-api"
+    },
+    {
+      "count": 13,
+      "from": "zeroclaw-tool-call-parser",
+      "to": "zeroclaw-log"
+    },
+    {
+      "count": 257,
+      "from": "zeroclaw-tools",
+      "to": "zeroclaw-api"
+    },
+    {
+      "count": 294,
+      "from": "zeroclaw-tools",
+      "to": "zeroclaw-config"
+    },
+    {
+      "count": 9,
+      "from": "zeroclaw-tools",
+      "to": "zeroclaw-infra"
+    },
+    {
+      "count": 1290,
+      "from": "zeroclaw-tools",
+      "to": "zeroclaw-log"
+    },
+    {
+      "count": 22,
+      "from": "zeroclaw-tools",
+      "to": "zeroclaw-memory"
+    },
+    {
+      "count": 26,
+      "from": "zeroclaw-tools",
+      "to": "zeroclaw-providers"
+    },
+    {
+      "count": 44,
+      "from": "zeroclaw-tools",
+      "to": "zeroclaw-spawn"
+    },
+    {
+      "count": 2,
+      "from": "zerocode",
+      "to": "zeroclaw-api"
+    },
+    {
+      "count": 1,
+      "from": "zerorelay",
+      "to": "zeroclaw-buildinfo"
+    },
+    {
+      "count": 9,
+      "from": "zerorelay",
+      "to": "zeroclaw-relay-proto"
+    },
+    {
+      "count": 17,
+      "from": "zerorelay",
+      "to": "zeroclaw-tls"
+    }
+  ],
+  "external_top": [
+    {
+      "count": 23,
+      "name": "serde_json"
+    },
+    {
+      "count": 22,
+      "name": "serde"
+    },
+    {
+      "count": 20,
+      "name": "anyhow"
+    },
+    {
+      "count": 20,
+      "name": "tokio"
+    },
+    {
+      "count": 15,
+      "name": "zeroclaw-api.workspace"
+    },
+    {
+      "count": 13,
+      "name": "sha2"
+    },
+    {
+      "count": 13,
+      "name": "zeroclaw-log.workspace"
+    },
+    {
+      "count": 12,
+      "name": "async-trait"
+    },
+    {
+      "count": 12,
+      "name": "toml"
+    },
+    {
+      "count": 11,
+      "name": "chrono"
+    },
+    {
+      "count": 11,
+      "name": "reqwest"
+    },
+    {
+      "count": 10,
+      "name": "futures-util"
+    },
+    {
+      "count": 10,
+      "name": "hex"
+    },
+    {
+      "count": 9,
+      "name": "base64"
+    },
+    {
+      "count": 9,
+      "name": "directories"
+    },
+    {
+      "count": 9,
+      "name": "parking_lot"
+    },
+    {
+      "count": 9,
+      "name": "rustls"
+    },
+    {
+      "count": 9,
+      "name": "tokio-rustls"
+    },
+    {
+      "count": 9,
+      "name": "uuid"
+    },
+    {
+      "count": 9,
+      "name": "zeroclaw-spawn.workspace"
+    },
+    {
+      "count": 8,
+      "name": "regex"
+    },
+    {
+      "count": 8,
+      "name": "thiserror"
+    },
+    {
+      "count": 8,
+      "name": "tokio-tungstenite"
+    },
+    {
+      "count": 7,
+      "name": "rusqlite"
+    },
+    {
+      "count": 7,
+      "name": "schemars"
+    }
+  ],
+  "notes": [
+    "Units are the Cargo workspace members from the root Cargo.toml [workspace] members list (root package zeroclaw at \".\" plus crates/* and apps/*), plus the standalone npm package web/ as a JS/TS unit.",
+    "Test-fixture crates under crates/*/tests/fixtures are workspace members but are excluded as units.",
+    "File/loc counts include each unit test files (tests/ dirs and #[cfg(test)] code are NOT excluded).",
+    "Edges count Rust `use`/path references of the form <crate_name>:: in .rs source after stripping comments and string literals, resolved to the unit whose crate name matches; dev-only crate names referenced only in Cargo.toml do not create edges.",
+    "Skipped during scan: target/, node_modules/, dist/, build/, .git/, vendor/, third_party/ directories; web/dist build output; generated web API types are not separately detected.",
+    "external_top counts keys in [dependencies] sections of all unit Cargo.tomls plus the web/ package.json dependencies."
+  ],
+  "repo": "zeroclaw-labs/zeroclaw",
+  "sha": "30fabebc7056dd38a946aaa7c47696d10253416d",
+  "units": [
+    {
+      "entrypoints": [
+        "src/main.rs",
+        "src/main.rs"
+      ],
+      "files": 1,
+      "kind": "rust-crate",
+      "loc": 755,
+      "name": "fill-translations",
+      "path": "tools/fill-translations"
+    },
+    {
+      "entrypoints": [
+        "src/bin/fluent.rs",
+        "src/bin/generate.rs",
+        "src/bin/mdbook.rs",
+        "src/bin/web.rs"
+      ],
+      "files": 47,
+      "kind": "rust-crate",
+      "loc": 15935,
+      "name": "xtask",
+      "path": "xtask"
+    },
+    {
+      "entrypoints": [
+        "src/bin/zeroclaw-acp-bridge.rs",
+        "src/main.rs",
+        "src/main.rs"
+      ],
+      "files": 1202,
+      "kind": "rust-package",
+      "loc": 1326074,
+      "name": "zeroclaw",
+      "path": "."
+    },
+    {
+      "entrypoints": [
+        "src/lib.rs"
+      ],
+      "files": 31,
+      "kind": "rust-crate",
+      "loc": 16196,
+      "name": "zeroclaw-api",
+      "path": "crates/zeroclaw-api"
+    },
+    {
+      "entrypoints": [
+        "src/lib.rs"
+      ],
+      "files": 1,
+      "kind": "rust-crate",
+      "loc": 234,
+      "name": "zeroclaw-buildinfo",
+      "path": "crates/zeroclaw-buildinfo"
+    },
+    {
+      "entrypoints": [
+        "src/lib.rs"
+      ],
+      "files": 91,
+      "kind": "rust-crate",
+      "loc": 224818,
+      "name": "zeroclaw-channels",
+      "path": "crates/zeroclaw-channels"
+    },
+    {
+      "entrypoints": [
+        "src/lib.rs"
+      ],
+      "files": 1,
+      "kind": "rust-crate",
+      "loc": 351,
+      "name": "zeroclaw-commands",
+      "path": "crates/zeroclaw-commands"
+    },
+    {
+      "entrypoints": [
+        "src/lib.rs"
+      ],
+      "files": 45,
+      "kind": "rust-crate",
+      "loc": 102431,
+      "name": "zeroclaw-config",
+      "path": "crates/zeroclaw-config"
+    },
+    {
+      "entrypoints": [
+        "src/lib.rs",
+        "src/main.rs"
+      ],
+      "files": 23,
+      "kind": "rust-crate",
+      "loc": 2432,
+      "name": "zeroclaw-desktop",
+      "path": "apps/tauri"
+    },
+    {
+      "entrypoints": [
+        "src/lib.rs"
+      ],
+      "files": 2,
+      "kind": "rust-crate",
+      "loc": 780,
+      "name": "zeroclaw-dist",
+      "path": "crates/zeroclaw-dist"
+    },
+    {
+      "entrypoints": [
+        "src/lib.rs"
+      ],
+      "files": 10,
+      "kind": "rust-crate",
+      "loc": 2719,
+      "name": "zeroclaw-eval",
+      "path": "crates/zeroclaw-eval"
+    },
+    {
+      "entrypoints": [
+        "src/lib.rs"
+      ],
+      "files": 44,
+      "kind": "rust-crate",
+      "loc": 57127,
+      "name": "zeroclaw-gateway",
+      "path": "crates/zeroclaw-gateway"
+    },
+    {
+      "entrypoints": [
+        "src/lib.rs"
+      ],
+      "files": 33,
+      "kind": "rust-crate",
+      "loc": 12020,
+      "name": "zeroclaw-hardware",
+      "path": "crates/zeroclaw-hardware"
+    },
+    {
+      "entrypoints": [
+        "src/lib.rs"
+      ],
+      "files": 10,
+      "kind": "rust-crate",
+      "loc": 16559,
+      "name": "zeroclaw-infra",
+      "path": "crates/zeroclaw-infra"
+    },
+    {
+      "entrypoints": [
+        "src/lib.rs"
+      ],
+      "files": 17,
+      "kind": "rust-crate",
+      "loc": 11858,
+      "name": "zeroclaw-log",
+      "path": "crates/zeroclaw-log"
+    },
+    {
+      "entrypoints": [
+        "src/lib.rs"
+      ],
+      "files": 1,
+      "kind": "rust-crate",
+      "loc": 3071,
+      "name": "zeroclaw-macros",
+      "path": "crates/zeroclaw-macros"
+    },
+    {
+      "entrypoints": [
+        "src/lib.rs"
+      ],
+      "files": 39,
+      "kind": "rust-crate",
+      "loc": 31141,
+      "name": "zeroclaw-memory",
+      "path": "crates/zeroclaw-memory"
+    },
+    {
+      "entrypoints": [
+        "src/lib.rs"
+      ],
+      "files": 46,
+      "kind": "rust-crate",
+      "loc": 28161,
+      "name": "zeroclaw-plugins",
+      "path": "crates/zeroclaw-plugins"
+    },
+    {
+      "entrypoints": [
+        "src/lib.rs"
+      ],
+      "files": 46,
+      "kind": "rust-crate",
+      "loc": 109752,
+      "name": "zeroclaw-providers",
+      "path": "crates/zeroclaw-providers"
+    },
+    {
+      "entrypoints": [
+        "src/lib.rs"
+      ],
+      "files": 3,
+      "kind": "rust-crate",
+      "loc": 608,
+      "name": "zeroclaw-relay-proto",
+      "path": "crates/zeroclaw-relay-proto"
+    },
+    {
+      "entrypoints": [
+        "src/lib.rs"
+      ],
+      "files": 313,
+      "kind": "rust-crate",
+      "loc": 396626,
+      "name": "zeroclaw-runtime",
+      "path": "crates/zeroclaw-runtime"
+    },
+    {
+      "entrypoints": [
+        "src/lib.rs"
+      ],
+      "files": 1,
+      "kind": "rust-crate",
+      "loc": 480,
+      "name": "zeroclaw-sop-graph",
+      "path": "crates/zeroclaw-sop-graph"
+    },
+    {
+      "entrypoints": [
+        "src/lib.rs"
+      ],
+      "files": 1,
+      "kind": "rust-crate",
+      "loc": 168,
+      "name": "zeroclaw-spawn",
+      "path": "crates/zeroclaw-spawn"
+    },
+    {
+      "entrypoints": [
+        "src/lib.rs"
+      ],
+      "files": 6,
+      "kind": "rust-crate",
+      "loc": 2596,
+      "name": "zeroclaw-tls",
+      "path": "crates/zeroclaw-tls"
+    },
+    {
+      "entrypoints": [
+        "src/lib.rs"
+      ],
+      "files": 2,
+      "kind": "rust-crate",
+      "loc": 5762,
+      "name": "zeroclaw-tool-call-parser",
+      "path": "crates/zeroclaw-tool-call-parser"
+    },
+    {
+      "entrypoints": [
+        "src/lib.rs"
+      ],
+      "files": 100,
+      "kind": "rust-crate",
+      "loc": 100399,
+      "name": "zeroclaw-tools",
+      "path": "crates/zeroclaw-tools"
+    },
+    {
+      "entrypoints": [
+        "index.html"
+      ],
+      "files": 168,
+      "kind": "js-package",
+      "loc": 60853,
+      "name": "zeroclaw-web",
+      "path": "web"
+    },
+    {
+      "entrypoints": [
+        "src/main.rs",
+        "src/main.rs"
+      ],
+      "files": 53,
+      "kind": "rust-crate",
+      "loc": 98992,
+      "name": "zerocode",
+      "path": "apps/zerocode"
+    },
+    {
+      "entrypoints": [
+        "src/main.rs",
+        "src/main.rs"
+      ],
+      "files": 8,
+      "kind": "rust-crate",
+      "loc": 8911,
+      "name": "zerorelay",
+      "path": "apps/zerorelay"
+    }
+  ]
+}
