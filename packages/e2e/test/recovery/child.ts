@@ -118,7 +118,11 @@ const main = scripted(async (messages): Promise<AssistantMessage> => {
   return mainRouter(messages);
 });
 
-const execScript = execRouter(scenario, holdExec);
+let heldCalled = false;
+const execScript = execRouter(scenario, holdExec, phase, () => {
+  heldCalled = true;
+  poke();
+});
 const exec = scripted(async (messages, signal): Promise<AssistantMessage> => {
   const n = (execCalls += 1);
   record({ t: "exec.call", n, users: messages.filter((m) => m.role === "user").length, results: messages.filter((m) => m.role === "toolResult").length });
@@ -285,7 +289,28 @@ async function abortedDone(): Promise<boolean> {
   return acked && (await theProbe().pendingReceipts()).length === 0;
 }
 
+// S3 two-abort: every ask's Ticket is either completed with its result in its thread or stopped, and the completed ones
+// are sealed.
+async function mixedDone(): Promise<boolean> {
+  const asks = writeAsks();
+  if (asks.length === 0) return false;
+  let completed = 0;
+  for (const ask of asks) {
+    const ticketId = await startedTicket(ask.id);
+    if (ticketId === undefined) return false;
+    const stage = (await core().read({ kind: "ticket", ticketId }))?.stage;
+    if ((await core().read({ kind: "receipt", messageId: `ack:${ticketId}` }))?.status !== "sent") return false;
+    if (stage === "completed") {
+      const file = WRITE_ASK.exec(ask.content)![1]!;
+      if (!threadBotTexts(ask.id)?.includes(resultFor(file))) return false;
+      completed += 1;
+    } else if (stage !== "stopped") return false;
+  }
+  return sealedTickets() >= completed && (await theProbe().pendingReceipts()).length === 0;
+}
+
 const QUIESCENCE: Record<Scenario["quiescence"], () => Promise<boolean>> = {
+  mixed: mixedDone,
   tickets: ticketsDone,
   notes: notesDone,
   aborted: abortedDone,
@@ -320,6 +345,18 @@ async function play(): Promise<void> {
       await theProbe().abortTicket(open.ticketId);
       // abortTask returns before the Ticket's abort handler commits terminal; the handler ends the Ticket span last.
       await until(async () => (endedSpans.get("pivot.ticket") ?? 0) > 0, "the abort to commit");
+      if (kill?.kind === "play" && kill.at === "after-abort") await killSelf("after-abort");
+      return;
+    }
+    case "abort-held": {
+      for (const ask of scenario.asks) await discord.post(CHANNEL_ID, ask);
+      await until(async () => heldCalled, "the held Executor's first model call");
+      const heldAsk = writeAsks().find((m) => WRITE_ASK.exec(m.content)?.[1] === scenario.holdFor);
+      const ticketId = heldAsk ? await startedTicket(heldAsk.id) : undefined;
+      if (ticketId === undefined) throw new Error("no Ticket for the held ask");
+      await theProbe().abortTicket(ticketId);
+      // The Ticket reads stopped once the abort handler's terminal commit is durable; the abort's span end pokes the wait.
+      await until(async () => (await core().read({ kind: "ticket", ticketId }))?.stage === "stopped", "the abort to commit");
       if (kill?.kind === "play" && kill.at === "after-abort") await killSelf("after-abort");
     }
   }

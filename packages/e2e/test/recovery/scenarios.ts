@@ -19,8 +19,17 @@ export function parseFault(text: string): { ticketId: string; thread: string } |
   return match ? { ticketId: match[1]!, thread: match[2]! } : undefined;
 }
 
-export type Play = "asks" | "gateway-drop" | "receive-fails-once" | "abort-then-kill";
-export type Quiescence = "tickets" | "notes" | "aborted" | "settled";
+export type Play = "asks" | "gateway-drop" | "receive-fails-once" | "abort-then-kill" | "abort-held";
+export type Quiescence = "tickets" | "notes" | "aborted" | "settled" | "mixed";
+
+// S3: five asks, five files.
+export const FIVE = [
+  { file: "a.txt", content: "aa" },
+  { file: "b.txt", content: "bb" },
+  { file: "c.txt", content: "cc" },
+  { file: "d.txt", content: "dd" },
+  { file: "e.txt", content: "ee" },
+] as const;
 
 export interface Scenario {
   // Person messages the child posts in the run phase, in order.
@@ -35,6 +44,10 @@ export interface Scenario {
   readonly holdExec?: boolean;
   // The first receive fails once (CP-D3).
   readonly receiveFailsOnce?: boolean;
+  // Run phase only: the Executor whose brief names this file hangs at its first model call, and every other Executor
+  // waits at its first call until the held one was called (with play abort-held, for good), so both Tickets are open
+  // and mid-run together.
+  readonly holdFor?: string;
 }
 
 const HELLO_ASK = askFor(HELLO.file, HELLO.content);
@@ -47,6 +60,10 @@ export const SCENARIOS: Readonly<Record<string, Scenario>> = {
   "gateway-drop": { asks: [HELLO_ASK], play: "gateway-drop", quiescence: "tickets" },
   "receive-fails-once": { asks: [NOTE_ONE, NOTE_TWO], play: "receive-fails-once", quiescence: "notes", receiveFailsOnce: true },
   "restart-limit": { asks: [HELLO_ASK], play: "asks", quiescence: "settled" },
+  two: { asks: [HELLO_ASK, askFor(WORLD.file, WORLD.content)], play: "asks", quiescence: "tickets" },
+  "two-hold-world": { asks: [HELLO_ASK, askFor(WORLD.file, WORLD.content)], play: "asks", quiescence: "tickets", holdFor: WORLD.file },
+  five: { asks: FIVE.map((a) => askFor(a.file, a.content)), play: "asks", quiescence: "tickets" },
+  "two-abort": { asks: [HELLO_ASK, askFor(WORLD.file, WORLD.content)], play: "abort-held", quiescence: "mixed", holdFor: WORLD.file },
 };
 
 // The Main Session: hands work over, relays Reports and fault notes with reply, notes everything else.
@@ -68,20 +85,37 @@ export function mainRouter(messages: readonly Msg[]): AssistantMessage {
 export function execRouter(
   scenario: Scenario,
   holdExec: boolean,
+  phase: "run" | "recover" = "run",
+  onHeld?: () => void,
 ): (messages: readonly Msg[], signal?: AbortSignal) => AssistantMessage | Promise<AssistantMessage> {
-  return (messages, signal) => {
-    if (holdExec) {
-      return new Promise<never>((_, reject) => {
-        const aborted = () => reject(new Error("model call aborted"));
-        if (signal?.aborted) aborted();
-        else signal?.addEventListener("abort", aborted, { once: true });
-      });
-    }
+  const hang = (signal?: AbortSignal) =>
+    new Promise<never>((_, reject) => {
+      const aborted = () => reject(new Error("model call aborted"));
+      if (signal?.aborted) aborted();
+      else signal?.addEventListener("abort", aborted, { once: true });
+    });
+  const holdFor = phase === "run" ? scenario.holdFor : undefined;
+  let heldCalled!: () => void;
+  const held = new Promise<void>((resolve) => {
+    heldCalled = resolve;
+  });
+  return async (messages, signal) => {
+    if (holdExec) return hang(signal);
     const brief = messages.find((m) => m.role === "user")?.text ?? "";
     const write = WRITE_ASK.exec(brief);
     if (!write || scenario.pluginReports) return say("nothing to do");
     const [, file, content] = write as unknown as [string, string, string];
     const results = messages.filter((m) => m.role === "toolResult").map((m) => m.text);
+    if (holdFor !== undefined && results.length === 0) {
+      if (file === holdFor) {
+        heldCalled();
+        onHeld?.();
+        return hang(signal);
+      }
+      // abort-held kills right after the abort; holding the others too keeps the kill off a half-run tool call.
+      if (scenario.play === "abort-held") return hang(signal);
+      await held;
+    }
     const users = messages.filter((m) => m.role === "user").length;
     if (results.length === 0) return call("bash", { command: `printf ${content} > ${file}` });
     if (results.length === 1) return call("bash", { command: `cat ${file}` });
