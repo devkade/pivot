@@ -1,0 +1,61 @@
+// The platform seam of the Discord messenger. The plugin speaks only this interface, so tests drive a fake transport and
+// the real one (agent-messenger-transport.ts) is the only code touching the network.
+
+export interface DiscordAuthor {
+  readonly id: string;
+  readonly name?: string;
+  readonly bot?: boolean;
+}
+
+export interface DiscordMessageEvent {
+  readonly id: string;
+  // The channel or thread the message was posted in.
+  readonly channelId: string;
+  readonly author: DiscordAuthor;
+  readonly content: string;
+  // Milliseconds since the Unix epoch.
+  readonly timestamp: number;
+  // User ids the message @mentions.
+  readonly mentions: readonly string[];
+  // Set when the message replies to another message.
+  readonly reference?: { readonly messageId?: string; readonly authorId?: string };
+}
+
+export interface DiscordChannelInfo {
+  readonly id: string;
+  // The parent channel when this channel is a thread.
+  readonly parentId?: string;
+}
+
+export type ConnectionState = "connected" | "disconnected" | "error";
+
+export interface TransportHandlers {
+  // Resolves once the plugin has processed the message; the transport delivers the next one only after that.
+  message(event: DiscordMessageEvent): Promise<void>;
+  connection(state: ConnectionState, detail?: string): void;
+}
+
+export interface TransportConnection {
+  // The bot's own user id, used to drop its own messages.
+  readonly botUserId: string;
+  close(): Promise<void>;
+}
+
+// The channel or thread no longer exists (HTTP 404, Discord "Unknown Channel").
+export class DiscordGoneError extends Error {
+  constructor(message = "discord channel is gone") {
+    super(message);
+    this.name = "DiscordGoneError";
+  }
+}
+
+export interface DiscordTransport {
+  connect(handlers: TransportHandlers): Promise<TransportConnection>;
+  // `nonce` lets Discord drop a duplicate post; throws DiscordGoneError when the channel is gone.
+  sendMessage(channelId: string, text: string, nonce: string): Promise<{ readonly id: string }>;
+  // Idempotent: a message already carrying a thread answers that thread's id.
+  createThreadFromMessage(channelId: string, messageId: string, name: string): Promise<{ readonly id: string }>;
+  // Newest first, as Discord returns them.
+  getMessages(channelId: string, limit: number): Promise<readonly DiscordMessageEvent[]>;
+  getChannel(channelId: string): Promise<DiscordChannelInfo>;
+}

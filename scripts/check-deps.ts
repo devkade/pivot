@@ -6,6 +6,10 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const ALLOWED_BARE: RegExp[] = [/^@pivot\/plugin-sdk(\/|$)/, /^@earendil-works\//, /^node:/];
 
+// agent-messenger is pinned by the Discord messenger plugin alone (contract S1a section 7, point 2).
+const MESSENGER_ONLY: RegExp[] = [/^agent-messenger(\/|$)/];
+const messengerDir = join(repoRoot, "plugins", "messenger");
+
 const SPEC_RE = /\b(?:from|import|require)\s*\(?\s*["']([^"'\n]+)["']/g;
 
 type Offender = { file: string; line: number; spec: string; reason: string };
@@ -40,6 +44,7 @@ function violation(file: string, pkgDir: string, spec: string): string | undefin
     return undefined;
   }
   if (ALLOWED_BARE.some((re) => re.test(spec))) return undefined;
+  if (pkgDir === messengerDir && MESSENGER_ONLY.some((re) => re.test(spec))) return undefined;
   return "bare package outside allowlist";
 }
 

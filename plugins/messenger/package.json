@@ -7,7 +7,8 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@pivot/plugin-sdk": "0.0.0"
+    "@pivot/plugin-sdk": "0.0.0",
+    "agent-messenger": "2.34.0"
   },
   "peerDependencies": {
     "@earendil-works/chord": "1.5.0",

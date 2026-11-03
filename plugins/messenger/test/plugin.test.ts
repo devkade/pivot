@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type { PluginHandle, Trigger } from "@pivot/plugin-sdk";
+import { createDiscordMessenger, discordThreadKey, nonceFor } from "../src/index.ts";
+import { DiscordGoneError } from "../src/transport.ts";
+import { BOT_ID, CHANNEL_ID, createFakeTransport, TEST_CONFIG } from "./fake-transport.ts";
+
+async function started() {
+  const transport = createFakeTransport();
+  const plugin = createDiscordMessenger(TEST_CONFIG, transport);
+  const triggers: Trigger[] = [];
+  const handle = (await plugin.start(async (t) => {
+    triggers.push(t);
+  }, { core: { report: async () => {} } })) as PluginHandle;
+  return { transport, plugin, triggers, handle };
+}
+
+describe("discord messenger", () => {
+  it("drops messages authored by its own bot", async () => {
+    const { transport, triggers, handle } = await started();
+    await transport.post(CHANNEL_ID, { content: "mine", author: { id: BOT_ID } });
+    await transport.post(CHANNEL_ID, { content: "theirs" });
+    assert.deepEqual(triggers.map((t) => t.text), ["theirs"]);
+    await handle.stop();
+  });
+
+  it("uses discord:<id> thread keys and ignores channels outside the watched one", async () => {
+    const { transport, triggers, handle } = await started();
+    transport.addChannel("999");
+    transport.addChannel("555", CHANNEL_ID);
+    await transport.post("999", { content: "elsewhere", mentions: [BOT_ID] });
+    await transport.post("555", { content: "sub-thread" });
+    assert.deepEqual(triggers.map((t) => [t.text, t.threadKeys[0]]), [["sub-thread", "discord:555"]]);
+    await handle.stop();
+  });
+
+  it("addressed: mention, reply to a bot message, reply to the bot author, or any message in a Pivot thread", async () => {
+    const { transport, plugin, triggers, handle } = await started();
+    await transport.post(CHANNEL_ID, { content: "plain" });
+    await transport.post(CHANNEL_ID, { content: "mention", mentions: [BOT_ID] });
+    await plugin.send(discordThreadKey(CHANNEL_ID), "bot says", "m-1");
+    const botMessage = transport.messagesIn(CHANNEL_ID).find((m) => m.author.id === BOT_ID)!;
+    await transport.post(CHANNEL_ID, { content: "reply-by-id", reference: { messageId: botMessage.id } });
+    await transport.post(CHANNEL_ID, { content: "reply-by-author", reference: { messageId: "x", authorId: BOT_ID } });
+    await transport.post(CHANNEL_ID, { content: "reply-other", reference: { messageId: "y", authorId: "someone" } });
+    const start = triggers.find((t) => t.text === "mention")!;
+    const key = await plugin.openThread!(start, "Ticket");
+    assert.equal(key, discordThreadKey(start.triggerId));
+    await transport.post(start.triggerId, { content: "in pivot thread" });
+    const addressed = Object.fromEntries(triggers.map((t) => [t.text, t.addressed]));
+    assert.deepEqual(addressed, {
+      plain: false,
+      mention: true,
+      "reply-by-id": true,
+      "reply-by-author": true,
+      "reply-other": false,
+      "in pivot thread": true,
+    });
+    await handle.stop();
+  });
+
+  it("derives a stable nonce of at most 25 chars from messageId", async () => {
+    assert.equal(nonceFor("r_abc"), nonceFor("r_abc"));
+    assert.notEqual(nonceFor("r_abc"), nonceFor("r_abd"));
+    assert.ok(nonceFor("ack:" + "x".repeat(200)).length <= 25);
+    const { transport, plugin, handle } = await started();
+    const thread = discordThreadKey(CHANNEL_ID);
+    await plugin.send(thread, "hi", "ack:t1");
+    assert.deepEqual(transport.sends.map((s) => s.nonce), [nonceFor("ack:t1")]);
+    await handle.stop();
+  });
+
+  it("send maps gone to 'gone' and rethrows other failures", async () => {
+    const { transport, plugin, handle } = await started();
+    const thread = discordThreadKey(CHANNEL_ID);
+    transport.failNextSend(new DiscordGoneError());
+    assert.equal(await plugin.send(thread, "x", "a"), "gone");
+    transport.failNextSend(new Error("rate limited"));
+    await assert.rejects(plugin.send(thread, "x", "b"), /rate limited/);
+    assert.equal(await plugin.send(thread, "x", "b"), "sent");
+    await handle.stop();
+  });
+
+  it("opens one thread per start Trigger even when asked twice", async () => {
+    const { transport, plugin, triggers, handle } = await started();
+    await transport.post(CHANNEL_ID, { content: "go", mentions: [BOT_ID] });
+    const a = await plugin.openThread!(triggers[0]!, "x".repeat(300));
+    const b = await plugin.openThread!(triggers[0]!, "x");
+    assert.equal(a, b);
+    assert.equal(transport.threadCreates.length, 1);
+    assert.equal(transport.threadCreates[0]!.name.length, 100);
+    await handle.stop();
+  });
+
+  it("a throwing receive leaves the listener running", async () => {
+    const transport = createFakeTransport();
+    const plugin = createDiscordMessenger(TEST_CONFIG, transport);
+    const seen: string[] = [];
+    const errors: unknown[] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => void errors.push(args);
+    try {
+      const handle = (await plugin.start(async (t) => {
+        seen.push(t.text);
+        if (seen.length === 1) throw new Error("boom");
+      }, { core: { report: async () => {} } })) as PluginHandle;
+      await transport.post(CHANNEL_ID, { content: "one" });
+      await transport.post(CHANNEL_ID, { content: "two" });
+      await handle.stop();
+    } finally {
+      console.error = original;
+    }
+    assert.deepEqual(seen, ["one", "two"]);
+    assert.equal(errors.length, 1);
+  });
+
+  it("health follows connected, error and disconnected", async () => {
+    const { transport, plugin, handle } = await started();
+    assert.equal(plugin.health()[0]!.status, "ok");
+    transport.handlers!.connection("error", "socket reset");
+    assert.equal(plugin.health()[0]!.status, "degraded");
+    transport.handlers!.connection("disconnected");
+    assert.equal(plugin.health()[0]!.status, "down");
+    transport.handlers!.connection("connected");
+    assert.equal(plugin.health()[0]!.status, "ok");
+    await handle.stop();
+  });
+});
