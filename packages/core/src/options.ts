@@ -2,7 +2,7 @@ import type { Models, ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { HarnessOptions, ModelRef, RegistryReader, Storage } from "@earendil-works/pi-durable";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import type { Facet, Principal } from "@earendil-works/chord/next";
-import type { S1aCore } from "./api.ts";
+import type { S4Core } from "./api.ts";
 import type { PivotTestHooks } from "./failpoints.ts";
 
 export interface PivotCoreOptions {
@@ -19,6 +19,10 @@ export interface PivotCoreOptions {
   testHooks?: PivotTestHooks;
   restartLimit?: number;
   outboxSweepMs?: number;
+  // How long `deliver` waits for the previous period to settle before it rejects `unavailable` (default RESUME_WAIT_MS).
+  resumeWaitMs?: number;
+  // Receives non-fatal failures: Durable's own reports, and a plugin that threw in `deliver` outside a task.
+  onReport?: HarnessOptions["onReport"];
 }
 
 export interface PivotCore {
@@ -27,7 +31,7 @@ export interface PivotCore {
 }
 
 export interface RunningPivot {
-  readonly core: S1aCore;
+  readonly core: S4Core;
   readonly closed: Promise<{ kind: "closed" } | { kind: "failed"; error: unknown }>;
   close(): Promise<void>;
 }

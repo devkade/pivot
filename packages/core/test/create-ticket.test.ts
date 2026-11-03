@@ -46,6 +46,7 @@ test("createTicket repeated through the tool, the host and a replayed Trigger yi
       kind: "main-session",
       candidates: [],
       started: [ticket.ticketId],
+      delivered: [],
     });
   });
 });

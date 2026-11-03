@@ -11,7 +11,7 @@ test("receive dedupes by source and triggerId: one relay, one Main model call", 
     const first = await messenger.emit({ text: "first" });
     const again = await core.receive(first);
     assert.equal(again.result, "duplicate");
-    assert.deepEqual(again.disposition, { kind: "main-session", candidates: [], started: [] });
+    assert.deepEqual(again.disposition, { kind: "main-session", candidates: [], started: [], delivered: [] });
     assert.deepEqual(await core.read({ kind: "disposition", source: SOURCE, triggerId: first.triggerId }), again.disposition);
 
     // The sentinel is relayed after the duplicate, so once its call happened the duplicate had its chance to add one.
@@ -49,6 +49,7 @@ test("an unaddressed Trigger is filtered unless its Thread has Subscriptions", O
       kind: "main-session",
       candidates: [ticket.ticketId],
       started: [],
+      delivered: [],
     });
     await withTimeout(main.whenCalls(3), "the in-thread Trigger's Main call");
     const relayed = main.calls.flatMap((last) => parseTrigger(last.text)?.thread ?? []);

@@ -1,0 +1,111 @@
+import type { TaskId, Tx } from "@earendil-works/pi-durable";
+import type { MessengerPlugin, Trigger } from "@pivot/plugin-sdk";
+import { TicketStateDoc } from "./docs.ts";
+import { CARD_TEXT_MAX, MAX_CANDIDATE_CARDS, titleOf } from "./messages.ts";
+import { endedOf, inputOf, resultOf, scanTickets, stageOf, type TicketRecord } from "./ticket-lookup.ts";
+
+export { CARD_TEXT_MAX, MAX_CANDIDATE_CARDS };
+
+export type Via = "start-thread" | "attached-thread" | "reference";
+export type CandidateStage = "open" | "completed" | "dropped" | "stopped" | "faulted";
+export type DeliveryHint = "continue" | "resume" | "refused";
+
+export interface Candidate {
+  readonly ticketId: string;
+  readonly vias: readonly Via[];
+  readonly stage: CandidateStage;
+  readonly title: string;
+  readonly latest?: string;
+  readonly delivery: DeliveryHint;
+  // Newest Subscription that linked the Ticket, for ordering.
+  readonly at: number;
+}
+
+export interface Found {
+  readonly ticketId: string;
+  readonly via: Via;
+  readonly at: number;
+}
+
+const oneLine = (text: string): string => {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > CARD_TEXT_MAX ? `${flat.slice(0, CARD_TEXT_MAX - 3)}...` : flat;
+};
+
+// A throwing plugin means "no references": the Trigger must still be delivered.
+export function referencesOf(messenger: MessengerPlugin | undefined, trigger: Trigger): string[] {
+  try {
+    const own = new Set<string>(trigger.threadKeys);
+    const found = (messenger?.extractReferences?.(trigger) ?? []).filter((key) => typeof key === "string" && key !== "" && !own.has(key));
+    return [...new Set<string>(found)];
+  } catch {
+    return [];
+  }
+}
+
+// A plugin without the hook says every Thread is a conversation; one that throws cannot vouch for it.
+export function attachableOf(messenger: MessengerPlugin | undefined, key: string): boolean {
+  try {
+    return messenger?.attachable?.(key as never) !== false;
+  } catch {
+    return false;
+  }
+}
+
+async function cardOf(tx: Tx, record: TicketRecord, linked: { vias: Via[]; at: number }): Promise<Candidate> {
+  const input = inputOf(record);
+  const card = { ticketId: input.ticketId, vias: linked.vias, title: titleOf(input.brief), at: linked.at };
+  const ended = endedOf(record);
+  if (ended === undefined) {
+    const state = await tx.doc(TicketStateDoc, record.id as TaskId);
+    const latest = state.latestReport === null ? {} : { latest: `${state.latestReport.state}: ${oneLine(state.latestReport.text)}` };
+    return { ...card, ...latest, stage: stageOf(record, state.result), delivery: state.result === null ? "continue" : "resume" };
+  }
+  if (ended === "stopped") return { ...card, stage: "stopped", delivery: "refused" };
+  const result = resultOf(record);
+  return {
+    ...card,
+    ...(result === undefined ? {} : { latest: `${result.state}: ${oneLine(result.text)}` }),
+    stage: ended,
+    delivery: "resume",
+  };
+}
+
+// The Tickets behind the found Subscriptions, in discovery order, one entry each. Table reads only apart from the open
+// periods' documents, so it belongs in the read phase of a commit.
+export async function candidatesIn(tx: Tx, found: readonly Found[]): Promise<Candidate[]> {
+  const linked = new Map<string, { vias: Via[]; at: number }>();
+  for (const { ticketId, via, at } of found) {
+    const entry = linked.get(ticketId) ?? { vias: [], at: 0 };
+    if (!entry.vias.includes(via)) entry.vias.push(via);
+    entry.at = Math.max(entry.at, at);
+    linked.set(ticketId, entry);
+  }
+  if (linked.size === 0) return [];
+
+  const newest = new Map<string, TicketRecord>();
+  for (const record of await scanTickets(tx)) newest.set(inputOf(record).ticketId, record);
+
+  const candidates: Candidate[] = [];
+  for (const [ticketId, entry] of linked) {
+    const record = newest.get(ticketId);
+    if (record) candidates.push(await cardOf(tx, record, entry));
+  }
+  return candidates;
+}
+
+// The fixed block of the relay text (section 2.2 of the S4 contract); scripted Mains and the evaluation harness parse it.
+export function candidateLines(candidates: readonly Candidate[], options: { readonly canAttach: boolean }): string[] {
+  if (candidates.length === 0) return [];
+  const ordered = [...candidates].sort((a, b) => Number(b.stage === "open") - Number(a.stage === "open") || b.at - a.at);
+  const lines = ["candidate tickets (found by the router; nothing is connected automatically):"];
+  for (const card of ordered.slice(0, MAX_CANDIDATE_CARDS)) {
+    lines.push(`- ticket ${card.ticketId} (${card.stage}) "${card.title}"`, `  via: ${card.vias.join(", ")}`);
+    if (card.latest !== undefined) lines.push(`  latest: ${card.latest}`);
+    lines.push(`  delivery: ${card.delivery}`);
+    if (card.vias.includes("reference")) lines.push(`  attach: ${options.canAttach ? "possible" : "not-possible"}`);
+  }
+  const rest = ordered.slice(MAX_CANDIDATE_CARDS);
+  if (rest.length > 0) lines.push(`+${rest.length} more candidate tickets: ${rest.map((card) => card.ticketId).join(", ")}`);
+  return lines;
+}

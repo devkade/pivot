@@ -1,8 +1,10 @@
 import type { Tx } from "@earendil-works/pi-durable";
 import type { TicketStage } from "./api.ts";
-import type { TicketCheckpoint, TicketInput } from "./ticket-types.ts";
+import type { TicketCheckpoint, TicketInput, TicketResult } from "./ticket-types.ts";
 
 export type TicketRecord = NonNullable<Awaited<ReturnType<Tx["task"]>>>;
+
+export type Ended = "completed" | "dropped" | "stopped" | "faulted";
 
 const PAGE = 100;
 
@@ -19,15 +21,14 @@ export async function scanTickets(tx: Tx): Promise<TicketRecord[]> {
   return found;
 }
 
+// Every period of the Ticket, oldest first: one Ticket task per period, all with the same ticketId.
+export async function periodsIn(tx: Tx, ticketId: string): Promise<TicketRecord[]> {
+  return (await scanTickets(tx)).filter((record) => inputOf(record).ticketId === ticketId);
+}
+
+// The newest period's task: the one that says whether the Ticket is open, ended or stopped now.
 export async function findTicketIn(tx: Tx, ticketId: string): Promise<TicketRecord | undefined> {
-  let cursor: Awaited<ReturnType<Tx["scanTasks"]>>["next"];
-  do {
-    const page = await tx.scanTasks({ kind: "pivot.ticket", order: "ascending" }, PAGE, cursor);
-    const match = page.items.find((record) => inputOf(record).ticketId === ticketId);
-    if (match) return match;
-    cursor = page.next;
-  } while (cursor !== undefined);
-  return undefined;
+  return (await periodsIn(tx, ticketId)).at(-1);
 }
 
 export function isEnded(record: TicketRecord): boolean {
@@ -38,18 +39,34 @@ export function isFaulted(record: TicketRecord): boolean {
   return record.state.status === "terminal" && record.state.outcome.status === "faulted";
 }
 
+// The result an ended period completed with; undefined for an open, stopped or faulted one.
+export function resultOf(record: TicketRecord): TicketResult | undefined {
+  const state = record.state;
+  if (state.status !== "terminal" && state.status !== "completing") return undefined;
+  return state.outcome.status === "completed" ? (state.outcome.result as unknown as TicketResult) : undefined;
+}
+
+// undefined: the period is open.
+export function endedOf(record: TicketRecord): Ended | undefined {
+  const state = record.state;
+  if (state.status !== "terminal" && state.status !== "completing") return undefined;
+  const result = resultOf(record);
+  if (result !== undefined) return result.state === "dropped" ? "dropped" : "completed";
+  return state.outcome.status === "aborted" ? "stopped" : "faulted";
+}
+
 export function checkpointOf(record: TicketRecord): TicketCheckpoint | undefined {
   const state = record.state;
   if (state.status === "terminal" || state.status === "completing") return undefined;
   return state.checkpoint as unknown as TicketCheckpoint;
 }
 
-// An open task whose ready result is already recorded counts as Completed: the Ticket's fate is decided, only the seal is left.
-export function stageOf(record: TicketRecord, resultRecorded: boolean): TicketStage {
-  const state = record.state;
-  if (state.status === "terminal" || state.status === "completing") {
-    if (state.outcome.status === "completed") return "completed";
-    return state.outcome.status === "aborted" ? "stopped" : "open";
-  }
-  return resultRecorded ? "completed" : "open";
+// An open task whose result is already recorded counts as ended: the Ticket's fate is decided, only the seal is left.
+// A faulted period reads `open`, as before (the Candidate cards are the only place that tell it apart).
+export function stageOf(record: TicketRecord, result: { readonly state: "ready" | "dropped" } | null): TicketStage {
+  const ended = endedOf(record);
+  if (ended === "completed" || ended === "dropped" || ended === "stopped") return ended;
+  if (ended === "faulted") return "open";
+  if (result === null) return "open";
+  return result.state === "dropped" ? "dropped" : "completed";
 }

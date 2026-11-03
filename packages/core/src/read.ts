@@ -2,38 +2,36 @@ import type { TaskId } from "@earendil-works/pi-durable";
 import { threadKey as makeThreadKey } from "@pivot/plugin-sdk";
 import type { Disposition, HealthBoardEntry, ReadQuery, ReadResult, TicketView } from "./api.ts";
 import { CTX } from "./ctx.ts";
-import { ReceiptDoc, ThreadDoc, TicketStateDoc, TriggerDoc } from "./docs.ts";
+import { ReceiptDoc, ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf, triggerKeyOf } from "./ids.ts";
 import { toReceipt } from "./outbox.ts";
 import { toDisposition } from "./receive.ts";
 import type { Runtime } from "./runtime-context.ts";
-import { findTicketIn, inputOf, isEnded, scanTickets, stageOf, type TicketRecord } from "./ticket-lookup.ts";
-import type { TicketResult } from "./ticket-types.ts";
+import { findTicketIn, inputOf, isEnded, resultOf, scanTickets, stageOf, type TicketRecord } from "./ticket-lookup.ts";
 
 async function ticketView(rt: Runtime, record: TicketRecord): Promise<TicketView> {
   const input = inputOf(record);
+  const attached = await rt.harness.snapshot(TicketThreadsDoc, input.ticketId, CTX);
   const base = {
     ticketId: input.ticketId,
     start: { source: { ...input.source }, triggerId: input.triggerId, index: input.index },
     startThread: makeThreadKey(input.startThread),
-    threads: [makeThreadKey(input.startThread)],
+    threads: attached && attached.threads.length > 0 ? attached.threads.map((thread) => makeThreadKey(thread.threadKey)) : [makeThreadKey(input.startThread)],
     brief: input.brief,
   };
 
   const state = record.state;
   if (state.status === "terminal" || state.status === "completing") {
-    if (state.outcome.status !== "completed") {
-      return { ...base, stage: stageOf(record, false), assignments: 0 };
-    }
-    const result = state.outcome.result as unknown as TicketResult;
+    const result = resultOf(record);
+    if (result === undefined) return { ...base, stage: stageOf(record, null), assignments: input.base };
     const evidence = result.evidence === null ? {} : { evidence: result.evidence };
     return {
       ...base,
-      stage: "completed",
-      assignments: result.assignments,
-      latestReport: { ticketId: input.ticketId, state: "ready", text: result.text, ...evidence, receivedAt: result.endedAt },
-      outcome: { state: "ready", text: result.text, ...evidence, endedAt: result.endedAt },
+      stage: stageOf(record, null),
+      assignments: input.base + result.assignments,
+      latestReport: { ticketId: input.ticketId, state: result.state, text: result.text, ...evidence, receivedAt: result.endedAt },
+      outcome: { state: result.state, text: result.text, ...evidence, endedAt: result.endedAt },
     };
   }
 
@@ -42,8 +40,8 @@ async function ticketView(rt: Runtime, record: TicketRecord): Promise<TicketView
   const result = doc?.result;
   return {
     ...base,
-    stage: stageOf(record, result !== null && result !== undefined),
-    assignments: doc?.assignments ?? 0,
+    stage: stageOf(record, result ?? null),
+    assignments: input.base + (doc?.assignments ?? 0),
     ...(latest
       ? {
           latestReport: {
@@ -56,7 +54,7 @@ async function ticketView(rt: Runtime, record: TicketRecord): Promise<TicketView
         }
       : {}),
     ...(result
-      ? { outcome: { state: "ready" as const, text: result.text, ...(result.evidence === null ? {} : { evidence: result.evidence }), endedAt: result.at } }
+      ? { outcome: { state: result.state ?? ("ready" as const), text: result.text, ...(result.evidence === null ? {} : { evidence: result.evidence }), endedAt: result.at } }
       : {}),
   };
 }

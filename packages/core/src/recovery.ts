@@ -1,8 +1,10 @@
 import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
 import { startAssignment } from "./assignment.ts";
 import { CTX } from "./ctx.ts";
+import { driveDeliveries } from "./deliver.ts";
 import { OutboxDoc, ReceiptDoc, ThreadDoc, TicketStateDoc } from "./docs.ts";
 import { threadDocKeyOf } from "./ids.ts";
+import { CoreError } from "./errors.ts";
 import { faultText } from "./messages.ts";
 import { deliverReceipt } from "./outbox.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -36,21 +38,32 @@ export function recoverAssignments(rt: Runtime): Promise<void> {
         continue;
       }
       const input = inputOf(record);
-      await rt.lock(input.ticketId, () => startAssignment(rt, input, (checkpoint.lane ?? undefined) as ConversationId | undefined, () => {}));
+      await rt.lock(input.ticketId, async () => {
+        await startAssignment(rt, input, (checkpoint.lane ?? undefined) as ConversationId | undefined, () => {});
+        rt.started.add(record.id);
+        try {
+          await driveDeliveries(rt, input.ticketId);
+        } catch (error) {
+          if (!(error instanceof CoreError)) throw error;
+        }
+      });
       assignments += 1;
     }
     span.setAttributes({ assignments, latches, faulted });
   });
 }
 
-// One note per faulted Ticket, for ever: the request id dedupes it. One commit each, because a second admission in a
-// commit would follow the first one's table write.
+// One note per faulted period, for ever: the request id dedupes it. A period a Resume has replaced is not noted: the
+// Ticket is open again. One commit each, because a second admission in a commit would follow the first one's table write.
 export async function noticeFaulted(rt: Runtime): Promise<void> {
   const records = await rt.harness.commit((tx) => scanTickets(tx), CTX);
+  const newest = new Map<string, number>();
+  for (const record of records) newest.set(inputOf(record).ticketId, record.id);
   for (const record of records) {
     if (!isFaulted(record)) continue;
     const input = inputOf(record);
-    const requestId = `fault:${input.ticketId}`;
+    if (newest.get(input.ticketId) !== record.id) continue;
+    const requestId = `fault:${input.ticketId}:${record.id}`;
     await rt.harness.commit(async (tx) => {
       if (await tx.submissionByRequest(rt.root.id, requestId)) return;
       await rt.root.submit(tx, {

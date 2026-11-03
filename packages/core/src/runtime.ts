@@ -13,9 +13,10 @@ import type { MessengerPlugin, PluginHandle, SourceContext, Trigger } from "@piv
 import { threadKey as makeThreadKey } from "@pivot/plugin-sdk";
 import { DurableExtensions, PivotPlugins } from "@pivot/plugin-sdk/chord";
 import type { PivotPluginTable } from "@pivot/plugin-sdk/chord";
-import type { ReadQuery, S1aCore } from "./api.ts";
+import type { ReadQuery, S4Core } from "./api.ts";
 import { createTicket } from "./create-ticket.ts";
 import { CTX } from "./ctx.ts";
+import { deliver } from "./deliver.ts";
 import { CoreError } from "./errors.ts";
 import { createFailpoint } from "./failpoints.ts";
 import { MAIN_INSTRUCTIONS } from "./messages.ts";
@@ -105,6 +106,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         telemetry,
         now,
         ...(options.env ? { env: options.env } : {}),
+        ...(options.onReport ? { onReport: options.onReport } : {}),
         ...(options.restartLimit === undefined ? {} : { settings: { restartLimit: options.restartLimit } }),
       },
       CTX,
@@ -133,6 +135,15 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       failpoint: createFailpoint(options.testHooks),
       get api() {
         return api;
+      },
+      driven: new Set<string>(),
+      started: new Set<number>(),
+      reportExtension(error) {
+        try {
+          options.onReport?.({ kind: "extension_error", error });
+        } catch {
+          // a reporting hook that throws must not change the outcome of the call it reports on
+        }
       },
       pluginTable: () => shared.table ?? table,
       messenger(name) {
@@ -187,9 +198,10 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         new Promise<boolean>((resolve) => setImmediate(() => resolve(false))),
       ]);
     }
-    const api: S1aCore = {
+    const api: S4Core = {
       receive: (trigger) => guarded(async () => receive(runtime, trigger)),
       createTicket: (request) => guarded(() => createTicket(runtime, request)),
+      deliver: (request) => guarded(() => deliver(runtime, request)),
       reply: (request) => guarded(() => reply(runtime, request)),
       report: (request) => guarded(() => report(runtime, request)),
       read: <Q extends ReadQuery>(query: Q) => guarded(() => read(runtime, query)),
@@ -227,7 +239,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
 
     const contextFor = (name: string): SourceContext => ({
       core: {
-        report: async (request: Parameters<S1aCore["report"]>[0]): Promise<void> => {
+        report: async (request: Parameters<S4Core["report"]>[0]): Promise<void> => {
           await api.report(request);
         },
       },

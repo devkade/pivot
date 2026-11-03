@@ -1,5 +1,5 @@
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
-import { int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
+import { bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { threadKey } from "@pivot/plugin-sdk";
 import { CoreError } from "./errors.ts";
 import { parseTriggerRef } from "./ids.ts";
@@ -42,6 +42,35 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ...(args.index === undefined ? {} : { index: args.index }),
         });
         return text(`ticket ${result.ticketId} ${result.created ? "created" : "already existed"}; its thread is ${result.startThread}`);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  });
+
+  const deliverTool = defineTool({
+    name: "deliver",
+    description:
+      "Hand a person's message to an existing ticket's Executor Session. It joins running work, or reopens a ticket that ended as completed or dropped (the same ticket continues); a stopped ticket cannot take messages. Pass attachThread only when the message explicitly points at the ticket (the candidate says via: reference) and the person wants the work continued there; never for similar topics.",
+    parameters: obj({
+      triggerRef: str({ description: "The triggerRef of the message to hand over, plugin:instance:triggerId" }),
+      ticketId: str({ description: "One of the candidate tickets shown with that message" }),
+      attachThread: opt(bool({ description: "Also follow the message's thread with this ticket; default false" })),
+    }),
+    replay: "safe",
+    async execute(args) {
+      const parsed = parseTriggerRef(args.triggerRef);
+      if (!parsed) return text("invalid_input: triggerRef must look like plugin:instance:triggerId", true);
+      try {
+        const result = await runtimeOf().api.deliver({
+          ticketId: args.ticketId,
+          source: parsed.source,
+          triggerId: parsed.triggerId,
+          ...(args.attachThread === undefined ? {} : { attachThread: args.attachThread }),
+        });
+        const follows = result.attached ? "; this thread now follows the ticket" : "";
+        if (result.result === "delivered") return text(`ticket ${result.ticketId} delivered${follows}`);
+        return text(`ticket ${result.ticketId} resumed; it is open again${follows}`);
       } catch (error) {
         return failure(error);
       }
@@ -100,7 +129,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
   });
 
   return {
-    main: defineExtension({ name: "pivot.core", tools: [createTicketTool, replyTool], tasks: [tasks.Ticket, tasks.Latch] }),
+    main: defineExtension({ name: "pivot.core", tools: [createTicketTool, deliverTool, replyTool], tasks: [tasks.Ticket, tasks.Latch] }),
     executor: defineExtension({ name: "pivot.core.executor", tools: [reportTool] }),
   };
 }

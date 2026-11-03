@@ -1,19 +1,36 @@
+import type { Ended } from "./ticket-lookup.ts";
+
 export type TicketInput = {
   ticketId: string;
   source: { plugin: string; instance: string };
   triggerId: string;
   index: number;
   startThread: string;
+  // The facts of the start, copied unchanged into every period's input.
   brief: string;
-  prev: null;
+  // Durable task id of the previous period's Ticket task (ADR 0004); null in the first period.
+  prev: number | null;
+  // Executor conversation this period reuses; null in the first period (its start phase creates it).
+  lane: number | null;
+  // Assignments of earlier periods; 0 in the first period.
+  base: number;
+  resume: null | {
+    source: { plugin: string; instance: string };
+    triggerId: string;
+    threadKey: string;
+    // resumeText(trigger, after): the Assignment's brief.
+    text: string;
+    after: Exclude<Ended, "stopped">;
+  };
 };
 
 export type TicketCheckpoint = { phase: "start" } | { phase: "settle"; lane: number | null; latch: number };
 
 export type TicketResult = {
-  state: "ready";
+  state: "ready" | "dropped";
   text: string;
   evidence: string | null;
   endedAt: number;
+  // This period's Assignments; a Ticket's total is `input.base` plus this.
   assignments: number;
 };

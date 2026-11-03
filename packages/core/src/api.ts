@@ -43,16 +43,18 @@ export type Disposition =
    */
   | { readonly kind: "filtered"; readonly reason: "unaddressed" }
   /**
-   * Sent to the Main Session. `candidates` are the Tickets subscribed to the Trigger's Threads at receive time (ADR 0002;
-   * empty in S1a for a new Thread). `started` are the Tickets the Main Session created from this Trigger, and the
-   * ticketId also lands here (ADR 0004): it grows when `createTicket` runs for this Trigger.
+   * Sent to the Main Session. `candidates` are the Tickets subscribed to the Trigger's Threads, then the Tickets the
+   * message points at, at receive time (ADR 0002; empty for a new Thread). `started` are the Tickets the Main Session
+   * created from this Trigger, and the ticketId also lands here (ADR 0004): it grows when `createTicket` runs for this
+   * Trigger. `delivered` are the Tickets the Main Session handed this Trigger to with `deliver` (S4).
    */
   | {
       readonly kind: "main-session";
       readonly candidates: readonly TicketId[];
       readonly started: readonly TicketId[];
+      readonly delivered: readonly TicketId[];
     }
-  /** Delivered to a Ticket's Executor Session by `deliver`. @slice S4 */
+  /** Reserved for Fan-out; not produced before the 2nd milestone. */
   | { readonly kind: "ticket"; readonly ticketId: TicketId };
 
 /** @slice S1a */
@@ -91,6 +93,11 @@ export interface DeliverInput {
   /** The Trigger being delivered; the core must have received it. */
   readonly source: SourceInstance;
   readonly triggerId: string;
+  /**
+   * Also subscribe the Trigger's Thread to the Ticket (an Attached Thread), in the same commit. Allowed only when the
+   * message points at the Ticket and the messenger says the Thread is a conversation; default false.
+   */
+  readonly attachThread?: boolean;
 }
 
 /** @slice S4 */
@@ -98,6 +105,8 @@ export interface DeliverResult {
   /** `delivered`: the Ticket was open. `resumed`: it had ended (Completed or Dropped) and is open again as the same Ticket. */
   readonly result: "delivered" | "resumed";
   readonly ticketId: TicketId;
+  /** `true`: the Trigger's Thread now follows the Ticket. A repeated call returns the recorded value. */
+  readonly attached: boolean;
 }
 
 /** @slice S1a */
@@ -134,11 +143,13 @@ export interface ReplyResult {
 /** @slice S1a */
 export type ReportResult =
   /**
-   * Recorded as the Ticket's latest Report. A `ready` Report also ends the open period as Completed (S1a); the other
-   * states are recorded and relayed to the Main Session without a stage change until S5 and S6 give them effects.
+   * Recorded as the Ticket's latest Report. A `ready` Report also ends the open period as Completed (S1a) and a
+   * `dropped` Report ends it as Dropped (S4); a later `ready` or `dropped` Report while the period has not ended
+   * replaces the recorded result. The other states are recorded and relayed to the Main Session without a stage change
+   * until S5 and S6 give them effects.
    */
   | { readonly result: "accepted"; readonly stage: TicketStage }
-  /** The Ticket had already ended or already took a `ready` Report: nothing changed, and the Executor is not told off. */
+  /** The period had already ended, or the Report repeats the recorded result: nothing changed, and the Executor is not told off. */
   | { readonly result: "ignored"; readonly stage: TicketStage };
 
 /** @slice S6 */
@@ -260,10 +271,13 @@ export interface Core {
 
   /**
    * Hands a received Trigger to a Ticket's Executor Session. Delivering to an ended (Completed or Dropped) Ticket
-   * resumes it as the same Ticket; a Stopped Ticket refuses with `ticket_stopped`. Idempotent per (ticketId, source,
-   * triggerId): a repeat delivers nothing new. Rejects `unknown_ticket`, `unknown_trigger`, `ticket_stopped`, `unavailable`.
+   * resumes it as the same Ticket; a Stopped Ticket refuses with `ticket_stopped`. With `attachThread` the Trigger's
+   * Thread is also subscribed, in the same commit. When the previous period has recorded its result but not settled
+   * yet, the call waits for it (bounded); on timeout it rejects `unavailable`, and repeating it is safe. Idempotent per
+   * (ticketId, source, triggerId), `attached` included: a repeat delivers nothing new. Rejects `unknown_ticket`,
+   * `unknown_trigger`, `invalid_input`, `ticket_stopped`, `unavailable`.
    *
-   * @slice S4 (type-only in S1a)
+   * @slice S4
    */
   deliver(input: DeliverInput): Promise<DeliverResult>;
 
@@ -282,9 +296,11 @@ export interface Core {
   /**
    * An Executor Session reports status for its Ticket. The core does not judge it (ADR 0001). `ready` writes the
    * result, wakes the Ticket's open period so it ends as Completed (the Executor conversation is sealed once its run
-   * finishes), and relays the Report to the Main Session so a person gets the result.
+   * finishes), and relays the Report to the Main Session so a person gets the result. `dropped` does the same and
+   * ends the period as Dropped.
    *
-   * Idempotent: only the first `ready` ends the Ticket; later Reports for an ended Ticket return `ignored`.
+   * Idempotent: a later `ready` or `dropped` Report while the open period has not ended replaces the recorded result
+   * (unless it repeats it); once the period ended, Reports return `ignored`.
    * Rejects `invalid_input` (unknown state), `unknown_ticket`, `unavailable`.
    *
    * @slice S1a
@@ -322,3 +338,8 @@ export interface Core {
 export type S1aEntryPoint = "receive" | "createTicket" | "reply" | "report" | "read";
 
 export type S1aCore = Pick<Core, S1aEntryPoint>;
+
+/** The entry points S4 implements: S1a's plus `deliver`. */
+export type S4EntryPoint = S1aEntryPoint | "deliver";
+
+export type S4Core = Pick<Core, S4EntryPoint>;

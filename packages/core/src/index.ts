@@ -18,6 +18,8 @@ export type {
   RetryResult,
   S1aCore,
   S1aEntryPoint,
+  S4Core,
+  S4EntryPoint,
   StopInput,
   StopResult,
   TicketId,

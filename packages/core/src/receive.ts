@@ -1,6 +1,7 @@
 import type { JsonObject } from "@earendil-works/pi-durable";
 import type { Disposition, ReceiveResult } from "./api.ts";
 import type { Trigger } from "@pivot/plugin-sdk";
+import { attachableOf, candidateLines, candidatesIn, referencesOf, type Candidate, type Found } from "./candidates.ts";
 import { CTX } from "./ctx.ts";
 import { type DispositionState, ThreadDoc, TriggerDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
@@ -30,10 +31,15 @@ function validate(trigger: Trigger): void {
 export function toDisposition(state: DispositionState): Disposition {
   if (state.kind === "filtered") return { kind: "filtered", reason: "unaddressed" };
   if (state.kind === "ticket") return { kind: "ticket", ticketId: state.ticketId };
-  return { kind: "main-session", candidates: [...state.candidates], started: [...state.started] };
+  return {
+    kind: "main-session",
+    candidates: [...state.candidates],
+    started: [...state.started],
+    delivered: [...(state.delivered ?? [])],
+  };
 }
 
-function relayText(trigger: Trigger, candidates: readonly string[]): string {
+function relayText(trigger: Trigger, candidates: readonly Candidate[], canAttach: boolean): string {
   const ref = triggerRefOf(trigger.source, trigger.triggerId);
   const [primary, ...others] = trigger.threadKeys;
   const lines = [
@@ -41,7 +47,7 @@ function relayText(trigger: Trigger, candidates: readonly string[]): string {
     `addressed to Pivot: ${trigger.addressed ? "yes" : "no"}`,
   ];
   if (others.length > 0) lines.push(`also in threads: ${others.join(", ")}`);
-  if (candidates.length > 0) lines.push(`tickets subscribed to these threads: ${candidates.join(", ")}`);
+  lines.push(...candidateLines(candidates, { canAttach }));
   lines.push("", trigger.text);
   return lines.join("\n");
 }
@@ -53,6 +59,15 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
     async (span) => {
       const key = triggerKeyOf(trigger.source, trigger.triggerId);
       await rt.failpoint("receive.before-commit");
+      const messenger = rt.messenger(trigger.source.plugin);
+      const references = referencesOf(messenger, trigger);
+      const canAttach = attachableOf(messenger, trigger.threadKeys[0]);
+      // tx.doc creates a missing document, so only Threads that already exist are read inside the commit.
+      const referenced: string[] = [];
+      for (const referenceKey of references) {
+        const known = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(referenceKey), CTX);
+        if (known && known.subscriptions.length > 0) referenced.push(referenceKey);
+      }
       const result = await rt.harness.commit(async (tx): Promise<ReceiveResult> => {
         const doc = await tx.doc(TriggerDoc, key, null);
         if (doc.received) {
@@ -61,10 +76,30 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
         }
 
         return rt.telemetry.startSpan({ name: "pivot.route", attributes: { addressed: trigger.addressed } }, async (route) => {
-          const subscribed: string[][] = [];
+          // Read phase: every table read comes before the first write.
+          const threads = [];
+          for (const threadKey of trigger.threadKeys) threads.push(await tx.doc(ThreadDoc, threadDocKeyOf(threadKey), null));
+          const referenceThreads = [];
+          for (const referenceKey of referenced) referenceThreads.push(await tx.doc(ThreadDoc, threadDocKeyOf(referenceKey), null));
+
+          const primaryHasSubscriptions = (threads[0]?.subscriptions.length ?? 0) > 0;
+          const filtered = !trigger.addressed && !primaryHasSubscriptions;
+          let candidates: Candidate[] = [];
+          if (!filtered) {
+            const found: Found[] = [];
+            for (const thread of threads) {
+              for (const { ticketId, kind, at } of thread.subscriptions) {
+                found.push({ ticketId, via: kind === "start" ? "start-thread" : "attached-thread", at });
+              }
+            }
+            for (const thread of referenceThreads) {
+              for (const { ticketId, at } of thread.subscriptions) found.push({ ticketId, via: "reference", at });
+            }
+            candidates = await candidatesIn(tx, found);
+          }
+
           for (const [position, threadKey] of trigger.threadKeys.entries()) {
-            const thread = await tx.doc(ThreadDoc, threadDocKeyOf(threadKey), null);
-            subscribed[position] = thread.subscriptions.map((subscription) => subscription.ticketId);
+            const thread = threads[position]!;
             if (thread.threadKey === "") {
               thread.threadKey = threadKey;
               thread.plugin = trigger.source.plugin;
@@ -82,20 +117,20 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
           doc.receivedAt = trigger.receivedAt;
           doc.addressed = trigger.addressed;
           doc.raw = JSON.parse(JSON.stringify(trigger.raw)) as JsonObject;
+          doc.references = references;
 
-          const candidates = [...new Set(subscribed.flat())];
-          const primaryHasSubscriptions = (subscribed[0] ?? []).length > 0;
-          if (!trigger.addressed && !primaryHasSubscriptions) {
+          if (filtered) {
             doc.disposition = { kind: "filtered" };
             route.setAttributes({ disposition: "filtered" });
             return { result: "accepted", disposition: { kind: "filtered", reason: "unaddressed" } };
           }
 
-          doc.disposition = { kind: "main-session", candidates, started: [] };
+          const candidateIds = candidates.map((candidate) => candidate.ticketId);
+          doc.disposition = { kind: "main-session", candidates: candidateIds, started: [], delivered: [] };
           route.setAttributes({ disposition: "main-session", candidates: candidates.length });
           await rt.root.submit(tx, {
             type: "input",
-            content: relayText(trigger, candidates),
+            content: relayText(trigger, candidates, canAttach),
             requestId: `relay:${key}`,
             whenBusy: "followUp",
             entry: {
@@ -107,7 +142,7 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
               },
             },
           });
-          return { result: "accepted", disposition: { kind: "main-session", candidates, started: [] } };
+          return { result: "accepted", disposition: { kind: "main-session", candidates: candidateIds, started: [], delivered: [] } };
         });
       }, CTX);
       span.setAttributes({ result: result.result, disposition: result.disposition.kind });

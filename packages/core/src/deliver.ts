@@ -1,0 +1,205 @@
+import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
+import type { DeliverInput, DeliverResult } from "./api.ts";
+import { attachableOf } from "./candidates.ts";
+import { triggerFromState } from "./create-ticket.ts";
+import { CTX } from "./ctx.ts";
+import { ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
+import { CoreError } from "./errors.ts";
+import { executorContextFor } from "./executor-context.ts";
+import { threadDocKeyOf, triggerKeyOf } from "./ids.ts";
+import { deliveryText, resumeText } from "./messages.ts";
+import type { Runtime } from "./runtime-context.ts";
+import { checkpointOf, endedOf, findTicketIn, inputOf, isEnded, periodsIn, resultOf } from "./ticket-lookup.ts";
+import type { TicketInput } from "./ticket-types.ts";
+
+export const RESUME_WAIT_MS = 30_000;
+
+// A Report is relayed under `report:<ticketId>:<reportSeq>` and every period counts from its own document, so a resumed
+// period starts its count in a range of its own: its first Report must not dedupe onto an earlier period's relay.
+const REPORT_SEQ_STRIDE = 1_000_000;
+
+const nonEmpty = (value: unknown): value is string => typeof value === "string" && value !== "";
+
+type Step =
+  | { readonly kind: "wait"; readonly taskId: number }
+  | { readonly kind: "recorded" | "live" | "resumed"; readonly result: DeliverResult };
+
+function validate(input: DeliverInput): void {
+  const ok =
+    typeof input === "object" &&
+    input !== null &&
+    nonEmpty(input.ticketId) &&
+    nonEmpty(input.source?.plugin) &&
+    nonEmpty(input.source?.instance) &&
+    nonEmpty(input.triggerId) &&
+    (input.attachThread === undefined || typeof input.attachThread === "boolean");
+  if (!ok) throw new CoreError("invalid_input", "deliver: ticketId, source, triggerId and a boolean attachThread are required");
+}
+
+// Hands every ledger entry of the Ticket's open period to the Executor plugin, in order, once per open. The caller holds
+// `rt.lock(ticketId)`. A period whose Assignment has not reached `plugin.start` yet is left alone: the start phase (or
+// Recovery) drives the ledger right after `start` returned, so `start` always comes first.
+export async function driveDeliveries(rt: Runtime, ticketId: string): Promise<void> {
+  const open = await rt.harness.commit(async (tx) => {
+    const record = await findTicketIn(tx, ticketId);
+    if (!record || isEnded(record)) return undefined;
+    const checkpoint = checkpointOf(record);
+    return { taskId: record.id as number, input: inputOf(record), lane: checkpoint?.phase === "settle" ? checkpoint.lane : null };
+  }, CTX);
+  if (!open || !rt.started.has(open.taskId)) return;
+
+  const state = await rt.harness.snapshot(TicketStateDoc, open.taskId as TaskId, CTX);
+  for (const entry of state?.deliveries ?? []) {
+    const marker = `${open.taskId}:${entry.key}`;
+    if (rt.driven.has(marker)) continue;
+    try {
+      const lane = (open.lane ?? undefined) as ConversationId | undefined;
+      await rt.executor().deliver(ticketId, entry.text, executorContextFor(rt, open.input, lane), { key: entry.key });
+    } catch (error) {
+      rt.reportExtension(error);
+      if (error instanceof CoreError) throw error;
+      throw new CoreError("unavailable", `deliver: the Executor plugin failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    }
+    rt.driven.add(marker);
+  }
+}
+
+async function settled(rt: Runtime, taskId: number): Promise<void> {
+  const waiting = rt.harness.waitForTask(taskId as TaskId, CTX);
+  waiting.catch(() => undefined);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new CoreError("unavailable", "deliver: the previous period is still settling; repeat the call")),
+      rt.options.resumeWaitMs ?? RESUME_WAIT_MS,
+    );
+  });
+  try {
+    await Promise.race([waiting, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult> {
+  validate(input);
+  const { ticketId } = input;
+  const triggerKey = triggerKeyOf(input.source, input.triggerId);
+  return rt.telemetry.startSpan({ name: "pivot.deliver", attributes: { ticketId } }, async (span) => {
+    const stored = await rt.harness.snapshot(TriggerDoc, triggerKey, CTX);
+    if (!stored || !stored.received) throw new CoreError("unknown_trigger", "deliver: the Trigger was never received");
+    const primary = stored.threadKeys[0]!;
+
+    // Read before the commit (subscriptions only ever grow), used only when an attach is asked for.
+    let pointsAtTicket = false;
+    let attachable = false;
+    if (input.attachThread === true) {
+      for (const referenceKey of stored.references ?? []) {
+        const thread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(referenceKey), CTX);
+        if (thread?.subscriptions.some((subscription) => subscription.ticketId === ticketId)) {
+          pointsAtTicket = true;
+          break;
+        }
+      }
+      attachable = attachableOf(rt.messenger(stored.source.plugin), primary);
+    }
+
+    const result = await rt.lock(ticketId, async () => {
+      await rt.failpoint("deliver.before-commit");
+
+      let step: Step;
+      for (;;) {
+        step = await rt.harness.commit(async (tx): Promise<Step> => {
+          // Read phase: every table read comes before the first write.
+          const periods = await periodsIn(tx, ticketId);
+          const latest = periods.at(-1);
+          if (!latest) throw new CoreError("unknown_ticket", `deliver: no Ticket ${ticketId}`);
+          const ended = endedOf(latest);
+          const lane =
+            ended !== undefined && ended !== "stopped"
+              ? (inputOf(latest).lane ?? (await tx.scanConversations({ ownerTaskId: latest.id }, 1)).items[0]?.id ?? null)
+              : null;
+
+          const trigger = await tx.doc(TriggerDoc, triggerKey, null);
+          if (!trigger.received) throw new CoreError("unknown_trigger", "deliver: the Trigger was never received");
+          trigger.delivered ??= [];
+          const recorded = trigger.delivered.find((entry) => entry.ticketId === ticketId);
+          if (recorded) return { kind: "recorded", result: { result: recorded.result, ticketId, attached: recorded.attached } };
+          if (ended === "stopped") throw new CoreError("ticket_stopped", `deliver: Ticket ${ticketId} was stopped and never resumes`);
+
+          const state = ended === undefined ? await tx.doc(TicketStateDoc, latest.id as TaskId) : undefined;
+          if (state && state.result !== null) return { kind: "wait", taskId: latest.id };
+
+
+          const thread = input.attachThread === true ? await tx.doc(ThreadDoc, threadDocKeyOf(primary), null) : undefined;
+          let attach = false;
+          if (thread && !thread.subscriptions.some((subscription) => subscription.ticketId === ticketId)) {
+            if (!pointsAtTicket) throw new CoreError("invalid_input", "deliver: the message does not point at this ticket, so its thread cannot be attached");
+            if (!attachable) throw new CoreError("invalid_input", "deliver: this thread is a channel stream, not a conversation, and cannot be attached");
+            attach = true;
+          }
+
+          const now = rt.now();
+          const text = triggerFromState(trigger);
+          let kind: "live" | "resumed";
+          if (state) {
+            state.deliveries ??= [];
+            state.deliveries.push({ key: `trigger:${triggerKey}`, threadKey: primary, text: deliveryText(text), at: now });
+            kind = "live";
+          } else {
+            const previous = inputOf(latest);
+            const after = ended as "completed" | "dropped" | "faulted";
+            const earlier = resultOf(latest)?.assignments ?? 1;
+            const next: TicketInput = {
+              ...previous,
+              prev: latest.id as number,
+              lane: lane as number | null,
+              base: previous.base + earlier,
+              resume: {
+                source: { plugin: trigger.source.plugin, instance: trigger.source.instance },
+                triggerId: trigger.triggerId,
+                threadKey: primary,
+                text: resumeText(text, after),
+                after,
+              },
+            };
+            const taskId = await tx.createTask(rt.ticketTask, next, {
+              ownership: { kind: "conversation" },
+              conversationId: rt.root.id,
+              background: true,
+            });
+            (await tx.doc(TicketStateDoc, taskId)).reportSeq = periods.length * REPORT_SEQ_STRIDE;
+            kind = "resumed";
+          }
+
+          trigger.delivered.push({ ticketId, result: kind === "live" ? "delivered" : "resumed", attached: attach });
+          const disposition = trigger.disposition;
+          if (disposition !== null && disposition.kind === "main-session") {
+            disposition.delivered ??= [];
+            if (!disposition.delivered.includes(ticketId)) disposition.delivered.push(ticketId);
+          }
+          if (attach && thread) {
+            thread.subscriptions.push({ ticketId, kind: "attached", at: now });
+            const threads = (await tx.doc(TicketThreadsDoc, ticketId, null)).threads;
+            if (threads.length === 0) threads.push({ threadKey: inputOf(latest).startThread, kind: "start", at: now });
+            threads.push({ threadKey: primary, kind: "attached", at: now });
+          }
+          return { kind, result: { result: kind === "live" ? "delivered" : "resumed", ticketId, attached: attach } };
+        }, CTX);
+
+        if (step.kind !== "wait") break;
+        await settled(rt, step.taskId);
+        await rt.failpoint("deliver.after-wait");
+      }
+
+      if (step.kind !== "recorded") await rt.failpoint("deliver.after-commit");
+      if (step.result.result === "delivered") {
+        await driveDeliveries(rt, ticketId);
+        await rt.failpoint("deliver.after-handoff");
+      }
+      return step.result;
+    });
+    span.setAttributes({ result: result.result, attached: result.attached });
+    return result;
+  });
+}

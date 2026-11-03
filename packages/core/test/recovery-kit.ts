@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { threadKey, type ExecutorConversation, type ExecutorPlugin } from "@pivot/plugin-sdk";
+import { threadKey, type Assignment, type ExecutorConversation, type ExecutorPlugin } from "@pivot/plugin-sdk";
 import { createFakeMessenger, type FakeMessenger } from "@pivot/plugin-sdk/testing";
 import type { FailpointName, PivotTestHooks } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
@@ -90,13 +90,28 @@ export async function fell(first: Started, crash: Crash): Promise<void> {
   await first.stop();
 }
 
+export interface DeliveryCall {
+  readonly ticketId: string;
+  readonly input: string;
+  readonly key: string;
+}
+
 export function profileExecutor(options: { readonly submit: boolean }) {
   const conversations: ExecutorConversation[] = [];
+  const starts: Assignment[] = [];
+  const deliveries: DeliveryCall[] = [];
+  const order: string[] = [];
   const waiters: { readonly count: number; readonly resolve: () => void }[] = [];
+  const deliveryWaiters: { readonly count: number; readonly resolve: () => void }[] = [];
+  let failures: Error[] = [];
   const whenStarted = (count: number): Promise<void> =>
     conversations.length >= count
       ? Promise.resolve()
       : withTimeout(new Promise<void>((resolve) => waiters.push({ count, resolve })), "plugin.start call " + count, 15_000);
+  const whenDelivered = (count: number): Promise<void> =>
+    deliveries.length >= count
+      ? Promise.resolve()
+      : withTimeout(new Promise<void>((resolve) => deliveryWaiters.push({ count, resolve })), "plugin.deliver call " + count, 15_000);
   const plugin: ExecutorPlugin = {
     kind: "executor",
     name: "profile-executor",
@@ -105,13 +120,37 @@ export function profileExecutor(options: { readonly submit: boolean }) {
       const conversation = context.conversation;
       assert.ok(conversation, "an executor with an agentProfile gets a conversation");
       conversations.push(conversation);
+      starts.push(assignment);
+      order.push("start:" + assignment.number);
       for (const waiter of waiters) if (conversations.length >= waiter.count) waiter.resolve();
-      if (options.submit) await conversation.submit(assignment.brief, "assign:1");
+      if (options.submit) await conversation.submit(assignment.brief, "assign:" + assignment.number);
     },
-    async deliver() {},
+    async deliver(ticketId, input, context, delivery) {
+      const failure = failures.shift();
+      if (failure) throw failure;
+      deliveries.push({ ticketId, input, key: delivery.key });
+      order.push("deliver:" + delivery.key);
+      for (const waiter of deliveryWaiters) if (deliveries.length >= waiter.count) waiter.resolve();
+      if (options.submit) {
+        assert.ok(context.conversation, "an executor with an agentProfile gets a conversation");
+        await context.conversation.submit(input, "deliver:" + delivery.key, { whenBusy: "steer" });
+      }
+    },
     async stop() {},
   };
-  return { plugin, conversations, whenStarted };
+  return {
+    plugin,
+    conversations,
+    starts,
+    deliveries,
+    order,
+    whenStarted,
+    whenDelivered,
+    // The next calls to `deliver` throw these errors, in order.
+    failDeliver(...errors: Error[]) {
+      failures = [...errors];
+    },
+  };
 }
 
 export function mainThatRelays(): Scripted {
@@ -171,11 +210,20 @@ export async function crashAndReopen(point: FailpointName, hit = 1): Promise<Rec
   const { plugin, conversations } = profileExecutor({ submit: true });
   const messenger = createFakeMessenger();
   const base = new MemoryStorage();
-  const crash = crashAt(point, hit);
-
-  const first = await startPivot({ main, exec, executor: plugin, messenger, storage: crash.wrap(base), testHooks: crash.hooks });
-  void messenger.emit({ text: "please write hello.txt" }).catch(() => undefined);
-  await fell(first, crash);
+  if (point.startsWith("deliver.")) {
+    // The S1a story never delivers, so no crash can happen there: it runs to its end and is closed cleanly. The deliver
+    // points are crashed in follow-recovery.test.ts.
+    const telemetry = observedTelemetry();
+    const first = await startPivot({ main, exec, executor: plugin, messenger, storage: shield(base), telemetry });
+    void messenger.emit({ text: "please write hello.txt" }).catch(() => undefined);
+    await telemetry.waitFor(isSettled(first, messenger, base), "the story to settle without a crash");
+    await first.stop();
+  } else {
+    const crash = crashAt(point, hit);
+    const first = await startPivot({ main, exec, executor: plugin, messenger, storage: crash.wrap(base), testHooks: crash.hooks });
+    void messenger.emit({ text: "please write hello.txt" }).catch(() => undefined);
+    await fell(first, crash);
+  }
 
   const open = async (platform: FakeMessenger): Promise<Recovered> => {
     const telemetry = observedTelemetry();

@@ -16,6 +16,11 @@ export function triggerKeyOf(source: SourceInstance, triggerId: string): string 
   return sha256(JSON.stringify([source.plugin, source.instance, triggerId])).slice(0, 16);
 }
 
+/** The delivery ledger key of a Trigger handed to a Ticket's Executor (ADR 0004: one key per Trigger, so a repeat never runs twice). */
+export function deliverKeyOf(source: SourceInstance, triggerId: string): string {
+  return `trigger:${triggerKeyOf(source, triggerId)}`;
+}
+
 export function triggerRefOf(source: SourceInstance, triggerId: string): string {
   return `${source.plugin}:${source.instance}:${triggerId}`;
 }

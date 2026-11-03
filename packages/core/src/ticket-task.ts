@@ -2,7 +2,9 @@ import { configure, defineTask } from "@earendil-works/pi-durable";
 import type { AgentChange, ConversationId, RegistrySnapshot, TaskId } from "@earendil-works/pi-durable";
 import type { Assignment, ExecutorAgentProfile } from "@pivot/plugin-sdk";
 import { assignmentOf, startAssignment } from "./assignment.ts";
+import { driveDeliveries } from "./deliver.ts";
 import { TicketStateDoc } from "./docs.ts";
+import { CoreError } from "./errors.ts";
 import type { Runtime, TicketTask } from "./runtime-context.ts";
 import type { TicketCheckpoint, TicketInput, TicketResult } from "./ticket-types.ts";
 
@@ -50,7 +52,10 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
 
         await runtime.failpoint("ticket.before-start-commit");
         await rt.commit(async (tx) => {
-          if (profile) {
+          if (input.lane !== null) {
+            made.lane = input.lane as ConversationId;
+            await configure(tx, made.lane, { model: runtime.options.executorModel });
+          } else if (profile) {
             const conversation = await tx.createConversation({ ownership: { kind: "task", taskId: task.id } });
             made.lane = conversation.id;
             await configure(tx, conversation.id, agentChangeFor(runtime, rt.registry, profile));
@@ -68,6 +73,12 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
 
         await runtime.failpoint("ticket.after-start-commit");
         await startAssignment(runtime, input, made.lane, (error) => rt.report(error, { kind: "extension" }));
+        runtime.started.add(task.id);
+        try {
+          await runtime.lock(input.ticketId, () => driveDeliveries(runtime, input.ticketId));
+        } catch (error) {
+          if (!(error instanceof CoreError)) throw error;
+        }
       },
 
       settle: async (task, rt, context) => {
@@ -87,7 +98,7 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
             status: "terminal",
             outcome: {
               status: "completed",
-              result: { state: "ready", text: result.text, evidence: result.evidence, endedAt: runtime.now(), assignments: state.assignments },
+              result: { state: result.state ?? "ready", text: result.text, evidence: result.evidence, endedAt: runtime.now(), assignments: state.assignments },
             },
           };
         }, context);

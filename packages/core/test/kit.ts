@@ -182,6 +182,8 @@ export interface StartConfig {
   readonly testHooks?: Omit<PivotTestHooks, "onOpen">;
   readonly restartLimit?: number;
   readonly outboxSweepMs?: number;
+  readonly resumeWaitMs?: number;
+  readonly onReport?: (report: { readonly kind: string; readonly error: unknown }) => void;
   readonly now?: () => number;
 }
 
@@ -207,6 +209,8 @@ export async function startPivot(config: StartConfig) {
     ...(config.restartLimit === undefined ? {} : { restartLimit: config.restartLimit }),
     ...(config.now ? { now: config.now } : {}),
     outboxSweepMs: config.outboxSweepMs ?? 0,
+    ...(config.resumeWaitMs === undefined ? {} : { resumeWaitMs: config.resumeWaitMs }),
+    ...(config.onReport ? { onReport: config.onReport as never } : {}),
     testHooks: { ...config.testHooks, onOpen: (probe) => void probes.push(probe) },
   });
   const probes: PivotProbe[] = [];

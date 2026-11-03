@@ -6,7 +6,12 @@ import type { Runtime } from "./runtime-context.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
 export function assignmentOf(input: TicketInput): Assignment {
-  return { ticketId: input.ticketId, reason: "start", brief: input.brief };
+  return {
+    ticketId: input.ticketId,
+    number: input.base + 1,
+    reason: input.resume ? "resume" : "start",
+    brief: input.resume?.text ?? input.brief,
+  };
 }
 
 // Used by the start phase and by Recovery. The plugin must treat a repeated start of the same Assignment as one.

@@ -62,12 +62,19 @@ async function outcomeOf(
   }
 }
 
-export async function submitToExecutor(rt: Runtime, ticketId: string, lane: ConversationId, input: string, key: string): Promise<ExecutorRun> {
+export async function submitToExecutor(
+  rt: Runtime,
+  ticketId: string,
+  lane: ConversationId,
+  input: string,
+  key: string,
+  options?: { readonly whenBusy?: "steer" | "followUp" },
+): Promise<ExecutorRun> {
   const conversation = await rt.harness.conversation(lane, CTX);
   if (!conversation) throw new CoreError("unavailable", "the Executor conversation does not exist");
   const openAtSubmit = await recordSubmission(rt, ticketId, key);
   const submission = await conversation.submit(
-    { type: "input", content: input, requestId: `exec:${ticketId}:${key}`, whenBusy: "followUp" },
+    { type: "input", content: input, requestId: `exec:${ticketId}:${key}`, whenBusy: options?.whenBusy ?? "followUp" },
     CTX,
   );
   await rt.failpoint("exec.after-submit");
@@ -81,5 +88,5 @@ export function executorContextFor(rt: Runtime, ticket: TicketInput, lane: Conve
     },
   };
   if (lane === undefined) return { core };
-  return { core, conversation: { submit: (input, key) => submitToExecutor(rt, ticket.ticketId, lane, input, key) } };
+  return { core, conversation: { submit: (input, key, options) => submitToExecutor(rt, ticket.ticketId, lane, input, key, options) } };
 }

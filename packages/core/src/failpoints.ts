@@ -7,6 +7,10 @@ export const FAILPOINTS = [
   "receive.after-commit",
   "create.after-open-thread",
   "create.after-commit",
+  "deliver.before-commit",
+  "deliver.after-wait",
+  "deliver.after-commit",
+  "deliver.after-handoff",
   "ticket.before-start-commit",
   "ticket.after-start-commit",
   "exec.after-submit",
@@ -42,6 +46,18 @@ export interface PivotProbe {
   pendingReceipts(): Promise<readonly string[]>;
   // One periodic sweeper pass now (backoff applies), for tests that drive the clock.
   sweepOutbox(): Promise<void>;
+  // The Ticket's Executor conversation has no model configured (sealed).
+  sealed(ticketId: string): Promise<boolean>;
+  // Every period of the Ticket, oldest first.
+  periods(ticketId: string): Promise<readonly PeriodView[]>;
+  // The Main Session has no queued or running turn.
+  mainIdle(): Promise<void>;
+}
+
+export interface PeriodView {
+  readonly reason: "start" | "resume";
+  readonly hasPrev: boolean;
+  readonly status: "open" | "completed" | "dropped" | "stopped" | "faulted";
 }
 
 export function createFailpoint(hooks?: PivotTestHooks): (name: FailpointName) => Promise<void> {

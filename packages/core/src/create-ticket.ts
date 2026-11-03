@@ -3,7 +3,16 @@ import { threadKey as makeThreadKey } from "@pivot/plugin-sdk";
 import type { Tx } from "@earendil-works/pi-durable";
 import type { CreateTicketInput, CreateTicketResult } from "./api.ts";
 import { CTX } from "./ctx.ts";
-import { OutboxDoc, ReceiptDoc, SourceDoc, ThreadDoc, TicketStateDoc, TriggerDoc, type TriggerState } from "./docs.ts";
+import {
+  OutboxDoc,
+  ReceiptDoc,
+  SourceDoc,
+  ThreadDoc,
+  TicketStateDoc,
+  TicketThreadsDoc,
+  TriggerDoc,
+  type TriggerState,
+} from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { ackMessageId, sourceKeyOf, threadDocKeyOf, ticketIdOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { ackText, titleOf } from "./messages.ts";
@@ -67,6 +76,7 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
     thread.plugin = trigger.source.plugin;
   }
   thread.subscriptions.push({ ticketId: ticket.ticketId, kind: "start", at: rt.now() });
+  (await tx.doc(TicketThreadsDoc, ticket.ticketId, null)).threads.push({ threadKey: ticket.startThread, kind: "start", at: rt.now() });
 
   const cursors = await tx.doc(SourceDoc, sourceKeyOf(ticket.source), null);
   if (cursors.plugin === "") {
@@ -151,6 +161,9 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
             startThread,
             brief: input.brief,
             prev: null,
+            lane: null,
+            base: 0,
+            resume: null,
           },
           title,
         ),

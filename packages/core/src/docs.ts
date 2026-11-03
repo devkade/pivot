@@ -7,7 +7,7 @@ const checkpointWhen = (_value: unknown, _ops: unknown, info: { readonly deltasS
 
 export type DispositionState =
   | { kind: "filtered" }
-  | { kind: "main-session"; candidates: string[]; started: string[] }
+  | { kind: "main-session"; candidates: string[]; started: string[]; delivered: string[] }
   | { kind: "ticket"; ticketId: string };
 
 export type TriggerState = {
@@ -21,6 +21,10 @@ export type TriggerState = {
   addressed: boolean;
   raw: JsonObject;
   disposition: DispositionState | null;
+  // Threads the text pointed at when it was received (the messenger's extractReferences), own Threads removed.
+  references: string[];
+  // Tickets this Trigger was delivered to. Records written before S4 lack the field, so readers default it to [].
+  delivered: { ticketId: string; result: "delivered" | "resumed"; attached: boolean }[];
 };
 
 export const TriggerDoc = defineDocFamily<TriggerState, null>({
@@ -39,6 +43,8 @@ export const TriggerDoc = defineDocFamily<TriggerState, null>({
     addressed: false,
     raw: {},
     disposition: null,
+    references: [],
+    delivered: [],
   }),
   checkpointWhen,
 });
@@ -109,14 +115,30 @@ export const SourceDoc = defineDocFamily<SourceState, null>({
   checkpointWhen,
 });
 
+export type TicketThreadsState = {
+  threads: { threadKey: string; kind: "start" | "attached"; at: number }[];
+};
+
+// Every Thread a Ticket is subscribed to, the Start Thread first. The Ticket-side twin of ThreadDoc.subscriptions.
+export const TicketThreadsDoc = defineDocFamily<TicketThreadsState, null>({
+  kind: "pivot.ticket-threads",
+  version: 1,
+  scope: "session",
+  family: true,
+  initial: () => ({ threads: [] }),
+  checkpointWhen,
+});
+
 export type StoredReport = { state: string; text: string; evidence: string | null; receivedAt: number };
 
 export type TicketStateValue = {
   latestReport: StoredReport | null;
   reportSeq: number;
-  result: { text: string; evidence: string | null; at: number } | null;
+  result: { state: "ready" | "dropped"; text: string; evidence: string | null; at: number } | null;
   assignments: number;
   attention: null;
+  // Follow-ups handed to this period's Executor, append-only (the delivery ledger). Absent before S4.
+  deliveries: { key: string; threadKey: string; text: string; at: number }[];
   // reportSeq at the first submission of each submissionKey: "did this run report?" is reportSeq > submissions[key].
   submissions: Record<string, number>;
 };
@@ -125,6 +147,6 @@ export const TicketStateDoc = defineDoc<TicketStateValue>({
   kind: "pivot.ticket-state",
   version: 1,
   scope: "task",
-  initial: () => ({ latestReport: null, reportSeq: 0, result: null, assignments: 0, attention: null, submissions: {} }),
+  initial: () => ({ latestReport: null, reportSeq: 0, result: null, assignments: 0, attention: null, deliveries: [], submissions: {} }),
   checkpointWhen: () => false,
 });

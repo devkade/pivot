@@ -1,0 +1,57 @@
+export type CardStage = "open" | "completed" | "dropped" | "stopped" | "faulted";
+export type CardDelivery = "continue" | "resume" | "refused";
+
+export interface CandidateCard {
+  readonly ticketId: string;
+  readonly stage: CardStage;
+  readonly title: string;
+  readonly via: readonly string[];
+  readonly latest?: string;
+  readonly delivery: CardDelivery;
+  readonly attach?: "possible" | "not-possible";
+}
+
+export interface ParsedCandidates {
+  readonly cards: readonly CandidateCard[];
+  // The `+N more candidate tickets` line: how many cards were left out and their ids.
+  readonly more: number;
+  readonly moreIds: readonly string[];
+}
+
+const HEADER = "candidate tickets (";
+const CARD = /^- ticket (\S+) \((open|completed|dropped|stopped|faulted)\) "(.*)"$/;
+const ATTRIBUTE = /^ {2}(via|latest|delivery|attach): (.*)$/;
+const MORE = /^\+(\d+) more candidate tickets: (.*)$/;
+
+// Reads the machine-consumed candidate block of a relay text (S4 contract, section 2.2). No block: no cards.
+export function parseCandidates(relayText: string): ParsedCandidates {
+  const lines = relayText.split("\n");
+  const start = lines.findIndex((line) => line.startsWith(HEADER));
+  if (start < 0) return { cards: [], more: 0, moreIds: [] };
+
+  const cards: Record<string, unknown>[] = [];
+  let more = 0;
+  let moreIds: string[] = [];
+  for (const line of lines.slice(start + 1)) {
+    if (line === "") break;
+    const card = CARD.exec(line);
+    if (card) {
+      cards.push({ ticketId: card[1], stage: card[2], title: card[3] });
+      continue;
+    }
+    const attribute = ATTRIBUTE.exec(line);
+    if (attribute) {
+      const [, name, value] = attribute;
+      cards.at(-1)![name!] = name === "via" ? value!.split(", ") : value;
+      continue;
+    }
+    const rest = MORE.exec(line);
+    if (rest) {
+      more = Number(rest[1]);
+      moreIds = rest[2]!.split(", ");
+      continue;
+    }
+    throw new Error(`unrecognised line in the candidate block: ${line}`);
+  }
+  return { cards: cards as unknown as CandidateCard[], more, moreIds };
+}
