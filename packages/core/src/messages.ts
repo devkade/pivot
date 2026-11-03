@@ -12,6 +12,13 @@ export function ackText(ticketId: string, title: string): string {
   return `On it: ${title} (ticket ${ticketId})`;
 }
 
+export function faultText(ticketId: string, thread: string): string {
+  return [
+    `[fault ticket ${ticketId}] reply in thread ${thread}`,
+    "The Executor Session of this ticket was cut off by too many restarts and will not run again. Tell the person the work did not finish.",
+  ].join("\n");
+}
+
 export function titleOf(brief: string): string {
   const line = (brief.split("\n")[0] ?? "").trim();
   return line.length > 80 ? `${line.slice(0, 79)}...` : line;

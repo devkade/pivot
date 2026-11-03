@@ -8,6 +8,10 @@ export function ticketIdOf(source: SourceInstance, triggerId: string, index: num
   return sha256(JSON.stringify([source.plugin, source.instance, triggerId, index])).slice(0, 16);
 }
 
+export function sourceKeyOf(source: SourceInstance): string {
+  return sha256(JSON.stringify([source.plugin, source.instance])).slice(0, 16);
+}
+
 export function triggerKeyOf(source: SourceInstance, triggerId: string): string {
   return sha256(JSON.stringify([source.plugin, source.instance, triggerId])).slice(0, 16);
 }

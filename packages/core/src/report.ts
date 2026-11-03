@@ -24,6 +24,7 @@ export async function report(rt: Runtime, input: Report): Promise<ReportResult> 
   const evidence = input.evidence ?? null;
   const ready = input.state === "ready";
 
+  await rt.failpoint("report.before-commit");
   const committed = await rt.harness.commit(async (tx): Promise<Committed> => {
     const record = await findTicketIn(tx, input.ticketId);
     if (!record) throw new CoreError("unknown_ticket", `report: no Ticket ${input.ticketId}`);
@@ -62,9 +63,7 @@ export async function report(rt: Runtime, input: Report): Promise<ReportResult> 
     return { kind: "accepted", stage: ready ? "completed" : "open", latch: ready ? latch : undefined };
   }, CTX);
 
-  if (committed.kind === "accepted") {
-    rt.reportCounts.set(input.ticketId, (rt.reportCounts.get(input.ticketId) ?? 0) + 1);
-  }
+  if (committed.kind === "accepted" && committed.latch !== undefined) await rt.failpoint("report.after-commit");
   if (committed.latch !== undefined) await rt.harness.abortTask(committed.latch as TaskId, CTX);
   return { result: committed.kind, stage: committed.stage };
 }

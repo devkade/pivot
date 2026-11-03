@@ -3,9 +3,9 @@ import { threadKey as makeThreadKey } from "@pivot/plugin-sdk";
 import type { Tx } from "@earendil-works/pi-durable";
 import type { CreateTicketInput, CreateTicketResult } from "./api.ts";
 import { CTX } from "./ctx.ts";
-import { ReceiptDoc, ThreadDoc, TicketStateDoc, TriggerDoc, type TriggerState } from "./docs.ts";
+import { OutboxDoc, ReceiptDoc, SourceDoc, ThreadDoc, TicketStateDoc, TriggerDoc, type TriggerState } from "./docs.ts";
 import { CoreError } from "./errors.ts";
-import { ackMessageId, threadDocKeyOf, ticketIdOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
+import { ackMessageId, sourceKeyOf, threadDocKeyOf, ticketIdOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { ackText, titleOf } from "./messages.ts";
 import { deliverReceipt } from "./outbox.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -68,6 +68,14 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
   }
   thread.subscriptions.push({ ticketId: ticket.ticketId, kind: "start", at: rt.now() });
 
+  const cursors = await tx.doc(SourceDoc, sourceKeyOf(ticket.source), null);
+  if (cursors.plugin === "") {
+    cursors.plugin = ticket.source.plugin;
+    cursors.instance = ticket.source.instance;
+  }
+  cursors.threads ??= {};
+  if (cursors.threads[ticket.startThread] === undefined) cursors.threads[ticket.startThread] = { after: "", at: rt.now() };
+
   const disposition = trigger.disposition;
   if (disposition !== null && disposition.kind === "main-session") disposition.started.push(ticket.ticketId);
 
@@ -77,6 +85,8 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
   receipt.status = "pending";
   receipt.attempts = 0;
   receipt.updatedAt = rt.now();
+  receipt.createdAt = rt.now();
+  (await tx.doc(OutboxDoc)).pending.push(ackMessageId(ticket.ticketId));
   return { created: true, startThread: ticket.startThread };
 }
 
@@ -104,7 +114,10 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
       const record = await findTicketIn(tx, ticketId);
       return record ? inputOf(record).startThread : undefined;
     }, CTX);
-    if (existing !== undefined) return { ticketId, created: false, startThread: makeThreadKey(existing) };
+    if (existing !== undefined) {
+      await deliverReceipt(rt, ackMessageId(ticketId));
+      return { ticketId, created: false, startThread: makeThreadKey(existing) };
+    }
 
     const stored = await rt.harness.snapshot(TriggerDoc, triggerKeyOf(input.source, input.triggerId), CTX);
     if (!stored || !stored.received) {
@@ -122,6 +135,8 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
         throw new CoreError("unavailable", `createTicket: the messenger could not open a thread: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
       }
     }
+
+    await rt.failpoint("create.after-open-thread");
 
     const created = await rt.harness.commit(
       (tx) =>
@@ -141,7 +156,8 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
         ),
       CTX,
     );
-    if (created.created) await deliverReceipt(rt, ackMessageId(ticketId));
+    if (created.created) await rt.failpoint("create.after-commit");
+    await deliverReceipt(rt, ackMessageId(ticketId));
     return { ticketId, created: created.created, startThread: makeThreadKey(created.startThread) };
   });
 }

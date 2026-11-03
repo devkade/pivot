@@ -9,20 +9,25 @@ import {
   StorageRequestError,
 } from "@earendil-works/pi-durable";
 import { NOOP_TELEMETRY_CONTEXT } from "@earendil-works/pi-telemetry";
-import type { MessengerPlugin, PluginHandle, Trigger } from "@pivot/plugin-sdk";
+import type { MessengerPlugin, PluginHandle, SourceContext, Trigger } from "@pivot/plugin-sdk";
+import { threadKey as makeThreadKey } from "@pivot/plugin-sdk";
 import { DurableExtensions, PivotPlugins } from "@pivot/plugin-sdk/chord";
 import type { PivotPluginTable } from "@pivot/plugin-sdk/chord";
 import type { ReadQuery, S1aCore } from "./api.ts";
 import { createTicket } from "./create-ticket.ts";
 import { CTX } from "./ctx.ts";
 import { CoreError } from "./errors.ts";
+import { createFailpoint } from "./failpoints.ts";
 import { MAIN_INSTRUCTIONS } from "./messages.ts";
 import type { PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
+import { createProbe } from "./probe.ts";
 import { read } from "./read.ts";
 import { receive } from "./receive.ts";
+import { noticeFaulted, recoverAssignments, startOutboxSweeper } from "./recovery.ts";
 import { reply } from "./reply.ts";
 import { report } from "./report.ts";
 import type { Runtime } from "./runtime-context.ts";
+import { listCursors, seedCursor } from "./source-cursors.ts";
 import { createTicketSpans } from "./telemetry.ts";
 import { createTicketTasks } from "./ticket-task.ts";
 import type { TicketInput } from "./ticket-types.ts";
@@ -94,7 +99,14 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     const telemetry = options.telemetry ?? NOOP_TELEMETRY_CONTEXT;
     const harness = await Harness.open(
       input.storage,
-      { models: options.models, registry: input.registry, telemetry, now, ...(options.env ? { env: options.env } : {}) },
+      {
+        models: options.models,
+        registry: input.registry,
+        telemetry,
+        now,
+        ...(options.env ? { env: options.env } : {}),
+        ...(options.restartLimit === undefined ? {} : { settings: { restartLimit: options.restartLimit } }),
+      },
       CTX,
     );
     const root = await harness.root(CTX, {
@@ -118,7 +130,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       telemetry,
       spans: createTicketSpans(telemetry),
       ticketTask: tasks.Ticket,
-      reportCounts: new Map(),
+      failpoint: createFailpoint(options.testHooks),
       get api() {
         return api;
       },
@@ -199,32 +211,57 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       return pluginsStopped;
     };
 
+    let sweeper: { stop(): Promise<void> } | undefined;
+    const stopSweeper = async (): Promise<void> => {
+      await sweeper?.stop();
+    };
+
     const closed = harness.closed.then(async (end) => {
       flags.ended = true;
+      await stopSweeper();
       await stopPlugins();
       await runtime.spans.closeAll();
       if (shared.current === runtime) shared.current = undefined;
       return end.kind === "closed" ? ({ kind: "closed" } as const) : ({ kind: "failed", error: end.error } as const);
     });
 
-    harness.resume();
-    const pluginContext = {
+    const contextFor = (name: string): SourceContext => ({
       core: {
         report: async (request: Parameters<S1aCore["report"]>[0]): Promise<void> => {
           await api.report(request);
         },
       },
-    };
+      cursors: {
+        list: (source) =>
+          guarded(async () => {
+            if (source.plugin !== name) throw new CoreError("invalid_input", `cursors: the source ${source.plugin} is not the plugin ${name}`);
+            return (await listCursors(runtime, source)).map((cursor) => ({ threadKey: makeThreadKey(cursor.threadKey), after: cursor.after }));
+          }),
+        seed: (source, threadKey, after) =>
+          guarded(async () => {
+            if (source.plugin !== name) throw new CoreError("invalid_input", `cursors: the source ${source.plugin} is not the plugin ${name}`);
+            await seedCursor(runtime, source, threadKey, after);
+          }),
+      },
+    });
+
+    options.testHooks?.onOpen?.(createProbe(runtime));
+    harness.resume();
     try {
+      await recoverAssignments(runtime);
+      await runtime.failpoint("recovery.after-assignments");
       for (const name of options.messengers) {
         const messenger = runtime.messenger(name);
         if (!messenger) continue;
         const handle = await messenger.start(async (trigger: Trigger) => {
           await api.receive(trigger);
-        }, pluginContext);
+        }, contextFor(name));
         if (handle) handles.push(handle);
       }
+      sweeper = startOutboxSweeper(runtime);
+      await noticeFaulted(runtime);
     } catch (error) {
+      await stopSweeper();
       await stopPlugins();
       await harness.close(CTX);
       await closed;
@@ -238,6 +275,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       close() {
         flags.closing = true;
         closing ??= (async () => {
+          await stopSweeper();
           await stopPlugins();
           try {
             await harness.close(CTX);

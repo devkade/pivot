@@ -1,0 +1,214 @@
+import assert from "node:assert/strict";
+import type { Storage } from "@earendil-works/pi-durable";
+import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { threadKey, type ExecutorConversation, type ExecutorPlugin } from "@pivot/plugin-sdk";
+import { createFakeMessenger, type FakeMessenger } from "@pivot/plugin-sdk/testing";
+import type { FailpointName, PivotTestHooks } from "../src/index.ts";
+import { ticketIdOf } from "../src/ids.ts";
+import {
+  call,
+  ctx,
+  deferred,
+  observedTelemetry,
+  parseReport,
+  parseTrigger,
+  say,
+  scripted,
+  SOURCE,
+  startPivot,
+  type ObservedTelemetry,
+  type Scripted,
+  type Started,
+  withTimeout,
+} from "./kit.ts";
+
+export const RESULT_TEXT = "hello.txt written";
+export const TEST_OPTIONS = { timeout: 60_000 };
+
+export interface Crash {
+  readonly hooks: Omit<PivotTestHooks, "onOpen">;
+  readonly hit: Promise<void>;
+  wrap(base: Storage): Storage;
+}
+
+// A closed session closes its Storage; MemoryStorage cannot be reopened, so every core runs over a proxy that ignores close.
+function guard(base: Storage, failing: () => boolean): Storage {
+  return new Proxy(base, {
+    get(target, property) {
+      if (property === "close") return async () => {};
+      if (property === "commit") {
+        return (batches: never, receive: never, context: never) => {
+          if (failing()) throw new Error("storage lost (injected crash)");
+          return target.commit(batches, receive, context);
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  }) as Storage;
+}
+
+export const shield = (base: Storage): Storage => guard(base, () => false);
+
+// At the named point the hook arms the storage so every later commit rejects, then throws, so the path ends there and
+// nothing after it runs, as after a kill. (A hook that froze the path would keep a Durable invocation from ever joining,
+// and the failed session could not end.)
+export function crashAt(name: FailpointName, hit = 1): Crash {
+  const reached = deferred();
+  let armed = false;
+  return {
+    hit: reached.promise,
+    hooks: {
+      async failpoint(point, count) {
+        if (point !== name || count !== hit) return;
+        armed = true;
+        reached.resolve();
+        throw new Error("crash at " + name + " (injected)");
+      },
+    },
+    wrap: (base) => guard(base, () => armed),
+  };
+}
+
+// Waits for the crash point, makes the session fail (a write is a commit, and every commit rejects now), then stops it.
+export async function fell(first: Started, crash: Crash): Promise<void> {
+  await withTimeout(crash.hit, "the crash point", 15_000);
+  await first.core
+    .receive({
+      source: SOURCE,
+      triggerId: "poke",
+      threadKeys: [threadKey("fake:poke")],
+      author: { id: "poke" },
+      text: "",
+      addressed: false,
+      receivedAt: 0,
+      raw: {},
+    })
+    .catch(() => undefined);
+  const end = await withTimeout(first.running.closed, "the crashed session to end", 15_000);
+  assert.equal(end.kind, "failed", "the injected crash ended the session");
+  await first.stop();
+}
+
+export function profileExecutor(options: { readonly submit: boolean }) {
+  const conversations: ExecutorConversation[] = [];
+  const waiters: { readonly count: number; readonly resolve: () => void }[] = [];
+  const whenStarted = (count: number): Promise<void> =>
+    conversations.length >= count
+      ? Promise.resolve()
+      : withTimeout(new Promise<void>((resolve) => waiters.push({ count, resolve })), "plugin.start call " + count, 15_000);
+  const plugin: ExecutorPlugin = {
+    kind: "executor",
+    name: "profile-executor",
+    agentProfile: () => ({ extensions: [], instructions: "Do the work, check it, report ready.", workDir: "/tmp/pivot-core-test" }),
+    async start(assignment, context) {
+      const conversation = context.conversation;
+      assert.ok(conversation, "an executor with an agentProfile gets a conversation");
+      conversations.push(conversation);
+      for (const waiter of waiters) if (conversations.length >= waiter.count) waiter.resolve();
+      if (options.submit) await conversation.submit(assignment.brief, "assign:1");
+    },
+    async deliver() {},
+    async stop() {},
+  };
+  return { plugin, conversations, whenStarted };
+}
+
+export function mainThatRelays(): Scripted {
+  return scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: "write hello.txt containing hi" });
+    const report = parseReport(last.text);
+    if (report) return call("reply", { threadKey: report.thread, text: report.body });
+    return say("ok");
+  });
+}
+
+export function execThatReports(): Scripted {
+  return scripted((last) =>
+    last.role === "toolResult"
+      ? say("finished")
+      : call("report", { state: "ready", text: RESULT_TEXT, evidence: "cat hello.txt printed hi" }),
+  );
+}
+
+export const TICKET_ID = ticketIdOf(SOURCE, "msg-1", 0);
+
+export interface Recovered {
+  readonly pivot: Started;
+  readonly messenger: FakeMessenger;
+  readonly telemetry: ObservedTelemetry;
+  readonly storage: Storage;
+  readonly conversations: ExecutorConversation[];
+  readonly main: Scripted;
+  readonly exec: Scripted;
+  reopen(): Promise<Recovered>;
+}
+
+// The stage reads "completed" as soon as the ready result is recorded; the seal follows with the terminal commit.
+export async function ticketTerminal(storage: Storage): Promise<boolean> {
+  const page = await storage.scanTasks({ kind: "pivot.ticket" }, 20, undefined, ctx);
+  return page.items.length > 0 && page.items.every((task) => task.state.status === "terminal");
+}
+
+export function isSettled(pivot: Started, messenger: FakeMessenger, storage: Storage, ticketId: string = TICKET_ID) {
+  return async (): Promise<boolean> => {
+    if (!(await ticketTerminal(storage))) return false;
+    const view = await pivot.core.read({ kind: "ticket", ticketId });
+    if (view?.stage !== "completed") return false;
+    const opened = messenger.openedThreads[0];
+    if (!opened) return false;
+    const posts = messenger.posts(opened.threadKey);
+    if (!posts.some((post) => post.text === RESULT_TEXT) || !posts.some((post) => post.text.startsWith("On it:"))) return false;
+    return (await pivot.probe.pendingReceipts()).length === 0;
+  };
+}
+
+// The story of the S1a flow, crashed at point, then reopened over the same storage with the same fakes.
+export async function crashAndReopen(point: FailpointName, hit = 1): Promise<Recovered> {
+  const main = mainThatRelays();
+  const exec = execThatReports();
+  const { plugin, conversations } = profileExecutor({ submit: true });
+  const messenger = createFakeMessenger();
+  const base = new MemoryStorage();
+  const crash = crashAt(point, hit);
+
+  const first = await startPivot({ main, exec, executor: plugin, messenger, storage: crash.wrap(base), testHooks: crash.hooks });
+  void messenger.emit({ text: "please write hello.txt" }).catch(() => undefined);
+  await fell(first, crash);
+
+  const open = async (platform: FakeMessenger): Promise<Recovered> => {
+    const telemetry = observedTelemetry();
+    const pivot = await startPivot({ main, exec, executor: plugin, messenger: platform, storage: shield(base), telemetry });
+    return { pivot, messenger: platform, telemetry, storage: base, conversations, main, exec, reopen: () => open(platform.restart()) };
+  };
+  return open(messenger.restart());
+}
+
+// Invariants I1 to I5 and I7 after Recovery settled: one Ticket, one thread, one ack, one result, final Receipts, sealed.
+export async function assertRecovered(recovered: Recovered): Promise<void> {
+  const { pivot, messenger } = recovered;
+  await recovered.telemetry.waitFor(isSettled(pivot, messenger, recovered.storage), "the Ticket to complete with its ack and result sent");
+
+  assert.equal(messenger.openedThreads.length, 1, "one thread per start message (I1)");
+  const thread = messenger.openedThreads[0]!.threadKey;
+  const posts = messenger.posts(thread);
+  assert.equal(posts.filter((post) => post.text.startsWith("On it:")).length, 1, "one acknowledgement (I2)");
+  assert.equal(posts.filter((post) => post.text === RESULT_TEXT).length, 1, "one result (I3)");
+  assert.equal(posts.length, 2, "no other bot message");
+
+  const view = await pivot.core.read({ kind: "ticket", ticketId: TICKET_ID });
+  assert.equal(view?.stage, "completed");
+  assert.equal(view?.assignments, 1);
+  assert.equal(view?.outcome?.text, RESULT_TEXT);
+  assert.deepEqual(await pivot.core.read({ kind: "open-tickets" }), []);
+  for (const post of posts) {
+    assert.equal((await pivot.core.read({ kind: "receipt", messageId: post.messageId! }))?.status, "sent", "Receipts end sent (I7)");
+  }
+  assert.deepEqual(await pivot.probe.pendingReceipts(), []);
+
+  const calls = pivot.execFaux.state.callCount;
+  const late = await pivot.probe.submitLate(TICKET_ID, "one more thing");
+  assert.deepEqual(late, { status: "unanswered", reported: false }, "a sealed Executor conversation stays sealed (I4)");
+  assert.equal(pivot.execFaux.state.callCount, calls, "the sealed conversation made no model call");
+}

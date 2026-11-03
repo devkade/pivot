@@ -18,7 +18,7 @@ import type { ExecutorPlugin, MessengerPlugin } from "@pivot/plugin-sdk";
 import { DurableExtensions, definePivotPluginFacet, PivotPlugins } from "@pivot/plugin-sdk/chord";
 import { createFakeMessenger, type FakeMessenger } from "@pivot/plugin-sdk/testing";
 import { createPivotCore } from "../src/index.ts";
-import type { RunningPivot } from "../src/index.ts";
+import type { FailpointName, PivotProbe, PivotTestHooks, RunningPivot } from "../src/index.ts";
 
 export const ctx = BACKGROUND_CONTEXT;
 export const SOURCE = { plugin: "fake-messenger", instance: "test" } as const;
@@ -91,12 +91,15 @@ export interface ObservedTelemetry extends TelemetryContext {
   readonly inner: InMemoryTelemetryContext;
   waitEnded(name: string, count?: number): Promise<void>;
   endedCount(name: string): number;
+  // Re-checks the predicate after every ended span (the core ends one at each step that matters) until it holds.
+  waitFor(predicate: () => Promise<boolean>, what: string): Promise<void>;
 }
 
 export function observedTelemetry(): ObservedTelemetry {
   const inner = new InMemoryTelemetryContext();
   const ended = new Map<string, number>();
   const waiters: { name: string; count: number; resolve: () => void }[] = [];
+  const listeners = new Set<() => void>();
   return {
     inner,
     get metrics() {
@@ -113,8 +116,51 @@ export function observedTelemetry(): ObservedTelemetry {
           const count = (ended.get(options.name) ?? 0) + 1;
           ended.set(options.name, count);
           for (const waiter of waiters) if (waiter.name === options.name && count >= waiter.count) waiter.resolve();
+          for (const listener of [...listeners]) listener();
         }
       });
+    },
+    waitFor(predicate, what) {
+      let release = (): void => {};
+      const holds = new Promise<void>((resolve, reject) => {
+        let checking = false;
+        let again = false;
+        let done = false;
+        const check = (): void => {
+          if (done) return;
+          if (checking) {
+            again = true;
+            return;
+          }
+          checking = true;
+          void (async () => {
+            try {
+              do {
+                again = false;
+                if (await predicate()) {
+                  done = true;
+                  listeners.delete(check);
+                  resolve();
+                  return;
+                }
+              } while (again);
+            } catch (error) {
+              done = true;
+              listeners.delete(check);
+              reject(error);
+            } finally {
+              checking = false;
+            }
+          })();
+        };
+        release = () => {
+          done = true;
+          listeners.delete(check);
+        };
+        listeners.add(check);
+        check();
+      });
+      return withTimeout(holds, what, 15_000).finally(release);
     },
     waitEnded(name, count = 1) {
       if ((ended.get(name) ?? 0) >= count) return Promise.resolve();
@@ -133,6 +179,10 @@ export interface StartConfig {
   readonly messenger?: FakeMessenger;
   readonly storage?: Storage;
   readonly telemetry?: TelemetryContext;
+  readonly testHooks?: Omit<PivotTestHooks, "onOpen">;
+  readonly restartLimit?: number;
+  readonly outboxSweepMs?: number;
+  readonly now?: () => number;
 }
 
 const repeat = <T>(item: T, count = 200): T[] => Array.from({ length: count }, () => item);
@@ -154,7 +204,12 @@ export async function startPivot(config: StartConfig) {
     executor: { plugin: config.executor.name },
     messengers: [messenger.name],
     ...(config.telemetry ? { telemetry: config.telemetry } : {}),
+    ...(config.restartLimit === undefined ? {} : { restartLimit: config.restartLimit }),
+    ...(config.now ? { now: config.now } : {}),
+    outboxSweepMs: config.outboxSweepMs ?? 0,
+    testHooks: { ...config.testHooks, onOpen: (probe) => void probes.push(probe) },
   });
+  const probes: PivotProbe[] = [];
   const hostErrors: unknown[] = [];
   const host = createHost({ onError: (error) => void hostErrors.push(error) });
   const report = await host.load(
@@ -174,6 +229,9 @@ export async function startPivot(config: StartConfig) {
 
   return {
     messenger,
+    get probe(): PivotProbe {
+      return probes[0]!;
+    },
     running,
     core: running.core,
     mainFaux,

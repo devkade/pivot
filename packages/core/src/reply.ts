@@ -1,9 +1,9 @@
 import type { ReplyInput, ReplyResult } from "./api.ts";
 import { CTX } from "./ctx.ts";
-import { ReceiptDoc, ThreadDoc } from "./docs.ts";
+import { OutboxDoc, ReceiptDoc, ThreadDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { replyMessageId, threadDocKeyOf } from "./ids.ts";
-import { deliverReceipt, toReceipt } from "./outbox.ts";
+import { deliverReceipt } from "./outbox.ts";
 import type { Runtime } from "./runtime-context.ts";
 
 export async function reply(rt: Runtime, input: ReplyInput): Promise<ReplyResult> {
@@ -21,16 +21,18 @@ export async function reply(rt: Runtime, input: ReplyInput): Promise<ReplyResult
   if (!thread) throw new CoreError("unknown_thread", `reply: the thread ${input.threadKey} is unknown`);
 
   const messageId = replyMessageId(input.idempotencyKey);
-  const existing = await rt.harness.commit(async (tx) => {
+  await rt.harness.commit(async (tx) => {
     const doc = await tx.doc(ReceiptDoc, messageId, null);
-    if (doc.threadKey !== "") return toReceipt(messageId, doc);
+    if (doc.threadKey !== "") return;
+    const now = rt.now();
     doc.threadKey = input.threadKey;
     doc.text = input.text;
     doc.status = "pending";
     doc.attempts = 0;
-    doc.updatedAt = rt.now();
-    return undefined;
+    doc.updatedAt = now;
+    doc.createdAt = now;
+    (await tx.doc(OutboxDoc)).pending.push(messageId);
   }, CTX);
-  if (existing) return { receipt: existing };
+  await rt.failpoint("reply.after-receipt-commit");
   return { receipt: await deliverReceipt(rt, messageId) };
 }

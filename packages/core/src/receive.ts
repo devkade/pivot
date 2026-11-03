@@ -6,6 +6,7 @@ import { type DispositionState, ThreadDoc, TriggerDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import type { Runtime } from "./runtime-context.ts";
+import { upsertCursor } from "./source-cursors.ts";
 
 const nonEmpty = (value: unknown): value is string => typeof value === "string" && value !== "";
 
@@ -51,6 +52,7 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
     { name: "pivot.receive", attributes: { plugin: trigger.source.plugin, instance: trigger.source.instance } },
     async (span) => {
       const key = triggerKeyOf(trigger.source, trigger.triggerId);
+      await rt.failpoint("receive.before-commit");
       const result = await rt.harness.commit(async (tx): Promise<ReceiveResult> => {
         const doc = await tx.doc(TriggerDoc, key, null);
         if (doc.received) {
@@ -68,6 +70,7 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
               thread.plugin = trigger.source.plugin;
             }
             thread.lastTriggerId = trigger.triggerId;
+            await upsertCursor(tx, trigger.source, threadKey, trigger.triggerId, rt.now());
           }
 
           doc.received = true;
@@ -108,6 +111,7 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
         });
       }, CTX);
       span.setAttributes({ result: result.result, disposition: result.disposition.kind });
+      if (result.result === "accepted") await rt.failpoint("receive.after-commit");
       return result;
     },
   );

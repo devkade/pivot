@@ -65,8 +65,11 @@ export type ReceiptState = {
   threadKey: string;
   text: string;
   status: "pending" | "sent" | "gone";
+  // Attempts started (committed before the send), not attempts that failed.
   attempts: number;
   updatedAt: number;
+  createdAt: number;
+  lastAttemptAt: number;
 };
 
 export const ReceiptDoc = defineDocFamily<ReceiptState, null>({
@@ -74,7 +77,35 @@ export const ReceiptDoc = defineDocFamily<ReceiptState, null>({
   version: 1,
   scope: "session",
   family: true,
-  initial: () => ({ threadKey: "", text: "", status: "pending", attempts: 0, updatedAt: 0 }),
+  initial: () => ({ threadKey: "", text: "", status: "pending", attempts: 0, updatedAt: 0, createdAt: 0, lastAttemptAt: 0 }),
+  checkpointWhen,
+});
+
+export type OutboxState = { pending: string[] };
+
+// The messageIds of Receipts still pending. Durable cannot scan a document family, so the sweeper reads this list.
+export const OutboxDoc = defineDoc<OutboxState>({
+  kind: "pivot.outbox",
+  version: 1,
+  scope: "session",
+  initial: () => ({ pending: [] }),
+  checkpointWhen,
+});
+
+export type SourceThreadState = { after: string; at: number };
+
+export type SourceState = {
+  plugin: string;
+  instance: string;
+  threads: Record<string, SourceThreadState>;
+};
+
+export const SourceDoc = defineDocFamily<SourceState, null>({
+  kind: "pivot.source",
+  version: 1,
+  scope: "session",
+  family: true,
+  initial: () => ({ plugin: "", instance: "", threads: {} }),
   checkpointWhen,
 });
 
@@ -86,12 +117,14 @@ export type TicketStateValue = {
   result: { text: string; evidence: string | null; at: number } | null;
   assignments: number;
   attention: null;
+  // reportSeq at the first submission of each submissionKey: "did this run report?" is reportSeq > submissions[key].
+  submissions: Record<string, number>;
 };
 
 export const TicketStateDoc = defineDoc<TicketStateValue>({
   kind: "pivot.ticket-state",
   version: 1,
   scope: "task",
-  initial: () => ({ latestReport: null, reportSeq: 0, result: null, assignments: 0, attention: null }),
+  initial: () => ({ latestReport: null, reportSeq: 0, result: null, assignments: 0, attention: null, submissions: {} }),
   checkpointWhen: () => false,
 });

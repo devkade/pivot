@@ -3,6 +3,7 @@ import type { HarnessOptions, ModelRef, RegistryReader, Storage } from "@earendi
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import type { Facet, Principal } from "@earendil-works/chord/next";
 import type { S1aCore } from "./api.ts";
+import type { PivotTestHooks } from "./failpoints.ts";
 
 export interface PivotCoreOptions {
   models: Models | (() => Models);
@@ -15,6 +16,9 @@ export interface PivotCoreOptions {
   messengers: readonly string[];
   env?: HarnessOptions["env"];
   mainInstructions?: string;
+  testHooks?: PivotTestHooks;
+  restartLimit?: number;
+  outboxSweepMs?: number;
 }
 
 export interface PivotCore {

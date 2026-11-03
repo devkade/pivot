@@ -1,0 +1,54 @@
+import type { RunOutcome } from "@pivot/plugin-sdk";
+
+// Closed list of awaited points in the core. They are no-ops unless `PivotCoreOptions.testHooks.failpoint` is set; a test
+// (or the SIGKILL harness) acts at the exact program point and never at a time.
+export const FAILPOINTS = [
+  "receive.before-commit",
+  "receive.after-commit",
+  "create.after-open-thread",
+  "create.after-commit",
+  "ticket.before-start-commit",
+  "ticket.after-start-commit",
+  "exec.after-submit",
+  "report.before-commit",
+  "report.after-commit",
+  "settle.before-seal",
+  "settle.after-seal",
+  "reply.after-receipt-commit",
+  "outbox.after-attempt-commit",
+  "outbox.after-send",
+  "outbox.after-status-commit",
+  "recovery.after-assignments",
+] as const;
+
+export type FailpointName = (typeof FAILPOINTS)[number];
+
+export interface PivotTestHooks {
+  // Awaited at each named point; `hit` counts the hits of that name since this open, starting at 1. A hook that never
+  // returns freezes that path (the SIGKILL harness kills the process there).
+  failpoint?(name: FailpointName, hit: number): void | Promise<void>;
+  // Called once per open, before Durable resumes. Stands in for S6 stop and for the seal check until those slices exist.
+  onOpen?(probe: PivotProbe): void;
+}
+
+export interface PivotProbe {
+  // harness.abortTask on the Ticket task.
+  abortTicket(ticketId: string): Promise<void>;
+  // Submits to the Ticket's Executor conversation (key "probe:<n>").
+  submitLate(ticketId: string, input: string): Promise<RunOutcome>;
+  // The outbox index: messageIds of Receipts still pending.
+  pendingReceipts(): Promise<readonly string[]>;
+  // One periodic sweeper pass now (backoff applies), for tests that drive the clock.
+  sweepOutbox(): Promise<void>;
+}
+
+export function createFailpoint(hooks?: PivotTestHooks): (name: FailpointName) => Promise<void> {
+  const hook = hooks?.failpoint;
+  if (!hook) return async () => {};
+  const hits = new Map<FailpointName, number>();
+  return async (name) => {
+    const hit = (hits.get(name) ?? 0) + 1;
+    hits.set(name, hit);
+    await hook.call(hooks, name, hit);
+  };
+}

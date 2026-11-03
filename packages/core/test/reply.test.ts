@@ -27,7 +27,12 @@ test("reply sends once per idempotencyKey, rejects unknown threads, keeps failed
     assert.equal(failed.receipt.status, "pending");
     assert.equal(failed.receipt.attempts, 1);
     assert.equal(messenger.sent.length, 1, "the failed send posted nothing");
-    assert.deepEqual((await core.reply({ threadKey: messenger.channel, text: "two", idempotencyKey: "k2" })).receipt, failed.receipt);
+    const retried = (await core.reply({ threadKey: messenger.channel, text: "two", idempotencyKey: "k2" })).receipt;
+    assert.equal(retried.status, "sent", "a repeated reply delivers a Receipt that is still pending");
+    assert.equal(retried.attempts, 2);
+    assert.equal(messenger.sent.length, 2);
+    assert.deepEqual((await core.reply({ threadKey: messenger.channel, text: "two", idempotencyKey: "k2" })).receipt, retried);
+    assert.equal(messenger.sent.length, 2, "a sent Receipt is final");
 
     const other = threadKey("fake:other");
     await messenger.emit({ text: "elsewhere", addressed: false, inThread: other });
@@ -36,6 +41,6 @@ test("reply sends once per idempotencyKey, rejects unknown threads, keeps failed
     assert.equal(gone.receipt.status, "gone");
     assert.deepEqual((await core.reply({ threadKey: other, text: "three", idempotencyKey: "k3" })).receipt, gone.receipt);
     assert.equal((await core.read({ kind: "receipt", messageId: gone.receipt.messageId }))?.status, "gone");
-    assert.equal(messenger.sent.length, 1);
+    assert.equal(messenger.sent.length, 2);
   });
 });

@@ -26,6 +26,8 @@ export type {
   ThreadView,
 } from "./api.ts";
 export { CoreError } from "./errors.ts";
+export { FAILPOINTS } from "./failpoints.ts";
+export type { FailpointName, PivotProbe, PivotTestHooks } from "./failpoints.ts";
 export { createPivotCore } from "./runtime.ts";
 export type { PivotCore, PivotCoreOptions, RunningPivot } from "./runtime.ts";
 

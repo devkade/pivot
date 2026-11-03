@@ -1,9 +1,8 @@
 import { configure, defineTask } from "@earendil-works/pi-durable";
 import type { AgentChange, ConversationId, RegistrySnapshot, TaskId } from "@earendil-works/pi-durable";
 import type { Assignment, ExecutorAgentProfile } from "@pivot/plugin-sdk";
+import { assignmentOf, startAssignment } from "./assignment.ts";
 import { TicketStateDoc } from "./docs.ts";
-import { executorContextFor } from "./executor-context.ts";
-import { report } from "./report.ts";
 import type { Runtime, TicketTask } from "./runtime-context.ts";
 import type { TicketCheckpoint, TicketInput, TicketResult } from "./ticket-types.ts";
 
@@ -45,10 +44,11 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
         const runtime = runtimeOf();
         const input = task.input;
         const plugin = runtime.executor();
-        const assignment: Assignment = { ticketId: input.ticketId, reason: "start", brief: input.brief };
+        const assignment: Assignment = assignmentOf(input);
         const profile = plugin.agentProfile?.(assignment);
         const made: { lane?: ConversationId; latch?: TaskId } = {};
 
+        await runtime.failpoint("ticket.before-start-commit");
         await rt.commit(async (tx) => {
           if (profile) {
             const conversation = await tx.createConversation({ ownership: { kind: "task", taskId: task.id } });
@@ -66,23 +66,15 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
           };
         }, context);
 
-        runtime.spans.open(input.ticketId, { ticketId: input.ticketId, startThread: input.startThread });
-        try {
-          await plugin.start(assignment, executorContextFor(runtime, input, made.lane));
-        } catch (error) {
-          rt.report(error, { kind: "extension" });
-          await report(runtime, {
-            ticketId: input.ticketId,
-            state: "failed",
-            text: `The Executor could not start the Assignment: ${error instanceof Error ? error.message : String(error)}`,
-          });
-        }
+        await runtime.failpoint("ticket.after-start-commit");
+        await startAssignment(runtime, input, made.lane, (error) => rt.report(error, { kind: "extension" }));
       },
 
       settle: async (task, rt, context) => {
         const runtime = runtimeOf();
         const lane = task.state.checkpoint.lane as ConversationId | null;
         if (lane !== null) await (await rt.conversation(lane, context))?.waitForIdle(context);
+        await runtime.failpoint("settle.before-seal");
 
         let completed = false;
         await rt.commit(async (tx) => {
@@ -99,6 +91,7 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
             },
           };
         }, context);
+        await runtime.failpoint("settle.after-seal");
         await runtime.spans.close(task.input.ticketId, completed ? "completed" : "aborted");
       },
     },

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { ExecutorConversation, ExecutorPlugin } from "@pivot/plugin-sdk";
 import { createFakeExecutor } from "@pivot/plugin-sdk/testing";
 import { ticketIdOf } from "../src/ids.ts";
+import { assertRecovered, crashAndReopen } from "./recovery-kit.ts";
 import { call, observedTelemetry, parseReport, parseTrigger, say, scripted, SOURCE, withPivot, withTimeout } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
@@ -91,7 +92,7 @@ test("telemetry sees receive, route, ticket and outbox spans", OPTIONS, async ()
   });
 });
 
-test("known S1a window: a crash between the creating commit and the first submit leaves an open Ticket with no Assignment", OPTIONS, async () => {
+test("without a reopen nothing re-enters the start phase: Recovery runs at open, so an unstarted Assignment waits for it", OPTIONS, async () => {
   const main = mainThatRelays();
   const exec = scripted(() => say("unused"));
   const { plugin } = profileExecutor({ submit: false });
@@ -103,10 +104,19 @@ test("known S1a window: a crash between the creating commit and the first submit
     const view = await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, trigger.triggerId, 0) });
     assert.equal(view?.stage, "open");
     assert.equal(view?.assignments, 1);
-    assert.equal(execFaux.state.callCount, 0, "no Assignment ever ran; nothing re-enters the start phase until S2");
+    assert.equal(execFaux.state.callCount, 0, "no Assignment ever ran; the pass that starts it runs at open");
   });
 });
 
-test("S2 will resume an interrupted Assignment (expected to fail until Recovery exists)", { todo: "S2: make the start phase re-enterable", timeout: 30_000 }, async () => {
-  assert.fail("an Assignment interrupted before its first submit is not resumed yet");
+test("S2: an Assignment interrupted before its first submit is resumed by Recovery and runs once", OPTIONS, async () => {
+  const recovered = await crashAndReopen("ticket.after-start-commit");
+  try {
+    await assertRecovered(recovered);
+    assert.equal(recovered.conversations.length, 1, "plugin.start was called once, by the recovery pass");
+    assert.equal(recovered.pivot.execFaux.state.callCount, 2, "the Assignment ran once: one report call, one closing answer");
+    const pass = recovered.telemetry.inner.getSpans().find((span) => span.name === "pivot.recovery");
+    assert.equal(pass?.attributes?.assignments, 1);
+  } finally {
+    await recovered.pivot.stop();
+  }
 });

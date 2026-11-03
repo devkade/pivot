@@ -4,6 +4,7 @@ import type { ExecutorPlugin, MessengerPlugin } from "@pivot/plugin-sdk";
 import type { PivotPluginTable } from "@pivot/plugin-sdk/chord";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import type { S1aCore } from "./api.ts";
+import type { FailpointName } from "./failpoints.ts";
 import type { PivotCoreOptions } from "./options.ts";
 import type { TicketSpans } from "./telemetry.ts";
 import type { TicketCheckpoint, TicketInput, TicketResult } from "./ticket-types.ts";
@@ -18,7 +19,7 @@ export interface Runtime {
   readonly telemetry: TelemetryContext;
   readonly spans: TicketSpans;
   readonly ticketTask: TicketTask;
-  readonly reportCounts: Map<string, number>;
+  failpoint(name: FailpointName): Promise<void>;
   readonly api: S1aCore;
   pluginTable(): PivotPluginTable;
   messenger(name: string): MessengerPlugin | undefined;

@@ -34,6 +34,10 @@ export function isEnded(record: TicketRecord): boolean {
   return record.state.status === "terminal" || record.state.status === "completing";
 }
 
+export function isFaulted(record: TicketRecord): boolean {
+  return record.state.status === "terminal" && record.state.outcome.status === "faulted";
+}
+
 export function checkpointOf(record: TicketRecord): TicketCheckpoint | undefined {
   const state = record.state;
   if (state.status === "terminal" || state.status === "completing") return undefined;
