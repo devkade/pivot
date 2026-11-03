@@ -13,6 +13,7 @@ export function createAgentMessengerTransport(options: DiscordRestOptions): Disc
     sendMessage: rest.sendMessage,
     createThreadFromMessage: rest.createThreadFromMessage,
     getMessages: rest.getMessages,
+    getMessagesAfter: rest.getMessagesAfter,
     getChannel: rest.getChannel,
 
     async connect(handlers: TransportHandlers): Promise<TransportConnection> {

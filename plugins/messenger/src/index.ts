@@ -7,11 +7,14 @@ import {
   type MessengerPlugin,
   type PluginHandle,
   type Receive,
+  type SendAttempt,
+  type SourceContext,
   type ThreadKey,
   type Trigger,
 } from "@pivot/plugin-sdk";
 import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
 import { createAgentMessengerTransport } from "./agent-messenger-transport.ts";
+import { snowflakeAt } from "./rest.ts";
 import {
   DiscordGoneError,
   type ConnectionState,
@@ -24,6 +27,7 @@ export const PLUGIN_NAME = "@pivot/plugin-messenger";
 export const DISCORD_PLUGIN_NAME = "discord";
 
 export { DiscordGoneError } from "./transport.ts";
+export { snowflakeAt } from "./rest.ts";
 export type {
   ConnectionState,
   DiscordAuthor,
@@ -39,11 +43,33 @@ export interface DiscordMessengerConfig {
   readonly guildId: string;
   readonly channelId: string;
   getToken(): Promise<string>;
+  readonly catchUp?: {
+    // Messages read per Thread in one catch-up (and per in-doubt history lookup) at most. Default 500.
+    readonly maxPerThread?: number;
+    // Delay before a Thread whose delivery was rejected is caught up again. Default 5000.
+    readonly retryMs?: number;
+    // Runs `fn` after `ms`; tests inject one so no real timer is needed. Default setTimeout (unref'd).
+    readonly schedule?: (fn: () => void, ms: number) => void;
+  };
+  readonly now?: () => number;
+  // How long after an attempt Discord's nonce is trusted to dedupe a repost. Default 120_000 (Discord says "a few minutes").
+  readonly nonceWindowMs?: number;
+}
+
+export interface DiscordMessenger extends MessengerPlugin {
+  // Resolves when every live event, catch-up and scheduled retry so far has been processed. For tests.
+  whenIdle(): Promise<void>;
 }
 
 const KEY_PREFIX = "discord:";
 const DEFAULT_CONTEXT_LIMIT = 50;
 const THREAD_NAME_MAX = 100;
+const PAGE = 100;
+const DEFAULT_MAX_PER_THREAD = 500;
+const DEFAULT_RETRY_MS = 5000;
+const DEFAULT_NONCE_WINDOW_MS = 120_000;
+// Clock skew allowed between the core's attempt time and Discord's message time in the in-doubt history lookup.
+export const LOOKUP_SKEW_MS = 60_000;
 
 export function discordThreadKey(channelId: string): ThreadKey {
   return threadKey(`${KEY_PREFIX}${channelId}`);
@@ -59,11 +85,24 @@ export function nonceFor(messageId: string): string {
   return createHash("sha256").update(messageId).digest("hex").slice(0, 25);
 }
 
+function laterThan(id: string, than: string | undefined): boolean {
+  return than === undefined || BigInt(id) > BigInt(than);
+}
+
+function defaultSchedule(fn: () => void, ms: number): void {
+  setTimeout(fn, ms).unref?.();
+}
+
 export function createDiscordMessenger(
   config: DiscordMessengerConfig,
   transport: DiscordTransport = createAgentMessengerTransport({ getToken: () => config.getToken() }),
-): MessengerPlugin {
+): DiscordMessenger {
   const source = { plugin: DISCORD_PLUGIN_NAME, instance: config.instance };
+  const now = config.now ?? Date.now;
+  const maxPerThread = config.catchUp?.maxPerThread ?? DEFAULT_MAX_PER_THREAD;
+  const retryMs = config.catchUp?.retryMs ?? DEFAULT_RETRY_MS;
+  const schedule = config.catchUp?.schedule ?? defaultSchedule;
+  const nonceWindowMs = config.nonceWindowMs ?? DEFAULT_NONCE_WINDOW_MS;
   const watched = new Set<string>([config.channelId]);
   const openedThreads = new Map<string, string>();
   const botMessageIds = new Set<string>();
@@ -72,25 +111,43 @@ export function createDiscordMessenger(
   let connection: { state: ConnectionState; detail?: string; at: number } = {
     state: "disconnected",
     detail: "not started",
-    at: Date.now(),
+    at: now(),
   };
-  // Last acknowledged message id per channel: the place for the S2 catch-up cursor (not persisted in S1a).
+  // High-water mark per channel of what this object delivered: drops a message seen both live and in a catch-up. The
+  // persisted truth is the core's cursor (SourceContext.cursors).
   const cursor = new Map<string, string>();
+  // Channels whose delivery the core rejected: live events for them are dropped until a catch-up from the cursor
+  // delivers in order again (CP-D3).
+  const behind = new Set<string>();
+  let catchUpAt = now();
+  let queue: Promise<void> = Promise.resolve();
+  const retries = new Set<Promise<void>>();
 
-  function isPivotThread(channelId: string): boolean {
+  function isOpened(channelId: string): boolean {
     for (const id of openedThreads.values()) if (id === channelId) return true;
     return false;
   }
 
-  function isAddressed(event: DiscordMessageEvent): boolean {
-    if (isPivotThread(event.channelId)) return true;
+  // Memory first; after a restart the thread's owner tells (Pivot creates its threads as the bot).
+  async function isPivotThread(channelId: string): Promise<boolean> {
+    if (isOpened(channelId)) return true;
+    if (channelId === config.channelId || botUserId === undefined) return false;
+    try {
+      return (await transport.getChannel(channelId)).ownerId === botUserId;
+    } catch {
+      return false;
+    }
+  }
+
+  async function isAddressed(event: DiscordMessageEvent): Promise<boolean> {
     if (botUserId !== undefined && event.mentions.includes(botUserId)) return true;
     const ref = event.reference;
     if (ref?.authorId !== undefined && ref.authorId === botUserId) return true;
-    return ref?.messageId !== undefined && botMessageIds.has(ref.messageId);
+    if (ref?.messageId !== undefined && botMessageIds.has(ref.messageId)) return true;
+    return isPivotThread(event.channelId);
   }
 
-  function toTrigger(event: DiscordMessageEvent): Trigger {
+  async function toTrigger(event: DiscordMessageEvent): Promise<Trigger> {
     return {
       source,
       triggerId: event.id,
@@ -98,13 +155,13 @@ export function createDiscordMessenger(
       author: { id: event.author.id, ...(event.author.name !== undefined ? { name: event.author.name } : {}) },
       text: event.content,
       receivedAt: event.timestamp,
-      addressed: isAddressed(event),
+      addressed: await isAddressed(event),
       raw: { messageId: event.id, channelId: event.channelId, guildId: config.guildId },
     };
   }
 
   async function inScope(channelId: string): Promise<boolean> {
-    if (watched.has(channelId) || isPivotThread(channelId)) return true;
+    if (watched.has(channelId) || isOpened(channelId)) return true;
     const info = await transport.getChannel(channelId);
     if (info.parentId !== undefined && watched.has(info.parentId)) {
       watched.add(channelId);
@@ -113,30 +170,153 @@ export function createDiscordMessenger(
     return false;
   }
 
-  const plugin: MessengerPlugin = definePivotPlugin({
+  function isOwn(event: DiscordMessageEvent): boolean {
+    return botUserId !== undefined && event.author.id === botUserId;
+  }
+
+  async function findOwnMessage(channelId: string, text: string, since: number): Promise<string | undefined> {
+    if (botUserId === undefined) throw new Error("discord messenger: cannot verify an earlier send before start");
+    let after = snowflakeAt(since);
+    for (let read = 0; read < maxPerThread; ) {
+      const limit = Math.min(PAGE, maxPerThread - read);
+      const page = await transport.getMessagesAfter(channelId, after, limit);
+      for (const message of page) {
+        if (message.author.id === botUserId && message.content === text) return message.id;
+        after = message.id;
+      }
+      read += page.length;
+      if (page.length < limit) break;
+    }
+    return undefined;
+  }
+
+  const plugin: DiscordMessenger = definePivotPlugin({
     kind: "messenger",
     name: DISCORD_PLUGIN_NAME,
 
-    async start(receive: Receive): Promise<PluginHandle> {
+    async start(receive: Receive, context: SourceContext): Promise<PluginHandle> {
       let active = true;
+      let started = false;
+      let dropped = false;
       let open: TransportConnection | undefined;
-      open = await transport.connect({
-        async message(event) {
-          if (!active) return;
-          if (event.author.id === botUserId || event.author.id === open?.botUserId) return;
+
+      function enqueue(task: () => Promise<void>): Promise<void> {
+        const next = queue.then(async () => {
+          if (active) await task();
+        });
+        queue = next.catch((error: unknown) =>
+          console.error("discord messenger: ingest failed:", error instanceof Error ? error.message : error),
+        );
+        return queue;
+      }
+
+      function markBehind(channelId: string): void {
+        if (behind.has(channelId)) return;
+        behind.add(channelId);
+        catchUpAt = now();
+        let done!: () => void;
+        const retry = new Promise<void>((resolve) => (done = resolve));
+        retries.add(retry);
+        schedule(() => {
+          void enqueue(() => catchUp(channelId)).finally(() => {
+            retries.delete(retry);
+            done();
+          });
+        }, retryMs);
+      }
+
+      // false: the core rejected it; the channel is now behind and the caller stops reading it.
+      async function ingest(event: DiscordMessageEvent): Promise<boolean> {
+        const channelId = event.channelId;
+        if (isOwn(event) || event.author.id === open?.botUserId) return true;
+        if (!laterThan(event.id, cursor.get(channelId))) return true;
+        if (!(await inScope(channelId))) return true;
+        try {
+          await receive(await toTrigger(event));
+        } catch (error) {
+          console.error(`discord messenger: receive failed for message ${event.id}:`, error instanceof Error ? error.message : error);
+          markBehind(channelId);
+          return false;
+        }
+        cursor.set(channelId, event.id);
+        return true;
+      }
+
+      async function catchUpChannel(channelId: string, from: string): Promise<void> {
+        behind.delete(channelId);
+        // "" is "from the start of the Thread": a thread's id is its start message id; the channel starts at 0.
+        let after = from !== "" ? from : channelId === config.channelId ? "0" : channelId;
+        for (let read = 0; read < maxPerThread; ) {
+          const limit = Math.min(PAGE, maxPerThread - read);
+          let page: readonly DiscordMessageEvent[];
           try {
-            if (!(await inScope(event.channelId))) return;
-            await receive(toTrigger(event));
-            cursor.set(event.channelId, event.id);
+            page = await transport.getMessagesAfter(channelId, after, limit);
           } catch (error) {
-            console.error(`discord messenger: receive failed for message ${event.id}:`, error instanceof Error ? error.message : error);
+            if (error instanceof DiscordGoneError) return;
+            console.error(`discord messenger: catch-up failed for channel ${channelId}:`, error instanceof Error ? error.message : error);
+            markBehind(channelId);
+            return;
           }
+          for (const message of page) {
+            if (!active) return;
+            if (!(await ingest(message))) return;
+            after = message.id;
+          }
+          read += page.length;
+          if (page.length < limit) break;
+        }
+      }
+
+      // Every listed Thread, or only `only` (a retry). A channel with no listed cursor resumes from what this object
+      // delivered, else from its start.
+      async function catchUp(only?: string): Promise<void> {
+        const listed = await context.cursors.list(source);
+        const targets = new Map<string, string>();
+        for (const c of listed) if (c.threadKey.startsWith(KEY_PREFIX)) targets.set(channelOf(c.threadKey), c.after);
+        if (only !== undefined) {
+          await catchUpChannel(only, targets.get(only) ?? cursor.get(only) ?? "");
+        } else {
+          if (!targets.has(config.channelId)) targets.set(config.channelId, cursor.get(config.channelId) ?? "");
+          for (const [channelId, after] of targets) {
+            if (!active) return;
+            await catchUpChannel(channelId, after);
+          }
+        }
+        catchUpAt = now();
+      }
+
+      open = await transport.connect({
+        message(event) {
+          if (!active || isOwn(event) || event.author.id === open?.botUserId) return Promise.resolve();
+          return enqueue(async () => {
+            if (behind.has(event.channelId)) return;
+            await ingest(event);
+          });
         },
         connection(state, detail) {
-          connection = { state, ...(detail !== undefined ? { detail } : {}), at: Date.now() };
+          connection = { state, ...(detail !== undefined ? { detail } : {}), at: now() };
+          if (!started || !active) return;
+          if (state !== "connected") {
+            dropped = true;
+          } else if (dropped) {
+            dropped = false;
+            void enqueue(() => catchUp());
+          }
         },
       });
       botUserId = open.botUserId;
+      started = true;
+      // First start: seed the watched channel at its newest message so older history is not ingested (CP-D4). start
+      // resolves after the catch-up, so what was posted while Pivot was down arrives before anything live.
+      await enqueue(async () => {
+        const channelKey = discordThreadKey(config.channelId);
+        const listed = await context.cursors.list(source);
+        if (!listed.some((c) => c.threadKey === channelKey)) {
+          const [newest] = await transport.getMessages(config.channelId, 1);
+          await context.cursors.seed(source, channelKey, newest?.id ?? "0");
+        }
+        await catchUp();
+      });
       return {
         async stop() {
           if (!active) return;
@@ -146,10 +326,22 @@ export function createDiscordMessenger(
       };
     },
 
-    async send(key, text, messageId) {
+    async send(key, text, messageId, attempt?: SendAttempt) {
       if (sentIds.has(messageId)) return "sent";
+      const channelId = channelOf(key);
       try {
-        const posted = await transport.sendMessage(channelOf(key), text, nonceFor(messageId));
+        const earlier = attempt?.earlierAttemptAt;
+        // Inside the window the nonce dedupes a landed attempt; after it, look for our own message in the thread.
+        // A failed lookup throws: never post blind.
+        if (earlier !== undefined && now() - earlier > nonceWindowMs) {
+          const found = await findOwnMessage(channelId, text, earlier - LOOKUP_SKEW_MS);
+          if (found !== undefined) {
+            botMessageIds.add(found);
+            sentIds.add(messageId);
+            return "sent";
+          }
+        }
+        const posted = await transport.sendMessage(channelId, text, nonceFor(messageId));
         botMessageIds.add(posted.id);
       } catch (error) {
         if (error instanceof DiscordGoneError) return "gone";
@@ -173,7 +365,7 @@ export function createDiscordMessenger(
       const limit = options?.limit ?? DEFAULT_CONTEXT_LIMIT;
       if (limit <= 0) return [];
       const newestFirst = await transport.getMessages(channelOf(key), limit);
-      return [...newestFirst].reverse().map(toTrigger);
+      return Promise.all([...newestFirst].reverse().map(toTrigger));
     },
 
     health(): readonly HealthEntry[] {
@@ -186,7 +378,22 @@ export function createDiscordMessenger(
           ...(connection.detail !== undefined ? { detail: connection.detail } : { detail: connection.state }),
           updatedAt: connection.at,
         },
+        {
+          key: "catch-up",
+          status: behind.size === 0 ? "ok" : "degraded",
+          detail: behind.size === 0 ? "caught up" : `${behind.size} thread(s) behind`,
+          updatedAt: catchUpAt,
+        },
       ];
+    },
+
+    async whenIdle() {
+      for (;;) {
+        const q = queue;
+        await q;
+        if (retries.size > 0) await Promise.all([...retries]);
+        else if (q === queue) return;
+      }
     },
   });
   return plugin;

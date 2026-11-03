@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createDiscordRest, DISCORD_API, DiscordHttpError } from "../src/rest.ts";
+import { createDiscordRest, DISCORD_API, DISCORD_EPOCH_MS, DiscordHttpError, snowflakeAt } from "../src/rest.ts";
 import { DiscordGoneError } from "../src/transport.ts";
 
 interface Call {
@@ -96,5 +96,26 @@ describe("discord REST helpers", () => {
     await assert.rejects(rest.sendMessage("c", "x", "n"), DiscordGoneError);
     await assert.rejects(rest.sendMessage("c", "x", "n"), DiscordGoneError);
     await assert.rejects(rest.sendMessage("c", "x", "n"), (e: unknown) => e instanceof DiscordHttpError && e.status === 500);
+  });
+
+  it("gets messages after an id with a capped limit, sorted oldest first", async () => {
+    const raw = (id: string) => ({ id, channel_id: "c1", author: { id: "u" }, content: id, timestamp: "2026-01-01T00:00:00.000Z" });
+    const { rest, calls } = stub([{ status: 200, body: [raw("30"), raw("4"), raw("200")] }]);
+    const messages = await rest.getMessagesAfter("c1", "3", 500);
+    assert.equal(calls[0]!.url, `${DISCORD_API}/channels/c1/messages?after=3&limit=100`);
+    assert.equal(calls[0]!.method, "GET");
+    assert.deepEqual(messages.map((m) => m.id), ["4", "30", "200"]);
+  });
+
+  it("keeps owner_id from getChannel", async () => {
+    const { rest } = stub([{ status: 200, body: { id: "t1", parent_id: "c1", owner_id: "bot" } }]);
+    assert.deepEqual(await rest.getChannel("t1"), { id: "t1", parentId: "c1", ownerId: "bot" });
+  });
+
+  it("snowflakeAt puts the time in the high bits and clamps before the Discord epoch", () => {
+    assert.equal(snowflakeAt(DISCORD_EPOCH_MS), "0");
+    assert.equal(snowflakeAt(0), "0");
+    assert.equal(BigInt(snowflakeAt(DISCORD_EPOCH_MS + 1000)) >> 22n, 1000n);
+    assert.ok(BigInt(snowflakeAt(DISCORD_EPOCH_MS + 2)) > BigInt(snowflakeAt(DISCORD_EPOCH_MS + 1)));
   });
 });

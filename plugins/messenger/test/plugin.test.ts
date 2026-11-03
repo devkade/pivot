@@ -1,17 +1,19 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { PluginHandle, Trigger } from "@pivot/plugin-sdk";
+import { createMemoryCursors } from "@pivot/plugin-sdk/testing";
 import { createDiscordMessenger, discordThreadKey, nonceFor } from "../src/index.ts";
 import { DiscordGoneError } from "../src/transport.ts";
-import { BOT_ID, CHANNEL_ID, createFakeTransport, TEST_CONFIG } from "./fake-transport.ts";
+import { BOT_ID, CHANNEL_ID, createFakeTransport, testConfig } from "./fake-transport.ts";
 
 async function started() {
   const transport = createFakeTransport();
-  const plugin = createDiscordMessenger(TEST_CONFIG, transport);
+  const plugin = createDiscordMessenger(testConfig(), transport);
   const triggers: Trigger[] = [];
   const handle = (await plugin.start(async (t) => {
     triggers.push(t);
-  }, { core: { report: async () => {} } })) as PluginHandle;
+  }, { core: { report: async () => {} }, cursors: createMemoryCursors() })) as PluginHandle;
+  await plugin.whenIdle();
   return { transport, plugin, triggers, handle };
 }
 
@@ -92,9 +94,9 @@ describe("discord messenger", () => {
     await handle.stop();
   });
 
-  it("a throwing receive leaves the listener running", async () => {
+  it("a throwing receive leaves the listener running and the rejected message is retried first", async () => {
     const transport = createFakeTransport();
-    const plugin = createDiscordMessenger(TEST_CONFIG, transport);
+    const plugin = createDiscordMessenger(testConfig(), transport);
     const seen: string[] = [];
     const errors: unknown[] = [];
     const original = console.error;
@@ -103,26 +105,31 @@ describe("discord messenger", () => {
       const handle = (await plugin.start(async (t) => {
         seen.push(t.text);
         if (seen.length === 1) throw new Error("boom");
-      }, { core: { report: async () => {} } })) as PluginHandle;
+      }, { core: { report: async () => {} }, cursors: createMemoryCursors() })) as PluginHandle;
+      await plugin.whenIdle();
       await transport.post(CHANNEL_ID, { content: "one" });
       await transport.post(CHANNEL_ID, { content: "two" });
+      await plugin.whenIdle();
       await handle.stop();
     } finally {
       console.error = original;
     }
-    assert.deepEqual(seen, ["one", "two"]);
+    // The retry catches up from the seed cursor (the test's cursors never record), so "one" comes again, then "two".
+    assert.deepEqual(seen.slice(0, 3), ["one", "one", "two"]);
     assert.equal(errors.length, 1);
   });
 
   it("health follows connected, error and disconnected", async () => {
     const { transport, plugin, handle } = await started();
     assert.equal(plugin.health()[0]!.status, "ok");
+    assert.deepEqual(plugin.health().map((e) => e.key), ["connection", "catch-up"]);
     transport.handlers!.connection("error", "socket reset");
     assert.equal(plugin.health()[0]!.status, "degraded");
     transport.handlers!.connection("disconnected");
     assert.equal(plugin.health()[0]!.status, "down");
     transport.handlers!.connection("connected");
     assert.equal(plugin.health()[0]!.status, "ok");
+    await plugin.whenIdle();
     await handle.stop();
   });
 });

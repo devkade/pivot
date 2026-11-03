@@ -25,6 +25,8 @@ export interface DiscordChannelInfo {
   readonly id: string;
   // The parent channel when this channel is a thread.
   readonly parentId?: string;
+  // The user who created the channel; for a thread Pivot opened, the bot. Lets a restarted plugin recognise its threads.
+  readonly ownerId?: string;
 }
 
 export type ConnectionState = "connected" | "disconnected" | "error";
@@ -57,5 +59,7 @@ export interface DiscordTransport {
   createThreadFromMessage(channelId: string, messageId: string, name: string): Promise<{ readonly id: string }>;
   // Newest first, as Discord returns them.
   getMessages(channelId: string, limit: number): Promise<readonly DiscordMessageEvent[]>;
+  // The messages after `afterId` (exclusive), oldest first, at most `limit` (1..100).
+  getMessagesAfter(channelId: string, afterId: string, limit: number): Promise<readonly DiscordMessageEvent[]>;
   getChannel(channelId: string): Promise<DiscordChannelInfo>;
 }

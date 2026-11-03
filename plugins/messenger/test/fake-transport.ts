@@ -1,6 +1,7 @@
 import type { ThreadKey } from "@pivot/plugin-sdk";
 import type { MessengerContractAdapter } from "@pivot/plugin-sdk/testing";
-import { createDiscordMessenger, discordThreadKey, type DiscordMessengerConfig } from "../src/index.ts";
+import { createDiscordMessenger, discordThreadKey, type DiscordMessenger, type DiscordMessengerConfig } from "../src/index.ts";
+import { DISCORD_EPOCH_MS } from "../src/rest.ts";
 import {
   DiscordGoneError,
   type DiscordMessageEvent,
@@ -13,6 +14,7 @@ export const CHANNEL_ID = "100";
 
 interface Channel {
   parentId?: string;
+  ownerId?: string;
   messages: DiscordMessageEvent[];
   gone: boolean;
 }
@@ -26,6 +28,15 @@ export interface FakeTransport extends DiscordTransport {
   deleteChannel(id: string): void;
   messagesIn(channelId: string): readonly DiscordMessageEvent[];
   failNextSend(error: Error): void;
+  failNextHistory(error: Error): void;
+  // Events are recorded on the platform but not delivered to the plugin (a dropped gateway).
+  dropGatewayEvents(on: boolean): void;
+  // Discord forgets every nonce (the window passed): a repost with the same nonce posts again.
+  expireNonces(): void;
+  // The platform clock, which also stamps message ids like snowflakes.
+  now(): number;
+  advance(ms: number): void;
+  readonly historyReads: { channelId: string; afterId: string; limit: number }[];
 }
 
 export function createFakeTransport(): FakeTransport {
@@ -35,6 +46,14 @@ export function createFakeTransport(): FakeTransport {
   let seq = 1000;
   let clock = 1_700_000_000_000;
   let nextSendError: Error | undefined;
+  let nextHistoryError: Error | undefined;
+  let dropping = false;
+  const historyReads: FakeTransport["historyReads"] = [];
+  // Snowflake-like: time in the high bits, so `after` bounds from snowflakeAt work on the fake as on Discord.
+  const nextId = () => String((BigInt(clock - DISCORD_EPOCH_MS) << 22n) + BigInt(++seq));
+  const deliver = async (event: DiscordMessageEvent) => {
+    if (!dropping) await handlers?.message(event);
+  };
   const sends: FakeTransport["sends"] = [];
   const threadCreates: FakeTransport["threadCreates"] = [];
 
@@ -51,13 +70,15 @@ export function createFakeTransport(): FakeTransport {
     sends,
     threadCreates,
 
+    historyReads,
+
     async connect(h) {
       handlers = h;
       h.connection("connected");
       return {
         botUserId: BOT_ID,
         async close() {
-          handlers = undefined;
+          if (handlers === h) handlers = undefined;
         },
       };
     },
@@ -72,24 +93,25 @@ export function createFakeTransport(): FakeTransport {
       sends.push({ channelId, text, nonce });
       const existing = nonces.get(`${channelId}:${nonce}`);
       if (existing) return { id: existing };
+      ++clock;
       const event: DiscordMessageEvent = {
-        id: String(++seq),
+        id: nextId(),
         channelId,
         author: { id: BOT_ID, name: "Pivot", bot: true },
         content: text,
-        timestamp: ++clock,
+        timestamp: clock,
         mentions: [],
       };
       target.messages.push(event);
       nonces.set(`${channelId}:${nonce}`, event.id);
-      await handlers?.message(event);
+      await deliver(event);
       return { id: event.id };
     },
 
     async createThreadFromMessage(channelId, messageId, name) {
       channel(channelId);
       threadCreates.push({ channelId, messageId, name });
-      if (!channels.has(messageId)) channels.set(messageId, { parentId: channelId, messages: [], gone: false });
+      if (!channels.has(messageId)) channels.set(messageId, { parentId: channelId, ownerId: BOT_ID, messages: [], gone: false });
       return { id: messageId };
     },
 
@@ -97,22 +119,38 @@ export function createFakeTransport(): FakeTransport {
       return [...channel(channelId).messages].reverse().slice(0, limit);
     },
 
+    async getMessagesAfter(channelId, afterId, limit) {
+      historyReads.push({ channelId, afterId, limit });
+      if (nextHistoryError) {
+        const error = nextHistoryError;
+        nextHistoryError = undefined;
+        throw error;
+      }
+      const after = BigInt(afterId);
+      return channel(channelId).messages.filter((m) => BigInt(m.id) > after).slice(0, Math.max(1, Math.min(100, limit)));
+    },
+
     async getChannel(channelId) {
       const c = channel(channelId);
-      return { id: channelId, ...(c.parentId !== undefined ? { parentId: c.parentId } : {}) };
+      return {
+        id: channelId,
+        ...(c.parentId !== undefined ? { parentId: c.parentId } : {}),
+        ...(c.ownerId !== undefined ? { ownerId: c.ownerId } : {}),
+      };
     },
 
     async post(channelId, partial) {
+      ++clock;
       const event: DiscordMessageEvent = {
-        id: String(++seq),
+        id: nextId(),
         channelId,
         author: { id: "person-1", name: "Person" },
-        timestamp: ++clock,
+        timestamp: clock,
         mentions: [],
         ...partial,
       };
       channel(channelId).messages.push(event);
-      await handlers?.message(event);
+      await deliver(event);
       return event;
     },
 
@@ -132,6 +170,24 @@ export function createFakeTransport(): FakeTransport {
     failNextSend(error) {
       nextSendError = error;
     },
+
+    failNextHistory(error) {
+      nextHistoryError = error;
+    },
+
+    dropGatewayEvents(on) {
+      dropping = on;
+    },
+
+    expireNonces() {
+      nonces.clear();
+    },
+
+    now: () => clock,
+
+    advance(ms) {
+      clock += ms;
+    },
   };
   return fake;
 }
@@ -147,11 +203,20 @@ function channelIdOf(key: ThreadKey): string {
   return key.slice("discord:".length);
 }
 
+// Retries run on the next turn of the queue instead of a timer; the plugin's whenIdle waits for them.
+export const immediateSchedule = (fn: () => void) => queueMicrotask(fn);
+
+export function testConfig(overrides: Partial<DiscordMessengerConfig> = {}): DiscordMessengerConfig {
+  return { ...TEST_CONFIG, catchUp: { schedule: immediateSchedule }, ...overrides };
+}
+
 export function adapterOnFakeTransport(): MessengerContractAdapter & { transport: FakeTransport } {
   const transport = createFakeTransport();
-  const plugin = createDiscordMessenger(TEST_CONFIG, transport);
+  let plugin: DiscordMessenger = createDiscordMessenger(testConfig(), transport);
   return {
-    plugin,
+    get plugin() {
+      return plugin;
+    },
     transport,
     driver: {
       channelThread: () => discordThreadKey(CHANNEL_ID),
@@ -170,9 +235,16 @@ export function adapterOnFakeTransport(): MessengerContractAdapter & { transport
         return transport.messagesIn(channelIdOf(key)).filter((m) => m.author.id === BOT_ID).map((m) => ({ text: m.content }));
       },
       async setConnection(up) {
+        transport.dropGatewayEvents(!up);
         transport.handlers?.connection(up ? "connected" : "disconnected");
       },
-      async settle() {},
+      async restart() {
+        plugin = createDiscordMessenger(testConfig(), transport);
+        return plugin;
+      },
+      async settle() {
+        await plugin.whenIdle();
+      },
     },
   };
 }

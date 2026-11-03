@@ -3,6 +3,12 @@ import { DiscordGoneError, type DiscordChannelInfo, type DiscordMessageEvent } f
 export const DISCORD_API = "https://discord.com/api/v10";
 
 const UNKNOWN_CHANNEL = 10003;
+export const DISCORD_EPOCH_MS = 1420070400000;
+
+// The smallest snowflake at or after `ms`: an `after` bound that selects messages posted at or after that time.
+export function snowflakeAt(ms: number): string {
+  return String(BigInt(Math.max(0, Math.floor(ms - DISCORD_EPOCH_MS))) << 22n);
+}
 const THREAD_ALREADY_CREATED = 160004;
 
 export interface DiscordRestOptions {
@@ -110,11 +116,24 @@ export function createDiscordRest(options: DiscordRestOptions) {
       return raw.map(messageEventFromRaw);
     },
 
+    async getMessagesAfter(channelId: string, afterId: string, limit: number): Promise<DiscordMessageEvent[]> {
+      const capped = Math.max(1, Math.min(100, Math.floor(limit)));
+      const raw = await call<RawMessage[]>("GET", `/channels/${channelId}/messages?after=${afterId}&limit=${capped}`);
+      // Discord's order for `after` is not relied on.
+      return raw
+        .map(messageEventFromRaw)
+        .sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : BigInt(a.id) > BigInt(b.id) ? 1 : 0));
+    },
+
     async getChannel(channelId: string): Promise<DiscordChannelInfo> {
       const cached = parents.get(channelId);
       if (cached) return cached;
-      const raw = await call<{ id: string; parent_id?: string | null }>("GET", `/channels/${channelId}`);
-      const info: DiscordChannelInfo = { id: raw.id, ...(raw.parent_id ? { parentId: raw.parent_id } : {}) };
+      const raw = await call<{ id: string; parent_id?: string | null; owner_id?: string | null }>("GET", `/channels/${channelId}`);
+      const info: DiscordChannelInfo = {
+        id: raw.id,
+        ...(raw.parent_id ? { parentId: raw.parent_id } : {}),
+        ...(raw.owner_id ? { ownerId: raw.owner_id } : {}),
+      };
       parents.set(channelId, info);
       return info;
     },
