@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { ExecutorConversation, ExecutorPlugin } from "@pivot/plugin-sdk";
+import { createFakeExecutor } from "@pivot/plugin-sdk/testing";
+import { ticketIdOf } from "../src/ids.ts";
+import { call, observedTelemetry, parseReport, parseTrigger, say, scripted, SOURCE, withPivot, withTimeout } from "./kit.ts";
+
+const OPTIONS = { timeout: 30_000 };
+
+function profileExecutor(options: { readonly submit: boolean }) {
+  const conversations: ExecutorConversation[] = [];
+  const plugin: ExecutorPlugin = {
+    kind: "executor",
+    name: "profile-executor",
+    agentProfile: () => ({ extensions: [], instructions: "Do the work, check it, report ready.", workDir: "/tmp/pivot-core-test" }),
+    async start(assignment, context) {
+      const conversation = context.conversation;
+      assert.ok(conversation, "an executor with an agentProfile gets a conversation");
+      conversations.push(conversation);
+      if (options.submit) await conversation.submit(assignment.brief, "assign:1");
+    },
+    async deliver() {},
+    async stop() {},
+  };
+  return { plugin, conversations };
+}
+
+function mainThatRelays() {
+  return scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: "write hello.txt containing hi" });
+    const report = parseReport(last.text);
+    if (report) return call("reply", { threadKey: report.thread, text: report.body });
+    return say("ok");
+  });
+}
+
+test("a Ticket flows from a Trigger to a relayed result and a sealed Executor conversation", OPTIONS, async () => {
+  const main = mainThatRelays();
+  const exec = scripted((last) =>
+    last.role === "toolResult"
+      ? say("finished")
+      : call("report", { state: "ready", text: "hello.txt written", evidence: "cat hello.txt printed hi" }),
+  );
+  const { plugin, conversations } = profileExecutor({ submit: true });
+  const telemetry = observedTelemetry();
+  await withPivot({ main, exec, executor: plugin, telemetry }, async ({ core, messenger, execFaux }) => {
+    const trigger = await messenger.emit({ text: "please write hello.txt" });
+    await telemetry.waitEnded("pivot.ticket");
+    await telemetry.waitEnded("pivot.outbox.send", 2);
+
+    const ticketId = ticketIdOf(SOURCE, trigger.triggerId, 0);
+    const thread = messenger.openedThreads[0]!.threadKey;
+    const [ack, result, ...rest] = messenger.posts(thread);
+    assert.ok(ack?.messageId?.startsWith("ack:"), "the ack opens the new thread");
+    assert.equal(result?.text, "hello.txt written");
+    assert.deepEqual(rest, [], "the result was posted exactly once");
+
+    const view = await core.read({ kind: "ticket", ticketId });
+    assert.equal(view?.stage, "completed");
+    assert.equal(view?.assignments, 1);
+    assert.equal(view?.outcome?.text, "hello.txt written");
+    assert.equal(view?.outcome?.evidence, "cat hello.txt printed hi");
+    assert.deepEqual(await core.read({ kind: "open-tickets" }), []);
+
+    assert.equal((await core.read({ kind: "receipt", messageId: ack!.messageId! }))?.status, "sent");
+    assert.equal((await core.read({ kind: "receipt", messageId: result!.messageId! }))?.status, "sent");
+
+    const calls = execFaux.state.callCount;
+    assert.equal(calls, 2, "one model call for the report, one for the closing answer");
+    const late = await (await conversations[0]!.submit("one more thing", "late:1")).outcome;
+    assert.deepEqual(late, { status: "unanswered", reported: false });
+    assert.equal(execFaux.state.callCount, calls, "a sealed conversation makes no model call");
+  });
+});
+
+test("telemetry sees receive, route, ticket and outbox spans", OPTIONS, async () => {
+  const main = mainThatRelays();
+  const executor = createFakeExecutor();
+  const telemetry = observedTelemetry();
+  executor.script(ticketIdOf(SOURCE, "msg-1", 0), [{ state: "ready", text: "done" }]);
+  await withPivot({ main, executor, telemetry }, async ({ messenger }) => {
+    await messenger.emit({ text: "do it" });
+    await telemetry.waitEnded("pivot.ticket");
+    await telemetry.waitEnded("pivot.outbox.send", 2);
+    const names = new Set(telemetry.inner.getSpans().map((span) => span.name));
+    for (const name of ["pivot.receive", "pivot.route", "pivot.ticket", "pivot.outbox.send"]) {
+      assert.ok(names.has(name), `a ${name} span was recorded`);
+    }
+    assert.ok(telemetry.inner.getSpans().filter((span) => span.name === "pivot.ticket").every((span) => span.settled));
+  });
+});
+
+test("known S1a window: a crash between the creating commit and the first submit leaves an open Ticket with no Assignment", OPTIONS, async () => {
+  const main = mainThatRelays();
+  const exec = scripted(() => say("unused"));
+  const { plugin } = profileExecutor({ submit: false });
+  const telemetry = observedTelemetry();
+  await withPivot({ main, exec, executor: plugin, telemetry }, async ({ core, messenger, execFaux }) => {
+    const trigger = await messenger.emit({ text: "please write hello.txt" });
+    await telemetry.waitEnded("pivot.outbox.send");
+    await withTimeout(main.whenCalls(2), "the Main Session's turn");
+    const view = await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, trigger.triggerId, 0) });
+    assert.equal(view?.stage, "open");
+    assert.equal(view?.assignments, 1);
+    assert.equal(execFaux.state.callCount, 0, "no Assignment ever ran; nothing re-enters the start phase until S2");
+  });
+});
+
+test("S2 will resume an interrupted Assignment (expected to fail until Recovery exists)", { todo: "S2: make the start phase re-enterable", timeout: 30_000 }, async () => {
+  assert.fail("an Assignment interrupted before its first submit is not resumed yet");
+});

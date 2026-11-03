@@ -1,0 +1,199 @@
+import { createHost } from "@earendil-works/chord/next";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
+import { createModels } from "@earendil-works/pi-ai/models";
+import {
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxText,
+  fauxToolCall,
+  type FauxResponseFactory,
+} from "@earendil-works/pi-ai/providers/faux";
+import { registryReader } from "@earendil-works/pi-durable";
+import type { Storage } from "@earendil-works/pi-durable";
+import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { InMemoryTelemetryContext } from "@earendil-works/pi-telemetry";
+import type { SpanOptions, TelemetryContext, TelemetrySpan } from "@earendil-works/pi-telemetry";
+import type { ExecutorPlugin, MessengerPlugin } from "@pivot/plugin-sdk";
+import { DurableExtensions, definePivotPluginFacet, PivotPlugins } from "@pivot/plugin-sdk/chord";
+import { createFakeMessenger, type FakeMessenger } from "@pivot/plugin-sdk/testing";
+import { createPivotCore } from "../src/index.ts";
+import type { RunningPivot } from "../src/index.ts";
+
+export const ctx = BACKGROUND_CONTEXT;
+export const SOURCE = { plugin: "fake-messenger", instance: "test" } as const;
+
+export type Last = { readonly role: string; readonly text: string };
+
+export function lastOf(messages: readonly Message[]): Last {
+  const last = messages.findLast((message) => (message.role as string) !== "system");
+  if (!last) return { role: "none", text: "" };
+  const content = last.content as string | { type: string; text?: string }[];
+  const text = typeof content === "string" ? content : content.flatMap((part) => (part.type === "text" ? [part.text ?? ""] : [])).join("");
+  return { role: last.role, text };
+}
+
+export const say = (text: string): AssistantMessage => fauxAssistantMessage([fauxText(text)]);
+export const call = (name: string, args: Parameters<typeof fauxToolCall>[1]): AssistantMessage =>
+  fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: "toolUse" });
+
+export function parseTrigger(text: string): { ref: string; thread: string } | undefined {
+  const match = /^\[trigger (\S+)\] .* in thread (\S+)/.exec(text);
+  return match ? { ref: match[1]!, thread: match[2]! } : undefined;
+}
+
+export function parseReport(text: string): { ticketId: string; thread: string; body: string } | undefined {
+  const match = /^\[report ticket (\S+)\] state: \w+; reply in thread (\S+)\n([^\n]*)/.exec(text);
+  return match ? { ticketId: match[1]!, thread: match[2]!, body: match[3]! } : undefined;
+}
+
+export interface Scripted {
+  readonly factory: FauxResponseFactory;
+  readonly calls: Last[];
+  whenCalls(count: number): Promise<void>;
+}
+
+export function scripted(router: (last: Last, index: number) => AssistantMessage | Promise<AssistantMessage>): Scripted {
+  const calls: Last[] = [];
+  const waiters: { count: number; resolve: () => void }[] = [];
+  return {
+    calls,
+    factory: async (context) => {
+      const last = lastOf(context.messages);
+      calls.push(last);
+      for (const waiter of waiters) if (calls.length >= waiter.count) waiter.resolve();
+      return router(last, calls.length - 1);
+    },
+    whenCalls(count) {
+      if (calls.length >= count) return Promise.resolve();
+      return new Promise((resolve) => waiters.push({ count, resolve }));
+    },
+  };
+}
+
+export function deferred<T = void>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+export function withTimeout<T>(promise: Promise<T>, what: string, ms = 10_000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+export interface ObservedTelemetry extends TelemetryContext {
+  readonly inner: InMemoryTelemetryContext;
+  waitEnded(name: string, count?: number): Promise<void>;
+  endedCount(name: string): number;
+}
+
+export function observedTelemetry(): ObservedTelemetry {
+  const inner = new InMemoryTelemetryContext();
+  const ended = new Map<string, number>();
+  const waiters: { name: string; count: number; resolve: () => void }[] = [];
+  return {
+    inner,
+    get metrics() {
+      return inner.metrics;
+    },
+    get propagation() {
+      return inner.propagation;
+    },
+    startSpan<T>(options: SpanOptions, callback: (span: TelemetrySpan) => T | Promise<T>): Promise<T> {
+      return inner.startSpan(options, async (span) => {
+        try {
+          return await callback(span);
+        } finally {
+          const count = (ended.get(options.name) ?? 0) + 1;
+          ended.set(options.name, count);
+          for (const waiter of waiters) if (waiter.name === options.name && count >= waiter.count) waiter.resolve();
+        }
+      });
+    },
+    waitEnded(name, count = 1) {
+      if ((ended.get(name) ?? 0) >= count) return Promise.resolve();
+      return withTimeout(new Promise<void>((resolve) => waiters.push({ name, count, resolve })), `${count} ended ${name} span(s)`);
+    },
+    endedCount: (name) => ended.get(name) ?? 0,
+  };
+}
+
+export const failingExecutorScript = () => scripted(() => say("unused"));
+
+export interface StartConfig {
+  readonly main: Scripted;
+  readonly exec?: Scripted;
+  readonly executor: ExecutorPlugin;
+  readonly messenger?: FakeMessenger;
+  readonly storage?: Storage;
+  readonly telemetry?: TelemetryContext;
+}
+
+const repeat = <T>(item: T, count = 200): T[] => Array.from({ length: count }, () => item);
+
+export async function startPivot(config: StartConfig) {
+  const messenger = config.messenger ?? createFakeMessenger();
+  const models = createModels();
+  const mainFaux = fauxProvider({ provider: "faux-main", api: "faux-main", models: [{ id: "main-1" }] });
+  const execFaux = fauxProvider({ provider: "faux-exec", api: "faux-exec", models: [{ id: "exec-1" }] });
+  models.setProvider(mainFaux.provider);
+  models.setProvider(execFaux.provider);
+  mainFaux.setResponses(repeat(config.main.factory));
+  execFaux.setResponses(repeat((config.exec ?? failingExecutorScript()).factory));
+
+  const core = createPivotCore({
+    models,
+    mainModel: { provider: "faux-main", modelId: "main-1" },
+    executorModel: { provider: "faux-exec", modelId: "exec-1" },
+    executor: { plugin: config.executor.name },
+    messengers: [messenger.name],
+    ...(config.telemetry ? { telemetry: config.telemetry } : {}),
+  });
+  const hostErrors: unknown[] = [];
+  const host = createHost({ onError: (error) => void hostErrors.push(error) });
+  const report = await host.load(
+    [
+      { name: "@pivot/core", facet: core.facet },
+      { name: "@pivot/test-messenger", facet: definePivotPluginFacet(messenger as MessengerPlugin) },
+      { name: "@pivot/test-executor", facet: definePivotPluginFacet(config.executor) },
+    ],
+    ctx,
+  );
+  if (report.failed.length > 0) throw new Error(`facets failed to load: ${JSON.stringify(report.failed)}`);
+  await host.registry(PivotPlugins, ctx);
+  const durable = await host.registry(DurableExtensions, ctx);
+  const registry = registryReader(durable, ctx);
+  const storage = config.storage ?? new MemoryStorage();
+  const running: RunningPivot = await core.open({ storage, registry });
+
+  return {
+    messenger,
+    running,
+    core: running.core,
+    mainFaux,
+    execFaux,
+    storage,
+    hostErrors,
+    async stop(): Promise<void> {
+      await running.close();
+      await host.close(ctx);
+    },
+  };
+}
+
+export type Started = Awaited<ReturnType<typeof startPivot>>;
+
+export async function withPivot<T>(config: StartConfig, body: (pivot: Started) => Promise<T>): Promise<T> {
+  const pivot = await startPivot(config);
+  try {
+    return await body(pivot);
+  } finally {
+    await pivot.stop();
+  }
+}

@@ -1,0 +1,255 @@
+import { defineFacet, keyedEntries } from "@earendil-works/chord/next";
+import type { Facet, Principal } from "@earendil-works/chord/next";
+import type { ConversationId, RegistryReader, Storage } from "@earendil-works/pi-durable";
+import {
+  createRegistry,
+  Harness,
+  ReadOnlySession,
+  SessionFailed,
+  StorageRequestError,
+} from "@earendil-works/pi-durable";
+import { NOOP_TELEMETRY_CONTEXT } from "@earendil-works/pi-telemetry";
+import type { MessengerPlugin, PluginHandle, Trigger } from "@pivot/plugin-sdk";
+import { DurableExtensions, PivotPlugins } from "@pivot/plugin-sdk/chord";
+import type { PivotPluginTable } from "@pivot/plugin-sdk/chord";
+import type { ReadQuery, S1aCore } from "./api.ts";
+import { createTicket } from "./create-ticket.ts";
+import { CTX } from "./ctx.ts";
+import { CoreError } from "./errors.ts";
+import { MAIN_INSTRUCTIONS } from "./messages.ts";
+import type { PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
+import { read } from "./read.ts";
+import { receive } from "./receive.ts";
+import { reply } from "./reply.ts";
+import { report } from "./report.ts";
+import type { Runtime } from "./runtime-context.ts";
+import { createTicketSpans } from "./telemetry.ts";
+import { createTicketTasks } from "./ticket-task.ts";
+import type { TicketInput } from "./ticket-types.ts";
+import { createCoreExtensions } from "./tools.ts";
+
+export type { PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
+
+type Shared = { current?: Runtime; table?: PivotPluginTable };
+
+function translate(error: unknown, ended: boolean): unknown {
+  if (error instanceof CoreError) return error;
+  if (ended || error instanceof SessionFailed || error instanceof StorageRequestError || error instanceof ReadOnlySession) {
+    const message = error instanceof Error ? error.message : String(error);
+    return new CoreError("unavailable", `Pivot is unavailable: ${message}`, { cause: error });
+  }
+  return error;
+}
+
+export function createPivotCore(options: PivotCoreOptions): PivotCore {
+  const shared: Shared = {};
+  const currentRuntime = (): Runtime => {
+    if (!shared.current) throw new CoreError("unavailable", "Pivot is not open");
+    return shared.current;
+  };
+
+  const tasks = createTicketTasks(currentRuntime);
+  const extensions = createCoreExtensions(currentRuntime, tasks);
+
+  const facet: Facet<Principal> = defineFacet((host) => {
+    host.serve(PivotPlugins, {
+      compose: (table, context) => {
+        const composed: PivotPluginTable = new Map(
+          keyedEntries(table, (value) => value, context.report)
+            .entries()
+            .map(([name, item]) => [name, { plugin: item.plugin, value: item.value }]),
+        );
+        shared.table = composed;
+        return composed;
+      },
+    });
+    host.serve(DurableExtensions, {
+      compose: (table) => {
+        const registry = createRegistry();
+        registry.install(extensions.main);
+        registry.install(extensions.executor);
+        for (const entry of table) registry.install(entry.value);
+        return registry.snapshot();
+      },
+    });
+  });
+
+  async function open(input: { storage: Storage; registry: RegistryReader }): Promise<RunningPivot> {
+    const table = shared.table;
+    if (!table) {
+      throw new Error("The Pivot plugin table is not composed yet: read host.registry(PivotPlugins) before opening the core");
+    }
+    const executorEntry = table.get(options.executor.plugin)?.value;
+    if (executorEntry?.kind !== "executor") {
+      throw new Error(`The executor plugin "${options.executor.plugin}" is not loaded`);
+    }
+    for (const name of options.messengers) {
+      if (table.get(name)?.value.kind !== "messenger") throw new Error(`The messenger plugin "${name}" is not loaded`);
+    }
+    if (!input.registry.snapshot().extension(extensions.main.name)) {
+      throw new Error("The registry lacks the pivot.core extension: load the core facet into the Chord host");
+    }
+
+    const now = options.now ?? Date.now;
+    const telemetry = options.telemetry ?? NOOP_TELEMETRY_CONTEXT;
+    const harness = await Harness.open(
+      input.storage,
+      { models: options.models, registry: input.registry, telemetry, now, ...(options.env ? { env: options.env } : {}) },
+      CTX,
+    );
+    const root = await harness.root(CTX, {
+      agent: {
+        model: options.mainModel,
+        thinkingLevel: options.thinkingLevel ?? "medium",
+        extensions: [extensions.main],
+        instructions: options.mainInstructions ?? MAIN_INSTRUCTIONS,
+      },
+    });
+
+    const flags = { closing: false, ended: false };
+    const tails = new Map<string, Promise<void>>();
+    const conversationTickets = new Map<number, string>();
+
+    const runtime: Runtime = {
+      harness,
+      root,
+      options,
+      now,
+      telemetry,
+      spans: createTicketSpans(telemetry),
+      ticketTask: tasks.Ticket,
+      reportCounts: new Map(),
+      get api() {
+        return api;
+      },
+      pluginTable: () => shared.table ?? table,
+      messenger(name) {
+        const plugin = this.pluginTable().get(name)?.value;
+        return plugin?.kind === "messenger" ? (plugin as MessengerPlugin) : undefined;
+      },
+      executor() {
+        const plugin = this.pluginTable().get(options.executor.plugin)?.value;
+        if (plugin?.kind !== "executor") throw new CoreError("unavailable", `The executor plugin "${options.executor.plugin}" is not loaded`);
+        return plugin;
+      },
+      lock(key, body) {
+        const run = (tails.get(key) ?? Promise.resolve()).then(body);
+        const tail = run.then(
+          () => undefined,
+          () => undefined,
+        );
+        tails.set(key, tail);
+        void tail.then(() => {
+          if (tails.get(key) === tail) tails.delete(key);
+        });
+        return run;
+      },
+      async ticketOfConversation(id: ConversationId) {
+        const known = conversationTickets.get(id);
+        if (known !== undefined) return known;
+        const ticketId = await harness.commit(async (tx) => {
+          const conversation = await tx.conversation(id);
+          const owner = conversation?.owner?.taskId;
+          if (owner === undefined) return undefined;
+          const task = await tx.task(owner);
+          return task?.kind === "pivot.ticket" ? (task.input as unknown as TicketInput).ticketId : undefined;
+        }, CTX);
+        if (ticketId !== undefined) conversationTickets.set(id, ticketId);
+        return ticketId;
+      },
+    };
+
+    async function guarded<T>(body: () => Promise<T>): Promise<T> {
+      if (flags.closing) throw new CoreError("unavailable", "Pivot is closing");
+      try {
+        return await body();
+      } catch (error) {
+        if (error instanceof CoreError) throw error;
+        throw translate(error, flags.ended || (await sessionEnded()));
+      }
+    }
+    // A failed commit rejects its caller first; the session's end follows within the same turn of the event loop.
+    async function sessionEnded(): Promise<boolean> {
+      return Promise.race([
+        harness.closed.then(() => true),
+        new Promise<boolean>((resolve) => setImmediate(() => resolve(false))),
+      ]);
+    }
+    const api: S1aCore = {
+      receive: (trigger) => guarded(async () => receive(runtime, trigger)),
+      createTicket: (request) => guarded(() => createTicket(runtime, request)),
+      reply: (request) => guarded(() => reply(runtime, request)),
+      report: (request) => guarded(() => report(runtime, request)),
+      read: <Q extends ReadQuery>(query: Q) => guarded(() => read(runtime, query)),
+    };
+
+    shared.current = runtime;
+    const handles: PluginHandle[] = [];
+    let pluginsStopped: Promise<void> | undefined;
+    const stopPlugins = (): Promise<void> => {
+      pluginsStopped ??= (async () => {
+        for (const handle of handles.splice(0)) {
+          try {
+            await handle.stop();
+          } catch {
+            // a plugin that cannot stop must not keep Pivot from closing
+          }
+        }
+      })();
+      return pluginsStopped;
+    };
+
+    const closed = harness.closed.then(async (end) => {
+      flags.ended = true;
+      await stopPlugins();
+      await runtime.spans.closeAll();
+      if (shared.current === runtime) shared.current = undefined;
+      return end.kind === "closed" ? ({ kind: "closed" } as const) : ({ kind: "failed", error: end.error } as const);
+    });
+
+    harness.resume();
+    const pluginContext = {
+      core: {
+        report: async (request: Parameters<S1aCore["report"]>[0]): Promise<void> => {
+          await api.report(request);
+        },
+      },
+    };
+    try {
+      for (const name of options.messengers) {
+        const messenger = runtime.messenger(name);
+        if (!messenger) continue;
+        const handle = await messenger.start(async (trigger: Trigger) => {
+          await api.receive(trigger);
+        }, pluginContext);
+        if (handle) handles.push(handle);
+      }
+    } catch (error) {
+      await stopPlugins();
+      await harness.close(CTX);
+      await closed;
+      throw error;
+    }
+
+    let closing: Promise<void> | undefined;
+    return {
+      core: api,
+      closed,
+      close() {
+        flags.closing = true;
+        closing ??= (async () => {
+          await stopPlugins();
+          try {
+            await harness.close(CTX);
+          } catch (error) {
+            if (!flags.ended) throw error;
+          }
+          await closed;
+        })();
+        return closing;
+      },
+    };
+  }
+
+  return { facet, open };
+}

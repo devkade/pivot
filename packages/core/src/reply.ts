@@ -1,0 +1,36 @@
+import type { ReplyInput, ReplyResult } from "./api.ts";
+import { CTX } from "./ctx.ts";
+import { ReceiptDoc, ThreadDoc } from "./docs.ts";
+import { CoreError } from "./errors.ts";
+import { replyMessageId, threadDocKeyOf } from "./ids.ts";
+import { deliverReceipt, toReceipt } from "./outbox.ts";
+import type { Runtime } from "./runtime-context.ts";
+
+export async function reply(rt: Runtime, input: ReplyInput): Promise<ReplyResult> {
+  if (
+    typeof input?.threadKey !== "string" ||
+    input.threadKey === "" ||
+    typeof input.text !== "string" ||
+    input.text === "" ||
+    typeof input.idempotencyKey !== "string" ||
+    input.idempotencyKey === ""
+  ) {
+    throw new CoreError("invalid_input", "reply: threadKey, text and idempotencyKey must be non-empty strings");
+  }
+  const thread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(input.threadKey), CTX);
+  if (!thread) throw new CoreError("unknown_thread", `reply: the thread ${input.threadKey} is unknown`);
+
+  const messageId = replyMessageId(input.idempotencyKey);
+  const existing = await rt.harness.commit(async (tx) => {
+    const doc = await tx.doc(ReceiptDoc, messageId, null);
+    if (doc.threadKey !== "") return toReceipt(messageId, doc);
+    doc.threadKey = input.threadKey;
+    doc.text = input.text;
+    doc.status = "pending";
+    doc.attempts = 0;
+    doc.updatedAt = rt.now();
+    return undefined;
+  }, CTX);
+  if (existing) return { receipt: existing };
+  return { receipt: await deliverReceipt(rt, messageId) };
+}

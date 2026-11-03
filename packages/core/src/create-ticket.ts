@@ -1,0 +1,147 @@
+import type { Trigger, ThreadKey } from "@pivot/plugin-sdk";
+import { threadKey as makeThreadKey } from "@pivot/plugin-sdk";
+import type { Tx } from "@earendil-works/pi-durable";
+import type { CreateTicketInput, CreateTicketResult } from "./api.ts";
+import { CTX } from "./ctx.ts";
+import { ReceiptDoc, ThreadDoc, TicketStateDoc, TriggerDoc, type TriggerState } from "./docs.ts";
+import { CoreError } from "./errors.ts";
+import { ackMessageId, threadDocKeyOf, ticketIdOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
+import { ackText, titleOf } from "./messages.ts";
+import { deliverReceipt } from "./outbox.ts";
+import type { Runtime } from "./runtime-context.ts";
+import { findTicketIn, inputOf } from "./ticket-lookup.ts";
+import type { TicketInput } from "./ticket-types.ts";
+
+export function triggerFromState(state: Readonly<TriggerState>): Trigger {
+  const keys = state.threadKeys.map((key) => makeThreadKey(key));
+  return {
+    source: { plugin: state.source.plugin, instance: state.source.instance },
+    triggerId: state.triggerId,
+    threadKeys: keys as [ThreadKey, ...ThreadKey[]],
+    author: state.author.name === null ? { id: state.author.id } : { id: state.author.id, name: state.author.name },
+    text: state.text,
+    addressed: state.addressed,
+    receivedAt: state.receivedAt,
+    raw: state.raw,
+  };
+}
+
+type Created = { readonly created: boolean; readonly startThread: string };
+
+// One commit: the duplicate check comes first (a table read), then the note (an admission), then the task. A throw
+// anywhere rolls all of it back together.
+async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: string): Promise<Created> {
+  const existing = await findTicketIn(tx, ticket.ticketId);
+  if (existing) return { created: false, startThread: inputOf(existing).startThread };
+
+  const key = triggerKeyOf(ticket.source, ticket.triggerId);
+  const trigger = await tx.doc(TriggerDoc, key, null);
+  if (!trigger.received) throw new CoreError("unknown_trigger", `createTicket: the Trigger ${key} was never received`);
+
+  await rt.root.submit(tx, {
+    type: "write",
+    requestId: `ticket:${ticket.ticketId}`,
+    entry: {
+      kind: "pivot.ticket-created",
+      data: { ticketId: ticket.ticketId, startThread: ticket.startThread, title },
+      model: [
+        {
+          role: "user",
+          content: `[ticket ${ticket.ticketId} created from ${triggerRefOf(ticket.source, ticket.triggerId)}; its thread is ${ticket.startThread}] ${title}`,
+          timestamp: rt.now(),
+        },
+      ],
+    },
+  });
+
+  const taskId = await tx.createTask(rt.ticketTask, ticket, {
+    ownership: { kind: "conversation" },
+    conversationId: rt.root.id,
+    background: true,
+  });
+  await tx.doc(TicketStateDoc, taskId);
+
+  const thread = await tx.doc(ThreadDoc, threadDocKeyOf(ticket.startThread), null);
+  if (thread.threadKey === "") {
+    thread.threadKey = ticket.startThread;
+    thread.plugin = trigger.source.plugin;
+  }
+  thread.subscriptions.push({ ticketId: ticket.ticketId, kind: "start", at: rt.now() });
+
+  const disposition = trigger.disposition;
+  if (disposition !== null && disposition.kind === "main-session") disposition.started.push(ticket.ticketId);
+
+  const receipt = await tx.doc(ReceiptDoc, ackMessageId(ticket.ticketId), null);
+  receipt.threadKey = ticket.startThread;
+  receipt.text = ackText(ticket.ticketId, title);
+  receipt.status = "pending";
+  receipt.attempts = 0;
+  receipt.updatedAt = rt.now();
+  return { created: true, startThread: ticket.startThread };
+}
+
+export async function createTicket(rt: Runtime, input: CreateTicketInput): Promise<CreateTicketResult> {
+  const index = input?.index ?? 0;
+  if (
+    typeof input?.source?.plugin !== "string" ||
+    input.source.plugin === "" ||
+    typeof input.source.instance !== "string" ||
+    input.source.instance === "" ||
+    typeof input.triggerId !== "string" ||
+    input.triggerId === "" ||
+    !Number.isInteger(index) ||
+    index < 0 ||
+    typeof input.brief !== "string" ||
+    input.brief.trim() === "" ||
+    (input.title !== undefined && typeof input.title !== "string")
+  ) {
+    throw new CoreError("invalid_input", "createTicket: source, triggerId, a non-empty brief and a non-negative index are required");
+  }
+  const ticketId = ticketIdOf(input.source, input.triggerId, index);
+
+  return rt.lock(ticketId, async () => {
+    const existing = await rt.harness.commit(async (tx) => {
+      const record = await findTicketIn(tx, ticketId);
+      return record ? inputOf(record).startThread : undefined;
+    }, CTX);
+    if (existing !== undefined) return { ticketId, created: false, startThread: makeThreadKey(existing) };
+
+    const stored = await rt.harness.snapshot(TriggerDoc, triggerKeyOf(input.source, input.triggerId), CTX);
+    if (!stored || !stored.received) {
+      throw new CoreError("unknown_trigger", "createTicket: the Trigger was never received; deliver it through receive first");
+    }
+    const trigger = triggerFromState(stored);
+    const title = input.title?.trim() || titleOf(input.brief);
+
+    let startThread: string = trigger.threadKeys[0];
+    const messenger = rt.messenger(trigger.source.plugin);
+    if (messenger?.openThread) {
+      try {
+        startThread = await messenger.openThread(trigger, title);
+      } catch (error) {
+        throw new CoreError("unavailable", `createTicket: the messenger could not open a thread: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+      }
+    }
+
+    const created = await rt.harness.commit(
+      (tx) =>
+        createTicketIn(
+          tx,
+          rt,
+          {
+            ticketId,
+            source: { plugin: input.source.plugin, instance: input.source.instance },
+            triggerId: input.triggerId,
+            index,
+            startThread,
+            brief: input.brief,
+            prev: null,
+          },
+          title,
+        ),
+      CTX,
+    );
+    if (created.created) await deliverReceipt(rt, ackMessageId(ticketId));
+    return { ticketId, created: created.created, startThread: makeThreadKey(created.startThread) };
+  });
+}

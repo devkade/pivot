@@ -1,1 +1,32 @@
+export type {
+  Core,
+  CoreErrorCode,
+  CreateTicketInput,
+  CreateTicketResult,
+  DeliverInput,
+  DeliverResult,
+  Disposition,
+  HealthBoardEntry,
+  ReadQuery,
+  ReadResult,
+  ReceiveResult,
+  Receipt,
+  ReplyInput,
+  ReplyResult,
+  ReportResult,
+  RetryInput,
+  RetryResult,
+  S1aCore,
+  S1aEntryPoint,
+  StopInput,
+  StopResult,
+  TicketId,
+  TicketStage,
+  TicketView,
+  ThreadView,
+} from "./api.ts";
+export { CoreError } from "./errors.ts";
+export { createPivotCore } from "./runtime.ts";
+export type { PivotCore, PivotCoreOptions, RunningPivot } from "./runtime.ts";
+
 export const CORE_PACKAGE_NAME = "@pivot/core";

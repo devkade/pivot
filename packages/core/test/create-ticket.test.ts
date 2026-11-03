@@ -1,0 +1,152 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Storage } from "@earendil-works/pi-durable";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { createFakeExecutor, createFakeMessenger } from "@pivot/plugin-sdk/testing";
+import { CoreError } from "../src/index.ts";
+import { ticketIdOf } from "../src/ids.ts";
+import { call, observedTelemetry, parseTrigger, say, scripted, SOURCE, startPivot, withPivot, withTimeout } from "./kit.ts";
+
+const OPTIONS = { timeout: 30_000 };
+
+function mainThatStartsWork() {
+  return scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger && last.text.endsWith("do the thing")) return call("create_ticket", { triggerRef: trigger.ref, brief: "the thing" });
+    return say("ok");
+  });
+}
+
+test("createTicket repeated through the tool, the host and a replayed Trigger yields one Ticket", OPTIONS, async () => {
+  const main = mainThatStartsWork();
+  const telemetry = observedTelemetry();
+  await withPivot({ main, executor: createFakeExecutor(), telemetry }, async ({ core, messenger }) => {
+    const trigger = await messenger.emit({ text: "do the thing" });
+    await telemetry.waitEnded("pivot.outbox.send");
+    const [ticket] = await core.read({ kind: "open-tickets" });
+    assert.ok(ticket);
+    assert.equal(ticket.ticketId, ticketIdOf(SOURCE, trigger.triggerId, 0));
+
+    const again = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "the thing" });
+    assert.deepEqual(again, { ticketId: ticket.ticketId, created: false, startThread: ticket.startThread });
+
+    await messenger.replay([trigger]);
+    const sentinel = await messenger.emit({ text: "hello" });
+    await withTimeout(main.whenCalls(3), "the sentinel's Main call");
+    const relayed = main.calls.flatMap((last) => parseTrigger(last.text)?.ref ?? []);
+    assert.deepEqual(relayed, [`fake-messenger:test:${trigger.triggerId}`, `fake-messenger:test:${sentinel.triggerId}`]);
+
+    assert.equal((await core.read({ kind: "open-tickets" })).length, 1);
+    assert.equal(messenger.openedThreads.length, 1);
+    assert.equal(messenger.sent.filter((message) => message.messageId.startsWith("ack:")).length, 1);
+    assert.deepEqual(await core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId }), {
+      kind: "main-session",
+      candidates: [],
+      started: [ticket.ticketId],
+    });
+  });
+});
+
+test("concurrent createTicket calls yield one Ticket and one thread", OPTIONS, async () => {
+  const telemetry = observedTelemetry();
+  await withPivot({ main: mainThatStartsWork(), executor: createFakeExecutor(), telemetry }, async ({ core, messenger }) => {
+    const trigger = await messenger.emit({ text: "quiet", addressed: false });
+    const input = { source: SOURCE, triggerId: trigger.triggerId, brief: "work" };
+    const results = await Promise.all(Array.from({ length: 6 }, () => core.createTicket(input)));
+
+    assert.equal(results.filter((result) => result.created).length, 1);
+    assert.equal(new Set(results.map((result) => result.ticketId)).size, 1);
+    assert.equal(new Set(results.map((result) => result.startThread)).size, 1);
+    await telemetry.waitEnded("pivot.outbox.send");
+    assert.equal(messenger.openedThreads.length, 1);
+    assert.equal(messenger.sent.filter((message) => message.messageId.startsWith("ack:")).length, 1);
+    assert.equal((await core.read({ kind: "open-tickets" })).length, 1);
+  });
+});
+
+test("createTicket for a Trigger that was never received rejects unknown_trigger", OPTIONS, async () => {
+  await withPivot({ main: mainThatStartsWork(), executor: createFakeExecutor() }, async ({ core, messenger }) => {
+    await assert.rejects(
+      core.createTicket({ source: SOURCE, triggerId: "never-seen", brief: "work" }),
+      (error: unknown) => error instanceof CoreError && error.code === "unknown_trigger" && !error.retryable,
+    );
+    assert.equal(messenger.openedThreads.length, 0);
+    assert.deepEqual(await core.read({ kind: "open-tickets" }), []);
+  });
+});
+
+function recordingStorage(base: Storage) {
+  const commits: string[][] = [];
+  let armed = false;
+  const storage = new Proxy(base, {
+    get(target, property) {
+      if (property === "commit") {
+        return (batches: readonly (readonly { type: string }[])[], receive: never, context: never) => {
+          const types = batches.flat().map((write) => write.type);
+          commits.push(types);
+          if (armed && types.includes("task")) throw new Error("disk I/O error (injected)");
+          return target.commit(batches as never, receive, context);
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  }) as Storage;
+  return {
+    storage,
+    commits,
+    arm: () => {
+      armed = true;
+    },
+  };
+}
+
+test("an injected storage failure after the writes rolls back task, document and note together", OPTIONS, async () => {
+  const directory = mkdtempSync(join(tmpdir(), "pivot-core-"));
+  try {
+    await rollbackScenario(join(directory, "pivot.sqlite"));
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+async function rollbackScenario(file: string): Promise<void> {
+  const messenger = createFakeMessenger();
+  const failing = recordingStorage(await openNodeSqliteStorage(file));
+
+  const first = await startPivot({ main: mainThatStartsWork(), executor: createFakeExecutor(), messenger, storage: failing.storage });
+  const trigger = await messenger.emit({ text: "quiet", addressed: false });
+  failing.arm();
+  const input = { source: SOURCE, triggerId: trigger.triggerId, brief: "work" };
+  await assert.rejects(
+    first.core.createTicket(input),
+    (error: unknown) => error instanceof CoreError && error.code === "unavailable" && error.retryable,
+  );
+  assert.equal((await first.running.closed).kind, "failed");
+  await first.stop();
+
+  const second = recordingStorage(await openNodeSqliteStorage(file));
+  const telemetry = observedTelemetry();
+  const reopened = await startPivot({ main: mainThatStartsWork(), executor: createFakeExecutor(), messenger, storage: second.storage, telemetry });
+  try {
+    assert.deepEqual(await reopened.core.read({ kind: "open-tickets" }), [], "no task survived the failed commit");
+    assert.equal(await reopened.core.read({ kind: "thread", threadKey: messenger.openedThreads[0]!.threadKey }), undefined, "no Subscription survived");
+    assert.ok(await reopened.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId }), "the received Trigger did");
+
+    const retried = await reopened.core.createTicket(input);
+    assert.equal(retried.created, true);
+    await telemetry.waitEnded("pivot.outbox.send");
+    assert.equal(messenger.openedThreads.length, 1, "openThread is idempotent per start Trigger");
+    assert.equal(messenger.sent.filter((message) => message.messageId.startsWith("ack:")).length, 1);
+
+    const creating = second.commits.find((types) => types.includes("task"));
+    assert.ok(creating, "the Ticket task was created by a commit");
+    assert.ok(creating.includes("entry"), "the note is in that same commit");
+    assert.ok(creating.includes("document.create"), "so are the documents");
+  } finally {
+    await reopened.stop();
+  }
+}
