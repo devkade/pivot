@@ -1,4 +1,3 @@
-// Process entry: node packages/host/src/main.ts (root script: npm start).
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
@@ -10,7 +9,16 @@ import { loadOpencodexModels } from "./models.ts";
 import { AGENT_DIR, BOT_DIR, STORAGE_PATH } from "./paths.ts";
 import { openTelemetry } from "./telemetry.ts";
 
-// Discord server and watched channel (contract section 6); override per deployment.
+const log = (line: string): void => console.log(`${new Date().toISOString()} ${line}`);
+const logError = (line: string): void => console.error(`${new Date().toISOString()} ${line}`);
+
+function exitOnUncaught(kind: string, error: unknown): void {
+  logError(`pivot: ${kind} (${error instanceof Error ? error.name : "non-Error value"}); exiting`);
+  process.exit(1);
+}
+process.on("uncaughtException", (error) => exitOnUncaught("uncaught exception", error));
+process.on("unhandledRejection", (reason) => exitOnUncaught("unhandled rejection", reason));
+
 const GUILD_ID = process.env.PIVOT_DISCORD_GUILD ?? "1459872956611039346";
 const CHANNEL_ID = process.env.PIVOT_DISCORD_CHANNEL ?? "1567251965082210424";
 
@@ -36,9 +44,9 @@ const host = await startPivotHost({
   executor: EXECUTOR_PLUGIN_NAME,
   messengers: [DISCORD_PLUGIN_NAME],
   loop: {
-    onOpen: (_running, attempt) => console.log(`pivot: open (attempt ${attempt})`),
+    onOpen: (_running, attempt) => log(`pivot: open (attempt ${attempt})`),
     onFailure: (error, attempt, delayMs) =>
-      console.error(`pivot: session failed on attempt ${attempt} (${error instanceof Error ? error.name : "error"}); reopening in ${delayMs} ms`),
+      logError(`pivot: session failed on attempt ${attempt} (${error instanceof Error ? error.name : "error"}); reopening in ${delayMs} ms`),
   },
 });
 
@@ -46,20 +54,20 @@ let stopping = false;
 async function shutdown(signal: string): Promise<void> {
   if (stopping) return;
   stopping = true;
-  console.log(`pivot: ${signal}, closing`);
+  log(`pivot: ${signal}, closing`);
   try {
     await host.close();
   } finally {
     await telemetry.close();
   }
 }
-process.once("SIGINT", () => void shutdown("SIGINT"));
-process.once("SIGTERM", () => void shutdown("SIGTERM"));
+process.once("SIGINT", () => void shutdown("SIGINT").then(() => process.exit(0)));
+process.once("SIGTERM", () => void shutdown("SIGTERM").then(() => process.exit(0)));
 
 try {
   await host.done;
 } catch (error) {
-  console.error("pivot: giving up:", error instanceof Error ? error.message : "unknown error");
+  logError(`pivot: giving up: ${error instanceof Error ? error.message : "unknown error"}`);
   process.exitCode = 1;
   await shutdown("failure");
 }

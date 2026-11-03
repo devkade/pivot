@@ -8,6 +8,7 @@ export interface Backoff {
 }
 
 export const DEFAULT_BACKOFF: Backoff = { initialMs: 500, maxMs: 30_000, maxAttempts: 10 };
+const DEFAULT_HEALTHY_AFTER_MS = 60_000;
 
 export interface RunPivotOptions {
   readonly backoff?: Partial<Backoff>;
@@ -15,6 +16,8 @@ export interface RunPivotOptions {
   readonly sleep?: (ms: number) => Promise<void>;
   readonly onOpen?: (running: RunningPivot, attempt: number) => void;
   readonly onFailure?: (error: unknown, attempt: number, delayMs: number) => void;
+  readonly healthyAfterMs?: number;
+  readonly now?: () => number;
 }
 
 const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -26,17 +29,22 @@ const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(reso
 export async function runPivot(openOnce: (attempt: number) => Promise<RunningPivot>, options: RunPivotOptions = {}): Promise<void> {
   const backoff = { ...DEFAULT_BACKOFF, ...options.backoff };
   const sleep = options.sleep ?? realSleep;
+  const now = options.now ?? Date.now;
+  const healthyAfterMs = options.healthyAfterMs ?? DEFAULT_HEALTHY_AFTER_MS;
   let failures = 0;
   for (let attempt = 1; ; attempt++) {
     let end: Awaited<RunningPivot["closed"]>;
+    let openedAt: number | undefined;
     try {
       const running = await openOnce(attempt);
+      openedAt = now();
       options.onOpen?.(running, attempt);
       end = await running.closed;
     } catch (error) {
       end = { kind: "failed", error };
     }
     if (end.kind === "closed") return;
+    if (openedAt !== undefined && now() - openedAt >= healthyAfterMs) failures = 0;
     failures++;
     if (failures >= backoff.maxAttempts) {
       throw new Error(`Pivot failed ${failures} times in a row; giving up`, { cause: end.error });

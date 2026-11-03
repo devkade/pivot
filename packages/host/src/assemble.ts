@@ -3,7 +3,7 @@ import type { ModelThinkingLevel, Models } from "@earendil-works/pi-ai";
 import type { HarnessOptions, ModelRef, Storage } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
-import { createPivotCore, type RunningPivot } from "@pivot/core";
+import { createPivotCore, type PivotTestHooks, type RunningPivot } from "@pivot/core";
 import { runPivot, type RunPivotOptions } from "./open-loop.ts";
 import { loadPivotRegistry, type NamedFacet } from "./registry.ts";
 
@@ -28,6 +28,10 @@ export interface HostConfig {
   readonly messengers: readonly string[];
   readonly env?: HarnessOptions["env"];
   readonly loop?: RunPivotOptions;
+  // Fault injection for tests only; passed to the core, never set by main.ts.
+  readonly testHooks?: PivotTestHooks;
+  // Passed to the core: how many restarts it allows before it gives up.
+  readonly restartLimit?: number;
 }
 
 export interface PivotHost {
@@ -49,6 +53,8 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
     executor: { plugin: config.executor },
     messengers: config.messengers,
     env: config.env ?? workDirEnv,
+    ...(config.testHooks ? { testHooks: config.testHooks } : {}),
+    ...(config.restartLimit !== undefined ? { restartLimit: config.restartLimit } : {}),
   });
   const loaded = await loadPivotRegistry({ core: core.facet, plugins: config.plugins });
   let current: RunningPivot | undefined;

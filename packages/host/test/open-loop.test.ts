@@ -52,6 +52,30 @@ test("the loop gives up after maxAttempts consecutive failures, including a thro
 });
 
 
+test("a session open for healthyAfterMs resets the failure count", async () => {
+  let clock = 0;
+  const ends: Awaited<RunningPivot["closed"]>[] = [
+    { kind: "failed", error: new Error("io") },
+    { kind: "failed", error: new Error("io") },
+    { kind: "failed", error: new Error("io") },
+    { kind: "closed" },
+  ];
+  const delays: number[] = [];
+  let opens = 0;
+  await runPivot(async () => fakeRunning(ends[opens++]!), {
+    backoff: { initialMs: 100, maxMs: 1000, maxAttempts: 3 },
+    healthyAfterMs: 60_000,
+    now: () => clock,
+    sleep: async (ms) => void delays.push(ms),
+    // The second session runs for a full healthy period before it fails, so its failure is the first of a new run.
+    onOpen: (_running, attempt) => {
+      if (attempt === 2) clock += 60_000;
+    },
+  });
+  assert.equal(opens, 4);
+  assert.deepEqual(delays, [100, 100, 200]);
+});
+
 // The S0 E3 proxy: commits fail (and are dropped) while the predicate matches; stored commits are reported.
 function failing(inner: Storage, shouldFail: (batches: unknown) => boolean, stored: (batches: unknown) => void): Storage {
   return new Proxy(inner, {
