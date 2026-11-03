@@ -9,7 +9,7 @@ Pivot plugins (messenger, Executor, Watchdog) follow Pi's model: declarative uni
 
 ## Consequences
 
-- This is Pivot's direct use of Chord (host, facet, registry, `durableRegistry` for Durable extensions); other Chord use is indirect through Durable.
+- This is Pivot's direct use of Chord v2 (`@earendil-works/chord/next`: host, facet, registry tokens). `durableRegistry` does not exist in pi-durable 1.5.0, so Durable extensions are collected by a Pivot-written `compose` and read through `registryReader`; root-API registry views must not be passed to it (S0 E6). Other Chord use is indirect through Durable.
 - Host packages (pi-durable, chord, pi-ai, pi-telemetry) are peer dependencies of plugins; a dependency check forbids plugins from importing the core.
 - Plugin registration is built on Chord from slice S1a, and hot reload is verified in S1b.
 - Only Pivot plugins are in scope; pi-coding-agent extensions are not loaded.

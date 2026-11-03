@@ -15,9 +15,9 @@ Each slice ends with a story a person can try. Nothing goes into the core unless
 | Slice | What you can see when it is done | Core | Plugins | Check |
 |---|---|---|---|---|
 | S0 | (experiments) remaining assumptions confirmed | core interface shape | | see open items |
-| S1a | Hand over one piece of work in a Discord channel and get the result | receive (dedup, Thread, Disposition), createTicket (deterministic ticketId, Ticket task, latch, Start Thread, ack), report(ready) → seal → Completed, reply with receipts, core tools as a Durable extension, non-blocking Main Session turns, telemetry | messenger (Discord: receive, reply, open Ticket thread, earlier messages, Health entry), Executor (Durable conversation, self-check, filtered shell env), fakes; plugin registry on Chord | core tests pass with fakes; a repeated createTicket yields one Ticket |
+| S1a | Hand over one piece of work in a Discord channel and get the result | receive (dedup, Thread, Disposition), createTicket (deterministic ticketId, Ticket task, latch, Start Thread, ack), report(ready) → seal → Completed, reply with receipts, core tools as a Durable extension (tool and host paths share one commit body), non-blocking Main Session turns (triggers submitted with `whenBusy: "followUp"`, replies through a `reply` tool), telemetry | messenger (Discord: receive, reply, open Ticket thread and read earlier messages through thin REST helpers inside the plugin, Health entry from connection events), Executor (Durable conversation, self-check, filtered shell env), fakes; plugin registry on Chord v2 (`chord/next`, `registryReader`) | core tests pass with fakes; a repeated createTicket yields one Ticket |
 | S1b | Hand over the same work in Slack | none (goal) | messenger (Slack) | attaches with no core change, via hot reload |
-| S2 | Kill Pivot on the server and the work and messages continue | resume interrupted Assignments, reconcile receipts | history catch-up, launchd setup | repeated kills send no duplicates; seals hold |
+| S2 | Kill Pivot on the server and the work and messages continue | resume interrupted Assignments, reconcile receipts | history catch-up (the plugin keeps per-Thread cursors; agent-messenger does not replay missed messages), launchd setup | repeated kills send no duplicates; seals hold |
 | S3 | Two pieces of work at once | almost none | | one Ticket's abort never spreads |
 | S4 | Follow-ups apply, ended work resumes, links from elsewhere reach the Ticket | candidate lookup + `deliver`, Resume, Attached Thread | messenger reference extraction | |
 | S5 | Leave a question and keep working | Attention, Blocked, Idle, stage table | | the three states are distinct |
@@ -48,12 +48,12 @@ Order: S0 → S1a → S1b → S2 → S3 → S4 → S5 → S6 → S7 → S8.
 
 ## Open items
 
-- **S0 experiments:** submit batching during a turn; reopening after a storage error; exposing core commands as Durable extension tools; filling agent-messenger gaps inside the plugin (Discord: thread from a message, history cursors; Slack: `oldest`); a storage-level approach for retention.
+- **S0 experiments:** done; six spikes passed review (see `.re0/iteration/v2-pi-native-gateway/1st-design/spikes/s0/README.md`). Settled: core tools and host code share one commit body, and the duplicate check runs before `Conversation.submit`; triggers are submitted with `whenBusy: "followUp"` and replies go through a `reply` tool, because under `steer` two Threads shared one answer entry; on a storage failure the host reopens the same file, calls `resume()`, and resubmits with the same `requestId`; plugins register through Chord v2 (`@earendil-works/chord/next`) and `registryReader`; the messenger plugin fills agent-messenger gaps with thin REST helpers (Discord: thread from a message, history cursors; Slack: `oldest`). Still unconfirmed: whether a repeated `requestId` alone prevents a duplicate `createTicket`; when two busy-time triggers share one request; whether a failed commit was applied after reopen; the esbuild plugin build path and real file-edit reload; agent-messenger versions after 2.34.0; whether the Discord listener exposes a connection-state getter.
 - **Credentials:** a Slack bot token and app token are not configured yet; the Discord bot "Pivot" is.
 
 ## Deferred
 
-- **S9 retention policy:** a plugin with a fixed core slot (what may be deleted, invariants, the delete command). Durable has no API to delete conversations, entries, or tasks.
+- **S9 retention policy:** a plugin with a fixed core slot (what may be deleted, invariants, the delete command). Confirmed against pi-durable 1.5.0 (S0 E5): `Storage` has no delete method and only documents can be retired (`retireDoc`); deleting rows directly would break fork ancestry reads, compaction head markers, creation-order scans, and ownership references. Start from hiding records in the Pivot index and archiving whole session files; check the CHANGELOG again when S9 starts.
 - **Artifact reference keys** linking messages that mention a Ticket's outputs.
 - **Executor isolation** beyond the filtered shell (separate OS user or container).
 - **Backups.**
