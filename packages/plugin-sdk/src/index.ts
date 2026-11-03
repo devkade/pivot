@@ -1,6 +1,13 @@
 export const PLUGIN_SDK_PACKAGE_NAME = "@pivot/plugin-sdk";
 
-export type { PluginContext, PluginCore } from "./context.ts";
+export type { ExecutorContext, PluginContext, PluginCore } from "./context.ts";
+export type {
+  ExecutorAgentProfile,
+  ExecutorConversation,
+  ExecutorRun,
+  RunOutcome,
+  RunStatus,
+} from "./executor.ts";
 export type { HealthEntry, HealthStatus } from "./health.ts";
 export { contributePivotPlugin, definePivotPlugin } from "./plugin.ts";
 export type {

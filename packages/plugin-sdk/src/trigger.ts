@@ -18,6 +18,10 @@ export interface Trigger {
   readonly threadKeys: readonly [ThreadKey, ...ThreadKey[]];
   readonly author: Author;
   readonly text: string;
+  // True when the platform shows the message was meant for Pivot: an @mention of the bot, a reply to one of its messages,
+  // or a message in a thread it opened. The plugin still delivers unaddressed messages; the core files them as filtered
+  // (Disposition) unless their Thread already has Subscriptions.
+  readonly addressed: boolean;
   // Milliseconds since the Unix epoch.
   readonly receivedAt: number;
   // Platform data. The core stores it with the primary threadKey and text as the Trigger's entry data (e2). Replies are

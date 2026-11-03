@@ -12,5 +12,8 @@ export interface Assignment {
 export interface Report {
   readonly ticketId: string;
   readonly state: ReportState;
+  // The summary a person reads.
   readonly text: string;
+  // On `ready`: what the Executor Session checked (commands run, results). The core stores it and never judges it (ADR 0001).
+  readonly evidence?: string;
 }

@@ -1,4 +1,5 @@
-import type { PluginContext } from "./context.ts";
+import type { ExecutorContext, PluginContext } from "./context.ts";
+import type { ExecutorAgentProfile } from "./executor.ts";
 import type { HealthEntry } from "./health.ts";
 import type { Assignment } from "./report.ts";
 import type { ThreadKey } from "./thread.ts";
@@ -27,20 +28,27 @@ export interface MessengerPlugin extends SourcePlugin {
   // `messageId` is stable per outgoing message so a retry after Recovery does not post twice. "gone": the Thread no longer exists.
   send(threadKey: ThreadKey, text: string, messageId: string): Promise<"sent" | "gone">;
   // Takes the start Trigger, not a key: Discord opens the thread from the message id and Slack replies to the original
-  // ts, and both live in trigger.raw (e4).
+  // ts, and both live in trigger.raw (e4). Idempotent per start Trigger: asking again returns the same key, because the
+  // core opens the thread before it commits the Ticket and a crash in between may repeat the call.
   openThread?(trigger: Trigger, title: string): Promise<ThreadKey>;
-  // Oldest first. Only a count limit: the pinned agent-messenger has no before/after cursor for Discord (e4).
+  // The newest `limit` messages, oldest first, in the Thread (bot messages included). Only a count limit: the pinned
+  // agent-messenger has no before/after cursor for Discord (e4). A Trigger in the result is never delivered through receive.
   threadContext(threadKey: ThreadKey, options?: { readonly limit?: number }): Promise<readonly Trigger[]>;
   extractReferences?(trigger: Trigger): readonly ThreadKey[];
   health(): readonly HealthEntry[];
 }
 
-// `start` resolves once the Assignment is running; results come back later through `context.core.report`.
+// `start` resolves once the Assignment is running, not when it ends; results come back later through
+// `context.core.report`. Starting the same Assignment again (Recovery) must not run it twice. `stop` is idempotent, and
+// no Report for the Ticket begins after it resolves. For a Durable Executor the core also aborts the conversation itself;
+// `stop` then only releases what the plugin started outside it (processes, timers).
 export interface ExecutorPlugin extends PluginBase {
   readonly kind: "executor";
-  start(assignment: Assignment, context: PluginContext): Promise<StartResult>;
-  deliver(ticketId: string, input: string): Promise<void>;
-  stop(ticketId: string): Promise<void>;
+  // Declare it to run in the core's conversation (see executor.ts); omit it for an executor that runs elsewhere.
+  agentProfile?(assignment: Assignment): ExecutorAgentProfile;
+  start(assignment: Assignment, context: ExecutorContext): Promise<StartResult>;
+  deliver(ticketId: string, input: string, context: ExecutorContext): Promise<void>;
+  stop(ticketId: string, context: ExecutorContext): Promise<void>;
 }
 
 // Raises timer Triggers through `receive`.

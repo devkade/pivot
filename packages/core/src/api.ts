@@ -1,0 +1,324 @@
+// The public interface of the Pivot core: eight entry points, only glossary terms (ADR 0007).
+//
+// Nothing here names a Durable task id, latch, request id, conversation id, or document layout. Those stay inside the
+// core implementation, so a Durable API change edits the core only.
+//
+// This file is types only: no runtime code, no stubs. Each entry point carries `@slice`, the first slice that implements it.
+// Slices before it leave the entry point type-only.
+//
+// Error model, for every entry point:
+// - A domain outcome ("already seen", "already ended", "thread is gone") is a returned value, never a throw, so a caller
+//   that retries cannot mistake it for a failure.
+// - A call that cannot be answered rejects with a `CoreError`. `retryable` says whether the same call may be repeated
+//   unchanged; every entry point is safe to repeat (see its idempotency note).
+import type { HealthEntry, Report, ReportState, SourceInstance, ThreadKey, Trigger } from "@pivot/plugin-sdk";
+
+/** The deterministic id of a Ticket: `key(source instance, start Trigger id, index)` (ADR 0004). */
+export type TicketId = string;
+
+export type CoreErrorCode =
+  /** The input is malformed (empty text, a negative index, a Report with an unknown state). Not retryable. */
+  | "invalid_input"
+  /** `createTicket` named a Trigger the core never received. Deliver it through `receive` first. Not retryable. */
+  | "unknown_trigger"
+  /** The ticketId names no Ticket. Not retryable. */
+  | "unknown_ticket"
+  /** The threadKey was never seen in a Trigger or opened by the core, so a reply cannot be routed. Not retryable. */
+  | "unknown_thread"
+  /** The Ticket was Stopped by a person and never resumes (S6). Not retryable. */
+  | "ticket_stopped"
+  /** Storage failed or Pivot is closing or reopening (Recovery). Retryable with the same input. */
+  | "unavailable";
+
+/** What every entry point rejects with. The class lives in the core implementation; callers read `code` and `retryable`. */
+export interface CoreError extends Error {
+  readonly code: CoreErrorCode;
+  readonly retryable: boolean;
+}
+
+export type Disposition =
+  /**
+   * Dropped before the Main Session. S1a rule: the Trigger was not addressed to Pivot and its Thread has no
+   * Subscriptions. Eval and Gate (not used yet) will refine "unaddressed" later.
+   */
+  | { readonly kind: "filtered"; readonly reason: "unaddressed" }
+  /**
+   * Sent to the Main Session. `candidates` are the Tickets subscribed to the Trigger's Threads at receive time (ADR 0002;
+   * empty in S1a for a new Thread). `started` are the Tickets the Main Session created from this Trigger, and the
+   * ticketId also lands here (ADR 0004): it grows when `createTicket` runs for this Trigger.
+   */
+  | {
+      readonly kind: "main-session";
+      readonly candidates: readonly TicketId[];
+      readonly started: readonly TicketId[];
+    }
+  /** Delivered to a Ticket's Executor Session by `deliver`. @slice S4 */
+  | { readonly kind: "ticket"; readonly ticketId: TicketId };
+
+/** @slice S1a */
+export interface ReceiveResult {
+  /** `duplicate`: this Source instance already delivered this triggerId; nothing was recorded or relayed again. */
+  readonly result: "accepted" | "duplicate";
+  /** The Disposition now on record: the new one, or the original one for a duplicate. */
+  readonly disposition: Disposition;
+}
+
+/** @slice S1a */
+export interface CreateTicketInput {
+  /** The start Trigger: the pair identifies it, and the core must have received it already. */
+  readonly source: SourceInstance;
+  readonly triggerId: string;
+  /** Separates several Tickets created from one Trigger. Default 0. */
+  readonly index?: number;
+  /** What the Executor Session is asked to do. Non-empty. */
+  readonly brief: string;
+  /** Short name for the messenger's Ticket thread. Default: the first line of `brief`, clipped. */
+  readonly title?: string;
+}
+
+/** @slice S1a */
+export interface CreateTicketResult {
+  readonly ticketId: TicketId;
+  /** `false`: the Ticket already existed; no second Ticket, thread, acknowledgement, or Assignment was made. */
+  readonly created: boolean;
+  /** The Thread the Ticket started in: the thread the messenger opened for it, else the Trigger's primary Thread. */
+  readonly startThread: ThreadKey;
+}
+
+/** @slice S4 */
+export interface DeliverInput {
+  readonly ticketId: TicketId;
+  /** The Trigger being delivered; the core must have received it. */
+  readonly source: SourceInstance;
+  readonly triggerId: string;
+}
+
+/** @slice S4 */
+export interface DeliverResult {
+  /** `delivered`: the Ticket was open. `resumed`: it had ended (Completed or Dropped) and is open again as the same Ticket. */
+  readonly result: "delivered" | "resumed";
+  readonly ticketId: TicketId;
+}
+
+/** @slice S1a */
+export interface ReplyInput {
+  readonly threadKey: ThreadKey;
+  readonly text: string;
+  /**
+   * Names this reply. Repeating a reply with the same key never sends twice: the core derives the outgoing messageId
+   * from it (the Main Session's `reply` tool passes its tool call id).
+   */
+  readonly idempotencyKey: string;
+}
+
+/** The core's record of one outgoing message. */
+export interface Receipt {
+  readonly messageId: string;
+  readonly threadKey: ThreadKey;
+  readonly text: string;
+  /**
+   * `pending`: recorded but the Channel has not confirmed it (a failed send; reconciled in S2).
+   * `sent`: the Channel confirmed it. `gone`: the Thread no longer exists; sending stops.
+   */
+  readonly status: "pending" | "sent" | "gone";
+  readonly attempts: number;
+  /** Milliseconds since the Unix epoch. */
+  readonly updatedAt: number;
+}
+
+/** @slice S1a */
+export interface ReplyResult {
+  readonly receipt: Receipt;
+}
+
+/** @slice S1a */
+export type ReportResult =
+  /**
+   * Recorded as the Ticket's latest Report. A `ready` Report also ends the open period as Completed (S1a); the other
+   * states are recorded and relayed to the Main Session without a stage change until S5 and S6 give them effects.
+   */
+  | { readonly result: "accepted"; readonly stage: TicketStage }
+  /** The Ticket had already ended or already took a `ready` Report: nothing changed, and the Executor is not told off. */
+  | { readonly result: "ignored"; readonly stage: TicketStage };
+
+/** @slice S6 */
+export interface StopInput {
+  readonly ticketId: TicketId;
+}
+
+/** @slice S6 */
+export interface StopResult {
+  /** `already_stopped`: repeating `stop` is a no-op. A Ticket that already Completed is also Stopped by this call. */
+  readonly result: "stopped" | "already_stopped";
+  readonly ticketId: TicketId;
+}
+
+/** @slice S6 */
+export interface RetryInput {
+  readonly ticketId: TicketId;
+}
+
+/** @slice S6 */
+export interface RetryResult {
+  /** A new Assignment started on the same Ticket. A Stopped Ticket refuses with `ticket_stopped`. */
+  readonly result: "retried";
+  readonly ticketId: TicketId;
+  readonly assignment: number;
+}
+
+/** The glossary outcomes plus `open` for a Ticket that has not ended. */
+export type TicketStage = "open" | "completed" | "dropped" | "stopped";
+
+/** @slice S1a */
+export interface TicketView {
+  readonly ticketId: TicketId;
+  readonly stage: TicketStage;
+  readonly start: { readonly source: SourceInstance; readonly triggerId: string; readonly index: number };
+  readonly startThread: ThreadKey;
+  /** Subscriptions: the Start Thread first, then Attached Threads in the order they were attached. */
+  readonly threads: readonly ThreadKey[];
+  readonly brief: string;
+  /** How many Assignments have started on this Ticket. */
+  readonly assignments: number;
+  /** The newest Report the Ticket took. */
+  readonly latestReport?: Report & { readonly receivedAt: number };
+  /** Set once the Ticket ended with a result (Completed with Ready; Dropped with Dropped). */
+  readonly outcome?: {
+    readonly state: Extract<ReportState, "ready" | "dropped">;
+    readonly text: string;
+    readonly evidence?: string;
+    readonly endedAt: number;
+  };
+}
+
+/** @slice S1a */
+export interface ThreadView {
+  readonly threadKey: ThreadKey;
+  /** Tickets subscribed to this Thread, oldest Subscription first; kept after a Ticket ends. */
+  readonly tickets: readonly TicketId[];
+}
+
+/** One Health board entry; `key` is namespaced by the plugin name (`<plugin>/<entry key>`). */
+export type HealthBoardEntry = HealthEntry;
+
+export type ReadQuery =
+  /** One Ticket. @slice S1a */
+  | { readonly kind: "ticket"; readonly ticketId: TicketId }
+  /** Every Ticket whose stage is `open`, oldest first. @slice S1a */
+  | { readonly kind: "open-tickets" }
+  /** The Disposition of one Trigger. @slice S1a */
+  | { readonly kind: "disposition"; readonly source: SourceInstance; readonly triggerId: string }
+  /** What one Thread is subscribed to. @slice S1a */
+  | { readonly kind: "thread"; readonly threadKey: ThreadKey }
+  /** One outgoing message's Receipt. @slice S1a */
+  | { readonly kind: "receipt"; readonly messageId: string }
+  /** The Health board: every plugin's current entries. @slice S1a */
+  | { readonly kind: "health" };
+
+/** The answer type of each query. A missing record is `undefined`; `read` never creates anything and never throws for absence. */
+export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket" }
+  ? TicketView | undefined
+  : Q extends { readonly kind: "open-tickets" }
+    ? readonly TicketView[]
+    : Q extends { readonly kind: "disposition" }
+      ? Disposition | undefined
+      : Q extends { readonly kind: "thread" }
+        ? ThreadView | undefined
+        : Q extends { readonly kind: "receipt" }
+          ? Receipt | undefined
+          : Q extends { readonly kind: "health" }
+            ? readonly HealthBoardEntry[]
+            : never;
+
+export interface Core {
+  /**
+   * A Source plugin hands over one Trigger. Dedupes by (source instance, triggerId), records the Trigger, updates its
+   * Threads (every key in `threadKeys`, the first primary), records the Disposition, and, unless filtered, relays the
+   * Trigger to the Main Session. Resolves once that is durably committed: the plugin may then advance its read cursor.
+   * It does not wait for the Main Session's turn, so a slow turn never holds up a Source.
+   *
+   * Idempotent: repeating a Trigger returns `duplicate` with the original Disposition and relays nothing (reconnect
+   * catch-up replays history, so duplicates are the normal path). Rejects `invalid_input`, `unavailable`.
+   *
+   * @slice S1a
+   */
+  receive(trigger: Trigger): Promise<ReceiveResult>;
+
+  /**
+   * Starts a Ticket for a received Trigger. The Ticket's id is deterministic, so this is the idempotency key. In order:
+   * returns the existing Ticket if there is one; asks the messenger to open a Ticket thread when it supports that;
+   * then in ONE commit creates the Ticket, links the Start Thread (Subscription), records the ticketId in the Trigger's
+   * Disposition, and queues the acknowledgement. The Executor Session is handed its Assignment after that commit.
+   * The Main Session's `create_ticket` tool and host code call this same body.
+   *
+   * Idempotent: repeating it for the same (source, triggerId, index) returns `created: false` with the same ticketId and
+   * does nothing else, however the calls interleave. Rejects `invalid_input`, `unknown_trigger`, `unavailable`.
+   *
+   * @slice S1a
+   */
+  createTicket(input: CreateTicketInput): Promise<CreateTicketResult>;
+
+  /**
+   * Hands a received Trigger to a Ticket's Executor Session. Delivering to an ended (Completed or Dropped) Ticket
+   * resumes it as the same Ticket; a Stopped Ticket refuses with `ticket_stopped`. Idempotent per (ticketId, source,
+   * triggerId): a repeat delivers nothing new. Rejects `unknown_ticket`, `unknown_trigger`, `ticket_stopped`, `unavailable`.
+   *
+   * @slice S4 (type-only in S1a)
+   */
+  deliver(input: DeliverInput): Promise<DeliverResult>;
+
+  /**
+   * Sends text into a Thread through its Channel and records a Receipt. The Receipt is committed before the send, the
+   * send carries the Receipt's messageId, and the Channel's answer updates it. A transient send failure leaves the Receipt
+   * `pending`; `gone` is final. Resolves after the first send attempt, never waits for retries.
+   *
+   * Idempotent: the same `idempotencyKey` returns the same Receipt and never posts twice, even after Recovery.
+   * Rejects `invalid_input`, `unknown_thread`, `unavailable`. A failed send is not an error: it is `status: "pending"`.
+   *
+   * @slice S1a
+   */
+  reply(input: ReplyInput): Promise<ReplyResult>;
+
+  /**
+   * An Executor Session reports status for its Ticket. The core does not judge it (ADR 0001). `ready` writes the
+   * result, wakes the Ticket's open period so it ends as Completed (the Executor conversation is sealed once its run
+   * finishes), and relays the Report to the Main Session so a person gets the result.
+   *
+   * Idempotent: only the first `ready` ends the Ticket; later Reports for an ended Ticket return `ignored`.
+   * Rejects `invalid_input` (unknown state), `unknown_ticket`, `unavailable`.
+   *
+   * @slice S1a
+   */
+  report(report: Report): Promise<ReportResult>;
+
+  /**
+   * A person stops a Ticket: its open period is aborted, its Executor conversation is aborted directly (a resumed
+   * Ticket's conversation belongs to its first, ended period), and then sealed. Stopped never resumes.
+   * Idempotent. Rejects `unknown_ticket`, `unavailable`.
+   *
+   * @slice S6 (type-only in S1a)
+   */
+  stop(input: StopInput): Promise<StopResult>;
+
+  /**
+   * Starts a new Assignment on a Ticket that failed or ended without a result. Not idempotent across calls by design
+   * (each call is one more attempt), but a repeat while an Assignment is still starting returns that Assignment's number.
+   * Rejects `unknown_ticket`, `ticket_stopped`, `unavailable`.
+   *
+   * @slice S6 (type-only in S1a)
+   */
+  retry(input: RetryInput): Promise<RetryResult>;
+
+  /**
+   * Reads recorded state. No side effects, never creates records, safe to repeat. Absence is `undefined` (or an empty
+   * list), not an error. Rejects only `unavailable`.
+   *
+   * @slice S1a for every query listed above
+   */
+  read<Q extends ReadQuery>(query: Q): Promise<ReadResult<Q>>;
+}
+
+/** The entry points S1a implements. The rest stay type-only until their slice. */
+export type S1aEntryPoint = "receive" | "createTicket" | "reply" | "report" | "read";
+
+export type S1aCore = Pick<Core, S1aEntryPoint>;
