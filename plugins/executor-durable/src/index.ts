@@ -7,6 +7,7 @@ import {
   type Assignment,
   type ExecutorAgentProfile,
   type ExecutorContext,
+  type ExecutorConversation,
   type ExecutorPlugin,
 } from "@pivot/plugin-sdk";
 import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
@@ -66,7 +67,9 @@ function assignmentInput(assignment: Assignment): string {
 }
 
 export function createDurableExecutor(config: DurableExecutorConfig): DurableExecutor {
-  const startedKeys = new Set<string>();
+  // The loop running per Ticket and the conversation handle it drives. A reopen in the same process (the plugin object
+  // survives) hands a new handle: the old loop is cancelled and the loop re-walked on the new one.
+  const running = new Map<string, { readonly conversation: ExecutorConversation; cancelled: boolean }>();
   const stopped = new Set<string>();
   const loops = new Set<Promise<void>>();
 
@@ -92,18 +95,39 @@ export function createDurableExecutor(config: DurableExecutorConfig): DurableExe
 
     async start(assignment, context) {
       const { ticketId } = assignment;
-      const key = `${ticketId}:${assignment.reason}:${assignment.brief}`;
-      if (startedKeys.has(key)) return;
       const conversation = requireConversation(context, ticketId);
-      startedKeys.add(key);
+      const current = running.get(ticketId);
+      if (current?.conversation === conversation) return;
+      if (current) current.cancelled = true;
+      const entry = { conversation, cancelled: false };
+      running.set(ticketId, entry);
       stopped.delete(ticketId);
-      const run = await conversation.submit(assignmentInput(assignment), "assign:1");
-      const loop = runSelfCheck({ ticketId, run, conversation, core: context.core, isStopped: () => stopped.has(ticketId) });
+      const release = () => {
+        if (running.get(ticketId) === entry) running.delete(ticketId);
+      };
+      let run;
+      try {
+        // The fixed key dedupes in the core: starting again after Recovery returns the original run.
+        run = await conversation.submit(assignmentInput(assignment), "assign:1");
+      } catch (error) {
+        release();
+        throw error;
+      }
+      const loop = runSelfCheck({
+        ticketId,
+        run,
+        conversation,
+        core: context.core,
+        isStopped: () => entry.cancelled || stopped.has(ticketId),
+      });
       loops.add(loop);
-      // The loop is in memory (contract section 2, S1a limit): a failure here leaves the Ticket open until S2 Recovery.
+      // A loop lost in a crash is re-walked by the core's Recovery pass calling start again.
       void loop
         .catch((error: unknown) => console.error(`${PLUGIN_NAME}: self-check for Ticket ${ticketId} failed`, error))
-        .finally(() => loops.delete(loop));
+        .finally(() => {
+          loops.delete(loop);
+          release();
+        });
     },
 
     async deliver(ticketId, input, context) {

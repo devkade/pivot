@@ -26,14 +26,16 @@ export interface SelfCheckInput {
   isStopped(): boolean;
 }
 
-// Awaits each run's outcome. An answered run without a Report gets a nudge (keys nudge:1, nudge:2); after the last nudge
-// also ends unreported, the loop reports failed. Any other outcome (reported, aborted, unanswered) ends the loop.
+// Awaits each run's outcome. Rules in order: a reported run ends the loop; an aborted run ends it; a run that ended
+// answered or unanswered (a fault: model error, restart limit) without a Report gets a nudge (keys nudge:1, nudge:2), and
+// after the last nudge also ends unreported the loop reports failed. The keys are fixed, so after a restart the loop is
+// re-walked from assign:1: each submit returns the original run and `reported` comes from the core's durable ledger.
 export async function runSelfCheck(input: SelfCheckInput): Promise<void> {
   let run = input.run;
   for (let nudge = 1; ; nudge++) {
     const outcome = await run.outcome;
     if (input.isStopped()) return;
-    if (outcome.status !== "answered" || outcome.reported) return;
+    if (outcome.reported || outcome.status === "aborted") return;
     if (nudge > MAX_NUDGES) {
       await input.core.report({
         ticketId: input.ticketId,

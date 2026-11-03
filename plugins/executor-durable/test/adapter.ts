@@ -11,7 +11,9 @@ interface Script {
 // takes the next scripted Reports and sends them through core.report as the model's `report` tool would. `stop` aborts
 // the Ticket's conversation, as the core does before it calls plugin.stop.
 export function makeDurableAdapter() {
-  const executor: DurableExecutor = createDurableExecutor({ workRoot: "/tmp/pivot-work", agentHome: "/tmp/pivot-home" });
+  const newExecutor = () => createDurableExecutor({ workRoot: "/tmp/pivot-work", agentHome: "/tmp/pivot-home" });
+  const executor: DurableExecutor = newExecutor();
+  const executors: DurableExecutor[] = [executor];
   const scripts = new Map<string, Script[]>();
   const aborted = new Set<string>();
   const running = new Set<Promise<RunOutcome>>();
@@ -47,7 +49,7 @@ export function makeDurableAdapter() {
   }
 
   const contextFor = (ticketId: string, base: ExecutorContext): ExecutorContext => ({ core: base.core, conversation: conversationFor(ticketId) });
-  const plugin: ExecutorPlugin = {
+  const wrap = (executor: DurableExecutor): ExecutorPlugin => ({
     kind: "executor",
     name: executor.name,
     agentProfile: (assignment) => executor.agentProfile!(assignment),
@@ -57,10 +59,17 @@ export function makeDurableAdapter() {
       aborted.add(ticketId);
       await executor.stop(ticketId, contextFor(ticketId, context));
     },
-  };
+  });
+  const plugin = wrap(executor);
   return {
     plugin,
     executor,
+    // A new plugin object over the same conversations, as after a crash: its memory is empty.
+    async restart(): Promise<ExecutorPlugin> {
+      const next = newExecutor();
+      executors.push(next);
+      return wrap(next);
+    },
     conversationFor,
     contextFor: (c: PluginCore): ExecutorContext => {
       core = c;
@@ -73,11 +82,12 @@ export function makeDurableAdapter() {
         scripts.set(ticketId, queue);
       },
       async settle() {
+        const idle = () => Promise.all(executors.map((e) => e.whenIdle()));
         while (running.size > 0) {
           await Promise.allSettled([...running]);
-          await executor.whenIdle();
+          await idle();
         }
-        await executor.whenIdle();
+        await idle();
       },
     },
   };
