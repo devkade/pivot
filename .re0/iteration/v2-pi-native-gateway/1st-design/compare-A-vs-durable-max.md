@@ -29,7 +29,7 @@ A를 유지(DurableLane receipt만 Durable에서 도출)할지, B로 갈지. 위
 
 ## 실험 결과 (B 전제 확인)
 
-환경: Node 24.18, `@earendil-works/pi-durable`·`pi-ai`·`chord` 1.4.0(npm), faux provider, MemoryStorage와 SQLite(`openNodeSqliteStorage`). 실험 코드는 [`spikes/`](spikes/) (버릴 코드, `npm install` 후 `node exp1.ts` 등으로 실행; 원본 위치 `/tmp/spike-b/exp`). 모델은 faux라서 **실제 모델이 섞인 라운드를 낼 때의 행동은 확인하지 않았다.**
+환경: Node 24.18, `@earendil-works/pi-durable`·`pi-ai`·`chord` 1.4.0(npm), faux provider, MemoryStorage와 SQLite(`openNodeSqliteStorage`). 실험 코드는 [`spikes/`](spikes/) (버릴 코드, `npm install` 후 `node exp1.ts` 등으로 실행; 원본 위치 `/tmp/spike-b/exp`). 모델은 faux라서 **실제 모델이 섞인 라운드를 낼 때의 행동은 확인하지 않았다.** 이후 스파이크는 1.5.0으로 올렸다. 재실행 결과(실험 3의 restart limit이 parked가 아니라 faulted로 끝나는 변화 포함)는 [pi-durable 1.5.0](../../../research/pi-durable-1.5.0.md)에 있다.
 
 ### 실험 1: blocking ask와 `terminate`
 | 라운드 | 결과 |

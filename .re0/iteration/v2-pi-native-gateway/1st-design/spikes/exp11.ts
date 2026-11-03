@@ -72,7 +72,7 @@ h.resume();
 const log = (k: string, v: unknown) => console.log(k.padEnd(46), JSON.stringify(v));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const own = { ownership: { kind: "conversation" as const, conversationId: root.id }, background: true };
-const liveRun = async (id: ConversationId) => { const v: any = (await (await h.conversation(id, ctx))!.viewState(ctx)).value; return { run: !!v?.docs?.["pi.live"]?.run, tools: Object.keys(v?.docs?.["pi.live"]?.tools ?? {}).length }; };
+const liveRun = async (id: ConversationId) => { const w = await (await h.conversation(id, ctx))!.watch(ctx); const v: any = w.value; await w.stop(); return { run: !!v?.docs?.["pi.live"]?.run, tools: Object.keys(v?.docs?.["pi.live"]?.tools ?? {}).length }; };
 
 // 준비: 끝난 T1과 그 대화
 const t1 = await root.commit((tx) => tx.createTask(Ticket, { brief: "papers" }, own), ctx);

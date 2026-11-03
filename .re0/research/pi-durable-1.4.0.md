@@ -1,5 +1,7 @@
 # pi-durable 1.4.0: Gateway 활용 분석
 
+1.5.0에서 바뀐 점과 스파이크 재실행 결과는 [pi-durable 1.5.0](pi-durable-1.5.0.md)에 있다.
+
 조사 기준: npm `@earendil-works/pi-durable@1.4.0` (2026-10-21), 함께 `pi-ai`·`chord`·`pi-telemetry`·`pi-codemode` 1.4.0. 로컬 `node_modules`의 README·CHANGELOG·`.d.ts`, GitHub 태그 `v1.4.0`의 `packages/durable/test/examples`를 읽었다. 기존 [ActiveGraph 비교](activegraph-pi-durable.md)와 [PiDurableKit 참고](../iteration/v2-pi-native-gateway/pidurablekit-reference.md)는 1.1.0 기준이며 결론은 유효하지만 아래 1.2–1.4 변경을 반영하지 않는다.
 
 ## 실행으로 확인한 것 (Node 24.18, faux provider)

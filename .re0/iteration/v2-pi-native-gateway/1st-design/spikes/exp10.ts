@@ -79,7 +79,7 @@ const scanOpen = () => root.commit(async (tx) => {
   return page.items.map((r: any) => ({ id: r.id, status: r.state.status }));
 }, ctx);
 log("(8) scanTasks kind=pivot.ticket, 둘 다 열림", await scanOpen());
-const graphTickets = async () => { const g = await h.taskGraph(ctx); const v: any = g.value; const out = Object.values(v.tasks).filter((n: any) => n.kind === "pivot.ticket").map((n: any) => ({ id: n.id, status: n.state.status })); (g as any).dispose?.(); return out; };
+const graphTickets = async () => { const g = await h.watchTaskGraph(ctx); const v: any = g.value; const out = Object.values(v.tasks).filter((n: any) => n.kind === "pivot.ticket").map((n: any) => ({ id: n.id, status: n.state.status })); await g.stop(); return out; };
 log("(8) taskGraph의 pivot.ticket", await graphTickets());
 log("lane이 받은 과제", laneSeen);
 
@@ -113,8 +113,8 @@ try {
 if (subErr) log("(7) submit 오류", subErr);
 log("(7) 그 대화가 모델을 다시 불렀나", laneSeen.slice(before));
 log("(7) 대화 소유자 기록", (await root.commit((tx) => tx.conversation(lane1), ctx) as any)?.ownership ?? (await root.commit((tx) => tx.conversation(lane1), ctx) as any)?.owner);
-let retryErr: string | null = null;
-try { await h.retryTask(t1, ctx); } catch (e: any) { retryErr = String(e?.message ?? e).slice(0, 120); }
+// 1.5.0: Harness.retryTask was removed (restart-limited tasks end instead of parking).
+const retryErr = "retryTask removed in 1.5.0";
 log("(7) 끝난 task retryTask", retryErr ?? "no error (no-op?)");
 log("(7) retry 뒤 T1 상태", ((await h.getTask(t1, ctx)) as any)?.state?.status);
 
