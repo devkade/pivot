@@ -1,0 +1,22 @@
+{
+  "name": "pivot",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "packages/*",
+    "plugins/*"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test 'packages/*/test/**/*.test.ts' 'plugins/*/test/**/*.test.ts'",
+    "check:deps": "node scripts/check-deps.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "typescript": "^7.0.2"
+  }
+}
