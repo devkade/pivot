@@ -11,6 +11,7 @@ export const SELF_CHECK_TEXT = [
   "Then call the `report` tool with state \"ready\", a short summary a person can read as `text`, and what you checked",
   "(commands run and their results) as `evidence`.",
   "If you cannot finish, call `report` with state \"blocked\" or \"failed\" and say why. Never end a run without calling `report`.",
+  "If the person asks you to drop the work, or it should not be done, call `report` with state \"dropped\" and say why.",
 ].join("\n");
 
 export const NUDGE_TEXT = "You ended without reporting; check your work and call report.";
@@ -24,12 +25,15 @@ export interface SelfCheckInput {
   readonly core: PluginCore;
   // True once the plugin was stopped for this Ticket; the loop then submits and reports nothing more.
   isStopped(): boolean;
+  // The fixed submission key of the n-th nudge (n from 1), scoped by the caller: an Assignment uses nudge:<number>:<n>,
+  // a delivery nudge:<delivery key>:<n>.
+  nudgeKey(n: number): string;
 }
 
 // Awaits each run's outcome. Rules in order: a reported run ends the loop; an aborted run ends it; a run that ended
-// answered or unanswered (a fault: model error, restart limit) without a Report gets a nudge (keys nudge:1, nudge:2), and
+// answered or unanswered (a fault: model error, restart limit) without a Report gets a nudge (keys from nudgeKey), and
 // after the last nudge also ends unreported the loop reports failed. The keys are fixed, so after a restart the loop is
-// re-walked from assign:1: each submit returns the original run and `reported` comes from the core's durable ledger.
+// re-walked from its first submission: each submit returns the original run and `reported` comes from the core's durable ledger.
 export async function runSelfCheck(input: SelfCheckInput): Promise<void> {
   let run = input.run;
   for (let nudge = 1; ; nudge++) {
@@ -45,6 +49,6 @@ export async function runSelfCheck(input: SelfCheckInput): Promise<void> {
       });
       return;
     }
-    run = await input.conversation.submit(NUDGE_TEXT, `nudge:${nudge}`);
+    run = await input.conversation.submit(NUDGE_TEXT, input.nudgeKey(nudge));
   }
 }

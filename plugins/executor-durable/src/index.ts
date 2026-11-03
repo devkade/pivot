@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { defineExtension, section, type Extension } from "@earendil-works/pi-durable";
 import { createBashTool, createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
@@ -69,9 +68,21 @@ function assignmentInput(assignment: Assignment): string {
 export function createDurableExecutor(config: DurableExecutorConfig): DurableExecutor {
   // The loop running per Ticket and the conversation handle it drives. A reopen in the same process (the plugin object
   // survives) hands a new handle: the old loop is cancelled and the loop re-walked on the new one.
-  const running = new Map<string, { readonly conversation: ExecutorConversation; cancelled: boolean }>();
+  // A delivery's loop takes over the Ticket's entry (the newest run is the one to watch) and keeps the Assignment number.
+  const running = new Map<string, { readonly conversation: ExecutorConversation; readonly number: number; cancelled: boolean }>();
   const stopped = new Set<string>();
   const loops = new Set<Promise<void>>();
+
+  function watch(ticketId: string, entry: { cancelled: boolean }, loop: Promise<void>): void {
+    loops.add(loop);
+    // A loop lost in a crash is re-walked by the core's Recovery pass calling start or deliver again.
+    void loop
+      .catch((error: unknown) => console.error(`${PLUGIN_NAME}: self-check for Ticket ${ticketId} failed`, error))
+      .finally(() => {
+        loops.delete(loop);
+        if (running.get(ticketId) === entry) running.delete(ticketId);
+      });
+  }
 
   function requireConversation(context: ExecutorContext, ticketId: string) {
     if (!context.conversation) {
@@ -94,12 +105,13 @@ export function createDurableExecutor(config: DurableExecutorConfig): DurableExe
     },
 
     async start(assignment, context) {
-      const { ticketId } = assignment;
+      const { ticketId, number } = assignment;
       const conversation = requireConversation(context, ticketId);
       const current = running.get(ticketId);
-      if (current?.conversation === conversation) return;
+      // Same handle and same Assignment: already running. A higher number on the same handle is a Resume: a new Assignment.
+      if (current?.conversation === conversation && current.number === number) return;
       if (current) current.cancelled = true;
-      const entry = { conversation, cancelled: false };
+      const entry = { conversation, number, cancelled: false };
       running.set(ticketId, entry);
       stopped.delete(ticketId);
       const release = () => {
@@ -108,7 +120,7 @@ export function createDurableExecutor(config: DurableExecutorConfig): DurableExe
       let run;
       try {
         // The fixed key dedupes in the core: starting again after Recovery returns the original run.
-        run = await conversation.submit(assignmentInput(assignment), "assign:1");
+        run = await conversation.submit(assignmentInput(assignment), `assign:${number}`);
       } catch (error) {
         release();
         throw error;
@@ -119,21 +131,28 @@ export function createDurableExecutor(config: DurableExecutorConfig): DurableExe
         conversation,
         core: context.core,
         isStopped: () => entry.cancelled || stopped.has(ticketId),
+        nudgeKey: (n) => `nudge:${number}:${n}`,
       });
-      loops.add(loop);
-      // A loop lost in a crash is re-walked by the core's Recovery pass calling start again.
-      void loop
-        .catch((error: unknown) => console.error(`${PLUGIN_NAME}: self-check for Ticket ${ticketId} failed`, error))
-        .finally(() => {
-          loops.delete(loop);
-          release();
-        });
+      watch(ticketId, entry, loop);
     },
 
-    async deliver(ticketId, input, context) {
+    async deliver(ticketId, input, context, delivery) {
       const conversation = requireConversation(context, ticketId);
-      const hash = createHash("sha256").update(input).digest("hex").slice(0, 16);
-      await conversation.submit(input, `deliver:${hash}`);
+      // Steer: the follow-up joins a run that is still going (figure 04). The key dedupes in the core across restarts.
+      const run = await conversation.submit(input, `deliver:${delivery.key}`, { whenBusy: "steer" });
+      const current = running.get(ticketId);
+      if (current) current.cancelled = true;
+      const entry = { conversation, number: current?.number ?? 0, cancelled: false };
+      running.set(ticketId, entry);
+      const loop = runSelfCheck({
+        ticketId,
+        run,
+        conversation,
+        core: context.core,
+        isStopped: () => entry.cancelled || stopped.has(ticketId),
+        nudgeKey: (n) => `nudge:${delivery.key}:${n}`,
+      });
+      watch(ticketId, entry, loop);
     },
 
     async stop(ticketId) {

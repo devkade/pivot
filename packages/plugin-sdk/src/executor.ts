@@ -21,7 +21,8 @@ export interface ExecutorConversation {
   // Queues `input` as the session's next message and resolves once the core has durably accepted it, not when the run
   // ends. `submissionKey` names the input within this Ticket: the core derives the fixed Durable request id from it, so
   // submitting the same key again after Recovery runs nothing twice and returns the original run.
-  submit(input: string, submissionKey: string): Promise<ExecutorRun>;
+  // `whenBusy`: when a run is going, "steer" joins it at its next request, "followUp" (default) runs after it.
+  submit(input: string, submissionKey: string, options?: { readonly whenBusy?: "steer" | "followUp" }): Promise<ExecutorRun>;
 }
 
 // Plain data the core applies to the Ticket's conversation when it creates it. Names refer to Durable extensions the

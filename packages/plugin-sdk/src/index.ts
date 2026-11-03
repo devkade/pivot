@@ -18,6 +18,7 @@ export type {
 export type { HealthEntry, HealthStatus } from "./health.ts";
 export { contributePivotPlugin, definePivotPlugin } from "./plugin.ts";
 export type {
+  Delivery,
   ExecutorPlugin,
   MessengerPlugin,
   PivotPlugin,

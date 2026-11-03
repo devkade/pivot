@@ -5,6 +5,8 @@ export type AssignmentReason = "start" | "retry" | "resume";
 export interface Assignment {
   readonly ticketId: string;
   readonly reason: AssignmentReason;
+  // 1 for the first Assignment of the Ticket, then 1 more for each later Assignment; plugins key their submissions by it.
+  readonly number: number;
   // The request on start; the person's new message on resume.
   readonly brief: string;
 }

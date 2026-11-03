@@ -17,7 +17,7 @@ test("a session that never reports is nudged twice, then the plugin reports fail
   await adapter.plugin.start(makeAssignment({ ticketId: "t1" }), base);
   await adapter.driver.settle();
   const submissions = adapter.conversationFor("t1").submissions;
-  assert.deepEqual(submissions.map((s) => s.submissionKey), ["assign:1", "nudge:1", "nudge:2"]);
+  assert.deepEqual(submissions.map((s) => s.submissionKey), ["assign:1", "nudge:1:1", "nudge:1:2"]);
   assert.equal(submissions[1]!.input, NUDGE_TEXT);
   assert.equal(reports.length, 1);
   assert.equal(reports[0]!.state, "failed");
@@ -30,7 +30,7 @@ test("a session that reports after one nudge is not failed", async () => {
   adapter.driver.script("t1", [{ state: "ready", text: "done", evidence: "cat ok" }]);
   await adapter.plugin.start(makeAssignment({ ticketId: "t1" }), base);
   await adapter.driver.settle();
-  assert.deepEqual(adapter.conversationFor("t1").submissions.map((s) => s.submissionKey), ["assign:1", "nudge:1"]);
+  assert.deepEqual(adapter.conversationFor("t1").submissions.map((s) => s.submissionKey), ["assign:1", "nudge:1:1"]);
   assert.deepEqual(reports.map((r) => r.state), ["ready"]);
 });
 
@@ -46,19 +46,13 @@ test("stop ends the nudge loop: no nudge and no failed report after it", async (
   assert.deepEqual(reports, []);
 });
 
-test("agentProfile names the extension, the Ticket's work directory and maxTurns; deliver keys by input hash", async () => {
+test("agentProfile names the extension, the Ticket's work directory and maxTurns", async () => {
   const executor = createDurableExecutor({ workRoot: "/w", agentHome: "/h", maxTurns: 7 });
   const profile = executor.agentProfile!(makeAssignment({ ticketId: "abc" }));
   assert.deepEqual(profile.extensions, [EXTENSION_NAME]);
   assert.equal(profile.workDir, "/w/abc");
   assert.equal(profile.maxTurns, 7);
   assert.match(profile.instructions, /report/);
-  const { adapter, base } = harness();
-  await adapter.plugin.deliver("t9", "more", base);
-  await adapter.plugin.deliver("t9", "more", base);
-  const keys = adapter.conversationFor("t9").submissions.map((s) => s.submissionKey);
-  assert.equal(keys.length, 1);
-  assert.match(keys[0]!, /^deliver:[0-9a-f]{16}$/);
 });
 
 test("start without a conversation handle rejects", async () => {
@@ -101,7 +95,7 @@ test("after a crash a new plugin object re-walks the fixed keys and continues wh
   const nudge1 = gate();
   const backing = durableBacking(async (key) => {
     if (key === "assign:1") return { status: "answered", reported: false };
-    if (key === "nudge:1") {
+    if (key === "nudge:1:1") {
       await nudge1.promise;
       return { status: "answered", reported: true };
     }
@@ -116,7 +110,7 @@ test("after a crash a new plugin object re-walks the fixed keys and continues wh
   nudge1.open();
   await after.whenIdle();
   await before.whenIdle();
-  assert.deepEqual(backing.keys, ["assign:1", "nudge:1"]);
+  assert.deepEqual(backing.keys, ["assign:1", "nudge:1:1"]);
   assert.deepEqual(reports, []);
 });
 
@@ -134,7 +128,7 @@ test("an in-process reopen hands a new conversation handle: the old loop is canc
   await executor.start(assignment, { core, conversation: backing.handle() });
   first.open();
   await executor.whenIdle();
-  assert.deepEqual(backing.keys, ["assign:1", "nudge:1", "nudge:2"]);
+  assert.deepEqual(backing.keys, ["assign:1", "nudge:1:1", "nudge:1:2"]);
   // Two live loops would have reported failed twice.
   assert.deepEqual(reports.map((r) => r.state), ["failed"]);
 });
@@ -159,7 +153,7 @@ test("an unanswered run (a fault) counts as a nudge and ends in a failed Report 
   const executor = createDurableExecutor({ workRoot: "/w", agentHome: "/h" });
   await executor.start(makeAssignment({ ticketId: "t1" }), { core, conversation: backing.handle() });
   await executor.whenIdle();
-  assert.deepEqual(backing.keys, ["assign:1", "nudge:1", "nudge:2"]);
+  assert.deepEqual(backing.keys, ["assign:1", "nudge:1:1", "nudge:1:2"]);
   assert.deepEqual(reports.map((r) => [r.ticketId, r.state]), [["t1", "failed"]]);
 });
 

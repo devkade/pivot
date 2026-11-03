@@ -37,8 +37,8 @@ export function makeDurableAdapter() {
       });
       const submit = conversation.submit.bind(conversation);
       conversations.set(ticketId, Object.assign(conversation, {
-        async submit(input: string, key: string) {
-          const run = await submit(input, key);
+        async submit(input: string, key: string, options?: { readonly whenBusy?: "steer" | "followUp" }) {
+          const run = await submit(input, key, options);
           running.add(run.outcome);
           void run.outcome.finally(() => running.delete(run.outcome));
           return run;
@@ -54,7 +54,7 @@ export function makeDurableAdapter() {
     name: executor.name,
     agentProfile: (assignment) => executor.agentProfile!(assignment),
     start: (assignment, context) => executor.start(assignment, contextFor(assignment.ticketId, context)),
-    deliver: (ticketId, input, context) => executor.deliver(ticketId, input, contextFor(ticketId, context)),
+    deliver: (ticketId, input, context, delivery) => executor.deliver(ticketId, input, contextFor(ticketId, context), delivery),
     async stop(ticketId, context) {
       aborted.add(ticketId);
       await executor.stop(ticketId, contextFor(ticketId, context));

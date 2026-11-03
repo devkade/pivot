@@ -96,7 +96,7 @@ export function executorContractCases(makeAdapter: MakeExecutorAdapter): readonl
           await adapter.plugin.start(makeAssignment({ ticketId: "t1" }), context);
           await adapter.driver.settle();
           assert.deepEqual(reports.map((r) => r.state), ["progress"]);
-          await adapter.plugin.deliver("t1", "also check the tests", context);
+          await adapter.plugin.deliver("t1", "also check the tests", context, { key: "d1" });
           await adapter.driver.settle();
           assert.deepEqual(reports.map((r) => r.state), ["progress", "ready"]);
           assert.ok(reports.every((r) => r.ticketId === "t1"));
@@ -131,6 +131,55 @@ export function executorContractCases(makeAdapter: MakeExecutorAdapter): readonl
           gate.resolve();
           await adapter.driver.settle();
           assert.deepEqual(reports, [{ ticketId: "t1", ...ready }]);
+        }),
+    },
+    {
+      name: "deliver with the same key twice runs the delivery once",
+      run: () =>
+        inAdapter(makeAdapter, async (adapter, context, reports) => {
+          adapter.driver.script("t1", [{ state: "progress", text: "halfway" }]);
+          adapter.driver.script("t1", [ready]);
+          adapter.driver.script("t1", [ready]);
+          await adapter.plugin.start(makeAssignment({ ticketId: "t1" }), context);
+          await adapter.driver.settle();
+          await adapter.plugin.deliver("t1", "again", context, { key: "d1" });
+          await adapter.plugin.deliver("t1", "again", context, { key: "d1" });
+          await adapter.driver.settle();
+          assert.deepEqual(reports.map((r) => r.state), ["progress", "ready"]);
+        }),
+    },
+    {
+      name: "start with a higher number for the same Ticket is a new Assignment, start with the same number again is not",
+      run: () =>
+        inAdapter(makeAdapter, async (adapter, context, reports) => {
+          adapter.driver.script("t1", [{ state: "ready", text: "one" }]);
+          adapter.driver.script("t1", [{ state: "ready", text: "two" }]);
+          adapter.driver.script("t1", [{ state: "ready", text: "three" }]);
+          await adapter.plugin.start(makeAssignment({ ticketId: "t1", number: 1 }), context);
+          await adapter.driver.settle();
+          const second = makeAssignment({ ticketId: "t1", number: 2, reason: "resume", brief: "go on" });
+          await adapter.plugin.start(second, context);
+          await adapter.plugin.start(second, context);
+          await adapter.driver.settle();
+          assert.deepEqual(reports.map((r) => r.text), ["one", "two"]);
+        }),
+    },
+    {
+      name: "deliver after a restart (new plugin object) with the same key does not run twice",
+      run: () =>
+        inAdapter(makeAdapter, async (adapter, context, reports) => {
+          const restart = adapter.restart;
+          if (!restart) return;
+          adapter.driver.script("t1", [{ state: "progress", text: "halfway" }]);
+          adapter.driver.script("t1", [ready]);
+          adapter.driver.script("t1", [ready]);
+          await adapter.plugin.start(makeAssignment({ ticketId: "t1" }), context);
+          await adapter.driver.settle();
+          await adapter.plugin.deliver("t1", "again", context, { key: "d1" });
+          const reopened = await restart.call(adapter);
+          await reopened.deliver("t1", "again", context, { key: "d1" });
+          await adapter.driver.settle();
+          assert.deepEqual(reports.map((r) => r.state), ["progress", "ready"]);
         }),
     },
     {

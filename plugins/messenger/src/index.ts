@@ -75,6 +75,11 @@ export function discordThreadKey(channelId: string): ThreadKey {
   return threadKey(`${KEY_PREFIX}${channelId}`);
 }
 
+// A message link (https://discord.com/channels/<guild>/<channel>[/<message>]) or a thread mention (<#id>).
+const REFERENCE_PATTERN =
+  /https?:\/\/(?:[a-z]+\.)?discord(?:app)?\.com\/channels\/([^\s/]+)\/(\d+)(?:\/(\d+))?|<#(\d{15,25})>/g;
+export const MAX_REFERENCES = 10;
+
 function channelOf(key: ThreadKey): string {
   if (!key.startsWith(KEY_PREFIX)) throw new TypeError(`not a Discord thread key: ${key}`);
   return key.slice(KEY_PREFIX.length);
@@ -359,6 +364,30 @@ export function createDiscordMessenger(
       const thread = await transport.createThreadFromMessage(channelId, trigger.triggerId, name);
       openedThreads.set(trigger.triggerId, thread.id);
       return discordThreadKey(thread.id);
+    },
+
+    // Pure: reads only the text. A link to a message in the watched channel also points at the thread started from it
+    // (a thread has its start message's id); a key the core does not know creates no candidate.
+    extractReferences(trigger) {
+      const found: ThreadKey[] = [];
+      const add = (id: string) => {
+        const key = discordThreadKey(id);
+        if (found.length < MAX_REFERENCES && !found.includes(key)) found.push(key);
+      };
+      for (const match of trigger.text.matchAll(REFERENCE_PATTERN)) {
+        const [, guild, channel, message, mention] = match;
+        if (mention !== undefined) add(mention);
+        else if (guild === config.guildId) {
+          add(channel!);
+          if (message !== undefined && channel === config.channelId) add(message);
+        }
+      }
+      return found;
+    },
+
+    // The watched channel's top-level stream is not a conversation; its threads are.
+    attachable(key) {
+      return channelOf(key) !== config.channelId;
     },
 
     async threadContext(key, options) {

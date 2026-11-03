@@ -17,5 +17,5 @@ export function makeTrigger(overrides: Partial<Trigger> = {}): Trigger {
 }
 
 export function makeAssignment(overrides: Partial<Assignment> = {}): Assignment {
-  return { ticketId: "ticket-1", reason: "start", brief: "do the work", ...overrides };
+  return { ticketId: "ticket-1", reason: "start", number: 1, brief: "do the work", ...overrides };
 }

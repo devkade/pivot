@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { definePivotPlugin, type MessengerPlugin, type PluginHandle, type StartResult } from "../plugin.ts";
 import type { ThreadKey } from "../thread.ts";
 import type { Receive, Trigger } from "../trigger.ts";
+import { makeTrigger } from "./builders.ts";
 import { createMemoryCursors, registerContract, type ContractCase, type MemoryCursors } from "./contract.ts";
 
 // What a test needs from the platform side of an adapter. For the fake it pokes the fake; for the Discord adapter it
@@ -25,6 +26,11 @@ export interface MessengerDriver {
   // Resolves when every platform event so far has been processed, including catch-up and the retry of a Thread whose
   // delivery was rejected, so "nothing arrived" can be asserted.
   settle(): Promise<void>;
+  // A text that points at `thread` the way a person would on this platform (a link, a mention). Omit it when the plugin
+  // has no extractReferences.
+  referenceText?(thread: ThreadKey): string;
+  // A Thread that is a channel stream and one that is a conversation (a Ticket's thread). Omit it when the plugin has no attachable.
+  attachableExamples?(): Promise<{ readonly stream: ThreadKey; readonly conversation: ThreadKey }>;
 }
 
 export interface MessengerContractAdapter {
@@ -384,6 +390,40 @@ export function messengerContractCases(makeAdapter: MakeMessengerAdapter): reado
           await adapter.driver.setConnection(true);
           assert.ok(adapter.plugin.health().every((e) => e.status === "ok"));
         }),
+    },
+    {
+      name: "extractReferences returns the Thread a text points at, in order, without duplicates, and nothing for plain text",
+      async run() {
+        const adapter = await makeAdapter();
+        try {
+          const { plugin, driver } = adapter;
+          if (!plugin.extractReferences || !driver.referenceText) return { skip: "no extractReferences" };
+          const first = driver.channelThread();
+          const second = (await driver.attachableExamples?.())?.conversation;
+          const targets = second !== undefined && second !== first ? [first, second] : [first];
+          const text = [...targets, first].map((t) => driver.referenceText!(t)).join(" and ");
+          const extract = (body: string) => plugin.extractReferences!(makeTrigger({ threadKeys: [first], text: body }));
+          assert.deepEqual(extract(text), targets);
+          assert.deepEqual(extract("plain words, nothing linked"), []);
+        } finally {
+          await adapter.dispose?.();
+        }
+      },
+    },
+    {
+      name: "attachable is false for the watched channel stream and true for a Ticket thread",
+      async run() {
+        const adapter = await makeAdapter();
+        try {
+          const { plugin, driver } = adapter;
+          if (!plugin.attachable || !driver.attachableExamples) return { skip: "no attachable" };
+          const { stream, conversation } = await driver.attachableExamples();
+          assert.equal(plugin.attachable(stream), false);
+          assert.equal(plugin.attachable(conversation), true);
+        } finally {
+          await adapter.dispose?.();
+        }
+      },
     },
     {
       name: "delivers nothing after its handle is stopped",

@@ -76,10 +76,11 @@ test("fake executor plays scripted Reports for start and deliver and records the
   await fake.start(assignment, context);
   await fake.settle();
   assert.deepEqual(reports.map((r) => r.state), ["progress", "ready"]);
-  await fake.deliver("t1", "more", context);
+  await fake.deliver("t1", "more", context, { key: "k1" });
+  await fake.deliver("t1", "more", context, { key: "k1" });
   await fake.stop("t1", context);
   assert.deepEqual(fake.started, [assignment]);
-  assert.deepEqual(fake.delivered, [{ ticketId: "t1", input: "more" }]);
+  assert.deepEqual(fake.delivered, [{ ticketId: "t1", input: "more", key: "k1" }]);
   assert.deepEqual(fake.stopCalls, ["t1"]);
 });
 
@@ -179,8 +180,42 @@ test("the executor contract fails an adapter that runs the Assignment again afte
   const fake = adapter.plugin;
   const broken = {
     ...adapter,
-    restart: async () => ({ ...fake, start: (a: Parameters<typeof fake.start>[0], c: Parameters<typeof fake.start>[1]) => fake.deliver(a.ticketId, a.brief, c) }),
+    restart: async () => ({ ...fake, start: (a: Parameters<typeof fake.start>[0], c: Parameters<typeof fake.start>[1]) => fake.deliver(a.ticketId, a.brief, c, { key: a.brief }) }),
   };
   const restartCase = executorContractCases(() => broken).find((c) => c.name.includes("new plugin object"))!;
   await assert.rejects(restartCase.run());
+});
+
+test("the executor contract fails an adapter that dedupes start by Ticket only", async () => {
+  const adapter = createFakeExecutorAdapter();
+  const fake = adapter.plugin;
+  const seen = new Set<string>();
+  const broken = {
+    ...adapter,
+    plugin: {
+      ...fake,
+      async start(a: Parameters<typeof fake.start>[0], c: Parameters<typeof fake.start>[1]) {
+        if (seen.has(a.ticketId)) return;
+        seen.add(a.ticketId);
+        await fake.start(a, c);
+      },
+    },
+  };
+  const numberCase = executorContractCases(() => broken).find((c) => c.name.includes("higher number"))!;
+  await assert.rejects(numberCase.run());
+});
+
+test("the messenger contract fails an adapter whose attachable is always true", async () => {
+  const adapter = createFakeMessengerAdapter();
+  const broken = { ...adapter, plugin: { ...adapter.plugin, attachable: () => true } };
+  const cases = messengerContractCases(() => broken);
+  await assert.rejects(messengerCase(cases, "attachable is false for the watched channel stream and true for a Ticket thread").run());
+});
+
+test("fake messenger extracts {thread:<key>} references in order, once each", () => {
+  const fake = createFakeMessenger();
+  const trigger = makeTrigger({ text: "see {thread:fake:thread:a} and {thread:fake:b} and {thread:fake:thread:a}" });
+  assert.deepEqual(fake.extractReferences!(trigger), [threadKey("fake:thread:a"), threadKey("fake:b")]);
+  assert.equal(fake.attachable!(fake.channel), false);
+  assert.equal(fake.attachable!(threadKey("fake:thread:a")), true);
 });

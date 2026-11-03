@@ -42,8 +42,18 @@ export interface MessengerPlugin extends SourcePlugin {
   // The newest `limit` messages, oldest first, in the Thread (bot messages included). Only a count limit: the pinned
   // agent-messenger has no before/after cursor for Discord (e4). A Trigger in the result is never delivered through receive.
   threadContext(threadKey: ThreadKey, options?: { readonly limit?: number }): Promise<readonly Trigger[]>;
+  // Pure and synchronous, no I/O. The Threads the Trigger's text points at explicitly (a link, a thread mention), in
+  // first-occurrence order, without duplicates. The Trigger's own Threads need not be removed: the core drops them.
   extractReferences?(trigger: Trigger): readonly ThreadKey[];
+  // True when the messages in this Thread form one conversation; false for a channel stream. Default true. The core
+  // attaches only a conversation to a Ticket (ADR 0005).
+  attachable?(threadKey: ThreadKey): boolean;
   health(): readonly HealthEntry[];
+}
+
+export interface Delivery {
+  // Stable per delivered message: submitting the same key twice runs nothing twice.
+  readonly key: string;
 }
 
 // `start` resolves once the Assignment is running, not when it ends; results come back later through
@@ -55,7 +65,7 @@ export interface ExecutorPlugin extends PluginBase {
   // Declare it to run in the core's conversation (see executor.ts); omit it for an executor that runs elsewhere.
   agentProfile?(assignment: Assignment): ExecutorAgentProfile;
   start(assignment: Assignment, context: ExecutorContext): Promise<StartResult>;
-  deliver(ticketId: string, input: string, context: ExecutorContext): Promise<void>;
+  deliver(ticketId: string, input: string, context: ExecutorContext, delivery: Delivery): Promise<void>;
   stop(ticketId: string, context: ExecutorContext): Promise<void>;
 }
 

@@ -58,7 +58,7 @@ test("PE1: two Tickets on one executor keep their nudges, reports, work director
   bRelease.open();
   await executor.whenIdle();
 
-  assert.deepEqual(convA.submissions.map((s) => s.submissionKey), ["assign:1", "nudge:1", "nudge:2"]);
+  assert.deepEqual(convA.submissions.map((s) => s.submissionKey), ["assign:1", "nudge:1:1", "nudge:1:2"]);
   assert.deepEqual(convB.submissions.map((s) => s.submissionKey), ["assign:1"]);
   assert.deepEqual(reports.map((r) => [r.ticketId, r.state]), [
     ["a", "failed"],

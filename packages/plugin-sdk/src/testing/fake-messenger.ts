@@ -306,6 +306,20 @@ function build(platform: Platform): FakeMessenger {
       return limit <= 0 ? [] : all.slice(-limit);
     },
 
+    // `{thread:<key>}` in the text points at that Thread.
+    extractReferences(trigger) {
+      const found: ThreadKey[] = [];
+      for (const match of trigger.text.matchAll(/\{thread:([^}\s]+)\}/g)) {
+        const key = threadKey(match[1]!);
+        if (!found.includes(key)) found.push(key);
+      }
+      return found;
+    },
+
+    attachable(key) {
+      return key !== channel;
+    },
+
     health(): readonly HealthEntry[] {
       return [
         {
@@ -414,6 +428,10 @@ export function createFakeMessengerAdapter(options: FakeMessengerOptions = {}): 
       },
       async settle() {
         await fake.catchUpBehind();
+      },
+      referenceText: (thread) => `see {thread:${thread}}`,
+      async attachableExamples() {
+        return { stream: fake.channel, conversation: threadKey("fake:thread:msg-1") };
       },
     },
   };

@@ -21,7 +21,7 @@ export interface FakeExecutor extends ExecutorPlugin {
   // Resolves when every started run has reported everything or was stopped.
   settle(): Promise<void>;
   readonly started: readonly Assignment[];
-  readonly delivered: readonly { readonly ticketId: string; readonly input: string }[];
+  readonly delivered: readonly { readonly ticketId: string; readonly input: string; readonly key: string }[];
   readonly stopCalls: readonly string[];
   readonly reportFailures: readonly unknown[];
   // A new plugin object over the same backing runs, as after a reopen: it knows which Assignments already run there.
@@ -43,17 +43,18 @@ function newBacking() {
   return {
     scripts: new Map<string, ScriptedRun[]>(),
     startedKeys: new Set<string>(),
+    deliveredKeys: new Set<string>(),
     stopped: new Set<string>(),
     running: new Set<Promise<void>>(),
     started: [] as Assignment[],
-    delivered: [] as { ticketId: string; input: string }[],
+    delivered: [] as { ticketId: string; input: string; key: string }[],
     stopCalls: [] as string[],
     reportFailures: [] as unknown[],
   };
 }
 
 function buildExecutor(name: string, backing: ReturnType<typeof newBacking>): FakeExecutor {
-  const { scripts, startedKeys, stopped, running, started, delivered, stopCalls, reportFailures } = backing;
+  const { scripts, startedKeys, deliveredKeys, stopped, running, started, delivered, stopCalls, reportFailures } = backing;
 
   function runNext(ticketId: string, context: ExecutorContext): void {
     const next = scripts.get(ticketId)?.shift();
@@ -100,7 +101,7 @@ function buildExecutor(name: string, backing: ReturnType<typeof newBacking>): Fa
     },
 
     async start(assignment, context) {
-      const key = `${assignment.ticketId}:${assignment.reason}:${assignment.brief}`;
+      const key = `${assignment.ticketId}:${assignment.number}`;
       if (startedKeys.has(key)) return;
       startedKeys.add(key);
       started.push(assignment);
@@ -108,8 +109,11 @@ function buildExecutor(name: string, backing: ReturnType<typeof newBacking>): Fa
       runNext(assignment.ticketId, context);
     },
 
-    async deliver(ticketId, input, context) {
-      delivered.push({ ticketId, input });
+    async deliver(ticketId, input, context, delivery) {
+      const key = `${ticketId}:${delivery.key}`;
+      if (deliveredKeys.has(key)) return;
+      deliveredKeys.add(key);
+      delivered.push({ ticketId, input, key: delivery.key });
       runNext(ticketId, context);
     },
 
@@ -138,22 +142,29 @@ export function createFakeExecutorAdapter(): ExecutorContractAdapter {
   };
 }
 
+// `whenBusy` is present only when the caller passed it.
+export interface FakeSubmission {
+  readonly input: string;
+  readonly submissionKey: string;
+  readonly whenBusy?: "steer" | "followUp";
+}
+
 // A conversation handle for tests of an Executor plugin that drives the core's conversation (the Durable Executor).
 // `run` plays the session: it gets each input and answers like the model would. A repeated `submissionKey` returns the
 // original run without calling `run` again, as the core does.
 export function createFakeExecutorConversation(
   run: (input: string, submissionKey: string) => Promise<RunOutcome>,
-): ExecutorConversation & { readonly submissions: readonly { readonly input: string; readonly submissionKey: string }[] } {
-  const submissions: { input: string; submissionKey: string }[] = [];
+): ExecutorConversation & { readonly submissions: readonly FakeSubmission[] } {
+  const submissions: FakeSubmission[] = [];
   const runs = new Map<string, { readonly outcome: Promise<RunOutcome> }>();
   return {
     get submissions() {
       return submissions;
     },
-    async submit(input, submissionKey) {
+    async submit(input, submissionKey, options) {
       const existing = runs.get(submissionKey);
       if (existing) return existing;
-      submissions.push({ input, submissionKey });
+      submissions.push(options?.whenBusy === undefined ? { input, submissionKey } : { input, submissionKey, whenBusy: options.whenBusy });
       const created = { outcome: run(input, submissionKey) };
       runs.set(submissionKey, created);
       return created;

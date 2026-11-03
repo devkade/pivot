@@ -245,6 +245,10 @@ export function adapterOnFakeTransport(): MessengerContractAdapter & { transport
       async settle() {
         await plugin.whenIdle();
       },
+      referenceText: (key) => `see https://discord.com/channels/${TEST_CONFIG.guildId}/${channelIdOf(key)}`,
+      async attachableExamples() {
+        return { stream: discordThreadKey(CHANNEL_ID), conversation: discordThreadKey("555") };
+      },
     },
   };
 }
