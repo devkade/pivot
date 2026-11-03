@@ -1,0 +1,18 @@
+sequenceDiagram
+  participant E as Executor A
+  participant C as core
+  participant M as Main Session
+  actor U as Person
+  E->>C: report(progress, question: limit to after 2020?)
+  Note over C: Attention set in task document
+  C->>M: relay question
+  M->>U: asks the question
+  E->>E: continues what it can without the answer
+  E->>C: report(blocked, cannot continue without the range)
+  Note over C: stage person/blocked, Ticket task stays open
+  U->>C: after 2020
+  Note over C: candidate A (Attention open)
+  C->>M: relay (card: answer + candidate A)
+  M->>C: deliver(A)
+  C->>E: steer answer
+  Note over C: Attention cleared, stage working

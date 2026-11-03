@@ -1,0 +1,20 @@
+stateDiagram-v2
+  direction LR
+  [*] --> Open: createTicket (Ticket task starts)
+  state Open {
+    [*] --> working
+    working --> answer: question (Attention)
+    answer --> working: answer delivered
+    working --> blocked: blocked
+    blocked --> working: person acts
+    working --> failed: failed
+    failed --> working: retry (new Assignment)
+    working --> idle: idle
+    idle --> working: next input
+  }
+  Open --> Completed: ready
+  Open --> Dropped: dropped
+  Open --> Stopped: person stops
+  Completed --> Open: Resume (new Ticket task)
+  Dropped --> Open: Resume (new Ticket task)
+  Stopped --> [*]

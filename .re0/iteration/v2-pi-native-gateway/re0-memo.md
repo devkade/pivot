@@ -1,3 +1,5 @@
+> **Current design lives in [`docs/`](../../../docs/) and [`GLOSSARY.md`](../../../GLOSSARY.md)** (architecture overview, ADRs, roadmap), written in English. This memo is the decision log with the user's original words and dates; superseded decisions stay here with strikethrough.
+
 # Pi 패키지 중심 Minimal Gateway: re0 memo
 
 상태: **도메인 스토리텔링 인터뷰**로 1st 마일스톤의 사용 경험과 2nd의 lead–lane 핵심 역할·협업 흐름을 합의했다. 이후 [Dori 사용 증거](dori-usage-evidence.md)와 설계 비교·faux 실험을 거쳐 [1st 합의 수정안](memo-amendment-1st.md)을 승인해 1st를 다시 정했다(Lead–Lane 구조, 동시 작업, 위임 시 완료 신호와 검증을 1st로 당김). 구현·런타임 검증·최종 아키텍처 승인 기록이 아니다.

@@ -1,0 +1,17 @@
+sequenceDiagram
+  autonumber
+  participant E as Executor A
+  participant C as core
+  participant K as Ticket task A
+  participant M as Main Session
+  participant O as outbox task
+  actor U as Person
+  E->>E: checks its own work (Executor plugin)
+  E->>C: report(ready, summary, evidence)
+  Note over C: commit: result in task document, relay scheduled
+  C->>K: abort latch
+  K->>K: wakes, seals Executor conversation once idle, terminal Completed(result)
+  C->>M: relay: A reported ready
+  M->>C: reply tool (no judgment)
+  C->>O: receipt + outbox
+  O->>U: Done, here is the result

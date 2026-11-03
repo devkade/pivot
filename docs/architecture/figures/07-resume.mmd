@@ -1,0 +1,15 @@
+sequenceDiagram
+  autonumber
+  actor U as Person
+  participant C as core
+  participant M as Main Session
+  participant K2 as new Ticket task A2
+  participant E as Executor A conversation (sealed)
+  U->>C: (Thread of ended A) also make a table
+  Note over C: A still subscribed, Completed, not stopped by a person: candidate A
+  C->>M: relay (card: message + ended candidate A)
+  M->>C: deliver(A) = Resume
+  C->>K2: commit: new Ticket task, input same ticketId, prev = A's task id
+  K2->>E: unseal (configure model)
+  K2->>E: submit (same conversation, context kept)
+  E->>E: continues

@@ -1,150 +1,150 @@
 # Pivot
 
-Pivot은 메신저로 사람과 대화하면서 일을 받아 격리된 세션에 맡기고, 진행과 결과를 같은 대화로 돌려주는 상주 에이전트다. 이름은 pi + bot이다.
+Pivot is an always-on agent that talks with people through messengers, hands the work they give it to isolated sessions, and reports progress and results back in the same conversation. The name is pi + bot.
 
-## 구성
+## Structure
 
 **Pivot**:
-사람과의 대화, 일의 라우팅, 실행, 감시를 모두 포함한 상주 에이전트 전체.
+The whole always-on agent: talking with people, routing work, running it, and watching over itself.
 _Avoid_: Ragna, Super-agent, Gateway
 
 **Router**:
-Pivot 안에서 모든 메시지를 받고, 어느 Ticket의 일인지 찾아 연결하거나 새 Ticket으로 나누고, 답을 돌려주는 층. 24시간 7일 멈추지 않고 돌아가는 것을 전제로 하며, Executor Session들이 오가고 Pivot이 다시 켜지는 동안에도 사람에게 닿아 있다. 결정적인 부분과 Main Session을 함께 가리킨다.
+The layer of Pivot that receives every message, finds which Ticket it belongs to or turns it into a new Ticket, and sends replies back. It is built to run 24/7 and stays reachable while Executor Sessions come and go and while Pivot restarts. It covers both the deterministic part and the Main Session.
 _Avoid_: Gateway, Router layer, lead
 
 **Main Session**:
-Router 안에서 사람과의 모든 접점을 맡는 하나의 오래 사는 세션. 새 일을 Ticket으로 만들고 답하고 멈추지만, 일을 직접 하거나 완료를 판정하지 않는다.
-_Avoid_: Lead, lead agent, orchestrator, Router(Main Session만 가리킬 때)
+The single long-lived session inside the Router that handles every interaction with people. It creates Tickets, replies, and stops work, but never does the work itself and never judges whether work is complete.
+_Avoid_: Lead, lead agent, orchestrator, Router (when meaning only the Main Session)
 
 **Executor**:
-Assignment를 실행하는 자리. 어떤 실행기를 쓸지는 plugin이 정한다.
-_Avoid_: 실행 계층, lane 실행기
+The slot that runs Assignments. A plugin decides which executor implementation fills it.
+_Avoid_: execution layer, lane runner
 
 **Executor Session**:
-Ticket 하나를 실행하는 격리된 세션. Router가 넘긴 입력을 받고, 완료 여부를 스스로 확인한 뒤 Report를 올린다.
+An isolated session that runs one Ticket. It receives the inputs the Router hands it, checks for itself whether the work is complete, and sends Reports.
 _Avoid_: lane, lane agent, lane supervisor, worker
 
 **Subagent**:
-Executor Session이 일을 나눠 맡기는 하위 에이전트. 자기 Executor Session에게만 보고한다.
+A sub-agent an Executor Session splits work off to. It reports only to its own Executor Session.
 
 **Plugin**:
-Pivot의 Source, Channel, Executor, Watchdog, 보존 정책 자리를 채우는 교체 가능한 단위. 이름으로 설치하고 고르며, 바꿔 끼워도 core는 바뀌지 않는다.
-_Avoid_: Pi plugin, extension, 확장(Pi의 Durable 확장·coding-agent 확장과 구별할 때)
+A replaceable unit that fills one of Pivot's slots: Source, Channel, Executor, Watchdog, or retention policy. Plugins are installed and selected by name, and swapping one never changes the core.
+_Avoid_: Pi plugin, extension, 확장 (when it would blur with Pi's Durable extensions or coding-agent extensions)
 
 **Watchdog**:
-Pivot이 제대로 돌고 있는지, 일이 조용히 멈추지 않았는지 지켜보는 기능.
+The capability that watches whether Pivot is running properly and whether work has silently stalled.
 
 **Health board**:
-Pivot의 각 구성 요소가 자기 항목에만 상태를 써서 만드는 관측면.
+The observation surface built by each part of Pivot writing its status into its own entry only.
 _Avoid_: 관측면, health surface
 
-## 메시지와 대화
+## Messages and conversations
 
 **Source**:
-메신저 같은 외부 이벤트 흐름의 읽기 쪽. 무엇이 한 Thread인지 정하고, 어디까지 읽었는지를 가진다.
-_Avoid_: 어댑터, 입력
+The read side of an external event stream such as a messenger. It decides what forms one Thread and keeps track of how far it has read.
+_Avoid_: adapter, input
 
 **Trigger**:
-Source가 만든 바뀌지 않는 이벤트 하나. 대개 메시지 하나다.
-_Avoid_: 입력, 이벤트, 메시지(Pivot 안에서 단위를 가리킬 때)
+One immutable event produced by a Source, usually a single message.
+_Avoid_: input, event, message (when naming the unit inside Pivot)
 
 **Thread**:
-Source가 하나로 묶은, 시간순 Trigger의 흐름. Discord 스레드, Slack 스레드, 답장 사슬이 그 예다.
-_Avoid_: 대화(Main Session과의 대화와 섞일 때), 채널, topic
+A time-ordered stream of Triggers that a Source groups together, such as a Discord thread, a Slack thread, or a reply chain.
+_Avoid_: conversation (when it could be confused with the Main Session conversation), channel, topic
 
 **Channel**:
-Thread의 쓰기 쪽. 확인, 답, 결과, 알림이 여기로 나간다.
-_Avoid_: outbox(Channel을 가리킬 때)
+The write side of a Thread. Acknowledgements, replies, results, and notices go out through it.
+_Avoid_: outbox (when meaning the Channel)
 
 **Disposition**:
-Trigger 하나가 어떻게 처리되었는지의 기록. 걸러졌는지, Main Session으로 갔는지, 어느 Ticket으로 갔는지를 남긴다.
+The record of how one Trigger was handled: whether it was filtered, sent to the Main Session, or delivered to a Ticket.
 
-## 일
+## Work
 
 **Ticket**:
-사람이 맡긴 일 하나. 끝난 뒤에도 그 Thread에 사람이 다시 말하면 Resume될 수 있다.
-_Avoid_: lane, job, task, 작업(단위를 가리킬 때)
+One piece of work a person handed over. After it ends, it can be resumed when a person speaks again in its Thread.
+_Avoid_: lane, job, task, 작업 (when naming the unit)
 
 **Assignment**:
-Ticket을 Executor가 한 번 실행하는 시도. 처음 맡길 때, 다시 시킬 때, Resume될 때마다 새로 생긴다.
+One attempt by the Executor to run a Ticket. A new one starts when the Ticket is first handed over, retried, or resumed.
 _Avoid_: attempt, lane run
 
 **Subscription**:
-Ticket과 Thread 사이의 연결. 한 Ticket이 여러 Thread에, 한 Thread가 여러 Ticket에 연결될 수 있다.
+The link between a Ticket and a Thread. One Ticket can link to many Threads and one Thread to many Tickets.
 _Avoid_: 구독 테이블
 
 **Start Thread**:
-Ticket이 시작된 Thread. Ticket과 함께 연결되고 끊을 수 없다.
+The Thread a Ticket started in. It is linked together with the Ticket and cannot be unlinked.
 
 **Attached Thread**:
-메시지가 어떤 Ticket을 명시적으로 가리켜서 나중에 그 Ticket에 연결된 Thread. 비슷한 주제라는 이유만으로는 생기지 않는다.
+A Thread linked to a Ticket later because a message pointed at that Ticket explicitly. Similar topics alone never create one.
 
 **Resume**:
-끝난 Ticket이 연결된 Thread의 사람 메시지로 다시 열리는 것. 같은 Ticket이고 같은 Executor Session의 맥락을 잇는다. 사람이 멈춘 Ticket은 다시 열리지 않는다.
+An ended Ticket reopening because a person spoke in one of its linked Threads. It stays the same Ticket and continues the same Executor Session's context. A Ticket a person stopped never resumes.
 _Avoid_: revive, reopen, 재오픈, 되살리기
 
 **Recovery**:
-Pivot이 꺼졌다 다시 켜진 뒤 하던 일을 끊긴 자리에서 이어 가는 것. 다시 설명하게 하지 않고, 멈춘 Ticket은 다시 시작하지 않는다.
-_Avoid_: resume(Ticket의 Resume과 섞일 때), 재개, 재시작 연속성
+Pivot continuing its work from where it was cut off after it went down and came back. People do not have to explain again, and stopped Tickets do not restart.
+_Avoid_: resume (when it could be confused with a Ticket's Resume), 재개, 재시작 연속성
 
-## 보고와 끝
+## Reports and endings
 
 **Report**:
-Executor Session이 Main Session에 올리는 상태 알림. 상태는 progress, idle, ready, blocked, failed, dropped 중 하나다.
-_Avoid_: 중간 보고(형식 없이 쓸 때)
+A status notice an Executor Session sends to the Main Session. Its state is one of progress, idle, ready, blocked, failed, or dropped.
+_Avoid_: 중간 보고 (when used without this format)
 
 **Ready**:
-Executor Session이 스스로 확인한 뒤 내는 완료 보고. Pivot은 이를 판정하지 않고 Ticket을 Completed로 끝낸다.
-_Avoid_: 검증 통과, verified, 완료 주장(판정이 따르는 것처럼 쓸 때)
+The completion report an Executor Session sends after checking the work itself. Pivot does not judge it and ends the Ticket as Completed.
+_Avoid_: verified, 검증 통과, 완료 주장 (when it implies a judgment follows)
 
 **Idle**:
-질문도 막힘도 없지만 지금 할 일이 없어 다음 메시지나 백그라운드 결과를 기다리는 Report 상태. 답을 기다리는 질문이 있으면 Idle이 아니다.
+A Report state with no open question and nothing blocking, where there is simply nothing to do until the next message or a background result arrives. If a question is waiting for an answer, the state is not Idle.
 _Avoid_: waiting
 
 **Attention**:
-Ticket에 걸린, 사람의 답을 기다리는 질문. 답이 없어도 할 수 있는 일은 계속된다.
+A question attached to a Ticket that is waiting for a person's answer. Work that does not need the answer continues.
 _Avoid_: 답변 대기, waiting
 
 **Blocked**:
-사람이 무언가 하기 전에는 더 진행할 수 없는 Ticket의 상태. Attention과 다르다.
-_Avoid_: 막힘(Attention까지 포함해 쓸 때)
+A Ticket state where nothing more can happen until a person does something. It is not the same as Attention.
+_Avoid_: 막힘 (when it also covers Attention)
 
 **Completed**:
-Ready 보고로 끝난 Ticket의 결과.
+The outcome of a Ticket that ended with a Ready report.
 
 **Dropped**:
-사람이 할 일이 없어서 끝난 Ticket의 결과. 재현되지 않음, 이미 해결됨 같은 경우다. 사람의 다음 메시지로 Resume될 수 있다.
-_Avoid_: 취소
+The outcome of a Ticket that ended because there was nothing for a person to act on, such as an issue that does not reproduce or is already fixed. A person's next message can resume it.
+_Avoid_: cancelled, 취소
 
 **Stopped**:
-사람이 멈춰서 끝난 Ticket의 결과. Resume되지 않는다.
-_Avoid_: 취소됨(Dropped와 섞일 때), aborted
+The outcome of a Ticket a person stopped. It never resumes.
+_Avoid_: cancelled (when it could be confused with Dropped), aborted
 
-## 아직 쓰지 않는 말
+## Terms not used yet
 
-아래 말은 뜻만 정해 두었다. 해당 기능을 들일 때 이 뜻 그대로 쓴다.
+These terms have fixed meanings. When the matching capability is introduced, use them exactly as defined here.
 
 **Eval**:
-사람이 지목하지 않은 Trigger를 보고 새 일을 시작해도 되는지 정하는 입장 심사. 완료 확인이 아니다.
+The admission review that decides whether a Trigger nobody addressed to Pivot should start new work. It is not a completion check.
 
 **Gate**:
-Eval의 결정적인 첫 단계. 누가 어느 강도로 일을 시작할 수 있는지 정한다.
+The deterministic first stage of Eval. It decides who may start work and at what strength.
 
 **Mandate**:
-일을 시작하도록 허락받은 근거와 범위. 한 번 정해지면 바뀌지 않고 사람의 멈춤만 거둔다.
+The authority to do a piece of work: its basis and scope. Once set it never changes; only a person stopping the work withdraws it.
 
 **Policy**:
-일을 시작할 수 있는 조건을 담은, 버전이 있는 규칙.
+A versioned rule describing when work may start.
 
 **Fan-out**:
-연결된 Thread의 새 Trigger를 Main Session을 거치지 않고 Ticket의 Executor Session에 바로 전달하는 것. 1st는 모든 입력이 Router를 거치므로 쓰지 않는다.
+Delivering a new Trigger in a linked Thread straight to the Ticket's Executor Session without going through the Main Session. Not used in the 1st milestone, where every input goes through the Router.
 _Avoid_: pass-through, 후속 직결
 
 **Followed Thread**:
-Ticket이 만든 산출물(예: Pull Request)의 Thread로, 그 Thread가 닫히면 Ticket도 끝난다.
+The Thread of something a Ticket produced (for example a pull request). When that Thread closes, the Ticket ends.
 
 **Context Thread**:
-참고만 하려고 연결한 Thread. 메시지는 전달되지만 Ticket을 Resume하지 않는다.
+A Thread linked only for reference. Its messages are delivered but do not resume the Ticket.
 
 **Correlation**:
-한 Trigger가 여러 Thread에 속할 때 생기는 Thread 사이의 관계. 맥락만 더하고 라우팅하지 않는다.
+The relation between Threads that arises when one Trigger belongs to several Threads. It adds context only and never routes.

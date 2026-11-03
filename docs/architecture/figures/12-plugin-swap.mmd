@@ -1,0 +1,10 @@
+flowchart LR
+  C[Ticket task] --> P{Executor plugin}
+  P -->|1st| D["Durable conversation, owned by the Ticket task"]
+  P -->|2nd| PC["pi-coding-agent session"]
+  P -->|2nd| X["External harness: Claude Code / Codex"]
+  PC --> R[report tool]
+  X --> XR["External result returned as report"]
+  D --> R
+  XR --> R
+  R --> C2["core.report (unchanged)"]

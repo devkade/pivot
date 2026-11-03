@@ -1,0 +1,14 @@
+flowchart TB
+  ROOT["Main Session conversation (root, ownerless)"]
+  ROOT --> GEN["generation + create_ticket tool (foreground: stops with a Main abort)"]
+  ROOT --> TA["Ticket task A (background boundary)"]
+  ROOT --> TB["Ticket task B (background boundary)"]
+  ROOT --> TA2["Ticket task A2 (resumed)"]
+  ROOT --> MISC["relay / delivery / outbox tasks (end when done)"]
+  ROOT --> WD["watchdog task (sleepUntil loop)"]
+  TA --> EA["Executor A conversation"]
+  TA --> LA["latch A"]
+  EA --> SUB["subagent conversation"]
+  TB --> EB["Executor B conversation"]
+  TB --> LB["latch B"]
+  TA2 -. "drives, owner stays A" .-> EA

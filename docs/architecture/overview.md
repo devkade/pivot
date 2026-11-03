@@ -1,0 +1,102 @@
+# Pivot architecture overview
+
+This is the current design. Terms follow [GLOSSARY.md](../../GLOSSARY.md); the reasons behind hard-to-reverse choices are in [docs/adr/](../adr/); the build order is in [docs/roadmap.md](../roadmap.md). Nothing is implemented yet. The decision log and evidence (research notes, spikes) live under `.re0/`.
+
+Figures are SVGs rendered with [Pele](https://pele.run) from the Mermaid sources next to them in [figures/](figures/); re-render with `figures/render.mjs`.
+
+## What Pivot is
+
+Pivot talks with people in Discord and Slack server channels, turns requests into Tickets, runs each Ticket in its own Executor Session, and reports back in the same thread. It runs 24/7 on an always-on Mac.
+
+![Components](figures/01-components.svg)
+
+## Layers
+
+- **Router** (runs 24/7): a deterministic part (Source plugins, intake, Threads and Subscriptions, Ticket tasks, outbox, Health board) plus the **Main Session**. The Main Session handles every interaction with people. It has no work tools and never judges completion ([ADR 0001](../adr/0001-completion-is-the-executors-job.md)).
+- **Executor Sessions**: one isolated session per Ticket, with work tools. Each checks its own work and reports.
+- **Watchdog**: a plugin that sleeps, reads Health, and raises timer Triggers.
+
+Everything runs on one pi-durable Harness: one storage, one writer.
+
+![Layers](figures/02-layers.svg)
+
+## Modules and seams
+
+| Module | Interface | Seam and adapters |
+|---|---|---|
+| Pivot core | 8 entry points: `receive`, `createTicket`, `deliver`, `reply`, `report`, `stop`, `retry`, `read`. Only glossary terms cross it; idempotency and error behaviour are part of it (a repeated `createTicket` for the same Trigger returns the same Ticket; `deliver` to an ended Ticket resumes it; a stopped Ticket refuses) | Uses pi-durable directly; storage varies only inside Durable (`MemoryStorage` in tests, SQLite in production) ([ADR 0007](../adr/0007-the-core-uses-durable-directly.md)) |
+| Messenger plugin | `start(receive)`, `send(threadKey, text, messageId) → sent \| gone`, `openThread`, `threadContext`, Health entries. Thread keys are opaque | Discord, Slack (via a pinned `agent-messenger`), fake |
+| Executor plugin | `start(assignment)`, `deliver(ticketId, input)`, `stop(ticketId)`; results come back through `core.report` | Durable conversation, fake; later Claude Code, Codex, pi-coding-agent |
+| Watchdog plugin | Reuses the Source seam | none new |
+| Models | pi-ai `Models` | opencodex proxy (development), Anthropic, faux (tests) |
+| Telemetry | pi-telemetry `TelemetryContext` | `chord/telemetry-sqlite`, in-memory, no-op |
+| Credentials | pi-ai `CredentialStore` | file (`auth.json`), in-memory |
+
+The core tools the Main Session and Executors call are a thin Durable extension over the core.
+
+## Flows
+
+All input goes through the Router in the 1st milestone ([ADR 0002](../adr/0002-all-input-goes-through-the-router.md)). The deterministic part finds candidate Tickets from the Thread's Subscriptions; the Main Session decides to deliver, create a Ticket, or reply.
+
+**New work.** The messenger plugin opens a thread for the new Ticket.
+
+![New Ticket](figures/03-new-ticket.svg)
+
+**Follow-up in a Ticket's thread.**
+
+![Follow-up](figures/04-follow-up.svg)
+
+**Completion.** The Executor checks its own work and reports Ready; the Ticket ends as Completed with no further judgment.
+
+![Completion](figures/05-completion.svg)
+
+**Questions and Blocked.** Attention is a question waiting for an answer; Blocked means nothing more can happen until a person acts; Idle means nothing to do and nothing pending.
+
+![Question and Blocked](figures/06-question-blocked.svg)
+
+**Resume.** A person's message in an ended Ticket's thread reopens the same Ticket in a new Ticket task, reusing the Executor conversation.
+
+![Resume](figures/07-resume.svg)
+
+**Recovery.** launchd restarts Pivot; Durable checkpoints, fixed request IDs, and Source history catch-up continue the work.
+
+![Recovery](figures/08-recovery.svg)
+
+## Ticket lifecycle
+
+![Ticket lifecycle](figures/09-ticket-lifecycle.svg)
+
+A Ticket's open period is one Durable task waiting on a latch ([ADR 0003](../adr/0003-a-ticket-is-a-durable-task-with-a-latch.md)). Its ID is deterministic ([ADR 0004](../adr/0004-deterministic-ticket-ids.md)). Tickets link to Threads by structure only: their Start Thread and Attached Threads ([ADR 0005](../adr/0005-tickets-link-to-threads-structurally.md)).
+
+## Ownership and cancellation
+
+![Ownership](figures/10-ownership.svg)
+
+- Aborting the Main Session's current turn stops only the Main Session; Ticket tasks are background boundaries.
+- `stop(ticket)` aborts the Ticket task, aborts the Executor conversation directly, and seals it. This matters for resumed Tickets, whose conversation is still owned by the first, terminal task.
+- An emergency abort with `background: true` stops everything.
+
+## Where state lives
+
+![State locations](figures/11-state-locations.svg)
+
+Disposition is the business record of where each Trigger went; the Health board is the current status; telemetry is the diagnostic history. Only Durable state is the source of truth.
+
+## Plugins and code layout
+
+![Executor plugin swap](figures/12-plugin-swap.svg)
+
+![Code layout](figures/13-code-layout.svg)
+
+Plugins are Chord facets in separate packages in this repository, importing only `packages/plugin-sdk`; they hot-reload without restarting Pivot and will move to their own repositories once the interface settles ([ADR 0006](../adr/0006-plugins-are-chord-facets-behind-a-plugin-sdk.md)).
+
+## Operations
+
+- **Host:** an always-on Mac; launchd restarts Pivot; sleep and automatic updates must not stop it.
+- **Deploy:** core changes by git pull, build, and restart (Recovery continues the work); plugins by Chord hot reload.
+- **Directories:** `~/.pivot/bot/` for Pivot's state (`auth.json`, `pivot.sqlite`, `telemetry.sqlite`, `logs/`, plugin settings) and `~/.pivot/agent/` for Executor work. Names are provisional.
+- **Secrets:** `auth.json` (0600) plus a filtered Executor shell environment ([ADR 0008](../adr/0008-secrets-in-a-pivot-auth-file-with-a-filtered-executor-shell.md)).
+- **Models:** Claude Sonnet with thinking level medium for both the Main Session and Executors; during development through the opencodex proxy (`anthropic2/claude-sonnet-5-5`).
+- **Telemetry:** one shared `TelemetryContext` passed to the Harness, so Durable spans and Pivot spans (`pivot.receive`, `pivot.route`, `pivot.deliver`, `pivot.ticket`, `pivot.outbox.send`, `pivot.plugin.reload`) share traces; stored with `chord/telemetry-sqlite` for 7 days.
+- **24/7 basics in the 1st milestone:** external restart, Recovery with message catch-up, Main Session context management (compaction and read tools), Main Session turns that never block, and messenger connection status on the Health board.
+- **Backup:** none during development.

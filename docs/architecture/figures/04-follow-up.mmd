@@ -1,0 +1,21 @@
+sequenceDiagram
+  autonumber
+  actor U as Person
+  participant C as core
+  participant T as tasks
+  participant M as Main Session
+  participant E as Executor A
+  U->>C: (Ticket A thread) make it a table
+  Note over C: commit: Trigger document, candidates from Thread Subscriptions: Ticket A
+  C->>T: relay (card: message + candidate A)
+  T->>M: steer submit
+  alt work for A
+    M->>C: deliver(A)
+    C->>T: delivery (requestId trigger:msg42)
+    T->>E: steer (joins running work)
+    M->>C: reply (will do)
+  else new work
+    M->>C: create_ticket
+  else answer directly
+    M->>C: reply
+  end

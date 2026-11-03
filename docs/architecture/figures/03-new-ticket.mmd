@@ -1,0 +1,23 @@
+sequenceDiagram
+  autonumber
+  actor U as Person
+  participant S as messenger Source
+  participant C as core
+  participant T as tasks
+  participant M as Main Session
+  participant K as Ticket task
+  participant E as Executor (new conversation)
+  U->>S: @Pivot summarize these three papers
+  S->>C: receive(Trigger discord:msg41)
+  Note over C: commit 1: Trigger document, Thread updated, no candidates, relay
+  S->>S: advance cursor (after receive succeeds)
+  C->>T: relay (requestId relay:msg41)
+  T->>M: steer submit
+  M->>C: create_ticket tool
+  Note over C: commit 2: Ticket task (input ticketId, start message, start Thread), task document, Subscription, ack receipt and outbox
+  M-->>M: turn ends (does not wait)
+  K->>K: first phase commit: Executor conversation (owned by Ticket task), latch, waiting
+  K->>E: submit assignment (fixed requestId)
+  C->>T: outbox
+  T->>U: Got it, I will report back (in a new thread)
+  E->>E: work (long jobs in background)

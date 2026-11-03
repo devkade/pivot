@@ -1,0 +1,18 @@
+flowchart TB
+  subgraph PIVOT[Pivot]
+    subgraph ROUTER["Router (runs 24/7)"]
+      DET["Deterministic part: Source plugins, intake, Threads and Subscriptions, Ticket tasks, outbox, Health board"]
+      MAIN["Main Session: creates Tickets, delivers, replies, stops. No work tools, never judges completion"]
+    end
+    subgraph WORK["Executor Sessions (one per Ticket, work tools, check their own completion)"]
+      EA["Executor A"]
+      EB["Executor B"]
+      EC["Executor C"]
+      SA["subagent"]
+      EA --- SA
+    end
+    WDG["Watchdog plugin: sleeping task reads Health, emits timer Triggers"]
+  end
+  ROUTER --> WORK
+  BASE[("One pi-durable Harness: one storage, one writer")]
+  PIVOT --- BASE

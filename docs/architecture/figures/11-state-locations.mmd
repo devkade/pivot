@@ -1,0 +1,21 @@
+flowchart LR
+  subgraph STORE["~/.pivot/bot/pivot.sqlite (one Durable storage)"]
+    subgraph PD["Pivot session documents"]
+      D1["pivot.trigger: summary, dedup, Disposition"]
+      D2["pivot.thread: Subscriptions (kept after a Ticket ends)"]
+      D3["pivot.receipt: send state, failures"]
+      D4["pivot.source: read cursor"]
+    end
+    subgraph TK["Ticket task (kind pivot.ticket)"]
+      I["input: ticketId, start message, start Thread, prev (kept after end)"]
+      OC["outcome: result, summary (kept after end)"]
+      TD["task document: Attention, latest Report (only while open)"]
+      SC["open list: scanTasks"]
+    end
+    subgraph BI["Durable built-ins (used through their entry points)"]
+      B1["pi.agent via configure: model, seal"]
+      B2["pi.inbox via submit: delivery queue"]
+      B3["pi.live read: what is running now"]
+      B4["pi.usage read: cost per Ticket"]
+    end
+  end

@@ -1,0 +1,17 @@
+flowchart TD
+  K[Process exits or crashes] --> L[launchd restarts Pivot]
+  L --> O[Harness.open + resume]
+  O --> T1["Running tasks continue: relay, delivery, outbox"]
+  O --> T2[Executor generations continue]
+  O --> T3["Ticket tasks keep waiting on latches; watchdog wakes at sleepUntil"]
+  O --> S["Sources restart from their cursor and catch up from history"]
+  O --> LST["Open Tickets = scanTasks(kind ticket); ended Tickets from input and outcome"]
+  T1 --> D1{submit retried}
+  D1 -->|same requestId| OK1[existing submission returned, no duplicate]
+  T2 --> D2{tool replay-safe?}
+  D2 -->|yes| OK2[runs again]
+  D2 -->|no| INT[interrupted result, Executor re-checks state]
+  T1 --> OB{outbox stage}
+  OB -->|only intent committed| UNC[receipt uncertain, reconcile with messenger]
+  OB -->|result committed| DONE[done]
+  S --> RE[missed messages received again, same Trigger id is a duplicate]

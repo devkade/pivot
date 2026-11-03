@@ -1,0 +1,40 @@
+flowchart LR
+  subgraph EXT[External]
+    MSG[Discord / Slack]
+    CLK[Clock]
+  end
+  subgraph PLUG["Plugins (Chord facets, hot reload)"]
+    MP["messenger: Source + Channel"]
+    TP["timer Source + Watchdog"]
+    EXP["Executor: Durable conversation"]
+  end
+  subgraph CORE["Pivot core (deterministic, 8 entry points)"]
+    IN["receive"]
+    CMD["createTicket / deliver / reply / stop / retry"]
+    REP["report"]
+    RD["read"]
+  end
+  subgraph DUR["pi-durable Harness (one storage)"]
+    DOCS[("Pivot documents")]
+    TT[["Ticket tasks + latches"]]
+    TASKS[["relay / delivery / outbox tasks"]]
+    MAIN(["Main Session"])
+    EXE(["Executor Sessions"])
+  end
+  MSG <--> MP
+  CLK --> TP
+  MP -- Trigger --> IN
+  TP -- Trigger --> IN
+  IN --> DOCS
+  IN -- "card with candidate Tickets" --> TASKS
+  TASKS -- relay --> MAIN
+  MAIN -- "tools" --> CMD
+  MAIN -- "tools" --> RD
+  CMD --> TT
+  CMD --> TASKS
+  TASKS -- delivery --> EXE
+  TT -- owns --> EXE
+  EXP -. implements .-> EXE
+  EXE -- "report tool" --> REP
+  REP --> TT
+  TASKS -- outbox --> MP
