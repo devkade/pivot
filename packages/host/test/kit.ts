@@ -1,0 +1,78 @@
+import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
+import { createModels } from "@earendil-works/pi-ai/models";
+import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
+
+export type Last = { readonly role: string; readonly text: string };
+
+function lastOf(messages: readonly Message[]): Last {
+  const last = messages.findLast((message) => (message.role as string) !== "system");
+  if (!last) return { role: "none", text: "" };
+  const content = last.content as string | { type: string; text?: string }[];
+  const text = typeof content === "string" ? content : content.flatMap((part) => (part.type === "text" ? [part.text ?? ""] : [])).join("");
+  return { role: last.role, text };
+}
+
+export const say = (text: string): AssistantMessage => fauxAssistantMessage([fauxText(text)]);
+export const call = (name: string, args: Parameters<typeof fauxToolCall>[1]): AssistantMessage =>
+  fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: "toolUse" });
+
+export function parseTrigger(text: string): { ref: string } | undefined {
+  const match = /^\[trigger (\S+)\] /.exec(text);
+  return match ? { ref: match[1]! } : undefined;
+}
+
+export interface Scripted {
+  readonly factory: FauxResponseFactory;
+  readonly calls: Last[];
+  whenCalls(count: number): Promise<void>;
+}
+
+export function scripted(router: (last: Last) => AssistantMessage): Scripted {
+  const calls: Last[] = [];
+  const waiters: { count: number; resolve: () => void }[] = [];
+  return {
+    calls,
+    factory: async (context) => {
+      const last = lastOf(context.messages);
+      calls.push(last);
+      for (const waiter of waiters) if (calls.length >= waiter.count) waiter.resolve();
+      return router(last);
+    },
+    whenCalls(count) {
+      if (calls.length >= count) return Promise.resolve();
+      return withTimeout(new Promise<void>((resolve) => waiters.push({ count, resolve })), `${count} model calls`);
+    },
+  };
+}
+
+export function fauxModels(main: Scripted) {
+  const models = createModels();
+  const mainFaux = fauxProvider({ provider: "faux-main", api: "faux-main", models: [{ id: "main-1" }] });
+  const execFaux = fauxProvider({ provider: "faux-exec", api: "faux-exec", models: [{ id: "exec-1" }] });
+  models.setProvider(mainFaux.provider);
+  models.setProvider(execFaux.provider);
+  mainFaux.setResponses(Array.from({ length: 200 }, () => main.factory));
+  execFaux.setResponses(Array.from({ length: 200 }, () => say("unused")));
+  return {
+    models,
+    mainModel: { provider: "faux-main", modelId: "main-1" },
+    executorModel: { provider: "faux-exec", modelId: "exec-1" },
+  };
+}
+
+export function deferred<T = void>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+export function withTimeout<T>(promise: Promise<T>, what: string, ms = 15_000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+

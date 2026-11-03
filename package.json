@@ -13,7 +13,8 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test 'packages/*/test/**/*.test.ts' 'plugins/*/test/**/*.test.ts'",
-    "check:deps": "node scripts/check-deps.ts"
+    "check:deps": "node scripts/check-deps.ts",
+    "start": "node packages/host/src/main.ts"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

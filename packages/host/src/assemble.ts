@@ -1,0 +1,99 @@
+import { mkdir } from "node:fs/promises";
+import type { ModelThinkingLevel, Models } from "@earendil-works/pi-ai";
+import type { HarnessOptions, ModelRef, Storage } from "@earendil-works/pi-durable";
+import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import type { TelemetryContext } from "@earendil-works/pi-telemetry";
+import { createPivotCore, type RunningPivot } from "@pivot/core";
+import { runPivot, type RunPivotOptions } from "./open-loop.ts";
+import { loadPivotRegistry, type NamedFacet } from "./registry.ts";
+
+// Maps a conversation's agent cwd (the Executor profile's workDir) to a local ExecutionEnv; creates the directory.
+export const workDirEnv: NonNullable<HarnessOptions["env"]> = async (target) => {
+  if (!target.cwd) return undefined;
+  await mkdir(target.cwd, { recursive: true });
+  return new NodeExecutionEnv({ cwd: target.cwd });
+};
+
+export interface HostConfig {
+  // Called once per open: the same storage location every time (a reopen after a failed session).
+  readonly openStorage: () => Promise<Storage>;
+  readonly models: Models | (() => Models);
+  readonly mainModel: ModelRef;
+  readonly executorModel: ModelRef;
+  readonly thinkingLevel?: ModelThinkingLevel;
+  // The one shared context: the core passes it to the Harness, so both record into it.
+  readonly telemetry?: TelemetryContext;
+  readonly plugins: readonly NamedFacet[];
+  readonly executor: string;
+  readonly messengers: readonly string[];
+  readonly env?: HarnessOptions["env"];
+  readonly loop?: RunPivotOptions;
+}
+
+export interface PivotHost {
+  // Resolves when the loop ends after close(); rejects when reopening gives up.
+  readonly done: Promise<void>;
+  // The open Pivot, if any, for tests and diagnostics.
+  current(): RunningPivot | undefined;
+  // Graceful shutdown: closes the core (stops plugins, closes the Harness), then the Chord host.
+  close(): Promise<void>;
+}
+
+export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
+  const core = createPivotCore({
+    models: config.models,
+    mainModel: config.mainModel,
+    executorModel: config.executorModel,
+    ...(config.thinkingLevel ? { thinkingLevel: config.thinkingLevel } : {}),
+    ...(config.telemetry ? { telemetry: config.telemetry } : {}),
+    executor: { plugin: config.executor },
+    messengers: config.messengers,
+    env: config.env ?? workDirEnv,
+  });
+  const loaded = await loadPivotRegistry({ core: core.facet, plugins: config.plugins });
+  let current: RunningPivot | undefined;
+  let closing = false;
+  let markOpen!: () => void;
+  const firstOpen = new Promise<void>((resolve) => {
+    markOpen = resolve;
+  });
+  const done = runPivot(
+    async () => {
+      if (closing) throw new Error("Pivot host is closing");
+      return core.open({ storage: await config.openStorage(), registry: loaded.registry });
+    },
+    {
+      ...config.loop,
+      onOpen(running, attempt) {
+        current = running;
+        markOpen();
+        if (closing) void running.close();
+        config.loop?.onOpen?.(running, attempt);
+      },
+    },
+  );
+  // Start resolves once Pivot is open; it rejects only when opening keeps failing until the loop gives up.
+  try {
+    await Promise.race([firstOpen, done]);
+  } catch (error) {
+    await loaded.close();
+    throw error;
+  }
+  let closed: Promise<void> | undefined;
+  return {
+    done,
+    current: () => current,
+    close() {
+      closed ??= (async () => {
+        closing = true;
+        await current?.close();
+        try {
+          await done;
+        } finally {
+          await loaded.close();
+        }
+      })();
+      return closed;
+    },
+  };
+}
