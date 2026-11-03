@@ -21,6 +21,9 @@ export interface ExecutorContractAdapter {
   // Builds the context handed to the plugin; default is `{ core }`. An adapter whose plugin drives the core's conversation
   // supplies one with a conversation handle.
   contextFor?(core: PluginCore): ExecutorContext;
+  // A new plugin object over the same backing state (the core's conversation, or wherever the executor runs), as after
+  // a crash or an in-process reopen: the old object's memory is gone. Omit it when the adapter cannot model that.
+  restart?(): Promise<ExecutorPlugin>;
   dispose?(): Promise<void> | void;
 }
 
@@ -110,6 +113,24 @@ export function executorContractCases(makeAdapter: MakeExecutorAdapter): readonl
           await adapter.plugin.start(assignment, context);
           await adapter.driver.settle();
           assert.equal(reports.filter((r) => r.state === "ready").length, 1);
+        }),
+    },
+    {
+      name: "start called again for the same Assignment on a new plugin object runs it once and re-attaches",
+      run: () =>
+        inAdapter(makeAdapter, async (adapter, context, reports) => {
+          const restart = adapter.restart;
+          if (!restart) return;
+          const gate = deferred();
+          adapter.driver.script("t1", [ready], { gate: gate.promise });
+          adapter.driver.script("t1", [ready]);
+          const assignment = makeAssignment({ ticketId: "t1" });
+          await adapter.plugin.start(assignment, context);
+          const reopened = await restart.call(adapter);
+          await reopened.start(assignment, context);
+          gate.resolve();
+          await adapter.driver.settle();
+          assert.deepEqual(reports, [{ ticketId: "t1", ...ready }]);
         }),
     },
     {

@@ -1,13 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { threadKey, type Report } from "../src/index.ts";
+import { threadKey, type MessengerPlugin, type Report, type SourceContext } from "../src/index.ts";
 import {
   createFakeExecutor,
   createFakeExecutorAdapter,
   createFakeExecutorConversation,
   createFakeMessenger,
   createFakeMessengerAdapter,
+  createMemoryCursors,
   executorContractCases,
   makeAssignment,
   makeTrigger,
@@ -45,7 +46,7 @@ test("fake messenger replays Triggers through receive and tracks the unacknowled
   await fake.start(async (trigger) => {
     seen.push(trigger.triggerId);
     if (fail) throw new Error("not yet");
-  }, { core: { report: async () => {} } });
+  }, { core: { report: async () => {} }, cursors: createMemoryCursors() });
   const trigger = await fake.emit({ text: "hello" });
   assert.equal(fake.receiveFailures.length, 1);
   assert.deepEqual(fake.unacknowledged.map((t) => t.triggerId), [trigger.triggerId]);
@@ -109,4 +110,77 @@ test("the executor contract fails an adapter whose stop does not stop", async ()
   const broken = { ...adapter, plugin: { ...adapter.plugin, stop: async () => {} } };
   const stopCase = executorContractCases(() => broken).find((c) => c.name.includes("after stop"))!;
   await assert.rejects(stopCase.run());
+});
+
+function messengerCase(cases: ReturnType<typeof messengerContractCases>, name: string) {
+  const found = cases.find((c) => c.name === name);
+  assert.ok(found, name);
+  return found;
+}
+
+test("the messenger contract fails an adapter that ignores the cursors it is given", async () => {
+  const adapter = createFakeMessengerAdapter();
+  const skipCursors = (plugin: MessengerPlugin): MessengerPlugin => ({
+    ...plugin,
+    start: (receive, context: SourceContext) => plugin.start(receive, { core: context.core } as SourceContext),
+  });
+  const broken = {
+    get plugin() {
+      return skipCursors(adapter.plugin);
+    },
+    driver: { ...adapter.driver, restart: async () => skipCursors(await adapter.driver.restart!()) },
+  };
+  const cases = messengerContractCases(() => broken);
+  await assert.rejects(
+    messengerCase(cases, "catches up on messages posted while it was stopped, from the cursors it is given").run(),
+  );
+});
+
+test("the messenger contract fails an adapter that posts blind on earlierAttemptAt", async () => {
+  const make = () => {
+    const adapter = createFakeMessengerAdapter();
+    const blind = (plugin: MessengerPlugin): MessengerPlugin => ({
+      ...plugin,
+      send: (key, text, messageId) => plugin.send(key, text, messageId),
+    });
+    return { ...adapter, driver: { ...adapter.driver, restart: async () => blind(await adapter.driver.restart!()) } };
+  };
+  const cases = messengerContractCases(make);
+  await assert.rejects(
+    messengerCase(cases, "send with earlierAttemptAt does not post again when the earlier attempt landed").run(),
+  );
+});
+
+test("the messenger contract fails an adapter that delivers past a rejected message", async () => {
+  const make = () => {
+    const adapter = createFakeMessengerAdapter();
+    // No cursors: the fake falls back to delivering every live event as it comes, skipping the rejected one.
+    const plugin: MessengerPlugin = {
+      ...adapter.plugin,
+      start: (receive, context) => adapter.plugin.start(receive, { core: context.core } as SourceContext),
+    };
+    return { ...adapter, plugin };
+  };
+  const cases = messengerContractCases(make);
+  await assert.rejects(
+    messengerCase(cases, "stops a thread at a message the core rejected and retries from it, never skipping ahead").run(),
+  );
+});
+
+test("fake messenger throws instead of posting when the in-doubt lookup fails", async () => {
+  const fake = createFakeMessenger();
+  fake.failNextLookups(1);
+  await assert.rejects(fake.send(fake.channel, "x", "m1", { earlierAttemptAt: Date.now() }), /lookup failed/);
+  assert.deepEqual(fake.posts(fake.channel), []);
+});
+
+test("the executor contract fails an adapter that runs the Assignment again after a restart", async () => {
+  const adapter = createFakeExecutorAdapter();
+  const fake = adapter.plugin;
+  const broken = {
+    ...adapter,
+    restart: async () => ({ ...fake, start: (a: Parameters<typeof fake.start>[0], c: Parameters<typeof fake.start>[1]) => fake.deliver(a.ticketId, a.brief, c) }),
+  };
+  const restartCase = executorContractCases(() => broken).find((c) => c.name.includes("new plugin object"))!;
+  await assert.rejects(restartCase.run());
 });

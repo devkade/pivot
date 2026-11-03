@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { definePivotPlugin, type MessengerPlugin, type PluginHandle } from "../plugin.ts";
+import { definePivotPlugin, type MessengerPlugin, type PluginHandle, type StartResult } from "../plugin.ts";
 import type { ThreadKey } from "../thread.ts";
 import type { Receive, Trigger } from "../trigger.ts";
-import { registerContract, type ContractCase } from "./contract.ts";
+import { createMemoryCursors, registerContract, type ContractCase, type MemoryCursors } from "./contract.ts";
 
 // What a test needs from the platform side of an adapter. For the fake it pokes the fake; for the Discord adapter it
 // drives a fake transport (no network). Every method resolves once the adapter has processed the event.
@@ -16,9 +16,14 @@ export interface MessengerDriver {
   deleteThread(threadKey: ThreadKey): Promise<void>;
   // What the platform shows Pivot posted into the Thread, oldest first.
   posts(threadKey: ThreadKey): Promise<readonly { readonly text: string }[]>;
-  // The connection to the platform drops (false) or returns (true).
+  // The connection to the platform drops (false) or returns (true). Events posted while it is down are not delivered and
+  // not replayed by the platform: the plugin finds them by catching up from its cursors when the connection returns.
   setConnection(up: boolean): Promise<void>;
-  // Resolves when every platform event so far has been processed, so "nothing arrived" can be asserted.
+  // A new plugin object over the same platform state, as after a crash: everything the old object kept in memory is
+  // gone, what the platform shows stays. The old object is not used again. Omit it when the adapter cannot model that.
+  restart?(): Promise<MessengerPlugin>;
+  // Resolves when every platform event so far has been processed, including catch-up and the retry of a Thread whose
+  // delivery was rejected, so "nothing arrived" can be asserted.
   settle(): Promise<void>;
 }
 
@@ -33,22 +38,36 @@ export type MakeMessengerAdapter = () => MessengerContractAdapter | Promise<Mess
 interface Session {
   readonly adapter: MessengerContractAdapter;
   readonly triggers: Trigger[];
+  readonly cursors: MemoryCursors;
   readonly handle: PluginHandle | undefined;
   close(): Promise<void>;
 }
 
+// Plays the core's receive: the cursor moves only when the Trigger was taken.
+function recording(cursors: MemoryCursors, receive: Receive): Receive {
+  return async (trigger) => {
+    await receive(trigger);
+    cursors.record(trigger);
+  };
+}
+
+async function startPlugin(plugin: MessengerPlugin, receive: Receive, cursors: MemoryCursors): Promise<PluginHandle | undefined> {
+  const result: StartResult = await plugin.start(receive, { core: { report: async () => {} }, cursors });
+  return result ?? undefined;
+}
+
 async function openSession(makeAdapter: MakeMessengerAdapter, receive?: Receive): Promise<Session> {
   const adapter = await makeAdapter();
+  const cursors = createMemoryCursors();
   const triggers: Trigger[] = [];
   const collect: Receive = async (trigger) => {
     triggers.push(trigger);
   };
-  const handle = (await adapter.plugin.start(receive ?? collect, { core: { report: async () => {} } })) as
-    | PluginHandle
-    | undefined;
+  const handle = await startPlugin(adapter.plugin, recording(cursors, receive ?? collect), cursors);
   return {
     adapter,
     triggers,
+    cursors,
     handle,
     async close() {
       await handle?.stop();
@@ -201,10 +220,11 @@ export function messengerContractCases(makeAdapter: MakeMessengerAdapter): reado
     {
       name: "keeps delivering after receive rejects once",
       run: () => {
-        const seen: Trigger[] = [];
+        let calls = 0;
+        const taken: string[] = [];
         const receive: Receive = async (trigger) => {
-          seen.push(trigger);
-          if (seen.length === 1) throw new Error("core unavailable");
+          if (++calls === 1) throw new Error("core unavailable");
+          taken.push(trigger.text);
         };
         return inSession(
           makeAdapter,
@@ -212,11 +232,138 @@ export function messengerContractCases(makeAdapter: MakeMessengerAdapter): reado
             await adapter.driver.personPosts({ text: "first", addressed: true });
             await adapter.driver.personPosts({ text: "second", addressed: true });
             await adapter.driver.settle();
-            assert.deepEqual(seen.map((t) => t.text).slice(0, 2), ["first", "second"]);
+            assert.deepEqual(taken, ["first", "second"]);
           },
           receive,
         );
       },
+    },
+    {
+      name: "catches up on messages posted while it was stopped, from the cursors it is given",
+      async run() {
+        const adapter = await makeAdapter();
+        const cursors = createMemoryCursors();
+        const texts: string[] = [];
+        const receive = recording(cursors, async (trigger) => void texts.push(trigger.text));
+        try {
+          const first = await startPlugin(adapter.plugin, receive, cursors);
+          if (!first) return { skip: "start returned no handle" };
+          await adapter.driver.personPosts({ text: "m1", addressed: true });
+          await adapter.driver.settle();
+          await first.stop();
+          await adapter.driver.personPosts({ text: "m2", addressed: true });
+          await adapter.driver.settle();
+          const plugin = adapter.driver.restart ? await adapter.driver.restart() : adapter.plugin;
+          const second = await startPlugin(plugin, receive, cursors);
+          await adapter.driver.settle();
+          await second?.stop();
+          assert.deepEqual(texts, ["m1", "m2"]);
+        } finally {
+          await adapter.dispose?.();
+        }
+      },
+    },
+    {
+      name: "catches up after a reconnect",
+      run: () =>
+        inSession(makeAdapter, async ({ adapter, triggers }) => {
+          await adapter.driver.setConnection(false);
+          await adapter.driver.personPosts({ text: "while down", addressed: true });
+          await adapter.driver.settle();
+          assert.equal(triggers.length, 0);
+          await adapter.driver.setConnection(true);
+          await adapter.driver.settle();
+          assert.deepEqual(triggers.map((t) => t.text), ["while down"]);
+        }),
+    },
+    {
+      name: "seeds the watched channel on first start and does not ingest older history",
+      async run() {
+        const adapter = await makeAdapter();
+        const cursors = createMemoryCursors();
+        const texts: string[] = [];
+        const receive = recording(cursors, async (trigger) => void texts.push(trigger.text));
+        try {
+          await adapter.driver.personPosts({ text: "before pivot", addressed: true });
+          await adapter.driver.settle();
+          const first = await startPlugin(adapter.plugin, receive, cursors);
+          await adapter.driver.settle();
+          assert.deepEqual(texts, []);
+          await adapter.driver.personPosts({ text: "after the seed", addressed: true });
+          await adapter.driver.settle();
+          assert.deepEqual(texts, ["after the seed"]);
+          if (!first) return;
+          await first.stop();
+          const plugin = adapter.driver.restart ? await adapter.driver.restart() : adapter.plugin;
+          const second = await startPlugin(plugin, receive, cursors);
+          await adapter.driver.settle();
+          await second?.stop();
+          assert.deepEqual(texts, ["after the seed"]);
+        } finally {
+          await adapter.dispose?.();
+        }
+      },
+    },
+    {
+      name: "stops a thread at a message the core rejected and retries from it, never skipping ahead",
+      run: () => {
+        const attempts: { text: string; taken: boolean }[] = [];
+        let rejected = false;
+        const receive: Receive = async (trigger) => {
+          if (!rejected && trigger.text === "m1") {
+            rejected = true;
+            attempts.push({ text: trigger.text, taken: false });
+            throw new Error("core unavailable");
+          }
+          attempts.push({ text: trigger.text, taken: true });
+        };
+        return inSession(
+          makeAdapter,
+          async ({ adapter }) => {
+            await adapter.driver.personPosts({ text: "m1", addressed: true });
+            await adapter.driver.personPosts({ text: "m2", addressed: true });
+            await adapter.driver.settle();
+            const taken = attempts.filter((a) => a.taken).map((a) => a.text);
+            assert.deepEqual(taken, ["m1", "m2"]);
+            const firstM2 = attempts.findIndex((a) => a.text === "m2");
+            const takenM1 = attempts.findIndex((a) => a.text === "m1" && a.taken);
+            assert.ok(takenM1 < firstM2, "m2 was delivered before m1 was taken");
+          },
+          receive,
+        );
+      },
+    },
+    {
+      name: "send with earlierAttemptAt does not post again when the earlier attempt landed",
+      run: () =>
+        inSession(makeAdapter, async ({ adapter, handle }) => {
+          const restart = adapter.driver.restart;
+          if (!restart) return { skip: "adapter has no restart" };
+          const thread = adapter.driver.channelThread();
+          const earlierAttemptAt = Date.now();
+          assert.equal(await adapter.plugin.send(thread, "landed once", "in-doubt-1"), "sent");
+          await handle?.stop();
+          const plugin = await restart();
+          const cursors = createMemoryCursors();
+          const next = await startPlugin(plugin, async () => {}, cursors);
+          try {
+            assert.equal(await plugin.send(thread, "landed once", "in-doubt-1", { earlierAttemptAt }), "sent");
+            assert.deepEqual((await adapter.driver.posts(thread)).map((p) => p.text), ["landed once"]);
+          } finally {
+            await next?.stop();
+          }
+        }),
+    },
+    {
+      name: "send with earlierAttemptAt posts once when the earlier attempt did not land",
+      run: () =>
+        inSession(makeAdapter, async ({ adapter }) => {
+          const thread = adapter.driver.channelThread();
+          const attempt = { earlierAttemptAt: Date.now() };
+          assert.equal(await adapter.plugin.send(thread, "never landed", "in-doubt-2", attempt), "sent");
+          assert.equal(await adapter.plugin.send(thread, "never landed", "in-doubt-2", attempt), "sent");
+          assert.deepEqual((await adapter.driver.posts(thread)).map((p) => p.text), ["never landed"]);
+        }),
     },
     {
       name: "reports its connection on the Health board",

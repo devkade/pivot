@@ -1,6 +1,13 @@
 export const PLUGIN_SDK_PACKAGE_NAME = "@pivot/plugin-sdk";
 
-export type { ExecutorContext, PluginContext, PluginCore } from "./context.ts";
+export type {
+  ExecutorContext,
+  PluginContext,
+  PluginCore,
+  SourceContext,
+  SourceCursors,
+  ThreadCursor,
+} from "./context.ts";
 export type {
   ExecutorAgentProfile,
   ExecutorConversation,
@@ -17,6 +24,7 @@ export type {
   PivotPluginContribution,
   PivotPluginKind,
   PluginHandle,
+  SendAttempt,
   SourcePlugin,
   StartResult,
   WatchdogPlugin,

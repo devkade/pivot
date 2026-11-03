@@ -24,6 +24,8 @@ export interface FakeExecutor extends ExecutorPlugin {
   readonly delivered: readonly { readonly ticketId: string; readonly input: string }[];
   readonly stopCalls: readonly string[];
   readonly reportFailures: readonly unknown[];
+  // A new plugin object over the same backing runs, as after a reopen: it knows which Assignments already run there.
+  restart(): FakeExecutor;
 }
 
 interface ScriptedRun {
@@ -32,14 +34,26 @@ interface ScriptedRun {
 }
 
 export function createFakeExecutor(options: { readonly name?: string } = {}): FakeExecutor {
-  const scripts = new Map<string, ScriptedRun[]>();
-  const startedKeys = new Set<string>();
-  const stopped = new Set<string>();
-  const running = new Set<Promise<void>>();
-  const started: Assignment[] = [];
-  const delivered: { ticketId: string; input: string }[] = [];
-  const stopCalls: string[] = [];
-  const reportFailures: unknown[] = [];
+  return buildExecutor(options.name ?? "fake-executor", newBacking());
+}
+
+// Where the fake's runs live: shared by every plugin object built over it, like the conversation a Durable Executor
+// re-attaches to.
+function newBacking() {
+  return {
+    scripts: new Map<string, ScriptedRun[]>(),
+    startedKeys: new Set<string>(),
+    stopped: new Set<string>(),
+    running: new Set<Promise<void>>(),
+    started: [] as Assignment[],
+    delivered: [] as { ticketId: string; input: string }[],
+    stopCalls: [] as string[],
+    reportFailures: [] as unknown[],
+  };
+}
+
+function buildExecutor(name: string, backing: ReturnType<typeof newBacking>): FakeExecutor {
+  const { scripts, startedKeys, stopped, running, started, delivered, stopCalls, reportFailures } = backing;
 
   function runNext(ticketId: string, context: ExecutorContext): void {
     const next = scripts.get(ticketId)?.shift();
@@ -61,7 +75,7 @@ export function createFakeExecutor(options: { readonly name?: string } = {}): Fa
 
   return {
     kind: "executor",
-    name: options.name ?? "fake-executor",
+    name,
     get started() {
       return started;
     },
@@ -103,6 +117,10 @@ export function createFakeExecutor(options: { readonly name?: string } = {}): Fa
       stopCalls.push(ticketId);
       stopped.add(ticketId);
     },
+
+    restart() {
+      return buildExecutor(name, backing);
+    },
   };
 }
 
@@ -110,6 +128,9 @@ export function createFakeExecutorAdapter(): ExecutorContractAdapter {
   const fake = createFakeExecutor();
   return {
     plugin: fake,
+    async restart() {
+      return fake.restart();
+    },
     driver: {
       script: (ticketId, reports, scriptOptions) => fake.script(ticketId, reports, scriptOptions),
       settle: () => fake.settle(),

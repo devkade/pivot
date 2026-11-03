@@ -1,4 +1,5 @@
 import type { HealthEntry } from "../health.ts";
+import type { SourceCursors } from "../context.ts";
 import type { MessengerPlugin, PluginHandle } from "../plugin.ts";
 import { threadKey, type ThreadKey } from "../thread.ts";
 import type { Author, Receive, Trigger } from "../trigger.ts";
@@ -11,6 +12,9 @@ export interface FakeMessengerOptions {
   readonly openThreads?: boolean;
   readonly now?: () => number;
 }
+
+// How far before `earlierAttemptAt` the in-doubt lookup reads the Thread, for clock skew between core and platform.
+export const FAKE_LOOKUP_SKEW_MS = 60_000;
 
 export interface SentMessage {
   readonly threadKey: ThreadKey;
@@ -38,124 +42,267 @@ export interface FakeMessenger extends MessengerPlugin {
   // A person posts: the fake builds the Trigger, records it in the Thread's history, delivers it through `receive`
   // when the plugin is started, and resolves after the delivery attempt.
   emit(post: FakePost): Promise<Trigger>;
-  // Delivers Triggers again, as reconnect catch-up would.
+  // Delivers Triggers again, as a platform redelivery would.
   replay(triggers: readonly Trigger[]): Promise<void>;
   redeliverUnacknowledged(): Promise<void>;
   // The bot's own account posts something (another client, or the platform echoing a send): never becomes a Trigger.
   echo(post: { readonly text: string; readonly inThread?: ThreadKey }): void;
   deleteThread(threadKey: ThreadKey): void;
-  setConnected(connected: boolean): void;
+  // Down: posts are recorded on the platform but not delivered. Back up after a drop: the plugin catches up from its cursors.
+  setConnected(connected: boolean): Promise<void>;
   // The next `count` sends throw, as a transport failure would.
   failNextSends(count: number): void;
+  // The next `count` in-doubt lookups (send with earlierAttemptAt) throw, as a failed history read would.
+  failNextLookups(count: number): void;
+  // Retries every Thread whose delivery was rejected, from its cursor. Also runs before each new post is processed.
+  catchUpBehind(): Promise<void>;
+  // A new plugin object over the same platform state, as after a crash: its memory (sent ids, cursors handle, behind
+  // Threads) starts empty. Platform-side helpers on either object act on the shared platform.
+  restart(): FakeMessenger;
   // What the bot posted into a Thread, in order.
   posts(threadKey: ThreadKey): readonly { readonly text: string; readonly messageId?: string }[];
 }
 
 const BOT_ID = "pivot-bot";
 
+interface Entry {
+  readonly trigger: Trigger;
+  readonly bot: boolean;
+  readonly postedAt: number;
+}
+
+// What survives a crash: the platform's messages, threads, and connection. Plugin memory lives in each plugin object.
+interface Platform {
+  readonly name: string;
+  readonly instance: string;
+  readonly now: () => number;
+  readonly channel: ThreadKey;
+  readonly openThreads: boolean;
+  sequence: number;
+  connected: boolean;
+  connectionChangedAt: number;
+  sendFailures: number;
+  lookupFailures: number;
+  readonly history: Map<ThreadKey, Entry[]>;
+  readonly gone: Set<ThreadKey>;
+  readonly sent: SentMessage[];
+  readonly botPosts: Map<ThreadKey, { text: string; messageId?: string }[]>;
+  readonly opened: { threadKey: ThreadKey; startTriggerId: string; title: string }[];
+  readonly receiveFailures: unknown[];
+  readonly unacknowledged: Map<string, Trigger>;
+  // The started plugin object the platform delivers to.
+  active: { ingest(thread: ThreadKey, trigger: Trigger): Promise<void>; reconnected(): Promise<void> } | undefined;
+}
+
+// Fake ids end in the platform sequence number, so "after" compares numerically ("" and "0" mean from the start).
+function sequenceOf(id: string): number {
+  const match = /(\d+)$/.exec(id);
+  return match ? Number(match[1]) : 0;
+}
+
 export function createFakeMessenger(options: FakeMessengerOptions = {}): FakeMessenger {
-  const name = options.name ?? "fake-messenger";
-  const instance = options.instance ?? "test";
   const now = options.now ?? Date.now;
   const channel = threadKey("fake:channel");
+  return build({
+    name: options.name ?? "fake-messenger",
+    instance: options.instance ?? "test",
+    now,
+    channel,
+    openThreads: options.openThreads !== false,
+    sequence: 0,
+    connected: true,
+    connectionChangedAt: now(),
+    sendFailures: 0,
+    lookupFailures: 0,
+    history: new Map([[channel, []]]),
+    gone: new Set(),
+    sent: [],
+    botPosts: new Map(),
+    opened: [],
+    receiveFailures: [],
+    unacknowledged: new Map(),
+    active: undefined,
+  });
+}
 
-  let receive: Receive | undefined;
-  let sequence = 0;
-  let connected = true;
-  let connectionChangedAt = now();
-  let sendFailures = 0;
-  const history = new Map<ThreadKey, Trigger[]>([[channel, []]]);
-  const gone = new Set<ThreadKey>();
-  const sentIds = new Set<string>();
-  const sent: SentMessage[] = [];
-  const botPosts = new Map<ThreadKey, { text: string; messageId?: string }[]>();
-  const opened: { threadKey: ThreadKey; startTriggerId: string; title: string }[] = [];
-  const receiveFailures: unknown[] = [];
-  const unacknowledged = new Map<string, Trigger>();
-
+function build(platform: Platform): FakeMessenger {
+  const { name, instance, now, channel } = platform;
   const source = { plugin: name, instance };
 
-  function record(thread: ThreadKey, trigger: Trigger): void {
-    const list = history.get(thread) ?? [];
-    list.push(trigger);
-    history.set(thread, list);
+  // Plugin memory: lost on restart.
+  let receive: Receive | undefined;
+  let cursors: SourceCursors | undefined;
+  const sentIds = new Set<string>();
+  const behind = new Set<ThreadKey>();
+  // One serialized ingest queue for live events and catch-up, so order holds.
+  let queue: Promise<void> = Promise.resolve();
+  const serial = (work: () => Promise<void>): Promise<void> => {
+    const next = queue.then(work);
+    queue = next.catch(() => {});
+    return next;
+  };
+
+  function record(thread: ThreadKey, trigger: Trigger, bot: boolean): void {
+    const list = platform.history.get(thread) ?? [];
+    list.push({ trigger, bot, postedAt: now() });
+    platform.history.set(thread, list);
   }
 
-  async function deliver(trigger: Trigger): Promise<void> {
-    unacknowledged.set(trigger.triggerId, trigger);
-    if (!receive) return;
+  function postBot(thread: ThreadKey, text: string, messageId?: string): void {
+    const posted = platform.botPosts.get(thread) ?? [];
+    posted.push(messageId === undefined ? { text } : { text, messageId });
+    platform.botPosts.set(thread, posted);
+    record(
+      thread,
+      {
+        source,
+        triggerId: `bot-${++platform.sequence}`,
+        threadKeys: [thread],
+        author: { id: BOT_ID, name: "Pivot" },
+        text,
+        receivedAt: now(),
+        addressed: false,
+        raw: messageId === undefined ? {} : { messageId },
+      },
+      true,
+    );
+  }
+
+  // True when receive took the Trigger.
+  async function deliver(trigger: Trigger): Promise<boolean> {
+    platform.unacknowledged.set(trigger.triggerId, trigger);
+    if (!receive) return false;
     try {
       await receive(trigger);
-      unacknowledged.delete(trigger.triggerId);
+      platform.unacknowledged.delete(trigger.triggerId);
+      return true;
     } catch (error) {
-      receiveFailures.push(error);
+      platform.receiveFailures.push(error);
+      return false;
     }
   }
+
+  // Delivers the person posts after the Thread's cursor, oldest first, and stops the Thread at the first rejection.
+  async function catchUpThread(thread: ThreadKey, after: string): Promise<void> {
+    behind.delete(thread);
+    const from = sequenceOf(after);
+    for (const entry of platform.history.get(thread) ?? []) {
+      if (entry.bot || sequenceOf(entry.trigger.triggerId) <= from) continue;
+      if (!receive) return;
+      if (!(await deliver(entry.trigger))) {
+        behind.add(thread);
+        return;
+      }
+    }
+  }
+
+  async function catchUp(only?: ReadonlySet<ThreadKey>): Promise<void> {
+    if (!cursors || !receive) return;
+    for (const cursor of await cursors.list(source)) {
+      if (only && !only.has(cursor.threadKey)) continue;
+      if (platform.gone.has(cursor.threadKey)) continue;
+      await catchUpThread(cursor.threadKey, cursor.after);
+    }
+  }
+
+  const retryBehind = (): Promise<void> => (behind.size === 0 ? Promise.resolve() : catchUp(new Set(behind)));
+
+  const self = {
+    async ingest(thread: ThreadKey, trigger: Trigger) {
+      await serial(async () => {
+        // The S1a core passes no cursors: no catch-up, every live event is delivered as it comes.
+        if (!cursors) {
+          await deliver(trigger);
+          return;
+        }
+        // The post is already in history: a Thread that was behind took it (or stopped before it) in its catch-up, and
+        // delivering it live now would repeat it or skip ahead.
+        const wasBehind = behind.has(thread);
+        await retryBehind();
+        if (wasBehind || behind.has(thread)) return;
+        if (!(await deliver(trigger))) behind.add(thread);
+      });
+    },
+    async reconnected() {
+      await serial(() => catchUp());
+    },
+  };
 
   const fake: FakeMessenger = {
     kind: "messenger",
     name,
     channel,
     get sent() {
-      return sent;
+      return platform.sent;
     },
     get openedThreads() {
-      return opened;
+      return platform.opened;
     },
     get receiveFailures() {
-      return receiveFailures;
+      return platform.receiveFailures;
     },
     get unacknowledged() {
-      return [...unacknowledged.values()];
+      return [...platform.unacknowledged.values()];
     },
 
-    async start(onReceive): Promise<PluginHandle> {
+    async start(onReceive, context): Promise<PluginHandle> {
       receive = onReceive;
+      cursors = context?.cursors;
+      platform.active = self;
+      if (cursors) {
+        const known = await cursors.list(source);
+        if (!known.some((c) => c.threadKey === channel)) {
+          const newest = (platform.history.get(channel) ?? []).at(-1)?.trigger.triggerId ?? "0";
+          await cursors.seed(source, channel, newest);
+        }
+        await serial(() => catchUp());
+      }
       return {
         async stop() {
           receive = undefined;
+          if (platform.active === self) platform.active = undefined;
         },
       };
     },
 
-    async send(thread, text, messageId) {
-      if (gone.has(thread)) return "gone";
-      if (!connected || sendFailures > 0) {
-        if (sendFailures > 0) sendFailures--;
+    async send(thread, text, messageId, attempt) {
+      if (platform.gone.has(thread)) return "gone";
+      if (!platform.connected || platform.sendFailures > 0) {
+        if (platform.sendFailures > 0) platform.sendFailures--;
         throw new Error("fake messenger: send failed");
       }
       if (sentIds.has(messageId)) return "sent";
+      if (attempt?.earlierAttemptAt !== undefined) {
+        if (platform.lookupFailures > 0) {
+          platform.lookupFailures--;
+          throw new Error("fake messenger: history lookup failed");
+        }
+        const since = attempt.earlierAttemptAt - FAKE_LOOKUP_SKEW_MS;
+        const landed = (platform.history.get(thread) ?? []).some((e) => e.bot && e.trigger.text === text && e.postedAt >= since);
+        if (landed) {
+          sentIds.add(messageId);
+          return "sent";
+        }
+      }
       sentIds.add(messageId);
-      sent.push({ threadKey: thread, text, messageId });
-      const posted = botPosts.get(thread) ?? [];
-      posted.push({ text, messageId });
-      botPosts.set(thread, posted);
-      record(thread, {
-        source,
-        triggerId: `bot-${++sequence}`,
-        threadKeys: [thread],
-        author: { id: BOT_ID, name: "Pivot" },
-        text,
-        receivedAt: now(),
-        addressed: false,
-        raw: { messageId },
-      });
+      platform.sent.push({ threadKey: thread, text, messageId });
+      postBot(thread, text, messageId);
       return "sent";
     },
 
     async openThread(trigger, title) {
       const key = threadKey(`fake:thread:${trigger.triggerId}`);
-      if (!history.has(key)) {
-        history.set(key, []);
-        opened.push({ threadKey: key, startTriggerId: trigger.triggerId, title });
+      if (!platform.history.has(key)) {
+        platform.history.set(key, []);
+        platform.opened.push({ threadKey: key, startTriggerId: trigger.triggerId, title });
       }
       return key;
     },
 
     async threadContext(thread, contextOptions) {
-      const all = history.get(thread) ?? [];
+      const all = (platform.history.get(thread) ?? []).map((e) => e.trigger);
       const limit = contextOptions?.limit;
-      if (limit === undefined) return [...all];
+      if (limit === undefined) return all;
       return limit <= 0 ? [] : all.slice(-limit);
     },
 
@@ -163,17 +310,17 @@ export function createFakeMessenger(options: FakeMessengerOptions = {}): FakeMes
       return [
         {
           key: "connection",
-          status: connected ? "ok" : "down",
-          detail: connected ? "connected" : "disconnected",
-          updatedAt: connectionChangedAt,
+          status: platform.connected ? "ok" : "down",
+          detail: platform.connected ? "connected" : "disconnected",
+          updatedAt: platform.connectionChangedAt,
         },
       ];
     },
 
     async emit(post) {
       const thread = post.inThread ?? channel;
-      if (gone.has(thread)) throw new Error(`fake messenger: thread ${thread} is gone`);
-      const triggerId = `msg-${++sequence}`;
+      if (platform.gone.has(thread)) throw new Error(`fake messenger: thread ${thread} is gone`);
+      const triggerId = `msg-${++platform.sequence}`;
       const trigger: Trigger = {
         source,
         triggerId,
@@ -184,8 +331,9 @@ export function createFakeMessenger(options: FakeMessengerOptions = {}): FakeMes
         addressed: post.addressed ?? true,
         raw: { messageId: triggerId },
       };
-      record(thread, trigger);
-      await deliver(trigger);
+      record(thread, trigger, false);
+      if (platform.connected && platform.active) await platform.active.ingest(thread, trigger);
+      else platform.unacknowledged.set(trigger.triggerId, trigger);
       return trigger;
     },
 
@@ -194,53 +342,55 @@ export function createFakeMessenger(options: FakeMessengerOptions = {}): FakeMes
     },
 
     async redeliverUnacknowledged() {
-      for (const trigger of [...unacknowledged.values()]) await deliver(trigger);
+      for (const trigger of [...platform.unacknowledged.values()]) await deliver(trigger);
     },
 
     echo(post) {
-      const thread = post.inThread ?? channel;
-      const posted = botPosts.get(thread) ?? [];
-      posted.push({ text: post.text });
-      botPosts.set(thread, posted);
-      record(thread, {
-        source,
-        triggerId: `bot-${++sequence}`,
-        threadKeys: [thread],
-        author: { id: BOT_ID, name: "Pivot" },
-        text: post.text,
-        receivedAt: now(),
-        addressed: false,
-        raw: {},
-      });
+      postBot(post.inThread ?? channel, post.text);
     },
 
     deleteThread(thread) {
-      gone.add(thread);
+      platform.gone.add(thread);
     },
 
-    setConnected(next) {
-      if (connected === next) return;
-      connected = next;
-      connectionChangedAt = now();
+    async setConnected(next) {
+      if (platform.connected === next) return;
+      platform.connected = next;
+      platform.connectionChangedAt = now();
+      if (next) await platform.active?.reconnected();
     },
 
     failNextSends(count) {
-      sendFailures = count;
+      platform.sendFailures = count;
+    },
+
+    failNextLookups(count) {
+      platform.lookupFailures = count;
+    },
+
+    async catchUpBehind() {
+      await serial(retryBehind);
+    },
+
+    restart() {
+      return build(platform);
     },
 
     posts(thread) {
-      return botPosts.get(thread) ?? [];
+      return platform.botPosts.get(thread) ?? [];
     },
   };
 
-  if (options.openThreads === false) delete (fake as { openThread?: unknown }).openThread;
+  if (!platform.openThreads) delete (fake as { openThread?: unknown }).openThread;
   return fake;
 }
 
 export function createFakeMessengerAdapter(options: FakeMessengerOptions = {}): MessengerContractAdapter {
-  const fake = createFakeMessenger(options);
+  let fake = createFakeMessenger(options);
   return {
-    plugin: fake,
+    get plugin() {
+      return fake;
+    },
     driver: {
       channelThread: () => fake.channel,
       async personPosts(post) {
@@ -256,9 +406,15 @@ export function createFakeMessengerAdapter(options: FakeMessengerOptions = {}): 
         return fake.posts(thread);
       },
       async setConnection(up) {
-        fake.setConnected(up);
+        await fake.setConnected(up);
       },
-      async settle() {},
+      async restart() {
+        fake = fake.restart();
+        return fake;
+      },
+      async settle() {
+        await fake.catchUpBehind();
+      },
     },
   };
 }

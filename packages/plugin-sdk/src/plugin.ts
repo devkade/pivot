@@ -1,4 +1,4 @@
-import type { ExecutorContext, PluginContext } from "./context.ts";
+import type { ExecutorContext, SourceContext } from "./context.ts";
 import type { ExecutorAgentProfile } from "./executor.ts";
 import type { HealthEntry } from "./health.ts";
 import type { Assignment } from "./report.ts";
@@ -20,13 +20,21 @@ interface PluginBase {
 
 // The Source seam. Long-lived state (cursors, connections) belongs outside the plugin object: a reload builds a new one (e6).
 export interface SourcePlugin extends PluginBase {
-  start(receive: Receive, context: PluginContext): Promise<StartResult>;
+  start(receive: Receive, context: SourceContext): Promise<StartResult>;
+}
+
+export interface SendAttempt {
+  // Set when an earlier attempt to send this messageId may have reached the Channel (a crash or an error between the
+  // send and its confirmation). Milliseconds since the Unix epoch, taken from the core's clock.
+  readonly earlierAttemptAt?: number;
 }
 
 export interface MessengerPlugin extends SourcePlugin {
   readonly kind: "messenger";
   // `messageId` is stable per outgoing message so a retry after Recovery does not post twice. "gone": the Thread no longer exists.
-  send(threadKey: ThreadKey, text: string, messageId: string): Promise<"sent" | "gone">;
+  // When `attempt.earlierAttemptAt` is set the plugin must first establish whether that attempt landed and answer "sent"
+  // without posting if it did. If it cannot establish that, it throws; it never posts blind.
+  send(threadKey: ThreadKey, text: string, messageId: string, attempt?: SendAttempt): Promise<"sent" | "gone">;
   // Takes the start Trigger, not a key: Discord opens the thread from the message id and Slack replies to the original
   // ts, and both live in trigger.raw (e4). Idempotent per start Trigger: asking again returns the same key, because the
   // core opens the thread before it commits the Ticket and a crash in between may repeat the call.
