@@ -17,6 +17,9 @@ export function createProbe(rt: Runtime): PivotProbe {
     async abortTicket(ticketId) {
       await rt.harness.abortTask((await taskOf(ticketId)).id, CTX);
     },
+    async abortMain() {
+      await rt.root.abort(CTX);
+    },
     async submitLate(ticketId, input) {
       const record = await taskOf(ticketId);
       const lane = await rt.harness.commit(async (tx) => (await tx.scanConversations({ ownerTaskId: record.id }, 1)).items[0]?.id, CTX);

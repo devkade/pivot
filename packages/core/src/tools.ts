@@ -62,7 +62,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         const { receipt } = await runtimeOf().api.reply({
           threadKey: threadKey(args.threadKey),
           text: args.text,
-          idempotencyKey: api.callId,
+          idempotencyKey: `tool:${api.taskId}`,
         });
         return text(`message ${receipt.messageId} is ${receipt.status}`);
       } catch (error) {

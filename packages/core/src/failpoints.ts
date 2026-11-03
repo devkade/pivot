@@ -34,6 +34,8 @@ export interface PivotTestHooks {
 export interface PivotProbe {
   // harness.abortTask on the Ticket task.
   abortTicket(ticketId: string): Promise<void>;
+  // Aborts the Main Session's current turn (Conversation.abort); Ticket tasks are background boundaries and keep running.
+  abortMain(): Promise<void>;
   // Submits to the Ticket's Executor conversation (key "probe:<n>").
   submitLate(ticketId: string, input: string): Promise<RunOutcome>;
   // The outbox index: messageIds of Receipts still pending.
