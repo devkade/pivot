@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "live:discord": "node live/discord-live.ts"
+    "live:discord": "node live/discord-live.ts",
+    "test:kill": "node --test 'test/recovery/*.kill.test.ts'"
   },
   "dependencies": {
     "@earendil-works/pi-ai": "1.5.0",

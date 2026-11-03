@@ -80,6 +80,12 @@ export function createFakeDiscord(): FakeDiscord {
     async getMessages(channelId, limit) {
       return [...channel(channelId).messages].reverse().slice(0, limit);
     },
+    async getMessagesAfter(channelId, afterId, limit) {
+      const after = BigInt(afterId);
+      return channel(channelId)
+        .messages.filter((m) => BigInt(m.id) > after)
+        .slice(0, limit);
+    },
     async getChannel(channelId) {
       const c = channel(channelId);
       return { id: channelId, ...(c.parentId !== undefined ? { parentId: c.parentId } : {}) };

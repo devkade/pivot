@@ -33,16 +33,16 @@ export interface Scripted {
 }
 
 // router gets every message of the call (system dropped), so a script can see its whole conversation.
-export function scripted(router: (messages: readonly Msg[]) => AssistantMessage | Promise<AssistantMessage>): Scripted {
+export function scripted(router: (messages: readonly Msg[], signal?: AbortSignal) => AssistantMessage | Promise<AssistantMessage>): Scripted {
   const calls: Msg[] = [];
   const waiters: { count: number; resolve: () => void }[] = [];
   return {
     calls,
-    factory: async (context) => {
+    factory: async (context, options) => {
       const messages = context.messages.filter((m) => (m.role as string) !== "system").map((m) => ({ role: m.role, text: textOf(m) }));
       calls.push(messages.at(-1) ?? { role: "none", text: "" });
       for (const waiter of waiters) if (calls.length >= waiter.count) waiter.resolve();
-      return router(messages);
+      return router(messages, options?.signal);
     },
     whenCalls(count) {
       if (calls.length >= count) return Promise.resolve();
