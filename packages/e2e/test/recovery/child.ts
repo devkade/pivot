@@ -15,13 +15,19 @@ import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import { startPivotHost, type PivotProbe, type PivotTestHooks } from "@pivot/host";
 import { createDiscordMessenger, DISCORD_PLUGIN_NAME } from "@pivot/plugin-messenger";
 import { createDurableExecutor, durableExecutorExtension, PLUGIN_NAME as EXECUTOR } from "@pivot/plugin-executor-durable";
-import { threadKey, type ExecutorPlugin } from "@pivot/plugin-sdk";
+import { threadKey, type ExecutorContext, type ExecutorPlugin } from "@pivot/plugin-sdk";
 import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
+import { appendAttentionEvent, readAttentionEvents, type AttentionResult } from "../attention/events.ts";
 import { appendFollowEvent, type FollowResult } from "../follow/events.ts";
 import { fauxModels, observedTelemetry, parseReport, parseTrigger, scripted, type Msg } from "../kit.ts";
 import { appendEvent, callsPath, discordPath, readEvents, resultPath, type ChildResult, type EventInput, type TicketResult } from "./events.ts";
 import { BOT_ID, CHANNEL_ID, createPersistentDiscord, PERSON_ID, type DiscordCall } from "./discord-persistent.ts";
 import {
+  ANSWER_TEXT,
+  ASK_QUESTION,
+  attentionExecRouter,
+  attentionMainRouter,
+  BLOCKED_TEXT,
   execRouter,
   explainFor,
   faultReplyFor,
@@ -30,9 +36,12 @@ import {
   FOLLOW_TEXT,
   followMainRouter,
   GUILD_ID,
+  isAnswerMessage,
   isFollowMessage,
   linkTextFor,
   mainRouter,
+  questionFor,
+  RELAY_QUESTION,
   resultFor,
   SCENARIOS,
   SOURCE,
@@ -112,6 +121,21 @@ async function until(check: () => Promise<boolean>, what: string, ms = 90_000): 
   }
 }
 
+// Set once the host is open: a failpoint during startup (Recovery) runs before `core` and the probe exist.
+let attentionReady = false;
+
+// S5: the Ticket's status and open questions as the core reads them at a program point, appended to the attention log.
+async function recordStatus(at: string): Promise<void> {
+  if (!scenario.attention || !attentionReady) return;
+  const [ask] = writeAsks();
+  const ticketId = ask ? await startedTicket(ask.id) : undefined;
+  if (ticketId === undefined) return;
+  const view = await core().read({ kind: "ticket", ticketId });
+  if (view) {
+    appendAttentionEvent(dir, tag, { t: "status", at, status: view.status, questions: view.questions.map((q) => ({ id: q.id, blocking: q.blocking })) });
+  }
+}
+
 const discord = createPersistentDiscord(discordPath(dir), {
   onChange: poke,
   onCall: (call: DiscordCall) => appendFileSync(callsPath(dir), `${JSON.stringify({ tag, ...call })}\n`),
@@ -132,8 +156,19 @@ const main = scripted(async (messages): Promise<AssistantMessage> => {
   for (const ref of triggers) mainSeen.add(ref.slice(ref.lastIndexOf(":") + 1));
   const last = messages.at(-1)!;
   record({ t: "main.call", n, triggers, reports, toolResult: last.role === "toolResult" ? last.text : null });
+  const relay = scenario.attention && last.role === "user" ? parseReport(last.text) : undefined;
+  if (relay) {
+    appendAttentionEvent(dir, tag, {
+      t: "relay",
+      ticketId: relay.ticketId,
+      status: /^status: (\S+)$/m.exec(last.text)?.[1] ?? "none",
+      opened: [...last.text.matchAll(RELAY_QUESTION)].map((found) => found[1]!),
+    });
+  }
+  await recordStatus(`main.call:${n}`);
   poke();
   if (kill?.kind === "model" && kill.model === "main" && kill.n === n) await killSelf(`main.call:${n}`);
+  if (scenario.attention) return attentionMainRouter(messages);
   return scenario.follow ? followMainRouter(messages) : mainRouter(messages);
 });
 
@@ -149,13 +184,16 @@ const heldGate = {
   },
   released: gateReleased,
 };
-const execScript = scenario.followExec
-  ? followExecRouter(scenario.play === "follow-live" && phase === "run" ? heldGate : undefined)
-  : execRouter(scenario, holdExec, phase, heldGate.held);
+const execScript = scenario.attention
+  ? attentionExecRouter(scenario.attention, () => appendAttentionEvent(dir, tag, { t: "exec.idle" }))
+  : scenario.followExec
+    ? followExecRouter(scenario.play === "follow-live" && phase === "run" ? heldGate : undefined)
+    : execRouter(scenario, holdExec, phase, heldGate.held);
 const exec = scripted(async (messages, signal): Promise<AssistantMessage> => {
   const n = (execCalls += 1);
   record({ t: "exec.call", n, users: messages.filter((m) => m.role === "user").length, results: messages.filter((m) => m.role === "toolResult").length });
-  if (scenario.follow) appendFollowEvent(dir, tag, { t: "exec.users", n, users: messages.filter((m) => m.role === "user").map((m) => m.text) });
+  if (scenario.follow || scenario.attention) appendFollowEvent(dir, tag, { t: "exec.users", n, users: messages.filter((m) => m.role === "user").map((m) => m.text) });
+  await recordStatus(`exec.call:${n}`);
   poke();
   if (kill?.kind === "model" && kill.model === "exec" && kill.n === n) await killSelf(`exec.call:${n}`);
   return execScript(messages, signal);
@@ -201,6 +239,7 @@ const testHooks: PivotTestHooks = {
       throw new Error("injected receive failure");
     }
     if (name === "deliver.after-handoff") releaseGate();
+    if (name === "report.after-commit" || name === "report.after-attention-commit" || name === "deliver.after-commit") await recordStatus(name);
     if (settleHold && phase === "run") {
       if (name === "settle.before-seal" && hit === 1) {
         settleHeld = true;
@@ -223,6 +262,30 @@ const testHooks: PivotTestHooks = {
   },
 };
 
+// Counts the runs the plugin submitted and the runs that ended, so quiescence can tell an Executor that is still going from
+// one that has ended its run and waits for the person.
+let runsSubmitted = 0;
+let runsEnded = 0;
+function tracked(context: ExecutorContext): ExecutorContext {
+  const conversation = context.conversation;
+  if (!conversation) return context;
+  const ended = (): void => {
+    runsEnded += 1;
+    poke();
+  };
+  return {
+    ...context,
+    conversation: {
+      async submit(input, key, options) {
+        const run = await conversation.submit(input, key, options);
+        runsSubmitted += 1;
+        void run.outcome.then(ended, ended);
+        return run;
+      },
+    },
+  };
+}
+
 const executorConfig = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
 const durable = createDurableExecutor(executorConfig);
 const executor: ExecutorPlugin = {
@@ -236,7 +299,7 @@ const executor: ExecutorPlugin = {
       number: assignment.number,
       sealed: await probe!.sealed(assignment.ticketId),
     });
-    const started = await durable.start(assignment, context);
+    const started = await durable.start(assignment, tracked(context));
     if (scenario.pluginReports) {
       const file = WRITE_ASK.exec(assignment.brief)?.[1] ?? "unknown";
       void context.core
@@ -247,7 +310,7 @@ const executor: ExecutorPlugin = {
   },
   async deliver(ticketId, input, context, delivery) {
     appendFollowEvent(dir, tag, { t: "deliver", ticketId, key: delivery.key });
-    return durable.deliver(ticketId, input, context, delivery);
+    return durable.deliver(ticketId, input, tracked(context), delivery);
   },
 };
 
@@ -289,6 +352,7 @@ const core = () => {
 const theProbe = (): PivotProbe => probe ?? fail("no probe: onOpen did not run");
 
 record({ t: "ready" });
+attentionReady = true;
 console.log("ready");
 
 const personMessages = () => discord.messages(CHANNEL_ID).filter((m) => m.author.id === PERSON_ID);
@@ -416,7 +480,50 @@ async function stoppedFollowDone(): Promise<boolean> {
   return (await theProbe().pendingReceipts()).length === 0;
 }
 
+const answerMessages = () =>
+  channelStates().flatMap(([channelId, channel]) =>
+    channel.messages.filter((m) => m.author.id === PERSON_ID && isAnswerMessage(m.content)).map((m) => ({ id: m.id, channelId })),
+  );
+
+// S5, before the answer: the Ticket reads `kind`, Main asked the person once in the Ticket thread, the acknowledgement is
+// sent, and the Executor ended its run after the Report (it said so itself and every submitted run has ended).
+async function waitingDone(kind: "attention" | "blocked"): Promise<boolean> {
+  const [ask] = writeAsks();
+  const ticketId = ask ? await startedTicket(ask.id) : undefined;
+  if (!ask || ticketId === undefined) return false;
+  const view = await core().read({ kind: "ticket", ticketId });
+  if (view?.status !== kind || view.questions.length === 0) return false;
+  if (!threadBotTexts(ask.id)?.includes(questionFor(kind === "attention" ? ASK_QUESTION : BLOCKED_TEXT))) return false;
+  if ((await core().read({ kind: "receipt", messageId: `ack:${ticketId}` }))?.status !== "sent") return false;
+  if (!readAttentionEvents(dir).some((e) => e.t === "exec.idle") || runsSubmitted !== runsEnded) return false;
+  return (await theProbe().pendingReceipts()).length === 0;
+}
+
+// S5, after the answer: the Ticket is Completed with the second result in its thread, every answer was delivered to it, no
+// period is open and the conversation is sealed.
+async function answeredDone(): Promise<boolean> {
+  const [ask] = writeAsks();
+  const answers = answerMessages();
+  if (!ask || answers.length === 0) return false;
+  const ticketId = await startedTicket(ask.id);
+  if (ticketId === undefined) return false;
+  if (!threadBotTexts(ask.id)?.includes(resultFor(WORLD.file))) return false;
+  if ((await core().read({ kind: "ticket", ticketId }))?.stage !== "completed") return false;
+  if ((await core().read({ kind: "receipt", messageId: `ack:${ticketId}` }))?.status !== "sent") return false;
+  for (const answer of answers) {
+    const disposition = await core().read({ kind: "disposition", source: SOURCE, triggerId: answer.id });
+    if (disposition?.kind !== "main-session" || !disposition.delivered.includes(ticketId)) return false;
+  }
+  if ((await theProbe().periods(ticketId)).some((period) => period.status === "open")) return false;
+  return (await theProbe().sealed(ticketId)) && (await theProbe().pendingReceipts()).length === 0;
+}
+
+const attentionDone = (kind: "attention" | "blocked") => async (): Promise<boolean> =>
+  answerMessages().length > 0 ? answeredDone() : waitingDone(kind);
+
 const QUIESCENCE: Record<Scenario["quiescence"], () => Promise<boolean>> = {
+  attention: attentionDone("attention"),
+  blocked: attentionDone("blocked"),
   followed: followedDone,
   "stopped-follow": stoppedFollowDone,
   mixed: mixedDone,
@@ -494,6 +601,24 @@ async function play(): Promise<void> {
       await discord.post(writeAsks()[0]!.id, FOLLOW_TEXT);
       return;
     }
+    case "attention-away":
+      if (phase === "run") for (const ask of scenario.asks) await discord.post(CHANNEL_ID, ask);
+      return;
+    case "attention": {
+      if (phase === "run") for (const ask of scenario.asks) await discord.post(CHANNEL_ID, ask);
+      if (answerMessages().length > 0) return;
+      await until(attentionDone(scenario.quiescence === "blocked" ? "blocked" : "attention"), "the Ticket to wait for the person");
+      // A process that already reached quiescence while waiting and was killed there means the person is away: a recover
+      // keeps waiting and does not answer for them.
+      const away = readEvents(dir).some((e) => e.t === "quiescent");
+      if (kill?.kind === "play" && kill.at === "quiescent") {
+        record({ t: "quiescent" });
+        console.log("quiescent");
+        await killSelf("quiescent");
+      }
+      if (!away) await discord.post(writeAsks()[0]!.id, ANSWER_TEXT);
+      return;
+    }
     case "abort-held": {
       for (const ask of scenario.asks) await discord.post(CHANNEL_ID, ask);
       await until(async () => heldCalled, "the held Executor's first model call");
@@ -534,7 +659,28 @@ async function collectFollow(ticketIds: readonly string[]): Promise<FollowResult
   return { periods, sealed, threads, ticketThreads, dispositions };
 }
 
-async function collect(): Promise<ChildResult & { readonly follow?: FollowResult }> {
+async function collectAttention(ticketIds: readonly string[]): Promise<AttentionResult> {
+  const views: Record<string, AttentionResult["views"][string]> = {};
+  const sealed: Record<string, boolean> = {};
+  const periods: Record<string, Awaited<ReturnType<PivotProbe["periods"]>>> = {};
+  for (const ticketId of ticketIds) {
+    const view = await core().read({ kind: "ticket", ticketId });
+    if (view) views[ticketId] = { stage: view.stage, status: view.status, questions: view.questions.map((q) => ({ id: q.id, blocking: q.blocking })) };
+    sealed[ticketId] = await theProbe().sealed(ticketId);
+    periods[ticketId] = await theProbe().periods(ticketId);
+  }
+  const answers: Record<string, { kind: string; started: readonly string[]; delivered: readonly string[] }> = {};
+  for (const answer of answerMessages()) {
+    const disposition = await core().read({ kind: "disposition", source: SOURCE, triggerId: answer.id });
+    answers[answer.id] =
+      disposition?.kind === "main-session"
+        ? { kind: disposition.kind, started: disposition.started, delivered: disposition.delivered }
+        : { kind: disposition?.kind ?? "none", started: [], delivered: [] };
+  }
+  return { views, sealed, periods, answers };
+}
+
+async function collect(): Promise<ChildResult & { readonly follow?: FollowResult; readonly attention?: AttentionResult }> {
   const dispositionKindByTriggerId: Record<string, string> = {};
   const ticketIds = new Set<string>();
   for (const message of personMessages()) {
@@ -565,6 +711,7 @@ async function collect(): Promise<ChildResult & { readonly follow?: FollowResult
   }
   const openTickets = (await core().read({ kind: "open-tickets" })).map((t) => t.ticketId);
   const result: ChildResult = { tickets, openTickets, pendingReceipts: await theProbe().pendingReceipts(), dispositionKindByTriggerId };
+  if (scenario.attention) return { ...result, attention: await collectAttention(tickets.map((t) => t.ticketId)) };
   return scenario.follow ? { ...result, follow: await collectFollow(tickets.map((t) => t.ticketId)) } : result;
 }
 
@@ -576,8 +723,9 @@ async function finish(code: number): Promise<never> {
 }
 
 try {
-  if (phase === "run") await play();
+  if (phase === "run" || scenario.attention) await play();
   await quiescent();
+  await recordStatus("quiescent");
   record({ t: "quiescent" });
   console.log("quiescent");
   if (kill?.kind === "play" && kill.at === "quiescent") await killSelf("quiescent");

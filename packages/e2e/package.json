@@ -7,7 +7,8 @@
     "live:discord": "node live/discord-live.ts",
     "test:kill": "node --test 'test/recovery/*.kill.test.ts'",
     "test:concurrent": "node --test 'test/concurrent/*.kill.test.ts'",
-    "test:follow": "node --test 'test/follow/*.kill.test.ts'"
+    "test:follow": "node --test 'test/follow/*.kill.test.ts'",
+    "test:attention": "node --test 'test/attention/*.kill.test.ts'"
   },
   "dependencies": {
     "@earendil-works/pi-ai": "1.5.0",

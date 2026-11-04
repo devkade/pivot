@@ -30,8 +30,20 @@ export const isFollowMessage = (content: string): boolean => content.startsWith(
 export const followAckFor = (ticketId: string): string => `following up on ${ticketId}`;
 export const explainFor = (ticketId: string): string => `ticket ${ticketId} is stopped and was not reopened`;
 
-export type Play = "asks" | "gateway-drop" | "receive-fails-once" | "abort-then-kill" | "abort-held" | "follow" | "follow-live" | "follow-wait" | "link" | "stopped";
-export type Quiescence = "tickets" | "notes" | "aborted" | "settled" | "mixed" | "followed" | "stopped-follow";
+export type Play =
+  | "asks"
+  | "gateway-drop"
+  | "receive-fails-once"
+  | "abort-then-kill"
+  | "abort-held"
+  | "follow"
+  | "follow-live"
+  | "follow-wait"
+  | "link"
+  | "stopped"
+  | "attention"
+  | "attention-away";
+export type Quiescence = "tickets" | "notes" | "aborted" | "settled" | "mixed" | "followed" | "stopped-follow" | "attention" | "blocked";
 
 // S3: five asks, five files.
 export const FIVE = [
@@ -62,6 +74,9 @@ export interface Scenario {
   // S4: Main follows the candidate cards (deliver, attach, explain) and the Executor model works through every task it is shown.
   readonly follow?: boolean;
   readonly followExec?: boolean;
+  // S5: the Executor asks (progress with a question) or blocks, ends its run, and finishes after the answer; Main asks the
+  // person, links the answer with deliver; the child plays the person unless the play is attention-away.
+  readonly attention?: "ask" | "block";
 }
 
 const HELLO_ASK = askFor(HELLO.file, HELLO.content);
@@ -90,6 +105,12 @@ export const SCENARIOS: Readonly<Record<string, Scenario>> = {
   link: { asks: [HELLO_ASK], play: "link", quiescence: "followed", follow: true, followExec: true },
   // S4: the Ticket is aborted (Stopped), then the person follows up.
   stopped: { asks: [HELLO_ASK], play: "stopped", quiescence: "stopped-follow", holdExec: true, follow: true },
+  // S5: the Executor writes hello.txt and asks about the second file (Attention); the child plays the person answering.
+  ask: { asks: [HELLO_ASK], play: "attention", quiescence: "attention", attention: "ask" },
+  // S5: the same story, but the Executor reports blocked (Blocked).
+  block: { asks: [HELLO_ASK], play: "attention", quiescence: "blocked", attention: "block" },
+  // S5: the child plays only the ask; the test parent posts the answer while Pivot is down.
+  "ask-down": { asks: [HELLO_ASK], play: "attention-away", quiescence: "attention", attention: "ask" },
 };
 
 // The Main Session: hands work over, relays Reports and fault notes with reply, notes everything else.
@@ -142,6 +163,72 @@ export function followMainRouter(messages: readonly Msg[]): AssistantMessage {
     return call("deliver", { triggerRef: trigger.ref, ticketId: card.ticketId, ...(wantsLink ? { attachThread: true } : {}) });
   }
   return mainRouter(messages);
+}
+
+// S5: what the Executor asks, what Main asks the person, and the person's answer.
+export const ASK_PROGRESS = "first file done; the second file needs your answer";
+export const ASK_QUESTION = "what should the second file be called and what should it contain?";
+export const BLOCKED_TEXT = "cannot choose the second file without you";
+export const ANSWER_TEXT = `ANSWER: write ${WORLD.file} containing ${WORLD.content}`;
+export const ANSWER_ASK = /ANSWER: write (\S+) containing (\S+)/;
+export const isAnswerMessage = (content: string): boolean => content.startsWith("ANSWER:");
+export const questionFor = (text: string): string => `question: ${text}`;
+// The question lines of a Report relay (an item the Report opened or escalated) and of a candidate card.
+export const RELAY_QUESTION = /^question (\S+) \((?:blocking|non-blocking)\): (.*)$/gm;
+export const CARD_QUESTION = /^ {2}question: (\S+) \(/;
+
+// The Main Session of the S5 scenarios: asks the person what a Report asks (reply in the Ticket thread), links the person's
+// answer with deliver and the ids on the candidate card, relays everything else as S2's Main does.
+export function attentionMainRouter(messages: readonly Msg[]): AssistantMessage {
+  const last = messages.at(-1)!;
+  if (last.role === "user") {
+    const report = parseReport(last.text);
+    if (report) {
+      const opened = new RegExp(RELAY_QUESTION.source, "m").exec(last.text);
+      return call("reply", { threadKey: report.thread, text: opened ? questionFor(opened[2]!) : report.body });
+    }
+    const trigger = parseTrigger(last.text);
+    if (trigger?.body.split("\n").some(isAnswerMessage)) {
+      const card = parseCards(trigger.body)[0];
+      const ids = trigger.body.split("\n").flatMap((line) => CARD_QUESTION.exec(line)?.[1] ?? []);
+      if (!card || ids.length === 0) return say("noted");
+      return call("deliver", { triggerRef: trigger.ref, ticketId: card.ticketId, answers: ids });
+    }
+  }
+  return mainRouter(messages);
+}
+
+// The Executor model of the S5 scenarios. Steps count the completed tool results (write, read back, report), so a resumed
+// generation continues the same story: report a question (ask) or blocked (block), end the run, and after the answer's user
+// turn write the file it names and report ready.
+export function attentionExecRouter(kind: "ask" | "block", onIdle: () => void): (messages: readonly Msg[]) => AssistantMessage {
+  return (messages) => {
+    const brief = messages.find((m) => m.role === "user")?.text ?? "";
+    const write = WRITE_ASK.exec(brief);
+    if (!write) return say("nothing to do");
+    const answer = messages
+      .filter((m) => m.role === "user")
+      .map((m) => ANSWER_ASK.exec(m.text))
+      .find((found) => found !== null);
+    const results = completedResults(messages);
+    const step = results.length;
+    if (step === 0) return call("bash", { command: `printf ${write[2]} > ${write[1]}` });
+    if (step === 1) return call("bash", { command: `cat ${write[1]}` });
+    if (step === 2) {
+      return kind === "ask"
+        ? call("report", { state: "progress", text: ASK_PROGRESS, question: ASK_QUESTION })
+        : call("report", { state: "blocked", text: BLOCKED_TEXT });
+    }
+    if (!answer) {
+      onIdle();
+      return say("waiting for the person");
+    }
+    const [, file, content] = answer as unknown as [string, string, string];
+    if (step === 3) return call("bash", { command: `printf ${content} > ${file}` });
+    if (step === 4) return call("bash", { command: `cat ${file}` });
+    if (step === 5) return call("report", { state: "ready", text: resultFor(file), evidence: `cat ${file} printed: ${results[4]}` });
+    return say("done");
+  };
 }
 
 export interface ExecGate {
