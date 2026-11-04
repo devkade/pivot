@@ -1,22 +1,137 @@
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+export type Rule = "B1" | "B2" | "B3" | "B4" | "B5" | "B6" | "B7";
+export interface Offender {
+  readonly file: string;
+  readonly line: number;
+  readonly rule: Rule;
+  readonly reason: string;
+  readonly spec?: string;
+}
+export interface CheckResult {
+  readonly offenders: readonly Offender[];
+  readonly scanned: number;
+}
 
 const ALLOWED_BARE: RegExp[] = [/^@pivot\/plugin-sdk(\/|$)/, /^@earendil-works\//, /^node:/];
 
 // agent-messenger is pinned by the Discord messenger plugin alone (contract S1a section 7, point 2).
 const MESSENGER_ONLY: RegExp[] = [/^agent-messenger(\/|$)/];
-const messengerDir = join(repoRoot, "plugins", "messenger");
 
 const SPEC_RE = /\b(?:from|import|require)\s*\(?\s*["']([^"'\n]+)["']/g;
+// Any @pivot/plugin-* except the SDK, which core and the host may use.
+const PLUGIN_PACKAGE_RE = /@pivot\/plugin-(?!sdk(?:\/|$))/;
+const PLATFORM_WORD_RE = /discord|slack|telegram/i;
+const SNOWFLAKE_RE = /\b\d{17,20}\b/;
+const INSTANCE_LITERAL_RE = /\binstance\s*:\s*(["'`])(?!\1)/;
+const CREDENTIAL_LITERAL_RE = /\b(?:credential|\w*(?:cred|store|auth)\w*\s*\.\s*(?:read|modify))\s*\(\s*["'`]/i;
 
-type Offender = { file: string; line: number; spec: string; reason: string };
+interface Lexed {
+  // The source with comments blanked to spaces; strings and regex literals kept, so indexes match the source.
+  readonly code: string;
+  readonly strings: readonly { readonly value: string; readonly index: number }[];
+}
+
+const REGEX_PRECEDERS = "(,=:[!&|?{};+-*%<>~^";
+
+export function lex(src: string): Lexed {
+  let code = "";
+  let prev = "";
+  const strings: { value: string; index: number }[] = [];
+  const n = src.length;
+  let i = 0;
+  while (i < n) {
+    const c = src[i]!;
+    const d = src[i + 1];
+    if (c === "/" && d === "/") {
+      while (i < n && src[i] !== "\n") {
+        code += " ";
+        i++;
+      }
+      continue;
+    }
+    if (c === "/" && d === "*") {
+      const end = src.indexOf("*/", i + 2);
+      const stop = end < 0 ? n : end + 2;
+      for (; i < stop; i++) code += src[i] === "\n" ? "\n" : " ";
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      const start = i++;
+      let value = "";
+      while (i < n && src[i] !== c && src[i] !== "\n") {
+        if (src[i] === "\\") {
+          value += src[i + 1] ?? "";
+          i += 2;
+        } else value += src[i++];
+      }
+      if (src[i] === c) i++;
+      code += src.slice(start, i);
+      strings.push({ value, index: start });
+      prev = c;
+      continue;
+    }
+    if (c === "`") {
+      const start = i++;
+      let value = "";
+      while (i < n && src[i] !== "`") {
+        if (src[i] === "\\") {
+          value += src[i + 1] ?? "";
+          i += 2;
+        } else if (src[i] === "$" && src[i + 1] === "{") {
+          let depth = 1;
+          value += "${";
+          i += 2;
+          while (i < n && depth > 0) {
+            if (src[i] === "{") depth++;
+            else if (src[i] === "}") depth--;
+            value += src[i++];
+          }
+        } else value += src[i++];
+      }
+      if (src[i] === "`") i++;
+      code += src.slice(start, i);
+      strings.push({ value, index: start });
+      prev = "`";
+      continue;
+    }
+    if (c === "/" && (prev === "" || REGEX_PRECEDERS.includes(prev))) {
+      const start = i++;
+      let inClass = false;
+      while (i < n && src[i] !== "\n") {
+        const ch = src[i]!;
+        if (ch === "\\") i += 2;
+        else if (ch === "[") (inClass = true), i++;
+        else if (ch === "]") (inClass = false), i++;
+        else if (ch === "/" && !inClass) break;
+        else i++;
+      }
+      if (src[i] === "/") i++;
+      while (i < n && /[a-z]/i.test(src[i]!)) i++;
+      code += src.slice(start, i);
+      prev = ")";
+      continue;
+    }
+    code += c;
+    if (!/\s/.test(c)) prev = c;
+    i++;
+  }
+  return { code, strings };
+}
 
 async function listTsFiles(dir: string): Promise<string[]> {
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
   const out: string[] = [];
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
+  for (const entry of entries) {
     if (entry.name === "node_modules") continue;
     const full = join(dir, entry.name);
     if (entry.isDirectory()) out.push(...(await listTsFiles(full)));
@@ -25,22 +140,25 @@ async function listTsFiles(dir: string): Promise<string[]> {
   return out;
 }
 
-async function scannedPackageDirs(): Promise<string[]> {
-  const dirs: string[] = [];
-  for (const entry of await readdir(join(repoRoot, "plugins"), { withFileTypes: true })) {
-    if (entry.isDirectory()) dirs.push(join(repoRoot, "plugins", entry.name));
+async function subdirs(dir: string): Promise<string[]> {
+  try {
+    return (await readdir(dir, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => join(dir, e.name));
+  } catch {
+    return [];
   }
-  dirs.push(join(repoRoot, "packages", "plugin-sdk"));
-  return dirs;
 }
 
-function violation(file: string, pkgDir: string, spec: string): string | undefined {
+type Area = "core" | "sdk" | "host" | "plugin" | "other";
+
+function lineOf(text: string, index: number): number {
+  return text.slice(0, index).split("\n").length;
+}
+
+function importViolation(file: string, pkgDir: string, spec: string, messengerDir: string): string | undefined {
   if (spec === "@pivot/core" || spec.startsWith("@pivot/core/")) return "imports @pivot/core";
   if (spec.startsWith(".") || spec.startsWith("/")) {
     const rel = relative(pkgDir, resolve(dirname(file), spec));
-    if (rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) {
-      return "relative path leaves its package";
-    }
+    if (rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) return "relative path leaves its package";
     return undefined;
   }
   if (ALLOWED_BARE.some((re) => re.test(spec))) return undefined;
@@ -48,27 +166,81 @@ function violation(file: string, pkgDir: string, spec: string): string | undefin
   return "bare package outside allowlist";
 }
 
-const offenders: Offender[] = [];
-let scanned = 0;
-for (const pkgDir of await scannedPackageDirs()) {
-  for (const file of await listTsFiles(pkgDir)) {
-    scanned++;
-    const src = await readFile(file, "utf8");
-    for (const m of src.matchAll(SPEC_RE)) {
-      const spec = m[1] ?? "";
-      const reason = violation(file, pkgDir, spec);
-      if (reason) {
-        const line = src.slice(0, m.index ?? 0).split("\n").length;
-        offenders.push({ file: relative(repoRoot, file), line, spec, reason });
+// Test support that ships inside src: it is written like tests, so B4 and B6 leave it alone.
+function isTestSupport(file: string): boolean {
+  const parts = file.split(sep);
+  return parts.includes("testing") || parts[parts.length - 1] === "testing.ts";
+}
+
+export async function checkTree(root: string): Promise<CheckResult> {
+  const offenders: Offender[] = [];
+  const seen = new Set<string>();
+  const messengerDir = join(root, "plugins", "messenger");
+  const add = (file: string, text: string, index: number, rule: Rule, reason: string, spec?: string): void =>
+    void offenders.push({ file: relative(root, file), line: lineOf(text, index), rule, reason, ...(spec !== undefined ? { spec } : {}) });
+
+  // B3: plugin packages and the SDK import only the SDK and host packages.
+  const importDirs = [...(await subdirs(join(root, "plugins"))), join(root, "packages", "plugin-sdk")];
+  for (const pkgDir of importDirs) {
+    for (const file of await listTsFiles(pkgDir)) {
+      seen.add(file);
+      const { code } = lex(await readFile(file, "utf8"));
+      for (const m of code.matchAll(SPEC_RE)) {
+        const spec = m[1] ?? "";
+        const reason = importViolation(file, pkgDir, spec, messengerDir);
+        if (reason) add(file, code, m.index ?? 0, "B3", reason, spec);
       }
     }
   }
+
+  const srcDirs: { dir: string; area: Area }[] = [];
+  for (const pkg of await subdirs(join(root, "packages"))) {
+    const name = pkg.split(sep).pop();
+    const area: Area = name === "core" ? "core" : name === "plugin-sdk" ? "sdk" : name === "host" ? "host" : "other";
+    srcDirs.push({ dir: join(pkg, "src"), area });
+  }
+  for (const pkg of await subdirs(join(root, "plugins"))) srcDirs.push({ dir: join(pkg, "src"), area: "plugin" });
+
+  for (const { dir, area } of srcDirs) {
+    for (const file of await listTsFiles(dir)) {
+      seen.add(file);
+      const { code, strings } = lex(await readFile(file, "utf8"));
+      const support = isTestSupport(file);
+      if (area === "core" || area === "sdk") {
+        for (const s of strings) {
+          if (PLUGIN_PACKAGE_RE.test(s.value)) add(file, code, s.index, "B1", "names a plugin package", s.value);
+        }
+      }
+      if (area === "host") {
+        for (const m of code.matchAll(SPEC_RE)) {
+          const spec = m[1] ?? "";
+          if (PLUGIN_PACKAGE_RE.test(spec)) add(file, code, m.index ?? 0, "B2", "imports a plugin package by name", spec);
+        }
+        const credential = CREDENTIAL_LITERAL_RE.exec(code);
+        if (credential) add(file, code, credential.index, "B7", "a literal credential name; names come from settings");
+      }
+      if (!support) {
+        const digits = SNOWFLAKE_RE.exec(code);
+        if (digits) add(file, code, digits.index, "B4", "a 17-20 digit literal (a platform id)");
+        const instance = INSTANCE_LITERAL_RE.exec(code);
+        if (instance) add(file, code, instance.index, "B6", "instance set to a string literal; it comes from the settings file");
+      }
+      if (area === "core" || area === "sdk" || area === "host") {
+        const word = PLATFORM_WORD_RE.exec(code);
+        if (word) add(file, code, word.index, "B5", `platform word "${word[0]}" outside the messenger plugin`);
+      }
+    }
+  }
+  return { offenders, scanned: seen.size };
 }
 
-if (offenders.length > 0) {
-  for (const o of offenders) console.error(`${o.file}:${o.line}: ${o.reason}: "${o.spec}"`);
-  console.error(`check:deps failed: ${offenders.length} offending import(s) in ${scanned} scanned files`);
-  process.exitCode = 1;
-} else {
-  console.log(`check:deps ok: ${scanned} files scanned`);
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const { offenders, scanned } = await checkTree(repoRoot);
+  if (offenders.length > 0) {
+    for (const o of offenders) console.error(`${o.file}:${o.line}: [${o.rule}] ${o.reason}${o.spec !== undefined ? `: "${o.spec}"` : ""}`);
+    console.error(`check:deps failed: ${offenders.length} offence(s) in ${scanned} scanned files`);
+    process.exitCode = 1;
+  } else {
+    console.log(`check:deps ok: ${scanned} files scanned`);
+  }
 }
