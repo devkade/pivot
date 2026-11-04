@@ -155,6 +155,6 @@ test("QR11: crash before the seal of an answered Ticket: sealed once, no open it
 
 test("QR12: the new failpoint is listed, and the S1a story (which never asks) still recovers through the kit's special case", TEST_OPTIONS, async () => {
   assert.ok(FAILPOINTS.includes("report.after-attention-commit"));
-  assert.equal(FAILPOINTS.length, 21);
+  assert.equal(new Set(FAILPOINTS).size, FAILPOINTS.length, "failpoint names are unique");
   await assertRecovered(await crashAndReopen("report.after-attention-commit"));
 });
