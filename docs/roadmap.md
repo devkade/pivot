@@ -27,6 +27,17 @@ Each slice ends with a story a person can try. Nothing goes into the core unless
 
 Order: S0 → S1a → S1b → S2 → S3 → S4 → S5 → S6 → S7 → S8.
 
+## State, 2026-11-04
+
+Done and committed, each with the deterministic behaviour tests its Check column asks for: S0, S1a, S2, S3, S4, S5, S6, S7, S8. `npm run typecheck`, `npm test` (1050 pass, 1 skip: a contract case for an adapter without the optional hook) and `npm run check:deps` all exit 0, and the SIGKILL layers pass: `test:kill` 175, `test:concurrent` 25, `test:follow` 100, `test:attention` 65, `test:stop` 80, `test:watchdog` 40, `test:compaction` 25.
+
+Not done:
+
+- **S1b (Slack):** skipped at the owner's decision; no Slack token is configured. The `SourceContext` seam S2 added already serves it.
+- **The S1a live Discord check:** `packages/e2e/live/discord-live.ts` is written and the bot can reach the test channel, but the check needs a person to post an addressed message, which has not happened yet. Nothing about the live path is proven.
+- **Model evaluation runs:** the three harnesses (`packages/e2e/eval/{routing,questions,status}`) pass their dry self-checks; no run against a real model has been made.
+- **Live deployment:** `packages/host/launchd` is written but never installed, and `npm start` has not been run against Discord.
+
 ## Test layers
 
 1. **Behaviour tests** with the pi-ai faux provider: scripted Main Session and Executor responses, assertions on what is visible outside the core interface (messages sent, Ticket stages, Disposition). Deterministic; run on every change. Every adapter passes the same contract tests.

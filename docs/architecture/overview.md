@@ -1,6 +1,6 @@
 # Pivot architecture overview
 
-This is the current design. Terms follow [GLOSSARY.md](../../GLOSSARY.md); the reasons behind hard-to-reverse choices are in [docs/adr/](../adr/); the build order is in [docs/roadmap.md](../roadmap.md). Nothing is implemented yet. The decision log and evidence (research notes, spikes) live under `.re0/`.
+This is the current design. Terms follow [GLOSSARY.md](../../GLOSSARY.md); the reasons behind hard-to-reverse choices are in [docs/adr/](../adr/); the build order is in [docs/roadmap.md](../roadmap.md). The 1st milestone is implemented except slice S1b (Slack) and the live Discord check; the code lives in `packages/` and `plugins/`. The decision log and evidence (research notes, spikes) live under `.re0/`.
 
 Figures are SVGs rendered with [Pele](https://pele.run) from the Mermaid sources next to them in [figures/](figures/); re-render with `figures/render.mjs`.
 
