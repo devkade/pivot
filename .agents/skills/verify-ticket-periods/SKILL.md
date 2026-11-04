@@ -88,7 +88,7 @@ The model flags (`Constant=TRUE` in `base.cfg`) are guards that exist in the cod
 
 ## Sync record
 
-Sync commit: `4819cc5` (covered files unchanged since then, except the F1 fix in `report.ts`, which the model describes).
+Sync commit: `f838a4b` (the F1 fix; the model describes the covered files as of this commit).
 
 Covered files: `packages/core/src/ticket-task.ts`, `report.ts`, `deliver.ts`, `stop.ts`, `recovery.ts`, `assignment.ts`, `ticket-lookup.ts`, `runtime.ts` (the `lock` function only).
 
