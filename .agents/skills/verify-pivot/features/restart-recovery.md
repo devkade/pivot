@@ -1,0 +1,36 @@
+# Pivot dies mid-work and comes back
+
+When Pivot's process dies while a Ticket is working, launchd restarts it. Recovery continues the Ticket from its Durable checkpoint and catches up on messages posted while it was down. The person sees one ack and one result, with nothing repeated.
+
+## Sub-features
+
+- `recover-ticket` finishes an open Ticket after a crash, without a second ack.
+- `recover-catchup` handles a message posted while Pivot was down after the restart.
+- `recover-outbox` sends a post that was committed but not sent before the crash exactly once.
+
+## How to get to it (user POV)
+
+- The person does nothing different: Pivot goes away for a while and then continues.
+
+## Driving it with verify-pivot scripts
+
+Preconditions:
+
+- Baseline from `README.md`. `crash.sh` and `launch.sh --restart` stand in for launchd's restart (the verify host is not a LaunchAgent).
+
+- **Start slow work.** Run `MID=$($S/say.sh "Run 'sleep 60' in the shell, then write done.txt containing done.")` and wait for the ack (`TICKET`, `ACK_ID`).
+- **Crash.** Run `$S/crash.sh`. The host is SIGKILLed and the state is kept.
+- **Talk while down.** Run `C1=$($S/say.sh "Write other.txt containing other.")`. No 👀 reaction appears yet.
+- **Restart.** Run `$S/launch.sh --restart` and `$S/doctor.sh`.
+- **Both finish.** Run `$S/wait-for.sh "$MID" . --after "$ACK_ID" --timeout 600` for the first Ticket's result. Run `$S/wait-for.sh "$C1" '^On it: ' --timeout 300` for the caught-up request, then wait for its result in the same way.
+- **Proof.** Run `$S/transcript.sh "$MID" recovery-1`, `$S/transcript.sh "$C1" recovery-2` and `$S/spans.sh`, then `$S/stop.sh`.
+  - Each thread has exactly one `On it:` post and one result.
+  - `spans.txt` has a `pivot.recovery` span after the restart with `"assignments"` ≥ 1, and `pivot.ticket` `"outcome":"completed"` for both tickets.
+  - `evidence/work/<TICKET>/done.txt` and the second ticket's `other.txt` exist.
+  - `host.log` shows `--- crash`, `--- restart`, then `pivot: open (attempt 1)`.
+
+## Gotchas
+
+- `crash.sh` kills only the host. An Executor shell command it started (`sleep`) may outlive it as an orphan. Check `pgrep -f "sleep 60"` before reporting, and kill only the pid you can tie to this run.
+- `stop.sh` removes the state. Use `crash.sh` for this feature, and `stop.sh` only at the very end.
+- `packages/e2e/test/recovery/*.kill.test.ts` covers the kill points exhaustively with a fake Discord. This recipe checks that the real gateway, SQLite file and provider survive one crash.

@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Start an isolated Pivot host that watches #pivot-verify. Prints the run directory on its last line.
+#   launch.sh             # a new run with an empty state; waits up to 90 s for "pivot: open"
+#   launch.sh --restart   # start the host again on the current run's state (after crash.sh), as launchd would
+source "$(dirname "$0")/env.sh"
+restart=0; [[ "${1:-}" == "--restart" ]] && restart=1
+
+[[ "$VERIFY_CHANNEL" != "$LIVE_CHANNEL" ]] || { echo "refusing: the verify channel is the live instance's channel ($LIVE_CHANNEL)" >&2; exit 1; }
+[[ -f "$LIVE_CONFIG" ]] || { echo "missing $LIVE_CONFIG (the live settings to copy providers/models from)" >&2; exit 1; }
+[[ -f "$LIVE_AUTH" ]] || { echo "missing $LIVE_AUTH (model provider keys)" >&2; exit 1; }
+
+# One verify instance at a time: two hosts on one channel would both answer.
+mkdir -p "$VERIFY_ROOT"
+for old in "$VERIFY_ROOT"/*/; do
+  [[ -d "$old" ]] || continue
+  pid="$(run_pid "${old%/}")"
+  if [[ -n "$pid" ]]; then echo "refusing: verify run ${old%/} is still running (pid $pid); stop it with stop.sh" >&2; exit 1; fi
+done
+
+if [[ $restart == 1 ]]; then
+  RUN="$(resolve_run)"
+  [[ -d "$RUN/home/.pivot/bot" && -f "$RUN/config.json" ]] || { echo "refusing: $RUN has no state left (stop.sh removed it)" >&2; exit 1; }
+  printf "restart=%s\nhead=%s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(git -C "$REPO" rev-parse --short HEAD)" >> "$RUN/evidence/meta.txt"
+  echo "--- restart $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$RUN/evidence/host.log"
+  opened_before="$(grep -c "pivot: open (attempt" "$RUN/evidence/host.log" || true)"
+else
+RUN="$VERIFY_ROOT/$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$RUN/evidence" "$RUN/home/.pivot/bot"
+chmod 700 "$RUN/home" "$RUN/home/.pivot" "$RUN/home/.pivot/bot"
+
+# Same providers, models and bot as live; another instance name and channel.
+node -e '
+  const fs = require("fs");
+  const [src, dst, channel] = process.argv.slice(1);
+  const c = JSON.parse(fs.readFileSync(src, "utf8"));
+  delete c.$schema;
+  c.instance = "pivot-verify";
+  c.plugins.discord.settings.channelId = channel;
+  fs.writeFileSync(dst, JSON.stringify(c, null, 2));
+' "$LIVE_CONFIG" "$RUN/config.json" "$VERIFY_CHANNEL"
+# A link, not a copy: the key never lands in the run directory. loadAuth checks the target's 0600 mode.
+ln -s "$LIVE_AUTH" "$RUN/home/.pivot/bot/auth.json"
+
+{
+  echo "run=$RUN"
+  echo "started=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  echo "head=$(git -C "$REPO" rev-parse --short HEAD)"
+  echo "dirty=$(git -C "$REPO" status --porcelain | wc -l | tr -d ' ') files"
+  echo "channel=$VERIFY_CHANNEL pivot_bot=$PIVOT_BOT driver_bot=$DRIVER_BOT"
+} > "$RUN/evidence/meta.txt"
+cp "$RUN/config.json" "$RUN/evidence/config.json"
+opened_before=0
+fi
+
+cd "$REPO"
+HOME="$RUN/home" PIVOT_CONFIG="$RUN/config.json" AGENT_MESSENGER_CONFIG_DIR="$MESSENGER_DIR" \
+  nohup node packages/host/src/main.ts >> "$RUN/evidence/host.log" 2>&1 < /dev/null &
+echo $! > "$RUN/pid"
+ln -sfn "$RUN" "$VERIFY_ROOT/current"
+
+for _ in $(seq 1 90); do
+  if (( $(grep -c "pivot: open (attempt" "$RUN/evidence/host.log" || true) > opened_before )); then
+    echo "ready: pid $(cat "$RUN/pid"), log $RUN/evidence/host.log"
+    echo "$RUN"
+    exit 0
+  fi
+  if ! kill -0 "$(cat "$RUN/pid")" 2>/dev/null; then
+    echo "host exited before opening (exit 78 = settings/auth problem):" >&2
+    tail -20 "$RUN/evidence/host.log" >&2
+    exit 1
+  fi
+  sleep 1
+done
+echo "host did not open within 90 s; run stop.sh" >&2
+tail -20 "$RUN/evidence/host.log" >&2
+exit 1

@@ -1,0 +1,34 @@
+# Pivot verification map
+
+This directory is the maintained source for verifying what a person can do with Pivot in Discord. Read this index, then use the matching feature file as the recipe. Commands assume `S=.agents/skills/verify-pivot/scripts` from the repo root.
+
+| Feature | File | Last driven |
+|---|---|---|
+| Ask for work in the channel, get a thread, ack and result | [new-ticket.md](new-ticket.md) | 2026-11-05: `3c89d3c` passed; `72dc6dd` failed (result also in the channel); after the instruction fix 3/3 passed (run `20261105-020436`) |
+| Follow up in a Ticket's thread; reopen an ended Ticket | [follow-up-and-resume.md](follow-up-and-resume.md) | not yet driven |
+| Stop a Ticket | [stop.md](stop.md) | not yet driven |
+| Ask what is going on (a reply with no Ticket) | [status-reply.md](status-reply.md) | not yet driven |
+| Pivot dies mid-work and comes back | [restart-recovery.md](restart-recovery.md) | not yet driven |
+
+Not mapped yet: Executor questions and answers (Attention, Blocked), retry after a failed Report, attaching a Ticket to another thread by link, several Tickets from one message, the Watchdog's notices in the channel, and `read_health`. Add a file when one of them is first verified.
+
+## Baseline preconditions
+
+- `$S/launch.sh` printed `ready`, and `$S/doctor.sh` shows only `ok` lines.
+- The run is fresh (empty state) unless the recipe says otherwise. Each recipe starts from a new top-level message in #pivot-verify.
+- The live instance (#pivot-test) is left alone. Never drive it.
+
+## Driving conventions
+
+- The person speaks only through `$S/say.sh`. Pivot is observed only through `wait-for.sh`, `messages.ts`, `transcript.sh` and `spans.sh`.
+- A Ticket's thread id is the id of the person's message that asked for it (`$MID`).
+- Inside a Pivot thread, post with `--plain`: every message there is addressed to Pivot. A mention is not needed there, and using one hides a broken thread detection.
+- Wait by order (`--after <id>`), and match only Pivot's fixed texts with a regex: `On it: <title> (ticket <16 hex>)`. Everything else is written by a model, so read it yourself instead of matching words.
+- Give Executor work that leaves a file under its working directory. That file is the side-effect proof (`evidence/work/<ticketId>/` after `stop.sh`).
+
+## Proof and skip reporting
+
+- For each feature: the person's messages (`actions.jsonl`), the thread transcript, the spans, and the side effect. Name the run directory in the report.
+- Report every negative check you made: no second `On it`, no second thread, no new Ticket where none was expected.
+- A wait that times out is a failure. Run `doctor.sh`, save the transcript and spans, then report. Do not retry until it passes and call that a pass.
+- If a precondition cannot be met (provider down, bot not in the channel), report the feature as not verified with the failing `doctor.sh` line. Do not substitute `packages/e2e` for it.
