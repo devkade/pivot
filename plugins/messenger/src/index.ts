@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { obj, str, type Static } from "@earendil-works/pi-schema";
 import {
   definePivotPlugin,
   definePivotPluginDefinition,
@@ -18,6 +17,7 @@ import {
 import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
 import { createAgentMessengerTransport } from "./agent-messenger-transport.ts";
 import { snowflakeAt } from "./rest.ts";
+import { messengerSettings, type MessengerSettings } from "./settings.ts";
 import {
   DiscordGoneError,
   type ConnectionState,
@@ -31,6 +31,8 @@ export const DISCORD_PLUGIN_NAME = "discord";
 
 export { DiscordGoneError } from "./transport.ts";
 export { snowflakeAt } from "./rest.ts";
+export { messengerSettings, type MessengerSettings } from "./settings.ts";
+export { setup, SetupError } from "./setup.ts";
 export type {
   ConnectionState,
   DiscordAuthor,
@@ -448,15 +450,6 @@ export function discordMessengerFacet(config: DiscordMessengerConfig) {
 }
 
 export default discordMessengerFacet;
-
-export const messengerSettings = obj({
-  botId: str({ minLength: 1, description: "The bot user the credential must belong to; start fails on a mismatch." }),
-  guildId: str({ minLength: 1, description: "The server (guild) the watched channel is in." }),
-  channelId: str({ minLength: 1, description: "The watched channel; Tickets open threads from it." }),
-  credential: str({ minLength: 1, description: "Name of the bot token item in Pivot's credential file (auth.json)." }),
-});
-
-export type MessengerSettings = Static<typeof messengerSettings>;
 
 export function messengerFromSettings(
   settings: MessengerSettings,

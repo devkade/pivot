@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node src/main.ts",
-    "provision-auth": "node src/provision-auth.ts",
+    "setup": "node src/setup-cli.ts",
     "launchd": "node src/launchd-cli.ts"
   },
   "dependencies": {
