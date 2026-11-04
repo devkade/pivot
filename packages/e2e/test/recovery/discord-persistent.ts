@@ -148,6 +148,8 @@ export function createPersistentDiscord(path: string, options: PersistentDiscord
         },
       };
     },
+    async addReaction() {},
+
     async sendMessage(channelId, text, nonce) {
       const target = channel(channelId);
       const key = `${channelId}:${nonce}`;

@@ -144,3 +144,27 @@ describe("discord messenger", () => {
     await handle.stop();
   });
 });
+
+describe("discord messenger acknowledgement and replies", () => {
+  it("reacts to an addressed message and answers it with a reply, once", async () => {
+    const { transport, plugin, handle } = await started();
+    transport.addChannel("555", CHANNEL_ID);
+    const call = await transport.post("555", { content: "hey pivot", mentions: [BOT_ID] });
+    assert.deepEqual(transport.reactions, [{ channelId: "555", messageId: call.id, emoji: "\u{1F440}" }]);
+    await plugin.send(discordThreadKey("555"), "first", "m-a");
+    await plugin.send(discordThreadKey("555"), "second", "m-b");
+    assert.equal(transport.sends[0]!.replyTo, call.id);
+    assert.equal(transport.sends[1]!.replyTo, undefined);
+    await handle.stop();
+  });
+
+  it("leaves unaddressed messages alone, and a refused reaction does not block delivery", async () => {
+    const { transport, triggers, handle } = await started();
+    await transport.post(CHANNEL_ID, { content: "chatter" });
+    assert.equal(transport.reactions.length, 0);
+    transport.failReactions(true);
+    await transport.post(CHANNEL_ID, { content: "hi", mentions: [BOT_ID] });
+    assert.deepEqual(triggers.map((t) => t.text), ["chatter", "hi"]);
+    await handle.stop();
+  });
+});

@@ -11,6 +11,7 @@ export function createAgentMessengerTransport(options: DiscordRestOptions): Disc
   const rest = createDiscordRest(options);
   return {
     sendMessage: rest.sendMessage,
+    addReaction: rest.addReaction,
     createThreadFromMessage: rest.createThreadFromMessage,
     getMessages: rest.getMessages,
     getMessagesAfter: rest.getMessagesAfter,

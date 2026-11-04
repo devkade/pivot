@@ -54,7 +54,10 @@ export class DiscordGoneError extends Error {
 export interface DiscordTransport {
   connect(handlers: TransportHandlers): Promise<TransportConnection>;
   // `nonce` lets Discord drop a duplicate post; throws DiscordGoneError when the channel is gone.
-  sendMessage(channelId: string, text: string, nonce: string): Promise<{ readonly id: string }>;
+  // `replyToMessageId` (a message in the same channel) makes the post a Discord reply to it; a vanished target is ignored.
+  sendMessage(channelId: string, text: string, nonce: string, replyToMessageId?: string): Promise<{ readonly id: string }>;
+  // Adds the bot's own reaction (a unicode emoji) to a message. Idempotent.
+  addReaction(channelId: string, messageId: string, emoji: string): Promise<void>;
   // Idempotent: a message already carrying a thread answers that thread's id.
   createThreadFromMessage(channelId: string, messageId: string, name: string): Promise<{ readonly id: string }>;
   // Newest first, as Discord returns them.

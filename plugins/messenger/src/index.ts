@@ -77,6 +77,8 @@ const PAGE = 100;
 const DEFAULT_MAX_PER_THREAD = 500;
 const DEFAULT_RETRY_MS = 5000;
 const DEFAULT_NONCE_WINDOW_MS = 120_000;
+// Put on a message addressed to Pivot as soon as it is taken in, so the sender sees it was seen.
+export const ACK_EMOJI = "\u{1F440}";
 // Clock skew allowed between the core's attempt time and Discord's message time in the in-doubt history lookup.
 export const LOOKUP_SKEW_MS = 60_000;
 
@@ -121,6 +123,9 @@ export function createDiscordMessenger(
   const openedThreads = new Map<string, string>();
   const botMessageIds = new Set<string>();
   const sentIds = new Set<string>();
+  // The newest message addressed to Pivot per channel: what Pivot's next post there replies to (used once). Memory only; after a
+  // restart the first post is a plain message until the next one arrives.
+  const replyTarget = new Map<string, string>();
   let botUserId: string | undefined;
   let connection: { state: ConnectionState; detail?: string; at: number } = {
     state: "disconnected",
@@ -239,6 +244,17 @@ export function createDiscordMessenger(
         }, retryMs);
       }
 
+      // Best effort: a failed reaction or an unusable reply target never blocks delivery. Only top-level messages
+      // addressed in a Pivot thread or by mention/reply are marked; the reply target follows the same message.
+      async function acknowledge(event: DiscordMessageEvent): Promise<void> {
+        replyTarget.set(event.channelId, event.id);
+        try {
+          await transport.addReaction(event.channelId, event.id, ACK_EMOJI);
+        } catch (error) {
+          console.error(`discord messenger: reaction failed for message ${event.id}:`, error instanceof Error ? error.message : error);
+        }
+      }
+
       // false: the core rejected it; the channel is now behind and the caller stops reading it.
       async function ingest(event: DiscordMessageEvent): Promise<boolean> {
         const channelId = event.channelId;
@@ -246,7 +262,9 @@ export function createDiscordMessenger(
         if (!laterThan(event.id, cursor.get(channelId))) return true;
         if (!(await inScope(channelId))) return true;
         try {
-          await receive(await toTrigger(event));
+          const trigger = await toTrigger(event);
+          await receive(trigger);
+          if (trigger.addressed) await acknowledge(event);
         } catch (error) {
           console.error(`discord messenger: receive failed for message ${event.id}:`, error instanceof Error ? error.message : error);
           markBehind(channelId);
@@ -360,7 +378,9 @@ export function createDiscordMessenger(
             return "sent";
           }
         }
-        const posted = await transport.sendMessage(channelId, text, nonceFor(messageId));
+        const posted = await transport.sendMessage(channelId, text, nonceFor(messageId), replyTarget.get(channelId));
+        // One reply per call: later posts for the same request (progress, notices) are plain messages.
+        replyTarget.delete(channelId);
         botMessageIds.add(posted.id);
       } catch (error) {
         if (error instanceof DiscordGoneError) return "gone";

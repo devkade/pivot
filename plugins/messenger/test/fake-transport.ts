@@ -21,7 +21,9 @@ interface Channel {
 
 export interface FakeTransport extends DiscordTransport {
   readonly handlers: TransportHandlers | undefined;
-  readonly sends: { channelId: string; text: string; nonce: string }[];
+  readonly sends: { channelId: string; text: string; nonce: string; replyTo?: string }[];
+  readonly reactions: { channelId: string; messageId: string; emoji: string }[];
+  failReactions(on: boolean): void;
   readonly threadCreates: { channelId: string; messageId: string; name: string }[];
   post(channelId: string, event: Partial<DiscordMessageEvent> & { content: string }): Promise<DiscordMessageEvent>;
   addChannel(id: string, parentId?: string): void;
@@ -55,6 +57,8 @@ export function createFakeTransport(): FakeTransport {
     if (!dropping) await handlers?.message(event);
   };
   const sends: FakeTransport["sends"] = [];
+  const reactions: FakeTransport["reactions"] = [];
+  let reactionsFail = false;
   const threadCreates: FakeTransport["threadCreates"] = [];
 
   function channel(id: string): Channel {
@@ -68,7 +72,17 @@ export function createFakeTransport(): FakeTransport {
       return handlers;
     },
     sends,
+    reactions,
+    failReactions(on) {
+      reactionsFail = on;
+    },
     threadCreates,
+
+    async addReaction(channelId, messageId, emoji) {
+      if (reactionsFail) throw new Error("fake Discord: reaction refused");
+      channel(channelId);
+      reactions.push({ channelId, messageId, emoji });
+    },
 
     historyReads,
 
@@ -83,14 +97,14 @@ export function createFakeTransport(): FakeTransport {
       };
     },
 
-    async sendMessage(channelId, text, nonce) {
+    async sendMessage(channelId, text, nonce, replyToMessageId) {
       if (nextSendError) {
         const error = nextSendError;
         nextSendError = undefined;
         throw error;
       }
       const target = channel(channelId);
-      sends.push({ channelId, text, nonce });
+      sends.push({ channelId, text, nonce, ...(replyToMessageId !== undefined ? { replyTo: replyToMessageId } : {}) });
       const existing = nonces.get(`${channelId}:${nonce}`);
       if (existing) return { id: existing };
       ++clock;

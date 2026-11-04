@@ -86,14 +86,19 @@ export function createDiscordRest(options: DiscordRestOptions) {
   }
 
   return {
-    async sendMessage(channelId: string, content: string, nonce: string): Promise<{ id: string }> {
+    async sendMessage(channelId: string, content: string, nonce: string, replyToMessageId?: string): Promise<{ id: string }> {
       const posted = await call<{ id: string }>("POST", `/channels/${channelId}/messages`, {
         content,
         nonce,
         enforce_nonce: true,
         allowed_mentions: { parse: [] },
+        ...(replyToMessageId !== undefined ? { message_reference: { message_id: replyToMessageId, fail_if_not_exists: false } } : {}),
       });
       return { id: posted.id };
+    },
+
+    async addReaction(channelId: string, messageId: string, emoji: string): Promise<void> {
+      await call<void>("PUT", `/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}/@me`);
     },
 
     async createThreadFromMessage(channelId: string, messageId: string, name: string): Promise<{ id: string }> {

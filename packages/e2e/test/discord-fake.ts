@@ -60,6 +60,8 @@ export function createFakeDiscord(): FakeDiscord {
         },
       };
     },
+    async addReaction() {},
+
     async sendMessage(channelId, text, nonce) {
       const target = channel(channelId);
       const existing = nonces.get(`${channelId}:${nonce}`);
