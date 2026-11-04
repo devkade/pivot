@@ -16,6 +16,7 @@ import {
 } from "@pivot/plugin-sdk";
 import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
 import { createAgentMessengerTransport } from "./agent-messenger-transport.ts";
+import { agentMessengerTokenSource, type BotTokenSource } from "./bot-token.ts";
 import { snowflakeAt } from "./rest.ts";
 import { messengerSettings, type MessengerSettings } from "./settings.ts";
 import {
@@ -30,6 +31,7 @@ export const PLUGIN_NAME = "@pivot/plugin-messenger";
 export const DISCORD_PLUGIN_NAME = "discord";
 
 export { DiscordGoneError } from "./transport.ts";
+export { agentMessengerTokenSource, type BotTokenSource } from "./bot-token.ts";
 export { snowflakeAt } from "./rest.ts";
 export { messengerSettings, type MessengerSettings } from "./settings.ts";
 export { setup, SetupError } from "./setup.ts";
@@ -48,9 +50,8 @@ export interface DiscordMessengerConfig {
   readonly guildId: string;
   readonly channelId: string;
   getToken(): Promise<string>;
-  // When set, start fails if the token belongs to another bot. `credentialName` only names the credential in that error.
+  // When set, start fails if the token belongs to another bot.
   readonly expectedBotId?: string;
-  readonly credentialName?: string;
   readonly catchUp?: {
     // Messages read per Thread in one catch-up (and per in-doubt history lookup) at most. Default 500.
     readonly maxPerThread?: number;
@@ -320,7 +321,7 @@ export function createDiscordMessenger(
       if (config.expectedBotId !== undefined && open.botUserId !== config.expectedBotId) {
         active = false;
         await open.close();
-        throw new Error(`discord messenger: credential "${config.credentialName ?? "(unnamed)"}" belongs to a different bot than settings.botId`);
+        throw new Error(`discord messenger: the token agent-messenger holds for bot ${config.expectedBotId} belongs to a different bot`);
       }
       botUserId = open.botUserId;
       started = true;
@@ -451,12 +452,20 @@ export function discordMessengerFacet(config: DiscordMessengerConfig) {
 
 export default discordMessengerFacet;
 
+export interface MessengerDeps {
+  readonly makeTransport?: (getToken: () => Promise<string>) => DiscordTransport;
+  // Tests point this at a fake store; the default reads agent-messenger's own.
+  readonly tokenSource?: BotTokenSource;
+}
+
 export function messengerFromSettings(
   settings: MessengerSettings,
-  services: Pick<HostServices, "instance" | "credential">,
-  makeTransport: (getToken: () => Promise<string>) => DiscordTransport = (getToken) => createAgentMessengerTransport({ getToken }),
+  services: Pick<HostServices, "instance">,
+  deps: MessengerDeps = {},
 ): DiscordMessenger {
-  const getToken = () => services.credential(settings.credential);
+  const tokenSource = deps.tokenSource ?? agentMessengerTokenSource();
+  const makeTransport = deps.makeTransport ?? ((getToken: () => Promise<string>) => createAgentMessengerTransport({ getToken }));
+  const getToken = () => tokenSource(settings.botId);
   return createDiscordMessenger(
     {
       instance: services.instance,
@@ -464,7 +473,6 @@ export function messengerFromSettings(
       channelId: settings.channelId,
       getToken,
       expectedBotId: settings.botId,
-      credentialName: settings.credential,
     },
     makeTransport(getToken),
   );

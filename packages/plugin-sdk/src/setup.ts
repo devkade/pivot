@@ -12,9 +12,9 @@ export interface SetupContext {
   choose(question: string, choices: readonly SetupChoice[]): Promise<string>;
 }
 
-// The host stores `credential.value` in the credential file under `credential.name` and `settings` in the entry.
+// The host stores `settings` in the entry. A plugin that needs a secret keeps it in its own tool's store: setup never
+// returns one, and the host never writes one.
 export interface SetupResult {
-  readonly credential: { readonly name: string; readonly value: string };
   readonly settings: unknown;
 }
 

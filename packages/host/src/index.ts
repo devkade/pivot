@@ -1,5 +1,5 @@
 export { startPivotHost, workDirEnv, type HostConfig, type PivotHost } from "./assemble.ts";
-export { AuthError, credentialReader, loadAuth, type AuthErrorCode } from "./auth.ts";
+export { AuthError, loadAuth, type AuthErrorCode } from "./auth.ts";
 export { CONFIG_SCHEMA_FILE, configJsonSchema, writeConfigSchema } from "./config-schema.ts";
 export { composeFromConfig, type Composed, type ComposeInput } from "./compose.ts";
 export {
@@ -15,7 +15,7 @@ export {
 } from "./config.ts";
 export { HostSetupError, runSetup, type SetupDeps } from "./setup.ts";
 export { loadOpencodexModels, OPENCODEX, PREFERRED_MODEL, type HostModels } from "./models.ts";
-export { DEFAULT_BACKOFF, runPivot, type Backoff, type RunPivotOptions } from "./open-loop.ts";
+export { DEFAULT_BACKOFF, describeFailure, runPivot, type Backoff, type RunPivotOptions } from "./open-loop.ts";
 export { loadPivotRegistry, type NamedFacet, type PivotRegistry } from "./registry.ts";
 export { openTelemetry, TELEMETRY_RETENTION_MS, type HostTelemetry } from "./telemetry.ts";
 export { FAILPOINTS, type FailpointName, type PivotProbe, type PivotTestHooks } from "@pivot/core";

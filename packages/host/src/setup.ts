@@ -1,4 +1,4 @@
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { compile } from "@earendil-works/pi-schema";
 import type { PivotPluginDefinition, PluginSetup, SetupChoice } from "@pivot/plugin-sdk";
@@ -16,7 +16,6 @@ export class HostSetupError extends Error {
 export interface SetupDeps {
   readonly argv: readonly string[];
   readonly homeDir: string;
-  readonly authPath: string;
   readonly configPath: string;
   readonly choose: (question: string, choices: readonly SetupChoice[]) => Promise<string>;
   readonly log: (line: string) => void;
@@ -94,13 +93,6 @@ export async function runSetup(deps: SetupDeps): Promise<void> {
     throw new HostSetupError(`setup of "${packageName}" produced settings that fail the plugin's own schema`);
   }
 
-  const auth = (await readJsonObject(deps.authPath, "Credential file")) ?? {};
-  await mkdir(dirname(deps.authPath), { recursive: true, mode: 0o700 });
-  await writeFile(deps.authPath, `${JSON.stringify({ ...auth, [result.credential.name]: { type: "api_key", key: result.credential.value } }, null, 2)}\n`, {
-    mode: 0o600,
-  });
-  await chmod(deps.authPath, 0o600);
-
   const next = {
     $schema: typeof config?.$schema === "string" ? config.$schema : `./${CONFIG_SCHEMA_FILE}`,
     version: CONFIG_VERSION,
@@ -115,5 +107,5 @@ export async function runSetup(deps: SetupDeps): Promise<void> {
   } catch (error) {
     deps.log(`setup: the editor schema ${CONFIG_SCHEMA_FILE} was not refreshed (${error instanceof Error ? error.name : "error"})`);
   }
-  deps.log(`setup: wrote credential "${result.credential.name}" to ${deps.authPath} (mode 0600) and plugins.${entryId} to ${deps.configPath}`);
+  deps.log(`setup: wrote plugins.${entryId} to ${deps.configPath}`);
 }

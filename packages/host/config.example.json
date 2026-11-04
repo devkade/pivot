@@ -6,10 +6,9 @@
     "discord": {
       "package": "@pivot/plugin-messenger",
       "settings": {
-        "botId": "<id of the bot user>",
+        "botId": "<id of the bot user, registered in agent-messenger>",
         "guildId": "<id of the server>",
-        "channelId": "<id of the watched channel>",
-        "credential": "<name of the bot token item in auth.json>"
+        "channelId": "<id of the watched channel>"
       }
     },
     "executor": {

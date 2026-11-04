@@ -6,10 +6,11 @@ import { after, test } from "node:test";
 import type { Storage } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { RunningPivot } from "@pivot/core";
+import { OperatorError } from "@pivot/plugin-sdk";
 import { createFakeExecutor, createFakeMessenger } from "@pivot/plugin-sdk/testing";
 import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
 import { startPivotHost } from "../src/assemble.ts";
-import { runPivot } from "../src/open-loop.ts";
+import { describeFailure, runPivot } from "../src/open-loop.ts";
 import { deferred, fauxModels, say, scripted, withTimeout } from "./kit.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "pivot-reopen-"));
@@ -159,4 +160,10 @@ test("a failed session reopens the same SQLite file; replays and resubmits relay
     await host.close();
   }
   await host.done;
+});
+
+test("describeFailure logs an OperatorError's message and any other error by name only", () => {
+  assert.equal(describeFailure(new OperatorError("register the bot")), "register the bot");
+  assert.equal(describeFailure(new TypeError("secret-bearing text")), "TypeError");
+  assert.equal(describeFailure("a string"), "error");
 });

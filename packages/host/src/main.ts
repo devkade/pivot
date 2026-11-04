@@ -1,10 +1,10 @@
 import { mkdir } from "node:fs/promises";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { startPivotHost } from "./assemble.ts";
-import { loadAuth } from "./auth.ts";
 import { composeFromConfig, type Composed } from "./compose.ts";
 import { CONFIG_EXIT_CODE, ConfigError, loadPivotConfig, type LoadedConfig } from "./config.ts";
 import { loadOpencodexModels } from "./models.ts";
+import { describeFailure } from "./open-loop.ts";
 import { AGENT_DIR, BOT_DIR, STORAGE_PATH } from "./paths.ts";
 import { openTelemetry } from "./telemetry.ts";
 
@@ -34,10 +34,9 @@ try {
 }
 
 await mkdir(BOT_DIR, { recursive: true, mode: 0o700 });
-const credentials = await loadAuth();
 let composed: Composed;
 try {
-  composed = composeFromConfig({ config, credentials, agentDir: AGENT_DIR });
+  composed = composeFromConfig({ config, agentDir: AGENT_DIR });
 } catch (error) {
   exitOnConfigError(error);
 }
@@ -55,7 +54,7 @@ const host = await startPivotHost({
   loop: {
     onOpen: (_running, attempt) => log(`pivot: open (attempt ${attempt})`),
     onFailure: (error, attempt, delayMs) =>
-      logError(`pivot: session failed on attempt ${attempt} (${error instanceof Error ? error.name : "error"}); reopening in ${delayMs} ms`),
+      logError(`pivot: session failed on attempt ${attempt} (${describeFailure(error)}); reopening in ${delayMs} ms`),
   },
 });
 

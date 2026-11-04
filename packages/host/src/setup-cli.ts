@@ -2,7 +2,6 @@ import { homedir } from "node:os";
 import { createInterface } from "node:readline/promises";
 import type { SetupChoice } from "@pivot/plugin-sdk";
 import { configPath } from "./config.ts";
-import { AUTH_PATH } from "./paths.ts";
 import { runSetup } from "./setup.ts";
 
 async function choose(question: string, choices: readonly SetupChoice[]): Promise<string> {
@@ -23,7 +22,6 @@ try {
   await runSetup({
     argv: process.argv.slice(2),
     homeDir: homedir(),
-    authPath: AUTH_PATH,
     configPath: configPath(),
     choose,
     log: (line) => console.log(line),

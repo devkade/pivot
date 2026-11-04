@@ -54,12 +54,3 @@ export async function loadAuth(path: string = AUTH_PATH): Promise<CredentialStor
   }
   return store;
 }
-
-// The only way a secret leaves the store: HostServices.credential(name), with the name taken from a plugin's settings.
-export function credentialReader(store: CredentialStore): (name: string) => Promise<string> {
-  return async (name) => {
-    const credential = await store.read(name);
-    if (credential?.type === "api_key" && credential.key) return credential.key;
-    throw new AuthError("no_credential", `No api_key credential "${name}" in the credential store`);
-  };
-}

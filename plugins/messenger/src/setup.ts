@@ -40,11 +40,6 @@ async function readCredentialFile(path: string): Promise<CredentialFile> {
   throw new SetupError(`agent-messenger credential file ${path} is not a JSON object`);
 }
 
-function credentialName(username: unknown, botId: string): string {
-  const slug = typeof username === "string" ? username.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") : "";
-  return `discord-${slug || botId}`;
-}
-
 export async function setup(context: SetupContext, deps: SetupDeps = {}): Promise<SetupResult> {
   const doFetch = deps.fetch ?? fetch;
   const path = join(context.homeDir, ...CREDENTIAL_FILE);
@@ -82,7 +77,6 @@ export async function setup(context: SetupContext, deps: SetupDeps = {}): Promis
     channels.map((channel) => ({ label: `#${channel.name} (${channel.id})`, value: channel.id })),
   );
 
-  const name = context.options.credential ?? credentialName(me.username, botId);
-  const settings: MessengerSettings = { botId, guildId, channelId, credential: name };
-  return { credential: { name, value: token }, settings };
+  const settings: MessengerSettings = { botId, guildId, channelId };
+  return { settings };
 }

@@ -92,10 +92,8 @@ describe("messenger setup", () => {
     const seen: { url: string; auth: string | undefined }[] = [];
     const { ctx, asked } = context({}, (question, choices) => (question.includes("server") ? "G2" : choices.find((c) => c.value === "C2")!.value));
     const result = await setup(ctx, { fetch: fakeFetch(api(), seen) });
-    assert.deepEqual(result, {
-      credential: { name: "discord-pivot-bot", value: TOKEN_ONE },
-      settings: { botId: "B1", guildId: "G2", channelId: "C2", credential: "discord-pivot-bot" },
-    });
+    assert.deepEqual(result, { settings: { botId: "B1", guildId: "G2", channelId: "C2" } });
+    assert.ok(!JSON.stringify(result).includes(TOKEN_ONE), "setup hands back no token");
     assert.equal(compile(messengerSettings).check(result.settings), true);
     assert.ok(seen.every((call) => call.auth === `Bot ${TOKEN_ONE}`), "every call uses the stored bot token");
     assert.deepEqual(asked[1]!.choices.map((c) => c.value), ["C1", "C2"], "text channels only, in channel order");
@@ -114,10 +112,10 @@ describe("messenger setup", () => {
 
   it("--bot selects another bot than the file's current one", async () => {
     await credentialFile(goodFile);
-    const { ctx } = context({ bot: "B2", credential: "chosen-name" });
-    const result = await setup(ctx, { fetch: fakeFetch(api({ me: { id: "B2", bot: true, username: "two" } })) });
-    assert.equal(result.credential.value, TOKEN_TWO);
-    assert.equal(result.credential.name, "chosen-name");
+    const seen: { url: string; auth: string | undefined }[] = [];
+    const { ctx } = context({ bot: "B2" });
+    const result = await setup(ctx, { fetch: fakeFetch(api({ me: { id: "B2", bot: true, username: "two" } }), seen) });
+    assert.ok(seen.every((call) => call.auth === `Bot ${TOKEN_TWO}`), "the selected bot's token verifies it");
     assert.equal((result.settings as { botId: string }).botId, "B2");
   });
 

@@ -1,13 +1,10 @@
-import type { CredentialStore } from "@earendil-works/pi-ai";
 import { systemClock, type Clock, type HostServices, type MessengerPlugin, type WatchdogFactory } from "@pivot/plugin-sdk";
 import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
-import { AuthError, credentialReader } from "./auth.ts";
 import { ConfigError, type LoadedConfig, type LoadedEntry } from "./config.ts";
 import type { NamedFacet } from "./registry.ts";
 
 export interface ComposeInput {
   readonly config: LoadedConfig;
-  readonly credentials: CredentialStore;
   readonly agentDir: string;
   readonly clock?: Clock;
   // Lets a diagnostic script observe a messenger without the host knowing which platform it is.
@@ -33,7 +30,7 @@ function created<T>(entry: LoadedEntry, build: () => T): T {
   try {
     return build();
   } catch (error) {
-    const safe = error instanceof HostServiceError || error instanceof AuthError;
+    const safe = error instanceof HostServiceError;
     throw new ConfigError("plugin", `plugins.${entry.entryId}: ${safe ? error.message : `the plugin failed to start (${error instanceof Error ? error.name : "error"})`}`);
   }
 }
@@ -51,7 +48,6 @@ export function composeFromConfig(input: ComposeInput): Composed {
   if (ofKind("messenger").length === 0) {
     throw new ConfigError("invalid", "plugins: at least one messenger entry is required");
   }
-  const readCredential = credentialReader(input.credentials);
   const kinds = new Map(entries.map((entry) => [entry.entryId, entry.definition.kind]));
   const messengers = new Map<string, MessengerPlugin>();
 
@@ -60,16 +56,6 @@ export function composeFromConfig(input: ComposeInput): Composed {
     entryId: entry.entryId,
     agentDir: input.agentDir,
     clock: input.clock ?? systemClock,
-    async credential(name) {
-      try {
-        return await readCredential(name);
-      } catch (error) {
-        if (error instanceof AuthError && error.code === "no_credential") {
-          throw new AuthError("no_credential", `plugins.${entry.entryId}: no api_key credential "${name}" in the credential file; run setup`);
-        }
-        throw error;
-      }
-    },
     messenger(entryId) {
       const kind = kinds.get(entryId);
       if (kind === undefined) throw new HostServiceError(`plugin entry "${entryId}" does not exist`);

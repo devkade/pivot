@@ -26,6 +26,7 @@ export type {
   RunStatus,
 } from "./executor.ts";
 export type { HealthEntry, HealthStatus } from "./health.ts";
+export { OperatorError } from "./operator-error.ts";
 export type { PluginSetup, SetupChoice, SetupContext, SetupResult } from "./setup.ts";
 export { contributePivotPlugin, definePivotPlugin } from "./plugin.ts";
 export type {

@@ -20,9 +20,6 @@ export interface HostServices {
   readonly entryId: string;
   // Directory under which Executors keep their work and shell home. The host owns file locations.
   readonly agentDir: string;
-  // The secret stored under `name` in Pivot's credential file. `name` comes from the plugin's own settings; rejects when
-  // the credential file has no such item. The host never learns which platform the secret is for.
-  credential(name: string): Promise<string>;
   // The messenger built for config entry `entryId`; throws when the entry does not exist, is not a messenger, or is
   // not built yet (the host builds executors, then messengers, then watchdogs).
   messenger(entryId: string): MessengerRef;

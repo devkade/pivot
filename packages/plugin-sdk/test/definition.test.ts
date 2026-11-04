@@ -34,13 +34,11 @@ test("a settings schema built with pi-schema compiles and validates the settings
   assert.equal(validator.check({ name: "x", extra: 1 }), false);
 });
 
-test("fake host services serve credentials and messengers by name and expose no config tree", async () => {
+test("fake host services serve messengers by name and expose no config tree and no credential accessor", () => {
   const home = threadKey("fake:home");
   const messenger: Pick<MessengerPlugin, "homeThread"> = { homeThread: () => home };
-  const services = createFakeHostServices({ credentials: { token: "t" }, messengers: { chat: messenger } });
-  assert.equal(await services.credential("token"), "t");
-  await assert.rejects(services.credential("other"), /other/);
+  const services = createFakeHostServices({ messengers: { chat: messenger } });
   assert.equal(services.messenger("chat").homeThread(), home);
   assert.throws(() => services.messenger("nope"), /nope/);
-  assert.deepEqual(Object.keys(services).sort(), ["agentDir", "clock", "credential", "entryId", "instance", "messenger"]);
+  assert.deepEqual(Object.keys(services).sort(), ["agentDir", "clock", "entryId", "instance", "messenger"]);
 });
