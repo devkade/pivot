@@ -3,7 +3,7 @@ import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { AuthError, loadAuth, tokenGetter } from "../src/auth.ts";
+import { AuthError, credentialReader, loadAuth } from "../src/auth.ts";
 
 const SECRET = "pivot-test-secret-token-0123456789";
 const dir = await mkdtemp(join(tmpdir(), "pivot-auth-"));
@@ -31,7 +31,7 @@ async function rejection(promise: Promise<unknown>): Promise<AuthError> {
 test("a 0600 auth.json loads and the token reaches only getToken()", async () => {
   const path = await file("ok.json", JSON.stringify({ discord: { type: "api_key", key: SECRET } }), 0o600);
   const store = await loadAuth(path);
-  assert.equal(await tokenGetter(store)(), SECRET);
+  assert.equal(await credentialReader(store)("discord"), SECRET);
   assert.deepEqual(await store.list(), [{ providerId: "discord", type: "api_key" }]);
 });
 
@@ -58,5 +58,5 @@ test("a malformed file is refused without echoing its content", async () => {
 test("getToken without a Discord credential rejects without secrets", async () => {
   const path = await file("other.json", JSON.stringify({ other: { type: "api_key", key: SECRET } }), 0o600);
   const store = await loadAuth(path);
-  assert.equal((await rejection(tokenGetter(store)())).code, "no_credential");
+  assert.equal((await rejection(credentialReader(store)("discord"))).code, "no_credential");
 });

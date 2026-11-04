@@ -4,9 +4,9 @@
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { DISCORD_CREDENTIAL } from "./auth.ts";
 import { AUTH_PATH } from "./paths.ts";
 
+const DISCORD_CREDENTIAL = "discord";
 const BOT_ID = "1522155576123985950";
 const SOURCE = join(homedir(), ".config", "agent-messenger", "discordbot-credentials.json");
 

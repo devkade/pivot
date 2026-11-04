@@ -1,6 +1,7 @@
-// Manual live check of S1a against the real Discord test channel. NOT part of npm test; run only with the user's
-// approval (roadmap: live channel checks only after approval). Needs ~/.pivot/bot/auth.json (provision-auth command)
-// and the opencodex provider in ~/.pi/agent/models.json.
+// Manual live check of S1a against the real messenger channel from the settings file. NOT part of npm test; run only with the
+// user's approval (roadmap: live channel checks only after approval). Needs the settings file (PIVOT_CONFIG or
+// ~/.pivot/bot/config.json), ~/.pivot/bot/auth.json (both written by setup) and the opencodex provider in
+// ~/.pi/agent/models.json.
 //
 //   node packages/e2e/live/discord-live.ts
 //
@@ -8,17 +9,12 @@
 // for one addressed Trigger in the channel, then expects Pivot's thread with an ack and the result, and finally checks
 // that repeating the Trigger and createTicket creates nothing new. It never prints a credential.
 import { mkdtemp } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { loadAuth, loadOpencodexModels, startPivotHost, tokenGetter } from "@pivot/host";
-import { createDiscordMessenger, DISCORD_PLUGIN_NAME } from "@pivot/plugin-messenger";
-import { durableExecutorFacet, PLUGIN_NAME as EXECUTOR } from "@pivot/plugin-executor-durable";
-import type { MessengerPlugin, Trigger } from "@pivot/plugin-sdk";
-import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
+import { composeFromConfig, loadAuth, loadOpencodexModels, loadPivotConfig, startPivotHost } from "@pivot/host";
+import type { Trigger } from "@pivot/plugin-sdk";
 
-const GUILD_ID = "1459872956611039346";
-const CHANNEL_ID = "1567251965082210424";
 const WAIT_MS = 10 * 60_000;
 
 function fail(message: string): never {
@@ -34,39 +30,41 @@ function within<T>(promise: Promise<T>, what: string): Promise<T> {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+const config = await loadPivotConfig();
 const credentials = await loadAuth();
 const models = await loadOpencodexModels();
 const scratch = await mkdtemp(join(tmpdir(), "pivot-live-"));
 
-// The real messenger, observed: the first addressed Trigger is kept so it can be replayed.
-const discord = createDiscordMessenger({ instance: "live", guildId: GUILD_ID, channelId: CHANNEL_ID, getToken: tokenGetter(credentials) });
+// The configured messengers, observed: the first addressed Trigger is kept so it can be replayed.
 let resolveFirst!: (trigger: Trigger) => void;
 const firstTrigger = new Promise<Trigger>((resolve) => {
   resolveFirst = resolve;
 });
-const messenger: MessengerPlugin = {
-  ...discord,
-  start: (receive, context) =>
-    discord.start(async (trigger) => {
-      await receive(trigger);
-      if (trigger.addressed) resolveFirst(trigger);
-    }, context),
-};
+const composed = composeFromConfig({
+  config,
+  credentials,
+  agentDir: scratch,
+  wrapMessenger: (_entryId, messenger) => ({
+    ...messenger,
+    start: (receive, context) =>
+      messenger.start(async (trigger) => {
+        await receive(trigger);
+        if (trigger.addressed) resolveFirst(trigger);
+      }, context),
+  }),
+});
 
 const host = await startPivotHost({
   ...models,
   openStorage: () => openNodeSqliteStorage(join(scratch, "pivot.sqlite")),
-  plugins: [
-    { name: "@pivot/plugin-messenger", facet: definePivotPluginFacet(messenger) },
-    { name: EXECUTOR, facet: durableExecutorFacet({ workRoot: join(scratch, "work"), agentHome: join(homedir(), ".pivot", "agent", "home") }) },
-  ],
-  executor: EXECUTOR,
-  messengers: [DISCORD_PLUGIN_NAME],
+  plugins: composed.plugins,
+  executor: composed.executor,
+  messengers: composed.messengers,
 });
 
 try {
   const core = host.current()?.core ?? fail("Pivot did not open");
-  console.log(`Pivot is listening. In channel ${CHANNEL_ID}, @mention the Pivot bot with: Write hello.txt containing hi and tell me when done.`);
+  console.log(`Pivot is listening. In the configured channel, @mention the Pivot bot with: Write hello.txt containing hi and tell me when done.`);
   const trigger = await within(firstTrigger, "an addressed message");
   console.log(`received message ${trigger.triggerId}`);
 

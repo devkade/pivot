@@ -7,7 +7,7 @@ export const CONFIG_VERSION = 1;
 // sysexits EX_CONFIG: the process manager sees a configuration failure, not a crash.
 export const CONFIG_EXIT_CODE = 78;
 
-export type ConfigErrorCode = "missing" | "unreadable" | "malformed" | "invalid" | "package" | "definition" | "secret_property";
+export type ConfigErrorCode = "missing" | "unreadable" | "malformed" | "invalid" | "package" | "definition" | "secret_property" | "plugin";
 
 // Messages name the file or the JSON path and the problem, never a value from the file.
 export class ConfigError extends Error {

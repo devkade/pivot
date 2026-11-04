@@ -1,46 +1,15 @@
 import { mkdir } from "node:fs/promises";
-import { join } from "node:path";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { discordMessengerFacet, DISCORD_PLUGIN_NAME } from "@pivot/plugin-messenger";
-import { durableExecutorFacet, PLUGIN_NAME as EXECUTOR_PLUGIN_NAME } from "@pivot/plugin-executor-durable";
-import { createWatchdog, type WatchdogEvent } from "@pivot/plugin-watchdog";
-import { systemClock } from "@pivot/plugin-sdk";
 import { startPivotHost } from "./assemble.ts";
-import { loadAuth, tokenGetter } from "./auth.ts";
+import { loadAuth } from "./auth.ts";
+import { composeFromConfig, type Composed } from "./compose.ts";
+import { CONFIG_EXIT_CODE, ConfigError, loadPivotConfig, type LoadedConfig } from "./config.ts";
 import { loadOpencodexModels } from "./models.ts";
 import { AGENT_DIR, BOT_DIR, STORAGE_PATH } from "./paths.ts";
 import { openTelemetry } from "./telemetry.ts";
 
 const log = (line: string): void => console.log(`${new Date().toISOString()} ${line}`);
 const logError = (line: string): void => console.error(`${new Date().toISOString()} ${line}`);
-
-const READ_FAILURE_LOG_INTERVAL_MS = 300_000;
-let lastReadFailureLogAt = Number.NEGATIVE_INFINITY;
-function logWatchdogEvent(event: WatchdogEvent): void {
-  switch (event.type) {
-    case "raised":
-      log(`pivot: watchdog raised ${event.id}`);
-      return;
-    case "read-failed": {
-      const now = Date.now();
-      if (now - lastReadFailureLogAt < READ_FAILURE_LOG_INTERVAL_MS) return;
-      lastReadFailureLogAt = now;
-      logError(`pivot: watchdog read failed (${event.error instanceof Error ? event.error.name : "non-Error value"})`);
-      return;
-    }
-    case "receive-failed":
-      logError(`pivot: watchdog receive failed for ${event.id} (${event.phase})`);
-      return;
-    case "skipped-unknown-thread":
-      log(`pivot: watchdog skipped ${event.id}: unknown thread ${event.threadKey}`);
-      return;
-    case "skipped-no-notify-thread":
-      log(`pivot: watchdog skipped ${event.id}: no notify thread`);
-      return;
-    default:
-      return;
-  }
-}
 
 function exitOnUncaught(kind: string, error: unknown): void {
   logError(`pivot: ${kind} (${error instanceof Error ? error.name : "non-Error value"}); exiting`);
@@ -49,11 +18,29 @@ function exitOnUncaught(kind: string, error: unknown): void {
 process.on("uncaughtException", (error) => exitOnUncaught("uncaught exception", error));
 process.on("unhandledRejection", (reason) => exitOnUncaught("unhandled rejection", reason));
 
-const GUILD_ID = process.env.PIVOT_DISCORD_GUILD ?? "1459872956611039346";
-const CHANNEL_ID = process.env.PIVOT_DISCORD_CHANNEL ?? "1567251965082210424";
+function exitOnConfigError(error: unknown): never {
+  if (error instanceof ConfigError) {
+    logError(`pivot: ${error.message}`);
+    process.exit(CONFIG_EXIT_CODE);
+  }
+  throw error;
+}
+
+let config: LoadedConfig;
+try {
+  config = await loadPivotConfig();
+} catch (error) {
+  exitOnConfigError(error);
+}
 
 await mkdir(BOT_DIR, { recursive: true, mode: 0o700 });
 const credentials = await loadAuth();
+let composed: Composed;
+try {
+  composed = composeFromConfig({ config, credentials, agentDir: AGENT_DIR });
+} catch (error) {
+  exitOnConfigError(error);
+}
 const models = await loadOpencodexModels();
 const telemetry = await openTelemetry();
 
@@ -61,22 +48,10 @@ const host = await startPivotHost({
   openStorage: () => openNodeSqliteStorage(STORAGE_PATH),
   ...models,
   telemetry: telemetry.context,
-  plugins: [
-    {
-      name: "@pivot/plugin-messenger",
-      facet: discordMessengerFacet({ instance: "pivot", guildId: GUILD_ID, channelId: CHANNEL_ID, getToken: tokenGetter(credentials) }),
-    },
-    {
-      name: EXECUTOR_PLUGIN_NAME,
-      facet: durableExecutorFacet({ workRoot: join(AGENT_DIR, "work"), agentHome: join(AGENT_DIR, "home") }),
-    },
-  ],
-  executor: EXECUTOR_PLUGIN_NAME,
-  messengers: [DISCORD_PLUGIN_NAME],
-  watchdogs: [
-    (reader) =>
-      createWatchdog({ reader, clock: systemClock, config: { instance: "pivot", notifyThread: `discord:${CHANNEL_ID}` }, onEvent: logWatchdogEvent }),
-  ],
+  plugins: composed.plugins,
+  executor: composed.executor,
+  messengers: composed.messengers,
+  watchdogs: composed.watchdogs,
   loop: {
     onOpen: (_running, attempt) => log(`pivot: open (attempt ${attempt})`),
     onFailure: (error, attempt, delayMs) =>

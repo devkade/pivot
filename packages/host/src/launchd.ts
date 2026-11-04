@@ -68,7 +68,7 @@ export async function runLaunchdCommand(argv: readonly string[], deps: LaunchdDe
     case "install": {
       const mode = await deps.authMode(deps.authPath);
       if (mode === undefined) {
-        deps.error(`${deps.authPath} is missing; run the provision-auth command first`);
+        deps.error(`${deps.authPath} is missing; run setup first: npm run setup -w @pivot/host -- <entryId>`);
         return 1;
       }
       if (mode !== 0o600) {

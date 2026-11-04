@@ -2,9 +2,6 @@ import { readFile, stat } from "node:fs/promises";
 import { InMemoryCredentialStore, type Credential, type CredentialStore } from "@earendil-works/pi-ai";
 import { AUTH_PATH } from "./paths.ts";
 
-// The provider id under which auth.json stores the Discord bot token.
-export const DISCORD_CREDENTIAL = "discord";
-
 export type AuthErrorCode = "missing" | "insecure_mode" | "malformed" | "no_credential";
 
 // Messages name the file and the problem, never a value from the file.
@@ -34,7 +31,7 @@ export async function loadAuth(path: string = AUTH_PATH): Promise<CredentialStor
   try {
     mode = (await stat(path)).mode & 0o777;
   } catch {
-    throw new AuthError("missing", `Credential file ${path} does not exist; run the provision-auth command`);
+    throw new AuthError("missing", `Credential file ${path} does not exist; run setup: npm run setup -w @pivot/host -- <entryId>`);
   }
   if (mode !== 0o600) {
     throw new AuthError("insecure_mode", `Credential file ${path} has mode ${mode.toString(8).padStart(4, "0")}; it must be 0600`);
@@ -58,11 +55,11 @@ export async function loadAuth(path: string = AUTH_PATH): Promise<CredentialStor
   return store;
 }
 
-// The only way the Discord token leaves the store: the messenger plugin's getToken().
-export function tokenGetter(store: CredentialStore, providerId: string = DISCORD_CREDENTIAL): () => Promise<string> {
-  return async () => {
-    const credential = await store.read(providerId);
+// The only way a secret leaves the store: HostServices.credential(name), with the name taken from a plugin's settings.
+export function credentialReader(store: CredentialStore): (name: string) => Promise<string> {
+  return async (name) => {
+    const credential = await store.read(name);
     if (credential?.type === "api_key" && credential.key) return credential.key;
-    throw new AuthError("no_credential", `No api_key credential "${providerId}" in the credential store`);
+    throw new AuthError("no_credential", `No api_key credential "${name}" in the credential store`);
   };
 }
