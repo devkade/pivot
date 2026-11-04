@@ -237,7 +237,16 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
         await rt.failpoint("deliver.after-wait");
       }
 
-      if (step.kind !== "recorded") await rt.failpoint("deliver.after-commit");
+      if (step.kind !== "recorded") {
+        rt.emit({
+          kind: "disposition",
+          source: { plugin: input.source.plugin, instance: input.source.instance },
+          triggerId: input.triggerId,
+          outcome: step.kind === "resumed" ? "resumed" : "delivered",
+          ticketIds: [ticketId],
+        });
+        await rt.failpoint("deliver.after-commit");
+      }
       if (step.result.result === "delivered") {
         await driveDeliveries(rt, ticketId);
         await rt.failpoint("deliver.after-handoff");

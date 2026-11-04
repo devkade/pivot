@@ -59,8 +59,10 @@ export type ThreadState = {
   lastTriggerId: string;
 };
 
+export const THREAD_DOC_KIND = "pivot.thread";
+
 export const ThreadDoc = defineDocFamily<ThreadState, null>({
-  kind: "pivot.thread",
+  kind: THREAD_DOC_KIND,
   version: 1,
   scope: "session",
   family: true,
@@ -107,8 +109,10 @@ export type SourceState = {
   threads: Record<string, SourceThreadState>;
 };
 
+export const SOURCE_DOC_KIND = "pivot.source";
+
 export const SourceDoc = defineDocFamily<SourceState, null>({
-  kind: "pivot.source",
+  kind: SOURCE_DOC_KIND,
   version: 1,
   scope: "session",
   family: true,

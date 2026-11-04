@@ -76,6 +76,7 @@ export function deliverReceipt(rt: Runtime, messageId: string): Promise<Receipt>
         }
         return toReceipt(messageId, doc);
       }, CTX);
+      rt.emit({ kind: "receipt", messageId, threadKey: settled.threadKey, result: answer, attempts: settled.attempts });
       await rt.failpoint("outbox.after-status-commit");
       return settled;
     }),

@@ -83,6 +83,7 @@ export async function carryOutStop(rt: Runtime, target: StopTarget): Promise<voi
   await rt.failpoint("stop.after-conversation-abort");
   await abortAndWait(rt, target.taskId);
   await converge(rt, target);
+  rt.emit({ kind: "ticket-finished", ticketId: target.ticketId, outcome: "stopped" });
 }
 
 export function stop(rt: Runtime, input: StopInput): Promise<StopResult> {

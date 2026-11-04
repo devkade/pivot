@@ -120,6 +120,7 @@ export async function report(rt: Runtime, input: Report): Promise<ReportResult> 
     };
   }, CTX);
 
+  if (committed.kind === "accepted" && input.state === "failed") rt.emit({ kind: "ticket-finished", ticketId: input.ticketId, outcome: "failed" });
   if (committed.kind === "accepted" && committed.latch !== undefined) await rt.failpoint("report.after-commit");
   else if (committed.kind === "accepted" && committed.attention === true) await rt.failpoint("report.after-attention-commit");
   if (committed.latch !== undefined) await rt.harness.abortTask(committed.latch as TaskId, CTX);

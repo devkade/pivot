@@ -9,14 +9,14 @@ import { threadDocKeyOf, triggerKeyOf } from "./ids.ts";
 import { titleOf } from "./messages.ts";
 import { toReceipt } from "./outbox.ts";
 import { toDisposition } from "./receive.ts";
-import type { Runtime } from "./runtime-context.ts";
+import type { ReadRuntime, Runtime } from "./runtime-context.ts";
 import { searchTickets } from "./search.ts";
 import { endedOf, findTicketIn, inputOf, isEnded, resultOf, scanTickets, stageOf, type TicketRecord } from "./ticket-lookup.ts";
 import { clip } from "./view-text.ts";
 
 const HEALTH_DETAIL_MAX = 160;
 
-export async function ticketView(rt: Runtime, record: TicketRecord): Promise<TicketView> {
+export async function ticketView(rt: ReadRuntime, record: TicketRecord): Promise<TicketView> {
   const input = inputOf(record);
   const attached = await rt.harness.snapshot(TicketThreadsDoc, input.ticketId, CTX);
   const startedAt = (await rt.harness.snapshot(TriggerDoc, triggerKeyOf(input.source, input.triggerId), CTX))?.receivedAt ?? 0;

@@ -158,6 +158,13 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
           // a reporting hook that throws must not change the outcome of the call it reports on
         }
       },
+      emit(event) {
+        try {
+          options.onEvent?.(event);
+        } catch {
+          // a log listener that throws must not change the outcome of the step it reports on
+        }
+      },
       pluginTable: () => shared.table ?? table,
       messenger(name) {
         const plugin = this.pluginTable().get(name)?.value;

@@ -6,7 +6,7 @@ import { CoreError } from "./errors.ts";
 import { threadDocKeyOf } from "./ids.ts";
 import { CARD_TEXT_MAX } from "./messages.ts";
 import { ticketView } from "./read.ts";
-import type { Runtime } from "./runtime-context.ts";
+import type { ReadRuntime } from "./runtime-context.ts";
 import { inputOf, scanTickets, type TicketRecord } from "./ticket-lookup.ts";
 import { clip } from "./view-text.ts";
 
@@ -78,7 +78,7 @@ function newestPeriods(records: readonly TicketRecord[]): TicketRecord[] {
 }
 
 export async function searchTickets(
-  rt: Runtime,
+  rt: ReadRuntime,
   query: { readonly where?: TicketsWhere; readonly limit?: number; readonly cursor?: string },
 ): Promise<TicketPage> {
   const limit = query.limit ?? LIST_DEFAULT_LIMIT;

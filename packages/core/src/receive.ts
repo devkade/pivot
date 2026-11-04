@@ -146,7 +146,19 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
         });
       }, CTX);
       span.setAttributes({ result: result.result, disposition: result.disposition.kind });
-      if (result.result === "accepted") await rt.failpoint("receive.after-commit");
+      const source = { plugin: trigger.source.plugin, instance: trigger.source.instance };
+      rt.emit({ kind: "trigger-received", source, triggerId: trigger.triggerId, addressed: trigger.addressed, duplicate: result.result === "duplicate" });
+      if (result.result === "accepted") {
+        const { disposition } = result;
+        rt.emit({
+          kind: "disposition",
+          source,
+          triggerId: trigger.triggerId,
+          outcome: disposition.kind === "filtered" ? "filtered" : "main-session",
+          ticketIds: disposition.kind === "main-session" ? disposition.candidates : [],
+        });
+        await rt.failpoint("receive.after-commit");
+      }
       return result;
     },
   );

@@ -1,0 +1,142 @@
+import { createRegistry, Harness } from "@earendil-works/pi-durable";
+import type { Models } from "@earendil-works/pi-ai";
+import type { Cursor, Storage } from "@earendil-works/pi-durable";
+import type { TicketStatus, TicketSummary } from "./api.ts";
+import { CTX } from "./ctx.ts";
+import { OutboxDoc, ReceiptDoc, SOURCE_DOC_KIND, SourceDoc, THREAD_DOC_KIND, ThreadDoc, TriggerDoc } from "./docs.ts";
+import { triggerKeyOf } from "./ids.ts";
+import type { ReadRuntime } from "./runtime-context.ts";
+import { LIST_MAX_LIMIT, LIVE_STATUSES, searchTickets } from "./search.ts";
+
+export const STATUS_RECENT_TICKETS = 10;
+export const STATUS_THREADS = 20;
+
+const FINISHED_STATUSES: readonly TicketStatus[] = ["completed", "dropped", "stopped"];
+const SCAN_PAGE = 100;
+
+export interface PendingReceipt {
+  readonly messageId: string;
+  readonly threadKey: string;
+  readonly attempts: number;
+  readonly createdAt: number;
+  readonly lastAttemptAt: number;
+}
+
+export interface ThreadLastTrigger {
+  readonly threadKey: string;
+  readonly triggerId: string;
+  // Absent when the Trigger's record cannot be found (its Source instance is unknown).
+  readonly trigger?: {
+    readonly source: { readonly plugin: string; readonly instance: string };
+    readonly receivedAt: number;
+    readonly addressed: boolean;
+    readonly disposition: "filtered" | "main-session" | "ticket" | "none";
+    readonly started: readonly string[];
+    readonly delivered: readonly string[];
+  };
+}
+
+export interface PivotStatus {
+  readonly asOf: number;
+  readonly counts: Readonly<Record<TicketStatus, number>>;
+  readonly open: readonly TicketSummary[];
+  readonly recent: readonly TicketSummary[];
+  readonly pendingReceipts: readonly PendingReceipt[];
+  readonly threads: { readonly total: number; readonly latest: readonly ThreadLastTrigger[] };
+}
+
+export interface StatusOptions {
+  readonly now?: () => number;
+  readonly recent?: number;
+  readonly threads?: number;
+}
+
+async function* documentKeys(storage: Storage, kind: string): AsyncGenerator<string> {
+  let cursor: Cursor | undefined;
+  do {
+    const page = await storage.scanDocuments({ scope: { kind: "session" }, at: "current", kind }, SCAN_PAGE, cursor, CTX);
+    for (const record of page.items) if (record.key !== undefined) yield record.key;
+    cursor = page.next;
+  } while (cursor !== undefined);
+}
+
+async function openTickets(rt: ReadRuntime) {
+  const items: TicketSummary[] = [];
+  let cursor: string | undefined;
+  let counts: PivotStatus["counts"] | undefined;
+  do {
+    const page = await searchTickets(rt, { where: { status: LIVE_STATUSES }, limit: LIST_MAX_LIMIT, ...(cursor === undefined ? {} : { cursor }) });
+    counts ??= page.counts;
+    items.push(...page.items);
+    cursor = page.next;
+  } while (cursor !== undefined);
+  return { items, counts: counts! };
+}
+
+async function pendingReceipts(rt: ReadRuntime): Promise<PendingReceipt[]> {
+  const outbox = await rt.harness.snapshot(OutboxDoc, CTX);
+  const pending: PendingReceipt[] = [];
+  for (const messageId of outbox?.pending ?? []) {
+    const receipt = await rt.harness.snapshot(ReceiptDoc, messageId, CTX);
+    if (receipt?.status !== "pending") continue;
+    pending.push({ messageId, threadKey: receipt.threadKey, attempts: receipt.attempts, createdAt: receipt.createdAt, lastAttemptAt: receipt.lastAttemptAt });
+  }
+  return pending;
+}
+
+async function lastTriggers(rt: ReadRuntime, storage: Storage, limit: number): Promise<PivotStatus["threads"]> {
+  const sources: { plugin: string; instance: string }[] = [];
+  for await (const key of documentKeys(storage, SOURCE_DOC_KIND)) {
+    const source = await rt.harness.snapshot(SourceDoc, key, CTX);
+    if (source && source.plugin !== "") sources.push({ plugin: source.plugin, instance: source.instance });
+  }
+
+  const found: ThreadLastTrigger[] = [];
+  for await (const key of documentKeys(storage, THREAD_DOC_KIND)) {
+    const thread = await rt.harness.snapshot(ThreadDoc, key, CTX);
+    if (!thread || thread.threadKey === "" || thread.lastTriggerId === "") continue;
+    let entry: ThreadLastTrigger = { threadKey: thread.threadKey, triggerId: thread.lastTriggerId };
+    for (const source of sources.filter((candidate) => candidate.plugin === thread.plugin)) {
+      const doc = await rt.harness.snapshot(TriggerDoc, triggerKeyOf(source, thread.lastTriggerId), CTX);
+      if (!doc?.received) continue;
+      const disposition = doc.disposition;
+      entry = {
+        ...entry,
+        trigger: {
+          source,
+          receivedAt: doc.receivedAt,
+          addressed: doc.addressed,
+          disposition: disposition === null ? "none" : disposition.kind,
+          started: disposition?.kind === "main-session" ? disposition.started : [],
+          delivered: disposition?.kind === "main-session" ? (disposition.delivered ?? []) : [],
+        },
+      };
+      break;
+    }
+    found.push(entry);
+  }
+  found.sort((a, b) => (b.trigger?.receivedAt ?? 0) - (a.trigger?.receivedAt ?? 0) || (a.threadKey < b.threadKey ? -1 : 1));
+  return { total: found.length, latest: found.slice(0, limit) };
+}
+
+// Reads what a Pivot has recorded without ever writing: the Harness is opened read-only, so nothing is recovered, no task
+// runs and a commit with writes is refused. `storage` is closed when this returns.
+export async function readStatus(storage: Storage, models: Models, options: StatusOptions = {}): Promise<PivotStatus> {
+  const now = options.now ?? Date.now;
+  const harness = await Harness.open(storage, { models, registry: createRegistry(), now, readOnly: true }, CTX);
+  try {
+    const rt: ReadRuntime = { harness, now };
+    const open = await openTickets(rt);
+    const recent = await searchTickets(rt, { where: { status: FINISHED_STATUSES }, limit: options.recent ?? STATUS_RECENT_TICKETS });
+    return {
+      asOf: now(),
+      counts: open.counts,
+      open: open.items,
+      recent: recent.items,
+      pendingReceipts: await pendingReceipts(rt),
+      threads: await lastTriggers(rt, storage, options.threads ?? STATUS_THREADS),
+    };
+  } finally {
+    await harness.close(CTX);
+  }
+}

@@ -106,12 +106,14 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
         await runtime.failpoint("settle.before-seal");
 
         let completed = false;
+        let dropped = false;
         await rt.commit(async (tx) => {
           const state = await tx.doc(TicketStateDoc, task.id);
           if (lane !== null) await configure(tx, lane, { model: null });
           const result = state.result;
           if (result === null) return { status: "terminal", outcome: { status: "aborted", reason: "the latch settled without a result" } };
           completed = true;
+          dropped = result.state === "dropped";
           return {
             status: "terminal",
             outcome: {
@@ -122,6 +124,7 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
         }, context);
         await runtime.failpoint("settle.after-seal");
         await runtime.spans.close(task.input.ticketId, completed ? "completed" : "aborted");
+        if (completed) runtime.emit({ kind: "ticket-finished", ticketId: task.input.ticketId, outcome: dropped ? "dropped" : "completed" });
       },
     },
     abort: async (task, rt, context) => {

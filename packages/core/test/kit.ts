@@ -18,7 +18,7 @@ import type { ExecutorPlugin, MessengerPlugin } from "@pivot/plugin-sdk";
 import { DurableExtensions, definePivotPluginFacet, PivotPlugins } from "@pivot/plugin-sdk/chord";
 import { createFakeMessenger, type FakeMessenger } from "@pivot/plugin-sdk/testing";
 import { createPivotCore } from "../src/index.ts";
-import type { FailpointName, PivotProbe, PivotTestHooks, RunningPivot } from "../src/index.ts";
+import type { FailpointName, PivotEvent, PivotProbe, PivotTestHooks, RunningPivot } from "../src/index.ts";
 
 export const ctx = BACKGROUND_CONTEXT;
 export const SOURCE = { plugin: "fake-messenger", instance: "test" } as const;
@@ -187,6 +187,7 @@ export interface StartConfig {
   readonly outboxSweepMs?: number;
   readonly resumeWaitMs?: number;
   readonly onReport?: (report: { readonly kind: string; readonly error: unknown }) => void;
+  readonly onEvent?: (event: PivotEvent) => void;
   readonly now?: () => number;
 }
 
@@ -215,6 +216,7 @@ export async function startPivot(config: StartConfig) {
     outboxSweepMs: config.outboxSweepMs ?? 0,
     ...(config.resumeWaitMs === undefined ? {} : { resumeWaitMs: config.resumeWaitMs }),
     ...(config.onReport ? { onReport: config.onReport as never } : {}),
+    ...(config.onEvent ? { onEvent: config.onEvent } : {}),
     testHooks: { ...config.testHooks, onOpen: (probe) => void probes.push(probe) },
   });
   const probes: PivotProbe[] = [];

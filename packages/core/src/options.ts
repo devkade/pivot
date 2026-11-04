@@ -3,6 +3,7 @@ import type { CompactionSettings, HarnessOptions, ModelRef, RegistryReader, Stor
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import type { Facet, Principal } from "@earendil-works/chord/next";
 import type { S6Core } from "./api.ts";
+import type { PivotEvent } from "./events.ts";
 import type { PivotTestHooks } from "./failpoints.ts";
 
 export interface PivotCoreOptions {
@@ -27,6 +28,8 @@ export interface PivotCoreOptions {
   stopWaitMs?: number;
   // Receives non-fatal failures: Durable's own reports, and a plugin that threw in `deliver` outside a task.
   onReport?: HarnessOptions["onReport"];
+  // Receives one PivotEvent per lifecycle step, after the step is committed. A listener that throws is ignored.
+  onEvent?: (event: PivotEvent) => void;
 }
 
 export interface PivotCore {

@@ -75,6 +75,7 @@ export async function noticeFaulted(rt: Runtime): Promise<void> {
     const input = inputOf(record);
     if (newest.get(input.ticketId) !== record.id) continue;
     const requestId = `fault:${input.ticketId}:${record.id}`;
+    rt.emit({ kind: "ticket-finished", ticketId: input.ticketId, outcome: "failed" });
     await rt.harness.commit(async (tx) => {
       if (await tx.submissionByRequest(rt.root.id, requestId)) return;
       await rt.root.submit(tx, {

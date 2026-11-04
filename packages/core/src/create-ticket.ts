@@ -169,7 +169,12 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
         ),
       CTX,
     );
-    if (created.created) await rt.failpoint("create.after-commit");
+    if (created.created) {
+      const source = { plugin: input.source.plugin, instance: input.source.instance };
+      rt.emit({ kind: "disposition", source, triggerId: input.triggerId, outcome: "started", ticketIds: [ticketId] });
+      rt.emit({ kind: "ticket-opened", ticketId, startThread: makeThreadKey(created.startThread) });
+      await rt.failpoint("create.after-commit");
+    }
     await deliverReceipt(rt, ackMessageId(ticketId));
     return { ticketId, created: created.created, startThread: makeThreadKey(created.startThread) };
   });

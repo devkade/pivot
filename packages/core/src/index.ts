@@ -35,9 +35,12 @@ export type {
   ThreadView,
 } from "./api.ts";
 export { CoreError } from "./errors.ts";
+export type { PivotEvent } from "./events.ts";
 export { FAILPOINTS } from "./failpoints.ts";
 export type { FailpointName, PivotProbe, PivotTestHooks } from "./failpoints.ts";
 export { createPivotCore } from "./runtime.ts";
+export { readStatus } from "./status.ts";
+export type { PendingReceipt, PivotStatus, StatusOptions, ThreadLastTrigger } from "./status.ts";
 export type { PivotCore, PivotCoreOptions, RunningPivot } from "./runtime.ts";
 
 export const CORE_PACKAGE_NAME = "@pivot/core";
