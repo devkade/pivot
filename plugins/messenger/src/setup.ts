@@ -1,11 +1,10 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { DiscordBotCredentialManager } from "agent-messenger/discordbot";
 import type { SetupContext, SetupResult } from "@pivot/plugin-sdk";
 import { DISCORD_API } from "./rest.ts";
 import type { MessengerSettings } from "./settings.ts";
 
-const CREDENTIAL_FILE = [".config", "agent-messenger", "discordbot-credentials.json"] as const;
 const TEXT_CHANNEL = 0;
+const REGISTER = "register it with: agent-discordbot auth set <token>";
 
 // Messages name files, bot ids and HTTP statuses, never a token.
 export class SetupError extends Error {
@@ -17,40 +16,30 @@ export class SetupError extends Error {
 
 export interface SetupDeps {
   readonly fetch?: typeof fetch;
+  // agent-messenger's store directory, for tests. The default is agent-messenger's own, the same one the messenger
+  // reads at runtime (it honours AGENT_MESSENGER_CONFIG_DIR).
+  readonly configDir?: string;
 }
 
-interface CredentialFile {
-  readonly current?: { readonly bot_id?: unknown };
-  readonly bots?: Readonly<Record<string, { readonly token?: unknown } | undefined>>;
-}
-
-async function readCredentialFile(path: string): Promise<CredentialFile> {
-  let text: string;
+// Read through agent-messenger's own API, never by parsing its file, so setup and runtime see the same store.
+async function registeredBots(configDir: string | undefined) {
   try {
-    text = await readFile(path, "utf8");
+    return await new DiscordBotCredentialManager(configDir).listAll();
   } catch {
-    throw new SetupError(`agent-messenger credential file ${path} cannot be read; add the bot there first`);
+    // The library's error can quote the file, so it is dropped.
+    throw new SetupError(`agent-messenger's discordbot credential store cannot be read; fix it or ${REGISTER}`);
   }
-  try {
-    const parsed: unknown = JSON.parse(text);
-    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) return parsed as CredentialFile;
-  } catch {
-    // Falls through: the parser's message can quote the file.
-  }
-  throw new SetupError(`agent-messenger credential file ${path} is not a JSON object`);
 }
 
 export async function setup(context: SetupContext, deps: SetupDeps = {}): Promise<SetupResult> {
   const doFetch = deps.fetch ?? fetch;
-  const path = join(context.homeDir, ...CREDENTIAL_FILE);
-  const file = await readCredentialFile(path);
-  const bots = file.bots ?? {};
-  const botId = context.options.bot ?? (typeof file.current?.bot_id === "string" ? file.current.bot_id : undefined);
+  const bots = await registeredBots(deps.configDir);
+  const botId = context.options.bot ?? bots.find((bot) => bot.is_current)?.bot_id;
   if (botId === undefined || botId === "") {
-    throw new SetupError(`no bot selected: pass --bot <id>; ${path} lists ${Object.keys(bots).join(", ") || "no bots"}`);
+    throw new SetupError(`no bot selected: pass --bot <id>; agent-messenger lists ${bots.map((bot) => bot.bot_id).join(", ") || "no bots"}`);
   }
-  const token = bots[botId]?.token;
-  if (typeof token !== "string" || token === "") throw new SetupError(`${path} has no token for bot ${botId}`);
+  const token = bots.find((bot) => bot.bot_id === botId)?.token;
+  if (token === undefined || token === "") throw new SetupError(`agent-messenger has no token for bot ${botId}; ${REGISTER}`);
 
   async function get<T>(route: string): Promise<T> {
     const response = await doFetch(`${DISCORD_API}${route}`, { headers: { Authorization: `Bot ${token}` } });

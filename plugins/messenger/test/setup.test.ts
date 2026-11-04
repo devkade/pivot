@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { compile } from "@earendil-works/pi-schema";
 import type { SetupChoice, SetupContext } from "@pivot/plugin-sdk";
-import { messengerSettings, setup, SetupError } from "../src/index.ts";
+import { messengerSettings, setup as runSetup, SetupError } from "../src/index.ts";
+import type { SetupDeps } from "../src/setup.ts";
 
 const TOKEN_ONE = "token-one-must-never-appear-in-an-error";
 const TOKEN_TWO = "token-two-must-never-appear-in-an-error";
@@ -22,8 +23,15 @@ async function credentialFile(content: unknown, dir = home): Promise<string> {
 
 const goodFile = {
   current: { bot_id: "B1" },
-  bots: { B1: { token: TOKEN_ONE, bot_name: "one" }, B2: { token: TOKEN_TWO } },
+  current_server: null,
+  servers: {},
+  bots: { B1: { bot_id: "B1", bot_name: "one", token: TOKEN_ONE }, B2: { bot_id: "B2", bot_name: "two", token: TOKEN_TWO } },
 };
+
+// Every call reads the temp store under the context's home, never the real agent-messenger directory.
+function setup(ctx: SetupContext, deps: SetupDeps = {}) {
+  return runSetup(ctx, { configDir: join(ctx.homeDir, ".config", "agent-messenger"), ...deps });
+}
 
 interface Api {
   me: Record<string, unknown>;
@@ -133,17 +141,17 @@ describe("messenger setup", () => {
     assert.match((await rejection(setup(context().ctx, { fetch: refusing }))).message, /HTTP 401/);
   });
 
-  it("fails clearly when the file, the bot or its token is missing, or when no bot is selected", async () => {
+  it("fails clearly when the store is unreadable, the bot or its token is missing, or when no bot is selected", async () => {
     const empty = await mkdtemp(join(tmpdir(), "pivot-setup-empty-"));
     try {
       const noFile = { ...context().ctx, homeDir: empty };
-      assert.match((await rejection(setup(noFile, { fetch: fakeFetch(api()) }))).message, /cannot be read/);
+      assert.match((await rejection(setup(noFile, { fetch: fakeFetch(api()) }))).message, /no bot selected: pass --bot <id>; agent-messenger lists no bots/);
       await credentialFile("not json {", empty);
-      assert.match((await rejection(setup(noFile, { fetch: fakeFetch(api()) }))).message, /not a JSON object/);
+      assert.match((await rejection(setup(noFile, { fetch: fakeFetch(api()) }))).message, /credential store cannot be read/);
     } finally {
       await rm(empty, { recursive: true, force: true });
     }
-    await credentialFile({ bots: goodFile.bots });
+    await credentialFile({ ...goodFile, current: null });
     assert.match((await rejection(setup(context().ctx, { fetch: fakeFetch(api()) }))).message, /no bot selected: pass --bot/);
     await credentialFile(goodFile);
     assert.match((await rejection(setup(context({ bot: "NOPE" }).ctx, { fetch: fakeFetch(api()) }))).message, /no token for bot NOPE/);
