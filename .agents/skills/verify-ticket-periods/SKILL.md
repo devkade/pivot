@@ -1,0 +1,95 @@
+---
+name: verify-ticket-periods
+description: "Check a change to Pivot's Ticket period lifecycle (stop, report, deliver/Resume, the start and settle phases, crash Recovery) against a TLA+ model before you finish it. Use when you edit packages/core/src/ticket-task.ts, report.ts, deliver.ts, stop.ts, recovery.ts, assignment.ts, ticket-lookup.ts or the lock in runtime.ts, or when asked whether a stopped Ticket can come back, whether a Ticket can get stuck open, or whether stop is race-free."
+---
+
+# Verify the Ticket period lifecycle
+
+The model is `verification/ticket-periods/TicketPeriods.tla`. It checks every order of stop, Report, deliver (live and Resume), start phase, settle phase and process crash + Recovery for one Ticket, up to the bounds below. Tests in `packages/core/test` check the orders someone wrote down; this checks all of them in the model.
+
+## What is promised, and the harm if it breaks
+
+| Name | Plain promise | Harm if broken |
+|---|---|---|
+| `StoppedNeverResumes` | The period that was stopped is the newest one, and no period follows a stopped one. | A person said stop and a later message revives the Ticket. |
+| `NoExecutorCallAfterStopIntent` | After the stop's intent commit, nothing calls `executor.start` or `executor.deliver` for that period. | The agent keeps working after "stop". |
+| `NoRelayAfterStop` | No Report reaches the Main Session, and no result is recorded, for a period whose stop was decided. | A "done" message is posted for work a person stopped. |
+| `StopLeavesQuiet` | When `stop` returns, the period is Stopped, its lane is sealed and the Executor is stopped. | `stopped` is reported while the run is still alive. |
+| `StopSealsLane` | From the intent commit on, the lane is sealed (a nudge cannot reach the run). | A late message still reaches a run that was told to stop. |
+| `ResultRelayedOnce` | A period's result is relayed at most once. | The same RESULT is posted twice. |
+| `OnePeriodOpen` | Every period before the newest ended as Completed or Dropped. | Two live runs for one Ticket. |
+| `EndedLaneSealed` | A newest period that ended has its lane sealed. | A finished Ticket's run can still be fed work. |
+| `DecidedPeriodCanEnd` | A period whose result is recorded can end (its latch is aborted or about to be). | The Ticket reads Completed but its task never ends; every follow-up answers "still settling". (Finding F1, fixed; see below.) |
+
+## Run it
+
+```bash
+verification/ticket-periods/run.sh        # about 20 seconds; needs a Java runtime (brew install openjdk@21)
+verification/ticket-periods/sync-check.sh # does the model still describe the code?
+```
+
+`run.sh` downloads `tla2tools.jar` 1.7.4 once into `~/.cache/pivot-verification/` and checks its SHA-256. It runs about 30 checks, each against an expected result, and exits 0 only when every one matches:
+
+- `safety-current-code`: every invariant above holds on the code as it is.
+- `f1-guard-removed`: with the F1 guard of `report.ts` removed, `DecidedPeriodCanEnd` **fails**; `f1-needs-late-reports` shows it passes again when no late Report can happen.
+- `no-*` checks: one guard of the code removed at a time; the property it protects must fail. This is what shows the checks can fail.
+- `reach-Probe*`: each situation the invariants must have seen (a stop of a Resume period, a crash right after the stop intent, a timed-out stop followed by a deliver, and so on) must be reachable. If a probe passes, the safety result says nothing about that situation.
+
+`run.sh trace NAME` prints the full TLC output of one check, for example `trace f1-current-code`.
+
+Read every TLC result, including a counterexample, with the pstack `/statechart` skill. It tells the shortest path to a violation in plain words, and when a check passes it draws how the Ticket moves between states. Do not hand-read the raw state dump.
+
+## Finding F1 (fixed): a late Report left a Resume period open for ever
+
+Sequence, in the code's words (`./run.sh trace f1-guard-removed`, 10 states):
+
+1. A Ticket completes. Period 1 ends Completed.
+2. A person writes in its Thread. `deliver` creates period 2; its Ticket task has not run its `start` phase yet.
+3. A Report ready/dropped for the Ticket arrives (`core.report` takes only a `ticketId`). `report.ts` used to refuse only a task that already ended, so it recorded `state.result` on period 2. `checkpointOf` is undefined in phase `start`, so there was no latch to abort.
+4. Period 2's `start` phase commits: it creates the latch and moves to `settle`. Nothing aborted that latch.
+
+The period stayed open, read Completed, and every later `deliver` rejected `unavailable` ("the previous period is still settling") until a restart. The Executor was also started for a Ticket that was already decided.
+
+Fix: `report.ts` ignores a Report (`stage: "open"`) while the period's checkpoint is not `settle`, i.e. before its start phase committed. Regression test: `packages/core/test/report-before-start.test.ts` (RB1). The model needs `LateReports=TRUE` to reach it: it assumes a plugin can call `core.report` outside a started Assignment, which today only a non-durable Executor can.
+
+## What the model covers
+
+Each model action is one `harness.commit` or one non-commit step. Code as of the sync commit:
+
+| Model action | Code |
+|---|---|
+| `Create` | `create-ticket.ts` `createTicketIn` |
+| `PhStart` | `ticket-task.ts` `phases.start`, the one `rt.commit` (refuse when `stopping`, else lane + latch + checkpoint) |
+| `StartAssign` | `ticket-task.ts` after that commit: `startAssignment` (`assignment.ts`, the `isStopping` check and `executor.start`). Takes no `rt.lock` |
+| `ReportCommit`, `AbortLatch` | `report.ts` `report`: the commit, then `abortTask(latch)` |
+| `Settle` | `ticket-task.ts` `phases.settle` |
+| `DeliverResume`, `DeliverLive`, `DriveCheck`, `DriveCall`, `DeliverRelease` | `deliver.ts` `deliver`, `driveDeliveries`, under `rt.lock` |
+| `StopIntent`, `StopPlugin`, `StopTaskLands`, `StopTimesOut`, `AbortLandsLate`, `StopConverge` | `stop.ts` `stop`, `carryOutStop`, `abortAndWait` (incl. the `STOP_WAIT_MS` timeout), `converge` |
+| `Crash`, `Recover` | process death; `recovery.ts` `recoverAssignments` |
+
+The model flags (`Constant=TRUE` in `base.cfg`) are guards that exist in the code; `sync-check.sh` pins each to its source line.
+
+## Bounds and assumptions (a pass covers exactly this)
+
+- One Ticket, at most 3 periods, at most 2 crashes, at most 2 stop intents, one delivery entry per period, Reports of state `ready` or `dropped` only.
+- `rt.lock(ticketId)` is a mutex held by stop, deliver and the drive; `StartAssign` does not take it. The check `isStopping` and the `executor.start` call are one step, because the code has no `await` between them.
+- `Recover` is one atomic step, run before any API call. In the code it is several steps under the lock, and it runs after `harness.resume()`, so Durable phases can overlap it.
+- The Executor plugin is a black box with two observable facts: `execRunning` and "was called after the stop intent". Its internal ordering (`start` still in flight when `stop` arrives) is not modelled.
+- Not covered: `retry.ts` and Retry Assignments, faulted periods (a Ticket task that throws), Source/receive/outbox/compaction, the Main Session, multiple Tickets, a foreign abort (`probe.abortTicket`, which ends a Ticket as Stopped without a stop), more than one process.
+- Safety only; nothing here proves that a Ticket eventually finishes.
+
+## When you change covered code
+
+1. `verification/ticket-periods/sync-check.sh`. A `MISSING` line means a guard was removed or reworded; a `CHANGED` file means the model may be stale.
+2. For a removed guard: set its constant to `FALSE` in a temp copy of `base.cfg` (or run `./run.sh` and read the matching `no-*` check) and see which property fails. That is the harm your change causes. If the removal is intended, the promise changed: say so to the user before editing the model.
+3. For other edits: find the action in the table above, and change `TicketPeriods.tla` so each step still matches one commit or one non-commit step of the code. Add an `anchor` line to `sync-check.sh` for every new guard, and a `no-*` check in `run.sh` that removes it.
+4. Run `run.sh`. A failing `safety-current-code` is either a real bug in your change or a modelling error: replay the counterexample on the real code with a failpoint test (see `packages/core/test/stop-kit.ts` `holdAt`) before you decide. Never weaken a property to turn a check green.
+5. Only after `run.sh` and `sync-check.sh` pass with the model describing the new code, set the sync commit below to that commit. Run `/maintain-formal-verification-skill` for drift that built up across commits made without this skill.
+
+## Sync record
+
+Sync commit: `4819cc5` (covered files unchanged since then, except the F1 fix in `report.ts`, which the model describes).
+
+Covered files: `packages/core/src/ticket-task.ts`, `report.ts`, `deliver.ts`, `stop.ts`, `recovery.ts`, `assignment.ts`, `ticket-lookup.ts`, `runtime.ts` (the `lock` function only).
+
+Tool: TLC 2.19 from `tla2tools.jar` 1.7.4, SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`.
