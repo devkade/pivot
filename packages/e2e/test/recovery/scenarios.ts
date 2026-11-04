@@ -42,8 +42,22 @@ export type Play =
   | "link"
   | "stopped"
   | "attention"
-  | "attention-away";
-export type Quiescence = "tickets" | "notes" | "aborted" | "settled" | "mixed" | "followed" | "stopped-follow" | "attention" | "blocked";
+  | "attention-away"
+  | "stop"
+  | "stop-resumed"
+  | "retry";
+export type Quiescence =
+  | "tickets"
+  | "notes"
+  | "aborted"
+  | "settled"
+  | "mixed"
+  | "followed"
+  | "stopped-follow"
+  | "attention"
+  | "blocked"
+  | "stopped"
+  | "completed-after-retry";
 
 // S3: five asks, five files.
 export const FIVE = [
@@ -53,6 +67,17 @@ export const FIVE = [
   { file: "d.txt", content: "dd" },
   { file: "e.txt", content: "ee" },
 ] as const;
+
+// S6: which Executor model call is held for good (the stop aborts it, nothing ever answers it), and in which Ticket
+// thread the person writes `stop`.
+export interface StopSpec {
+  // Index of the task (0: the brief, 1: the follow-up that resumed the Ticket) whose first model call hangs.
+  readonly heldTask: number;
+  // Only the Ticket whose brief names this file holds; absent: every Ticket does.
+  readonly heldFile?: string;
+  // The file of the ask whose Ticket thread gets the person's `stop`.
+  readonly target: string;
+}
 
 export interface Scenario {
   // Person messages the child posts in the run phase, in order.
@@ -77,6 +102,10 @@ export interface Scenario {
   // S5: the Executor asks (progress with a question) or blocks, ends its run, and finishes after the answer; Main asks the
   // person, links the answer with deliver; the child plays the person unless the play is attention-away.
   readonly attention?: "ask" | "block";
+  // S6: the Executor model call named here is held until the stop aborts it; the child plays the person writing `stop`.
+  readonly stop?: StopSpec;
+  // S6: the first run reports failed; the child plays the person asking to retry.
+  readonly retry?: boolean;
 }
 
 const HELLO_ASK = askFor(HELLO.file, HELLO.content);
@@ -111,6 +140,22 @@ export const SCENARIOS: Readonly<Record<string, Scenario>> = {
   block: { asks: [HELLO_ASK], play: "attention", quiescence: "blocked", attention: "block" },
   // S5: the child plays only the ask; the test parent posts the answer while Pivot is down.
   "ask-down": { asks: [HELLO_ASK], play: "attention-away", quiescence: "attention", attention: "ask" },
+  // S6: the first Executor model call is held; the person writes `stop` in the Ticket thread.
+  stop: { asks: [HELLO_ASK], play: "stop", quiescence: "stopped", follow: true, stop: { heldTask: 0, heldFile: HELLO.file, target: HELLO.file } },
+  // S6: RESULT1 is posted, a follow-up resumes the Ticket, its Executor call is held, then the person writes `stop`.
+  "stop-resumed": { asks: [HELLO_ASK], play: "stop-resumed", quiescence: "stopped", follow: true, stop: { heldTask: 1, heldFile: HELLO.file, target: HELLO.file } },
+  // S6: the child plays only the ask; the test parent posts `stop` while Pivot is down.
+  "stop-down": { asks: [HELLO_ASK], play: "asks", quiescence: "stopped", follow: true, stop: { heldTask: 0, heldFile: HELLO.file, target: HELLO.file } },
+  // S6: two Tickets, the second one held and stopped; the first Completes.
+  "stop-two": {
+    asks: [HELLO_ASK, askFor(WORLD.file, WORLD.content)],
+    play: "stop",
+    quiescence: "stopped",
+    follow: true,
+    stop: { heldTask: 0, heldFile: WORLD.file, target: WORLD.file },
+  },
+  // S6: the first run reports failed; the person asks to retry; the second run reports ready.
+  "retry-failed": { asks: [HELLO_ASK], play: "retry", quiescence: "completed-after-retry", follow: true, retry: true },
 };
 
 // The Main Session: hands work over, relays Reports and fault notes with reply, notes everything else.
@@ -312,6 +357,86 @@ export function execRouter(
       if (scenario.nudge && users === 1) return say("done");
       return call("report", { state: "ready", text: resultFor(file), evidence: `cat ${file} printed: ${results[1]}` });
     }
+    return say("done");
+  };
+}
+
+// S6: the person's stop and retry requests, the confirmations Main answers with, and the Executor's failure text.
+export const STOP_TEXT = "STOP: please stop this ticket now";
+export const RETRY_TEXT = "RETRY: please run that again";
+export const FAILED_TEXT = "could not finish the file";
+export const isStopMessage = (content: string): boolean => content.startsWith("STOP:");
+export const isRetryMessage = (content: string): boolean => content.startsWith("RETRY:");
+export const stopConfirmFor = (ticketId: string): string => `ticket ${ticketId} is stopped and will not resume`;
+export const retryAckFor = (ticketId: string): string => `retrying ${ticketId}`;
+
+// The Main Session of the S6 scenarios: calls stop_ticket or retry_ticket for the Ticket on the candidate card when the
+// person asks, confirms once in the thread the person wrote in, and otherwise behaves as S4's Main.
+export function stopMainRouter(messages: readonly Msg[]): AssistantMessage {
+  const last = messages.at(-1)!;
+  if (last.role === "toolResult") {
+    const stopped = /^ticket (\S+) (?:stopped|already stopped|already ended as )/.exec(last.text);
+    const retried = /^ticket (\S+) retried as assignment/.exec(last.text);
+    const trigger = stopped || retried ? lastTrigger(messages) : undefined;
+    if (trigger && stopped) return call("reply", { threadKey: trigger.thread, text: stopConfirmFor(stopped[1]!) });
+    if (trigger && retried) return call("reply", { threadKey: trigger.thread, text: retryAckFor(retried[1]!) });
+  }
+  const trigger = last.role === "user" ? parseTrigger(last.text) : undefined;
+  const line = trigger?.body.split("\n").find((l) => isStopMessage(l) || isRetryMessage(l));
+  if (trigger && line) {
+    const card = parseCards(trigger.body).find((c) => c.via.includes("thread")) ?? parseCards(trigger.body)[0];
+    if (!card) return say("noted");
+    return call(isStopMessage(line) ? "stop_ticket" : "retry_ticket", { ticketId: card.ticketId });
+  }
+  return followMainRouter(messages);
+}
+
+const hangUntilAbort = (signal?: AbortSignal): Promise<never> =>
+  new Promise<never>((_, reject) => {
+    const aborted = () => reject(new Error("model call aborted"));
+    if (signal?.aborted) aborted();
+    else signal?.addEventListener("abort", aborted, { once: true });
+  });
+
+// The Executor model of the S6 stop scenarios: S4's story (three tool results per task), except that the first model call
+// of the held task never returns; only a stop ends it.
+export function stopExecRouter(spec: StopSpec, gate: { held(): void }): (messages: readonly Msg[], signal?: AbortSignal) => Promise<AssistantMessage> {
+  return async (messages, signal) => {
+    const tasks = messages
+      .filter((m) => m.role === "user")
+      .flatMap((m, index) => {
+        const found = (index === 0 ? WRITE_ASK : FOLLOW_ASK).exec(m.text);
+        return found ? [{ file: found[1]!, content: found[2]! }] : [];
+      });
+    const results = completedResults(messages);
+    const index = Math.floor(results.length / 3);
+    const task = tasks[index];
+    if (!task) return say("done");
+    if (index === spec.heldTask && results.length === index * 3 && (spec.heldFile === undefined || tasks[0]!.file === spec.heldFile)) {
+      gate.held();
+      return hangUntilAbort(signal);
+    }
+    const step = results.length % 3;
+    if (step === 0) return call("bash", { command: `printf ${task.content} > ${task.file}` });
+    if (step === 1) return call("bash", { command: `cat ${task.file}` });
+    return call("report", { state: "ready", text: resultFor(task.file), evidence: `cat ${task.file} printed: ${results[index * 3 + 1]}` });
+  };
+}
+
+// The Executor model of retry-failed: the first run reports failed and ends; once a second user turn (the retry) is in the
+// conversation, it writes the file, reads it back and reports ready.
+export function retryExecRouter(): (messages: readonly Msg[]) => AssistantMessage {
+  return (messages) => {
+    const brief = messages.find((m) => m.role === "user")?.text ?? "";
+    const write = WRITE_ASK.exec(brief);
+    if (!write) return say("nothing to do");
+    const users = messages.filter((m) => m.role === "user").length;
+    const results = completedResults(messages);
+    if (users === 1) return results.length === 0 ? call("report", { state: "failed", text: FAILED_TEXT }) : say("done");
+    const step = Math.max(0, results.length - 1);
+    if (step === 0) return call("bash", { command: `printf ${write[2]} > ${write[1]}` });
+    if (step === 1) return call("bash", { command: `cat ${write[1]}` });
+    if (step === 2) return call("report", { state: "ready", text: resultFor(write[1]!), evidence: `cat ${write[1]} printed: ${results[2]}` });
     return say("done");
   };
 }
