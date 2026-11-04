@@ -1,0 +1,172 @@
+import type { HealthEntry, PluginHandle, Receive, SourceContext, WatchdogPlugin } from "@pivot/plugin-sdk";
+import { systemClock, type Clock } from "./clock.ts";
+import { resolveConfig, type WatchdogConfig } from "./config.ts";
+import { detectConnection, detectPendingReceipts, detectStalled, firstSeenKey, type Finding } from "./detect.ts";
+import { triggerOf, WATCHDOG_SOURCE_PLUGIN } from "./notice.ts";
+import { ACK_MESSAGE_PREFIX, type ReceiptSnapshot, type WatchdogReader } from "./reader.ts";
+
+export type WatchdogEvent =
+  | { readonly type: "tick-done"; readonly findings: number; readonly raised: number; readonly deferred: number }
+  | { readonly type: "tick-skipped-busy" }
+  | { readonly type: "read-failed"; readonly error: unknown }
+  | { readonly type: "raised"; readonly id: string; readonly result: "received" }
+  // phase "after-accept": the Trigger was taken (and the id marked raised) but afterRaise threw.
+  | { readonly type: "receive-failed"; readonly id: string; readonly error: unknown; readonly phase: "before-accept" | "after-accept" }
+  | { readonly type: "skipped-unknown-thread"; readonly id: string; readonly threadKey: string }
+  | { readonly type: "skipped-no-notify-thread"; readonly id: string };
+
+export interface WatchdogTestHooks {
+  beforeRaise?(finding: Finding): void | Promise<void>;
+  afterRaise?(finding: Finding): void | Promise<void>;
+}
+
+export interface WatchdogOptions {
+  readonly reader: WatchdogReader;
+  readonly config?: Partial<WatchdogConfig>;
+  readonly clock?: Clock;
+  readonly onEvent?: (event: WatchdogEvent) => void;
+  readonly hooks?: WatchdogTestHooks;
+}
+
+export interface TickSummary {
+  readonly status: "done" | "busy" | "read-failed";
+  readonly findings: number;
+  readonly raised: readonly string[];
+}
+
+export interface Watchdog extends WatchdogPlugin {
+  tick(): Promise<TickSummary>;
+  health(): readonly HealthEntry[];
+}
+
+const KIND_ORDER = { connection: 0, "stalled-ticket": 1, "receipt-pending": 2 } as const;
+
+export function createWatchdog(options: WatchdogOptions): Watchdog {
+  const config = resolveConfig(options.config);
+  const clock = options.clock ?? systemClock;
+  const { reader, hooks = {} } = options;
+  const emit = (event: WatchdogEvent): void => options.onEvent?.(event);
+  const firstSeen = new Map<string, number>();
+  const raised = new Set<string>();
+  let receive: Receive | undefined;
+  let startedAt = 0;
+  let timer: { cancel(): void } | undefined;
+  let inFlight: Promise<TickSummary> | undefined;
+  let stopped = false;
+  let lastStatus: TickSummary["status"] | undefined;
+  let lastTickAt = 0;
+
+  async function runTick(take: Receive): Promise<TickSummary> {
+    const now = clock.now();
+    let findings: Finding[];
+    try {
+      const board = await reader.health();
+      const open = (await reader.openTickets()).filter((t) => config.watchStages.includes(t.stage));
+      const receipts: ReceiptSnapshot[] = [];
+      for (const ticket of open) {
+        const receipt = await reader.receipt(`${ACK_MESSAGE_PREFIX}${ticket.ticketId}`);
+        if (receipt !== undefined) receipts.push(receipt);
+      }
+      const live = new Set<string>();
+      for (const ticket of open) {
+        if (ticket.latestReport !== undefined) continue;
+        const key = firstSeenKey(ticket);
+        live.add(key);
+        if (!firstSeen.has(key)) firstSeen.set(key, now);
+      }
+      for (const key of [...firstSeen.keys()]) if (!live.has(key)) firstSeen.delete(key);
+      const timing = { now, startedAt };
+      findings = [
+        ...detectConnection(board, { ...timing, ...config }),
+        ...detectStalled(open, { ...timing, ...config, firstSeen }),
+        ...detectPendingReceipts(receipts, { ...timing, ...config, ackPrefix: ACK_MESSAGE_PREFIX }),
+      ];
+    } catch (error) {
+      emit({ type: "read-failed", error });
+      return { status: "read-failed", findings: 0, raised: [] };
+    }
+    findings.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const found = new Set(findings.map((f) => f.id));
+    const todo: Finding[] = [];
+    for (const finding of findings) {
+      if (raised.has(finding.id)) continue;
+      if (finding.threadKey === undefined) {
+        emit({ type: "skipped-no-notify-thread", id: finding.id });
+        continue;
+      }
+      todo.push(finding);
+    }
+    const batch = todo.slice(0, config.maxNoticesPerTick);
+    const done: string[] = [];
+    for (const finding of batch) {
+      const key = finding.threadKey as string;
+      try {
+        if ((await reader.thread(key)) === undefined) {
+          emit({ type: "skipped-unknown-thread", id: finding.id, threadKey: key });
+          continue;
+        }
+      } catch (error) {
+        emit({ type: "read-failed", error });
+        return { status: "read-failed", findings: findings.length, raised: done };
+      }
+      let accepted = false;
+      try {
+        await hooks.beforeRaise?.(finding);
+        await take(triggerOf(finding, { instance: config.instance, now: clock.now() }));
+        accepted = true;
+        raised.add(finding.id);
+        done.push(finding.id);
+        emit({ type: "raised", id: finding.id, result: "received" });
+        await hooks.afterRaise?.(finding);
+      } catch (error) {
+        emit({ type: "receive-failed", id: finding.id, error, phase: accepted ? "after-accept" : "before-accept" });
+      }
+    }
+    for (const id of [...raised]) if (!found.has(id)) raised.delete(id);
+    emit({ type: "tick-done", findings: findings.length, raised: done.length, deferred: todo.length - batch.length });
+    return { status: "done", findings: findings.length, raised: done };
+  }
+
+  const watchdog: Watchdog = {
+    name: WATCHDOG_SOURCE_PLUGIN,
+    kind: "watchdog",
+    async start(take: Receive, _context: SourceContext): Promise<PluginHandle> {
+      if (receive !== undefined) throw new Error("the Watchdog was already started");
+      receive = take;
+      startedAt = clock.now();
+      timer = clock.every(config.tickMs, () => {
+        void watchdog.tick();
+      });
+      return {
+        async stop() {
+          stopped = true;
+          timer?.cancel();
+          timer = undefined;
+          await inFlight;
+        },
+      };
+    },
+    tick() {
+      if (receive === undefined) return Promise.reject(new Error("the Watchdog is not started"));
+      if (stopped) return Promise.resolve({ status: "done", findings: 0, raised: [] });
+      if (inFlight !== undefined) {
+        emit({ type: "tick-skipped-busy" });
+        return Promise.resolve({ status: "busy", findings: 0, raised: [] });
+      }
+      const run = runTick(receive).then((summary) => {
+        lastStatus = summary.status;
+        lastTickAt = clock.now();
+        return summary;
+      });
+      inFlight = run.finally(() => {
+        inFlight = undefined;
+      });
+      return inFlight;
+    },
+    health() {
+      if (lastStatus === undefined) return [];
+      return [{ key: "tick", status: lastStatus === "read-failed" ? "degraded" : "ok", updatedAt: lastTickAt }];
+    },
+  };
+  return watchdog;
+}
