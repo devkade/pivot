@@ -15,6 +15,7 @@
     "@earendil-works/chord": "1.5.0",
     "@earendil-works/pi-ai": "1.5.0",
     "@earendil-works/pi-durable": "1.5.0",
+    "@earendil-works/pi-schema": "1.5.0",
     "@earendil-works/pi-telemetry": "1.5.0",
     "@pivot/core": "0.0.0",
     "@pivot/plugin-sdk": "0.0.0",

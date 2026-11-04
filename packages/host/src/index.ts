@@ -1,5 +1,16 @@
 export { startPivotHost, workDirEnv, type HostConfig, type PivotHost } from "./assemble.ts";
 export { AuthError, DISCORD_CREDENTIAL, loadAuth, tokenGetter, type AuthErrorCode } from "./auth.ts";
+export {
+  CONFIG_EXIT_CODE,
+  CONFIG_VERSION,
+  ConfigError,
+  configPath,
+  loadPivotConfig,
+  type ConfigErrorCode,
+  type LoadConfigOptions,
+  type LoadedConfig,
+  type LoadedEntry,
+} from "./config.ts";
 export { loadOpencodexModels, OPENCODEX, PREFERRED_MODEL, type HostModels } from "./models.ts";
 export { DEFAULT_BACKOFF, runPivot, type Backoff, type RunPivotOptions } from "./open-loop.ts";
 export { loadPivotRegistry, type NamedFacet, type PivotRegistry } from "./registry.ts";

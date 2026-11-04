@@ -1,0 +1,165 @@
+import { readFile } from "node:fs/promises";
+import { compile, lit, map, obj, opt, str, unknown, type ValidationError } from "@earendil-works/pi-schema";
+import { definePivotPluginDefinition, type PivotPluginDefinition } from "@pivot/plugin-sdk";
+import { CONFIG_PATH } from "./paths.ts";
+
+export const CONFIG_VERSION = 1;
+// sysexits EX_CONFIG: the process manager sees a configuration failure, not a crash.
+export const CONFIG_EXIT_CODE = 78;
+
+export type ConfigErrorCode = "missing" | "unreadable" | "malformed" | "invalid" | "package" | "definition" | "secret_property";
+
+// Messages name the file or the JSON path and the problem, never a value from the file.
+export class ConfigError extends Error {
+  readonly code: ConfigErrorCode;
+  constructor(code: ConfigErrorCode, message: string) {
+    super(message);
+    this.name = "ConfigError";
+    this.code = code;
+  }
+}
+
+export interface LoadedEntry {
+  readonly entryId: string;
+  readonly packageName: string;
+  readonly definition: PivotPluginDefinition;
+  // Validated against the definition's settingsSchema; this entry's slice only.
+  readonly settings: unknown;
+}
+
+export interface LoadedConfig {
+  readonly path: string;
+  readonly instance: string;
+  readonly entries: readonly LoadedEntry[];
+}
+
+export interface LoadConfigOptions {
+  readonly path?: string;
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  // The specifier is data (the config's `package`), so the host reaches plugins only through this.
+  readonly importPackage?: (specifier: string) => Promise<unknown>;
+}
+
+export function configPath(env: Readonly<Record<string, string | undefined>> = process.env): string {
+  const override = env.PIVOT_CONFIG;
+  return override !== undefined && override !== "" ? override : CONFIG_PATH;
+}
+
+const SECRET_PROPERTY = /^(token|secret|password|apikey)$/;
+
+const rootSchema = obj({
+  $schema: opt(str()),
+  version: lit(CONFIG_VERSION),
+  instance: str({ minLength: 1 }),
+  plugins: map(obj({ package: str({ minLength: 1 }), settings: unknown() })),
+});
+const validateRoot = compile(rootSchema);
+
+function jsonPath(pointer: string): string {
+  if (pointer === "") return "(root)";
+  return pointer
+    .slice(1)
+    .split("/")
+    .map((part) => part.replaceAll("~1", "/").replaceAll("~0", "~"))
+    .join(".");
+}
+
+function issues(errors: readonly ValidationError[], prefix: string): string {
+  return errors
+    .map((error) => {
+      const at = error.path === "" ? prefix : `${prefix}${prefix === "" ? "" : "."}${jsonPath(error.path)}`;
+      return `${at}: ${error.message}`;
+    })
+    .join("\n");
+}
+
+// A settings schema may not declare a property that holds a secret: a secret is only ever named through a credential field.
+function secretProperty(schema: unknown, seen = new WeakSet<object>()): string | undefined {
+  if (typeof schema !== "object" || schema === null || seen.has(schema)) return undefined;
+  seen.add(schema);
+  if (Array.isArray(schema)) {
+    for (const item of schema) {
+      const found = secretProperty(item, seen);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+  const record = schema as Record<string, unknown>;
+  const properties = record.properties;
+  if (typeof properties === "object" && properties !== null && !Array.isArray(properties)) {
+    for (const name of Object.keys(properties)) {
+      if (SECRET_PROPERTY.test(name.toLowerCase().replaceAll("_", "").replaceAll("-", ""))) return name;
+    }
+  }
+  for (const value of Object.values(record)) {
+    const found = secretProperty(value, seen);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+async function readRoot(path: string): Promise<unknown> {
+  let text: string;
+  try {
+    text = await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      throw new ConfigError("missing", `Settings file ${path} does not exist; run setup: npm run setup -w @pivot/host -- <entryId>`);
+    }
+    throw new ConfigError("unreadable", `Settings file ${path} cannot be read`);
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    // The parser's message can quote the file's content, so it is dropped.
+    throw new ConfigError("malformed", `Settings file ${path} is not valid JSON`);
+  }
+}
+
+export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<LoadedConfig> {
+  const path = options.path ?? configPath(options.env);
+  const importPackage = options.importPackage ?? ((specifier: string) => import(specifier));
+  const root = await readRoot(path);
+  if (!validateRoot.check(root)) {
+    throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${issues(validateRoot.errors(root), "")}`);
+  }
+  const entries: LoadedEntry[] = [];
+  for (const [entryId, entry] of Object.entries(root.plugins)) {
+    const where = `plugins.${entryId}`;
+    let loaded: unknown;
+    try {
+      loaded = await importPackage(entry.package);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      throw new ConfigError("package", `${where}.package: cannot import "${entry.package}"${typeof code === "string" ? ` (${code})` : ""}`);
+    }
+    const exported = (loaded as { pivotPlugin?: unknown } | null)?.pivotPlugin;
+    if (exported === undefined) {
+      throw new ConfigError("package", `${where}.package: "${entry.package}" exports no pivotPlugin`);
+    }
+    let definition: PivotPluginDefinition;
+    try {
+      definition = definePivotPluginDefinition(exported as PivotPluginDefinition);
+    } catch (error) {
+      throw new ConfigError("definition", `${where}.package: ${error instanceof Error ? error.message : "invalid plugin definition"}`);
+    }
+    const secret = secretProperty(definition.settingsSchema);
+    if (secret !== undefined) {
+      throw new ConfigError(
+        "secret_property",
+        `${where}.settings: the settings schema of "${entry.package}" declares a secret-shaped property "${secret}"; name a credential instead`,
+      );
+    }
+    let validate;
+    try {
+      validate = compile(definition.settingsSchema);
+    } catch {
+      throw new ConfigError("definition", `${where}.package: the settings schema of "${entry.package}" is not a valid schema`);
+    }
+    if (!validate.check(entry.settings)) {
+      throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${issues(validate.errors(entry.settings), `${where}.settings`)}`);
+    }
+    entries.push({ entryId, packageName: entry.package, definition, settings: entry.settings });
+  }
+  return { path, instance: root.instance, entries };
+}

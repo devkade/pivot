@@ -5,6 +5,7 @@ import { join } from "node:path";
 export const BOT_DIR = join(homedir(), ".pivot", "bot");
 export const AGENT_DIR = join(homedir(), ".pivot", "agent");
 export const AUTH_PATH = join(BOT_DIR, "auth.json");
+export const CONFIG_PATH = join(BOT_DIR, "config.json");
 export const STORAGE_PATH = join(BOT_DIR, "pivot.sqlite");
 export const TELEMETRY_PATH = join(BOT_DIR, "telemetry.sqlite");
 export const PI_MODELS_PATH = join(homedir(), ".pi", "agent", "models.json");

@@ -1,0 +1,171 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { obj, opt, str, int } from "@earendil-works/pi-schema";
+import { definePivotPlugin, definePivotPluginDefinition } from "@pivot/plugin-sdk";
+import { CONFIG_EXIT_CODE, ConfigError, configPath, loadPivotConfig } from "../src/config.ts";
+import { CONFIG_PATH } from "../src/paths.ts";
+
+const SECRET = "value-that-must-never-be-echoed-0123456789";
+const dir = await mkdtemp(join(tmpdir(), "pivot-config-"));
+after(() => rm(dir, { recursive: true, force: true }));
+
+const noop = definePivotPlugin({ kind: "watchdog", name: "noop", start: async () => {} });
+const chat = definePivotPluginDefinition({
+  kind: "watchdog",
+  settingsSchema: obj({ room: str(), limit: opt(int()) }),
+  create: () => () => noop,
+});
+
+const packages: Record<string, unknown> = {
+  "pkg-chat": { pivotPlugin: chat },
+  "pkg-no-export": { somethingElse: 1 },
+  "pkg-secret": {
+    pivotPlugin: definePivotPluginDefinition({ kind: "watchdog", settingsSchema: obj({ Api_Key: str() }), create: () => () => noop }),
+  },
+  "pkg-nested-secret": {
+    pivotPlugin: definePivotPluginDefinition({
+      kind: "watchdog",
+      settingsSchema: obj({ auth: obj({ PASSWORD: str() }) }),
+      create: () => () => noop,
+    }),
+  },
+  "pkg-bad-definition": { pivotPlugin: { kind: "storage" } },
+};
+const importPackage = async (specifier: string): Promise<unknown> => {
+  if (!(specifier in packages)) throw Object.assign(new Error(`cannot find ${SECRET}`), { code: "ERR_MODULE_NOT_FOUND" });
+  return packages[specifier];
+};
+
+let counter = 0;
+async function write(content: unknown): Promise<string> {
+  const path = join(dir, `config-${counter++}.json`);
+  await writeFile(path, typeof content === "string" ? content : JSON.stringify(content));
+  return path;
+}
+
+const valid = (patch: object = {}) => ({ version: 1, instance: "inst", plugins: { room: { package: "pkg-chat", settings: { room: "r1" } } }, ...patch });
+
+async function rejection(promise: Promise<unknown>): Promise<ConfigError> {
+  try {
+    await promise;
+  } catch (error) {
+    assert.ok(error instanceof ConfigError, `a ConfigError, got ${String(error)}`);
+    assert.ok(!error.message.includes(SECRET) && !String(error.stack).includes(SECRET), "no value from the file in the error");
+    assert.equal(error.cause, undefined);
+    return error;
+  }
+  assert.fail("expected a rejection");
+}
+
+test("exit code 78 is the configuration-error code", () => {
+  assert.equal(CONFIG_EXIT_CODE, 78);
+});
+
+test("the path is PIVOT_CONFIG when set and CONFIG_PATH otherwise", () => {
+  assert.equal(configPath({ PIVOT_CONFIG: "/x/y.json" }), "/x/y.json");
+  assert.equal(configPath({}), CONFIG_PATH);
+  assert.equal(configPath({ PIVOT_CONFIG: "" }), CONFIG_PATH);
+  assert.ok(CONFIG_PATH.endsWith(join(".pivot", "bot", "config.json")));
+});
+
+test("loads from PIVOT_CONFIG and returns each entry with its validated settings", async () => {
+  const path = await write({ $schema: "./config.schema.json", ...valid() });
+  const loaded = await loadPivotConfig({ env: { PIVOT_CONFIG: path }, importPackage });
+  assert.equal(loaded.path, path);
+  assert.equal(loaded.instance, "inst");
+  assert.equal(loaded.entries.length, 1);
+  const [entry] = loaded.entries;
+  assert.equal(entry?.entryId, "room");
+  assert.equal(entry?.packageName, "pkg-chat");
+  assert.equal(entry?.definition, chat);
+  assert.deepEqual(entry?.settings, { room: "r1" });
+});
+
+test("a missing file tells the user to run setup", async () => {
+  const error = await rejection(loadPivotConfig({ path: join(dir, "nope.json"), importPackage }));
+  assert.equal(error.code, "missing");
+  assert.match(error.message, /run setup/);
+});
+
+test("invalid JSON is reported without the parser's message", async () => {
+  const error = await rejection(loadPivotConfig({ path: await write(`{ "instance": "${SECRET}" `), importPackage }));
+  assert.equal(error.code, "malformed");
+});
+
+test("an unknown root key fails and names the key's path, but $schema is exempt", async () => {
+  const error = await rejection(loadPivotConfig({ path: await write(valid({ extras: SECRET })), importPackage }));
+  assert.equal(error.code, "invalid");
+  assert.match(error.message, /extras: unknown field/);
+});
+
+test("a wrong version, a missing instance and a non-object plugins map fail with their paths", async () => {
+  const wrongVersion = await rejection(loadPivotConfig({ path: await write(valid({ version: 2 })), importPackage }));
+  assert.match(wrongVersion.message, /version: /);
+  const noInstance = await rejection(loadPivotConfig({ path: await write({ version: 1, plugins: {} }), importPackage }));
+  assert.match(noInstance.message, /instance: missing/);
+  const badPlugins = await rejection(loadPivotConfig({ path: await write(valid({ plugins: [SECRET] })), importPackage }));
+  assert.match(badPlugins.message, /plugins: /);
+});
+
+test("an entry without a package fails with its path", async () => {
+  const path = await write(valid({ plugins: { room: { settings: {} } } }));
+  const error = await rejection(loadPivotConfig({ path, importPackage }));
+  assert.match(error.message, /plugins\.room\.package: missing/);
+});
+
+test("a package that cannot be imported fails with its path and no import error text", async () => {
+  const path = await write(valid({ plugins: { room: { package: "pkg-gone", settings: {} } } }));
+  const error = await rejection(loadPivotConfig({ path, importPackage }));
+  assert.equal(error.code, "package");
+  assert.match(error.message, /plugins\.room\.package: cannot import "pkg-gone"/);
+});
+
+test("a package without a pivotPlugin export fails with its path", async () => {
+  const path = await write(valid({ plugins: { room: { package: "pkg-no-export", settings: {} } } }));
+  const error = await rejection(loadPivotConfig({ path, importPackage }));
+  assert.equal(error.code, "package");
+  assert.match(error.message, /plugins\.room\.package: "pkg-no-export" exports no pivotPlugin/);
+});
+
+test("an export that is not a plugin definition fails with its path", async () => {
+  const path = await write(valid({ plugins: { room: { package: "pkg-bad-definition", settings: {} } } }));
+  const error = await rejection(loadPivotConfig({ path, importPackage }));
+  assert.equal(error.code, "definition");
+  assert.match(error.message, /plugins\.room\.package: /);
+});
+
+test("settings that fail the plugin's schema name the path and never the value", async () => {
+  const wrongType = await write(valid({ plugins: { room: { package: "pkg-chat", settings: { room: 7, limit: SECRET } } } }));
+  const error = await rejection(loadPivotConfig({ path: wrongType, importPackage }));
+  assert.equal(error.code, "invalid");
+  assert.match(error.message, /plugins\.room\.settings\.room: expected string/);
+  assert.match(error.message, /plugins\.room\.settings\.limit: /);
+});
+
+test("an unknown settings key and a missing settings key fail with their paths", async () => {
+  const unknown = await write(valid({ plugins: { room: { package: "pkg-chat", settings: { room: "r", [SECRET.slice(0, 5)]: SECRET } } } }));
+  const unknownError = await rejection(loadPivotConfig({ path: unknown, importPackage }));
+  assert.match(unknownError.message, /plugins\.room\.settings\.value: unknown field/);
+  const missing = await write(valid({ plugins: { room: { package: "pkg-chat", settings: {} } } }));
+  assert.match((await rejection(loadPivotConfig({ path: missing, importPackage }))).message, /plugins\.room\.settings\.room: missing/);
+  const noSettings = await write(valid({ plugins: { room: { package: "pkg-chat" } } }));
+  assert.match((await rejection(loadPivotConfig({ path: noSettings, importPackage }))).message, /plugins\.room\.settings: missing/);
+});
+
+test("a settings schema that declares a secret-shaped property is refused, at any depth and in any case", async () => {
+  for (const name of ["pkg-secret", "pkg-nested-secret"]) {
+    const path = await write(valid({ plugins: { room: { package: name, settings: {} } } }));
+    const error = await rejection(loadPivotConfig({ path, importPackage }));
+    assert.equal(error.code, "secret_property");
+    assert.match(error.message, /plugins\.room\.settings: .*secret-shaped property/);
+  }
+});
+
+test("the default importer resolves a real module and reports one that does not exist", async () => {
+  const path = await write(valid({ plugins: { room: { package: "@pivot/no-such-plugin-package", settings: {} } } }));
+  const error = await rejection(loadPivotConfig({ path }));
+  assert.equal(error.code, "package");
+});
