@@ -8,6 +8,9 @@ export interface ReportDraft {
   readonly state: ReportState;
   readonly text: string;
   readonly evidence?: string;
+  readonly question?: string;
+  readonly blocking?: boolean;
+  readonly withdraw?: readonly string[];
 }
 
 export interface ScriptOptions {

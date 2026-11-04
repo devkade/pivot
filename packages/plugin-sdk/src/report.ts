@@ -18,4 +18,10 @@ export interface Report {
   readonly text: string;
   // On `ready`: what the Executor Session checked (commands run, results). The core stores it and never judges it (ADR 0001).
   readonly evidence?: string;
+  // A question for a person. Work that does not need the answer continues. Non-blocking unless `blocking` or state "blocked".
+  readonly question?: string;
+  // With `question`: nothing more can happen until it is answered. (With state "blocked" it is implied.)
+  readonly blocking?: boolean;
+  // Ids of this Ticket's open questions the Executor no longer needs answered (it found the answer, or the person's message made them moot).
+  readonly withdraw?: readonly string[];
 }

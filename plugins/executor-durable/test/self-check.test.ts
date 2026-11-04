@@ -157,6 +157,17 @@ test("an unanswered run (a fault) counts as a nudge and ends in a failed Report 
   assert.deepEqual(reports.map((r) => [r.ticketId, r.state]), [["t1", "failed"]]);
 });
 
+test("a run that ended after a blocked or question Report is not nudged", async () => {
+  const reports: Report[] = [];
+  const core = { async report(r: Report) { reports.push(r); } };
+  const backing = durableBacking(async () => ({ status: "answered", reported: true }));
+  const executor = createDurableExecutor({ workRoot: "/w", agentHome: "/h" });
+  await executor.start(makeAssignment({ ticketId: "t1" }), { core, conversation: backing.handle() });
+  await executor.whenIdle();
+  assert.deepEqual(backing.keys, ["assign:1"]);
+  assert.deepEqual(reports, []);
+});
+
 test("an aborted run ends the loop with no nudge", async () => {
   const reports: Report[] = [];
   const core = { async report(r: Report) { reports.push(r); } };

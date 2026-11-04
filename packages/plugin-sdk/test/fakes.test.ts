@@ -84,6 +84,16 @@ test("fake executor plays scripted Reports for start and deliver and records the
   assert.deepEqual(fake.stopCalls, ["t1"]);
 });
 
+test("fake executor passes a draft's question, blocking and withdraw to the core unchanged", async () => {
+  const fake = createFakeExecutor();
+  const reports: Report[] = [];
+  const context = { core: { report: async (r: Report) => void reports.push(r) } };
+  fake.script("t2", [{ state: "progress", text: "p", question: "Which branch?", blocking: true, withdraw: ["q1"] }]);
+  await fake.start(makeAssignment({ ticketId: "t2" }), context);
+  await fake.settle();
+  assert.deepEqual(reports, [{ ticketId: "t2", state: "progress", text: "p", question: "Which branch?", blocking: true, withdraw: ["q1"] }]);
+});
+
 test("fake executor conversation returns the original run for a repeated submissionKey", async () => {
   let calls = 0;
   const conversation = createFakeExecutorConversation(async () => {
