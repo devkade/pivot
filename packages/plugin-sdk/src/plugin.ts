@@ -48,6 +48,9 @@ export interface MessengerPlugin extends SourcePlugin {
   // True when the messages in this Thread form one conversation; false for a channel stream. Default true. The core
   // attaches only a conversation to a Ticket (ADR 0005).
   attachable?(threadKey: ThreadKey): boolean;
+  // The Thread where this messenger's notices go (Watchdog notices, for one). The messenger owns the key format; the
+  // same value every call.
+  homeThread(): ThreadKey;
   health(): readonly HealthEntry[];
 }
 

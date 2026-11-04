@@ -1,5 +1,4 @@
-import type { HealthEntry } from "@pivot/plugin-sdk";
-import type { ReceiptSnapshot, TicketSnapshot } from "./reader.ts";
+import type { HealthEntry, ReceiptSnapshot, TicketSnapshot } from "@pivot/plugin-sdk";
 
 export type FindingKind = "connection" | "stalled-ticket" | "receipt-pending";
 

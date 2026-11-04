@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { HealthEntry } from "@pivot/plugin-sdk";
+import type { HealthEntry, ReceiptSnapshot, TicketSnapshot } from "@pivot/plugin-sdk";
 import {
   ACK_MESSAGE_PREFIX,
   DEFAULT_WATCHDOG_CONFIG,
@@ -9,8 +9,6 @@ import {
   detectStalled,
   resolveConfig,
   triggerOf,
-  type ReceiptSnapshot,
-  type TicketSnapshot,
 } from "../src/index.ts";
 import { HOUR, ticket } from "./helpers.ts";
 

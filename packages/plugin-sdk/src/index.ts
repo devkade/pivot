@@ -1,5 +1,15 @@
 export const PLUGIN_SDK_PACKAGE_NAME = "@pivot/plugin-sdk";
 
+export { systemClock } from "./clock.ts";
+export type { Clock } from "./clock.ts";
+export { definePivotPluginDefinition } from "./definition.ts";
+export type {
+  ExecutorInstance,
+  HostServices,
+  MessengerRef,
+  PivotPluginDefinition,
+  PluginInstance,
+} from "./definition.ts";
 export type {
   ExecutorContext,
   PluginContext,
@@ -34,3 +44,4 @@ export type { Assignment, AssignmentReason, Report, ReportState } from "./report
 export { threadKey } from "./thread.ts";
 export type { ThreadKey } from "./thread.ts";
 export type { Author, Receive, SourceInstance, Trigger } from "./trigger.ts";
+export type { ReceiptSnapshot, TicketSnapshot, WatchdogFactory, WatchdogReader } from "./watchdog-reader.ts";

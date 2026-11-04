@@ -232,6 +232,7 @@ function build(platform: Platform): FakeMessenger {
     kind: "messenger",
     name,
     channel,
+    homeThread: () => channel,
     get sent() {
       return platform.sent;
     },

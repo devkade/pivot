@@ -15,6 +15,7 @@ const messenger: MessengerPlugin = {
   start: async () => {},
   send: async () => "sent",
   threadContext: async () => [],
+  homeThread: () => threadKey("fake:home"),
   health: () => [],
 };
 

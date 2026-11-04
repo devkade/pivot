@@ -1,6 +1,4 @@
-import type { HealthEntry, Receive, Trigger } from "@pivot/plugin-sdk";
-import type { Clock } from "./clock.ts";
-import type { ReceiptSnapshot, TicketSnapshot, WatchdogReader } from "./reader.ts";
+import type { Clock, HealthEntry, Receive, ReceiptSnapshot, TicketSnapshot, Trigger, WatchdogReader } from "@pivot/plugin-sdk";
 
 export interface ManualClock extends Clock {
   // Moves time forward and runs every interval callback that falls due, in time order, synchronously.

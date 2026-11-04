@@ -106,6 +106,14 @@ export function messengerContractCases(makeAdapter: MakeMessengerAdapter): reado
       },
     },
     {
+      name: "homeThread is the watched channel's Thread, the same on every call",
+      async run() {
+        const { plugin, driver } = await makeAdapter();
+        assert.equal(plugin.homeThread(), driver.channelThread());
+        assert.equal(plugin.homeThread(), plugin.homeThread());
+      },
+    },
+    {
       name: "delivers a person's addressed post as one well-formed Trigger",
       run: () =>
         inSession(makeAdapter, async ({ adapter, triggers }) => {

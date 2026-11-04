@@ -1,9 +1,18 @@
-import type { HealthEntry, PluginHandle, Receive, SourceContext, WatchdogPlugin } from "@pivot/plugin-sdk";
-import { systemClock, type Clock } from "./clock.ts";
+import {
+  systemClock,
+  type Clock,
+  type HealthEntry,
+  type PluginHandle,
+  type Receive,
+  type ReceiptSnapshot,
+  type SourceContext,
+  type WatchdogPlugin,
+  type WatchdogReader,
+} from "@pivot/plugin-sdk";
 import { resolveConfig, type WatchdogConfig } from "./config.ts";
 import { detectConnection, detectPendingReceipts, detectStalled, firstSeenKey, type Finding } from "./detect.ts";
 import { triggerOf, WATCHDOG_SOURCE_PLUGIN } from "./notice.ts";
-import { ACK_MESSAGE_PREFIX, type ReceiptSnapshot, type WatchdogReader } from "./reader.ts";
+import { ACK_MESSAGE_PREFIX } from "./reader.ts";
 
 export type WatchdogEvent =
   | { readonly type: "tick-done"; readonly findings: number; readonly raised: number; readonly deferred: number }

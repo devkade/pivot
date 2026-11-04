@@ -1,8 +1,17 @@
 import type { Receipt, RunningPivot, S4Core, TicketView } from "@pivot/core";
-import { threadKey, type PluginHandle, type Receive, type SourceContext, type WatchdogPlugin } from "@pivot/plugin-sdk";
-import type { ReceiptSnapshot, TicketSnapshot, WatchdogReader } from "@pivot/plugin-watchdog";
+import {
+  threadKey,
+  type PluginHandle,
+  type Receive,
+  type ReceiptSnapshot,
+  type SourceContext,
+  type TicketSnapshot,
+  type WatchdogFactory,
+  type WatchdogPlugin,
+  type WatchdogReader,
+} from "@pivot/plugin-sdk";
 
-export type WatchdogFactory = (reader: WatchdogReader) => WatchdogPlugin;
+export type { WatchdogFactory };
 
 export function watchdogReaderOf(core: Pick<S4Core, "read">): WatchdogReader {
   return {

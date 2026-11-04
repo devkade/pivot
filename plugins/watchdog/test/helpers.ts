@@ -1,5 +1,5 @@
-import type { PluginHandle, SourceContext } from "@pivot/plugin-sdk";
-import { createWatchdog, type TicketSnapshot, type WatchdogConfig, type WatchdogEvent, type WatchdogTestHooks } from "../src/index.ts";
+import type { PluginHandle, SourceContext, TicketSnapshot } from "@pivot/plugin-sdk";
+import { createWatchdog, type WatchdogConfig, type WatchdogEvent, type WatchdogTestHooks } from "../src/index.ts";
 import { createDedupingReceive, createFakeReader, createManualClock, type FakeReader, type ManualClock } from "../src/testing.ts";
 
 export const MIN = 60_000;

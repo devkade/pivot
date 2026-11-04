@@ -16,9 +16,9 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { startPivotHost, type PivotProbe, type PivotTestHooks } from "@pivot/host";
 import { createDiscordMessenger, DISCORD_PLUGIN_NAME } from "@pivot/plugin-messenger";
 import { createDurableExecutor, durableExecutorExtension, PLUGIN_NAME as EXECUTOR } from "@pivot/plugin-executor-durable";
-import type { Trigger } from "@pivot/plugin-sdk";
+import type { Clock, Trigger } from "@pivot/plugin-sdk";
 import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
-import { ACK_MESSAGE_PREFIX, createWatchdog, DEFAULT_WATCHDOG_CONFIG, type Clock, type TickSummary, type Watchdog } from "@pivot/plugin-watchdog";
+import { ACK_MESSAGE_PREFIX, createWatchdog, DEFAULT_WATCHDOG_CONFIG, type TickSummary, type Watchdog } from "@pivot/plugin-watchdog";
 import { createManualClock } from "@pivot/plugin-watchdog/testing";
 import { call, fauxModels, parseReport, parseTrigger, say, scripted, type Msg } from "../kit.ts";
 import { BOT_ID, CHANNEL_ID, createPersistentDiscord, PERSON_ID, type DiscordCall } from "../recovery/discord-persistent.ts";

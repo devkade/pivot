@@ -390,6 +390,10 @@ export function createDiscordMessenger(
       return channelOf(key) !== config.channelId;
     },
 
+    homeThread() {
+      return discordThreadKey(config.channelId);
+    },
+
     async threadContext(key, options) {
       const limit = options?.limit ?? DEFAULT_CONTEXT_LIMIT;
       if (limit <= 0) return [];

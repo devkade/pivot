@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createWatchdog, type WatchdogEvent, type WatchdogReader } from "../src/index.ts";
+import type { WatchdogReader } from "@pivot/plugin-sdk";
+import { createWatchdog, type WatchdogEvent } from "../src/index.ts";
 import { createDedupingReceive, createFakeReader, createManualClock } from "../src/testing.ts";
 import { addTicket, readOnlyContext, rig, STALL, ticket, withTimeout } from "./helpers.ts";
 
