@@ -1,0 +1,166 @@
+import assert from "node:assert/strict";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { after, test } from "node:test";
+import { obj, str } from "@earendil-works/pi-schema";
+import { definePivotPluginDefinition, OperatorError, type CheckResult } from "@pivot/plugin-sdk";
+import { checkConfig } from "../src/check-config.ts";
+import { CONFIG_EXIT_CODE } from "../src/config.ts";
+import { runScript } from "./operator-kit.ts";
+
+const SECRET = "check-config-secret-that-must-never-be-printed";
+const dir = await mkdtemp(join(tmpdir(), "pivot-check-config-"));
+after(() => rm(dir, { recursive: true, force: true }));
+
+let built = 0;
+const never = () => {
+  built += 1;
+  throw new Error("an offline check builds no plugin");
+};
+
+function packages(chatCheck: (settings: { room: string }) => Promise<readonly CheckResult[]>): Record<string, unknown> {
+  return {
+    "pkg-chat": { pivotPlugin: definePivotPluginDefinition({ kind: "messenger", settingsSchema: obj({ room: str() }), create: never, check: chatCheck }) },
+    "pkg-exec": { pivotPlugin: definePivotPluginDefinition({ kind: "executor", settingsSchema: obj({}), create: never }) },
+  };
+}
+const importFrom = (table: Record<string, unknown>) => async (specifier: string) => {
+  if (!(specifier in table)) throw new Error(`cannot find ${specifier}`);
+  return table[specifier];
+};
+const passing = async (settings: { room: string }): Promise<readonly CheckResult[]> => [{ ok: true, message: `settings.room: ${settings.room.length} characters, as expected` }];
+
+const choice = { provider: "prov", model: "mod" };
+const validConfig = (patch: object = {}) => ({
+  version: 1,
+  instance: "inst",
+  providers: { prov: { baseUrl: "http://localhost:1", api: "openai-completions", models: [{ id: "mod" }] } },
+  models: { main: choice, executor: choice },
+  plugins: { chat: { package: "pkg-chat", settings: { room: "r1" } }, exec: { package: "pkg-exec", settings: {} } },
+  ...patch,
+});
+
+let counter = 0;
+async function deployment(options: { config?: unknown; auth?: unknown; authMode?: number } = {}) {
+  const base = join(dir, `d${counter++}`);
+  await mkdir(base, { recursive: true });
+  const configPath = join(base, "config.json");
+  const authPath = join(base, "auth.json");
+  await writeFile(configPath, typeof options.config === "string" ? options.config : JSON.stringify(options.config ?? validConfig()));
+  if (options.auth !== null) {
+    await writeFile(authPath, JSON.stringify(options.auth ?? { prov: { type: "api_key", key: SECRET } }));
+    await chmod(authPath, options.authMode ?? 0o600);
+  }
+  return { configPath, authPath, agentDir: join(base, "agent") };
+}
+
+const failed = (lines: readonly { ok: boolean; text: string }[]) => lines.filter((line) => !line.ok).map((line) => line.text);
+
+test("check-config: a valid deployment passes every check, builds no plugin and prints no secret", async () => {
+  const paths = await deployment();
+  const lines = await checkConfig({ ...paths, importPackage: importFrom(packages(passing)) });
+  assert.deepEqual(failed(lines), []);
+  assert.deepEqual(
+    lines.map((line) => line.text),
+    [
+      `${paths.configPath}: valid (2 plugin entries)`,
+      `${paths.authPath}: mode 0600 and readable`,
+      "models: main and executor resolve to a defined provider, a defined model and a stored credential",
+      "plugins: one executor and at least one messenger",
+      "plugins.chat.settings: valid for pkg-chat",
+      "plugins.chat.settings.room: 2 characters, as expected",
+      "plugins.exec.settings: valid for pkg-exec",
+    ],
+  );
+  assert.equal(built, 0);
+  assert.ok(!JSON.stringify(lines).includes(SECRET));
+});
+
+test("check-config: a plugin's failing check, a throwing check and an operator error each fail one named line", async () => {
+  const paths = await deployment();
+  const failing = await checkConfig({ ...paths, importPackage: importFrom(packages(async () => [{ ok: false, message: "settings.room: not what the machine has" }])) });
+  assert.deepEqual(failed(failing), ["plugins.chat.settings.room: not what the machine has"]);
+
+  const throwing = await checkConfig({ ...paths, importPackage: importFrom(packages(async () => Promise.reject(new Error(`leaks ${SECRET}`)))) });
+  assert.deepEqual(failed(throwing), ["plugins.chat: the plugin's check failed (Error)"]);
+
+  const operator = await checkConfig({ ...paths, importPackage: importFrom(packages(async () => Promise.reject(new OperatorError("fix the store")))) });
+  assert.deepEqual(failed(operator), ["plugins.chat: the plugin's check failed (fix the store)"]);
+  for (const lines of [failing, throwing, operator]) assert.ok(!JSON.stringify(lines).includes(SECRET));
+});
+
+test("check-config: credential file problems name the file and skip the model check", async () => {
+  const missing = await deployment({ auth: null });
+  const lines = await checkConfig({ ...missing, importPackage: importFrom(packages(passing)) });
+  assert.equal(failed(lines).length, 1);
+  assert.ok(failed(lines)[0]!.startsWith(`Credential file ${missing.authPath} does not exist`));
+  assert.ok(!lines.some((line) => line.text.startsWith("models:")));
+
+  const open = await deployment({ authMode: 0o644 });
+  const insecure = await checkConfig({ ...open, importPackage: importFrom(packages(passing)) });
+  assert.match(failed(insecure)[0]!, /has mode 0644; it must be 0600/);
+  assert.ok(!JSON.stringify(insecure).includes(SECRET));
+});
+
+test("check-config: an unknown provider and a missing credential are reported per settings path", async () => {
+  const unknown = await deployment({ config: validConfig({ models: { main: { provider: "nope", model: "mod" }, executor: choice } }) });
+  assert.deepEqual(failed(await checkConfig({ ...unknown, importPackage: importFrom(packages(passing)) })), [
+    'models.main.provider: no provider with this id is defined in "providers"',
+  ]);
+
+  const noKey = await deployment({ auth: {} });
+  assert.deepEqual(failed(await checkConfig({ ...noKey, importPackage: importFrom(packages(passing)) })), [
+    "models.main.provider: the chosen provider has no api_key credential in auth.json under its id; add one",
+    "models.executor.provider: the chosen provider has no api_key credential in auth.json under its id; add one",
+  ]);
+});
+
+test("check-config: a broken settings file fails once, a missing messenger fails the plugin check", async () => {
+  const broken = await deployment({ config: `{ "version": 1, "instance": "${SECRET}` });
+  const lines = await checkConfig({ ...broken, importPackage: importFrom(packages(passing)) });
+  assert.deepEqual(failed(lines), [`Settings file ${broken.configPath} is not valid JSON`]);
+  assert.equal(lines.length, 2, "only the credential file is still checked");
+
+  const noMessenger = await deployment({ config: validConfig({ plugins: { exec: { package: "pkg-exec", settings: {} } } }) });
+  assert.deepEqual(failed(await checkConfig({ ...noMessenger, importPackage: importFrom(packages(passing)) })), ["plugins: at least one messenger entry is required"]);
+
+  const badSettings = await deployment({ config: validConfig({ plugins: { chat: { package: "pkg-chat", settings: { room: 5 } }, exec: { package: "pkg-exec", settings: {} } } }) });
+  const invalid = failed(await checkConfig({ ...badSettings, importPackage: importFrom(packages(passing)) }));
+  assert.equal(invalid.length, 1);
+  assert.match(invalid[0]!, /^plugins\.chat\.settings/);
+});
+
+const cliScript = fileURLToPath(new URL("../src/check-config-cli.ts", import.meta.url));
+
+test("check-config: the command, with the real messenger and Executor packages, checks the bot against agent-messenger's store", async () => {
+  const home = join(dir, "cli-home");
+  const store = join(dir, "cli-store");
+  await mkdir(join(home, ".pivot", "bot"), { recursive: true });
+  await mkdir(store, { recursive: true });
+  const config = validConfig({
+    plugins: {
+      discord: { package: "@pivot/plugin-messenger", settings: { botId: "B1", guildId: "G1", channelId: "C1" } },
+      executor: { package: "@pivot/plugin-executor-durable", settings: {} },
+    },
+  });
+  await writeFile(join(home, ".pivot", "bot", "config.json"), JSON.stringify(config));
+  await writeFile(join(home, ".pivot", "bot", "auth.json"), JSON.stringify({ prov: { type: "api_key", key: SECRET } }));
+  await chmod(join(home, ".pivot", "bot", "auth.json"), 0o600);
+  const register = (bots: object) =>
+    writeFile(join(store, "discordbot-credentials.json"), JSON.stringify({ current: null, bots, current_server: null, servers: {} }), { mode: 0o600 });
+  const env = { HOME: home, AGENT_MESSENGER_CONFIG_DIR: store };
+
+  await register({ B1: { bot_id: "B1", bot_name: "bot", token: SECRET } });
+  const ok = await runScript(cliScript, env);
+  assert.equal(ok.code, 0, ok.stdout + ok.stderr);
+  assert.match(ok.stdout, /^ok   plugins\.discord\.settings\.botId: the bot is registered with agent-messenger$/m);
+  assert.ok(!(ok.stdout + ok.stderr).includes(SECRET));
+
+  await register({});
+  const bad = await runScript(cliScript, env);
+  assert.equal(bad.code, CONFIG_EXIT_CODE);
+  assert.match(bad.stdout, /^FAIL plugins\.discord\.settings\.botId: the bot is not registered with agent-messenger; register it with: agent-discordbot auth set <token>$/m);
+  assert.ok(!(bad.stdout + bad.stderr).includes(SECRET));
+});

@@ -5,6 +5,7 @@ import { AuthError, loadAuth } from "./auth.ts";
 import { composeFromConfig, type Composed } from "./compose.ts";
 import { CONFIG_EXIT_CODE, ConfigError, loadPivotConfig, type LoadedConfig } from "./config.ts";
 import { buildModels, type HostModels } from "./models.ts";
+import { lifecycleLine } from "./lifecycle-log.ts";
 import { describeFailure } from "./open-loop.ts";
 import { AGENT_DIR, BOT_DIR, STORAGE_PATH } from "./paths.ts";
 import { openTelemetry } from "./telemetry.ts";
@@ -57,6 +58,7 @@ const host = await startPivotHost({
   executor: composed.executor,
   messengers: composed.messengers,
   watchdogs: composed.watchdogs,
+  onEvent: (event) => log(lifecycleLine(event)),
   loop: {
     onOpen: (_running, attempt) => log(`pivot: open (attempt ${attempt})`),
     onFailure: (error, attempt, delayMs) =>

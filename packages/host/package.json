@@ -9,7 +9,9 @@
   "scripts": {
     "start": "node src/main.ts",
     "setup": "node src/setup-cli.ts",
-    "launchd": "node src/launchd-cli.ts"
+    "launchd": "node src/launchd-cli.ts",
+    "status": "node src/status-cli.ts",
+    "check-config": "node src/check-config-cli.ts"
   },
   "dependencies": {
     "@earendil-works/chord": "1.5.0",

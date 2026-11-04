@@ -3,7 +3,7 @@ import type { ModelThinkingLevel, Models } from "@earendil-works/pi-ai";
 import type { HarnessOptions, ModelRef, Storage } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
-import { createPivotCore, type PivotTestHooks, type RunningPivot } from "@pivot/core";
+import { createPivotCore, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
 import { runPivot, type RunPivotOptions } from "./open-loop.ts";
 import { loadPivotRegistry, type NamedFacet } from "./registry.ts";
 import { attachWatchdogs, type WatchdogFactory } from "./watchdog.ts";
@@ -35,6 +35,8 @@ export interface HostConfig {
   readonly restartLimit?: number;
   readonly watchdogs?: readonly WatchdogFactory[];
   readonly onWatchdogError?: (error: unknown) => void;
+  // One call per lifecycle step (trigger, disposition, Ticket opened or finished, Receipt); main.ts prints them.
+  readonly onEvent?: (event: PivotEvent) => void;
 }
 
 export interface PivotHost {
@@ -61,6 +63,7 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
     env: config.env ?? workDirEnv,
     ...(config.testHooks ? { testHooks: config.testHooks } : {}),
     ...(config.restartLimit !== undefined ? { restartLimit: config.restartLimit } : {}),
+    ...(config.onEvent ? { onEvent: config.onEvent } : {}),
   });
   const loaded = await loadPivotRegistry({ core: core.facet, plugins: config.plugins });
   let current: RunningPivot | undefined;
