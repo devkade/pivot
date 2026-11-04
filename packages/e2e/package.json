@@ -9,7 +9,8 @@
     "test:concurrent": "node --test 'test/concurrent/*.kill.test.ts'",
     "test:follow": "node --test 'test/follow/*.kill.test.ts'",
     "test:attention": "node --test 'test/attention/*.kill.test.ts'",
-    "test:stop": "node --test 'test/stop/*.kill.test.ts'"
+    "test:stop": "node --test 'test/stop/*.kill.test.ts'",
+    "test:watchdog": "node --test 'test/watchdog/*.kill.test.ts'"
   },
   "dependencies": {
     "@earendil-works/pi-ai": "1.5.0",
@@ -18,6 +19,7 @@
     "@pivot/host": "0.0.0",
     "@pivot/plugin-sdk": "0.0.0",
     "@pivot/plugin-messenger": "0.0.0",
-    "@pivot/plugin-executor-durable": "0.0.0"
+    "@pivot/plugin-executor-durable": "0.0.0",
+    "@pivot/plugin-watchdog": "0.0.0"
   }
 }

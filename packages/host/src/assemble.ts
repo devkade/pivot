@@ -6,6 +6,7 @@ import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import { createPivotCore, type PivotTestHooks, type RunningPivot } from "@pivot/core";
 import { runPivot, type RunPivotOptions } from "./open-loop.ts";
 import { loadPivotRegistry, type NamedFacet } from "./registry.ts";
+import { attachWatchdogs, type WatchdogFactory } from "./watchdog.ts";
 
 // Maps a conversation's agent cwd (the Executor profile's workDir) to a local ExecutionEnv; creates the directory.
 export const workDirEnv: NonNullable<HarnessOptions["env"]> = async (target) => {
@@ -32,6 +33,8 @@ export interface HostConfig {
   readonly testHooks?: PivotTestHooks;
   // Passed to the core: how many restarts it allows before it gives up.
   readonly restartLimit?: number;
+  readonly watchdogs?: readonly WatchdogFactory[];
+  readonly onWatchdogError?: (error: unknown) => void;
 }
 
 export interface PivotHost {
@@ -42,6 +45,9 @@ export interface PivotHost {
   // Graceful shutdown: closes the core (stops plugins, closes the Harness), then the Chord host.
   close(): Promise<void>;
 }
+
+const reportWatchdogError = (error: unknown): void =>
+  console.error(`pivot: watchdog error (${error instanceof Error ? error.name : "non-Error value"})`);
 
 export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
   const core = createPivotCore({
@@ -74,6 +80,7 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
         current = running;
         markOpen();
         if (closing) void running.close();
+        attachWatchdogs(running, config.watchdogs ?? [], config.onWatchdogError ?? reportWatchdogError);
         config.loop?.onOpen?.(running, attempt);
       },
     },

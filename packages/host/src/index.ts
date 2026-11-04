@@ -6,3 +6,4 @@ export { loadPivotRegistry, type NamedFacet, type PivotRegistry } from "./regist
 export { openTelemetry, TELEMETRY_RETENTION_MS, type HostTelemetry } from "./telemetry.ts";
 export { FAILPOINTS, type FailpointName, type PivotProbe, type PivotTestHooks } from "@pivot/core";
 export { launchdVars, renderPlist, runLaunchdCommand, type LaunchctlResult, type LaunchdDeps } from "./launchd.ts";
+export { attachWatchdogs, watchdogReaderOf, type WatchdogFactory } from "./watchdog.ts";
