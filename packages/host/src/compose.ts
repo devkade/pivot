@@ -4,7 +4,7 @@ import { ConfigError, type LoadedConfig, type LoadedEntry } from "./config.ts";
 import type { NamedFacet } from "./registry.ts";
 
 export interface ComposeInput {
-  readonly config: LoadedConfig;
+  readonly config: Pick<LoadedConfig, "instance" | "entries">;
   readonly agentDir: string;
   readonly clock?: Clock;
   // Lets a diagnostic script observe a messenger without the host knowing which platform it is.

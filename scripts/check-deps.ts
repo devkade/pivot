@@ -28,7 +28,10 @@ const PLUGIN_PACKAGE_RE = /@pivot\/plugin-(?!sdk(?:\/|$))/;
 const PLATFORM_WORD_RE = /discord|slack|telegram/i;
 const SNOWFLAKE_RE = /\b\d{17,20}\b/;
 const INSTANCE_LITERAL_RE = /\binstance\s*:\s*(["'`])(?!\1)/;
-const CREDENTIAL_LITERAL_RE = /\b(?:credential|\w*(?:cred|store|auth)\w*\s*\.\s*(?:read|modify))\s*\(\s*["'`]/i;
+// B7: a string literal used as a key of the credential store (auth.json) or as a provider id; those come from config.json.
+const CREDENTIAL_KEY_LITERAL_RE =
+  /(?:\b\w*(?:cred|store|auth)\w*\s*\.\s*(?:read|modify|delete)|\.\s*(?:getAuth|getProvider|getModel|checkAuth|getAvailable))\s*\(\s*["'`]/i;
+const PROVIDER_ID_LITERAL_RE = /(?:\bprovider(?:Id)?\s*:|\bcreateProvider\s*(?:<[^>]*>)?\s*\(\s*\{\s*id\s*:)\s*["'`](?!["'`])/;
 
 interface Lexed {
   // The source with comments blanked to spaces; strings and regex literals kept, so indexes match the source.
@@ -216,8 +219,10 @@ export async function checkTree(root: string): Promise<CheckResult> {
           const spec = m[1] ?? "";
           if (PLUGIN_PACKAGE_RE.test(spec)) add(file, code, m.index ?? 0, "B2", "imports a plugin package by name", spec);
         }
-        const credential = CREDENTIAL_LITERAL_RE.exec(code);
-        if (credential) add(file, code, credential.index, "B7", "a literal credential name; names come from settings");
+        for (const pattern of [CREDENTIAL_KEY_LITERAL_RE, PROVIDER_ID_LITERAL_RE]) {
+          const hit = pattern.exec(code);
+          if (hit) add(file, code, hit.index, "B7", "a literal auth.json key or provider id; ids come only from config.json");
+        }
       }
       if (!support) {
         const digits = SNOWFLAKE_RE.exec(code);

@@ -1,9 +1,10 @@
 import { mkdir } from "node:fs/promises";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { startPivotHost } from "./assemble.ts";
+import { AuthError, loadAuth } from "./auth.ts";
 import { composeFromConfig, type Composed } from "./compose.ts";
 import { CONFIG_EXIT_CODE, ConfigError, loadPivotConfig, type LoadedConfig } from "./config.ts";
-import { loadOpencodexModels } from "./models.ts";
+import { buildModels, type HostModels } from "./models.ts";
 import { describeFailure } from "./open-loop.ts";
 import { AGENT_DIR, BOT_DIR, STORAGE_PATH } from "./paths.ts";
 import { openTelemetry } from "./telemetry.ts";
@@ -19,7 +20,7 @@ process.on("uncaughtException", (error) => exitOnUncaught("uncaught exception", 
 process.on("unhandledRejection", (reason) => exitOnUncaught("unhandled rejection", reason));
 
 function exitOnConfigError(error: unknown): never {
-  if (error instanceof ConfigError) {
+  if (error instanceof ConfigError || error instanceof AuthError) {
     logError(`pivot: ${error.message}`);
     process.exit(CONFIG_EXIT_CODE);
   }
@@ -34,13 +35,18 @@ try {
 }
 
 await mkdir(BOT_DIR, { recursive: true, mode: 0o700 });
+let models: HostModels;
+try {
+  models = await buildModels(config, await loadAuth());
+} catch (error) {
+  exitOnConfigError(error);
+}
 let composed: Composed;
 try {
   composed = composeFromConfig({ config, agentDir: AGENT_DIR });
 } catch (error) {
   exitOnConfigError(error);
 }
-const models = await loadOpencodexModels();
 const telemetry = await openTelemetry();
 
 const host = await startPivotHost({

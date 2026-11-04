@@ -70,10 +70,16 @@ describe("host setup", () => {
     const p = paths();
     contexts = [];
     const lines: string[] = [];
-    await runSetup(deps(p, ["chat", "--package", "pkg-chat", "--instance", "inst-1", "--bot", "B7"], lines));
+    const choice = { provider: "prov", model: "mod" };
+    const provider = { baseUrl: "http://127.0.0.1:9/v1", api: "openai-completions", models: [{ id: "mod" }] };
+    await mkdir(join(p.dir, "bot"), { recursive: true });
+    await writeFile(p.configPath, JSON.stringify({ version: 1, instance: "inst-1", providers: { prov: provider }, models: { main: choice, executor: choice }, plugins: {} }));
+    await runSetup(deps(p, ["chat", "--package", "pkg-chat", "--bot", "B7"], lines));
     await assert.rejects(stat(p.authPath), "setup creates no credential file");
     const loaded = await loadPivotConfig({ path: p.configPath, importPackage });
     assert.equal(loaded.instance, "inst-1");
+    assert.deepEqual(loaded.providers, { prov: provider }, "setup keeps the providers section");
+    assert.deepEqual(loaded.models, { main: choice, executor: choice }, "setup keeps the models section");
     assert.deepEqual(loaded.entries.map((e) => [e.entryId, e.packageName, e.settings]), [["chat", "pkg-chat", { room: "r1" }]]);
     const written = JSON.parse(await readFile(p.configPath, "utf8"));
     assert.equal(written.$schema, "./config.schema.json");

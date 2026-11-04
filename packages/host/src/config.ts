@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { compile, lit, map, obj, opt, str, unknown, type ValidationError } from "@earendil-works/pi-schema";
+import { arr, bool, compile, int, lit, map, nullable, obj, oneOf, opt, str, unknown, type Static, type ValidationError } from "@earendil-works/pi-schema";
 import { definePivotPluginDefinition, type PivotPluginDefinition } from "@pivot/plugin-sdk";
 import { CONFIG_PATH } from "./paths.ts";
 
@@ -31,6 +31,8 @@ export interface LoadedConfig {
   readonly path: string;
   readonly instance: string;
   readonly entries: readonly LoadedEntry[];
+  readonly providers: ProvidersConfig;
+  readonly models: ModelsConfig;
 }
 
 export interface LoadConfigOptions {
@@ -47,10 +49,54 @@ export function configPath(env: Readonly<Record<string, string | undefined>> = p
 
 const SECRET_PROPERTY = /^(token|secret|password|apikey)$/;
 
+const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+const thinkingLevelMapEntry = opt(nullable(str()));
+
+// Custom model providers, in the shape of pi's models.json. There is no apiKey field: a provider's key lives in auth.json
+// under the provider's id, so a key written here is an unknown field and stops startup.
+export const providersSchema = map(
+  obj({
+    baseUrl: str({ minLength: 1 }),
+    api: lit("openai-completions"),
+    compat: opt(map(unknown())),
+    models: arr(
+      obj({
+        id: str({ minLength: 1 }),
+        name: opt(str()),
+        input: opt(arr(oneOf(["text", "image"] as const))),
+        reasoning: opt(bool()),
+        thinkingLevelMap: opt(
+          obj({
+            off: thinkingLevelMapEntry,
+            minimal: thinkingLevelMapEntry,
+            low: thinkingLevelMapEntry,
+            medium: thinkingLevelMapEntry,
+            high: thinkingLevelMapEntry,
+            xhigh: thinkingLevelMapEntry,
+            max: thinkingLevelMapEntry,
+          }),
+        ),
+        contextWindow: opt(int({ minimum: 1 })),
+        maxTokens: opt(int({ minimum: 1 })),
+      }),
+      { minItems: 1 },
+    ),
+  }),
+);
+
+const modelChoice = obj({ provider: str({ minLength: 1 }), model: str({ minLength: 1 }) });
+// thinkingLevel is a tunable: omitted, it is "medium".
+export const modelsSchema = obj({ main: modelChoice, executor: modelChoice, thinkingLevel: opt(oneOf(THINKING_LEVELS)) });
+
+export type ProvidersConfig = Static<typeof providersSchema>;
+export type ModelsConfig = Static<typeof modelsSchema>;
+
 const rootSchema = obj({
   $schema: opt(str()),
   version: lit(CONFIG_VERSION),
   instance: str({ minLength: 1 }),
+  providers: opt(providersSchema),
+  models: modelsSchema,
   plugins: map(obj({ package: str({ minLength: 1 }), settings: unknown() })),
 });
 const validateRoot = compile(rootSchema);
@@ -123,8 +169,18 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
   if (!validateRoot.check(root)) {
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${issues(validateRoot.errors(root), "")}`);
   }
+  const entries = await loadPluginEntries(root.plugins, path, importPackage);
+  return { path, instance: root.instance, entries, providers: root.providers ?? {}, models: root.models };
+}
+
+// Imports each entry's package and validates its settings slice against the schema the package supplies.
+export async function loadPluginEntries(
+  plugins: Readonly<Record<string, { readonly package: string; readonly settings: unknown }>>,
+  path: string,
+  importPackage: (specifier: string) => Promise<unknown>,
+): Promise<LoadedEntry[]> {
   const entries: LoadedEntry[] = [];
-  for (const [entryId, entry] of Object.entries(root.plugins)) {
+  for (const [entryId, entry] of Object.entries(plugins)) {
     const where = `plugins.${entryId}`;
     let loaded: unknown;
     try {
@@ -161,5 +217,5 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
     }
     entries.push({ entryId, packageName: entry.package, definition, settings: entry.settings });
   }
-  return { path, instance: root.instance, entries };
+  return entries;
 }

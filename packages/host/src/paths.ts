@@ -8,7 +8,6 @@ export const AUTH_PATH = join(BOT_DIR, "auth.json");
 export const CONFIG_PATH = join(BOT_DIR, "config.json");
 export const STORAGE_PATH = join(BOT_DIR, "pivot.sqlite");
 export const TELEMETRY_PATH = join(BOT_DIR, "telemetry.sqlite");
-export const PI_MODELS_PATH = join(homedir(), ".pi", "agent", "models.json");
 
 // The per-user LaunchAgent (launchd does not create LOG_DIR, so install creates it).
 export const LOG_DIR = join(BOT_DIR, "logs");

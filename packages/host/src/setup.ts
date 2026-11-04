@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { compile } from "@earendil-works/pi-schema";
 import type { PivotPluginDefinition, PluginSetup, SetupChoice } from "@pivot/plugin-sdk";
 import { CONFIG_SCHEMA_FILE, writeConfigSchema } from "./config-schema.ts";
-import { CONFIG_VERSION, loadPivotConfig } from "./config.ts";
+import { CONFIG_VERSION, loadPluginEntries } from "./config.ts";
 
 // Messages name files, flags and entries, never a value from them.
 export class HostSetupError extends Error {
@@ -94,6 +94,7 @@ export async function runSetup(deps: SetupDeps): Promise<void> {
   }
 
   const next = {
+    ...config,
     $schema: typeof config?.$schema === "string" ? config.$schema : `./${CONFIG_SCHEMA_FILE}`,
     version: CONFIG_VERSION,
     instance,
@@ -102,8 +103,7 @@ export async function runSetup(deps: SetupDeps): Promise<void> {
   await mkdir(dirname(deps.configPath), { recursive: true });
   await writeFile(deps.configPath, `${JSON.stringify(next, null, 2)}\n`);
   try {
-    const loadedConfig = await loadPivotConfig({ path: deps.configPath, ...(deps.importPackage ? { importPackage: deps.importPackage } : {}) });
-    await writeConfigSchema(deps.configPath, loadedConfig.entries);
+    await writeConfigSchema(deps.configPath, await loadPluginEntries(next.plugins as never, deps.configPath, importPackage));
   } catch (error) {
     deps.log(`setup: the editor schema ${CONFIG_SCHEMA_FILE} was not refreshed (${error instanceof Error ? error.name : "error"})`);
   }

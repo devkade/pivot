@@ -1,7 +1,7 @@
 // Manual live check of S1a against the real messenger channel from the settings file. NOT part of npm test; run only with the
 // user's approval (roadmap: live channel checks only after approval). Needs the settings file (PIVOT_CONFIG or
-// ~/.pivot/bot/config.json) written by setup, the bot registered in agent-messenger, and the opencodex provider in
-// ~/.pi/agent/models.json.
+// ~/.pivot/bot/config.json) written by setup and completed with its `providers` and `models` sections, the bot registered in agent-messenger,
+// and ~/.pivot/bot/auth.json holding the chosen model provider's key.
 //
 //   node packages/e2e/live/discord-live.ts
 //
@@ -12,7 +12,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { composeFromConfig, loadOpencodexModels, loadPivotConfig, startPivotHost } from "@pivot/host";
+import { buildModels, composeFromConfig, loadAuth, loadPivotConfig, startPivotHost } from "@pivot/host";
 import type { Trigger } from "@pivot/plugin-sdk";
 
 const WAIT_MS = 10 * 60_000;
@@ -31,7 +31,7 @@ function within<T>(promise: Promise<T>, what: string): Promise<T> {
 }
 
 const config = await loadPivotConfig();
-const models = await loadOpencodexModels();
+const models = await buildModels(config, await loadAuth());
 const scratch = await mkdtemp(join(tmpdir(), "pivot-live-"));
 
 // The configured messengers, observed: the first addressed Trigger is kept so it can be replayed.

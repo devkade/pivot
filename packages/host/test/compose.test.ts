@@ -64,7 +64,7 @@ function rig() {
     chat: entry("chat", "pkg-chat", messengerDefinition as LoadedEntry["definition"], { room: "r1" }),
     watchdog: entry("dog", "pkg-dog", watchdogDefinition as LoadedEntry["definition"], { notify: "chat" }),
   };
-  const config = (list: LoadedEntry[]): LoadedConfig => ({ path: "/unused", instance: "inst-1", entries: list });
+  const config = (list: LoadedEntry[]): Pick<LoadedConfig, "path" | "instance" | "entries"> => ({ path: "/unused", instance: "inst-1", entries: list });
   return { seen, chat, entries, config };
 }
 

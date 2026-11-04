@@ -84,10 +84,18 @@ describe("check:deps rules, each with a violating fixture", () => {
     assert.deepEqual(await rulesOf({ ...CLEAN, "plugins/watchdog/test/b.ts": 'export const s = { instance: "main" };\n' }), []);
   });
 
-  it("B7: the host passes no literal to credential() or to the credential store", async () => {
-    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/b.ts": 'export const t = (s: { credential(n: string): string }) => s.credential("bot");\n' }), ["B7"]);
-    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/b.ts": 'export const t = (store: { read(n: string): string }) => store.read("bot");\n' }), ["B7"]);
-    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/b.ts": "export const t = (s: { credential(n: string): string }, name: string) => s.credential(name);\n" }), []);
+  it("B7: the host uses no string literal as an auth.json key or a provider id", async () => {
+    const host = (body: string) => rulesOf({ ...CLEAN, "packages/host/src/b.ts": body });
+    assert.deepEqual(await host('export const t = (store: { read(n: string): string }) => store.read("bot");\n'), ["B7"]);
+    assert.deepEqual(await host('export const t = (credentials: { modify(n: string): void }) => credentials.modify("bot");\n'), ["B7"]);
+    assert.deepEqual(await host('export const t = (models: { getAuth(n: string): void }) => models.getAuth("some-provider");\n'), ["B7"]);
+    assert.deepEqual(await host('export const t = (models: { getModel(p: string, m: string): void }) => models.getModel("some-provider", m);\n'), ["B7"]);
+    assert.deepEqual(await host('export const ref = { provider: "some-provider", modelId: "m" };\n'), ["B7"]);
+    assert.deepEqual(await host("export const p = createProvider({ id: 'some-provider', auth });\n"), ["B7"]);
+    assert.deepEqual(await host("export const t = (store: { read(n: string): string }, name: string) => store.read(name);\n"), []);
+    assert.deepEqual(await host("export const ref = (choice: { provider: string; model: string }) => ({ provider: choice.provider, modelId: choice.model });\n"), []);
+    assert.deepEqual(await host('export const source = "auth.json"; // store.read("bot") in a comment is not code\n'), []);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/test/b.ts": 'export const ref = { provider: "some-provider" };\n' }), []);
   });
 });
 

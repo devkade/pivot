@@ -202,8 +202,8 @@ async function runDry(n: number, sceneId: string | undefined, outDir: string | u
 }
 
 async function runReal(n: number, sceneId: string | undefined, outDir: string | undefined, minPass: number | undefined): Promise<number> {
-  const { loadOpencodexModels } = await import("@pivot/host");
-  const host = await loadOpencodexModels();
+  const { buildModels, loadAuth, loadPivotConfig } = await import("@pivot/host");
+  const host = await buildModels(await loadPivotConfig(), await loadAuth());
   const model = host.models.getModel(host.mainModel.provider, host.mainModel.modelId);
   if (!model) throw new Error(`no model ${host.mainModel.provider}/${host.mainModel.modelId}`);
   const driver: MainDriver = (context, options) => host.models.completeSimple(model, context, { ...(host.thinkingLevel === "off" ? {} : { reasoning: host.thinkingLevel }), ...(options?.signal ? { signal: options.signal } : {}) });

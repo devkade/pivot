@@ -8,13 +8,18 @@ export {
   ConfigError,
   configPath,
   loadPivotConfig,
+  loadPluginEntries,
+  modelsSchema,
+  providersSchema,
   type ConfigErrorCode,
   type LoadConfigOptions,
   type LoadedConfig,
   type LoadedEntry,
+  type ModelsConfig,
+  type ProvidersConfig,
 } from "./config.ts";
 export { HostSetupError, runSetup, type SetupDeps } from "./setup.ts";
-export { loadOpencodexModels, OPENCODEX, PREFERRED_MODEL, type HostModels } from "./models.ts";
+export { buildModels, DEFAULT_THINKING_LEVEL, type HostModels } from "./models.ts";
 export { DEFAULT_BACKOFF, describeFailure, runPivot, type Backoff, type RunPivotOptions } from "./open-loop.ts";
 export { loadPivotRegistry, type NamedFacet, type PivotRegistry } from "./registry.ts";
 export { openTelemetry, TELEMETRY_RETENTION_MS, type HostTelemetry } from "./telemetry.ts";
