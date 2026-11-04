@@ -3,8 +3,9 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
-import { obj, str } from "@earendil-works/pi-schema";
+import { compile, obj, str } from "@earendil-works/pi-schema";
 import { definePivotPlugin, definePivotPluginDefinition, type SetupContext, type SetupResult } from "@pivot/plugin-sdk";
+import { configJsonSchema } from "../src/config-schema.ts";
 import { loadPivotConfig } from "../src/config.ts";
 import { HostSetupError, runSetup } from "../src/setup.ts";
 
@@ -77,6 +78,11 @@ describe("host setup", () => {
     assert.equal(loaded.instance, "inst-1");
     assert.deepEqual(loaded.entries.map((e) => [e.entryId, e.packageName, e.settings]), [["chat", "pkg-chat", { room: "r1", credential: "cred-a" }]]);
     assert.ok(!(await readFile(p.configPath, "utf8")).includes(TOKEN), "the token is not in the settings file");
+    const written = JSON.parse(await readFile(p.configPath, "utf8"));
+    assert.equal(written.$schema, "./config.schema.json");
+    const schemaFile = JSON.parse(await readFile(join(p.dir, "bot", "config.schema.json"), "utf8"));
+    assert.deepEqual(schemaFile, JSON.parse(JSON.stringify(configJsonSchema(loaded.entries))));
+    assert.equal(compile(schemaFile).check(written), true, "the generated schema validates the file setup wrote");
     assert.deepEqual(contexts[0]?.options, { bot: "B7" }, "unused flags reach the plugin, the host's own do not");
     assert.equal(contexts[0]?.entryId, "chat");
     assert.equal(contexts[0]?.homeDir, p.dir);

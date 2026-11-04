@@ -90,11 +90,14 @@ Disposition is the business record of where each Trigger went; the Health board 
 
 Plugins are Chord facets in separate packages in this repository, importing only `packages/plugin-sdk`; they hot-reload without restarting Pivot and will move to their own repositories once the interface settles ([ADR 0006](../adr/0006-plugins-are-chord-facets-behind-a-plugin-sdk.md)).
 
+The host composes the plugins from the settings file ([ADR 0009](../adr/0009-settings-in-one-file-plugins-own-their-settings-schema.md)): each entry names a package, the host imports it, finds its `pivotPlugin` definition, validates the entry's `settings` against the schema the plugin supplies, and calls `create(settings, services)`. The core, the SDK, and the host name no plugin and no platform field.
+
 ## Operations
 
 - **Host:** an always-on Mac; launchd restarts Pivot; sleep and automatic updates must not stop it.
 - **Deploy:** core changes by git pull, build, and restart (Recovery continues the work); plugins by Chord hot reload.
-- **Directories:** `~/.pivot/bot/` for Pivot's state (`auth.json`, `pivot.sqlite`, `telemetry.sqlite`, `logs/`, plugin settings) and `~/.pivot/agent/` for Executor work. Names are provisional.
+- **Directories:** `~/.pivot/bot/` for Pivot's state (`config.json`, `auth.json`, `pivot.sqlite`, `telemetry.sqlite`, `logs/`) and `~/.pivot/agent/` for Executor work. Names are provisional.
+- **Settings:** `config.json`, the only deployment configuration; `PIVOT_CONFIG` overrides its path and nothing else. Startup stops with exit code 78 and a path-named message when it is missing or invalid. `npm run setup -w @pivot/host -- <entryId>` writes an entry and its credential ([ADR 0009](../adr/0009-settings-in-one-file-plugins-own-their-settings-schema.md)).
 - **Secrets:** `auth.json` (0600) plus a filtered Executor shell environment ([ADR 0008](../adr/0008-secrets-in-a-pivot-auth-file-with-a-filtered-executor-shell.md)).
 - **Models:** Claude Sonnet with thinking level medium for both the Main Session and Executors; during development through the opencodex proxy (`anthropic2/claude-sonnet-5-5`).
 - **Telemetry:** one shared `TelemetryContext` passed to the Harness, so Durable spans and Pivot spans (`pivot.receive`, `pivot.route`, `pivot.deliver`, `pivot.ticket`, `pivot.outbox.send`, `pivot.plugin.reload`) share traces; stored with `chord/telemetry-sqlite` for 7 days.

@@ -29,7 +29,9 @@ Order: S0 → S1a → S1b → S2 → S3 → S4 → S5 → S6 → S7 → S8.
 
 ## State, 2026-11-04
 
-Done and committed, each with the deterministic behaviour tests its Check column asks for: S0, S1a, S2, S3, S4, S5, S6, S7, S8. `npm run typecheck`, `npm test` (1050 pass, 1 skip: a contract case for an adapter without the optional hook) and `npm run check:deps` all exit 0, and the SIGKILL layers pass: `test:kill` 175, `test:concurrent` 25, `test:follow` 100, `test:attention` 65, `test:stop` 80, `test:watchdog` 40, `test:compaction` 25.
+Done and committed, each with the deterministic behaviour tests its Check column asks for: S0, S1a, S2, S3, S4, S5, S6, S7, S8. `npm run typecheck`, `npm test` (1118 pass, 1 skip: a contract case for an adapter without the optional hook) and `npm run check:deps` all exit 0, and the SIGKILL layers pass: `test:kill` 175, `test:concurrent` 25, `test:follow` 100, `test:attention` 65, `test:stop` 80, `test:watchdog` 40, `test:compaction` 25.
+
+Settings are done as well ([ADR 0009](adr/0009-settings-in-one-file-plugins-own-their-settings-schema.md)): `~/.pivot/bot/config.json` is the one deployment file, plugins export a `pivotPlugin` definition with their own settings schema, the host composes from it, `npm run setup` replaces the old provision script, and `check:deps` enforces the boundary rules B1 to B7. No real network call was made for any of it; the setup command has not been run against the real Discord API.
 
 Not done:
 

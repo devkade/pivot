@@ -2,7 +2,8 @@ import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { compile } from "@earendil-works/pi-schema";
 import type { PivotPluginDefinition, PluginSetup, SetupChoice } from "@pivot/plugin-sdk";
-import { CONFIG_VERSION } from "./config.ts";
+import { CONFIG_SCHEMA_FILE, writeConfigSchema } from "./config-schema.ts";
+import { CONFIG_VERSION, loadPivotConfig } from "./config.ts";
 
 // Messages name files, flags and entries, never a value from them.
 export class HostSetupError extends Error {
@@ -101,12 +102,18 @@ export async function runSetup(deps: SetupDeps): Promise<void> {
   await chmod(deps.authPath, 0o600);
 
   const next = {
-    ...(typeof config?.$schema === "string" ? { $schema: config.$schema } : {}),
+    $schema: typeof config?.$schema === "string" ? config.$schema : `./${CONFIG_SCHEMA_FILE}`,
     version: CONFIG_VERSION,
     instance,
     plugins: { ...entries, [entryId]: { package: packageName, settings: result.settings } },
   };
   await mkdir(dirname(deps.configPath), { recursive: true });
   await writeFile(deps.configPath, `${JSON.stringify(next, null, 2)}\n`);
+  try {
+    const loadedConfig = await loadPivotConfig({ path: deps.configPath, ...(deps.importPackage ? { importPackage: deps.importPackage } : {}) });
+    await writeConfigSchema(deps.configPath, loadedConfig.entries);
+  } catch (error) {
+    deps.log(`setup: the editor schema ${CONFIG_SCHEMA_FILE} was not refreshed (${error instanceof Error ? error.name : "error"})`);
+  }
   deps.log(`setup: wrote credential "${result.credential.name}" to ${deps.authPath} (mode 0600) and plugins.${entryId} to ${deps.configPath}`);
 }

@@ -1,0 +1,40 @@
+import { writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { CONFIG_VERSION, type LoadedEntry } from "./config.ts";
+
+export const CONFIG_SCHEMA_FILE = "config.schema.json";
+
+const entryShape = (packageSchema: object, settingsSchema: object): object => ({
+  type: "object",
+  properties: { package: packageSchema, settings: settingsSchema },
+  required: ["package", "settings"],
+  additionalProperties: false,
+});
+
+// The editor schema of the settings file: the root shape, plus each installed plugin's own settings schema under its entry.
+export function configJsonSchema(entries: readonly LoadedEntry[]): object {
+  return {
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    type: "object",
+    properties: {
+      $schema: { type: "string" },
+      version: { const: CONFIG_VERSION },
+      instance: { type: "string", minLength: 1 },
+      plugins: {
+        type: "object",
+        properties: Object.fromEntries(
+          entries.map((entry) => [entry.entryId, entryShape({ const: entry.packageName }, entry.definition.settingsSchema)]),
+        ),
+        additionalProperties: entryShape({ type: "string", minLength: 1 }, { type: "object" }),
+      },
+    },
+    required: ["version", "instance", "plugins"],
+    additionalProperties: false,
+  };
+}
+
+export async function writeConfigSchema(configPath: string, entries: readonly LoadedEntry[]): Promise<string> {
+  const path = join(dirname(configPath), CONFIG_SCHEMA_FILE);
+  await writeFile(path, `${JSON.stringify(configJsonSchema(entries), null, 2)}\n`);
+  return path;
+}

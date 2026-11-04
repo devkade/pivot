@@ -1,5 +1,6 @@
 export { startPivotHost, workDirEnv, type HostConfig, type PivotHost } from "./assemble.ts";
 export { AuthError, credentialReader, loadAuth, type AuthErrorCode } from "./auth.ts";
+export { CONFIG_SCHEMA_FILE, configJsonSchema, writeConfigSchema } from "./config-schema.ts";
 export { composeFromConfig, type Composed, type ComposeInput } from "./compose.ts";
 export {
   CONFIG_EXIT_CODE,

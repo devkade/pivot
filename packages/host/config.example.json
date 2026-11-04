@@ -1,0 +1,26 @@
+{
+  "$schema": "./config.schema.json",
+  "version": 1,
+  "instance": "<name of this deployment>",
+  "plugins": {
+    "discord": {
+      "package": "@pivot/plugin-messenger",
+      "settings": {
+        "botId": "<id of the bot user>",
+        "guildId": "<id of the server>",
+        "channelId": "<id of the watched channel>",
+        "credential": "<name of the bot token item in auth.json>"
+      }
+    },
+    "executor": {
+      "package": "@pivot/plugin-executor-durable",
+      "settings": {}
+    },
+    "watchdog": {
+      "package": "@pivot/plugin-watchdog",
+      "settings": {
+        "notify": "discord"
+      }
+    }
+  }
+}

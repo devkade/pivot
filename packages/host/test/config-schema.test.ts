@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { compile } from "@earendil-works/pi-schema";
+import { configJsonSchema } from "../src/config-schema.ts";
+import { loadPivotConfig } from "../src/config.ts";
+
+const samplePath = join(dirname(fileURLToPath(import.meta.url)), "..", "config.example.json");
+const sample = JSON.parse(await readFile(samplePath, "utf8")) as Record<string, any>;
+const loaded = await loadPivotConfig({ path: samplePath });
+const validate = compile(configJsonSchema(loaded.entries));
+
+describe("the sample settings file", () => {
+  it("passes the strict loader with the real plugin packages", () => {
+    assert.deepEqual(loaded.entries.map((e) => [e.entryId, e.packageName, e.definition.kind]), [
+      ["discord", "@pivot/plugin-messenger", "messenger"],
+      ["executor", "@pivot/plugin-executor-durable", "executor"],
+      ["watchdog", "@pivot/plugin-watchdog", "watchdog"],
+    ]);
+  });
+
+  it("holds placeholders only: no 15-digit-or-longer number, and no secret-shaped key", () => {
+    const text = JSON.stringify(sample);
+    assert.doesNotMatch(text, /\d{15,}/);
+    assert.doesNotMatch(text, /"(token|secret|password|apiKey)"/i);
+  });
+});
+
+describe("the generated editor schema", () => {
+  it("validates the sample settings file", () => {
+    assert.equal(validate.check(sample), true);
+  });
+
+  it("rejects an unknown key, a wrong package, an invalid settings value and a missing root key", () => {
+    const mutate = (change: (copy: Record<string, any>) => void): unknown => {
+      const copy = structuredClone(sample);
+      change(copy);
+      return copy;
+    };
+    assert.equal(validate.check(mutate((c) => (c.extra = 1))), false);
+    assert.equal(validate.check(mutate((c) => (c.plugins.discord.package = "@pivot/plugin-other"))), false);
+    assert.equal(validate.check(mutate((c) => (c.plugins.discord.settings.channelId = 5))), false);
+    assert.equal(validate.check(mutate((c) => (c.plugins.discord.settings.unknown = "x"))), false);
+    assert.equal(validate.check(mutate((c) => delete c.instance)), false);
+  });
+
+  it("accepts an entry for a plugin that is not installed yet, so setup can add one", () => {
+    const copy = structuredClone(sample);
+    copy.plugins.another = { package: "@pivot/plugin-new", settings: { anything: true } };
+    assert.equal(validate.check(copy), true);
+  });
+});

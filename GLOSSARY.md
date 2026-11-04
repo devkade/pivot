@@ -31,6 +31,14 @@ A sub-agent an Executor Session splits work off to. It reports only to its own E
 A replaceable unit that fills one of Pivot's slots: Source, Channel, Executor, Watchdog, or retention policy. Plugins are installed and selected by name, and swapping one never changes the core.
 _Avoid_: Pi plugin, extension, 확장 (when it would blur with Pi's Durable extensions or coding-agent extensions)
 
+**Entry**:
+One plugin's line in the settings file: an id, the package that provides the plugin, and its settings. Other entries refer to it by that id (a Watchdog's `notify`).
+_Avoid_: plugin id, instance (that word names a Source's instance)
+
+**Settings**:
+The deployment values in `~/.pivot/bot/config.json`, and within an Entry its `settings` slice, which the plugin's own schema validates. A setting never holds a secret; it only names a credential in `auth.json`.
+_Avoid_: config (when it would blur with Pi's config), environment variables
+
 **Watchdog**:
 The capability that watches whether Pivot is running properly and whether work has silently stalled.
 
