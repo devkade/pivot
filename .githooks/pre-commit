@@ -1,0 +1,3 @@
+#!/bin/sh
+# Fast checks only; the full suite (npm run check) runs in CI.
+npm run typecheck && npm run check:deps

@@ -1,6 +1,14 @@
 # Pivot
 
-Start with `GLOSSARY.md`, `docs/architecture/overview.md`, `docs/adr/`, and `docs/roadmap.md`. `.re0/` holds the decision log and research evidence, written in Korean.
+Reach for the doc that answers the question:
+
+- Term or concept (Ticket, Router, Executor): `GLOSSARY.md`.
+- Why a decision was made: `docs/adr/` (filenames state the decision).
+- Structure and which dependency does what (durable, chord, telemetry): `docs/architecture/overview.md`.
+- Scope and slices: `docs/roadmap.md`.
+- Earlier reasoning and research evidence: `.re0/` (Korean).
+
+Write all docs in English. Run `npm run check` before committing (the pre-commit hook runs the fast part, CI runs all; enable the hook with `git config core.hooksPath .githooks`).
 
 ## Agent skills
 
