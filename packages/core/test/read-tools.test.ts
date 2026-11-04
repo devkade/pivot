@@ -1,0 +1,225 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { HealthEntry } from "@pivot/plugin-sdk";
+import { LIVE_STATUSES } from "../src/search.ts";
+import { TOOL_OUTPUT_MAX } from "../src/view-text.ts";
+import { BLOCKING_QUESTION, QUESTION } from "./attention-kit.ts";
+import { parseCandidates } from "./follow-format.ts";
+import { postedTexts } from "./follow-kit.ts";
+import { withTimeout } from "./kit.ts";
+import { parseHealth, parseTicketDetail, parseTicketList } from "./read-format.ts";
+import { T0, ticketsOf, withReads, type Kind, type ReadWorld } from "./read-kit.ts";
+import { TEST_OPTIONS } from "./recovery-kit.ts";
+
+const LONG = { timeout: 180_000 };
+const sorted = (values: readonly string[]): string[] => [...values].sort();
+
+async function viewOf(world: ReadWorld, ticketId: string) {
+  const view = await world.pivot.core.read({ kind: "ticket", ticketId });
+  assert.ok(view, `Ticket ${ticketId} exists`);
+  return view;
+}
+
+test("TL1: STATUS? makes Main call list_tickets: the reply carries exactly the live ids; header, counts and the blocked question parse", TEST_OPTIONS, async () => {
+  await withReads({}, async (world) => {
+    const { pivot, main } = world;
+    const live = [
+      (await world.ticket("Collect Q3 invoices", "working")).ticketId,
+      (await world.ticket("Plan the migration", "blocked")).ticketId,
+      (await world.ticket("Summarise the backlog", "attention")).ticketId,
+    ];
+    const ended: Kind[] = [...Array<Kind>(8).fill("completed"), "dropped", "dropped", "stopped"];
+    for (const [index, kind] of ended.entries()) await world.ticket(`finished ${index}`, kind);
+
+    const before = main.readResults.length;
+    await pivot.messenger.emit({ text: "STATUS?", addressed: true });
+    await withTimeout(main.whenReadResults(before + 1), "the list_tickets result");
+    await withTimeout(pivot.probe.mainIdle(), "Main to reply");
+
+    const reply = postedTexts(pivot, pivot.messenger.channel).find((text) => text.startsWith("ids: "));
+    assert.ok(reply, "Main replied with the ids it parsed");
+    assert.deepEqual(sorted(reply.slice("ids: ".length).split(",")), sorted(live));
+
+    const listed = parseTicketList(main.readResults[before]!);
+    assert.equal(listed.shown, 3);
+    assert.equal(listed.matching, 3);
+    assert.deepEqual(listed.counts, (await ticketsOf(pivot)).counts);
+    assert.equal(listed.counts.completed, 8);
+    const blocked = listed.items.find((item) => item.ticketId === live[1])!;
+    const question = (await viewOf(world, live[1]!)).questions[0]!;
+    assert.deepEqual(blocked.questions, [{ id: question.id, blocking: true, text: BLOCKING_QUESTION }]);
+    assert.equal(blocked.status, "blocked");
+    world.release();
+  });
+});
+
+test("TL2: read_ticket for every status parses; an unknown id is unknown_ticket", TEST_OPTIONS, async () => {
+  await withReads({}, async (world) => {
+    const expected: Record<string, { kind: Kind; stage: string; report: boolean; outcome: boolean; question?: string }> = {
+      "tl2 working": { kind: "working", stage: "open", report: false, outcome: false },
+      "tl2 attention": { kind: "attention", stage: "open", report: true, outcome: false, question: QUESTION },
+      "tl2 blocked": { kind: "blocked", stage: "open", report: true, outcome: false, question: BLOCKING_QUESTION },
+      "tl2 idle": { kind: "idle", stage: "open", report: true, outcome: false },
+      "tl2 completed": { kind: "completed", stage: "completed", report: true, outcome: true },
+      "tl2 dropped": { kind: "dropped", stage: "dropped", report: true, outcome: true },
+      "tl2 stopped": { kind: "stopped", stage: "stopped", report: false, outcome: false },
+    };
+    for (const [brief, want] of Object.entries(expected)) {
+      const { ticketId, startThread } = await world.ticket(brief, want.kind);
+      const detail = parseTicketDetail(await world.call("read_ticket", { ticketId }));
+      const view = await viewOf(world, ticketId);
+      assert.equal(detail.ticketId, ticketId);
+      assert.equal(detail.status, view.status);
+      assert.equal(detail.stage, want.stage);
+      assert.equal(detail.title, brief);
+      assert.equal(detail.brief, brief);
+      assert.equal(detail.threads.start, startThread);
+      assert.equal(detail.assignments, view.assignments);
+      assert.equal(detail.latestReport !== undefined, want.report, `${brief}: latest report`);
+      assert.equal(detail.outcome !== undefined, want.outcome, `${brief}: outcome`);
+      assert.deepEqual(
+        detail.questions.map((question) => question.text),
+        want.question === undefined ? [] : [want.question],
+      );
+      if (want.outcome) assert.equal(detail.outcome?.state, want.kind === "dropped" ? "dropped" : "ready");
+    }
+    assert.equal(await world.call("read_ticket", { ticketId: "nope" }), "unknown_ticket: no Ticket nope");
+    world.release();
+  });
+});
+
+test("TL3: find_tickets by text, thread and status; a limit follows next: through the tool without repeating", TEST_OPTIONS, async () => {
+  await withReads({}, async (world) => {
+    const done: string[] = [];
+    for (let index = 0; index < 5; index++) {
+      world.clock.set(T0 + index * 1000);
+      done.push((await world.ticket(`find alpha ${index}`, "completed")).ticketId);
+    }
+    const open = await world.ticket("find beta", "working");
+
+    const found = async (args: Record<string, unknown>) => parseTicketList(await world.call("find_tickets", args));
+    assert.deepEqual(sorted((await found({ text: "alpha" })).items.map((item) => item.ticketId)), sorted(done));
+    assert.deepEqual((await found({ text: "beta" })).items.map((item) => item.ticketId), [open.ticketId]);
+    assert.deepEqual((await found({ threadKey: open.startThread })).items.map((item) => item.ticketId), [open.ticketId]);
+    assert.deepEqual((await found({ status: ["working"] })).items.map((item) => item.ticketId), [open.ticketId]);
+
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let pages = 0; pages < 5; pages++) {
+      const page = await found({ status: ["completed"], limit: 2, ...(cursor === undefined ? {} : { cursor }) });
+      assert.equal(page.matching, 5);
+      assert.ok(page.items.length <= 2);
+      seen.push(...page.items.map((item) => item.ticketId));
+      cursor = page.next;
+      if (cursor === undefined) break;
+    }
+    assert.equal(cursor, undefined, "the last page has no next");
+    assert.deepEqual(seen, [...done].reverse(), "newest first, nothing repeated");
+    world.release();
+  });
+});
+
+test("TL4: find_tickets without any filter is invalid_input and nothing else", TEST_OPTIONS, async () => {
+  await withReads({}, async (world) => {
+    await world.ticket("some work", "completed");
+    for (const args of [{}, { text: "   " }, { status: [] }]) {
+      const text = await world.call("find_tickets", args);
+      assert.ok(text.startsWith("invalid_input:"), text);
+      assert.equal(text.includes("tickets: showing"), false);
+    }
+  });
+});
+
+test("TL5: a list over the cap ends with truncated: and next:, the last block is whole and next continues exactly after it", LONG, async () => {
+  await withReads({}, async (world) => {
+    const { pivot, clock } = world;
+    const TICKETS = 10;
+    for (let index = 0; index < TICKETS; index++) {
+      clock.set(T0 + index * 1000);
+      await world.ticket(`Ticket ${index} ${"w".repeat(300)}`, "wide");
+    }
+    const all = (await ticketsOf(pivot, { where: { status: LIVE_STATUSES }, limit: 25 })).items;
+    assert.equal(all.length, TICKETS);
+
+    const text = await world.call("list_tickets", { limit: 25 });
+    assert.ok(text.length <= TOOL_OUTPUT_MAX, `${text.length} characters`);
+    const page = parseTicketList(text);
+    assert.ok(page.truncated, "truncated:");
+    assert.ok(page.items.length > 0 && page.items.length < TICKETS);
+    assert.deepEqual(page.truncated, { shown: page.items.length, of: TICKETS });
+    assert.equal(page.shown, page.items.length);
+    assert.deepEqual(
+      page.items.map((item) => item.ticketId),
+      all.slice(0, page.items.length).map((item) => item.ticketId),
+    );
+    const last = all[page.items.length - 1]!;
+    assert.equal(page.next, `${last.updatedAt}:${last.ticketId}`);
+    for (const item of page.items) {
+      assert.ok(item.questions.length === 3 && item.moreQuestions === 5, "three questions and the rest counted");
+      assert.ok(item.title.length <= 80);
+    }
+
+    const rest = parseTicketList(await world.call("list_tickets", { limit: 25, cursor: page.next }));
+    assert.equal(rest.items[0]?.ticketId, all[page.items.length]?.ticketId, "continues exactly after the last shown block");
+    world.release();
+  });
+});
+
+test("TL6: read_health mirrors the messenger entry (worst first), adds core/main-compaction, and caps the lines", TEST_OPTIONS, async () => {
+  await withReads({}, async (world) => {
+    const { pivot, clock } = world;
+    const name = pivot.messenger.name;
+    const reports = (status: HealthEntry["status"]): HealthEntry[] => [{ key: "connection", status, detail: `now ${status}`, updatedAt: T0 }];
+    clock.set(T0 + 1);
+
+    for (const status of ["degraded", "down"] as const) {
+      Object.assign(pivot.messenger, { health: () => reports(status) });
+      const board = parseHealth(await world.call("read_health"));
+      assert.equal(board.count, 2);
+      assert.deepEqual(
+        board.entries.map((entry) => [entry.key, entry.status]),
+        status === "down" ? [[`${name}/connection`, "down"], ["core/main-compaction", "ok"]] : [[`${name}/connection`, "degraded"], ["core/main-compaction", "ok"]],
+      );
+      assert.equal(board.entries[0]?.detail, `now ${status}`);
+    }
+
+    Object.assign(pivot.messenger, { health: () => Array.from({ length: 45 }, (_, index): HealthEntry => ({ key: `part-${String(index).padStart(2, "0")}`, status: "ok", updatedAt: T0 })) });
+    const text = await world.call("read_health");
+    const board = parseHealth(text);
+    assert.equal(board.count, 46);
+    assert.equal(board.entries.length, 40);
+    assert.equal(board.more, 6);
+    assert.ok(text.length <= TOOL_OUTPUT_MAX);
+  });
+});
+
+test("TL7: the same read call twice gives the same text and changes nothing (replay safe)", TEST_OPTIONS, async () => {
+  await withReads({}, async (world) => {
+    const { pivot } = world;
+    const { ticketId } = await world.ticket("replayed", "attention");
+    const state = await ticketsOf(pivot);
+    for (const [tool, args] of [["list_tickets", {}], ["read_ticket", { ticketId }], ["find_tickets", { text: "replayed" }], ["read_health", {}]] as const) {
+      const first = await world.call(tool, args);
+      const second = await world.call(tool, args);
+      assert.equal(second, first, tool);
+    }
+    assert.deepEqual(await ticketsOf(pivot), state);
+  });
+});
+
+test("TL8: a Main that never calls a read tool gets the same candidate cards as before", TEST_OPTIONS, async () => {
+  await withReads({}, async (world) => {
+    const { pivot, main } = world;
+    const { ticketId, startThread } = await world.ticket("Cards stay", "working");
+    const trigger = await world.deliver(ticketId, startThread, "QUICK: hello", false);
+    await withTimeout(pivot.probe.mainIdle(), "Main to see the message");
+    const relay = main.calls.map((call) => call.text).find((text) => text.includes(trigger.triggerId) && text.includes("QUICK: hello"));
+    assert.ok(relay, "Main saw the message");
+    const { cards } = parseCandidates(relay);
+    assert.deepEqual(
+      cards.map((card) => [card.ticketId, card.stage, card.title]),
+      [[ticketId, "open", "Cards stay"]],
+    );
+    world.release();
+  });
+});

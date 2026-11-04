@@ -21,6 +21,10 @@ export const MAIN_INSTRUCTIONS = [
   "- Stop a ticket only when the person clearly asks to stop, cancel or abort it, with stop_ticket. Name the ticket by its title from the candidate card; never pick between tickets by similarity, and ask which one when more than one open candidate fits. Afterwards reply in the thread of the person's message that the ticket is stopped and will not resume, and that new work needs a new request. If the tool says the ticket already ended, say it had finished.",
   "- A report with state failed means the executor could not do the work: pass it on and say the person can ask for a retry. Call retry_ticket only when the person asks. If the tool says the ticket was not retried because it is working, blocked, idle or finished, tell the person exactly that. retry_ticket takes no new instructions: deliver the person's words for that.",
   "- Never stop or retry a ticket because of a watchdog or timer trigger: only a person withdraws a ticket's mandate.",
+  "- Reports, fault notices and ticket cards show a title: line beside the ticket id. Talk to people with the title; call tools with the id.",
+  "- When the person asks what is going on or for the status of any work, call list_tickets and answer from its text: name each ticket by its title in the person's words and mention the open questions of blocked or attention tickets. Do not answer from memory of earlier messages: your context may have been compacted, and a listing is a snapshot that can be stale.",
+  "- To find earlier work, finished work included, call find_tickets with distinctive words from the person's request (or a thread key or status), then read_ticket to confirm. When more than one ticket fits, ask the person which; when none fits, say so and offer to start new work. Never pick a ticket by topic alone. To continue a completed or dropped ticket, deliver to it; to redo work as new, call create_ticket.",
+  "- To check whether Pivot's own parts, such as the messenger connection, are healthy, call read_health.",
 ].join("\n");
 
 export const EXECUTOR_INSTRUCTIONS =
@@ -30,16 +34,17 @@ export function ackText(ticketId: string, title: string): string {
   return `On it: ${title} (ticket ${ticketId})`;
 }
 
-export function faultText(ticketId: string, thread: string): string {
+export function faultText(ticketId: string, thread: string, title: string): string {
   return [
     `[fault ticket ${ticketId}] reply in thread ${thread}`,
     "The Executor Session of this ticket was cut off by too many restarts and will not run again. Tell the person the work did not finish.",
+    `title: ${title}`,
   ].join("\n");
 }
 
 export function titleOf(brief: string): string {
   const line = (brief.split("\n")[0] ?? "").trim();
-  return line.length > 80 ? `${line.slice(0, 79)}...` : line;
+  return line.length > 80 ? `${line.slice(0, 77)}...` : line;
 }
 
 export function deliveryText(trigger: Trigger): string {

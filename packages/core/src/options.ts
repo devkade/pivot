@@ -1,5 +1,5 @@
 import type { Models, ModelThinkingLevel } from "@earendil-works/pi-ai";
-import type { HarnessOptions, ModelRef, RegistryReader, Storage } from "@earendil-works/pi-durable";
+import type { CompactionSettings, HarnessOptions, ModelRef, RegistryReader, Storage } from "@earendil-works/pi-durable";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import type { Facet, Principal } from "@earendil-works/chord/next";
 import type { S6Core } from "./api.ts";
@@ -18,6 +18,8 @@ export interface PivotCoreOptions {
   mainInstructions?: string;
   testHooks?: PivotTestHooks;
   restartLimit?: number;
+  // Durable's compaction policy for the Main Session (`settings.compaction`). Absent: Durable's defaults. @slice S8
+  compaction?: CompactionSettings;
   outboxSweepMs?: number;
   // How long `deliver` waits for the previous period to settle before it rejects `unavailable` (default RESUME_WAIT_MS).
   resumeWaitMs?: number;

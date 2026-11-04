@@ -10,7 +10,7 @@ import {
   type FauxResponseFactory,
 } from "@earendil-works/pi-ai/providers/faux";
 import { registryReader } from "@earendil-works/pi-durable";
-import type { Storage } from "@earendil-works/pi-durable";
+import type { CompactionSettings, Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { InMemoryTelemetryContext } from "@earendil-works/pi-telemetry";
 import type { SpanOptions, TelemetryContext, TelemetrySpan } from "@earendil-works/pi-telemetry";
@@ -181,6 +181,9 @@ export interface StartConfig {
   readonly telemetry?: TelemetryContext;
   readonly testHooks?: Omit<PivotTestHooks, "onOpen">;
   readonly restartLimit?: number;
+  // The faux Main model's context window (default 128000) and Durable's compaction policy for the Main Session. @slice S8
+  readonly mainContextWindow?: number;
+  readonly compaction?: CompactionSettings;
   readonly outboxSweepMs?: number;
   readonly resumeWaitMs?: number;
   readonly onReport?: (report: { readonly kind: string; readonly error: unknown }) => void;
@@ -192,7 +195,7 @@ const repeat = <T>(item: T, count = 200): T[] => Array.from({ length: count }, (
 export async function startPivot(config: StartConfig) {
   const messenger = config.messenger ?? createFakeMessenger();
   const models = createModels();
-  const mainFaux = fauxProvider({ provider: "faux-main", api: "faux-main", models: [{ id: "main-1" }] });
+  const mainFaux = fauxProvider({ provider: "faux-main", api: "faux-main", models: [{ id: "main-1", ...(config.mainContextWindow === undefined ? {} : { contextWindow: config.mainContextWindow, maxTokens: 512 }) }] });
   const execFaux = fauxProvider({ provider: "faux-exec", api: "faux-exec", models: [{ id: "exec-1" }] });
   models.setProvider(mainFaux.provider);
   models.setProvider(execFaux.provider);
@@ -207,6 +210,7 @@ export async function startPivot(config: StartConfig) {
     messengers: [messenger.name],
     ...(config.telemetry ? { telemetry: config.telemetry } : {}),
     ...(config.restartLimit === undefined ? {} : { restartLimit: config.restartLimit }),
+    ...(config.compaction === undefined ? {} : { compaction: config.compaction }),
     ...(config.now ? { now: config.now } : {}),
     outboxSweepMs: config.outboxSweepMs ?? 0,
     ...(config.resumeWaitMs === undefined ? {} : { resumeWaitMs: config.resumeWaitMs }),

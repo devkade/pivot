@@ -5,7 +5,7 @@ import { driveDeliveries } from "./deliver.ts";
 import { OutboxDoc, ReceiptDoc, ThreadDoc, TicketStateDoc } from "./docs.ts";
 import { threadDocKeyOf } from "./ids.ts";
 import { CoreError } from "./errors.ts";
-import { faultText } from "./messages.ts";
+import { faultText, titleOf } from "./messages.ts";
 import { deliverReceipt } from "./outbox.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { carryOutStop } from "./stop.ts";
@@ -79,7 +79,7 @@ export async function noticeFaulted(rt: Runtime): Promise<void> {
       if (await tx.submissionByRequest(rt.root.id, requestId)) return;
       await rt.root.submit(tx, {
         type: "input",
-        content: faultText(input.ticketId, input.startThread),
+        content: faultText(input.ticketId, input.startThread, titleOf(input.brief)),
         requestId,
         whenBusy: "followUp",
         entry: { kind: "pivot.fault", data: { ticketId: input.ticketId, startThread: input.startThread } },

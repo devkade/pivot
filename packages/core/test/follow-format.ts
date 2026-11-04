@@ -32,12 +32,15 @@ export interface ParsedReportLines {
   readonly questions: readonly CardQuestion[];
   readonly withdrawn: readonly { readonly id: string; readonly text: string }[];
   readonly status: string | undefined;
+  // The `title:` line that follows `status:` (S8).
+  readonly title: string | undefined;
   readonly lastLine: string;
 }
 
 const REPORT_QUESTION = /^question (\S+) \((blocking|non-blocking)\): (.*)$/;
 const REPORT_WITHDRAWN = /^question (\S+) withdrawn: (.*)$/;
 const REPORT_STATUS = /^status: (\S+)$/;
+const REPORT_TITLE = /^title: (.*)$/;
 
 // Reads the machine-consumed lines a Report relay gained in S5 (the S5 contract, section 2.3).
 export function parseReportLines(relayText: string): ParsedReportLines {
@@ -45,7 +48,8 @@ export function parseReportLines(relayText: string): ParsedReportLines {
   const questions: CardQuestion[] = [];
   const withdrawn: { id: string; text: string }[] = [];
   let status: string | undefined;
-  for (const line of lines) {
+  let title: string | undefined;
+  for (const [index, line] of lines.entries()) {
     const question = REPORT_QUESTION.exec(line);
     if (question) {
       questions.push({ id: question[1]!, blocking: question[2] === "blocking", text: question[3]! });
@@ -57,9 +61,12 @@ export function parseReportLines(relayText: string): ParsedReportLines {
       continue;
     }
     const found = REPORT_STATUS.exec(line);
-    if (found) status = found[1];
+    if (found) {
+      status = found[1];
+      title = REPORT_TITLE.exec(lines[index + 1] ?? "")?.[1];
+    }
   }
-  return { questions, withdrawn, status, lastLine: lines.at(-1) ?? "" };
+  return { questions, withdrawn, status, title, lastLine: lines.at(-1) ?? "" };
 }
 
 const HEADER = "candidate tickets (";

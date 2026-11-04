@@ -3,8 +3,11 @@ import { arr, bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema"
 import { threadKey } from "@pivot/plugin-sdk";
 import { CoreError } from "./errors.ts";
 import { parseTriggerRef } from "./ids.ts";
+import { titleOf } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
+import { LIST_MAX_LIMIT, LIVE_STATUSES, TICKET_STATUSES } from "./search.ts";
 import type { createTicketTasks } from "./ticket-task.ts";
+import { formatHealth, formatPage, formatTicket } from "./view-text.ts";
 
 const REPORT_STATES = ["progress", "idle", "ready", "blocked", "failed", "dropped"] as const;
 
@@ -41,7 +44,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ...(args.title === undefined ? {} : { title: args.title }),
           ...(args.index === undefined ? {} : { index: args.index }),
         });
-        return text(`ticket ${result.ticketId} ${result.created ? "created" : "already existed"}; its thread is ${result.startThread}`);
+        return text(`ticket ${result.ticketId} ${result.created ? "created" : "already existed"}; its thread is ${result.startThread}; title ${JSON.stringify(args.title ?? titleOf(args.brief))}`);
       } catch (error) {
         return failure(error);
       }
@@ -147,6 +150,97 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     },
   });
 
+  const limitSchema = opt(int({ minimum: 1, maximum: LIST_MAX_LIMIT, description: `How many tickets to list, 1 to ${LIST_MAX_LIMIT}; default 10` }));
+  const cursorSchema = opt(str({ description: "The cursor after next: of the previous answer, to continue the list" }));
+
+  const listTicketsTool = defineTool({
+    name: "list_tickets",
+    description:
+      "List the tickets that are not finished, with their status and any open question, plus counts of every status including the finished ones. Use it to answer 'what is the status', before answering from memory: your earlier messages may have been compacted.",
+    parameters: obj({ limit: limitSchema, cursor: cursorSchema }),
+    replay: "safe",
+    async execute(args) {
+      try {
+        const page = await runtimeOf().api.read({
+          kind: "tickets",
+          where: { status: LIVE_STATUSES },
+          ...(args.limit === undefined ? {} : { limit: args.limit }),
+          ...(args.cursor === undefined ? {} : { cursor: args.cursor }),
+        });
+        return text(formatPage(page));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  });
+
+  const readTicketTool = defineTool({
+    name: "read_ticket",
+    description: "Read one ticket in detail by its id (from a message, a card or a list): status, threads, times, brief, latest report, outcome and open questions.",
+    parameters: obj({ ticketId: str({ description: "The ticket id" }) }),
+    replay: "safe",
+    async execute(args) {
+      try {
+        const view = await runtimeOf().api.read({ kind: "ticket", ticketId: args.ticketId });
+        if (view === undefined) return text(`unknown_ticket: no Ticket ${args.ticketId}`, true);
+        return text(formatTicket(view));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  });
+
+  const findTicketsTool = defineTool({
+    name: "find_tickets",
+    description:
+      "Find earlier tickets, finished ones included, by words from the person's request or by a thread. Try distinctive words; try again with other words if nothing matches. Never pick a ticket by topic alone: confirm with read_ticket, and ask the person when more than one fits.",
+    parameters: obj({
+      text: opt(str({ description: "Words to look for in the ticket's title, brief, latest report, outcome and questions" })),
+      threadKey: opt(str({ description: "A thread key the ticket is subscribed to" })),
+      status: opt(arr(oneOf(TICKET_STATUSES), { description: "Only tickets with one of these statuses" })),
+      limit: limitSchema,
+      cursor: cursorSchema,
+    }),
+    replay: "safe",
+    async execute(args) {
+      const words = args.text?.trim() ?? "";
+      const statuses = args.status ?? [];
+      if (words === "" && args.threadKey === undefined && statuses.length === 0) {
+        return text("invalid_input: give text, threadKey or status; list_tickets lists the unfinished tickets", true);
+      }
+      try {
+        const page = await runtimeOf().api.read({
+          kind: "tickets",
+          where: {
+            ...(words === "" ? {} : { text: words }),
+            ...(args.threadKey === undefined ? {} : { threadKey: threadKey(args.threadKey) }),
+            ...(statuses.length === 0 ? {} : { status: statuses }),
+          },
+          ...(args.limit === undefined ? {} : { limit: args.limit }),
+          ...(args.cursor === undefined ? {} : { cursor: args.cursor }),
+        });
+        return text(formatPage(page));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  });
+
+  const readHealthTool = defineTool({
+    name: "read_health",
+    description: "Read the health of Pivot's parts, such as the messenger connection, one line per part.",
+    parameters: obj({}),
+    replay: "safe",
+    async execute() {
+      try {
+        const runtime = runtimeOf();
+        return text(formatHealth(await runtime.api.read({ kind: "health" }), runtime.now()));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  });
+
   const reportTool = defineTool({
     name: "report",
     description:
@@ -191,7 +285,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
   });
 
   return {
-    main: defineExtension({ name: "pivot.core", tools: [createTicketTool, deliverTool, replyTool, stopTool, retryTool], tasks: [tasks.Ticket, tasks.Latch] }),
+    main: defineExtension({ name: "pivot.core", tools: [createTicketTool, deliverTool, replyTool, stopTool, retryTool, listTicketsTool, readTicketTool, findTicketsTool, readHealthTool], tasks: [tasks.Ticket, tasks.Latch] }),
     executor: defineExtension({ name: "pivot.core.executor", tools: [reportTool] }),
   };
 }

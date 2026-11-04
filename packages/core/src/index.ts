@@ -26,8 +26,11 @@ export type {
   StopInput,
   StopResult,
   TicketId,
+  TicketPage,
   TicketStage,
   TicketStatus,
+  TicketSummary,
+  TicketsWhere,
   TicketView,
   ThreadView,
 } from "./api.ts";

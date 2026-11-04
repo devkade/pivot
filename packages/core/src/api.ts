@@ -224,6 +224,12 @@ export interface TicketView {
   /** Subscriptions: the Start Thread first, then Attached Threads in the order they were attached. */
   readonly threads: readonly ThreadKey[];
   readonly brief: string;
+  /** `titleOf(brief)`: the first line of the brief, at most 80 characters. @slice S8 */
+  readonly title: string;
+  /** The start Trigger's `receivedAt` (milliseconds since the Unix epoch); 0 when the Trigger's record is absent. @slice S8 */
+  readonly startedAt: number;
+  /** The newest known activity of the Ticket (milliseconds since the Unix epoch). A Stopped or faulted Ticket has no stored end time. @slice S8 */
+  readonly updatedAt: number;
   /** How many Assignments have started on this Ticket. */
   readonly assignments: number;
   /** The newest Report the Ticket took. */
@@ -235,6 +241,48 @@ export interface TicketView {
     readonly evidence?: string;
     readonly endedAt: number;
   };
+}
+
+/** One Ticket in a `tickets` page: bounded text only (free text is clipped to 160 characters). @slice S8 */
+export interface TicketSummary {
+  readonly ticketId: TicketId;
+  /** `titleOf(brief)`, at most 80 characters. */
+  readonly title: string;
+  readonly status: TicketStatus;
+  readonly stage: TicketStage;
+  readonly startThread: ThreadKey;
+  /** The Start Thread first, then Attached Threads. */
+  readonly threads: readonly ThreadKey[];
+  readonly startedAt: number;
+  readonly updatedAt: number;
+  readonly assignments: number;
+  /** `<state>: <text>` of the newest Report (the outcome for an ended Ticket), clipped. */
+  readonly latest?: string;
+  /** The open questions, text clipped. */
+  readonly questions: readonly QuestionView[];
+}
+
+/** The filters of a `tickets` query; every given filter must hold. @slice S8 */
+export interface TicketsWhere {
+  readonly status?: readonly TicketStatus[];
+  /** The Ticket is subscribed to this Thread (Start or Attached). */
+  readonly threadKey?: ThreadKey;
+  /** Every term (whitespace separated, at most 8) is a case-insensitive substring of the Ticket's text. */
+  readonly text?: string;
+}
+
+/** One bounded page of Tickets, newest activity first. @slice S8 */
+export interface TicketPage {
+  /** At most `limit`. */
+  readonly items: readonly TicketSummary[];
+  /** Tickets matching every filter of `where`. */
+  readonly total: number;
+  /** Tickets per status among those matching `where.threadKey` and `where.text` (the `status` filter is not applied to the counts). */
+  readonly counts: Readonly<Record<TicketStatus, number>>;
+  /** The core's clock when the page was read. */
+  readonly asOf: number;
+  /** Cursor `<updatedAt>:<ticketId>` of the last item, present when more Tickets match. */
+  readonly next?: string;
 }
 
 /** @slice S1a */
@@ -259,7 +307,9 @@ export type ReadQuery =
   /** One outgoing message's Receipt. @slice S1a */
   | { readonly kind: "receipt"; readonly messageId: string }
   /** The Health board: every plugin's current entries. @slice S1a */
-  | { readonly kind: "health" };
+  | { readonly kind: "health" }
+  /** A bounded page of Tickets of any stage, filtered and ordered by newest activity. @slice S8 */
+  | { readonly kind: "tickets"; readonly where?: TicketsWhere; readonly limit?: number; readonly cursor?: string };
 
 /** The answer type of each query. A missing record is `undefined`; `read` never creates anything and never throws for absence. */
 export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket" }
@@ -274,7 +324,9 @@ export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket
           ? Receipt | undefined
           : Q extends { readonly kind: "health" }
             ? readonly HealthBoardEntry[]
-            : never;
+            : Q extends { readonly kind: "tickets" }
+              ? TicketPage
+              : never;
 
 export interface Core {
   /**
@@ -372,7 +424,7 @@ export interface Core {
 
   /**
    * Reads recorded state. No side effects, never creates records, safe to repeat. Absence is `undefined` (or an empty
-   * list), not an error. Rejects only `unavailable`.
+   * list), not an error. Rejects `unavailable`, and `invalid_input` for a malformed `tickets` query.
    *
    * @slice S1a for every query listed above
    */

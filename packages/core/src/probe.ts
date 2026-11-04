@@ -1,4 +1,6 @@
-import { AgentDoc } from "@earendil-works/pi-durable";
+import type { Message } from "@earendil-works/pi-ai";
+import { AgentDoc, CompactionEntry } from "@earendil-works/pi-durable";
+import type { EntryRecord } from "@earendil-works/pi-durable";
 import type { PivotProbe } from "./failpoints.ts";
 import { CTX } from "./ctx.ts";
 import { OutboxDoc } from "./docs.ts";
@@ -6,6 +8,11 @@ import { submitToExecutor } from "./executor-context.ts";
 import { sweepOutbox } from "./recovery.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { endedOf, findTicketIn, inputOf, periodsIn } from "./ticket-lookup.ts";
+
+const textOf = (message: Message): string => {
+  const content = message.content as string | { type: string; text?: string }[];
+  return typeof content === "string" ? content : content.flatMap((part) => (part.type === "text" ? [part.text ?? ""] : [])).join("");
+};
 
 export function createProbe(rt: Runtime): PivotProbe {
   let late = 0;
@@ -54,6 +61,31 @@ export function createProbe(rt: Runtime): PivotProbe {
     },
     async mainIdle() {
       await rt.root.waitForIdle(CTX);
+    },
+    async compactMain() {
+      await rt.harness.waitForTask(await rt.root.compact(undefined, CTX), CTX);
+    },
+    async mainContext() {
+      const view = await rt.root.context(CTX);
+      const marker = CompactionEntry.is(view.head) ? view.head.model?.[0] : undefined;
+      // The head marker wraps the summary: `...compacted into the following summary:\n\n<summary>\n...\n</summary>`.
+      const wrapped = marker === undefined ? undefined : textOf(marker);
+      const summary = wrapped === undefined ? undefined : (/<summary>\n([\s\S]*)\n<\/summary>/.exec(wrapped)?.[1] ?? wrapped);
+      return {
+        ...(summary === undefined ? {} : { summary }),
+        messages: view.messages.length,
+        chars: view.messages.reduce((sum, message) => sum + textOf(message).length, 0),
+      };
+    },
+    async mainCompactions() {
+      let count = 0;
+      let cursor: Awaited<ReturnType<typeof rt.root.entries>>["next"];
+      do {
+        const page = await rt.root.entries({ order: "ascending" }, 200, cursor, CTX);
+        count += page.items.filter((entry: EntryRecord) => CompactionEntry.is(entry)).length;
+        cursor = page.next;
+      } while (cursor !== undefined);
+      return count;
     },
   };
 }

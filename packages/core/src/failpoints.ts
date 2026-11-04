@@ -31,6 +31,8 @@ export const FAILPOINTS = [
   "outbox.after-send",
   "outbox.after-status-commit",
   "recovery.after-assignments",
+  "compaction.before-summary",
+  "compaction.after-summary",
 ] as const;
 
 export type FailpointName = (typeof FAILPOINTS)[number];
@@ -60,6 +62,12 @@ export interface PivotProbe {
   periods(ticketId: string): Promise<readonly PeriodView[]>;
   // The Main Session has no queued or running turn.
   mainIdle(): Promise<void>;
+  // Compacts the Main Session now (reason "manual") and waits for the compaction task to settle. @slice S8
+  compactMain(): Promise<void>;
+  // The Main Session's model context: the summary text when its head is a compaction entry, the message count and the characters.
+  mainContext(): Promise<{ summary?: string; messages: number; chars: number }>;
+  // How many compaction entries the Main Session's raw history holds.
+  mainCompactions(): Promise<number>;
 }
 
 export interface PeriodView {

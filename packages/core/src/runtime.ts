@@ -3,6 +3,7 @@ import type { Facet, Principal } from "@earendil-works/chord/next";
 import type { ConversationId, RegistryReader, Storage } from "@earendil-works/pi-durable";
 import {
   createRegistry,
+  defineExtension,
   Harness,
   ReadOnlySession,
   SessionFailed,
@@ -15,6 +16,7 @@ import { DurableExtensions, PivotPlugins } from "@pivot/plugin-sdk/chord";
 import type { PivotPluginTable } from "@pivot/plugin-sdk/chord";
 import type { ReadQuery, S4Core, S6Core } from "./api.ts";
 import { createTicket } from "./create-ticket.ts";
+import { createCompactionHook } from "./compaction.ts";
 import { CTX } from "./ctx.ts";
 import { deliver } from "./deliver.ts";
 import { CoreError } from "./errors.ts";
@@ -58,6 +60,8 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
 
   const tasks = createTicketTasks(currentRuntime);
   const extensions = createCoreExtensions(currentRuntime, tasks);
+  // Same extension name as before, so a root created by an earlier build already selects it (S8 contract, 3.6).
+  const mainExtension = defineExtension({ ...extensions.main, hooks: [...(extensions.main.hooks ?? []), createCompactionHook(currentRuntime)] });
 
   const facet: Facet<Principal> = defineFacet((host) => {
     host.serve(PivotPlugins, {
@@ -74,7 +78,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     host.serve(DurableExtensions, {
       compose: (table) => {
         const registry = createRegistry();
-        registry.install(extensions.main);
+        registry.install(mainExtension);
         registry.install(extensions.executor);
         for (const entry of table) registry.install(entry.value);
         return registry.snapshot();
@@ -94,12 +98,19 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     for (const name of options.messengers) {
       if (table.get(name)?.value.kind !== "messenger") throw new Error(`The messenger plugin "${name}" is not loaded`);
     }
-    if (!input.registry.snapshot().extension(extensions.main.name)) {
+    if (!input.registry.snapshot().extension(mainExtension.name)) {
       throw new Error("The registry lacks the pivot.core extension: load the core facet into the Chord host");
     }
 
     const now = options.now ?? Date.now;
     const telemetry = options.telemetry ?? NOOP_TELEMETRY_CONTEXT;
+    const settings =
+      options.restartLimit === undefined && options.compaction === undefined
+        ? undefined
+        : {
+            ...(options.restartLimit === undefined ? {} : { restartLimit: options.restartLimit }),
+            ...(options.compaction === undefined ? {} : { compaction: options.compaction }),
+          };
     const harness = await Harness.open(
       input.storage,
       {
@@ -109,7 +120,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         now,
         ...(options.env ? { env: options.env } : {}),
         ...(options.onReport ? { onReport: options.onReport } : {}),
-        ...(options.restartLimit === undefined ? {} : { settings: { restartLimit: options.restartLimit } }),
+        ...(settings === undefined ? {} : { settings }),
       },
       CTX,
     );
@@ -117,7 +128,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       agent: {
         model: options.mainModel,
         thinkingLevel: options.thinkingLevel ?? "medium",
-        extensions: [extensions.main],
+        extensions: [mainExtension],
         instructions: options.mainInstructions ?? MAIN_INSTRUCTIONS,
       },
     });

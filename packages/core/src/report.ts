@@ -5,6 +5,7 @@ import { applyReport, checkReportFields, sameReport, statusOf } from "./attentio
 import { CTX } from "./ctx.ts";
 import { TicketStateDoc, TicketThreadsDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
+import { titleOf } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { checkpointOf, findTicketIn, inputOf, isEnded, stageOf } from "./ticket-lookup.ts";
 
@@ -97,6 +98,7 @@ export async function report(rt: Runtime, input: Report): Promise<ReportResult> 
         ...(evidence === null ? [] : [`evidence: ${evidence}`]),
         ...questionLines,
         `status: ${statusOf(undefined, state)}`,
+        `title: ${titleOf(inputOf(record).brief)}`,
         threadsLine,
       ].join("\n"),
       requestId: `report:${input.ticketId}:${seq}`,

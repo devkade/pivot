@@ -210,10 +210,16 @@ export async function crashAndReopen(point: FailpointName, hit = 1): Promise<Rec
   const { plugin, conversations } = profileExecutor({ submit: true });
   const messenger = createFakeMessenger();
   const base = new MemoryStorage();
-  if (point.startsWith("deliver.") || point.startsWith("stop.") || point.startsWith("retry.") || point === "report.after-attention-commit") {
+  if (
+    point.startsWith("deliver.") ||
+    point.startsWith("stop.") ||
+    point.startsWith("retry.") ||
+    point.startsWith("compaction.") ||
+    point === "report.after-attention-commit"
+  ) {
     // The S1a story never delivers, asks, stops or retries, so no crash can happen there: it runs to its end and is closed cleanly.
     // The deliver points are crashed in follow-recovery.test.ts, the attention point in attention-recovery.test.ts, the stop
-    // and retry points in stop-recovery.test.ts.
+    // and retry points in stop-recovery.test.ts, the compaction points in compaction-recovery.test.ts.
     const telemetry = observedTelemetry();
     const first = await startPivot({ main, exec, executor: plugin, messenger, storage: shield(base), telemetry });
     void messenger.emit({ text: "please write hello.txt" }).catch(() => undefined);

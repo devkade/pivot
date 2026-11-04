@@ -1,0 +1,421 @@
+import assert from "node:assert/strict";
+import type { FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
+import { CompactionEntry } from "@earendil-works/pi-durable";
+import type { Storage } from "@earendil-works/pi-durable";
+import type { Trigger } from "@pivot/plugin-sdk";
+import { ACK } from "./follow-kit.ts";
+import { waitStatus } from "./attention-kit.ts";
+import { deliverInput, periodsSettled, post, userTexts } from "./follow-kit.ts";
+import { call, ctx, lastOf, observedTelemetry, parseTrigger, say, SOURCE, startPivot, withTimeout, type Last, type ObservedTelemetry, type StartConfig, type Started } from "./kit.ts";
+import { parseTicketList } from "./read-format.ts";
+import { mainForReads, sharedParts, type Clock, type Kind, type MainReads, type SharedParts } from "./read-kit.ts";
+import { crashAt, fell, shield } from "./recovery-kit.ts";
+import type { ExecQ } from "./attention-kit.ts";
+
+export const COMPACTING = {
+  mainContextWindow: 8000,
+  compaction: { enabled: true, reserveTokens: 1000, keepRecentTokens: 400, backgroundTokens: 0 },
+} as const satisfies Pick<StartConfig, "mainContextWindow" | "compaction">;
+
+export const NOT_COMPACTING = { ...COMPACTING, compaction: { enabled: false } } as const satisfies Pick<StartConfig, "mainContextWindow" | "compaction">;
+
+const FILLER_BODY = "lorem ipsum dolor sit amet consectetur ".repeat(21);
+
+export const fillerText = (n: number): string => `filler ${n}: ${FILLER_BODY}`;
+
+export interface SummaryTicket {
+  readonly ticketId: string;
+  readonly status: string;
+  readonly title: string;
+  readonly start?: string;
+  readonly attached: readonly string[];
+  readonly updated: string;
+  readonly latest?: string;
+  readonly outcome?: string;
+  readonly questions: readonly { readonly id: string; readonly blocking: boolean; readonly text: string }[];
+}
+
+export interface ParsedSummary {
+  readonly asOf: string;
+  readonly openTotal: number;
+  readonly open: readonly SummaryTicket[];
+  readonly overflow?: number;
+  readonly endedTotal: number;
+  readonly endedShown: number;
+  readonly ended: readonly SummaryTicket[];
+  readonly older?: number;
+  readonly digest: readonly string[];
+}
+
+const TICKET = /^ticket (\S+) \((\w+)\) "(.*)"(?: start=(\S+))?(?: attached=(\S+))? updated=(\S+)$/;
+const SUMMARY_QUESTION = /^ {2}question: (\S+) \((blocking|non-blocking)\): (.*)$/;
+
+// Unknown lines throw, so a change of the summary format fails loudly.
+export function parseSummary(text: string): ParsedSummary {
+  const open: SummaryTicket[] = [];
+  const ended: SummaryTicket[] = [];
+  const digest: string[] = [];
+  let asOf = "";
+  let openTotal = -1;
+  let endedTotal = -1;
+  let endedShown = -1;
+  let overflow: number | undefined;
+  let older: number | undefined;
+  let section: "open" | "ended" | "digest" = "open";
+  let current: { -readonly [K in keyof SummaryTicket]: SummaryTicket[K] } | undefined;
+  const questions: { id: string; blocking: boolean; text: string }[] = [];
+  const flush = (): void => {
+    if (current === undefined) return;
+    const done = { ...current, questions: [...questions] };
+    questions.length = 0;
+    (section === "ended" ? ended : open).push(done);
+    current = undefined;
+  };
+  for (const line of text.split("\n")) {
+    let match: RegExpExecArray | null;
+    if ((match = /^pivot-state asof=(\S+)$/.exec(line))) asOf = match[1]!;
+    else if ((match = /^open-tickets: (\d+)$/.exec(line))) openTotal = Number(match[1]);
+    else if ((match = TICKET.exec(line))) {
+      flush();
+      current = {
+        ticketId: match[1]!,
+        status: match[2]!,
+        title: match[3]!,
+        ...(match[4] === undefined ? {} : { start: match[4] }),
+        attached: match[5] === undefined ? [] : match[5].split(","),
+        updated: match[6]!,
+        questions: [],
+      };
+    } else if ((match = /^ {2}latest: (.*)$/.exec(line))) current = { ...current!, latest: match[1]! };
+    else if ((match = /^ {2}outcome: (.*)$/.exec(line))) current = { ...current!, outcome: match[1]! };
+    else if ((match = SUMMARY_QUESTION.exec(line))) questions.push({ id: match[1]!, blocking: match[2] === "blocking", text: match[3]! });
+    else if ((match = /^open-overflow: (\d+) more open tickets; call list_tickets$/.exec(line))) {
+      flush();
+      overflow = Number(match[1]);
+    } else if ((match = /^ended-tickets: (\d+) \(newest (\d+) shown\)$/.exec(line))) {
+      flush();
+      section = "ended";
+      endedTotal = Number(match[1]);
+      endedShown = Number(match[2]);
+    } else if ((match = /^older-ended: (\d+); call find_tickets$/.exec(line))) {
+      flush();
+      older = Number(match[1]);
+    } else if (line === "digest:") {
+      flush();
+      section = "digest";
+    } else if (line.startsWith("· ")) digest.push(line);
+    else if (line.startsWith("note: ")) continue;
+    else throw new Error(`parseSummary: unknown line ${JSON.stringify(line)}`);
+  }
+  flush();
+  return {
+    asOf,
+    openTotal,
+    open,
+    ...(overflow === undefined ? {} : { overflow }),
+    endedTotal,
+    endedShown,
+    ended,
+    ...(older === undefined ? {} : { older }),
+    digest,
+  };
+}
+
+const messageOf = (relay: string): string => relay.slice(relay.indexOf("\n\n") + 2);
+
+export const SUMMARY_TEXT = "fixed model summary";
+
+export interface MainStatus extends MainReads {
+  // Requests that carried no tool definitions (Durable's own summary request); each is answered with SUMMARY_TEXT.
+  readonly summaryRequests: Last[];
+  // The text of every find_tickets result an `OLD:` message made, and of the deliver result that followed.
+  readonly oldFinds: string[];
+  readonly oldDelivers: string[];
+}
+
+// Besides everything mainForReads does:
+//   OLD:<words>   call find_tickets with the words, then deliver to the single match, then reply in the message's thread
+export function mainForStatus(): MainStatus {
+  const inner = mainForReads();
+  const calls: Last[] = [];
+  const waiters: { count: number; resolve: () => void }[] = [];
+  const oldFinds: string[] = [];
+  const oldDelivers: string[] = [];
+  const summaryRequests: Last[] = [];
+  let old: { readonly ref: string; readonly thread: string; stage: "find" | "deliver" } | undefined;
+
+  const factory: FauxResponseFactory = async (...args) => {
+    const [context] = args;
+    const last = lastOf(context.messages);
+    calls.push(last);
+    for (const waiter of waiters) if (calls.length >= waiter.count) waiter.resolve();
+    if (!context.messages.some((message) => message.role === "system" && (message.toolsAdded?.length ?? 0) > 0)) {
+      summaryRequests.push(last);
+      return say(SUMMARY_TEXT);
+    }
+    if (old !== undefined && last.role === "toolResult") {
+      if (old.stage === "find") {
+        oldFinds.push(last.text);
+        const items = parseTicketList(last.text).items;
+        old.stage = "deliver";
+        const first = items[0];
+        if (items.length !== 1 || first === undefined) {
+          const thread = old.thread;
+          old = undefined;
+          return call("reply", { threadKey: thread, text: `matches: ${items.length}` });
+        }
+        return call("deliver", { triggerRef: old.ref, ticketId: first.ticketId });
+      }
+      oldDelivers.push(last.text);
+      const thread = old.thread;
+      old = undefined;
+      return call("reply", { threadKey: thread, text: ACK });
+    }
+    const trigger = last.role === "user" ? parseTrigger(last.text) : undefined;
+    if (trigger) {
+      const command = /^OLD:(.*)$/s.exec(messageOf(last.text));
+      if (command) {
+        old = { ref: trigger.ref, thread: trigger.thread, stage: "find" };
+        return call("find_tickets", { text: command[1]!.trim() });
+      }
+    }
+    return inner.factory(...args);
+  };
+
+  return {
+    ...inner,
+    calls,
+    factory,
+    oldFinds,
+    oldDelivers,
+    summaryRequests,
+    whenCalls(count) {
+      if (calls.length >= count) return Promise.resolve();
+      return new Promise((resolve) => waiters.push({ count, resolve }));
+    },
+  };
+}
+
+// Trigger relays in the raw history of every conversation: a compaction never deletes any.
+export async function rawRelayCount(storage: Storage): Promise<number> {
+  let count = 0;
+  const conversations = await storage.scanConversations({}, 200, undefined, ctx);
+  for (const conversation of conversations.items) {
+    let cursor: Awaited<ReturnType<Storage["scanEntries"]>>["next"];
+    do {
+      const page = await storage.scanEntries({ conversationId: conversation.id, order: "ascending" }, 200, cursor, ctx);
+      for (const entry of page.items) {
+        const message = entry.model?.[0];
+        const content = message?.content as string | { type: string; text?: string }[] | undefined;
+        const text = typeof content === "string" ? content : (content ?? []).map((part) => (part.type === "text" ? (part.text ?? "") : "")).join("");
+        if (message?.role === "user" && text.startsWith("[trigger ")) count += 1;
+      }
+      cursor = page.next;
+    } while (cursor !== undefined);
+  }
+  return count;
+}
+
+export async function rawCompactionCount(storage: Storage): Promise<number> {
+  let count = 0;
+  const conversations = await storage.scanConversations({}, 200, undefined, ctx);
+  for (const conversation of conversations.items) {
+    let cursor: Awaited<ReturnType<Storage["scanEntries"]>>["next"];
+    do {
+      const page = await storage.scanEntries({ conversationId: conversation.id, order: "ascending" }, 200, cursor, ctx);
+      count += page.items.filter((entry) => CompactionEntry.is(entry)).length;
+      cursor = page.next;
+    } while (cursor !== undefined);
+  }
+  return count;
+}
+
+export function holdingExec(inner: ExecQ, shouldHold: (users: readonly string[]) => boolean, release: Promise<void>): ExecQ {
+  const factory: FauxResponseFactory = async (...args) => {
+    const [context, options] = args;
+    if (shouldHold(userTexts(context.messages))) {
+      const signal = options?.signal;
+      const aborted = new Promise<void>((resolve) => {
+        if (signal === undefined || signal.aborted) resolve();
+        else signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+      await Promise.race([aborted, release]);
+      return say("held");
+    }
+    return inner.factory(...args);
+  };
+  return { ...inner, factory };
+}
+
+export interface CompactionParts extends SharedParts {
+  readonly main: MainStatus;
+}
+
+// Everything that survives a reopen: the fakes, the storage and the clock. `hold` makes the matching Executor requests
+// (given the user messages of the request) wait until the conversation is aborted.
+export function compactionParts(hold?: (users: readonly string[]) => boolean): CompactionParts {
+  const base = sharedParts();
+  const exec = hold === undefined ? base.exec : holdingExec(base.exec, hold, base.released.promise);
+  return { ...base, exec, main: mainForStatus() } as CompactionParts;
+}
+
+export interface CompactionOptions extends Pick<StartConfig, "testHooks" | "restartLimit" | "onReport" | "mainContextWindow" | "compaction"> {
+  readonly parts?: CompactionParts;
+  // Wraps the shared storage (a crash point arms it); the default only ignores close.
+  readonly wrap?: (base: Storage) => Storage;
+}
+
+export interface CompactionWorld {
+  readonly pivot: Started;
+  readonly main: MainStatus;
+  readonly exec: ExecQ;
+  readonly executor: SharedParts["executor"];
+  readonly telemetry: ObservedTelemetry;
+  readonly clock: Clock;
+  readonly parts: CompactionParts;
+  release(): void;
+  // A new Ticket whose Executor plays `kind`; resolves once the Ticket reads as that kind.
+  ticket(brief: string, kind?: Kind): Promise<{ readonly ticketId: string; readonly startThread: string; readonly trigger: Trigger }>;
+  say(thread: string, text: string): ReturnType<typeof post>;
+  // Posts an addressed message in the channel and waits for Main to finish its turn.
+  post(text: string): Promise<Trigger>;
+  // Posts `count` filler messages in the channel, awaiting Main after each.
+  fill(count: number): Promise<void>;
+  // Posts fillers until the Main Session holds `count` compaction entries (at most `max` posts); resolves with the posts made.
+  driveUntilCompactions(count: number, max?: number): Promise<number>;
+  deliver(ticketId: string, thread: string, text: string): Promise<Trigger>;
+  // Closes this open (Pivot and host).
+  stop(): Promise<void>;
+}
+
+export async function startCompaction(options: CompactionOptions): Promise<CompactionWorld> {
+  const parts = options.parts ?? compactionParts();
+  const { clock, kinds, main, exec, executor } = parts;
+  const telemetry = observedTelemetry();
+  const pivot = await startPivot({
+    main,
+    exec,
+    executor: executor.plugin,
+    messenger: parts.messenger,
+    storage: (options.wrap ?? shield)(parts.storage),
+    telemetry,
+    now: clock.now,
+    ...(options.testHooks ? { testHooks: options.testHooks } : {}),
+    ...(options.restartLimit === undefined ? {} : { restartLimit: options.restartLimit }),
+    ...(options.onReport ? { onReport: options.onReport } : {}),
+    ...(options.mainContextWindow === undefined ? {} : { mainContextWindow: options.mainContextWindow }),
+    ...(options.compaction === undefined ? {} : { compaction: options.compaction }),
+  });
+  let posted = 0;
+  const world: CompactionWorld = {
+    pivot,
+    main,
+    exec,
+    executor,
+    telemetry,
+    clock,
+    parts,
+    release: () => parts.released.resolve(),
+    async ticket(brief, kind = "completed") {
+      kinds.set(brief, kind);
+      clock.advance(1000);
+      const trigger = await pivot.messenger.emit({ text: `start ${brief}`, addressed: false });
+      const target = executor.conversations.length + 1;
+      const { ticketId, startThread } = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief });
+      await executor.whenStarted(target);
+      if (kind === "attention" || kind === "blocked" || kind === "idle" || kind === "working") {
+        await waitStatus(pivot, telemetry, ticketId, kind);
+      } else if (kind === "stopped") {
+        await pivot.core.stop({ ticketId });
+        await waitStatus(pivot, telemetry, ticketId, "stopped");
+      } else {
+        await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), `Ticket ${ticketId} to end and seal`);
+      }
+      await withTimeout(pivot.probe.mainIdle(), "Main to finish the Report relays");
+      return { ticketId, startThread, trigger };
+    },
+    say: (thread, text) => post(pivot, thread, text),
+    async post(text) {
+      clock.advance(10);
+      const trigger = await pivot.messenger.emit({ text, addressed: true });
+      await withTimeout(pivot.probe.mainIdle(), "Main to answer a message");
+      return trigger;
+    },
+    async fill(count) {
+      for (let index = 0; index < count; index += 1) {
+        posted += 1;
+        await world.post(fillerText(posted));
+      }
+    },
+    async driveUntilCompactions(count, max = 200) {
+      let made = 0;
+      while ((await pivot.probe.mainCompactions()) < count) {
+        assert.ok(made < max, `${count} compactions within ${max} posts (reached ${await pivot.probe.mainCompactions()})`);
+        await world.fill(1);
+        made += 1;
+      }
+      return made;
+    },
+    async deliver(ticketId, thread, text) {
+      const trigger = await post(pivot, thread, text);
+      await pivot.core.deliver(deliverInput(ticketId, trigger));
+      return trigger;
+    },
+    stop: () => pivot.stop(),
+  };
+  return world;
+}
+
+export async function withCompaction(options: CompactionOptions, body: (world: CompactionWorld) => Promise<void>): Promise<void> {
+  const world = await startCompaction(options);
+  try {
+    await body(world);
+  } finally {
+    await world.stop();
+  }
+}
+
+// The same shared parts over a restarted messenger, as every reopen of the recovery kits does.
+export const reopened = (parts: CompactionParts): CompactionParts => ({ ...parts, messenger: parts.messenger.restart() });
+
+// A Ticket whose only period faulted: the process was killed at settle.before-seal until the restart limit. Returns the
+// parts of the last open (stopped) to carry on with.
+export async function faultTicket(
+  parts: CompactionParts,
+  brief: string,
+  restartLimit: number,
+): Promise<{ readonly ticketId: string; readonly startThread: string; readonly parts: CompactionParts }> {
+  parts.kinds.set(brief, "completed");
+  const firstCrash = crashAt("settle.before-seal");
+  const first = await startCompaction({ parts, restartLimit, testHooks: firstCrash.hooks, wrap: firstCrash.wrap });
+  const trigger = await first.pivot.messenger.emit({ text: `start ${brief}`, addressed: false });
+  const { ticketId, startThread } = await first.pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief });
+  await fell(first.pivot, firstCrash);
+  let current = parts;
+  for (let kills = 1; ; kills += 1) {
+    assert.ok(kills <= restartLimit + 3, "the Ticket faulted within the bound");
+    current = reopened(current);
+    const crash = crashAt("settle.before-seal");
+    const opened = await startCompaction({ parts: current, restartLimit, testHooks: crash.hooks, wrap: crash.wrap }).then(
+      (world) => ({ world }),
+      (error: unknown) => ({ error }),
+    );
+    if ("error" in opened) {
+      await crash.hit;
+      continue;
+    }
+    const { world } = opened;
+    const faulted = async (): Promise<boolean> => (await world.pivot.core.read({ kind: "ticket", ticketId }))?.status === "faulted";
+    const outcome = await Promise.race([
+      crash.hit.then(() => "crashed" as const),
+      world.telemetry.waitFor(faulted, "the Ticket to fault").then(() => "faulted" as const),
+    ]);
+    if (outcome === "crashed") {
+      await fell(world.pivot, crash);
+      continue;
+    }
+    await withTimeout(world.pivot.probe.mainIdle(), "Main to hear of the fault");
+    await world.stop();
+    return { ticketId, startThread, parts: current };
+  }
+}
