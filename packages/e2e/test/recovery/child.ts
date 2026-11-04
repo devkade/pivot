@@ -10,6 +10,8 @@ import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { createModels } from "@earendil-works/pi-ai/models";
+import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import { startPivotHost, type PivotProbe, type PivotTestHooks } from "@pivot/host";
@@ -18,6 +20,7 @@ import { createDurableExecutor, durableExecutorExtension, PLUGIN_NAME as EXECUTO
 import { threadKey, type ExecutorContext, type ExecutorPlugin } from "@pivot/plugin-sdk";
 import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
 import { appendAttentionEvent, readAttentionEvents, type AttentionResult } from "../attention/events.ts";
+import { appendCompactionEvent, type CompactionResult } from "../compaction/events.ts";
 import { parseCards } from "../follow/cards.ts";
 import { appendFollowEvent, type FollowResult } from "../follow/events.ts";
 import { appendStopEvent, type StopEventInput, type StopResult } from "../stop/events.ts";
@@ -29,7 +32,19 @@ import {
   ASK_QUESTION,
   attentionExecRouter,
   attentionMainRouter,
+  againFor,
   BLOCKED_TEXT,
+  COMPACT_ASKS,
+  COMPACT_C,
+  COMPACT_CONTEXT_WINDOW,
+  compactExecRouter,
+  compactMainRouter,
+  FILLER_AFTER,
+  FILLER_PAD,
+  FILLER_TURN,
+  fillerReplyFor,
+  OLD_TEXT,
+  STATUS_TEXT,
   execRouter,
   explainFor,
   faultReplyFor,
@@ -87,11 +102,11 @@ function fail(message: string): never {
 type KillSpec =
   | { readonly kind: "failpoint"; readonly name: string; readonly hit: number }
   | { readonly kind: "model"; readonly model: "main" | "exec"; readonly n: number }
-  | { readonly kind: "play"; readonly at: "quiescent" | "after-abort" };
+  | { readonly kind: "play"; readonly at: "quiescent" | "after-abort" | "compacted" };
 
 function parseKill(text: string | undefined): KillSpec | undefined {
   if (!text) return undefined;
-  if (text === "quiescent" || text === "after-abort") return { kind: "play", at: text };
+  if (text === "quiescent" || text === "after-abort" || text === "compacted") return { kind: "play", at: text };
   const model = /^(main|exec)\.call:(\d+)$/.exec(text);
   if (model) return { kind: "model", model: model[1] as "main" | "exec", n: Number(model[2]) };
   const failpoint = /^([a-z.-]+)#(\d+)$/.exec(text);
@@ -190,6 +205,7 @@ const main = scripted(async (messages): Promise<AssistantMessage> => {
   if (kill?.kind === "model" && kill.model === "main" && kill.n === n) await killSelf(`main.call:${n}`);
   if (stopLog) return stopMainRouter(messages);
   if (scenario.attention) return attentionMainRouter(messages);
+  if (scenario.compact) return compactMainRouter(messages);
   return scenario.follow ? followMainRouter(messages) : mainRouter(messages);
 });
 
@@ -205,7 +221,9 @@ const heldGate = {
   },
   released: gateReleased,
 };
-const execScript = scenario.stop
+const execScript = scenario.compact
+  ? compactExecRouter
+  : scenario.stop
   ? stopExecRouter(scenario.stop, heldGate)
   : scenario.retry
     ? retryExecRouter()
@@ -229,7 +247,18 @@ const exec = scripted(async (messages, signal): Promise<AssistantMessage> => {
   if (kill?.kind === "model" && kill.model === "exec" && kill.n === n) await killSelf(`exec.call:${n}`);
   return execScript(messages, signal);
 });
-const { config: models } = fauxModels(main, exec);
+// S8: the compact scenario's Main has a small context window (Durable's default policy applies; the host passes none).
+function compactModels() {
+  const registry = createModels();
+  const mainFaux = fauxProvider({ provider: "faux-main", api: "faux-main", models: [{ id: "main-1", contextWindow: COMPACT_CONTEXT_WINDOW, maxTokens: 512 }] });
+  const execFaux = fauxProvider({ provider: "faux-exec", api: "faux-exec", models: [{ id: "exec-1" }] });
+  registry.setProvider(mainFaux.provider);
+  registry.setProvider(execFaux.provider);
+  mainFaux.setResponses(Array.from({ length: 300 }, () => main.factory));
+  execFaux.setResponses(Array.from({ length: 300 }, () => exec.factory));
+  return { models: registry, mainModel: { provider: "faux-main", modelId: "main-1" }, executorModel: { provider: "faux-exec", modelId: "exec-1" } };
+}
+const models = scenario.compact ? compactModels() : fauxModels(main, exec).config;
 
 const base = observedTelemetry();
 const endedSpans = new Map<string, number>();
@@ -628,10 +657,63 @@ const QUIESCENCE: Record<Scenario["quiescence"], () => Promise<boolean>> = {
   notes: notesDone,
   aborted: abortedDone,
   settled: async () => (await ticketsDone()) || (await faultsDone()),
+  compacted: compactedDone,
 };
 const quiescent = (): Promise<void> => until(QUIESCENCE[scenario.quiescence], `quiescence (${scenario.quiescence})`);
 
+// S8: every step of the compact play is idempotent, so a recover continues the story where the kill cut it.
+const botSaid = (match: (content: string) => boolean): boolean =>
+  channelStates().some(([, channel]) => channel.messages.some((m) => m.author.id === BOT_ID && match(m.content)));
+async function postOnce(text: string): Promise<void> {
+  if (!personMessages().some((m) => m.content === text)) await discord.post(CHANNEL_ID, text);
+}
+const compactAskId = (file: string): string | undefined => personMessages().find((m) => WRITE_ASK.exec(m.content)?.[1] === file)?.id;
+const compactTicketsReady = async (): Promise<boolean> =>
+  COMPACT_ASKS.every((ask) => {
+    const id = compactAskId(ask.file);
+    const texts = id === undefined ? undefined : threadBotTexts(id);
+    return texts?.includes(ask === COMPACT_C ? resultFor(ask.file) : `working on ${ask.file}`) === true;
+  });
+async function compactionHealth(): Promise<{ status: string; detail: string | null }> {
+  const entry = (await core().read({ kind: "health" })).find((e) => e.key === "core/main-compaction");
+  return { status: entry?.status ?? "none", detail: entry?.detail ?? null };
+}
+const fillerAnswered = (text: string) => async (): Promise<boolean> => botSaid((content) => content === fillerReplyFor(text));
+async function compactedDone(): Promise<boolean> {
+  if (!botSaid((content) => content.startsWith("status:")) || !botSaid((content) => content.startsWith("resumed "))) return false;
+  const id = compactAskId(COMPACT_C.file);
+  if (id === undefined || threadBotTexts(id)?.includes(againFor(COMPACT_C.file)) !== true) return false;
+  const ticketId = await startedTicket(id);
+  if (ticketId === undefined || (await theProbe().periods(ticketId)).some((period) => period.status === "open")) return false;
+  return (await theProbe().sealed(ticketId)) && (await theProbe().pendingReceipts()).length === 0;
+}
+
+async function playCompact(): Promise<void> {
+  for (const ask of scenario.asks) await postOnce(ask);
+  await until(compactTicketsReady, "the three Tickets to report");
+  await postOnce(FILLER_PAD);
+  await until(fillerAnswered(FILLER_PAD), "the padding filler's reply");
+  await theProbe().mainIdle();
+  appendCompactionEvent(dir, tag, { t: "compaction-pending", compactions: await theProbe().mainCompactions() });
+  await postOnce(FILLER_TURN);
+  // compact-limit: a compaction cut off on every open fails its turn; the person's next message compacts again.
+  const retried = async (): Promise<boolean> =>
+    scenario.compactRetry === true && ((await fillerAnswered(FILLER_AFTER)()) || (await compactionHealth()).status === "degraded");
+  await until(async () => (await fillerAnswered(FILLER_TURN)()) || (await retried()), "the filler turn or a degraded compaction");
+  if (!(await fillerAnswered(FILLER_TURN)())) {
+    await postOnce(FILLER_AFTER);
+    await until(fillerAnswered(FILLER_AFTER), "the reply after a failed compaction");
+  }
+  await theProbe().mainIdle();
+  appendCompactionEvent(dir, tag, { t: "compacted", compactions: await theProbe().mainCompactions() });
+  if (kill?.kind === "play" && kill.at === "compacted") await killSelf("compacted");
+  await postOnce(STATUS_TEXT);
+  await until(async () => botSaid((content) => content.startsWith("status:")), "the status reply");
+  await postOnce(OLD_TEXT);
+}
+
 async function play(): Promise<void> {
+  if (scenario.compact) return playCompact();
   switch (scenario.play) {
     case "asks":
       for (const ask of scenario.asks) await discord.post(CHANNEL_ID, ask);
@@ -820,7 +902,26 @@ async function collectStop(ticketIds: readonly string[]): Promise<StopResult> {
   return { status, messages };
 }
 
-async function collect(): Promise<ChildResult & { readonly follow?: FollowResult; readonly attention?: AttentionResult; readonly stop?: StopResult }> {
+async function collectCompaction(): Promise<CompactionResult> {
+  const ticketByFile: Record<string, string> = {};
+  const stages: Record<string, string> = {};
+  const statuses: Record<string, string> = {};
+  for (const ask of COMPACT_ASKS) {
+    const id = compactAskId(ask.file);
+    const disposition = id === undefined ? undefined : await core().read({ kind: "disposition", source: SOURCE, triggerId: id });
+    const ticketId = disposition?.kind === "main-session" ? disposition.started[0] : undefined;
+    if (ticketId === undefined) continue;
+    ticketByFile[ask.file] = ticketId;
+    const view = await core().read({ kind: "ticket", ticketId });
+    stages[ticketId] = view?.stage ?? "none";
+    statuses[ticketId] = view?.status ?? "none";
+  }
+  return { compactions: await theProbe().mainCompactions(), health: await compactionHealth(), ticketByFile, stages, statuses };
+}
+
+async function collect(): Promise<
+  ChildResult & { readonly follow?: FollowResult; readonly attention?: AttentionResult; readonly stop?: StopResult; readonly compaction?: CompactionResult }
+> {
   const dispositionKindByTriggerId: Record<string, string> = {};
   const ticketIds = new Set<string>();
   for (const message of scenario.stop ? messagesWhere(() => true) : personMessages()) {
@@ -852,6 +953,7 @@ async function collect(): Promise<ChildResult & { readonly follow?: FollowResult
   const openTickets = (await core().read({ kind: "open-tickets" })).map((t) => t.ticketId);
   const result: ChildResult = { tickets, openTickets, pendingReceipts: await theProbe().pendingReceipts(), dispositionKindByTriggerId };
   if (scenario.attention) return { ...result, attention: await collectAttention(tickets.map((t) => t.ticketId)) };
+  if (scenario.compact) return { ...result, compaction: await collectCompaction() };
   const ids = tickets.map((t) => t.ticketId);
   if (!scenario.follow) return result;
   return { ...result, follow: await collectFollow(ids), ...(stopLog ? { stop: await collectStop(ids) } : {}) };
@@ -865,9 +967,11 @@ async function finish(code: number): Promise<never> {
 }
 
 try {
-  if (phase === "run" || scenario.attention) await play();
+  if (scenario.compact) appendCompactionEvent(dir, tag, { t: "health", at: "open", ...(await compactionHealth()) });
+  if (phase === "run" || scenario.attention || scenario.compact) await play();
   await quiescent();
   await recordStatus("quiescent");
+  if (scenario.compact) appendCompactionEvent(dir, tag, { t: "health", at: "quiescent", ...(await compactionHealth()) });
   record({ t: "quiescent" });
   console.log("quiescent");
   if (kill?.kind === "play" && kill.at === "quiescent") await killSelf("quiescent");

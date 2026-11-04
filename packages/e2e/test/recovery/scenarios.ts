@@ -45,7 +45,8 @@ export type Play =
   | "attention-away"
   | "stop"
   | "stop-resumed"
-  | "retry";
+  | "retry"
+  | "compact";
 export type Quiescence =
   | "tickets"
   | "notes"
@@ -57,7 +58,8 @@ export type Quiescence =
   | "attention"
   | "blocked"
   | "stopped"
-  | "completed-after-retry";
+  | "completed-after-retry"
+  | "compacted";
 
 // S3: five asks, five files.
 export const FIVE = [
@@ -106,9 +108,35 @@ export interface Scenario {
   readonly stop?: StopSpec;
   // S6: the first run reports failed; the child plays the person asking to retry.
   readonly retry?: boolean;
+  // S8: Main runs with a small context window; filler Triggers fill it until one compaction, then the person asks for the
+  // status and for old work.
+  readonly compact?: boolean;
+  // S8: the compaction may fail on every open; a degraded Health entry makes the person post one more filler.
+  readonly compactRetry?: boolean;
 }
 
 const HELLO_ASK = askFor(HELLO.file, HELLO.content);
+
+// S8 (scenario `compact`): two Tickets wait for the person (A, B), one completes (C, the old invoice work).
+export const COMPACT_A = { file: "alpha.txt", content: "aa" } as const;
+export const COMPACT_B = { file: "beta.txt", content: "bb" } as const;
+export const COMPACT_C = { file: "invoice.txt", content: "q3" } as const;
+export const COMPACT_ASKS = [COMPACT_A, COMPACT_B, COMPACT_C] as const;
+export const COMPACT_QUESTION = "which format should the file use?";
+export const FILLER_PAD = "FILLER: pad";
+export const FILLER_TURN = "FILLER: turn";
+export const FILLER_AFTER = "FILLER: after";
+export const STATUS_TEXT = "STATUS?";
+export const OLD_TEXT = "OLD:invoice";
+export const fillerReplyFor = (text: string): string => `noted ${text}`;
+export const statusReplyFor = (ticketIds: readonly string[]): string => `status: ${ticketIds.join(" ")}`;
+export const resumedReplyFor = (ticketId: string): string => `resumed ${ticketId}`;
+export const againFor = (file: string): string => `${file} written again`;
+// About 25k tokens at chars/4: one assistant message larger than Durable's default keepRecentTokens (20000), so exactly one
+// cut exists after it and later small turns never make a second one.
+export const PAD_TEXT = "pad ".repeat(25_000);
+// The faux Main's context window: Durable's default reserve (16384) puts the blocking threshold at about 15.6k tokens.
+export const COMPACT_CONTEXT_WINDOW = 32_000;
 
 export const SCENARIOS: Readonly<Record<string, Scenario>> = {
   single: { asks: [HELLO_ASK], play: "asks", quiescence: "tickets" },
@@ -156,6 +184,9 @@ export const SCENARIOS: Readonly<Record<string, Scenario>> = {
   },
   // S6: the first run reports failed; the person asks to retry; the second run reports ready.
   "retry-failed": { asks: [HELLO_ASK], play: "retry", quiescence: "completed-after-retry", follow: true, retry: true },
+  // S8: three Tickets, a padding filler, a filler turn that compacts, then STATUS? and OLD:invoice (played idempotently).
+  compact: { asks: COMPACT_ASKS.map((a) => askFor(a.file, a.content)), play: "compact", quiescence: "compacted", compact: true },
+  "compact-limit": { asks: COMPACT_ASKS.map((a) => askFor(a.file, a.content)), play: "compact", quiescence: "compacted", compact: true, compactRetry: true },
 };
 
 // The Main Session: hands work over, relays Reports and fault notes with reply, notes everything else.
@@ -439,4 +470,56 @@ export function retryExecRouter(): (messages: readonly Msg[]) => AssistantMessag
     if (step === 2) return call("report", { state: "ready", text: resultFor(write[1]!), evidence: `cat ${write[1]} printed: ${results[2]}` });
     return say("done");
   };
+}
+
+// S8: the Main Session of scenario `compact`. Asks become Tickets and Reports are relayed as S2's Main does; a filler gets one
+// reply in its thread and the padding filler then ends its turn with PAD_TEXT; STATUS? lists the Tickets and answers with
+// the live ids; OLD:invoice finds the old Ticket and delivers to it (a Resume).
+export function compactMainRouter(messages: readonly Msg[]): AssistantMessage {
+  const last = messages.at(-1)!;
+  const trigger = lastTrigger(messages);
+  const lines = trigger?.body.split("\n") ?? [];
+  if (last.role === "toolResult") {
+    if (!trigger) return say("ok");
+    if (last.text.startsWith("tickets:")) {
+      const listed = [...last.text.matchAll(/^ticket (\S+) \((\S+)\)/gm)];
+      if (lines.includes(OLD_TEXT)) {
+        const found = listed[0]?.[1];
+        return found ? call("deliver", { triggerRef: trigger.ref, ticketId: found }) : call("reply", { threadKey: trigger.thread, text: "nothing found" });
+      }
+      const live = listed.filter((m) => m[2] !== "completed" && m[2] !== "dropped" && m[2] !== "stopped").map((m) => m[1]!);
+      return call("reply", { threadKey: trigger.thread, text: statusReplyFor(live) });
+    }
+    const resumed = /^ticket (\S+) (?:delivered|resumed)/.exec(last.text);
+    if (resumed) return call("reply", { threadKey: trigger.thread, text: resumedReplyFor(resumed[1]!) });
+    return say(lines.includes(FILLER_PAD) ? PAD_TEXT : "ok");
+  }
+  const report = parseReport(last.text);
+  if (report) return mainRouter(messages);
+  const shown = last.role === "user" ? parseTrigger(last.text) : undefined;
+  const filler = shown?.body.split("\n").find((line) => line.startsWith("FILLER:"));
+  if (shown && filler) return call("reply", { threadKey: shown.thread, text: fillerReplyFor(filler) });
+  if (shown?.body.split("\n").includes(STATUS_TEXT)) return call("list_tickets", {});
+  if (shown?.body.split("\n").includes(OLD_TEXT)) return call("find_tickets", { text: "invoice" });
+  return mainRouter(messages);
+}
+
+// S8: the Executor of scenario `compact`. alpha and beta report progress with a question and wait; invoice writes, reads
+// back and reports ready, and reports ready again when a Resume brings a new user turn.
+export function compactExecRouter(messages: readonly Msg[]): AssistantMessage {
+  const brief = messages.find((m) => m.role === "user")?.text ?? "";
+  const write = WRITE_ASK.exec(brief);
+  if (!write) return say("nothing to do");
+  const [, file, content] = write as unknown as [string, string, string];
+  const results = completedResults(messages);
+  const last = messages.at(-1)!;
+  if (file !== COMPACT_C.file) {
+    if (results.length === 0) return call("report", { state: "progress", text: `working on ${file}`, question: COMPACT_QUESTION });
+    return say("waiting for the person");
+  }
+  if (results.length === 0) return call("bash", { command: `printf ${content} > ${file}` });
+  if (results.length === 1) return call("bash", { command: `cat ${file}` });
+  if (results.length === 2) return call("report", { state: "ready", text: resultFor(file), evidence: `cat ${file} printed: ${results[1]}` });
+  if (last.role === "user") return call("report", { state: "ready", text: againFor(file) });
+  return say("done");
 }
