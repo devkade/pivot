@@ -1,0 +1,126 @@
+import { AgentDoc, configure } from "@earendil-works/pi-durable";
+import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
+import type { StopInput, StopResult, TicketStatus } from "./api.ts";
+import { statusOf } from "./attention.ts";
+import { CTX } from "./ctx.ts";
+import { TicketStateDoc } from "./docs.ts";
+import { CoreError } from "./errors.ts";
+import { executorContextFor } from "./executor-context.ts";
+import type { Runtime } from "./runtime-context.ts";
+import { endedOf, findTicketIn, inputOf, laneIn } from "./ticket-lookup.ts";
+import type { TicketInput } from "./ticket-types.ts";
+
+export const STOP_WAIT_MS = 30_000;
+
+export type StopTarget = { readonly ticketId: string; readonly taskId: number; readonly input: TicketInput };
+
+type Intent =
+  | { readonly kind: "unknown" }
+  | { readonly kind: "ended"; readonly status: TicketStatus }
+  | { readonly kind: "aborted"; readonly target: StopTarget }
+  | { readonly kind: "stopping"; readonly target: StopTarget };
+
+const laneOf = (rt: Runtime, taskId: number): Promise<ConversationId | null> =>
+  rt.harness.commit(async (tx) => {
+    const record = await tx.task(taskId as TaskId);
+    return record ? ((await laneIn(tx, record)) as ConversationId | null) : null;
+  }, CTX);
+
+async function pluginStop(rt: Runtime, target: StopTarget, lane: ConversationId | null): Promise<void> {
+  try {
+    await rt.executor().stop(target.ticketId, executorContextFor(rt, target.input, lane ?? undefined));
+  } catch (error) {
+    // A plugin that cannot stop must not keep the Ticket from stopping (R8); the host sees it through onReport.
+    rt.reportExtension(error);
+  }
+}
+
+async function abortLane(rt: Runtime, lane: ConversationId): Promise<void> {
+  await (await rt.harness.conversation(lane, CTX))?.abort(CTX);
+}
+
+// `abortTask` joins a phase invocation that is still running, so it belongs inside the bound with the wait for the end.
+async function abortAndWait(rt: Runtime, taskId: number): Promise<void> {
+  const waiting = (async () => {
+    await rt.harness.abortTask(taskId as TaskId, CTX);
+    await rt.failpoint("stop.after-task-abort");
+    await rt.harness.waitForTask(taskId as TaskId, CTX);
+  })();
+  waiting.catch(() => undefined);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new CoreError("unavailable", "stop: the Ticket is still ending; repeat the call")),
+      rt.options.stopWaitMs ?? STOP_WAIT_MS,
+    );
+  });
+  try {
+    await Promise.race([waiting, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// S4: a lane that is still configured (a foreign abort left it so, or a start phase created it after the intent commit) is
+// sealed, told to the plugin again, and aborted. In the ordinary case the lane is sealed already and nothing happens.
+async function converge(rt: Runtime, target: StopTarget): Promise<void> {
+  const lane = await laneOf(rt, target.taskId);
+  if (lane === null) return;
+  if ((await rt.harness.snapshot(AgentDoc, lane, CTX))?.model === undefined) return;
+  await rt.harness.commit(async (tx) => {
+    await configure(tx, lane, { model: null });
+  }, CTX);
+  await pluginStop(rt, target, lane);
+  await abortLane(rt, lane);
+}
+
+// Steps S2 to S5 of a stop whose intent commit is durable. Idempotent at every step; the caller holds `rt.lock(ticketId)`.
+// Shared by `stop` and by Recovery.
+export async function carryOutStop(rt: Runtime, target: StopTarget): Promise<void> {
+  const lane = await laneOf(rt, target.taskId);
+  await pluginStop(rt, target, lane);
+  if (lane !== null) await abortLane(rt, lane);
+  await rt.failpoint("stop.after-conversation-abort");
+  await abortAndWait(rt, target.taskId);
+  await converge(rt, target);
+}
+
+export function stop(rt: Runtime, input: StopInput): Promise<StopResult> {
+  const ticketId: unknown = input?.ticketId;
+  if (typeof ticketId !== "string" || ticketId === "") throw new CoreError("invalid_input", "stop: a ticketId is required");
+  return rt.telemetry.startSpan({ name: "pivot.stop", attributes: { ticketId } }, async (span) => {
+    const result = await rt.lock(ticketId, async (): Promise<StopResult> => {
+      await rt.failpoint("stop.before-commit");
+
+      // S1, the intent commit: the one place where a stop beats or loses against a Report or a deliver (X-1).
+      const intent = await rt.harness.commit(async (tx): Promise<Intent> => {
+        const latest = await findTicketIn(tx, ticketId);
+        if (!latest) return { kind: "unknown" };
+        const target: StopTarget = { ticketId, taskId: latest.id as number, input: inputOf(latest) };
+        const ended = endedOf(latest);
+        if (ended === "stopped") return { kind: "aborted", target };
+        if (ended !== undefined) return { kind: "ended", status: ended };
+        const state = await tx.doc(TicketStateDoc, latest.id as TaskId);
+        if (state.result !== null) return { kind: "ended", status: statusOf(undefined, state) };
+        if (state.stopping !== true) {
+          state.stopping = true;
+          const lane = await laneIn(tx, latest);
+          if (lane !== null) await configure(tx, lane as ConversationId, { model: null });
+        }
+        return { kind: "stopping", target };
+      }, CTX);
+
+      if (intent.kind === "unknown") throw new CoreError("unknown_ticket", `stop: no Ticket ${ticketId}`);
+      if (intent.kind === "ended") return { result: "already_ended", ticketId, status: intent.status };
+      if (intent.kind === "aborted") {
+        await converge(rt, intent.target);
+        return { result: "already_stopped", ticketId };
+      }
+      await rt.failpoint("stop.after-intent-commit");
+      await carryOutStop(rt, intent.target);
+      return { result: "stopped", ticketId };
+    });
+    span.setAttributes({ result: result.result });
+    return result;
+  });
+}

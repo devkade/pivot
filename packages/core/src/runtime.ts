@@ -13,7 +13,7 @@ import type { MessengerPlugin, PluginHandle, SourceContext, Trigger } from "@piv
 import { threadKey as makeThreadKey } from "@pivot/plugin-sdk";
 import { DurableExtensions, PivotPlugins } from "@pivot/plugin-sdk/chord";
 import type { PivotPluginTable } from "@pivot/plugin-sdk/chord";
-import type { ReadQuery, S4Core } from "./api.ts";
+import type { ReadQuery, S4Core, S6Core } from "./api.ts";
 import { createTicket } from "./create-ticket.ts";
 import { CTX } from "./ctx.ts";
 import { deliver } from "./deliver.ts";
@@ -27,8 +27,10 @@ import { receive } from "./receive.ts";
 import { noticeFaulted, recoverAssignments, startOutboxSweeper } from "./recovery.ts";
 import { reply } from "./reply.ts";
 import { report } from "./report.ts";
+import { retry } from "./retry.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { listCursors, seedCursor } from "./source-cursors.ts";
+import { stop } from "./stop.ts";
 import { createTicketSpans } from "./telemetry.ts";
 import { createTicketTasks } from "./ticket-task.ts";
 import type { TicketInput } from "./ticket-types.ts";
@@ -198,12 +200,14 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         new Promise<boolean>((resolve) => setImmediate(() => resolve(false))),
       ]);
     }
-    const api: S4Core = {
+    const api: S6Core = {
       receive: (trigger) => guarded(async () => receive(runtime, trigger)),
       createTicket: (request) => guarded(() => createTicket(runtime, request)),
       deliver: (request) => guarded(() => deliver(runtime, request)),
       reply: (request) => guarded(() => reply(runtime, request)),
       report: (request) => guarded(() => report(runtime, request)),
+      stop: (request) => guarded(() => stop(runtime, request)),
+      retry: (request) => guarded(() => retry(runtime, request)),
       read: <Q extends ReadQuery>(query: Q) => guarded(() => read(runtime, query)),
     };
 

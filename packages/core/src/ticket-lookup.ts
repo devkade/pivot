@@ -46,6 +46,11 @@ export function resultOf(record: TicketRecord): TicketResult | undefined {
   return state.outcome.status === "completed" ? (state.outcome.result as unknown as TicketResult) : undefined;
 }
 
+// The Executor conversation of a period: the one it reuses, else the first one it owns; null before a first period's start phase.
+export async function laneIn(tx: Tx, record: TicketRecord): Promise<number | null> {
+  return inputOf(record).lane ?? (await tx.scanConversations({ ownerTaskId: record.id }, 1)).items[0]?.id ?? null;
+}
+
 // undefined: the period is open.
 export function endedOf(record: TicketRecord): Ended | undefined {
   const state = record.state;

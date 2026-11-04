@@ -21,6 +21,8 @@ export type {
   S1aEntryPoint,
   S4Core,
   S4EntryPoint,
+  S6Core,
+  S6EntryPoint,
   StopInput,
   StopResult,
   TicketId,

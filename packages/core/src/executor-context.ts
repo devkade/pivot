@@ -4,7 +4,7 @@ import { CTX } from "./ctx.ts";
 import { TicketStateDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import type { Runtime } from "./runtime-context.ts";
-import { findTicketIn, isEnded } from "./ticket-lookup.ts";
+import { endedOf, findTicketIn, isEnded } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
 function assistantText(model: readonly { readonly role: string; readonly content?: unknown }[] | undefined): string | undefined {
@@ -18,15 +18,18 @@ function assistantText(model: readonly { readonly role: string; readonly content
   return parts.length > 0 ? parts.join("\n") : undefined;
 }
 
-// Records reportSeq at the first submission of this key. False when the Ticket already ended (nothing can be reported).
-async function recordSubmission(rt: Runtime, ticketId: string, key: string): Promise<boolean> {
+// Records reportSeq at the first submission of this key. "ended": the Ticket already ended (nothing can be reported).
+// "stopped": a stop was decided or the Ticket is Stopped; nothing is recorded and nothing may be submitted (S6, X-3).
+async function recordSubmission(rt: Runtime, ticketId: string, key: string): Promise<"open" | "ended" | "stopped"> {
   return rt.harness.commit(async (tx) => {
     const record = await findTicketIn(tx, ticketId);
-    if (!record || isEnded(record)) return false;
+    if (!record) return "ended";
+    if (isEnded(record)) return endedOf(record) === "stopped" ? "stopped" : "ended";
     const state = await tx.doc(TicketStateDoc, record.id as TaskId);
+    if (state.stopping === true) return "stopped";
     state.submissions ??= {};
     if (state.submissions[key] === undefined) state.submissions[key] = state.reportSeq;
-    return true;
+    return "open";
   }, CTX);
 }
 
@@ -72,7 +75,9 @@ export async function submitToExecutor(
 ): Promise<ExecutorRun> {
   const conversation = await rt.harness.conversation(lane, CTX);
   if (!conversation) throw new CoreError("unavailable", "the Executor conversation does not exist");
-  const openAtSubmit = await recordSubmission(rt, ticketId, key);
+  const recorded = await recordSubmission(rt, ticketId, key);
+  if (recorded === "stopped") return { outcome: Promise.resolve({ status: "aborted", reported: false }) };
+  const openAtSubmit = recorded === "open";
   const submission = await conversation.submit(
     { type: "input", content: input, requestId: `exec:${ticketId}:${key}`, whenBusy: options?.whenBusy ?? "followUp" },
     CTX,

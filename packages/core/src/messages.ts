@@ -18,6 +18,9 @@ export const MAIN_INSTRUCTIONS = [
   "- A report with status blocked: tell the person exactly what is needed from them and that the work waits until they act. A report with status idle: say nothing unless the person asks. A status attention report means the executor keeps working and a question is waiting.",
   "- A candidate card may list open questions (question: <id> ...). When the person's message answers one or more of them, call deliver with answers naming exactly those ids. An answer never needs a new ticket.",
   "- Never guess which question a message answers. Do not link by topic, by thread, or because only one question is open. If it is unclear, ask the person, or call deliver without answers (the executor still gets the text). A message that does not answer a question is delivered without answers.",
+  "- Stop a ticket only when the person clearly asks to stop, cancel or abort it, with stop_ticket. Name the ticket by its title from the candidate card; never pick between tickets by similarity, and ask which one when more than one open candidate fits. Afterwards reply in the thread of the person's message that the ticket is stopped and will not resume, and that new work needs a new request. If the tool says the ticket already ended, say it had finished.",
+  "- A report with state failed means the executor could not do the work: pass it on and say the person can ask for a retry. Call retry_ticket only when the person asks. If the tool says the ticket was not retried because it is working, blocked, idle or finished, tell the person exactly that. retry_ticket takes no new instructions: deliver the person's words for that.",
+  "- Never stop or retry a ticket because of a watchdog or timer trigger: only a person withdraws a ticket's mandate.",
 ].join("\n");
 
 export const EXECUTOR_INSTRUCTIONS =
@@ -53,6 +56,19 @@ export function answerText(trigger: Trigger, questions: readonly { readonly id: 
 // Appended to a plain delivery while questions are still open, so the Executor can withdraw what the message made moot.
 export function openQuestionsLine(questions: readonly { readonly id: string; readonly text: string }[]): string {
   return `Open questions still waiting for an answer: ${questions.map((question) => `${question.id} (${question.text.replace(/\s+/g, " ").trim()})`).join("; ")}`;
+}
+
+// The brief of a retried Assignment: the failed Report's text is data for the Executor, not an instruction to Pivot.
+export function retryText(report: { readonly text: string } | null | undefined): string {
+  return [
+    "Your last attempt on this ticket ended with a report of failure.",
+    `You reported: ${report?.text ?? "(no text)"}`,
+    "Find the cause, fix it, check your work yourself and report again.",
+  ].join("\n");
+}
+
+export function retryFaultText(): string {
+  return "Your earlier session on this ticket was cut off by too many restarts. Continue the work from where it stands, check it yourself and report again.";
 }
 
 const ENDED_WORDS = { completed: "had completed", dropped: "had been dropped", faulted: "had ended with a fault" } as const;

@@ -17,6 +17,13 @@ export const FAILPOINTS = [
   "report.before-commit",
   "report.after-commit",
   "report.after-attention-commit",
+  "stop.before-commit",
+  "stop.after-intent-commit",
+  "stop.after-conversation-abort",
+  "stop.after-task-abort",
+  "retry.before-commit",
+  "retry.after-commit",
+  "retry.after-handoff",
   "settle.before-seal",
   "settle.after-seal",
   "reply.after-receipt-commit",
@@ -32,12 +39,12 @@ export interface PivotTestHooks {
   // Awaited at each named point; `hit` counts the hits of that name since this open, starting at 1. A hook that never
   // returns freezes that path (the SIGKILL harness kills the process there).
   failpoint?(name: FailpointName, hit: number): void | Promise<void>;
-  // Called once per open, before Durable resumes. Stands in for S6 stop and for the seal check until those slices exist.
+  // Called once per open, before Durable resumes. Gives a test the probe: foreign aborts, late submissions, seal checks.
   onOpen?(probe: PivotProbe): void;
 }
 
 export interface PivotProbe {
-  // harness.abortTask on the Ticket task.
+  // harness.abortTask on the Ticket task and nothing else: a foreign abort. The real stop is `Core.stop`.
   abortTicket(ticketId: string): Promise<void>;
   // Aborts the Main Session's current turn (Conversation.abort); Ticket tasks are background boundaries and keep running.
   abortMain(): Promise<void>;
@@ -56,7 +63,7 @@ export interface PivotProbe {
 }
 
 export interface PeriodView {
-  readonly reason: "start" | "resume";
+  readonly reason: "start" | "resume" | "retry";
   readonly hasPrev: boolean;
   readonly status: "open" | "completed" | "dropped" | "stopped" | "faulted";
 }

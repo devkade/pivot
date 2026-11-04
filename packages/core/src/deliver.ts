@@ -4,20 +4,20 @@ import { MAX_IDS, applyAnswers, applyDelivery, openQuestions } from "./attention
 import { attachableOf } from "./candidates.ts";
 import { triggerFromState } from "./create-ticket.ts";
 import { CTX } from "./ctx.ts";
-import { ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
+import { AssignmentCountDoc, ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { executorContextFor } from "./executor-context.ts";
 import { threadDocKeyOf, triggerKeyOf } from "./ids.ts";
 import { answerText, deliveryText, openQuestionsLine, resumeText } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
-import { checkpointOf, endedOf, findTicketIn, inputOf, isEnded, periodsIn, resultOf } from "./ticket-lookup.ts";
+import { checkpointOf, endedOf, findTicketIn, inputOf, isEnded, laneIn, periodsIn, resultOf } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
 export const RESUME_WAIT_MS = 30_000;
 
 // A Report is relayed under `report:<ticketId>:<reportSeq>` and every period counts from its own document, so a resumed
 // period starts its count in a range of its own: its first Report must not dedupe onto an earlier period's relay.
-const REPORT_SEQ_STRIDE = 1_000_000;
+export const REPORT_SEQ_STRIDE = 1_000_000;
 
 const nonEmpty = (value: unknown): value is string => typeof value === "string" && value !== "";
 
@@ -55,6 +55,7 @@ export async function driveDeliveries(rt: Runtime, ticketId: string): Promise<vo
   if (!open || !rt.started.has(open.taskId)) return;
 
   const state = await rt.harness.snapshot(TicketStateDoc, open.taskId as TaskId, CTX);
+  if (state?.stopping === true) return;
   for (const entry of state?.deliveries ?? []) {
     const marker = `${open.taskId}:${entry.key}`;
     if (rt.driven.has(marker)) continue;
@@ -121,10 +122,7 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
           const latest = periods.at(-1);
           if (!latest) throw new CoreError("unknown_ticket", `deliver: no Ticket ${ticketId}`);
           const ended = endedOf(latest);
-          const lane =
-            ended !== undefined && ended !== "stopped"
-              ? (inputOf(latest).lane ?? (await tx.scanConversations({ ownerTaskId: latest.id }, 1)).items[0]?.id ?? null)
-              : null;
+          const lane = ended !== undefined && ended !== "stopped" ? await laneIn(tx, latest) : null;
 
           const trigger = await tx.doc(TriggerDoc, triggerKey, null);
           if (!trigger.received) throw new CoreError("unknown_trigger", "deliver: the Trigger was never received");
@@ -139,6 +137,7 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
           if (ended === "stopped") throw new CoreError("ticket_stopped", `deliver: Ticket ${ticketId} was stopped and never resumes`);
 
           const state = ended === undefined ? await tx.doc(TicketStateDoc, latest.id as TaskId) : undefined;
+          if (state?.stopping === true) throw new CoreError("ticket_stopped", `deliver: Ticket ${ticketId} was stopped and never resumes`);
           if (input.answers !== undefined) {
             const open = state && state.result === null ? openQuestions(state) : [];
             const missing = input.answers.find((id) => !open.some((item) => item.id === id));
@@ -191,7 +190,8 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
               ...previous,
               prev: latest.id as number,
               lane: lane as number | null,
-              base: previous.base + earlier,
+              base: Math.max(previous.base + earlier, (await tx.doc(AssignmentCountDoc, ticketId, null)).latest),
+              retry: null,
               resume: {
                 source: { plugin: trigger.source.plugin, instance: trigger.source.instance },
                 triggerId: trigger.triggerId,

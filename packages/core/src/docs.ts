@@ -161,12 +161,28 @@ export type TicketStateValue = {
   deliveries: { key: string; threadKey: string; text: string; at: number; answers?: string[] }[];
   // reportSeq at the first submission of each submissionKey: "did this run report?" is reportSeq > submissions[key].
   submissions: Record<string, number>;
+  // Set by the intent commit of a stop (S6) and never cleared: nothing new reaches the Executor or Main for this period.
+  // Absent before S6, read as false.
+  stopping?: boolean;
+  // Retried Assignments of this period, in order (S6). `afterReportSeq` is the reportSeq the retry answered. Absent before S6.
+  retries?: { number: number; at: number; text: string; afterReportSeq: number }[];
 };
 
 export const TicketStateDoc = defineDoc<TicketStateValue>({
   kind: "pivot.ticket-state",
   version: 1,
   scope: "task",
-  initial: () => ({ latestReport: null, reportSeq: 0, result: null, assignments: 0, attention: null, idle: false, deliveries: [], submissions: {} }),
+  initial: () => ({ latestReport: null, reportSeq: 0, result: null, assignments: 0, attention: null, idle: false, deliveries: [], submissions: {}, stopping: false, retries: [] }),
   checkpointWhen: () => false,
+});
+
+// The newest Assignment number a Ticket ever started, across periods (S6). A faulted period has no result, so its count of
+// Assignments is unknown; this counter keeps numbers from repeating. Tickets without a retry have no record (reads 0).
+export const AssignmentCountDoc = defineDocFamily<{ latest: number }, null>({
+  kind: "pivot.ticket-assignments",
+  version: 1,
+  scope: "session",
+  family: true,
+  initial: () => ({ latest: 0 }),
+  checkpointWhen,
 });

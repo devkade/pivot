@@ -108,6 +108,45 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     },
   });
 
+  const stopTool = defineTool({
+    name: "stop_ticket",
+    description:
+      "A person asked to stop a ticket's work for good. A stopped ticket never resumes and cannot take messages. Use it only when the person clearly asks to stop, cancel or abort that ticket; never because topics look similar. Stopping an already finished ticket changes nothing.",
+    parameters: obj({
+      ticketId: str({ description: "The ticket the person asked to stop" }),
+    }),
+    replay: "safe",
+    async execute(args) {
+      try {
+        const result = await runtimeOf().api.stop({ ticketId: args.ticketId });
+        if (result.result === "stopped") return text(`ticket ${result.ticketId} stopped`);
+        if (result.result === "already_stopped") return text(`ticket ${result.ticketId} already stopped`);
+        return text(`ticket ${result.ticketId} already ended as ${result.status}; nothing to stop`);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  });
+
+  const retryTool = defineTool({
+    name: "retry_ticket",
+    description:
+      "Run a ticket again after it failed: its Executor reported failed, or it was cut off by too many restarts. It does not take new instructions; deliver a message for that. A stopped ticket cannot be retried.",
+    parameters: obj({
+      ticketId: str({ description: "The ticket the person asked to retry" }),
+    }),
+    replay: "safe",
+    async execute(args) {
+      try {
+        const result = await runtimeOf().api.retry({ ticketId: args.ticketId });
+        if (result.result === "retried") return text(`ticket ${result.ticketId} retried as assignment ${result.assignment}`);
+        return text(`ticket ${result.ticketId} was not retried: it is ${result.status}`);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  });
+
   const reportTool = defineTool({
     name: "report",
     description:
@@ -152,7 +191,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
   });
 
   return {
-    main: defineExtension({ name: "pivot.core", tools: [createTicketTool, deliverTool, replyTool], tasks: [tasks.Ticket, tasks.Latch] }),
+    main: defineExtension({ name: "pivot.core", tools: [createTicketTool, deliverTool, replyTool, stopTool, retryTool], tasks: [tasks.Ticket, tasks.Latch] }),
     executor: defineExtension({ name: "pivot.core.executor", tools: [reportTool] }),
   };
 }

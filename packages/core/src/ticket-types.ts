@@ -22,6 +22,8 @@ export type TicketInput = {
     text: string;
     after: Exclude<Ended, "stopped">;
   };
+  // A period started by `retry` after the previous period faulted (S6). Absent in older records, read as null.
+  retry?: null | { text: string; after: "faulted" };
 };
 
 export type TicketCheckpoint = { phase: "start" } | { phase: "settle"; lane: number | null; latch: number };

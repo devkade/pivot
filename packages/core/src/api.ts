@@ -153,11 +153,14 @@ export type ReportResult =
    * Recorded as the Ticket's latest Report. A `ready` Report also ends the open period as Completed (S1a) and a
    * `dropped` Report ends it as Dropped (S4); a later `ready` or `dropped` Report while the period has not ended
    * replaces the recorded result. The other states are recorded and relayed to the Main Session without a stage change;
-   * from S5 `blocked`, `idle` and `question` change `TicketView.status` (never `stage`), and `failed` still has no effect
-   * until S6.
+   * from S5 `blocked`, `idle` and `question` change `TicketView.status` (never `stage`); a `failed` Report makes the Ticket
+   * retryable (S6).
    */
   | { readonly result: "accepted"; readonly stage: TicketStage }
-  /** The period had already ended, or the Report repeats the recorded result: nothing changed, and the Executor is not told off. */
+  /**
+   * The period had already ended, or the Report repeats the recorded result: nothing changed, and the Executor is not told
+   * off. A Report that arrives after a stop was decided is also ignored, with `stage: "stopped"` (S6).
+   */
   | { readonly result: "ignored"; readonly stage: TicketStage };
 
 /** @slice S6 */
@@ -167,9 +170,15 @@ export interface StopInput {
 
 /** @slice S6 */
 export interface StopResult {
-  /** `already_stopped`: repeating `stop` is a no-op. A Ticket that already Completed is also Stopped by this call. */
-  readonly result: "stopped" | "already_stopped";
+  /**
+   * `stopped`: this call stopped the Ticket. `already_stopped`: repeating `stop` is a no-op. `already_ended`: the Ticket had
+   * finished (Completed, Dropped, a recorded result, or faulted) and nothing was stopped; a stop never turns a delivered
+   * result into a Stopped Ticket.
+   */
+  readonly result: "stopped" | "already_stopped" | "already_ended";
   readonly ticketId: TicketId;
+  /** Present exactly with `already_ended`: what the Ticket is. */
+  readonly status?: TicketStatus;
 }
 
 /** @slice S6 */
@@ -178,12 +187,11 @@ export interface RetryInput {
 }
 
 /** @slice S6 */
-export interface RetryResult {
-  /** A new Assignment started on the same Ticket. A Stopped Ticket refuses with `ticket_stopped`. */
-  readonly result: "retried";
-  readonly ticketId: TicketId;
-  readonly assignment: number;
-}
+export type RetryResult =
+  /** A new Assignment started on the same Ticket (or the same one again, on a repeat). A Stopped Ticket refuses with `ticket_stopped`. */
+  | { readonly result: "retried"; readonly ticketId: TicketId; readonly assignment: number }
+  /** The Ticket is not in a state a retry applies to (working, waiting for a person, ended): nothing changed. */
+  | { readonly result: "not_retryable"; readonly ticketId: TicketId; readonly status: TicketStatus };
 
 /** The glossary outcomes plus `open` for a Ticket that has not ended. */
 export type TicketStage = "open" | "completed" | "dropped" | "stopped";
@@ -338,20 +346,27 @@ export interface Core {
   report(report: Report): Promise<ReportResult>;
 
   /**
-   * A person stops a Ticket: its open period is aborted, its Executor conversation is aborted directly (a resumed
-   * Ticket's conversation belongs to its first, ended period), and then sealed. Stopped never resumes.
-   * Idempotent. Rejects `unknown_ticket`, `unavailable`.
+   * A person stops a Ticket for good. One commit decides it: it flags the open period as stopping and seals the Executor
+   * conversation, so no model request starts after it and no Report, delivery or retry is accepted. Then, in this order:
+   * the Executor plugin's `stop`, `Conversation.abort` on the Executor conversation (a resumed Ticket's conversation
+   * belongs to its first, ended period), `abortTask` on the open period, and a bounded wait for the task to end. Stopped
+   * never resumes. A crash in between is finished by Recovery from the flag.
    *
-   * @slice S6 (type-only in S1a)
+   * A Ticket that already finished (Completed, Dropped, a recorded result, faulted) is not stopped: `already_ended` with its
+   * `status`. Stopping a Stopped Ticket is `already_stopped`. Idempotent. Rejects `invalid_input`, `unknown_ticket`,
+   * `unavailable` (also when the wait for the task times out; repeating the call finishes the stop).
+   *
+   * @slice S6
    */
   stop(input: StopInput): Promise<StopResult>;
 
   /**
-   * Starts a new Assignment on a Ticket that failed or ended without a result. Not idempotent across calls by design
-   * (each call is one more attempt), but a repeat while an Assignment is still starting returns that Assignment's number.
-   * Rejects `unknown_ticket`, `ticket_stopped`, `unavailable`.
+   * Starts a new Assignment on a Ticket whose Executor reported `failed`, or whose newest period faulted. In an open period
+   * the Assignment starts on the same Executor conversation; for a faulted period it starts a new period (like a Resume).
+   * Anything else is `not_retryable` with the Ticket's status. A repeat with nothing reported since returns the same
+   * Assignment number and starts nothing. Rejects `invalid_input`, `unknown_ticket`, `ticket_stopped`, `unavailable`.
    *
-   * @slice S6 (type-only in S1a)
+   * @slice S6
    */
   retry(input: RetryInput): Promise<RetryResult>;
 
@@ -373,3 +388,8 @@ export type S1aCore = Pick<Core, S1aEntryPoint>;
 export type S4EntryPoint = S1aEntryPoint | "deliver";
 
 export type S4Core = Pick<Core, S4EntryPoint>;
+
+/** The entry points S6 implements: S4's plus `stop` and `retry`. */
+export type S6EntryPoint = S4EntryPoint | "stop" | "retry";
+
+export type S6Core = Pick<Core, S6EntryPoint>;

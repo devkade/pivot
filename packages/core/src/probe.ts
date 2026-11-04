@@ -47,7 +47,7 @@ export function createProbe(rt: Runtime): PivotProbe {
     async periods(ticketId) {
       const records = await rt.harness.commit((tx) => periodsIn(tx, ticketId), CTX);
       return records.map((record) => ({
-        reason: inputOf(record).resume ? ("resume" as const) : ("start" as const),
+        reason: inputOf(record).retry ? ("retry" as const) : inputOf(record).resume ? ("resume" as const) : ("start" as const),
         hasPrev: inputOf(record).prev !== null,
         status: endedOf(record) ?? ("open" as const),
       }));

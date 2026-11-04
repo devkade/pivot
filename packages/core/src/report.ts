@@ -45,6 +45,8 @@ export async function report(rt: Runtime, input: Report): Promise<ReportResult> 
     const checkpoint = checkpointOf(record);
     const latch = checkpoint?.phase === "settle" ? checkpoint.latch : undefined;
     const state = await tx.doc(TicketStateDoc, record.id as TaskId);
+    // A stop was decided: nothing new reaches the Main Session, and no RESULT is ever posted for this period.
+    if (state.stopping === true) return { kind: "ignored", stage: "stopped" };
     const recorded = state.result;
     if (recorded !== null) {
       const recordedState = recorded.state ?? "ready";

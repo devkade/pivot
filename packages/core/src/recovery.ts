@@ -1,5 +1,5 @@
 import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
-import { startAssignment } from "./assignment.ts";
+import { startAssignment, startRetry } from "./assignment.ts";
 import { CTX } from "./ctx.ts";
 import { driveDeliveries } from "./deliver.ts";
 import { OutboxDoc, ReceiptDoc, ThreadDoc, TicketStateDoc } from "./docs.ts";
@@ -8,6 +8,7 @@ import { CoreError } from "./errors.ts";
 import { faultText } from "./messages.ts";
 import { deliverReceipt } from "./outbox.ts";
 import type { Runtime } from "./runtime-context.ts";
+import { carryOutStop } from "./stop.ts";
 import { checkpointOf, inputOf, isEnded, isFaulted, scanTickets } from "./ticket-lookup.ts";
 
 export const OUTBOX_SWEEP_MS = 30_000;
@@ -25,12 +26,19 @@ export function recoverAssignments(rt: Runtime): Promise<void> {
     let assignments = 0;
     let latches = 0;
     let faulted = 0;
+    let stopped = 0;
     for (const record of records) {
       if (isFaulted(record)) faulted += 1;
       if (isEnded(record)) continue;
       const checkpoint = checkpointOf(record);
-      if (checkpoint?.phase !== "settle") continue;
       const state = await rt.harness.snapshot(TicketStateDoc, record.id as TaskId, CTX);
+      if (state?.stopping === true) {
+        const input = inputOf(record);
+        await rt.lock(input.ticketId, () => carryOutStop(rt, { ticketId: input.ticketId, taskId: record.id as number, input }));
+        stopped += 1;
+        continue;
+      }
+      if (checkpoint?.phase !== "settle") continue;
       if (!state) continue;
       if (state.result !== null) {
         await rt.harness.abortTask(checkpoint.latch as TaskId, CTX);
@@ -39,7 +47,10 @@ export function recoverAssignments(rt: Runtime): Promise<void> {
       }
       const input = inputOf(record);
       await rt.lock(input.ticketId, async () => {
-        await startAssignment(rt, input, (checkpoint.lane ?? undefined) as ConversationId | undefined, () => {});
+        const lane = (checkpoint.lane ?? undefined) as ConversationId | undefined;
+        await startAssignment(rt, input, lane, () => {});
+        const current = await rt.harness.snapshot(TicketStateDoc, record.id as TaskId, CTX);
+        for (const entry of current?.retries ?? []) await startRetry(rt, input, entry, lane, () => {});
         rt.started.add(record.id);
         try {
           await driveDeliveries(rt, input.ticketId);
@@ -49,7 +60,7 @@ export function recoverAssignments(rt: Runtime): Promise<void> {
       });
       assignments += 1;
     }
-    span.setAttributes({ assignments, latches, faulted });
+    span.setAttributes({ assignments, latches, faulted, stopped });
   });
 }
 

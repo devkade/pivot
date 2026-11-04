@@ -1,17 +1,55 @@
-import type { ConversationId } from "@earendil-works/pi-durable";
+import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
 import type { Assignment } from "@pivot/plugin-sdk";
+import { CTX } from "./ctx.ts";
+import { TicketStateDoc } from "./docs.ts";
 import { executorContextFor } from "./executor-context.ts";
 import { report } from "./report.ts";
 import type { Runtime } from "./runtime-context.ts";
+import { findTicketIn } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
 export function assignmentOf(input: TicketInput): Assignment {
   return {
     ticketId: input.ticketId,
     number: input.base + 1,
-    reason: input.resume ? "resume" : "start",
-    brief: input.resume?.text ?? input.brief,
+    reason: input.retry ? "retry" : input.resume ? "resume" : "start",
+    brief: input.retry?.text ?? input.resume?.text ?? input.brief,
   };
+}
+
+// A retry recorded inside an open period (TicketStateValue.retries).
+export function retryAssignmentOf(ticketId: string, entry: { readonly number: number; readonly text: string }): Assignment {
+  return { ticketId, number: entry.number, reason: "retry", brief: entry.text };
+}
+
+// True once a stop was decided for the Ticket's open period: nothing may be started for it any more.
+async function isStopping(runtime: Runtime, ticketId: string): Promise<boolean> {
+  return runtime.harness.commit(async (tx) => {
+    const record = await findTicketIn(tx, ticketId);
+    if (!record) return false;
+    return (await tx.doc(TicketStateDoc, record.id as TaskId)).stopping === true;
+  }, CTX);
+}
+
+// Starts a recorded retry Assignment (retry and Recovery), with the failure handling of `startAssignment`.
+export async function startRetry(
+  runtime: Runtime,
+  input: TicketInput,
+  entry: { readonly number: number; readonly text: string },
+  lane: ConversationId | undefined,
+  onError: (error: unknown) => void,
+): Promise<void> {
+  if (await isStopping(runtime, input.ticketId)) return;
+  try {
+    await runtime.executor().start(retryAssignmentOf(input.ticketId, entry), executorContextFor(runtime, input, lane));
+  } catch (error) {
+    onError(error);
+    await report(runtime, {
+      ticketId: input.ticketId,
+      state: "failed",
+      text: `The Executor could not start the Assignment: ${error instanceof Error ? error.message : String(error)}`,
+    });
+  }
 }
 
 // Used by the start phase and by Recovery. The plugin must treat a repeated start of the same Assignment as one.
@@ -21,6 +59,7 @@ export async function startAssignment(
   lane: ConversationId | undefined,
   onError: (error: unknown) => void,
 ): Promise<void> {
+  if (await isStopping(runtime, input.ticketId)) return;
   runtime.spans.open(input.ticketId, { ticketId: input.ticketId, startThread: input.startThread });
   try {
     await runtime.executor().start(assignmentOf(input), executorContextFor(runtime, input, lane));
