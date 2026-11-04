@@ -1,6 +1,8 @@
 # Secrets live in Pivot's own auth.json, and Executor shells get a filtered environment
 
-Model keys and messenger tokens live in `~/.pivot/bot/auth.json` (mode 0600), in the same format as Pi's `auth.json`, read through pi-ai's `CredentialStore` and by the messenger plugin; they are never put in the process environment. Durable's bash tool passes the whole process environment to child shells by default, so the Executor plugin sets `inheritEnv = false` and passes only an allowlist (PATH, HOME, LANG, TMPDIR, and keys the Ticket needs).
+> **Superseded in part by [ADR 0010](0010-messenger-secrets-stay-in-the-messenger-tool-and-auth-json-holds-provider-keys.md).** The first half below (where the secrets live) no longer holds: messenger tokens stay in agent-messenger's store, and `auth.json` holds only model-provider keys. The filtered Executor environment (second half) stands.
+
+~~Model keys and messenger tokens live in `~/.pivot/bot/auth.json` (mode 0600), in the same format as Pi's `auth.json`, read through pi-ai's `CredentialStore` and by the messenger plugin; they are never put in the process environment.~~ Model-provider keys live in `~/.pivot/bot/auth.json` (mode 0600), in the same format as Pi's `auth.json`, read through pi-ai's `CredentialStore`; no secret is put in the process environment. Durable's bash tool passes the whole process environment to child shells by default, so the Executor plugin sets `inheritEnv = false` and passes only an allowlist (PATH, HOME, LANG, TMPDIR, and keys the Ticket needs).
 
 ## Considered Options
 

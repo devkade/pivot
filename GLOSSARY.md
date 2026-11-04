@@ -36,8 +36,12 @@ One plugin's line in the settings file: an id, the package that provides the plu
 _Avoid_: plugin id, instance (that word names a Source's instance)
 
 **Settings**:
-The deployment values in `~/.pivot/bot/config.json`, and within an Entry its `settings` slice, which the plugin's own schema validates. A setting never holds a secret; it only names a credential in `auth.json`.
+The deployment values in `~/.pivot/bot/config.json`, and within an Entry its `settings` slice, which the plugin's own schema validates. A setting never holds a secret: a messenger names its bot by ID, and a model choice names a provider whose key is in `auth.json`.
 _Avoid_: config (when it would blur with Pi's config), environment variables
+
+**Provider credential**:
+A model provider's key in `~/.pivot/bot/auth.json`, stored under the provider's id in Pi's `auth.json` format. It is the only thing `auth.json` holds; a messenger's token stays in agent-messenger.
+_Avoid_: token (for a messenger bot's secret), plugin credential
 
 **Watchdog**:
 The capability that watches whether Pivot is running properly and whether work has silently stalled.

@@ -28,9 +28,9 @@ Everything runs on one pi-durable Harness: one storage, one writer.
 | Messenger plugin | `start(receive)`, `send(threadKey, text, messageId) → sent \| gone`, `openThread`, `threadContext`, Health entries. Thread keys are opaque | Discord, Slack (via a pinned `agent-messenger`), fake |
 | Executor plugin | `start(assignment)`, `deliver(ticketId, input)`, `stop(ticketId)`; results come back through `core.report` | Durable conversation, fake; later Claude Code, Codex, pi-coding-agent |
 | Watchdog plugin | Reuses the Source seam | none new |
-| Models | pi-ai `Models` | opencodex proxy (development), Anthropic, faux (tests) |
+| Models | pi-ai `Models` | OpenAI-compatible providers defined in `config.json` `providers`, faux (tests) |
 | Telemetry | pi-telemetry `TelemetryContext` | `chord/telemetry-sqlite`, in-memory, no-op |
-| Credentials | pi-ai `CredentialStore` | file (`auth.json`), in-memory |
+| Credentials | pi-ai `CredentialStore` (model-provider keys only) | file (`auth.json`), in-memory |
 
 The core tools the Main Session and Executors call are a thin Durable extension over the core.
 
@@ -97,9 +97,9 @@ The host composes the plugins from the settings file ([ADR 0009](../adr/0009-set
 - **Host:** an always-on Mac; launchd restarts Pivot; sleep and automatic updates must not stop it.
 - **Deploy:** core changes by git pull, build, and restart (Recovery continues the work); plugins by Chord hot reload.
 - **Directories:** `~/.pivot/bot/` for Pivot's state (`config.json`, `auth.json`, `pivot.sqlite`, `telemetry.sqlite`, `logs/`) and `~/.pivot/agent/` for Executor work. Names are provisional.
-- **Settings:** `config.json`, the only deployment configuration; `PIVOT_CONFIG` overrides its path and nothing else. Startup stops with exit code 78 and a path-named message when it is missing or invalid. `npm run setup -w @pivot/host -- <entryId>` writes an entry and its credential ([ADR 0009](../adr/0009-settings-in-one-file-plugins-own-their-settings-schema.md)).
-- **Secrets:** `auth.json` (0600) plus a filtered Executor shell environment ([ADR 0008](../adr/0008-secrets-in-a-pivot-auth-file-with-a-filtered-executor-shell.md)).
-- **Models:** Claude Sonnet with thinking level medium for both the Main Session and Executors; during development through the opencodex proxy (`anthropic2/claude-sonnet-5-5`).
+- **Settings:** `config.json`, the only deployment configuration; `PIVOT_CONFIG` overrides its path and nothing else. Startup stops with exit code 78 and a path-named message when it is missing or invalid. `npm run setup -w @pivot/host -- <entryId>` writes an entry, never a secret ([ADR 0009](../adr/0009-settings-in-one-file-plugins-own-their-settings-schema.md)).
+- **Secrets:** a messenger token stays in agent-messenger's own store and the messenger plugin reads it by bot ID on each open; `auth.json` (0600) holds only model-provider keys, under the provider's id ([ADR 0010](../adr/0010-messenger-secrets-stay-in-the-messenger-tool-and-auth-json-holds-provider-keys.md)); Executor shells get a filtered environment ([ADR 0008](../adr/0008-secrets-in-a-pivot-auth-file-with-a-filtered-executor-shell.md)).
+- **Models:** `config.json` defines the providers (`providers`) and chooses the provider and model for the Main Session and for Executors (`models`), with a thinking level that defaults to medium. Startup fails, naming the settings path, when a chosen provider or model is undefined or its provider has no key in `auth.json`.
 - **Telemetry:** one shared `TelemetryContext` passed to the Harness, so Durable spans and Pivot spans (`pivot.receive`, `pivot.route`, `pivot.deliver`, `pivot.ticket`, `pivot.outbox.send`, `pivot.plugin.reload`) share traces; stored with `chord/telemetry-sqlite` for 7 days.
 - **24/7 basics in the 1st milestone:** external restart, Recovery with message catch-up, Main Session context management (compaction and read tools), Main Session turns that never block, and messenger connection status on the Health board.
 - **Backup:** none during development.
