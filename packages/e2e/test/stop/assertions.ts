@@ -126,12 +126,14 @@ export function assertStop(ctx: StopContext, expectation: StopExpectation): void
 
 // KS6, after the person wrote a new ask in the stopped Ticket's thread and one more recover ran.
 export function assertAskAfterStop(ctx: StopContext, newAsk: { readonly id: string; readonly file: string; readonly content: string }): void {
-  assertSettled(ctx, { topAsks: 2, distinctTexts: true });
+  // Only the first ask is top-level; the later one is written inside its thread, so it opens no thread of its own.
+  assertSettled(ctx, { topAsks: 1, distinctTexts: true });
+  // Discord cannot open a thread from a message inside one, so the later ask's Ticket starts in the first thread too.
   const hello = ticketsOf(ctx, HELLO);
-  assert.equal(hello.length, 1, "one Ticket started in the first thread");
-  const stopped = hello[0];
-  const fresh = ctx.result.tickets.find((t) => t.startThread === `discord:${newAsk.id}`);
-  assert.ok(stopped && stopped.stage === "stopped", "the first Ticket is still Stopped");
+  assert.equal(hello.length, 2, "both Tickets start in the first thread");
+  const stopped = hello.find((t) => t.stage === "stopped");
+  const fresh = hello.find((t) => t !== stopped);
+  assert.ok(stopped, "the first Ticket is still Stopped");
   assert.ok(fresh && fresh.stage === "completed", "the later ask started a new Ticket that Completed");
   assert.equal(ctx.result.tickets.length, 2, "exactly one new Ticket");
   assert.equal(fresh.outcome?.text, resultFor(newAsk.file), "the new Ticket produced its own result");
@@ -157,9 +159,12 @@ export function assertAskAfterStop(ctx: StopContext, newAsk: { readonly id: stri
   const where = botTexts(ctx, askMessage(ctx, HELLO).id);
   assert.equal(count(where, (t) => t === stopConfirmFor(stoppedId)), 1, `one confirmation; thread holds ${JSON.stringify(where)}`);
   assert.equal(count(where, (t) => t === resultFor(HELLO.file)), 0, "no result for the stopped work");
-  const fresher = botTexts(ctx, newAsk.id);
-  assert.equal(count(fresher, (t) => t === resultFor(newAsk.file)), 1, `the new result once; thread holds ${JSON.stringify(fresher)}`);
-  assert.equal(fresher.length, 2, `no other bot message in the new thread; it holds ${JSON.stringify(fresher)}`);
+  assert.equal(count(where, (t) => t === resultFor(newAsk.file)), 1, `the new result once; thread holds ${JSON.stringify(where)}`);
+  assert.equal(
+    count(where, (t) => t.startsWith("On it:") && t.includes(fresh.ticketId)),
+    1,
+    `the new Ticket acknowledged once in that thread; it holds ${JSON.stringify(where)}`,
+  );
 }
 
 export interface RetryExpectation {

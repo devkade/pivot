@@ -109,7 +109,8 @@ export function createFakeTransport(): FakeTransport {
     },
 
     async createThreadFromMessage(channelId, messageId, name) {
-      channel(channelId);
+      // Discord refuses to start a thread from a message that is itself in a thread.
+      if (channel(channelId).parentId !== undefined) throw new Error(`fake Discord: cannot start a thread from a message in thread ${channelId}`);
       threadCreates.push({ channelId, messageId, name });
       if (!channels.has(messageId)) channels.set(messageId, { parentId: channelId, ownerId: BOT_ID, messages: [], gone: false });
       return { id: messageId };

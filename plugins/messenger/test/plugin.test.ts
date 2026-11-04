@@ -94,6 +94,17 @@ describe("discord messenger", () => {
     await handle.stop();
   });
 
+  it("a Ticket started from a message inside a thread starts in that thread instead of opening a new one", async () => {
+    const { transport, plugin, triggers, handle } = await started();
+    await transport.post(CHANNEL_ID, { content: "first", mentions: [BOT_ID] });
+    const first = await plugin.openThread!(triggers[0]!, "First");
+    await transport.post(triggers[0]!.triggerId, { content: "other work", mentions: [BOT_ID] });
+    const inThread = triggers.find((t) => t.text === "other work")!;
+    assert.equal(await plugin.openThread!(inThread, "Second"), first);
+    assert.equal(transport.threadCreates.length, 1);
+    await handle.stop();
+  });
+
   it("a throwing receive leaves the listener running and the rejected message is retried first", async () => {
     const transport = createFakeTransport();
     const plugin = createDiscordMessenger(testConfig(), transport);

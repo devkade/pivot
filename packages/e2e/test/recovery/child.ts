@@ -610,7 +610,9 @@ async function stoppedDone(): Promise<boolean> {
     const stage = (await core().read({ kind: "ticket", ticketId }))?.stage;
     if (stage === "stopped") stopped += 1;
     else if (stage === "completed") {
-      if (!threadBotTexts(ask.id)?.includes(resultFor(WRITE_ASK.exec(ask.content)![1]!))) return false;
+      // A top-level ask opens its own thread; an ask inside a thread starts its Ticket in that thread.
+      const thread = ask.channelId === CHANNEL_ID ? ask.id : ask.channelId;
+      if (!threadBotTexts(thread)?.includes(resultFor(WRITE_ASK.exec(ask.content)![1]!))) return false;
       completed += 1;
     } else return false;
   }

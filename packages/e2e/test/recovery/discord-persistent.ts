@@ -175,7 +175,8 @@ export function createPersistentDiscord(path: string, options: PersistentDiscord
       return { id: event.id };
     },
     async createThreadFromMessage(channelId, messageId) {
-      channel(channelId);
+      // Discord refuses to start a thread from a message that is itself in a thread.
+      if (channel(channelId).parentId !== undefined) throw new Error(`fake Discord: cannot start a thread from a message in thread ${channelId}`);
       const existing = state.channels[messageId];
       if (existing) {
         options.onCall?.({ kind: "thread", channelId, messageId, result: "existing" });

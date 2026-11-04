@@ -374,6 +374,9 @@ export function createDiscordMessenger(
       const known = openedThreads.get(trigger.triggerId);
       if (known !== undefined) return discordThreadKey(known);
       const channelId = channelOf(trigger.threadKeys[0]);
+      // Only a top-level message in the watched channel gets a new thread. A message already in a thread starts its
+      // Ticket there: Discord cannot start a thread from a message inside a thread.
+      if (channelId !== config.channelId) return trigger.threadKeys[0];
       const name = (title.trim() || "Pivot").slice(0, THREAD_NAME_MAX);
       const thread = await transport.createThreadFromMessage(channelId, trigger.triggerId, name);
       openedThreads.set(trigger.triggerId, thread.id);
