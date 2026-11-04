@@ -20,11 +20,13 @@ test("definePivotPluginDefinition returns the same object for each kind", () => 
   assert.equal(definePivotPluginDefinition(watchdogDefinition), watchdogDefinition);
 });
 
-test("definePivotPluginDefinition rejects an unknown kind, a missing schema and a missing create", () => {
+test("definePivotPluginDefinition rejects an unknown kind, a missing schema, a missing create and a check that is not a function", () => {
   const bad = (patch: object) => definePivotPluginDefinition({ ...watchdogDefinition, ...patch } as never);
   assert.throws(() => bad({ kind: "storage" }), /kind/);
   assert.throws(() => bad({ settingsSchema: undefined }), /settingsSchema/);
   assert.throws(() => bad({ create: undefined }), /create/);
+  assert.throws(() => bad({ check: "nope" }), /check/);
+  assert.doesNotThrow(() => bad({ check: async () => [] }));
   assert.throws(() => definePivotPluginDefinition(null as never), /object/);
 });
 

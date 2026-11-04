@@ -4,6 +4,7 @@ export { systemClock } from "./clock.ts";
 export type { Clock } from "./clock.ts";
 export { definePivotPluginDefinition } from "./definition.ts";
 export type {
+  CheckResult,
   ExecutorInstance,
   HostServices,
   MessengerRef,

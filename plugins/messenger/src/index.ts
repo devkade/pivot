@@ -3,6 +3,7 @@ import {
   definePivotPlugin,
   definePivotPluginDefinition,
   threadKey,
+  type CheckResult,
   type HealthEntry,
   type HostServices,
   type HealthStatus,
@@ -501,8 +502,20 @@ export function messengerFromSettings(
   );
 }
 
+// Offline: asks agent-messenger's store, through the same reader the runtime uses on every open, whether the bot is registered.
+// The token is read and dropped; nothing is sent anywhere.
+export async function checkMessengerSettings(settings: MessengerSettings, tokenSource: BotTokenSource = agentMessengerTokenSource()): Promise<readonly CheckResult[]> {
+  try {
+    await tokenSource(settings.botId);
+  } catch {
+    return [{ ok: false, message: "settings.botId: the bot is not registered with agent-messenger; register it with: agent-discordbot auth set <token>" }];
+  }
+  return [{ ok: true, message: "settings.botId: the bot is registered with agent-messenger" }];
+}
+
 export const pivotPlugin = definePivotPluginDefinition({
   kind: "messenger",
   settingsSchema: messengerSettings,
   create: (settings, services) => messengerFromSettings(settings, services),
+  check: (settings) => checkMessengerSettings(settings),
 });

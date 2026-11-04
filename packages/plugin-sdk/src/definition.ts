@@ -32,11 +32,22 @@ export interface ExecutorInstance {
   readonly durable?: Extension;
 }
 
+// One line of the operator's offline configuration check.
+export interface CheckResult {
+  readonly ok: boolean;
+  // Starts with the settings path it concerns, relative to the entry (`settings.botId: ...`); the host prefixes
+  // `plugins.<entryId>.`. Never holds a secret or a settings value.
+  readonly message: string;
+}
+
 interface DefinitionOf<K extends PivotPluginKind, S, I> {
   readonly kind: K;
   // A pi-schema schema. The host validates `plugins.<entryId>.settings` against it; the plugin owns it.
   readonly settingsSchema: Schema<S>;
   create(settings: S, services: HostServices): I;
+  // Optional offline check of the entry's settings against the machine (no network, no connection, nothing started). It runs
+  // after the settings passed the schema; `services.messenger` is not available.
+  check?(settings: S, services: HostServices): Promise<readonly CheckResult[]>;
 }
 
 // What a plugin package exports as `pivotPlugin`. The instance depends on the kind: a messenger plugin, an Executor
@@ -51,7 +62,7 @@ export type PluginInstance = MessengerPlugin | ExecutorInstance | WatchdogFactor
 const KINDS: ReadonlySet<string> = new Set<PivotPluginKind>(["messenger", "executor", "watchdog"]);
 
 export function definePivotPluginDefinition<S>(definition: PivotPluginDefinition<S>): PivotPluginDefinition<S> {
-  const candidate = definition as { kind?: unknown; settingsSchema?: unknown; create?: unknown } | null;
+  const candidate = definition as { kind?: unknown; settingsSchema?: unknown; create?: unknown; check?: unknown } | null;
   if (typeof candidate !== "object" || candidate === null) {
     throw new TypeError("Pivot plugin definition must be an object");
   }
@@ -63,6 +74,9 @@ export function definePivotPluginDefinition<S>(definition: PivotPluginDefinition
   }
   if (typeof candidate.create !== "function") {
     throw new TypeError("Pivot plugin definition create must be a function");
+  }
+  if (candidate.check !== undefined && typeof candidate.check !== "function") {
+    throw new TypeError("Pivot plugin definition check must be a function");
   }
   return definition;
 }
