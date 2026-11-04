@@ -24,7 +24,8 @@ export type TriggerState = {
   // Threads the text pointed at when it was received (the messenger's extractReferences), own Threads removed.
   references: string[];
   // Tickets this Trigger was delivered to. Records written before S4 lack the field, so readers default it to [].
-  delivered: { ticketId: string; result: "delivered" | "resumed"; attached: boolean }[];
+  // `answers` (S5): the question ids that delivery closed; present only when the delivery named some.
+  delivered: { ticketId: string; result: "delivered" | "resumed"; attached: boolean; answers?: string[] }[];
 };
 
 export const TriggerDoc = defineDocFamily<TriggerState, null>({
@@ -129,16 +130,35 @@ export const TicketThreadsDoc = defineDocFamily<TicketThreadsState, null>({
   checkpointWhen,
 });
 
-export type StoredReport = { state: string; text: string; evidence: string | null; receivedAt: number };
+// Records written before S5 lack question, blocking and withdraw, so readers treat them as absent.
+export type StoredReport = {
+  state: string;
+  text: string;
+  evidence: string | null;
+  receivedAt: number;
+  question?: string | null;
+  blocking?: boolean;
+  withdraw?: string[];
+};
+
+// An open question. `id` is `q<seq>` with seq the reportSeq of the Report that opened it (unique across a Ticket's periods).
+export type QuestionState = { id: string; text: string; blocking: boolean; seq: number; askedAt: number };
+
+export type ClosedQuestion = { id: string; text: string; at: number; by: "answer" | "withdrawn" };
+
+export type AttentionState = { open: QuestionState[]; closed: ClosedQuestion[] };
 
 export type TicketStateValue = {
   latestReport: StoredReport | null;
   reportSeq: number;
   result: { state: "ready" | "dropped"; text: string; evidence: string | null; at: number } | null;
   assignments: number;
-  attention: null;
+  // null: no question was ever asked in this period. Records written before S5 hold null and lack `idle`.
+  attention: AttentionState | null;
+  // Set by an `idle` Report, cleared by any other Report and by any delivery. Absent before S5, read as false.
+  idle: boolean;
   // Follow-ups handed to this period's Executor, append-only (the delivery ledger). Absent before S4.
-  deliveries: { key: string; threadKey: string; text: string; at: number }[];
+  deliveries: { key: string; threadKey: string; text: string; at: number; answers?: string[] }[];
   // reportSeq at the first submission of each submissionKey: "did this run report?" is reportSeq > submissions[key].
   submissions: Record<string, number>;
 };
@@ -147,6 +167,6 @@ export const TicketStateDoc = defineDoc<TicketStateValue>({
   kind: "pivot.ticket-state",
   version: 1,
   scope: "task",
-  initial: () => ({ latestReport: null, reportSeq: 0, result: null, assignments: 0, attention: null, deliveries: [], submissions: {} }),
+  initial: () => ({ latestReport: null, reportSeq: 0, result: null, assignments: 0, attention: null, idle: false, deliveries: [], submissions: {} }),
   checkpointWhen: () => false,
 });

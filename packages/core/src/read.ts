@@ -1,6 +1,7 @@
 import type { TaskId } from "@earendil-works/pi-durable";
 import { threadKey as makeThreadKey } from "@pivot/plugin-sdk";
 import type { Disposition, HealthBoardEntry, ReadQuery, ReadResult, TicketView } from "./api.ts";
+import { questionViews, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
 import { ReceiptDoc, ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
@@ -8,7 +9,7 @@ import { threadDocKeyOf, triggerKeyOf } from "./ids.ts";
 import { toReceipt } from "./outbox.ts";
 import { toDisposition } from "./receive.ts";
 import type { Runtime } from "./runtime-context.ts";
-import { findTicketIn, inputOf, isEnded, resultOf, scanTickets, stageOf, type TicketRecord } from "./ticket-lookup.ts";
+import { endedOf, findTicketIn, inputOf, isEnded, resultOf, scanTickets, stageOf, type TicketRecord } from "./ticket-lookup.ts";
 
 async function ticketView(rt: Runtime, record: TicketRecord): Promise<TicketView> {
   const input = inputOf(record);
@@ -24,11 +25,14 @@ async function ticketView(rt: Runtime, record: TicketRecord): Promise<TicketView
   const state = record.state;
   if (state.status === "terminal" || state.status === "completing") {
     const result = resultOf(record);
-    if (result === undefined) return { ...base, stage: stageOf(record, null), assignments: input.base };
+    const status = statusOf(endedOf(record), null);
+    if (result === undefined) return { ...base, stage: stageOf(record, null), status, questions: [], assignments: input.base };
     const evidence = result.evidence === null ? {} : { evidence: result.evidence };
     return {
       ...base,
       stage: stageOf(record, null),
+      status,
+      questions: [],
       assignments: input.base + result.assignments,
       latestReport: { ticketId: input.ticketId, state: result.state, text: result.text, ...evidence, receivedAt: result.endedAt },
       outcome: { state: result.state, text: result.text, ...evidence, endedAt: result.endedAt },
@@ -41,6 +45,8 @@ async function ticketView(rt: Runtime, record: TicketRecord): Promise<TicketView
   return {
     ...base,
     stage: stageOf(record, result ?? null),
+    status: statusOf(undefined, doc),
+    questions: result ? [] : questionViews(doc),
     assignments: input.base + (doc?.assignments ?? 0),
     ...(latest
       ? {

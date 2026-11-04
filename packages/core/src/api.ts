@@ -98,6 +98,11 @@ export interface DeliverInput {
    * message points at the Ticket and the messenger says the Thread is a conversation; default false.
    */
   readonly attachThread?: boolean;
+  /**
+   * Ids of this Ticket's open questions the message answers (S5). The core closes them in the commit that records the
+   * delivery. Never inferred: a delivery without `answers` closes nothing. An id that is not open is `invalid_input`.
+   */
+  readonly answers?: readonly string[];
 }
 
 /** @slice S4 */
@@ -107,6 +112,8 @@ export interface DeliverResult {
   readonly ticketId: TicketId;
   /** `true`: the Trigger's Thread now follows the Ticket. A repeated call returns the recorded value. */
   readonly attached: boolean;
+  /** The question ids this delivery closed; present only when `answers` was given (S5). */
+  readonly answered?: readonly string[];
 }
 
 /** @slice S1a */
@@ -145,8 +152,9 @@ export type ReportResult =
   /**
    * Recorded as the Ticket's latest Report. A `ready` Report also ends the open period as Completed (S1a) and a
    * `dropped` Report ends it as Dropped (S4); a later `ready` or `dropped` Report while the period has not ended
-   * replaces the recorded result. The other states are recorded and relayed to the Main Session without a stage change
-   * until S5 and S6 give them effects.
+   * replaces the recorded result. The other states are recorded and relayed to the Main Session without a stage change;
+   * from S5 `blocked`, `idle` and `question` change `TicketView.status` (never `stage`), and `failed` still has no effect
+   * until S6.
    */
   | { readonly result: "accepted"; readonly stage: TicketStage }
   /** The period had already ended, or the Report repeats the recorded result: nothing changed, and the Executor is not told off. */
@@ -180,10 +188,29 @@ export interface RetryResult {
 /** The glossary outcomes plus `open` for a Ticket that has not ended. */
 export type TicketStage = "open" | "completed" | "dropped" | "stopped";
 
+/**
+ * What a person would say the Ticket is doing now (S5). `working`, `attention`, `blocked` and `idle` are the open
+ * statuses; `faulted` is an open-looking Ticket whose restart limit was hit. `stage` stays the coarser lifecycle.
+ */
+export type TicketStatus = "working" | "attention" | "blocked" | "idle" | "completed" | "dropped" | "stopped" | "faulted";
+
+/** An open question of a Ticket (S5). */
+export interface QuestionView {
+  readonly id: string;
+  readonly text: string;
+  readonly blocking: boolean;
+  /** Milliseconds since the Unix epoch. */
+  readonly askedAt: number;
+}
+
 /** @slice S1a */
 export interface TicketView {
   readonly ticketId: TicketId;
   readonly stage: TicketStage;
+  /** @slice S5 */
+  readonly status: TicketStatus;
+  /** The open questions, oldest first; `[]` when none or when the Ticket ended. @slice S5 */
+  readonly questions: readonly QuestionView[];
   readonly start: { readonly source: SourceInstance; readonly triggerId: string; readonly index: number };
   readonly startThread: ThreadKey;
   /** Subscriptions: the Start Thread first, then Attached Threads in the order they were attached. */
@@ -274,7 +301,8 @@ export interface Core {
    * resumes it as the same Ticket; a Stopped Ticket refuses with `ticket_stopped`. With `attachThread` the Trigger's
    * Thread is also subscribed, in the same commit. When the previous period has recorded its result but not settled
    * yet, the call waits for it (bounded); on timeout it rejects `unavailable`, and repeating it is safe. Idempotent per
-   * (ticketId, source, triggerId), `attached` included: a repeat delivers nothing new. Rejects `unknown_ticket`,
+   * (ticketId, source, triggerId), `attached` included: a repeat delivers nothing new. With `answers` the named open
+   * questions close in the same commit (S5). Rejects `unknown_ticket`,
    * `unknown_trigger`, `invalid_input`, `ticket_stopped`, `unavailable`.
    *
    * @slice S4
@@ -300,8 +328,10 @@ export interface Core {
    * ends the period as Dropped.
    *
    * Idempotent: a later `ready` or `dropped` Report while the open period has not ended replaces the recorded result
-   * (unless it repeats it); once the period ended, Reports return `ignored`.
-   * Rejects `invalid_input` (unknown state), `unknown_ticket`, `unavailable`.
+   * (unless it repeats it); once the period ended, Reports return `ignored`. A Report with `question`, `withdraw`, or
+   * state `blocked` or `idle` changes `TicketView.status` and `questions` in the same commit as its relay (S5).
+   * Rejects `invalid_input` (unknown state, a malformed or over-limit question, `question` with `ready`/`dropped`),
+   * `unknown_ticket`, `unavailable`.
    *
    * @slice S1a
    */

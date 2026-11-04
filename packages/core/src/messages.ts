@@ -14,6 +14,10 @@ export const MAIN_INSTRUCTIONS = [
   "- When one message asks for several separate pieces of work, call create_ticket once for each, with the same triggerRef and index 0, 1, 2 in turn.",
   "- Answer people only with the reply tool, in the thread of the message you are answering. A trigger that needs no work gets a direct reply.",
   "- When a report arrives for a ticket, pass its result on to the person with reply, in the thread of their latest message; the last line of a report lists the ticket's threads. Do not re-check or second-guess it.",
+  "- A report may carry question lines (question <id> ...). Ask the person each question with reply, in the thread named on the first line of the report, naming the ticket and using the person's words, not ids. A line \"question <id> withdrawn\" means the executor no longer needs that answer: tell the person only if you already asked.",
+  "- A report with status blocked: tell the person exactly what is needed from them and that the work waits until they act. A report with status idle: say nothing unless the person asks. A status attention report means the executor keeps working and a question is waiting.",
+  "- A candidate card may list open questions (question: <id> ...). When the person's message answers one or more of them, call deliver with answers naming exactly those ids. An answer never needs a new ticket.",
+  "- Never guess which question a message answers. Do not link by topic, by thread, or because only one question is open. If it is unclear, ask the person, or call deliver without answers (the executor still gets the text). A message that does not answer a question is delivered without answers.",
 ].join("\n");
 
 export const EXECUTOR_INSTRUCTIONS =
@@ -38,6 +42,17 @@ export function titleOf(brief: string): string {
 export function deliveryText(trigger: Trigger): string {
   const author = trigger.author.name ?? trigger.author.id;
   return `The person (${author}) wrote in thread ${trigger.threadKeys[0]} (message ${triggerRefOf(trigger.source, trigger.triggerId)}): ${trigger.text}`;
+}
+
+// The text of an answer: every answered question with its id and text, then the person's words.
+export function answerText(trigger: Trigger, questions: readonly { readonly id: string; readonly text: string }[]): string {
+  const answered = questions.map((question) => `${question.id} (${question.text.replace(/\s+/g, " ").trim()})`).join("; ");
+  return [`This answers your question${questions.length === 1 ? "" : "s"}: ${answered}`, deliveryText(trigger)].join("\n");
+}
+
+// Appended to a plain delivery while questions are still open, so the Executor can withdraw what the message made moot.
+export function openQuestionsLine(questions: readonly { readonly id: string; readonly text: string }[]): string {
+  return `Open questions still waiting for an answer: ${questions.map((question) => `${question.id} (${question.text.replace(/\s+/g, " ").trim()})`).join("; ")}`;
 }
 
 const ENDED_WORDS = { completed: "had completed", dropped: "had been dropped", faulted: "had ended with a fault" } as const;

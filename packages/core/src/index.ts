@@ -7,6 +7,7 @@ export type {
   DeliverResult,
   Disposition,
   HealthBoardEntry,
+  QuestionView,
   ReadQuery,
   ReadResult,
   ReceiveResult,
@@ -24,6 +25,7 @@ export type {
   StopResult,
   TicketId,
   TicketStage,
+  TicketStatus,
   TicketView,
   ThreadView,
 } from "./api.ts";

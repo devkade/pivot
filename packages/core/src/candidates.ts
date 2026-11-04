@@ -1,5 +1,7 @@
 import type { TaskId, Tx } from "@earendil-works/pi-durable";
 import type { MessengerPlugin, Trigger } from "@pivot/plugin-sdk";
+import type { QuestionView, TicketStatus } from "./api.ts";
+import { questionViews, statusOf } from "./attention.ts";
 import { TicketStateDoc } from "./docs.ts";
 import { CARD_TEXT_MAX, MAX_CANDIDATE_CARDS, titleOf } from "./messages.ts";
 import { endedOf, inputOf, resultOf, scanTickets, stageOf, type TicketRecord } from "./ticket-lookup.ts";
@@ -17,6 +19,9 @@ export interface Candidate {
   readonly title: string;
   readonly latest?: string;
   readonly delivery: DeliveryHint;
+  readonly status: TicketStatus;
+  // The open questions, oldest first; empty for an ended Ticket.
+  readonly questions: readonly QuestionView[];
   // Newest Subscription that linked the Ticket, for ordering.
   readonly at: number;
 }
@@ -59,15 +64,24 @@ async function cardOf(tx: Tx, record: TicketRecord, linked: { vias: Via[]; at: n
   if (ended === undefined) {
     const state = await tx.doc(TicketStateDoc, record.id as TaskId);
     const latest = state.latestReport === null ? {} : { latest: `${state.latestReport.state}: ${oneLine(state.latestReport.text)}` };
-    return { ...card, ...latest, stage: stageOf(record, state.result), delivery: state.result === null ? "continue" : "resume" };
+    return {
+      ...card,
+      ...latest,
+      stage: stageOf(record, state.result),
+      delivery: state.result === null ? "continue" : "resume",
+      status: statusOf(undefined, state),
+      questions: state.result === null ? questionViews(state) : [],
+    };
   }
-  if (ended === "stopped") return { ...card, stage: "stopped", delivery: "refused" };
+  if (ended === "stopped") return { ...card, stage: "stopped", delivery: "refused", status: "stopped", questions: [] };
   const result = resultOf(record);
   return {
     ...card,
     ...(result === undefined ? {} : { latest: `${result.state}: ${oneLine(result.text)}` }),
     stage: ended,
     delivery: "resume",
+    status: ended,
+    questions: [],
   };
 }
 
@@ -104,6 +118,12 @@ export function candidateLines(candidates: readonly Candidate[], options: { read
     if (card.latest !== undefined) lines.push(`  latest: ${card.latest}`);
     lines.push(`  delivery: ${card.delivery}`);
     if (card.vias.includes("reference")) lines.push(`  attach: ${options.canAttach ? "possible" : "not-possible"}`);
+    if (card.stage === "open" && (card.status === "attention" || card.status === "blocked" || card.status === "idle")) {
+      lines.push(`  status: ${card.status}`);
+      for (const question of card.questions) {
+        lines.push(`  question: ${question.id} (${question.blocking ? "blocking" : "non-blocking"}): ${oneLine(question.text)}`);
+      }
+    }
   }
   const rest = ordered.slice(MAX_CANDIDATE_CARDS);
   if (rest.length > 0) lines.push(`+${rest.length} more candidate tickets: ${rest.map((card) => card.ticketId).join(", ")}`);

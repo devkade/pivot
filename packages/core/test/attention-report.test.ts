@@ -1,0 +1,347 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { Report } from "@pivot/plugin-sdk";
+import { createFakeExecutor } from "@pivot/plugin-sdk/testing";
+import type { FailpointName, TicketView } from "../src/index.ts";
+import { CoreError } from "../src/index.ts";
+import { parseReportLines } from "./follow-format.ts";
+import { observedTelemetry, parseReport, say, scripted, SOURCE, withPivot, withTimeout, type Started, type StartConfig } from "./kit.ts";
+
+const OPTIONS = { timeout: 30_000 };
+const isInvalid = (error: unknown): boolean => error instanceof CoreError && error.code === "invalid_input";
+
+type Draft = Omit<Report, "ticketId">;
+
+interface World {
+  readonly pivot: Started;
+  readonly ticketId: string;
+  readonly telemetry: ReturnType<typeof observedTelemetry>;
+  report(draft: Draft): ReturnType<Started["core"]["report"]>;
+  view(): Promise<TicketView>;
+  // The first `count` relays Main saw, parsed.
+  relays(count: number): Promise<ReturnType<typeof parseReportLines>[]>;
+  // Waits for `prior` relays, then reports a unique `progress` and checks its relay is the very next one: nothing else was relayed.
+  sentinel(prior: number): Promise<void>;
+}
+
+async function startTicket(pivot: Started, telemetry: ReturnType<typeof observedTelemetry>, main: ReturnType<typeof scripted>, index = 0): Promise<World> {
+  const trigger = await pivot.messenger.emit({ text: `quiet ${index}`, addressed: false });
+  const { ticketId } = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
+  await telemetry.waitEnded("pivot.outbox.send", index + 1);
+  let sentinels = 0;
+  const base = main.calls.length;
+  const world: World = {
+    pivot,
+    ticketId,
+    telemetry,
+    report: (draft) => pivot.core.report({ ticketId, ...draft }),
+    async view() {
+      const view = await pivot.core.read({ kind: "ticket", ticketId });
+      assert.ok(view, "the ticket exists");
+      return view;
+    },
+    async relays(count) {
+      await withTimeout(main.whenCalls(base + count), `${count} relayed Reports`);
+      return main.calls.slice(base, base + count).map((last) => parseReportLines(last.text));
+    },
+    async sentinel(prior) {
+      sentinels += 1;
+      const text = `sentinel ${index}.${sentinels}`;
+      await withTimeout(main.whenCalls(base + prior), `${prior} relayed Reports`);
+      await world.report({ state: "progress", text });
+      await withTimeout(main.whenCalls(base + prior + 1), "the sentinel's relay");
+      assert.equal(parseReport(main.calls[base + prior]!.text)?.body, text, "the sentinel's relay is the next one: nothing else was relayed");
+    },
+  };
+  return world;
+}
+
+async function withTicket(body: (world: World) => Promise<void>, config: Partial<StartConfig> = {}): Promise<void> {
+  const main = scripted(() => say("ok"));
+  const telemetry = observedTelemetry();
+  await withPivot({ main, executor: createFakeExecutor(), telemetry, ...config }, async (pivot) => {
+    await body(await startTicket(pivot, telemetry, main));
+  });
+}
+
+test("QS1: a question on a progress Report makes the Ticket Attention", OPTIONS, async () => {
+  await withTicket(async (world) => {
+    assert.deepEqual(await world.report({ state: "progress", text: "did the easy part", question: "limit to after 2020?" }), { result: "accepted", stage: "open" });
+    const view = await world.view();
+    assert.equal(view.status, "attention");
+    assert.equal(view.stage, "open");
+    assert.deepEqual(
+      view.questions.map(({ id, text, blocking }) => ({ id, text, blocking })),
+      [{ id: "q1", text: "limit to after 2020?", blocking: false }],
+    );
+    assert.equal(typeof view.questions[0]!.askedAt, "number");
+
+    const [relay] = await world.relays(1);
+    assert.deepEqual(relay!.questions, [{ id: "q1", blocking: false, text: "limit to after 2020?" }]);
+    assert.equal(relay!.status, "attention");
+    assert.ok(relay!.lastLine.startsWith("threads:"), "the threads line is still last");
+    await world.sentinel(1);
+  });
+});
+
+test("QS2: blocked with only text becomes one blocking item", OPTIONS, async () => {
+  await withTicket(async (world) => {
+    await world.report({ state: "blocked", text: "need a key" });
+    const view = await world.view();
+    assert.equal(view.status, "blocked");
+    assert.equal(view.stage, "open");
+    assert.deepEqual(
+      view.questions.map(({ text, blocking }) => ({ text, blocking })),
+      [{ text: "need a key", blocking: true }],
+    );
+    assert.equal(view.latestReport?.state, "blocked");
+    const [relay] = await world.relays(1);
+    assert.deepEqual(relay!.questions.map((item) => item.blocking), [true]);
+    assert.equal(relay!.status, "blocked");
+  });
+});
+
+test("QS3: a question and then blocked without a question share one item (figure 06)", OPTIONS, async () => {
+  await withTicket(async (world) => {
+    await world.report({ state: "progress", text: "partial", question: "which range?" });
+    await world.report({ state: "blocked", text: "cannot go on" });
+    const view = await world.view();
+    assert.equal(view.status, "blocked");
+    assert.deepEqual(
+      view.questions.map(({ id, text, blocking }) => ({ id, text, blocking })),
+      [{ id: "q1", text: "which range?", blocking: true }],
+      "no second item, the first one is now blocking",
+    );
+    const relays = await world.relays(2);
+    assert.deepEqual(relays[1]!.questions, [{ id: "q1", blocking: true, text: "which range?" }], "the relay shows the escalation");
+    assert.equal(relays[1]!.status, "blocked");
+  });
+});
+
+test("QS4: a blocking question blocks; blocked turns every open item blocking", OPTIONS, async () => {
+  await withTicket(async (world) => {
+    await world.report({ state: "progress", text: "p", question: "must know?", blocking: true });
+    assert.equal((await world.view()).status, "blocked");
+    assert.deepEqual((await world.view()).questions.map((item) => item.blocking), [true]);
+  });
+  await withTicket(async (world) => {
+    await world.report({ state: "progress", text: "p", question: "nice to know?" });
+    assert.equal((await world.view()).status, "attention");
+    await world.report({ state: "blocked", text: "stuck", question: "really need this?" });
+    const view = await world.view();
+    assert.equal(view.status, "blocked");
+    assert.deepEqual(
+      view.questions.map(({ id, blocking }) => ({ id, blocking })),
+      [
+        { id: "q1", blocking: true },
+        { id: "q2", blocking: true },
+      ],
+    );
+    const relays = await world.relays(2);
+    assert.deepEqual(relays[1]!.questions.map((item) => item.id).sort(), ["q1", "q2"], "the opened and the escalated item are both on the relay");
+  });
+});
+
+test("QS5: idle, working, attention and idle again", OPTIONS, async () => {
+  await withTicket(async (world) => {
+    await world.report({ state: "idle", text: "waiting for the build" });
+    assert.deepEqual([(await world.view()).status, (await world.view()).questions], ["idle", []]);
+    await world.report({ state: "progress", text: "the build finished" });
+    assert.equal((await world.view()).status, "working");
+    await world.report({ state: "idle", text: "idle but curious", question: "ship it?" });
+    assert.equal((await world.view()).status, "attention", "open items dominate the idle flag");
+    await world.report({ state: "idle", text: "never mind", withdraw: ["q3"] });
+    const view = await world.view();
+    assert.equal(view.status, "idle", "the flag is set and nothing is open");
+    assert.deepEqual(view.questions, []);
+    await world.relays(4);
+  });
+});
+
+test("QS6: failed has no effect on the status or the items (D11)", OPTIONS, async () => {
+  await withTicket(async (world) => {
+    await world.report({ state: "failed", text: "the first try failed" });
+    const working = await world.view();
+    assert.equal(working.status, "working");
+    assert.equal(working.latestReport?.state, "failed");
+    assert.deepEqual(working.questions, []);
+  });
+  await withTicket(async (world) => {
+    await world.report({ state: "progress", text: "p", question: "any hint?" });
+    await world.report({ state: "failed", text: "stuck again" });
+    const view = await world.view();
+    assert.equal(view.status, "attention");
+    assert.equal(view.latestReport?.state, "failed");
+    assert.equal(view.questions.length, 1);
+  });
+});
+
+test("QS7: ready and dropped close every open item and carry no question lines", OPTIONS, async () => {
+  for (const state of ["ready", "dropped"] as const) {
+    await withTicket(async (world) => {
+      await world.report({ state: "progress", text: "p", question: "first?" });
+      await world.report({ state: "blocked", text: "second" });
+      assert.equal((await world.view()).status, "blocked");
+      assert.deepEqual(await world.report({ state, text: "done", ...(state === "ready" ? { evidence: "checked" } : {}) }), {
+        result: "accepted",
+        stage: state === "ready" ? "completed" : "dropped",
+      });
+      const view = await world.view();
+      assert.equal(view.status, state === "ready" ? "completed" : "dropped");
+      assert.deepEqual(view.questions, []);
+      const relays = await world.relays(3);
+      assert.deepEqual([relays[2]!.questions, relays[2]!.withdrawn], [[], []], "the result is the news");
+      assert.equal(relays[2]!.status, state === "ready" ? "completed" : "dropped");
+      assert.deepEqual(await world.pivot.core.read({ kind: "open-tickets" }), []);
+      assert.deepEqual(await world.report({ state: "progress", text: "late" }), { result: "ignored", stage: state === "ready" ? "completed" : "dropped" });
+    });
+  }
+});
+
+test("QS8: withdraw closes named open items and nothing else", OPTIONS, async () => {
+  await withTicket(async (world) => {
+    await world.report({ state: "progress", text: "s1", question: "format?" });
+    await world.report({ state: "progress", text: "s2", withdraw: ["q1"] });
+    await world.report({ state: "progress", text: "s3", withdraw: ["q99"] });
+    await world.report({ state: "progress", text: "s4", withdraw: ["q1"] });
+    assert.equal((await world.view()).status, "working");
+    await world.report({ state: "blocked", text: "need the range" });
+    const blocked = await world.view();
+    assert.deepEqual(blocked.questions.map((item) => [item.id, item.blocking]), [["q5", true]]);
+    await world.report({ state: "progress", text: "s6", withdraw: ["q5"] });
+    const view = await world.view();
+    assert.equal(view.status, "working", "the last blocking item withdrawn: Blocked ends");
+    assert.deepEqual(view.questions, []);
+
+    const relays = await world.relays(6);
+    assert.deepEqual(relays[1]!.withdrawn, [{ id: "q1", text: "format?" }]);
+    assert.deepEqual(relays[2]!.withdrawn, [], "an unknown id is ignored");
+    assert.deepEqual(relays[3]!.withdrawn, [], "a closed id is ignored");
+    assert.deepEqual(relays[5]!.withdrawn, [{ id: "q5", text: "need the range" }]);
+  });
+});
+
+test("QS9: invalid fields are rejected and write nothing", OPTIONS, async () => {
+  await withTicket(async (world) => {
+    const rejected: [string, Draft][] = [
+      ["question with ready", { state: "ready", text: "done", question: "x?" }],
+      ["question with dropped", { state: "dropped", text: "no", question: "x?" }],
+      ["empty question", { state: "progress", text: "p", question: " " }],
+      ["over-long question", { state: "progress", text: "p", question: "x".repeat(2001) }],
+      ["blocking without question", { state: "progress", text: "p", blocking: true }],
+      ["nine withdraw ids", { state: "progress", text: "p", withdraw: Array.from({ length: 9 }, (_, index) => `q${index}`) }],
+    ];
+    for (const [name, draft] of rejected) await assert.rejects(world.report(draft), isInvalid, name);
+    assert.equal((await world.view()).latestReport, undefined);
+
+    for (let index = 1; index <= 8; index++) await world.report({ state: "progress", text: `report ${index}`, question: `question ${index}` });
+    await assert.rejects(world.report({ state: "progress", text: "report 9", question: "question 9" }), isInvalid, "the ninth open question");
+    const view = await world.view();
+    assert.equal(view.questions.length, 8);
+    assert.equal(view.latestReport?.text, "report 8");
+    await world.sentinel(8);
+  });
+});
+
+test("QS10: repeats are ignored; the same question under another summary opens no second item", OPTIONS, async () => {
+  await withTicket(async (world) => {
+    const draft: Draft = { state: "progress", text: "s1", question: "limit?" };
+    assert.deepEqual(await world.report(draft), { result: "accepted", stage: "open" });
+    assert.deepEqual(await world.report(draft), { result: "ignored", stage: "open" });
+    assert.deepEqual(await world.report({ state: "progress", text: "s2", question: "limit?" }), { result: "accepted", stage: "open" });
+    assert.deepEqual((await world.view()).questions.map((item) => item.id), ["q1"]);
+
+    await world.report({ state: "progress", text: "s3", withdraw: ["q1"] });
+    await world.report({ state: "progress", text: "s4", question: "limit?" });
+    const view = await world.view();
+    assert.deepEqual(view.questions, [], "a withdrawn question is not reopened by a replay");
+    assert.equal(view.status, "working");
+
+    const relays = await world.relays(4);
+    assert.equal(relays[0]!.questions.length, 1);
+    assert.deepEqual(relays[1]!.questions, [], "the same question again opens and escalates nothing");
+    assert.deepEqual(relays[3]!.questions, []);
+    await world.sentinel(4);
+  });
+});
+
+test("QS11: report.after-attention-commit fires only for Reports that changed the items", OPTIONS, async () => {
+  const hits = new Map<FailpointName, number>();
+  const testHooks = {
+    failpoint(name: FailpointName) {
+      hits.set(name, (hits.get(name) ?? 0) + 1);
+    },
+  };
+  await withTicket(
+    async (world) => {
+      const attention = (): number => hits.get("report.after-attention-commit") ?? 0;
+      await world.report({ state: "progress", text: "plain" });
+      assert.equal(attention(), 0, "plain progress");
+      await world.report({ state: "progress", text: "asks", question: "which?" });
+      assert.equal(attention(), 1, "a question");
+      await world.report({ state: "progress", text: "asks", question: "which?" });
+      assert.equal(attention(), 1, "an ignored repeat");
+      await world.report({ state: "progress", text: "plain again" });
+      assert.equal(attention(), 1);
+      await world.report({ state: "blocked", text: "stuck" });
+      assert.equal(attention(), 2, "blocked that escalated an item");
+      await world.report({ state: "progress", text: "found it", withdraw: ["q2"] });
+      assert.equal(attention(), 3, "a withdraw");
+      await world.report({ state: "idle", text: "nothing to do" });
+      assert.equal(attention(), 3, "idle");
+      await world.report({ state: "ready", text: "done" });
+      assert.equal(attention(), 3, "an ending Report");
+    },
+    { testHooks },
+  );
+});
+
+test("QS12: open-tickets lists the four open statuses, not the ended Ticket", OPTIONS, async () => {
+  const main = scripted(() => say("ok"));
+  const telemetry = observedTelemetry();
+  await withPivot({ main, executor: createFakeExecutor(), telemetry }, async (pivot) => {
+    const worlds: World[] = [];
+    for (let index = 0; index < 5; index++) worlds.push(await startTicket(pivot, telemetry, main, index));
+    const [working, asking, blocked, idle, ended] = worlds as [World, World, World, World, World];
+    await working.report({ state: "progress", text: "busy" });
+    await asking.report({ state: "progress", text: "p", question: "q?" });
+    await blocked.report({ state: "blocked", text: "stuck" });
+    await idle.report({ state: "idle", text: "quiet" });
+    await ended.report({ state: "ready", text: "done" });
+
+    const open = await pivot.core.read({ kind: "open-tickets" });
+    assert.deepEqual(
+      new Map(open.map((view) => [view.ticketId, [view.status, view.stage]])),
+      new Map([
+        [working.ticketId, ["working", "open"]],
+        [asking.ticketId, ["attention", "open"]],
+        [blocked.ticketId, ["blocked", "open"]],
+        [idle.ticketId, ["idle", "open"]],
+      ]),
+    );
+  });
+});
+
+test("QS13: concurrent Reports keep every item, distinct ids and relay order", OPTIONS, async () => {
+  await withTicket(async (world) => {
+    const results = await Promise.all([
+      world.report({ state: "progress", text: "a", question: "first question?" }),
+      world.report({ state: "progress", text: "b", question: "second question?" }),
+    ]);
+    assert.deepEqual(results, [
+      { result: "accepted", stage: "open" },
+      { result: "accepted", stage: "open" },
+    ]);
+    await world.report({ state: "blocked", text: "now blocked" });
+
+    const view = await world.view();
+    assert.equal(view.status, "blocked");
+    assert.equal(view.questions.length, 2);
+    assert.equal(new Set(view.questions.map((item) => item.id)).size, 2);
+    assert.ok(view.questions.every((item) => item.blocking));
+
+    const relays = await world.relays(3);
+    assert.deepEqual(relays.slice(0, 2).map((relay) => relay.questions[0]!.id), ["q1", "q2"], "relays follow the Report sequence");
+    assert.deepEqual(relays[2]!.questions.map((item) => item.id).sort(), ["q1", "q2"]);
+  });
+});

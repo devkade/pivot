@@ -1,6 +1,14 @@
 export type CardStage = "open" | "completed" | "dropped" | "stopped" | "faulted";
 export type CardDelivery = "continue" | "resume" | "refused";
 
+export type CardStatus = "attention" | "blocked" | "idle";
+
+export interface CardQuestion {
+  readonly id: string;
+  readonly blocking: boolean;
+  readonly text: string;
+}
+
 export interface CandidateCard {
   readonly ticketId: string;
   readonly stage: CardStage;
@@ -9,6 +17,8 @@ export interface CandidateCard {
   readonly latest?: string;
   readonly delivery: CardDelivery;
   readonly attach?: "possible" | "not-possible";
+  readonly status?: CardStatus;
+  readonly question?: readonly CardQuestion[];
 }
 
 export interface ParsedCandidates {
@@ -18,9 +28,44 @@ export interface ParsedCandidates {
   readonly moreIds: readonly string[];
 }
 
+export interface ParsedReportLines {
+  readonly questions: readonly CardQuestion[];
+  readonly withdrawn: readonly { readonly id: string; readonly text: string }[];
+  readonly status: string | undefined;
+  readonly lastLine: string;
+}
+
+const REPORT_QUESTION = /^question (\S+) \((blocking|non-blocking)\): (.*)$/;
+const REPORT_WITHDRAWN = /^question (\S+) withdrawn: (.*)$/;
+const REPORT_STATUS = /^status: (\S+)$/;
+
+// Reads the machine-consumed lines a Report relay gained in S5 (the S5 contract, section 2.3).
+export function parseReportLines(relayText: string): ParsedReportLines {
+  const lines = relayText.split("\n");
+  const questions: CardQuestion[] = [];
+  const withdrawn: { id: string; text: string }[] = [];
+  let status: string | undefined;
+  for (const line of lines) {
+    const question = REPORT_QUESTION.exec(line);
+    if (question) {
+      questions.push({ id: question[1]!, blocking: question[2] === "blocking", text: question[3]! });
+      continue;
+    }
+    const gone = REPORT_WITHDRAWN.exec(line);
+    if (gone) {
+      withdrawn.push({ id: gone[1]!, text: gone[2]! });
+      continue;
+    }
+    const found = REPORT_STATUS.exec(line);
+    if (found) status = found[1];
+  }
+  return { questions, withdrawn, status, lastLine: lines.at(-1) ?? "" };
+}
+
 const HEADER = "candidate tickets (";
 const CARD = /^- ticket (\S+) \((open|completed|dropped|stopped|faulted)\) "(.*)"$/;
-const ATTRIBUTE = /^ {2}(via|latest|delivery|attach): (.*)$/;
+const ATTRIBUTE = /^ {2}(via|latest|delivery|attach|status|question): (.*)$/;
+const QUESTION = /^(\S+) \((blocking|non-blocking)\): (.*)$/;
 const MORE = /^\+(\d+) more candidate tickets: (.*)$/;
 
 // Reads the machine-consumed candidate block of a relay text (S4 contract, section 2.2). No block: no cards.
@@ -42,6 +87,14 @@ export function parseCandidates(relayText: string): ParsedCandidates {
     const attribute = ATTRIBUTE.exec(line);
     if (attribute) {
       const [, name, value] = attribute;
+      if (name === "question") {
+        const question = QUESTION.exec(value!);
+        if (!question) throw new Error(`unrecognised question line: ${line}`);
+        const card = cards.at(-1)!;
+        const items = (card.question ??= []) as CardQuestion[];
+        items.push({ id: question[1]!, blocking: question[2] === "blocking", text: question[3]! });
+        continue;
+      }
       cards.at(-1)![name!] = name === "via" ? value!.split(", ") : value;
       continue;
     }

@@ -1,6 +1,7 @@
 import type { TaskId } from "@earendil-works/pi-durable";
 import type { Report, ReportState } from "@pivot/plugin-sdk";
 import type { ReportResult, TicketStage } from "./api.ts";
+import { applyReport, checkReportFields, sameReport, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
 import { TicketStateDoc, TicketThreadsDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
@@ -9,7 +10,15 @@ import { checkpointOf, findTicketIn, inputOf, isEnded, stageOf } from "./ticket-
 
 const STATES: ReadonlySet<string> = new Set<ReportState>(["progress", "idle", "ready", "blocked", "failed", "dropped"]);
 
-type Committed = { readonly kind: "accepted" | "ignored"; readonly stage: TicketStage; readonly latch?: number };
+type Committed = {
+  readonly kind: "accepted" | "ignored";
+  readonly stage: TicketStage;
+  readonly latch?: number;
+  // A non-ending Report changed open items or their blocking flags.
+  readonly attention?: boolean;
+};
+
+const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 
 const endedStage = (state: "ready" | "dropped"): TicketStage => (state === "dropped" ? "dropped" : "completed");
 
@@ -23,6 +32,7 @@ export async function report(rt: Runtime, input: Report): Promise<ReportResult> 
   ) {
     throw new CoreError("invalid_input", "report: ticketId, a known state and text are required");
   }
+  checkReportFields(input);
   const evidence = input.evidence ?? null;
   const ending = input.state === "ready" || input.state === "dropped" ? input.state : undefined;
 
@@ -42,14 +52,21 @@ export async function report(rt: Runtime, input: Report): Promise<ReportResult> 
       if (ending === undefined || repeats) return { kind: "ignored", stage: endedStage(recordedState), latch };
     }
     const latest = state.latestReport;
-    if (recorded === null && latest !== null && latest.state === input.state && latest.text === input.text && latest.evidence === evidence) {
-      return { kind: "ignored", stage: "open" };
-    }
+    if (recorded === null && sameReport(latest, input)) return { kind: "ignored", stage: "open" };
 
     const now = rt.now();
     const seq = state.reportSeq + 1;
+    const effect = applyReport(state, input, seq, now);
     state.reportSeq = seq;
-    state.latestReport = { state: input.state, text: input.text, evidence, receivedAt: now };
+    state.latestReport = {
+      state: input.state,
+      text: input.text,
+      evidence,
+      receivedAt: now,
+      question: input.question?.trim() ?? null,
+      blocking: input.blocking === true,
+      withdraw: [...(input.withdraw ?? [])],
+    };
     if (ending !== undefined) state.result = { state: ending, text: input.text, evidence, at: now };
 
     const startThread = inputOf(record).startThread;
@@ -61,12 +78,23 @@ export async function report(rt: Runtime, input: Report): Promise<ReportResult> 
       ...(attached.length > 0 ? [`attached ${attached.join(", ")}`] : []),
       ...(latestMessage === undefined ? [] : [`latest message from ${latestMessage}`]),
     ].join("; ");
+    const questionLines =
+      ending === undefined
+        ? [
+            ...[...(effect.opened ? [effect.opened] : []), ...(state.attention?.open ?? []).filter((item) => effect.escalated.includes(item.id))].map(
+              (item) => `question ${item.id} (${item.blocking ? "blocking" : "non-blocking"}): ${oneLine(item.text)}`,
+            ),
+            ...effect.withdrawn.map((item) => `question ${item.id} withdrawn: ${oneLine(item.text)}`),
+          ]
+        : [];
     await rt.root.submit(tx, {
       type: "input",
       content: [
         `[report ticket ${input.ticketId}] state: ${input.state}; reply in thread ${startThread}`,
         input.text,
         ...(evidence === null ? [] : [`evidence: ${evidence}`]),
+        ...questionLines,
+        `status: ${statusOf(undefined, state)}`,
         threadsLine,
       ].join("\n"),
       requestId: `report:${input.ticketId}:${seq}`,
@@ -81,10 +109,12 @@ export async function report(rt: Runtime, input: Report): Promise<ReportResult> 
       kind: "accepted",
       stage: ending === undefined ? "open" : endedStage(ending),
       latch: firstEnding ? latch : undefined,
+      attention: ending === undefined && effect.changed,
     };
   }, CTX);
 
   if (committed.kind === "accepted" && committed.latch !== undefined) await rt.failpoint("report.after-commit");
+  else if (committed.kind === "accepted" && committed.attention === true) await rt.failpoint("report.after-attention-commit");
   if (committed.latch !== undefined) await rt.harness.abortTask(committed.latch as TaskId, CTX);
   return { result: committed.kind, stage: committed.stage };
 }

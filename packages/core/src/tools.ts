@@ -1,5 +1,5 @@
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
-import { bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
+import { arr, bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { threadKey } from "@pivot/plugin-sdk";
 import { CoreError } from "./errors.ts";
 import { parseTriggerRef } from "./ids.ts";
@@ -56,6 +56,12 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       triggerRef: str({ description: "The triggerRef of the message to hand over, plugin:instance:triggerId" }),
       ticketId: str({ description: "One of the candidate tickets shown with that message" }),
       attachThread: opt(bool({ description: "Also follow the message's thread with this ticket; default false" })),
+      answers: opt(
+        arr(str(), {
+          description:
+            "Ids of the ticket's open questions this message answers, as listed on the candidate card. Only when the message plainly answers them; never guess. Omit for an ordinary follow-up.",
+        }),
+      ),
     }),
     replay: "safe",
     async execute(args) {
@@ -67,9 +73,11 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           source: parsed.source,
           triggerId: parsed.triggerId,
           ...(args.attachThread === undefined ? {} : { attachThread: args.attachThread }),
+          ...(args.answers === undefined ? {} : { answers: args.answers }),
         });
         const follows = result.attached ? "; this thread now follows the ticket" : "";
-        if (result.result === "delivered") return text(`ticket ${result.ticketId} delivered${follows}`);
+        const answered = result.answered === undefined ? "" : `; answered ${result.answered.join(", ")}`;
+        if (result.result === "delivered") return text(`ticket ${result.ticketId} delivered${answered}${follows}`);
         return text(`ticket ${result.ticketId} resumed; it is open again${follows}`);
       } catch (error) {
         return failure(error);
@@ -103,11 +111,14 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
   const reportTool = defineTool({
     name: "report",
     description:
-      "Report the state of your ticket. When the work is finished and you have checked it yourself, report ready with a summary a person can read and the evidence of your checks.",
+      "Report the state of your ticket. When the work is finished and you have checked it yourself, report ready with a summary a person can read and the evidence of your checks. To ask a person something while you keep working, report progress with a question; if nothing more can happen until they answer or act, report blocked (with the question). Report idle when there is nothing to do until the next message. Use withdraw with the ids of questions you no longer need answered. The result lists the open questions with their ids.",
     parameters: obj({
       state: oneOf(REPORT_STATES, { description: "progress, idle, ready, blocked, failed or dropped" }),
       text: str({ description: "The summary a person reads" }),
       evidence: opt(str({ description: "On ready: what you checked (commands run, results)" })),
+      question: opt(str({ description: "A question for a person. Work that does not need the answer continues" })),
+      blocking: opt(bool({ description: "With question: nothing more can happen until it is answered (implied by state blocked)" })),
+      withdraw: opt(arr(str(), { description: "Ids of your open questions you no longer need answered" })),
     }),
     replay: "safe",
     async execute(args, api) {
@@ -120,8 +131,20 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           state: args.state,
           text: args.text,
           ...(args.evidence === undefined ? {} : { evidence: args.evidence }),
+          ...(args.question === undefined ? {} : { question: args.question }),
+          ...(args.blocking === undefined ? {} : { blocking: args.blocking }),
+          ...(args.withdraw === undefined ? {} : { withdraw: args.withdraw }),
         });
-        return text(`report ${result.result}; the ticket is ${result.stage}`);
+        const view = await runtime.api.read({ kind: "ticket", ticketId });
+        const tail =
+          view === undefined
+            ? ""
+            : `; status ${view.status}${
+                view.questions.length === 0
+                  ? ""
+                  : `; open questions: ${view.questions.map((item) => `${item.id} (${item.blocking ? "blocking" : "non-blocking"}) ${JSON.stringify(item.text)}`).join("; ")}`
+              }`;
+        return text(`report ${result.result}; the ticket is ${result.stage}${tail}`);
       } catch (error) {
         return failure(error);
       }

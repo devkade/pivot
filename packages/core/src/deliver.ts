@@ -1,5 +1,6 @@
 import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
 import type { DeliverInput, DeliverResult } from "./api.ts";
+import { MAX_IDS, applyAnswers, applyDelivery, openQuestions } from "./attention.ts";
 import { attachableOf } from "./candidates.ts";
 import { triggerFromState } from "./create-ticket.ts";
 import { CTX } from "./ctx.ts";
@@ -7,7 +8,7 @@ import { ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.
 import { CoreError } from "./errors.ts";
 import { executorContextFor } from "./executor-context.ts";
 import { threadDocKeyOf, triggerKeyOf } from "./ids.ts";
-import { deliveryText, resumeText } from "./messages.ts";
+import { answerText, deliveryText, openQuestionsLine, resumeText } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { checkpointOf, endedOf, findTicketIn, inputOf, isEnded, periodsIn, resultOf } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
@@ -34,6 +35,11 @@ function validate(input: DeliverInput): void {
     nonEmpty(input.triggerId) &&
     (input.attachThread === undefined || typeof input.attachThread === "boolean");
   if (!ok) throw new CoreError("invalid_input", "deliver: ticketId, source, triggerId and a boolean attachThread are required");
+  const answers: unknown = input.answers;
+  if (answers === undefined) return;
+  if (!Array.isArray(answers) || answers.length === 0 || answers.length > MAX_IDS || answers.some((id) => !nonEmpty(id)) || new Set(answers).size !== answers.length) {
+    throw new CoreError("invalid_input", `deliver: answers must be 1 to ${MAX_IDS} distinct question ids`);
+  }
 }
 
 // Hands every ledger entry of the Ticket's open period to the Executor plugin, in order, once per open. The caller holds
@@ -124,12 +130,26 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
           if (!trigger.received) throw new CoreError("unknown_trigger", "deliver: the Trigger was never received");
           trigger.delivered ??= [];
           const recorded = trigger.delivered.find((entry) => entry.ticketId === ticketId);
-          if (recorded) return { kind: "recorded", result: { result: recorded.result, ticketId, attached: recorded.attached } };
+          if (recorded) {
+            return {
+              kind: "recorded",
+              result: { result: recorded.result, ticketId, attached: recorded.attached, ...(recorded.answers === undefined ? {} : { answered: [...recorded.answers] }) },
+            };
+          }
           if (ended === "stopped") throw new CoreError("ticket_stopped", `deliver: Ticket ${ticketId} was stopped and never resumes`);
 
           const state = ended === undefined ? await tx.doc(TicketStateDoc, latest.id as TaskId) : undefined;
+          if (input.answers !== undefined) {
+            const open = state && state.result === null ? openQuestions(state) : [];
+            const missing = input.answers.find((id) => !open.some((item) => item.id === id));
+            if (missing !== undefined) {
+              throw new CoreError(
+                "invalid_input",
+                `deliver: ticket ${ticketId} has no open question ${missing}; deliver without answers if the message is an ordinary follow-up`,
+              );
+            }
+          }
           if (state && state.result !== null) return { kind: "wait", taskId: latest.id };
-
 
           const thread = input.attachThread === true ? await tx.doc(ThreadDoc, threadDocKeyOf(primary), null) : undefined;
           let attach = false;
@@ -142,9 +162,26 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
           const now = rt.now();
           const text = triggerFromState(trigger);
           let kind: "live" | "resumed";
+          let answered: string[] | undefined;
           if (state) {
+            let entryText: string;
+            if (input.answers !== undefined) {
+              const closed = applyAnswers(state, input.answers, now);
+              answered = closed.map((item) => item.id);
+              entryText = answerText(text, closed);
+            } else {
+              applyDelivery(state);
+              const waiting = openQuestions(state);
+              entryText = waiting.length === 0 ? deliveryText(text) : `${deliveryText(text)}\n${openQuestionsLine(waiting)}`;
+            }
             state.deliveries ??= [];
-            state.deliveries.push({ key: `trigger:${triggerKey}`, threadKey: primary, text: deliveryText(text), at: now });
+            state.deliveries.push({
+              key: `trigger:${triggerKey}`,
+              threadKey: primary,
+              text: entryText,
+              at: now,
+              ...(answered === undefined ? {} : { answers: [...answered] }),
+            });
             kind = "live";
           } else {
             const previous = inputOf(latest);
@@ -172,7 +209,12 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
             kind = "resumed";
           }
 
-          trigger.delivered.push({ ticketId, result: kind === "live" ? "delivered" : "resumed", attached: attach });
+          trigger.delivered.push({
+            ticketId,
+            result: kind === "live" ? "delivered" : "resumed",
+            attached: attach,
+            ...(answered === undefined ? {} : { answers: [...answered] }),
+          });
           const disposition = trigger.disposition;
           if (disposition !== null && disposition.kind === "main-session") {
             disposition.delivered ??= [];
@@ -184,7 +226,10 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
             if (threads.length === 0) threads.push({ threadKey: inputOf(latest).startThread, kind: "start", at: now });
             threads.push({ threadKey: primary, kind: "attached", at: now });
           }
-          return { kind, result: { result: kind === "live" ? "delivered" : "resumed", ticketId, attached: attach } };
+          return {
+            kind,
+            result: { result: kind === "live" ? "delivered" : "resumed", ticketId, attached: attach, ...(answered === undefined ? {} : { answered }) },
+          };
         }, CTX);
 
         if (step.kind !== "wait") break;

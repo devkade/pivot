@@ -16,6 +16,7 @@ export const FAILPOINTS = [
   "exec.after-submit",
   "report.before-commit",
   "report.after-commit",
+  "report.after-attention-commit",
   "settle.before-seal",
   "settle.after-seal",
   "reply.after-receipt-commit",
