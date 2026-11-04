@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
+import { obj, str, type Static } from "@earendil-works/pi-schema";
 import {
   definePivotPlugin,
+  definePivotPluginDefinition,
   threadKey,
   type HealthEntry,
+  type HostServices,
   type HealthStatus,
   type MessengerPlugin,
   type PluginHandle,
@@ -43,6 +46,9 @@ export interface DiscordMessengerConfig {
   readonly guildId: string;
   readonly channelId: string;
   getToken(): Promise<string>;
+  // When set, start fails if the token belongs to another bot. `credentialName` only names the credential in that error.
+  readonly expectedBotId?: string;
+  readonly credentialName?: string;
   readonly catchUp?: {
     // Messages read per Thread in one catch-up (and per in-doubt history lookup) at most. Default 500.
     readonly maxPerThread?: number;
@@ -309,6 +315,11 @@ export function createDiscordMessenger(
           }
         },
       });
+      if (config.expectedBotId !== undefined && open.botUserId !== config.expectedBotId) {
+        active = false;
+        await open.close();
+        throw new Error(`discord messenger: credential "${config.credentialName ?? "(unnamed)"}" belongs to a different bot than settings.botId`);
+      }
       botUserId = open.botUserId;
       started = true;
       // First start: seed the watched channel at its newest message so older history is not ingested (CP-D4). start
@@ -437,3 +448,37 @@ export function discordMessengerFacet(config: DiscordMessengerConfig) {
 }
 
 export default discordMessengerFacet;
+
+export const messengerSettings = obj({
+  botId: str({ minLength: 1, description: "The bot user the credential must belong to; start fails on a mismatch." }),
+  guildId: str({ minLength: 1, description: "The server (guild) the watched channel is in." }),
+  channelId: str({ minLength: 1, description: "The watched channel; Tickets open threads from it." }),
+  credential: str({ minLength: 1, description: "Name of the bot token item in Pivot's credential file (auth.json)." }),
+});
+
+export type MessengerSettings = Static<typeof messengerSettings>;
+
+export function messengerFromSettings(
+  settings: MessengerSettings,
+  services: Pick<HostServices, "instance" | "credential">,
+  makeTransport: (getToken: () => Promise<string>) => DiscordTransport = (getToken) => createAgentMessengerTransport({ getToken }),
+): DiscordMessenger {
+  const getToken = () => services.credential(settings.credential);
+  return createDiscordMessenger(
+    {
+      instance: services.instance,
+      guildId: settings.guildId,
+      channelId: settings.channelId,
+      getToken,
+      expectedBotId: settings.botId,
+      credentialName: settings.credential,
+    },
+    makeTransport(getToken),
+  );
+}
+
+export const pivotPlugin = definePivotPluginDefinition({
+  kind: "messenger",
+  settingsSchema: messengerSettings,
+  create: (settings, services) => messengerFromSettings(settings, services),
+});

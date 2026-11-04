@@ -41,8 +41,9 @@ describe("detectors and notices", () => {
   });
 
   it("T14 config validation and defaults", () => {
-    assert.deepEqual(resolveConfig(), DEFAULT_WATCHDOG_CONFIG);
-    assert.equal(DEFAULT_WATCHDOG_CONFIG.instance, "main");
+    assert.deepEqual(resolveConfig({ instance: "x" }), { ...DEFAULT_WATCHDOG_CONFIG, instance: "x" });
+    assert.equal("instance" in DEFAULT_WATCHDOG_CONFIG, false, "instance is a deployment value with no default");
+    assert.throws(() => resolveConfig(), TypeError);
     assert.equal(DEFAULT_WATCHDOG_CONFIG.tickMs, 60_000);
     assert.equal(DEFAULT_WATCHDOG_CONFIG.maxNoticesPerTick, 5);
     assert.equal(DEFAULT_WATCHDOG_CONFIG.stalledAfterMs, 1_800_000);
@@ -54,7 +55,7 @@ describe("detectors and notices", () => {
     assert.equal(DEFAULT_WATCHDOG_CONFIG.notifyThread, undefined);
     for (const field of ["tickMs", "maxNoticesPerTick", "stalledAfterMs", "connectionDownMs", "receiptPendingMs"]) {
       for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
-        assert.throws(() => resolveConfig({ [field]: bad }), TypeError, `${field}=${bad}`);
+        assert.throws(() => resolveConfig({ instance: "x", [field]: bad }), TypeError, `${field}=${bad}`);
       }
     }
     assert.throws(() => resolveConfig({ instance: "" }), TypeError);

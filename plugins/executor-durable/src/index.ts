@@ -1,8 +1,10 @@
 import { join } from "node:path";
 import { defineExtension, section, type Extension } from "@earendil-works/pi-durable";
+import { arr, int, obj, opt, str } from "@earendil-works/pi-schema";
 import { createBashTool, createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import {
   definePivotPlugin,
+  definePivotPluginDefinition,
   type Assignment,
   type ExecutorAgentProfile,
   type ExecutorContext,
@@ -168,3 +170,22 @@ export function createDurableExecutor(config: DurableExecutorConfig): DurableExe
 export function durableExecutorFacet(config: DurableExecutorConfig) {
   return definePivotPluginFacet(createDurableExecutor(config), { durable: durableExecutorExtension(config) });
 }
+
+export const executorSettings = obj({
+  extraEnv: opt(arr(str(), { description: "Process environment keys passed to Executor shells beyond PATH, HOME, LANG, TMPDIR." })),
+  maxTurns: opt(int({ minimum: 1, description: `Turn limit of one Executor run. Default ${DEFAULT_MAX_TURNS}.` })),
+});
+
+export const pivotPlugin = definePivotPluginDefinition({
+  kind: "executor",
+  settingsSchema: executorSettings,
+  create(settings, services) {
+    const config: DurableExecutorConfig = {
+      workRoot: join(services.agentDir, "work"),
+      agentHome: join(services.agentDir, "home"),
+      ...(settings.extraEnv !== undefined ? { extraEnv: settings.extraEnv } : {}),
+      ...(settings.maxTurns !== undefined ? { maxTurns: settings.maxTurns } : {}),
+    };
+    return { plugin: createDurableExecutor(config), durable: durableExecutorExtension(config) };
+  },
+});

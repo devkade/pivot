@@ -59,7 +59,7 @@ export function rig(): Rig {
     events,
     receiveCalls: () => calls,
     async start(config = {}, hooks) {
-      const wd = createWatchdog({ reader, clock, config: { tickMs: NO_TIMER, ...config }, onEvent: (e) => events.push(e), hooks });
+      const wd = createWatchdog({ reader, clock, config: { instance: "main", tickMs: NO_TIMER, ...config }, onEvent: (e) => events.push(e), hooks });
       const handle = (await wd.start(receive, readOnlyContext())) as PluginHandle;
       return { wd, handle };
     },

@@ -11,8 +11,8 @@ export interface WatchdogConfig {
   readonly receiptPendingMs: number;
 }
 
-export const DEFAULT_WATCHDOG_CONFIG: WatchdogConfig = Object.freeze({
-  instance: "main",
+// Tunable policy only. `instance` is a deployment value and has no default: the host supplies it.
+export const DEFAULT_WATCHDOG_CONFIG: Omit<WatchdogConfig, "instance"> = Object.freeze({
   tickMs: 60_000,
   maxNoticesPerTick: 5,
   watchStages: Object.freeze(["open"]),
@@ -26,7 +26,7 @@ export const DEFAULT_WATCHDOG_CONFIG: WatchdogConfig = Object.freeze({
 const POSITIVE = ["tickMs", "maxNoticesPerTick", "stalledAfterMs", "connectionDownMs", "receiptPendingMs"] as const;
 
 export function resolveConfig(partial: Partial<WatchdogConfig> = {}): WatchdogConfig {
-  const config: WatchdogConfig = { ...DEFAULT_WATCHDOG_CONFIG, ...partial };
+  const config = { ...DEFAULT_WATCHDOG_CONFIG, ...partial } as WatchdogConfig;
   for (const field of POSITIVE) {
     const value = config[field];
     if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
