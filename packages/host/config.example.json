@@ -18,9 +18,18 @@
     }
   },
   "models": {
-    "main": { "provider": "<provider id>", "model": "<model id>" },
-    "executor": { "provider": "<provider id>", "model": "<model id>" },
+    "main": {
+      "provider": "<provider id>",
+      "model": "<model id>"
+    },
+    "executor": {
+      "provider": "<provider id>",
+      "model": "<model id>"
+    },
     "thinkingLevel": "medium"
+  },
+  "executors": {
+    "default": "builtin"
   },
   "plugins": {
     "discord": {
@@ -37,5 +46,8 @@
         "notify": "discord"
       }
     }
+  },
+  "operator": {
+    "enabled": true
   }
 }

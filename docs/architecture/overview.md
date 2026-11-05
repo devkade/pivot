@@ -34,6 +34,20 @@ Everything runs on one pi-durable Harness: one storage, one writer.
 
 The core tools the Main Session and Executors call are a thin Durable extension over the core.
 
+## Core API and capabilities
+
+The core needs no plugin ([ADR 0011](../adr/0011-the-core-needs-no-plugin-and-meets-callers-through-one-core-api.md)). It branches on whether a capability is present, never on a plugin's name, and a missing capability is a visible state rather than a failure:
+
+- **Carrying text to a thread** is a messenger's capability. A Trigger whose source has no messenger is answered in plain text in the Main conversation: no Receipt, no thread, and the Ticket's thread key is made by the core (`<source>:t-<ticketId>`). `reply` to such a thread is refused with `no_messenger`. The Trigger card tells Main which way to answer.
+- **Running an Assignment** is an Executor's capability. The core has its own built-in Executor (reserved id `builtin`): a durable conversation owned by the Ticket's task, with the coding tools and the filtered shell environment of ADR 0008. Executor plugins add more, and Main picks one per Ticket through `create_ticket` or `retry_ticket`. `executors.default` in `config.json` chooses the default; without it the built-in Executor is the default.
+- **Watchdogs** get a scoped read of the core (health, open Tickets, a thread's Tickets, a Receipt) built by the core, not the host.
+
+Every caller outside the core uses one core API (`packages/core/src/api.ts`): the eight entry points plus `entries` and `watchEntries`, which read and follow the Main conversation or a Ticket's Executor conversation. Main's tools, the host and the operator server all go through it.
+
+The **operator server** is a host feature, not a plugin: a Unix socket at `~/.pivot/bot/operator.sock` (mode 0600; for another machine, forward it with `ssh -L`). It speaks length-prefixed JSON frames with a `hello` version check and offers `chat.say`, `chat.history`, `chat.follow`, `tickets.list`, `tickets.get`, `tasks.inspect` and `health.read`. `chat.say` is its only write: it becomes a Trigger from the `operator` source, which has no messenger, so Main answers in its own conversation and the client reads it through `chat.follow`. It is on unless `config.json` says `"operator": {"enabled": false}`.
+
+`npm run check:deps` enforces the boundaries (rules B1-B10 in `scripts/check-deps.ts`): the core and SDK name no plugin; the host imports no plugin statically and only the core's public entry; plugins import only the SDK and host packages; no deployment ids or platform words outside their plugin; and nothing outside the core defines or writes Pivot's documents.
+
 ## Flows
 
 All input goes through the Router in the 1st milestone ([ADR 0002](../adr/0002-all-input-goes-through-the-router.md)). The deterministic part finds candidate Tickets from the Thread's Subscriptions; the Main Session decides to deliver, create a Ticket, or reply.

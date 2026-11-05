@@ -13,3 +13,4 @@ Pivot plugins (messenger, Executor, Watchdog) follow Pi's model: declarative uni
 - Host packages (pi-durable, chord, pi-ai, pi-telemetry) are peer dependencies of plugins; a dependency check forbids plugins from importing the core.
 - Plugin registration is built on Chord from slice S1a, and hot reload is verified in S1b.
 - Only Pivot plugins are in scope; pi-coding-agent extensions are not loaded.
+- [ADR 0011](0011-the-core-needs-no-plugin-and-meets-callers-through-one-core-api.md) adds that the core needs no plugin at all: plugins add capabilities, and the core has its own built-in Executor.

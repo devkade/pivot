@@ -17,8 +17,19 @@ The single long-lived session inside the Router that handles every interaction w
 _Avoid_: Lead, lead agent, orchestrator, Router (when meaning only the Main Session)
 
 **Executor**:
-The slot that runs Assignments. A plugin decides which executor implementation fills it.
+What runs a Ticket's Assignments. Pivot always has its Built-in Executor and may have more from plugins; each Ticket runs on one chosen Executor and keeps it across restarts.
 _Avoid_: execution layer, lane runner
+
+**Built-in Executor**:
+The Executor Pivot carries itself, used when no other Executor is chosen. With it, Pivot runs Tickets with no plugin installed.
+
+**Capability**:
+Something Pivot can do only when a plugin or Pivot itself provides it, such as carrying text to a Thread or running an Assignment. When a capability is missing, Pivot shows it as a state instead of failing; with no way to carry text to a Thread, the Main Session answers in its own conversation.
+_Avoid_: feature flag, permission
+
+**Operator server**:
+The local door through which the person running Pivot talks to the Main Session and watches its conversations without a messenger. What is said there is a Trigger like any other.
+_Avoid_: console, admin API
 
 **Executor Session**:
 An isolated session that runs one Ticket. It receives the inputs the Router hands it, checks for itself whether the work is complete, and sends Reports.
@@ -28,7 +39,7 @@ _Avoid_: lane, lane agent, lane supervisor, worker
 A sub-agent an Executor Session splits work off to. It reports only to its own Executor Session.
 
 **Plugin**:
-A replaceable unit that fills one of Pivot's slots: Source, Channel, Executor, Watchdog, or retention policy. Plugins are installed and selected by name, and swapping one never changes the core.
+A replaceable unit that adds a Capability to Pivot: a Source, a Channel, an Executor, a Watchdog, or a retention policy. Plugins are installed and selected by name, swapping one never changes the core, and Pivot runs with none.
 _Avoid_: Pi plugin, extension, 확장 (when it would blur with Pi's Durable extensions or coding-agent extensions)
 
 **Entry**:

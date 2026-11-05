@@ -1,19 +1,19 @@
 flowchart LR
   subgraph REPO["Repository (plugins/* split out later)"]
-    CORE["packages/core: Pivot core, uses Durable directly, 8 entry points, fake adapters for tests"]
+    CORE["packages/core: Pivot core, uses Durable directly, one core API, built-in Executor, fake adapters for tests"]
+    HOST["packages/host: composes from config.json, operator server (operator.sock)"]
     SDK["packages/plugin-sdk: interface types, definePivotPlugin, contract tests"]
     subgraph PLG[plugins]
       P1["messenger (pins agent-messenger)"]
-      P2[executor-durable]
       P3[watchdog]
     end
   end
   subgraph RUN["Runtime on the Mac server: ~/.pivot/"]
-    BOT["bot/: auth.json (0600), pivot.sqlite, telemetry.sqlite, logs/, plugin settings"]
+    BOT["bot/: config.json, auth.json (0600, provider keys), pivot.sqlite, telemetry.sqlite, operator.sock, logs/"]
     AG["agent/: Executor work directories, per-Ticket workspaces, Executor shell HOME"]
   end
   P1 -->|imports only| SDK
-  P2 -->|imports only| SDK
+  HOST -->|public entry only| CORE
   P3 -->|imports only| SDK
   CORE -->|"loads as Chord facets (hot reload)"| PLG
   BOT -->|plugin list| CORE

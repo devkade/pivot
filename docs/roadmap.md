@@ -40,6 +40,22 @@ Not done:
 - **Model evaluation runs:** the three harnesses (`packages/e2e/eval/{routing,questions,status}`) pass their dry self-checks; no run against a real model has been made.
 - **Live deployment:** `packages/host/launchd` is written but never installed, and `npm start` has not been run against Discord.
 
+## State, 2026-11-05: the core needs no plugin
+
+Delivered ([ADR 0011](adr/0011-the-core-needs-no-plugin-and-meets-callers-through-one-core-api.md)):
+
+- A source with no messenger is answered in the Main conversation, with no Receipt and no thread.
+- The core has a built-in Executor, so Pivot runs Tickets with no plugin. Executors are chosen per Ticket, and the `executor-durable` plugin is gone.
+- The core builds the Watchdogs' reader. Boundary rules B9-B10 keep Pivot's documents and the core's internals inside the core.
+- The operator server: a local socket (`operator.sock`) over the core API for talking to Main and following conversations.
+- SIGKILL suites `test:builtin`, `test:executors` and `test:operator` join the earlier seven.
+
+Not done:
+
+- The live Discord path has not been re-run after these changes, and the running daemon's `config.json` still names the removed Executor plugin.
+- The operator server has no client UI yet.
+- `docs/architecture/figures/13-code-layout.svg` is stale until it is re-rendered from its `.mmd`.
+
 ## Test layers
 
 1. **Behaviour tests** with the pi-ai faux provider: scripted Main Session and Executor responses, assertions on what is visible outside the core interface (messages sent, Ticket stages, Disposition). Deterministic; run on every change. Every adapter passes the same contract tests.
