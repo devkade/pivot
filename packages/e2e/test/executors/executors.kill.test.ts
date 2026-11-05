@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { readEvents, resultPath } from "../recovery/events.ts";
 import { expectExit, expectKilled, REPEATS, runChild } from "../recovery/harness.ts";
-import { PROGRESS_TEXT } from "./shared.ts";
+import { FIRST_TRIGGER, PROGRESS_TEXT, SECOND_TRIGGER, SOURCE } from "./shared.ts";
 
 const CHILD = new URL("./child.ts", import.meta.url).pathname;
 
@@ -29,7 +29,7 @@ interface Result {
   readonly pendingReceipts: readonly string[];
   readonly ackReceipt: string | null;
   readonly workDirExists: boolean;
-  readonly main: { readonly triggers: number; readonly created: number; readonly reports: number };
+  readonly main: { readonly triggers: number; readonly triggerRefs: readonly string[]; readonly created: number; readonly reports: number };
   readonly external: {
     readonly tickets: readonly string[];
     readonly started: readonly number[];
@@ -58,7 +58,13 @@ function assertInvariants(dir: string, result: Result): void {
   assert.equal(result.workDirExists, false, "the built-in Executor made no work directory for the Ticket");
   assert.deepEqual(result.pendingReceipts, [], "no Receipt is pending");
   assert.equal(result.ackReceipt, null, "no ack Receipt exists");
-  assert.equal(result.main.triggers, 2, "both Triggers reached Main once");
+  assert.equal(result.main.triggers, 3, "both Triggers reached Main, plus the stop releasing the second Trigger back to Main");
+  const ref = (triggerId: string) => `${SOURCE.plugin}:${SOURCE.instance}:${triggerId}`;
+  assert.deepEqual(
+    result.main.triggerRefs,
+    [ref(FIRST_TRIGGER), ref(SECOND_TRIGGER), ref(SECOND_TRIGGER)],
+    "the third card is the stop's release of the second Trigger, not a duplicate of the first or a new one",
+  );
   assert.equal(result.main.created, 1, "the Ticket's creation is one entry in the Main conversation");
   assert.equal(result.main.reports, 1, `the external Executor's report ("${PROGRESS_TEXT}") reached Main once`);
 }
