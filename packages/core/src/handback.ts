@@ -171,6 +171,10 @@ export function handback(rt: Runtime, input: HandbackInput): Promise<HandbackRes
 
     if (step.kind !== "recorded") {
       rt.emit({ kind: "disposition", source: input.source, triggerId: input.triggerId, outcome: "handback", ticketIds: [ticketId] });
+      // The record and the relay to Main land atomically in the commit above; this marks the window a crash right after
+      // leaves open, where the caller never learns the commit landed. Recovery needs no release step of its own: the
+      // submitted relay is already durable, and the next open resumes it like any other input (F4).
+      await rt.failpoint("handback.after-commit");
     }
     span.setAttributes({ ticketId });
     return step.result;

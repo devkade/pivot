@@ -12,6 +12,7 @@ export const FAILPOINTS = [
   "deliver.after-wait",
   "deliver.after-commit",
   "deliver.after-handoff",
+  "handback.after-commit",
   "ticket.before-start-commit",
   "ticket.after-start-commit",
   "exec.after-submit",
