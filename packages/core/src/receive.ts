@@ -1,8 +1,9 @@
 import type { JsonObject } from "@earendil-works/pi-durable";
 import type { Disposition, ReceiveResult } from "./api.ts";
-import type { Trigger } from "@pivot/plugin-sdk";
+import type { MessengerPlugin, Trigger } from "@pivot/plugin-sdk";
 import { attachableOf, candidateLines, candidatesIn, referencesOf, type Candidate, type Found } from "./candidates.ts";
 import { CTX } from "./ctx.ts";
+import { deliver } from "./deliver.ts";
 import { type DispositionState, ThreadDoc, TriggerDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
@@ -60,6 +61,47 @@ function relayText(trigger: Trigger, candidates: readonly Candidate[], canAttach
   return lines.join("\n");
 }
 
+// Fan-out may only take a Trigger whose own Threads (not a reference) subscribe exactly one open Ticket: with none or
+// more than one, a Thread alone does not decide whose work the message is, so it stays Main's call, as today.
+function fanoutOwnerOf(rt: Runtime, candidates: readonly Candidate[]): string | undefined {
+  if (rt.options.routing?.fanout !== true) return undefined;
+  const subscribed = candidates.filter((candidate) => candidate.stage === "open" && candidate.vias.some((via) => via !== "reference"));
+  return subscribed.length === 1 ? subscribed[0]!.ticketId : undefined;
+}
+
+// The Ticket fan-out picked refused the hand-over after the first commit (stopped, gone, or its Executor unavailable): a
+// person's message must still reach somebody, so this writes the same main-session Disposition and relay the ordinary
+// path would have, in a second commit.
+async function fallbackToMain(
+  rt: Runtime,
+  trigger: Trigger,
+  key: string,
+  candidates: readonly Candidate[],
+  canAttach: boolean,
+  messenger: MessengerPlugin | undefined,
+): Promise<Disposition> {
+  const candidateIds = candidates.map((candidate) => candidate.ticketId);
+  return rt.harness.commit(async (tx) => {
+    const doc = await tx.doc(TriggerDoc, key, null);
+    doc.disposition = { kind: "main-session", candidates: candidateIds, started: [], delivered: [] };
+    await rt.root.submit(tx, {
+      type: "input",
+      content: relayText(trigger, candidates, canAttach, messenger !== undefined, executorsCard(rt)),
+      requestId: `relay:${key}`,
+      whenBusy: "followUp",
+      entry: {
+        kind: "pivot.trigger",
+        data: {
+          triggerRef: triggerRefOf(trigger.source, trigger.triggerId),
+          threadKey: trigger.threadKeys[0],
+          text: trigger.text,
+        },
+      },
+    });
+    return { kind: "main-session", candidates: candidateIds, started: [], delivered: [] };
+  }, CTX);
+}
+
 export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
   validate(trigger);
   return rt.telemetry.startSpan(
@@ -76,6 +118,9 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
         const known = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(referenceKey), CTX);
         if (known && known.subscriptions.length > 0) referenced.push(referenceKey);
       }
+      // Set only on the fan-out branch below, and only read by the fallback if `deliver` then refuses: the candidates
+      // the commit saw, for the relay text a fallback to the Main Session would have sent in the first place.
+      let fanoutCandidates: Candidate[] | undefined;
       const result = await rt.harness.commit(async (tx): Promise<ReceiveResult> => {
         const doc = await tx.doc(TriggerDoc, key, null);
         if (doc.received) {
@@ -133,6 +178,14 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
             return { result: "accepted", disposition: { kind: "filtered", reason: "unaddressed" } };
           }
 
+          const fanoutTicketId = fanoutOwnerOf(rt, candidates);
+          if (fanoutTicketId !== undefined) {
+            fanoutCandidates = candidates;
+            doc.disposition = { kind: "ticket", ticketId: fanoutTicketId };
+            route.setAttributes({ disposition: "ticket", candidates: candidates.length });
+            return { result: "accepted", disposition: { kind: "ticket", ticketId: fanoutTicketId } };
+          }
+
           const candidateIds = candidates.map((candidate) => candidate.ticketId);
           doc.disposition = { kind: "main-session", candidates: candidateIds, started: [], delivered: [] };
           route.setAttributes({ disposition: "main-session", candidates: candidates.length });
@@ -153,21 +206,36 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
           return { result: "accepted", disposition: { kind: "main-session", candidates: candidateIds, started: [], delivered: [] } };
         });
       }, CTX);
-      span.setAttributes({ result: result.result, disposition: result.disposition.kind });
+
+      let finalResult = result;
+      if (result.result === "accepted" && result.disposition.kind === "ticket") {
+        const { ticketId } = result.disposition;
+        try {
+          await deliver(rt, { ticketId, source: trigger.source, triggerId: trigger.triggerId });
+        } catch (error) {
+          // The Ticket fan-out picked would not take it after all: a person's message must not disappear, so it goes
+          // through the ordinary path instead, exactly as if no live Ticket had matched.
+          if (!(error instanceof CoreError)) throw error;
+          const disposition = await fallbackToMain(rt, trigger, key, fanoutCandidates ?? [], canAttach, messenger);
+          finalResult = { result: "accepted", disposition };
+        }
+      }
+
+      span.setAttributes({ result: finalResult.result, disposition: finalResult.disposition.kind });
       const source = { plugin: trigger.source.plugin, instance: trigger.source.instance };
-      rt.emit({ kind: "trigger-received", source, triggerId: trigger.triggerId, addressed: trigger.addressed, duplicate: result.result === "duplicate" });
-      if (result.result === "accepted") {
-        const { disposition } = result;
+      rt.emit({ kind: "trigger-received", source, triggerId: trigger.triggerId, addressed: trigger.addressed, duplicate: finalResult.result === "duplicate" });
+      if (finalResult.result === "accepted") {
+        const { disposition } = finalResult;
         rt.emit({
           kind: "disposition",
           source,
           triggerId: trigger.triggerId,
-          outcome: disposition.kind === "filtered" ? "filtered" : "main-session",
-          ticketIds: disposition.kind === "main-session" ? disposition.candidates : [],
+          outcome: disposition.kind === "filtered" ? "filtered" : disposition.kind === "ticket" ? "ticket" : "main-session",
+          ticketIds: disposition.kind === "main-session" ? disposition.candidates : disposition.kind === "ticket" ? [disposition.ticketId] : [],
         });
         await rt.failpoint("receive.after-commit");
       }
-      return result;
+      return finalResult;
     },
   );
 }

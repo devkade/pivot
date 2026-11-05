@@ -63,6 +63,10 @@ export interface PivotCoreOptions {
   onReport?: HarnessOptions["onReport"];
   // Receives one PivotEvent per lifecycle step, after the step is committed. A listener that throws is ignored.
   onEvent?: (event: PivotEvent) => void;
+  // Fan-out (F1 of the v3-superagent-fanout experiment), off by default. `fanout: true`: `receive` hands a follow-up
+  // straight to the one live Ticket its Thread subscribes, instead of relaying to the Main Session. Absent, or
+  // `fanout` absent or false: today's behaviour, byte for byte.
+  readonly routing?: { readonly fanout?: boolean };
 }
 
 export interface PivotCore {
