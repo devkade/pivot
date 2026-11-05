@@ -1,0 +1,48 @@
+---
+title: "Ticket 하나의 수명주기"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: 시작 전
+    lg1: 진행
+    lg2: 사람 입력 대기
+    lg3: 끝남
+    lg4: 멈춤
+  }
+  class lg0 tan
+  class lg1 blue
+  class lg2 yellow
+  class lg3 teal
+  class lg4 pink
+  s0: 아직 Ticket 없음
+  s1: 일하는 중
+  s2: 막힘 #183; 사람 필요
+  s3: 완료
+  s4: 할 일 없음으로 종료
+  s5: 실패 #183; 사람 필요
+  s6: 대기 (턴이 끝남)
+  s7: 사람이 멈춤
+  [*] --> s0
+  s0 --> s1: 첫 요청이 접수된다
+  s1 --> s2: Worker가 막혔다고 보고한다
+  s1 --> s3: Worker가 완료를 보고한다
+  s1 --> s4: Worker가 할 일이 없다고 보고한다
+  s1 --> s5: Worker가 실패를 보고한다
+  s1 --> s6: Worker가 보고 없이 턴을 마친다
+  s1 --> s7: 사람이 멈추라고 한다
+  s2 --> s1: 사람의 후속 메시지가 Worker에게 간다
+  s2 --> s7: 사람이 멈추라고 한다
+  s3 --> s1: 사람의 메시지가 와서 다시 열린다
+  s4 --> s1: 사람의 메시지가 와서 다시 열린다
+  s5 --> s1: 사람의 후속 메시지가 Worker에게 간다
+  s5 --> s7: 사람이 멈추라고 한다
+  s6 --> s1: 사람의 후속 메시지가 Worker에게 간다
+  s6 --> s7: 사람이 멈추라고 한다
+  class s0 tan
+  class s1 blue
+  class s2 yellow
+  class s3 teal
+  class s4 teal
+  class s5 yellow
+  class s6 yellow
+  class s7 pink
