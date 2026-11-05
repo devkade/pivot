@@ -1,4 +1,6 @@
 export type {
+  ConversationEntry,
+  ConversationRef,
   Core,
   CoreErrorCode,
   CreateTicketInput,
@@ -6,6 +8,10 @@ export type {
   DeliverInput,
   DeliverResult,
   Disposition,
+  EntriesPage,
+  EntriesQuery,
+  EntryKind,
+  EntryWatch,
   HealthBoardEntry,
   QuestionView,
   ReadQuery,
@@ -23,6 +29,8 @@ export type {
   S4EntryPoint,
   S6Core,
   S6EntryPoint,
+  S9Core,
+  S9EntryPoint,
   StopInput,
   StopResult,
   TicketId,
@@ -33,6 +41,7 @@ export type {
   TicketsWhere,
   TicketView,
   ThreadView,
+  WatchEntriesInput,
 } from "./api.ts";
 export { CoreError } from "./errors.ts";
 export type { PivotEvent } from "./events.ts";

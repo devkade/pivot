@@ -3,7 +3,7 @@ import type { CompactionSettings, HarnessOptions, ModelRef, RegistryReader, Stor
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import type { Facet, Principal } from "@earendil-works/chord/next";
 import type { WatchdogFactory } from "@pivot/plugin-sdk";
-import type { S6Core } from "./api.ts";
+import type { S9Core } from "./api.ts";
 import type { PivotEvent } from "./events.ts";
 import type { PivotTestHooks } from "./failpoints.ts";
 
@@ -71,7 +71,7 @@ export interface PivotCore {
 }
 
 export interface RunningPivot {
-  readonly core: S6Core;
+  readonly core: S9Core;
   readonly closed: Promise<{ kind: "closed" } | { kind: "failed"; error: unknown }>;
   close(): Promise<void>;
 }

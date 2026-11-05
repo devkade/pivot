@@ -1,0 +1,181 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import type { Storage } from "@earendil-works/pi-durable";
+import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { CoreError, type ConversationEntry } from "../src/index.ts";
+import { ENTRY_ARGS_MAX } from "../src/entries.ts";
+import { ticketIdOf } from "../src/ids.ts";
+import { call, CONSOLE_SOURCE, consoleTrigger, deferred, mainThatAnswersInText, observedTelemetry, say, scripted, withPivot, withTimeout, workDirEnv } from "./kit.ts";
+
+const OPTIONS = { timeout: 30_000 };
+const LONG = "x".repeat(1000);
+
+async function inTempDir(body: (dir: string) => Promise<void>): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), "pivot-entries-"));
+  try {
+    await body(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function countingStorage(base: Storage) {
+  const commits: string[][] = [];
+  const storage = new Proxy(base, {
+    get(target, property) {
+      if (property === "commit") {
+        return (batches: readonly (readonly { type: string }[])[], receive: never, context: never) => {
+          commits.push(batches.flat().map((write) => write.type));
+          return target.commit(batches as never, receive, context);
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  }) as Storage;
+  return { storage, commits };
+}
+
+const builtinExec = () =>
+  scripted((last) => (last.role === "toolResult" ? say("finished") : call("report", { state: "ready", text: LONG, evidence: "cat hello.txt printed hi" })));
+
+const rawId = (entry: ConversationEntry): number => Number(entry.id.split(".")[0]);
+
+test("entries pages a conversation newest first and a Ticket's Executor conversation is read after it ended", OPTIONS, async () => {
+  await inTempDir(async (dir) => {
+    const telemetry = observedTelemetry();
+    const ticketId = ticketIdOf(CONSOLE_SOURCE, "m1", 0);
+    const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
+    await withPivot({ main: mainThatAnswersInText(), exec: builtinExec(), builtin, env: workDirEnv, telemetry, messengerless: true }, async ({ core, probe }) => {
+      await core.receive(consoleTrigger("m1", "please write hello.txt"));
+      await telemetry.waitEnded("pivot.ticket");
+      await probe.mainIdle();
+
+      const all = await core.entries({ conversation: "main", limit: 200 });
+      assert.equal(all.next, undefined, "everything fits one page");
+      const kinds = new Set(all.items.map((entry) => entry.kind));
+      for (const kind of ["trigger", "assistant", "tool_call", "tool_result", "report"] as const) assert.ok(kinds.has(kind), `main has a ${kind} entry`);
+      assert.ok(all.items[0]!.kind === "assistant" && all.items[0]!.text.includes("The result:"), "newest first: Main's plain-text answer");
+      assert.ok(all.items.some((entry) => entry.kind === "tool_call" && entry.tool === "create_ticket" && entry.args?.includes("triggerRef")));
+      assert.ok(all.items.some((entry) => entry.kind === "tool_result" && entry.tool === "create_ticket"));
+      assert.deepEqual(
+        all.items.map(rawId),
+        [...all.items.map(rawId)].sort((a, b) => b - a),
+        "entry ids fall as the page goes on",
+      );
+
+      const paged: ConversationEntry[] = [];
+      let before: string | undefined;
+      let pages = 0;
+      do {
+        const page = await core.entries({ conversation: "main", limit: 2, ...(before === undefined ? {} : { before }) });
+        paged.push(...page.items);
+        before = page.next;
+        pages += 1;
+      } while (before !== undefined);
+      assert.ok(pages > 1, "a small limit takes several pages");
+      assert.deepEqual(paged, all.items, "the pages add up to the whole conversation, with no gap and no repeat");
+
+      assert.equal((await core.read({ kind: "ticket", ticketId }))?.stage, "completed");
+      const executor = await core.entries({ conversation: { ticketId }, limit: 200 });
+      const report = executor.items.find((entry) => entry.kind === "tool_call" && entry.tool === "report");
+      assert.ok(report, "the Executor's report call is in its conversation");
+      assert.ok(report.args !== undefined && report.args.length <= ENTRY_ARGS_MAX && report.args.endsWith("..."), "args are cut to a fixed length");
+      assert.ok(executor.items.some((entry) => entry.kind === "trigger" && entry.text.includes("write hello.txt")), "the brief is the Executor's first input");
+      assert.ok(executor.items.some((entry) => entry.kind === "assistant" && entry.text === "finished"));
+    });
+  });
+});
+
+test("entries rejects bad input and an unknown Ticket", OPTIONS, async () => {
+  await withPivot({ main: scripted(() => say("ok")), messengerless: true, builtin: { workRoot: "unused", agentHome: "unused" } }, async ({ core }) => {
+    const code = (error: unknown): string | undefined => (error instanceof CoreError ? error.code : undefined);
+    await assert.rejects(core.entries({ conversation: { ticketId: "nope" } }), (error) => code(error) === "unknown_ticket");
+    await assert.rejects(core.entries({ conversation: "main", limit: 0 }), (error) => code(error) === "invalid_input");
+    await assert.rejects(core.entries({ conversation: "main", limit: 201 }), (error) => code(error) === "invalid_input");
+    await assert.rejects(core.entries({ conversation: "main", before: "abc" }), (error) => code(error) === "invalid_input");
+    await assert.rejects(core.entries({ conversation: "other" as never }), (error) => code(error) === "invalid_input");
+    await assert.rejects(core.watchEntries({ conversation: { ticketId: "nope" } }, () => {}), (error) => code(error) === "unknown_ticket");
+    await assert.rejects(core.watchEntries({ conversation: "main", after: "x" }, () => {}), (error) => code(error) === "invalid_input");
+  });
+});
+
+test("reading entries and watching make no write commit", OPTIONS, async () => {
+  await inTempDir(async (dir) => {
+    const telemetry = observedTelemetry();
+    const ticketId = ticketIdOf(CONSOLE_SOURCE, "m1", 0);
+    const { storage, commits } = countingStorage(new MemoryStorage());
+    const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
+    await withPivot({ main: mainThatAnswersInText(), exec: builtinExec(), builtin, env: workDirEnv, telemetry, messengerless: true, storage }, async ({ core, probe }) => {
+      await core.receive(consoleTrigger("m1", "please write hello.txt"));
+      await telemetry.waitEnded("pivot.ticket");
+      await probe.mainIdle();
+
+      const before = commits.length;
+      await core.entries({ conversation: "main" });
+      await core.entries({ conversation: { ticketId } });
+      const lines: ConversationEntry[] = [];
+      const watch = await core.watchEntries({ conversation: "main", after: "0" }, (batch) => void lines.push(...batch));
+      assert.ok(lines.length > 0, "the replay delivered the existing entries");
+      await watch.stop();
+      await watch.closed;
+      assert.equal(commits.length, before, "no commit reached the storage");
+    });
+  });
+});
+
+test("watchEntries replays after an entry, then delivers new entries in order, and stops on request", OPTIONS, async () => {
+  const main = scripted(() => say("ok"));
+  await withPivot({ main, messengerless: true, builtin: { workRoot: "unused", agentHome: "unused" } }, async ({ core, probe }) => {
+    await core.receive(consoleTrigger("w0", "first"));
+    await probe.mainIdle();
+    const existing = (await core.entries({ conversation: "main", limit: 200 })).items;
+    const oldest = existing.at(-1)!;
+    assert.ok(existing.length >= 2);
+
+    const replayed: ConversationEntry[] = [];
+    const replayWatch = await core.watchEntries({ conversation: "main", after: oldest.id }, (batch) => void replayed.push(...batch));
+    assert.deepEqual(
+      replayed.map((entry) => entry.id),
+      existing.filter((entry) => rawId(entry) > rawId(oldest)).reverse().map((entry) => entry.id),
+      "the entries after `after` arrive first, oldest first",
+    );
+    await replayWatch.stop();
+
+    const seen: ConversationEntry[] = [];
+    const answered = deferred();
+    const watch = await core.watchEntries({ conversation: "main" }, (batch) => {
+      seen.push(...batch);
+      if (batch.some((entry) => entry.kind === "assistant")) answered.resolve();
+    });
+    assert.equal(seen.length, 0, "without `after` nothing old is replayed");
+    await core.receive(consoleTrigger("w1", "second"));
+    await withTimeout(answered.promise, "Main's answer to reach the watch");
+    assert.deepEqual(
+      seen.map((entry) => entry.kind),
+      ["trigger", "assistant"],
+    );
+    assert.ok(seen[0]!.text.includes("second"));
+    assert.equal(seen[1]!.text, "ok");
+    assert.ok(rawId(seen[0]!) < rawId(seen[1]!), "oldest first");
+
+    await watch.stop();
+    await watch.closed;
+    await watch.stop();
+    const count = seen.length;
+    await core.receive(consoleTrigger("w2", "third"));
+    await probe.mainIdle();
+    assert.equal(seen.length, count, "a stopped watch delivers nothing");
+  });
+});
+
+test("a watch ends when Pivot closes", OPTIONS, async () => {
+  let closed: Promise<void> | undefined;
+  await withPivot({ main: scripted(() => say("ok")), messengerless: true, builtin: { workRoot: "unused", agentHome: "unused" } }, async ({ core }) => {
+    closed = (await core.watchEntries({ conversation: "main" }, () => {})).closed;
+  });
+  await withTimeout(closed!, "the watch to end with Pivot");
+});

@@ -334,6 +334,60 @@ export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket
               ? TicketPage
               : never;
 
+/** The conversation of the Main Session, or the Executor conversation of a Ticket (resolved from the Ticket's task; ended Tickets included). @slice S9 */
+export type ConversationRef = "main" | { readonly ticketId: TicketId };
+
+/** What a rendered entry is: the Trigger or input that started a turn, text the model said, a tool call, its result, a Report relay, or a note of the core or the context. @slice S9 */
+export type EntryKind = "trigger" | "assistant" | "tool_call" | "tool_result" | "report" | "system";
+
+/**
+ * One rendered line of a conversation. One stored entry can render to several (an assistant turn with text and tool calls).
+ * `text` and `args` are bounded: long text is cut with `...`. @slice S9
+ */
+export interface ConversationEntry {
+  /** `<entry id>`, or `<entry id>.<part>` for the parts of an assistant turn. Ids grow with the conversation. */
+  readonly id: string;
+  /** Milliseconds since the Unix epoch; 0 when the entry carries no time. */
+  readonly at: number;
+  readonly kind: EntryKind;
+  readonly text: string;
+  /** `tool_call` and `tool_result` only: the tool's name. */
+  readonly tool?: string;
+  /** `tool_call` only: the arguments as JSON, cut to a fixed length. */
+  readonly args?: string;
+}
+
+/** @slice S9 */
+export interface EntriesQuery {
+  readonly conversation: ConversationRef;
+  /** The `next` of the previous page: only entries older than it are read. Absent: from the newest. */
+  readonly before?: string;
+  /** Stored entries to read, 1 to 200. Default 50. */
+  readonly limit?: number;
+}
+
+/** A page of rendered entries, newest first. @slice S9 */
+export interface EntriesPage {
+  readonly items: readonly ConversationEntry[];
+  /** The cursor for `before`, present when older entries may remain. */
+  readonly next?: string;
+}
+
+/** @slice S9 */
+export interface WatchEntriesInput {
+  readonly conversation: ConversationRef;
+  /** An entry id the caller already has: entries after it are delivered first. Absent: only entries that arrive later. A gap larger than the replay window is not replayed; read it with `entries`. */
+  readonly after?: string;
+}
+
+/** A running watch of new entries. @slice S9 */
+export interface EntryWatch {
+  /** Settles when the watch has ended: stopped, or the Pivot session closed. */
+  readonly closed: Promise<void>;
+  /** Idempotent. */
+  stop(): Promise<void>;
+}
+
 export interface Core {
   /**
    * A Source plugin hands over one Trigger. Dedupes by (source instance, triggerId), records the Trigger, updates its
@@ -435,6 +489,24 @@ export interface Core {
    * @slice S1a for every query listed above
    */
   read<Q extends ReadQuery>(query: Q): Promise<ReadResult<Q>>;
+
+  /**
+   * Reads a conversation's entries, newest first, one page at a time. No side effects, never creates records, safe to
+   * repeat. A Ticket whose Executor conversation does not exist yet (or never will: an Executor that is not an agent)
+   * has an empty page. Rejects `invalid_input`, `unknown_ticket`, `unavailable`.
+   *
+   * @slice S9
+   */
+  entries(query: EntriesQuery): Promise<EntriesPage>;
+
+  /**
+   * Calls `listener` with each batch of entries that arrive in the conversation, oldest first, in order, one call at a
+   * time. Reads only. Rejects `invalid_input`, `unknown_ticket`, and `unavailable` (retryable) for a Ticket whose
+   * Executor conversation does not exist yet.
+   *
+   * @slice S9
+   */
+  watchEntries(input: WatchEntriesInput, listener: (entries: readonly ConversationEntry[]) => void): Promise<EntryWatch>;
 }
 
 /** The entry points S1a implements. The rest stay type-only until their slice. */
@@ -451,3 +523,8 @@ export type S4Core = Pick<Core, S4EntryPoint>;
 export type S6EntryPoint = S4EntryPoint | "stop" | "retry";
 
 export type S6Core = Pick<Core, S6EntryPoint>;
+
+/** The entry points S9 implements: S6's plus `entries` and `watchEntries`. */
+export type S9EntryPoint = S6EntryPoint | "entries" | "watchEntries";
+
+export type S9Core = Pick<Core, S9EntryPoint>;

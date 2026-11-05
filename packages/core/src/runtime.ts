@@ -14,7 +14,7 @@ import type { MessengerPlugin, PluginHandle, SourceContext, Trigger } from "@piv
 import { threadKey as makeThreadKey } from "@pivot/plugin-sdk";
 import { DurableExtensions, PivotPlugins } from "@pivot/plugin-sdk/chord";
 import type { PivotPluginTable } from "@pivot/plugin-sdk/chord";
-import type { ReadQuery, S4Core, S6Core } from "./api.ts";
+import type { ReadQuery, S4Core, S9Core } from "./api.ts";
 import { createTicket } from "./create-ticket.ts";
 import { createCompactionHook } from "./compaction.ts";
 import { CTX } from "./ctx.ts";
@@ -24,6 +24,7 @@ import { createFailpoint } from "./failpoints.ts";
 import { MAIN_INSTRUCTIONS } from "./messages.ts";
 import type { PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
 import { createProbe } from "./probe.ts";
+import { readEntries, watchEntries } from "./entries.ts";
 import { read } from "./read.ts";
 import { receive } from "./receive.ts";
 import { noticeFaulted, recoverAssignments, startOutboxSweeper } from "./recovery.ts";
@@ -224,7 +225,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         new Promise<boolean>((resolve) => setImmediate(() => resolve(false))),
       ]);
     }
-    const api: S6Core = {
+    const api: S9Core = {
       receive: (trigger) => guarded(async () => receive(runtime, trigger)),
       createTicket: (request) => guarded(() => createTicket(runtime, request)),
       deliver: (request) => guarded(() => deliver(runtime, request)),
@@ -233,6 +234,8 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       stop: (request) => guarded(() => stop(runtime, request)),
       retry: (request) => guarded(() => retry(runtime, request)),
       read: <Q extends ReadQuery>(query: Q) => guarded(() => read(runtime, query)),
+      entries: (query) => guarded(() => readEntries(runtime, query)),
+      watchEntries: (input, listener) => guarded(() => watchEntries(runtime, input, listener)),
     };
 
     shared.current = runtime;
