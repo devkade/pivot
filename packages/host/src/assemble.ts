@@ -5,6 +5,7 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import { createPivotCore, type BuiltinExecutorOptions, type ExecutorEntryOptions, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
 import type { WatchdogFactory } from "@pivot/plugin-sdk";
+import { startOperatorServer, type OperatorServer } from "./operator/server.ts";
 import { runPivot, type RunPivotOptions } from "./open-loop.ts";
 import { loadPivotRegistry, type NamedFacet } from "./registry.ts";
 
@@ -32,6 +33,8 @@ export interface HostConfig {
   readonly messengers: readonly string[];
   readonly env?: HarnessOptions["env"];
   readonly loop?: RunPivotOptions;
+  // The operator socket server, started once Pivot is open and closed before it. Absent: none.
+  readonly operator?: { readonly socketPath: string; readonly instance: string };
   // Fault injection for tests only; passed to the core, never set by main.ts.
   readonly testHooks?: PivotTestHooks;
   // Passed to the core: how many restarts it allows before it gives up.
@@ -101,6 +104,18 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
     await loaded.close();
     throw error;
   }
+  let operator: OperatorServer | undefined;
+  if (config.operator) {
+    try {
+      operator = await startOperatorServer({ ...config.operator, core: () => current?.core });
+    } catch (error) {
+      closing = true;
+      await current?.close();
+      await done.catch(() => undefined);
+      await loaded.close();
+      throw error;
+    }
+  }
   let closed: Promise<void> | undefined;
   return {
     done,
@@ -108,6 +123,7 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
     close() {
       closed ??= (async () => {
         closing = true;
+        await operator?.close();
         await current?.close();
         try {
           await done;

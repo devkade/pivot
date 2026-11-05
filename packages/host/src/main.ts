@@ -7,7 +7,7 @@ import { CONFIG_EXIT_CODE, ConfigError, loadPivotConfig, type LoadedConfig } fro
 import { buildModels, type HostModels } from "./models.ts";
 import { lifecycleLine } from "./lifecycle-log.ts";
 import { describeFailure } from "./open-loop.ts";
-import { AGENT_DIR, BOT_DIR, STORAGE_PATH } from "./paths.ts";
+import { AGENT_DIR, BOT_DIR, OPERATOR_SOCKET_PATH, STORAGE_PATH } from "./paths.ts";
 import { openTelemetry } from "./telemetry.ts";
 
 const log = (line: string): void => console.log(`${new Date().toISOString()} ${line}`);
@@ -60,6 +60,7 @@ const host = await startPivotHost({
   builtinExecutor: composed.builtinExecutor,
   messengers: composed.messengers,
   watchdogs: composed.watchdogs,
+  ...(config.operator.enabled ? { operator: { socketPath: OPERATOR_SOCKET_PATH, instance: config.instance } } : {}),
   onEvent: (event) => log(lifecycleLine(event)),
   loop: {
     onOpen: (_running, attempt) => log(`pivot: open (attempt ${attempt})`),

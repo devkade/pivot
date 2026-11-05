@@ -16,6 +16,8 @@ export type ChildEvent = { readonly pid: number; readonly tag: string } & (
     }
   | { readonly t: "exec.call"; readonly n: number; readonly users: number; readonly results: number }
   | { readonly t: "quiescent" }
+  | { readonly t: "operator.socket"; readonly stale: boolean }
+  | { readonly t: "operator.said"; readonly result: string }
   | { readonly t: "kill"; readonly at: string }
 );
 

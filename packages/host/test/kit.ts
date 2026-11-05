@@ -1,6 +1,7 @@
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
+import { InMemoryTelemetryContext, type SpanOptions, type TelemetryContext, type TelemetrySpan } from "@earendil-works/pi-telemetry";
 
 export type Last = { readonly role: string; readonly text: string };
 
@@ -45,14 +46,14 @@ export function scripted(router: (last: Last) => AssistantMessage): Scripted {
   };
 }
 
-export function fauxModels(main: Scripted) {
+export function fauxModels(main: Scripted, exec?: Scripted) {
   const models = createModels();
   const mainFaux = fauxProvider({ provider: "faux-main", api: "faux-main", models: [{ id: "main-1" }] });
   const execFaux = fauxProvider({ provider: "faux-exec", api: "faux-exec", models: [{ id: "exec-1" }] });
   models.setProvider(mainFaux.provider);
   models.setProvider(execFaux.provider);
   mainFaux.setResponses(Array.from({ length: 200 }, () => main.factory));
-  execFaux.setResponses(Array.from({ length: 200 }, () => say("unused")));
+  execFaux.setResponses(Array.from({ length: 200 }, () => exec?.factory ?? (() => say("unused"))));
   return {
     models,
     mainModel: { provider: "faux-main", modelId: "main-1" },
@@ -76,3 +77,37 @@ export function withTimeout<T>(promise: Promise<T>, what: string, ms = 15_000): 
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+
+// An in-memory telemetry context that can await ended spans by name.
+export interface ObservedTelemetry extends TelemetryContext {
+  waitEnded(name: string, count?: number): Promise<void>;
+}
+
+export function observedTelemetry(): ObservedTelemetry {
+  const inner = new InMemoryTelemetryContext();
+  const ended = new Map<string, number>();
+  const waiters: { name: string; count: number; resolve: () => void }[] = [];
+  return {
+    get metrics() {
+      return inner.metrics;
+    },
+    get propagation() {
+      return inner.propagation;
+    },
+    startSpan<T>(options: SpanOptions, callback: (span: TelemetrySpan) => T | Promise<T>): Promise<T> {
+      return inner.startSpan(options, async (span) => {
+        try {
+          return await callback(span);
+        } finally {
+          const count = (ended.get(options.name) ?? 0) + 1;
+          ended.set(options.name, count);
+          for (const waiter of waiters) if (waiter.name === options.name && count >= waiter.count) waiter.resolve();
+        }
+      });
+    },
+    waitEnded(name, count = 1) {
+      if ((ended.get(name) ?? 0) >= count) return Promise.resolve();
+      return withTimeout(new Promise<void>((resolve) => waiters.push({ name, count, resolve })), `${count} ended ${name} span(s)`);
+    },
+  };
+}

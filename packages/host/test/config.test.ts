@@ -266,3 +266,13 @@ test("an entry cannot take the id of the built-in Executor, and only an executor
   );
   assert.match(described.message, /plugins\.room: only an executor entry takes a description or a model/);
 });
+
+test("the operator server is on unless the file turns it off, and enabled must be a boolean", async () => {
+  const env = async (patch: object) => ({ PIVOT_CONFIG: await write(valid(patch)) });
+  assert.deepEqual((await loadPivotConfig({ env: await env({}), importPackage })).operator, { enabled: true });
+  assert.deepEqual((await loadPivotConfig({ env: await env({ operator: {} }), importPackage })).operator, { enabled: true });
+  assert.deepEqual((await loadPivotConfig({ env: await env({ operator: { enabled: false } }), importPackage })).operator, { enabled: false });
+  const error = await rejection(loadPivotConfig({ env: await env({ operator: { enabled: "yes" } }), importPackage }));
+  assert.equal(error.code, "invalid");
+  assert.match(error.message, /operator\.enabled/);
+});

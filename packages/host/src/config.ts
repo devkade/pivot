@@ -40,6 +40,8 @@ export interface LoadedConfig {
   readonly defaultExecutor?: string;
   readonly providers: ProvidersConfig;
   readonly models: ModelsConfig;
+  // The operator socket server (ADR 0011). On unless the file says `"operator": {"enabled": false}`.
+  readonly operator: { readonly enabled: boolean };
 }
 
 export interface LoadConfigOptions {
@@ -102,6 +104,8 @@ export type ModelChoice = Static<typeof modelChoice>;
 // The Executor entry that new Tickets run on. Omitted: the built-in Executor (ADR 0011).
 export const executorsSchema = obj({ default: str({ minLength: 1 }) });
 
+export const operatorSchema = obj({ enabled: opt(bool()) });
+
 export const pluginEntrySchema = obj({
   package: str({ minLength: 1 }),
   settings: unknown(),
@@ -116,6 +120,7 @@ const rootSchema = obj({
   providers: opt(providersSchema),
   models: modelsSchema,
   executors: opt(executorsSchema),
+  operator: opt(operatorSchema),
   plugins: map(pluginEntrySchema),
 });
 const validateRoot = compile(rootSchema);
@@ -193,7 +198,7 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
   if (defaultExecutor !== undefined && defaultExecutor !== BUILTIN_EXECUTOR_ID && !entries.some((entry) => entry.entryId === defaultExecutor && entry.definition.kind === "executor")) {
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\nexecutors.default: names no executor entry in "plugins"`);
   }
-  return { path, instance: root.instance, entries, ...(defaultExecutor === undefined ? {} : { defaultExecutor }), providers: root.providers ?? {}, models: root.models };
+  return { path, instance: root.instance, entries, ...(defaultExecutor === undefined ? {} : { defaultExecutor }), providers: root.providers ?? {}, models: root.models, operator: { enabled: root.operator?.enabled ?? true } };
 }
 
 // Imports each entry's package and validates its settings slice against the schema the package supplies.
