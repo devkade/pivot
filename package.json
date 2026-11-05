@@ -13,9 +13,11 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test 'packages/*/test/**/*.test.ts' 'plugins/*/test/**/*.test.ts' 'scripts/**/*.test.ts'",
+    "test:unit": "node --test 'packages/core/test/**/*.test.ts' 'packages/host/test/**/*.test.ts' 'packages/plugin-sdk/test/**/*.test.ts' 'plugins/*/test/**/*.test.ts' 'scripts/**/*.test.ts'",
     "check:deps": "node scripts/check-deps.ts",
     "start": "node packages/host/src/main.ts",
-    "check": "npm run typecheck && npm run check:deps && npm test"
+    "check": "npm run typecheck && npm run check:deps && npm test",
+    "check:fast": "npm run typecheck && npm run check:deps && npm run test:unit"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
