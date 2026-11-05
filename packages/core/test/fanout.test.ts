@@ -423,6 +423,22 @@ test("F2b-off: with routing.fanout off, the Trigger is an ordinary Main candidat
 // rescue); stop has no Report, so release is the only way home, through the same record-keeping `handback` already
 // does (`releaseRecord`, extracted in handback.ts and called from `stop.ts`'s intent commit).
 
+test("F3-off: with routing.fanout off, stopping a Ticket that still holds a delivered Trigger relays nothing new to Main", TEST_OPTIONS, async () => {
+  await withFollow({}, async ({ pivot, main, executor, telemetry }) => {
+    const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
+    const trigger = await post(pivot, startThread, `FOLLOW: ${FOLLOW_TEXT}`);
+    await withTimeout(executor.whenDelivered(1), "the ordinary deliver (Main's own call) to reach the Executor");
+    await telemetry.waitEnded("pivot.deliver");
+    const callsBefore = main.calls.length;
+
+    await pivot.core.stop({ ticketId });
+
+    assert.equal(main.calls.length, callsBefore, "fan-out is off: stop relays nothing new, matching today's Pivot (ADR 0002)");
+    const disposition = await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
+    assert.equal(disposition?.kind, "main-session", "off the switch, the ordinary deliver's own Trigger stays a Main candidate, untouched by stop");
+  });
+});
+
 test("F3-stop: stopping the Ticket releases the Trigger it held back to Main as an ordinary candidate, once", TEST_OPTIONS, async () => {
   const hold = deferred();
   await withFollow({ gates: { 0: hold.promise }, routing: { fanout: true } }, async ({ pivot, main, executor, telemetry }) => {
@@ -549,3 +565,4 @@ test("F3-reported-stays-put: a dropped Report also accounts for the Trigger it d
     await pivot.stop();
   }
 });
+
