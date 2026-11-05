@@ -25,7 +25,9 @@ export type TriggerState = {
   references: string[];
   // Tickets this Trigger was delivered to. Records written before S4 lack the field, so readers default it to [].
   // `answers` (S5): the question ids that delivery closed; present only when the delivery named some.
-  delivered: { ticketId: string; result: "delivered" | "resumed"; attached: boolean; answers?: string[] }[];
+  // `handback` (fan-out F2): set once this Ticket returns the Trigger, beside the delivery record it cancels; its
+  // presence is the once-only guard, so a second handback for the same Ticket has nothing new to check.
+  delivered: { ticketId: string; result: "delivered" | "resumed"; attached: boolean; answers?: string[]; handback?: { reason: string; at: number } }[];
 };
 
 export const TriggerDoc = defineDocFamily<TriggerState, null>({

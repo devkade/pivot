@@ -29,6 +29,8 @@ export type CoreErrorCode =
   | "no_messenger"
   /** The Ticket was Stopped by a person and never resumes (S6). Not retryable. */
   | "ticket_stopped"
+  /** `handback` named a Ticket that already handed this Trigger back once (fan-out experiment). Not retryable. */
+  | "already_handed_back"
   /** Storage failed or Pivot is closing or reopening (Recovery). Retryable with the same input. */
   | "unavailable";
 
@@ -198,6 +200,21 @@ export type RetryResult =
   | { readonly result: "retried"; readonly ticketId: TicketId; readonly assignment: number }
   /** The Ticket is not in a state a retry applies to (working, waiting for a person, ended): nothing changed. */
   | { readonly result: "not_retryable"; readonly ticketId: TicketId; readonly status: TicketStatus };
+
+/** @slice F2 (fan-out experiment) */
+export interface HandbackInput {
+  /** The Ticket returning the Trigger; the core must have delivered this Trigger to it already. */
+  readonly ticketId: TicketId;
+  readonly source: SourceInstance;
+  readonly triggerId: string;
+  /** One sentence: why this Trigger is outside the Ticket's work. */
+  readonly reason: string;
+}
+
+/** @slice F2 (fan-out experiment) */
+export interface HandbackResult {
+  readonly ticketId: TicketId;
+}
 
 /** The glossary outcomes plus `open` for a Ticket that has not ended. */
 export type TicketStage = "open" | "completed" | "dropped" | "stopped";
@@ -483,6 +500,23 @@ export interface Core {
   retry(input: RetryInput): Promise<RetryResult>;
 
   /**
+   * An Executor Session returns a Trigger its Ticket was handed but that is outside its work, with a one-sentence
+   * reason. The core records the reason beside the delivery record it cancels (`TriggerState.delivered`), then writes a
+   * fresh `main-session` Disposition with the candidates the ordinary routing path would find, so the Trigger reaches
+   * the Main Session again. Fan-out hands a Trigger to at most one live Ticket (F0), so there is always exactly one
+   * Ticket to hand back from.
+   *
+   * Idempotent: the record and the Disposition are written in one commit, so a crash before it lands repeats nothing. A
+   * second, distinct handback call for the same Ticket and Trigger is `already_handed_back`: F0 found that a guard
+   * against taking a handed-back Trigger a second time needs no extra state, because `deliver`'s own delivery record
+   * already refuses it; this is the same record refusing a second handback of it. Rejects `invalid_input` (malformed
+   * input, or the Trigger was never delivered to this Ticket), `unknown_trigger`, `already_handed_back`, `unavailable`.
+   *
+   * @slice F2 (fan-out experiment)
+   */
+  handback(input: HandbackInput): Promise<HandbackResult>;
+
+  /**
    * Reads recorded state. No side effects, never creates records, safe to repeat. Absence is `undefined` (or an empty
    * list), not an error. Rejects `unavailable`, and `invalid_input` for a malformed `tickets` query.
    *
@@ -528,3 +562,8 @@ export type S6Core = Pick<Core, S6EntryPoint>;
 export type S9EntryPoint = S6EntryPoint | "entries" | "watchEntries";
 
 export type S9Core = Pick<Core, S9EntryPoint>;
+
+/** S9's entry points plus `handback` (the fan-out experiment's F2, not a numbered milestone slice). */
+export type FanOutEntryPoint = S9EntryPoint | "handback";
+
+export type FanOutCore = Pick<Core, FanOutEntryPoint>;

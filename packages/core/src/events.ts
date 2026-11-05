@@ -10,13 +10,14 @@ export type PivotEvent =
    * candidate Tickets. `ticket`: fan-out handed it straight to the one live Ticket its Thread subscribes, no Main Session
    * turn; `ticketIds` is that Ticket, and a `delivered` event follows once the hand-over itself lands. `started`: the Main
    * Session created Tickets from it. `delivered` / `resumed`: it was handed to a Ticket (`resumed`: the Ticket had ended
-   * and is open again).
+   * and is open again). `handback` (fan-out F2): that Ticket returned it with a reason; `ticketIds` is that Ticket, and
+   * it is a Main Session candidate again.
    */
   | {
       readonly kind: "disposition";
       readonly source: SourceInstance;
       readonly triggerId: string;
-      readonly outcome: "filtered" | "main-session" | "ticket" | "started" | "delivered" | "resumed";
+      readonly outcome: "filtered" | "main-session" | "ticket" | "started" | "delivered" | "resumed" | "handback";
       readonly ticketIds: readonly string[];
     }
   /** A Ticket was created, in the Thread the messenger opened for it (or the Trigger's own). */
