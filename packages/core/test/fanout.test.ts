@@ -256,6 +256,100 @@ test("F2-recovery: a reopen never redrives a Trigger its Ticket already handed b
   }
 });
 
+// F2-resume-gap (review of a later fan-out hand-over): a Trigger a crash left stuck can complete its hand-over only
+// after the Ticket it targeted already ended; `deliver` then bakes the text into the next period's own
+// `TicketInput.resume` instead of the delivery ledger. A handback on that period found nothing in the ledger to
+// clear, so the immutable input re-handed the same text at the next start or Recovery.
+
+test("F2-resume-recovery: a resumed period never re-hands a Trigger its Ticket already handed back", TEST_OPTIONS, async () => {
+  const gate0 = deferred();
+  const main = mainForFollowUps();
+  const exec = scripted((last, index) => {
+    if (index === 0) return gate0.promise.then(() => call("report", { state: "ready", text: "first brief done", evidence: "checked the first brief" }));
+    if (last.role === "toolResult") return say("ok");
+    if (last.text.includes(FOLLOW_MARKER)) return call("handback", { triggerRef: refOf(last.text), reason: HANDBACK_REASON });
+    return say("working on it");
+  });
+  const executor = profileExecutor({ submit: true });
+  const base = new MemoryStorage();
+  const messenger = createFakeMessenger();
+  let killed = false;
+  const failpoint = (name: string) => {
+    if (name === "receive.after-fanout-commit" && !killed) {
+      killed = true;
+      throw new Error("killed between the fan-out commit and the hand-over");
+    }
+  };
+  const firstTelemetry = observedTelemetry();
+  const first = await startPivot({
+    main,
+    exec,
+    executor: executor.plugin,
+    messenger,
+    storage: shield(base),
+    telemetry: firstTelemetry,
+    routing: { fanout: true },
+    testHooks: { failpoint },
+  });
+  const { ticketId, startThread } = await newTicket(first, () => executor.whenStarted(1));
+
+  const trigger: Trigger = {
+    source: SOURCE,
+    triggerId: "resumed-handback",
+    threadKeys: [threadKey(startThread)],
+    author: { id: "person" },
+    text: FOLLOW_TEXT,
+    addressed: true,
+    receivedAt: 1_000,
+    raw: {},
+  };
+  await assert.rejects(first.core.receive(trigger), /killed between/);
+  assert.equal(executor.deliveries.length, 0, "the hand-over did not run before the crash");
+
+  // Lets the first period finish and seal, so the trigger's own period has ended by the time the replay below
+  // retries the hand-over: that is what sends `deliver` down the resumed branch instead of a live delivery.
+  gate0.resolve();
+  await firstTelemetry.waitFor(periodsSettled(first, ticketId, 1), "the first period to end and seal");
+
+  const replay = await first.core.receive(trigger);
+  assert.equal(replay.result, "duplicate");
+  assert.deepEqual(replay.disposition, { kind: "ticket", ticketId });
+
+  await withTimeout(executor.whenStarted(2), "the resumed period to start with the handed-back Trigger's text");
+  assert.ok(executor.starts[1]!.brief.includes(FOLLOW_TEXT), "the resumed period's first Assignment carried the handed-back text, as today");
+  await firstTelemetry.waitEnded("pivot.handback");
+
+  const disposition = await first.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
+  assert.equal(disposition?.kind, "main-session", "the handback made the Trigger Main's candidate again");
+  assert.ok(disposition?.kind === "main-session" && disposition.candidates.includes(ticketId));
+
+  const startsBeforeReopen = executor.starts.length;
+  await first.stop();
+
+  const secondTelemetry = observedTelemetry();
+  const second = await startPivot({
+    main,
+    exec,
+    executor: executor.plugin,
+    messenger: messenger.restart(),
+    storage: shield(base),
+    telemetry: secondTelemetry,
+    routing: { fanout: true },
+  });
+  try {
+    // Recovery is awaited inside `startPivot`'s open, so by now it already redrove the resumed period's start once.
+    assert.equal(executor.starts.length, startsBeforeReopen + 1, "Recovery re-started the resumed period exactly once");
+    const redelivered = executor.starts.at(-1)!;
+    assert.equal(redelivered.brief, "work", "the handed-back Trigger's text did not come back through the resumed period's Assignment");
+    assert.equal(redelivered.reason, "start", "the suppressed resume reads as an ordinary start, not a resume");
+    assert.equal(executor.deliveries.length, 0, "the handed-back Trigger never reached the Executor's delivery ledger either");
+    const after = await second.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
+    assert.equal(after?.kind, "main-session", "Main still owns the Trigger once, after the reopen");
+  } finally {
+    await second.stop();
+  }
+});
+
 // Gap 3 (review of 093062a): the tool is `replay: "safe"`, so an interrupted call reruns; a rerun with the same reason
 // threw `already_handed_back` where the first call succeeded, instead of replaying the recorded result.
 
