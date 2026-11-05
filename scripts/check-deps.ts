@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-export type Rule = "B1" | "B2" | "B3" | "B4" | "B5" | "B6" | "B7";
+export type Rule = "B1" | "B2" | "B3" | "B4" | "B5" | "B6" | "B7" | "B9" | "B10";
 export interface Offender {
   readonly file: string;
   readonly line: number;
@@ -32,6 +32,10 @@ const INSTANCE_LITERAL_RE = /\binstance\s*:\s*(["'`])(?!\1)/;
 const CREDENTIAL_KEY_LITERAL_RE =
   /(?:\b\w*(?:cred|store|auth)\w*\s*\.\s*(?:read|modify|delete)|\.\s*(?:getAuth|getProvider|getModel|checkAuth|getAvailable))\s*\(\s*["'`]/i;
 const PROVIDER_ID_LITERAL_RE = /(?:\bprovider(?:Id)?\s*:|\bcreateProvider\s*(?:<[^>]*>)?\s*\(\s*\{\s*id\s*:)\s*["'`](?!["'`])/;
+
+// B9: outside packages/core/src, Pivot state is reached only through the core API: no document family, no transaction doc, no Harness commit, no import of the core's document module.
+const PIVOT_STATE_WRITE_RE = /\bdefineDoc(?:Family)?\b|\btx\s*\.\s*doc\s*\(|\bharness\s*\.\s*commit\s*\(/g;
+const CORE_DOCS_MODULE_RE = /(?:^|\/)docs(?:\.[cm]?[jt]s)?$/;
 
 interface Lexed {
   // The source with comments blanked to spaces; strings and regex literals kept, so indexes match the source.
@@ -169,6 +173,14 @@ function importViolation(file: string, pkgDir: string, spec: string, messengerDi
   return "bare package outside allowlist";
 }
 
+// True when an import specifier reaches into the core package by a subpath or a relative path (not through the public entry @pivot/core).
+function intoCore(root: string, file: string, spec: string): boolean {
+  if (spec.startsWith("@pivot/core/")) return true;
+  if (!spec.startsWith(".") && !spec.startsWith("/")) return false;
+  const rel = relative(join(root, "packages", "core"), resolve(dirname(file), spec));
+  return rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel);
+}
+
 // Test support that ships inside src: it is written like tests, so B4 and B6 leave it alone.
 function isTestSupport(file: string): boolean {
   const parts = file.split(sep);
@@ -222,6 +234,17 @@ export async function checkTree(root: string): Promise<CheckResult> {
         for (const pattern of [CREDENTIAL_KEY_LITERAL_RE, PROVIDER_ID_LITERAL_RE]) {
           const hit = pattern.exec(code);
           if (hit) add(file, code, hit.index, "B7", "a literal auth.json key or provider id; ids come only from config.json");
+        }
+      }
+      if (area !== "core") {
+        for (const m of code.matchAll(SPEC_RE)) {
+          const spec = m[1] ?? "";
+          if (!intoCore(root, file, spec)) continue;
+          if (area === "host") add(file, code, m.index ?? 0, "B10", "imports a core internal; the host uses only the public entry @pivot/core", spec);
+          if (!support && CORE_DOCS_MODULE_RE.test(spec)) add(file, code, m.index ?? 0, "B9", "imports the core's document module", spec);
+        }
+        if (!support) {
+          for (const m of code.matchAll(PIVOT_STATE_WRITE_RE)) add(file, code, m.index ?? 0, "B9", `"${m[0]}" outside packages/core/src; Pivot state is written only by the core`);
         }
       }
       if (!support) {

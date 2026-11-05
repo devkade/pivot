@@ -97,6 +97,35 @@ describe("check:deps rules, each with a violating fixture", () => {
     assert.deepEqual(await host('export const source = "auth.json"; // store.read("bot") in a comment is not code\n'), []);
     assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/test/b.ts": 'export const ref = { provider: "some-provider" };\n' }), []);
   });
+
+  it("B9: only the core defines document families, opens a transaction doc or commits through the Harness", async () => {
+    const host = (body: string) => rulesOf({ ...CLEAN, "packages/host/src/b.ts": body });
+    assert.deepEqual(await host('import { defineDocFamily } from "@earendil-works/pi-durable";\nexport const F = defineDocFamily({});\n'), ["B9", "B9"]);
+    assert.deepEqual(await host("export const F = defineDoc({ kind: 'x' });\n"), ["B9"]);
+    assert.deepEqual(await host("export const f = (tx: { doc(d: unknown): unknown }) => tx.doc(D);\n"), ["B9"]);
+    assert.deepEqual(await host("export const f = (harness: { commit(fn: unknown): void }) => harness.commit(() => {});\n"), ["B9"]);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "plugins/watchdog/src/b.ts": "export const f = (self: { harness: { commit(fn: unknown): void } }) => self.harness.commit(() => {});\n" }), ["B9"]);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/plugin-sdk/src/b.ts": "export const F = defineDoc({});\n" }), ["B9"]);
+    // The core's document module is off limits by import, from the host (also B10), the SDK (also B3) and plugins (also B3).
+    assert.deepEqual(await host('import { TriggerDoc } from "@pivot/core/src/docs.ts";\nexport { TriggerDoc };\n'), ["B10", "B9"]);
+    assert.deepEqual(await host('import { TriggerDoc } from "../../core/src/docs.ts";\nexport { TriggerDoc };\n'), ["B10", "B9"]);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "plugins/watchdog/src/b.ts": 'import { TriggerDoc } from "../../../packages/core/src/docs.ts";\nexport { TriggerDoc };\n' }), ["B3", "B9"]);
+    // The core itself, tests, test support, comments and a plain `commit` or `doc` name are free.
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/core/src/b.ts": "export const F = defineDoc({});\nexport const f = (tx: { doc(d: unknown): unknown }, harness: { commit(fn: unknown): void }) => (tx.doc(F), harness.commit(() => {}));\n" }), []);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/test/b.ts": "export const F = defineDoc({});\n" }), []);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/plugin-sdk/src/testing/b.ts": "export const f = (harness: { commit(fn: unknown): void }) => harness.commit(() => {});\n" }), []);
+    assert.deepEqual(await host("// defineDoc and harness.commit( are the core's alone\nexport const f = (git: { commit(): void }) => git.commit();\n"), []);
+  });
+
+  it("B10: the host imports only the core's public entry, never a subpath or a relative path into the core", async () => {
+    const host = (body: string) => rulesOf({ ...CLEAN, "packages/host/src/b.ts": body });
+    assert.deepEqual(await host('import { startCore } from "@pivot/core/src/index.ts";\nexport { startCore };\n'), ["B10"]);
+    assert.deepEqual(await host('export { x } from "@pivot/core/src/runtime.ts";\n'), ["B10"]);
+    assert.deepEqual(await host('import { x } from "../../core/src/runtime.ts";\nexport { x };\n'), ["B10"]);
+    assert.deepEqual(await host('export const x = import("../../core/src/index.ts");\n'), ["B10"]);
+    assert.deepEqual(await host('import { x } from "@pivot/core";\nimport { y } from "./sibling.ts";\nexport { x, y };\n'), []);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/test/b.ts": 'import { x } from "../../core/src/runtime.ts";\nexport { x };\n' }), []);
+  });
 });
 
 describe("check:deps lexer", () => {
