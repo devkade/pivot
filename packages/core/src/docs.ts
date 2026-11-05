@@ -172,6 +172,10 @@ export type TicketStateValue = {
   stopping?: boolean;
   // Retried Assignments of this period, in order (S6). `afterReportSeq` is the reportSeq the retry answered. Absent before S6.
   retries?: { number: number; at: number; text: string; afterReportSeq: number }[];
+  // Set when a release (`handback` or F3's stop) cancels the Trigger whose text this period's own `TicketInput.resume`
+  // carries: that text is immutable once the period was created, so `assignmentOf` reads this flag instead of the input
+  // to stop a reopen or Recovery from re-handing it. Absent otherwise, read as false.
+  resumeSuppressed?: boolean;
 };
 
 export const TicketStateDoc = defineDoc<TicketStateValue>({

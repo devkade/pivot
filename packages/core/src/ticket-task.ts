@@ -58,9 +58,13 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
 
         await runtime.failpoint("ticket.before-start-commit");
         let refused = false;
+        // Read inside the commit this phase already makes, not a separate read right before `startAssignment`: an
+        // extra tick between this commit and the Executor's own `start` call breaks its conversation setup.
+        let suppressResume = false;
         await rt.commit(async (tx) => {
+          const state = await tx.doc(TicketStateDoc, task.id);
           // A stop decided before this commit wins: nothing is created, the lane is never unsealed (X-6).
-          if ((await tx.doc(TicketStateDoc, task.id)).stopping === true) {
+          if (state.stopping === true) {
             refused = true;
             return { status: "terminal", outcome: { status: "aborted" } };
           }
@@ -74,7 +78,8 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
           }
           const latch = await tx.createTask(Latch, null, { ownership: { kind: "task", taskId: task.id } });
           made.latch = latch;
-          (await tx.doc(TicketStateDoc, task.id)).assignments = 1;
+          state.assignments = 1;
+          suppressResume = state.resumeSuppressed === true;
           return {
             status: "waiting",
             on: [latch],
@@ -88,7 +93,7 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
         }
 
         await runtime.failpoint("ticket.after-start-commit");
-        await startAssignment(runtime, input, made.lane, (error) => rt.report(error, { kind: "extension" }));
+        await startAssignment(runtime, input, made.lane, (error) => rt.report(error, { kind: "extension" }), suppressResume);
         runtime.started.add(task.id);
         // A stop holds the Ticket lock and aborts this task, and an abort joins this phase: waiting for the lock past the
         // abort would be a deadlock. The drive it skips would find the Ticket stopping and do nothing.

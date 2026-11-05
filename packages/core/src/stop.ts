@@ -30,7 +30,7 @@ type Intent =
 // (it is still in the delivery ledger) goes back to Main, same as a `handback` the Executor never got to make. Runs
 // inside the same commit that decides to stop, so the record and the release land atomically; Recovery (which only
 // replays a stop whose intent commit already landed) needs no release step of its own.
-async function releaseStranded(tx: Tx, rt: Runtime, ticketId: string, state: TicketStateValue): Promise<Released[]> {
+async function releaseStranded(tx: Tx, rt: Runtime, ticketId: string, state: TicketStateValue, input: TicketInput): Promise<Released[]> {
   const released: Released[] = [];
   for (const entry of [...(state.deliveries ?? [])]) {
     if (!entry.key.startsWith("trigger:")) continue;
@@ -40,7 +40,7 @@ async function releaseStranded(tx: Tx, rt: Runtime, ticketId: string, state: Tic
     trigger.delivered ??= [];
     const recorded = trigger.delivered.find((item) => item.ticketId === ticketId);
     if (!recorded || recorded.handback) continue;
-    const out = await releaseRecord(tx, rt, trigger, ticketId, key, recorded, `ticket ${ticketId} was stopped`, state);
+    const out = await releaseRecord(tx, rt, trigger, ticketId, key, recorded, `ticket ${ticketId} was stopped`, state, input);
     await rt.root.submit(tx, {
       type: "input",
       content: relayText(out.trigger, out.candidates, out.canAttach, out.hasMessenger, executorsCard(rt)),
@@ -147,7 +147,7 @@ export function stop(rt: Runtime, input: StopInput): Promise<StopResult> {
           const lane = await laneIn(tx, latest);
           if (lane !== null) await configure(tx, lane as ConversationId, { model: null });
           // Gated the same way handback is (ADR 0002): off, a stop must relay nothing new.
-          if (rt.options.routing?.fanout === true) released = await releaseStranded(tx, rt, ticketId, state);
+          if (rt.options.routing?.fanout === true) released = await releaseStranded(tx, rt, ticketId, state, target.input);
         }
         return { kind: "stopping", target, released };
       }, CTX);

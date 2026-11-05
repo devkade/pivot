@@ -51,9 +51,12 @@ export function recoverAssignments(rt: Runtime): Promise<void> {
         waiting += 1;
         continue;
       }
+      // `resumeSuppressed` reads off `state`, already fetched above: a second read right before `startAssignment`
+      // delays the plugin's own `start` call by a tick, which a period's first start cannot tolerate (see assignment.ts).
+      const suppressResume = state.resumeSuppressed === true;
       await rt.lock(input.ticketId, async () => {
         const lane = (checkpoint.lane ?? undefined) as ConversationId | undefined;
-        await startAssignment(rt, input, lane, () => {});
+        await startAssignment(rt, input, lane, () => {}, suppressResume);
         const current = await rt.harness.snapshot(TicketStateDoc, record.id as TaskId, CTX);
         for (const entry of current?.retries ?? []) await startRetry(rt, input, entry, lane, () => {});
         rt.started.add(record.id);

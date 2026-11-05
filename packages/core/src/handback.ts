@@ -9,7 +9,8 @@ import { CoreError } from "./errors.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { answerHow } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
-import { findTicketIn, isEnded } from "./ticket-lookup.ts";
+import { findTicketIn, inputOf, isEnded } from "./ticket-lookup.ts";
+import type { TicketInput } from "./ticket-types.ts";
 
 // A reason is one sentence, not a report: this is roughly two long sentences of room, well under QUESTION_MAX (2000).
 export const REASON_MAX = 240;
@@ -71,6 +72,7 @@ export async function releaseRecord(
   recorded: TriggerState["delivered"][number],
   reason: string,
   openState: TicketStateValue | undefined,
+  openInput: TicketInput | undefined,
 ): Promise<ReleasedCard> {
   const threads = [];
   for (const threadKey of trigger.threadKeys) threads.push(await tx.doc(ThreadDoc, threadDocKeyOf(threadKey), null));
@@ -96,6 +98,11 @@ export async function releaseRecord(
     openState.deliveries ??= [];
     const index = openState.deliveries.findIndex((entry) => entry.key === `trigger:${key}`);
     if (index >= 0) openState.deliveries.splice(index, 1);
+    // The same Trigger can instead be baked into this open period's own `TicketInput.resume` (a hand-over that
+    // `deliver` completed only after the period it targeted had already ended): that input cannot be rewritten, so
+    // `assignmentOf` is told through this flag instead, and a reopen or Recovery reads `input.brief` in its place.
+    const resume = openInput?.resume;
+    if (resume && triggerKeyOf(resume.source, resume.triggerId) === key) openState.resumeSuppressed = true;
   }
 
   // Carries forward what the Trigger's Disposition already recorded (other Tickets it started or was delivered to):
@@ -145,7 +152,8 @@ export function handback(rt: Runtime, input: HandbackInput): Promise<HandbackRes
 
         const openRecord = await findTicketIn(tx, ticketId);
         const openState = openRecord && !isEnded(openRecord) ? await tx.doc(TicketStateDoc, openRecord.id as TaskId) : undefined;
-        const released = await releaseRecord(tx, rt, trigger, ticketId, key, recorded, reason, openState);
+        const openInput = openState ? inputOf(openRecord!) : undefined;
+        const released = await releaseRecord(tx, rt, trigger, ticketId, key, recorded, reason, openState, openInput);
 
         await rt.root.submit(tx, {
           type: "input",
