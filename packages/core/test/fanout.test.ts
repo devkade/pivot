@@ -334,3 +334,82 @@ test("F2-off: with routing.fanout off, handback refuses and the Trigger keeps th
     assert.equal(executor.deliveries.length, 1, "nothing was requeued to the Executor");
   });
 });
+
+// F2b: with fan-out on, Main is told who holds a Trigger and may only stop the work; `create_ticket` and `deliver`
+// refuse to hand it to anyone else. The Disposition `{ kind: "ticket" }` F1 already writes is the one record of who
+// holds it; these tests prove the core reads it instead of needing a flag beside it.
+
+test("F2b-notice: Main gets a write-only notice naming the ticket that took the Trigger, costing it no turn", TEST_OPTIONS, async () => {
+  const hold = deferred();
+  await withFollow({ gates: { 0: hold.promise }, routing: { fanout: true } }, async ({ pivot, main, executor, telemetry }) => {
+    const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
+    const callsBefore = main.calls.length;
+
+    const trigger = await post(pivot, startThread, FOLLOW_TEXT);
+    await withTimeout(executor.whenDelivered(1), "the follow-up to reach the Executor");
+    await telemetry.waitEnded("pivot.deliver");
+    await telemetry.waitEnded("pivot.receive");
+
+    assert.equal(main.calls.length, callsBefore, "the notice is a passive write, not a turn Main was woken for");
+    const notice = (await pivot.probe.mainMessages()).find((item) => item.text.includes(`ticket ${ticketId} took it`));
+    assert.ok(notice, "Main's context carries the notice");
+    assert.ok(notice!.text.includes(trigger.triggerId), "the notice names the Trigger");
+    assert.ok(notice!.text.includes("stop_ticket"), "the notice says the only action is stopping the work");
+    hold.resolve();
+  });
+});
+
+test("F2b-refuse: create_ticket and deliver refuse a Trigger a Ticket already holds, naming who holds it", TEST_OPTIONS, async () => {
+  const hold = deferred();
+  await withFollow({ gates: { 0: hold.promise }, routing: { fanout: true } }, async ({ pivot, executor, telemetry }) => {
+    const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
+    const trigger = await post(pivot, startThread, FOLLOW_TEXT);
+    await withTimeout(executor.whenDelivered(1), "the follow-up to reach the Executor");
+    await telemetry.waitEnded("pivot.deliver");
+
+    await assert.rejects(
+      pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "take it as new work" }),
+      (error: unknown) => error instanceof CoreError && error.code === "trigger_owned" && error.message.includes(ticketId),
+      "create_ticket refuses and names the owner",
+    );
+    await assert.rejects(
+      pivot.core.deliver(deliverInput("not-the-owning-ticket", trigger)),
+      (error: unknown) => error instanceof CoreError && error.code === "trigger_owned" && error.message.includes(ticketId),
+      "deliver to a ticket other than the owner refuses and names the owner",
+    );
+    hold.resolve();
+  });
+});
+
+test("F2b-stop: stop_ticket still stops the owning Ticket, and the Trigger's record is not lost", TEST_OPTIONS, async () => {
+  const hold = deferred();
+  await withFollow({ gates: { 0: hold.promise }, routing: { fanout: true } }, async ({ pivot, executor, telemetry }) => {
+    const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
+    const trigger = await post(pivot, startThread, FOLLOW_TEXT);
+    await withTimeout(executor.whenDelivered(1), "the follow-up to reach the Executor");
+    await telemetry.waitEnded("pivot.deliver");
+    hold.resolve();
+
+    const result = await pivot.core.stop({ ticketId });
+    assert.equal(result.result, "stopped", "stop_ticket still works on a Ticket that holds a Trigger");
+
+    const disposition = await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
+    assert.deepEqual(disposition, { kind: "ticket", ticketId }, "the Trigger's record stays with the Ticket, not dropped by the stop");
+  });
+});
+
+test("F2b-off: with routing.fanout off, the Trigger is an ordinary Main candidate and nothing refuses it", TEST_OPTIONS, async () => {
+  await withFollow({}, async ({ pivot, executor, telemetry }) => {
+    const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
+    const trigger = await post(pivot, startThread, `FOLLOW: ${FOLLOW_TEXT}`);
+    await withTimeout(executor.whenDelivered(1), "the ordinary deliver (Main's own call) to reach the Executor");
+    await telemetry.waitEnded("pivot.deliver");
+
+    const disposition = await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
+    assert.equal(disposition?.kind, "main-session", "off the switch, the Trigger is Main's candidate, not a Ticket's");
+
+    const second = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "a second piece of work", index: 1 });
+    assert.ok(second.created, "create_ticket is not refused while the switch is off");
+    assert.equal((await pivot.core.deliver(deliverInput(ticketId, trigger))).result, "delivered", "deliver is not refused while the switch is off");
+  });
+});

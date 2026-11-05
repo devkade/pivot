@@ -33,6 +33,8 @@ export type CoreErrorCode =
   | "already_handed_back"
   /** `handback` was called with `routing.fanout` off (fan-out experiment, not a numbered milestone slice). Not retryable. */
   | "fanout_off"
+  /** `createTicket` or `deliver` named a Trigger a Ticket already holds under fan-out; only `stop` may act on it (fan-out experiment). Not retryable. */
+  | "trigger_owned"
   /** Storage failed or Pivot is closing or reopening (Recovery). Retryable with the same input. */
   | "unavailable";
 
@@ -429,7 +431,8 @@ export interface Core {
    * The Main Session's `create_ticket` tool and host code call this same body.
    *
    * Idempotent: repeating it for the same (source, triggerId, index) returns `created: false` with the same ticketId and
-   * does nothing else, however the calls interleave. Rejects `invalid_input`, `unknown_trigger`, `unavailable`.
+   * does nothing else, however the calls interleave. Rejects `invalid_input`, `unknown_trigger`,
+   * `trigger_owned` (fan-out experiment: a Ticket already holds this Trigger), `unavailable`.
    *
    * @slice S1a
    */
@@ -442,7 +445,8 @@ export interface Core {
    * yet, the call waits for it (bounded); on timeout it rejects `unavailable`, and repeating it is safe. Idempotent per
    * (ticketId, source, triggerId), `attached` included: a repeat delivers nothing new. With `answers` the named open
    * questions close in the same commit (S5). Rejects `unknown_ticket`,
-   * `unknown_trigger`, `invalid_input`, `ticket_stopped`, `unavailable`.
+   * `unknown_trigger`, `invalid_input`, `ticket_stopped`,
+   * `trigger_owned` (fan-out experiment: a different Ticket holds this Trigger), `unavailable`.
    *
    * @slice S4
    */
