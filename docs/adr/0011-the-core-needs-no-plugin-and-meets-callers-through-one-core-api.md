@@ -28,7 +28,11 @@ The core stays sound whoever calls it. The invariants are Trigger dedup, exactly
   - With a profile, the core runs it as a durable conversation.
   - Without one, the Executor does the work itself, as an external agent such as Claude Code or Codex would. It owns its own progress events, and after a restart it reattaches or reports `failed`.
   - The Execution contract suite tests both kinds.
-- The `executor-durable` plugin is removed once the built-in Executor passes its tests.
+- The `executor-durable` plugin is removed once the built-in Executor passes its tests (done: its tests moved to the built-in Executor's).
+- Step 2 settled these forms:
+  - The built-in Executor is always available under the reserved id `builtin`; no config entry may take it. The default is the built-in one unless `executors.default` in config.json names an entry.
+  - A Ticket whose stored Executor is not available (the entry was removed, or its plugin does not load) is not failed. It stays open: its start phase re-checks every 30 s, Recovery skips it, a `deliver` to it is refused as `unavailable` (repeating is safe), `stop` still ends it, and the Health board shows a `down` entry `core/executor:<id>` naming it. When the Executor is back, the next check or restart runs it.
+  - `retry` with a different `executor` starts a new period on that Executor with a fresh conversation and a brief that carries the original brief and the last failure. A period that reported `failed` and is still open is ended as `dropped` first, and its Executor is told to stop when it is another plugin.
 - The Watchdog's reader becomes a scoped read of the core API instead of a copy that the host builds.
 - A boundary check enforces that only the core writes to the Harness, and that the host uses the core's public entry rather than its internals.
 - An operator server is an adapter from a socket to the core API, not a special path.
