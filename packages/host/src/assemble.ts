@@ -3,7 +3,7 @@ import type { ModelThinkingLevel, Models } from "@earendil-works/pi-ai";
 import type { HarnessOptions, ModelRef, Storage } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
-import { createPivotCore, type BuiltinExecutorOptions, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
+import { createPivotCore, type BuiltinExecutorOptions, type ExecutorEntryOptions, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
 import { runPivot, type RunPivotOptions } from "./open-loop.ts";
 import { loadPivotRegistry, type NamedFacet } from "./registry.ts";
 import { attachWatchdogs, type WatchdogFactory } from "./watchdog.ts";
@@ -25,8 +25,9 @@ export interface HostConfig {
   // The one shared context: the core passes it to the Harness, so both record into it.
   readonly telemetry?: TelemetryContext;
   readonly plugins: readonly NamedFacet[];
-  // The Executor plugin's name. Absent: the core runs Tickets on its built-in Executor, which needs `builtinExecutor`.
-  readonly executor?: string;
+  // The Executor entries by id, and the id new Tickets run on. Absent: the built-in Executor, which needs `builtinExecutor`.
+  readonly executors?: Readonly<Record<string, ExecutorEntryOptions>>;
+  readonly defaultExecutor?: string;
   readonly builtinExecutor?: BuiltinExecutorOptions;
   readonly messengers: readonly string[];
   readonly env?: HarnessOptions["env"];
@@ -60,7 +61,8 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
     executorModel: config.executorModel,
     ...(config.thinkingLevel ? { thinkingLevel: config.thinkingLevel } : {}),
     ...(config.telemetry ? { telemetry: config.telemetry } : {}),
-    ...(config.executor ? { executor: { plugin: config.executor } } : {}),
+    ...(config.executors ? { executors: config.executors } : {}),
+    ...(config.defaultExecutor ? { defaultExecutor: config.defaultExecutor } : {}),
     ...(config.builtinExecutor ? { builtinExecutor: config.builtinExecutor } : {}),
     messengers: config.messengers,
     env: config.env ?? workDirEnv,

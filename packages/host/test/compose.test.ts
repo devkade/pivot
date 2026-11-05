@@ -31,7 +31,7 @@ function rig() {
     create: (settings, services) => {
       seen.services.push(services);
       seen.settings.push(settings);
-      return { plugin: definePivotPlugin({ kind: "executor", name: "exec-plugin", start: async () => {}, deliver: async () => {}, stop: async () => {} }) };
+      return { plugin: definePivotPlugin({ kind: "executor", name: "exec-plugin", description: "A test executor.", start: async () => {}, deliver: async () => {}, stop: async () => {} }) };
     },
   });
   const messengerDefinition = definePivotPluginDefinition({
@@ -69,25 +69,29 @@ function rig() {
 }
 
 describe("composeFromConfig", () => {
-  it("maps the kinds: one executor, the messengers, and the Watchdog factories", () => {
+  it("maps the kinds: the executors by entry id, the messengers, and the Watchdog factories", () => {
     const { entries, config } = rig();
     const composed = composeFromConfig({ config: config([entries.watchdog, entries.chat, entries.executor]), agentDir: "/agent" });
-    assert.equal(composed.executor, "exec-plugin");
+    assert.deepEqual(composed.executors, { exec: { plugin: "exec-plugin" } });
+    assert.equal(composed.defaultExecutor, undefined, "no default named: the built-in Executor is the default");
     assert.deepEqual(composed.messengers, ["chat-plugin"]);
     assert.equal(composed.watchdogs.length, 1);
     assert.deepEqual(composed.plugins.map((p) => p.name).sort(), ["pkg-chat", "pkg-exec"]);
   });
 
-  it("allows at most one executor; a messenger is optional", () => {
+  it("allows several executors, each under its entry id with its own description and model; a messenger is optional", () => {
     const { entries, config } = rig();
-    assert.throws(
-      () => composeFromConfig({ config: config([entries.chat, entries.executor, { ...entries.executor, entryId: "exec2" }]), agentDir: "/agent" }),
-      ConfigError,
-    );
+    const second = { ...entries.executor, entryId: "exec2", packageName: "pkg-exec2", description: "Second.", model: { provider: "prov", model: "mod" } };
+    const several = composeFromConfig({ config: { ...config([entries.chat, entries.executor, second]), defaultExecutor: "exec2" }, agentDir: "/agent" });
+    assert.deepEqual(several.executors, {
+      exec: { plugin: "exec-plugin" },
+      exec2: { plugin: "exec-plugin", description: "Second.", model: { provider: "prov", modelId: "mod" } },
+    });
+    assert.equal(several.defaultExecutor, "exec2");
     const noMessenger = composeFromConfig({ config: config([entries.executor]), agentDir: "/agent" });
     assert.deepEqual(noMessenger.messengers, []);
     const noExecutor = composeFromConfig({ config: config([entries.chat]), agentDir: "/agent" });
-    assert.equal(noExecutor.executor, "");
+    assert.deepEqual(noExecutor.executors, {});
     assert.deepEqual(noExecutor.plugins.map((p) => p.name), ["pkg-chat"]);
   });
 

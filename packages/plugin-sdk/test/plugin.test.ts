@@ -22,6 +22,7 @@ const messenger: MessengerPlugin = {
 const executor: ExecutorPlugin = {
   kind: "executor",
   name: "fake-executor",
+  description: "A test executor.",
   start: async () => {},
   deliver: async () => {},
   stop: async () => {},

@@ -8,6 +8,9 @@ export type TicketInput = {
   startThread: string;
   // The facts of the start, copied unchanged into every period's input.
   brief: string;
+  // The Executor this Ticket runs on: an entry id or BUILTIN_EXECUTOR_ID. Resume and retry periods copy it, so Recovery,
+  // `deliver` and `stop` reach the same Executor after a restart. Absent in older records: read as the default.
+  executor?: string;
   // Durable task id of the previous period's Ticket task (ADR 0004); null in the first period.
   prev: number | null;
   // Executor conversation this period reuses; null in the first period (its start phase creates it).
@@ -23,7 +26,7 @@ export type TicketInput = {
     after: Exclude<Ended, "stopped">;
   };
   // A period started by `retry` after the previous period faulted (S6). Absent in older records, read as null.
-  retry?: null | { text: string; after: "faulted" };
+  retry?: null | { text: string; after: "faulted" | "failed" };
 };
 
 export type TicketCheckpoint = { phase: "start" } | { phase: "settle"; lane: number | null; latch: number };

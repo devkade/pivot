@@ -115,6 +115,7 @@ export function profileExecutor(options: { readonly submit: boolean }) {
   const plugin: ExecutorPlugin = {
     kind: "executor",
     name: "profile-executor",
+    description: "A test executor.",
     agentProfile: () => ({ extensions: [], instructions: "Do the work, check it, report ready.", workDir: "/tmp/pivot-core-test" }),
     async start(assignment, context) {
       const conversation = context.conversation;

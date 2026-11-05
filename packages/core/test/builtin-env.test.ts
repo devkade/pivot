@@ -9,7 +9,8 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
-import { durableExecutorExtension, shellEnv } from "../src/index.ts";
+import { shellEnv } from "../src/builtin-env.ts";
+import { builtinExecutorExtension } from "../src/builtin-executor.ts";
 
 const SECRET = "planted-secret-value-7f3a";
 
@@ -39,7 +40,7 @@ test("a faux session's bash call runs env without the planted secret", async () 
       return fauxAssistantMessage([fauxText("done")]);
     },
   ]);
-  const extension = durableExecutorExtension({ workRoot: work, agentHome: work });
+  const extension = builtinExecutorExtension({ workRoot: work, agentHome: work });
   const registry = createRegistry();
   registry.install(extension);
   const harness = await Harness.open(

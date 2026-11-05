@@ -71,7 +71,7 @@ function runDry(n: number, sceneId: string | undefined, outDir: string | undefin
   const overall = summarize(known.flatMap((r) => r.scores));
   const date = new Date().toISOString();
   const hashes = {
-    "plugins/executor-durable/src/self-check.ts": sha256Of("../../../../plugins/executor-durable/src/self-check.ts"),
+    "packages/core/src/builtin-self-check.ts": sha256Of("../../../core/src/builtin-self-check.ts"),
     "packages/core/src/messages.ts": sha256Of("../../../core/src/messages.ts"),
   };
   const report = {

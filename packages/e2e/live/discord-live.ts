@@ -56,7 +56,8 @@ const host = await startPivotHost({
   ...models,
   openStorage: () => openNodeSqliteStorage(join(scratch, "pivot.sqlite")),
   plugins: composed.plugins,
-  executor: composed.executor,
+  executors: composed.executors,
+  ...(composed.defaultExecutor ? { defaultExecutor: composed.defaultExecutor } : {}),
   messengers: composed.messengers,
 });
 

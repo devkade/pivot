@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { makeAssignment } from "@pivot/plugin-sdk/testing";
 import type { Report } from "@pivot/plugin-sdk";
-import { NUDGE_TEXT } from "../src/index.ts";
-import { makeDurableAdapter } from "./adapter.ts";
+import { NUDGE_TEXT } from "../src/builtin-self-check.ts";
+import { makeBuiltinAdapter } from "./builtin-adapter.ts";
 
 function harness() {
-  const adapter = makeDurableAdapter();
+  const adapter = makeBuiltinAdapter();
   const reports: Report[] = [];
   const base = adapter.contextFor({ async report(r) { reports.push(r); } });
   return { adapter, reports, base };

@@ -120,7 +120,8 @@ test("a failed session reopens the same SQLite file; replays and resubmits relay
       { name: "@pivot/test-messenger", facet: definePivotPluginFacet(messenger) },
       { name: "@pivot/test-executor", facet: definePivotPluginFacet(executor) },
     ],
-    executor: executor.name,
+    executors: { test: { plugin: executor.name } },
+    defaultExecutor: "test",
     messengers: [messenger.name],
     loop: {
       sleep: async () => {},

@@ -14,7 +14,7 @@ const watchdogDefinition = {
 
 test("definePivotPluginDefinition returns the same object for each kind", () => {
   const messenger = { kind: "messenger", settingsSchema, create: () => createFakeMessenger() } as const;
-  const executor = { kind: "executor", settingsSchema, create: () => ({ plugin: definePivotPlugin({ kind: "executor", name: "e", start: async () => {}, deliver: async () => {}, stop: async () => {} }) }) } as const;
+  const executor = { kind: "executor", settingsSchema, create: () => ({ plugin: definePivotPlugin({ kind: "executor", name: "e", description: "A test executor.", start: async () => {}, deliver: async () => {}, stop: async () => {} }) }) } as const;
   assert.equal(definePivotPluginDefinition(messenger), messenger);
   assert.equal(definePivotPluginDefinition(executor), executor);
   assert.equal(definePivotPluginDefinition(watchdogDefinition), watchdogDefinition);

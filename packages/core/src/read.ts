@@ -95,13 +95,32 @@ export function mainCompactionEntry(live: Readonly<LiveState> | undefined, now: 
   };
 }
 
+// One entry per Executor that open Tickets are stored on but that is not available now: those Tickets wait for it.
+async function waitingExecutors(rt: Runtime): Promise<readonly HealthBoardEntry[]> {
+  const records = await rt.harness.commit((tx) => scanTickets(tx), CTX);
+  const waiting = new Map<string, string[]>();
+  for (const record of records) {
+    if (isEnded(record)) continue;
+    const input = inputOf(record);
+    if (rt.executors.of(input)) continue;
+    const id = rt.executors.idOf(input);
+    waiting.set(id, [...(waiting.get(id) ?? []), input.ticketId]);
+  }
+  return [...waiting].map(([id, tickets]) => ({
+    key: `core/executor:${id}`,
+    status: "down" as const,
+    detail: clip(`Executor "${id}" is not available; ${tickets.length} open Ticket(s) wait for it: ${tickets.join(", ")}`, HEALTH_DETAIL_MAX),
+    updatedAt: rt.now(),
+  }));
+}
+
 async function healthBoard(rt: Runtime): Promise<readonly HealthBoardEntry[]> {
   const parts: [string, readonly HealthBoardEntry[]][] = [];
   for (const [name, entry] of rt.pluginTable()) {
     parts.push([name, (entry.value.health?.() ?? []).map((health) => ({ ...health, key: `${name}/${health.key}` }))]);
   }
   const live = await rt.harness.snapshot(LiveDoc, rt.root.id, CTX);
-  parts.push(["core", [mainCompactionEntry(live, rt.now())]]);
+  parts.push(["core", [mainCompactionEntry(live, rt.now()), ...(await waitingExecutors(rt))]]);
   return parts.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).flatMap(([, entries]) => entries);
 }
 

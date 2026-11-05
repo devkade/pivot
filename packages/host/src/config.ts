@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { arr, bool, compile, int, lit, map, nullable, obj, oneOf, opt, str, unknown, type Static, type ValidationError } from "@earendil-works/pi-schema";
+import { BUILTIN_EXECUTOR_ID } from "@pivot/core";
 import { definePivotPluginDefinition, type PivotPluginDefinition } from "@pivot/plugin-sdk";
 import { CONFIG_PATH } from "./paths.ts";
 
@@ -25,12 +26,18 @@ export interface LoadedEntry {
   readonly definition: PivotPluginDefinition;
   // Validated against the definition's settingsSchema; this entry's slice only.
   readonly settings: unknown;
+  // Executor entries only: what Main reads to choose this Executor (default: the plugin's own), and the model its Tickets use
+  // (default: models.executor).
+  readonly description?: string;
+  readonly model?: ModelChoice;
 }
 
 export interface LoadedConfig {
   readonly path: string;
   readonly instance: string;
   readonly entries: readonly LoadedEntry[];
+  // The Executor entry new Tickets run on unless Main names another. Absent: the built-in Executor.
+  readonly defaultExecutor?: string;
   readonly providers: ProvidersConfig;
   readonly models: ModelsConfig;
 }
@@ -84,12 +91,23 @@ export const providersSchema = map(
   }),
 );
 
-const modelChoice = obj({ provider: str({ minLength: 1 }), model: str({ minLength: 1 }) });
+export const modelChoice = obj({ provider: str({ minLength: 1 }), model: str({ minLength: 1 }) });
 // thinkingLevel is a tunable: omitted, it is "medium".
 export const modelsSchema = obj({ main: modelChoice, executor: modelChoice, thinkingLevel: opt(oneOf(THINKING_LEVELS)) });
 
 export type ProvidersConfig = Static<typeof providersSchema>;
 export type ModelsConfig = Static<typeof modelsSchema>;
+export type ModelChoice = Static<typeof modelChoice>;
+
+// The Executor entry that new Tickets run on. Omitted: the built-in Executor (ADR 0011).
+export const executorsSchema = obj({ default: str({ minLength: 1 }) });
+
+export const pluginEntrySchema = obj({
+  package: str({ minLength: 1 }),
+  settings: unknown(),
+  description: opt(str({ minLength: 1 })),
+  model: opt(modelChoice),
+});
 
 const rootSchema = obj({
   $schema: opt(str()),
@@ -97,7 +115,8 @@ const rootSchema = obj({
   instance: str({ minLength: 1 }),
   providers: opt(providersSchema),
   models: modelsSchema,
-  plugins: map(obj({ package: str({ minLength: 1 }), settings: unknown() })),
+  executors: opt(executorsSchema),
+  plugins: map(pluginEntrySchema),
 });
 const validateRoot = compile(rootSchema);
 
@@ -170,18 +189,25 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${issues(validateRoot.errors(root), "")}`);
   }
   const entries = await loadPluginEntries(root.plugins, path, importPackage);
-  return { path, instance: root.instance, entries, providers: root.providers ?? {}, models: root.models };
+  const defaultExecutor = root.executors?.default;
+  if (defaultExecutor !== undefined && defaultExecutor !== BUILTIN_EXECUTOR_ID && !entries.some((entry) => entry.entryId === defaultExecutor && entry.definition.kind === "executor")) {
+    throw new ConfigError("invalid", `Settings file ${path} is invalid:\nexecutors.default: names no executor entry in "plugins"`);
+  }
+  return { path, instance: root.instance, entries, ...(defaultExecutor === undefined ? {} : { defaultExecutor }), providers: root.providers ?? {}, models: root.models };
 }
 
 // Imports each entry's package and validates its settings slice against the schema the package supplies.
 export async function loadPluginEntries(
-  plugins: Readonly<Record<string, { readonly package: string; readonly settings: unknown }>>,
+  plugins: Readonly<Record<string, { readonly package: string; readonly settings: unknown; readonly description?: string; readonly model?: ModelChoice }>>,
   path: string,
   importPackage: (specifier: string) => Promise<unknown>,
 ): Promise<LoadedEntry[]> {
   const entries: LoadedEntry[] = [];
   for (const [entryId, entry] of Object.entries(plugins)) {
     const where = `plugins.${entryId}`;
+    if (entryId === BUILTIN_EXECUTOR_ID) {
+      throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${where}: the id "${entryId}" is reserved for the built-in Executor`);
+    }
     let loaded: unknown;
     try {
       loaded = await importPackage(entry.package);
@@ -199,6 +225,9 @@ export async function loadPluginEntries(
     } catch (error) {
       throw new ConfigError("definition", `${where}.package: ${error instanceof Error ? error.message : "invalid plugin definition"}`);
     }
+    if (definition.kind !== "executor" && (entry.description !== undefined || entry.model !== undefined)) {
+      throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${where}: only an executor entry takes a description or a model`);
+    }
     const secret = secretProperty(definition.settingsSchema);
     if (secret !== undefined) {
       throw new ConfigError(
@@ -215,7 +244,14 @@ export async function loadPluginEntries(
     if (!validate.check(entry.settings)) {
       throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${issues(validate.errors(entry.settings), `${where}.settings`)}`);
     }
-    entries.push({ entryId, packageName: entry.package, definition, settings: entry.settings });
+    entries.push({
+      entryId,
+      packageName: entry.package,
+      definition,
+      settings: entry.settings,
+      ...(entry.description === undefined ? {} : { description: entry.description }),
+      ...(entry.model === undefined ? {} : { model: entry.model }),
+    });
   }
   return entries;
 }

@@ -9,6 +9,7 @@ import { DurableExtensions, definePivotPluginFacet, PivotPlugins } from "../src/
 const executor: ExecutorPlugin = {
   kind: "executor",
   name: "demo-executor",
+  description: "A test executor.",
   start: async () => {},
   deliver: async () => {},
   stop: async () => {},

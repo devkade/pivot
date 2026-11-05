@@ -84,6 +84,24 @@ export function retryFaultText(): string {
   return "Your earlier session on this ticket was cut off by too many restarts. Continue the work from where it stands, check it yourself and report again.";
 }
 
+// The first Assignment of a retry that moves the Ticket to another Executor, which starts without the earlier session.
+export function retrySwitchText(brief: string, earlier: string | undefined): string {
+  return [
+    "Another Executor worked on this ticket before you and could not finish it. Do the work from the start, check it yourself and report.",
+    ...(earlier === undefined ? [] : [`It reported: ${earlier}`]),
+    "The ticket's brief:",
+    brief,
+  ].join("\n");
+}
+
+export const SWITCHED_RESULT_TEXT = "Ended by a retry on another Executor; the work continues in a new period.";
+
+// What a trigger card tells Main about the Executors it can choose between; shown only when there is a choice.
+export function executorsLine(executors: readonly { readonly id: string; readonly description: string }[], defaultId: string): string {
+  const list = executors.map((item) => `${item.id}${item.id === defaultId ? " (default)" : ""}: ${item.description}`).join(" | ");
+  return `executors (pass an id as the executor of create_ticket or retry_ticket only when the person names one or the work clearly fits it; otherwise omit it): ${list}`;
+}
+
 const ENDED_WORDS = { completed: "had completed", dropped: "had been dropped", faulted: "had ended with a fault" } as const;
 
 export function resumeText(trigger: Trigger, after: keyof typeof ENDED_WORDS): string {

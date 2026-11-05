@@ -16,7 +16,6 @@ describe("the sample settings file", () => {
   it("passes the strict loader with the real plugin packages", () => {
     assert.deepEqual(loaded.entries.map((e) => [e.entryId, e.packageName, e.definition.kind]), [
       ["discord", "@pivot/plugin-messenger", "messenger"],
-      ["executor", "@pivot/plugin-executor-durable", "executor"],
       ["watchdog", "@pivot/plugin-watchdog", "watchdog"],
     ]);
   });
@@ -54,6 +53,21 @@ describe("the generated editor schema", () => {
     assert.equal(validate.check(mutate((c) => (c.providers["<provider id>"].apiKey = "x"))), false);
     assert.equal(validate.check(mutate((c) => (c.providers["<provider id>"].api = "anthropic-messages"))), false);
     assert.equal(validate.check(mutate((c) => delete c.providers)), true, "providers is optional");
+  });
+
+  it("accepts the executors section and an executor entry's description and model, and rejects a malformed one", () => {
+    const mutate = (change: (copy: Record<string, any>) => void): unknown => {
+      const copy = structuredClone(sample);
+      change(copy);
+      return copy;
+    };
+    assert.equal(validate.check(mutate((c) => (c.executors = { default: "coder" }))), true);
+    assert.equal(validate.check(mutate((c) => (c.plugins.discord.description = "Says what it is for."))), true);
+    assert.equal(validate.check(mutate((c) => (c.plugins.discord.model = { provider: "p", model: "m" }))), true);
+    assert.equal(validate.check(mutate((c) => (c.executors = {}))), false);
+    assert.equal(validate.check(mutate((c) => (c.executors = { default: "" }))), false);
+    assert.equal(validate.check(mutate((c) => (c.executors = { default: "a", other: 1 }))), false);
+    assert.equal(validate.check(mutate((c) => (c.plugins.discord.description = ""))), false);
   });
 
   it("accepts an entry for a plugin that is not installed yet, so setup can add one", () => {

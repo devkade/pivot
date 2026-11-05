@@ -27,6 +27,7 @@ export function recoverAssignments(rt: Runtime): Promise<void> {
     let latches = 0;
     let faulted = 0;
     let stopped = 0;
+    let waiting = 0;
     for (const record of records) {
       if (isFaulted(record)) faulted += 1;
       if (isEnded(record)) continue;
@@ -46,6 +47,10 @@ export function recoverAssignments(rt: Runtime): Promise<void> {
         continue;
       }
       const input = inputOf(record);
+      if (!rt.executors.of(input)) {
+        waiting += 1;
+        continue;
+      }
       await rt.lock(input.ticketId, async () => {
         const lane = (checkpoint.lane ?? undefined) as ConversationId | undefined;
         await startAssignment(rt, input, lane, () => {});
@@ -60,7 +65,7 @@ export function recoverAssignments(rt: Runtime): Promise<void> {
       });
       assignments += 1;
     }
-    span.setAttributes({ assignments, latches, faulted, stopped });
+    span.setAttributes({ assignments, latches, faulted, stopped, waiting });
   });
 }
 

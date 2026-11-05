@@ -63,8 +63,19 @@ export interface Delivery {
 // `context.core.report`. Starting the same Assignment again (Recovery) must not run it twice. `stop` is idempotent, and
 // no Report for the Ticket begins after it resolves. For a Durable Executor the core also aborts the conversation itself;
 // `stop` then only releases what the plugin started outside it (processes, timers).
+//
+// Two kinds, told apart by `agentProfile` (ADR 0011):
+// - With a profile, the core makes the Ticket's conversation, hands it in `context.conversation` and the plugin drives it.
+// - Without one (an external agent such as Claude Code or Codex), the core makes no conversation: the Executor does the
+//   work itself and reports itself through `context.core.report`, owning its own progress. After a restart the core
+//   calls `start` or `deliver` again for the same Assignment; the Executor then reattaches to the work it already
+//   runs, or reports `failed`. It must never run the same Assignment twice.
+// Several Executors can be configured; the person or Main picks one per Ticket, and the choice is kept on the Ticket.
 export interface ExecutorPlugin extends PluginBase {
   readonly kind: "executor";
+  // What this Executor is for, in a sentence. Main reads it to choose between Executors, so say what it is good at.
+  // The settings file may override it per entry.
+  readonly description: string;
   // Declare it to run in the core's conversation (see executor.ts); omit it for an executor that runs elsewhere.
   agentProfile?(assignment: Assignment): ExecutorAgentProfile;
   start(assignment: Assignment, context: ExecutorContext): Promise<StartResult>;
@@ -93,6 +104,12 @@ export function definePivotPlugin<const P extends PivotPlugin>(plugin: P): P {
   }
   if (typeof candidate.name !== "string" || candidate.name.trim() === "") {
     throw new TypeError("Pivot plugin name must be a non-empty string");
+  }
+  if (candidate.kind === "executor") {
+    const description = (candidate as { description?: unknown }).description;
+    if (typeof description !== "string" || description.trim() === "") {
+      throw new TypeError("Pivot executor description must be a non-empty string");
+    }
   }
   return plugin;
 }

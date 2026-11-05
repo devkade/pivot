@@ -19,6 +19,10 @@ import type { BuiltinExecutorOptions } from "./options.ts";
 export const BUILTIN_EXECUTOR_NAME = "pivot.builtin-executor";
 export const BUILTIN_EXTENSION_NAME = "pivot.core.builtin-executor";
 export const BUILTIN_DEFAULT_MAX_TURNS = 40;
+// The id a Ticket stores for the built-in Executor. Executor entries cannot take it (the core refuses it at creation).
+export const BUILTIN_EXECUTOR_ID = "builtin";
+export const BUILTIN_EXECUTOR_DESCRIPTION =
+  "Pivot's own coding Executor: a model session with a shell and file tools in a work directory of its own per Ticket. Good for general software and file work that needs no outside agent.";
 
 export interface BuiltinExecutor extends ExecutorPlugin {
   // Resolves when no self-check loop is running. For tests and shutdown; the core does not need it.
@@ -84,6 +88,7 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinE
   return {
     kind: "executor",
     name: BUILTIN_EXECUTOR_NAME,
+    description: BUILTIN_EXECUTOR_DESCRIPTION,
 
     agentProfile(assignment): ExecutorAgentProfile {
       return {

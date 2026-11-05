@@ -1,12 +1,12 @@
 import { writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { CONFIG_VERSION, modelsSchema, providersSchema, type LoadedEntry } from "./config.ts";
+import { CONFIG_VERSION, executorsSchema, modelChoice, modelsSchema, providersSchema, type LoadedEntry } from "./config.ts";
 
 export const CONFIG_SCHEMA_FILE = "config.schema.json";
 
 const entryShape = (packageSchema: object, settingsSchema: object): object => ({
   type: "object",
-  properties: { package: packageSchema, settings: settingsSchema },
+  properties: { package: packageSchema, settings: settingsSchema, description: { type: "string", minLength: 1 }, model: modelChoice },
   required: ["package", "settings"],
   additionalProperties: false,
 });
@@ -22,6 +22,7 @@ export function configJsonSchema(entries: readonly LoadedEntry[]): object {
       instance: { type: "string", minLength: 1 },
       providers: providersSchema,
       models: modelsSchema,
+      executors: executorsSchema,
       plugins: {
         type: "object",
         properties: Object.fromEntries(

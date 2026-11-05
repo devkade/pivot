@@ -17,15 +17,30 @@ export interface BuiltinExecutorOptions {
   readonly maxTurns?: number;
 }
 
+// One configured Executor plugin, addressed by an id the host chooses (the entry id in the settings file). The id is what a
+// Ticket stores; it is never a plugin name the core looks for, and it can never be BUILTIN_EXECUTOR_ID.
+export interface ExecutorEntryOptions {
+  // The Executor plugin's name in the plugin table.
+  readonly plugin: string;
+  // Overrides the plugin's own description in what Main sees.
+  readonly description?: string;
+  // Overrides `executorModel` for Tickets on this Executor.
+  readonly model?: ModelRef;
+}
+
 export interface PivotCoreOptions {
   models: Models | (() => Models);
   mainModel: ModelRef;
+  // The model of every Executor without a model of its own: the built-in one and entries that name none.
   executorModel: ModelRef;
   thinkingLevel?: ModelThinkingLevel;
   telemetry?: TelemetryContext;
   now?: () => number;
-  // The Executor plugin entry. Absent: the core runs Tickets on its built-in Executor, which needs `builtinExecutor`.
-  executor?: { plugin: string };
+  // The configured Executors by id. Several may be listed; a Ticket stores the id it runs on (ADR 0011).
+  executors?: Readonly<Record<string, ExecutorEntryOptions>>;
+  // The id a Ticket gets when its creator names none. Absent: the built-in Executor, which needs `builtinExecutor`.
+  defaultExecutor?: string;
+  // The built-in Executor, always available under BUILTIN_EXECUTOR_ID when this is given. The host derives every value.
   builtinExecutor?: BuiltinExecutorOptions;
   messengers: readonly string[];
   env?: HarnessOptions["env"];

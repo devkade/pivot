@@ -1,5 +1,5 @@
 // The process the Watchdog SIGKILL tests kill. It runs the real host assembly on SQLite, the real Discord messenger on the
-// persistent fake transport, the real Durable executor plugin with a held faux model (so the Ticket stays open with no Report),
+// persistent fake transport, the built-in Executor with a held faux model (so the Ticket stays open with no Report),
 // a scripted Main that answers a Watchdog notice with a marker text, and a Watchdog on a manual clock that starts at
 // Date.now() and is advanced by hours by this script. A kill is process.kill(SIGKILL) at an exact program point (a core
 // failpoint, a Watchdog hook or a model call), never at a time.
@@ -15,7 +15,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { startPivotHost, type PivotProbe, type PivotTestHooks } from "@pivot/host";
 import { createDiscordMessenger, DISCORD_PLUGIN_NAME } from "@pivot/plugin-messenger";
-import { createDurableExecutor, durableExecutorExtension, PLUGIN_NAME as EXECUTOR } from "@pivot/plugin-executor-durable";
+import { builtinExecutorExtension, createBuiltinExecutor } from "@pivot/core";
 import type { Clock, Trigger } from "@pivot/plugin-sdk";
 import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
 import { ACK_MESSAGE_PREFIX, createWatchdog, DEFAULT_WATCHDOG_CONFIG, type TickSummary, type Watchdog } from "@pivot/plugin-watchdog";
@@ -171,7 +171,7 @@ const testHooks: PivotTestHooks = {
 };
 
 const executorConfig = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
-const durable = createDurableExecutor(executorConfig);
+const builtin = createBuiltinExecutor(executorConfig);
 const messenger = createDiscordMessenger(
   {
     instance: SOURCE.instance,
@@ -201,9 +201,10 @@ const host = await startPivotHost({
   openStorage: () => openNodeSqliteStorage(join(dir, "pivot.sqlite")),
   plugins: [
     { name: "@pivot/plugin-messenger", facet: definePivotPluginFacet(messenger) },
-    { name: EXECUTOR, facet: definePivotPluginFacet(durable, { durable: durableExecutorExtension(executorConfig) }) },
+    { name: "test-executor", facet: definePivotPluginFacet(builtin, { durable: builtinExecutorExtension(executorConfig) }) },
   ],
-  executor: EXECUTOR,
+  executors: { test: { plugin: builtin.name } },
+  defaultExecutor: "test",
   messengers: [DISCORD_PLUGIN_NAME],
   testHooks,
   watchdogs: [

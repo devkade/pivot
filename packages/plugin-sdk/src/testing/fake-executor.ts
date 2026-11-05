@@ -36,8 +36,9 @@ interface ScriptedRun {
   readonly gate?: Promise<void>;
 }
 
-export function createFakeExecutor(options: { readonly name?: string } = {}): FakeExecutor {
-  return buildExecutor(options.name ?? "fake-executor", newBacking());
+// A profile-less (external) Executor: the core makes it no conversation, it reports itself (ADR 0011).
+export function createFakeExecutor(options: { readonly name?: string; readonly description?: string } = {}): FakeExecutor {
+  return buildExecutor(options.name ?? "fake-executor", options.description ?? "A scripted external executor for tests.", newBacking());
 }
 
 // Where the fake's runs live: shared by every plugin object built over it, like the conversation a Durable Executor
@@ -56,7 +57,7 @@ function newBacking() {
   };
 }
 
-function buildExecutor(name: string, backing: ReturnType<typeof newBacking>): FakeExecutor {
+function buildExecutor(name: string, description: string, backing: ReturnType<typeof newBacking>): FakeExecutor {
   const { scripts, startedKeys, deliveredKeys, stopped, running, started, delivered, stopCalls, reportFailures } = backing;
 
   function runNext(ticketId: string, context: ExecutorContext): void {
@@ -80,6 +81,7 @@ function buildExecutor(name: string, backing: ReturnType<typeof newBacking>): Fa
   return {
     kind: "executor",
     name,
+    description,
     get started() {
       return started;
     },
@@ -126,7 +128,7 @@ function buildExecutor(name: string, backing: ReturnType<typeof newBacking>): Fa
     },
 
     restart() {
-      return buildExecutor(name, backing);
+      return buildExecutor(name, description, backing);
     },
   };
 }

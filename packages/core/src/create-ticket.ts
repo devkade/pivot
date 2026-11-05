@@ -135,6 +135,8 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
       return { ticketId, created: false, startThread: makeThreadKey(existing) };
     }
 
+    // Checked only for a Ticket that is created now: a repeat of an earlier call must still answer "already existed".
+    const executor = rt.executors.choose(input.executor, "createTicket");
     const stored = await rt.harness.snapshot(TriggerDoc, triggerKeyOf(input.source, input.triggerId), CTX);
     if (!stored || !stored.received) {
       throw new CoreError("unknown_trigger", "createTicket: the Trigger was never received; deliver it through receive first");
@@ -166,6 +168,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
             index,
             startThread,
             brief: input.brief,
+            executor,
             prev: null,
             lane: null,
             base: 0,

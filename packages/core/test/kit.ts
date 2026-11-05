@@ -25,6 +25,8 @@ import { createPivotCore } from "../src/index.ts";
 import type { BuiltinExecutorOptions, FailpointName, PivotEvent, PivotProbe, PivotTestHooks, RunningPivot } from "../src/index.ts";
 
 export const ctx = BACKGROUND_CONTEXT;
+// The entry id the kit gives the single `executor` plugin of a StartConfig.
+export const TEST_EXECUTOR_ID = "test";
 export const SOURCE = { plugin: "fake-messenger", instance: "test" } as const;
 
 export type Last = { readonly role: string; readonly text: string };
@@ -208,6 +210,9 @@ export interface StartConfig {
   readonly exec?: Scripted;
   // Absent: no Executor plugin is loaded and the core runs Tickets on its built-in Executor (needs `builtin`).
   readonly executor?: ExecutorPlugin;
+  // More Executor entries by id, loaded next to `executor` (entry id TEST_EXECUTOR_ID). `defaultExecutor` picks the default entry id.
+  readonly executors?: Readonly<Record<string, ExecutorPlugin>>;
+  readonly defaultExecutor?: string;
   readonly builtin?: BuiltinExecutorOptions;
   readonly env?: HarnessOptions["env"];
   readonly messenger?: FakeMessenger;
@@ -239,11 +244,13 @@ export async function startPivot(config: StartConfig) {
   mainFaux.setResponses(repeat(config.main.factory));
   execFaux.setResponses(repeat((config.exec ?? failingExecutorScript()).factory));
 
+  const entries: Record<string, ExecutorPlugin> = { ...(config.executor ? { [TEST_EXECUTOR_ID]: config.executor } : {}), ...config.executors };
   const core = createPivotCore({
     models,
     mainModel: { provider: "faux-main", modelId: "main-1" },
     executorModel: { provider: "faux-exec", modelId: "exec-1" },
-    ...(config.executor ? { executor: { plugin: config.executor.name } } : {}),
+    ...(Object.keys(entries).length === 0 ? {} : { executors: Object.fromEntries(Object.entries(entries).map(([id, plugin]) => [id, { plugin: plugin.name }])) }),
+    ...(config.defaultExecutor !== undefined ? { defaultExecutor: config.defaultExecutor } : config.executor ? { defaultExecutor: TEST_EXECUTOR_ID } : {}),
     ...(config.builtin ? { builtinExecutor: config.builtin } : {}),
     ...(config.env ? { env: config.env } : {}),
     messengers: config.messengerless ? [] : [messenger.name],
@@ -264,7 +271,7 @@ export async function startPivot(config: StartConfig) {
     [
       { name: "@pivot/core", facet: core.facet },
       ...(config.messengerless ? [] : [{ name: "@pivot/test-messenger", facet: definePivotPluginFacet(messenger as MessengerPlugin) }]),
-      ...(config.executor ? [{ name: "@pivot/test-executor", facet: definePivotPluginFacet(config.executor) }] : []),
+      ...Object.entries(entries).map(([id, plugin]) => ({ name: `@pivot/test-executor-${id}`, facet: definePivotPluginFacet(plugin) })),
     ],
     ctx,
   );

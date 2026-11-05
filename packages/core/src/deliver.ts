@@ -59,9 +59,13 @@ export async function driveDeliveries(rt: Runtime, ticketId: string): Promise<vo
   for (const entry of state?.deliveries ?? []) {
     const marker = `${open.taskId}:${entry.key}`;
     if (rt.driven.has(marker)) continue;
+    const executor = rt.executors.of(open.input);
+    if (!executor) {
+      throw new CoreError("unavailable", `deliver: the Executor "${rt.executors.idOf(open.input)}" of this Ticket is not available; the delivery waits until it is back`);
+    }
     try {
       const lane = (open.lane ?? undefined) as ConversationId | undefined;
-      await rt.executor().deliver(ticketId, entry.text, executorContextFor(rt, open.input, lane), { key: entry.key });
+      await executor.plugin.deliver(ticketId, entry.text, executorContextFor(rt, open.input, lane), { key: entry.key });
     } catch (error) {
       rt.reportExtension(error);
       if (error instanceof CoreError) throw error;

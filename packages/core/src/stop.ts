@@ -26,9 +26,11 @@ const laneOf = (rt: Runtime, taskId: number): Promise<ConversationId | null> =>
     return record ? ((await laneIn(tx, record)) as ConversationId | null) : null;
   }, CTX);
 
-async function pluginStop(rt: Runtime, target: StopTarget, lane: ConversationId | null): Promise<void> {
+export async function pluginStop(rt: Runtime, target: StopTarget, lane: ConversationId | null): Promise<void> {
+  const executor = rt.executors.of(target.input);
+  if (!executor) return;
   try {
-    await rt.executor().stop(target.ticketId, executorContextFor(rt, target.input, lane ?? undefined));
+    await executor.plugin.stop(target.ticketId, executorContextFor(rt, target.input, lane ?? undefined));
   } catch (error) {
     // A plugin that cannot stop must not keep the Ticket from stopping (R8); the host sees it through onReport.
     rt.reportExtension(error);

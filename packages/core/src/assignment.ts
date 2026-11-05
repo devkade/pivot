@@ -31,7 +31,8 @@ async function isStopping(runtime: Runtime, ticketId: string): Promise<boolean> 
   }, CTX);
 }
 
-// Starts a recorded retry Assignment (retry and Recovery), with the failure handling of `startAssignment`.
+// Starts a recorded retry Assignment (retry and Recovery), with the failure handling of `startAssignment`. A Ticket whose
+// Executor is not available starts nothing: it waits, and Recovery starts it after the Executor is back.
 export async function startRetry(
   runtime: Runtime,
   input: TicketInput,
@@ -40,8 +41,10 @@ export async function startRetry(
   onError: (error: unknown) => void,
 ): Promise<void> {
   if (await isStopping(runtime, input.ticketId)) return;
+  const executor = runtime.executors.of(input);
+  if (!executor) return;
   try {
-    await runtime.executor().start(retryAssignmentOf(input.ticketId, entry), executorContextFor(runtime, input, lane));
+    await executor.plugin.start(retryAssignmentOf(input.ticketId, entry), executorContextFor(runtime, input, lane));
   } catch (error) {
     onError(error);
     await report(runtime, {
@@ -60,9 +63,11 @@ export async function startAssignment(
   onError: (error: unknown) => void,
 ): Promise<void> {
   if (await isStopping(runtime, input.ticketId)) return;
+  const executor = runtime.executors.of(input);
+  if (!executor) return;
   runtime.spans.open(input.ticketId, { ticketId: input.ticketId, startThread: input.startThread });
   try {
-    await runtime.executor().start(assignmentOf(input), executorContextFor(runtime, input, lane));
+    await executor.plugin.start(assignmentOf(input), executorContextFor(runtime, input, lane));
   } catch (error) {
     onError(error);
     await report(runtime, {

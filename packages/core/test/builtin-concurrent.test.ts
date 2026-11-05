@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { createFakeExecutorConversation, makeAssignment } from "@pivot/plugin-sdk/testing";
 import type { ExecutorContext, PluginCore, Report } from "@pivot/plugin-sdk";
-import { createDurableExecutor, EXTENSION_NAME } from "../src/index.ts";
+import { BUILTIN_EXTENSION_NAME, createBuiltinExecutor } from "../src/builtin-executor.ts";
 
 const WAIT_MS = 2000;
 
@@ -37,7 +37,7 @@ function readyReport(ticketId: string): Report {
 }
 
 test("PE1: two Tickets on one executor keep their nudges, reports, work directories and stops apart", async () => {
-  const executor = createDurableExecutor({ workRoot: "/w", agentHome: "/h" });
+  const executor = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" });
   const aFailed = gate();
   const bRelease = gate();
   const { core, reports } = makeCore((report) => {
@@ -70,12 +70,12 @@ test("PE1: two Tickets on one executor keep their nudges, reports, work director
   assert.equal(profileA.workDir, join("/w", "a"));
   assert.equal(profileB.workDir, join("/w", "b"));
   assert.notEqual(profileA.workDir, profileB.workDir);
-  assert.deepEqual(profileA.extensions, [EXTENSION_NAME]);
+  assert.deepEqual(profileA.extensions, [BUILTIN_EXTENSION_NAME]);
   assert.deepEqual(profileB.extensions, profileA.extensions);
 });
 
 test("PE2: an aborted run ends its loop with no nudge and no Report while another Ticket runs", async () => {
-  const executor = createDurableExecutor({ workRoot: "/w", agentHome: "/h" });
+  const executor = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" });
   const bRelease = gate();
   const { core, reports } = makeCore();
   const convA = createFakeExecutorConversation(async () => ({ status: "aborted", reported: false }));
@@ -96,7 +96,7 @@ test("PE2: an aborted run ends its loop with no nudge and no Report while anothe
 });
 
 test("PE3: concurrent starts run both loops; a repeat start is a no-op and a new handle cancels only the old loop", async () => {
-  const executor = createDurableExecutor({ workRoot: "/w", agentHome: "/h" });
+  const executor = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" });
   const oldA = gate();
   const { core, reports } = makeCore();
   const convA1 = createFakeExecutorConversation(async () => {

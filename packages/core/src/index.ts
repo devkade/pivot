@@ -38,9 +38,11 @@ export { CoreError } from "./errors.ts";
 export type { PivotEvent } from "./events.ts";
 export { FAILPOINTS } from "./failpoints.ts";
 export type { FailpointName, PivotProbe, PivotTestHooks } from "./failpoints.ts";
+export { BUILTIN_EXECUTOR_ID, builtinExecutorExtension, createBuiltinExecutor } from "./builtin-executor.ts";
+export type { BuiltinExecutor } from "./builtin-executor.ts";
 export { createPivotCore } from "./runtime.ts";
 export { readStatus } from "./status.ts";
 export type { PendingReceipt, PivotStatus, StatusOptions, ThreadLastTrigger } from "./status.ts";
-export type { BuiltinExecutorOptions, PivotCore, PivotCoreOptions, RunningPivot } from "./runtime.ts";
+export type { BuiltinExecutorOptions, ExecutorEntryOptions, PivotCore, PivotCoreOptions, RunningPivot } from "./runtime.ts";
 
 export const CORE_PACKAGE_NAME = "@pivot/core";

@@ -52,6 +52,7 @@ export function makeBuiltinAdapter() {
   const wrap = (executor: BuiltinExecutor): ExecutorPlugin => ({
     kind: "executor",
     name: executor.name,
+    description: executor.description,
     agentProfile: (assignment) => executor.agentProfile!(assignment),
     start: (assignment, context) => executor.start(assignment, contextFor(assignment.ticketId, context)),
     deliver: (ticketId, input, context, delivery) => executor.deliver(ticketId, input, contextFor(ticketId, context), delivery),

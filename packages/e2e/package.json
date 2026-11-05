@@ -12,16 +12,17 @@
     "test:stop": "node --test 'test/stop/*.kill.test.ts'",
     "test:watchdog": "node --test 'test/watchdog/*.kill.test.ts'",
     "test:compaction": "node --test 'test/compaction/*.kill.test.ts'",
-    "test:builtin": "node --test 'test/builtin/*.kill.test.ts'"
+    "test:builtin": "node --test 'test/builtin/*.kill.test.ts'",
+    "test:executors": "node --test 'test/executors/*.kill.test.ts'"
   },
   "dependencies": {
     "@earendil-works/pi-ai": "1.5.0",
     "@earendil-works/pi-durable": "1.5.0",
     "@earendil-works/pi-telemetry": "1.5.0",
+    "@pivot/core": "0.0.0",
     "@pivot/host": "0.0.0",
     "@pivot/plugin-sdk": "0.0.0",
     "@pivot/plugin-messenger": "0.0.0",
-    "@pivot/plugin-executor-durable": "0.0.0",
     "@pivot/plugin-watchdog": "0.0.0"
   }
 }

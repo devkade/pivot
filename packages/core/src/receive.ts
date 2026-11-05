@@ -6,7 +6,7 @@ import { CTX } from "./ctx.ts";
 import { type DispositionState, ThreadDoc, TriggerDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
-import { answerHow } from "./messages.ts";
+import { answerHow, executorsLine } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { upsertCursor } from "./source-cursors.ts";
 
@@ -40,7 +40,12 @@ export function toDisposition(state: DispositionState): Disposition {
   };
 }
 
-function relayText(trigger: Trigger, candidates: readonly Candidate[], canAttach: boolean, hasMessenger: boolean): string {
+function executorsCard(rt: Runtime): string | undefined {
+  const available = rt.executors.available();
+  return available.length < 2 ? undefined : executorsLine(available, rt.executors.defaultId);
+}
+
+function relayText(trigger: Trigger, candidates: readonly Candidate[], canAttach: boolean, hasMessenger: boolean, executors: string | undefined): string {
   const ref = triggerRefOf(trigger.source, trigger.triggerId);
   const [primary, ...others] = trigger.threadKeys;
   const lines = [
@@ -49,6 +54,7 @@ function relayText(trigger: Trigger, candidates: readonly Candidate[], canAttach
     `answer: ${answerHow(primary, hasMessenger)}`,
   ];
   if (others.length > 0) lines.push(`also in threads: ${others.join(", ")}`);
+  if (executors !== undefined) lines.push(executors);
   lines.push(...candidateLines(candidates, { canAttach }));
   lines.push("", trigger.text);
   return lines.join("\n");
@@ -132,7 +138,7 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
           route.setAttributes({ disposition: "main-session", candidates: candidates.length });
           await rt.root.submit(tx, {
             type: "input",
-            content: relayText(trigger, candidates, canAttach, messenger !== undefined),
+            content: relayText(trigger, candidates, canAttach, messenger !== undefined, executorsCard(rt)),
             requestId: `relay:${key}`,
             whenBusy: "followUp",
             entry: {

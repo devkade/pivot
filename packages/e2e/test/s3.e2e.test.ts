@@ -1,5 +1,5 @@
 // S3 end to end (contract section 3.4, ES1 to ES3): several Tickets at once on the real stack, and one Ticket's abort
-// never spreads. Real host assembly, real core, real Discord messenger on a fake transport, real Durable executor plugin
+// never spreads. Real host assembly, real core, real Discord messenger on a fake transport, the built-in Executor
 // with a real shell, faux models, MemoryStorage. Every wait is on an exact event with a bounded timeout.
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -9,7 +9,7 @@ import { after, before, test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { startPivotHost, type PivotHost, type PivotProbe } from "@pivot/host";
 import { createDiscordMessenger, DISCORD_PLUGIN_NAME } from "@pivot/plugin-messenger";
-import { createDurableExecutor, durableExecutorExtension, PLUGIN_NAME as EXECUTOR } from "@pivot/plugin-executor-durable";
+import { builtinExecutorExtension, createBuiltinExecutor } from "@pivot/core";
 import type { ExecutorConversation, ExecutorPlugin } from "@pivot/plugin-sdk";
 import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
 import { CHANNEL_ID, createFakeDiscord, withTimeout, type FakeDiscord } from "./discord-fake.ts";
@@ -72,15 +72,15 @@ async function startS3(contents: readonly string[]) {
   const discord = createFakeDiscord();
   const telemetry = observedTelemetry();
   const executorConfig = { workRoot: join(work, "work"), agentHome: join(work, "home") };
-  const durable = createDurableExecutor(executorConfig);
+  const builtin = createBuiltinExecutor(executorConfig);
   // The real plugin, observed: every submission key per Ticket, and the conversation handle for the seal probe.
   const conversations = new Map<string, ExecutorConversation>();
   const submissions = new Map<string, string[]>();
   const executor: ExecutorPlugin = {
-    ...durable,
+    ...builtin,
     async start(assignment, context) {
       const inner = context.conversation;
-      if (!inner) return durable.start(assignment, context);
+      if (!inner) return builtin.start(assignment, context);
       const keys = submissions.get(assignment.ticketId) ?? [];
       submissions.set(assignment.ticketId, keys);
       const conversation: ExecutorConversation = {
@@ -90,7 +90,7 @@ async function startS3(contents: readonly string[]) {
         },
       };
       conversations.set(assignment.ticketId, conversation);
-      return durable.start(assignment, { ...context, conversation });
+      return builtin.start(assignment, { ...context, conversation });
     },
   };
   const messenger = createDiscordMessenger(
@@ -105,9 +105,10 @@ async function startS3(contents: readonly string[]) {
     telemetry,
     plugins: [
       { name: "@pivot/plugin-messenger", facet: definePivotPluginFacet(messenger) },
-      { name: EXECUTOR, facet: definePivotPluginFacet(executor, { durable: durableExecutorExtension(executorConfig) }) },
+      { name: "test-executor", facet: definePivotPluginFacet(executor, { durable: builtinExecutorExtension(executorConfig) }) },
     ],
-    executor: EXECUTOR,
+    executors: { test: { plugin: builtin.name } },
+    defaultExecutor: "test",
     messengers: [DISCORD_PLUGIN_NAME],
     testHooks: {
       onOpen(p) {
@@ -116,7 +117,7 @@ async function startS3(contents: readonly string[]) {
     },
   });
   assert.ok(probe, "the probe was handed over on open");
-  return { host, discord, telemetry, execFaux, durable, executorConfig, conversations, submissions, probe, ...executors };
+  return { host, discord, telemetry, execFaux, builtin, executorConfig, conversations, submissions, probe, ...executors };
 }
 
 const core = (host: PivotHost) => {
@@ -194,7 +195,7 @@ test("ES1: two Tickets write the same file name, each in its own work directory"
 
 test("ES2: aborting one Ticket stops its Executor and leaves the other running", OPTIONS, async () => {
   const s3 = await startS3(["one", "two"]);
-  const { host, discord, telemetry, durable, submissions, probe } = s3;
+  const { host, discord, telemetry, builtin, submissions, probe } = s3;
   try {
     const [a, b] = await postAll(discord, [
       { file: "a.txt", content: "one" },
@@ -213,7 +214,7 @@ test("ES2: aborting one Ticket stops its Executor and leaves the other running",
 
     await telemetry.waitEnded("pivot.ticket", 2);
     await discord.waitUntil(() => texts(discord, b!.id).length === 2, "the other Ticket's result");
-    await withTimeout(durable.whenIdle(), "the executor plugin to go idle");
+    await withTimeout(builtin.whenIdle(), "the executor plugin to go idle");
 
     assert.equal((await core(host).read({ kind: "ticket", ticketId: ticketA }))?.stage, "stopped");
     assert.deepEqual(submissions.get(ticketA), keysAtAbort, "no nudge or further submit to the aborted Ticket's conversation");

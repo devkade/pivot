@@ -31,6 +31,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       brief: str({ description: "What the Executor Session must do, complete enough to work from alone" }),
       title: opt(str({ description: "Short name for the ticket thread" })),
       index: opt(int({ minimum: 0, description: "Separates several tickets from one message; default 0" })),
+      executor: opt(str({ description: "The id of the Executor to run it on, from the executors line of the trigger card; omit for the default" })),
     }),
     replay: "safe",
     async execute(args) {
@@ -43,6 +44,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           brief: args.brief,
           ...(args.title === undefined ? {} : { title: args.title }),
           ...(args.index === undefined ? {} : { index: args.index }),
+          ...(args.executor === undefined ? {} : { executor: args.executor }),
         });
         return text(`ticket ${result.ticketId} ${result.created ? "created" : "already existed"}; its thread is ${result.startThread}; title ${JSON.stringify(args.title ?? titleOf(args.brief))}`);
       } catch (error) {
@@ -137,11 +139,12 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       "Run a ticket again after it failed: its Executor reported failed, or it was cut off by too many restarts. It does not take new instructions; deliver a message for that. A stopped ticket cannot be retried.",
     parameters: obj({
       ticketId: str({ description: "The ticket the person asked to retry" }),
+      executor: opt(str({ description: "Run the retry on this other Executor (an id from the executors line of the trigger card); omit to retry on the ticket's own" })),
     }),
     replay: "safe",
     async execute(args) {
       try {
-        const result = await runtimeOf().api.retry({ ticketId: args.ticketId });
+        const result = await runtimeOf().api.retry({ ticketId: args.ticketId, ...(args.executor === undefined ? {} : { executor: args.executor }) });
         if (result.result === "retried") return text(`ticket ${result.ticketId} retried as assignment ${result.assignment}`);
         return text(`ticket ${result.ticketId} was not retried: it is ${result.status}`);
       } catch (error) {

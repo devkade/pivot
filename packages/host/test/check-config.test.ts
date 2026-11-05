@@ -68,7 +68,7 @@ test("check-config: a valid deployment passes every check, builds no plugin and 
       `${paths.configPath}: valid (2 plugin entries)`,
       `${paths.authPath}: mode 0600 and readable`,
       "models: main and executor resolve to a defined provider, a defined model and a stored credential",
-      "plugins: at most one executor",
+      "executors: 1 executor entry; new Tickets run on the built-in Executor",
       "plugins.chat.settings: valid for pkg-chat",
       "plugins.chat.settings.room: 2 characters, as expected",
       "plugins.exec.settings: valid for pkg-exec",
@@ -134,7 +134,7 @@ test("check-config: a broken settings file fails once, and a deployment without 
 
 const cliScript = fileURLToPath(new URL("../src/check-config-cli.ts", import.meta.url));
 
-test("check-config: the command, with the real messenger and Executor packages, checks the bot against agent-messenger's store", async () => {
+test("check-config: the command, with the real messenger package, checks the bot against agent-messenger's store", async () => {
   const home = join(dir, "cli-home");
   const store = join(dir, "cli-store");
   await mkdir(join(home, ".pivot", "bot"), { recursive: true });
@@ -142,7 +142,6 @@ test("check-config: the command, with the real messenger and Executor packages, 
   const config = validConfig({
     plugins: {
       discord: { package: "@pivot/plugin-messenger", settings: { botId: "B1", guildId: "G1", channelId: "C1" } },
-      executor: { package: "@pivot/plugin-executor-durable", settings: {} },
     },
   });
   await writeFile(join(home, ".pivot", "bot", "config.json"), JSON.stringify(config));
@@ -163,4 +162,16 @@ test("check-config: the command, with the real messenger and Executor packages, 
   assert.equal(bad.code, CONFIG_EXIT_CODE);
   assert.match(bad.stdout, /^FAIL plugins\.discord\.settings\.botId: the bot is not registered with agent-messenger; register it with: agent-discordbot auth set <token>$/m);
   assert.ok(!(bad.stdout + bad.stderr).includes(SECRET));
+});
+
+test("check-config: an executor entry's own model is checked like the models section", async () => {
+  const stray = await deployment({
+    config: validConfig({ plugins: { exec: { package: "pkg-exec", settings: {}, model: { provider: "nope", model: "m" } } }, executors: { default: "exec" } }),
+  });
+  const lines = await checkConfig({ ...stray, importPackage: importFrom(packages(passing)) });
+  assert.deepEqual(failed(lines), ['plugins.exec.model.provider: no provider with this id is defined in "providers"']);
+  assert.ok(lines.some((line) => line.ok && line.text === "executors: 1 executor entry; new Tickets run on plugins.exec"));
+
+  const plain = await deployment({ config: validConfig() });
+  assert.ok((await checkConfig({ ...plain, importPackage: importFrom(packages(passing)) })).some((line) => line.ok && line.text === "executors: 1 executor entry; new Tickets run on the built-in Executor"));
 });

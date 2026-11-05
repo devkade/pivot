@@ -144,6 +144,7 @@ export function profileExecutorPerTicket(options: ProfileExecutorOptions = {}) {
   const plugin: ExecutorPlugin = {
     kind: "executor",
     name: "profile-executor",
+    description: "A test executor.",
     agentProfile: (assignment) => {
       const workDir = `/tmp/pivot-core-test/${assignment.ticketId}`;
       workDirs.set(assignment.ticketId, workDir);

@@ -1,5 +1,5 @@
 // The process the SIGKILL tests kill. It runs the real host assembly on SQLite, the real Discord messenger on the
-// persistent fake transport, the real Durable executor plugin and faux models. A kill is process.kill(SIGKILL) at an exact
+// persistent fake transport, the built-in Executor and faux models. A kill is process.kill(SIGKILL) at an exact
 // program point (a core failpoint, a model call, or a point of the person's script), never at a time.
 //
 //   node child.ts --dir <dir> --phase run|recover --scenario <name> [--tag <label>] [--restart-limit <n>] [--hold-exec]
@@ -16,7 +16,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import { startPivotHost, type PivotProbe, type PivotTestHooks } from "@pivot/host";
 import { createDiscordMessenger, DISCORD_PLUGIN_NAME } from "@pivot/plugin-messenger";
-import { createDurableExecutor, durableExecutorExtension, PLUGIN_NAME as EXECUTOR } from "@pivot/plugin-executor-durable";
+import { builtinExecutorExtension, createBuiltinExecutor } from "@pivot/core";
 import { threadKey, type ExecutorContext, type ExecutorPlugin } from "@pivot/plugin-sdk";
 import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
 import { appendAttentionEvent, readAttentionEvents, type AttentionResult } from "../attention/events.ts";
@@ -348,9 +348,9 @@ function tracked(context: ExecutorContext): ExecutorContext {
 }
 
 const executorConfig = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
-const durable = createDurableExecutor(executorConfig);
+const builtin = createBuiltinExecutor(executorConfig);
 const executor: ExecutorPlugin = {
-  ...durable,
+  ...builtin,
   async start(assignment, context) {
     record({ t: "plugin.start", ticketId: assignment.ticketId });
     appendFollowEvent(dir, tag, {
@@ -361,7 +361,7 @@ const executor: ExecutorPlugin = {
       sealed: await probe!.sealed(assignment.ticketId),
     });
     recordStop({ t: "start", ticketId: assignment.ticketId, number: assignment.number, reason: assignment.reason });
-    const started = await durable.start(assignment, tracked(context));
+    const started = await builtin.start(assignment, tracked(context));
     if (scenario.pluginReports) {
       const file = WRITE_ASK.exec(assignment.brief)?.[1] ?? "unknown";
       void context.core
@@ -373,7 +373,7 @@ const executor: ExecutorPlugin = {
   async deliver(ticketId, input, context, delivery) {
     appendFollowEvent(dir, tag, { t: "deliver", ticketId, key: delivery.key });
     recordStop({ t: "deliver", ticketId, key: delivery.key });
-    return durable.deliver(ticketId, input, tracked(context), delivery);
+    return builtin.deliver(ticketId, input, tracked(context), delivery);
   },
 };
 
@@ -398,9 +398,10 @@ const host = await startPivotHost({
   telemetry,
   plugins: [
     { name: "@pivot/plugin-messenger", facet: definePivotPluginFacet(messenger) },
-    { name: EXECUTOR, facet: definePivotPluginFacet(executor, { durable: durableExecutorExtension(executorConfig) }) },
+    { name: "test-executor", facet: definePivotPluginFacet(executor, { durable: builtinExecutorExtension(executorConfig) }) },
   ],
-  executor: EXECUTOR,
+  executors: { test: { plugin: builtin.name } },
+  defaultExecutor: "test",
   messengers: [DISCORD_PLUGIN_NAME],
   testHooks,
   ...(restartLimit !== undefined ? { restartLimit } : {}),

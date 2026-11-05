@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { makeAssignment } from "@pivot/plugin-sdk/testing";
 import type { ExecutorConversation, Report, RunOutcome } from "@pivot/plugin-sdk";
-import { createDurableExecutor, EXTENSION_NAME, NUDGE_TEXT } from "../src/index.ts";
-import { makeDurableAdapter } from "./adapter.ts";
+import { BUILTIN_EXTENSION_NAME, createBuiltinExecutor } from "../src/builtin-executor.ts";
+import { NUDGE_TEXT } from "../src/builtin-self-check.ts";
+import { makeBuiltinAdapter } from "./builtin-adapter.ts";
 
 function harness() {
-  const adapter = makeDurableAdapter();
+  const adapter = makeBuiltinAdapter();
   const reports: Report[] = [];
   const base = adapter.contextFor({ async report(r) { reports.push(r); } });
   return { adapter, reports, base };
@@ -47,16 +48,16 @@ test("stop ends the nudge loop: no nudge and no failed report after it", async (
 });
 
 test("agentProfile names the extension, the Ticket's work directory and maxTurns", async () => {
-  const executor = createDurableExecutor({ workRoot: "/w", agentHome: "/h", maxTurns: 7 });
+  const executor = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h", maxTurns: 7 });
   const profile = executor.agentProfile!(makeAssignment({ ticketId: "abc" }));
-  assert.deepEqual(profile.extensions, [EXTENSION_NAME]);
+  assert.deepEqual(profile.extensions, [BUILTIN_EXTENSION_NAME]);
   assert.equal(profile.workDir, "/w/abc");
   assert.equal(profile.maxTurns, 7);
   assert.match(profile.instructions, /report/);
 });
 
 test("start without a conversation handle rejects", async () => {
-  const executor = createDurableExecutor({ workRoot: "/w", agentHome: "/h" });
+  const executor = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" });
   await assert.rejects(executor.start(makeAssignment(), { core: { async report() {} } }));
 });
 
@@ -101,11 +102,11 @@ test("after a crash a new plugin object re-walks the fixed keys and continues wh
     }
     throw new Error(`unexpected ${key}`);
   });
-  const before = createDurableExecutor({ workRoot: "/w", agentHome: "/h" });
+  const before = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" });
   await before.start(makeAssignment({ ticketId: "t1" }), { core, conversation: backing.handle() });
   // The old process dies here: its loop waits on nudge:1 and is never heard from again.
   void before;
-  const after = createDurableExecutor({ workRoot: "/w", agentHome: "/h" });
+  const after = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" });
   await after.start(makeAssignment({ ticketId: "t1" }), { core, conversation: backing.handle() });
   nudge1.open();
   await after.whenIdle();
@@ -122,7 +123,7 @@ test("an in-process reopen hands a new conversation handle: the old loop is canc
     if (key === "assign:1") await first.promise;
     return { status: "answered", reported: false };
   });
-  const executor = createDurableExecutor({ workRoot: "/w", agentHome: "/h" });
+  const executor = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" });
   const assignment = makeAssignment({ ticketId: "t1" });
   await executor.start(assignment, { core, conversation: backing.handle() });
   await executor.start(assignment, { core, conversation: backing.handle() });
@@ -137,7 +138,7 @@ test("the same conversation handle twice starts one loop", async () => {
   const reports: Report[] = [];
   const core = { async report(r: Report) { reports.push(r); } };
   const backing = durableBacking(async () => ({ status: "answered", reported: false }));
-  const executor = createDurableExecutor({ workRoot: "/w", agentHome: "/h" });
+  const executor = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" });
   const conversation = backing.handle();
   const assignment = makeAssignment({ ticketId: "t1" });
   await executor.start(assignment, { core, conversation });
@@ -150,7 +151,7 @@ test("an unanswered run (a fault) counts as a nudge and ends in a failed Report 
   const reports: Report[] = [];
   const core = { async report(r: Report) { reports.push(r); } };
   const backing = durableBacking(async () => ({ status: "unanswered", reported: false }));
-  const executor = createDurableExecutor({ workRoot: "/w", agentHome: "/h" });
+  const executor = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" });
   await executor.start(makeAssignment({ ticketId: "t1" }), { core, conversation: backing.handle() });
   await executor.whenIdle();
   assert.deepEqual(backing.keys, ["assign:1", "nudge:1:1", "nudge:1:2"]);
@@ -161,7 +162,7 @@ test("a run that ended after a blocked or question Report is not nudged", async 
   const reports: Report[] = [];
   const core = { async report(r: Report) { reports.push(r); } };
   const backing = durableBacking(async () => ({ status: "answered", reported: true }));
-  const executor = createDurableExecutor({ workRoot: "/w", agentHome: "/h" });
+  const executor = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" });
   await executor.start(makeAssignment({ ticketId: "t1" }), { core, conversation: backing.handle() });
   await executor.whenIdle();
   assert.deepEqual(backing.keys, ["assign:1"]);
@@ -172,7 +173,7 @@ test("an aborted run ends the loop with no nudge", async () => {
   const reports: Report[] = [];
   const core = { async report(r: Report) { reports.push(r); } };
   const backing = durableBacking(async () => ({ status: "aborted", reported: false }));
-  const executor = createDurableExecutor({ workRoot: "/w", agentHome: "/h" });
+  const executor = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" });
   await executor.start(makeAssignment({ ticketId: "t1" }), { core, conversation: backing.handle() });
   await executor.whenIdle();
   assert.deepEqual(backing.keys, ["assign:1"]);

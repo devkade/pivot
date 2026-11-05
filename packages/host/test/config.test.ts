@@ -213,3 +213,56 @@ test("the default importer resolves a real module and reports one that does not 
   const error = await rejection(loadPivotConfig({ path }));
   assert.equal(error.code, "package");
 });
+
+const executorDefinition = definePivotPluginDefinition({ kind: "executor", settingsSchema: obj({}), create: () => { throw new Error("not built in a load test"); } });
+packages["pkg-exec-a"] = { pivotPlugin: executorDefinition };
+packages["pkg-exec-b"] = { pivotPlugin: executorDefinition };
+
+test("several executor entries load with their own description and model, and the root names the default", async () => {
+  const other = { provider: "prov", model: "mod-b" };
+  const path = await write(
+    valid({
+      executors: { default: "writer" },
+      plugins: {
+        room: { package: "pkg-chat", settings: { room: "r1" } },
+        coder: { package: "pkg-exec-a", settings: {}, description: "Codes in a repository." },
+        writer: { package: "pkg-exec-b", settings: {}, model: other },
+      },
+    }),
+  );
+  const loaded = await loadPivotConfig({ env: { PIVOT_CONFIG: path }, importPackage });
+  assert.equal(loaded.defaultExecutor, "writer");
+  const byId = new Map(loaded.entries.map((entry) => [entry.entryId, entry]));
+  assert.equal(byId.get("coder")?.description, "Codes in a repository.");
+  assert.equal(byId.get("coder")?.model, undefined);
+  assert.deepEqual(byId.get("writer")?.model, other);
+  assert.equal(byId.get("room")?.description, undefined);
+});
+
+test("without an executors section the built-in Executor stays the default", async () => {
+  const path = await write(valid());
+  assert.equal((await loadPivotConfig({ env: { PIVOT_CONFIG: path }, importPackage })).defaultExecutor, undefined);
+});
+
+test("executors.default must name an executor entry or the built-in Executor", async () => {
+  const plugins = { room: { package: "pkg-chat", settings: { room: "r1" } }, coder: { package: "pkg-exec-a", settings: {} } };
+  const builtin = await write(valid({ executors: { default: "builtin" }, plugins }));
+  assert.equal((await loadPivotConfig({ env: { PIVOT_CONFIG: builtin }, importPackage })).defaultExecutor, "builtin");
+  for (const name of ["nobody", "room"]) {
+    const error = await rejection(loadPivotConfig({ env: { PIVOT_CONFIG: await write(valid({ executors: { default: name }, plugins })) }, importPackage }));
+    assert.equal(error.code, "invalid");
+    assert.match(error.message, /executors\.default: names no executor entry/);
+  }
+});
+
+test("an entry cannot take the id of the built-in Executor, and only an executor entry takes a description or a model", async () => {
+  const reserved = await rejection(
+    loadPivotConfig({ env: { PIVOT_CONFIG: await write(valid({ plugins: { builtin: { package: "pkg-exec-a", settings: {} } } })) }, importPackage }),
+  );
+  assert.match(reserved.message, /plugins\.builtin: the id "builtin" is reserved for the built-in Executor/);
+
+  const described = await rejection(
+    loadPivotConfig({ env: { PIVOT_CONFIG: await write(valid({ plugins: { room: { package: "pkg-chat", settings: { room: "r1" }, description: "x" } } })) }, importPackage }),
+  );
+  assert.match(described.message, /plugins\.room: only an executor entry takes a description or a model/);
+});

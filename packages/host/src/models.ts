@@ -18,7 +18,10 @@ const ROLES = ["main", "executor"] as const;
 // Builds the model providers from the settings file's `providers` section. A provider's key is never in the settings file:
 // pi-ai reads the credential stored under the provider's id in the credential store (auth.json) and hands it to resolve().
 // Errors name the settings path (models.main.provider) and never a value from the file.
-export async function buildModels(config: Pick<LoadedConfig, "path" | "providers" | "models">, credentials: CredentialStore): Promise<HostModels> {
+export async function buildModels(
+  config: Pick<LoadedConfig, "path" | "providers" | "models"> & { readonly entries?: LoadedConfig["entries"] },
+  credentials: CredentialStore,
+): Promise<HostModels> {
   const models = createModels({ credentials });
   for (const [providerId, provider] of Object.entries(config.providers)) {
     models.setProvider(
@@ -51,18 +54,21 @@ export async function buildModels(config: Pick<LoadedConfig, "path" | "providers
   }
 
   const problems: string[] = [];
-  for (const role of ROLES) {
-    const choice = config.models[role];
+  const choices = [
+    ...ROLES.map((role) => [`models.${role}`, config.models[role]] as const),
+    ...(config.entries ?? []).flatMap((entry) => (entry.model === undefined ? [] : [[`plugins.${entry.entryId}.model`, entry.model] as const])),
+  ];
+  for (const [label, choice] of choices) {
     if (!(choice.provider in config.providers)) {
-      problems.push(`models.${role}.provider: no provider with this id is defined in "providers"`);
+      problems.push(`${label}.provider: no provider with this id is defined in "providers"`);
       continue;
     }
     if (models.getModel(choice.provider, choice.model) === undefined) {
-      problems.push(`models.${role}.model: the chosen model is not defined for the provider`);
+      problems.push(`${label}.model: the chosen model is not defined for the provider`);
     }
     const auth = await models.getAuth(choice.provider).catch(() => undefined);
     if (auth === undefined) {
-      problems.push(`models.${role}.provider: the chosen provider has no api_key credential in auth.json under its id; add one`);
+      problems.push(`${label}.provider: the chosen provider has no api_key credential in auth.json under its id; add one`);
     }
   }
   if (problems.length > 0) throw new ConfigError("invalid", `Settings file ${config.path} is invalid:\n${problems.join("\n")}`);

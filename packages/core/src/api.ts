@@ -78,6 +78,8 @@ export interface CreateTicketInput {
   readonly brief: string;
   /** Short name for the messenger's Ticket thread. Default: the first line of `brief`, clipped. */
   readonly title?: string;
+  /** The Executor the Ticket runs on: a configured entry id or the built-in one. Default: the default Executor. An unknown id is `invalid_input`. Stored on the Ticket, so every later period reaches the same Executor. */
+  readonly executor?: string;
 }
 
 /** @slice S1a */
@@ -186,6 +188,8 @@ export interface StopResult {
 /** @slice S6 */
 export interface RetryInput {
   readonly ticketId: TicketId;
+  /** Run the retry on another Executor than the Ticket's. Absent: the Ticket's own. An unknown id is `invalid_input`. A switch starts a new period with a fresh Executor conversation, and an open period that reported failed is ended as dropped. */
+  readonly executor?: string;
 }
 
 /** @slice S6 */

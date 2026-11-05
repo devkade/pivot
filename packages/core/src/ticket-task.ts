@@ -1,5 +1,5 @@
 import { configure, defineTask } from "@earendil-works/pi-durable";
-import type { AgentChange, ConversationId, RegistrySnapshot, TaskId } from "@earendil-works/pi-durable";
+import type { AgentChange, ConversationId, ModelRef, RegistrySnapshot, TaskId } from "@earendil-works/pi-durable";
 import type { Assignment, ExecutorAgentProfile } from "@pivot/plugin-sdk";
 import { assignmentOf, startAssignment } from "./assignment.ts";
 import { driveDeliveries } from "./deliver.ts";
@@ -9,15 +9,17 @@ import type { Runtime, TicketTask } from "./runtime-context.ts";
 import type { TicketCheckpoint, TicketInput, TicketResult } from "./ticket-types.ts";
 
 const LATCH_SLEEP_MS = 7 * 24 * 3600_000;
+// A Ticket whose Executor is not available waits in its start phase and looks again at this interval (and after a restart).
+export const EXECUTOR_RECHECK_MS = 30_000;
 
-function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: ExecutorAgentProfile): AgentChange {
+function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: ExecutorAgentProfile, model: ModelRef): AgentChange {
   const extensions = ["pivot.core.executor", ...profile.extensions].map((name) => {
     const extension = registry.extension(name);
     if (!extension) throw new Error(`Executor extension "${name}" is not installed`);
     return extension;
   });
   return {
-    model: runtime.options.executorModel,
+    model,
     thinkingLevel: runtime.options.thinkingLevel ?? "medium",
     extensions,
     instructions: profile.instructions,
@@ -45,9 +47,13 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
       start: async (task, rt, context) => {
         const runtime = runtimeOf();
         const input = task.input;
-        const plugin = runtime.executor();
+        const executor = runtime.executors.of(input);
+        if (!executor) {
+          await rt.sleepUntil(rt.now() + EXECUTOR_RECHECK_MS, { phase: "start" }, context);
+          return;
+        }
         const assignment: Assignment = assignmentOf(input);
-        const profile = plugin.agentProfile?.(assignment);
+        const profile = executor.plugin.agentProfile?.(assignment);
         const made: { lane?: ConversationId; latch?: TaskId } = {};
 
         await runtime.failpoint("ticket.before-start-commit");
@@ -60,11 +66,11 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
           }
           if (input.lane !== null) {
             made.lane = input.lane as ConversationId;
-            await configure(tx, made.lane, { model: runtime.options.executorModel });
+            await configure(tx, made.lane, { model: executor.model });
           } else if (profile) {
             const conversation = await tx.createConversation({ ownership: { kind: "task", taskId: task.id } });
             made.lane = conversation.id;
-            await configure(tx, conversation.id, agentChangeFor(runtime, rt.registry, profile));
+            await configure(tx, conversation.id, agentChangeFor(runtime, rt.registry, profile, executor.model));
           }
           const latch = await tx.createTask(Latch, null, { ownership: { kind: "task", taskId: task.id } });
           made.latch = latch;

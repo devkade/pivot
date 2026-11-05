@@ -1,5 +1,5 @@
 // S1a end to end: hand over one piece of work in a Discord channel and get the result (contract section 5, lane L5).
-// Real host assembly, real core, real Discord messenger on a fake transport, real Durable executor plugin with a real
+// Real host assembly, real core, real Discord messenger on a fake transport, the built-in Executor with a real
 // shell in a temp directory, faux models. Every wait is on an exact event with a bounded timeout.
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -11,7 +11,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { startPivotHost, type PivotHost, type RunPivotOptions } from "@pivot/host";
 import { createDiscordMessenger, DISCORD_PLUGIN_NAME } from "@pivot/plugin-messenger";
-import { createDurableExecutor, durableExecutorExtension, PLUGIN_NAME as EXECUTOR } from "@pivot/plugin-executor-durable";
+import { builtinExecutorExtension, createBuiltinExecutor } from "@pivot/core";
 import { threadKey, type ExecutorConversation, type ExecutorPlugin } from "@pivot/plugin-sdk";
 import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
 import { CHANNEL_ID, createFakeDiscord, withTimeout, type FakeDiscord } from "./discord-fake.ts";
@@ -94,14 +94,14 @@ async function startE2E(setup: Setup) {
   const discord = createFakeDiscord();
   const telemetry = observedTelemetry();
   const executorConfig = { workRoot: join(work, "work"), agentHome: join(work, "home") };
-  const durable = createDurableExecutor(executorConfig);
+  const builtin = createBuiltinExecutor(executorConfig);
   // The real plugin, observed: the test keeps each Ticket's conversation handle to prove the seal (step 5).
   const conversations = new Map<string, ExecutorConversation>();
   const executor: ExecutorPlugin = {
-    ...durable,
+    ...builtin,
     async start(assignment, context) {
       if (context.conversation) conversations.set(assignment.ticketId, context.conversation);
-      return durable.start(assignment, context);
+      return builtin.start(assignment, context);
     },
   };
   const messenger = createDiscordMessenger(
@@ -114,9 +114,10 @@ async function startE2E(setup: Setup) {
     telemetry,
     plugins: [
       { name: "@pivot/plugin-messenger", facet: definePivotPluginFacet(messenger) },
-      { name: EXECUTOR, facet: definePivotPluginFacet(executor, { durable: durableExecutorExtension(executorConfig) }) },
+      { name: "test-executor", facet: definePivotPluginFacet(executor, { durable: builtinExecutorExtension(executorConfig) }) },
     ],
-    executor: EXECUTOR,
+    executors: { test: { plugin: builtin.name } },
+    defaultExecutor: "test",
     messengers: [DISCORD_PLUGIN_NAME],
     ...(setup.loop ? { loop: setup.loop } : {}),
   });
@@ -131,7 +132,7 @@ const core = (host: PivotHost) => {
 const acks = (discord: FakeDiscord, thread: string) => discord.botMessages(thread).filter((m) => m.content.startsWith("On it:"));
 
 test("S1a: a piece of work handed over in Discord comes back as a result, exactly once", OPTIONS, async () => {
-  // 1. Start Pivot: fake Discord transport, Durable executor in a temp work root, faux models, MemoryStorage.
+  // 1. Start Pivot: fake Discord transport, built-in Executor in a temp work root, faux models, MemoryStorage.
   const execGate = deferred();
   const storage = new MemoryStorage();
   const pivot = await startE2E({ openStorage: async () => storage, execGate: execGate.promise });

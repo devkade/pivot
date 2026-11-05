@@ -52,11 +52,26 @@ export function executorContractCases(makeAdapter: MakeExecutorAdapter): readonl
   const ready: ReportDraft = { state: "ready", text: "done", evidence: "checked" };
   return [
     {
-      name: "is an executor plugin with a name",
+      name: "is an executor plugin with a name and a description",
       async run() {
         const { plugin } = await makeAdapter();
         assert.equal(plugin.kind, "executor");
         assert.equal(definePivotPlugin(plugin), plugin);
+        assert.ok(plugin.description.trim() !== "", "Main reads the description to choose an Executor");
+      },
+    },
+    {
+      name: "is either a conversation executor (a complete agentProfile) or an external one (no agentProfile, no conversation)",
+      async run() {
+        const { plugin } = await makeAdapter();
+        const profile = plugin.agentProfile?.(makeAssignment({ ticketId: "t1" }));
+        if (plugin.agentProfile === undefined) {
+          assert.equal(profile, undefined, "an external executor declares no profile, so the core makes it no conversation");
+          return;
+        }
+        assert.ok(profile, "a conversation executor returns a profile for an Assignment");
+        assert.ok(profile.instructions.trim() !== "", "a profile says how the session works");
+        assert.ok(profile.workDir !== "", "a profile names the work directory");
       },
     },
     {

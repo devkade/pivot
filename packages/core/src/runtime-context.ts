@@ -1,10 +1,11 @@
 import type { Conversation, Harness, Task } from "@earendil-works/pi-durable";
 import type { ConversationId } from "@earendil-works/pi-durable";
-import type { ExecutorPlugin, MessengerPlugin } from "@pivot/plugin-sdk";
+import type { MessengerPlugin } from "@pivot/plugin-sdk";
 import type { PivotPluginTable } from "@pivot/plugin-sdk/chord";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import type { S6Core } from "./api.ts";
 import type { PivotEvent } from "./events.ts";
+import type { ExecutorSet } from "./executors.ts";
 import type { FailpointName } from "./failpoints.ts";
 import type { PivotCoreOptions } from "./options.ts";
 import type { TicketSpans } from "./telemetry.ts";
@@ -35,7 +36,7 @@ export interface Runtime {
   emit(event: PivotEvent): void;
   pluginTable(): PivotPluginTable;
   messenger(name: string): MessengerPlugin | undefined;
-  executor(): ExecutorPlugin;
+  readonly executors: ExecutorSet;
   lock<T>(key: string, body: () => Promise<T>): Promise<T>;
   ticketOfConversation(id: ConversationId): Promise<string | undefined>;
 }

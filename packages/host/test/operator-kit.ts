@@ -85,7 +85,8 @@ export async function populate(path: string, extra: { readonly onEvent?: (event:
       { name: "@pivot/test-messenger", facet: definePivotPluginFacet(messenger) },
       { name: "@pivot/test-executor", facet: definePivotPluginFacet(executor) },
     ],
-    executor: executor.name,
+    executors: { test: { plugin: executor.name } },
+    defaultExecutor: "test",
     messengers: [messenger.name],
     onEvent(event) {
       log.push(event);

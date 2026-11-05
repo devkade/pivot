@@ -1,6 +1,5 @@
 import { OperatorError, systemClock, type HostServices } from "@pivot/plugin-sdk";
 import { AuthError, loadAuth } from "./auth.ts";
-import { assertEntryKinds } from "./compose.ts";
 import { ConfigError, configPath, loadPivotConfig, type LoadedConfig, type LoadedEntry } from "./config.ts";
 import { buildModels } from "./models.ts";
 import { AGENT_DIR, AUTH_PATH } from "./paths.ts";
@@ -74,12 +73,8 @@ export async function checkConfig(options: CheckConfigOptions = {}): Promise<rea
     }
   }
 
-  try {
-    assertEntryKinds(config.entries);
-    pass("plugins: at most one executor");
-  } catch (error) {
-    failAll(error);
-  }
+  const executorCount = config.entries.filter((entry) => entry.definition.kind === "executor").length;
+  pass(`executors: ${executorCount} executor ${executorCount === 1 ? "entry" : "entries"}; new Tickets run on ${config.defaultExecutor === undefined ? "the built-in Executor" : `plugins.${config.defaultExecutor}`}`);
 
   for (const entry of config.entries) {
     const where = `plugins.${entry.entryId}`;

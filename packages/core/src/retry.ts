@@ -6,9 +6,10 @@ import { CTX } from "./ctx.ts";
 import { REPORT_SEQ_STRIDE } from "./deliver.ts";
 import { AssignmentCountDoc, TicketStateDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
-import { retryFaultText, retryText } from "./messages.ts";
+import { retryFaultText, retrySwitchText, retryText, SWITCHED_RESULT_TEXT } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
-import { endedOf, inputOf, laneIn, periodsIn, resultOf } from "./ticket-lookup.ts";
+import { pluginStop } from "./stop.ts";
+import { checkpointOf, endedOf, inputOf, laneIn, periodsIn, resultOf } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
 type Outcome =
@@ -16,7 +17,12 @@ type Outcome =
   | { readonly kind: "stopped" }
   | { readonly kind: "refused"; readonly status: TicketStatus }
   | { readonly kind: "repeat"; readonly number: number }
-  | { readonly kind: "period"; readonly number: number }
+  | {
+      readonly kind: "period";
+      readonly number: number;
+      // The open period a switch ended: its latch is aborted so it settles, and its Executor is told to stop.
+      readonly ended?: { readonly taskId: number; readonly latch: number; readonly input: TicketInput; readonly lane: number | null };
+    }
   | {
       readonly kind: "open";
       readonly entry: { readonly number: number; readonly text: string };
@@ -27,6 +33,7 @@ type Outcome =
 export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
   const ticketId: unknown = input?.ticketId;
   if (typeof ticketId !== "string" || ticketId === "") throw new CoreError("invalid_input", "retry: a ticketId is required");
+  const requested = input.executor === undefined ? undefined : rt.executors.choose(input.executor, "retry");
   return rt.telemetry.startSpan({ name: "pivot.retry", attributes: { ticketId } }, async (span) => {
     const result = await rt.lock(ticketId, async (): Promise<RetryResult> => {
       await rt.failpoint("retry.before-commit");
@@ -38,14 +45,25 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
         const ended = endedOf(latest);
         if (ended === "stopped") return { kind: "stopped" };
         const previous = inputOf(latest);
+        const switching = requested !== undefined && requested !== rt.executors.idOf(previous);
+        const executorField = requested === undefined ? {} : { executor: requested };
 
         if (ended === "faulted") {
-          const lane = await laneIn(tx, latest);
+          // A switch starts a fresh Executor conversation: the old one was set up for the other Executor's profile.
+          const lane = switching ? null : await laneIn(tx, latest);
           const counter = await tx.doc(AssignmentCountDoc, ticketId, null);
           const base = Math.max(previous.base + (resultOf(latest)?.assignments ?? 1), counter.latest);
           const taskId = await tx.createTask(
             rt.ticketTask,
-            { ...previous, prev: latest.id as number, lane, base, resume: null, retry: { text: retryFaultText(), after: "faulted" } },
+            {
+              ...previous,
+              ...executorField,
+              prev: latest.id as number,
+              lane,
+              base,
+              resume: null,
+              retry: { text: switching ? retrySwitchText(previous.brief, undefined) : retryFaultText(), after: "faulted" },
+            },
             { ownership: { kind: "conversation" }, conversationId: rt.root.id, background: true },
           );
           (await tx.doc(TicketStateDoc, taskId)).reportSeq = periods.length * REPORT_SEQ_STRIDE;
@@ -61,6 +79,31 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
         if (state.latestReport?.state !== "failed") {
           const fresh = previous.retry && state.latestReport === null && (state.retries ?? []).length === 0;
           return fresh ? { kind: "repeat", number: previous.base + 1 } : { kind: "refused", status: statusOf(undefined, state) };
+        }
+        if (switching) {
+          // The open period cannot change Executor, so it ends as dropped and a new period starts on the requested one.
+          const checkpoint = checkpointOf(latest);
+          if (checkpoint?.phase !== "settle") return { kind: "refused", status: statusOf(undefined, state) };
+          const lane = await laneIn(tx, latest);
+          const counter = await tx.doc(AssignmentCountDoc, ticketId, null);
+          const base = Math.max(previous.base + state.assignments, counter.latest);
+          state.result = { state: "dropped", text: SWITCHED_RESULT_TEXT, evidence: null, at: rt.now() };
+          const taskId = await tx.createTask(
+            rt.ticketTask,
+            {
+              ...previous,
+              ...executorField,
+              prev: latest.id as number,
+              lane: null,
+              base,
+              resume: null,
+              retry: { text: retrySwitchText(previous.brief, state.latestReport.text), after: "failed" },
+            },
+            { ownership: { kind: "conversation" }, conversationId: rt.root.id, background: true },
+          );
+          (await tx.doc(TicketStateDoc, taskId)).reportSeq = periods.length * REPORT_SEQ_STRIDE;
+          counter.latest = base + 1;
+          return { kind: "period", number: base + 1, ended: { taskId: latest.id as number, latch: checkpoint.latch, input: previous, lane } };
         }
         const last = state.retries?.at(-1);
         if (last && last.afterReportSeq === state.reportSeq) return { kind: "repeat", number: last.number };
@@ -84,6 +127,11 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
           return { result: "retried", ticketId, assignment: outcome.number };
         case "period":
           await rt.failpoint("retry.after-commit");
+          if (outcome.ended) {
+            await rt.harness.abortTask(outcome.ended.latch as TaskId, CTX);
+            const stays = rt.executors.of(outcome.ended.input)?.plugin === rt.executors.of({ executor: requested })?.plugin;
+            if (!stays) await pluginStop(rt, { ticketId, taskId: outcome.ended.taskId, input: outcome.ended.input }, (outcome.ended.lane ?? null) as ConversationId | null);
+          }
           return { result: "retried", ticketId, assignment: outcome.number };
         case "open":
           await rt.failpoint("retry.after-commit");

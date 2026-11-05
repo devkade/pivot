@@ -31,10 +31,6 @@
         "channelId": "<id of the watched channel>"
       }
     },
-    "executor": {
-      "package": "@pivot/plugin-executor-durable",
-      "settings": {}
-    },
     "watchdog": {
       "package": "@pivot/plugin-watchdog",
       "settings": {

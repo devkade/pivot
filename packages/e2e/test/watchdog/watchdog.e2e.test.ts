@@ -155,7 +155,8 @@ async function startStack(options: Options = {}) {
       { name: "@pivot/test-messenger", facet: definePivotPluginFacet(messenger) },
       { name: "@pivot/test-executor", facet: definePivotPluginFacet(executor) },
     ],
-    executor: executor.name,
+    executors: { test: { plugin: executor.name } },
+    defaultExecutor: "test",
     messengers: [messenger.name],
     watchdogs: [watchdog],
     testHooks: {
