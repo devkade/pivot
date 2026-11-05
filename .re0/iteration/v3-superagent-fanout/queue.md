@@ -10,7 +10,8 @@ The queue is a DAG, not a list. Two rows run in parallel only when their `files`
 
 | # | Unit | Depends on | Files it may write | Evidence that proves it is done | State |
 |---|---|---|---|---|---|
-| F2 | **Handback.** An Executor can return a Trigger it was handed with one sentence of reason; the core records it on the Disposition, refuses a second handback for that Ticket, and the Trigger becomes a Main candidate again. | — | `core/src/handback.ts`, `api.ts`, `docs.ts`, `tools.ts`, `events.ts`, `builtin-executor.ts` | behaviour test: the reason is on the record, one handback only, the Trigger is Main's again, `deliver` refuses the same Ticket afterwards | next |
+| F2 | **Handback.** An Executor can return a Trigger it was handed with one sentence of reason; the core records it on the Disposition, refuses a second handback for that Ticket, and the Trigger becomes a Main candidate again. | — | `core/src/handback.ts`, `api.ts`, `docs.ts`, `tools.ts`, `events.ts`, `builtin-executor.ts` | behaviour test: the reason is on the record, one handback only, the Trigger is Main's again, `deliver` refuses the same Ticket afterwards | **accepted** `093062a` + `38a1378`, verifier pass with follow-ups |
+| F2d | **The resume path.** A resumed period carries its Trigger in `TicketInput.resume.text`, not the ledger, so a handback does not clear it and a restart re-hands the same text. Clear or replace that record the way the ledger entry is cleared. | F2 | `core/src/deliver.ts`, `assignment.ts` | behaviour test: resume, hand back, reopen, the Executor is not handed it again | queued |
 | F2b | **Main's share.** With fan-out on, Main is told who took the Trigger and may only stop the work; `create_ticket` and `deliver` refuse an owned Trigger. | F2 | `core/src/tools.ts`, `receive.ts`, `messages.ts` | behaviour test: the refusal codes, the notice names the owner, `stop_ticket` still works | queued |
 | F3 | **Release.** End, stop and a refused Resume give back what no Report covered, in one shared rule. | F2b | `core/src/ticket-*.ts`, `deliver.ts`, `stop.ts`, `report.ts` | behaviour test: the three paths, no duplicate candidate, a stopped Ticket holds nothing | queued |
 | F4 | **Kill-safety.** New failpoints at the hand-over, the handback and the release; Recovery completes or releases what a crash left. | F3 | `core/src/failpoints.ts`, `test/`, `scripts/` | SIGKILL suite: no lost Trigger, no double delivery, after each new point | queued |
@@ -35,7 +36,7 @@ One row per iteration: what changed, and whether the program's predicate moved.
 |---|---|---|
 | F0 | `verification/fanout` model, 25 checks, both switch settings | met: safety holds both ways, every guard load-bearing except handback-once, stall is the gap |
 | F1 | `ecf71e7` switch and hand-over, `e5be639` settings wiring, `818ea35` crash-point replay; `npm run check` 1296 pass, 1 skip | met: fan-out delivers with no Main turn, disposition `ticket`, duplicate once, stopped falls back, jammed hand-over completes |
-| F2 | in flight | pending |
+| F2 | `093062a` then `38a1378` (lock, ledger, replay, disposition carry-forward, switch gate); check 1302 pass, 1 skip; verifier pass with three follow-ups: the resume path (row F2d), the disposition exposing a handed-back Trigger as delivered, and the tool staying registered while the switch is off | met for the row's evidence; the resume path is parked as F2d |
 
 ## Decisions waiting on the user
 
