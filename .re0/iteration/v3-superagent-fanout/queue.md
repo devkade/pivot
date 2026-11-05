@@ -6,16 +6,20 @@ The program this chat coordinates: F2 to F5 of [the plan](plan.md), one slice at
 
 Each row is one unit. An owner takes one row, the coordinator reads the diff, a verifier on another model family checks it, and the next row starts only then.
 
-| # | Unit | Evidence that proves it is done | State |
-|---|---|---|---|
-| F2 | **Handback.** An Executor can return a Trigger it was handed with one sentence of reason; the core records it on the Disposition, refuses a second handback for that Ticket, and the Trigger becomes a Main candidate again. | behaviour test: the reason is on the record, one handback only, the Trigger is Main's again, `deliver` refuses the same Ticket afterwards | next |
-| F2b | **Main's share.** With fan-out on, Main is told who took the Trigger and may only stop the work; `create_ticket` and `deliver` refuse an owned Trigger. | behaviour test: the refusal codes, the notice names the owner, `stop_ticket` still works | queued |
-| F3 | **Release.** End, stop and a refused Resume give back what no Report covered, in one shared rule. | behaviour test: the three paths, no duplicate candidate, a stopped Ticket holds nothing | queued |
-| F4 | **Kill-safety.** New failpoints at the hand-over, the handback and the release; Recovery completes or releases what a crash left. | SIGKILL suite: no lost Trigger, no double delivery, after each new point | queued |
-| F2c | **Faster loop.** `npm run check` is the gate on every slice and takes about two minutes, so the program pays it per iteration. Measure the wall time of its three phases on a clean tree, find the tail, and cut it without changing what it proves. | a before/after table of the three phases and the total on the same machine, with identical pass and skip counts; the fast path named as the one the program uses from then on | queued |
-| F5 | **A/B.** The same scenario run with the switch off and on. | a table of Main turns, tokens, hand-over latency and misroutes, with the limits named | queued |
+The queue is a DAG, not a list. Two rows run in parallel only when their `files` are disjoint and neither depends on the other; otherwise they serialize, because two owners editing one file in one checkout is how a diff gets lost. An owner that runs beside another gets `isolation: "worktree"`, and its branch is merged back by the coordinator after both verdicts.
 
-The CI row moved ahead of F2b because it speeds every later iteration. Levers to measure before choosing, not to assume: `tsc` incremental versus full, `node --test` concurrency and the slowest files, and whether the two-minute total is one tail or a flat distribution.
+| # | Unit | Depends on | Files it may write | Evidence that proves it is done | State |
+|---|---|---|---|---|---|
+| F2 | **Handback.** An Executor can return a Trigger it was handed with one sentence of reason; the core records it on the Disposition, refuses a second handback for that Ticket, and the Trigger becomes a Main candidate again. | — | `core/src/handback.ts`, `api.ts`, `docs.ts`, `tools.ts`, `events.ts`, `builtin-executor.ts` | behaviour test: the reason is on the record, one handback only, the Trigger is Main's again, `deliver` refuses the same Ticket afterwards | next |
+| F2b | **Main's share.** With fan-out on, Main is told who took the Trigger and may only stop the work; `create_ticket` and `deliver` refuse an owned Trigger. | F2 | `core/src/tools.ts`, `receive.ts`, `messages.ts` | behaviour test: the refusal codes, the notice names the owner, `stop_ticket` still works | queued |
+| F3 | **Release.** End, stop and a refused Resume give back what no Report covered, in one shared rule. | F2b | `core/src/ticket-*.ts`, `deliver.ts`, `stop.ts`, `report.ts` | behaviour test: the three paths, no duplicate candidate, a stopped Ticket holds nothing | queued |
+| F4 | **Kill-safety.** New failpoints at the hand-over, the handback and the release; Recovery completes or releases what a crash left. | F3 | `core/src/failpoints.ts`, `test/`, `scripts/` | SIGKILL suite: no lost Trigger, no double delivery, after each new point | queued |
+| F2c | **Faster loop.** `npm run check` is the gate on every slice and takes about two minutes, so the program pays it per iteration. Measure the wall time of its three phases on a clean tree, find the tail, and cut it without changing what it proves. | F2 | `package.json`, `tsconfig.json`, `scripts/` | a before/after table of the three phases and the total on the same machine, with identical pass and skip counts; the fast path named as the one the program uses from then on | queued |
+| F5 | **A/B.** The same scenario run with the switch off and on. | F3 | `e2e/`, `.re0/` | a table of Main turns, tokens, hand-over latency and misroutes, with the limits named | queued |
+
+The CI row moved ahead of F2b because it speeds every later iteration. Measured on a clean worktree of `c892615`, same machine: typecheck 0.5 s, check:deps 0.2 s, tests 132 s with 915 s of user time, so the suite is CPU-bound at about 7x and already parallel. The tail is not one slow file to fix; it is the whole suite, so the lever is running less of it in the loop (the affected package) and sharding the commit gate, not more concurrency. Numbers to be confirmed before and after any change.
+
+**What can run in parallel now.** F2c (`package.json`, `tsconfig.json`, `scripts/`) is disjoint from everything in `packages/core`, so it starts as soon as F2 lands instead of waiting behind F2b. F2b and F3 share `deliver.ts` and the ticket modules, so they stay serial. F4 and F5 are disjoint from each other and can overlap once F3 is in.
 
 Two rows the plan named but this queue reorders or folds, with the reason:
 
