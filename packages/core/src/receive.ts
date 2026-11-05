@@ -6,6 +6,7 @@ import { CTX } from "./ctx.ts";
 import { type DispositionState, ThreadDoc, TriggerDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
+import { answerHow } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { upsertCursor } from "./source-cursors.ts";
 
@@ -39,12 +40,13 @@ export function toDisposition(state: DispositionState): Disposition {
   };
 }
 
-function relayText(trigger: Trigger, candidates: readonly Candidate[], canAttach: boolean): string {
+function relayText(trigger: Trigger, candidates: readonly Candidate[], canAttach: boolean, hasMessenger: boolean): string {
   const ref = triggerRefOf(trigger.source, trigger.triggerId);
   const [primary, ...others] = trigger.threadKeys;
   const lines = [
     `[trigger ${ref}] from ${trigger.author.name ?? trigger.author.id} in thread ${primary}`,
     `addressed to Pivot: ${trigger.addressed ? "yes" : "no"}`,
+    `answer: ${answerHow(primary, hasMessenger)}`,
   ];
   if (others.length > 0) lines.push(`also in threads: ${others.join(", ")}`);
   lines.push(...candidateLines(candidates, { canAttach }));
@@ -130,7 +132,7 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
           route.setAttributes({ disposition: "main-session", candidates: candidates.length });
           await rt.root.submit(tx, {
             type: "input",
-            content: relayText(trigger, candidates, canAttach),
+            content: relayText(trigger, candidates, canAttach, messenger !== undefined),
             requestId: `relay:${key}`,
             whenBusy: "followUp",
             entry: {

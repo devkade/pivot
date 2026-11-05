@@ -25,6 +25,8 @@ export type CoreErrorCode =
   | "unknown_ticket"
   /** The threadKey was never seen in a Trigger or opened by the core, so a reply cannot be routed. Not retryable. */
   | "unknown_thread"
+  /** The thread's source has no messenger, so `reply` has nothing to send through. Answer in plain text in the Main conversation. Not retryable. */
+  | "no_messenger"
   /** The Ticket was Stopped by a person and never resumes (S6). Not retryable. */
   | "ticket_stopped"
   /** Storage failed or Pivot is closing or reopening (Recovery). Retryable with the same input. */
@@ -375,7 +377,7 @@ export interface Core {
    * `pending`; `gone` is final. Resolves after the first send attempt, never waits for retries.
    *
    * Idempotent: the same `idempotencyKey` returns the same Receipt and never posts twice, even after Recovery.
-   * Rejects `invalid_input`, `unknown_thread`, `unavailable`. A failed send is not an error: it is `status: "pending"`.
+   * Rejects `invalid_input`, `unknown_thread`, `no_messenger`, `unavailable`. A failed send is not an error: it is `status: "pending"`.
    *
    * @slice S1a
    */

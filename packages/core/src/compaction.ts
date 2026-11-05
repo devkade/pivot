@@ -111,7 +111,7 @@ export function digestOf(messages: readonly Message[]): string[] {
       lines.push(`· trigger ${trigger[1]} ${trigger[2]} @${trigger[3]}: ${firstLine(body)}`);
       continue;
     }
-    const report = /^\[report ticket (\S+)\] state: (\w+); reply in thread \S+\n?/.exec(text);
+    const report = /^\[report ticket (\S+)\] state: (\w+); (?:reply in thread \S+|answer in plain text in this conversation)\n?/.exec(text);
     if (report) {
       lines.push(`· report ${report[1]} ${report[2]}: ${firstLine(text.slice(report[0].length))}`);
       continue;

@@ -77,6 +77,10 @@ export function createProbe(rt: Runtime): PivotProbe {
         chars: view.messages.reduce((sum, message) => sum + textOf(message).length, 0),
       };
     },
+    async mainMessages() {
+      const view = await rt.root.context(CTX);
+      return view.messages.map((message) => ({ role: message.role as string, text: textOf(message) }));
+    },
     async mainCompactions() {
       let count = 0;
       let cursor: Awaited<ReturnType<typeof rt.root.entries>>["next"];

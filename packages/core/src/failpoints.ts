@@ -68,6 +68,8 @@ export interface PivotProbe {
   mainContext(): Promise<{ summary?: string; messages: number; chars: number }>;
   // How many compaction entries the Main Session's raw history holds.
   mainCompactions(): Promise<number>;
+  // The messages of the Main Session's model context, oldest first, as role and text.
+  mainMessages(): Promise<readonly { readonly role: string; readonly text: string }[]>;
 }
 
 export interface PeriodView {

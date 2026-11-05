@@ -80,7 +80,7 @@ export async function noticeFaulted(rt: Runtime): Promise<void> {
       if (await tx.submissionByRequest(rt.root.id, requestId)) return;
       await rt.root.submit(tx, {
         type: "input",
-        content: faultText(input.ticketId, input.startThread, titleOf(input.brief)),
+        content: faultText(input.ticketId, input.startThread, titleOf(input.brief), rt.messenger(input.source.plugin) !== undefined),
         requestId,
         whenBusy: "followUp",
         entry: { kind: "pivot.fault", data: { ticketId: input.ticketId, startThread: input.startThread } },

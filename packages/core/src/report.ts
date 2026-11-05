@@ -5,7 +5,7 @@ import { applyReport, checkReportFields, sameReport, statusOf } from "./attentio
 import { CTX } from "./ctx.ts";
 import { TicketStateDoc, TicketThreadsDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
-import { titleOf } from "./messages.ts";
+import { answerHow, titleOf } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { checkpointOf, findTicketIn, inputOf, isEnded, stageOf } from "./ticket-lookup.ts";
 
@@ -96,7 +96,7 @@ export async function report(rt: Runtime, input: Report): Promise<ReportResult> 
     await rt.root.submit(tx, {
       type: "input",
       content: [
-        `[report ticket ${input.ticketId}] state: ${input.state}; reply in thread ${startThread}`,
+        `[report ticket ${input.ticketId}] state: ${input.state}; ${answerHow(startThread, rt.messenger(inputOf(record).source.plugin) !== undefined)}`,
         input.text,
         ...(evidence === null ? [] : [`evidence: ${evidence}`]),
         ...questionLines,

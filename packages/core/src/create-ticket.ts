@@ -39,7 +39,10 @@ type Created = { readonly created: boolean; readonly startThread: string };
 
 // One commit: the duplicate check comes first (a table read), then the note (an admission), then the task. A throw
 // anywhere rolls all of it back together.
-async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: string): Promise<Created> {
+// `announced`: the source has a messenger, so the start notice is a Receipt the outbox sends. Without one, the notice is
+// the core's own entry in the Main conversation (the same `pivot.ticket-created` write that records the Ticket), and no
+// Receipt exists: nothing could ever send it (ADR 0011). pi-durable 1.5.0 needs no new mechanism for this.
+async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: string, announced: boolean): Promise<Created> {
   const existing = await findTicketIn(tx, ticket.ticketId);
   if (existing) return { created: false, startThread: inputOf(existing).startThread };
 
@@ -56,7 +59,7 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
       model: [
         {
           role: "user",
-          content: `[ticket ${ticket.ticketId} created from ${triggerRefOf(ticket.source, ticket.triggerId)}; its thread is ${ticket.startThread}] ${title}`,
+          content: `[ticket ${ticket.ticketId} created from ${triggerRefOf(ticket.source, ticket.triggerId)}; its thread is ${ticket.startThread}] ${title}${announced ? "" : `\n${ackText(ticket.ticketId, title)} (recorded here only: this source has no messenger)`}`,
           timestamp: rt.now(),
         },
       ],
@@ -89,14 +92,16 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
   const disposition = trigger.disposition;
   if (disposition !== null && disposition.kind === "main-session") disposition.started.push(ticket.ticketId);
 
-  const receipt = await tx.doc(ReceiptDoc, ackMessageId(ticket.ticketId), null);
-  receipt.threadKey = ticket.startThread;
-  receipt.text = ackText(ticket.ticketId, title);
-  receipt.status = "pending";
-  receipt.attempts = 0;
-  receipt.updatedAt = rt.now();
-  receipt.createdAt = rt.now();
-  (await tx.doc(OutboxDoc)).pending.push(ackMessageId(ticket.ticketId));
+  if (announced) {
+    const receipt = await tx.doc(ReceiptDoc, ackMessageId(ticket.ticketId), null);
+    receipt.threadKey = ticket.startThread;
+    receipt.text = ackText(ticket.ticketId, title);
+    receipt.status = "pending";
+    receipt.attempts = 0;
+    receipt.updatedAt = rt.now();
+    receipt.createdAt = rt.now();
+    (await tx.doc(OutboxDoc)).pending.push(ackMessageId(ticket.ticketId));
+  }
   return { created: true, startThread: ticket.startThread };
 }
 
@@ -118,6 +123,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
     throw new CoreError("invalid_input", "createTicket: source, triggerId, a non-empty brief and a non-negative index are required");
   }
   const ticketId = ticketIdOf(input.source, input.triggerId, index);
+  const messenger = rt.messenger(input.source.plugin);
 
   return rt.lock(ticketId, async () => {
     const existing = await rt.harness.commit(async (tx) => {
@@ -125,7 +131,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
       return record ? inputOf(record).startThread : undefined;
     }, CTX);
     if (existing !== undefined) {
-      await deliverReceipt(rt, ackMessageId(ticketId));
+      if (messenger) await deliverReceipt(rt, ackMessageId(ticketId));
       return { ticketId, created: false, startThread: makeThreadKey(existing) };
     }
 
@@ -136,8 +142,8 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
     const trigger = triggerFromState(stored);
     const title = input.title?.trim() || titleOf(input.brief);
 
-    let startThread: string = trigger.threadKeys[0];
-    const messenger = rt.messenger(trigger.source.plugin);
+    // A source without a messenger cannot open a thread: the core makes the Ticket's thread key itself.
+    let startThread: string = messenger ? trigger.threadKeys[0] : `${trigger.source.plugin}:t-${ticketId}`;
     if (messenger?.openThread) {
       try {
         startThread = await messenger.openThread(trigger, title);
@@ -166,6 +172,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
             resume: null,
           },
           title,
+          messenger !== undefined,
         ),
       CTX,
     );
@@ -175,7 +182,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
       rt.emit({ kind: "ticket-opened", ticketId, startThread: makeThreadKey(created.startThread) });
       await rt.failpoint("create.after-commit");
     }
-    await deliverReceipt(rt, ackMessageId(ticketId));
+    if (messenger) await deliverReceipt(rt, ackMessageId(ticketId));
     return { ticketId, created: created.created, startThread: makeThreadKey(created.startThread) };
   });
 }

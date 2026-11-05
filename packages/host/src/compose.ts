@@ -35,18 +35,16 @@ function created<T>(entry: LoadedEntry, build: () => T): T {
   }
 }
 
-// Exactly one executor and at least one messenger; shared with the offline check so both stop for the same reason.
+// Exactly one executor; shared with the offline check so both stop for the same reason. No messenger is required: a
+// Pivot without one answers in the Main conversation (ADR 0011).
 export function assertEntryKinds(entries: readonly LoadedEntry[]): void {
   const executors = entries.filter((entry) => entry.definition.kind === "executor");
   if (executors.length !== 1) {
     throw new ConfigError("invalid", `plugins: exactly one executor entry is required, found ${executors.length}`);
   }
-  if (!entries.some((entry) => entry.definition.kind === "messenger")) {
-    throw new ConfigError("invalid", "plugins: at least one messenger entry is required");
-  }
 }
 
-// Maps each entry to what the core takes: exactly one Executor, at least one messenger, any number of Watchdogs.
+// Maps each entry to what the core takes: exactly one Executor, any number of messengers and Watchdogs.
 // Executors are built first, then messengers, then Watchdogs, so a Watchdog can ask for a messenger's home thread.
 export function composeFromConfig(input: ComposeInput): Composed {
   const { config } = input;

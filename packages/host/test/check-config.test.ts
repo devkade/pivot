@@ -68,7 +68,7 @@ test("check-config: a valid deployment passes every check, builds no plugin and 
       `${paths.configPath}: valid (2 plugin entries)`,
       `${paths.authPath}: mode 0600 and readable`,
       "models: main and executor resolve to a defined provider, a defined model and a stored credential",
-      "plugins: one executor and at least one messenger",
+      "plugins: one executor",
       "plugins.chat.settings: valid for pkg-chat",
       "plugins.chat.settings.room: 2 characters, as expected",
       "plugins.exec.settings: valid for pkg-exec",
@@ -117,14 +117,14 @@ test("check-config: an unknown provider and a missing credential are reported pe
   ]);
 });
 
-test("check-config: a broken settings file fails once, a missing messenger fails the plugin check", async () => {
+test("check-config: a broken settings file fails once, and a deployment without a messenger is valid", async () => {
   const broken = await deployment({ config: `{ "version": 1, "instance": "${SECRET}` });
   const lines = await checkConfig({ ...broken, importPackage: importFrom(packages(passing)) });
   assert.deepEqual(failed(lines), [`Settings file ${broken.configPath} is not valid JSON`]);
   assert.equal(lines.length, 2, "only the credential file is still checked");
 
   const noMessenger = await deployment({ config: validConfig({ plugins: { exec: { package: "pkg-exec", settings: {} } } }) });
-  assert.deepEqual(failed(await checkConfig({ ...noMessenger, importPackage: importFrom(packages(passing)) })), ["plugins: at least one messenger entry is required"]);
+  assert.deepEqual(failed(await checkConfig({ ...noMessenger, importPackage: importFrom(packages(passing)) })), []);
 
   const badSettings = await deployment({ config: validConfig({ plugins: { chat: { package: "pkg-chat", settings: { room: 5 } }, exec: { package: "pkg-exec", settings: {} } } }) });
   const invalid = failed(await checkConfig({ ...badSettings, importPackage: importFrom(packages(passing)) }));

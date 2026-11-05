@@ -177,6 +177,8 @@ export interface StartConfig {
   readonly exec?: Scripted;
   readonly executor: ExecutorPlugin;
   readonly messenger?: FakeMessenger;
+  // No messenger is loaded: the fake one is only an object the test may ignore. Triggers come from `core.receive`.
+  readonly messengerless?: boolean;
   readonly storage?: Storage;
   readonly telemetry?: TelemetryContext;
   readonly testHooks?: Omit<PivotTestHooks, "onOpen">;
@@ -208,7 +210,7 @@ export async function startPivot(config: StartConfig) {
     mainModel: { provider: "faux-main", modelId: "main-1" },
     executorModel: { provider: "faux-exec", modelId: "exec-1" },
     executor: { plugin: config.executor.name },
-    messengers: [messenger.name],
+    messengers: config.messengerless ? [] : [messenger.name],
     ...(config.telemetry ? { telemetry: config.telemetry } : {}),
     ...(config.restartLimit === undefined ? {} : { restartLimit: config.restartLimit }),
     ...(config.compaction === undefined ? {} : { compaction: config.compaction }),
@@ -225,7 +227,7 @@ export async function startPivot(config: StartConfig) {
   const report = await host.load(
     [
       { name: "@pivot/core", facet: core.facet },
-      { name: "@pivot/test-messenger", facet: definePivotPluginFacet(messenger as MessengerPlugin) },
+      ...(config.messengerless ? [] : [{ name: "@pivot/test-messenger", facet: definePivotPluginFacet(messenger as MessengerPlugin) }]),
       { name: "@pivot/test-executor", facet: definePivotPluginFacet(config.executor) },
     ],
     ctx,

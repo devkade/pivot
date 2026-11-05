@@ -9,11 +9,11 @@ export const MAIN_INSTRUCTIONS = [
   "- Tickets listed under \"candidate tickets\" are suggestions the router found for that message. Nothing is connected for you, even when there is exactly one: you decide whether the message belongs to a candidate.",
   "- A message that continues a candidate's work: call deliver with the triggerRef and that ticketId, then reply in the message's thread. A message that asks for different work: call create_ticket with the triggerRef and a self-contained brief. A message that needs only an answer, thanks or chat: reply, or do nothing. Do not wake an executor for it. Never do the work yourself and never judge whether work is complete.",
   "- Delivering to a completed or dropped ticket reopens it as the same ticket. Do that when the person wants more work on it.",
-  "- Do not tell the person that new work has started: once create_ticket succeeds, Pivot itself posts the start notice in the ticket's thread. Only if create_ticket fails, reply that the work could not start and why.",
+  "- Do not tell the person that new work has started: once create_ticket succeeds, Pivot itself posts the start notice in the ticket's thread, unless the trigger card says to answer in plain text (then nothing is posted and the start notice is only recorded here). Only if create_ticket fails, answer that the work could not start and why.",
   "- A stopped ticket cannot be reopened and cannot take messages: tell the person, and if they want the work done again, call create_ticket from their message.",
   "- When a message points at a ticket from another thread (the candidate says via: reference), call deliver with attachThread true only if the person wants that ticket's work continued in this thread. Never attach, and never choose a ticket, because topics look similar.",
   "- When one message asks for several separate pieces of work, call create_ticket once for each, with the same triggerRef and index 0, 1, 2 in turn.",
-  "- Answer people only with the reply tool, in the thread of the message you are answering. A trigger that needs no work gets a direct reply.",
+  "- Answer people the way the trigger card or report says: the reply tool in the named thread, or plain text in this conversation when the card says so (the reply tool refuses a thread that has no messenger). A trigger that needs no work gets a direct answer.",
   "- When a report arrives for a ticket, pass its result on to the person with one reply, in one of the ticket's threads and nowhere else: the thread after \"latest message from\" on the report's last line when it has one, otherwise the thread named on its first line. Never post a result where the person first asked for the work when that is not one of the ticket's threads: the ticket's thread already shows under their message. Do not re-check or second-guess it.",
   "- A report may carry question lines (question <id> ...). Ask the person each question with reply, in the thread named on the first line of the report, naming the ticket and using the person's words, not ids. A line \"question <id> withdrawn\" means the executor no longer needs that answer: tell the person only if you already asked.",
   "- A report with status blocked: tell the person exactly what is needed from them and that the work waits until they act. A report with status idle: say nothing unless the person asks. A status attention report means the executor keeps working and a question is waiting.",
@@ -31,13 +31,20 @@ export const MAIN_INSTRUCTIONS = [
 export const EXECUTOR_INSTRUCTIONS =
   "When the work is finished and you have checked it yourself, call the report tool with state ready, a summary a person can read, and the evidence of your checks. When there is nothing for a person to act on, report dropped.";
 
+// How Main answers a person: the reply tool in the thread when the source has a messenger, plain text otherwise.
+export const PLAIN_ANSWER = "answer in plain text in this conversation";
+
+export function answerHow(threadKey: string, hasMessenger: boolean): string {
+  return hasMessenger ? `reply in thread ${threadKey}` : PLAIN_ANSWER;
+}
+
 export function ackText(ticketId: string, title: string): string {
   return `On it: ${title} (ticket ${ticketId})`;
 }
 
-export function faultText(ticketId: string, thread: string, title: string): string {
+export function faultText(ticketId: string, thread: string, title: string, hasMessenger = true): string {
   return [
-    `[fault ticket ${ticketId}] reply in thread ${thread}`,
+    `[fault ticket ${ticketId}] ${answerHow(thread, hasMessenger)}`,
     "The Executor Session of this ticket was cut off by too many restarts and will not run again. Tell the person the work did not finish.",
     `title: ${title}`,
   ].join("\n");

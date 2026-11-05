@@ -78,11 +78,13 @@ describe("composeFromConfig", () => {
     assert.deepEqual(composed.plugins.map((p) => p.name).sort(), ["pkg-chat", "pkg-exec"]);
   });
 
-  it("requires exactly one executor and at least one messenger", () => {
+  it("requires exactly one executor; a messenger is optional", () => {
     const { entries, config } = rig();
-    for (const list of [[entries.chat], [entries.chat, entries.executor, { ...entries.executor, entryId: "exec2" }], [entries.executor]]) {
+    for (const list of [[entries.chat], [entries.chat, entries.executor, { ...entries.executor, entryId: "exec2" }]]) {
       assert.throws(() => composeFromConfig({ config: config(list), agentDir: "/agent" }), ConfigError);
     }
+    const composed = composeFromConfig({ config: config([entries.executor]), agentDir: "/agent" });
+    assert.deepEqual(composed.messengers, []);
   });
 
   it("builds Watchdogs after messengers, so the notice thread is the messenger's homeThread", () => {
