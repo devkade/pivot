@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Trigger } from "@pivot/plugin-sdk";
+import { threadKey } from "@pivot/plugin-sdk";
 import { deferred, SOURCE, withTimeout } from "./kit.ts";
 import { FOLLOW_TEXT, newTicket, post, withFollow } from "./follow-kit.ts";
 import { parseCandidates } from "./follow-format.ts";
@@ -79,5 +81,39 @@ test("F1-stopped: a stopped ticket is not fan-out's to take; the follow-up falls
       [[ticketId, "stopped", "refused"]],
     );
     assert.equal(executor.deliveries.length, 0, "the stopped ticket's Executor took nothing");
+  });
+});
+
+test("F1-crash: a Trigger whose hand-over never ran is completed by the next receive", TEST_OPTIONS, async () => {
+  const hold = deferred();
+  let killed = false;
+  const failpoint = (name: string) => {
+    if (name === "receive.after-fanout-commit" && !killed) {
+      killed = true;
+      throw new Error("killed between the fan-out commit and the hand-over");
+    }
+  };
+  await withFollow({ gates: { 0: hold.promise }, routing: { fanout: true }, testHooks: { failpoint } }, async ({ pivot, executor }) => {
+    const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
+    const trigger: Trigger = {
+      source: SOURCE,
+      triggerId: "follow-crash",
+      threadKeys: [threadKey(startThread)],
+      author: { id: "person" },
+      text: FOLLOW_TEXT,
+      addressed: true,
+      receivedAt: 1_000,
+      raw: {},
+    };
+
+    await assert.rejects(pivot.core.receive(trigger), /killed between/);
+    assert.equal(executor.deliveries.length, 0, "the hand-over did not run before the crash");
+
+    const replay = await pivot.core.receive(trigger);
+    assert.equal(replay.result, "duplicate");
+    assert.deepEqual(replay.disposition, { kind: "ticket", ticketId });
+    await withTimeout(executor.whenDelivered(1), "the replay to complete the hand-over");
+    assert.equal(executor.deliveries.length, 1, "the replay delivers the stuck Trigger once");
+    hold.resolve();
   });
 });

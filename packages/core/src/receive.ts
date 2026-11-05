@@ -208,16 +208,22 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
       }, CTX);
 
       let finalResult = result;
-      if (result.result === "accepted" && result.disposition.kind === "ticket") {
-        const { ticketId } = result.disposition;
+      const fanoutTicketId = result.disposition.kind === "ticket" ? result.disposition.ticketId : undefined;
+      if (fanoutTicketId !== undefined) {
+        await rt.failpoint("receive.after-fanout-commit");
         try {
-          await deliver(rt, { ticketId, source: trigger.source, triggerId: trigger.triggerId });
+          // Also on a duplicate: the disposition is stored by one commit and the hand-over runs after it, so a crash in
+          // between leaves a Trigger with a Ticket's disposition and no delivery. `deliver` records what it handed to
+          // which Ticket, so this call completes a missing hand-over and leaves a completed one alone.
+          await deliver(rt, { ticketId: fanoutTicketId, source: trigger.source, triggerId: trigger.triggerId });
         } catch (error) {
           // The Ticket fan-out picked would not take it after all: a person's message must not disappear, so it goes
           // through the ordinary path instead, exactly as if no live Ticket had matched.
           if (!(error instanceof CoreError)) throw error;
-          const disposition = await fallbackToMain(rt, trigger, key, fanoutCandidates ?? [], canAttach, messenger);
-          finalResult = { result: "accepted", disposition };
+          if (result.result === "accepted") {
+            const disposition = await fallbackToMain(rt, trigger, key, fanoutCandidates ?? [], canAttach, messenger);
+            finalResult = { result: "accepted", disposition };
+          }
         }
       }
 

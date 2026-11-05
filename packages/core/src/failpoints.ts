@@ -5,6 +5,7 @@ import type { RunOutcome } from "@pivot/plugin-sdk";
 export const FAILPOINTS = [
   "receive.before-commit",
   "receive.after-commit",
+  "receive.after-fanout-commit",
   "create.after-open-thread",
   "create.after-commit",
   "deliver.before-commit",
