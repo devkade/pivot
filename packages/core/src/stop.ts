@@ -1,11 +1,15 @@
 import { AgentDoc, configure } from "@earendil-works/pi-durable";
-import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
+import type { ConversationId, TaskId, Tx } from "@earendil-works/pi-durable";
+import type { SourceInstance } from "@pivot/plugin-sdk";
 import type { StopInput, StopResult, TicketStatus } from "./api.ts";
 import { statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
-import { TicketStateDoc } from "./docs.ts";
+import { TicketStateDoc, TriggerDoc, type TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { executorContextFor } from "./executor-context.ts";
+import { releaseRecord } from "./handback.ts";
+import { triggerRefOf } from "./ids.ts";
+import { executorsCard, relayText } from "./receive.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { endedOf, findTicketIn, inputOf, laneIn } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
@@ -14,11 +18,43 @@ export const STOP_WAIT_MS = 30_000;
 
 export type StopTarget = { readonly ticketId: string; readonly taskId: number; readonly input: TicketInput };
 
+type Released = { readonly source: SourceInstance; readonly triggerId: string };
+
 type Intent =
   | { readonly kind: "unknown" }
   | { readonly kind: "ended"; readonly status: TicketStatus }
   | { readonly kind: "aborted"; readonly target: StopTarget }
-  | { readonly kind: "stopping"; readonly target: StopTarget };
+  | { readonly kind: "stopping"; readonly target: StopTarget; readonly released: readonly Released[] };
+
+// F3's release: a stop withdraws the Mandate, so every Trigger this open period still holds and no Report ever covered
+// (it is still in the delivery ledger) goes back to Main, same as a `handback` the Executor never got to make. Runs
+// inside the same commit that decides to stop, so the record and the release land atomically; Recovery (which only
+// replays a stop whose intent commit already landed) needs no release step of its own.
+async function releaseStranded(tx: Tx, rt: Runtime, ticketId: string, state: TicketStateValue): Promise<Released[]> {
+  const released: Released[] = [];
+  for (const entry of [...(state.deliveries ?? [])]) {
+    if (!entry.key.startsWith("trigger:")) continue;
+    const key = entry.key.slice("trigger:".length);
+    const trigger = await tx.doc(TriggerDoc, key, null);
+    if (!trigger.received) continue;
+    trigger.delivered ??= [];
+    const recorded = trigger.delivered.find((item) => item.ticketId === ticketId);
+    if (!recorded || recorded.handback) continue;
+    const out = await releaseRecord(tx, rt, trigger, ticketId, key, recorded, `ticket ${ticketId} was stopped`, state);
+    await rt.root.submit(tx, {
+      type: "input",
+      content: relayText(out.trigger, out.candidates, out.canAttach, out.hasMessenger, executorsCard(rt)),
+      requestId: `release:${key}:${ticketId}`,
+      whenBusy: "followUp",
+      entry: {
+        kind: "pivot.trigger",
+        data: { triggerRef: triggerRefOf(trigger.source, trigger.triggerId), threadKey: trigger.threadKeys[0]!, text: trigger.text },
+      },
+    });
+    released.push({ source: { plugin: trigger.source.plugin, instance: trigger.source.instance }, triggerId: trigger.triggerId });
+  }
+  return released;
+}
 
 const laneOf = (rt: Runtime, taskId: number): Promise<ConversationId | null> =>
   rt.harness.commit(async (tx) => {
@@ -105,12 +141,14 @@ export function stop(rt: Runtime, input: StopInput): Promise<StopResult> {
         if (ended !== undefined) return { kind: "ended", status: ended };
         const state = await tx.doc(TicketStateDoc, latest.id as TaskId);
         if (state.result !== null) return { kind: "ended", status: statusOf(undefined, state) };
+        let released: Released[] = [];
         if (state.stopping !== true) {
           state.stopping = true;
           const lane = await laneIn(tx, latest);
           if (lane !== null) await configure(tx, lane as ConversationId, { model: null });
+          released = await releaseStranded(tx, rt, ticketId, state);
         }
-        return { kind: "stopping", target };
+        return { kind: "stopping", target, released };
       }, CTX);
 
       if (intent.kind === "unknown") throw new CoreError("unknown_ticket", `stop: no Ticket ${ticketId}`);
@@ -118,6 +156,9 @@ export function stop(rt: Runtime, input: StopInput): Promise<StopResult> {
       if (intent.kind === "aborted") {
         await converge(rt, intent.target);
         return { result: "already_stopped", ticketId };
+      }
+      for (const item of intent.released) {
+        rt.emit({ kind: "disposition", source: item.source, triggerId: item.triggerId, outcome: "handback", ticketIds: [ticketId] });
       }
       await rt.failpoint("stop.after-intent-commit");
       await carryOutStop(rt, intent.target);

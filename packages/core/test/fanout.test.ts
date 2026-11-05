@@ -6,7 +6,7 @@ import { threadKey } from "@pivot/plugin-sdk";
 import { createFakeMessenger } from "@pivot/plugin-sdk/testing";
 import { CoreError } from "../src/errors.ts";
 import { call, deferred, observedTelemetry, say, scripted, SOURCE, startPivot, withTimeout } from "./kit.ts";
-import { deliverInput, execForFollowUps, FOLLOW_TEXT, mainForFollowUps, newTicket, post, withFollow } from "./follow-kit.ts";
+import { deliverInput, execForFollowUps, FOLLOW_TEXT, mainForFollowUps, newTicket, periodsSettled, post, withFollow } from "./follow-kit.ts";
 import { parseCandidates } from "./follow-format.ts";
 import { profileExecutor, shield, TEST_OPTIONS } from "./recovery-kit.ts";
 import { holdAt, hooksOf } from "./stop-kit.ts";
@@ -381,7 +381,7 @@ test("F2b-refuse: create_ticket and deliver refuse a Trigger a Ticket already ho
   });
 });
 
-test("F2b-stop: stop_ticket still stops the owning Ticket, and the Trigger's record is not lost", TEST_OPTIONS, async () => {
+test("F2b-stop: stop_ticket still stops the owning Ticket, and F3 releases the Trigger it held instead of losing it", TEST_OPTIONS, async () => {
   const hold = deferred();
   await withFollow({ gates: { 0: hold.promise }, routing: { fanout: true } }, async ({ pivot, executor, telemetry }) => {
     const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
@@ -393,8 +393,11 @@ test("F2b-stop: stop_ticket still stops the owning Ticket, and the Trigger's rec
     const result = await pivot.core.stop({ ticketId });
     assert.equal(result.result, "stopped", "stop_ticket still works on a Ticket that holds a Trigger");
 
+    // F2b found this stranded (the Trigger stayed `{kind: "ticket"}` on a ticket create_ticket/deliver refuse for ever
+    // and handback cannot reach); F3's release makes it an ordinary Main candidate again, see F3-stop below.
     const disposition = await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
-    assert.deepEqual(disposition, { kind: "ticket", ticketId }, "the Trigger's record stays with the Ticket, not dropped by the stop");
+    assert.equal(disposition?.kind, "main-session", "the stop released the Trigger instead of leaving it stranded on the dead Ticket");
+    assert.ok(disposition?.kind === "main-session" && disposition.candidates.includes(ticketId));
   });
 });
 
@@ -412,4 +415,137 @@ test("F2b-off: with routing.fanout off, the Trigger is an ordinary Main candidat
     assert.ok(second.created, "create_ticket is not refused while the switch is off");
     assert.equal((await pivot.core.deliver(deliverInput(ticketId, trigger))).result, "delivered", "deliver is not refused while the switch is off");
   });
+});
+
+// F3: a Trigger a Ticket was given must never be stranded when that Ticket ends, is stopped, or loses its Mandate on a
+// Resume (today, a person's stop; GLOSSARY.md: only a stop withdraws a Mandate). End (ready/dropped) is covered by the
+// Report that ends the period, so F3 leaves it alone (a second record of the same Trigger would be a duplicate, not a
+// rescue); stop has no Report, so release is the only way home, through the same record-keeping `handback` already
+// does (`releaseRecord`, extracted in handback.ts and called from `stop.ts`'s intent commit).
+
+test("F3-stop: stopping the Ticket releases the Trigger it held back to Main as an ordinary candidate, once", TEST_OPTIONS, async () => {
+  const hold = deferred();
+  await withFollow({ gates: { 0: hold.promise }, routing: { fanout: true } }, async ({ pivot, main, executor, telemetry }) => {
+    const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
+    const trigger = await post(pivot, startThread, FOLLOW_TEXT);
+    await withTimeout(executor.whenDelivered(1), "the follow-up to reach the Executor");
+    await telemetry.waitEnded("pivot.deliver");
+    const callsBefore = main.calls.length;
+    hold.resolve();
+
+    await pivot.core.stop({ ticketId });
+    await withTimeout(main.whenCalls(callsBefore + 1), "the released Trigger to reach Main as a candidate");
+
+    assert.equal(main.calls.length, callsBefore + 1, "exactly one relay for the released Trigger, no duplicate");
+    const cards = parseCandidates(main.calls[callsBefore]!.text).cards;
+    assert.equal(cards.filter((card) => card.ticketId === ticketId).length, 1, "one candidate card for the dead ticket, not two");
+
+    const disposition = await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
+    assert.equal(disposition?.kind, "main-session", "stop released the Trigger instead of leaving it on the dead Ticket");
+    assert.ok(disposition?.kind === "main-session" && disposition.candidates.includes(ticketId));
+  });
+});
+
+test("F3-refused-resume: after the release, a Resume attempt on the dead Ticket is refused and the already-released Trigger's record is untouched", TEST_OPTIONS, async () => {
+  const hold = deferred();
+  await withFollow({ gates: { 0: hold.promise }, routing: { fanout: true } }, async ({ pivot, main, executor, telemetry }) => {
+    const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
+    const trigger = await post(pivot, startThread, FOLLOW_TEXT);
+    await withTimeout(executor.whenDelivered(1), "the follow-up to reach the Executor");
+    await telemetry.waitEnded("pivot.deliver");
+    const callsBeforeStop = main.calls.length;
+    hold.resolve();
+
+    await pivot.core.stop({ ticketId });
+    await withTimeout(main.whenCalls(callsBeforeStop + 1), "the released Trigger's relay");
+    const dispositionAfterStop = await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
+    const callsAfterStop = main.calls.length;
+
+    // A second message in the dead Ticket's own Thread: fan-out does not pick a stopped Ticket as owner (F1-stopped), so
+    // it falls back to Main like any other candidate; the Mandate (GLOSSARY.md: only a stop withdraws it) stays withdrawn.
+    const again = await post(pivot, startThread, "are you still there");
+    await withTimeout(main.whenCalls(callsAfterStop + 1), "the second message to reach Main instead of the dead Ticket");
+
+    await assert.rejects(
+      pivot.core.deliver(deliverInput(ticketId, again)),
+      (error: unknown) => error instanceof CoreError && error.code === "ticket_stopped",
+      "deliver (the Resume path) refuses the stopped ticket",
+    );
+
+    const dispositionAfterRefusal = await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
+    assert.deepEqual(dispositionAfterRefusal, dispositionAfterStop, "the refused resume attempt left the already-released Trigger's record exactly as it was");
+  });
+});
+
+test("F3-reopen: Main can hand the released Trigger to new work exactly once; the dead Ticket cannot take it a second time", TEST_OPTIONS, async () => {
+  const hold = deferred();
+  await withFollow({ gates: { 0: hold.promise }, routing: { fanout: true } }, async ({ pivot, main, executor, telemetry }) => {
+    const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
+    const trigger = await post(pivot, startThread, FOLLOW_TEXT);
+    await withTimeout(executor.whenDelivered(1), "the follow-up to reach the Executor");
+    await telemetry.waitEnded("pivot.deliver");
+    const callsBefore = main.calls.length;
+    hold.resolve();
+
+    await pivot.core.stop({ ticketId });
+    await withTimeout(main.whenCalls(callsBefore + 1), "the released Trigger's relay");
+    const deliveriesBefore = executor.deliveries.length;
+
+    const second = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "pick the released message back up", index: 1 });
+    assert.ok(second.created, "Main can take the released Trigger as new work; create_ticket no longer sees it as owned");
+
+    const disposition = await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
+    assert.deepEqual(disposition?.kind === "main-session" ? disposition.started : [], [second.ticketId], "the new ticket is the only one this Trigger started");
+
+    // The dead Ticket cannot take it a second time: redelivering the same Trigger to it just replays the record `deliver`
+    // already kept (F2's once-only ledger), not a fresh hand-over to an Executor that no longer exists for this period.
+    const replay = await pivot.core.deliver(deliverInput(ticketId, trigger));
+    assert.equal(replay.result, "delivered", "the dead Ticket's own record of this Trigger is replayed, not re-driven");
+    assert.equal(executor.deliveries.length, deliveriesBefore, "no second hand-over reached an Executor");
+  });
+});
+
+test("F3-end: a ticket that ends with a ready Report leaves the Trigger it delivered on the record; the Report already covers it, so F3 releases nothing", TEST_OPTIONS, async () => {
+  const hold = deferred();
+  await withFollow({ gates: { 0: hold.promise }, routing: { fanout: true } }, async ({ pivot, executor, telemetry }) => {
+    const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
+
+    const trigger = await post(pivot, startThread, FOLLOW_TEXT);
+    await withTimeout(executor.whenDelivered(1), "the follow-up to reach the Executor");
+    await telemetry.waitEnded("pivot.deliver");
+    hold.resolve();
+
+    await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the period to end ready and seal");
+
+    const disposition = await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
+    assert.deepEqual(disposition, { kind: "ticket", ticketId }, "the ending Report already accounts for the Trigger it delivered; F3 leaves it be");
+  });
+});
+
+test("F3-reported-stays-put: a dropped Report also accounts for the Trigger it delivered; F3 does not release it either", TEST_OPTIONS, async () => {
+  const hold = deferred();
+  const main = mainForFollowUps();
+  const exec = scripted(async (last, index) => {
+    if (index === 0) await hold.promise;
+    if (last.role === "toolResult") return say("ok");
+    return call("report", { state: "dropped", text: "not needed after all", evidence: "checked the request" });
+  });
+  const executor = profileExecutor({ submit: true });
+  const telemetry = observedTelemetry();
+  const pivot = await startPivot({ main, exec, executor: executor.plugin, telemetry, routing: { fanout: true } });
+  try {
+    const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
+
+    const trigger = await post(pivot, startThread, FOLLOW_TEXT);
+    await withTimeout(executor.whenDelivered(1), "the follow-up to reach the Executor");
+    await telemetry.waitEnded("pivot.deliver");
+    hold.resolve();
+
+    await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the period to end dropped and seal");
+
+    const disposition = await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
+    assert.deepEqual(disposition, { kind: "ticket", ticketId }, "a dropped-ending Report also covers the Trigger it delivered; F3 does not release it");
+  } finally {
+    await pivot.stop();
+  }
 });

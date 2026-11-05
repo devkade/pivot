@@ -41,12 +41,14 @@ export function toDisposition(state: DispositionState): Disposition {
   };
 }
 
-function executorsCard(rt: Runtime): string | undefined {
+// Exported for F3's release: a Ticket that gives a Trigger back without a reason (end, stop, a refused Resume) submits
+// the same ordinary candidate card a fresh relay would, not a handback's reasoned one.
+export function executorsCard(rt: Runtime): string | undefined {
   const available = rt.executors.available();
   return available.length < 2 ? undefined : executorsLine(available, rt.executors.defaultId);
 }
 
-function relayText(trigger: Trigger, candidates: readonly Candidate[], canAttach: boolean, hasMessenger: boolean, executors: string | undefined): string {
+export function relayText(trigger: Trigger, candidates: readonly Candidate[], canAttach: boolean, hasMessenger: boolean, executors: string | undefined): string {
   const ref = triggerRefOf(trigger.source, trigger.triggerId);
   const [primary, ...others] = trigger.threadKeys;
   const lines = [

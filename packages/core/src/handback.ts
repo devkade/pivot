@@ -1,10 +1,10 @@
-import type { TaskId } from "@earendil-works/pi-durable";
+import type { TaskId, Tx } from "@earendil-works/pi-durable";
 import type { Trigger } from "@pivot/plugin-sdk";
 import type { HandbackInput, HandbackResult } from "./api.ts";
 import { attachableOf, candidateLines, candidatesIn, type Candidate, type Found } from "./candidates.ts";
 import { CTX } from "./ctx.ts";
 import { triggerFromState } from "./create-ticket.ts";
-import { ThreadDoc, TicketStateDoc, TriggerDoc } from "./docs.ts";
+import { ThreadDoc, TicketStateDoc, TriggerDoc, type TicketStateValue, type TriggerState } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { answerHow } from "./messages.ts";
@@ -49,6 +49,71 @@ function handbackText(trigger: Trigger, ticketId: string, reason: string, candid
 
 type Step = { readonly kind: "recorded" | "handed-back"; readonly result: HandbackResult };
 
+export type ReleasedCard = {
+  readonly trigger: Trigger;
+  readonly candidates: readonly Candidate[];
+  readonly canAttach: boolean;
+  readonly hasMessenger: boolean;
+};
+
+// The record half of giving a Trigger back to Main: clears the delivery ledger entry this release cancels, carries the
+// Disposition's started/delivered forward, and gathers the candidates a fresh relay needs. Shared by `handback` (an
+// Executor's own call, with its one-sentence reason) and every path that ends a period without one (F3's release, whose
+// reason is the system's own sentence), so the two cannot drift on what a release does to the records. The caller has
+// already found `recorded`, the delivery entry for this Ticket, and confirmed it carries no `handback` yet; only the
+// relay text differs between the two callers, so building and submitting it stays theirs.
+export async function releaseRecord(
+  tx: Tx,
+  rt: Runtime,
+  trigger: TriggerState,
+  ticketId: string,
+  key: string,
+  recorded: TriggerState["delivered"][number],
+  reason: string,
+  openState: TicketStateValue | undefined,
+): Promise<ReleasedCard> {
+  const threads = [];
+  for (const threadKey of trigger.threadKeys) threads.push(await tx.doc(ThreadDoc, threadDocKeyOf(threadKey), null));
+  const referenceThreads = [];
+  for (const referenceKey of trigger.references) referenceThreads.push(await tx.doc(ThreadDoc, threadDocKeyOf(referenceKey), null));
+
+  const found: Found[] = [];
+  for (const thread of threads) {
+    for (const { ticketId: foundId, kind, at } of thread.subscriptions) {
+      found.push({ ticketId: foundId, via: kind === "start" ? "start-thread" : "attached-thread", at });
+    }
+  }
+  for (const thread of referenceThreads) {
+    for (const { ticketId: foundId, at } of thread.subscriptions) found.push({ ticketId: foundId, via: "reference", at });
+  }
+  const candidates = await candidatesIn(tx, found);
+  const candidateIds = candidates.map((candidate) => candidate.ticketId);
+
+  recorded.handback = { reason, at: rt.now() };
+  // The delivery ledger entry this release cancels: gone, so a reopen (whose `rt.driven` starts empty) never hands the
+  // same text to an Executor again; only the plugin's own key dedupe guarded against that before.
+  if (openState) {
+    openState.deliveries ??= [];
+    const index = openState.deliveries.findIndex((entry) => entry.key === `trigger:${key}`);
+    if (index >= 0) openState.deliveries.splice(index, 1);
+  }
+
+  // Carries forward what the Trigger's Disposition already recorded (other Tickets it started or was delivered to):
+  // a fresh `started: [], delivered: []` would erase that record, not just this Ticket's custody of it.
+  const prior = trigger.disposition;
+  const priorStarted = prior !== null && prior.kind === "main-session" ? prior.started : [];
+  const priorDelivered = prior !== null && prior.kind === "main-session" ? (prior.delivered ?? []) : [];
+  trigger.disposition = { kind: "main-session", candidates: candidateIds, started: [...priorStarted], delivered: [...priorDelivered] };
+
+  const messenger = rt.messenger(trigger.source.plugin);
+  return {
+    trigger: triggerFromState(trigger),
+    candidates,
+    canAttach: attachableOf(messenger, trigger.threadKeys[0]!),
+    hasMessenger: messenger !== undefined,
+  };
+}
+
 export function handback(rt: Runtime, input: HandbackInput): Promise<HandbackResult> {
   validate(input);
   // Gated the same way F1's hand-over is: off (the default) is today's Pivot, byte for byte (ADR 0002). The tool stays
@@ -60,8 +125,6 @@ export function handback(rt: Runtime, input: HandbackInput): Promise<HandbackRes
   const reason = input.reason.trim();
   const key = triggerKeyOf(input.source, input.triggerId);
   return rt.telemetry.startSpan({ name: "pivot.handback", attributes: { ticketId } }, async (span) => {
-    const messenger = rt.messenger(input.source.plugin);
-
     // The same per-Ticket lock `deliver`, `stop` and `retry` take, around the whole command: without it, a handback
     // could requeue the Trigger to Main while a `deliver` already in flight for this Ticket was still driving its
     // ledger, and Main and the Executor would briefly both hold it.
@@ -80,47 +143,13 @@ export function handback(rt: Runtime, input: HandbackInput): Promise<HandbackRes
           throw new CoreError("already_handed_back", `handback: ticket ${ticketId} already handed this Trigger back`);
         }
 
-        // Read phase for candidates: every Thread the Trigger touches, exactly as `receive`'s read phase gathers them,
-        // so the Main Session sees the same candidate set it would have if the message had come to it in the first place.
-        const threads = [];
-        for (const threadKey of trigger.threadKeys) threads.push(await tx.doc(ThreadDoc, threadDocKeyOf(threadKey), null));
-        const referenceThreads = [];
-        for (const referenceKey of trigger.references) referenceThreads.push(await tx.doc(ThreadDoc, threadDocKeyOf(referenceKey), null));
         const openRecord = await findTicketIn(tx, ticketId);
         const openState = openRecord && !isEnded(openRecord) ? await tx.doc(TicketStateDoc, openRecord.id as TaskId) : undefined;
+        const released = await releaseRecord(tx, rt, trigger, ticketId, key, recorded, reason, openState);
 
-        const found: Found[] = [];
-        for (const thread of threads) {
-          for (const { ticketId: foundId, kind, at } of thread.subscriptions) {
-            found.push({ ticketId: foundId, via: kind === "start" ? "start-thread" : "attached-thread", at });
-          }
-        }
-        for (const thread of referenceThreads) {
-          for (const { ticketId: foundId, at } of thread.subscriptions) found.push({ ticketId: foundId, via: "reference", at });
-        }
-        const candidates = await candidatesIn(tx, found);
-        const candidateIds = candidates.map((candidate) => candidate.ticketId);
-
-        recorded.handback = { reason, at: rt.now() };
-        // The delivery ledger entry this handback cancels: gone, so a reopen (whose `rt.driven` starts empty) never hands
-        // the same text to this Executor again; only the plugin's own key dedupe guarded against that before.
-        if (openState) {
-          openState.deliveries ??= [];
-          const index = openState.deliveries.findIndex((entry) => entry.key === `trigger:${key}`);
-          if (index >= 0) openState.deliveries.splice(index, 1);
-        }
-
-        // Carries forward what the Trigger's Disposition already recorded (other Tickets it started or was delivered to):
-        // a fresh `started: [], delivered: []` would erase that record, not just this Ticket's custody of it.
-        const prior = trigger.disposition;
-        const priorStarted = prior !== null && prior.kind === "main-session" ? prior.started : [];
-        const priorDelivered = prior !== null && prior.kind === "main-session" ? (prior.delivered ?? []) : [];
-        trigger.disposition = { kind: "main-session", candidates: candidateIds, started: [...priorStarted], delivered: [...priorDelivered] };
-
-        const canAttach = attachableOf(messenger, trigger.threadKeys[0]!);
         await rt.root.submit(tx, {
           type: "input",
-          content: handbackText(triggerFromState(trigger), ticketId, reason, candidates, canAttach, messenger !== undefined),
+          content: handbackText(released.trigger, ticketId, reason, released.candidates, released.canAttach, released.hasMessenger),
           requestId: `handback:${key}:${ticketId}`,
           whenBusy: "followUp",
           entry: {
