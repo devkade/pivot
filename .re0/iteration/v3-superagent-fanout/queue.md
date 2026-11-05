@@ -12,7 +12,10 @@ Each row is one unit. An owner takes one row, the coordinator reads the diff, a 
 | F2b | **Main's share.** With fan-out on, Main is told who took the Trigger and may only stop the work; `create_ticket` and `deliver` refuse an owned Trigger. | behaviour test: the refusal codes, the notice names the owner, `stop_ticket` still works | queued |
 | F3 | **Release.** End, stop and a refused Resume give back what no Report covered, in one shared rule. | behaviour test: the three paths, no duplicate candidate, a stopped Ticket holds nothing | queued |
 | F4 | **Kill-safety.** New failpoints at the hand-over, the handback and the release; Recovery completes or releases what a crash left. | SIGKILL suite: no lost Trigger, no double delivery, after each new point | queued |
+| F2c | **Faster loop.** `npm run check` is the gate on every slice and takes about two minutes, so the program pays it per iteration. Measure the wall time of its three phases on a clean tree, find the tail, and cut it without changing what it proves. | a before/after table of the three phases and the total on the same machine, with identical pass and skip counts; the fast path named as the one the program uses from then on | queued |
 | F5 | **A/B.** The same scenario run with the switch off and on. | a table of Main turns, tokens, hand-over latency and misroutes, with the limits named | queued |
+
+The CI row moved ahead of F2b because it speeds every later iteration. Levers to measure before choosing, not to assume: `tsc` incremental versus full, `node --test` concurrency and the slowest files, and whether the two-minute total is one tail or a flat distribution.
 
 Two rows the plan named but this queue reorders or folds, with the reason:
 
