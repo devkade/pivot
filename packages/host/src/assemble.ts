@@ -4,9 +4,9 @@ import type { HarnessOptions, ModelRef, Storage } from "@earendil-works/pi-durab
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import { createPivotCore, type BuiltinExecutorOptions, type ExecutorEntryOptions, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
+import type { WatchdogFactory } from "@pivot/plugin-sdk";
 import { runPivot, type RunPivotOptions } from "./open-loop.ts";
 import { loadPivotRegistry, type NamedFacet } from "./registry.ts";
-import { attachWatchdogs, type WatchdogFactory } from "./watchdog.ts";
 
 // Maps a conversation's agent cwd (the Executor profile's workDir) to a local ExecutionEnv; creates the directory.
 export const workDirEnv: NonNullable<HarnessOptions["env"]> = async (target) => {
@@ -65,6 +65,8 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
     ...(config.defaultExecutor ? { defaultExecutor: config.defaultExecutor } : {}),
     ...(config.builtinExecutor ? { builtinExecutor: config.builtinExecutor } : {}),
     messengers: config.messengers,
+    watchdogs: config.watchdogs ?? [],
+    onWatchdogError: config.onWatchdogError ?? reportWatchdogError,
     env: config.env ?? workDirEnv,
     ...(config.testHooks ? { testHooks: config.testHooks } : {}),
     ...(config.restartLimit !== undefined ? { restartLimit: config.restartLimit } : {}),
@@ -88,7 +90,6 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
         current = running;
         markOpen();
         if (closing) void running.close();
-        attachWatchdogs(running, config.watchdogs ?? [], config.onWatchdogError ?? reportWatchdogError);
         config.loop?.onOpen?.(running, attempt);
       },
     },

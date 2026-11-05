@@ -42,6 +42,7 @@ export { BUILTIN_EXECUTOR_ID, builtinExecutorExtension, createBuiltinExecutor } 
 export type { BuiltinExecutor } from "./builtin-executor.ts";
 export { createPivotCore } from "./runtime.ts";
 export { readStatus } from "./status.ts";
+export { watchdogReaderOf } from "./watchdogs.ts";
 export type { PendingReceipt, PivotStatus, StatusOptions, ThreadLastTrigger } from "./status.ts";
 export type { BuiltinExecutorOptions, ExecutorEntryOptions, PivotCore, PivotCoreOptions, RunningPivot } from "./runtime.ts";
 

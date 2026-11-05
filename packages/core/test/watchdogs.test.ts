@@ -1,0 +1,158 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { threadKey, type PluginHandle, type WatchdogFactory, type WatchdogPlugin, type WatchdogReader } from "@pivot/plugin-sdk";
+import { createFakeExecutor } from "@pivot/plugin-sdk/testing";
+import { readOnlySourceContext, startWatchdogs, watchdogReaderOf } from "../src/watchdogs.ts";
+import { consoleTrigger, deferred, say, scripted, withPivot, withTimeout } from "./kit.ts";
+
+const OPTIONS = { timeout: 30_000 };
+
+function plugin(name: string, begin: () => Promise<PluginHandle | void>): WatchdogPlugin {
+  return { kind: "watchdog", name, start: () => begin() };
+}
+
+test("W1: starting stops each Watchdog when the session closes, and builds one per start", async () => {
+  const closed = deferred();
+  const started = deferred();
+  const stopped = deferred();
+  let factoryCalls = 0;
+  const factory: WatchdogFactory = () => {
+    factoryCalls++;
+    return plugin("fake-watchdog", async () => {
+      started.resolve();
+      return { stop: async () => stopped.resolve() };
+    });
+  };
+  startWatchdogs({ core: undefined as never, closed: closed.promise, factories: [factory], onError: (error) => assert.fail(String(error)) });
+  await withTimeout(started.promise, "the Watchdog to start");
+  assert.equal(factoryCalls, 1);
+  closed.resolve();
+  await withTimeout(stopped.promise, "the Watchdog to stop");
+});
+
+test("W2: the reader makes only the four read queries", async () => {
+  const kinds: string[] = [];
+  const core = {
+    read: async (query: { kind: string }) => {
+      kinds.push(query.kind);
+      return query.kind === "open-tickets" || query.kind === "health" ? [] : undefined;
+    },
+  };
+  const reader = watchdogReaderOf(core as never);
+  assert.deepEqual(Object.keys(reader).sort(), ["health", "openTickets", "receipt", "thread"]);
+  await reader.health();
+  await reader.openTickets();
+  assert.equal(await reader.thread("discord:c1"), undefined);
+  assert.equal(await reader.receipt("m1"), undefined);
+  assert.deepEqual(kinds, ["health", "open-tickets", "thread", "receipt"]);
+});
+
+test("W3: the reader narrows a TicketView and a Receipt to their snapshots", async () => {
+  const ticket = {
+    ticketId: "t1",
+    stage: "working",
+    startThread: "discord:c1",
+    brief: "do it",
+    assignments: 2,
+    latestReport: { state: "progress", text: "half", receivedAt: 5, extra: "dropped" },
+    outcome: { text: "dropped" },
+    executor: "dropped",
+  };
+  const receipt = { messageId: "m1", threadKey: "discord:c1", status: "sent", attempts: 1, updatedAt: 9, payload: "dropped" };
+  const core = { read: async (query: { kind: string }) => (query.kind === "open-tickets" ? [ticket] : query.kind === "receipt" ? receipt : undefined) };
+  const reader = watchdogReaderOf(core as never);
+  const [snapshot] = await reader.openTickets();
+  assert.deepEqual(snapshot, {
+    ticketId: "t1",
+    stage: "working",
+    startThread: "discord:c1",
+    brief: "do it",
+    assignments: 2,
+    latestReport: { state: "progress", text: "half", receivedAt: 5 },
+  });
+  assert.deepEqual(await reader.receipt("m1"), { messageId: "m1", threadKey: "discord:c1", status: "sent", attempts: 1, updatedAt: 9 });
+});
+
+test("W4: the read-only context rejects every report and never lists or keeps cursors", async () => {
+  const context = readOnlySourceContext();
+  await assert.rejects(context.core.report(undefined as never), /no authority to report/);
+  const source = { plugin: "discord", instance: "main" };
+  assert.deepEqual(await context.cursors.list(source), []);
+  await context.cursors.seed(source, threadKey("discord:c1"), "");
+  assert.deepEqual(await context.cursors.list(source), []);
+});
+
+test("W5: a throw, a rejected start, and a rejected stop each reach onError while the other factories still run", async () => {
+  const errors: unknown[] = [];
+  const twoErrors = deferred();
+  const threeErrors = deferred();
+  const onError = (error: unknown) => {
+    errors.push(error);
+    if (errors.length === 2) twoErrors.resolve();
+    if (errors.length === 3) threeErrors.resolve();
+  };
+  const goodStarted = deferred();
+  const closed = deferred();
+  const throwing: WatchdogFactory = () => {
+    throw new Error("factory threw");
+  };
+  const startRejects: WatchdogFactory = () =>
+    plugin("start-rejects", async () => {
+      throw new Error("start rejected");
+    });
+  const good: WatchdogFactory = () =>
+    plugin("good", async () => {
+      goodStarted.resolve();
+      return { stop: async () => {} };
+    });
+  const stopRejects: WatchdogFactory = () =>
+    plugin("stop-rejects", async () => ({
+      stop: async () => {
+        throw new Error("stop rejected");
+      },
+    }));
+
+  startWatchdogs({ core: undefined as never, closed: closed.promise, factories: [throwing, startRejects, good, stopRejects], onError });
+  await withTimeout(twoErrors.promise, "the throw and the rejected start");
+  await withTimeout(goodStarted.promise, "the later factory to start");
+  closed.resolve();
+  await withTimeout(threeErrors.promise, "the rejected stop");
+  assert.deepEqual(
+    errors.map((error) => (error instanceof Error ? error.message : String(error))),
+    ["factory threw", "start rejected", "stop rejected"],
+  );
+});
+
+test("W6: the core hands a Watchdog only the four scoped reads and a read-only context, and stops it at close", OPTIONS, async () => {
+  const executor = createFakeExecutor();
+  const seen = deferred<{ reader: WatchdogReader; report: () => Promise<unknown>; receive: (id: string) => Promise<unknown> }>();
+  const stopped = deferred();
+  let built = 0;
+  const factory: WatchdogFactory = (reader) => {
+    built++;
+    return {
+      kind: "watchdog",
+      name: "w6",
+      async start(receive, context) {
+        seen.resolve({
+          reader,
+          report: () => context.core.report(undefined as never),
+          receive: (id) => receive(consoleTrigger(id, "from the watchdog")),
+        });
+        return { stop: async () => stopped.resolve() };
+      },
+    };
+  };
+  await withPivot({ main: scripted(() => say("noted")), executor, watchdogs: [factory], onWatchdogError: (error) => assert.fail(String(error)) }, async () => {
+    const { reader, report, receive } = await withTimeout(seen.promise, "the Watchdog to start");
+    assert.equal(built, 1);
+    assert.deepEqual(Object.keys(reader).sort(), ["health", "openTickets", "receipt", "thread"]);
+    assert.ok(Array.isArray(await reader.health()));
+    assert.deepEqual(await reader.openTickets(), []);
+    assert.equal(await reader.thread("console:nowhere"), undefined);
+    assert.equal(await reader.receipt("nothing"), undefined);
+    await assert.rejects(report(), /no authority to report/);
+    await receive("w6-1");
+  });
+  await withTimeout(stopped.promise, "the Watchdog to stop at close");
+});

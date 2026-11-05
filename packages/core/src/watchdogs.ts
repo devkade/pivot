@@ -1,4 +1,3 @@
-import type { Receipt, RunningPivot, S4Core, TicketView } from "@pivot/core";
 import {
   threadKey,
   type PluginHandle,
@@ -10,9 +9,10 @@ import {
   type WatchdogPlugin,
   type WatchdogReader,
 } from "@pivot/plugin-sdk";
+import type { Receipt, S4Core, TicketView } from "./api.ts";
 
-export type { WatchdogFactory };
-
+// A Watchdog's scoped read of the core API: four reads, narrowed to the snapshots the plugin-sdk names. It holds no
+// write path and no full TicketView.
 export function watchdogReaderOf(core: Pick<S4Core, "read">): WatchdogReader {
   return {
     health: () => core.read({ kind: "health" }),
@@ -53,6 +53,7 @@ function receiptSnapshot(receipt: Receipt): ReceiptSnapshot {
   };
 }
 
+// What a Watchdog gets as its SourceContext: it observes and may raise a Trigger, but may not report or keep cursors.
 export function readOnlySourceContext(): SourceContext {
   return {
     core: {
@@ -67,34 +68,44 @@ export function readOnlySourceContext(): SourceContext {
   };
 }
 
-export function attachWatchdogs(running: RunningPivot, factories: readonly WatchdogFactory[], onError: (error: unknown) => void): void {
-  for (const factory of factories) {
+export interface WatchdogHost {
+  readonly core: Pick<S4Core, "read" | "receive">;
+  // Settles when the session ends; the Watchdogs stop then.
+  readonly closed: Promise<unknown>;
+  readonly factories: readonly WatchdogFactory[];
+  readonly onError: (error: unknown) => void;
+}
+
+// Builds and starts each Watchdog for one open. A factory that throws, a start that rejects, or a stop that rejects
+// reaches onError and never keeps the others from running.
+export function startWatchdogs(host: WatchdogHost): void {
+  for (const factory of host.factories) {
     let plugin: WatchdogPlugin;
     try {
-      plugin = factory(watchdogReaderOf(running.core));
+      plugin = factory(watchdogReaderOf(host.core));
     } catch (error) {
-      onError(error);
+      host.onError(error);
       continue;
     }
-    void startWatchdog(plugin, running, onError);
+    void startWatchdog(plugin, host);
   }
 }
 
-async function startWatchdog(plugin: WatchdogPlugin, running: RunningPivot, onError: (error: unknown) => void): Promise<void> {
+async function startWatchdog(plugin: WatchdogPlugin, host: WatchdogHost): Promise<void> {
   const receive: Receive = async (trigger) => {
-    await running.core.receive(trigger);
+    await host.core.receive(trigger);
   };
   const handle = await Promise.resolve()
     .then(() => plugin.start(receive, readOnlySourceContext()))
     .then((result): PluginHandle | undefined => result || undefined)
     .catch((error: unknown) => {
-      onError(error);
+      host.onError(error);
       return undefined;
     });
   if (!handle) return;
-  void running.closed.then(() =>
+  void host.closed.then(() =>
     Promise.resolve()
       .then(() => handle.stop())
-      .catch(onError),
+      .catch(host.onError),
   );
 }

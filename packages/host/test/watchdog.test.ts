@@ -5,20 +5,14 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import type { Storage } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import type { RunningPivot } from "@pivot/core";
 import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
-import { threadKey, type PluginHandle, type WatchdogPlugin } from "@pivot/plugin-sdk";
+import type { PluginHandle, WatchdogFactory, WatchdogPlugin } from "@pivot/plugin-sdk";
 import { createFakeExecutor, createFakeMessenger } from "@pivot/plugin-sdk/testing";
 import { startPivotHost } from "../src/assemble.ts";
-import { attachWatchdogs, readOnlySourceContext, watchdogReaderOf, type WatchdogFactory } from "../src/watchdog.ts";
-import { deferred, fauxModels, say, scripted, withTimeout } from "./kit.ts";
+import { fauxModels, say, scripted, withTimeout } from "./kit.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "pivot-watchdog-"));
 after(() => rm(dir, { recursive: true, force: true }));
-
-function fakeRunning(closed: Promise<Awaited<RunningPivot["closed"]>>): RunningPivot {
-  return { core: undefined as never, closed, close: async () => {} };
-}
 
 function plugin(name: string, begin: () => Promise<PluginHandle | void>): WatchdogPlugin {
   return { kind: "watchdog", name, start: () => begin() };
@@ -38,92 +32,6 @@ function failingOnce(inner: Storage, shouldFail: (batches: unknown) => boolean):
     },
   });
 }
-
-test("H1: attach starts one Watchdog per open and stops it when that session closes", async () => {
-  const closed = deferred<Awaited<RunningPivot["closed"]>>();
-  const started = deferred();
-  const stopped = deferred();
-  let factoryCalls = 0;
-  const factory: WatchdogFactory = () => {
-    factoryCalls++;
-    return plugin("fake-watchdog", async () => {
-      started.resolve();
-      return { stop: async () => stopped.resolve() };
-    });
-  };
-  attachWatchdogs(fakeRunning(closed.promise), [factory], (error) => assert.fail(String(error)));
-  await withTimeout(started.promise, "the Watchdog to start");
-  assert.equal(factoryCalls, 1);
-  closed.resolve({ kind: "closed" });
-  await withTimeout(stopped.promise, "the Watchdog to stop");
-});
-
-test("H2: the reader makes only the four read queries", async () => {
-  const kinds: string[] = [];
-  const core = {
-    read: async (query: { kind: string }) => {
-      kinds.push(query.kind);
-      return query.kind === "open-tickets" || query.kind === "health" ? [] : undefined;
-    },
-  };
-  const reader = watchdogReaderOf(core as never);
-  assert.deepEqual(Object.keys(reader).sort(), ["health", "openTickets", "receipt", "thread"]);
-  await reader.health();
-  await reader.openTickets();
-  assert.equal(await reader.thread("discord:c1"), undefined);
-  assert.equal(await reader.receipt("m1"), undefined);
-  assert.deepEqual(kinds, ["health", "open-tickets", "thread", "receipt"]);
-});
-
-test("H3: the read-only context rejects every report and never lists or keeps cursors", async () => {
-  const context = readOnlySourceContext();
-  await assert.rejects(context.core.report(undefined as never), /no authority to report/);
-  const source = { plugin: "discord", instance: "main" };
-  assert.deepEqual(await context.cursors.list(source), []);
-  await context.cursors.seed(source, threadKey("discord:c1"), "");
-  assert.deepEqual(await context.cursors.list(source), []);
-});
-
-test("H4: a throw, a rejected start, and a rejected stop each reach onError while the other factories still run", async () => {
-  const errors: unknown[] = [];
-  const twoErrors = deferred();
-  const threeErrors = deferred();
-  const onError = (error: unknown) => {
-    errors.push(error);
-    if (errors.length === 2) twoErrors.resolve();
-    if (errors.length === 3) threeErrors.resolve();
-  };
-  const goodStarted = deferred();
-  const closed = deferred<Awaited<RunningPivot["closed"]>>();
-  const throwing: WatchdogFactory = () => {
-    throw new Error("factory threw");
-  };
-  const startRejects: WatchdogFactory = () =>
-    plugin("start-rejects", async () => {
-      throw new Error("start rejected");
-    });
-  const good: WatchdogFactory = () =>
-    plugin("good", async () => {
-      goodStarted.resolve();
-      return { stop: async () => {} };
-    });
-  const stopRejects: WatchdogFactory = () =>
-    plugin("stop-rejects", async () => ({
-      stop: async () => {
-        throw new Error("stop rejected");
-      },
-    }));
-
-  attachWatchdogs(fakeRunning(closed.promise), [throwing, startRejects, good, stopRejects], onError);
-  await withTimeout(twoErrors.promise, "the throw and the rejected start");
-  await withTimeout(goodStarted.promise, "the later factory to start");
-  closed.resolve({ kind: "closed" });
-  await withTimeout(threeErrors.promise, "the rejected stop");
-  assert.deepEqual(
-    errors.map((error) => (error instanceof Error ? error.message : String(error))),
-    ["factory threw", "start rejected", "stop rejected"],
-  );
-});
 
 test("H5: reopening the host stops the old Watchdog and starts a new one", { timeout: 60_000 }, async () => {
   const path = join(dir, "pivot.sqlite");

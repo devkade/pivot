@@ -2,6 +2,7 @@ import type { Models, ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { CompactionSettings, HarnessOptions, ModelRef, RegistryReader, Storage } from "@earendil-works/pi-durable";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import type { Facet, Principal } from "@earendil-works/chord/next";
+import type { WatchdogFactory } from "@pivot/plugin-sdk";
 import type { S6Core } from "./api.ts";
 import type { PivotEvent } from "./events.ts";
 import type { PivotTestHooks } from "./failpoints.ts";
@@ -43,6 +44,10 @@ export interface PivotCoreOptions {
   // The built-in Executor, always available under BUILTIN_EXECUTOR_ID when this is given. The host derives every value.
   builtinExecutor?: BuiltinExecutorOptions;
   messengers: readonly string[];
+  // Built and started per open with a scoped read of the core API and a read-only SourceContext (ADR 0011).
+  watchdogs?: readonly WatchdogFactory[];
+  // Receives a Watchdog that failed to build, start or stop. Absent: reported through `onReport` as an extension error.
+  onWatchdogError?: (error: unknown) => void;
   env?: HarnessOptions["env"];
   mainInstructions?: string;
   testHooks?: PivotTestHooks;

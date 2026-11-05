@@ -35,6 +35,7 @@ import { listCursors, seedCursor } from "./source-cursors.ts";
 import { stop } from "./stop.ts";
 import { createTicketSpans } from "./telemetry.ts";
 import { createTicketTasks } from "./ticket-task.ts";
+import { startWatchdogs } from "./watchdogs.ts";
 import { builtinExecutorExtension, createBuiltinExecutor } from "./builtin-executor.ts";
 import { checkExecutorOptions, createExecutorSet } from "./executors.ts";
 import type { TicketInput } from "./ticket-types.ts";
@@ -306,6 +307,12 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       await closed;
       throw error;
     }
+    startWatchdogs({
+      core: api,
+      closed,
+      factories: options.watchdogs ?? [],
+      onError: options.onWatchdogError ?? runtime.reportExtension,
+    });
 
     let closing: Promise<void> | undefined;
     return {

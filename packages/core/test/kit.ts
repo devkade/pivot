@@ -18,7 +18,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { InMemoryTelemetryContext } from "@earendil-works/pi-telemetry";
 import type { SpanOptions, TelemetryContext, TelemetrySpan } from "@earendil-works/pi-telemetry";
 import { threadKey } from "@pivot/plugin-sdk";
-import type { ExecutorPlugin, MessengerPlugin, Trigger } from "@pivot/plugin-sdk";
+import type { ExecutorPlugin, MessengerPlugin, Trigger, WatchdogFactory } from "@pivot/plugin-sdk";
 import { DurableExtensions, definePivotPluginFacet, PivotPlugins } from "@pivot/plugin-sdk/chord";
 import { createFakeMessenger, type FakeMessenger } from "@pivot/plugin-sdk/testing";
 import { createPivotCore } from "../src/index.ts";
@@ -222,6 +222,8 @@ export interface StartConfig {
   readonly telemetry?: TelemetryContext;
   readonly testHooks?: Omit<PivotTestHooks, "onOpen">;
   readonly restartLimit?: number;
+  readonly watchdogs?: readonly WatchdogFactory[];
+  readonly onWatchdogError?: (error: unknown) => void;
   // The faux Main model's context window (default 128000) and Durable's compaction policy for the Main Session. @slice S8
   readonly mainContextWindow?: number;
   readonly compaction?: CompactionSettings;
@@ -256,6 +258,8 @@ export async function startPivot(config: StartConfig) {
     messengers: config.messengerless ? [] : [messenger.name],
     ...(config.telemetry ? { telemetry: config.telemetry } : {}),
     ...(config.restartLimit === undefined ? {} : { restartLimit: config.restartLimit }),
+    ...(config.watchdogs ? { watchdogs: config.watchdogs } : {}),
+    ...(config.onWatchdogError ? { onWatchdogError: config.onWatchdogError } : {}),
     ...(config.compaction === undefined ? {} : { compaction: config.compaction }),
     ...(config.now ? { now: config.now } : {}),
     outboxSweepMs: config.outboxSweepMs ?? 0,
