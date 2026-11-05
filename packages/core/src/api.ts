@@ -29,8 +29,10 @@ export type CoreErrorCode =
   | "no_messenger"
   /** The Ticket was Stopped by a person and never resumes (S6). Not retryable. */
   | "ticket_stopped"
-  /** `handback` named a Ticket that already handed this Trigger back once (fan-out experiment). Not retryable. */
+  /** `handback` named a Ticket that already handed this Trigger back once with a different reason (fan-out experiment). Not retryable. */
   | "already_handed_back"
+  /** `handback` was called with `routing.fanout` off (fan-out experiment, not a numbered milestone slice). Not retryable. */
+  | "fanout_off"
   /** Storage failed or Pivot is closing or reopening (Recovery). Retryable with the same input. */
   | "unavailable";
 
@@ -501,16 +503,18 @@ export interface Core {
 
   /**
    * An Executor Session returns a Trigger its Ticket was handed but that is outside its work, with a one-sentence
-   * reason. The core records the reason beside the delivery record it cancels (`TriggerState.delivered`), then writes a
-   * fresh `main-session` Disposition with the candidates the ordinary routing path would find, so the Trigger reaches
-   * the Main Session again. Fan-out hands a Trigger to at most one live Ticket (F0), so there is always exactly one
-   * Ticket to hand back from.
+   * reason. The core records the reason beside the delivery record it cancels (`TriggerState.delivered`) and removes the
+   * delivery ledger entry it cancels, then writes a `main-session` Disposition with the candidates the ordinary routing
+   * path would find, carrying forward whatever Tickets that Disposition already named as started or delivered, so the
+   * Trigger reaches the Main Session again without losing track of who else it reached. Fan-out hands a Trigger to at
+   * most one live Ticket (F0), so there is always exactly one Ticket to hand back from. Refuses `fanout_off` unless
+   * `routing.fanout` is on: off is today's Pivot, unchanged (ADR 0002), and handback is this experiment's.
    *
-   * Idempotent: the record and the Disposition are written in one commit, so a crash before it lands repeats nothing. A
-   * second, distinct handback call for the same Ticket and Trigger is `already_handed_back`: F0 found that a guard
-   * against taking a handed-back Trigger a second time needs no extra state, because `deliver`'s own delivery record
-   * already refuses it; this is the same record refusing a second handback of it. Rejects `invalid_input` (malformed
-   * input, or the Trigger was never delivered to this Ticket), `unknown_trigger`, `already_handed_back`, `unavailable`.
+   * Idempotent: the record and the Disposition are written in one commit under the same per-Ticket lock `deliver` takes,
+   * so a crash before it lands repeats nothing, and a `replay: "safe"` rerun with the same ticketId, Trigger and reason
+   * returns the recorded result instead of erroring. A second, distinct handback call (a different reason) for the same
+   * Ticket and Trigger is `already_handed_back`. Rejects `invalid_input` (malformed input, or the Trigger was never
+   * delivered to this Ticket), `unknown_trigger`, `already_handed_back`, `fanout_off`, `unavailable`.
    *
    * @slice F2 (fan-out experiment)
    */

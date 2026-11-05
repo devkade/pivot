@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import type { Trigger } from "@pivot/plugin-sdk";
 import { threadKey } from "@pivot/plugin-sdk";
+import { createFakeMessenger } from "@pivot/plugin-sdk/testing";
 import { CoreError } from "../src/errors.ts";
 import { call, deferred, observedTelemetry, say, scripted, SOURCE, startPivot, withTimeout } from "./kit.ts";
-import { deliverInput, FOLLOW_TEXT, mainForFollowUps, newTicket, post, withFollow } from "./follow-kit.ts";
+import { deliverInput, execForFollowUps, FOLLOW_TEXT, mainForFollowUps, newTicket, post, withFollow } from "./follow-kit.ts";
 import { parseCandidates } from "./follow-format.ts";
-import { profileExecutor, TEST_OPTIONS } from "./recovery-kit.ts";
+import { profileExecutor, shield, TEST_OPTIONS } from "./recovery-kit.ts";
+import { holdAt, hooksOf } from "./stop-kit.ts";
 
 // F1: with `routing.fanout` on, a follow-up in a Thread exactly one live Ticket subscribes goes straight to that
 // Ticket's Executor, with no Main Session turn; off (the default), today's behaviour is unchanged byte for byte.
@@ -173,4 +176,161 @@ test("F2-handback: an Executor hands a follow-up back with a reason; Main gets i
   } finally {
     await pivot.stop();
   }
+});
+
+// Gap 1 (review of 093062a): handback took no lock, so a deliver already driving its ledger for this Ticket could still
+// run after a handback had requeued the Trigger to Main, leaving it held by both at once.
+
+test("F2-lock: a handback racing a deliver's drive cannot leave the Trigger held by both Main and the Executor", TEST_OPTIONS, async () => {
+  const drive = holdAt("deliver.after-commit");
+  const hold = deferred();
+  await withFollow({ gates: { 0: hold.promise }, routing: { fanout: true }, testHooks: hooksOf(drive) }, async ({ pivot, executor }) => {
+    const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
+
+    // Built, not posted through the messenger: `emit` awaits the whole receive-to-deliver chain, which this failpoint
+    // pauses mid-way, so the trigger's id must be known up front instead of read off the awaited result.
+    const trigger: Trigger = {
+      source: SOURCE,
+      triggerId: "follow-race",
+      threadKeys: [threadKey(startThread)],
+      author: { id: "person" },
+      text: FOLLOW_TEXT,
+      addressed: true,
+      receivedAt: 1_000,
+      raw: {},
+    };
+    const receiving = pivot.core.receive(trigger);
+    await withTimeout(drive.reached, "the automatic deliver, paused right after its commit, before it drives the ledger");
+    assert.equal(executor.deliveries.length, 0, "the Executor has not taken the Trigger yet");
+
+    const handback = pivot.core.handback({ ticketId, source: SOURCE, triggerId: trigger.triggerId, reason: "racing the drive" });
+    drive.release();
+    await withTimeout(receiving, "the auto-fanout receive, once the drive it started is free to finish");
+    await withTimeout(handback, "the handback, once deliver's lock on the ticket is free");
+
+    assert.equal(executor.deliveries.length, 1, "the same per-ticket lock made the drive finish before the handback could run");
+    const disposition = await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
+    assert.equal(disposition?.kind, "main-session", "the handback that followed made the Trigger Main's candidate again");
+    hold.resolve();
+  });
+});
+
+// Gap 2 (review of 093062a): the delivery ledger entry a handback cancels survived it, and `rt.driven` is empty after a
+// reopen, so Recovery handed the same text to that Executor again (only the plugin's own key dedupe hid it).
+
+test("F2-recovery: a reopen never redrives a Trigger its Ticket already handed back", TEST_OPTIONS, async () => {
+  const hold = deferred();
+  const main = mainForFollowUps();
+  const exec = execForFollowUps({ gates: { 0: hold.promise } });
+  const executor = profileExecutor({ submit: true });
+  const base = new MemoryStorage();
+  const messenger = createFakeMessenger();
+  const firstTelemetry = observedTelemetry();
+  const first = await startPivot({ main, exec, executor: executor.plugin, messenger, storage: shield(base), telemetry: firstTelemetry, routing: { fanout: true } });
+  const { ticketId, startThread } = await newTicket(first, () => executor.whenStarted(1));
+  const trigger = await post(first, startThread, FOLLOW_TEXT);
+  await withTimeout(executor.whenDelivered(1), "the follow-up to reach the Executor");
+  await firstTelemetry.waitEnded("pivot.deliver");
+  assert.equal(executor.deliveries.length, 1);
+
+  await first.core.handback({ ticketId, source: SOURCE, triggerId: trigger.triggerId, reason: "not this ticket's work" });
+  await first.stop();
+
+  const secondTelemetry = observedTelemetry();
+  const second = await startPivot({
+    main,
+    exec,
+    executor: executor.plugin,
+    messenger: messenger.restart(),
+    storage: shield(base),
+    telemetry: secondTelemetry,
+    routing: { fanout: true },
+  });
+  try {
+    // Recovery is awaited inside `startPivot`'s open, so by now it already ran: the reopened open Ticket's ledger no
+    // longer has the entry the handback removed, and nothing new reached the Executor.
+    assert.equal(executor.deliveries.length, 1, "the reopen did not hand the handed-back Trigger to the Executor again");
+  } finally {
+    hold.resolve();
+    await second.stop();
+  }
+});
+
+// Gap 3 (review of 093062a): the tool is `replay: "safe"`, so an interrupted call reruns; a rerun with the same reason
+// threw `already_handed_back` where the first call succeeded, instead of replaying the recorded result.
+
+test("F2-replay: a repeated handback with the same reason returns the recorded result and relays nothing new", TEST_OPTIONS, async () => {
+  const main = mainForFollowUps();
+  const exec = scripted((last) => {
+    if (last.role === "toolResult") return say("ok");
+    if (last.text.includes(FOLLOW_MARKER)) return call("handback", { triggerRef: refOf(last.text), reason: HANDBACK_REASON });
+    return say("working on it");
+  });
+  const executor = profileExecutor({ submit: true });
+  const telemetry = observedTelemetry();
+  const pivot = await startPivot({ main, exec, executor: executor.plugin, telemetry, routing: { fanout: true } });
+  try {
+    const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
+    const callsBefore = main.calls.length;
+
+    const trigger = await post(pivot, startThread, FOLLOW_TEXT);
+    await withTimeout(executor.whenDelivered(1), "the follow-up to reach the Executor");
+    await telemetry.waitEnded("pivot.deliver");
+    await withTimeout(main.whenCalls(callsBefore + 1), "the Executor's own handback to reach Main as a candidate");
+
+    const relaysBefore = main.calls.length;
+    const first = await pivot.core.handback({ ticketId, source: SOURCE, triggerId: trigger.triggerId, reason: HANDBACK_REASON });
+    const repeat = await pivot.core.handback({ ticketId, source: SOURCE, triggerId: trigger.triggerId, reason: HANDBACK_REASON });
+    assert.deepEqual(repeat, first, "a rerun with the same reason returns the same result the first call did");
+    assert.equal(main.calls.length, relaysBefore, "the rerun relayed nothing new to Main");
+    assert.equal(executor.deliveries.length, 1, "the rerun delivered nothing new to the Executor");
+  } finally {
+    await pivot.stop();
+  }
+});
+
+// Gap 4 (review of 093062a): the disposition overwrite discarded the started/delivered lists that said which other
+// Tickets the Trigger reached, and handback ran even with `routing.fanout` off (ADR 0002: off is unchanged).
+
+test("F2-disposition: handback carries forward the Tickets the Trigger already reached, instead of resetting them", TEST_OPTIONS, async () => {
+  await withFollow({ routing: { fanout: true } }, async ({ pivot }) => {
+    const trigger = await pivot.messenger.emit({ text: "two things", addressed: true });
+    const a = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "part A", index: 0 });
+    const b = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "part B", index: 1 });
+    await pivot.core.deliver({ ticketId: a.ticketId, source: SOURCE, triggerId: trigger.triggerId });
+
+    const before = await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
+    assert.equal(before?.kind, "main-session");
+    assert.deepEqual(before?.kind === "main-session" ? before.started : [], [a.ticketId, b.ticketId]);
+    assert.deepEqual(before?.kind === "main-session" ? before.delivered : [], [a.ticketId]);
+
+    await pivot.core.handback({ ticketId: a.ticketId, source: SOURCE, triggerId: trigger.triggerId, reason: "not this ticket's part" });
+
+    const after = await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
+    assert.equal(after?.kind, "main-session");
+    assert.deepEqual(after?.kind === "main-session" ? after.started : [], [a.ticketId, b.ticketId], "the Ticket the Trigger started is still named");
+    assert.deepEqual(after?.kind === "main-session" ? after.delivered : [], [a.ticketId], "the delivery record is carried forward, not reset to empty");
+  });
+});
+
+test("F2-off: with routing.fanout off, handback refuses and the Trigger keeps the ordinary path it already had", TEST_OPTIONS, async () => {
+  await withFollow({}, async ({ pivot, executor, telemetry }) => {
+    const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
+    const trigger = await post(pivot, startThread, `FOLLOW: ${FOLLOW_TEXT}`);
+    await withTimeout(executor.whenDelivered(1), "the ordinary deliver (Main's own call) to reach the Executor");
+    await telemetry.waitEnded("pivot.deliver");
+
+    const before = await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
+    assert.equal(before?.kind, "main-session");
+
+    await assert.rejects(
+      pivot.core.handback({ ticketId, source: SOURCE, triggerId: trigger.triggerId, reason: "off switch" }),
+      (error: unknown) => error instanceof CoreError && error.code === "fanout_off",
+      "handback is refused while routing.fanout is off",
+    );
+
+    const after = await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
+    assert.deepEqual(after, before, "the refusal left the Trigger's ordinary-path Disposition untouched");
+    assert.equal(executor.deliveries.length, 1, "nothing was requeued to the Executor");
+  });
 });

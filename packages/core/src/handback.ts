@@ -1,13 +1,15 @@
+import type { TaskId } from "@earendil-works/pi-durable";
 import type { Trigger } from "@pivot/plugin-sdk";
 import type { HandbackInput, HandbackResult } from "./api.ts";
 import { attachableOf, candidateLines, candidatesIn, type Candidate, type Found } from "./candidates.ts";
 import { CTX } from "./ctx.ts";
 import { triggerFromState } from "./create-ticket.ts";
-import { ThreadDoc, TriggerDoc } from "./docs.ts";
+import { ThreadDoc, TicketStateDoc, TriggerDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { answerHow } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
+import { findTicketIn, isEnded } from "./ticket-lookup.ts";
 
 // A reason is one sentence, not a report: this is roughly two long sentences of room, well under QUESTION_MAX (2000).
 export const REASON_MAX = 240;
@@ -45,56 +47,95 @@ function handbackText(trigger: Trigger, ticketId: string, reason: string, candid
   return lines.join("\n");
 }
 
+type Step = { readonly kind: "recorded" | "handed-back"; readonly result: HandbackResult };
+
 export function handback(rt: Runtime, input: HandbackInput): Promise<HandbackResult> {
   validate(input);
+  // Gated the same way F1's hand-over is: off (the default) is today's Pivot, byte for byte (ADR 0002). The tool stays
+  // registered either way; an Executor that calls it with the switch off gets this refusal instead of silent no-op.
+  if (rt.options.routing?.fanout !== true) {
+    throw new CoreError("fanout_off", "handback: routing.fanout is off; the fan-out experiment's handback is not available");
+  }
   const { ticketId } = input;
   const reason = input.reason.trim();
   const key = triggerKeyOf(input.source, input.triggerId);
   return rt.telemetry.startSpan({ name: "pivot.handback", attributes: { ticketId } }, async (span) => {
     const messenger = rt.messenger(input.source.plugin);
-    await rt.harness.commit(async (tx) => {
-      const trigger = await tx.doc(TriggerDoc, key, null);
-      if (!trigger.received) throw new CoreError("unknown_trigger", "handback: the Trigger was never received");
-      trigger.delivered ??= [];
-      const recorded = trigger.delivered.find((entry) => entry.ticketId === ticketId);
-      if (!recorded) throw new CoreError("invalid_input", `handback: the Trigger was never delivered to ticket ${ticketId}`);
-      if (recorded.handback) throw new CoreError("already_handed_back", `handback: ticket ${ticketId} already handed this Trigger back`);
-      recorded.handback = { reason, at: rt.now() };
 
-      // Read phase for candidates: every Thread the Trigger touches, exactly as `receive`'s read phase gathers them,
-      // so the Main Session sees the same candidate set it would have if the message had come to it in the first place.
-      const threads = [];
-      for (const threadKey of trigger.threadKeys) threads.push(await tx.doc(ThreadDoc, threadDocKeyOf(threadKey), null));
-      const referenceThreads = [];
-      for (const referenceKey of trigger.references) referenceThreads.push(await tx.doc(ThreadDoc, threadDocKeyOf(referenceKey), null));
-      const found: Found[] = [];
-      for (const thread of threads) {
-        for (const { ticketId: foundId, kind, at } of thread.subscriptions) {
-          found.push({ ticketId: foundId, via: kind === "start" ? "start-thread" : "attached-thread", at });
+    // The same per-Ticket lock `deliver`, `stop` and `retry` take, around the whole command: without it, a handback
+    // could requeue the Trigger to Main while a `deliver` already in flight for this Ticket was still driving its
+    // ledger, and Main and the Executor would briefly both hold it.
+    const step = await rt.lock(ticketId, () =>
+      rt.harness.commit(async (tx): Promise<Step> => {
+        // Read phase: every table read comes before the first write.
+        const trigger = await tx.doc(TriggerDoc, key, null);
+        if (!trigger.received) throw new CoreError("unknown_trigger", "handback: the Trigger was never received");
+        trigger.delivered ??= [];
+        const recorded = trigger.delivered.find((entry) => entry.ticketId === ticketId);
+        if (!recorded) throw new CoreError("invalid_input", `handback: the Trigger was never delivered to ticket ${ticketId}`);
+        if (recorded.handback) {
+          // `deliver`'s own `recorded` replay returns what the first call produced instead of erroring; a `replay: "safe"`
+          // tool rerun must do the same. A different reason for an already-handed-back Trigger is still refused.
+          if (recorded.handback.reason === reason) return { kind: "recorded", result: { ticketId } };
+          throw new CoreError("already_handed_back", `handback: ticket ${ticketId} already handed this Trigger back`);
         }
-      }
-      for (const thread of referenceThreads) {
-        for (const { ticketId: foundId, at } of thread.subscriptions) found.push({ ticketId: foundId, via: "reference", at });
-      }
-      const candidates = await candidatesIn(tx, found);
-      const candidateIds = candidates.map((candidate) => candidate.ticketId);
-      trigger.disposition = { kind: "main-session", candidates: candidateIds, started: [], delivered: [] };
 
-      const canAttach = attachableOf(messenger, trigger.threadKeys[0]!);
-      await rt.root.submit(tx, {
-        type: "input",
-        content: handbackText(triggerFromState(trigger), ticketId, reason, candidates, canAttach, messenger !== undefined),
-        requestId: `handback:${key}:${ticketId}`,
-        whenBusy: "followUp",
-        entry: {
-          kind: "pivot.trigger",
-          data: { triggerRef: triggerRefOf(input.source, input.triggerId), threadKey: trigger.threadKeys[0]!, text: trigger.text },
-        },
-      });
-    }, CTX);
+        // Read phase for candidates: every Thread the Trigger touches, exactly as `receive`'s read phase gathers them,
+        // so the Main Session sees the same candidate set it would have if the message had come to it in the first place.
+        const threads = [];
+        for (const threadKey of trigger.threadKeys) threads.push(await tx.doc(ThreadDoc, threadDocKeyOf(threadKey), null));
+        const referenceThreads = [];
+        for (const referenceKey of trigger.references) referenceThreads.push(await tx.doc(ThreadDoc, threadDocKeyOf(referenceKey), null));
+        const openRecord = await findTicketIn(tx, ticketId);
+        const openState = openRecord && !isEnded(openRecord) ? await tx.doc(TicketStateDoc, openRecord.id as TaskId) : undefined;
 
-    rt.emit({ kind: "disposition", source: input.source, triggerId: input.triggerId, outcome: "handback", ticketIds: [ticketId] });
+        const found: Found[] = [];
+        for (const thread of threads) {
+          for (const { ticketId: foundId, kind, at } of thread.subscriptions) {
+            found.push({ ticketId: foundId, via: kind === "start" ? "start-thread" : "attached-thread", at });
+          }
+        }
+        for (const thread of referenceThreads) {
+          for (const { ticketId: foundId, at } of thread.subscriptions) found.push({ ticketId: foundId, via: "reference", at });
+        }
+        const candidates = await candidatesIn(tx, found);
+        const candidateIds = candidates.map((candidate) => candidate.ticketId);
+
+        recorded.handback = { reason, at: rt.now() };
+        // The delivery ledger entry this handback cancels: gone, so a reopen (whose `rt.driven` starts empty) never hands
+        // the same text to this Executor again; only the plugin's own key dedupe guarded against that before.
+        if (openState) {
+          openState.deliveries ??= [];
+          const index = openState.deliveries.findIndex((entry) => entry.key === `trigger:${key}`);
+          if (index >= 0) openState.deliveries.splice(index, 1);
+        }
+
+        // Carries forward what the Trigger's Disposition already recorded (other Tickets it started or was delivered to):
+        // a fresh `started: [], delivered: []` would erase that record, not just this Ticket's custody of it.
+        const prior = trigger.disposition;
+        const priorStarted = prior !== null && prior.kind === "main-session" ? prior.started : [];
+        const priorDelivered = prior !== null && prior.kind === "main-session" ? (prior.delivered ?? []) : [];
+        trigger.disposition = { kind: "main-session", candidates: candidateIds, started: [...priorStarted], delivered: [...priorDelivered] };
+
+        const canAttach = attachableOf(messenger, trigger.threadKeys[0]!);
+        await rt.root.submit(tx, {
+          type: "input",
+          content: handbackText(triggerFromState(trigger), ticketId, reason, candidates, canAttach, messenger !== undefined),
+          requestId: `handback:${key}:${ticketId}`,
+          whenBusy: "followUp",
+          entry: {
+            kind: "pivot.trigger",
+            data: { triggerRef: triggerRefOf(input.source, input.triggerId), threadKey: trigger.threadKeys[0]!, text: trigger.text },
+          },
+        });
+        return { kind: "handed-back", result: { ticketId } };
+      }, CTX),
+    );
+
+    if (step.kind !== "recorded") {
+      rt.emit({ kind: "disposition", source: input.source, triggerId: input.triggerId, outcome: "handback", ticketIds: [ticketId] });
+    }
     span.setAttributes({ ticketId });
-    return { ticketId };
+    return step.result;
   });
 }
