@@ -1,33 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { threadKey } from "@pivot/plugin-sdk";
-import type { Trigger } from "@pivot/plugin-sdk";
 import { createFakeExecutor } from "@pivot/plugin-sdk/testing";
 import { CoreError } from "../src/index.ts";
 import { ackMessageId, ticketIdOf } from "../src/ids.ts";
-import { call, observedTelemetry, parseTrigger, say, scripted, withPivot } from "./kit.ts";
+import { call, CONSOLE_SOURCE as SOURCE, CONSOLE_THREAD as THREAD, consoleTrigger as triggerOf, mainThatAnswersInText, observedTelemetry, parseTrigger, say, scripted, withPivot } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
-const SOURCE = { plugin: "console", instance: "operator" } as const;
-const THREAD = threadKey("console:chat-1");
-
-function triggerOf(triggerId: string, text: string, thread = THREAD): Trigger {
-  return { source: SOURCE, triggerId, threadKeys: [thread], author: { id: "person" }, text, addressed: true, receivedAt: 1_000, raw: {} };
-}
-
-const PLAIN_REPORT = /^\[report ticket (\S+)\] state: \w+; answer in plain text in this conversation\n([^\n]*)/;
-
-function mainThatAnswersInText() {
-  return scripted((last) => {
-    if (last.role === "toolResult") return say("started");
-    const trigger = parseTrigger(last.text);
-    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: "write hello.txt containing hi" });
-    const report = PLAIN_REPORT.exec(last.text);
-    if (report) return say(`The result: ${report[2]}`);
-    return say("ok");
-  });
-}
-
 test("a Trigger from a source without a messenger runs a Ticket and its result is answered in the Main conversation with no Receipt", OPTIONS, async () => {
   const main = mainThatAnswersInText();
   const executor = createFakeExecutor();

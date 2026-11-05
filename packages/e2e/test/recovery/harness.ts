@@ -28,6 +28,8 @@ async function slot<T>(work: () => Promise<T>): Promise<T> {
 }
 
 export interface RunChildOptions {
+  // The process to run; default is this directory's child.ts.
+  readonly child?: string;
   readonly dir: string;
   readonly phase: "run" | "recover";
   readonly scenario: string;
@@ -59,7 +61,7 @@ export function runChild(options: RunChildOptions): Promise<ChildRun> {
     const env = { ...process.env };
     delete env.PIVOT_KILL_AT;
     if (options.killAt) env.PIVOT_KILL_AT = options.killAt;
-    const args = ["--no-warnings", CHILD, "--dir", options.dir, "--phase", options.phase, "--scenario", options.scenario, "--tag", tag];
+    const args = ["--no-warnings", options.child ?? CHILD, "--dir", options.dir, "--phase", options.phase, "--scenario", options.scenario, "--tag", tag];
     if (options.restartLimit !== undefined) args.push("--restart-limit", String(options.restartLimit));
     if (options.holdExec) args.push("--hold-exec");
     const child = spawn(process.execPath, args, { env, stdio: ["ignore", fd, fd] });

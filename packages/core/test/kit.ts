@@ -1,4 +1,5 @@
 import { createHost } from "@earendil-works/chord/next";
+import { mkdir } from "node:fs/promises";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
@@ -10,15 +11,18 @@ import {
   type FauxResponseFactory,
 } from "@earendil-works/pi-ai/providers/faux";
 import { registryReader } from "@earendil-works/pi-durable";
+import type { HarnessOptions } from "@earendil-works/pi-durable";
+import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { CompactionSettings, Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { InMemoryTelemetryContext } from "@earendil-works/pi-telemetry";
 import type { SpanOptions, TelemetryContext, TelemetrySpan } from "@earendil-works/pi-telemetry";
-import type { ExecutorPlugin, MessengerPlugin } from "@pivot/plugin-sdk";
+import { threadKey } from "@pivot/plugin-sdk";
+import type { ExecutorPlugin, MessengerPlugin, Trigger } from "@pivot/plugin-sdk";
 import { DurableExtensions, definePivotPluginFacet, PivotPlugins } from "@pivot/plugin-sdk/chord";
 import { createFakeMessenger, type FakeMessenger } from "@pivot/plugin-sdk/testing";
 import { createPivotCore } from "../src/index.ts";
-import type { FailpointName, PivotEvent, PivotProbe, PivotTestHooks, RunningPivot } from "../src/index.ts";
+import type { BuiltinExecutorOptions, FailpointName, PivotEvent, PivotProbe, PivotTestHooks, RunningPivot } from "../src/index.ts";
 
 export const ctx = BACKGROUND_CONTEXT;
 export const SOURCE = { plugin: "fake-messenger", instance: "test" } as const;
@@ -45,6 +49,26 @@ export function parseTrigger(text: string): { ref: string; thread: string } | un
 export function parseReport(text: string): { ticketId: string; thread: string; body: string } | undefined {
   const match = /^\[report ticket (\S+)\] state: \w+; reply in thread (\S+)\n([^\n]*)/.exec(text);
   return match ? { ticketId: match[1]!, thread: match[2]!, body: match[3]! } : undefined;
+}
+
+export const CONSOLE_SOURCE = { plugin: "console", instance: "operator" } as const;
+export const CONSOLE_THREAD = threadKey("console:chat-1");
+
+export function consoleTrigger(triggerId: string, text: string, thread = CONSOLE_THREAD): Trigger {
+  return { source: CONSOLE_SOURCE, triggerId, threadKeys: [thread], author: { id: "person" }, text, addressed: true, receivedAt: 1_000, raw: {} };
+}
+
+export const PLAIN_REPORT = /^\[report ticket (\S+)\] state: \w+; answer in plain text in this conversation\n([^\n]*)/;
+
+export function mainThatAnswersInText() {
+  return scripted((last) => {
+    if (last.role === "toolResult") return say("started");
+    const trigger = parseTrigger(last.text);
+    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: "write hello.txt containing hi" });
+    const report = PLAIN_REPORT.exec(last.text);
+    if (report) return say(`The result: ${report[2]}`);
+    return say("ok");
+  });
 }
 
 export interface Scripted {
@@ -172,10 +196,20 @@ export function observedTelemetry(): ObservedTelemetry {
 
 export const failingExecutorScript = () => scripted(() => say("unused"));
 
+// The host's mapping (packages/host assemble.ts workDirEnv), which the core cannot import: a conversation's cwd becomes a local environment.
+export const workDirEnv: NonNullable<HarnessOptions["env"]> = async (target) => {
+  if (!target.cwd) return undefined;
+  await mkdir(target.cwd, { recursive: true });
+  return new NodeExecutionEnv({ cwd: target.cwd });
+};
+
 export interface StartConfig {
   readonly main: Scripted;
   readonly exec?: Scripted;
-  readonly executor: ExecutorPlugin;
+  // Absent: no Executor plugin is loaded and the core runs Tickets on its built-in Executor (needs `builtin`).
+  readonly executor?: ExecutorPlugin;
+  readonly builtin?: BuiltinExecutorOptions;
+  readonly env?: HarnessOptions["env"];
   readonly messenger?: FakeMessenger;
   // No messenger is loaded: the fake one is only an object the test may ignore. Triggers come from `core.receive`.
   readonly messengerless?: boolean;
@@ -209,7 +243,9 @@ export async function startPivot(config: StartConfig) {
     models,
     mainModel: { provider: "faux-main", modelId: "main-1" },
     executorModel: { provider: "faux-exec", modelId: "exec-1" },
-    executor: { plugin: config.executor.name },
+    ...(config.executor ? { executor: { plugin: config.executor.name } } : {}),
+    ...(config.builtin ? { builtinExecutor: config.builtin } : {}),
+    ...(config.env ? { env: config.env } : {}),
     messengers: config.messengerless ? [] : [messenger.name],
     ...(config.telemetry ? { telemetry: config.telemetry } : {}),
     ...(config.restartLimit === undefined ? {} : { restartLimit: config.restartLimit }),
@@ -228,7 +264,7 @@ export async function startPivot(config: StartConfig) {
     [
       { name: "@pivot/core", facet: core.facet },
       ...(config.messengerless ? [] : [{ name: "@pivot/test-messenger", facet: definePivotPluginFacet(messenger as MessengerPlugin) }]),
-      { name: "@pivot/test-executor", facet: definePivotPluginFacet(config.executor) },
+      ...(config.executor ? [{ name: "@pivot/test-executor", facet: definePivotPluginFacet(config.executor) }] : []),
     ],
     ctx,
   );

@@ -1,0 +1,95 @@
+import { createFakeExecutorConversation, type ReportDraft, type ScriptOptions } from "@pivot/plugin-sdk/testing";
+import type { ExecutorContext, ExecutorPlugin, PluginCore, RunOutcome } from "@pivot/plugin-sdk";
+import { createBuiltinExecutor, type BuiltinExecutor } from "../src/builtin-executor.ts";
+
+interface Script {
+  readonly reports: readonly ReportDraft[];
+  readonly gate?: Promise<void>;
+}
+
+// Plays the core around the plugin: one conversation per Ticket (the core hands each call the Ticket's context), each run
+// takes the next scripted Reports and sends them through core.report as the model's `report` tool would. `stop` aborts
+// the Ticket's conversation, as the core does before it calls plugin.stop.
+export function makeBuiltinAdapter() {
+  const newExecutor = () => createBuiltinExecutor({ workRoot: "/tmp/pivot-work", agentHome: "/tmp/pivot-home" });
+  const executor: BuiltinExecutor = newExecutor();
+  const executors: BuiltinExecutor[] = [executor];
+  const scripts = new Map<string, Script[]>();
+  const aborted = new Set<string>();
+  const running = new Set<Promise<RunOutcome>>();
+  const conversations = new Map<string, ReturnType<typeof createFakeExecutorConversation>>();
+  let core: PluginCore | undefined;
+
+  function conversationFor(ticketId: string) {
+    let conversation = conversations.get(ticketId);
+    if (!conversation) {
+      conversation = createFakeExecutorConversation(async () => {
+        const next = scripts.get(ticketId)?.shift();
+        if (next?.gate) await next.gate;
+        if (aborted.has(ticketId)) return { status: "aborted", reported: false };
+        let reported = false;
+        for (const draft of next?.reports ?? []) {
+          if (aborted.has(ticketId)) return { status: "aborted", reported };
+          await core!.report({ ticketId, ...draft });
+          reported = true;
+        }
+        return { status: "answered", reported };
+      });
+      const submit = conversation.submit.bind(conversation);
+      conversations.set(ticketId, Object.assign(conversation, {
+        async submit(input: string, key: string, options?: { readonly whenBusy?: "steer" | "followUp" }) {
+          const run = await submit(input, key, options);
+          running.add(run.outcome);
+          void run.outcome.finally(() => running.delete(run.outcome));
+          return run;
+        },
+      }));
+    }
+    return conversations.get(ticketId)!;
+  }
+
+  const contextFor = (ticketId: string, base: ExecutorContext): ExecutorContext => ({ core: base.core, conversation: conversationFor(ticketId) });
+  const wrap = (executor: BuiltinExecutor): ExecutorPlugin => ({
+    kind: "executor",
+    name: executor.name,
+    agentProfile: (assignment) => executor.agentProfile!(assignment),
+    start: (assignment, context) => executor.start(assignment, contextFor(assignment.ticketId, context)),
+    deliver: (ticketId, input, context, delivery) => executor.deliver(ticketId, input, contextFor(ticketId, context), delivery),
+    async stop(ticketId, context) {
+      aborted.add(ticketId);
+      await executor.stop(ticketId, contextFor(ticketId, context));
+    },
+  });
+  const plugin = wrap(executor);
+  return {
+    plugin,
+    executor,
+    // A new plugin object over the same conversations, as after a crash: its memory is empty.
+    async restart(): Promise<ExecutorPlugin> {
+      const next = newExecutor();
+      executors.push(next);
+      return wrap(next);
+    },
+    conversationFor,
+    contextFor: (c: PluginCore): ExecutorContext => {
+      core = c;
+      return { core: c };
+    },
+    driver: {
+      script(ticketId: string, reports: readonly ReportDraft[], options?: ScriptOptions) {
+        const queue = scripts.get(ticketId) ?? [];
+        queue.push({ reports, gate: options?.gate });
+        scripts.set(ticketId, queue);
+      },
+      async settle() {
+        const idle = () => Promise.all(executors.map((e) => e.whenIdle()));
+        while (running.size > 0) {
+          await Promise.allSettled([...running]);
+          await idle();
+        }
+        await idle();
+      },
+    },
+  };
+}
+

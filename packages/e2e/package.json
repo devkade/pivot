@@ -11,7 +11,8 @@
     "test:attention": "node --test 'test/attention/*.kill.test.ts'",
     "test:stop": "node --test 'test/stop/*.kill.test.ts'",
     "test:watchdog": "node --test 'test/watchdog/*.kill.test.ts'",
-    "test:compaction": "node --test 'test/compaction/*.kill.test.ts'"
+    "test:compaction": "node --test 'test/compaction/*.kill.test.ts'",
+    "test:builtin": "node --test 'test/builtin/*.kill.test.ts'"
   },
   "dependencies": {
     "@earendil-works/pi-ai": "1.5.0",

@@ -78,13 +78,23 @@ describe("composeFromConfig", () => {
     assert.deepEqual(composed.plugins.map((p) => p.name).sort(), ["pkg-chat", "pkg-exec"]);
   });
 
-  it("requires exactly one executor; a messenger is optional", () => {
+  it("allows at most one executor; a messenger is optional", () => {
     const { entries, config } = rig();
-    for (const list of [[entries.chat], [entries.chat, entries.executor, { ...entries.executor, entryId: "exec2" }]]) {
-      assert.throws(() => composeFromConfig({ config: config(list), agentDir: "/agent" }), ConfigError);
-    }
-    const composed = composeFromConfig({ config: config([entries.executor]), agentDir: "/agent" });
-    assert.deepEqual(composed.messengers, []);
+    assert.throws(
+      () => composeFromConfig({ config: config([entries.chat, entries.executor, { ...entries.executor, entryId: "exec2" }]), agentDir: "/agent" }),
+      ConfigError,
+    );
+    const noMessenger = composeFromConfig({ config: config([entries.executor]), agentDir: "/agent" });
+    assert.deepEqual(noMessenger.messengers, []);
+    const noExecutor = composeFromConfig({ config: config([entries.chat]), agentDir: "/agent" });
+    assert.equal(noExecutor.executor, "");
+    assert.deepEqual(noExecutor.plugins.map((p) => p.name), ["pkg-chat"]);
+  });
+
+  it("derives the built-in Executor's paths from agentDir", () => {
+    const { entries, config } = rig();
+    const composed = composeFromConfig({ config: config([entries.chat]), agentDir: "/agent" });
+    assert.deepEqual(composed.builtinExecutor, { workRoot: "/agent/work", agentHome: "/agent/home" });
   });
 
   it("builds Watchdogs after messengers, so the notice thread is the messenger's homeThread", () => {

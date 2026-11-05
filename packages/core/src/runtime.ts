@@ -35,10 +35,11 @@ import { listCursors, seedCursor } from "./source-cursors.ts";
 import { stop } from "./stop.ts";
 import { createTicketSpans } from "./telemetry.ts";
 import { createTicketTasks } from "./ticket-task.ts";
+import { builtinExecutorExtension, createBuiltinExecutor } from "./builtin-executor.ts";
 import type { TicketInput } from "./ticket-types.ts";
 import { createCoreExtensions } from "./tools.ts";
 
-export type { PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
+export type { BuiltinExecutorOptions, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
 
 type Shared = { current?: Runtime; table?: PivotPluginTable };
 
@@ -57,6 +58,12 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     if (!shared.current) throw new CoreError("unavailable", "Pivot is not open");
     return shared.current;
   };
+
+  // With an Executor plugin entry configured, that entry runs the Tickets and the built-in Executor is never installed.
+  const builtin =
+    options.executor === undefined && options.builtinExecutor !== undefined
+      ? { plugin: createBuiltinExecutor(options.builtinExecutor), extension: builtinExecutorExtension(options.builtinExecutor) }
+      : undefined;
 
   const tasks = createTicketTasks(currentRuntime);
   const extensions = createCoreExtensions(currentRuntime, tasks);
@@ -80,6 +87,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         const registry = createRegistry();
         registry.install(mainExtension);
         registry.install(extensions.executor);
+        if (builtin) registry.install(builtin.extension);
         for (const entry of table) registry.install(entry.value);
         return registry.snapshot();
       },
@@ -91,9 +99,12 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     if (!table) {
       throw new Error("The Pivot plugin table is not composed yet: read host.registry(PivotPlugins) before opening the core");
     }
-    const executorEntry = table.get(options.executor.plugin)?.value;
-    if (executorEntry?.kind !== "executor") {
-      throw new Error(`The executor plugin "${options.executor.plugin}" is not loaded`);
+    if (options.executor) {
+      if (table.get(options.executor.plugin)?.value.kind !== "executor") {
+        throw new Error(`The executor plugin "${options.executor.plugin}" is not loaded`);
+      }
+    } else if (!builtin) {
+      throw new Error("No Executor: configure an Executor plugin entry or the built-in Executor (builtinExecutor)");
     }
     for (const name of options.messengers) {
       if (table.get(name)?.value.kind !== "messenger") throw new Error(`The messenger plugin "${name}" is not loaded`);
@@ -171,6 +182,10 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         return plugin?.kind === "messenger" ? (plugin as MessengerPlugin) : undefined;
       },
       executor() {
+        if (!options.executor) {
+          if (!builtin) throw new CoreError("unavailable", "No Executor is configured");
+          return builtin.plugin;
+        }
         const plugin = this.pluginTable().get(options.executor.plugin)?.value;
         if (plugin?.kind !== "executor") throw new CoreError("unavailable", `The executor plugin "${options.executor.plugin}" is not loaded`);
         return plugin;

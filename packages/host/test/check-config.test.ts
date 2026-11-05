@@ -68,7 +68,7 @@ test("check-config: a valid deployment passes every check, builds no plugin and 
       `${paths.configPath}: valid (2 plugin entries)`,
       `${paths.authPath}: mode 0600 and readable`,
       "models: main and executor resolve to a defined provider, a defined model and a stored credential",
-      "plugins: one executor",
+      "plugins: at most one executor",
       "plugins.chat.settings: valid for pkg-chat",
       "plugins.chat.settings.room: 2 characters, as expected",
       "plugins.exec.settings: valid for pkg-exec",

@@ -6,6 +6,17 @@ import type { S6Core } from "./api.ts";
 import type { PivotEvent } from "./events.ts";
 import type { PivotTestHooks } from "./failpoints.ts";
 
+// What the built-in Executor needs; the host derives every value (ADR 0011). Nothing here is a default of the core.
+export interface BuiltinExecutorOptions {
+  // Each Ticket works in <workRoot>/<ticketId>.
+  readonly workRoot: string;
+  // HOME of every Executor shell (ADR 0008).
+  readonly agentHome: string;
+  // Process environment keys passed to shells beyond PATH, HOME, LANG, TMPDIR.
+  readonly extraEnv?: readonly string[];
+  readonly maxTurns?: number;
+}
+
 export interface PivotCoreOptions {
   models: Models | (() => Models);
   mainModel: ModelRef;
@@ -13,7 +24,9 @@ export interface PivotCoreOptions {
   thinkingLevel?: ModelThinkingLevel;
   telemetry?: TelemetryContext;
   now?: () => number;
-  executor: { plugin: string };
+  // The Executor plugin entry. Absent: the core runs Tickets on its built-in Executor, which needs `builtinExecutor`.
+  executor?: { plugin: string };
+  builtinExecutor?: BuiltinExecutorOptions;
   messengers: readonly string[];
   env?: HarnessOptions["env"];
   mainInstructions?: string;

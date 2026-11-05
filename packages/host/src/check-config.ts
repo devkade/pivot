@@ -76,7 +76,7 @@ export async function checkConfig(options: CheckConfigOptions = {}): Promise<rea
 
   try {
     assertEntryKinds(config.entries);
-    pass("plugins: one executor");
+    pass("plugins: at most one executor");
   } catch (error) {
     failAll(error);
   }

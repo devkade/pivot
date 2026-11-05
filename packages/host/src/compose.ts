@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import type { BuiltinExecutorOptions } from "@pivot/core";
 import { systemClock, type Clock, type HostServices, type MessengerPlugin, type WatchdogFactory } from "@pivot/plugin-sdk";
 import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
 import { ConfigError, type LoadedConfig, type LoadedEntry } from "./config.ts";
@@ -13,7 +15,10 @@ export interface ComposeInput {
 
 export interface Composed {
   readonly plugins: readonly NamedFacet[];
+  // The Executor plugin's name; empty when no entry is configured and the core runs Tickets on its built-in Executor.
   readonly executor: string;
+  // Where the built-in Executor works, derived from agentDir.
+  readonly builtinExecutor: BuiltinExecutorOptions;
   readonly messengers: readonly string[];
   readonly watchdogs: readonly WatchdogFactory[];
 }
@@ -35,16 +40,16 @@ function created<T>(entry: LoadedEntry, build: () => T): T {
   }
 }
 
-// Exactly one executor; shared with the offline check so both stop for the same reason. No messenger is required: a
-// Pivot without one answers in the Main conversation (ADR 0011).
+// At most one executor; shared with the offline check so both stop for the same reason. No executor and no messenger
+// are required: the core has a built-in Executor, and a Pivot without a messenger answers in the Main conversation (ADR 0011).
 export function assertEntryKinds(entries: readonly LoadedEntry[]): void {
   const executors = entries.filter((entry) => entry.definition.kind === "executor");
-  if (executors.length !== 1) {
-    throw new ConfigError("invalid", `plugins: exactly one executor entry is required, found ${executors.length}`);
+  if (executors.length > 1) {
+    throw new ConfigError("invalid", `plugins: at most one executor entry is allowed, found ${executors.length}`);
   }
 }
 
-// Maps each entry to what the core takes: exactly one Executor, any number of messengers and Watchdogs.
+// Maps each entry to what the core takes: at most one Executor, any number of messengers and Watchdogs.
 // Executors are built first, then messengers, then Watchdogs, so a Watchdog can ask for a messenger's home thread.
 export function composeFromConfig(input: ComposeInput): Composed {
   const { config } = input;
@@ -96,5 +101,11 @@ export function composeFromConfig(input: ComposeInput): Composed {
     if (definition.kind !== "watchdog") continue;
     watchdogs.push(created(entry, () => definition.create(entry.settings, servicesFor(entry))));
   }
-  return { plugins, executor: executorName, messengers: messengerNames, watchdogs };
+  return {
+    plugins,
+    executor: executorName,
+    builtinExecutor: { workRoot: join(input.agentDir, "work"), agentHome: join(input.agentDir, "home") },
+    messengers: messengerNames,
+    watchdogs,
+  };
 }

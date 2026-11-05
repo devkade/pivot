@@ -41,6 +41,6 @@ export type { FailpointName, PivotProbe, PivotTestHooks } from "./failpoints.ts"
 export { createPivotCore } from "./runtime.ts";
 export { readStatus } from "./status.ts";
 export type { PendingReceipt, PivotStatus, StatusOptions, ThreadLastTrigger } from "./status.ts";
-export type { PivotCore, PivotCoreOptions, RunningPivot } from "./runtime.ts";
+export type { BuiltinExecutorOptions, PivotCore, PivotCoreOptions, RunningPivot } from "./runtime.ts";
 
 export const CORE_PACKAGE_NAME = "@pivot/core";
