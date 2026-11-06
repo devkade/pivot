@@ -101,8 +101,6 @@ export interface Metrics {
   readonly lost: number;
   // Main-turn steps consumed between a follow-up's post and the moment it reached the Executor, one entry per follow-up.
   readonly stepsBeforeHandover: readonly number[];
-  // True when `stop` itself crashed instead of releasing (see runConcurrent): `releases` is then not a count but "n/a".
-  readonly crashed: boolean;
 }
 
 function deriveMetrics(events: readonly PivotEvent[], telemetry: ReturnType<typeof observedTelemetry>, deliveries: number): Omit<Metrics, "setting" | "scenario" | "stepsBeforeHandover"> {
@@ -114,7 +112,7 @@ function deriveMetrics(events: readonly PivotEvent[], telemetry: ReturnType<type
     .filter((event) => event.outcome === "main-session" || event.outcome === "handback")
     .reduce((sum, event) => sum + event.ticketIds.length, 0);
   const duplicates = kinds(events, "trigger-received").filter((event) => event.duplicate).length;
-  return { mainTurns: NaN, executorDeliveries: deliveries, handoversNoMainTurn, handbacks, releases, mainInputCards, duplicates, lost: NaN, crashed: false };
+  return { mainTurns: NaN, executorDeliveries: deliveries, handoversNoMainTurn, handbacks, releases, mainInputCards, duplicates, lost: NaN };
 }
 
 // Every Trigger this scenario sent must end with a disposition the test can point at: never a Trigger still read as
@@ -187,13 +185,6 @@ async function runSequential(fanout: boolean): Promise<Metrics> {
   }
 }
 
-// Known gap this A/B surfaced, not fixed here (out of this task's scope; packages/core/src is off limits): releasing two
-// stranded Triggers for the same Ticket in one `stop` commit throws ReadAfterWrite, because the second loop iteration of
-// `releaseStranded` (stop.ts) calls `candidatesIn`, a table read, after the first iteration's `releaseRecord` already
-// wrote to a doc in the same transaction. One stranded Trigger releases cleanly; two or more crash `stop` itself, every
-// time, and leave the Ticket open and unstoppable (confirmed by hand with a throwaway probe before writing this in).
-const RELEASE_CRASH = /cannot read tables after the first table write/;
-
 async function runConcurrent(fanout: boolean): Promise<Metrics> {
   const main = mainForAB();
   let releaseHold!: () => void;
@@ -224,22 +215,16 @@ async function runConcurrent(fanout: boolean): Promise<Metrics> {
     await pivot.probe.mainIdle();
 
     // Neither follow-up was handed back or reported, so both are still in the Ticket's delivery ledger. Off: release is
-    // gated off (stop.ts), so stop just stops the Ticket. On: stop must release both in the same commit, which is the
-    // RELEASE_CRASH gap above; the Ticket stays open afterwards, the assertion documents that rather than hiding it.
-    let crashed = false;
-    if (fanout) {
-      await assert.rejects(pivot.core.stop({ ticketId }), RELEASE_CRASH, "two stranded Triggers at once crash stop (known gap, not fixed here)");
-      crashed = true;
-    } else {
-      const stop = await pivot.core.stop({ ticketId });
-      assert.equal(stop.result, "stopped", "off's stop is unaffected by the gap above: it never calls the crashing path");
-    }
+    // gated off (stop.ts), so stop just stops the Ticket. On: stop releases both stranded Triggers in that same commit
+    // (F3c; a single admission carries both relays, since pi-durable allows exactly one admission per commit).
+    const stop = await pivot.core.stop({ ticketId });
+    assert.equal(stop.result, "stopped", fanout ? "on: both stranded triggers release and the ticket still stops" : "off: stop is unaffected by on's release path");
     await pivot.probe.mainIdle();
 
     await assertNoneLost(pivot, triggerIds);
 
     const base = deriveMetrics(events, telemetry, executor.deliveries.length);
-    return { ...base, setting: fanout ? "on" : "off", scenario: "concurrent", mainTurns: main.calls.length, lost: 0, stepsBeforeHandover, crashed };
+    return { ...base, setting: fanout ? "on" : "off", scenario: "concurrent", mainTurns: main.calls.length, lost: 0, stepsBeforeHandover };
   } finally {
     await pivot.stop();
   }
@@ -260,7 +245,6 @@ function printTable(rows: readonly Metrics[]): void {
     { key: "stepsBeforeHandover", label: "steps before hand-over" },
   ];
   const cell = (row: Metrics, key: keyof Metrics): string => {
-    if (key === "releases" && row.crashed) return "crash (ReadAfterWrite)";
     const value = row[key];
     return Array.isArray(value) ? `[${value.join(", ")}]` : String(value);
   };
@@ -294,7 +278,7 @@ test("F5: fan-out A/B, concurrent (two follow-ups mid-run, then a stop with neit
   const on = await runConcurrent(true);
 
   assert.equal(off.releases, 0, "off: release is gated on routing.fanout; a stop here relays nothing new, as today");
-  assert.ok(on.crashed, "on: the stop that should release both triggers crashes instead (known gap, see RELEASE_CRASH)");
+  assert.equal(on.releases, 2, "on: F3c fixed the crash; both stranded triggers release in the same commit");
   assert.equal(off.handoversNoMainTurn, 0);
   assert.equal(on.handoversNoMainTurn, 2);
   assert.equal(off.executorDeliveries, on.executorDeliveries, "both follow-ups reach the Executor either way");

@@ -7,7 +7,7 @@ import { CTX } from "./ctx.ts";
 import { TicketStateDoc, TriggerDoc, type TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { executorContextFor } from "./executor-context.ts";
-import { releaseRecord } from "./handback.ts";
+import { releaseRecord, type ReleasedCard } from "./handback.ts";
 import { triggerRefOf } from "./ids.ts";
 import { executorsCard, relayText } from "./receive.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -32,6 +32,12 @@ type Intent =
 // replays a stop whose intent commit already landed) needs no release step of its own.
 async function releaseStranded(tx: Tx, rt: Runtime, ticketId: string, state: TicketStateValue, input: TicketInput): Promise<Released[]> {
   const released: Released[] = [];
+  const cards: ReleasedCard[] = [];
+  const keys: string[] = [];
+  // Read phase: every table read (each Trigger's own `candidatesIn` scan, inside `releaseRecord`) runs here, before
+  // the one admission below. pi-durable allows exactly one admission per commit (handback.ts's `admit` doc comment);
+  // the record-side mutations `releaseRecord` makes are plain doc writes, which do not count against that limit, so
+  // two or more stranded Triggers can share this one commit as long as their relays are joined into one submission.
   for (const entry of [...(state.deliveries ?? [])]) {
     if (!entry.key.startsWith("trigger:")) continue;
     const key = entry.key.slice("trigger:".length);
@@ -41,17 +47,23 @@ async function releaseStranded(tx: Tx, rt: Runtime, ticketId: string, state: Tic
     const recorded = trigger.delivered.find((item) => item.ticketId === ticketId);
     if (!recorded || recorded.handback) continue;
     const out = await releaseRecord(tx, rt, trigger, ticketId, key, recorded, `ticket ${ticketId} was stopped`, state, input);
+    cards.push(out);
+    keys.push(key);
+    released.push({ source: { plugin: trigger.source.plugin, instance: trigger.source.instance }, triggerId: trigger.triggerId });
+  }
+  // Write phase: the one admission this commit may make (see above), carrying every released Trigger's relay.
+  if (cards.length > 0) {
+    const first = cards[0]!;
     await rt.root.submit(tx, {
       type: "input",
-      content: relayText(out.trigger, out.candidates, out.canAttach, out.hasMessenger, executorsCard(rt)),
-      requestId: `release:${key}:${ticketId}`,
+      content: cards.map((card) => relayText(card.trigger, card.candidates, card.canAttach, card.hasMessenger, executorsCard(rt))).join("\n\n---\n\n"),
+      requestId: `release:${ticketId}:${keys.join(",")}`,
       whenBusy: "followUp",
       entry: {
         kind: "pivot.trigger",
-        data: { triggerRef: triggerRefOf(trigger.source, trigger.triggerId), threadKey: trigger.threadKeys[0]!, text: trigger.text },
+        data: { triggerRef: triggerRefOf(first.trigger.source, first.trigger.triggerId), threadKey: first.trigger.threadKeys[0]!, text: first.trigger.text },
       },
     });
-    released.push({ source: { plugin: trigger.source.plugin, instance: trigger.source.instance }, triggerId: trigger.triggerId });
   }
   return released;
 }
