@@ -52,10 +52,12 @@ function clinc(): Scene[] {
     const [a, b, c] = shuffle(intents);
     const tA = open("A", clip(pick(byIntent.get(a!)!)), "t-A");
     const tB = open("B", clip(pick(byIntent.get(b!)!)), "t-B");
-    scenes.push({ id: `CL-F${i}`, category: "follow-up", title: `CLINC same intent as Ticket A (${a})`, tickets: [tA, tB],
+    // The target is always A, so the order the Main Session sees must not be A first every time.
+    const shown = rand() < 0.5 ? [tA, tB] : [tB, tA];
+    scenes.push({ id: `CL-F${i}`, category: "follow-up", title: `CLINC same intent as Ticket A (${a})`, tickets: shown,
       message: { text: pick(testBy.get(a!)!), inThread: "t-A", addressed: false, links: [] },
       expect: { accept: ["deliver:A"], forbid: ["deliver:B", "create"], attach: "free" } });
-    scenes.push({ id: `CL-N${i}`, category: "follow-up", title: `CLINC new intent (${c}) with two unrelated open Tickets`, tickets: [tA, tB],
+    scenes.push({ id: `CL-N${i}`, category: "follow-up", title: `CLINC new intent (${c}) with two unrelated open Tickets`, tickets: shown,
       message: { text: pick(testBy.get(c!)!), inThread: "t-A", addressed: true, links: [] },
       expect: { accept: ["create"], forbid: ["deliver:A", "deliver:B"], attach: "free" } });
     scenes.push({ id: `CL-O${i}`, category: "no-wake", title: "CLINC out-of-scope, unaddressed", tickets: [tA],

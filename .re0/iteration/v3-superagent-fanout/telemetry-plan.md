@@ -1,6 +1,6 @@
 # 텔레메트리 계획: 지표, 벤치마크, 코어와 플러그인의 경계
 
-상태: **계획이다. 결정이 아니다.** 2026-11-06. 앞선 문서의 후속이다. 무엇을 잴지는 [metrics-design.md](metrics-design.md), 어떻게 잴지는 [instrumentation.md](instrumentation.md), 코드 구조는 [metrics-implementation.md](metrics-implementation.md)에 있다. 이 문서는 세 가지를 더한다. (1) 기존 벤치마크 데이터로 지표를 보정하는 계획, (2) 코어와 플러그인에 무엇을 둘지의 규칙, (3) 단계별 종료 조건.
+상태: **계획이다. 결정이 아니다.** 2026-11-06. 앞선 문서의 후속이다. 무엇을 잴지는 [metrics-design.md](metrics-design.md), 어떻게 잴지는 [instrumentation.md](instrumentation.md), 코드 구조는 [metrics-implementation.md](metrics-implementation.md)에 있다. 벤치마크를 어떻게 잴지는 [benchmark-measurement.md](benchmark-measurement.md)에 따로 적었다. 이 문서는 세 가지를 더한다. (1) 기존 벤치마크 데이터로 지표를 보정하는 계획, (2) 코어와 플러그인에 무엇을 둘지의 규칙, (3) 단계별 종료 조건.
 
 증거 태그: **[다운로드]** 실제로 받아서 열어 봄 · **[API]** HF/GitHub API로 라이선스와 접근성 확인 · **[조사]** 하위 조사 결과(원문은 `.re0/research/benchmarks/`) · **[실행]** 이 저장소 코드로 돌려 봄 · **[추론]**.
 
@@ -31,22 +31,38 @@
 
 **하위 조사 결과 중 하나를 고쳤다.** 조사 보고서는 CLINC OOS 테스트가 1,200개라고 했는데, 받은 `data_full.json`에서 세어 보니 1,000개였다. 파일을 고쳤다. **조사 결과의 수치는 받아서 세어 보기 전에는 믿지 않는다.**
 
+### 2.1 최신성 (API 조회, 2026-11-06 기준)
+
+활동 지표는 GitHub `pushed_at`과 HF `lastModified`다. 카드 문구 수정도 포함되고, 정적 데이터는 갱신이 없는 것이 정상이다.
+
+| 상태 | 벤치마크 | 마지막 갱신 |
+|---|---|---|
+| 활발 | τ²-bench 2026-11-05, InterventionBench 2026-10-22(라이선스 없음), BFCL 저장소 2026-10-17(데이터 카드 2026-04), ImpossibleBench 2026-10-13, MemoryAgentBench 2026-09-25, SWE-bench 2026-09-18, LongMemEval-V2 2026-08-09 | |
+| 유지됨 | Terminal-Bench 2026-07, InterruptBench 2026-07, LongMemEval V1 2026-05(데이터는 2025-09 이후 고정), MultiWOZ 2026-04(데이터 2.2는 2020년판), MultiChallenge HF 2026-03(저장소는 2025-02 이후 정지) | |
+| 정체 | CLINC150 2021, LoCoMo 2024-08, CLAMBER 2024-06, MT-Bench-101 2024-07, MetaTool 2024-03, RouterBench 2024-03, TopiOCQA 2023-11 | |
+| 보관 처리 | Schema-Guided Dialogue(2023), METR RE-Bench 저장소 | |
+
+τ-bench 원본은 2026-03 이후 멈췄고 τ²-bench가 후속이다. SWE-rebench 궤적은 2025-09 생성, 2025-12 마지막 수정이다.
+
+**오염 위험.** CLINC(2019)와 MultiWOZ(2018)는 현대 모델의 학습 말뭉치에 들어갔을 가능성이 높다. 점수가 높아도 암기일 수 있다. [추론: 오염 정도는 재지 않았다] SWE-rebench 궤적은 2025년 모델이 만든 것이라 오늘의 에이전트 정체 패턴과 다를 수 있다. [추론] 대응은 [benchmark-measurement.md](benchmark-measurement.md) 6절(교란 쌍, 합성 장면 비중)에 있다.
+
 ## 3. 어댑터가 실제로 돈다 (확인)
 
 이 저장소 `packages/e2e/eval/routing`에는 이미 라우팅 평가 틀이 있다. `Scene`은 열린 티켓들, 도착한 메시지, 기대(`accept`, `forbid`, `attach`)로 이뤄진다. 외부 데이터를 이 형식으로 바꾸는 어댑터를 `packages/e2e/eval/routing/external/`에 만들고 돌렸다.
 
 ```
 ./fetch.sh && node adapt.ts --n 40
-clinc:    120 scenes | 라벨을 따르는 정책 accept 120/120, forbid 0/120 | 항상 첫 티켓에 전달하는 정책 accept 40/120, forbid 80/120 | ok
-multiwoz:  28 scenes | 라벨을 따르는 정책 accept  28/28,  forbid 0/28  | 항상 첫 티켓에 전달하는 정책 accept 11/28,  forbid 17/28  | ok
+clinc:    120 scenes | 라벨을 따르는 정책 accept 120/120, forbid 0/120 | 항상 첫 티켓에 전달하는 정책 accept 23/120, forbid 97/120 | ok
+multiwoz:  28 scenes | 라벨을 따르는 정책 accept  28/28,  forbid 0/28  | 항상 첫 티켓에 전달하는 정책 accept  9/28,  forbid 19/28  | ok
 ```
 
-[실행] 시드 1과 7 모두 같은 구조로 통과했다. 이 검사가 확인하는 것은 **파이프라인의 배관**이다. 라벨을 그대로 따르는 정책이 만점이고, 일부러 틀린 정책이 감점된다. 모델 성능은 아직 아무것도 재지 않았다.
+[실행] 위 수치는 티켓 순서를 섞은 판(시드 1)이다. 시드를 바꿔도 같은 구조로 통과한다. 이 검사가 확인하는 것은 **파이프라인의 배관**이다. 라벨을 그대로 따르는 정책이 만점이고, 일부러 틀린 정책이 감점된다. 모델 성능은 아직 아무것도 재지 않았다.
 
 ### 3.1 이 어댑터의 약점 (확인한 것)
 
 - **라벨이 유도된 것이고 사람이 붙인 것이 아니다.** CLINC에는 작업 개념이 없어서 "같은 의도"를 "같은 티켓"의 대용으로 쓴다. 약한 대용이다.
 - **MultiWOZ는 처음 만든 판이 틀렸다.** 첫 판은 정답이 항상 첫 티켓이어서 "항상 첫 티켓" 정책이 만점을 받았다. 그리고 "thank you, enjoy your stay" 같은 인사말이 후속으로 뽑혔다. 두 가지를 고쳤다. 티켓 순서를 섞고, 프레임에 슬롯 언급이나 요청이 있는 턴만 쓴다. 고친 뒤 대용 정책이 만점을 받지 못한다.
+- **CLINC 어댑터에도 같은 위치 편향이 있었다.** 후속 정답이 항상 첫 티켓이어서 "항상 첫 티켓" 정책이 후속 100건을 100% 맞췄다. [실행] 티켓 표시 순서를 섞어서 고쳤고, 고친 뒤 이 정책은 48%다. 대조 정책을 돌려 보기 전에는 못 봤다.
 - **그래도 라벨이 거칠다.** 티켓 제목을 첫 사용자 발화로 만들어서 "The moderate price range would be best." 같은 제목이 생긴다. 28개만 나온다(dev 샤드 하나, 필터 뒤). **사람이 표본 50개를 읽고 라벨이 맞는지 확인하기 전에는 이 점수를 라우팅 정확도라고 부르지 않는다.**
 - **`RESUME`는 어떤 공개 데이터에도 없다.** 끝난 티켓에 후속이 오는 장면은 합성해야 한다. 어댑터는 아직 안 만들었다.
 - **실모델 실행은 연결되지 않았다.** 기존 틀의 `--yes`가 연결 안 된 상태다[코드]. 어댑터는 오프라인 배관 검증까지만 했다.
