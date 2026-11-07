@@ -8,6 +8,7 @@ This directory is the maintained source for verifying what a person can do with 
 | Follow up in a Ticket's thread; reopen an ended Ticket | [follow-up-and-resume.md](follow-up-and-resume.md) | 2026-11-07: run `20261107-222030` (`57c7e12`, `routing.fanout` off) passed |
 | Stop a Ticket | [stop.md](stop.md) | 2026-11-07: run `20261107-222030` (`57c7e12`, `routing.fanout` off) passed |
 | Ask what is going on (a reply with no Ticket) | [status-reply.md](status-reply.md) | 2026-11-07: run `20261107-222030` (`57c7e12`, `routing.fanout` off) passed |
+| Follow-up goes straight to the Ticket (`routing.fanout`, off by default) | [fanout.md](fanout.md) | 2026-11-07: run `20261107-222841` (`57c7e12`, `routing.fanout` on) passed |
 | Pivot dies mid-work and comes back | [restart-recovery.md](restart-recovery.md) | 2026-11-07: run `20261107-222030` (`57c7e12`, `routing.fanout` off) passed |
 
 Not mapped yet: Executor questions and answers (Attention, Blocked), retry after a failed Report, attaching a Ticket to another thread by link, several Tickets from one message, the Watchdog's notices in the channel, and `read_health`. Add a file when one of them is first verified.
