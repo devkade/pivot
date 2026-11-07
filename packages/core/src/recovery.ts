@@ -2,7 +2,7 @@ import type { ConversationId, TaskId, Tx } from "@earendil-works/pi-durable";
 import type { SourceInstance } from "@pivot/plugin-sdk";
 import { startAssignment, startRetry } from "./assignment.ts";
 import { CTX } from "./ctx.ts";
-import { deliver, driveDeliveries } from "./deliver.ts";
+import { deliver, deliverLanded, driveDeliveries } from "./deliver.ts";
 import { OutboxDoc, ReceiptDoc, ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc, type TicketThreadsState } from "./docs.ts";
 import { threadDocKeyOf, triggerRefOf } from "./ids.ts";
 import { CoreError } from "./errors.ts";
@@ -180,14 +180,10 @@ export async function completeFanoutHandovers(rt: Runtime): Promise<void> {
         await deliver(rt, { ticketId, source: trigger.source, triggerId: trigger.triggerId });
       } catch (error) {
         if (!(error instanceof CoreError)) throw error;
-        // `deliver` commits the ledger entry (TriggerDoc.delivered, TicketStateDoc.deliveries) before it ever calls
-        // driveDeliveries, so a CoreError here can land on either side of that commit: a real refusal before it (the
-        // Ticket wasn't fan-out's to take after all), or an Executor failure after it (the hand-over is already in
-        // the Ticket's ledger; only handing it to an Executor failed). Re-reading `delivered` tells the two apart: a
-        // recorded entry means the commit landed, so this leaves it where it is for the open period's own replay
-        // (driveDeliveries, run again by `recoverAssignments` on the next boot) instead of also handing it to Main.
-        const after = await rt.harness.snapshot(TriggerDoc, key, CTX);
-        if ((after?.delivered ?? []).some((entry) => entry.ticketId === ticketId)) continue;
+        // `deliverLanded` (deliver.ts) tells a post-commit Executor failure apart from a genuine pre-commit refusal
+        // (F4c/F4d); a landed commit is left alone for the open period's own replay (driveDeliveries, run again by
+        // `recoverAssignments` on the next boot) instead of also handing it to Main.
+        if (await deliverLanded(rt, key, ticketId)) continue;
         // The Ticket fan-out picked would not take the hand-over after all (e.g. it stopped in the same window the
         // crash fell in): a person's message must not disappear, so it goes back to Main, exactly as receive.ts's own
         // fallbackToMain does when `deliver` refuses a hand-over it calls directly.

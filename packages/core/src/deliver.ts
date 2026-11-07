@@ -42,6 +42,18 @@ function validate(input: DeliverInput): void {
   }
 }
 
+// `deliver` commits the Trigger's ledger entry (TriggerDoc.delivered, TicketStateDoc.deliveries) before it ever hands
+// the text to the Executor (driveDeliveries below), so a CoreError out of `deliver` can land on either side of that
+// commit: a genuine refusal before it (the Ticket never took the hand-over), or an Executor hand-off failure after it
+// (the ledger already names the Ticket; only the plugin call failed). A caller that reads every CoreError as a refusal
+// double-routes an already-committed hand-over back to Main on top of the ledger entry that already owns it (F4c/F4d).
+// Re-reading `delivered` tells the two apart: a recorded entry means the commit landed, so the caller must leave it
+// where it is for the open period's own ledger replay instead of also releasing it.
+export async function deliverLanded(rt: Runtime, triggerKey: string, ticketId: string): Promise<boolean> {
+  const after = await rt.harness.snapshot(TriggerDoc, triggerKey, CTX);
+  return (after?.delivered ?? []).some((entry) => entry.ticketId === ticketId);
+}
+
 // Hands every ledger entry of the Ticket's open period to the Executor plugin, in order, once per open. The caller holds
 // `rt.lock(ticketId)`. A period whose Assignment has not reached `plugin.start` yet is left alone: the start phase (or
 // Recovery) drives the ledger right after `start` returned, so `start` always comes first.

@@ -3,7 +3,7 @@ import type { Disposition, ReceiveResult } from "./api.ts";
 import type { MessengerPlugin, Trigger } from "@pivot/plugin-sdk";
 import { attachableOf, candidateLines, candidatesIn, referencesOf, type Candidate, type Found } from "./candidates.ts";
 import { CTX } from "./ctx.ts";
-import { deliver } from "./deliver.ts";
+import { deliver, deliverLanded } from "./deliver.ts";
 import { type DispositionState, ThreadDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
@@ -229,10 +229,16 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
           await deliver(rt, { ticketId: fanoutTicketId, source: trigger.source, triggerId: trigger.triggerId });
           handedOver = true;
         } catch (error) {
-          // The Ticket fan-out picked would not take it after all: a person's message must not disappear, so it goes
-          // through the ordinary path instead, exactly as if no live Ticket had matched.
           if (!(error instanceof CoreError)) throw error;
-          if (result.result === "accepted") {
+          // F4c/F4d: `deliver` commits the ledger entry before it ever hands the text to the Executor, so a CoreError
+          // here can land on either side of that commit. `deliverLanded` (deliver.ts) tells them apart; a landed
+          // commit stays the Ticket's, for the open period's own ledger replay, same as completeFanoutHandovers's own
+          // reconciliation of a crashed hand-over (recovery.ts).
+          if (await deliverLanded(rt, key, fanoutTicketId)) {
+            handedOver = true;
+          } else if (result.result === "accepted") {
+            // The Ticket fan-out picked would not take it after all: a person's message must not disappear, so it goes
+            // through the ordinary path instead, exactly as if no live Ticket had matched.
             const disposition = await fallbackToMain(rt, trigger, key, fanoutCandidates ?? [], canAttach, messenger);
             finalResult = { result: "accepted", disposition };
           }

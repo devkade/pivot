@@ -1045,3 +1045,41 @@ test("F4c-handover-commit-then-fail: an Executor failure after deliver's own com
   }
 });
 
+// F4d: a second-family verifier reproduced F4c's defect at the sibling call site, receive.ts's own live hand-over (no
+// crash needed). `deliver` commits the ledger entry before it ever hands the text to the Executor there too, so an
+// Executor failure on that same call, in the ordinary (non-recovery) path, reached receive.ts's catch exactly like a
+// refusal before the commit, and the Trigger was released to Main on top of the ledger entry already naming it delivered.
+
+test("F4d-live-handover-commit-then-fail: an Executor failure after deliver's own live commit is not read as a refusal; the Trigger stays only in the ticket's ledger", TEST_OPTIONS, async () => {
+  const hold = deferred();
+  const main = mainForFollowUps();
+  const exec = gatedExec({ from: { index: 0, until: hold.promise } });
+  const executor = profileExecutor({ submit: true });
+  const first = await startPivot({ main, exec, executor: executor.plugin, routing: { fanout: true } });
+  try {
+    const { ticketId, startThread } = await newTicket(first, () => executor.whenStarted(1));
+
+    // The live hand-over (receive.ts, no crash): deliver commits the ledger entry, then the Executor's own call fails.
+    // The period's own start-phase drive (ticket-task.ts) races right behind it and redrives the same still-undriven
+    // entry once the failure is spent, so the eventual, single delivery proves the fix without a reopen: a buggy read of
+    // the CoreError releases to Main here too (main.calls reaches 1, disposition flips to main-session) while this same
+    // redrive still lands the delivery, the exact double-route F4c fixed at the crash-recovery site.
+    executor.failDeliver(new CoreError("unavailable", "the Executor is offline (injected)"));
+    const callsBefore = main.calls.length;
+    const trigger = await post(first, startThread, FOLLOW_TEXT);
+
+    await withTimeout(executor.whenDelivered(1), "the ticket's own redrive to land the delivery the live failure stranded");
+    await first.probe.mainIdle();
+
+    assert.equal(main.calls.length, callsBefore, "the Executor's own failure, after deliver's commit landed live, must not read as a refusal and release to Main");
+    assert.equal(executor.deliveries.length, 1, "the Trigger was delivered exactly once, not doubled and not lost");
+    assert.ok(executor.deliveries[0]!.input.includes(FOLLOW_TEXT), "the delivery carries the Trigger's text");
+
+    const disposition = await first.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
+    assert.deepEqual(disposition, { kind: "ticket", ticketId }, "the Trigger stays the ticket's, the live commit that landed before the Executor failure is not undone");
+  } finally {
+    hold.resolve();
+    await first.stop();
+  }
+});
+
