@@ -78,3 +78,7 @@ The only record that survives a fault is the Trigger's own disposition (`Trigger
 - **A retirement watch, the smallest variant.** A session-level watch on the open period's state doc receives its last value on retirement and can buffer it for a pass. Less code than A-lite, same lateness.
 
 The call changes the ownership index, so it is the operator's: A-lite now, the watch when a pass already exists, or leave the faulted end stranded and say so in the docs.
+
+## F3b: closing note
+
+Fixes `d9746ba`, full gate 1323 pass, 1 skip. The verifier was a same-family pass (the other family's OAuth had expired), so a second-family pass is still owed. The Java gap the owner reported is not real: with `/opt/homebrew/opt/openjdk@21/bin` on PATH, `verification/ticket-periods/run.sh` ran and every check matched its expected result against the model as it was. `sync-check.sh` lists `report.ts`, `runtime.ts`, `stop.ts` and `ticket-task.ts` as CHANGED, which is expected since F3 onwards edited them, but it also means the model has not been re-read against those edits; that is an open item before anything merges to main.
