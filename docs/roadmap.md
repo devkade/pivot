@@ -12,6 +12,8 @@ Planning is tracked here until the 1st milestone starts; GitHub issues are creat
 
 The 2nd milestone lists Fan-out as an option. Before it is planned as milestone work, the experiment in [.re0/iteration/v3-superagent-fanout/plan.md](../.re0/iteration/v3-superagent-fanout/plan.md) tests whether Pivot keeps the promises ADR [0002](adr/0002-all-input-goes-through-the-router.md) buys, when a follow-up in a Ticket's Thread goes straight to its Executor behind a `routing.fanout` switch that is off by default. It starts with a model, then code, then an A/B. Its finding is written there, not here, and either result leaves this roadmap as it is.
 
+**Known limit, found on row F4d of the queue:** a restart with `routing.fanout` turned off between the crash and the reopen returns early out of `completeFanoutHandovers` (`recovery.ts`) and leaves a pending fan-out hand-over stranded in `TicketThreadsDoc.pending` for as long as the switch stays off. Turning the switch off mid-flight is not yet a supported transition; see the F4d row in [queue.md](../.re0/iteration/v3-superagent-fanout/queue.md) for the exact line and reproduction conditions.
+
 ## 1st milestone slices
 
 Each slice ends with a story a person can try. Nothing goes into the core unless a slice needs it.
