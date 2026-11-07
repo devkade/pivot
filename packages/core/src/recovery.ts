@@ -155,8 +155,10 @@ async function releaseFaultedTriggers(rt: Runtime, ticketId: string): Promise<vo
 // this row's: deliver.ts's resumed branch does not mirror into `pending`), which is not what a crashed hand-over to an
 // open Ticket should produce, so this only ever calls `deliver` while the Ticket is still open and releases directly
 // otherwise. Idempotent: a key already delivered, already released, or no longer this Ticket's has nothing left for
-// this to do, so a second boot before the first finished is just another crash. Gated the same way the rest of fan-out
-// is (ADR 0002): off, this reads and writes nothing.
+// this to do, so a second boot before the first finished is just another crash. `deliver` itself can fail after its
+// own commit already landed (F4c: its Executor hand-off, not the commit, refused), so a CoreError here is only ever
+// read as "release to Main" once a fresh read confirms no `delivered` entry exists; see the catch block below. Gated
+// the same way the rest of fan-out is (ADR 0002): off, this reads and writes nothing.
 export async function completeFanoutHandovers(rt: Runtime): Promise<void> {
   if (rt.options.routing?.fanout !== true) return;
   const records = await rt.harness.commit((tx) => scanTickets(tx), CTX);
@@ -178,6 +180,14 @@ export async function completeFanoutHandovers(rt: Runtime): Promise<void> {
         await deliver(rt, { ticketId, source: trigger.source, triggerId: trigger.triggerId });
       } catch (error) {
         if (!(error instanceof CoreError)) throw error;
+        // `deliver` commits the ledger entry (TriggerDoc.delivered, TicketStateDoc.deliveries) before it ever calls
+        // driveDeliveries, so a CoreError here can land on either side of that commit: a real refusal before it (the
+        // Ticket wasn't fan-out's to take after all), or an Executor failure after it (the hand-over is already in
+        // the Ticket's ledger; only handing it to an Executor failed). Re-reading `delivered` tells the two apart: a
+        // recorded entry means the commit landed, so this leaves it where it is for the open period's own replay
+        // (driveDeliveries, run again by `recoverAssignments` on the next boot) instead of also handing it to Main.
+        const after = await rt.harness.snapshot(TriggerDoc, key, CTX);
+        if ((after?.delivered ?? []).some((entry) => entry.ticketId === ticketId)) continue;
         // The Ticket fan-out picked would not take the hand-over after all (e.g. it stopped in the same window the
         // crash fell in): a person's message must not disappear, so it goes back to Main, exactly as receive.ts's own
         // fallbackToMain does when `deliver` refuses a hand-over it calls directly.

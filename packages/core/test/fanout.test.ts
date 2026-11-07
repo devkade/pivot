@@ -950,3 +950,98 @@ test("F4b-handover-gone: the same crash, but the ticket ends (stopped) before re
   }
 });
 
+// F4c: a second-family verifier reproduced a double-route in F4b's own fix: `deliver` commits the hand-over's ledger
+// entry before it ever hands the text to the Executor, so a CoreError the Executor side raises after that commit
+// lands reached completeFanoutHandovers exactly like a refusal before it, and the Trigger was released to Main on top
+// of the ledger entry that already named it delivered.
+
+test("F4c-handover-commit-then-fail: an Executor failure after deliver's own commit is not read as a refusal; the Trigger stays only in the ticket's ledger", TEST_OPTIONS, async () => {
+  const hold = deferred();
+  const main = mainForFollowUps();
+  const exec = gatedExec({ from: { index: 0, until: hold.promise } });
+  const executor = profileExecutor({ submit: true });
+  const base = new MemoryStorage();
+  const messenger = createFakeMessenger();
+  let killed = false;
+  const failpoint = (name: string) => {
+    if (name === "receive.after-fanout-commit" && !killed) {
+      killed = true;
+      throw new Error("killed between the fan-out commit and the hand-over");
+    }
+  };
+  const firstTelemetry = observedTelemetry();
+  const first = await startPivot({
+    main,
+    exec,
+    executor: executor.plugin,
+    messenger,
+    storage: shield(base),
+    telemetry: firstTelemetry,
+    routing: { fanout: true },
+    testHooks: { failpoint },
+  });
+  const { ticketId, startThread } = await newTicket(first, () => executor.whenStarted(1));
+  const trigger: Trigger = {
+    source: SOURCE,
+    triggerId: "follow-crash-then-fail",
+    threadKeys: [threadKey(startThread)],
+    author: { id: "person" },
+    text: FOLLOW_TEXT,
+    addressed: true,
+    receivedAt: 1_000,
+    raw: {},
+  };
+
+  await assert.rejects(first.core.receive(trigger), /killed between/);
+  assert.equal(executor.deliveries.length, 0, "the hand-over did not run before the crash");
+  await first.stop();
+
+  // Reopen 1: completeFanoutHandovers finds the stuck hand-over and calls `deliver`, which commits the ledger entry,
+  // then hands it to the Executor, which this reopen makes fail once.
+  executor.failDeliver(new CoreError("unavailable", "the Executor is offline (injected)"));
+  const secondTelemetry = observedTelemetry();
+  const second = await startPivot({
+    main,
+    exec,
+    executor: executor.plugin,
+    messenger: messenger.restart(),
+    storage: shield(base),
+    telemetry: secondTelemetry,
+    routing: { fanout: true },
+  });
+  try {
+    await second.probe.mainIdle();
+    assert.equal(main.calls.length, 0, "the Executor's own failure, after deliver's commit landed, must not read as a refusal and release to Main");
+    assert.equal(executor.deliveries.length, 0, "the Executor's one injected failure took nothing this boot");
+
+    const disposition = await second.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
+    assert.deepEqual(disposition, { kind: "ticket", ticketId }, "the Trigger stays the ticket's, the commit that landed before the Executor failure is not undone");
+  } finally {
+    await second.stop();
+  }
+
+  // Reopen 2: nothing was released to Main, so there is nothing left to race; the open period's own replay
+  // (recoverAssignments's driveDeliveries) finds the ledger entry reopen 1 already committed and drives it through.
+  const thirdTelemetry = observedTelemetry();
+  const third = await startPivot({
+    main,
+    exec,
+    executor: executor.plugin,
+    messenger: messenger.restart(),
+    storage: shield(base),
+    telemetry: thirdTelemetry,
+    routing: { fanout: true },
+  });
+  try {
+    await withTimeout(executor.whenDelivered(1), "the ledger replay to finish the delivery the earlier failure stranded");
+    await third.probe.mainIdle();
+
+    assert.equal(main.calls.length, 0, "the Trigger reached the ticket's Executor, never Main, across both reopens");
+    assert.equal(executor.deliveries.length, 1, "the Trigger was delivered exactly once, not doubled and not lost");
+    assert.ok(executor.deliveries[0]!.input.includes(FOLLOW_TEXT), "the delivery carries the stuck Trigger's text");
+  } finally {
+    hold.resolve();
+    await third.stop();
+  }
+});
+
