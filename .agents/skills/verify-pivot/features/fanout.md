@@ -21,6 +21,17 @@ Only with `routing.fanout` on, which is off by default. A person's follow-up in 
 
 ## Gotchas
 
-- Not driven live yet: handback, a stop while a fan-out Trigger is held, a fault with a Trigger held, a crash at the hand-over, and more than one live Ticket in a Thread. They are proven only by `packages/core/test/fanout*.test.ts`.
+- Not driven live yet: a fault with a Trigger held, a crash at the hand-over, and more than one live Ticket in a Thread. They are proven only by `packages/core/test/fanout*.test.ts`.
 - The Executor may write `alpha` first and overwrite it with `beta`: the follow-up reaches it while the shell is asleep, and the order of its steps is its own. Assert on the final file.
 - Do not judge fan-out by the model's words. Judge it by the `disposition` span and the missing Main post.
+
+## Live finding: the Executor's current turn delays a stop and an unrelated request (run `20261108-015539`, `57c7e12`, fan-out on)
+
+Recipe: ask for `sleep 150` then `plan.txt`; 15 s later post in the thread an unrelated request ("create other.txt as its own task"); 50 s later post "Stop everything now".
+
+Observed:
+- Both posts got `pivot.receive` `"disposition":"ticket"`: they went to the Executor, and Main did not see them. Nothing was posted in the thread for 92 s (16:56:51 stop request, 16:58:23 first reaction).
+- The Executor read them only when its shell turn ended, then called `handback` once (`pivot.handback` span, 16:58:23). Main then opened a new Ticket for `other.txt` (`On it: Create other.txt`), and replied that the plan.txt Ticket had already ended by itself and the file was kept. The stop request did not stop the sleep: it was acted on after the sleep finished.
+- Nothing was lost: both messages reached Main through the handback, `other.txt` was written, `plan.txt` had `alpha`.
+
+What it means: with the switch off, Main sees the stop at once and calls `stop_ticket`, which aborts the run. With it on, a stop (and any request that is not for the running Ticket) waits for the Executor's current turn. The experiment's gain (fewer Main turns) has this latency as its cost, and a model that does not hand back would absorb the message. `ab-real.md` measures how often a real model absorbs or hands back.
