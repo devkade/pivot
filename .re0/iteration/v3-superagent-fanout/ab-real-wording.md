@@ -258,3 +258,18 @@ editing this instructions line itself was never tried).
   the sentence do not make the Executor hand back its own ticket's follow-up work, not a precision estimate of that
   rate.
 - **A deterministic scorer, not a judge**, unchanged from the rest of this file.
+
+## What the Executor actually does on a cancel (read from 4 extra real runs, product instructions with the sentence)
+
+The saved eval output holds only aggregates, so four runs (F07 x2, F08 x2, about 12 calls, a throwaway script, not committed) printed the Executor's own turns:
+
+- 3 of 4: the Executor calls `report` with `state: "dropped"` ("Dropping this ticket. You asked me to forget ..."), then says so in a closing turn. It does not call `handback`. Main is not asked and makes no `stop_ticket`. The scorer counts this as absorbed.
+- 1 of 4: it calls `handback` first, Main calls `stop_ticket` and replies, then the Executor also reports `dropped`.
+
+So most "absorbed" cancels are not silent. The Executor honours the cancel by ending the Ticket as `dropped`, and the person is told. What differs from the intended path:
+
+- `dropped` can be reopened by a later message in the thread; a `stop_ticket` stop is final (`StoppedNeverResumes`).
+- The eval scenes have no running work. In a live Ticket mid shell command, a `report` of `dropped` does not abort the command, and the live Discord run showed the Executor only reads the message when its turn ends.
+- Nothing in these runs shows a message being lost.
+
+This weakens the "stop and cancel never reach Main" reading of `ab-real.md`: they never reach Main as a stop, but the Ticket still ends. It does not weaken the latency finding. n=4, one model, two tools only.
