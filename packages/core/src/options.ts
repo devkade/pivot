@@ -16,6 +16,9 @@ export interface BuiltinExecutorOptions {
   // Process environment keys passed to shells beyond PATH, HOME, LANG, TMPDIR.
   readonly extraEnv?: readonly string[];
   readonly maxTurns?: number;
+  // `routing.fanout`, passed through at construction (ADR 0002: off is unchanged, byte for byte). True appends the
+  // fan-out handback sentence to the Executor's instructions (.re0/iteration/v3-superagent-fanout/ab-real-wording.md).
+  readonly fanout?: boolean;
 }
 
 // One configured Executor plugin, addressed by an id the host chooses (the entry id in the settings file). The id is what a

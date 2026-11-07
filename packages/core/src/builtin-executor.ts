@@ -37,6 +37,20 @@ const INSTRUCTIONS = [
   SELF_CHECK_TEXT,
 ].join("\n");
 
+// F5b (.re0/iteration/v3-superagent-fanout/ab-real-wording.md): with `routing.fanout` on, the real Executor model
+// absorbed every cancel and thanks-or-status follow-up because the only handback framing it saw read as a topic
+// test ("not part of this ticket's work"), and those follow-ups are plainly about the Ticket even though only Main
+// can act on them. Naming the four categories directly reached 24/24 correct on that measurement's fixture
+// Executor. Appended only when fanout is on; off, INSTRUCTIONS is unchanged, byte for byte (ADR 0002).
+export const FANOUT_HANDBACK_SENTENCE =
+  "Stop, cancel, thanks and status questions belong to the Main Session: hand them back with handback, never answer them yourself.";
+
+// The text the built-in Executor's agentProfile hands its conversation. Exported so an eval can measure this exact
+// text, not a copy of it.
+export function builtinExecutorInstructions(fanout: boolean): string {
+  return fanout ? `${INSTRUCTIONS}\n${FANOUT_HANDBACK_SENTENCE}` : INSTRUCTIONS;
+}
+
 // The tools and prompt sections of the built-in Executor; the Ticket's conversation selects it by name through agentProfile.
 export function builtinExecutorExtension(options: BuiltinExecutorOptions): Extension {
   return defineExtension({
@@ -94,7 +108,7 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinE
     agentProfile(assignment): ExecutorAgentProfile {
       return {
         extensions: [BUILTIN_EXTENSION_NAME],
-        instructions: INSTRUCTIONS,
+        instructions: builtinExecutorInstructions(options.fanout === true),
         workDir: join(options.workRoot, assignment.ticketId),
         maxTurns: options.maxTurns ?? BUILTIN_DEFAULT_MAX_TURNS,
       };

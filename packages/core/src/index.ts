@@ -51,7 +51,7 @@ export { CoreError } from "./errors.ts";
 export type { PivotEvent } from "./events.ts";
 export { FAILPOINTS } from "./failpoints.ts";
 export type { FailpointName, PivotProbe, PivotTestHooks } from "./failpoints.ts";
-export { BUILTIN_EXECUTOR_ID, builtinExecutorExtension, createBuiltinExecutor } from "./builtin-executor.ts";
+export { BUILTIN_EXECUTOR_ID, builtinExecutorExtension, builtinExecutorInstructions, createBuiltinExecutor } from "./builtin-executor.ts";
 export type { BuiltinExecutor } from "./builtin-executor.ts";
 export { createPivotCore } from "./runtime.ts";
 export { readStatus } from "./status.ts";

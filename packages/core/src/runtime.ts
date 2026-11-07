@@ -67,7 +67,13 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
   // The built-in Executor is available whenever the host gave its paths, next to any Executor entries.
   const builtin =
     options.builtinExecutor !== undefined
-      ? { plugin: createBuiltinExecutor(options.builtinExecutor), extension: builtinExecutorExtension(options.builtinExecutor) }
+      ? {
+          // `fanout` reaches the built-in Executor's own options here, the one place both `routing` and
+          // `builtinExecutor` are already in scope (ADR 0002: off leaves BuiltinExecutorOptions, and so the
+          // Executor's instructions, unchanged).
+          plugin: createBuiltinExecutor({ ...options.builtinExecutor, fanout: options.routing?.fanout === true }),
+          extension: builtinExecutorExtension(options.builtinExecutor),
+        }
       : undefined;
 
   const tasks = createTicketTasks(currentRuntime);
