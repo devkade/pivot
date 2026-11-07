@@ -4,7 +4,7 @@ import type { SourceInstance } from "@pivot/plugin-sdk";
 import type { StopInput, StopResult, TicketStatus } from "./api.ts";
 import { statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
-import { TicketStateDoc, TriggerDoc, type TicketStateValue } from "./docs.ts";
+import { TicketStateDoc, TicketThreadsDoc, TriggerDoc, type TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { executorContextFor } from "./executor-context.ts";
 import { releaseRecord, type ReleasedCard } from "./handback.ts";
@@ -26,10 +26,10 @@ type Intent =
   | { readonly kind: "aborted"; readonly target: StopTarget }
   | { readonly kind: "stopping"; readonly target: StopTarget; readonly released: readonly Released[] };
 
-// F3's release: a stop withdraws the Mandate, so every Trigger this open period still holds and no Report ever covered
-// (it is still in the delivery ledger) goes back to Main, same as a `handback` the Executor never got to make. Runs
-// inside the same commit that decides to stop, so the record and the release land atomically; Recovery (which only
-// replays a stop whose intent commit already landed) needs no release step of its own.
+// F3's release: a stop withdraws the Mandate, so every Trigger this Ticket still holds and no Report ever covered goes
+// back to Main, same as a `handback` the Executor never got to make. Runs inside the same commit that decides to stop,
+// so the record and the release land atomically; Recovery (which only replays a stop whose intent commit already
+// landed) needs no release step of its own.
 async function releaseStranded(tx: Tx, rt: Runtime, ticketId: string, state: TicketStateValue, input: TicketInput): Promise<Released[]> {
   const released: Released[] = [];
   const cards: ReleasedCard[] = [];
@@ -38,15 +38,21 @@ async function releaseStranded(tx: Tx, rt: Runtime, ticketId: string, state: Tic
   // the one admission below. pi-durable allows exactly one admission per commit (handback.ts's `admit` doc comment);
   // the record-side mutations `releaseRecord` makes are plain doc writes, which do not count against that limit, so
   // two or more stranded Triggers can share this one commit as long as their relays are joined into one submission.
-  for (const entry of [...(state.deliveries ?? [])]) {
-    if (!entry.key.startsWith("trigger:")) continue;
-    const key = entry.key.slice("trigger:".length);
+  // Candidates come from the period's own delivery ledger AND from the session-scoped index, because a Trigger
+  // `deliver`'s resumed branch baked into `TicketInput.resume` never reaches that ledger: reading the ledger alone
+  // ended the Ticket and left such a Trigger nowhere (F4e's mirror image, `release-current-stop`). The index only
+  // finds them; `releaseRecord` decides, from the Trigger's own record, which of them a release may still touch.
+  const candidates = new Set<string>((await tx.doc(TicketThreadsDoc, ticketId, null)).pending);
+  for (const entry of state.deliveries ?? []) {
+    if (entry.key.startsWith("trigger:")) candidates.add(entry.key.slice("trigger:".length));
+  }
+  for (const key of candidates) {
     const trigger = await tx.doc(TriggerDoc, key, null);
     if (!trigger.received) continue;
     trigger.delivered ??= [];
     const recorded = trigger.delivered.find((item) => item.ticketId === ticketId);
-    if (!recorded || recorded.handback) continue;
     const out = await releaseRecord(tx, rt, trigger, ticketId, key, recorded, `ticket ${ticketId} was stopped`, state, input);
+    if (!out) continue;
     cards.push(out);
     keys.push(key);
     released.push({ source: { plugin: trigger.source.plugin, instance: trigger.source.instance }, triggerId: trigger.triggerId });

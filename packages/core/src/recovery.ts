@@ -77,23 +77,23 @@ export function recoverAssignments(rt: Runtime): Promise<void> {
 
 type ReleasedFault = { readonly source: SourceInstance; readonly triggerId: string };
 
-// The read-then-maybe-release step every walk of a Ticket's `TicketThreadsDoc.pending` shares: a key whose Trigger no
-// longer names this Ticket, or whose delivery already carries a `handback`, is stale and is dropped with no relay.
-// Everything else goes back to Main through `releaseRecord`, whether or not it has a `delivered` entry of its own: F3b's
-// faulted-period sweep below always finds one (the Trigger reached the ledger before the fault); F4b's crashed-hand-over
-// reconciliation often does not (the crash fell before `deliver` ever wrote it), and `releaseRecord` accepts `undefined`
-// for exactly that case.
+// The read-then-maybe-release step every walk of a Ticket's `TicketThreadsDoc.pending` shares. The index says only
+// where to look; `releaseRecord` decides, from the Trigger's own record (`releasable`, handback.ts): a key it refuses
+// names a Trigger no site may give back any more, whether because another Disposition holds it, because a handback
+// already did, or because a period that was handed it reported on it (F4e), and it is dropped here with no relay.
+// Everything else goes back to Main, whether or not it has a `delivered` entry of its own: F3b's faulted-period sweep
+// below always finds one (the Trigger reached the ledger before the fault); F4b's crashed-hand-over reconciliation
+// often does not (the crash fell before `deliver` ever wrote it), and `releaseRecord` accepts `undefined` for exactly
+// that case.
 async function releasePendingKey(tx: Tx, rt: Runtime, ticketId: string, index: TicketThreadsState, key: string, reason: string): Promise<ReleasedCard | undefined> {
   const trigger = await tx.doc(TriggerDoc, key, null);
   trigger.delivered ??= [];
   const recorded = trigger.delivered.find((item) => item.ticketId === ticketId);
-  const stillOwned = trigger.received && trigger.disposition !== null && trigger.disposition.kind === "ticket" && trigger.disposition.ticketId === ticketId;
-  if (!stillOwned || (recorded !== undefined && recorded.handback !== undefined)) {
-    const stale = index.pending.indexOf(key);
-    if (stale >= 0) index.pending.splice(stale, 1);
-    return undefined;
-  }
-  return releaseRecord(tx, rt, trigger, ticketId, key, recorded, reason, undefined, undefined);
+  const card = await releaseRecord(tx, rt, trigger, ticketId, key, recorded, reason, undefined, undefined);
+  if (card) return card;
+  const stale = index.pending.indexOf(key);
+  if (stale >= 0) index.pending.splice(stale, 1);
+  return undefined;
 }
 
 // F3b: a faulted period seals with no Report, and that seal retires its own `TicketStateDoc.deliveries`, the ledger

@@ -31,6 +31,8 @@ export type CoreErrorCode =
   | "ticket_stopped"
   /** `handback` named a Ticket that already handed this Trigger back once with a different reason (fan-out experiment). Not retryable. */
   | "already_handed_back"
+  /** `handback` named a Trigger a period of that Ticket was handed and then reported on; it is settled, not the Ticket's to give back (fan-out experiment). Not retryable. */
+  | "trigger_reported"
   /** `handback` was called with `routing.fanout` off (fan-out experiment, not a numbered milestone slice). Not retryable. */
   | "fanout_off"
   /** `createTicket` or `deliver` named a Trigger a Ticket already holds under fan-out; only `stop` may act on it (fan-out experiment). Not retryable. */
@@ -517,8 +519,10 @@ export interface Core {
    * Idempotent: the record and the Disposition are written in one commit under the same per-Ticket lock `deliver` takes,
    * so a crash before it lands repeats nothing, and a `replay: "safe"` rerun with the same ticketId, Trigger and reason
    * returns the recorded result instead of erroring. A second, distinct handback call (a different reason) for the same
-   * Ticket and Trigger is `already_handed_back`. Rejects `invalid_input` (malformed input, or the Trigger was never
-   * delivered to this Ticket), `unknown_trigger`, `already_handed_back`, `fanout_off`, `unavailable`.
+   * Ticket and Trigger is `already_handed_back`. A Trigger a period of this Ticket was handed and then reported on is
+   * `trigger_reported`: that run settled it, so handing it to the Main Session now would put it in two places (F4e).
+   * Rejects `invalid_input` (malformed input, or the Trigger was never delivered to this Ticket), `unknown_trigger`,
+   * `already_handed_back`, `trigger_reported`, `fanout_off`, `unavailable`.
    *
    * @slice F2 (fan-out experiment)
    */

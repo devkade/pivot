@@ -57,15 +57,33 @@ export type ReleasedCard = {
   readonly hasMessenger: boolean;
 };
 
+// Whether this Ticket may still give this Trigger back to the Main Session, read off the Trigger's own session-scoped
+// record and nothing else. This is the whole release rule (F4e, `verification/fanout/FanOutRelease.tla`): the four
+// sites that release used to take their own reading from three records that could disagree, and every instance of that
+// class the model found was one of those readings being older than the Trigger's own. Three things are asked:
+//   - no run that held it reported (`reported`, the write-once terminal fact the completing settle writes);
+//   - this Ticket still holds it: fan-out's Disposition names this Ticket, or, for a Trigger the Main Session itself
+//     delivered (which fan-out never owns and the model does not represent), a delivery record for this Ticket exists;
+//   - that delivery record was not already cancelled by a handback.
+// `TicketThreadsDoc.pending` finds candidates and never decides: a key no release may act on is simply refused here.
+export function releasable(trigger: TriggerState, ticketId: string): boolean {
+  if (!trigger.received || trigger.reported !== undefined) return false;
+  const delivered = trigger.delivered ?? [];
+  const disposition = trigger.disposition;
+  const held = disposition !== null && disposition.kind === "ticket" ? disposition.ticketId === ticketId : delivered.some((entry) => entry.ticketId === ticketId);
+  return held && !delivered.some((entry) => entry.ticketId === ticketId && entry.handback !== undefined);
+}
+
 // The record half of giving a Trigger back to Main: clears the delivery ledger entry this release cancels, carries the
 // Disposition's started/delivered forward, and gathers the candidates a fresh relay needs. Shared by `handback` (an
 // Executor's own call, with its one-sentence reason), every path that ends a period without one (F3's release, whose
 // reason is the system's own sentence), and F4b's reconciliation of a hand-over a crash stopped before `deliver` ever
-// ran, so the three cannot drift on what a release does to the records. The first two callers have already found
-// `recorded`, the delivery entry for this Ticket, and confirmed it carries no `handback` yet; F4b's has none at all,
-// since its crash fell before `deliver` ever wrote that entry, so this also accepts `undefined` and skips the
-// ledger-entry work that only applies once a delivery actually landed. Only the relay text differs between the
-// callers, so building and submitting it stays theirs.
+// ran, so the three cannot drift on what a release does to the records. `recorded` is this Ticket's delivery entry
+// where one exists; F4b's caller has none at all, since its crash fell before `deliver` ever wrote that entry, so this
+// also accepts `undefined` and skips the ledger-entry work that only applies once a delivery actually landed.
+// `releasable` above is checked here, once, for every caller: `undefined` comes back when the Trigger is not this
+// Ticket's to release and nothing at all is written. Only the relay text differs between the callers, so building and
+// submitting it stays theirs.
 export async function releaseRecord(
   tx: Tx,
   rt: Runtime,
@@ -76,7 +94,8 @@ export async function releaseRecord(
   reason: string,
   openState: TicketStateValue | undefined,
   openInput: TicketInput | undefined,
-): Promise<ReleasedCard> {
+): Promise<ReleasedCard | undefined> {
+  if (!releasable(trigger, ticketId)) return undefined;
   const threads = [];
   for (const threadKey of trigger.threadKeys) threads.push(await tx.doc(ThreadDoc, threadDocKeyOf(threadKey), null));
   const referenceThreads = [];
@@ -163,6 +182,11 @@ export function handback(rt: Runtime, input: HandbackInput): Promise<HandbackRes
         const openState = openRecord && !isEnded(openRecord) ? await tx.doc(TicketStateDoc, openRecord.id as TaskId) : undefined;
         const openInput = openState ? inputOf(openRecord!) : undefined;
         const released = await releaseRecord(tx, rt, trigger, ticketId, key, recorded, reason, openState, openInput);
+        // The same condition every other release site reads (`releasable`): the Executor is holding a Trigger a period
+        // of this Ticket was handed and then reported on, so the Main Session already has its answer coming (F4e).
+        if (!released) {
+          throw new CoreError("trigger_reported", `handback: ticket ${ticketId} already reported on this Trigger; it is settled, not the Ticket's to hand back`);
+        }
 
         await rt.root.submit(tx, {
           type: "input",

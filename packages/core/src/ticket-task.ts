@@ -1,12 +1,34 @@
 import { configure, defineTask } from "@earendil-works/pi-durable";
-import type { AgentChange, ConversationId, ModelRef, RegistrySnapshot, TaskId } from "@earendil-works/pi-durable";
+import type { AgentChange, ConversationId, ModelRef, RegistrySnapshot, TaskId, Tx } from "@earendil-works/pi-durable";
 import type { Assignment, ExecutorAgentProfile } from "@pivot/plugin-sdk";
 import { assignmentOf, startAssignment } from "./assignment.ts";
 import { driveDeliveries } from "./deliver.ts";
-import { TicketStateDoc, TicketThreadsDoc } from "./docs.ts";
+import { TicketStateDoc, TicketThreadsDoc, TriggerDoc, type TicketStateValue, type TriggerState } from "./docs.ts";
 import { CoreError } from "./errors.ts";
+import { triggerKeyOf } from "./ids.ts";
 import type { Runtime, TicketTask } from "./runtime-context.ts";
 import type { TicketCheckpoint, TicketInput, TicketResult } from "./ticket-types.ts";
+
+// Every Trigger fan-out handed this period's run: the period's own delivery ledger, plus the Trigger its
+// `TicketInput.resume` carries (`deliver`'s resumed branch bakes the text into the input and writes no ledger entry at
+// all, which is F4e's seed), unless a release already marked that text inert. A Trigger the Main Session routed itself
+// keeps its own agency and is left out; fan-out owns none of it, and the release rule never reads it. Every read here,
+// before the settle commit's first write (F3c).
+async function handedTriggers(tx: Tx, input: TicketInput, state: TicketStateValue): Promise<TriggerState[]> {
+  const keys = (state.deliveries ?? []).flatMap((delivery) => (delivery.key.startsWith("trigger:") ? [delivery.key.slice("trigger:".length)] : []));
+  const resume = state.resumeSuppressed === true ? undefined : input.resume;
+  if (resume) {
+    const key = triggerKeyOf(resume.source, resume.triggerId);
+    if (!keys.includes(key)) keys.push(key);
+  }
+  const held: TriggerState[] = [];
+  for (const key of keys) {
+    const trigger = await tx.doc(TriggerDoc, key, null);
+    const disposition = trigger.disposition;
+    if (trigger.received && disposition !== null && disposition.kind === "ticket" && disposition.ticketId === input.ticketId) held.push(trigger);
+  }
+  return held;
+}
 
 const LATCH_SLEEP_MS = 7 * 24 * 3600_000;
 // A Ticket whose Executor is not available waits in its start phase and looks again at this interval (and after a restart).
@@ -120,22 +142,33 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
         let dropped = false;
         await rt.commit(async (tx) => {
           const state = await tx.doc(TicketStateDoc, task.id);
-          if (lane !== null) await configure(tx, lane, { model: null });
           const result = state.result;
+          // Read phase, before this commit's first write (F3c). Gated the same way the rest of fan-out is (ADR 0002):
+          // off, this reads and writes nothing. A period settling without a result ends nobody's custody either.
+          const sealing = result !== null && runtime.options.routing?.fanout === true;
+          const handed = sealing ? await handedTriggers(tx, task.input, state) : [];
+          const index = sealing ? await tx.doc(TicketThreadsDoc, task.input.ticketId, null) : undefined;
+          if (lane !== null) await configure(tx, lane, { model: null });
           if (result === null) return { status: "terminal", outcome: { status: "aborted", reason: "the latch settled without a result" } };
           completed = true;
           dropped = result.state === "dropped";
+          // F4e: this is the terminal fact about every Trigger this period's run was handed. The Report that ends the
+          // period is what the core has instead of evidence that the Executor dealt with each input, so this is where
+          // the Trigger stops being anyone's to release: written once, in the same commit as the seal, so a crash that
+          // loses the seal loses it too and the period is right to still be ending on retry.
+          const now = runtime.now();
+          for (const trigger of handed) trigger.reported ??= { ticketId: task.input.ticketId, at: now };
           // F3b's pending index (fanout only) prunes only on release (handback, a stop's stranded sweep, or
           // Recovery's faulted-period pass); a period that ends here, on its own Report, runs none of those, so
-          // every key this period's own deliveries mirrored into the index would otherwise outlive it and get swept
-          // up by a later, unrelated period's fault (confirmed loss's mirror image: a Trigger this period already
-          // answered, handed back again). In the same commit as the terminal write below: if the commit is lost to
-          // a crash, the period is not really ending either, and the key is right to still be there on retry.
-          const pending = (await tx.doc(TicketThreadsDoc, task.input.ticketId, null)).pending;
-          for (const delivery of state.deliveries ?? []) {
-            if (!delivery.key.startsWith("trigger:")) continue;
-            const index = pending.indexOf(delivery.key.slice("trigger:".length));
-            if (index >= 0) pending.splice(index, 1);
+          // every key this period's own deliveries mirrored into the index would otherwise outlive it. The fact above
+          // is what keeps a key the prune misses from being released (the resumed branch writes no ledger entry at
+          // all); this keeps the index from growing for ever, which no record can see.
+          if (index) {
+            for (const delivery of state.deliveries ?? []) {
+              if (!delivery.key.startsWith("trigger:")) continue;
+              const position = index.pending.indexOf(delivery.key.slice("trigger:".length));
+              if (position >= 0) index.pending.splice(position, 1);
+            }
           }
           return {
             status: "terminal",

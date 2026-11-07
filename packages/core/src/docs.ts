@@ -28,13 +28,26 @@ export type TriggerState = {
   // `handback` (fan-out F2): set once this Ticket returns the Trigger, beside the delivery record it cancels; its
   // presence is the once-only guard, so a second handback for the same Ticket has nothing new to check.
   delivered: { ticketId: string; result: "delivered" | "resumed"; attached: boolean; answers?: string[]; handback?: { reason: string; at: number } }[];
+  // Fan-out's terminal fact about this Trigger, written once and never cleared (F4e). A period of the Ticket fan-out
+  // handed it to was handed it and then ended on its own Report, so no site may give it back to the Main Session any
+  // more. It does not say a question was answered. Nothing links a Report to a delivery (`report.ts` never touches
+  // `state.deliveries`, and `deliveries[].answers` holds the question ids a delivery closed), so "the period that held
+  // it ended on its own Report" is the strongest fact these records can carry. Written by the settle that seals a
+  // period `completed` (ticket-task.ts), in that same commit, for its delivery ledger and for the Trigger its own
+  // `TicketInput.resume` carries. Absent on a version-1 stored doc, and on every Trigger Main routed itself; absent
+  // means not set.
+  reported?: { ticketId: string; at: number };
 };
 
 export const TriggerDoc = defineDocFamily<TriggerState, null>({
   kind: "pivot.trigger",
-  version: 1,
+  version: 2,
   scope: "session",
   family: true,
+  // v1 -> v2: `reported` (F4e) did not exist yet, and absent is exactly what "no period reported on it" reads as, so a
+  // v1 value needs no backfill. The function itself is what pi-durable needs to accept the older stored version at all
+  // (`checkRecordVersion`): without it every Trigger written before this row throws on its next read.
+  migrate: (value, fromVersion) => (fromVersion < 2 ? { ...(value as TriggerState) } : (value as TriggerState)),
   initial: () => ({
     received: false,
     source: { plugin: "", instance: "" },
