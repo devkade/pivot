@@ -40,3 +40,16 @@ Fan-out cut Main turns a lot on a scripted scenario, and the mechanism's happy p
 
 ## Verification debt before main
 Second-family verification was deepseek-v4.1-flash (OpenAI OAuth had expired). The last round was the owners' own family (sonnet); a pass by a different strong family is still owed before main.
+
+## Decision (operator): keep `routing.fanout` off by default
+
+Final evidence, after the real-model and live runs:
+
+- Gain: Main turns 11 to 3 and 6 to 0 on the scripted A/B; Main tokens 320k to 155k with a real model (`ab-real.md`). A follow-up for the running Ticket reached its Executor live with no Main post (`verify-pivot/features/fanout.md`).
+- Correctness: one rule (`TriggerDoc.reported`, written in the Report's own commit) decides every release, proven in `verification/fanout/FanOutRelease.tla` (63 checks) and implemented; seven rounds of second-family verification each found a new instance of the class before it held. The last round was the owners' own family.
+- Routing cost, measured with a real model (`ab-real.md`, `ab-real-wording.md`): the Executor handed back 6/6 unrelated requests; it absorbed 6/6 thanks and status questions and 6/6 cancels. One added sentence in the Executor instructions, shipped gated on the switch (`754bb7d`), fixes thanks and status (6/6 on the product instructions) and not cancel (1/6). Reading four cancel runs: the Executor mostly ends the Ticket itself with `report dropped` and tells the person; a `dropped` Ticket can be reopened, a stopped one cannot.
+- Latency cost, live: a stop posted during a 150 s shell turn waited 92 s, because Main never sees a fanned-out message and the Executor reads it only when its turn ends. No wording change fixes this.
+
+Not done: a structural answer for cancel (Main sees a cancel intent before fan-out, or `report dropped` treated as a stop), a real-model Executor with shell and file tools, a different model family, a live fault with a Trigger held, more than one live Ticket per Thread.
+
+The switch ships off. Nothing on the off path changed (ADR 0002 pinned by tests, including the Executor instruction text). Whoever turns it on accepts the cancel latency and the non-permanent cancel above. The branch stays unmerged: a pass by a different strong verifier family and the structural cancel answer come first.
