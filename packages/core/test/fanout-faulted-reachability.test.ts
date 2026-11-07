@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { commitWrites } from "@earendil-works/pi-durable/testing";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { threadKey } from "@pivot/plugin-sdk";
 import { createFakeMessenger } from "@pivot/plugin-sdk/testing";
 import type { PivotEvent } from "../src/index.ts";
-import { call, deferred, observedTelemetry, say, SOURCE, startPivot, withTimeout } from "./kit.ts";
-import { FAULT_APOLOGY, FOLLOW_MARKER, FOLLOW_TEXT, mainForFollowUps, newTicket, post, reopenUntilFaulted } from "./follow-kit.ts";
+import { call, ctx, deferred, observedTelemetry, say, SOURCE, startPivot, withTimeout } from "./kit.ts";
+import { FAULT_APOLOGY, FOLLOW_MARKER, FOLLOW_TEXT, mainForFollowUps, newTicket, periodsSettled, post, reopenUntilFaulted } from "./follow-kit.ts";
 import { crashAt, fell, profileExecutor, shield, TEST_OPTIONS } from "./recovery-kit.ts";
 import { FAULT_LIMIT, gatedExec, RESULT2 } from "./stop-kit.ts";
 
@@ -335,6 +336,176 @@ test(
       assert.equal(created.created, true, "create_ticket for T1 is accepted now that fan-out no longer owns it");
     } finally {
       await second.stop();
+    }
+  },
+);
+
+// F3b's own fix added TicketThreadsDoc.pending without bumping the document's version, so a doc stored before that
+// row existed (`{threads: [...]}`, no `pending`) came back from `tx.doc` unchanged, and every reader of `.pending`
+// (deliver.ts's hand-over mirror, recovery.ts's faulted-period scan, handback.ts's releaseRecord) threw. This test
+// seeds exactly that pre-row shape directly in storage, then drives it through all three: a hand-over, a faulted
+// boot, and the hand-back that boot triggers.
+test(
+  "F3b-legacy-pending: a TicketThreadsDoc stored before `pending` existed survives a hand-over, a faulted boot and the hand-back it triggers",
+  TEST_OPTIONS,
+  async () => {
+    const main = mainForFollowUps();
+    const executor = profileExecutor({ submit: true });
+    const base = new MemoryStorage();
+    let messenger = createFakeMessenger();
+
+    // Session A: create the ticket and stop. A brand-new doc always gets `pending` from `initial()`, so the legacy
+    // shape can only be seeded once no live session still caches the doc; the held gate keeps the first turn from
+    // reporting and sealing the period before that stop.
+    const execA = gatedExec({ gates: { 0: new Promise(() => {}) } });
+    const first = await startPivot({ main, exec: execA, executor: executor.plugin, messenger, storage: shield(base) });
+    const { ticketId, startThread } = await newTicket(first, () => executor.whenStarted(1));
+    await first.stop();
+
+    const address = { kind: "pivot.ticket-threads", scope: { kind: "session" as const }, key: ticketId };
+    const record = await base.findDocument(address, "current", ctx);
+    assert.ok(record, "the Ticket's own TicketThreadsDoc already exists after create_ticket");
+    const stored = await base.document(record!.id, "current", ctx);
+    assert.ok(stored, "its current content is readable");
+    const legacyValue = { threads: stored!.value.threads };
+    await commitWrites(base, [{ type: "document.change", id: record!.id, content: { kind: "base", version: 1, value: legacyValue } }], ctx);
+
+    // Session B: routing.fanout on, the legacy doc genuinely uncached by any live session. Hand T1 over: deliver.ts's
+    // own `.pending` read and write run first, against the doc exactly as a pre-row process would have left it.
+    const hold = deferred();
+    const execB = gatedExec({ gates: { 0: hold.promise } });
+    const crash = crashAt("settle.before-seal");
+    const telemetry = observedTelemetry();
+    messenger = messenger.restart();
+    const second = await startPivot({
+      main,
+      exec: execB,
+      executor: executor.plugin,
+      messenger,
+      storage: crash.wrap(base),
+      testHooks: crash.hooks,
+      restartLimit: FAULT_LIMIT,
+      telemetry,
+      routing: { fanout: true },
+    });
+    await withTimeout(execB.whenCalls(1), "the resumed run, held at the gate");
+    const t1 = await post(second, startThread, FOLLOW_TEXT);
+    await withTimeout(executor.whenDelivered(1), "T1 to land in X's deliveries ledger despite the legacy doc");
+    await telemetry.waitEnded("pivot.deliver");
+
+    const dispositionBefore = await second.core.read({ kind: "disposition", source: SOURCE, triggerId: t1.triggerId });
+    assert.deepEqual(dispositionBefore, { kind: "ticket", ticketId }, "the hand-over lands despite the legacy doc, not lost to a thrown TypeError");
+
+    hold.resolve();
+    await fell(second, crash);
+    messenger = await reopenUntilFaulted({ main, exec: execB, executor, base, messenger, restartLimit: FAULT_LIMIT, kills: 1, faults: 1 });
+
+    // Session C: boots with a faulted period. noticeFaulted's releaseFaultedTriggers (recovery.ts) reads the doc and
+    // hands T1 back through releaseRecord (handback.ts); neither throws, and boot does not fail.
+    const third = await startPivot({
+      main,
+      exec: execB,
+      executor: executor.plugin,
+      messenger: messenger.restart(),
+      storage: shield(base),
+      routing: { fanout: true },
+    });
+    try {
+      const periods = await third.probe.periods(ticketId);
+      assert.equal(periods.at(-1)?.status, "faulted", "X's only period ends faulted, same as any no-Report end");
+
+      const dispositionAfter = await third.core.read({ kind: "disposition", source: SOURCE, triggerId: t1.triggerId });
+      assert.deepEqual(
+        dispositionAfter,
+        { kind: "main-session", candidates: [ticketId], started: [], delivered: [] },
+        "T1 is handed back to Main, not stuck on the dead ticket behind a boot that never finished",
+      );
+    } finally {
+      await third.stop();
+    }
+  },
+);
+
+// The stale-key half of the same bug: a period that ends on its own Report (not a release) never pruned the pending
+// index, so a Trigger that period already answered stayed in the session-scoped list for ever. A later, unrelated
+// Resume of the same Ticket that itself faults would then sweep that old key up too, through the very release this
+// suite's other tests prove is otherwise correct, and hand an already-settled Trigger back to Main a second time.
+test(
+  "F3b-stale-pending: a period that ends on its own Report prunes the Trigger it delivered, so a later Resume's fault cannot hand it back again",
+  TEST_OPTIONS,
+  async () => {
+    const main = mainForFollowUps();
+    const ACK = "looking into it";
+    // Call 0 only acknowledges, so T1 lands mid-period; call 1 fires once T1 is delivered and reports ready, ending
+    // period 1 with T1 fully answered. settle.before-seal fires once per period's own seal (success or fault), so
+    // `hit: 2` lets period 1 settle normally and crashes only period 2, the Resume this test drives into a fault.
+    const exec = gatedExec({
+      plan: (last) =>
+        last.role === "toolResult" ? say("finished") : last.text.includes(FOLLOW_MARKER) ? call("report", { state: "ready", text: RESULT2, evidence: "checked the follow-up" }) : say(ACK),
+    });
+    const executor = profileExecutor({ submit: true });
+    const base = new MemoryStorage();
+    let messenger = createFakeMessenger();
+    const crash = crashAt("settle.before-seal", 2);
+    const telemetry = observedTelemetry();
+    const first = await startPivot({
+      main,
+      exec,
+      executor: executor.plugin,
+      messenger,
+      storage: crash.wrap(base),
+      testHooks: crash.hooks,
+      restartLimit: FAULT_LIMIT,
+      telemetry,
+      routing: { fanout: true },
+    });
+
+    const { ticketId, startThread } = await newTicket(first, () => executor.whenStarted(1));
+    await withTimeout(exec.whenReturned(1), "the ack turn");
+
+    const t1 = await post(first, startThread, FOLLOW_TEXT);
+    await withTimeout(executor.whenDelivered(1), "T1 to land in X's deliveries ledger");
+    await withTimeout(exec.whenReturned(2), "the Report turn that answers T1 and ends period 1");
+    await telemetry.waitFor(periodsSettled(first, ticketId, 1), "period 1 to end and seal");
+
+    const periods1 = await first.probe.periods(ticketId);
+    assert.equal(periods1.at(-1)?.status, "completed", "period 1 completed normally, T1 fully answered");
+
+    const dispositionMid = await first.core.read({ kind: "disposition", source: SOURCE, triggerId: t1.triggerId });
+    assert.deepEqual(dispositionMid, { kind: "ticket", ticketId }, "T1 stays owned by the Ticket that answered it, not released");
+
+    // Resume X with T2 through Main's own FOLLOW: card, same as the existing F3b resume tests: a completed ticket is
+    // still a `delivery: "resume"` candidate, not refused.
+    await post(first, startThread, "FOLLOW: are you still there");
+    await withTimeout(executor.whenStarted(2), "the Resume to start a second period on X");
+
+    await fell(first, crash);
+    messenger = await reopenUntilFaulted({ main, exec, executor, base, messenger, restartLimit: FAULT_LIMIT, kills: 1, faults: 1 });
+
+    const final = await startPivot({
+      main,
+      exec,
+      executor: executor.plugin,
+      messenger: messenger.restart(),
+      storage: shield(base),
+      routing: { fanout: true },
+    });
+    try {
+      const periods = await final.probe.periods(ticketId);
+      assert.deepEqual(
+        periods.map((period) => period.status),
+        ["completed", "faulted"],
+        "period 1 is still completed and only the Resume, period 2, faulted",
+      );
+
+      const dispositionAfter = await final.core.read({ kind: "disposition", source: SOURCE, triggerId: t1.triggerId });
+      assert.deepEqual(
+        dispositionAfter,
+        { kind: "ticket", ticketId },
+        "T1 is untouched by period 2's fault: it was already answered in period 1 and pruned from the pending index then, so Recovery's release never sees its stale key",
+      );
+    } finally {
+      await final.stop();
     }
   },
 );

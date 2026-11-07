@@ -3,7 +3,7 @@ import type { AgentChange, ConversationId, ModelRef, RegistrySnapshot, TaskId } 
 import type { Assignment, ExecutorAgentProfile } from "@pivot/plugin-sdk";
 import { assignmentOf, startAssignment } from "./assignment.ts";
 import { driveDeliveries } from "./deliver.ts";
-import { TicketStateDoc } from "./docs.ts";
+import { TicketStateDoc, TicketThreadsDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import type { Runtime, TicketTask } from "./runtime-context.ts";
 import type { TicketCheckpoint, TicketInput, TicketResult } from "./ticket-types.ts";
@@ -125,6 +125,18 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
           if (result === null) return { status: "terminal", outcome: { status: "aborted", reason: "the latch settled without a result" } };
           completed = true;
           dropped = result.state === "dropped";
+          // F3b's pending index (fanout only) prunes only on release (handback, a stop's stranded sweep, or
+          // Recovery's faulted-period pass); a period that ends here, on its own Report, runs none of those, so
+          // every key this period's own deliveries mirrored into the index would otherwise outlive it and get swept
+          // up by a later, unrelated period's fault (confirmed loss's mirror image: a Trigger this period already
+          // answered, handed back again). In the same commit as the terminal write below: if the commit is lost to
+          // a crash, the period is not really ending either, and the key is right to still be there on retry.
+          const pending = (await tx.doc(TicketThreadsDoc, task.input.ticketId, null)).pending;
+          for (const delivery of state.deliveries ?? []) {
+            if (!delivery.key.startsWith("trigger:")) continue;
+            const index = pending.indexOf(delivery.key.slice("trigger:".length));
+            if (index >= 0) pending.splice(index, 1);
+          }
           return {
             status: "terminal",
             outcome: {

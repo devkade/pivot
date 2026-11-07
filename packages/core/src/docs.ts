@@ -127,17 +127,21 @@ export type TicketThreadsState = {
   // F3b's reverse index (fanout only): a Trigger key for every fan-out hand-over `deliver.ts` pushed to this Ticket's
   // own `TicketStateDoc.deliveries`, pruned by the same `releaseRecord` that clears that ledger entry. Session scope,
   // so it survives the terminal seal a faulted period's task-scoped ledger does not: Recovery reads it to find what a
-  // no-Report end left unroutable. Absent before this row, read as [].
+  // no-Report end left unroutable. Absent on a version-1 stored doc (written before this row existed); `migrate`
+  // below backfills it to [] so every reader can trust the field is always present.
   pending: string[];
 };
 
 // Every Thread a Ticket is subscribed to, the Start Thread first. The Ticket-side twin of ThreadDoc.subscriptions.
 export const TicketThreadsDoc = defineDocFamily<TicketThreadsState, null>({
   kind: "pivot.ticket-threads",
-  version: 1,
+  version: 2,
   scope: "session",
   family: true,
   initial: () => ({ threads: [], pending: [] }),
+  // v1 -> v2: `pending` (F3b) did not exist yet; a v1 stored value is read here exactly once, backfilled, and written
+  // back at v2 by whatever commit touches the document next.
+  migrate: (value, fromVersion) => (fromVersion < 2 ? { threads: (value as Partial<TicketThreadsState>).threads ?? [], pending: [] } : (value as TicketThreadsState)),
   checkpointWhen,
 });
 
