@@ -7,10 +7,44 @@
 // fixed "report progress" ack: this keeps the Ticket reliably open before the follow-up is posted, at the cost of
 // zero model calls, and is the one place `setting === "on"`'s Executor is not the real model (see run.ts's header).
 import type { AssistantMessage, Message, Model, Models, ModelThinkingLevel, SimpleStreamOptions, TranscriptContext } from "@earendil-works/pi-ai";
+import type { Assignment, ExecutorAgentProfile, ExecutorPlugin } from "@pivot/plugin-sdk";
 import { threadKey } from "@pivot/plugin-sdk";
 import { deferred, lastOf, say, SOURCE, startPivot, withTimeout, type Last, type Scripted, type Started } from "../../../core/test/kit.ts";
 import { profileExecutor } from "../../../core/test/recovery-kit.ts";
 import type { Scene } from "./scenes.ts";
+
+// Wording-only variants for the ab-real-wording.md experiment (.re0/iteration/v3-superagent-fanout/). Neither
+// touches packages/core/src: the handback description is patched into the real model's request context, right
+// where it is already carried as the `handback` entry of the leading system message's `toolsAdded` (normalizeContext,
+// pi-ai/utils/transcript.ts); the Executor instructions sentence is appended through the test fixture's own
+// `agentProfile`, the same seam `profileExecutor` (recovery-kit.ts) already exposes. `core`'s `handbackTool`
+// description (tools.ts:294) and `profileExecutor`'s `instructions` (recovery-kit.ts) are untouched; what ships, if
+// anything, is a product change to those two lines, made after this measurement, not by it.
+export type VariantId = "v1-handback" | "v2-instructions" | "v3-both";
+
+export interface Variant {
+  readonly id: VariantId;
+  readonly label: string;
+  readonly handbackDescription?: string;
+  readonly execInstructionsSuffix?: string;
+}
+
+const V1_HANDBACK_DESCRIPTION =
+  "Hand back anything this ticket's Executor cannot act on with its own tools (report or handback): a cancel or stop request, a thanks or a status question, or a request for different work. Give one sentence saying why. The core gives it back to the Main Session as a candidate; never drop an unrelated message silently.";
+
+const V2_EXEC_INSTRUCTIONS_SUFFIX =
+  "Stop, cancel, thanks and status questions belong to the Main Session: hand them back with handback, never answer them yourself.";
+
+export const VARIANTS: Readonly<Record<VariantId, Variant>> = {
+  "v1-handback": { id: "v1-handback", label: "V1 handback description only", handbackDescription: V1_HANDBACK_DESCRIPTION },
+  "v2-instructions": { id: "v2-instructions", label: "V2 Executor instructions only", execInstructionsSuffix: V2_EXEC_INSTRUCTIONS_SUFFIX },
+  "v3-both": {
+    id: "v3-both",
+    label: "V3 both",
+    handbackDescription: V1_HANDBACK_DESCRIPTION,
+    execInstructionsSuffix: V2_EXEC_INSTRUCTIONS_SUFFIX,
+  },
+};
 
 export interface ToolCall {
   readonly name: string;
@@ -102,6 +136,38 @@ function cappedRealDriver(
   };
 }
 
+// V1/V3: replaces the `handback` tool's description in every system message that carries one, leaving its schema
+// and the `report` tool untouched. Tool declarations live structurally in `message.toolsAdded` (not as rendered
+// text) until a provider-specific encoder serializes them just before the request leaves the process, so this is a
+// clone-and-patch of the same TranscriptContext shape the real driver would otherwise send unchanged.
+function withHandbackDescription(driver: RawDriver, description: string): RawDriver {
+  return (context, options) => driver(patchHandbackDescription(context, description), options);
+}
+
+export function patchHandbackDescription(context: TranscriptContext, description: string): TranscriptContext {
+  const messages = context.messages.map((message) => {
+    const toolsAdded = (message as { toolsAdded?: { name: string; description: string }[] }).toolsAdded;
+    if (message.role !== "system" || !toolsAdded) return message;
+    return { ...message, toolsAdded: toolsAdded.map((tool) => (tool.name === "handback" ? { ...tool, description } : tool)) };
+  });
+  return { ...context, messages };
+}
+
+// V2/V3: the one added sentence goes on the Executor's own agentProfile.instructions, the same seam a real Executor
+// plugin exposes (ExecutorAgentProfile.instructions, plugin-sdk's plugin.ts); `profileExecutor` itself (recovery-kit.ts)
+// is never edited, only wrapped.
+function withExecInstructionsSuffix(plugin: ExecutorPlugin, suffix: string): ExecutorPlugin {
+  if (!plugin.agentProfile) return plugin;
+  const agentProfile = plugin.agentProfile;
+  return {
+    ...plugin,
+    agentProfile: (assignment: Assignment): ExecutorAgentProfile => {
+      const profile = agentProfile(assignment);
+      return { ...profile, instructions: `${profile.instructions} ${suffix}` };
+    },
+  };
+}
+
 // A Scripted whose `calls`/`whenCalls` track every factory invocation, whichever branch answered it.
 function withWaiters(): { readonly calls: Last[]; push(last: Last): void; whenCalls(count: number): Promise<void> } {
   const calls: Last[] = [];
@@ -180,7 +246,7 @@ function execScripted(driver: RawDriver): Scripted {
   };
 }
 
-export async function runScene(scene: Scene, setting: Setting, real: RealModels): Promise<Observation> {
+export async function runScene(scene: Scene, setting: Setting, real: RealModels, variant?: Variant): Promise<Observation> {
   const mainOutputs: Output[] = [];
   const execOutputs: Output[] = [];
   const mainTokens = { total: 0 };
@@ -191,12 +257,17 @@ export async function runScene(scene: Scene, setting: Setting, real: RealModels)
 
   const main = mainScripted(cappedRealDriver(real.mainModel, real.models, real.thinkingLevel, mainOutputs, mainTokens, MAX_MAIN_TURNS, mainCapped, () => {}));
   const executor = profileExecutor({ submit: true });
+  const execPlugin = variant?.execInstructionsSuffix ? withExecInstructionsSuffix(executor.plugin, variant.execInstructionsSuffix) : executor.plugin;
   const exec =
     setting === "on"
-      ? execScripted(cappedRealDriver(real.executorModel, real.models, real.thinkingLevel, execOutputs, execTokens, MAX_EXEC_TURNS, execCapped, execSettled.resolve))
+      ? execScripted(
+          variant?.handbackDescription
+            ? withHandbackDescription(cappedRealDriver(real.executorModel, real.models, real.thinkingLevel, execOutputs, execTokens, MAX_EXEC_TURNS, execCapped, execSettled.resolve), variant.handbackDescription)
+            : cappedRealDriver(real.executorModel, real.models, real.thinkingLevel, execOutputs, execTokens, MAX_EXEC_TURNS, execCapped, execSettled.resolve),
+        )
       : ackExecScripted();
 
-  const pivot: Started = await startPivot({ main, exec, executor: executor.plugin, routing: { fanout: setting === "on" } });
+  const pivot: Started = await startPivot({ main, exec, executor: execPlugin, routing: { fanout: setting === "on" } });
   try {
     const started = await pivot.messenger.emit({ text: `start ${scene.ticketBrief}`, addressed: false });
     const created = await pivot.core.createTicket({ source: SOURCE, triggerId: started.triggerId, brief: scene.ticketBrief });
