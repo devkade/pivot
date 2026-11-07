@@ -74,7 +74,7 @@ The model flags (`Constant=TRUE` in `base.cfg`) are guards that exist in the cod
 - One Ticket, at most 3 periods, at most 2 crashes, at most 2 stop intents, one delivery entry per period, Reports of state `ready` or `dropped` only.
 - `rt.lock(ticketId)` is a mutex held by stop, deliver and the drive; `StartAssign` does not take it. The check `isStopping` and the `executor.start` call are one step, because the code has no `await` between them.
 - `Recover` is one atomic step, run before any API call. In the code it is several steps under the lock, and it runs after `harness.resume()`, so Durable phases can overlap it.
-- The Executor plugin is a black box with two observable facts: `execRunning` and "was called after the stop intent". Its internal ordering (`start` still in flight when `stop` arrives) is not modelled.
+- The Executor plugin is a black box with two observable facts: `execRunning` and "was called after the stop intent". Its internal ordering (`start` still in flight when `stop` arrives) is not modelled. Since the fan-out multi-executor change, `StartAssign` (assignment.ts) and `Recover` (recovery.ts) can also skip the call outright when `rt.executors.of(input)` resolves to nothing (a Ticket's configured executor id is not available in this process). The model still forces `execRunning' = TRUE` on those branches. Checked against the nine properties below: none requires `execRunning` to ever become `TRUE`, and the skip does not unlock any new path to a committed result, a relay or a lane change, so this is a liveness gap (a period can wait forever for its executor) accepted uncovered rather than modelled as a safety one.
 - Not covered: `retry.ts` and Retry Assignments, faulted periods (a Ticket task that throws), Source/receive/outbox/compaction, the Main Session, multiple Tickets, a foreign abort (`probe.abortTicket`, which ends a Ticket as Stopped without a stop), more than one process.
 - Safety only; nothing here proves that a Ticket eventually finishes.
 
@@ -88,7 +88,7 @@ The model flags (`Constant=TRUE` in `base.cfg`) are guards that exist in the cod
 
 ## Sync record
 
-Sync commit: `f838a4b` (the F1 fix; the model describes the covered files as of this commit).
+Sync commit: `a867030` (fan-out F2 through F3b landed; every hunk since `f838a4b` in the covered files was outside the model's tracked state or already matched it; see `.re0/iteration/v3-superagent-fanout/queue.md`'s sync row for the hunk table).
 
 Covered files: `packages/core/src/ticket-task.ts`, `report.ts`, `deliver.ts`, `stop.ts`, `recovery.ts`, `assignment.ts`, `ticket-lookup.ts`, `runtime.ts` (the `lock` function only).
 
