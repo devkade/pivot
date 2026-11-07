@@ -22,6 +22,8 @@ concurrency:
 jobs:
   unit:
     runs-on: ubuntu-latest
+    env:
+      NODE_COMPILE_CACHE: /tmp/node-compile-cache
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -41,6 +43,7 @@ jobs:
         shard: [1, 2, 3, 4]
     env:
       PIVOT_KILL_REPEATS: "1"
+      NODE_COMPILE_CACHE: /tmp/node-compile-cache
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

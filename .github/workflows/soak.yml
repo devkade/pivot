@@ -12,6 +12,8 @@ concurrency:
 jobs:
   e2e-soak:
     runs-on: ubuntu-latest
+    env:
+      NODE_COMPILE_CACHE: /tmp/node-compile-cache
     strategy:
       fail-fast: false
       matrix:
