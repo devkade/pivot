@@ -3,13 +3,17 @@ name: check
 on:
   push:
     branches: [main]
-    paths-ignore: &no-ci-paths
+    paths-ignore:
       - ".re0/**"
       - "docs/**"
       - "**/*.md"
       - ".github/ISSUE_TEMPLATE/**"
   pull_request:
-    paths-ignore: *no-ci-paths
+    paths-ignore:
+      - ".re0/**"
+      - "docs/**"
+      - "**/*.md"
+      - ".github/ISSUE_TEMPLATE/**"
 
 concurrency:
   group: check-${{ github.workflow }}-${{ github.ref }}
