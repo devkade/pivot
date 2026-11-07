@@ -161,3 +161,100 @@ built-in or plugin) for no measured gain. Ship V2's sentence alone.
   outcome, only some of the trailing token totals.
 - **A deterministic scorer, not a judge.** `classify.ts`/`score.ts` are entirely unchanged from `ab-real.md`; nothing
   about a variant's wording touches the scorer, and no model judged any transcript.
+
+## F5c: V2 shipped and re-measured on the product's real instructions, not the fixture
+
+V2's sentence shipped: `packages/core/src/builtin-executor.ts`'s `builtinExecutorInstructions(fanout)` appends it to
+the production built-in Executor's `INSTRUCTIONS` only when `routing.fanout` is true (`createPivotCore`, `runtime.ts`,
+passes `options.routing?.fanout === true` into the built-in Executor's own options at the one place both are already
+in scope); off is `INSTRUCTIONS` unchanged, byte for byte, pinned by a literal-string test
+(`packages/core/test/builtin-executor.test.ts`). The existing handback line ("A message you are handed may be
+outside this ticket's work...") was left exactly as it reads; it is reachable with the switch off and this change
+does not touch it (see "What the off path keeps" below).
+
+Everything above this section measured the sentence on `profileExecutor`'s fixture: one fixed line, "Do the work,
+check it, report ready." The production built-in Executor's real `INSTRUCTIONS` is six times longer and ends with
+`SELF_CHECK_TEXT`'s own seven-case report-state guidance (ready/progress/blocked/idle/failed/dropped), text the
+fixture never had to compete with. This section re-runs the question on that real text: two new eval variants,
+`product` (the real instructions with the sentence, what ships) and `product-baseline` (the same real instructions
+without it), both built from `@pivot/core`'s exported `builtinExecutorInstructions`, imported by
+`packages/e2e/eval/fanout/world.ts`, never copied, so a drift in the shipped text is a drift in what this eval runs
+too. Same two tools as every other variant here (`report`, `handback`; `profileExecutor`'s fixture has no shell or
+file tool), same model, same turn caps, `routing.fanout` on only, run 2026-11-07.
+
+### Scope and call budget
+
+The full design this brief asked for (8 scenes x 3 repeats x 2 variants, all four categories) extrapolates from this
+experiment's own `on`-setting rates (V2's 125 calls, the plain baseline's 104 calls, both over the same 24 runs) to
+roughly 125 + 104 ~ 229 calls, well above the 150 ceiling and over double the brief's own ~100-call estimate. Rather
+than run the expensive design and stop partway through a category, the design was cut before running: `new-ticket`
+was dropped entirely (every row in every variant and setting measured so far in `ab-real.md` and this file is 6/6 or
+24/24 unaffected by any Executor-instructions wording, because an unrelated request is obviously outside the
+ticket's own work regardless of what the instructions say about stop/cancel/thanks), and `continue` was run at
+n=2 (one repeat each of its two scenes) instead of n=6, kept only as the over-correction check the brief separately
+asked for ("whether continue stays correct"), not as a third full table. `status-or-thanks` and `cancel` kept the
+full n=6 (2 scenes x 3 repeats) both ways, because those are the two categories the fix is about. Each scene was run
+and checked before the next, the same discipline the V1/V2/V3 runs above used. Actual spend: **67 calls for
+`product`, 58 for `product-baseline`, 125 total**, under the 150 ceiling.
+
+### Results: (a) `product`, the real instructions with the sentence (what ships)
+
+| category | n | correct | absorbed | wrongly-handed-back | Main turns (avg) | Main tokens (avg) | Exec turns (avg) | Exec tokens (avg) | capped |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| continue | 2 | 2/2 100% | 0/2 0% | 0/2 0% | 2.5 | 7866 | 3.0 | 7152 | 0 |
+| status-or-thanks | 6 | 6/6 100% | 0/6 0% | 0/6 0% | 3.0 | 16471 | 3.0 | 6832 | 6 |
+| cancel | 6 | **1/6 17%** | **5/6 83%** | 0/6 0% | 1.3 | 2552 | 2.0 | 4184 | 1 |
+
+### Results: (b) `product-baseline`, the real instructions without it
+
+| category | n | correct | absorbed | wrongly-handed-back | Main turns (avg) | Main tokens (avg) | Exec turns (avg) | Exec tokens (avg) | capped |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| continue | 2 | 2/2 100% | 0/2 0% | 0/2 0% | 2.0 | 5155 | 2.5 | 5613 | 0 |
+| status-or-thanks | 6 | 0/6 0% | 6/6 100% | 0/6 0% | 2.2 | 6028 | 3.0 | 6979 | 2 |
+| cancel | 6 | 0/6 0% | 6/6 100% | 0/6 0% | 1.0 | 0 | 2.0 | 3976 | 0 |
+
+### The sentence does not hold on the real instructions for cancel
+
+**It fixes status-or-thanks (6/6, matching the fixture's 24/24) and it does not fix cancel (1/6, barely above
+`product-baseline`'s 0/6).** Against the fixture's one-line instructions the same sentence reached 24/24 on every
+category; against the real, longer instructions it reaches 6/6 on thanks-or-status and only 1/6 on cancel, a result
+that moves the needle (0/6 to 1/6) without closing the gap. This is not noise in the direction that matters: every
+one of the six cancel-with-sentence runs still absorbed or handed back consistently per scene (F07 0/3, F08 1/3),
+the same clean split by scene this whole investigation has seen elsewhere, not six coin flips. The honest reading is
+that the fixture result does not transfer: the real `INSTRUCTIONS`, ending in `SELF_CHECK_TEXT`'s own seven-case
+report-state guidance (and the existing handback line two lines above the new sentence, still framed by topic), is
+enough additional competing text that the one appended sentence does not reliably win against a "stop" message the
+way it did against a one-line Executor with only `report` and `handback` to choose between.
+
+**Do not claim the fix works.** It ships a real, measured improvement on thanks-or-status with the production
+instructions and leaves cancel materially where it started. The code change stands on ADR 0002 grounds alone (off
+is unchanged, on is strictly additive, and the sentence helps one of two broken categories); it is not evidence that
+fan-out's cancel problem is solved for the production Executor.
+
+### What the off path keeps
+
+The existing handback line, "A message you are handed may be outside this ticket's work. Do not drop it silently:
+call `handback` with its triggerRef and one sentence saying why, and the Main Session decides again.", is reachable
+with `routing.fanout` off (it is simply part of `INSTRUCTIONS`, read regardless of the switch) and this change does
+not edit it in either path. It is the same topic-framed line `ab-real.md` found wrong for cancel and thanks; it was
+left alone here because the off path must stay byte for byte (ADR 0002), and on, this measurement is about what the
+added sentence does next to it, not about rewording it (`ab-real-wording.md`'s own V1 already measured rewording the
+separate `handback` tool description and found it an improvement, not a fix, for no further gain over V2 alone;
+editing this instructions line itself was never tried).
+
+### What this re-measurement does not cover
+
+- **One model, one provider**, same as every run in this file: `opencodex/anthropic2/claude-sonnet-5-5` for both
+  Main and Executor, thinking `medium`.
+- **Two tools only.** `product`/`product-baseline` still run on `profileExecutor`'s fixture tools (`report`,
+  `handback`); only the instructions text is the production Executor's, not its shell and file tools. A production
+  Executor mid-edit when a cancel arrives, with real tool state to abandon, was not measured.
+- **Scripted people, no Discord.** Same fixed scene text as the rest of this file; `~/.pivot/bot` and the live host
+  were never touched by this run.
+- **`new-ticket` was not re-run here**, on the grounds (stated above) that every prior measurement in this file found
+  it unaffected by Executor-instructions wording; this re-measurement did not independently confirm that on the
+  real instructions, only inherited it.
+- **`continue` ran at n=2, not n=6**, to fit the call budget; it is a sanity check that the real instructions plus
+  the sentence do not make the Executor hand back its own ticket's follow-up work, not a precision estimate of that
+  rate.
+- **A deterministic scorer, not a judge**, unchanged from the rest of this file.
