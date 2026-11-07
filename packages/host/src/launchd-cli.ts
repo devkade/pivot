@@ -43,4 +43,8 @@ const deps: LaunchdDeps = {
   error: (line) => console.error(line),
 };
 
+if (process.env.PIVOT_HOME) {
+  console.error("launchd-cli: PIVOT_HOME is set; only the default instance (~/.pivot) runs under launchd. Unset it.");
+  process.exit(2);
+}
 process.exitCode = await runLaunchdCommand(process.argv.slice(2), deps);
