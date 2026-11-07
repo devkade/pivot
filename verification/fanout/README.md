@@ -134,3 +134,39 @@ Four sentences. The first three are the brief's proposal; the model needed the f
 6. **A stop ends its period at once.** The window between the intent commit and the period's convergence is collapsed, so `deliver`'s refusal of a *stopping* period is modelled as its refusal of a stopped one.
 7. **Bounds.** One Ticket, at most three periods, one crash, one or two Triggers. Other work that drives a Resume period is abstract (`OtherResume`), which is why a second concrete Trigger only repeats the shape. `release-proposed-two` runs it anyway.
 8. **This is a reading of the code, not a proof of it.** The claims come from `receive.ts`, `deliver.ts`, `handback.ts`, `stop.ts`, `report.ts`, `ticket-task.ts`, `recovery.ts`, `runtime.ts` and `docs.ts`, read in this session. No counterexample was replayed against the code here; F4e's was already replayed by the sweep that found it.
+
+## The rule in the code
+
+The four sentences are implemented on `experiment/superagent-fanout`. Each row is one piece of the model and the one place the code carries it.
+
+| Model | Code |
+|---|---|
+| `fact[t]` | `TriggerDoc.reported` (`docs.ts`), `{ ticketId, at }`, written once and never cleared. It is named for what the records can actually say: the run that was handed the Trigger ended on its own Report. A document stored at version 1 has no such field, and absent reads as not set (`migrate`) |
+| `TerminalFact` and `MarkResume`, i.e. `AnsweredSet` | `ticket-task.ts`'s settle. `handedTriggers` reads the period's delivery ledger and the Trigger its own `TicketInput.resume` carries (skipped when `resumeSuppressed`), and the commit that seals the period `completed` sets `reported` on each, in that same commit |
+| `RuleOK(t)` | `handback.ts`'s `releasable(trigger, ticketId)` |
+| `TriggerDecides` | `releaseRecord` calls `releasable` itself and returns `undefined` instead of releasing. No caller takes its own reading any more |
+| `StopSet` with `IndexDiscovery` | `stop.ts`'s `releaseStranded` takes its candidates from `TicketThreadsDoc.pending` and the period's ledger together |
+| `PendSet`, `BootStuckRelease` | `recovery.ts`'s `releasePendingKey`, which relays what `releaseRecord` gives back and prunes the key it refuses |
+| `Stamped(S)` | `releaseRecord`'s `recorded.handback = { reason, at }` |
+| `Handback(t)` under `TriggerDecides` | `handback.ts`'s `handback`, which turns the refusal into the `trigger_reported` error |
+| `SettlePrune` | the same settle's prune of `pending`, kept for growth, no longer load-bearing for safety |
+| `IndexAtReceive` | `receive.ts`'s fan-out commit, unchanged |
+| `LandedCheck` | `deliver.ts`'s `deliverLanded`, unchanged |
+| `ResumeSuppress` | `releaseRecord`'s `openState.resumeSuppressed`, unchanged |
+| `CanFaultRelease` | `recovery.ts`'s `releaseFaultedTriggers`, run from `noticeFaulted` at boot, unchanged |
+| `DeliverResumed` | `deliver.ts`'s resumed branch, unchanged |
+
+The three failing checks are replayed against the real core, each one failing before the rule landed and passing after, in `packages/core/test/fanout-release-rule.test.ts`.
+
+| Check | Test |
+|---|---|
+| `release-current-f4e` | `F4e-reported-not-released` |
+| `release-current-stop` | `F4e-stop-index` |
+| `release-current-handback` | `F4e-handback-reported` |
+
+Two places where the code is wider than the model, and what it does there:
+
+1. **A Trigger the Main Session itself delivered.** The model has only fan-out hand-overs, so `disp = "ticket"` covers everything it represents. The code also carries Triggers Main handed to a Ticket with `deliver`, which fan-out never owns and which keep their own `main-session` Disposition. `releasable` recognises those through their delivery record, and the settle marks none of them, so `handback` keeps the behaviour F2 gave it for a Trigger Main routed.
+2. **`DeliverRefused`'s own rule check.** `receive.ts`'s `fallbackToMain` is the other half of that model action, and it only ever runs for a Trigger received in the same call, which no period can have reported on yet. Reading the rule there would be dead code, so it is not read there. Recovery's half of the same action (`releaseStuckHandover`) does read it, through `releasePendingKey`.
+
+Assumption 4 above held: the settle writes several `TriggerDoc`s in the commit that seals the period, and pi-durable counts only an admission (`submit`) and a table read after a table write, not plain document writes. The settle makes no admission at all, and `stop.ts`'s `releaseStranded` already wrote several of these records in one commit. No design change was needed.

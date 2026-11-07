@@ -88,7 +88,7 @@ The model flags (`Constant=TRUE` in `base.cfg`) are guards that exist in the cod
 
 ## Sync record
 
-Sync commit: `a867030` (fan-out F2 through F3b landed; every hunk since `f838a4b` in the covered files was outside the model's tracked state or already matched it; see `.re0/iteration/v3-superagent-fanout/queue.md`'s sync row for the hunk table).
+Sync commit: `b0501f6` (fan-out F4b through F4e landed; every hunk since `a867030` in the covered files was outside the model's tracked state, in `deliver.ts`, `recovery.ts`, `runtime.ts`, `stop.ts` and `ticket-task.ts`; see `.re0/iteration/v3-superagent-fanout/queue.md`'s F4e sync row for the hunk table).
 
 Covered files: `packages/core/src/ticket-task.ts`, `report.ts`, `deliver.ts`, `stop.ts`, `recovery.ts`, `assignment.ts`, `ticket-lookup.ts`, `runtime.ts` (the `lock` function only).
 
