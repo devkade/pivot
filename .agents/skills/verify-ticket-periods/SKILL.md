@@ -88,7 +88,7 @@ The model flags (`Constant=TRUE` in `base.cfg`) are guards that exist in the cod
 
 ## Sync record
 
-Sync commit: `88627c1` (fan-out F4f landed; the two hunks since `b0501f6` in the covered files, `stop.ts` exporting `releaseStranded` and the settle's narrowed read in `ticket-task.ts`, are both outside the model's tracked state; see `.re0/iteration/v3-superagent-fanout/queue.md`'s F4f sync row for the hunk table).
+Sync commit: `6e0fed8` (fan-out F4g landed; the two hunks since `88627c1` in the covered files, the terminal fact moving into `report.ts`'s own commit and leaving `ticket-task.ts`'s settle, both touch only documents outside the model's tracked state; see `.re0/iteration/v3-superagent-fanout/queue.md`'s F4g sync row for the hunk table).
 
 Covered files: `packages/core/src/ticket-task.ts`, `report.ts`, `deliver.ts`, `stop.ts`, `recovery.ts`, `assignment.ts`, `ticket-lookup.ts`, `runtime.ts` (the `lock` function only).
 

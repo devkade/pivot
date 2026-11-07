@@ -11,7 +11,7 @@
 ./run.sh trace NAME   # the TLC output of one check, e.g. `./run.sh trace release-current-f4e`
 ```
 
-Exit 0 only when every check gives the result it declares. 55 checks over two models, `FanOut.tla` (routing, below) and `FanOutRelease.tla` (where a Trigger ends up, at the end of this file). The jar (TLA 1.7.4) is shared with `verification/ticket-periods`.
+Exit 0 only when every check gives the result it declares. 63 checks over two models, `FanOut.tla` (routing, below) and `FanOutRelease.tla` (where a Trigger ends up, at the end of this file). The jar (TLA 1.7.4) is shared with `verification/ticket-periods`.
 
 ## What it covers
 
@@ -126,13 +126,14 @@ Four sentences. The first three are the brief's proposal; the model needed the f
 
 ## What the model cannot check
 
-1. **A Report answers everything the run was handed.** Nothing in the code links a Report to a delivery. `report.ts` never touches `state.deliveries`, and `deliveries[].answers` is the list of *question ids* a delivery closed, written by `deliver` when it is called with `input.answers`, not evidence that the Executor dealt with that Trigger. So `answered` can only ever mean "this period's run was handed it, and the period ended on its own Report". An Executor that finishes while ignoring one of its inputs is called answered by the code and by this model alike. `FanOut.tla` rests on the same proxy; doing better needs the plugin contract to say more.
-2. **A run that reports done has read its inbox.** The model will not let a period complete while something it was handed has not reached the Executor. The code's own redrive (`driveDeliveries`, at the start phase and at every open) is what makes that close to true. A hand-off that fails and is never retried before the period ends loses the Trigger under both rules, which is a different hole.
+1. **A Report answers everything the run was handed.** Nothing in the code links a Report to a delivery. `deliveries[].answers` is the list of *question ids* a delivery closed, written by `deliver` when it is called with `input.answers`, not evidence that the Executor dealt with that Trigger. So `answered` can only ever mean "this period's run was handed it, and the period ended on its own Report". An Executor that finishes while ignoring one of its inputs is called answered by the code and by this model alike, on every ending since F4g, the faulted one included. `FanOut.tla` rests on the same proxy; doing better needs the plugin contract to say more.
+2. **A run that reports done has read its inbox.** The model will not let a period complete, or fault after its Report, while something it was handed has not reached the Executor (`SettleCompleted` and `FaultAfterReport` share that precondition). The code's own redrive (`driveDeliveries`, at the start phase and at every open) is what makes that close to true. A hand-off that fails and is never retried before the period ends loses the Trigger under both rules, which is a different hole.
 3. **"Nowhere" means no site can still find it.** A Trigger still named by the index, still owned by the Ticket and still releasable by the rule counts as not-yet-lost. The model does not require that a restart actually happens, and `releaseFaultedTriggers` runs only at boot (`runtime.ts` calls `noticeFaulted` inside `open`).
 4. **One admission per commit is not a constraint on this design.** The settle would write several `TriggerDoc`s in one commit. Doc writes are not admissions, and `stop.ts`'s `releaseStranded` already writes several of the same records in one commit and says so in its own comment. Modelling it would not change the result, so it is not modelled.
 5. **The boot passes run alone.** In the code the messengers start before `noticeFaulted`, so a live Trigger can arrive while the faulted-period release is running. The model does not interleave them.
 6. **A stop, and a switch, end their period at once.** The window between the intent commit and the period's convergence is collapsed, so `deliver`'s refusal of a *stopping* period is modelled as its refusal of a stopped one. `RetrySwitch` collapses the same way: the code writes the result, releases and creates the new period in one commit, and the seal follows in the settle's own commit, with a crash window between them. What can land in that window is only what `deliver` does to a period whose result is recorded, which is to wait for the seal and resume (modelled: `DeliverLive` needs `~result`).
-7. **Bounds.** One Ticket, at most three periods, one crash, one or two Triggers. Other work that drives a Resume period is abstract (`OtherResume`), which is why a second concrete Trigger only repeats the shape. `release-proposed-two` runs it anyway.
+7. **Bounds.** One Ticket, at most three periods, one crash, one or two Triggers. A fault is an action, not a count of restarts: the model does not represent the restart limit, only the ending it produces.
+ Other work that drives a Resume period is abstract (`OtherResume`), which is why a second concrete Trigger only repeats the shape. `release-proposed-two` runs it anyway.
 8. **This is a reading of the code, not a proof of it.** The claims come from `receive.ts`, `deliver.ts`, `handback.ts`, `stop.ts`, `report.ts`, `ticket-task.ts`, `recovery.ts`, `runtime.ts` and `docs.ts`, read in this session. No counterexample was replayed against the code here; F4e's was already replayed by the sweep that found it.
 
 ## The rule in the code
@@ -142,7 +143,7 @@ The four sentences are implemented on `experiment/superagent-fanout`. Each row i
 | Model | Code |
 |---|---|
 | `fact[t]` | `TriggerDoc.reported` (`docs.ts`), `{ ticketId, at }`, written once and never cleared. It is named for what the records can actually say: the run that was handed the Trigger ended on its own Report. A document stored at version 1 has no such field, and absent reads as not set (`migrate`) |
-| `TerminalFact` and `MarkResume`, i.e. `AnsweredSet` | `ticket-task.ts`'s settle. `handedTriggers` reads the period's delivery ledger and the Trigger its own `TicketInput.resume` carries (skipped when `resumeSuppressed`), and the commit that seals the period `completed` sets `reported` on each, in that same commit |
+| `TerminalFact` and `MarkResume`, i.e. `AnsweredSet`, with `FactAtReport` | `handback.ts`'s `markReported`, called by `report.ts` in the commit that records the Report that ends the period (F4g below; it was the settle's seal commit until then). It reads the period's delivery ledger and the Trigger its own `TicketInput.resume` carries (skipped when `resumeSuppressed`), and sets `reported` on each |
 | `RuleOK(t)` | `handback.ts`'s `releasable(trigger, ticketId)` |
 | `TriggerDecides` | `releaseRecord` calls `releasable` itself and returns `undefined` instead of releasing. No caller takes its own reading any more |
 | `StopSet` with `IndexDiscovery` | `stop.ts`'s `releaseStranded` takes its candidates from `TicketThreadsDoc.pending` and the period's ledger together |
@@ -155,10 +156,10 @@ The four sentences are implemented on `experiment/superagent-fanout`. Each row i
 | `ResumeSuppress` | `releaseRecord`'s `openState.resumeSuppressed`, unchanged |
 | `CanFaultRelease` | `recovery.ts`'s `releaseFaultedTriggers`, run from `noticeFaulted` at boot, unchanged |
 | `DeliverResumed` | `deliver.ts`'s resumed branch, unchanged |
-| `~result` on `DeliverLive`, `DeliverLiveFails` | `deliver.ts`'s `kind: "wait"`: a period whose result is recorded takes no delivery, so nothing can be handed to a period a Report or a switch has ended |
-| `RetrySwitch`, `switched` | `retry.ts`'s Executor switch (F4f below) |
-| `FactOnOwnReport` | the settle's `result.switched !== true`, so only a period's own Report writes the fact |
+| `~result` on `DeliverLive`, `DeliverLiveFails`, `Stop` | `deliver.ts`'s `kind: "wait"` and `stop.ts`'s `state.result !== null` refusal: a period whose result is recorded takes no delivery and is not stopped, so nothing can be handed to, or taken from, a period a Report or a switch has ended |
+| `RetrySwitch`, `switched` | `retry.ts`'s Executor switch (F4f below). `switched` is the model's own bookkeeping now: with the fact written by the Report's own commit, the code needs no flag on the result to tell the two endings apart (F4g) |
 | `SwitchReleases` | `retry.ts`'s own call to `releaseStranded`, in the commit that ends the period |
+| `FaultAfterReport` | the restart limit ending a period whose Report is already recorded, `faulted` (F4g) |
 
 The three failing checks are replayed against the real core, each one failing before the rule landed and passing after, in `packages/core/test/fanout-release-rule.test.ts`.
 
@@ -194,17 +195,44 @@ So the model decides the shape of the fix, and not all of it. The switch must re
 
 ## Every ending of a period, and what it says about the Triggers it held
 
-The fifth round of this class was a single-site fix five times over, so this table is the whole set: every writer of a `completed` or `dropped` result in `packages/core/src`, and every other way a period ends.
+This table is **the writers of a `completed` or `dropped` result found by grep in `packages/core/src`, plus the ways a period ends without one**. It is not the whole set by construction, and saying so is the point: a verifier found an ending it lacked (the faulted seal, F4g below) the round after it was written, because the audit asked which code writes a result and not which code ends a period. The restart limit ends one from outside `packages/core` entirely.
 
 | Ending | Model | Can end a period holding a fan-out Trigger | `reported` |
 |---|---|---|---|
-| `report.ts`, a `ready`/`dropped` Report | `ExecReports` then `SettleCompleted` | yes | **set, and this is the only ending that may.** The Report is what the core has instead of evidence the Executor read each input (assumption 1) |
-| `retry.ts`, the Executor switch | `RetrySwitch` then `SettleCompleted` | yes | **not set** (the result carries `switched`), and the switch releases what the period held in its own commit. F4f |
-| `retry.ts`, a retry of a *faulted* period | outside the model (a new period after `SettleFaulted`) | yes, the faulted period held them | not set, correctly: no settle with a result ever runs for a faulted period, so the Triggers stay ticket-owned in the index and the next boot's `releaseFaultedTriggers` or a stop releases them. Boot-only timing, as assumption 3 says |
-| `ticket-task.ts`, the settle with `result === null` | `SettleFaulted` | yes | not set, correctly. Same release path as the row above |
-| `stop.ts`, the intent commit | `Stop` | yes | not set, correctly: `releaseStranded` releases in that same commit |
+| `report.ts`, a `ready`/`dropped` Report | `ExecReports` | yes | **set, in that same commit, and this is the only ending that writes it.** The Report is what the core has instead of evidence the Executor read each input (assumption 1) |
+| `ticket-task.ts`, the settle that seals a period `completed` | `SettleCompleted` | it ends the period the Report above already ended | nothing to set: the Report's own commit wrote it. The settle prunes the index keys its ledger names, for growth (F3b) |
+| the restart limit cutting off the seal of a period whose Report is recorded | `FaultAfterReport` | yes | **already set** by the Report's commit, which is the whole of F4g. The seal never runs, and the task-scoped `TicketStateDoc` that held the result is retired with the task, so nothing else could say it |
+| `retry.ts`, the Executor switch | `RetrySwitch` then `SettleCompleted` | yes | not set: no Report of this period's own ever ran, and the switch releases what the period held in its own commit. F4f |
+| `retry.ts`, a retry of a *faulted* period | outside the model (a new period after `SettleFaulted`) | yes, the faulted period held them | not set unless that period reported first. The new period is the newest one, so `noticeFaulted` skips the faulted record from then on and **the next boot does not release what it held**: a stop, a handback, or a later period of the same Ticket faulting is what reaches those keys, and until then they stay ticket-owned and releasable, which is assumption 3's "not yet lost" |
+| `ticket-task.ts`, the settle with `result === null` | `SettleFaulted` | yes | not set, correctly: no run reported, so the keys stay in the index for the boot's faulted-period pass |
+| the restart limit cutting off a period in its start phase | `SettleFaulted` | yes: a hand-over can land on a period whose start phase has not committed | not set, correctly. This is the one fault that happens before any Report, and `F3b-release-kill` drives it |
+| `stop.ts`, the intent commit | `Stop` | yes | not set, correctly: `releaseStranded` releases in that same commit. A period whose result is recorded is refused instead |
 | `ticket-task.ts`, the start phase refusing a stopping Ticket, and the task's `abort` handler | part of `Stop` | yes | not set, correctly: the stop's own commit already released, and neither path writes a result |
 | `recovery.ts` | `Recover`, `BootAssign` | it restarts periods and replays stops; it writes no result at all | nothing to set. Its releases go through `releasePendingKey`, which asks `releaseRecord` |
 | the built-in Executor's nudge, the Watchdog, the self-check | `ExecReports` | they call `report`, so they are the first row; a `failed` Report ends nothing | as the first row |
 
-Two things follow. The premise "a result means the period's own Report" is now true by construction, which is what the settle reads. And every ending that is not a Report releases what it held in the commit that ends it, except the faulted one, which has no commit of its own and waits for the boot pass.
+Two things follow. The fact is written where it is decided, so no later commit has to survive for it to be true. And every ending that is not a Report releases what it held in the commit that ends it, except the two faulted ones, which have no commit of their own and wait for the boot pass.
+
+# A seal that faults after the Report (F4g)
+
+A second-family verifier found the ending the audit above lacked. A period records its Report in `TicketStateDoc.result`, and the settle that turns that into the terminal `completed` seal is cut off, over and over, until the restart limit ends the task `faulted` instead (`scheduler.js`'s `restart_limit`; `test/compaction-kit.ts`'s `faultTicket` drives exactly this). The fact was written in the seal's own commit, so no fact was ever written, and the next boot's `releaseFaultedTriggers` read a Trigger that was still ticket-owned, unmarked and unhanded-back, and sent a message the Executor had already answered to the Main Session. Both places.
+
+**Nothing of the period survives that fault.** The result and the delivery ledger live in `TicketStateDoc`, which is task-scoped, and the Session retires a task's documents in the commit that ends it, a fault included. `packages/core/test/fanout-release-rule.test.ts`'s `F4g-reported-fault` asserts both halves: the ledger names the Trigger while the period is open, and `scanDocuments` over that task's scope is empty once it has faulted. So the proposal that started this round, "skip the release when the period's `TicketStateDoc.result !== null`", cannot be written: at recovery time there is no such document. The records that outlive the period are the session-scoped ones, and the Trigger's own is the one that already carries the fact.
+
+**So the fact moves one commit earlier, to the commit that records the Report.** That commit is the last one that can read the period's ledger, and nothing can be handed to a period whose result is recorded (`deliver`'s `kind: "wait"`), so the set it marks is the set the seal would have marked. `release-current-f4g` fails in 12 steps on the rule as it landed in `88627c1` (`./run.sh trace release-current-f4g`), with the boot's own release as the last step, and `release-f4g-fixed` holds with every action on.
+
+| Check | Result |
+|---|---|
+| `release-current-f4g` | **fails in 12 steps.** Stop and handback are off so the counterexample is the boot release; with them on, the same gap lets a later period's Executor hand the Trigger back |
+| `release-f4g-fixed`, `release-f4g-two` | hold, with every action on, one Trigger and two |
+| `release-f4g-f4e` | holds: F4e, the stop and the handback stay closed with the fact written at the Report |
+| `release-f4g-own-report-moot` | holds **without `FactOnOwnReport`**: a switch's result is not a Report, so moving the write to the Report leaves nothing for F4f's own flag to turn off. The code drops `TicketStateValue.result.switched` for that reason |
+| `release-f4g-no-switch-release` | fails: F4f's other half, the release at the switch, is still load-bearing |
+| `release-f4g-fault-release-still` | fails: the boot's faulted-period release still has its job, for a period that faults before it can report |
+| `release-reach-reported-fault` | the state is reachable: a Trigger a period answered, that period faulted, the key still in the index |
+
+**One modelling error came out with it.** `Stop` had no `~result` guard, so the model let a stop end a period whose Report was already recorded. `stop.ts` refuses that before writing anything (`state.result !== null` returns `ended`), the same window `deliver` and `retry` refuse. Under the old rule the gap was invisible; under the new one TLC found it at once, because a stop in that window would release a Trigger the Report had just covered. The guard is in the model now and every earlier check gives the same result with it.
+
+**What it costs, and who pays.** A period that reported and then faulted now keeps what it was handed, including an input its Executor never read. Before this round that input went back to the Main Session, but only on the faulted path: on the ordinary completed path the seal has marked it since F4e, and before F4e the settle's prune lost it. Any correct fix makes the two paths agree, because no record tells an input the Report covered from one it ignored (assumption 1), and the verifier's own proposal would have made the same trade. The person is told when a Ticket faults, which is what is left for the unread case. `F4g-unconsumed` and `F4g-consumed` in `fanout-faulted-reachability.test.ts` are the same story with and without the Executor having read the text, and they now end the same way, which is the honest version of what the records can say.
+
+**The counterexample replayed, and the coverage it moved.** `F4g-reported-fault` fails before the fix with the Disposition reading `main-session` where the rule wants `{ticket}`. Four tests that asserted the old faulted-path release (`F4g-unconsumed`, `F4g-consumed`, `F3b-legacy-pending`, `F3d`) assert the new one, and `F3b-release-kill` keeps the release itself under test by driving the one fault that happens before any Report: a period cut off in its start phase, which never commits, with the hand-over already in its ledger.
