@@ -8,7 +8,7 @@ import type { PivotEvent } from "../src/index.ts";
 import { call, ctx, deferred, observedTelemetry, say, SOURCE, startPivot, withTimeout } from "./kit.ts";
 import { FAULT_APOLOGY, FOLLOW_MARKER, FOLLOW_TEXT, mainForFollowUps, newTicket, periodsSettled, post, reopenUntilFaulted } from "./follow-kit.ts";
 import { crashAt, fell, profileExecutor, shield, TEST_OPTIONS } from "./recovery-kit.ts";
-import { FAULT_LIMIT, gatedExec, RESULT2 } from "./stop-kit.ts";
+import { FAULT_LIMIT, gatedExec, holdAt, RESULT2 } from "./stop-kit.ts";
 
 // F3b: with routing.fanout on, a Ticket that faults with no Report must not lose the Trigger fan-out handed it. Both
 // tests below drive the same fault (killed repeatedly at settle.before-seal until the restart limit gives up on the
@@ -315,6 +315,7 @@ test(
     );
 
     const secondTelemetry = observedTelemetry();
+    const secondEvents: PivotEvent[] = [];
     const second = await startPivot({
       main,
       exec,
@@ -323,6 +324,7 @@ test(
       storage: shield(base),
       telemetry: secondTelemetry,
       routing: { fanout: true },
+      onEvent: (event) => void secondEvents.push(event),
     });
     try {
       const disposition = await second.core.read({ kind: "disposition", source: SOURCE, triggerId: t1.triggerId });
@@ -334,6 +336,12 @@ test(
 
       const created = await second.core.createTicket({ source: SOURCE, triggerId: t1.triggerId, brief: "pick T1 back up as new work" });
       assert.equal(created.created, true, "create_ticket for T1 is accepted now that fan-out no longer owns it");
+
+      // The release itself already landed in the crashed open's own commit; this boot only resumes a durable input
+      // that commit already submitted. It must not emit a second handback: Recovery here re-reads an already-pruned
+      // `pending` index and releaseFaultedTriggers finds nothing left to release.
+      const handbacks = secondEvents.filter((event) => event.kind === "disposition" && event.outcome === "handback");
+      assert.equal(handbacks.length, 0, "the second boot emits no handback event: nothing was left to release");
     } finally {
       await second.stop();
     }
@@ -504,6 +512,115 @@ test(
         { kind: "ticket", ticketId },
         "T1 is untouched by period 2's fault: it was already answered in period 1 and pruned from the pending index then, so Recovery's release never sees its stale key",
       );
+    } finally {
+      await final.stop();
+    }
+  },
+);
+
+// F3d: a second-family verifier found that deliver.ts's resumed branch (reached when the Ticket's latest period has
+// already ended) never mirrors its Trigger into TicketThreadsDoc.pending, unlike the live branch just above it; a
+// later no-Report fault was feared to strand it, the same way F3b's confirmed loss stranded T1 before that row's fix.
+// Reproduced here by holding receive.after-fanout-commit (the fan-out routing commit already landed: the Disposition
+// and, since F4b/fa9e8d2, the `pending` key too) while X's open period ends on its own Report, so the paused `deliver`
+// call resumes only after X has already ended and takes the resumed branch instead of the live one.
+//
+// It does not strand: F4b's commit in receive.ts writes `pending` before `deliver` is ever called, for every fan-out
+// hand-over, regardless of which branch `deliver` takes once it runs. `deliver`'s resumed branch itself still writes
+// no mirror of its own, but by the time it runs the key this test's own release depends on is already there, placed
+// by the caller, not the callee. F3d is closed on this reachability check: no source change, this test is the proof.
+test(
+  "F3d: a fan-out hand-over that lands on deliver's resumed branch is still released after a no-Report fault, because receive.ts's F4b commit already wrote `pending` before `deliver` ran",
+  TEST_OPTIONS,
+  async () => {
+    const main = mainForFollowUps();
+    const execHold = deferred();
+    const exec = gatedExec({ gates: { 0: execHold.promise } });
+    const executor = profileExecutor({ submit: true });
+    const base = new MemoryStorage();
+    let messenger = createFakeMessenger();
+    // receive.after-fanout-commit: paused right after the fan-out routing commit lands, before `deliver` is called.
+    const route = holdAt("receive.after-fanout-commit");
+    // settle.before-seal, hit 2: period 1's own seal (hit 1) is left alone so it completes on its own Report; the
+    // Resume's first seal attempt (hit 2) is where this test crashes it into the restart-limit fault.
+    const crash = crashAt("settle.before-seal", 2);
+    const telemetry = observedTelemetry();
+    const first = await startPivot({
+      main,
+      exec,
+      executor: executor.plugin,
+      messenger,
+      storage: crash.wrap(base),
+      testHooks: {
+        async failpoint(name, hit) {
+          await route.check(name, hit);
+          await crash.hooks.failpoint?.(name, hit);
+        },
+      },
+      restartLimit: FAULT_LIMIT,
+      telemetry,
+      routing: { fanout: true },
+    });
+
+    const { ticketId, startThread } = await newTicket(first, () => executor.whenStarted(1));
+    await withTimeout(exec.whenCalls(1), "the first run, held at the gate");
+
+    // T1's own hand-over: fan-out routes it to X (the only open subscriber); the routing commit lands, then the
+    // call pauses right there, before `deliver` ever runs.
+    const t1Promise = post(first, startThread, FOLLOW_TEXT);
+    await withTimeout(route.reached, "the fan-out routing commit to land, before deliver runs");
+
+    // While paused, X's own period ends on its own Report: by the time the paused call resumes into `deliver`, the
+    // Ticket it targets has already ended, so `deliver` must take the resumed branch, not the live one.
+    execHold.resolve();
+    await telemetry.waitFor(periodsSettled(first, ticketId, 1), "period 1 to end and seal before deliver ever runs");
+    const periodsBeforeDeliver = await first.probe.periods(ticketId);
+    assert.equal(periodsBeforeDeliver.at(-1)?.status, "completed", "period 1 ended on its own Report, not fan-out's doing");
+
+    route.release();
+    const t1 = await withTimeout(t1Promise, "T1's hand-over to finish, now on the resumed branch");
+
+    const periodsAfterDeliver = await first.probe.periods(ticketId);
+    assert.equal(periodsAfterDeliver.length, 2, "deliver started a second period: the resumed branch, not a live delivery");
+    assert.equal(periodsAfterDeliver.at(-1)?.reason, "resume", "the second period is a Resume, carrying T1 in TicketInput.resume, not the ledger");
+
+    const dispositionBefore = await first.core.read({ kind: "disposition", source: SOURCE, triggerId: t1.triggerId });
+    assert.deepEqual(dispositionBefore, { kind: "ticket", ticketId }, "T1 is still owned by X, now through the resumed period");
+
+    // The Resume (period 2) faults with no Report, the same restart-limit loop every other faulted test in this
+    // suite uses; settle.before-seal's hit 2 is this period's first seal attempt, period 1's own hit 1 having
+    // already passed uncrashed above.
+    await fell(first, crash);
+    messenger = await reopenUntilFaulted({ main, exec, executor, base, messenger, restartLimit: FAULT_LIMIT, kills: 1, faults: 1 });
+
+    const final = await startPivot({
+      main,
+      exec,
+      executor: executor.plugin,
+      messenger: messenger.restart(),
+      storage: shield(base),
+      routing: { fanout: true },
+    });
+    try {
+      const periods = await final.probe.periods(ticketId);
+      assert.deepEqual(
+        periods.map((period) => period.status),
+        ["completed", "faulted"],
+        "period 1 is still completed; only the Resume, period 2, faulted",
+      );
+
+      // The claim this test settles: even though deliver.ts's resumed branch writes no mirror of its own,
+      // receive.ts's F4b commit already put T1's key in `pending` before `deliver` ever ran, so Recovery's
+      // releaseFaultedTriggers (fed by that same index) still finds and releases it; nothing is stranded.
+      const dispositionAfter = await final.core.read({ kind: "disposition", source: SOURCE, triggerId: t1.triggerId });
+      assert.deepEqual(
+        dispositionAfter,
+        { kind: "main-session", candidates: [ticketId], started: [], delivered: [] },
+        "T1 is released to Main, not stranded on the faulted Resume period",
+      );
+
+      const created = await final.core.createTicket({ source: SOURCE, triggerId: t1.triggerId, brief: "pick T1 back up as new work" });
+      assert.equal(created.created, true, "create_ticket for T1 is accepted now that fan-out no longer owns it");
     } finally {
       await final.stop();
     }
