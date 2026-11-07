@@ -182,7 +182,11 @@ export type AttentionState = { open: QuestionState[]; closed: ClosedQuestion[] }
 export type TicketStateValue = {
   latestReport: StoredReport | null;
   reportSeq: number;
-  result: { state: "ready" | "dropped"; text: string; evidence: string | null; at: number } | null;
+  // How this period ended. `switched` is `retry`'s own synthetic `dropped` result, which ends the period so the Ticket
+  // can move to another Executor; absent means the period's own Report ended it, the only ending that says anything
+  // about the inputs the period was handed (F4f). A record stored before this field reads as absent, so a switch in
+  // flight across the upgrade keeps the older behaviour for its one period.
+  result: { state: "ready" | "dropped"; text: string; evidence: string | null; at: number; switched?: boolean } | null;
   assignments: number;
   // null: no question was ever asked in this period. Records written before S5 hold null and lack `idle`.
   attention: AttentionState | null;

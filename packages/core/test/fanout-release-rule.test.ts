@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { createFakeMessenger } from "@pivot/plugin-sdk/testing";
+import { createFakeExecutor, createFakeMessenger } from "@pivot/plugin-sdk/testing";
 import { CoreError } from "../src/errors.ts";
 import type { PivotEvent } from "../src/index.ts";
 import { call, deferred, observedTelemetry, say, SOURCE, startPivot, withTimeout } from "./kit.ts";
@@ -235,6 +235,80 @@ test(
       assert.deepEqual(disposition, { kind: "ticket", ticketId }, "the refused handback changed nothing in T1's record");
       assert.equal(main.calls.length, mainCallsBefore, "nothing new reached the Main Session");
       assert.equal(handbacksOf(events, t1.triggerId).length, 0, "no handback event for a Trigger that was already reported on");
+    } finally {
+      await pivot.stop();
+    }
+  },
+);
+
+// F4f, `./run.sh trace release-current-f4f`. The fourth site of the same class and the first one the model could not
+// see: `retry({executor})` ends the open period with a synthetic `dropped` result of its own, and the settle treats
+// any result as the completing seal, so a follow-up that period never reported on was marked `reported`. Nobody may
+// release it after that, the new Executor never hears of it, and the person waits for ever.
+test(
+  "F4f-switch-release: a retry that switches Executor releases the follow-up its dropped period never reported on",
+  TEST_OPTIONS,
+  async () => {
+    const events: PivotEvent[] = [];
+    const main = mainForFollowUps();
+    // The first brief ends in a `failed` Report, which is what lets a switch happen at all; the follow-up that arrives
+    // afterwards is acknowledged and never reported on, so the period holds it when the switch ends it.
+    const exec = gatedExec({
+      plan: (last) =>
+        last.role === "toolResult"
+          ? say("finished")
+          : last.text.includes(FOLLOW_MARKER)
+            ? say("looking at the follow-up")
+            : call("report", { state: "failed", text: "alpha could not finish it" }),
+    });
+    const executor = profileExecutor({ submit: true });
+    const beta = createFakeExecutor({ name: "beta-executor", description: "The Executor the retry switches to." });
+    const telemetry = observedTelemetry();
+    const pivot = await startPivot({
+      main,
+      exec,
+      executor: executor.plugin,
+      executors: { beta },
+      telemetry,
+      routing: { fanout: true },
+      onEvent: (event) => void events.push(event),
+    });
+    try {
+      const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
+      await withTimeout(exec.whenCalls(2), "the failed Report to land, which is what makes a switch possible");
+
+      const t1 = await post(pivot, startThread, FOLLOW_TEXT);
+      await withTimeout(executor.whenDelivered(1), "the follow-up to reach the first Executor through the live ledger");
+      await telemetry.waitEnded("pivot.deliver");
+      await withTimeout(pivot.probe.mainIdle(), "Main to finish with the failed Report, so the next call it gets is the switch's own");
+      const callsBefore = main.calls.length;
+
+      assert.deepEqual(await pivot.core.retry({ ticketId, executor: "beta" }), { result: "retried", ticketId, assignment: 2 });
+      await withTimeout(main.whenCalls(callsBefore + 1), "the follow-up the dropped period never answered to reach Main");
+      assert.ok(main.calls[callsBefore]!.text.includes(FOLLOW_TEXT), "the relay carries the follow-up's own text");
+
+      assert.deepEqual(
+        beta.started.map((assignment) => assignment.ticketId),
+        [ticketId],
+        "the switch did happen: the new period runs on beta",
+      );
+      assert.deepEqual(beta.delivered, [], "beta starts from the brief alone, as a switch always has: no input of the old period carries over");
+
+      const disposition = await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: t1.triggerId });
+      assert.equal(
+        disposition?.kind,
+        "main-session",
+        "the period was ended by the switch, not by a Report of its own, so the follow-up it held goes back to Main to be decided again",
+      );
+      assert.ok(disposition?.kind === "main-session" && disposition.candidates.includes(ticketId), "with the Ticket, now on beta, as a candidate");
+      assert.equal(handbacksOf(events, t1.triggerId).length, 1, "released exactly once");
+      assert.equal(main.calls.length, callsBefore + 1, "one relay, no duplicate");
+
+      await assert.rejects(
+        pivot.core.handback({ ticketId, source: SOURCE, triggerId: t1.triggerId, reason: "not this ticket's work after all" }),
+        (error: unknown) => error instanceof CoreError && error.code === "already_handed_back",
+        "the switch's own release is what the record says happened, not a Report that never existed",
+      );
     } finally {
       await pivot.stop();
     }

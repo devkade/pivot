@@ -45,6 +45,7 @@ CONSTANTS
     CanResume,        \* the Ticket may be Resumed with other work after a period ended (ordinary Pivot)
     CanResumeHandover,\* a fan-out hand-over may land on deliver's resumed branch (F4e's seed)
     CanStop,          \* a person may stop the Ticket
+    CanRetrySwitch,   \* a person may move the Ticket to another Executor while a period is open (F4f)
     CanHandback,      \* an Executor may hand a Trigger back
     CanFaultRelease,  \* Recovery's releaseFaultedTriggers runs at boot
     \* guards the code has today, each one a landed fix
@@ -56,7 +57,10 @@ CONSTANTS
     TerminalFact,     \* the settle that completes a period writes `answered` on every Trigger it answered
     MarkResume,       \* ... including the one its own TicketInput.resume carries (the amendment)
     TriggerDecides,   \* releaseRecord itself allows a release only on ticket-owned, not answered, not handed back
-    IndexDiscovery    \* stop looks for candidates in the index too, not only in its period's ledger
+    IndexDiscovery,   \* stop looks for candidates in the index too, not only in its period's ledger
+    \* the F4f fix, both halves
+    FactOnOwnReport,  \* only an ending that is the period's own Report writes the fact; a switch's `dropped` is not one
+    SwitchReleases    \* the switch releases what its period still held, in the same commit that ends it
 
 NoTrg == 0
 TrgOpt == Trg \cup {NoTrg}
@@ -65,12 +69,12 @@ VARIABLES
     up, crashes, phase,
     rcvd, disp, delv, hb, fact, relayed, ansd, inflight,
     pend,
-    pst, endedBy, nper, led, res, sup, took, started, result,
+    pst, endedBy, nper, led, res, sup, took, started, result, switched,
     dup
 
 sysV == <<up, crashes, phase>>
 trgV == <<rcvd, disp, delv, hb, fact, relayed, ansd, inflight>>
-perV == <<pst, endedBy, nper, led, res, sup, took, started, result>>
+perV == <<pst, endedBy, nper, led, res, sup, took, started, result, switched>>
 vars == <<sysV, trgV, pend, perV, dup>>
 
 TypeOK ==
@@ -83,6 +87,7 @@ TypeOK ==
     /\ pst \in {"none", "open", "ended"} /\ endedBy \in {"none", "completed", "faulted", "stopped"}
     /\ nper \in 0..MaxPeriod /\ led \in SUBSET Trg /\ res \in TrgOpt
     /\ sup \in BOOLEAN /\ took \in SUBSET Trg /\ started \in BOOLEAN /\ result \in BOOLEAN
+    /\ switched \in BOOLEAN
     /\ dup \in BOOLEAN
 
 Init ==
@@ -92,7 +97,7 @@ Init ==
     /\ relayed = [t \in Trg |-> FALSE] /\ ansd = [t \in Trg |-> FALSE] /\ inflight = [t \in Trg |-> FALSE]
     /\ pend = {}
     /\ pst = "none" /\ endedBy = "none" /\ nper = 0 /\ led = {} /\ res = NoTrg
-    /\ sup = FALSE /\ took = {} /\ started = FALSE /\ result = FALSE
+    /\ sup = FALSE /\ took = {} /\ started = FALSE /\ result = FALSE /\ switched = FALSE
     /\ dup = FALSE
 
 Live     == up /\ phase = "run"
@@ -141,21 +146,23 @@ Receive(t) ==
 \* The hand-over `deliver` call: receive's own (inflight), or the one Recovery's completeFanoutHandovers makes at boot.
 HandoverDue(t) == disp[t] = "ticket" /\ ~delv[t] /\ ~hb[t] /\ (phase = "handover" \/ (phase = "run" /\ inflight[t]))
 
-\* The live branch: a ledger entry, the index mirrored, the Executor handed the text right after the commit.
+\* The live branch: a ledger entry, the index mirrored, the Executor handed the text right after the commit. A period
+\* whose result is already recorded takes neither live branch: `deliver` waits for it to settle and resumes instead
+\* (deliver.ts's `kind: "wait"`), which is why nothing can be handed to a period a Report or a switch has ended.
 DeliverLive(t) ==
-    /\ up /\ HandoverDue(t) /\ Open
+    /\ up /\ HandoverDue(t) /\ Open /\ ~result
     /\ led' = led \cup {t}
     /\ delv' = [delv EXCEPT ![t] = TRUE]
     /\ pend' = pend \cup {t}
     /\ took' = IF started THEN took \cup {t} ELSE took
     /\ inflight' = [inflight EXCEPT ![t] = FALSE]
-    /\ UNCHANGED <<sysV, rcvd, disp, hb, fact, relayed, ansd, pst, endedBy, nper, res, sup, started, result, dup>>
+    /\ UNCHANGED <<sysV, rcvd, disp, hb, fact, relayed, ansd, pst, endedBy, nper, res, sup, started, result, switched, dup>>
 
 \* F4c/F4d: the ledger entry is committed before the Executor is ever called, so this failure lands after the commit.
 \* With `deliverLanded` the caller leaves it to the period's own replay; without it, the caller reads a refusal and
 \* relays to Main while the ledger entry it did not clear still holds the Trigger.
 DeliverLiveFails(t) ==
-    /\ up /\ HandoverDue(t) /\ Open
+    /\ up /\ HandoverDue(t) /\ Open /\ ~result
     /\ led' = led \cup {t}
     /\ delv' = [delv EXCEPT ![t] = TRUE]
     /\ pend' = pend \cup {t}
@@ -165,7 +172,7 @@ DeliverLiveFails(t) ==
        ELSE (/\ disp' = [disp EXCEPT ![t] = "main"]
              /\ relayed' = [relayed EXCEPT ![t] = TRUE]
              /\ dup' = dup \/ relayed[t])
-    /\ UNCHANGED <<sysV, rcvd, hb, fact, ansd, pst, endedBy, nper, res, sup, took, started, result>>
+    /\ UNCHANGED <<sysV, rcvd, hb, fact, ansd, pst, endedBy, nper, res, sup, took, started, result, switched>>
 
 \* The resumed branch (deliver.ts ~203-238), reached when the Ticket's newest period ended while the hand-over was in
 \* flight: a new period carries the text in its own input, and nothing is written to the ledger or the index.
@@ -177,7 +184,7 @@ DeliverResumed(t) ==
     /\ delv' = [delv EXCEPT ![t] = TRUE]
     /\ inflight' = [inflight EXCEPT ![t] = FALSE]
     /\ pst' = "open" /\ endedBy' = "none" /\ nper' = nper + 1
-    /\ led' = {} /\ res' = t /\ sup' = FALSE /\ took' = {} /\ started' = FALSE /\ result' = FALSE
+    /\ led' = {} /\ res' = t /\ sup' = FALSE /\ took' = {} /\ started' = FALSE /\ result' = FALSE /\ switched' = FALSE
     /\ UNCHANGED <<sysV, rcvd, disp, hb, fact, relayed, ansd, pend, dup>>
 
 \* A stopped Ticket never resumes, so `deliver` refuses before any commit and the caller sends the Trigger to Main.
@@ -209,19 +216,38 @@ BootStuckRelease(t) ==
 StartPhase ==
     /\ Live /\ Open /\ ~started
     /\ started' = TRUE /\ took' = took \cup Inbox
-    /\ UNCHANGED <<sysV, trgV, pend, pst, endedBy, nper, led, res, sup, result, dup>>
+    /\ UNCHANGED <<sysV, trgV, pend, pst, endedBy, nper, led, res, sup, result, switched, dup>>
 
 \* driveDeliveries again: after a failed hand-off, and on every reopen.
 Redrive ==
     /\ Live /\ Open /\ started /\ Inbox \ took # {}
     /\ took' = took \cup Inbox
-    /\ UNCHANGED <<sysV, trgV, pend, pst, endedBy, nper, led, res, sup, started, result, dup>>
+    /\ UNCHANGED <<sysV, trgV, pend, pst, endedBy, nper, led, res, sup, started, result, switched, dup>>
 
 \* report.ts: a `ready` or `dropped` Report records this period's result.
 ExecReports ==
     /\ Live /\ Open /\ started /\ ~result
     /\ result' = TRUE
-    /\ UNCHANGED <<sysV, trgV, pend, pst, endedBy, nper, led, res, sup, took, started, dup>>
+    /\ UNCHANGED <<sysV, trgV, pend, pst, endedBy, nper, led, res, sup, took, started, switched, dup>>
+
+\* retry.ts's switch (~90): a person moves the Ticket to another Executor after a `failed` Report. The open period
+\* cannot change Executor, so retry writes a `dropped` result of its own and starts a new period on the new Executor
+\* with `resume: null`, carrying none of the old period's inputs. No Executor of this period ever reported, which is
+\* why `switched` is tracked at all: the seal below is the same seal, and the fact it writes would be a claim about a
+\* Report that never happened. The candidate set is `StopSet` because the fix reuses stop's own `releaseStranded`.
+RetrySwitch ==
+    /\ CanRetrySwitch /\ Live /\ Open /\ started /\ ~result
+    /\ result' = TRUE /\ switched' = TRUE
+    /\ IF SwitchReleases
+       THEN (/\ disp' = [t \in Trg |-> IF t \in StopSet THEN "main" ELSE disp[t]]
+             /\ relayed' = [t \in Trg |-> IF t \in StopSet THEN TRUE ELSE relayed[t]]
+             /\ dup' = dup \/ (\E t \in StopSet : relayed[t])
+             /\ hb' = Stamped(StopSet)
+             /\ pend' = pend \ StopSet
+             /\ led' = led \ StopSet
+             /\ sup' = (IF res \in StopSet THEN TRUE ELSE sup))
+       ELSE (UNCHANGED <<disp, relayed, dup, hb, pend, led, sup>>)
+    /\ UNCHANGED <<sysV, rcvd, delv, fact, ansd, inflight, pst, endedBy, nper, res, took, started>>
 
 (**************************** periods ending ********************************)
 \* ticket-task.ts's settle with a result: the terminal `completed` seal. Everything the run was handed is answered by
@@ -232,12 +258,13 @@ AnsweredSet == led \cup (IF MarkResume /\ res # NoTrg /\ ~sup THEN {res} ELSE {}
 SettleCompleted ==
     /\ Live /\ Open /\ result
     /\ Inbox \subseteq took
-    /\ ansd' = [t \in Trg |-> ansd[t] \/ t \in took]
-    /\ dup' = dup \/ (\E t \in took : ansd[t])
-    /\ fact' = IF TerminalFact THEN [t \in Trg |-> fact[t] \/ t \in AnsweredSet] ELSE fact
+    \* A period the switch ended answered nothing: its Executor was told to stop, not to report (F4f).
+    /\ ansd' = IF switched THEN ansd ELSE [t \in Trg |-> ansd[t] \/ t \in took]
+    /\ dup' = dup \/ (~switched /\ \E t \in took : ansd[t])
+    /\ fact' = IF TerminalFact /\ ~(switched /\ FactOnOwnReport) THEN [t \in Trg |-> fact[t] \/ t \in AnsweredSet] ELSE fact
     /\ pend' = IF SettlePrune THEN pend \ led ELSE pend
     /\ pst' = "ended" /\ endedBy' = "completed"
-    /\ led' = {} /\ res' = NoTrg /\ sup' = FALSE /\ took' = {} /\ started' = FALSE /\ result' = FALSE
+    /\ led' = {} /\ res' = NoTrg /\ sup' = FALSE /\ took' = {} /\ started' = FALSE /\ result' = FALSE /\ switched' = FALSE
     /\ UNCHANGED <<sysV, rcvd, disp, delv, hb, relayed, inflight, nper>>
 
 \* The latch settles with no result: the period is `faulted` and its ledger goes with it, unread by any release.
@@ -245,7 +272,7 @@ SettleFaulted ==
     /\ Live /\ Open /\ ~result
     /\ pst' = "ended" /\ endedBy' = "faulted"
     /\ led' = {} /\ res' = NoTrg /\ sup' = FALSE /\ took' = {} /\ started' = FALSE
-    /\ UNCHANGED <<sysV, trgV, pend, nper, result, dup>>
+    /\ UNCHANGED <<sysV, trgV, pend, nper, result, switched, dup>>
 
 \* stop.ts: the intent commit ends the period and releases what it finds stranded, in the same commit.
 Stop ==
@@ -256,7 +283,7 @@ Stop ==
     /\ hb' = Stamped(StopSet)
     /\ pend' = pend \ StopSet
     /\ pst' = "ended" /\ endedBy' = "stopped"
-    /\ led' = {} /\ res' = NoTrg /\ sup' = FALSE /\ took' = {} /\ started' = FALSE /\ result' = FALSE
+    /\ led' = {} /\ res' = NoTrg /\ sup' = FALSE /\ took' = {} /\ started' = FALSE /\ result' = FALSE /\ switched' = FALSE
     /\ UNCHANGED <<sysV, rcvd, delv, fact, ansd, inflight, nper>>
 
 \* handback.ts: the Executor returns a Trigger it was handed, with one sentence of reason. The record half is
@@ -273,22 +300,24 @@ Handback(t) ==
     /\ pend' = pend \ {t}
     /\ led' = led \ {t}
     /\ sup' = (IF res = t THEN TRUE ELSE sup)
-    /\ UNCHANGED <<sysV, rcvd, delv, fact, ansd, inflight, pst, endedBy, nper, res, took, started, result>>
+    /\ UNCHANGED <<sysV, rcvd, delv, fact, ansd, inflight, pst, endedBy, nper, res, took, started, result, switched>>
 
 (*************************** the rest of the Ticket *************************)
 \* Main created the Ticket from an earlier message, before anything this model names.
 TicketStarts ==
     /\ Live /\ pst = "none" /\ nper < MaxPeriod
     /\ pst' = "open" /\ endedBy' = "none" /\ nper' = nper + 1
-    /\ led' = {} /\ res' = NoTrg /\ sup' = FALSE /\ took' = {} /\ started' = FALSE /\ result' = FALSE
+    /\ led' = {} /\ res' = NoTrg /\ sup' = FALSE /\ took' = {} /\ started' = FALSE /\ result' = FALSE /\ switched' = FALSE
     /\ UNCHANGED <<sysV, trgV, pend, dup>>
 
 \* Main delivers some other follow-up to the ended Ticket: a Resume period that carries no Trigger of `Trg`. This is
 \* the "later, unrelated Resume" of F4e, abstracted so the model does not pay for a second concrete Trigger.
+\* The new period a switch starts is one of these too: it carries no Trigger of `Trg`, since retry's own input sets
+\* `resume: null` and writes no ledger entry.
 OtherResume ==
     /\ CanResume /\ Live /\ pst = "ended" /\ endedBy # "stopped" /\ nper < MaxPeriod
     /\ pst' = "open" /\ endedBy' = "none" /\ nper' = nper + 1
-    /\ led' = {} /\ res' = NoTrg /\ sup' = FALSE /\ took' = {} /\ started' = FALSE /\ result' = FALSE
+    /\ led' = {} /\ res' = NoTrg /\ sup' = FALSE /\ took' = {} /\ started' = FALSE /\ result' = FALSE /\ switched' = FALSE
     /\ UNCHANGED <<sysV, trgV, pend, dup>>
 
 (************************* crash and the boot passes ************************)
@@ -297,7 +326,7 @@ Crash ==
     /\ up' = FALSE /\ crashes' = crashes + 1 /\ phase' = "down"
     /\ started' = FALSE
     /\ inflight' = [t \in Trg |-> FALSE]
-    /\ UNCHANGED <<rcvd, disp, delv, hb, fact, relayed, ansd, pend, pst, endedBy, nper, led, res, sup, took, result, dup>>
+    /\ UNCHANGED <<rcvd, disp, delv, hb, fact, relayed, ansd, pend, pst, endedBy, nper, led, res, sup, took, result, switched, dup>>
 
 Recover ==
     /\ ~up
@@ -309,7 +338,7 @@ BootAssign ==
     /\ up /\ phase = "assign"
     /\ phase' = "handover"
     /\ IF Open THEN (started' = TRUE /\ took' = took \cup Inbox) ELSE (UNCHANGED <<started, took>>)
-    /\ UNCHANGED <<up, crashes, trgV, pend, pst, endedBy, nper, led, res, sup, result, dup>>
+    /\ UNCHANGED <<up, crashes, trgV, pend, pst, endedBy, nper, led, res, sup, result, switched, dup>>
 
 HandoverWork == {t \in Trg : t \in pend /\ disp[t] = "ticket" /\ ~delv[t]}
 
@@ -334,7 +363,7 @@ BootFaultRelease ==
 
 Next ==
     \/ Crash \/ Recover \/ BootAssign \/ BootHandoverDone \/ BootFaultRelease
-    \/ TicketStarts \/ OtherResume \/ StartPhase \/ Redrive \/ ExecReports
+    \/ TicketStarts \/ OtherResume \/ StartPhase \/ Redrive \/ ExecReports \/ RetrySwitch
     \/ SettleCompleted \/ SettleFaulted \/ Stop
     \/ \E t \in Trg : Receive(t) \/ DeliverLive(t) \/ DeliverLiveFails(t) \/ DeliverResumed(t)
                       \/ DeliverRefused(t) \/ BootStuckRelease(t) \/ Handback(t)
@@ -371,6 +400,8 @@ NotReach_FaultAfterAnswer == ~(\E t \in Trg : ansd[t] /\ t \in pend /\ pst = "en
 NotReach_CommitNoHandoff == ~(\E t \in Trg : delv[t] /\ t \in led /\ t \notin took)
 \* The F4b window: the Disposition is written, the hand-over never ran, and the caller is gone.
 NotReach_CrashedHandover == ~(\E t \in Trg : disp[t] = "ticket" /\ ~delv[t] /\ ~inflight[t] /\ rcvd[t])
+\* The F4f shape: a period the switch ended while it still held a Trigger nobody reported on.
+NotReach_SwitchHolds == ~(switched /\ \E t \in Trg : t \in took)
 NotReach_Answered == \A t \in Trg : ~ansd[t]
 NotReach_ReleasedToMain == \A t \in Trg : ~(relayed[t] /\ delv[t])
 =============================================================================

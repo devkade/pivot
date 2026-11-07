@@ -146,7 +146,10 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
           // Read phase, before this commit's first write (F3c). Gated the same way the rest of fan-out is (ADR 0002):
           // off, this reads and writes nothing. A period settling without a result ends nobody's custody either.
           const sealing = result !== null && runtime.options.routing?.fanout === true;
-          const handed = sealing ? await handedTriggers(tx, task.input, state) : [];
+          // F4f: the fact below is about the Executor's own Report, so only an ending that is one writes it. `retry`'s
+          // switch ends the period with a `dropped` result nobody reported, and releases what the period held in that
+          // same commit; marking it here would say a run answered a message it was never asked about again.
+          const handed = sealing && result.switched !== true ? await handedTriggers(tx, task.input, state) : [];
           const index = sealing ? await tx.doc(TicketThreadsDoc, task.input.ticketId, null) : undefined;
           if (lane !== null) await configure(tx, lane, { model: null });
           if (result === null) return { status: "terminal", outcome: { status: "aborted", reason: "the latch settled without a result" } };

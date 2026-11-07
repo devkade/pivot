@@ -18,7 +18,7 @@ export const STOP_WAIT_MS = 30_000;
 
 export type StopTarget = { readonly ticketId: string; readonly taskId: number; readonly input: TicketInput };
 
-type Released = { readonly source: SourceInstance; readonly triggerId: string };
+export type Released = { readonly source: SourceInstance; readonly triggerId: string };
 
 type Intent =
   | { readonly kind: "unknown" }
@@ -29,8 +29,9 @@ type Intent =
 // F3's release: a stop withdraws the Mandate, so every Trigger this Ticket still holds and no Report ever covered goes
 // back to Main, same as a `handback` the Executor never got to make. Runs inside the same commit that decides to stop,
 // so the record and the release land atomically; Recovery (which only replays a stop whose intent commit already
-// landed) needs no release step of its own.
-async function releaseStranded(tx: Tx, rt: Runtime, ticketId: string, state: TicketStateValue, input: TicketInput): Promise<Released[]> {
+// landed) needs no release step of its own. `retry`'s Executor switch (F4f) ends a period the same way, without a
+// Report of its own, and calls this from its own commit for the same reason.
+export async function releaseStranded(tx: Tx, rt: Runtime, ticketId: string, state: TicketStateValue, input: TicketInput): Promise<Released[]> {
   const released: Released[] = [];
   const cards: ReleasedCard[] = [];
   const keys: string[] = [];

@@ -11,7 +11,7 @@
 ./run.sh trace NAME   # the TLC output of one check, e.g. `./run.sh trace release-current-f4e`
 ```
 
-Exit 0 only when every check gives the result it declares. 49 checks over two models, `FanOut.tla` (routing, below) and `FanOutRelease.tla` (where a Trigger ends up, at the end of this file). The jar (TLA 1.7.4) is shared with `verification/ticket-periods`.
+Exit 0 only when every check gives the result it declares. 55 checks over two models, `FanOut.tla` (routing, below) and `FanOutRelease.tla` (where a Trigger ends up, at the end of this file). The jar (TLA 1.7.4) is shared with `verification/ticket-periods`.
 
 ## What it covers
 
@@ -131,7 +131,7 @@ Four sentences. The first three are the brief's proposal; the model needed the f
 3. **"Nowhere" means no site can still find it.** A Trigger still named by the index, still owned by the Ticket and still releasable by the rule counts as not-yet-lost. The model does not require that a restart actually happens, and `releaseFaultedTriggers` runs only at boot (`runtime.ts` calls `noticeFaulted` inside `open`).
 4. **One admission per commit is not a constraint on this design.** The settle would write several `TriggerDoc`s in one commit. Doc writes are not admissions, and `stop.ts`'s `releaseStranded` already writes several of the same records in one commit and says so in its own comment. Modelling it would not change the result, so it is not modelled.
 5. **The boot passes run alone.** In the code the messengers start before `noticeFaulted`, so a live Trigger can arrive while the faulted-period release is running. The model does not interleave them.
-6. **A stop ends its period at once.** The window between the intent commit and the period's convergence is collapsed, so `deliver`'s refusal of a *stopping* period is modelled as its refusal of a stopped one.
+6. **A stop, and a switch, end their period at once.** The window between the intent commit and the period's convergence is collapsed, so `deliver`'s refusal of a *stopping* period is modelled as its refusal of a stopped one. `RetrySwitch` collapses the same way: the code writes the result, releases and creates the new period in one commit, and the seal follows in the settle's own commit, with a crash window between them. What can land in that window is only what `deliver` does to a period whose result is recorded, which is to wait for the seal and resume (modelled: `DeliverLive` needs `~result`).
 7. **Bounds.** One Ticket, at most three periods, one crash, one or two Triggers. Other work that drives a Resume period is abstract (`OtherResume`), which is why a second concrete Trigger only repeats the shape. `release-proposed-two` runs it anyway.
 8. **This is a reading of the code, not a proof of it.** The claims come from `receive.ts`, `deliver.ts`, `handback.ts`, `stop.ts`, `report.ts`, `ticket-task.ts`, `recovery.ts`, `runtime.ts` and `docs.ts`, read in this session. No counterexample was replayed against the code here; F4e's was already replayed by the sweep that found it.
 
@@ -155,6 +155,10 @@ The four sentences are implemented on `experiment/superagent-fanout`. Each row i
 | `ResumeSuppress` | `releaseRecord`'s `openState.resumeSuppressed`, unchanged |
 | `CanFaultRelease` | `recovery.ts`'s `releaseFaultedTriggers`, run from `noticeFaulted` at boot, unchanged |
 | `DeliverResumed` | `deliver.ts`'s resumed branch, unchanged |
+| `~result` on `DeliverLive`, `DeliverLiveFails` | `deliver.ts`'s `kind: "wait"`: a period whose result is recorded takes no delivery, so nothing can be handed to a period a Report or a switch has ended |
+| `RetrySwitch`, `switched` | `retry.ts`'s Executor switch (F4f below) |
+| `FactOnOwnReport` | the settle's `result.switched !== true`, so only a period's own Report writes the fact |
+| `SwitchReleases` | `retry.ts`'s own call to `releaseStranded`, in the commit that ends the period |
 
 The three failing checks are replayed against the real core, each one failing before the rule landed and passing after, in `packages/core/test/fanout-release-rule.test.ts`.
 
@@ -170,3 +174,37 @@ Two places where the code is wider than the model, and what it does there:
 2. **`DeliverRefused`'s own rule check.** `receive.ts`'s `fallbackToMain` is the other half of that model action, and it only ever runs for a Trigger received in the same call, which no period can have reported on yet. Reading the rule there would be dead code, so it is not read there. Recovery's half of the same action (`releaseStuckHandover`) does read it, through `releasePendingKey`.
 
 Assumption 4 above held: the settle writes several `TriggerDoc`s in the commit that seals the period, and pi-durable counts only an admission (`submit`) and a table read after a table write, not plain document writes. The settle makes no admission at all, and `stop.ts`'s `releaseStranded` already wrote several of these records in one commit. No design change was needed.
+
+# A period that ends without a Report (F4f)
+
+A second-family read of the code against the model found an action the model did not have, and one defect behind it. `retry({executor: ...})` ends the open period by writing a `dropped` result of its own (`retry.ts`), and the settle took **any** result for the period's completing Report (`ticket-task.ts`), so every Trigger that period had been handed was marked `reported`. After that no site may release it (`handback` answers `trigger_reported`), the new Executor starts from the brief alone and never hears of it, and nothing goes back to Main. The person's follow-up is in nobody's hands. Assumption 1 is why the model could not see it: `reported` was defined as "the run ended on its own Report", and `SettleCompleted` could only follow `ExecReports`.
+
+**The model has the action now (`RetrySwitch`, `switched`), and the rule as it landed fails on it.** `release-current-f4f`, 7 steps (`./run.sh trace release-current-f4f`): the Ticket is open, its run starts, a follow-up is handed to it, `deliver` takes the live branch, the switch ends the period with no Report, and the settle writes the fact and prunes the key its ledger names. `relayed` and `ansd` are both false and nothing can find the Trigger, so `NoLostTrigger` fails.
+
+| Check | Result |
+|---|---|
+| `release-f4f-fact-only` | **fails.** Writing no fact is not enough on its own: the settle still prunes the index key its ledger names, and the new period is handed nothing, so the Trigger ends nowhere |
+| `release-f4f-release-only` | holds. The release at the switch is the load-bearing half |
+| `release-f4f-fixed`, `release-f4f-two` | hold, with every action on, one Trigger and two |
+| `release-reach-switch-holds` | the state the fix is about (a switch ending a period that still holds a Trigger) is reachable |
+
+So the model decides the shape of the fix, and not all of it. The switch must release; the two ways of keeping the record straight afterwards (restrict the fact to a period's own Report, or keep marking and rely on the release having moved the Disposition first) are the same on safety. The code takes the first, which is what the fact already claims to mean, and what the audit below needs to be true at every ending. The second is the same bet the F3b prune is now: correct today, held up by a fact stated somewhere else.
+
+**The new Executor does not get the follow-up, and that is the existing contract, not a new choice.** A switch starts a period with `resume: null`, `lane: null` and `retrySwitchText`, which restates the brief and what the old Executor reported, because the new one has no earlier session (`executor-per-ticket.test.ts`: "gets the original brief, since it has no earlier session"). Nothing of the old period's inputs crosses. So the follow-up goes back to the Main Session as an ordinary candidate, with the Ticket itself among them, and Main can deliver it into the new period if it belongs there. That is what a stop already does, through the same `releaseStranded`.
+
+## Every ending of a period, and what it says about the Triggers it held
+
+The fifth round of this class was a single-site fix five times over, so this table is the whole set: every writer of a `completed` or `dropped` result in `packages/core/src`, and every other way a period ends.
+
+| Ending | Model | Can end a period holding a fan-out Trigger | `reported` |
+|---|---|---|---|
+| `report.ts`, a `ready`/`dropped` Report | `ExecReports` then `SettleCompleted` | yes | **set, and this is the only ending that may.** The Report is what the core has instead of evidence the Executor read each input (assumption 1) |
+| `retry.ts`, the Executor switch | `RetrySwitch` then `SettleCompleted` | yes | **not set** (the result carries `switched`), and the switch releases what the period held in its own commit. F4f |
+| `retry.ts`, a retry of a *faulted* period | outside the model (a new period after `SettleFaulted`) | yes, the faulted period held them | not set, correctly: no settle with a result ever runs for a faulted period, so the Triggers stay ticket-owned in the index and the next boot's `releaseFaultedTriggers` or a stop releases them. Boot-only timing, as assumption 3 says |
+| `ticket-task.ts`, the settle with `result === null` | `SettleFaulted` | yes | not set, correctly. Same release path as the row above |
+| `stop.ts`, the intent commit | `Stop` | yes | not set, correctly: `releaseStranded` releases in that same commit |
+| `ticket-task.ts`, the start phase refusing a stopping Ticket, and the task's `abort` handler | part of `Stop` | yes | not set, correctly: the stop's own commit already released, and neither path writes a result |
+| `recovery.ts` | `Recover`, `BootAssign` | it restarts periods and replays stops; it writes no result at all | nothing to set. Its releases go through `releasePendingKey`, which asks `releaseRecord` |
+| the built-in Executor's nudge, the Watchdog, the self-check | `ExecReports` | they call `report`, so they are the first row; a `failed` Report ends nothing | as the first row |
+
+Two things follow. The premise "a result means the period's own Report" is now true by construction, which is what the settle reads. And every ending that is not a Report releases what it held in the commit that ends it, except the faulted one, which has no commit of its own and waits for the boot pass.

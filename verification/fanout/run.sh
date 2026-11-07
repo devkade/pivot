@@ -113,6 +113,9 @@ PROPOSED="TerminalFact=TRUE MarkResume=TRUE TriggerDecides=TRUE IndexDiscovery=T
 # The live hand-over path alone: no resumed branch, no stop, no handback. Everything F1 to F4d landed lives here.
 LIVE="CanResumeHandover=FALSE CanStop=FALSE CanHandback=FALSE"
 
+# The F4f fix: a switch's `dropped` ending is not a Report, so it writes no fact, and it releases what its period held.
+FIXED="$PROPOSED FactOnOwnReport=TRUE SwitchReleases=TRUE"
+
 echo "the rule the code has today: the live path holds, three other sites are one class of defect"
 check release-current-live-path   pass            "" "$LIVE"                        SafeSpec "TypeOK $ONE" ""
 check release-current-f4e         fail:$ONE       "" "CanStop=FALSE CanHandback=FALSE" SafeSpec "$ONE" ""
@@ -143,7 +146,20 @@ check release-prop-no-index       fail:$ONE "" "$PROPOSED IndexAtReceive=FALSE" 
 # prune is refused by the rule instead of released. The prune still bounds the index's growth, which this cannot see.
 check release-settle-prune-moot   pass      "" "$PROPOSED SettlePrune=FALSE"    SafeSpec "TypeOK $ONE" ""
 
+echo "F4f: a retry that switches Executor ends the period without a Report of its own"
+# The rule as it landed in b0501f6: the settle takes the switch's synthetic `dropped` result for a completing Report,
+# so the fact is written about a Trigger nobody reported on and no site may ever release it again.
+check release-current-f4f      fail:$ONE "" "$PROPOSED CanRetrySwitch=TRUE"                      SafeSpec "$ONE" ""
+# The fact change alone does not close it: the settle still prunes the index key its ledger names and the new period is
+# handed nothing, so the Trigger ends nowhere. The release alone does close it, which is what makes it the load-bearing
+# half. The code takes both, so that what the fact claims about a Trigger stays true at every ending a period has.
+check release-f4f-fact-only    fail:$ONE "" "$PROPOSED CanRetrySwitch=TRUE FactOnOwnReport=TRUE"  SafeSpec "$ONE" ""
+check release-f4f-release-only pass      "" "$PROPOSED CanRetrySwitch=TRUE SwitchReleases=TRUE"   SafeSpec "TypeOK $ONE" ""
+check release-f4f-fixed        pass      "" "$FIXED CanRetrySwitch=TRUE"                          SafeSpec "TypeOK $ONE" ""
+check release-f4f-two          pass      "" "$FIXED CanRetrySwitch=TRUE Trg={1,2}"                SafeSpec "TypeOK $ONE" ""
+
 echo "probes: each dangerous state must be reachable, or the passes above say nothing"
+check release-reach-switch-holds fail:NotReach_SwitchHolds "" "$FIXED CanRetrySwitch=TRUE" SafeSpec "NotReach_SwitchHolds" ""
 check release-reach-resume-handover fail:NotReach_ResumeHandover   "" "$PROPOSED" SafeSpec "NotReach_ResumeHandover" ""
 check release-reach-fault-answered  fail:NotReach_FaultAfterAnswer "" "$PROPOSED" SafeSpec "NotReach_FaultAfterAnswer" ""
 check release-reach-commit-no-handoff fail:NotReach_CommitNoHandoff "" "$PROPOSED" SafeSpec "NotReach_CommitNoHandoff" ""
