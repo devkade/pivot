@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Drive PIVOT_HOME against the running sandbox host (launch.sh first). Writes evidence/isolation.txt; exit 1 on any FAIL.
+source "$(dirname "$0")/env.sh"
+RUN="$(resolve_run)"
+EV="$RUN/evidence"
+pid="$(run_pid "$RUN")"
+[[ -n "$pid" ]] || { echo "no live sandbox host for $RUN; run launch.sh" >&2; exit 1; }
+cd "$REPO"
+
+out() { # out <name> <env-and-command...>: run, keep stdout+stderr in evidence, print nothing
+  local name="$1"; shift
+  set +e; env "$@" > "$EV/$name.txt" 2>&1; echo "exit=$?" >> "$EV/$name.txt"; set -e
+}
+has() { grep -q -- "$2" "$EV/$1.txt"; }
+
+{
+  echo "# isolation run $RUN at head $(git rev-parse --short HEAD)"
+
+  # 1. The host process carries PIVOT_HOME, and HOME was not rewritten.
+  ps eww -p "$pid" -o command= > "$EV/host-env.txt" 2>&1 || true
+  assert "host runs with PIVOT_HOME=$RUN/pivot" grep -q "PIVOT_HOME=$RUN/pivot" "$EV/host-env.txt"
+  assert "HOME is the real home (agent-messenger's store stays put)" grep -q "HOME=$REAL_HOME[ ]" "$EV/host-env.txt"
+
+  # 2. State landed under the sandbox.
+  assert "pivot.sqlite is under <PIVOT_HOME>/bot" test -f "$RUN/pivot/bot/pivot.sqlite"
+  assert "telemetry.sqlite is under <PIVOT_HOME>/bot" test -f "$RUN/pivot/bot/telemetry.sqlite"
+  assert "operator.sock is under <PIVOT_HOME>/bot" test -S "$RUN/pivot/bot/operator.sock"
+
+  # 3. Prod gained and lost no names.
+  { echo "## $PROD_BOT"; ls -1 "$PROD_BOT" 2>/dev/null || true; echo "## $PROD_AGENT"; ls -1 "$PROD_AGENT" 2>/dev/null || true; } > "$EV/prod-after.txt"
+  assert "prod's ~/.pivot/bot and ~/.pivot/agent list the same names as before" diff -q "$EV/prod-before.txt" "$EV/prod-after.txt"
+
+  # 4. Offline check reads the sandbox's files.
+  out check-config PIVOT_HOME="$RUN/pivot" npm run check-config -w @pivot/host
+  assert "check-config passes and names <PIVOT_HOME>/bot/config.json" has check-config "$RUN/pivot/bot/config.json: valid"
+  assert "check-config reads <PIVOT_HOME>/bot/auth.json" has check-config "$RUN/pivot/bot/auth.json: mode 0600"
+  assert "check-config exit 0" has check-config "exit=0"
+
+  # 5. Status reads the sandbox database, not prod's.
+  out status PIVOT_HOME="$RUN/pivot" npm run status -w @pivot/host
+  assert "status snapshots <PIVOT_HOME>/bot/pivot.sqlite" has status "snapshot of $RUN/pivot/bot/pivot.sqlite"
+
+  # 6. PIVOT_CONFIG replaces only the settings path; auth still follows PIVOT_HOME.
+  sed 's/envchk-sandbox/envchk-config-only/' "$RUN/pivot/bot/config.json" > "$RUN/other-config.json"
+  out config-override PIVOT_HOME="$RUN/pivot" PIVOT_CONFIG="$RUN/other-config.json" npm run check-config -w @pivot/host
+  assert "PIVOT_CONFIG moves the settings file" has config-override "$RUN/other-config.json: valid"
+  assert "auth.json still follows PIVOT_HOME" has config-override "$RUN/pivot/bot/auth.json: mode 0600"
+
+  # 7. A relative PIVOT_HOME stops startup; launchd refuses a non-default instance.
+  out relative-home PIVOT_HOME=relative/dir node packages/host/src/main.ts
+  assert "a relative PIVOT_HOME stops startup naming 'absolute'" has relative-home "absolute"
+  assert "a relative PIVOT_HOME exits non-zero" bash -c "! grep -q '^exit=0' '$EV/relative-home.txt'"
+  out launchd-guard PIVOT_HOME="$RUN/pivot" node packages/host/src/launchd-cli.ts print
+  assert "launchd-cli refuses when PIVOT_HOME is set (exit 2)" has launchd-guard "exit=2"
+  assert "the refusal names PIVOT_HOME" has launchd-guard "PIVOT_HOME"
+  assert "launchd-cli wrote no plist" bash -c "! grep -q '<plist' '$EV/launchd-guard.txt'"
+
+  echo "RESULT  $PASS passed, $FAIL failed"
+} > "$EV/isolation.txt"
+cat "$EV/isolation.txt"
+[[ $FAIL -eq 0 ]]
