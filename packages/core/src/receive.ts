@@ -4,7 +4,7 @@ import type { MessengerPlugin, Trigger } from "@pivot/plugin-sdk";
 import { attachableOf, candidateLines, candidatesIn, referencesOf, type Candidate, type Found } from "./candidates.ts";
 import { CTX } from "./ctx.ts";
 import { deliver } from "./deliver.ts";
-import { type DispositionState, ThreadDoc, TriggerDoc } from "./docs.ts";
+import { type DispositionState, ThreadDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { answerHow, executorsLine, fanoutNoticeText } from "./messages.ts";
@@ -187,6 +187,11 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
           if (fanoutTicketId !== undefined) {
             fanoutCandidates = candidates;
             doc.disposition = { kind: "ticket", ticketId: fanoutTicketId };
+            // F4b: named in the same commit as the Disposition above, before `deliver` (called after this commit returns)
+            // ever runs, so a crash in between leaves both or neither, never a Disposition with no way for Recovery to
+            // find it (TicketThreadsDoc is a family, not scannable on its own; see completeFanoutHandovers).
+            const pending = (await tx.doc(TicketThreadsDoc, fanoutTicketId, null)).pending;
+            if (!pending.includes(key)) pending.push(key);
             route.setAttributes({ disposition: "ticket", candidates: candidates.length });
             return { result: "accepted", disposition: { kind: "ticket", ticketId: fanoutTicketId } };
           }

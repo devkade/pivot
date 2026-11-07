@@ -124,11 +124,14 @@ export const SourceDoc = defineDocFamily<SourceState, null>({
 
 export type TicketThreadsState = {
   threads: { threadKey: string; kind: "start" | "attached"; at: number }[];
-  // F3b's reverse index (fanout only): a Trigger key for every fan-out hand-over `deliver.ts` pushed to this Ticket's
-  // own `TicketStateDoc.deliveries`, pruned by the same `releaseRecord` that clears that ledger entry. Session scope,
-  // so it survives the terminal seal a faulted period's task-scoped ledger does not: Recovery reads it to find what a
-  // no-Report end left unroutable. Absent on a version-1 stored doc (written before this row existed); `migrate`
-  // below backfills it to [] so every reader can trust the field is always present.
+  // F3b's reverse index (fanout only): a Trigger key for every Ticket fan-out has started or finished handing over.
+  // `receive.ts`'s fan-out commit pushes the key in the same commit as the Disposition that names this Ticket, before
+  // `deliver` ever runs, so a crash between the two (F4b) can never leave a Disposition with no index entry; `deliver`
+  // itself still mirrors the push (idempotent) for the ordinary case. Pruned by the same `releaseRecord` that clears
+  // the `TicketStateDoc.deliveries` entry once one exists. Session scope, so it survives the terminal seal a faulted
+  // period's task-scoped ledger does not: Recovery reads it to find what a no-Report end, or a crashed hand-over, left
+  // unroutable. Absent on a version-1 stored doc (written before this row existed); `migrate` below backfills it to []
+  // so every reader can trust the field is always present.
   pending: string[];
 };
 

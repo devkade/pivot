@@ -59,17 +59,20 @@ export type ReleasedCard = {
 
 // The record half of giving a Trigger back to Main: clears the delivery ledger entry this release cancels, carries the
 // Disposition's started/delivered forward, and gathers the candidates a fresh relay needs. Shared by `handback` (an
-// Executor's own call, with its one-sentence reason) and every path that ends a period without one (F3's release, whose
-// reason is the system's own sentence), so the two cannot drift on what a release does to the records. The caller has
-// already found `recorded`, the delivery entry for this Ticket, and confirmed it carries no `handback` yet; only the
-// relay text differs between the two callers, so building and submitting it stays theirs.
+// Executor's own call, with its one-sentence reason), every path that ends a period without one (F3's release, whose
+// reason is the system's own sentence), and F4b's reconciliation of a hand-over a crash stopped before `deliver` ever
+// ran, so the three cannot drift on what a release does to the records. The first two callers have already found
+// `recorded`, the delivery entry for this Ticket, and confirmed it carries no `handback` yet; F4b's has none at all,
+// since its crash fell before `deliver` ever wrote that entry, so this also accepts `undefined` and skips the
+// ledger-entry work that only applies once a delivery actually landed. Only the relay text differs between the
+// callers, so building and submitting it stays theirs.
 export async function releaseRecord(
   tx: Tx,
   rt: Runtime,
   trigger: TriggerState,
   ticketId: string,
   key: string,
-  recorded: TriggerState["delivered"][number],
+  recorded: TriggerState["delivered"][number] | undefined,
   reason: string,
   openState: TicketStateValue | undefined,
   openInput: TicketInput | undefined,
@@ -91,10 +94,10 @@ export async function releaseRecord(
   const candidates = await candidatesIn(tx, found);
   const candidateIds = candidates.map((candidate) => candidate.ticketId);
 
-  recorded.handback = { reason, at: rt.now() };
-  // F3b's reverse index: every release (handback, a stop's stranded sweep, or Recovery's own faulted-period pass) is
-  // this key's last use, so it comes out here too, the one place all three funnel through, or the index would grow
-  // for ever.
+  if (recorded) recorded.handback = { reason, at: rt.now() };
+  // F3b's reverse index: every release (handback, a stop's stranded sweep, Recovery's own faulted-period pass, or
+  // F4b's crashed-hand-over reconciliation) is this key's last use, so it comes out here too, the one place all four
+  // funnel through, or the index would grow for ever.
   const pending = (await tx.doc(TicketThreadsDoc, ticketId, null)).pending;
   const pendingIndex = pending.indexOf(key);
   if (pendingIndex >= 0) pending.splice(pendingIndex, 1);

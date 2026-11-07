@@ -28,7 +28,7 @@ import { createProbe } from "./probe.ts";
 import { readEntries, watchEntries } from "./entries.ts";
 import { read } from "./read.ts";
 import { receive } from "./receive.ts";
-import { noticeFaulted, recoverAssignments, startOutboxSweeper } from "./recovery.ts";
+import { completeFanoutHandovers, noticeFaulted, recoverAssignments, startOutboxSweeper } from "./recovery.ts";
 import { reply } from "./reply.ts";
 import { report } from "./report.ts";
 import { retry } from "./retry.ts";
@@ -295,6 +295,9 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     try {
       await recoverAssignments(runtime);
       await runtime.failpoint("recovery.after-assignments");
+      // F4b: before any plugin can hand the core a live Trigger, finish every fan-out hand-over a crash interrupted
+      // between receive.ts's fan-out commit and deliver's own; see completeFanoutHandovers's own comment.
+      await completeFanoutHandovers(runtime);
       for (const name of options.messengers) {
         const messenger = runtime.messenger(name);
         if (!messenger) continue;
