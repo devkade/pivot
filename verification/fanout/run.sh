@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the fan-out model checks and compares each result with what it must be.
-#   ./run.sh              every check (about a minute)
-#   ./run.sh trace NAME   print the TLC output of one check
+#   ./run.sh              every check of both models (about 6 minutes)
+#   ./run.sh trace NAME   print the TLC output of one check, and run no other
 # Exit 0 only when every check gives the result it declares.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -27,10 +27,16 @@ WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 
 SAFE="TypeOK CustodyKept NoDoubleRouting StoppedHoldsNothing HandedBackNotTaken"
 
+# Which model the checks below run against. The release model has no message-type scenario, so SCEN is empty for it.
+BASE=base.cfg
+MODULE=FanOutMC.tla
+
 cfg() { # NAME SCEN "overrides" SPEC "invariants" "properties"
   local name="$1" scen="$2" overrides="$3" spec="$4" inv="$5" prop="$6" out="$WORK/$1.cfg"
-  { echo "SPECIFICATION $spec"; cat base.cfg; } > "$out"
-  awk -v t="Typ$scen" '$1=="MsgTyp"{print "    MsgTyp <- " t; next}{print}' "$out" > "$out.t"; mv "$out.t" "$out"
+  { echo "SPECIFICATION $spec"; cat "$BASE"; } > "$out"
+  if [ -n "$scen" ]; then
+    awk -v t="Typ$scen" '$1=="MsgTyp"{print "    MsgTyp <- " t; next}{print}' "$out" > "$out.t"; mv "$out.t" "$out"
+  fi
   for o in $overrides; do
     awk -v k="${o%%=*}" -v v="${o#*=}" '$1 == k { print "    " k " = " v; next } { print }' "$out" > "$out.t"; mv "$out.t" "$out"
   done
@@ -38,11 +44,13 @@ cfg() { # NAME SCEN "overrides" SPEC "invariants" "properties"
   [ -n "$prop" ] && printf 'PROPERTIES\n    %s\n' "$prop" >> "$out"
   return 0
 }
-tlc() { "$JAVA_BIN" -XX:+UseParallelGC -cp "$JAR" tlc2.TLC -deadlock -workers auto -metadir "$WORK/meta-$1" -config "$WORK/$1.cfg" FanOutMC.tla 2>&1 || true; }
+tlc() { "$JAVA_BIN" -XX:+UseParallelGC -cp "$JAR" tlc2.TLC -deadlock -workers auto -metadir "$WORK/meta-$1" -config "$WORK/$1.cfg" "$MODULE" 2>&1 || true; }
 
 FAILED=0
 check() { # NAME EXPECT SCEN "overrides" SPEC "invariants" "properties"
   local name="$1" expect="$2" out got
+  # `trace` asks for one check, so run that one and nothing else.
+  if [ -n "${TRACE:-}" ] && [ "$TRACE" != "$1" ]; then return 0; fi
   cfg "$1" "$3" "$4" "$5" "$6" "$7"
   out="$(tlc "$1")"
   if [ "${TRACE:-}" = "$1" ]; then echo "$out"; exit 0; fi
@@ -92,5 +100,55 @@ check reach-stopped       fail:NotReach_Stopped       B "FanOut=TRUE" SafeSpec "
 check reach-unavail       fail:NotReach_Unavail       A "FanOut=FALSE" SafeSpec "NotReach_Unavail" ""
 check reach-ignored       fail:NotReach_Ignored       A "FanOut=FALSE" SafeSpec "NotReach_Ignored" ""
 check reach-stalled       fail:NotReach_Stalled       A "FanOut=TRUE CanStall=TRUE" SafeSpec "NotReach_Stalled" ""
+
+# ---------------------------------------------------------------------------
+# FanOutRelease: where a fan-out Trigger ends up, read off the records themselves (F4e).
+# ---------------------------------------------------------------------------
+BASE=release-base.cfg
+MODULE=FanOutReleaseMC.tla
+ONE="ExactlyOnePlace"
+# The proposed rule: one write-once `answered` fact on the Trigger, written at the settle that completes a period,
+# for its ledger AND its own resume text; every release decided from the Trigger's record; the index only for finding.
+PROPOSED="TerminalFact=TRUE MarkResume=TRUE TriggerDecides=TRUE IndexDiscovery=TRUE"
+# The live hand-over path alone: no resumed branch, no stop, no handback. Everything F1 to F4d landed lives here.
+LIVE="CanResumeHandover=FALSE CanStop=FALSE CanHandback=FALSE"
+
+echo "the rule the code has today: the live path holds, three other sites are one class of defect"
+check release-current-live-path   pass            "" "$LIVE"                        SafeSpec "TypeOK $ONE" ""
+check release-current-f4e         fail:$ONE       "" "CanStop=FALSE CanHandback=FALSE" SafeSpec "$ONE" ""
+check release-current-stop        fail:$ONE       "" "CanHandback=FALSE"             SafeSpec "$ONE" ""
+check release-current-handback    fail:$ONE       "" "CanStop=FALSE CanResumeHandover=FALSE" SafeSpec "$ONE" ""
+
+echo "each landed fix is load-bearing on the live path, so the model describes the code"
+check release-no-index-at-receive fail:$ONE "" "$LIVE IndexAtReceive=FALSE"  SafeSpec "$ONE" ""
+check release-no-landed-check     fail:$ONE "" "$LIVE LandedCheck=FALSE"     SafeSpec "$ONE" ""
+check release-no-settle-prune     fail:$ONE "" "$LIVE SettlePrune=FALSE"     SafeSpec "$ONE" ""
+check release-no-fault-release    fail:$ONE "" "$LIVE CanFaultRelease=FALSE" SafeSpec "$ONE" ""
+
+echo "the proposed rule: the Trigger's own record decides, at every site"
+check release-proposed            pass "" "$PROPOSED"           SafeSpec "TypeOK $ONE" ""
+check release-proposed-two        pass "" "$PROPOSED Trg={1,2}" SafeSpec "TypeOK $ONE" ""
+
+echo "mutations of the proposed rule: remove one guard, the promise must fail"
+check release-no-terminal-fact    fail:$ONE "" "$PROPOSED TerminalFact=FALSE"   SafeSpec "$ONE" ""
+check release-no-mark-resume      fail:$ONE "" "$PROPOSED MarkResume=FALSE CanStop=FALSE CanHandback=FALSE" SafeSpec "$ONE" ""
+check release-no-trigger-decides  fail:$ONE "" "$PROPOSED TriggerDecides=FALSE" SafeSpec "$ONE" ""
+check release-no-index-discovery  fail:$ONE "" "$PROPOSED IndexDiscovery=FALSE" SafeSpec "$ONE" ""
+# The proposed rule does not replace two fixes the code already has: one keeps the index findable across a crash,
+# the other keeps a post-commit failure from reading as a refusal. Both still break it on their own.
+check release-no-resume-suppress  fail:$ONE "" "$PROPOSED ResumeSuppress=FALSE" SafeSpec "$ONE" ""
+check release-prop-no-landed      fail:$ONE "" "$PROPOSED LandedCheck=FALSE"    SafeSpec "$ONE" ""
+check release-prop-no-index       fail:$ONE "" "$PROPOSED IndexAtReceive=FALSE" SafeSpec "$ONE" ""
+# ... and it makes one of them unnecessary for safety: with the terminal fact in place, a key the settle forgot to
+# prune is refused by the rule instead of released. The prune still bounds the index's growth, which this cannot see.
+check release-settle-prune-moot   pass      "" "$PROPOSED SettlePrune=FALSE"    SafeSpec "TypeOK $ONE" ""
+
+echo "probes: each dangerous state must be reachable, or the passes above say nothing"
+check release-reach-resume-handover fail:NotReach_ResumeHandover   "" "$PROPOSED" SafeSpec "NotReach_ResumeHandover" ""
+check release-reach-fault-answered  fail:NotReach_FaultAfterAnswer "" "$PROPOSED" SafeSpec "NotReach_FaultAfterAnswer" ""
+check release-reach-commit-no-handoff fail:NotReach_CommitNoHandoff "" "$PROPOSED" SafeSpec "NotReach_CommitNoHandoff" ""
+check release-reach-crashed-handover fail:NotReach_CrashedHandover "" "$PROPOSED" SafeSpec "NotReach_CrashedHandover" ""
+check release-reach-answered        fail:NotReach_Answered         "" "$PROPOSED" SafeSpec "NotReach_Answered" ""
+check release-reach-released        fail:NotReach_ReleasedToMain   "" "$PROPOSED" SafeSpec "NotReach_ReleasedToMain" ""
 
 if [ "$FAILED" = 0 ]; then echo "all checks as expected"; else echo "SOME CHECKS DID NOT GIVE THEIR EXPECTED RESULT"; exit 1; fi

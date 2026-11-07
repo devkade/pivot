@@ -7,11 +7,11 @@
 ## Run it
 
 ```bash
-./run.sh              # about 5 minutes; needs a Java runtime (brew install openjdk@21)
-./run.sh trace NAME   # the TLC output of one check, e.g. `./run.sh trace no-owner-blocks`
+./run.sh              # about 6 minutes; needs a Java runtime (brew install openjdk@21)
+./run.sh trace NAME   # the TLC output of one check, e.g. `./run.sh trace release-current-f4e`
 ```
 
-Exit 0 only when every check gives the result it declares. The jar (TLA 1.7.4) is shared with `verification/ticket-periods`.
+Exit 0 only when every check gives the result it declares. 49 checks over two models, `FanOut.tla` (routing, below) and `FanOutRelease.tla` (where a Trigger ends up, at the end of this file). The jar (TLA 1.7.4) is shared with `verification/ticket-periods`.
 
 ## What it covers
 
@@ -72,3 +72,65 @@ Written down because each one survived a full safety run before a liveness check
 - **The model is a reading of the code**, not a proof of it. The claims it encodes come from `receive.ts`, `deliver.ts`, `create-ticket.ts`, `stop.ts`, `report.ts`, `executor-context.ts` and the built-in Executor's nudge loop, read in this session; no counterexample was replayed against the code yet (that is F4's job).
 - **No "unread" state.** Pivot cannot tell whether an Executor read an input; the model uses "a Report after taking it" as the proxy, which is what `ExecutorRun.outcome.reported` gives the core. A stronger release rule would need the plugin contract to say more (the plan's third falsifier).
 - **A stalled Ticket that nobody resumes** keeps its inputs; the model lets it go on, which is why `stall-watchdog-reports` passes. Modelling the person staying away would need a `failed` state that blocks taking, and then the release would matter.
+
+# Where a Trigger ends up (F4e)
+
+`FanOutRelease.tla` is the second model, and it exists because five rounds of verification each found a new instance of one class at a new site (F3b, F4b, F4c, F4d, F4e). `FanOut.tla` above asks whether the routing protocol is sound, with custody as one variable. This one asks the question that kept re-opening:
+
+> A Trigger must end in exactly one place, the Ticket's Executor or the Main Session. The decision to release it to Main is taken at four sites, from three different records. Can those records disagree?
+
+They can. The model says so in 14 steps, and it says what closes it.
+
+## The records it tracks
+
+One Thread, one Ticket, its periods one after another (only the newest exists, as in Durable), one crash.
+
+| Model | Code |
+|---|---|
+| `disp`, `delv`, `hb` | `TriggerDoc.disposition`, `.delivered[]`, that entry's `handback`. Session scope, so they outlive a period's seal |
+| `fact` | the proposed `TriggerDoc.answered`. Nothing in the code yet |
+| `pend` | `TicketThreadsDoc.pending`, written by `receive.ts`'s fan-out commit beside the Disposition (F4b) |
+| `led` | `TicketStateDoc.deliveries`. Task scope, so Durable retires it at the terminal seal, which is the whole of F3b |
+| `res`, `sup` | `TicketInput.resume`'s Trigger and `TicketStateDoc.resumeSuppressed` (F2d) |
+| `took`, `ansd`, `relayed` | the model's own ground truth. What the Executor was handed, what a Report ended up answering, what reached Main |
+
+`ExactlyOnePlace` is stated over the last row and never over the documents, so a rule that keeps its own books tidy while losing the Trigger still fails. It has three parts. Never both places. Never the same place twice. And, once nothing is running and the boot is over, never nowhere.
+
+## What the current rule does
+
+| Check | Result |
+|---|---|
+| `release-current-live-path` | **holds.** The live hand-over, a crash in its window, a hand-off that fails after the commit, a faulted end and its release: every fix from F1 to F4d does its job |
+| `release-current-f4e` | **fails in 14 steps.** F4e |
+| `release-current-stop` | **fails in 5 steps.** A stop cannot release a Trigger only the index names |
+| `release-current-handback` | **fails in 7 steps.** An Executor can hand back a Trigger an earlier period already answered |
+
+The F4e trace, in plain words. The Ticket is open, so a follow-up is handed to it and the Disposition and the index key land together. The period ends before `deliver` runs, so `deliver` takes its resumed branch, bakes the text into a new period's input and writes no ledger entry. That period's Executor answers it and the period completes. The settle prunes only the keys its own ledger names, and the ledger is empty, so the index key stays. A later, unrelated period faults with no Report. At the next boot `releaseFaultedTriggers` finds the key, sees a Trigger still owned by the Ticket with no handback, and sends an already-answered message to the Main Session. Both places.
+
+The other two are the same class at other sites, and neither was on the queue. The stop one is the mirror image: the Trigger is in the index but not in the ledger `releaseStranded` reads, so the stop ends the Ticket and leaves it nowhere. `release-current-stop` is the first check to fail, in five steps, which is why `release-current-f4e` turns stop and handback off to reach F4e.
+
+**The model describes the code, and the four `release-no-*` checks are the evidence.** Take away `receive.ts`'s index write and F4b comes back. Take away `deliverLanded` and F4c/F4d come back. Take away the settle's prune and F3b's stale key comes back. Take away the faulted-period release and the Trigger is simply lost. Each one fails on the live path alone, where everything else passes.
+
+## The rule that closes it
+
+Four sentences. The first three are the brief's proposal; the model needed the fourth and an amendment to the second.
+
+1. A Trigger's own record gets one write-once terminal fact, `answered`.
+2. It is set in the same commit as a period's terminal `completed` seal, for every Trigger that period answered: the keys of its ledger, **and the Trigger its own `TicketInput.resume` carries** unless a release already marked that text inert. The second half is the amendment. Without it, F4e survives the whole rule, which is what `release-no-mark-resume` shows.
+3. A release is allowed only when the Trigger's record says `disposition = ticket(X)` and carries neither `answered` nor a `handback` for X. `releaseRecord` checks it itself. No caller's own reading decides.
+4. The index is for finding candidates, never for deciding, and **every site finds through it**, `stop` included. That is the second amendment. `stop` reading only its period's ledger leaves the resume-carried Trigger nowhere, which is what `release-no-index-discovery` shows.
+
+`release-proposed` holds with every action on, with one Trigger and with two. Each of the four sentences is load-bearing on its own (`release-no-terminal-fact`, `release-no-mark-resume`, `release-no-trigger-decides`, `release-no-index-discovery`).
+
+**It replaces one existing guard and no more.** With the terminal fact in place, a key the settle forgot to prune is refused by the rule instead of released, so the F3b prune stops being load-bearing for safety (`release-settle-prune-moot` passes). Keep it anyway: it is what bounds the index's growth, which this model cannot see. The other two guards stay load-bearing under the new rule, and the two checks say so. `release-prop-no-index` is F4b again, because a rule that reads the Trigger's record still needs something to find the Trigger by. `release-prop-no-landed` is F4c/F4d again, because a release the rule permits is still a release, and `deliverLanded` is what stops the caller asking for one. A deeper fix for that would be to make the start phase refuse a ledger entry whose Trigger no longer names this Ticket; not modelled, not proposed here.
+
+## What the model cannot check
+
+1. **A Report answers everything the run was handed.** Nothing in the code links a Report to a delivery. `report.ts` never touches `state.deliveries`, and `deliveries[].answers` is the list of *question ids* a delivery closed, written by `deliver` when it is called with `input.answers`, not evidence that the Executor dealt with that Trigger. So `answered` can only ever mean "this period's run was handed it, and the period ended on its own Report". An Executor that finishes while ignoring one of its inputs is called answered by the code and by this model alike. `FanOut.tla` rests on the same proxy; doing better needs the plugin contract to say more.
+2. **A run that reports done has read its inbox.** The model will not let a period complete while something it was handed has not reached the Executor. The code's own redrive (`driveDeliveries`, at the start phase and at every open) is what makes that close to true. A hand-off that fails and is never retried before the period ends loses the Trigger under both rules, which is a different hole.
+3. **"Nowhere" means no site can still find it.** A Trigger still named by the index, still owned by the Ticket and still releasable by the rule counts as not-yet-lost. The model does not require that a restart actually happens, and `releaseFaultedTriggers` runs only at boot (`runtime.ts` calls `noticeFaulted` inside `open`).
+4. **One admission per commit is not a constraint on this design.** The settle would write several `TriggerDoc`s in one commit. Doc writes are not admissions, and `stop.ts`'s `releaseStranded` already writes several of the same records in one commit and says so in its own comment. Modelling it would not change the result, so it is not modelled.
+5. **The boot passes run alone.** In the code the messengers start before `noticeFaulted`, so a live Trigger can arrive while the faulted-period release is running. The model does not interleave them.
+6. **A stop ends its period at once.** The window between the intent commit and the period's convergence is collapsed, so `deliver`'s refusal of a *stopping* period is modelled as its refusal of a stopped one.
+7. **Bounds.** One Ticket, at most three periods, one crash, one or two Triggers. Other work that drives a Resume period is abstract (`OtherResume`), which is why a second concrete Trigger only repeats the shape. `release-proposed-two` runs it anyway.
+8. **This is a reading of the code, not a proof of it.** The claims come from `receive.ts`, `deliver.ts`, `handback.ts`, `stop.ts`, `report.ts`, `ticket-task.ts`, `recovery.ts`, `runtime.ts` and `docs.ts`, read in this session. No counterexample was replayed against the code here; F4e's was already replayed by the sweep that found it.
