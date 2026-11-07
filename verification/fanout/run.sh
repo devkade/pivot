@@ -115,6 +115,8 @@ LIVE="CanResumeHandover=FALSE CanStop=FALSE CanHandback=FALSE"
 
 # The F4f fix: a switch's `dropped` ending is not a Report, so it writes no fact, and it releases what its period held.
 FIXED="$PROPOSED FactOnOwnReport=TRUE SwitchReleases=TRUE"
+# The F4g fix: the same fact, written by the commit that records the Report instead of by the seal that follows it.
+F4G="$FIXED FactAtReport=TRUE"
 
 echo "the rule the code has today: the live path holds, three other sites are one class of defect"
 check release-current-live-path   pass            "" "$LIVE"                        SafeSpec "TypeOK $ONE" ""
@@ -158,8 +160,31 @@ check release-f4f-release-only pass      "" "$PROPOSED CanRetrySwitch=TRUE Switc
 check release-f4f-fixed        pass      "" "$FIXED CanRetrySwitch=TRUE"                          SafeSpec "TypeOK $ONE" ""
 check release-f4f-two          pass      "" "$FIXED CanRetrySwitch=TRUE Trg={1,2}"                SafeSpec "TypeOK $ONE" ""
 
+echo "F4g: the seal of a period whose Report is recorded can itself fault"
+# The rule as it landed in 88627c1 writes the fact in the seal's own commit, and a fault at the restart limit means
+# there is no such commit. The result that says the run reported dies with the task's own documents, so the next
+# boot's faulted-period release reads a Trigger that still looks unanswered and sends it to Main a second time.
+# Stop and handback are off so the shortest counterexample is the boot's own faulted-period release, the site the
+# replayed test drives; with them on the same gap also lets a later period's Executor hand the Trigger back.
+check release-current-f4g      fail:$ONE "" "$FIXED CanFaultAfterReport=TRUE CanStop=FALSE CanHandback=FALSE"    SafeSpec "$ONE" ""
+# Writing the same fact one commit earlier, in the commit that records the Report, closes it: that commit is the last
+# one that can read the period's ledger, and nothing can be handed to a period whose result is recorded, so the set it
+# marks is the same one the seal would have marked.
+check release-f4g-fixed        pass      "" "$F4G CanRetrySwitch=TRUE CanFaultAfterReport=TRUE"                SafeSpec "TypeOK $ONE" ""
+check release-f4g-two          pass      "" "$F4G CanRetrySwitch=TRUE CanFaultAfterReport=TRUE Trg={1,2}"      SafeSpec "TypeOK $ONE" ""
+# Every earlier site stays closed with the fact written at the Report, with no other guard changed.
+check release-f4g-f4e          pass      "" "$F4G"                                                            SafeSpec "TypeOK $ONE" ""
+# And F4f's own half of the fix is subsumed: a switch's result is not a Report, so with the fact written at the Report
+# there is nothing left for `FactOnOwnReport` to turn off. The release at the switch is still load-bearing.
+check release-f4g-own-report-moot pass   "" "$PROPOSED FactAtReport=TRUE SwitchReleases=TRUE CanRetrySwitch=TRUE CanFaultAfterReport=TRUE" SafeSpec "TypeOK $ONE" ""
+check release-f4g-no-switch-release fail:$ONE "" "$PROPOSED FactAtReport=TRUE FactOnOwnReport=TRUE CanRetrySwitch=TRUE CanFaultAfterReport=TRUE" SafeSpec "$ONE" ""
+# The boot's faulted-period release keeps its job: a period that faults with no Report of its own writes no fact, so
+# what it held is still only findable through the index, and nothing else gives it back.
+check release-f4g-fault-release-still fail:$ONE "" "$F4G CanFaultAfterReport=TRUE CanFaultRelease=FALSE" SafeSpec "$ONE" ""
+
 echo "probes: each dangerous state must be reachable, or the passes above say nothing"
 check release-reach-switch-holds fail:NotReach_SwitchHolds "" "$FIXED CanRetrySwitch=TRUE" SafeSpec "NotReach_SwitchHolds" ""
+check release-reach-reported-fault fail:NotReach_ReportedThenFault "" "$F4G CanFaultAfterReport=TRUE" SafeSpec "NotReach_ReportedThenFault" ""
 check release-reach-resume-handover fail:NotReach_ResumeHandover   "" "$PROPOSED" SafeSpec "NotReach_ResumeHandover" ""
 check release-reach-fault-answered  fail:NotReach_FaultAfterAnswer "" "$PROPOSED" SafeSpec "NotReach_FaultAfterAnswer" ""
 check release-reach-commit-no-handoff fail:NotReach_CommitNoHandoff "" "$PROPOSED" SafeSpec "NotReach_CommitNoHandoff" ""

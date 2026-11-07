@@ -46,6 +46,7 @@ CONSTANTS
     CanResumeHandover,\* a fan-out hand-over may land on deliver's resumed branch (F4e's seed)
     CanStop,          \* a person may stop the Ticket
     CanRetrySwitch,   \* a person may move the Ticket to another Executor while a period is open (F4f)
+    CanFaultAfterReport, \* the seal of a period whose Report is already recorded can itself fault (F4g)
     CanHandback,      \* an Executor may hand a Trigger back
     CanFaultRelease,  \* Recovery's releaseFaultedTriggers runs at boot
     \* guards the code has today, each one a landed fix
@@ -60,7 +61,9 @@ CONSTANTS
     IndexDiscovery,   \* stop looks for candidates in the index too, not only in its period's ledger
     \* the F4f fix, both halves
     FactOnOwnReport,  \* only an ending that is the period's own Report writes the fact; a switch's `dropped` is not one
-    SwitchReleases    \* the switch releases what its period still held, in the same commit that ends it
+    SwitchReleases,   \* the switch releases what its period still held, in the same commit that ends it
+    \* the F4g fix
+    FactAtReport      \* the fact is written by the commit that records the Report, not by the seal that follows it
 
 NoTrg == 0
 TrgOpt == Trg \cup {NoTrg}
@@ -213,6 +216,11 @@ BootStuckRelease(t) ==
     /\ UNCHANGED <<sysV, rcvd, delv, hb, fact, ansd, inflight, perV>>
 
 (****************************** the Executor ********************************)
+\* Everything this period's run was handed and a Report of its own therefore answers: the period's delivery ledger,
+\* plus the Trigger its own `TicketInput.resume` carries unless a release marked that text inert. The ledger is
+\* retired with the task, so the commit that records the Report is the last one that can read it (F4g).
+AnsweredSet == led \cup (IF MarkResume /\ res # NoTrg /\ ~sup THEN {res} ELSE {})
+
 StartPhase ==
     /\ Live /\ Open /\ ~started
     /\ started' = TRUE /\ took' = took \cup Inbox
@@ -224,11 +232,14 @@ Redrive ==
     /\ took' = took \cup Inbox
     /\ UNCHANGED <<sysV, trgV, pend, pst, endedBy, nper, led, res, sup, started, result, switched, dup>>
 
-\* report.ts: a `ready` or `dropped` Report records this period's result.
+\* report.ts: a `ready` or `dropped` Report records this period's result. Nothing can be handed to the period after
+\* this commit (`DeliverLive` needs `~result`), so the set this period's run was handed is final here, one commit
+\* earlier than the seal, and `FactAtReport` is the rule that writes the fact here instead (F4g).
 ExecReports ==
     /\ Live /\ Open /\ started /\ ~result
     /\ result' = TRUE
-    /\ UNCHANGED <<sysV, trgV, pend, pst, endedBy, nper, led, res, sup, took, started, switched, dup>>
+    /\ fact' = IF TerminalFact /\ FactAtReport THEN [t \in Trg |-> fact[t] \/ t \in AnsweredSet] ELSE fact
+    /\ UNCHANGED <<sysV, rcvd, disp, delv, hb, relayed, ansd, inflight, pend, pst, endedBy, nper, led, res, sup, took, started, switched, dup>>
 
 \* retry.ts's switch (~90): a person moves the Ticket to another Executor after a `failed` Report. The open period
 \* cannot change Executor, so retry writes a `dropped` result of its own and starts a new period on the new Executor
@@ -251,17 +262,14 @@ RetrySwitch ==
 
 (**************************** periods ending ********************************)
 \* ticket-task.ts's settle with a result: the terminal `completed` seal. Everything the run was handed is answered by
-\* the Report that ends it (the proxy the whole design rests on; see README, assumptions). The ledger is retired with
-\* the task, so this is the last moment anything can read it.
-AnsweredSet == led \cup (IF MarkResume /\ res # NoTrg /\ ~sup THEN {res} ELSE {})
-
+\* the Report that ends it (the proxy the whole design rests on; see README, assumptions).
 SettleCompleted ==
     /\ Live /\ Open /\ result
     /\ Inbox \subseteq took
     \* A period the switch ended answered nothing: its Executor was told to stop, not to report (F4f).
     /\ ansd' = IF switched THEN ansd ELSE [t \in Trg |-> ansd[t] \/ t \in took]
     /\ dup' = dup \/ (~switched /\ \E t \in took : ansd[t])
-    /\ fact' = IF TerminalFact /\ ~(switched /\ FactOnOwnReport) THEN [t \in Trg |-> fact[t] \/ t \in AnsweredSet] ELSE fact
+    /\ fact' = IF TerminalFact /\ ~FactAtReport /\ ~(switched /\ FactOnOwnReport) THEN [t \in Trg |-> fact[t] \/ t \in AnsweredSet] ELSE fact
     /\ pend' = IF SettlePrune THEN pend \ led ELSE pend
     /\ pst' = "ended" /\ endedBy' = "completed"
     /\ led' = {} /\ res' = NoTrg /\ sup' = FALSE /\ took' = {} /\ started' = FALSE /\ result' = FALSE /\ switched' = FALSE
@@ -274,9 +282,27 @@ SettleFaulted ==
     /\ led' = {} /\ res' = NoTrg /\ sup' = FALSE /\ took' = {} /\ started' = FALSE
     /\ UNCHANGED <<sysV, trgV, pend, nper, result, switched, dup>>
 
-\* stop.ts: the intent commit ends the period and releases what it finds stranded, in the same commit.
+\* F4g: the period's Report is recorded and the seal that would make it terminal never commits. The process is cut off
+\* at `settle.before-seal` until the restart limit, which ends the task `faulted` (scheduler.js's restart_limit), and
+\* that terminating commit retires the task-scoped TicketStateDoc, so the recorded result is unreadable afterwards: no
+\* later boot can tell this apart from a period that never reported. The run did report, so `ansd` is set exactly as
+\* the seal would have set it, and no fact and no prune are written, because no seal commit ever ran.
+\* `Inbox \subseteq took` is `SettleCompleted`'s own precondition, kept here for the same reason (assumption 2): a
+\* hand-off that never reaches the Executor before its period ends loses the Trigger on every ending alike.
+FaultAfterReport ==
+    /\ CanFaultAfterReport /\ Live /\ Open /\ result
+    /\ Inbox \subseteq took
+    /\ ansd' = IF switched THEN ansd ELSE [t \in Trg |-> ansd[t] \/ t \in took]
+    /\ dup' = dup \/ (~switched /\ \E t \in took : ansd[t])
+    /\ pst' = "ended" /\ endedBy' = "faulted"
+    /\ led' = {} /\ res' = NoTrg /\ sup' = FALSE /\ took' = {} /\ started' = FALSE /\ result' = FALSE /\ switched' = FALSE
+    /\ UNCHANGED <<sysV, rcvd, disp, delv, hb, fact, relayed, inflight, pend, nper>>
+
+\* stop.ts: the intent commit ends the period and releases what it finds stranded, in the same commit. A period whose
+\* result is already recorded is refused before that commit writes anything (`state.result !== null` returns `ended`),
+\* the same window `deliver` and `retry` refuse, so a stop never ends a period a Report has ended.
 Stop ==
-    /\ CanStop /\ Live /\ Open
+    /\ CanStop /\ Live /\ Open /\ ~result
     /\ disp' = [t \in Trg |-> IF t \in StopSet THEN "main" ELSE disp[t]]
     /\ relayed' = [t \in Trg |-> IF t \in StopSet THEN TRUE ELSE relayed[t]]
     /\ dup' = dup \/ (\E t \in StopSet : relayed[t])
@@ -364,7 +390,7 @@ BootFaultRelease ==
 Next ==
     \/ Crash \/ Recover \/ BootAssign \/ BootHandoverDone \/ BootFaultRelease
     \/ TicketStarts \/ OtherResume \/ StartPhase \/ Redrive \/ ExecReports \/ RetrySwitch
-    \/ SettleCompleted \/ SettleFaulted \/ Stop
+    \/ SettleCompleted \/ SettleFaulted \/ FaultAfterReport \/ Stop
     \/ \E t \in Trg : Receive(t) \/ DeliverLive(t) \/ DeliverLiveFails(t) \/ DeliverResumed(t)
                       \/ DeliverRefused(t) \/ BootStuckRelease(t) \/ Handback(t)
 
@@ -402,6 +428,8 @@ NotReach_CommitNoHandoff == ~(\E t \in Trg : delv[t] /\ t \in led /\ t \notin to
 NotReach_CrashedHandover == ~(\E t \in Trg : disp[t] = "ticket" /\ ~delv[t] /\ ~inflight[t] /\ rcvd[t])
 \* The F4f shape: a period the switch ended while it still held a Trigger nobody reported on.
 NotReach_SwitchHolds == ~(switched /\ \E t \in Trg : t \in took)
+\* The F4g shape: a Trigger a period's own Report answered, with that period faulted and the key still in the index.
+NotReach_ReportedThenFault == ~(\E t \in Trg : ansd[t] /\ t \in pend /\ pst = "ended" /\ endedBy = "faulted" /\ ~relayed[t])
 NotReach_Answered == \A t \in Trg : ~ansd[t]
 NotReach_ReleasedToMain == \A t \in Trg : ~(relayed[t] /\ delv[t])
 =============================================================================

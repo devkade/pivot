@@ -171,16 +171,19 @@ export interface FaultLoop {
   readonly kills: number;
   // Faulted Ticket periods the story must end with.
   readonly faults: number;
+  // Where each reopen is killed. The default is the seal, which a period only ever reaches once its Report is
+  // recorded; `ticket.before-start-commit` is the one point a period is cut off before it can report at all.
+  readonly at?: FailpointName;
 }
 
-// Reopens over the same storage, killing every open at settle.before-seal, until the open period faults (restart limit).
+// Reopens over the same storage, killing every open at the named point, until the open period faults (restart limit).
 // Returns the messenger of the open that saw the fault; that open is stopped.
 export async function reopenUntilFaulted(loop: FaultLoop): Promise<FakeMessenger> {
   let { messenger, kills } = loop;
   for (;;) {
     assert.ok(kills <= loop.restartLimit + 2, "the ticket faulted within the bound");
     messenger = messenger.restart();
-    const crash = crashAt("settle.before-seal");
+    const crash = crashAt(loop.at ?? "settle.before-seal");
     const telemetry = observedTelemetry();
     const opened = await startPivot({
       main: loop.main,

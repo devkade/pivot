@@ -8,7 +8,8 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createFakeExecutor, createFakeMessenger } from "@pivot/plugin-sdk/testing";
 import { CoreError } from "../src/errors.ts";
 import type { PivotEvent } from "../src/index.ts";
-import { call, deferred, observedTelemetry, say, SOURCE, startPivot, withTimeout } from "./kit.ts";
+import { triggerKeyOf } from "../src/ids.ts";
+import { call, ctx, deferred, observedTelemetry, say, SOURCE, startPivot, withTimeout } from "./kit.ts";
 import { FOLLOW_MARKER, FOLLOW_TEXT, mainForFollowUps, newTicket, periodsSettled, post, reopenUntilFaulted } from "./follow-kit.ts";
 import { crashAt, fell, profileExecutor, shield, TEST_OPTIONS } from "./recovery-kit.ts";
 import { FAULT_LIMIT, gatedExec, holdAt, RESULT1, RESULT2 } from "./stop-kit.ts";
@@ -311,6 +312,114 @@ test(
       );
     } finally {
       await pivot.stop();
+    }
+  },
+);
+
+// F4g, `./run.sh trace release-current-f4g`. The fifth site, and the second one the model could not see: a period
+// whose Report is recorded in `TicketStateDoc.result` can still fault before the settle's own seal commit ever runs
+// (killed at `settle.before-seal` until the restart limit). No seal means no `reported` fact, so the next boot's
+// `releaseFaultedTriggers` reads a Trigger that is still ticket-owned with no handback and relays a message the
+// Executor already answered to the Main Session. Both places.
+test(
+  "F4g-reported-fault: a Trigger the period's own Report answered is not relayed to Main when the seal itself faults",
+  TEST_OPTIONS,
+  async () => {
+    const events: PivotEvent[] = [];
+    const main = mainForFollowUps();
+    const execHold = deferred();
+    // The first turn is held at the gate and says nothing ending, so T1 lands mid-period; the turn T1 steers is the
+    // one that reports, which is what makes the Report cover T1.
+    const exec = gatedExec({
+      gates: { 0: execHold.promise },
+      plan: (last) =>
+        last.role === "toolResult"
+          ? say("finished")
+          : last.text.includes(FOLLOW_MARKER)
+            ? call("report", { state: "ready", text: RESULT2, evidence: "checked the follow-up" })
+            : say("looking into it"),
+    });
+    const executor = profileExecutor({ submit: true });
+    const base = new MemoryStorage();
+    let messenger = createFakeMessenger();
+    const crash = crashAt("settle.before-seal");
+    const telemetry = observedTelemetry();
+    const first = await startPivot({
+      main,
+      exec,
+      executor: executor.plugin,
+      messenger,
+      storage: crash.wrap(base),
+      testHooks: crash.hooks,
+      restartLimit: FAULT_LIMIT,
+      telemetry,
+      routing: { fanout: true },
+      onEvent: (event) => void events.push(event),
+    });
+
+    const { ticketId, startThread } = await newTicket(first, () => executor.whenStarted(1));
+    await withTimeout(exec.whenCalls(1), "the first run, held at the gate");
+
+    const t1 = await post(first, startThread, FOLLOW_TEXT);
+    await withTimeout(executor.whenDelivered(1), "T1 to reach the open period through its live delivery ledger");
+    await telemetry.waitEnded("pivot.deliver");
+
+    const tasks = await base.scanTasks({ kind: "pivot.ticket" }, 20, undefined, ctx);
+    const period = tasks.items[0]!.id;
+    const ledgerRecord = await base.findDocument({ kind: "pivot.ticket-state", scope: { kind: "task", taskId: period } }, "current", ctx);
+    const ledger = ledgerRecord && (await base.document(ledgerRecord.id, "current", ctx));
+    assert.deepEqual(
+      ((ledger?.value.deliveries ?? []) as { key: string }[]).map((entry) => entry.key),
+      [`trigger:${triggerKeyOf(SOURCE, t1.triggerId)}`],
+      "while the period is open its ledger names T1: this is what the seal would have marked reported",
+    );
+
+    // The settle is the only path to this failpoint, so reaching it proves the Report landed and ended the period.
+    execHold.resolve();
+    await fell(first, crash);
+    messenger = await reopenUntilFaulted({ main, exec, executor, base, messenger, restartLimit: FAULT_LIMIT, kills: 1, faults: 1 });
+
+    assert.ok(
+      exec.calls.some((entry) => entry.role !== "toolResult" && entry.text.includes(FOLLOW_TEXT)),
+      "the turn that reported carried T1's text, so the Report that ended the period covers T1",
+    );
+    assert.ok(
+      main.calls.some((entry) => entry.text.includes(RESULT2)),
+      "the Main Session already has the answer: the Report reached it before the seal ever faulted",
+    );
+
+    const final = await startPivot({
+      main,
+      exec,
+      executor: executor.plugin,
+      messenger: messenger.restart(),
+      storage: shield(base),
+      routing: { fanout: true },
+      onEvent: (event) => void events.push(event),
+    });
+    try {
+      const periods = await final.probe.periods(ticketId);
+      assert.deepEqual(
+        periods.map((period) => period.status),
+        ["faulted"],
+        "the one period faulted: its Report is recorded, its seal never committed",
+      );
+
+      // What a faulted end leaves behind: nothing of the period's own state. Durable retires a task-scoped document
+      // in the commit that ends its task, a fault included, so neither the recorded result nor the ledger above can
+      // be read at recovery time; the Trigger's own session-scoped record is the only one that can carry the fact.
+      const alive = await base.scanDocuments({ scope: { kind: "task", taskId: period }, at: "current" }, 20, undefined, ctx);
+      assert.deepEqual(alive.items, [], "the faulted period's result and delivery ledger are retired with its task");
+
+      const disposition = await final.core.read({ kind: "disposition", source: SOURCE, triggerId: t1.triggerId });
+      assert.deepEqual(
+        disposition,
+        { kind: "ticket", ticketId },
+        "T1 stays where it was answered: a fault after the Report is not a period that held it without reporting",
+      );
+      assert.equal(handbacksOf(events, t1.triggerId).length, 0, "T1 was never relayed a second time");
+    } finally {
+      await final.stop();
     }
   },
 );

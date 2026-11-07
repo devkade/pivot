@@ -30,11 +30,11 @@ export type TriggerState = {
   delivered: { ticketId: string; result: "delivered" | "resumed"; attached: boolean; answers?: string[]; handback?: { reason: string; at: number } }[];
   // Fan-out's terminal fact about this Trigger, written once and never cleared (F4e). A period of the Ticket fan-out
   // handed it to was handed it and then ended on its own Report, so no site may give it back to the Main Session any
-  // more. It does not say a question was answered. Nothing links a Report to a delivery (`report.ts` never touches
-  // `state.deliveries`, and `deliveries[].answers` holds the question ids a delivery closed), so "the period that held
-  // it ended on its own Report" is the strongest fact these records can carry. Written by the settle that seals a
-  // period `completed` (ticket-task.ts), in that same commit, for its delivery ledger and for the Trigger its own
-  // `TicketInput.resume` carries. Absent on a version-1 stored doc, and on every Trigger Main routed itself; absent
+  // more. It does not say a question was answered. Nothing links a Report to a delivery (`deliveries[].answers` holds
+  // the question ids a delivery closed), so "the period that held it ended on its own Report" is the strongest fact
+  // these records can carry. Written by the commit that records that Report (`report.ts`), for the period's delivery
+  // ledger and for the Trigger its own `TicketInput.resume` carries; the seal that follows can be lost to a fault and
+  // this fact must not be (F4g). Absent on a version-1 stored doc, and on every Trigger Main routed itself; absent
   // means not set.
   reported?: { ticketId: string; at: number };
 };
@@ -182,11 +182,11 @@ export type AttentionState = { open: QuestionState[]; closed: ClosedQuestion[] }
 export type TicketStateValue = {
   latestReport: StoredReport | null;
   reportSeq: number;
-  // How this period ended. `switched` is `retry`'s own synthetic `dropped` result, which ends the period so the Ticket
-  // can move to another Executor; absent means the period's own Report ended it, the only ending that says anything
-  // about the inputs the period was handed (F4f). A record stored before this field reads as absent, so a switch in
-  // flight across the upgrade keeps the older behaviour for its one period.
-  result: { state: "ready" | "dropped"; text: string; evidence: string | null; at: number; switched?: boolean } | null;
+  // How this period ended: its own Report, or `retry`'s synthetic `dropped` result when a switch ends it so the Ticket
+  // can move to another Executor. Nothing reads which: the terminal fact about the inputs a period was handed is
+  // written by the Report's own commit (F4g, handback.ts's markReported), so a result this period never reported
+  // writes none of it. A record stored with the `switched` flag F4f added carries a field no reader asks for.
+  result: { state: "ready" | "dropped"; text: string; evidence: string | null; at: number } | null;
   assignments: number;
   // null: no question was ever asked in this period. Records written before S5 hold null and lack `idle`.
   attention: AttentionState | null;

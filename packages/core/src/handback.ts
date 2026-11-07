@@ -74,6 +74,33 @@ export function releasable(trigger: TriggerState, ticketId: string): boolean {
   return held && !delivered.some((entry) => entry.ticketId === ticketId && entry.handback !== undefined);
 }
 
+// The write half of the same fact, in the commit that records the Report that ends a period: every Trigger fan-out
+// handed that period's run is the period's own delivery ledger, plus the Trigger its `TicketInput.resume` carries
+// (`deliver`'s resumed branch bakes the text into the input and writes no ledger entry, which is F4e's seed), unless a
+// release already marked that text inert. A Trigger the Main Session routed itself keeps its own agency and is left
+// out; fan-out owns none of it, and the release rule never reads it.
+//
+// F4g: this is the Report's own commit and not the settle that seals the period, because the two can come apart. The
+// seal can be cut off until the harness's restart limit ends the period `faulted`, and the commit that ends a task
+// retires its task-scoped documents, so the recorded result and the ledger below are both unreadable afterwards and
+// no later boot can tell that period from one that never reported. Nothing can be handed to a period whose result is
+// recorded (`deliver`'s `kind: "wait"`), so the set marked here is the one the seal would have marked, one commit
+// earlier and on records that outlive the period.
+export async function markReported(tx: Tx, input: TicketInput, state: TicketStateValue, at: number): Promise<void> {
+  const keys = (state.deliveries ?? []).flatMap((delivery) => (delivery.key.startsWith("trigger:") ? [delivery.key.slice("trigger:".length)] : []));
+  const resume = state.resumeSuppressed === true ? undefined : input.resume;
+  if (resume) {
+    const key = triggerKeyOf(resume.source, resume.triggerId);
+    if (!keys.includes(key)) keys.push(key);
+  }
+  for (const key of keys) {
+    const trigger = await tx.doc(TriggerDoc, key, null);
+    const disposition = trigger.disposition;
+    if (!trigger.received || disposition === null || disposition.kind !== "ticket" || disposition.ticketId !== input.ticketId) continue;
+    trigger.reported ??= { ticketId: input.ticketId, at };
+  }
+}
+
 // The record half of giving a Trigger back to Main: clears the delivery ledger entry this release cancels, carries the
 // Disposition's started/delivered forward, and gathers the candidates a fresh relay needs. Shared by `handback` (an
 // Executor's own call, with its one-sentence reason), every path that ends a period without one (F3's release, whose

@@ -4,22 +4,27 @@ import { commitWrites } from "@earendil-works/pi-durable/testing";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { threadKey } from "@pivot/plugin-sdk";
 import { createFakeMessenger } from "@pivot/plugin-sdk/testing";
+import { CoreError } from "../src/errors.ts";
 import type { PivotEvent } from "../src/index.ts";
 import { call, ctx, deferred, observedTelemetry, say, SOURCE, startPivot, withTimeout } from "./kit.ts";
 import { FAULT_APOLOGY, FOLLOW_MARKER, FOLLOW_TEXT, mainForFollowUps, newTicket, periodsSettled, post, reopenUntilFaulted } from "./follow-kit.ts";
 import { crashAt, fell, profileExecutor, shield, TEST_OPTIONS } from "./recovery-kit.ts";
 import { FAULT_LIMIT, gatedExec, holdAt, RESULT2 } from "./stop-kit.ts";
 
-// F3b: with routing.fanout on, a Ticket that faults with no Report must not lose the Trigger fan-out handed it. Both
-// tests below drive the same fault (killed repeatedly at settle.before-seal until the restart limit gives up on the
-// period, exactly how every other "faulted" test in this suite produces that status: grep crashAt("settle..." in
-// this directory), with T1 delivered to the open period before it ends. They differ only in whether the Executor's
-// gated model call had already captured T1's text when it ran (readyPlan's `last` is captured at call time, before
-// the gate is awaited: stop-kit.ts's gatedExec); the release (recovery.ts's releaseFaultedTriggers, fed by the
-// session-scoped index deliver.ts writes at hand-over) does not care either way, and both prove it.
+// F3b, as F4g left it: with routing.fanout on, a Ticket that faults must not lose the Trigger fan-out handed it, and
+// must not give back one a run of its own already reported on. Both tests below drive the same fault (killed
+// repeatedly at settle.before-seal until the restart limit gives up on the period, exactly how every other "faulted"
+// test in this suite produces that status: grep crashAt("settle..." in this directory), with T1 delivered to the open
+// period before it ends. A period only ever reaches that seal once its Report is recorded, so in both tests the run
+// ended on its own Report, and the commit that recorded it wrote the terminal fact about everything the run was
+// handed (report.ts, F4g). They differ only in whether the Executor's gated model call had already captured T1's text
+// when it ran (readyPlan's `last` is captured at call time, before the gate is awaited: stop-kit.ts's gatedExec), and
+// the outcome is the same either way, because no record can tell those two apart: `deliveries[].answers` holds the
+// question ids a delivery closed, not evidence an Executor dealt with that Trigger. F3b-release-kill below is the
+// other half: a period cut off before it can report at all still releases what it held.
 
 test(
-  "F3b-unconsumed: X faults with T1 still unread; Recovery releases T1 to Main, once, and a later Resume for a new Trigger still carries only its own text",
+  "F4g-unconsumed: X reports and then faults with T1 still unread; T1 stays the Ticket's, and a later Resume for a new Trigger still carries only its own text",
   TEST_OPTIONS,
   async () => {
     const events: PivotEvent[] = [];
@@ -79,15 +84,16 @@ test(
     });
     try {
       const periods = await final.probe.periods(ticketId);
-      assert.equal(periods.at(-1)?.status, "faulted", "X's only period ended faulted, no Report ever sealed");
+      assert.equal(periods.at(-1)?.status, "faulted", "X's only period ended faulted: its Report was recorded, its seal never committed");
 
-      // (a) Recovery's release (noticeFaulted -> releaseFaultedTriggers) already ran inside the `startPivot` above, fed
-      // by the session-scoped index deliver.ts wrote at hand-over, since X's own task-scoped ledger is gone with the seal.
+      // (a) Recovery's faulted-period pass (noticeFaulted -> releaseFaultedTriggers) already ran inside the
+      // `startPivot` above and found T1's key in the session-scoped index, which is all that survives the fault. It
+      // refused it: T1's own record says a run that was handed it ended on its own Report (F4g).
       const dispositionAfter = await final.core.read({ kind: "disposition", source: SOURCE, triggerId: t1.triggerId });
       assert.deepEqual(
         dispositionAfter,
-        { kind: "main-session", candidates: [ticketId], started: [], delivered: [] },
-        "(a) T1 is Main's candidate again, not stuck on the dead ticket: X itself is the one candidate, now a faulted card",
+        { kind: "ticket", ticketId },
+        "(a) T1 stays where the Report left it; the fault is about the seal, not about what the run answered",
       );
 
       const deliveriesBeforeT2 = executor.deliveries.length;
@@ -110,7 +116,7 @@ test(
       assert.ok(resumeCalls.length > 0, "the Resume's own turn reached the Executor's model");
       assert.ok(
         resumeCalls.every((entry) => !entry.text.includes(FOLLOW_TEXT)),
-        "(e) T1's text never reached the Executor through the Resume: a release hands the Trigger to Main, not to this ticket",
+        "(e) T1's text never reached the Executor through the Resume: the faulted period's inputs do not cross into a new one",
       );
       assert.ok(
         resumeCalls.some((entry) => entry.text.includes("are you still there")),
@@ -128,12 +134,15 @@ test(
       );
 
       const dispositionFinal = await final.core.read({ kind: "disposition", source: SOURCE, triggerId: t1.triggerId });
-      assert.deepEqual(dispositionFinal, dispositionAfter, "T1's own record is untouched by the Resume T2 started: released once, and it stays released");
+      assert.deepEqual(dispositionFinal, dispositionAfter, "T1's own record is untouched by the Resume T2 started");
 
       // (b) create_ticket for T1 is called last, deliberately: it opens a new thread and starts a second Executor, so
       // doing it earlier would pollute the call and delivery counts the Resume assertions above depend on.
-      const created = await final.core.createTicket({ source: SOURCE, triggerId: t1.triggerId, brief: "pick T1 back up as new work" });
-      assert.equal(created.created, true, "(b) create_ticket for T1 is accepted now that fan-out no longer owns it");
+      await assert.rejects(
+        final.core.createTicket({ source: SOURCE, triggerId: t1.triggerId, brief: "pick T1 back up as new work" }),
+        (error: unknown) => error instanceof CoreError && error.code === "trigger_owned",
+        "(b) T1 is still the Ticket's, so Main cannot start new work from it",
+      );
     } finally {
       await final.stop();
     }
@@ -153,17 +162,12 @@ test(
     });
     try {
       const dispositionAgain = await again.core.read({ kind: "disposition", source: SOURCE, triggerId: t1.triggerId });
-      assert.equal(dispositionAgain?.kind, "main-session", "a third open changes nothing: the release already landed and nothing re-releases it");
-      assert.deepEqual(
-        dispositionAgain?.kind === "main-session" ? dispositionAgain.candidates : undefined,
-        [ticketId],
-        "no new candidate appeared: Recovery did not re-release or re-scan T1",
-      );
+      assert.deepEqual(dispositionAgain, { kind: "ticket", ticketId }, "a third open changes nothing: the rule reads the same record and refuses the same key");
       const releases = events.filter(
         (event): event is Extract<PivotEvent, { kind: "disposition" }> =>
           event.kind === "disposition" && event.outcome === "handback" && event.triggerId === t1.triggerId,
       );
-      assert.equal(releases.length, 1, "T1 was released exactly once across three opens, not doubled by Recovery running again");
+      assert.equal(releases.length, 0, "T1 was never relayed to Main across three opens: the Executor's own Report already covered it");
     } finally {
       await again.stop();
     }
@@ -171,7 +175,7 @@ test(
 );
 
 test(
-  "F3b-consumed (control): the Executor reads T1 before X faults the same way; the outcome is identical, so consumption was never the reason T1 was lost",
+  "F4g-consumed (control): the Executor reads T1 before X reports and faults the same way; the outcome is identical, so consumption is not what the records read",
   TEST_OPTIONS,
   async () => {
     const main = mainForFollowUps();
@@ -233,8 +237,8 @@ test(
       const dispositionAfter = await final.core.read({ kind: "disposition", source: SOURCE, triggerId: t1.triggerId });
       assert.deepEqual(
         dispositionAfter,
-        { kind: "main-session", candidates: [ticketId], started: [], delivered: [] },
-        "(control) same as the unconsumed case: T1 is released to Main, reading it once did not change the dead period's fate",
+        { kind: "ticket", ticketId },
+        "(control) same as the unconsumed case: T1 stays the Ticket's, and here the Report genuinely did cover it",
       );
 
       const startsBeforeT2 = executor.starts.length;
@@ -250,8 +254,11 @@ test(
 
       // create_ticket last, for the same reason as the unconsumed test: it starts a second Executor and must not
       // pollute the Resume call counts asserted above.
-      const created = await final.core.createTicket({ source: SOURCE, triggerId: t1.triggerId, brief: "pick T1 back up as new work" });
-      assert.equal(created.created, true, "(control) create_ticket for T1 is accepted here too");
+      await assert.rejects(
+        final.core.createTicket({ source: SOURCE, triggerId: t1.triggerId, brief: "pick T1 back up as new work" }),
+        (error: unknown) => error instanceof CoreError && error.code === "trigger_owned",
+        "(control) T1 is the Ticket's here too",
+      );
     } finally {
       await final.stop();
     }
@@ -263,12 +270,15 @@ test(
   TEST_OPTIONS,
   async () => {
     const main = mainForFollowUps();
-    const hold = deferred();
-    const exec = gatedExec({ gates: { 0: hold.promise } });
+    const exec = gatedExec({});
     const executor = profileExecutor({ submit: true });
     const base = new MemoryStorage();
     let messenger = createFakeMessenger();
-    const crash = crashAt("settle.before-seal");
+    // The one way a period is cut off before it can report: held in its start phase, which never commits, so no
+    // result is ever recorded and the Report's own commit never writes the terminal fact (F4g). Every other fault in
+    // this suite goes through the seal, which a period only reaches once its Report is already recorded.
+    const hold = holdAt("ticket.before-start-commit");
+    const crash = crashAt("deliver.after-commit");
     const telemetry = observedTelemetry();
     const first = await startPivot({
       main,
@@ -276,20 +286,33 @@ test(
       executor: executor.plugin,
       messenger,
       storage: crash.wrap(base),
-      testHooks: crash.hooks,
+      testHooks: {
+        async failpoint(name, hit) {
+          await hold.check(name, hit);
+          await crash.hooks.failpoint?.(name, hit);
+        },
+      },
       restartLimit: FAULT_LIMIT,
       telemetry,
       routing: { fanout: true },
     });
-    const { ticketId, startThread } = await newTicket(first, () => executor.whenStarted(1));
-    await withTimeout(exec.whenCalls(1), "the first run, held at the gate");
-    const t1 = await post(first, startThread, FOLLOW_TEXT);
-    await withTimeout(executor.whenDelivered(1), "T1 to land in X's deliveries ledger");
-    await telemetry.waitEnded("pivot.deliver");
-    hold.resolve();
+    const brief = await messenger.emit({ text: "start work", addressed: false });
+    const { ticketId, startThread } = await first.core.createTicket({ source: SOURCE, triggerId: brief.triggerId, brief: "work" });
+    await withTimeout(hold.reached, "the start phase, held before its own commit");
+
+    // Received through the core itself, as `fell`'s own poke is: the delivery commit it triggers is where the process
+    // dies, so the messenger's own call would never return the Trigger this test needs to name.
+    const t1 = { source: SOURCE, triggerId: "t1-start-phase" };
+    void first.core
+      .receive({ ...t1, threadKeys: [threadKey(startThread)], author: { id: "person-1", name: "Person" }, text: FOLLOW_TEXT, addressed: true, receivedAt: 0, raw: {} })
+      .catch(() => undefined);
+    await withTimeout(crash.hit, "the delivery's own commit, then the kill");
+    // The storage is armed now, so the start phase this releases cannot commit either: it is cut off exactly where a
+    // kill would have cut it off, with its period still unstarted and T1 already in the ledger.
+    hold.release();
     await fell(first, crash);
 
-    messenger = await reopenUntilFaulted({ main, exec, executor, base, messenger, restartLimit: FAULT_LIMIT, kills: 1, faults: 1 });
+    messenger = await reopenUntilFaulted({ main, exec, executor, base, messenger, restartLimit: FAULT_LIMIT, kills: 1, faults: 1, at: "ticket.before-start-commit" });
 
     // The open that actually performs the release (the first one run with `routing.fanout` on, since reopenUntilFaulted's
     // own internal reopens never set it) is killed right after releaseFaultedTriggers' one commit lands.
@@ -351,10 +374,10 @@ test(
 // F3b's own fix added TicketThreadsDoc.pending without bumping the document's version, so a doc stored before that
 // row existed (`{threads: [...]}`, no `pending`) came back from `tx.doc` unchanged, and every reader of `.pending`
 // (deliver.ts's hand-over mirror, recovery.ts's faulted-period scan, handback.ts's releaseRecord) threw. This test
-// seeds exactly that pre-row shape directly in storage, then drives it through all three: a hand-over, a faulted
-// boot, and the hand-back that boot triggers.
+// seeds exactly that pre-row shape directly in storage, then drives it through the hand-over that writes the key and
+// the faulted boot that reads it back and prunes it.
 test(
-  "F3b-legacy-pending: a TicketThreadsDoc stored before `pending` existed survives a hand-over, a faulted boot and the hand-back it triggers",
+  "F3b-legacy-pending: a TicketThreadsDoc stored before `pending` existed survives a hand-over and the faulted boot that reads its key back",
   TEST_OPTIONS,
   async () => {
     const main = mainForFollowUps();
@@ -408,8 +431,8 @@ test(
     await fell(second, crash);
     messenger = await reopenUntilFaulted({ main, exec: execB, executor, base, messenger, restartLimit: FAULT_LIMIT, kills: 1, faults: 1 });
 
-    // Session C: boots with a faulted period. noticeFaulted's releaseFaultedTriggers (recovery.ts) reads the doc and
-    // hands T1 back through releaseRecord (handback.ts); neither throws, and boot does not fail.
+    // Session C: boots with a faulted period. noticeFaulted's releaseFaultedTriggers (recovery.ts) reads the legacy
+    // doc and asks releaseRecord (handback.ts) about its one key; neither throws, and boot does not fail.
     const third = await startPivot({
       main,
       exec: execB,
@@ -420,14 +443,10 @@ test(
     });
     try {
       const periods = await third.probe.periods(ticketId);
-      assert.equal(periods.at(-1)?.status, "faulted", "X's only period ends faulted, same as any no-Report end");
+      assert.equal(periods.at(-1)?.status, "faulted", "X's only period ends faulted, its Report recorded and its seal lost");
 
       const dispositionAfter = await third.core.read({ kind: "disposition", source: SOURCE, triggerId: t1.triggerId });
-      assert.deepEqual(
-        dispositionAfter,
-        { kind: "main-session", candidates: [ticketId], started: [], delivered: [] },
-        "T1 is handed back to Main, not stuck on the dead ticket behind a boot that never finished",
-      );
+      assert.deepEqual(dispositionAfter, { kind: "ticket", ticketId }, "the boot read the legacy doc's key and the rule refused it, rather than failing on a missing field");
     } finally {
       await third.stop();
     }
@@ -530,7 +549,7 @@ test(
 // no mirror of its own, but by the time it runs the key this test's own release depends on is already there, placed
 // by the caller, not the callee. F3d is closed on this reachability check: no source change, this test is the proof.
 test(
-  "F3d: a fan-out hand-over that lands on deliver's resumed branch is still released after a no-Report fault, because receive.ts's F4b commit already wrote `pending` before `deliver` ran",
+  "F3d: a fan-out hand-over that lands on deliver's resumed branch is still named by `pending` at the faulted boot, because receive.ts's F4b commit wrote the key before `deliver` ran",
   TEST_OPTIONS,
   async () => {
     const main = mainForFollowUps();
@@ -611,16 +630,16 @@ test(
 
       // The claim this test settles: even though deliver.ts's resumed branch writes no mirror of its own,
       // receive.ts's F4b commit already put T1's key in `pending` before `deliver` ever ran, so Recovery's
-      // releaseFaultedTriggers (fed by that same index) still finds and releases it; nothing is stranded.
+      // releaseFaultedTriggers (fed by that same index) finds it at the faulted boot. What it then does with it is
+      // the rule's call, and here the Resume period reported on T1 before its seal faulted, so the answer is no.
       const dispositionAfter = await final.core.read({ kind: "disposition", source: SOURCE, triggerId: t1.triggerId });
-      assert.deepEqual(
-        dispositionAfter,
-        { kind: "main-session", candidates: [ticketId], started: [], delivered: [] },
-        "T1 is released to Main, not stranded on the faulted Resume period",
-      );
+      assert.deepEqual(dispositionAfter, { kind: "ticket", ticketId }, "T1 is neither stranded nor relayed twice: the Resume's own Report is what holds it");
 
-      const created = await final.core.createTicket({ source: SOURCE, triggerId: t1.triggerId, brief: "pick T1 back up as new work" });
-      assert.equal(created.created, true, "create_ticket for T1 is accepted now that fan-out no longer owns it");
+      await assert.rejects(
+        final.core.createTicket({ source: SOURCE, triggerId: t1.triggerId, brief: "pick T1 back up as new work" }),
+        (error: unknown) => error instanceof CoreError && error.code === "trigger_owned",
+        "T1 is still the Ticket's",
+      );
     } finally {
       await final.stop();
     }

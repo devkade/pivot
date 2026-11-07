@@ -92,7 +92,7 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
           // holds goes back to Main to be decided again, in this same commit, exactly as a stop does (F4f). Gated the
           // same way the rest of fan-out is (ADR 0002), and before the first write, since the sweep reads tables.
           const released = rt.options.routing?.fanout === true ? await releaseStranded(tx, rt, ticketId, state, previous) : [];
-          state.result = { state: "dropped", text: SWITCHED_RESULT_TEXT, evidence: null, at: rt.now(), switched: true };
+          state.result = { state: "dropped", text: SWITCHED_RESULT_TEXT, evidence: null, at: rt.now() };
           const taskId = await tx.createTask(
             rt.ticketTask,
             {
