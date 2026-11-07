@@ -1,0 +1,62 @@
+# CI
+
+Two workflows. `check.yml` is the per-commit gate. `soak.yml` is a low-frequency full-repeat
+safety net.
+
+## check.yml: what runs when
+
+Triggers: `push` to `main` only, plus `pull_request` (any branch). A push to a PR branch used to
+fire both events and run the full suite twice; now a PR branch only fires `pull_request`.
+
+`paths-ignore` skips the workflow entirely when a change touches only `.re0/**`, `docs/**`,
+`**/*.md`, or `.github/ISSUE_TEMPLATE/**`. `concurrency` with `cancel-in-progress: true`, keyed by
+ref, cancels a stale run when a new commit lands before the old one finishes.
+
+Two jobs, run in parallel (no `needs:` dependency between them):
+
+- `unit`: `typecheck`, `check:deps`, `npm run test:unit` (every `*.test.ts` under
+  `packages/{core,host,plugin-sdk}`, `plugins/*`, and `scripts/`, i.e. everything except
+  `packages/e2e`).
+- `e2e`: the `packages/e2e` suite, `PIVOT_KILL_REPEATS=1`, sharded 4 ways with Node's
+  `--test-shard=N/4`, one job per shard (`fail-fast: false` so one shard's failure doesn't hide
+  the others).
+
+Both jobs use `actions/setup-node@v4` with `cache: npm`.
+
+### Required-status-check caveat
+
+`paths-ignore` skips the whole workflow for a docs-only change, so neither `unit` nor `e2e` ever
+reports a status for that commit. If either job name is configured as a required status check in
+branch protection, GitHub leaves it "Pending" forever for that PR and blocks the merge button;
+GitHub's own docs state this is expected, not a bug. This repo has no required status checks
+configured in-repo today, so nothing is broken by this change. If branch protection is added
+later with `unit` or `e2e` as required, either keep those names out of the required list, or stop
+using trigger-level `paths-ignore` and instead skip the expensive step inside the job with an
+`if:` so the job still runs (fast) and still reports.
+
+## soak.yml: the full-repeat run
+
+`schedule` (daily, 02:00 KST) and `workflow_dispatch` only, not `push` to `main`. One job,
+`e2e-soak`, same 4-way shard, `PIVOT_KILL_REPEATS` unset (defaults to 5, the harness's own
+default). A failure here and not in the PR tier means the extra repeats caught something the
+single run did not: see the report for what class of bug that targets, and the honest caveat that
+no instance of this was found in git history.
+
+Run it locally the same way the workflow does:
+
+```
+PIVOT_KILL_REPEATS=5 npm run test:e2e
+```
+
+## Coverage split
+
+Every PR and every push to `main` runs the full unit suite and one pass (`REPEATS=1`) of every
+named kill point in `packages/e2e`. Only the nightly soak (or a manual dispatch) runs the kill
+points 5 times each. `npm run check` (used by `pi` locally and as the full pre-merge gate) is
+unchanged: it still runs everything, `REPEATS` at its default of 5.
+
+## Rollback
+
+Revert `.github/workflows/check.yml`, `.github/workflows/soak.yml`, and the `test:unit` /
+`test:e2e` additions to `package.json`; the single `check` job and `npm run check` keep working
+exactly as before this change.
