@@ -7,6 +7,7 @@
 // fixed "report progress" ack: this keeps the Ticket reliably open before the follow-up is posted, at the cost of
 // zero model calls, and is the one place `setting === "on"`'s Executor is not the real model (see run.ts's header).
 import type { AssistantMessage, Message, Model, Models, ModelThinkingLevel, SimpleStreamOptions, TranscriptContext } from "@earendil-works/pi-ai";
+import { builtinExecutorInstructions } from "@pivot/core";
 import type { Assignment, ExecutorAgentProfile, ExecutorPlugin } from "@pivot/plugin-sdk";
 import { threadKey } from "@pivot/plugin-sdk";
 import { deferred, lastOf, say, SOURCE, startPivot, withTimeout, type Last, type Scripted, type Started } from "../../../core/test/kit.ts";
@@ -20,13 +21,25 @@ import type { Scene } from "./scenes.ts";
 // `agentProfile`, the same seam `profileExecutor` (recovery-kit.ts) already exposes. `core`'s `handbackTool`
 // description (tools.ts:294) and `profileExecutor`'s `instructions` (recovery-kit.ts) are untouched; what ships, if
 // anything, is a product change to those two lines, made after this measurement, not by it.
-export type VariantId = "v1-handback" | "v2-instructions" | "v3-both";
+// "product"/"product-baseline" (ab-real-wording.md's F5c addendum): the wording variants above (V1-V3) run on
+// `profileExecutor`'s fixture, whose own instructions are one fixed line ("Do the work, check it, report ready.");
+// shipping V2's sentence is a change to the production built-in Executor's own `INSTRUCTIONS`
+// (packages/core/src/builtin-executor.ts), which this fixture does not measure. These two variants replace the
+// fixture's instructions outright with the real product text, `builtinExecutorInstructions` (exported by
+// @pivot/core, imported here, never copied), built with `routing.fanout` on either way (the switch this eval
+// already runs with): "product" is what ships (the sentence included), "product-baseline" is the same real text
+// without it, the counterfactual the fixture-only baseline could not give (it never ran the product instructions).
+// Neither touches packages/core/src; both read the same exported function the shipped code calls.
+export type VariantId = "v1-handback" | "v2-instructions" | "v3-both" | "product" | "product-baseline";
 
 export interface Variant {
   readonly id: VariantId;
   readonly label: string;
   readonly handbackDescription?: string;
   readonly execInstructionsSuffix?: string;
+  // Replaces the Executor's instructions outright instead of appending to the fixture's one-liner. Takes priority
+  // over execInstructionsSuffix when both are set (no variant here sets both).
+  readonly execInstructionsOverride?: string;
 }
 
 const V1_HANDBACK_DESCRIPTION =
@@ -43,6 +56,12 @@ export const VARIANTS: Readonly<Record<VariantId, Variant>> = {
     label: "V3 both",
     handbackDescription: V1_HANDBACK_DESCRIPTION,
     execInstructionsSuffix: V2_EXEC_INSTRUCTIONS_SUFFIX,
+  },
+  product: { id: "product", label: "product instructions, what ships", execInstructionsOverride: builtinExecutorInstructions(true) },
+  "product-baseline": {
+    id: "product-baseline",
+    label: "product instructions, without the fan-out sentence",
+    execInstructionsOverride: builtinExecutorInstructions(false),
   },
 };
 
@@ -168,6 +187,17 @@ function withExecInstructionsSuffix(plugin: ExecutorPlugin, suffix: string): Exe
   };
 }
 
+// "product"/"product-baseline": replaces the fixture's instructions outright with the real product text, so the
+// sentence (when present) competes with the real instructions' own length, not with the fixture's one line.
+function withExecInstructionsOverride(plugin: ExecutorPlugin, instructions: string): ExecutorPlugin {
+  if (!plugin.agentProfile) return plugin;
+  const agentProfile = plugin.agentProfile;
+  return {
+    ...plugin,
+    agentProfile: (assignment: Assignment): ExecutorAgentProfile => ({ ...agentProfile(assignment), instructions }),
+  };
+}
+
 // A Scripted whose `calls`/`whenCalls` track every factory invocation, whichever branch answered it.
 function withWaiters(): { readonly calls: Last[]; push(last: Last): void; whenCalls(count: number): Promise<void> } {
   const calls: Last[] = [];
@@ -257,7 +287,11 @@ export async function runScene(scene: Scene, setting: Setting, real: RealModels,
 
   const main = mainScripted(cappedRealDriver(real.mainModel, real.models, real.thinkingLevel, mainOutputs, mainTokens, MAX_MAIN_TURNS, mainCapped, () => {}));
   const executor = profileExecutor({ submit: true });
-  const execPlugin = variant?.execInstructionsSuffix ? withExecInstructionsSuffix(executor.plugin, variant.execInstructionsSuffix) : executor.plugin;
+  const execPlugin = variant?.execInstructionsOverride
+    ? withExecInstructionsOverride(executor.plugin, variant.execInstructionsOverride)
+    : variant?.execInstructionsSuffix
+      ? withExecInstructionsSuffix(executor.plugin, variant.execInstructionsSuffix)
+      : executor.plugin;
   const exec =
     setting === "on"
       ? execScripted(
