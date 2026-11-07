@@ -124,6 +124,11 @@ export const SourceDoc = defineDocFamily<SourceState, null>({
 
 export type TicketThreadsState = {
   threads: { threadKey: string; kind: "start" | "attached"; at: number }[];
+  // F3b's reverse index (fanout only): a Trigger key for every fan-out hand-over `deliver.ts` pushed to this Ticket's
+  // own `TicketStateDoc.deliveries`, pruned by the same `releaseRecord` that clears that ledger entry. Session scope,
+  // so it survives the terminal seal a faulted period's task-scoped ledger does not: Recovery reads it to find what a
+  // no-Report end left unroutable. Absent before this row, read as [].
+  pending: string[];
 };
 
 // Every Thread a Ticket is subscribed to, the Start Thread first. The Ticket-side twin of ThreadDoc.subscriptions.
@@ -132,7 +137,7 @@ export const TicketThreadsDoc = defineDocFamily<TicketThreadsState, null>({
   version: 1,
   scope: "session",
   family: true,
-  initial: () => ({ threads: [] }),
+  initial: () => ({ threads: [], pending: [] }),
   checkpointWhen,
 });
 

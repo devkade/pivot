@@ -1,12 +1,15 @@
 import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
+import type { SourceInstance } from "@pivot/plugin-sdk";
 import { startAssignment, startRetry } from "./assignment.ts";
 import { CTX } from "./ctx.ts";
 import { driveDeliveries } from "./deliver.ts";
-import { OutboxDoc, ReceiptDoc, ThreadDoc, TicketStateDoc } from "./docs.ts";
-import { threadDocKeyOf } from "./ids.ts";
+import { OutboxDoc, ReceiptDoc, ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
+import { threadDocKeyOf, triggerRefOf } from "./ids.ts";
 import { CoreError } from "./errors.ts";
+import { releaseRecord, type ReleasedCard } from "./handback.ts";
 import { faultText, titleOf } from "./messages.ts";
 import { deliverReceipt } from "./outbox.ts";
+import { executorsCard, relayText } from "./receive.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { carryOutStop } from "./stop.ts";
 import { checkpointOf, inputOf, isEnded, isFaulted, scanTickets } from "./ticket-lookup.ts";
@@ -72,6 +75,62 @@ export function recoverAssignments(rt: Runtime): Promise<void> {
   });
 }
 
+type ReleasedFault = { readonly source: SourceInstance; readonly triggerId: string };
+
+// F3b: a faulted period seals with no Report, and that seal retires its own `TicketStateDoc.deliveries`, the ledger
+// `stop`'s own release (handback.ts's releaseRecord, via stop.ts's releaseStranded) reads; nothing is left to find a
+// fan-out Trigger stuck on the dead Ticket. `deliver.ts` mirrors every such hand-over into `TicketThreadsDoc.pending`
+// (session scope, so it survives the seal) before that happens; this is the only place that index is ever read back.
+// Idempotent and safe to call on every boot: a key already released (or never fan-out's to begin with) is pruned here
+// without a second relay, same guards `releaseRecord` itself already carries (disposition kind, no prior handback).
+// Gated the same way `handback` and `stop`'s release are (ADR 0002): off, this runs nothing and writes nothing.
+async function releaseFaultedTriggers(rt: Runtime, ticketId: string): Promise<void> {
+  const released = await rt.harness.commit(async (tx): Promise<ReleasedFault[]> => {
+    const index = await tx.doc(TicketThreadsDoc, ticketId, null);
+    const keys = [...index.pending];
+    if (keys.length === 0) return [];
+    const result: ReleasedFault[] = [];
+    const cards: ReleasedCard[] = [];
+    const releasedKeys: string[] = [];
+    // Read phase: every Trigger this index still names, each with its own `candidatesIn` scan inside `releaseRecord`,
+    // before the one admission below (pi-durable allows exactly one per commit; see stop.ts's releaseStranded).
+    for (const key of keys) {
+      const trigger = await tx.doc(TriggerDoc, key, null);
+      trigger.delivered ??= [];
+      const recorded = trigger.delivered.find((item) => item.ticketId === ticketId);
+      const stillOwned = trigger.received && trigger.disposition !== null && trigger.disposition.kind === "ticket" && trigger.disposition.ticketId === ticketId;
+      if (!stillOwned || !recorded || recorded.handback) {
+        const stale = index.pending.indexOf(key);
+        if (stale >= 0) index.pending.splice(stale, 1);
+        continue;
+      }
+      const out = await releaseRecord(tx, rt, trigger, ticketId, key, recorded, `ticket ${ticketId} ended without a report`, undefined, undefined);
+      cards.push(out);
+      releasedKeys.push(key);
+      result.push({ source: { plugin: trigger.source.plugin, instance: trigger.source.instance }, triggerId: trigger.triggerId });
+    }
+    // Write phase: the one admission this commit may make, carrying every released Trigger's relay.
+    if (cards.length > 0) {
+      const first = cards[0]!;
+      await rt.root.submit(tx, {
+        type: "input",
+        content: cards.map((card) => relayText(card.trigger, card.candidates, card.canAttach, card.hasMessenger, executorsCard(rt))).join("\n\n---\n\n"),
+        requestId: `fault-release:${ticketId}:${releasedKeys.join(",")}`,
+        whenBusy: "followUp",
+        entry: {
+          kind: "pivot.trigger",
+          data: { triggerRef: triggerRefOf(first.trigger.source, first.trigger.triggerId), threadKey: first.trigger.threadKeys[0]!, text: first.trigger.text },
+        },
+      });
+    }
+    return result;
+  }, CTX);
+  for (const item of released) {
+    rt.emit({ kind: "disposition", source: item.source, triggerId: item.triggerId, outcome: "handback", ticketIds: [ticketId] });
+  }
+  if (released.length > 0) await rt.failpoint("recovery.after-release");
+}
+
 // One note per faulted period, for ever: the request id dedupes it. A period a Resume has replaced is not noted: the
 // Ticket is open again. One commit each, because a second admission in a commit would follow the first one's table write.
 export async function noticeFaulted(rt: Runtime): Promise<void> {
@@ -82,6 +141,7 @@ export async function noticeFaulted(rt: Runtime): Promise<void> {
     if (!isFaulted(record)) continue;
     const input = inputOf(record);
     if (newest.get(input.ticketId) !== record.id) continue;
+    if (rt.options.routing?.fanout === true) await releaseFaultedTriggers(rt, input.ticketId);
     const requestId = `fault:${input.ticketId}:${record.id}`;
     rt.emit({ kind: "ticket-finished", ticketId: input.ticketId, outcome: "failed" });
     await rt.harness.commit(async (tx) => {

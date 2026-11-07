@@ -33,6 +33,7 @@ export const FAILPOINTS = [
   "outbox.after-send",
   "outbox.after-status-commit",
   "recovery.after-assignments",
+  "recovery.after-release",
   "compaction.before-summary",
   "compaction.after-summary",
 ] as const;

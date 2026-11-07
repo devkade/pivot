@@ -192,6 +192,13 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
               ...(answered === undefined ? {} : { answers: [...answered] }),
             });
             kind = "live";
+            // F3b's reverse index (fanout only): a Trigger Main itself delivered keeps its own agency (create_ticket and
+            // deliver never refuse it, fault or not), so only a fan-out hand-over needs a way back once its period's
+            // own ledger above is gone; Recovery reads this session-scoped copy for exactly that case.
+            if (rt.options.routing?.fanout === true && trigger.disposition !== null && trigger.disposition.kind === "ticket") {
+              const pending = (await tx.doc(TicketThreadsDoc, ticketId, null)).pending;
+              if (!pending.includes(triggerKey)) pending.push(triggerKey);
+            }
           } else {
             const previous = inputOf(latest);
             const after = ended as "completed" | "dropped" | "faulted";

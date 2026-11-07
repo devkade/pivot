@@ -4,7 +4,7 @@ import type { HandbackInput, HandbackResult } from "./api.ts";
 import { attachableOf, candidateLines, candidatesIn, type Candidate, type Found } from "./candidates.ts";
 import { CTX } from "./ctx.ts";
 import { triggerFromState } from "./create-ticket.ts";
-import { ThreadDoc, TicketStateDoc, TriggerDoc, type TicketStateValue, type TriggerState } from "./docs.ts";
+import { ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc, type TicketStateValue, type TriggerState } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { answerHow } from "./messages.ts";
@@ -92,6 +92,12 @@ export async function releaseRecord(
   const candidateIds = candidates.map((candidate) => candidate.ticketId);
 
   recorded.handback = { reason, at: rt.now() };
+  // F3b's reverse index: every release (handback, a stop's stranded sweep, or Recovery's own faulted-period pass) is
+  // this key's last use, so it comes out here too, the one place all three funnel through, or the index would grow
+  // for ever.
+  const pending = (await tx.doc(TicketThreadsDoc, ticketId, null)).pending;
+  const pendingIndex = pending.indexOf(key);
+  if (pendingIndex >= 0) pending.splice(pendingIndex, 1);
   // The delivery ledger entry this release cancels: gone, so a reopen (whose `rt.driven` starts empty) never hands the
   // same text to an Executor again; only the plugin's own key dedupe guarded against that before.
   if (openState) {
