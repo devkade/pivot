@@ -16,11 +16,14 @@ import {
   TEST_OPTIONS,
 } from "./recovery-kit.ts";
 
-// Every point of the closed list except three. recovery.after-assignments only exists once a pass has run (see the cascade).
-// receive.after-fanout-commit and handback.after-commit only fire with routing.fanout on, which this story does not use:
-// packages/core/test/fanout.test.ts crashes at both (F1-crash, F4-handback) and proves the replay or the reopen completes
-// what the crashed commit started.
-const POINTS = FAILPOINTS.filter((name) => name !== "recovery.after-assignments" && name !== "receive.after-fanout-commit" && name !== "handback.after-commit");
+// Every point of the closed list except four. recovery.after-assignments only exists once a pass has run (see the cascade).
+// receive.after-fanout-commit, handback.after-commit and recovery.after-release only fire with routing.fanout on, which
+// this story does not use: packages/core/test/fanout.test.ts crashes at the first two (F1-crash, F4-handback) and
+// packages/core/test/fanout-faulted-reachability.test.ts crashes at the third (F3b-release-kill), each proving the
+// replay or the reopen completes what the crashed commit started.
+const POINTS = FAILPOINTS.filter(
+  (name) => name !== "recovery.after-assignments" && name !== "receive.after-fanout-commit" && name !== "handback.after-commit" && name !== "recovery.after-release",
+);
 
 for (const point of POINTS) {
   test("crash at " + point + "#1: Recovery leaves one Ticket, one ack, one result, sealed", TEST_OPTIONS, async () => {
