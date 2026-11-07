@@ -784,6 +784,8 @@ test("F4-release: a crash right after stop's intent commit still releases the he
     // Recovery sees state.stopping === true from the crashed intent commit and calls carryOutStop itself (stop.ts);
     // the release's relay was already part of that same commit, so it resumes like any other durable input.
     await withTimeout(main.whenCalls(callsBeforeStop + 1), "the released Trigger's relay to reach Main after reopen");
+    await second.probe.mainIdle();
+    assert.equal(main.calls.length, callsBeforeStop + 1, "exactly one Main call landed for the released Trigger, not a second one from the reopen itself");
     const released = main.calls[callsBeforeStop]!.text;
     assert.ok(released.includes(trigger.triggerId), "the relay the crashed commit already queued carries the released Trigger");
 
@@ -795,6 +797,155 @@ test("F4-release: a crash right after stop's intent commit still releases the he
     const periods = await second.probe.periods(ticketId);
     assert.equal(periods.at(-1)?.status, "stopped", "Recovery finished converging the stop the crashed intent commit started");
   } finally {
+    await second.stop();
+  }
+});
+
+// F4b: a second-family verifier found the hand-over leg of F4's kill-safety story unproven: F1-crash above replays
+// `receive` in-process and never reopens, so a crash with no replay at all (an ordinary process restart) was never
+// exercised. receive.ts's fan-out commit now writes the same `TicketThreadsDoc.pending` key the Disposition names, in
+// that same commit, so Recovery's completeFanoutHandovers (recovery.ts) can find and finish a hand-over a crash left
+// between that commit and `deliver`'s own, with no replay needed.
+
+test("F4b-handover: a crash right after the fan-out commit, with no replayed receive, still reaches the ticket's Executor once after a plain reopen", TEST_OPTIONS, async () => {
+  const hold = deferred();
+  const main = mainForFollowUps();
+  // from, not gates: on a plain reopen Recovery re-invokes startAssignment for the still-open period (it has no way to
+  // know the old in-memory model call already started), so a gate at index 0 alone would not hold that second call.
+  const exec = gatedExec({ from: { index: 0, until: hold.promise } });
+  const executor = profileExecutor({ submit: true });
+  const base = new MemoryStorage();
+  const messenger = createFakeMessenger();
+  let killed = false;
+  const failpoint = (name: string) => {
+    if (name === "receive.after-fanout-commit" && !killed) {
+      killed = true;
+      throw new Error("killed between the fan-out commit and the hand-over");
+    }
+  };
+  const firstTelemetry = observedTelemetry();
+  const first = await startPivot({
+    main,
+    exec,
+    executor: executor.plugin,
+    messenger,
+    storage: shield(base),
+    telemetry: firstTelemetry,
+    routing: { fanout: true },
+    testHooks: { failpoint },
+  });
+  const { ticketId, startThread } = await newTicket(first, () => executor.whenStarted(1));
+  const trigger: Trigger = {
+    source: SOURCE,
+    triggerId: "follow-crash-reopen",
+    threadKeys: [threadKey(startThread)],
+    author: { id: "person" },
+    text: FOLLOW_TEXT,
+    addressed: true,
+    receivedAt: 1_000,
+    raw: {},
+  };
+
+  await assert.rejects(first.core.receive(trigger), /killed between/);
+  assert.equal(executor.deliveries.length, 0, "the hand-over did not run before the crash");
+  await first.stop();
+
+  // A plain reopen over the same storage: nothing replays `receive` for this Trigger, unlike F1-crash above.
+  const secondTelemetry = observedTelemetry();
+  const second = await startPivot({
+    main,
+    exec,
+    executor: executor.plugin,
+    messenger: messenger.restart(),
+    storage: shield(base),
+    telemetry: secondTelemetry,
+    routing: { fanout: true },
+  });
+  try {
+    await withTimeout(executor.whenDelivered(1), "the reopened core's own recovery to complete the stuck hand-over");
+    await second.probe.mainIdle();
+
+    assert.equal(main.calls.length, 0, "the Trigger reached the ticket's Executor, never Main");
+    assert.equal(executor.deliveries.length, 1, "the stuck hand-over delivered exactly once");
+    assert.ok(executor.deliveries[0]!.input.includes(FOLLOW_TEXT), "the delivery carries the stuck Trigger's text");
+
+    const disposition = await second.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
+    assert.deepEqual(disposition, { kind: "ticket", ticketId });
+  } finally {
+    hold.resolve();
+    await second.stop();
+  }
+});
+
+test("F4b-handover-gone: the same crash, but the ticket ends (stopped) before reopen; the stuck Trigger returns to Main once, not lost", TEST_OPTIONS, async () => {
+  const hold = deferred();
+  const main = mainForFollowUps();
+  const exec = gatedExec({ from: { index: 0, until: hold.promise } });
+  const executor = profileExecutor({ submit: true });
+  const base = new MemoryStorage();
+  const messenger = createFakeMessenger();
+  let killed = false;
+  const failpoint = (name: string) => {
+    if (name === "receive.after-fanout-commit" && !killed) {
+      killed = true;
+      throw new Error("killed between the fan-out commit and the hand-over");
+    }
+  };
+  const firstTelemetry = observedTelemetry();
+  const first = await startPivot({
+    main,
+    exec,
+    executor: executor.plugin,
+    messenger,
+    storage: shield(base),
+    telemetry: firstTelemetry,
+    routing: { fanout: true },
+    testHooks: { failpoint },
+  });
+  const { ticketId, startThread } = await newTicket(first, () => executor.whenStarted(1));
+  const trigger: Trigger = {
+    source: SOURCE,
+    triggerId: "follow-crash-gone",
+    threadKeys: [threadKey(startThread)],
+    author: { id: "person" },
+    text: FOLLOW_TEXT,
+    addressed: true,
+    receivedAt: 1_000,
+    raw: {},
+  };
+
+  await assert.rejects(first.core.receive(trigger), /killed between/);
+  assert.equal(executor.deliveries.length, 0, "the hand-over did not run before the crash");
+
+  // Ends the ticket independently of the stuck Trigger (carryOutStop's own abort races the still-gated call 0, see
+  // stop-kit.ts's gatedExec), so by the next reopen there is no open Ticket left for `deliver` to complete into.
+  await first.core.stop({ ticketId });
+  const periodsBeforeReopen = await first.probe.periods(ticketId);
+  assert.equal(periodsBeforeReopen.at(-1)?.status, "stopped");
+  await first.stop();
+
+  const secondTelemetry = observedTelemetry();
+  const second = await startPivot({
+    main,
+    exec,
+    executor: executor.plugin,
+    messenger: messenger.restart(),
+    storage: shield(base),
+    telemetry: secondTelemetry,
+    routing: { fanout: true },
+  });
+  try {
+    await withTimeout(main.whenCalls(1), "the stuck Trigger's release to reach Main after reopen");
+    await second.probe.mainIdle();
+    assert.equal(main.calls.length, 1, "the stuck Trigger reached Main exactly once, its ticket already gone");
+    assert.ok(main.calls[0]!.text.includes(trigger.triggerId), "the relay names the stuck Trigger");
+    assert.equal(executor.deliveries.length, 0, "nothing was ever delivered to the stopped ticket's Executor");
+
+    const disposition = await second.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
+    assert.equal(disposition?.kind, "main-session", "the stuck Trigger is Main's candidate again, not lost on the gone ticket");
+    assert.ok(disposition?.kind === "main-session" && disposition.candidates.includes(ticketId));
+  } finally {
+    hold.resolve();
     await second.stop();
   }
 });
