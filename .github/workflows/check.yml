@@ -22,6 +22,10 @@ concurrency:
 jobs:
   unit:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     env:
       NODE_COMPILE_CACHE: /tmp/node-compile-cache
     steps:
@@ -33,7 +37,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run check:deps
-      - run: npm run test:unit
+      - run: node --test --test-shard=${{ matrix.shard }}/2 'packages/{core,host,plugin-sdk}/test/**/*.test.ts' 'plugins/*/test/**/*.test.ts' 'scripts/**/*.test.ts'
 
   e2e:
     runs-on: ubuntu-latest
