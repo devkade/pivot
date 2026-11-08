@@ -32,6 +32,9 @@ export interface HostConfig {
   readonly builtinExecutor?: BuiltinExecutorOptions;
   readonly messengers: readonly string[];
   readonly env?: HarnessOptions["env"];
+  // Instruction layers (ADR 0013), composed by the host and appended after the core's own text. Absent or empty: unchanged.
+  readonly mainInstructionsSuffix?: string;
+  readonly executorInstructionsSuffix?: string;
   readonly loop?: RunPivotOptions;
   // The operator socket server, started once Pivot is open and closed before it. Absent: none.
   readonly operator?: { readonly socketPath: string; readonly instance: string };
@@ -73,6 +76,8 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
     watchdogs: config.watchdogs ?? [],
     onWatchdogError: config.onWatchdogError ?? reportWatchdogError,
     env: config.env ?? workDirEnv,
+    ...(config.mainInstructionsSuffix ? { mainInstructionsSuffix: config.mainInstructionsSuffix } : {}),
+    ...(config.executorInstructionsSuffix ? { executorInstructionsSuffix: config.executorInstructionsSuffix } : {}),
     ...(config.testHooks ? { testHooks: config.testHooks } : {}),
     ...(config.restartLimit !== undefined ? { restartLimit: config.restartLimit } : {}),
     ...(config.onEvent ? { onEvent: config.onEvent } : {}),
