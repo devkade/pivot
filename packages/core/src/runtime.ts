@@ -22,7 +22,7 @@ import { deliver } from "./deliver.ts";
 import { CoreError } from "./errors.ts";
 import { handback } from "./handback.ts";
 import { createFailpoint } from "./failpoints.ts";
-import { MAIN_INSTRUCTIONS } from "./messages.ts";
+import { appendInstructions, MAIN_INSTRUCTIONS } from "./messages.ts";
 import type { PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
 import { createProbe } from "./probe.ts";
 import { readEntries, watchEntries } from "./entries.ts";
@@ -147,7 +147,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         model: options.mainModel,
         thinkingLevel: options.thinkingLevel ?? "medium",
         extensions: [mainExtension],
-        instructions: options.mainInstructions ?? MAIN_INSTRUCTIONS,
+        instructions: appendInstructions(options.mainInstructions ?? MAIN_INSTRUCTIONS, options.mainInstructionsSuffix),
       },
     });
 
