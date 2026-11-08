@@ -195,8 +195,11 @@ async function ticketId(): Promise<string | undefined> {
 
 async function mainTexts() {
   const messages = await theProbe().mainMessages();
+  const triggerCards = messages.filter((m) => m.role === "user" && m.text.startsWith("[trigger "));
   return {
-    triggers: messages.filter((m) => m.role === "user" && m.text.startsWith("[trigger ")).length,
+    triggers: triggerCards.length,
+    // In order, so F3's stop release (a second card for the same ref, not a new Trigger) is distinguishable from a fresh one.
+    triggerRefs: triggerCards.map((m) => parseTrigger(m.text)?.ref ?? m.text),
     created: messages.filter((m) => m.role === "user" && m.text.startsWith("[ticket ")).length,
     reports: messages.filter((m) => m.role === "user" && m.text.startsWith("[report ticket ")).length,
   };

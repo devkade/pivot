@@ -43,6 +43,8 @@ export interface HostConfig {
   readonly onWatchdogError?: (error: unknown) => void;
   // One call per lifecycle step (trigger, disposition, Ticket opened or finished, Receipt); main.ts prints them.
   readonly onEvent?: (event: PivotEvent) => void;
+  // Fan-out (F1), passed straight through to the core. Absent, or `fanout` absent: off.
+  readonly routing?: { readonly fanout?: boolean };
 }
 
 export interface PivotHost {
@@ -74,6 +76,7 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
     ...(config.testHooks ? { testHooks: config.testHooks } : {}),
     ...(config.restartLimit !== undefined ? { restartLimit: config.restartLimit } : {}),
     ...(config.onEvent ? { onEvent: config.onEvent } : {}),
+    ...(config.routing ? { routing: config.routing } : {}),
   });
   const loaded = await loadPivotRegistry({ core: core.facet, plugins: config.plugins });
   let current: RunningPivot | undefined;

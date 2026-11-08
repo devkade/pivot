@@ -4,11 +4,12 @@ This directory is the maintained source for verifying what a person can do with 
 
 | Feature | File | Last driven |
 |---|---|---|
-| Ask for work in the channel, get a thread, ack and result | [new-ticket.md](new-ticket.md) | 2026-11-05: `3c89d3c` passed; `72dc6dd` failed (result also in the channel); after the instruction fix 3/3 passed (run `20261105-020436`) |
-| Follow up in a Ticket's thread; reopen an ended Ticket | [follow-up-and-resume.md](follow-up-and-resume.md) | not yet driven |
-| Stop a Ticket | [stop.md](stop.md) | not yet driven |
-| Ask what is going on (a reply with no Ticket) | [status-reply.md](status-reply.md) | not yet driven |
-| Pivot dies mid-work and comes back | [restart-recovery.md](restart-recovery.md) | not yet driven |
+| Ask for work in the channel, get a thread, ack and result | [new-ticket.md](new-ticket.md) | 2026-11-05: `3c89d3c` passed; `72dc6dd` failed (result also in the channel); after the instruction fix 3/3 passed (run `20261105-020436`); 2026-11-07: run `20261107-222030` (`57c7e12`, `routing.fanout` off) passed |
+| Follow up in a Ticket's thread; reopen an ended Ticket | [follow-up-and-resume.md](follow-up-and-resume.md) | 2026-11-07: run `20261107-222030` (`57c7e12`, `routing.fanout` off) passed |
+| Stop a Ticket | [stop.md](stop.md) | 2026-11-07: run `20261107-222030` (`57c7e12`, `routing.fanout` off) passed |
+| Ask what is going on (a reply with no Ticket) | [status-reply.md](status-reply.md) | 2026-11-07: run `20261107-222030` (`57c7e12`, `routing.fanout` off) passed |
+| Follow-up goes straight to the Ticket (`routing.fanout`, off by default) | [fanout.md](fanout.md) | 2026-11-07: run `20261107-222841` (`57c7e12`, `routing.fanout` on) passed |
+| Pivot dies mid-work and comes back | [restart-recovery.md](restart-recovery.md) | 2026-11-07: run `20261107-222030` (`57c7e12`, `routing.fanout` off) passed |
 
 Not mapped yet: Executor questions and answers (Attention, Blocked), retry after a failed Report, attaching a Ticket to another thread by link, several Tickets from one message, the Watchdog's notices in the channel, and `read_health`. Add a file when one of them is first verified.
 

@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { readEvents, resultPath } from "../recovery/events.ts";
 import { expectExit, expectKilled, REPEATS, runChild } from "../recovery/harness.ts";
-import { PROGRESS_TEXT } from "./shared.ts";
+import { FIRST_TRIGGER, PROGRESS_TEXT, SECOND_TRIGGER, SOURCE } from "./shared.ts";
 
 const CHILD = new URL("./child.ts", import.meta.url).pathname;
 
@@ -29,7 +29,7 @@ interface Result {
   readonly pendingReceipts: readonly string[];
   readonly ackReceipt: string | null;
   readonly workDirExists: boolean;
-  readonly main: { readonly triggers: number; readonly created: number; readonly reports: number };
+  readonly main: { readonly triggers: number; readonly triggerRefs: readonly string[]; readonly created: number; readonly reports: number };
   readonly external: {
     readonly tickets: readonly string[];
     readonly started: readonly number[];
@@ -58,7 +58,11 @@ function assertInvariants(dir: string, result: Result): void {
   assert.equal(result.workDirExists, false, "the built-in Executor made no work directory for the Ticket");
   assert.deepEqual(result.pendingReceipts, [], "no Receipt is pending");
   assert.equal(result.ackReceipt, null, "no ack Receipt exists");
-  assert.equal(result.main.triggers, 2, "both Triggers reached Main once");
+  // routing.fanout is off here, so F3's release is gated off too (fix(core)): a stop relays nothing new, matching
+  // today's Pivot (ADR 0002). Both Triggers reach Main once each, from their own ordinary relays.
+  assert.equal(result.main.triggers, 2, "both Triggers reached Main once; the stop adds nothing with routing.fanout off");
+  const ref = (triggerId: string) => `${SOURCE.plugin}:${SOURCE.instance}:${triggerId}`;
+  assert.deepEqual(result.main.triggerRefs, [ref(FIRST_TRIGGER), ref(SECOND_TRIGGER)], "one card per Trigger, in order, no release card");
   assert.equal(result.main.created, 1, "the Ticket's creation is one entry in the Main conversation");
   assert.equal(result.main.reports, 1, `the external Executor's report ("${PROGRESS_TEXT}") reached Main once`);
 }

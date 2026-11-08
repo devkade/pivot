@@ -61,6 +61,7 @@ const host = await startPivotHost({
   messengers: composed.messengers,
   watchdogs: composed.watchdogs,
   ...(config.operator.enabled ? { operator: { socketPath: OPERATOR_SOCKET_PATH, instance: config.instance } } : {}),
+  routing: config.routing,
   onEvent: (event) => log(lifecycleLine(event)),
   loop: {
     onOpen: (_running, attempt) => log(`pivot: open (attempt ${attempt})`),

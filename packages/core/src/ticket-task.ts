@@ -3,7 +3,7 @@ import type { AgentChange, ConversationId, ModelRef, RegistrySnapshot, TaskId } 
 import type { Assignment, ExecutorAgentProfile } from "@pivot/plugin-sdk";
 import { assignmentOf, startAssignment } from "./assignment.ts";
 import { driveDeliveries } from "./deliver.ts";
-import { TicketStateDoc } from "./docs.ts";
+import { TicketStateDoc, TicketThreadsDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import type { Runtime, TicketTask } from "./runtime-context.ts";
 import type { TicketCheckpoint, TicketInput, TicketResult } from "./ticket-types.ts";
@@ -58,9 +58,13 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
 
         await runtime.failpoint("ticket.before-start-commit");
         let refused = false;
+        // Read inside the commit this phase already makes, not a separate read right before `startAssignment`: an
+        // extra tick between this commit and the Executor's own `start` call breaks its conversation setup.
+        let suppressResume = false;
         await rt.commit(async (tx) => {
+          const state = await tx.doc(TicketStateDoc, task.id);
           // A stop decided before this commit wins: nothing is created, the lane is never unsealed (X-6).
-          if ((await tx.doc(TicketStateDoc, task.id)).stopping === true) {
+          if (state.stopping === true) {
             refused = true;
             return { status: "terminal", outcome: { status: "aborted" } };
           }
@@ -74,7 +78,8 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
           }
           const latch = await tx.createTask(Latch, null, { ownership: { kind: "task", taskId: task.id } });
           made.latch = latch;
-          (await tx.doc(TicketStateDoc, task.id)).assignments = 1;
+          state.assignments = 1;
+          suppressResume = state.resumeSuppressed === true;
           return {
             status: "waiting",
             on: [latch],
@@ -88,7 +93,7 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
         }
 
         await runtime.failpoint("ticket.after-start-commit");
-        await startAssignment(runtime, input, made.lane, (error) => rt.report(error, { kind: "extension" }));
+        await startAssignment(runtime, input, made.lane, (error) => rt.report(error, { kind: "extension" }), suppressResume);
         runtime.started.add(task.id);
         // A stop holds the Ticket lock and aborts this task, and an abort joins this phase: waiting for the lock past the
         // abort would be a deadlock. The drive it skips would find the Ticket stopping and do nothing.
@@ -115,11 +120,27 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
         let dropped = false;
         await rt.commit(async (tx) => {
           const state = await tx.doc(TicketStateDoc, task.id);
-          if (lane !== null) await configure(tx, lane, { model: null });
           const result = state.result;
+          // Read phase, before this commit's first write (F3c). Gated the same way the rest of fan-out is (ADR 0002):
+          // off, this reads and writes nothing.
+          const index = result !== null && runtime.options.routing?.fanout === true ? await tx.doc(TicketThreadsDoc, task.input.ticketId, null) : undefined;
+          if (lane !== null) await configure(tx, lane, { model: null });
           if (result === null) return { status: "terminal", outcome: { status: "aborted", reason: "the latch settled without a result" } };
           completed = true;
           dropped = result.state === "dropped";
+          // F3b's pending index (fanout only) prunes only on release (handback, a stop's stranded sweep, or
+          // Recovery's faulted-period pass); a period that ends here, on its own Report, runs none of those, so
+          // every key this period's own deliveries mirrored into the index would otherwise outlive it. The terminal
+          // fact the Report's own commit wrote (F4e, F4g) is what keeps a key the prune misses from being released
+          // (the resumed branch writes no ledger entry at all); this keeps the index from growing for ever, which no
+          // record can see.
+          if (index) {
+            for (const delivery of state.deliveries ?? []) {
+              if (!delivery.key.startsWith("trigger:")) continue;
+              const position = index.pending.indexOf(delivery.key.slice("trigger:".length));
+              if (position >= 0) index.pending.splice(position, 1);
+            }
+          }
           return {
             status: "terminal",
             outcome: {

@@ -2,6 +2,7 @@ import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { arr, bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { threadKey } from "@pivot/plugin-sdk";
 import { CoreError } from "./errors.ts";
+import { REASON_MAX } from "./handback.ts";
 import { parseTriggerRef } from "./ids.ts";
 import { titleOf } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -287,8 +288,32 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     },
   });
 
+  const handbackTool = defineTool({
+    name: "handback",
+    description:
+      "Return a message that was handed to you but is not part of this ticket's work, with one sentence saying why. The core gives it back to the Main Session as a candidate; never drop an unrelated message silently.",
+    parameters: obj({
+      triggerRef: str({ description: "The triggerRef of the message to hand back, plugin:instance:triggerId" }),
+      reason: str({ maxLength: REASON_MAX, description: "One sentence: why this message is outside your ticket's work" }),
+    }),
+    replay: "safe",
+    async execute(args, api) {
+      const parsed = parseTriggerRef(args.triggerRef);
+      if (!parsed) return text("invalid_input: triggerRef must look like plugin:instance:triggerId", true);
+      const runtime = runtimeOf();
+      const ticketId = await runtime.ticketOfConversation(api.conversationId);
+      if (ticketId === undefined) return text("invalid_input: this conversation is not the Executor Session of a ticket", true);
+      try {
+        const result = await runtime.api.handback({ ticketId, source: parsed.source, triggerId: parsed.triggerId, reason: args.reason });
+        return text(`ticket ${result.ticketId} handed the message back; the Main Session decides again`);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  });
+
   return {
     main: defineExtension({ name: "pivot.core", tools: [createTicketTool, deliverTool, replyTool, stopTool, retryTool, listTicketsTool, readTicketTool, findTicketsTool, readHealthTool], tasks: [tasks.Ticket, tasks.Latch] }),
-    executor: defineExtension({ name: "pivot.core.executor", tools: [reportTool] }),
+    executor: defineExtension({ name: "pivot.core.executor", tools: [reportTool, handbackTool] }),
   };
 }

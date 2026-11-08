@@ -14,12 +14,13 @@ import type { MessengerPlugin, PluginHandle, SourceContext, Trigger } from "@piv
 import { threadKey as makeThreadKey } from "@pivot/plugin-sdk";
 import { DurableExtensions, PivotPlugins } from "@pivot/plugin-sdk/chord";
 import type { PivotPluginTable } from "@pivot/plugin-sdk/chord";
-import type { ReadQuery, S4Core, S9Core } from "./api.ts";
+import type { FanOutCore, ReadQuery, S4Core } from "./api.ts";
 import { createTicket } from "./create-ticket.ts";
 import { createCompactionHook } from "./compaction.ts";
 import { CTX } from "./ctx.ts";
 import { deliver } from "./deliver.ts";
 import { CoreError } from "./errors.ts";
+import { handback } from "./handback.ts";
 import { createFailpoint } from "./failpoints.ts";
 import { MAIN_INSTRUCTIONS } from "./messages.ts";
 import type { PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
@@ -27,7 +28,7 @@ import { createProbe } from "./probe.ts";
 import { readEntries, watchEntries } from "./entries.ts";
 import { read } from "./read.ts";
 import { receive } from "./receive.ts";
-import { noticeFaulted, recoverAssignments, startOutboxSweeper } from "./recovery.ts";
+import { completeFanoutHandovers, noticeFaulted, recoverAssignments, startOutboxSweeper } from "./recovery.ts";
 import { reply } from "./reply.ts";
 import { report } from "./report.ts";
 import { retry } from "./retry.ts";
@@ -66,7 +67,13 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
   // The built-in Executor is available whenever the host gave its paths, next to any Executor entries.
   const builtin =
     options.builtinExecutor !== undefined
-      ? { plugin: createBuiltinExecutor(options.builtinExecutor), extension: builtinExecutorExtension(options.builtinExecutor) }
+      ? {
+          // `fanout` reaches the built-in Executor's own options here, the one place both `routing` and
+          // `builtinExecutor` are already in scope (ADR 0002: off leaves BuiltinExecutorOptions, and so the
+          // Executor's instructions, unchanged).
+          plugin: createBuiltinExecutor({ ...options.builtinExecutor, fanout: options.routing?.fanout === true }),
+          extension: builtinExecutorExtension(options.builtinExecutor),
+        }
       : undefined;
 
   const tasks = createTicketTasks(currentRuntime);
@@ -225,7 +232,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         new Promise<boolean>((resolve) => setImmediate(() => resolve(false))),
       ]);
     }
-    const api: S9Core = {
+    const api: FanOutCore = {
       receive: (trigger) => guarded(async () => receive(runtime, trigger)),
       createTicket: (request) => guarded(() => createTicket(runtime, request)),
       deliver: (request) => guarded(() => deliver(runtime, request)),
@@ -236,6 +243,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       read: <Q extends ReadQuery>(query: Q) => guarded(() => read(runtime, query)),
       entries: (query) => guarded(() => readEntries(runtime, query)),
       watchEntries: (input, listener) => guarded(() => watchEntries(runtime, input, listener)),
+      handback: (request) => guarded(() => handback(runtime, request)),
     };
 
     shared.current = runtime;
@@ -293,6 +301,9 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     try {
       await recoverAssignments(runtime);
       await runtime.failpoint("recovery.after-assignments");
+      // F4b: before any plugin can hand the core a live Trigger, finish every fan-out hand-over a crash interrupted
+      // between receive.ts's fan-out commit and deliver's own; see completeFanoutHandovers's own comment.
+      await completeFanoutHandovers(runtime);
       for (const name of options.messengers) {
         const messenger = runtime.messenger(name);
         if (!messenger) continue;

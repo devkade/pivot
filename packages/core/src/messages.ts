@@ -56,6 +56,17 @@ export function titleOf(brief: string): string {
   return line.length > 80 ? `${line.slice(0, 77)}...` : line;
 }
 
+// F2b: the notice Main gets when fan-out hands a Trigger straight to a Ticket's Executor. Not a decision card like the
+// ordinary relay: Main may only stop the ticket (create_ticket and deliver refuse it), so there is no candidate block.
+export function fanoutNoticeText(trigger: Trigger, ticketId: string, reason: string): string {
+  const ref = triggerRefOf(trigger.source, trigger.triggerId);
+  return [
+    `[trigger ${ref}] from ${trigger.author.name ?? trigger.author.id} in thread ${trigger.threadKeys[0]}`,
+    `ticket ${ticketId} took it: ${reason}`,
+    "the only action here is stop_ticket: create_ticket and deliver refuse this Trigger while it is owned",
+  ].join("\n");
+}
+
 export function deliveryText(trigger: Trigger): string {
   const author = trigger.author.name ?? trigger.author.id;
   return `The person (${author}) wrote in thread ${trigger.threadKeys[0]} (message ${triggerRefOf(trigger.source, trigger.triggerId)}): ${trigger.text}`;

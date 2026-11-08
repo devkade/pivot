@@ -5,6 +5,7 @@ import { applyReport, checkReportFields, sameReport, statusOf } from "./attentio
 import { CTX } from "./ctx.ts";
 import { TicketStateDoc, TicketThreadsDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
+import { markReported } from "./handback.ts";
 import { answerHow, titleOf } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { checkpointOf, findTicketIn, inputOf, isEnded, stageOf } from "./ticket-lookup.ts";
@@ -61,6 +62,10 @@ export async function report(rt: Runtime, input: Report): Promise<ReportResult> 
     if (recorded === null && sameReport(latest, input)) return { kind: "ignored", stage: "open" };
 
     const now = rt.now();
+    // The terminal fact about every Trigger fan-out handed this run: this commit is what the fact means, and the seal
+    // that follows it can be lost to a fault (F4g, handback.ts's markReported). Before the first write to `state`,
+    // and gated the same way the rest of fan-out is (ADR 0002): off, this reads and writes nothing.
+    if (ending !== undefined && rt.options.routing?.fanout === true) await markReported(tx, inputOf(record), state, now);
     const seq = state.reportSeq + 1;
     const effect = applyReport(state, input, seq, now);
     state.reportSeq = seq;

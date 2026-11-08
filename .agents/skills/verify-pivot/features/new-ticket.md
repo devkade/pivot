@@ -18,7 +18,7 @@ A person @mentions Pivot in the watched channel with a request. Pivot marks the 
 
 Preconditions:
 
-- Baseline from `README.md`, on a fresh run.
+- Baseline from `features/README.md`, on a fresh run.
 
 - **Ask.** Post the request as the person. Run `MID=$($S/say.sh "Write hello.txt containing hi and tell me when done.")`. A message id prints.
 - **Ack.** Wait for the ack in the thread named after that message. Run `ACK=$($S/wait-for.sh "$MID" '^On it: .+ \(ticket [0-9a-f]{16}\)$' --timeout 180)`, then take `TICKET` and `ACK_ID` from it (see `SKILL.md` Drive). Took about 3 s.

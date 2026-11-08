@@ -37,6 +37,7 @@ node -e '
   const c = JSON.parse(fs.readFileSync(src, "utf8"));
   delete c.$schema;
   c.instance = "pivot-verify";
+  if (process.env.PIVOT_VERIFY_FANOUT === "1") c.routing = { fanout: true };
   c.plugins.discord.settings.channelId = channel;
   c.plugins.discord.settings.botId = bot;
   fs.writeFileSync(dst, JSON.stringify(c, null, 2));

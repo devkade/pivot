@@ -61,6 +61,48 @@ describe("discord messenger", () => {
     await handle.stop();
   });
 
+  it("requireMention false: a person's message in the watched channel is addressed unless it mentions only others; bots still need a mention", async () => {
+    const run = async (extra: { requireMention?: boolean; ignoreNoMention?: boolean }) => {
+      const transport = createFakeTransport();
+      const plugin = createDiscordMessenger({ ...testConfig(), ...extra }, transport);
+      const triggers: Trigger[] = [];
+      const handle = (await plugin.start(async (t) => void triggers.push(t), { core: { report: async () => {} }, cursors: createMemoryCursors() })) as PluginHandle;
+      await plugin.whenIdle();
+      await transport.post(CHANNEL_ID, { content: "plain" });
+      await transport.post(CHANNEL_ID, { content: "to-other", mentions: ["someone"] });
+      await transport.post(CHANNEL_ID, { content: "from-bot", author: { id: "other-bot", bot: true } });
+      await handle.stop();
+      return Object.fromEntries(triggers.map((t) => [t.text, t.addressed]));
+    };
+    assert.deepEqual(await run({}), { plain: false, "to-other": false, "from-bot": false }, "default: a mention is required");
+    assert.deepEqual(await run({ requireMention: false }), { plain: true, "to-other": false, "from-bot": false });
+    assert.deepEqual(await run({ requireMention: false, ignoreNoMention: false }), { plain: true, "to-other": true, "from-bot": false });
+  });
+
+  it("watches extra channels like the home one: threads open from them, freeResponseChannelIds skip the mention, history before the first start is skipped", async () => {
+    const transport = createFakeTransport();
+    for (const id of ["200", "300", "999"]) transport.addChannel(id);
+    await transport.post("200", { content: "old" });
+    const plugin = createDiscordMessenger({ ...testConfig(), extraChannelIds: ["200", "300"], freeResponseChannelIds: ["200"] }, transport);
+    const triggers: Trigger[] = [];
+    const handle = (await plugin.start(async (t) => void triggers.push(t), { core: { report: async () => {} }, cursors: createMemoryCursors() })) as PluginHandle;
+    await plugin.whenIdle();
+    await transport.post("200", { content: "free" });
+    await transport.post("300", { content: "needs-mention" });
+    await transport.post("300", { content: "mentioned", mentions: [BOT_ID] });
+    await transport.post("999", { content: "elsewhere", mentions: [BOT_ID] });
+    assert.deepEqual(
+      Object.fromEntries(triggers.map((t) => [t.text, t.addressed])),
+      { free: true, "needs-mention": false, mentioned: true },
+    );
+    const mentioned = triggers.find((t) => t.text === "mentioned")!;
+    assert.equal(await plugin.openThread!(mentioned, "Ticket"), discordThreadKey(mentioned.triggerId));
+    assert.equal(plugin.attachable!(discordThreadKey("300")), false);
+    assert.equal(plugin.attachable!(discordThreadKey("555")), true);
+    assert.equal(plugin.homeThread(), discordThreadKey(CHANNEL_ID));
+    await handle.stop();
+  });
+
   it("derives a stable nonce of at most 25 chars from messageId", async () => {
     assert.equal(nonceFor("r_abc"), nonceFor("r_abc"));
     assert.notEqual(nonceFor("r_abc"), nonceFor("r_abd"));
