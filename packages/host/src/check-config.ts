@@ -1,4 +1,4 @@
-import { basename } from "node:path";
+import { basename, dirname } from "node:path";
 import { OperatorError, systemClock, type HostServices } from "@pivot/plugin-sdk";
 import { AuthError, loadAuth } from "./auth.ts";
 import { ConfigError, configPath, loadPivotConfig, type LoadedConfig, type LoadedEntry } from "./config.ts";
@@ -71,7 +71,7 @@ export async function checkConfig(options: CheckConfigOptions = {}): Promise<rea
   try {
     const result = await loadInstructionsFromConfig(config, { botDir, agentDir });
     if (result.files.length === 0) pass("instructions: no SOUL.md, MAIN.md, EXECUTOR.md or project AGENTS.md found");
-    for (const file of result.files) pass(`instructions: ${file.path.startsWith(botDir) ? basename(file.path) : file.path} ${file.chars} chars`);
+    for (const file of result.files) pass(`instructions: ${dirname(file.path) === botDir ? basename(file.path) : file.path} ${file.chars} chars`);
   } catch (error) {
     failAll(error);
   }

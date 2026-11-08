@@ -24,6 +24,16 @@ npm start
 
 Use a bot other than prod's in dev's config (`botId`), registered in agent-messenger. Lab's config has no messenger entry. Benchmarks under `packages/e2e/eval` build their own world and need no host. `PIVOT_HOME` must be absolute; `launchd-cli` and `deploy.sh` refuse when it is set.
 
+## Instructions per environment
+
+Each environment tells Main and the Executor who it is through files in `$PIVOT_HOME/bot/`, read once at start ([ADR 0013](adr/0013-instructions-are-ordered-layers-and-the-core-layer-is-never-replaced.md)):
+
+- `SOUL.md`: identity and tone, for Main and the Executor.
+- `MAIN.md`, `EXECUTOR.md`: rules for one role.
+- `instructions.projects` in `config.json`: absolute paths of project directories whose `AGENTS.md` the Executor receives as quoted text.
+
+Pivot adds a generated environment section (instance name, state and work directories, models) to both roles, so an instance always knows what it is even without files. A file over 16,000 characters stops startup (exit 78). Edits reach Main at the next restart and each new Ticket. Run `npm run instructions -w @pivot/host` to see the text each role would get, and `check-config` to list the files found.
+
 ## Release and deploy
 
 1. In a dev worktree: `npm run check`, then `verify-pivot` for host, core, messenger or Executor changes.

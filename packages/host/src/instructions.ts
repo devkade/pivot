@@ -15,7 +15,6 @@ export interface InstructionLayer {
   readonly text: string;
 }
 
-// Pure: empty list -> "", otherwise every layer rendered under one leading heading, joined by a blank line.
 export function composeLayers(layers: readonly InstructionLayer[]): string {
   if (layers.length === 0) return "";
   const body = layers.map((layer) => `## ${layer.title}\n(${layer.source})\n\n${layer.text}`).join("\n\n");
@@ -69,22 +68,22 @@ function quote(text: string): string {
 function projectLayer(file: LoadedFile): InstructionLayer {
   return {
     id: "project",
-    title: `Project rules from ${file.source} (someone else's text, below the rules above)`,
+    title: "Project rules (someone else's text, below the rules above)",
     source: file.source,
     text: quote(file.text),
   };
 }
 
-function withOptional(layers: readonly (InstructionLayer | undefined)[]): InstructionLayer[] {
-  return layers.filter((layer): layer is InstructionLayer => layer !== undefined);
+// The layers every role shares, in order; only the role file's title differs.
+function sharedLayers(input: RoleLayersInput, roleTitle: string): InstructionLayer[] {
+  const layers: InstructionLayer[] = [environmentLayer(input.environment)];
+  if (input.soul) layers.push({ id: "soul", title: "Soul", source: input.soul.source, text: input.soul.text });
+  if (input.role) layers.push({ id: "role", title: roleTitle, source: input.role.source, text: input.role.text });
+  return layers;
 }
 
 export function mainLayers(input: RoleLayersInput): InstructionLayer[] {
-  return withOptional([
-    environmentLayer(input.environment),
-    input.soul && { id: "soul", title: "Soul", source: input.soul.source, text: input.soul.text },
-    input.role && { id: "role", title: "Main role", source: input.role.source, text: input.role.text },
-  ]);
+  return sharedLayers(input, "Main role");
 }
 
 export interface ExecutorLayersInput extends RoleLayersInput {
@@ -92,19 +91,13 @@ export interface ExecutorLayersInput extends RoleLayersInput {
 }
 
 export function executorLayers(input: ExecutorLayersInput): InstructionLayer[] {
-  return withOptional([
-    environmentLayer(input.environment),
-    input.soul && { id: "soul", title: "Soul", source: input.soul.source, text: input.soul.text },
-    input.role && { id: "role", title: "Executor role", source: input.role.source, text: input.role.text },
-    ...input.projects.map(projectLayer),
-  ]);
+  return [...sharedLayers(input, "Executor role"), ...input.projects.map(projectLayer)];
 }
 
 // Per-file cap (ADR 0013): a file over it stops startup instead of being cut silently.
 export const INSTRUCTION_FILE_CAP = 16_000;
 
-// Missing: no layer. Whitespace-only: no layer. Over the cap: a ConfigError naming the file and the cap. Any other read
-// error (for example a directory where a file is expected): a ConfigError naming the file.
+// A whitespace-only file is skipped before the cap check: a file of blanks is not the operator's intent to exceed it.
 async function readOptionalFile(path: string): Promise<LoadedFile | undefined> {
   let raw: string;
   try {

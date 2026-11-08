@@ -59,7 +59,8 @@ test("executorLayers builds environment, soul, role, then one project layer per 
   });
   assert.deepEqual(layers.map((l) => l.id), ["environment", "soul", "role", "project", "project"]);
   assert.equal(layers[2]?.source, "/bot/EXECUTOR.md");
-  assert.ok(layers[3]?.title.includes("/repo-a/AGENTS.md"), "the project layer's title names its path");
+  assert.equal(layers[3]?.source, "/repo-a/AGENTS.md");
+  assert.equal(composeLayers([layers[3]!]).split("/repo-a/AGENTS.md").length - 1, 1, "the path is printed once");
   assert.ok(layers[3]?.title.includes("someone else's text"), "the project layer's title marks it as someone else's text");
   assert.ok(layers[3]?.text.includes("use tabs"), "the project layer carries the file's text");
 });
