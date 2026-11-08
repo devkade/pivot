@@ -12,14 +12,14 @@ const services = () => createFakeHostServices({ instance: "inst-1" });
 const sourceContext = () => ({ core: { report: async () => {} }, cursors: createMemoryCursors() });
 
 describe("messenger plugin definition", () => {
-  it("is a messenger definition whose schema takes exactly the three deployment settings", () => {
+  it("is a messenger definition whose schema takes exactly the deployment settings", () => {
     assert.equal(pivotPlugin.kind, "messenger");
     const validate = compile(messengerSettings);
     assert.equal(validate.check(settings), true);
     assert.equal(validate.check({ ...settings, extra: "x" }), false);
     assert.equal(validate.check({ ...settings, credential: "n" }), false, "a credential name is no longer a setting");
     assert.equal(validate.check({ guildId: "g", channelId: "c" }), false);
-    assert.deepEqual(Object.keys(messengerSettings.properties as object).sort(), ["botId", "channelId", "guildId"]);
+    assert.deepEqual(Object.keys(messengerSettings.properties as object).sort(), ["botId", "channelId", "extraChannelIds", "freeResponseChannelIds", "guildId", "ignoreNoMention", "requireMention"]);
   });
 
   it("homeThread is the watched channel's Thread key, built by the plugin", () => {
