@@ -53,7 +53,7 @@ async function deployment(options: { config?: unknown; auth?: unknown; authMode?
     await writeFile(authPath, JSON.stringify(options.auth ?? { prov: { type: "api_key", key: SECRET } }));
     await chmod(authPath, options.authMode ?? 0o600);
   }
-  return { configPath, authPath, agentDir: join(base, "agent") };
+  return { configPath, authPath, agentDir: join(base, "agent"), botDir: base };
 }
 
 const failed = (lines: readonly { ok: boolean; text: string }[]) => lines.filter((line) => !line.ok).map((line) => line.text);
@@ -67,6 +67,7 @@ test("check-config: a valid deployment passes every check, builds no plugin and 
     [
       `${paths.configPath}: valid (2 plugin entries)`,
       `${paths.authPath}: mode 0600 and readable`,
+      "instructions: no SOUL.md, MAIN.md, EXECUTOR.md or project AGENTS.md found",
       "models: main and executor resolve to a defined provider, a defined model and a stored credential",
       "executors: 1 executor entry; new Tickets run on the built-in Executor",
       "plugins.chat.settings: valid for pkg-chat",
@@ -76,6 +77,25 @@ test("check-config: a valid deployment passes every check, builds no plugin and 
   );
   assert.equal(built, 0);
   assert.ok(!JSON.stringify(lines).includes(SECRET));
+});
+
+test("check-config: reports each instruction file it finds, by name, with its character count, and no content", async () => {
+  const paths = await deployment();
+  await writeFile(join(paths.botDir, "SOUL.md"), "be kind");
+  await writeFile(join(paths.botDir, "EXECUTOR.md"), "write clean code");
+  const lines = await checkConfig({ ...paths, importPackage: importFrom(packages(passing)) });
+  assert.deepEqual(failed(lines), []);
+  assert.ok(lines.some((line) => line.text === "instructions: SOUL.md 7 chars"));
+  assert.ok(lines.some((line) => line.text === "instructions: EXECUTOR.md 16 chars"));
+  assert.ok(!JSON.stringify(lines).includes("be kind"), "the file's content never appears");
+});
+
+test("check-config: an instruction file over the character cap fails, naming the file and the cap, and builds no plugin", async () => {
+  const paths = await deployment();
+  await writeFile(join(paths.botDir, "SOUL.md"), "x".repeat(16_001));
+  const lines = await checkConfig({ ...paths, importPackage: importFrom(packages(passing)) });
+  assert.equal(failed(lines).length, 1);
+  assert.match(failed(lines)[0]!, /SOUL\.md is 16001 characters, over the 16000 character cap/);
 });
 
 test("check-config: a plugin's failing check, a throwing check and an operator error each fail one named line", async () => {

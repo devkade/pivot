@@ -15,6 +15,7 @@ Each environment has its own Discord bot, or none: prod and dev are different bo
 
 ## Consequences
 
+- A dev instance can run under a hand-written launchd label with `PIVOT_HOME` in its plist. `launchd-cli` and `deploy.sh` still refuse a set `PIVOT_HOME`, so they never write or move that label.
 - Accepted risk, unchanged from ADR 0008: an Executor shell runs as the same OS user and can read every environment's files, including `auth.json`.
 - Rolling back restores `pivot.sqlite` from before the deploy, so Ticket activity between the deploy and the rollback is lost. A release that changes the Durable state format is rolled forward, not back, once people have used it.
 - `verify-pivot` isolates a run with `PIVOT_HOME=<run>/pivot` instead of `HOME=<run>/home`.

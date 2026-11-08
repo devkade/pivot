@@ -75,4 +75,16 @@ describe("the generated editor schema", () => {
     copy.plugins.another = { package: "@pivot/plugin-new", settings: { anything: true } };
     assert.equal(validate.check(copy), true);
   });
+
+  it("accepts instructions.projects as a list of strings and rejects a malformed one", () => {
+    const mutate = (change: (copy: Record<string, any>) => void): unknown => {
+      const copy = structuredClone(sample);
+      change(copy);
+      return copy;
+    };
+    assert.equal(validate.check(mutate((c) => (c.instructions = { projects: ["/a/repo"] }))), true);
+    assert.equal(validate.check(mutate((c) => (c.instructions = {}))), true);
+    assert.equal(validate.check(mutate((c) => (c.instructions = { projects: [1] }))), false);
+    assert.equal(validate.check(mutate((c) => (c.instructions = { projects: [], extra: 1 }))), false);
+  });
 });

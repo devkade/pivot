@@ -53,6 +53,9 @@ export interface PivotCoreOptions {
   onWatchdogError?: (error: unknown) => void;
   env?: HarnessOptions["env"];
   mainInstructions?: string;
+  // Appended after the Main or Executor core text, never replacing it (ADR 0013): the host's instruction layers.
+  mainInstructionsSuffix?: string;
+  executorInstructionsSuffix?: string;
   testHooks?: PivotTestHooks;
   restartLimit?: number;
   // Durable's compaction policy for the Main Session (`settings.compaction`). Absent: Durable's defaults. @slice S8

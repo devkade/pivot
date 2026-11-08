@@ -276,3 +276,24 @@ test("the operator server is on unless the file turns it off, and enabled must b
   assert.equal(error.code, "invalid");
   assert.match(error.message, /operator\.enabled/);
 });
+
+test("instructions.projects defaults to empty and accepts a list of absolute paths", async () => {
+  const noSection = await write(valid());
+  assert.deepEqual((await loadPivotConfig({ path: noSection, importPackage })).instructions, { projects: [] });
+
+  const withProjects = await write(valid({ instructions: { projects: ["/a/repo", "/b/repo"] } }));
+  assert.deepEqual((await loadPivotConfig({ path: withProjects, importPackage })).instructions, { projects: ["/a/repo", "/b/repo"] });
+});
+
+test("a relative instructions.projects entry is rejected, naming its index", async () => {
+  const path = await write(valid({ instructions: { projects: ["/a/repo", "relative/repo"] } }));
+  const error = await rejection(loadPivotConfig({ path, importPackage }));
+  assert.equal(error.code, "invalid");
+  assert.match(error.message, /instructions\.projects\.1: must be an absolute path/);
+});
+
+test("instructions rejects an unknown key", async () => {
+  const path = await write(valid({ instructions: { projects: [], extra: 1 } }));
+  const error = await rejection(loadPivotConfig({ path, importPackage }));
+  assert.match(error.message, /instructions\.extra: unknown field/);
+});

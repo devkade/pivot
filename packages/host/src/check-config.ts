@@ -1,8 +1,10 @@
+import { basename } from "node:path";
 import { OperatorError, systemClock, type HostServices } from "@pivot/plugin-sdk";
 import { AuthError, loadAuth } from "./auth.ts";
 import { ConfigError, configPath, loadPivotConfig, type LoadedConfig, type LoadedEntry } from "./config.ts";
+import { loadInstructionsFromConfig } from "./instructions.ts";
 import { buildModels } from "./models.ts";
-import { AGENT_DIR, AUTH_PATH } from "./paths.ts";
+import { AGENT_DIR, AUTH_PATH, BOT_DIR } from "./paths.ts";
 
 export interface CheckLine {
   readonly ok: boolean;
@@ -13,6 +15,7 @@ export interface CheckConfigOptions {
   readonly configPath?: string;
   readonly authPath?: string;
   readonly agentDir?: string;
+  readonly botDir?: string;
   readonly importPackage?: (specifier: string) => Promise<unknown>;
 }
 
@@ -45,6 +48,7 @@ export async function checkConfig(options: CheckConfigOptions = {}): Promise<rea
   const failAll = (error: unknown): void => issuesOf(error).forEach(fail);
   const agentDir = options.agentDir ?? AGENT_DIR;
   const authPath = options.authPath ?? AUTH_PATH;
+  const botDir = options.botDir ?? BOT_DIR;
 
   let config: LoadedConfig | undefined;
   try {
@@ -63,6 +67,14 @@ export async function checkConfig(options: CheckConfigOptions = {}): Promise<rea
   }
 
   if (config === undefined) return lines;
+
+  try {
+    const result = await loadInstructionsFromConfig(config, { botDir, agentDir });
+    if (result.files.length === 0) pass("instructions: no SOUL.md, MAIN.md, EXECUTOR.md or project AGENTS.md found");
+    for (const file of result.files) pass(`instructions: ${file.path.startsWith(botDir) ? basename(file.path) : file.path} ${file.chars} chars`);
+  } catch (error) {
+    failAll(error);
+  }
 
   if (auth !== undefined) {
     try {

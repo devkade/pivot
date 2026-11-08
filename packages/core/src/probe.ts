@@ -81,6 +81,12 @@ export function createProbe(rt: Runtime): PivotProbe {
       const view = await rt.root.context(CTX);
       return view.messages.map((message) => ({ role: message.role as string, text: textOf(message) }));
     },
+    async mainInstructions() {
+      return (await rt.harness.snapshot(AgentDoc, rt.root.id, CTX))?.instructions;
+    },
+    async executorInstructions(ticketId) {
+      return (await rt.harness.snapshot(AgentDoc, await laneOf(ticketId), CTX))?.instructions;
+    },
     async mainCompactions() {
       let count = 0;
       let cursor: Awaited<ReturnType<typeof rt.root.entries>>["next"];

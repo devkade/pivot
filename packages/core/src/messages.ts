@@ -29,6 +29,11 @@ export const MAIN_INSTRUCTIONS = [
   "- To check whether Pivot's own parts, such as the messenger connection, are healthy, call read_health.",
 ].join("\n");
 
+// Appended after a role's core instructions (ADR 0013): the core text is never replaced, only extended.
+export function appendInstructions(base: string, suffix: string | undefined): string {
+  return suffix === undefined || suffix.length === 0 ? base : `${base}\n\n${suffix}`;
+}
+
 export const EXECUTOR_INSTRUCTIONS =
   "When the work is finished and you have checked it yourself, call the report tool with state ready, a summary a person can read, and the evidence of your checks. When there is nothing for a person to act on, report dropped.";
 

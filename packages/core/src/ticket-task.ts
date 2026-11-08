@@ -5,6 +5,7 @@ import { assignmentOf, startAssignment } from "./assignment.ts";
 import { driveDeliveries } from "./deliver.ts";
 import { TicketStateDoc, TicketThreadsDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
+import { appendInstructions } from "./messages.ts";
 import type { Runtime, TicketTask } from "./runtime-context.ts";
 import type { TicketCheckpoint, TicketInput, TicketResult } from "./ticket-types.ts";
 
@@ -22,7 +23,8 @@ function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: E
     model,
     thinkingLevel: runtime.options.thinkingLevel ?? "medium",
     extensions,
-    instructions: profile.instructions,
+    // Every Executor with an agentProfile gets the host's suffix here, the one place the core applies it (ADR 0013).
+    instructions: appendInstructions(profile.instructions, runtime.options.executorInstructionsSuffix),
     cwd: profile.workDir,
     ...(profile.maxTurns === undefined ? {} : { maxTurns: profile.maxTurns }),
   };

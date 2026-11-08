@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { isAbsolute } from "node:path";
 import { arr, bool, compile, int, lit, map, nullable, obj, oneOf, opt, str, unknown, type Static, type ValidationError } from "@earendil-works/pi-schema";
 import { BUILTIN_EXECUTOR_ID } from "@pivot/core";
 import { definePivotPluginDefinition, type PivotPluginDefinition } from "@pivot/plugin-sdk";
@@ -8,7 +9,7 @@ export const CONFIG_VERSION = 1;
 // sysexits EX_CONFIG: the process manager sees a configuration failure, not a crash.
 export const CONFIG_EXIT_CODE = 78;
 
-export type ConfigErrorCode = "missing" | "unreadable" | "malformed" | "invalid" | "package" | "definition" | "secret_property" | "plugin";
+export type ConfigErrorCode = "missing" | "unreadable" | "malformed" | "invalid" | "package" | "definition" | "secret_property" | "plugin" | "instructions";
 
 // Messages name the file or the JSON path and the problem, never a value from the file.
 export class ConfigError extends Error {
@@ -45,6 +46,8 @@ export interface LoadedConfig {
   // Fan-out (F1). `fanout` true: a follow-up in a Thread exactly one live Ticket subscribes reaches that Ticket's
   // Executor directly, no Main Session turn. Default false: today's behaviour.
   readonly routing: { readonly fanout: boolean };
+  // Instruction layers (ADR 0013): each directory's AGENTS.md becomes an Executor instruction layer. Default: none.
+  readonly instructions: { readonly projects: readonly string[] };
 }
 
 export interface LoadConfigOptions {
@@ -113,6 +116,10 @@ export const operatorSchema = obj({ enabled: opt(bool()) });
 // behaviour byte for byte.
 export const routingSchema = obj({ fanout: opt(bool()) });
 
+// Instruction layers (ADR 0013). Each entry must be an absolute path, checked after the schema (pi-schema has no path
+// format), so the file-not-found case from a relative path never masquerades as a missing project.
+export const instructionsSchema = obj({ projects: opt(arr(str({ minLength: 1 }))) });
+
 export const pluginEntrySchema = obj({
   package: str({ minLength: 1 }),
   settings: unknown(),
@@ -129,6 +136,7 @@ const rootSchema = obj({
   executors: opt(executorsSchema),
   operator: opt(operatorSchema),
   routing: opt(routingSchema),
+  instructions: opt(instructionsSchema),
   plugins: map(pluginEntrySchema),
 });
 const validateRoot = compile(rootSchema);
@@ -201,6 +209,12 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
   if (!validateRoot.check(root)) {
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${issues(validateRoot.errors(root), "")}`);
   }
+  const projects = root.instructions?.projects ?? [];
+  for (const [index, project] of projects.entries()) {
+    if (!isAbsolute(project)) {
+      throw new ConfigError("invalid", `Settings file ${path} is invalid:\ninstructions.projects.${index}: must be an absolute path`);
+    }
+  }
   const entries = await loadPluginEntries(root.plugins, path, importPackage);
   const defaultExecutor = root.executors?.default;
   if (defaultExecutor !== undefined && defaultExecutor !== BUILTIN_EXECUTOR_ID && !entries.some((entry) => entry.entryId === defaultExecutor && entry.definition.kind === "executor")) {
@@ -215,6 +229,7 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
     models: root.models,
     operator: { enabled: root.operator?.enabled ?? true },
     routing: { fanout: root.routing?.fanout ?? false },
+    instructions: { projects },
   };
 }
 

@@ -50,6 +50,10 @@ _Avoid_: plugin id, instance (that word names a Source's instance)
 The deployment values in `~/.pivot/bot/config.json`, and within an Entry its `settings` slice, which the plugin's own schema validates. A setting never holds a secret: a messenger names its bot by ID, and a model choice names a provider whose key is in `auth.json`.
 _Avoid_: config (when it would blur with Pi's config), environment variables
 
+**Instruction layer**:
+One piece of the instructions Main or an Executor Session starts with. The core's own text is the first layer and is never replaced; the host appends an environment layer it generates and the operator's `SOUL.md`, `MAIN.md` or `EXECUTOR.md` and the `AGENTS.md` of named project directories. See ADR 0013.
+_Avoid_: Prompt file, System prompt override
+
 **Provider credential**:
 A model provider's key in `~/.pivot/bot/auth.json`, stored under the provider's id in Pi's `auth.json` format. It is the only thing `auth.json` holds; a messenger's token stays in agent-messenger.
 _Avoid_: token (for a messenger bot's secret), plugin credential
