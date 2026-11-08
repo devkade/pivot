@@ -14,7 +14,7 @@ Main and every Executor Session get their instructions as an ordered list of **i
 
 The files are the source of truth. Pivot never writes them and never mirrors them from a database. A missing or empty file adds nothing. A file over its size cap stops startup with exit code 78 and a message that names the file, instead of being cut silently. The environment layer is generated, never read from a file, so an instance cannot be told it is something it is not. The host reads the files once at start, at its boundary, and hands the core one string per role. The core never reads or parses them.
 
-A change to a file takes effect when Pivot restarts, for Main, and for each new Ticket, for Executors. A Ticket's instructions are applied when its conversation is created, and the conversation is durable, so a Ticket finishes under the instructions it started with.
+A change to a file takes effect when Pivot restarts, for Main, and for each new Ticket, for Executors. Main's conversation outlives restarts and its instructions are set when it is created, so the core re-applies them on every open when they differ from the stored text. A Ticket's instructions are applied when its conversation is created, and the conversation is durable, so a Ticket finishes under the instructions it started with.
 
 `<PIVOT_HOME>/bot/` is the same directory that holds `config.json`, so prod, dev and lab each have their own files without a new setting ([ADR 0012](0012-one-pivot-home-moves-a-whole-instance-so-prod-dev-and-lab-never-share-state.md)).
 
@@ -28,6 +28,7 @@ A change to a file takes effect when Pivot restarts, for Main, and for each new 
 
 ## Consequences
 
+- Because Main's instructions are re-applied on open, a deploy that changes the core's own Main text now reaches an existing Main conversation at the next restart. Before, only a fresh database got it.
 - Appended text can still steer a model away from the core text. The environment layer is on for every instance, so the Main and Executor prompts differ from the core text alone. The fan-out evals measure the core text directly and are unchanged.
 - The files are read as the same OS user as the Executor shell, as in [ADR 0008](0008-secrets-in-a-pivot-auth-file-with-a-filtered-executor-shell.md). They are the operator's own text, so they are not scanned for injection. A project `AGENTS.md` is someone else's text and is added as a quoted file with its path, never as a rule of the same rank as the core layer.
 - `npm run instructions -w @pivot/host` prints the composed text each role would get, from the same function the host starts with.

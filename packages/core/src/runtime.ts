@@ -142,14 +142,18 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       },
       CTX,
     );
+    const mainInstructions = appendInstructions(options.mainInstructions ?? MAIN_INSTRUCTIONS, options.mainInstructionsSuffix);
     const root = await harness.root(CTX, {
       agent: {
         model: options.mainModel,
         thinkingLevel: options.thinkingLevel ?? "medium",
         extensions: [mainExtension],
-        instructions: appendInstructions(options.mainInstructions ?? MAIN_INSTRUCTIONS, options.mainInstructionsSuffix),
+        instructions: mainInstructions,
       },
     });
+    // root() applies `agent` only when it creates the conversation, so a reopened root keeps the text it was made with.
+    // Re-apply the instructions on every open (ADR 0013), but only when they differ, so a restart that changes nothing writes nothing.
+    if ((await root.agent(CTX)).instructions !== mainInstructions) await root.configure({ instructions: mainInstructions }, CTX);
 
     const flags = { closing: false, ended: false };
     const tails = new Map<string, Promise<void>>();

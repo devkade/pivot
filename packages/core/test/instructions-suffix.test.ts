@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { test } from "node:test";
 import { appendInstructions, MAIN_INSTRUCTIONS } from "../src/messages.ts";
 import { builtinExecutorInstructions } from "../src/builtin-executor.ts";
@@ -57,5 +58,20 @@ test("mainInstructionsSuffix and executorInstructionsSuffix are appended after t
         assert.equal(await probe.executorInstructions(ticketId), `${builtinExecutorInstructions(false)}\n\n${executorSuffix}`);
       },
     );
+  });
+});
+
+test("Main's instructions follow the suffix of the latest open: an edited SOUL.md reaches Main after a restart", OPTIONS, async () => {
+  await inTempDir(async (dir) => {
+    const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
+    const path = join(dir, "pivot.sqlite");
+    const first = "First suffix.";
+    const second = "Second suffix.";
+    const run = async (suffix: string) =>
+      withPivot({ main: mainThatAnswersInText(), storage: await openNodeSqliteStorage(path), builtin, messengerless: true, mainInstructionsSuffix: suffix }, ({ probe }) =>
+        probe.mainInstructions(),
+      );
+    assert.equal(await run(first), `${MAIN_INSTRUCTIONS}\n\n${first}`);
+    assert.equal(await run(second), `${MAIN_INSTRUCTIONS}\n\n${second}`);
   });
 });
