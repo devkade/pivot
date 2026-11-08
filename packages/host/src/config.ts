@@ -42,6 +42,9 @@ export interface LoadedConfig {
   readonly models: ModelsConfig;
   // The operator socket server (ADR 0011). On unless the file says `"operator": {"enabled": false}`.
   readonly operator: { readonly enabled: boolean };
+  // Fan-out (F1). `fanout` true: a follow-up in a Thread exactly one live Ticket subscribes reaches that Ticket's
+  // Executor directly, no Main Session turn. Default false: today's behaviour.
+  readonly routing: { readonly fanout: boolean };
 }
 
 export interface LoadConfigOptions {
@@ -106,6 +109,10 @@ export const executorsSchema = obj({ default: str({ minLength: 1 }) });
 
 export const operatorSchema = obj({ enabled: opt(bool()) });
 
+// Fan-out (F1 of the v3-superagent-fanout experiment). Absent `fanout`, or the whole block absent: off, today's
+// behaviour byte for byte.
+export const routingSchema = obj({ fanout: opt(bool()) });
+
 export const pluginEntrySchema = obj({
   package: str({ minLength: 1 }),
   settings: unknown(),
@@ -121,6 +128,7 @@ const rootSchema = obj({
   models: modelsSchema,
   executors: opt(executorsSchema),
   operator: opt(operatorSchema),
+  routing: opt(routingSchema),
   plugins: map(pluginEntrySchema),
 });
 const validateRoot = compile(rootSchema);
@@ -198,7 +206,16 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
   if (defaultExecutor !== undefined && defaultExecutor !== BUILTIN_EXECUTOR_ID && !entries.some((entry) => entry.entryId === defaultExecutor && entry.definition.kind === "executor")) {
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\nexecutors.default: names no executor entry in "plugins"`);
   }
-  return { path, instance: root.instance, entries, ...(defaultExecutor === undefined ? {} : { defaultExecutor }), providers: root.providers ?? {}, models: root.models, operator: { enabled: root.operator?.enabled ?? true } };
+  return {
+    path,
+    instance: root.instance,
+    entries,
+    ...(defaultExecutor === undefined ? {} : { defaultExecutor }),
+    providers: root.providers ?? {},
+    models: root.models,
+    operator: { enabled: root.operator?.enabled ?? true },
+    routing: { fanout: root.routing?.fanout ?? false },
+  };
 }
 
 // Imports each entry's package and validates its settings slice against the schema the package supplies.

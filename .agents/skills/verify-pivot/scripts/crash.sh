@@ -9,4 +9,4 @@ kill -KILL "$pid"
 while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
 echo "--- crash (SIGKILL pid $pid) $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$RUN/evidence/host.log"
 rm -f "$RUN/pid"
-echo "killed pid $pid; state kept in $RUN/home"
+echo "killed pid $pid; state kept in $RUN/pivot"

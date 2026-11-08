@@ -8,12 +8,15 @@ import type { Runtime } from "./runtime-context.ts";
 import { findTicketIn } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
-export function assignmentOf(input: TicketInput): Assignment {
+// `suppressResume` reads the resume as absent: a release already cancelled the Trigger it carried, and the input itself
+// cannot be rewritten (ADR: TicketInput has no rewrite API in use), so the caller passes what a record on TicketStateDoc says.
+export function assignmentOf(input: TicketInput, suppressResume = false): Assignment {
+  const resume = suppressResume ? null : input.resume;
   return {
     ticketId: input.ticketId,
     number: input.base + 1,
-    reason: input.retry ? "retry" : input.resume ? "resume" : "start",
-    brief: input.retry?.text ?? input.resume?.text ?? input.brief,
+    reason: input.retry ? "retry" : resume ? "resume" : "start",
+    brief: input.retry?.text ?? resume?.text ?? input.brief,
   };
 }
 
@@ -56,18 +59,22 @@ export async function startRetry(
 }
 
 // Used by the start phase and by Recovery. The plugin must treat a repeated start of the same Assignment as one.
+// `suppressResume` is the caller's own read of TicketStateDoc, from a commit or snapshot it already makes: reading it
+// here instead, right before `executor.plugin.start`, delays that call by a tick the Executor's conversation setup
+// does not tolerate on a period's first start.
 export async function startAssignment(
   runtime: Runtime,
   input: TicketInput,
   lane: ConversationId | undefined,
   onError: (error: unknown) => void,
+  suppressResume: boolean,
 ): Promise<void> {
   if (await isStopping(runtime, input.ticketId)) return;
   const executor = runtime.executors.of(input);
   if (!executor) return;
   runtime.spans.open(input.ticketId, { ticketId: input.ticketId, startThread: input.startThread });
   try {
-    await executor.plugin.start(assignmentOf(input), executorContextFor(runtime, input, lane));
+    await executor.plugin.start(assignmentOf(input, suppressResume), executorContextFor(runtime, input, lane));
   } catch (error) {
     onError(error);
     await report(runtime, {

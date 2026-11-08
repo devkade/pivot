@@ -3,7 +3,7 @@ import type { ConversationId } from "@earendil-works/pi-durable";
 import type { MessengerPlugin } from "@pivot/plugin-sdk";
 import type { PivotPluginTable } from "@pivot/plugin-sdk/chord";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
-import type { S9Core } from "./api.ts";
+import type { FanOutCore } from "./api.ts";
 import type { PivotEvent } from "./events.ts";
 import type { ExecutorSet } from "./executors.ts";
 import type { FailpointName } from "./failpoints.ts";
@@ -25,7 +25,7 @@ export interface Runtime {
   readonly spans: TicketSpans;
   readonly ticketTask: TicketTask;
   failpoint(name: FailpointName): Promise<void>;
-  readonly api: S9Core;
+  readonly api: FanOutCore;
   // Delivery ledger entries handed to the plugin since this open, as `<taskId>:<key>`. Empty after a reopen, so Recovery
   // re-drives every entry of the open period (the plugin dedupes by key).
   readonly driven: Set<string>;

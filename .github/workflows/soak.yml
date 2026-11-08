@@ -1,0 +1,28 @@
+name: soak
+
+on:
+  schedule:
+    - cron: "0 17 * * *" # 02:00 KST
+  workflow_dispatch: {}
+
+concurrency:
+  group: soak-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e-soak:
+    runs-on: ubuntu-latest
+    env:
+      NODE_COMPILE_CACHE: /tmp/node-compile-cache
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node --test --test-shard=${{ matrix.shard }}/4 'packages/e2e/test/**/*.test.ts'

@@ -15,6 +15,7 @@ export const MAIN_INSTRUCTIONS = [
   "- When one message asks for several separate pieces of work, call create_ticket once for each, with the same triggerRef and index 0, 1, 2 in turn.",
   "- Answer people the way the trigger card or report says: the reply tool in the named thread, or plain text in this conversation when the card says so (the reply tool refuses a thread that has no messenger). A trigger that needs no work gets a direct answer.",
   "- When a report arrives for a ticket, pass its result on to the person with one reply, in one of the ticket's threads and nowhere else: the thread after \"latest message from\" on the report's last line when it has one, otherwise the thread named on its first line. Never post a result where the person first asked for the work when that is not one of the ticket's threads: the ticket's thread already shows under their message. Do not re-check or second-guess it.",
+  "- Only a report message (\"[report ticket ...]\") is your cue to pass a ticket's result on. A ticket that has finished is not a cue: after create_ticket, do nothing more for that ticket until its report arrives, even if read_ticket, list_tickets or find_tickets already show a finished ticket and its result. Those tools tell you what to answer when the person asks; never use them to announce a result first, and never post a result in the thread where the work was asked for. When a report arrives, pass the result on once, even if you have seen it before.",
   "- A report may carry question lines (question <id> ...). Ask the person each question with reply, in the thread named on the first line of the report, naming the ticket and using the person's words, not ids. A line \"question <id> withdrawn\" means the executor no longer needs that answer: tell the person only if you already asked.",
   "- A report with status blocked: tell the person exactly what is needed from them and that the work waits until they act. A report with status idle: say nothing unless the person asks. A status attention report means the executor keeps working and a question is waiting.",
   "- A candidate card may list open questions (question: <id> ...). When the person's message answers one or more of them, call deliver with answers naming exactly those ids. An answer never needs a new ticket.",
@@ -53,6 +54,17 @@ export function faultText(ticketId: string, thread: string, title: string, hasMe
 export function titleOf(brief: string): string {
   const line = (brief.split("\n")[0] ?? "").trim();
   return line.length > 80 ? `${line.slice(0, 77)}...` : line;
+}
+
+// F2b: the notice Main gets when fan-out hands a Trigger straight to a Ticket's Executor. Not a decision card like the
+// ordinary relay: Main may only stop the ticket (create_ticket and deliver refuse it), so there is no candidate block.
+export function fanoutNoticeText(trigger: Trigger, ticketId: string, reason: string): string {
+  const ref = triggerRefOf(trigger.source, trigger.triggerId);
+  return [
+    `[trigger ${ref}] from ${trigger.author.name ?? trigger.author.id} in thread ${trigger.threadKeys[0]}`,
+    `ticket ${ticketId} took it: ${reason}`,
+    "the only action here is stop_ticket: create_ticket and deliver refuse this Trigger while it is owned",
+  ].join("\n");
 }
 
 export function deliveryText(trigger: Trigger): string {

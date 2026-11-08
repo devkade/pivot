@@ -1,0 +1,38 @@
+# A sandbox instance keeps all state under its own PIVOT_HOME
+
+`PIVOT_HOME=<dir>` moves a whole Pivot instance to `<dir>/bot` and `<dir>/agent`, so dev and lab can run beside prod without sharing a database, a socket or a credential file.
+
+## Sub-features
+
+- `home-state` the host writes `pivot.sqlite`, `telemetry.sqlite` and `operator.sock` under `<PIVOT_HOME>/bot`.
+- `home-prod-untouched` prod's `~/.pivot/bot` and `~/.pivot/agent` gain and lose no names.
+- `home-clis` `check-config` and `status` read the sandbox's files.
+- `home-config-override` `PIVOT_CONFIG` replaces only the settings file path.
+- `home-relative` a relative `PIVOT_HOME` stops startup.
+- `home-launchd-guard` `launchd-cli` refuses when `PIVOT_HOME` is set.
+
+## How to get to it (user POV)
+
+- Start dev or lab by hand: `PIVOT_HOME=~/.pivot-dev npm start`.
+- Check a deployment: `PIVOT_HOME=<dir> npm run check-config -w @pivot/host`, `... npm run status -w @pivot/host`.
+- Install prod's LaunchAgent: `npm run launchd -w @pivot/host -- install --yes`.
+
+## Driving it with the verify-environments scripts
+
+Preconditions: `doctor.sh` has no `BAD`; `PIVOT_HOME` unset in the shell.
+
+- **Start the sandbox.** Run `$S/launch.sh`. It prints `ready` and the run dir; `host.log` contains `pivot: open (attempt 1)`.
+- **Drive.** Run `$S/check-isolation.sh`. It prints 17 `PASS`/`FAIL` lines and `RESULT`.
+  - `home-state`: `host-env.txt` shows `PIVOT_HOME=<run>/pivot` and the real `HOME`; the three files exist under `<run>/pivot/bot`.
+  - `home-prod-untouched`: `prod-before.txt` and `prod-after.txt` are identical.
+  - `home-clis`: `check-config.txt` names `<run>/pivot/bot/config.json` and `auth.json`; `status.txt` says `snapshot of <run>/pivot/bot/pivot.sqlite`.
+  - `home-config-override`: `config-override.txt` names `<run>/other-config.json` for the settings and `<run>/pivot/bot/auth.json` for auth.
+  - `home-relative`: `relative-home.txt` says `PIVOT_HOME must be an absolute path`, exit not 0.
+  - `home-launchd-guard`: `launchd-guard.txt` says `PIVOT_HOME is set`, `exit=2`, no `<plist`.
+- **Clean up.** Run `$S/stop.sh`; `evidence/` stays, `<run>/pivot` is gone.
+
+## Gotchas
+
+- The host has no agent directory until an Executor runs one, so `<run>/pivot/agent` is absent; that is not a failure.
+- Do not edit `paths.ts` to test a failure while a sandbox is launched: a broken `PIVOT_HOME` would write into the real `~/.pivot`. Test a broken assertion by editing the assertion in `check-isolation.sh`.
+- A false `prod-after` diff means prod created a new file during the run; rerun.

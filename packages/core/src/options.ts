@@ -3,7 +3,7 @@ import type { CompactionSettings, HarnessOptions, ModelRef, RegistryReader, Stor
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import type { Facet, Principal } from "@earendil-works/chord/next";
 import type { WatchdogFactory } from "@pivot/plugin-sdk";
-import type { S9Core } from "./api.ts";
+import type { FanOutCore } from "./api.ts";
 import type { PivotEvent } from "./events.ts";
 import type { PivotTestHooks } from "./failpoints.ts";
 
@@ -16,6 +16,9 @@ export interface BuiltinExecutorOptions {
   // Process environment keys passed to shells beyond PATH, HOME, LANG, TMPDIR.
   readonly extraEnv?: readonly string[];
   readonly maxTurns?: number;
+  // `routing.fanout`, passed through at construction (ADR 0002: off is unchanged, byte for byte). True appends the
+  // fan-out handback sentence to the Executor's instructions (.re0/iteration/v3-superagent-fanout/ab-real-wording.md).
+  readonly fanout?: boolean;
 }
 
 // One configured Executor plugin, addressed by an id the host chooses (the entry id in the settings file). The id is what a
@@ -63,6 +66,10 @@ export interface PivotCoreOptions {
   onReport?: HarnessOptions["onReport"];
   // Receives one PivotEvent per lifecycle step, after the step is committed. A listener that throws is ignored.
   onEvent?: (event: PivotEvent) => void;
+  // Fan-out (F1 of the v3-superagent-fanout experiment), off by default. `fanout: true`: `receive` hands a follow-up
+  // straight to the one live Ticket its Thread subscribes, instead of relaying to the Main Session. Absent, or
+  // `fanout` absent or false: today's behaviour, byte for byte.
+  readonly routing?: { readonly fanout?: boolean };
 }
 
 export interface PivotCore {
@@ -71,7 +78,7 @@ export interface PivotCore {
 }
 
 export interface RunningPivot {
-  readonly core: S9Core;
+  readonly core: FanOutCore;
   readonly closed: Promise<{ kind: "closed" } | { kind: "failed"; error: unknown }>;
   close(): Promise<void>;
 }

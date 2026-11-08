@@ -42,6 +42,18 @@ function validate(input: DeliverInput): void {
   }
 }
 
+// `deliver` commits the Trigger's ledger entry (TriggerDoc.delivered, TicketStateDoc.deliveries) before it ever hands
+// the text to the Executor (driveDeliveries below), so a CoreError out of `deliver` can land on either side of that
+// commit: a genuine refusal before it (the Ticket never took the hand-over), or an Executor hand-off failure after it
+// (the ledger already names the Ticket; only the plugin call failed). A caller that reads every CoreError as a refusal
+// double-routes an already-committed hand-over back to Main on top of the ledger entry that already owns it (F4c/F4d).
+// Re-reading `delivered` tells the two apart: a recorded entry means the commit landed, so the caller must leave it
+// where it is for the open period's own ledger replay instead of also releasing it.
+export async function deliverLanded(rt: Runtime, triggerKey: string, ticketId: string): Promise<boolean> {
+  const after = await rt.harness.snapshot(TriggerDoc, triggerKey, CTX);
+  return (after?.delivered ?? []).some((entry) => entry.ticketId === ticketId);
+}
+
 // Hands every ledger entry of the Ticket's open period to the Executor plugin, in order, once per open. The caller holds
 // `rt.lock(ticketId)`. A period whose Assignment has not reached `plugin.start` yet is left alone: the start phase (or
 // Recovery) drives the ledger right after `start` returned, so `start` always comes first.
@@ -99,6 +111,12 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
   return rt.telemetry.startSpan({ name: "pivot.deliver", attributes: { ticketId } }, async (span) => {
     const stored = await rt.harness.snapshot(TriggerDoc, triggerKey, CTX);
     if (!stored || !stored.received) throw new CoreError("unknown_trigger", "deliver: the Trigger was never received");
+    // A Disposition of kind "ticket" names the one Ticket fan-out handed this Trigger to; a call for that same ticketId is
+    // the hand-over itself (`receive.ts` drives it through this function), not Main taking owned work, so it still runs.
+    const owner = stored.disposition !== null && stored.disposition.kind === "ticket" ? stored.disposition.ticketId : undefined;
+    if (owner !== undefined && owner !== ticketId) {
+      throw new CoreError("trigger_owned", `deliver: ticket ${owner} already holds this Trigger (fan-out); only stop_ticket can act on it`);
+    }
     const primary = stored.threadKeys[0]!;
 
     // Read before the commit (subscriptions only ever grow), used only when an attach is asked for.
@@ -186,6 +204,13 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
               ...(answered === undefined ? {} : { answers: [...answered] }),
             });
             kind = "live";
+            // F3b's reverse index (fanout only): a Trigger Main itself delivered keeps its own agency (create_ticket and
+            // deliver never refuse it, fault or not), so only a fan-out hand-over needs a way back once its period's
+            // own ledger above is gone; Recovery reads this session-scoped copy for exactly that case.
+            if (rt.options.routing?.fanout === true && trigger.disposition !== null && trigger.disposition.kind === "ticket") {
+              const pending = (await tx.doc(TicketThreadsDoc, ticketId, null)).pending;
+              if (!pending.includes(triggerKey)) pending.push(triggerKey);
+            }
           } else {
             const previous = inputOf(latest);
             const after = ended as "completed" | "dropped" | "faulted";

@@ -232,6 +232,8 @@ export interface StartConfig {
   readonly onReport?: (report: { readonly kind: string; readonly error: unknown }) => void;
   readonly onEvent?: (event: PivotEvent) => void;
   readonly now?: () => number;
+  // Fan-out (F1). Absent, or `fanout` absent: off, today's behaviour.
+  readonly routing?: { readonly fanout?: boolean };
 }
 
 const repeat = <T>(item: T, count = 200): T[] => Array.from({ length: count }, () => item);
@@ -266,6 +268,7 @@ export async function startPivot(config: StartConfig) {
     ...(config.resumeWaitMs === undefined ? {} : { resumeWaitMs: config.resumeWaitMs }),
     ...(config.onReport ? { onReport: config.onReport as never } : {}),
     ...(config.onEvent ? { onEvent: config.onEvent } : {}),
+    ...(config.routing ? { routing: config.routing } : {}),
     testHooks: { ...config.testHooks, onOpen: (probe) => void probes.push(probe) },
   });
   const probes: PivotProbe[] = [];

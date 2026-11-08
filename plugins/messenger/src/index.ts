@@ -49,7 +49,16 @@ export type {
 export interface DiscordMessengerConfig {
   readonly instance: string;
   readonly guildId: string;
+  // The home channel: Watchdog notices go here, and a first start seeds it.
   readonly channelId: string;
+  // More channels watched exactly like the home channel: each top-level message can open a Ticket's thread.
+  readonly extraChannelIds?: readonly string[];
+  // Watched channels where no mention is needed, whatever `requireMention` says.
+  readonly freeResponseChannelIds?: readonly string[];
+  // false: a person's message in the watched channel is addressed without a mention or reply. Default true.
+  readonly requireMention?: boolean;
+  // With requireMention false: a message that @mentions others but not the bot is not addressed. Default true.
+  readonly ignoreNoMention?: boolean;
   getToken(): Promise<string>;
   // When set, start fails if the token belongs to another bot.
   readonly expectedBotId?: string;
@@ -120,7 +129,10 @@ export function createDiscordMessenger(
   const retryMs = config.catchUp?.retryMs ?? DEFAULT_RETRY_MS;
   const schedule = config.catchUp?.schedule ?? defaultSchedule;
   const nonceWindowMs = config.nonceWindowMs ?? DEFAULT_NONCE_WINDOW_MS;
-  const watched = new Set<string>([config.channelId]);
+  const topChannels = [config.channelId, ...(config.extraChannelIds ?? [])];
+  const watched = new Set<string>(topChannels);
+  const freeResponse = new Set<string>(config.freeResponseChannelIds ?? []);
+  const isTop = (channelId: string): boolean => topChannels.includes(channelId);
   const openedThreads = new Map<string, string>();
   const botMessageIds = new Set<string>();
   const sentIds = new Set<string>();
@@ -151,7 +163,7 @@ export function createDiscordMessenger(
   // Memory first; after a restart the thread's owner tells (Pivot creates its threads as the bot).
   async function isPivotThread(channelId: string): Promise<boolean> {
     if (isOpened(channelId)) return true;
-    if (channelId === config.channelId || botUserId === undefined) return false;
+    if (isTop(channelId) || botUserId === undefined) return false;
     try {
       return (await transport.getChannel(channelId)).ownerId === botUserId;
     } catch {
@@ -164,6 +176,10 @@ export function createDiscordMessenger(
     const ref = event.reference;
     if (ref?.authorId !== undefined && ref.authorId === botUserId) return true;
     if (ref?.messageId !== undefined && botMessageIds.has(ref.messageId)) return true;
+    const mentionFree = config.requireMention === false || freeResponse.has(event.channelId);
+    if (mentionFree && isTop(event.channelId) && event.author.bot !== true) {
+      return config.ignoreNoMention === false || event.mentions.length === 0;
+    }
     return isPivotThread(event.channelId);
   }
 
@@ -278,7 +294,7 @@ export function createDiscordMessenger(
       async function catchUpChannel(channelId: string, from: string): Promise<void> {
         behind.delete(channelId);
         // "" is "from the start of the Thread": a thread's id is its start message id; the channel starts at 0.
-        let after = from !== "" ? from : channelId === config.channelId ? "0" : channelId;
+        let after = from !== "" ? from : isTop(channelId) ? "0" : channelId;
         for (let read = 0; read < maxPerThread; ) {
           const limit = Math.min(PAGE, maxPerThread - read);
           let page: readonly DiscordMessageEvent[];
@@ -309,7 +325,7 @@ export function createDiscordMessenger(
         if (only !== undefined) {
           await catchUpChannel(only, targets.get(only) ?? cursor.get(only) ?? "");
         } else {
-          if (!targets.has(config.channelId)) targets.set(config.channelId, cursor.get(config.channelId) ?? "");
+          for (const top of topChannels) if (!targets.has(top)) targets.set(top, cursor.get(top) ?? "");
           for (const [channelId, after] of targets) {
             if (!active) return;
             await catchUpChannel(channelId, after);
@@ -344,13 +360,15 @@ export function createDiscordMessenger(
       }
       botUserId = open.botUserId;
       started = true;
-      // First start: seed the watched channel at its newest message so older history is not ingested (CP-D4). start
-      // resolves after the catch-up, so what was posted while Pivot was down arrives before anything live.
+      // First start of each watched channel: seed it at its newest message so older history is not ingested (CP-D4);
+      // a channel added later is seeded the same way. start resolves after the catch-up, so what was posted while
+      // Pivot was down arrives before anything live.
       await enqueue(async () => {
-        const channelKey = discordThreadKey(config.channelId);
         const listed = await context.cursors.list(source);
-        if (!listed.some((c) => c.threadKey === channelKey)) {
-          const [newest] = await transport.getMessages(config.channelId, 1);
+        for (const top of topChannels) {
+          const channelKey = discordThreadKey(top);
+          if (listed.some((c) => c.threadKey === channelKey)) continue;
+          const [newest] = await transport.getMessages(top, 1);
           await context.cursors.seed(source, channelKey, newest?.id ?? "0");
         }
         await catchUp();
@@ -397,7 +415,7 @@ export function createDiscordMessenger(
       const channelId = channelOf(trigger.threadKeys[0]);
       // Only a top-level message in the watched channel gets a new thread. A message already in a thread starts its
       // Ticket there: Discord cannot start a thread from a message inside a thread.
-      if (channelId !== config.channelId) return trigger.threadKeys[0];
+      if (!isTop(channelId)) return trigger.threadKeys[0];
       const name = (title.trim() || "Pivot").slice(0, THREAD_NAME_MAX);
       const thread = await transport.createThreadFromMessage(channelId, trigger.triggerId, name);
       openedThreads.set(trigger.triggerId, thread.id);
@@ -417,7 +435,7 @@ export function createDiscordMessenger(
         if (mention !== undefined) add(mention);
         else if (guild === config.guildId) {
           add(channel!);
-          if (message !== undefined && channel === config.channelId) add(message);
+          if (message !== undefined && isTop(channel!)) add(message);
         }
       }
       return found;
@@ -425,7 +443,7 @@ export function createDiscordMessenger(
 
     // The watched channel's top-level stream is not a conversation; its threads are.
     attachable(key) {
-      return channelOf(key) !== config.channelId;
+      return !isTop(channelOf(key));
     },
 
     homeThread() {
@@ -495,6 +513,10 @@ export function messengerFromSettings(
       instance: services.instance,
       guildId: settings.guildId,
       channelId: settings.channelId,
+      ...(settings.extraChannelIds !== undefined ? { extraChannelIds: settings.extraChannelIds } : {}),
+      ...(settings.freeResponseChannelIds !== undefined ? { freeResponseChannelIds: settings.freeResponseChannelIds } : {}),
+      ...(settings.requireMention !== undefined ? { requireMention: settings.requireMention } : {}),
+      ...(settings.ignoreNoMention !== undefined ? { ignoreNoMention: settings.ignoreNoMention } : {}),
       getToken,
       expectedBotId: settings.botId,
     },

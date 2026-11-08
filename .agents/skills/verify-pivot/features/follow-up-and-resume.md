@@ -1,6 +1,6 @@
 # Follow up in a Ticket's thread
 
-A person writes again in a Ticket's thread. If the Ticket is open, the message is delivered to its Executor Session. If the Ticket ended (Completed or Dropped), the same Ticket reopens in a new period with the same Executor conversation and no new ack. Pivot answers in that thread.
+A person writes again in a Ticket's thread. If the Ticket is open, the message is delivered to its Executor Session. If the Ticket ended (Completed, Dropped or Faulted), the same Ticket reopens in a new period with the same Executor conversation and no new ack. Pivot answers in that thread.
 
 ## Sub-features
 
@@ -17,7 +17,7 @@ A person writes again in a Ticket's thread. If the Ticket is open, the message i
 
 Preconditions:
 
-- Baseline from `README.md`. Run `new-ticket.md` up to **Result**, so `MID`, `TICKET` and the result id (`RES_ID`) are set and the Ticket is Completed.
+- Baseline from `README.md`. Run `new-ticket.md` up to **Result**, so `MID`, `TICKET` and `ACK_ID` are set and the Ticket is Completed.
 
 - **Resume.** Ask for more work on the same thing. Run `F1=$($S/say.sh --in "$MID" --plain "Also append a second line 'there' to hello.txt.")`. Then run `$S/wait-for.sh "$MID" . --after "$F1" --timeout 600`. Pivot posts the result in the same thread.
 - **No new Ticket.** Run `node $S/messages.ts "$MID"`. There is no second `On it:` post. Run `node $S/messages.ts 1567571108138319872 5`. There is no new thread.

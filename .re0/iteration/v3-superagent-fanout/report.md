@@ -1,82 +1,55 @@
-# Fan-out 모델: 첫 실행 기록과 남은 두 구멍
+# Fan-out experiment: report
 
-상태: **실행 기록.** 2026-11-06. 대상은 [plan.md](plan.md)의 F0(모델에 스위치를 넣고 두 설정이 모든 약속을 지키는지 본다)다. 모델은 [FanOut.tla](../../../verification/fanout/FanOut.tla), 검사는 [run.sh](../../../verification/fanout/run.sh)다. 이 문서는 모델을 **처음 돌린** 결과와, 그 과정에서 고친 것과, 고치지 않은 것을 적는다.
+Branch `experiment/superagent-fanout`, local, not pushed. Tracking issue: devkade/pivot#2.
 
-## 1. 첫 실행: 24개 중 7개 실패
+## Question
+Can Pivot send a follow-up in a subscribed Thread straight to the owning Ticket's Executor, with no Main Session turn, behind `routing.fanout` (default off) and with the off path byte-for-byte unchanged (ADR 0002)?
 
-모델은 만든 직후 한 번도 돌지 않은 상태였다. 첫 실행에서 24개 검사 중 7개가 선언한 결과와 달랐다. 그중 넷은 모델의 오류였고, 둘은 **모델이 옳고 선언이 틀린** 경우다.
+## What was built
+Owner record (`Disposition {kind:"ticket"}`), Executor `handback` with a reason, Main limited to a notice and `stop` for an owned Trigger, release on stop and on a refused Resume, a session-scoped reverse index (`TicketThreadsDoc.pending`) with Recovery completing or releasing what a crash or a fault stranded, and failpoints with kill tests. Model: `verification/fanout/FanOut.tla` (25 checks); `verification/ticket-periods` re-synced and all its checks still match. Full gate at the last commit: 1334 tests, 1333 pass, 1 skip.
 
-| 검사 | 첫 결과 | 원인 | 처리 |
+## Result (faux model, structure and bookkeeping only; `ab.md`)
+| | Main turns | Main input cards | Executor deliveries |
 |---|---|---|---|
-| `safety-off-B`, `safety-on-B` | `StoppedHoldsNothing` 위반 | 정지한 Ticket이 **이미 보고한** 입력의 소유를 계속 들고 있었다 | 불변식 수정(2.4) |
-| `no-handback-once` | 위반이 안 나옴 | 불변식이 `HandbackOnce`로 감싸여 있어, 그 상수를 끄면 **공허하게 참**이 됐다 | 불변식 수정(2.3) |
-| `live-off`, `live-on` | `AllSettled` 위반 | `Recover`의 `UNCHANGED`에 `up`이 들어 있어 **복구가 불가능**했다 | 모델 수정(2.1) |
-| `stall-watchdog` | TLC 오류 | `WatchdogFinds`가 `took`을 지정하지 않았다 | 모델 수정(2.2) |
+| sequential, off / on | 11 / 3 | 3 / 1 | 3 / 3 |
+| concurrent, off / on | 6 / 0 | 2 / 0 | 2 / 2 |
 
-## 2. 고친 것
+The switch moves the path, not the destination. Not measured: model quality, wall-clock, misrouting. A faux model cannot misroute, so the cost side of fan-out (a wrong or lost route) is exactly what these numbers cannot show.
 
-### 2.1 `Recover`가 만족 불가능이었다
+## What the experiment found
+Each was found by reading a failing case or a second-family verifier, not by a passing test.
+1. Stop crashed with `ReadAfterWrite` for two stranded Triggers (F3c).
+2. A Trigger handed to a Ticket that faults with no Report was lost for ever, because Durable retires the task-scoped ledger at the terminal seal, fault included (F3b).
+3. A crash at the hand-over stranded the Trigger on a plain restart; F4 had said it was covered (F4b).
+4. A failure after `deliver`'s own commit was read as a refusal at two sites (F4c, F4d).
+5. Seven rounds of one class in total: a Trigger ends in Main AND a Ticket, or nowhere, because the release was decided at several sites from different records (F3b, F4b, F4c, F4d, F4e, F4f, F4g). The fix that held was a rule, not a site: one write-once fact on the Trigger's own record (`TriggerDoc.reported`, written in the Report's own commit) decides every release, proven in `verification/fanout/FanOutRelease.tla` (63 checks, including checks that must fail) before the code. A final sonnet verifier (same model family as the owners, so weaker evidence) found no new class.
+6. The model is only as complete as its action list: two actions (retry switch, a faulted seal after a Report) came from verifiers reading code, not from the model.
 
-```
-Recover == /\ ~up /\ up' = TRUE
-           /\ UNCHANGED <<up, crashes, ...>>   \* up' = up 과 모순
-```
+## Known cost of the rule
+A Report ends custody of every Trigger the period was handed, not only those the Executor read (README assumption 1, tests `F4g-unconsumed`/`F4g-consumed`). A message delivered to a period whose Executor had not read it yet is treated as answered. This is documented, not closed.
 
-`recover`는 `up`을 바꾸면서 같은 `up`을 `UNCHANGED`에 넣었다. 그래서 크래시 뒤 복구가 **한 번도** 일어날 수 없었고, 모든 활성 검사가 "크래시 후 영원히 멈춘 행동"을 반례로 잡았다. `UNCHANGED`에서 `up`을 뺐다.
+## Open
+- Switching `routing.fanout` off across a restart strands pending hand-overs (documented limit, `docs/roadmap.md`).
+- Index growth on success (a key lives until seal).
+- Multi-subscriber policy: more than one live Ticket falls back to Main.
+- Real-model A/B has never run; only the happy path ran live (`verify-pivot/features/fanout.md`): handback, stop or fault with a Trigger held, a crash at the hand-over and several Tickets in a Thread have not run against a real Discord.
+- One full-suite failure was seen once and not identified (a rerun passed).
 
-### 2.2 `WatchdogFinds`가 `took`을 남겼다
+## Reading
+Fan-out cut Main turns a lot on a scripted scenario, and the mechanism's happy path is sound. The cost showed up as a family of bugs, not one: every release path has to prove the ledger entry is gone, and each time one site was fixed a sibling site had the same flaw. Seven rounds each found a new instance; the eighth, a different family from the first six, found none. That is the evidence for or against merging, not the table above. A fix that closes the family, rather than a site, is a design change: make the release depend on one recorded fact (the Trigger's `delivered` record) instead of per-site checks, and prove it with the model before more code. The switch stays off by default, and the evidence for merging is the happy path live, the model, and the cost above, not the A/B table alone.
 
-`UNCHANGED` 목록에 `took`이 없어 TLC가 "successor state is not completely specified"로 멈췄다. `took`을 추가했다.
+## Verification debt before main
+Second-family verification was deepseek-v4.1-flash (OpenAI OAuth had expired). The last round was the owners' own family (sonnet); a pass by a different strong family is still owed before main.
 
-### 2.3 손대지 않은 것: `HandedBackNotTaken`의 정의
+## Decision (operator): keep `routing.fanout` off by default
 
-원래 정의는 `(HandbackOnce /\ k ∈ hb[m]) => k ∉ took[m]`였다. 이 형태는 **가드가 꺼지면 공허하게 참**이 되어, `no-handback-once` 변이 검사가 구조적으로 통과할 수 없다. 상수를 걷어내고 `k ∈ hb[m] => k ∉ took[m]`로 바꿨다. 이제 가드를 끄면 Main이 되돌려받은 Trigger를 같은 Ticket에 다시 배달할 수 있고, 그때 위반이 나온다.
+Final evidence, after the real-model and live runs:
 
-### 2.4 `StoppedHoldsNothing`의 범위
+- Gain: Main turns 11 to 3 and 6 to 0 on the scripted A/B; Main tokens 320k to 155k with a real model (`ab-real.md`). A follow-up for the running Ticket reached its Executor live with no Main post (`verify-pivot/features/fanout.md`).
+- Correctness: one rule (`TriggerDoc.reported`, written in the Report's own commit) decides every release, proven in `verification/fanout/FanOutRelease.tla` (63 checks) and implemented; seven rounds of second-family verification each found a new instance of the class before it held. The last round was the owners' own family.
+- Routing cost, measured with a real model (`ab-real.md`, `ab-real-wording.md`): the Executor handed back 6/6 unrelated requests; it absorbed 6/6 thanks and status questions and 6/6 cancels. One added sentence in the Executor instructions, shipped gated on the switch (`754bb7d`), fixes thanks and status (6/6 on the product instructions) and not cancel (1/6). Reading four cancel runs: the Executor mostly ends the Ticket itself with `report dropped` and tells the person; a `dropped` Ticket can be reopened, a stopped one cannot.
+- Latency cost, live: a stop posted during a 150 s shell turn waited 92 s, because Main never sees a fanned-out message and the Executor reads it only when its turn ends. No wording change fixes this.
 
-원래 정의는 "정지한 Ticket은 어떤 입력도 소유하지 않는다"였다. 그런데 fan-out에서 이미 **보고된** 입력은 `dec = "none"`으로 남는다(주 결정이 없었으므로). 소유를 지우면 `CustodyKept`가 깨진다. 둘 중 하나는 틀렸고, 약속의 뜻은 "정지한 Ticket이 **새 일을 받지 않는다**"이므로 불변식을 좁혔다:
+Not done: a structural answer for cancel (Main sees a cancel intent before fan-out, or `report dropped` treated as a stop), a real-model Executor with shell and file tools, a different model family, a live fault with a Trigger held, more than one live Ticket per Thread.
 
-```
-(st[k] = "ended" /\ endby[k] = "human" /\ k ∈ own[m]) => k ∈ rep[m]
-```
-
-보고되지 않은 입력을 정지 뒤에도 쥐고 있으면 여전히 위반이다(그래서 `no-release-stop` 변이는 그대로 실패한다).
-
-## 3. 고치지 않은 것: 두 개의 실제 구멍
-
-### 3.1 fan-out에는 소유된 미열람 메시지를 정산할 공정 경로가 없다 (`live-on`)
-
-반례는 짧다. Thread에 Ticket t1이 열려 있고, 그 Thread에 새 메시지 m1이 온다. fan-out이므로 m1은 t1의 소유가 되고 `inq = "no"`, `dec = "none"`이다. t1이 다른 입력을 처리하고 보고한 뒤 아무 일도 하지 않으면:
-
-- `Settled(m1)`은 `dec ∈ Decided ∨ ∃k k ∈ rep[m1]`인데 둘 다 아니다.
-- 정산 경로는 `TicketEnds(t1)`(기간 종료 → 미열람 반환)뿐인데, **`TicketEnds`는 공정하지 않다.** 모델이 "Main과 Executor는 비결정적이다"라고 선언한 것과 같은 이유로, "Ticket은 결국 끝난다"를 가정하지 않는다.
-- fan-out이 아니면 `inq = "pend"`로 시작하고 `EvalExpires`(공정)가 `unavail`로 정산한다. **fan-out은 이 마감을 없앤다.**
-
-이것이 plan.md의 세 번째 falsifier("fan-out이 켜지면, 보고하지 않는 Ticket이 소유한 채로 사람의 메시지가 앉아 있을 수 있고, Watchdog도 Main 턴도 그것을 보지 못한다")의 모델 판본이다. 모델은 더 정확하게 말한다: **Watchdog은 볼 수 있다. 다만 정산하지 못한다.**
-
-### 3.2 감지는 정산이 아니다 (`stall-watch-settled`)
-
-`CanStall=TRUE, Watchdog=TRUE`에서 `NoSilentStall`은 성립하지만 `AllSettled`는 깨진다. Watchdog은 `took`한 메시지만 `rep`로 표시하고, **소유만 하고 아직 읽지 않은** 메시지는 그대로 둔다. 그리고 Ticket을 끝내지도 않는다. 즉 감지 뒤에 사람이 멈추거나 재시도해야만 정산된다.
-
-이건 모델의 실수가 아니라 G7(인지부하 문서의 "결정 표면이 없다")의 형식적 확인이다. **알림은 상태를 바꾸지 않는다.** 정산을 보장하려면 감지 뒤에 *결정*이 필요하고, 그 결정을 누가 하는지가 설계 선택이다.
-
-### 3.3 곁들여: `rep`이 두 뜻을 겸한다
-
-`WatchdogFinds`는 `rep`에 넣는다. 그런데 `rep`은 "Executor가 보고했다"는 뜻이고, `Settled`와 `TicketEnds`가 그 뜻으로 읽는다. 그래서 Watchdog이 알린 것과 Executor가 끝낸 것이 모델 안에서 같은 사건이 된다. 지금은 `AllSettled`를 통과시키려고 넣은 것이지만, 의미상으로는 **감지가 완료를 대신한다**는 뜻이 되어 ADR 0001과 충돌한다. 별도 변수(`noticed`)로 분리하는 것이 맞다. 이번에는 손대지 않았다(두 구멍을 먼저 결정해야 한다).
-
-## 4. 스위트의 현재 상태
-
-두 구멍은 **고칠 때까지 실패해야 하는 검사**로 옮겼다(`gaps` 절). 기대값이 `fail:temporal`이므로, 누군가 해제 규칙을 넣어 구멍이 닫히면 그 검사가 빨갛게 바뀐다. 그때 검사를 `liveness`로 되돌린다.
-
-```
-gaps: known; a pass here means the hole closed, so move the check to liveness
-  ok    gap-live-on          fail:temporal
-  ok    gap-stall-settled    fail:temporal
-```
-
-## 5. 다음 결정 (F0를 닫으려면)
-
-1. **미열람 입력의 해제 시점.** 기간 종료만으로는 부족하다(3.1). 후보: (a) 마지막 읽기 이후 N틱, (b) Executor가 "읽지 않았다"고 답할 수 있는 계약(plan.md가 이미 지목한 네 번째 호출), (c) 정지·종료만 허용하고 그 대신 "끝나지 않는 Ticket"을 정체로 간주해 사람이 결정.
-2. **감지 뒤의 결정 주체.** 사람인가, Main인가, 정책인가. Main이면 "watchdog 때문에 stop/retry하지 않는다"는 현재 지침을 바꿔야 한다.
-3. **`noticed` 분리.** 완료와 감지를 같은 필드로 두지 않는다.
-4. 위 셋이 정해지면 `live-on`과 `stall-watch-settled`가 통과하는지 다시 본다. 통과하지 않으면 fan-out의 약속은 "코드가 아니라 사람의 응답"에 걸려 있는 것이다.
+The switch ships off. Nothing on the off path changed (ADR 0002 pinned by tests, including the Executor instruction text). Whoever turns it on accepts the cancel latency and the non-permanent cancel above. The branch stays unmerged: a pass by a different strong verifier family and the structural cancel answer come first.
