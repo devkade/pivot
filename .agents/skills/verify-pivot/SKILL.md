@@ -15,6 +15,7 @@ All helpers are in `.agents/skills/verify-pivot/scripts/` (run them from anywher
 |---|---|
 | `launch.sh [--restart]` | Start a verify host; `--restart` restarts it on the same state |
 | `PIVOT_VERIFY_FANOUT=1 launch.sh` | Same, with `routing.fanout` on (`features/fanout.md`) |
+| `PIVOT_VERIFY_INSTRUCTIONS=<dir> launch.sh` | Same, seeded with instruction files (`fixtures/instructions`, `features/instructions.md`) |
 | `doctor.sh` | Read-only health check of the current run |
 | `say.sh [--in <thread>] [--plain] [--reply <msg>] <text>` | Post as the person (ManDori); @mentions Pivot unless `--plain`; prints the message id |
 | `wait-for.sh <thread-or-channel> <regex> [--after <msg>] [--timeout <s>]` | Wait for a Pivot post matching the regex; prints it as JSON |

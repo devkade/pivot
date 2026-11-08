@@ -2,6 +2,7 @@
 # Start an isolated Pivot host that watches #pivot-verify. Prints the run directory on its last line.
 #   launch.sh             # a new run with an empty state; waits up to 90 s for "pivot: open"
 #   launch.sh --restart   # start the host again on the current run's state (after crash.sh), as launchd would
+#   PIVOT_VERIFY_INSTRUCTIONS=<dir> launch.sh   # seed the run's SOUL.md, MAIN.md, EXECUTOR.md and <dir>/project/AGENTS.md (fixtures/instructions)
 source "$(dirname "$0")/env.sh"
 restart=0; [[ "${1:-}" == "--restart" ]] && restart=1
 
@@ -37,6 +38,8 @@ node -e '
   const c = JSON.parse(fs.readFileSync(src, "utf8"));
   delete c.$schema;
   c.instance = "pivot-verify";
+  // The standing dev project list must not leak into a run: a run has only the layers it is seeded with.
+  delete c.instructions;
   if (process.env.PIVOT_VERIFY_FANOUT === "1") c.routing = { fanout: true };
   c.plugins.discord.settings.channelId = channel;
   c.plugins.discord.settings.botId = bot;
@@ -44,6 +47,16 @@ node -e '
 ' "$DEV_CONFIG" "$RUN/config.json" "$VERIFY_CHANNEL" "$PIVOT_BOT"
 # A link, not a copy: the key never lands in the run directory. loadAuth checks the target's 0600 mode.
 ln -s "$LIVE_AUTH" "$RUN/pivot/bot/auth.json"
+
+if [[ -n "${PIVOT_VERIFY_INSTRUCTIONS:-}" ]]; then
+  for f in SOUL.md MAIN.md EXECUTOR.md; do
+    [[ -f "$PIVOT_VERIFY_INSTRUCTIONS/$f" ]] && cp "$PIVOT_VERIFY_INSTRUCTIONS/$f" "$RUN/pivot/bot/$f"
+  done
+  if [[ -d "$PIVOT_VERIFY_INSTRUCTIONS/project" ]]; then
+    cp -R "$PIVOT_VERIFY_INSTRUCTIONS/project" "$RUN/pivot/project"
+    node -e 'const fs=require("fs");const [p,d]=process.argv.slice(1);const c=JSON.parse(fs.readFileSync(p,"utf8"));c.instructions={projects:[d]};fs.writeFileSync(p,JSON.stringify(c,null,2))' "$RUN/config.json" "$RUN/pivot/project"
+  fi
+fi
 
 {
   echo "run=$RUN"
