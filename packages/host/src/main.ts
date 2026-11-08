@@ -5,7 +5,7 @@ import { AuthError, loadAuth } from "./auth.ts";
 import { composeFromConfig, type Composed } from "./compose.ts";
 import { CONFIG_EXIT_CODE, ConfigError, loadPivotConfig, type LoadedConfig } from "./config.ts";
 import { buildModels, type HostModels } from "./models.ts";
-import { loadInstructions, type LoadedInstructions } from "./instructions.ts";
+import { loadInstructionsFromConfig, type LoadedInstructions } from "./instructions.ts";
 import { lifecycleLine } from "./lifecycle-log.ts";
 import { describeFailure } from "./open-loop.ts";
 import { AGENT_DIR, BOT_DIR, OPERATOR_SOCKET_PATH, STORAGE_PATH } from "./paths.ts";
@@ -51,13 +51,7 @@ try {
 }
 let instructions: LoadedInstructions;
 try {
-  instructions = await loadInstructions({
-    botDir: BOT_DIR,
-    instance: config.instance,
-    agentDir: AGENT_DIR,
-    models: { main: `${models.mainModel.provider}/${models.mainModel.modelId}`, executor: `${models.executorModel.provider}/${models.executorModel.modelId}` },
-    projects: config.instructions.projects,
-  });
+  instructions = await loadInstructionsFromConfig(config, { botDir: BOT_DIR, agentDir: AGENT_DIR });
 } catch (error) {
   exitOnConfigError(error);
 }

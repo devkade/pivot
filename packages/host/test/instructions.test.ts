@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { ConfigError } from "../src/config.ts";
-import { composeLayers, executorLayers, INSTRUCTION_FILE_CAP, loadInstructions, mainLayers, type InstructionLayer } from "../src/instructions.ts";
+import { composeLayers, executorLayers, INSTRUCTION_FILE_CAP, loadInstructions, loadInstructionsFromConfig, mainLayers, type InstructionLayer } from "../src/instructions.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "pivot-instructions-"));
 after(() => rm(dir, { recursive: true, force: true }));
@@ -139,4 +139,12 @@ test("loadInstructions: an unreadable file (not just missing) is reported, namin
       return true;
     },
   );
+});
+
+test("loadInstructionsFromConfig reads the model ids and the project directories off the settings file's own fields", async () => {
+  const botDir = await botDirWith({ "MAIN.md": "greet people" });
+  const config = { instance: "dev", models: { main: { provider: "p", model: "m1" }, executor: { provider: "p", model: "m2" } }, instructions: { projects: [] } };
+  const result = await loadInstructionsFromConfig(config, { botDir, agentDir: "/agent" });
+  assert.ok(result.main.includes("p/m1") && result.main.includes("p/m2"), "both model ids are in the environment layer");
+  assert.ok(result.main.includes("greet people"));
 });

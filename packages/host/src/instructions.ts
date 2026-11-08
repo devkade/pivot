@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { ConfigError } from "./config.ts";
+import { ConfigError, type LoadedConfig } from "./config.ts";
 
 // Instruction layers (ADR 0013): the host reads SOUL.md, MAIN.md, EXECUTOR.md and each project's AGENTS.md once at
 // start, composes them, and hands the core one string per role. The core's own text is never in this list: it stays
@@ -172,4 +172,19 @@ export async function loadInstructions(input: LoadInstructionsInput): Promise<Lo
   }));
 
   return { main: mainComposed, executor: executorComposed, files };
+}
+
+// The settings file already names the model ids and the project directories; this is the one call site every caller
+// (main.ts, instructions-cli.ts, check-config.ts) shares, so the environment layer's facts are built the same way everywhere.
+export async function loadInstructionsFromConfig(
+  config: Pick<LoadedConfig, "instance" | "models" | "instructions">,
+  options: { readonly botDir: string; readonly agentDir: string },
+): Promise<LoadedInstructions> {
+  return loadInstructions({
+    botDir: options.botDir,
+    instance: config.instance,
+    agentDir: options.agentDir,
+    models: { main: `${config.models.main.provider}/${config.models.main.model}`, executor: `${config.models.executor.provider}/${config.models.executor.model}` },
+    projects: config.instructions.projects,
+  });
 }
