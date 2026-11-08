@@ -26,13 +26,14 @@ All helpers are in `.agents/skills/verify-pivot/scripts/` (run them from anywher
 
 ## Isolation (read before launching)
 
-A live Pivot already runs on this Mac (`npm start` in this repo, `~/.pivot/bot/`, channel #pivot-test `1567251965082210424`, same bot `pivot` `1483863754218405928`). The verify host never touches it:
+A live Pivot already runs on this Mac (`npm start` in this repo, `~/.pivot/bot/`, channel #pivot-test `1567251965082210424`, bot `pivot` `1483863754218405928`). The verify host runs as the dev bot `pivot-dev` `1503647432913846372` on #pivot-verify and never touches it. The standing dev instance (`PIVOT_HOME=~/.pivot-dev`, channel #pivot-dev `1502217737911668778`) can run at the same time: verify runs are throwaway and copy their settings from it, but use another channel:
 
-- **Channel:** it watches #pivot-verify `1567571108138319872`. The messenger only ingests its own channel and threads whose parent is that channel, so two hosts on one bot token do not see each other's work. `launch.sh` refuses if the verify channel equals the live one.
-- **State:** `HOME=<run>/home`, so `~/.pivot/bot` (SQLite, telemetry) and `~/.pivot/agent` (Executor work) are per run. `PIVOT_CONFIG=<run>/config.json` is the live config with `instance: pivot-verify` and the verify channel.
+- **Channel:** it watches #pivot-verify `1567571108138319872`. The messenger only ingests its own channel and threads whose parent is that channel, so the two hosts do not see each other's work. `launch.sh` refuses if the verify channel equals the live or the standing dev instance's channel, or if the verify bot equals the live bot.
+- **Bot:** the run's config gets `botId` of `pivot-dev`, so the live bot and the verify host never hold the same gateway session. The standing dev instance uses the same bot on its own channel. Its token is read from agent-messenger by that id. Override with `PIVOT_VERIFY_PIVOT_BOT`.
+- **State:** `PIVOT_HOME=<run>/pivot`, so `<run>/pivot/bot` (SQLite, telemetry) and `<run>/pivot/agent` (Executor work) are per run; `HOME` stays real. `PIVOT_CONFIG=<run>/config.json` is the standing dev instance's config (`~/.pivot-dev/bot/config.json`, override `PIVOT_DEV_CONFIG`) with `instance: pivot-verify` and the verify channel.
 - **Secrets:** `auth.json` is a symlink to the live one (never copied); `AGENT_MESSENGER_CONFIG_DIR` points at the real agent-messenger store so the bot token is read in place.
 - **One at a time:** `launch.sh` refuses while another verify run is alive. Two verify hosts on one channel would both answer.
-- Never stop, restart or edit the live instance, its `~/.pivot/bot/`, or #pivot-test. Never kill by process name: every script acts only on the pid in `<run>/pid`, after checking its command line and `HOME`.
+- Never stop, restart or edit the live instance, its `~/.pivot/bot/`, or #pivot-test. Never kill by process name: every script acts only on the pid in `<run>/pid`, after checking its command line and `PIVOT_HOME`.
 
 The person is the second registered bot, ManDori `1522155576123985950`. Pivot drops only its own bot's messages, so ManDori's messages are handled like a person's. Settings can be overridden with `PIVOT_VERIFY_CHANNEL`, `PIVOT_VERIFY_DRIVER`, `PIVOT_VERIFY_ROOT`, `PIVOT_LIVE_CONFIG`, `PIVOT_LIVE_AUTH` (see `scripts/env.sh`).
 
@@ -55,7 +56,7 @@ The first start seeds the channel cursor at the newest message, so messages post
 $S/doctor.sh
 ```
 
-Read-only. It checks that our pid is alive with our `HOME`, that the host opened with no `session failed` or `giving up` since its last start, that the running commit matches the checkout (a `warn` means relaunch to test new code), that the run watches #pivot-verify and not the live channel, that both bot tokens are valid, that the driver can read the channel, and that every model provider answers `/models` with 200. Run it first whenever a wait times out.
+Read-only. It checks that our pid is alive with our `PIVOT_HOME`, that the host opened with no `session failed` or `giving up` since its last start, that the running commit matches the checkout (a `warn` means relaunch to test new code), that the run watches #pivot-verify and not the live channel, that both bot tokens are valid, that the driver can read the channel, and that every model provider answers `/models` with 200. Run it first whenever a wait times out.
 
 ## Drive
 
@@ -104,7 +105,7 @@ $S/stop.sh
 ls ~/.pivot/verify/<run>/evidence                 # the proof is still there
 ```
 
-`stop.sh` sends SIGTERM to the run's pid (SIGKILL after 30 s), copies `pivot.sqlite`, `telemetry.sqlite` and `agent/work/` into evidence, then deletes `<run>/home` and `<run>/config.json`. Run it after every failed attempt too, so no verify host stays connected to Discord.
+`stop.sh` sends SIGTERM to the run's pid (SIGKILL after 30 s), copies `pivot.sqlite`, `telemetry.sqlite` and `agent/work/` into evidence, then deletes `<run>/pivot` and `<run>/config.json`. Run it after every failed attempt too, so no verify host stays connected to Discord.
 
 The messages stay in #pivot-verify. That is intended: the channel is a visible log of verify runs. A new run never reads them, because the cursor is seeded at the newest message. Old runs under `~/.pivot/verify/` are only evidence, and deleting them is safe.
 

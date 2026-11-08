@@ -1,0 +1,23 @@
+# Roll back a failed deploy
+
+Any failed step returns the checkout to the previous commit; if the service had already restarted, the database backup is restored too.
+
+## Sub-features
+
+- `rollback-gate` a tag failing `npm run check` never reaches the service.
+- `rollback-open` a tag whose host never logs `pivot: open` is rolled back with the database restored.
+
+## How to get to it (user POV)
+
+`scripts/deploy.sh <bad-tag>` on the prod checkout; the script prints `deploy failed; rolling back to <commit>` and exits non-zero.
+
+## Driving it with the verify-environments scripts
+
+- **Gate failure.** `$S/deploy-sandbox.sh check-fails`. Tag `vbad-check` adds a file `BAD`, which the fixture's `check` rejects. Expect in `evidence/deploy-check-fails.txt`: exit non-zero; checkout back at `v1`; the fake launchctl log empty; no `backups/`; database rows unchanged (`before`); `rolling back` in the output.
+- **Open failure.** `$S/deploy-sandbox.sh host-fails`. Tag `vopen-fails` makes the fake service write `poison` to the database and never log `pivot: open`. Expect: exit non-zero after the 4 s timeout; checkout back at `v1`; the launchctl log shows `kickstart`, then `bootout`, then `bootstrap`; the database rows are `before` only (no `poison`); the backup directory still exists.
+- **Make sure the check can fail.** Replace `cp -p "$backup/pivot.sqlite" "$db"` in `scripts/deploy.sh` with `true`, run `host-fails`, expect `FAIL  the pre-deploy row is back`, then restore the line.
+
+## Gotchas
+
+- Rollback restores the database from before the deploy; real Ticket activity between the deploy and the rollback would be lost. The fixture's `poison` row stands for that.
+- The restore removes `pivot.sqlite-wal` and `-shm` first; the fixture has none, so that part is only checked on the real target.

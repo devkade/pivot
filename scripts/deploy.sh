@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Deploy a release tag to the prod instance (the default ~/.pivot, run by the ai.pivot.bot LaunchAgent).
+# Run it from the prod checkout, never from a dev worktree:   scripts/deploy.sh <tag>
+# Steps: checkout tag, npm ci, check, check-config, back up pivot.sqlite, restart, confirm the host opened.
+# Any failure rolls back to the previous commit and, if the service was restarted, restores the database backup.
+set -euo pipefail
+
+tag="${1:-}"
+[[ -n "$tag" ]] || { echo "usage: scripts/deploy.sh <tag>" >&2; exit 2; }
+[[ -z "${PIVOT_HOME:-}" ]] || { echo "refusing: PIVOT_HOME is set; deploy only targets the default instance" >&2; exit 2; }
+
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo"
+label="ai.pivot.bot"
+domain="gui/$(id -u)"
+plist="$HOME/Library/LaunchAgents/$label.plist"
+bot="$HOME/.pivot/bot"
+db="$bot/pivot.sqlite"
+log="$bot/logs/pivot.out.log"
+backup="$HOME/.pivot/backups/$(date +%Y%m%d-%H%M%S)"
+
+[[ -z "$(git status --porcelain)" ]] || { echo "refusing: the prod checkout has local changes" >&2; exit 1; }
+[[ -f "$plist" ]] || { echo "refusing: $plist is missing; run 'npm run launchd -w @pivot/host -- install --yes' first" >&2; exit 1; }
+
+previous="$(git rev-parse HEAD)"
+restarted=0
+
+rollback() {
+  echo "deploy failed; rolling back to ${previous:0:12}" >&2
+  git checkout --quiet "$previous"
+  npm ci --silent
+  if [[ $restarted == 1 ]]; then
+    launchctl bootout "$domain/$label" 2>/dev/null || true
+    if [[ -f "$backup/pivot.sqlite" ]]; then
+      rm -f "$db" "$db-wal" "$db-shm"
+      cp -p "$backup/pivot.sqlite" "$db"
+    fi
+    launchctl bootstrap "$domain" "$plist"
+  fi
+  echo "rolled back; the service runs ${previous:0:12}" >&2
+}
+trap 'rollback' ERR
+
+git fetch --tags --quiet
+git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null || { trap - ERR; echo "no tag $tag" >&2; exit 1; }
+git checkout --quiet "tags/$tag"
+npm ci --silent
+npm run check
+npm run check-config -w @pivot/host
+
+mkdir -p "$backup"
+if [[ -f "$db" ]]; then sqlite3 "$db" ".backup '$backup/pivot.sqlite'"; fi
+echo "database backup: $backup"
+
+start_lines="$(wc -l < "$log" 2>/dev/null || echo 0)"
+restarted=1
+launchctl kickstart -k "$domain/$label"
+
+open_timeout="${PIVOT_DEPLOY_OPEN_TIMEOUT:-60}"
+for _ in $(seq 1 "$open_timeout"); do
+  if tail -n +"$((start_lines + 1))" "$log" 2>/dev/null | grep -q "pivot: open (attempt"; then
+    trap - ERR
+    npm run status -w @pivot/host
+    echo "deployed $tag ($(git rev-parse --short HEAD)); previous ${previous:0:12}; backup $backup"
+    exit 0
+  fi
+  sleep 1
+done
+echo "the host did not log 'pivot: open' within ${open_timeout} s" >&2
+false

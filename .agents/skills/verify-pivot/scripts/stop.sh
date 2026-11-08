@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stop the verify host this skill started, keep the evidence, remove the scratch home.
+# Stop the verify host this skill started, keep the evidence, remove the scratch state.
 #   stop.sh                       # the current run
 #   PIVOT_VERIFY_RUN=<dir> stop.sh
 source "$(dirname "$0")/env.sh"
@@ -15,12 +15,12 @@ else
 fi
 rm -f "$RUN/pid"
 
-# State and the Executor's work are proof of side effects: copy them into evidence before the scratch home goes.
-if [[ -d "$RUN/home/.pivot" ]]; then
+# State and the Executor's work are proof of side effects: copy them into evidence before the scratch state goes.
+if [[ -d "$RUN/pivot" ]]; then
   mkdir -p "$RUN/evidence/state"
-  cp -p "$RUN/home/.pivot/bot/"*.sqlite* "$RUN/evidence/state/" 2>/dev/null || true
-  if [[ -d "$RUN/home/.pivot/agent/work" ]]; then cp -Rp "$RUN/home/.pivot/agent/work" "$RUN/evidence/work"; fi
+  cp -p "$RUN/pivot/bot/"*.sqlite* "$RUN/evidence/state/" 2>/dev/null || true
+  if [[ -d "$RUN/pivot/agent/work" ]]; then cp -Rp "$RUN/pivot/agent/work" "$RUN/evidence/work"; fi
 fi
-rm -rf "$RUN/home" "$RUN/config.json"
+rm -rf "$RUN/pivot" "$RUN/config.json"
 echo "evidence kept in $RUN/evidence:"
 ls "$RUN/evidence"
