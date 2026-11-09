@@ -27,9 +27,13 @@ duplicate; with namespaced MCP tools it becomes the only place those tools are d
 
 The library bounds it: `inlineBudget` defaults to 3 000 tokens of declarations, everything that does not fit is left to
 `searchTools()`, and `deferred` and internal `pi.codemode.*` tools are never inlined. Measured against the built-in
-Executor's six tools: budget 3 000 → 2 829 characters, 1 000 → 2 829 (they all fit), 400 → 1 131, **0 → 112**. Lowering
-the budget is the one lever that would cut the cost without touching the library, and it trades ~680 tokens per request
-for a `searchTools` round trip before the first script. If this is ever reopened, that is the first thing to try.
+Executor's six tools: budget 3 000 → 2 829 characters, 1 000 → 2 829 (they all fit), 400 → 1 131, **0 → 112**.
+
+That lever is now wired, not just noted: `executors.builtin.codemode.inlineBudget` and its default of **0** for Pivot
+(`compose.ts`, `BuiltinExecutorOptions.codemodeInlineBudget`). The section becomes the lead line plus "Some tools are not
+listed: find them with `searchTools()`", and a script that needs a return shape calls `describeTool(name)` without a model
+turn. With the switch on, one request costs 1 506 + 112 characters (about 405 tokens) instead of 4 335 (about 1 084).
+Pivot's description of the switch stays off by default, so a deployment sees no change at all.
 
 ## The reference implementation costs less than our port of it
 

@@ -95,6 +95,17 @@ describe("composeFromConfig", () => {
     assert.deepEqual(noExecutor.plugins.map((p) => p.name), ["pkg-chat"]);
   });
 
+  it("turns codemode on with a section budget of 0 unless the operator set one (ADR 0015)", () => {
+    const { entries, config } = rig();
+    const off = composeFromConfig({ config: config([entries.chat]), agentDir: "/agent" });
+    assert.equal(off.builtinExecutor?.codemode, undefined);
+    const on = composeFromConfig({ config: { ...config([entries.chat]), builtin: { codemode: true } }, agentDir: "/agent" });
+    assert.equal(on.builtinExecutor?.codemode, true);
+    assert.equal(on.builtinExecutor?.codemodeInlineBudget, 0, "the default lists no declarations");
+    const raised = composeFromConfig({ config: { ...config([entries.chat]), builtin: { codemode: true, codemodeInlineBudget: 3000 } }, agentDir: "/agent" });
+    assert.equal(raised.builtinExecutor?.codemodeInlineBudget, 3000);
+  });
+
   it("derives the built-in Executor's paths from agentDir", () => {
     const { entries, config } = rig();
     const composed = composeFromConfig({ config: config([entries.chat]), agentDir: "/agent" });

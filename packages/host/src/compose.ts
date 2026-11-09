@@ -116,7 +116,9 @@ export function composeFromConfig(input: ComposeInput): Composed {
       ...(config.builtin?.model === undefined ? {} : { model: { provider: config.builtin.model.provider, modelId: config.builtin.model.model } }),
       ...(config.builtin?.thinking === undefined ? {} : { thinkingLevel: config.builtin.thinking }),
       ...(config.builtin?.extensions === undefined ? {} : { extensions: config.builtin.extensions }),
-      ...(config.builtin?.codemode === true ? { codemode: true } : {}),
+      // Pivot's default for the experiment's prompt cost: no tool declarations in the section (ADR 0015). The operator can
+      // raise it for a tool set too big to know from the declarations, which is what the budget is for.
+      ...(config.builtin?.codemode === true ? { codemode: true, codemodeInlineBudget: config.builtin.codemodeInlineBudget ?? 0 } : {}),
       ...(input.images === undefined ? {} : { images: input.images }),
       ...(input.skills === undefined ? {} : { skills: input.skills }),
     },

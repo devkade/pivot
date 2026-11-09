@@ -80,13 +80,20 @@ export function builtinExecutorExtension(options: BuiltinExecutorOptions): Exten
 // codemode (`.scratch/codemode/issues/01`): the model writes a script that calls the session's own tools, and only the
 // script's result comes back. It is a separate extension with a separate tool, so installing it cannot change the tool
 // list or prompt of an instance with the switch off.
-export function builtinCodemodeExtension(): Extension {
-  return createCodemodeExtension({ sandbox: new CodemodeSandbox({ memoryLimitBytes: CODEMODE_MEMORY_LIMIT_BYTES }), models: false });
+export function builtinCodemodeExtension(options: { readonly inlineBudget?: number } = {}): Extension {
+  return createCodemodeExtension({
+    sandbox: new CodemodeSandbox({ memoryLimitBytes: CODEMODE_MEMORY_LIMIT_BYTES }),
+    models: false,
+    ...(options.inlineBudget === undefined ? {} : { inlineBudget: options.inlineBudget }),
+  });
 }
 
 // Every extension the built-in Executor's profile names, in order: its own first, then the experiment's.
 export function builtinExecutorExtensions(options: BuiltinExecutorOptions): Extension[] {
-  return [builtinExecutorExtension(options), ...(options.codemode === true ? [builtinCodemodeExtension()] : [])];
+  return [
+    builtinExecutorExtension(options),
+    ...(options.codemode === true ? [builtinCodemodeExtension({ ...(options.codemodeInlineBudget === undefined ? {} : { inlineBudget: options.codemodeInlineBudget }) })] : []),
+  ];
 }
 
 function assignmentInput(assignment: Assignment): string {

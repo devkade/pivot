@@ -129,7 +129,12 @@ export const builtinExecutorSchema = obj({
   ),
   extensions: opt(arr(str({ minLength: 1 }))),
   images: opt(bool()),
-  codemode: opt(obj({ enabled: opt(bool()) })),
+  codemode: opt(
+    obj({
+      enabled: opt(bool()),
+      inlineBudget: opt(int({ minimum: 0, description: "Estimated tokens (characters / 4) the codemode section may spend listing tools for scripts. 0 lists none. Default 0 for Pivot's flat tool set; ADR 0015." })),
+    }),
+  ),
 });
 
 // `default`: the Executor entry that new Tickets run on; omitted, the built-in Executor (ADR 0011).
@@ -150,6 +155,8 @@ export interface BuiltinExecutorConfig {
   readonly extensions?: readonly string[];
   readonly images?: boolean;
   readonly codemode?: boolean;
+  // `executors.builtin.codemode.inlineBudget`. Absent: the extension's own default, which Pivot sets to 0 (ADR 0015).
+  readonly codemodeInlineBudget?: number;
 }
 
 export const operatorSchema = obj({ enabled: opt(bool()) });
@@ -274,6 +281,7 @@ function builtinConfigOf(schema: Static<typeof builtinExecutorSchema> | undefine
     ...(schema.extensions === undefined ? {} : { extensions: schema.extensions }),
     ...(schema.images === undefined ? {} : { images: schema.images }),
     ...(schema.codemode?.enabled === undefined ? {} : { codemode: schema.codemode.enabled }),
+    ...(schema.codemode?.inlineBudget === undefined ? {} : { codemodeInlineBudget: schema.codemode.inlineBudget }),
   };
 }
 

@@ -250,7 +250,7 @@ test("executors.builtin loads the built-in Executor's own settings, with codemod
           skills: { paths: ["~/.agents/skills"], include: ["verify-pivot"] },
           extensions: ["pivot.extra"],
           images: false,
-          codemode: { enabled: true },
+          codemode: { enabled: true, inlineBudget: 0 },
         },
       },
     }),
@@ -264,6 +264,7 @@ test("executors.builtin loads the built-in Executor's own settings, with codemod
     extensions: ["pivot.extra"],
     images: false,
     codemode: true,
+    codemodeInlineBudget: 0,
   });
 });
 

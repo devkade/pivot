@@ -35,6 +35,10 @@ export interface BuiltinExecutorOptions {
   readonly extensions?: readonly string[];
   // The codemode experiment (`executors.builtin.codemode`): off is unchanged, byte for byte.
   readonly codemode?: boolean;
+  // Estimated tokens (characters / 4) the codemode section may spend re-declaring tools for scripts. 0 lists none and
+  // leaves scripts to `searchTools()`/`ALL_TOOLS`; Durable's own default is 3000. Pivot's flat six-tool set fits in 1 000,
+  // so listing them twice is what costs ~680 tokens a request (ADR 0015).
+  readonly codemodeInlineBudget?: number;
 }
 
 // One configured Executor plugin, addressed by an id the host chooses (the entry id in the settings file). The id is what a

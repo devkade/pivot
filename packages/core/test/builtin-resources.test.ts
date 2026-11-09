@@ -32,6 +32,21 @@ test("with codemode off, the built-in Executor has exactly the four coding tools
   assert.deepEqual(profile?.extensions, ["pivot.core.builtin-executor"], "the profile names only its own extension");
 });
 
+test("the codemode section's inline budget reaches the extension: 0 lists no declarations, 3000 lists them all", async () => {
+  const sectionText = async (extension: { readonly sections?: readonly { readonly key: string; render: (input: never, context: never) => unknown }[] }, callable: unknown): Promise<string> => {
+    const section = (extension.sections ?? []).find((candidate) => candidate.key === "codemode")!;
+    return String(await section.render({ agent: { callable } } as never, {} as never));
+  };
+  const own = builtinExecutorExtensions({ workRoot: "/w", agentHome: "/h" })[0]!;
+  const cheap = builtinExecutorExtensions({ workRoot: "/w", agentHome: "/h", codemode: true, codemodeInlineBudget: 0 })[1]!;
+  const full = builtinExecutorExtensions({ workRoot: "/w", agentHome: "/h", codemode: true, codemodeInlineBudget: 3000 })[1]!;
+  const cheapText = await sectionText(cheap, own.tools);
+  const fullText = await sectionText(full, own.tools);
+  assert.ok(cheapText.length < 200, `budget 0 keeps the section to the lead line: ${cheapText.length} chars`);
+  assert.ok(fullText.length > 2_000, `budget 3000 lists every tool: ${fullText.length} chars`);
+  assert.match(cheapText, /searchTools/);
+});
+
 test("with codemode on, a second extension carries the codemode tool and the profile selects it", () => {
   const extensions = builtinExecutorExtensions({ workRoot: "/w", agentHome: "/h", codemode: true });
   assert.equal(extensions.length, 2);
