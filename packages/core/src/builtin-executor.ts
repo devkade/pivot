@@ -1,12 +1,12 @@
 import { join } from "node:path";
 import { defineExtension, section, type Extension } from "@earendil-works/pi-durable";
 import { createBashTool, createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
-import {
-  type Assignment,
-  type ExecutorAgentProfile,
-  type ExecutorContext,
-  type ExecutorConversation,
-  type ExecutorPlugin,
+import type {
+  Assignment,
+  ExecutorAgentProfile,
+  ExecutorContext,
+  ExecutorConversation,
+  ExecutorPlugin,
 } from "@pivot/plugin-sdk";
 import { shellEnv } from "./builtin-env.ts";
 import { readInstruction } from "./instruction-files.ts";
@@ -121,7 +121,7 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinE
       const release = () => {
         if (running.get(ticketId) === entry) running.delete(ticketId);
       };
-      let run;
+      let run: Awaited<ReturnType<ExecutorConversation["submit"]>>;
       try {
         // The fixed key dedupes in the core: starting again after Recovery returns the original run.
         run = await conversation.submit(assignmentInput(assignment), `assign:${number}`);

@@ -138,7 +138,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
     // Checked only for a Ticket that is created now: a repeat of an earlier call must still answer "already existed".
     const executor = rt.executors.choose(input.executor, "createTicket");
     const stored = await rt.harness.snapshot(TriggerDoc, triggerKeyOf(input.source, input.triggerId), CTX);
-    if (!stored || !stored.received) {
+    if (!stored?.received) {
       throw new CoreError("unknown_trigger", "createTicket: the Trigger was never received; deliver it through receive first");
     }
     // Fan-out's own hand-over never reaches this path (it drives the existing Ticket through `deliver`), so a Disposition

@@ -132,6 +132,7 @@ export interface StartRecord {
 
 export interface ProfileExecutorOptions {
   // Runs after the start was recorded. Returning "handled" skips the usual submit of the brief.
+  // biome-ignore lint/suspicious/noConfusingVoidType: implementations return nothing or a value, and void accepts both
   readonly onStart?: (assignment: Assignment, context: ExecutorContext) => Promise<"handled" | void>;
 }
 

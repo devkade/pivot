@@ -1,3 +1,4 @@
+import type { Dirent } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -112,8 +113,13 @@ export function lex(src: string): Lexed {
       while (i < n && src[i] !== "\n") {
         const ch = src[i]!;
         if (ch === "\\") i += 2;
-        else if (ch === "[") (inClass = true), i++;
-        else if (ch === "]") (inClass = false), i++;
+        else if (ch === "[") {
+          inClass = true;
+          i++;
+        } else if (ch === "]") {
+          inClass = false;
+          i++;
+        }
         else if (ch === "/" && !inClass) break;
         else i++;
       }
@@ -131,7 +137,7 @@ export function lex(src: string): Lexed {
 }
 
 async function listTsFiles(dir: string): Promise<string[]> {
-  let entries;
+  let entries: Dirent[];
   try {
     entries = await readdir(dir, { withFileTypes: true });
   } catch {
@@ -165,7 +171,7 @@ function importViolation(file: string, pkgDir: string, spec: string, messengerDi
   if (spec === "@pivot/core" || spec.startsWith("@pivot/core/")) return "imports @pivot/core";
   if (spec.startsWith(".") || spec.startsWith("/")) {
     const rel = relative(pkgDir, resolve(dirname(file), spec));
-    if (rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) return "relative path leaves its package";
+    if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return "relative path leaves its package";
     return undefined;
   }
   if (ALLOWED_BARE.some((re) => re.test(spec))) return undefined;
@@ -178,7 +184,7 @@ function intoCore(root: string, file: string, spec: string): boolean {
   if (spec.startsWith("@pivot/core/")) return true;
   if (!spec.startsWith(".") && !spec.startsWith("/")) return false;
   const rel = relative(join(root, "packages", "core"), resolve(dirname(file), spec));
-  return rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel);
+  return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
 // Test support that ships inside src: it is written like tests, so B4 and B6 leave it alone.

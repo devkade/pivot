@@ -332,7 +332,7 @@ export async function loadPluginEntries(
         `${where}.settings: the settings schema of "${entry.package}" declares a secret-shaped property "${secret}"; name a credential instead`,
       );
     }
-    let validate;
+    let validate: ReturnType<typeof compile>;
     try {
       validate = compile(definition.settingsSchema);
     } catch {

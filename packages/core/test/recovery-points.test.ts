@@ -28,7 +28,7 @@ const POINTS = FAILPOINTS.filter(
 );
 
 for (const point of POINTS) {
-  test("crash at " + point + "#1: Recovery leaves one Ticket, one ack, one result, sealed", TEST_OPTIONS, async () => {
+  test(`crash at ${point}#1: Recovery leaves one Ticket, one ack, one result, sealed`, TEST_OPTIONS, async () => {
     const recovered = await crashAndReopen(point, 1);
     try {
       await assertRecovered(recovered);
@@ -40,7 +40,7 @@ for (const point of POINTS) {
 
 const SECOND_HITS: readonly FailpointName[] = ["outbox.after-attempt-commit", "outbox.after-send", "outbox.after-status-commit"];
 for (const point of SECOND_HITS) {
-  test("crash at " + point + "#2 (the result's Receipt): Recovery posts it once", TEST_OPTIONS, async () => {
+  test(`crash at ${point}#2 (the result's Receipt): Recovery posts it once`, TEST_OPTIONS, async () => {
     const recovered = await crashAndReopen(point, 2);
     try {
       await assertRecovered(recovered);

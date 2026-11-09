@@ -16,11 +16,14 @@
     "test:unit": "node --test 'packages/{core,host,plugin-sdk}/test/**/*.test.ts' 'plugins/*/test/**/*.test.ts' 'scripts/**/*.test.ts'",
     "test:e2e": "node --test 'packages/e2e/test/**/*.test.ts'",
     "check:deps": "node scripts/check-deps.ts",
+    "lint": "biome lint --diagnostic-level=error",
+    "lint:debt": "biome lint --diagnostic-level=warn",
     "start": "node packages/host/src/main.ts",
-    "check": "npm run typecheck && npm run check:deps && npm test",
-    "check:fast": "npm run typecheck && npm run check:deps && npm run test:unit"
+    "check": "npm run typecheck && npm run lint && npm run check:deps && npm test",
+    "check:fast": "npm run typecheck && npm run lint && npm run check:deps && npm run test:unit"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.6",
     "@types/node": "^24.19.2",
     "typescript": "^7.0.2"
   }

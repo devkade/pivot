@@ -70,7 +70,7 @@ test("seed writes only when absent, list is newest first, capped at 50, and prun
 
     for (let index = 0; index < 60; index += 1) {
       clock += 1000;
-      await cursors.seed(SOURCE, threadKey("fake:t" + index), "m" + index);
+      await cursors.seed(SOURCE, threadKey(`fake:t${index}`), `m${index}`);
     }
     const listed = await cursors.list(SOURCE);
     assert.equal(listed.length, 50, "capped");

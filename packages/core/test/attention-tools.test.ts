@@ -197,7 +197,7 @@ test("TL1: question, blocking and withdraw reach core.report unchanged; the tool
     assert.deepEqual(parseStatusLine(afterFirst), { status: "attention", questions: [{ id: "q1", blocking: false, text: QUESTION }] });
     assert.deepEqual(parseStatusLine(afterSecond), { status: "blocked", questions: [{ id: "q2", blocking: true, text: BLOCKING_QUESTION }] });
 
-    const view = await viewOf(pivot, ticketId);
+    const _view = await viewOf(pivot, ticketId);
     await withTimeout(main.whenRelays(2), "two relayed Reports");
     const second = main.relays()[1]!.lines;
     assert.deepEqual(second.questions, [{ id: "q2", blocking: true, text: BLOCKING_QUESTION }]);

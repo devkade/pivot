@@ -249,7 +249,7 @@ export async function sweepOutbox(rt: Runtime, options: { readonly afterOpen?: b
   let stuck = 0;
   for (const messageId of [...(index?.pending ?? [])]) {
     const receipt = await rt.harness.snapshot(ReceiptDoc, messageId, CTX);
-    if (!receipt || receipt.status !== "pending") {
+    if (receipt?.status !== "pending") {
       await rt.harness.commit(async (tx) => {
         const outbox = await tx.doc(OutboxDoc);
         const position = outbox.pending.indexOf(messageId);

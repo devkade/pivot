@@ -91,7 +91,7 @@ function runDry(n: number, sceneId: string | undefined, outDir: string | undefin
   const dir = outDir ?? join(tmpdir(), "pivot-eval");
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `questions-${date.replace(/[:.]/g, "-")}.json`);
-  writeFileSync(file, JSON.stringify(report, null, 2) + "\n");
+  writeFileSync(file, `${JSON.stringify(report, null, 2)}\n`);
 
   console.log(`Executor question eval (dry): scenes v${SCENES_VERSION}, n=${n}, ${date}`);
   for (const r of known) {
