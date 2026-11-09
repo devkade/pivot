@@ -24,3 +24,12 @@ Default five-role vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `
 ### Domain docs
 
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+## Rules no check enforces
+
+- Wording a model reads (`instructions/*.md`, the Watchdog's in its plugin) is pinned by hash: edit the file and its pin in one commit and say what you measured. The core text is only appended to, never replaced ([ADR 0013](docs/adr/0013-instructions-are-ordered-layers-and-the-core-layer-is-never-replaced.md)).
+- A new option that is off leaves text and behaviour byte for byte unchanged, with a test that says so ([ADR 0002](docs/adr/0002-all-input-goes-through-the-router.md)).
+- A setting that configures a Durable conversation needs a test that reopens with a changed value: Durable applies an agent only when it creates the conversation.
+- A new tunable is a count or a size, never a duration, with its default in the schema description and a row in `docs/environments.md`.
+- Name the test or run behind a behaviour you claim in an ADR or doc, or say it is untested. A host, core, messenger or Executor change is not done until the matching `verify-pivot` journey ran.
+- Read and validate at the boundary and give the core plain values. A comment says a non-obvious why. A fixture a second test needs goes to the kit.
