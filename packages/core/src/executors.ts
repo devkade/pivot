@@ -50,7 +50,9 @@ export function createExecutorSet(options: PivotCoreOptions, builtin: ExecutorPl
 
   function resolve(id: string): ResolvedExecutor | undefined {
     if (id === BUILTIN_EXECUTOR_ID) {
-      return builtin === undefined ? undefined : { id, plugin: builtin, description: builtin.description, model: options.executorModel };
+      return builtin === undefined
+        ? undefined
+        : { id, plugin: builtin, description: builtin.description, model: options.builtinExecutor?.model ?? options.executorModel };
     }
     if (!Object.hasOwn(entries, id)) return undefined;
     const entry = entries[id]!;

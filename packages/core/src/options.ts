@@ -1,4 +1,5 @@
 import type { Models, ModelThinkingLevel } from "@earendil-works/pi-ai";
+import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import type { CompactionSettings, HarnessOptions, ModelRef, RegistryReader, Storage } from "@earendil-works/pi-durable";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import type { Facet, Principal } from "@earendil-works/chord/next";
@@ -19,6 +20,21 @@ export interface BuiltinExecutorOptions {
   // `routing.fanout`, passed through at construction (ADR 0002: off is unchanged, byte for byte). True appends the
   // fan-out handback sentence to the Executor's instructions (.re0/iteration/v3-superagent-fanout/ab-real-wording.md).
   readonly fanout?: boolean;
+  // Overrides `executorModel` for Tickets on the built-in Executor (`executors.builtin.model`). A Ticket's stored model
+  // is what a Resume configures, so this is the only place the choice is made.
+  readonly model?: ModelRef;
+  // Overrides the host's thinking level for the built-in Executor's Tickets (`executors.builtin.thinking`).
+  readonly thinkingLevel?: ModelThinkingLevel;
+  // The image processor `read` hands to Durable's image support; the host creates it once per process
+  // (`executors.builtin.images`). Undefined: a large image is not downscaled.
+  readonly images?: ImageProcessor;
+  // A skill section rendered before every request. The host loads the files and formats the text, so the core reads no
+  // files and the section follows a skill added while a Ticket runs (`executors.builtin.skills`).
+  readonly skills?: () => Promise<string | undefined>;
+  // Durable extensions to add to the built-in Executor's profile, after its own (`executors.builtin.extensions`).
+  readonly extensions?: readonly string[];
+  // The codemode experiment (`executors.builtin.codemode`): off is unchanged, byte for byte.
+  readonly codemode?: boolean;
 }
 
 // One configured Executor plugin, addressed by an id the host chooses (the entry id in the settings file). The id is what a

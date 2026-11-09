@@ -25,6 +25,7 @@ export type {
   ExecutorRun,
   RunOutcome,
   RunStatus,
+  ThinkingLevel,
 } from "./executor.ts";
 export type { HealthEntry, HealthStatus } from "./health.ts";
 export { OperatorError } from "./operator-error.ts";

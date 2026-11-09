@@ -25,6 +25,10 @@ export interface ExecutorConversation {
   submit(input: string, submissionKey: string, options?: { readonly whenBusy?: "steer" | "followUp" }): Promise<ExecutorRun>;
 }
 
+// pi-ai's ModelThinkingLevel, spelled here because the plugin API has no dependency on pi-ai (ADR 0007: models belong
+// to the host). An Executor may narrow the host's level for its own Tickets; the core reads it with the host's as fallback.
+export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+
 // Plain data the core applies to the Ticket's conversation when it creates it. Names refer to Durable extensions the
 // same plugin contributes through the `DurableExtensions` registry (see chord.ts). The model is not here: models belong
 // to the host (ADR 0007).
@@ -36,4 +40,6 @@ export interface ExecutorAgentProfile {
   readonly workDir: string;
   // Tool rounds one run takes at most; a guard against a runaway session.
   readonly maxTurns?: number;
+  // Overrides the host's thinking level for Tickets on this Executor.
+  readonly thinkingLevel?: ThinkingLevel;
 }

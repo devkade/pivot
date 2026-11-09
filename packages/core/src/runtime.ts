@@ -38,7 +38,7 @@ import { stop } from "./stop.ts";
 import { createTicketSpans } from "./telemetry.ts";
 import { createTicketTasks } from "./ticket-task.ts";
 import { startWatchdogs } from "./watchdogs.ts";
-import { builtinExecutorExtension, createBuiltinExecutor } from "./builtin-executor.ts";
+import { builtinExecutorExtensions, createBuiltinExecutor } from "./builtin-executor.ts";
 import { checkExecutorOptions, createExecutorSet } from "./executors.ts";
 import type { TicketInput } from "./ticket-types.ts";
 import { createCoreExtensions } from "./tools.ts";
@@ -79,7 +79,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
             },
             fanout: options.routing?.fanout === true,
           }),
-          extension: builtinExecutorExtension(options.builtinExecutor),
+          extensions: builtinExecutorExtensions(options.builtinExecutor),
         }
       : undefined;
 
@@ -105,7 +105,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         const registry = createRegistry();
         registry.install(mainExtension);
         registry.install(extensions.executor);
-        if (builtin) registry.install(builtin.extension);
+        if (builtin) for (const extension of builtin.extensions) registry.install(extension);
         for (const entry of table) registry.install(entry.value);
         return registry.snapshot();
       },

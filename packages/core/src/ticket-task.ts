@@ -14,14 +14,17 @@ const LATCH_SLEEP_MS = 7 * 24 * 3600_000;
 export const EXECUTOR_RECHECK_MS = 30_000;
 
 function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: ExecutorAgentProfile, model: ModelRef): AgentChange {
-  const extensions = ["pivot.core.executor", ...profile.extensions].map((name) => {
+  // A name the operator wrote in config but nothing registered (a disabled plugin, a typo) is skipped with a warning:
+  // refusing here would take down every Ticket, and the missing capability is a state the Health board can show (B2).
+  const extensions = ["pivot.core.executor", ...profile.extensions].flatMap((name) => {
     const extension = registry.extension(name);
-    if (!extension) throw new Error(`Executor extension "${name}" is not installed`);
-    return extension;
+    if (extension) return [extension];
+    console.warn(`pivot: Executor extension "${name}" is not installed; the Ticket runs without it`);
+    return [];
   });
   return {
     model,
-    thinkingLevel: runtime.options.thinkingLevel ?? "medium",
+    thinkingLevel: profile.thinkingLevel ?? runtime.options.thinkingLevel ?? "medium",
     extensions,
     // Every Executor with an agentProfile gets the host's suffix here, the one place the core applies it (ADR 0013).
     instructions: appendInstructions(profile.instructions, runtime.options.executorInstructionsSuffix),

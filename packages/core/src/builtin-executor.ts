@@ -1,6 +1,8 @@
 import { join } from "node:path";
 import { defineExtension, section, type Extension } from "@earendil-works/pi-durable";
+import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
 import { createBashTool, createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
+import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import {
   type Assignment,
   type ExecutorAgentProfile,
@@ -19,6 +21,12 @@ import type { BuiltinExecutorOptions } from "./options.ts";
 
 export const BUILTIN_EXECUTOR_NAME = "pivot.builtin-executor";
 export const BUILTIN_EXTENSION_NAME = "pivot.core.builtin-executor";
+// The codemode extension, installed only when the switch is on, so an off instance has no `codemode` tool at all. The
+// name is the library's own: `createCodemodeExtension` names itself "codemode", and the profile must name it exactly.
+export const BUILTIN_CODEMODE_EXTENSION_NAME = "codemode";
+export const SKILLS_SECTION_KEY = "skills";
+// The Experiment's sandbox: QuickJS in a worker thread, with a 256 MB memory ceiling (Pots' choice, `.scratch/codemode`).
+export const CODEMODE_MEMORY_LIMIT_BYTES = 256 * 1024 * 1024;
 export const BUILTIN_DEFAULT_MAX_TURNS = 120;
 // The id a Ticket stores for the built-in Executor. Executor entries cannot take it (the core refuses it at creation).
 export const BUILTIN_EXECUTOR_ID = "builtin";
@@ -56,12 +64,29 @@ export function builtinExecutorExtension(options: BuiltinExecutorOptions): Exten
           execution.env = shellEnv(process.env, options);
         },
       }),
-      createReadTool(),
+      // With the host's image processor, a large screenshot reaches the model at a size it accepts (issue 02).
+      createReadTool(options.images === undefined ? undefined : { images: options.images }),
       createWriteTool(),
       createEditTool(),
     ],
-    sections: [section(SELF_CHECK_SECTION_KEY, () => SELF_CHECK_TEXT)],
+    sections: [
+      section(SELF_CHECK_SECTION_KEY, () => SELF_CHECK_TEXT),
+      // Rendered before every request, so a skill added while a Ticket runs reaches it at that Ticket's next request.
+      ...(options.skills === undefined ? [] : [section(SKILLS_SECTION_KEY, () => options.skills!())]),
+    ],
   }) as Extension;
+}
+
+// codemode (`.scratch/codemode/issues/01`): the model writes a script that calls the session's own tools, and only the
+// script's result comes back. It is a separate extension with a separate tool, so installing it cannot change the tool
+// list or prompt of an instance with the switch off.
+export function builtinCodemodeExtension(): Extension {
+  return createCodemodeExtension({ sandbox: new CodemodeSandbox({ memoryLimitBytes: CODEMODE_MEMORY_LIMIT_BYTES }), models: false });
+}
+
+// Every extension the built-in Executor's profile names, in order: its own first, then the experiment's.
+export function builtinExecutorExtensions(options: BuiltinExecutorOptions): Extension[] {
+  return [builtinExecutorExtension(options), ...(options.codemode === true ? [builtinCodemodeExtension()] : [])];
 }
 
 function assignmentInput(assignment: Assignment): string {
@@ -101,10 +126,16 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinE
 
     agentProfile(assignment): ExecutorAgentProfile {
       return {
-        extensions: [BUILTIN_EXTENSION_NAME],
+        // The built-in one first, then whatever the operator named, then the experiment's.
+        extensions: [
+          BUILTIN_EXTENSION_NAME,
+          ...(options.extensions ?? []),
+          ...(options.codemode === true ? [BUILTIN_CODEMODE_EXTENSION_NAME] : []),
+        ],
         instructions: builtinExecutorInstructions(options.fanout === true),
         workDir: join(options.workRoot, assignment.ticketId),
         maxTurns: options.maxTurns ?? BUILTIN_DEFAULT_MAX_TURNS,
+        ...(options.thinkingLevel === undefined ? {} : { thinkingLevel: options.thinkingLevel }),
       };
     },
 
