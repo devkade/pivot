@@ -11,8 +11,9 @@ The operator chose to build on the Built-in Executor (durable, in the core's Har
 - Tools: `bash` (filtered environment, ADR 0008), `read` (created without image options), `write`, `edit`; the core's `report` and `handback`. pi-durable's `tools` export has these four and image helpers only.
 - Instructions: `executor.md` (3 lines) and `self-check.md`, hash-pinned; the host's instruction layers.
 - Self-check: a run that ends without a Report gets two nudges, then a `failed` Report (`builtin-self-check.ts`).
-- Config: `executors.default`, `executors.maxTurns` (default 120).
-- Missing: skills, image downscaling, codemode, MCP, subagents, plugin-contributed tools.
+- Config: `executors.default`, and the built-in Executor's own block at `executors.builtin` (issue 04).
+- Resources: skills from `executors.builtin.skills` (issue 01), image downscaling in `read` (issue 02), Durable extensions named in config (issue 03), codemode behind `executors.builtin.codemode` (`.scratch/codemode/issues/01`).
+- Missing: MCP, subagents (issue 05, a decision).
 
 ## Phases
 

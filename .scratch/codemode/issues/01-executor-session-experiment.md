@@ -1,6 +1,6 @@
 # Experiment: codemode in the Executor Session
 
-Status: needs-triage
+Status: ready-for-human
 Type: prototype
 
 ## Question
@@ -26,3 +26,20 @@ Main (issue 02), MCP servers, a codemode for external Executors.
 ## Blocks
 
 Nothing. Issue 02 should read this issue's answer first.
+
+## Answer (part 1: built, not measured)
+
+The switch is in: `executors.builtin.codemode.enabled` (default false) adds `createCodemodeExtension` to the Built-in Executor's profile, as its own extension (`codemode`), so an off instance has no `codemode` tool and no extra section. The sandbox is `CodemodeSandbox` (QuickJS in a worker thread) with a 256 MB memory limit; `models.*` globals are off, so a script reaches only the session's own tools. The dependency `@earendil-works/pi-codemode` is declared by `@pivot/core`, the package that uses it.
+
+What is proved (tests, `packages/core/test/builtin-resources.test.ts`):
+
+1. **Shell environment.** A script that calls `tools.bash` gets the ADR 0008 environment: the test sets `PIVOT_TEST_SECRET` in the process, and the script's `printf '%s|%s' "$HOME" "${PIVOT_TEST_SECRET-unset}"` returns `<agentHome>|unset`, the same as a direct `bash` call. No secret reaches it.
+2. **Declarations.** With the switch off the model's `codemode` call is refused as "Tool codemode is not available"; with it on the same call runs.
+3. **No core change.** The Ticket flow, the Router and the seal are untouched; codemode is one more Durable extension next to the built-in one.
+
+What is not done, and why this stays open for a person:
+
+- **Crash (acceptance 2).** The `test:kill` pattern has not been run with a script that has made two of three calls. The replay policy each nested tool declares is Durable's own (`bash` and the file tools are `unsafe`), so a killed script's nested calls may rerun; the codemode tool's own replay restarts the VM from its journal. This needs a failpoint and a `test:codemode` layer.
+- **Stop and seal (acceptance 3).** Not driven with a script in flight.
+- **A/B (acceptance 4).** No run against a real model. This is the experiment's actual question and it costs real tokens; a person decides when to spend them.
+- **Storage (acceptance 5).** Not measured. `CodMode`'s journal and nested-call documents are the rows to count; Batty's 6.6 GB is the reason to measure before enabling it anywhere.
