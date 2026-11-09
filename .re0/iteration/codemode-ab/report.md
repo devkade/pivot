@@ -77,6 +77,26 @@ Per turn **+1 644 tokens** (+56%) and **no turn saved at all**. The reason is th
 - **Output fell** 1 475 → 1 284 (short) and 869 → 842 (long): within noise, and no gain.
 - **Wall time is not trustworthy** at this size; 24.2 s vs 33.8 s is one slow API call away from reversing.
 
+## Main: six Tickets and one question
+
+`packages/e2e/eval/codemode/run-main.ts` builds six finished Tickets **without Main** (an unaddressed Trigger and a direct
+`createTicket`), so the question cannot be answered from Main's own history, and asks for a field only the Ticket record
+holds (`startedAt`). Same model, `main.codemode` off then on; the fixtures are built by a scripted Main and a scripted
+Executor, so only the question reaches the real model.
+
+| Arm | Complete | Turns | Prompt | per turn | Tools called |
+|---|---|---|---|---|---|
+| off | yes | 2 | 13 771 | 6 886 | `read_ticket` × 6, all in **one** turn |
+| on | yes | 3 | 28 482 | 9 494 | `codemode`, `reply` |
+
+The off arm's six reads in one assistant turn is the finding that explains every other number in this report: **the model
+already batches independent calls**. Six Tickets cost one turn and six parallel `read_ticket` calls, not six turns. codemode
+collapses a loop that was never a sequence of turns.
+
+And on Main the prompt cost is worse than the Executor's: the codemode section re-declares Main's eight tools
+(`create_ticket`, `deliver`, `reply`, `stop_ticket`, `list_tickets`, `read_ticket`, `find_tickets`, `read_health`, plus
+`handback`), so the switch doubles the prompt (13 771 → 28 482) and adds a turn.
+
 ## Answer
 
 For Pivot's built-in Executor, **codemode does not earn a place, and a longer task does not change that.** Its only
@@ -84,6 +104,12 @@ leverage is over a loop whose iterations must be *tool* calls; the Executor's `b
 files, text or commands is one `bash` call and codemode just adds prompt. The switch stays **off by default**, and no ADR
 is written, because the answer is negative.
 
-The shape that could change this is the one the Executor does not have yet: plugin-contributed Durable tools (MCP in the
-2nd milestone), where the iteration is a tool call nothing in the shell can batch, or image work where only the `read`
-tool can attach a picture. Re-run this harness with such a tool installed before reconsidering the switch.
+The same holds for Main, where the measured answer is 2 turns off against 3 on and a prompt that doubles: its read tools
+are queries that return a page, and its conversation already carries every report, its evidence and its status.
+
+Three batching primitives already exist and codemode duplicates the weakest: the model batches independent calls itself,
+`bash` batches anything a shell can express, and the read tools return pages. What is left for a script is a **dependency
+chain** deeper than a turn or two, where each call's arguments come from the last result, or results too large to keep in
+context where only a digest is needed. Neither experiment had that shape. The tools that would make it common — plugin
+Durable tools (MCP, 2nd milestone) and images — are not in the Executor yet. [ADR 0015](../../docs/adr/0015-codemode-stays-off-in-main-and-the-executor.md)
+records the answer so the question is not reopened without a new harness run.

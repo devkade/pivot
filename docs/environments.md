@@ -61,7 +61,8 @@ Optional keys in `config.json`. Leave one out and the default stays. A restart a
 | `executors.builtin.skills` | `paths` to look for `SKILL.md` and `include`, the shared skills to allow | `~/.agents/skills` (nothing allowed) plus `agent/.agents/skills/` (all) | next request |
 | `executors.builtin.extensions` | Durable extensions added to the built-in Executor by name | none | restart |
 | `executors.builtin.images` | Downscale a large image in the Executor's `read` | true | restart |
-| `executors.builtin.codemode.enabled` | The codemode experiment: a script calls the session's tools | false | restart |
+| `executors.builtin.codemode.enabled` | The codemode experiment: a script calls the session's tools (ADR 0015 keeps it off) | false | restart |
+| `main.codemode.enabled` | The codemode experiment for Main: a script composes Main's own tools (ADR 0015 keeps it off) | false | restart |
 | `runtime.restartLimit` | Crash restarts in a row before a task ends | 5 | restart |
 | `runtime.compaction.enabled` | Compact Main's context near the model window | true | restart |
 | `runtime.compaction.reserveTokens` | Room kept free for the answer | 16384 | restart |

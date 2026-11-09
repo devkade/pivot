@@ -89,6 +89,10 @@ export interface PivotCoreOptions {
   // straight to the one live Ticket its Thread subscribes, instead of relaying to the Main Session. Absent, or
   // `fanout` absent or false: today's behaviour, byte for byte.
   readonly routing?: { readonly fanout?: boolean };
+  // codemode in the Main Session (`.scratch/codemode/issues/02`), off by default like the Executor's. Main has no work
+  // tools, so a script there can only compose the core's own tool list; ADR 0001 and 0002 still hold because every call a
+  // script makes is a call through the same tool execution API, with the same Receipts and the same deterministic ids.
+  readonly mainCodemode?: boolean;
 }
 
 // The settings a running core can change without a restart: the models, the thinking level and the built-in Executor's turn

@@ -38,7 +38,7 @@ import { stop } from "./stop.ts";
 import { createTicketSpans } from "./telemetry.ts";
 import { createTicketTasks } from "./ticket-task.ts";
 import { startWatchdogs } from "./watchdogs.ts";
-import { builtinExecutorExtensions, createBuiltinExecutor } from "./builtin-executor.ts";
+import { builtinCodemodeExtension, builtinExecutorExtensions, createBuiltinExecutor } from "./builtin-executor.ts";
 import { checkExecutorOptions, createExecutorSet } from "./executors.ts";
 import type { TicketInput } from "./ticket-types.ts";
 import { createCoreExtensions } from "./tools.ts";
@@ -87,6 +87,8 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
   const extensions = createCoreExtensions(currentRuntime, tasks);
   // Same extension name as before, so a root created by an earlier build already selects it (S8 contract, 3.6).
   const mainExtension = defineExtension({ ...extensions.main, hooks: [...(extensions.main.hooks ?? []), createCompactionHook(currentRuntime)] });
+  // The Main Session's codemode extension, when the experiment is on. Its sandbox and memory limit are the Executor's.
+  const mainCodemode = options.mainCodemode === true ? builtinCodemodeExtension() : undefined;
 
   const facet: Facet<Principal> = defineFacet((host) => {
     host.serve(PivotPlugins, {
@@ -104,6 +106,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       compose: (table) => {
         const registry = createRegistry();
         registry.install(mainExtension);
+        if (mainCodemode) registry.install(mainCodemode);
         registry.install(extensions.executor);
         if (builtin) for (const extension of builtin.extensions) registry.install(extension);
         for (const entry of table) registry.install(entry.value);
@@ -180,7 +183,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       agent: {
         model: options.mainModel,
         thinkingLevel: options.thinkingLevel ?? "medium",
-        extensions: [mainExtension],
+        extensions: mainCodemode === undefined ? [mainExtension] : [mainExtension, mainCodemode],
         instructions: mainInstructions,
       },
     });

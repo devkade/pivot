@@ -20,7 +20,7 @@ The 2nd milestone lists Fan-out as an option. Before it is planned as milestone 
 
 `executors.builtin.codemode.enabled` (off by default) adds codemode to the Built-in Executor as its own extension. Its behaviour is proved: across a `kill -9` inside a script the outward guarantees hold and no nested call repeats, a stop ends the script, and one script's bookkeeping is about 344 bytes. The A/B ([report](../.re0/iteration/codemode-ab/report.md)) shows completion unchanged on both sets, one turn saved in thirteen on short Tickets and none on long ones (a shell loop already batches), and about 1 116 tokens of extra prompt on every request — the tool declaration plus a section that re-declares each tool as TypeScript for scripts.
 
-**Decision: `executors.builtin.codemode.enabled` stays off by default.** No ADR, because the answer is negative. Revisit only when plugin-contributed tools (MCP, 2nd milestone) or image work give a script something `bash` cannot batch.
+**Decision: codemode stays off in both places**, recorded in [ADR 0015](adr/0015-codemode-stays-off-in-main-and-the-executor.md). The reason is mechanical: the model already batches independent tool calls in one turn, `bash` batches anything a shell can express, and the read tools return pages — so a script has no loop left to collapse, and its section adds about 1 100 tokens (Executor) or doubles the prompt (Main). Revisit only with a dependency-chain fixture or a plugin tool `bash` cannot batch (MCP, 2nd milestone).
 
 ## 1st milestone slices
 

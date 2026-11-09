@@ -1,0 +1,33 @@
+# codemode stays off, in Main and in the Executor
+
+> Records the negative answer of the codemode experiments (`.scratch/codemode`). Both switches remain in the settings file and default to off; this ADR says why nobody should turn one on without new evidence.
+
+The Built-in Executor and the Main Session can each be given `codemode` (a QuickJS sandbox where the model writes a script that calls the session's tools). Neither is on, and after measuring both, neither should be.
+
+## What was measured
+
+The Executor, two sets of program-checked Tickets ([report](../../.re0/iteration/codemode-ab/report.md)): four Tickets of two or three tool calls, and two Tickets that need many operations (12 files to double, 30 files to search). Completion did not move (4/4, 2/2 in both arms). Turns moved 13 → 12 on the short set and **8 → 8** on the long one. Every request gained about 1 116 tokens (`--explain`: a 1 636-character tool declaration plus a 2 829-character section that re-declares every tool as TypeScript for scripts), which is +42% and +56% of the prompt.
+
+The Main Session, six finished Tickets and one question whose answer is not in Main's conversation: 2 turns off, 3 on, prompt 13 771 → 28 482. In the off arm the model issued **six `read_ticket` calls in a single turn**.
+
+## Why the savings do not appear
+
+Three batching primitives already exist, and codemode duplicates the weakest:
+
+1. **The model batches independent calls itself.** Six `read_ticket` calls are one assistant turn with six tool calls, not six turns. A loop of independent calls — the shape codemode is documented for — costs one turn already.
+2. **`bash` batches anything a shell can express.** A loop over twelve files is one command; the long set finished in four turns off, not twenty-five.
+3. **The read tools are queries.** `list_tickets` and `find_tickets` return a page with their fields, so Main does not need a per-Ticket call to know the list.
+
+What remains for a script is the case none of these cover: a **dependency chain** whose next call's arguments come from the last result, deeper than a turn or two, or results too large to put in the context where only a digest is needed. Neither experiment's Tickets had that shape, and neither has the tools that would make it common — plugin-contributed Durable tools (MCP, 2nd milestone) and images are the plausible sources.
+
+## Consequences
+
+- `executors.builtin.codemode.enabled` and `main.codemode.enabled` stay; both default to off, and the reset of the code is unchanged when they are off (a test pins that).
+- No Ticket or Trigger changes shape: the two invariants the experiments checked still hold (one Trigger, one Ticket, one Report and one answer across a `kill -9` inside a script; a stop ends the script). Those results are in `.scratch/codemode/issues/01`.
+- Reopening this needs a new harness run with a tool that `bash` cannot batch, or with a dependency-chain fixture — not an opinion. `packages/e2e/eval/codemode/` takes both with a new Ticket.
+
+## Considered Options
+
+- **Ship codemode on for the Executor only**: the measurements say it costs prompt and saves nothing on the shapes Pivot has.
+- **Ship it read-only in Main** (the acceptance's third option): still adds the same ~1–2k tokens per request, and parallel calls already cover independent reads.
+- **Remove both switches**: they are experiment scaffolding behind off defaults; keeping them costs one settings key and lets the re-run be configuration rather than code.

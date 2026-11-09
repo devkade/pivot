@@ -234,6 +234,8 @@ export interface StartConfig {
   readonly now?: () => number;
   // Fan-out (F1). Absent, or `fanout` absent: off, today's behaviour.
   readonly routing?: { readonly fanout?: boolean };
+  // codemode in the Main Session (`.scratch/codemode/issues/02`). Absent: off.
+  readonly mainCodemode?: boolean;
   // Instruction layers (ADR 0013), appended after the core text; absent: unchanged, byte for byte.
   readonly mainInstructionsSuffix?: string;
   readonly executorInstructionsSuffix?: string;
@@ -275,6 +277,7 @@ export async function startPivot(config: StartConfig) {
     ...(config.onReport ? { onReport: config.onReport as never } : {}),
     ...(config.onEvent ? { onEvent: config.onEvent } : {}),
     ...(config.routing ? { routing: config.routing } : {}),
+    ...(config.mainCodemode === true ? { mainCodemode: true } : {}),
     ...(config.mainInstructionsSuffix === undefined ? {} : { mainInstructionsSuffix: config.mainInstructionsSuffix }),
     ...(config.executorInstructionsSuffix === undefined ? {} : { executorInstructionsSuffix: config.executorInstructionsSuffix }),
     testHooks: { ...config.testHooks, onOpen: (probe) => void probes.push(probe) },
