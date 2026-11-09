@@ -19,7 +19,7 @@ import type { BuiltinExecutorOptions } from "./options.ts";
 
 export const BUILTIN_EXECUTOR_NAME = "pivot.builtin-executor";
 export const BUILTIN_EXTENSION_NAME = "pivot.core.builtin-executor";
-export const BUILTIN_DEFAULT_MAX_TURNS = 40;
+export const BUILTIN_DEFAULT_MAX_TURNS = 120;
 // The id a Ticket stores for the built-in Executor. Executor entries cannot take it (the core refuses it at creation).
 export const BUILTIN_EXECUTOR_ID = "builtin";
 export const BUILTIN_EXECUTOR_DESCRIPTION =
