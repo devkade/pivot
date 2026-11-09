@@ -1,11 +1,19 @@
 import type { Trigger } from "@pivot/plugin-sdk";
 import { triggerRefOf } from "./ids.ts";
-import { readInstruction } from "./instruction-files.ts";
+import { readInstruction, readSections } from "./instruction-files.ts";
 
 export const MAX_CANDIDATE_CARDS = 8;
 export const CARD_TEXT_MAX = 160;
 
 export const MAIN_INSTRUCTIONS = readInstruction("main.md");
+
+// The fixed directive sentences of the cards and notices Main and Executors read; the values that vary stay in code.
+const CARDS = readSections("cards.md");
+const card = (key: string): string => {
+  const text = CARDS[key];
+  if (text === undefined) throw new Error(`cards.md has no section "${key}"`);
+  return text;
+};
 
 // Appended after a role's core instructions (ADR 0013): the core text is never replaced, only extended.
 export function appendInstructions(base: string, suffix: string | undefined): string {
@@ -27,7 +35,7 @@ export function ackText(ticketId: string, title: string): string {
 export function faultText(ticketId: string, thread: string, title: string, hasMessenger = true): string {
   return [
     `[fault ticket ${ticketId}] ${answerHow(thread, hasMessenger)}`,
-    "The Executor Session of this ticket was cut off by too many restarts and will not run again. Tell the person the work did not finish.",
+    card("fault"),
     `title: ${title}`,
   ].join("\n");
 }
@@ -44,7 +52,7 @@ export function fanoutNoticeText(trigger: Trigger, ticketId: string, reason: str
   return [
     `[trigger ${ref}] from ${trigger.author.name ?? trigger.author.id} in thread ${trigger.threadKeys[0]}`,
     `ticket ${ticketId} took it: ${reason}`,
-    "the only action here is stop_ticket: create_ticket and deliver refuse this Trigger while it is owned",
+    card("fanout-action"),
   ].join("\n");
 }
 
@@ -61,26 +69,26 @@ export function answerText(trigger: Trigger, questions: readonly { readonly id: 
 
 // Appended to a plain delivery while questions are still open, so the Executor can withdraw what the message made moot.
 export function openQuestionsLine(questions: readonly { readonly id: string; readonly text: string }[]): string {
-  return `Open questions still waiting for an answer: ${questions.map((question) => `${question.id} (${question.text.replace(/\s+/g, " ").trim()})`).join("; ")}`;
+  return `${card("open-questions")}: ${questions.map((question) => `${question.id} (${question.text.replace(/\s+/g, " ").trim()})`).join("; ")}`;
 }
 
 // The brief of a retried Assignment: the failed Report's text is data for the Executor, not an instruction to Pivot.
 export function retryText(report: { readonly text: string } | null | undefined): string {
   return [
-    "Your last attempt on this ticket ended with a report of failure.",
+    card("retry-failed-head"),
     `You reported: ${report?.text ?? "(no text)"}`,
-    "Find the cause, fix it, check your work yourself and report again.",
+    card("retry-failed-tail"),
   ].join("\n");
 }
 
 export function retryFaultText(): string {
-  return "Your earlier session on this ticket was cut off by too many restarts. Continue the work from where it stands, check it yourself and report again.";
+  return card("retry-fault");
 }
 
 // The first Assignment of a retry that moves the Ticket to another Executor, which starts without the earlier session.
 export function retrySwitchText(brief: string, earlier: string | undefined): string {
   return [
-    "Another Executor worked on this ticket before you and could not finish it. Do the work from the start, check it yourself and report.",
+    card("retry-switch-head"),
     ...(earlier === undefined ? [] : [`It reported: ${earlier}`]),
     "The ticket's brief:",
     brief,
@@ -92,7 +100,7 @@ export const SWITCHED_RESULT_TEXT = "Ended by a retry on another Executor; the w
 // What a trigger card tells Main about the Executors it can choose between; shown only when there is a choice.
 export function executorsLine(executors: readonly { readonly id: string; readonly description: string }[], defaultId: string): string {
   const list = executors.map((item) => `${item.id}${item.id === defaultId ? " (default)" : ""}: ${item.description}`).join(" | ");
-  return `executors (pass an id as the executor of create_ticket or retry_ticket only when the person names one or the work clearly fits it; otherwise omit it): ${list}`;
+  return `${card("executors-choice")}: ${list}`;
 }
 
 const ENDED_WORDS = { completed: "had completed", dropped: "had been dropped", faulted: "had ended with a fault" } as const;
@@ -100,6 +108,6 @@ const ENDED_WORDS = { completed: "had completed", dropped: "had been dropped", f
 export function resumeText(trigger: Trigger, after: keyof typeof ENDED_WORDS): string {
   return [
     deliveryText(trigger),
-    `Your earlier work on this ticket ${ENDED_WORDS[after]}. Continue it with what the person wrote, check it yourself, and report again.`,
+    `Your earlier work on this ticket ${ENDED_WORDS[after]}. ${card("resume-continue")}`,
   ].join("\n");
 }

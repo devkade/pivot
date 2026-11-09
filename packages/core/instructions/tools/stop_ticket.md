@@ -1,0 +1,1 @@
+A person asked to stop a ticket's work for good. A stopped ticket never resumes and cannot take messages. Use it only when the person clearly asks to stop, cancel or abort that ticket; never because topics look similar. Stopping an already finished ticket changes nothing.

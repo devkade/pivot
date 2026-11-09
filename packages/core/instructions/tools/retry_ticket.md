@@ -1,0 +1,1 @@
+Run a ticket again after it failed: its Executor reported failed, or it was cut off by too many restarts. It does not take new instructions; deliver a message for that. A stopped ticket cannot be retried.
