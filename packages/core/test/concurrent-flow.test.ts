@@ -71,7 +71,7 @@ test("CF1: two Tickets run at once, each in its own thread, and neither sees the
 
     const dirs = [a, b].map((ask) => cluster.executor.workDirs.get(ask.ticketId));
     assert.notEqual(dirs[0], dirs[1]);
-    for (const [index, ask] of [a, b].entries()) assert.ok(dirs[index]?.includes(ask.ticketId), "the work directory is named by its ticket id");
+    [a, b].forEach((ask, index) => assert.ok(dirs[index]?.includes(ask.ticketId), "the work directory is named by its ticket id"));
   });
 });
 

@@ -63,7 +63,7 @@ export function crashAt(name: FailpointName, hit = 1): Crash {
         if (point !== name || count !== hit) return;
         armed = true;
         reached.resolve();
-        throw new Error(`crash at ${name} (injected)`);
+        throw new Error("crash at " + name + " (injected)");
       },
     },
     wrap: (base) => guard(base, () => armed),
@@ -107,11 +107,11 @@ export function profileExecutor(options: { readonly submit: boolean }) {
   const whenStarted = (count: number): Promise<void> =>
     conversations.length >= count
       ? Promise.resolve()
-      : withTimeout(new Promise<void>((resolve) => waiters.push({ count, resolve })), `plugin.start call ${count}`, 15_000);
+      : withTimeout(new Promise<void>((resolve) => waiters.push({ count, resolve })), "plugin.start call " + count, 15_000);
   const whenDelivered = (count: number): Promise<void> =>
     deliveries.length >= count
       ? Promise.resolve()
-      : withTimeout(new Promise<void>((resolve) => deliveryWaiters.push({ count, resolve })), `plugin.deliver call ${count}`, 15_000);
+      : withTimeout(new Promise<void>((resolve) => deliveryWaiters.push({ count, resolve })), "plugin.deliver call " + count, 15_000);
   const plugin: ExecutorPlugin = {
     kind: "executor",
     name: "profile-executor",
@@ -122,19 +122,19 @@ export function profileExecutor(options: { readonly submit: boolean }) {
       assert.ok(conversation, "an executor with an agentProfile gets a conversation");
       conversations.push(conversation);
       starts.push(assignment);
-      order.push(`start:${assignment.number}`);
+      order.push("start:" + assignment.number);
       for (const waiter of waiters) if (conversations.length >= waiter.count) waiter.resolve();
-      if (options.submit) await conversation.submit(assignment.brief, `assign:${assignment.number}`);
+      if (options.submit) await conversation.submit(assignment.brief, "assign:" + assignment.number);
     },
     async deliver(ticketId, input, context, delivery) {
       const failure = failures.shift();
       if (failure) throw failure;
       deliveries.push({ ticketId, input, key: delivery.key });
-      order.push(`deliver:${delivery.key}`);
+      order.push("deliver:" + delivery.key);
       for (const waiter of deliveryWaiters) if (deliveries.length >= waiter.count) waiter.resolve();
       if (options.submit) {
         assert.ok(context.conversation, "an executor with an agentProfile gets a conversation");
-        await context.conversation.submit(input, `deliver:${delivery.key}`, { whenBusy: "steer" });
+        await context.conversation.submit(input, "deliver:" + delivery.key, { whenBusy: "steer" });
       }
     },
     async stop() {},

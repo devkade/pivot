@@ -7,7 +7,6 @@ import { consoleTrigger, deferred, say, scripted, withPivot, withTimeout } from 
 
 const OPTIONS = { timeout: 30_000 };
 
-// biome-ignore lint/suspicious/noConfusingVoidType: implementations return nothing or a value, and void accepts both
 function plugin(name: string, begin: () => Promise<PluginHandle | void>): WatchdogPlugin {
   return { kind: "watchdog", name, start: () => begin() };
 }

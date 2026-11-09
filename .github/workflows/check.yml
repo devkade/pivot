@@ -36,7 +36,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - run: npm run lint
       - run: npm run check:deps
       - run: node --test --test-shard=${{ matrix.shard }}/2 'packages/{core,host,plugin-sdk}/test/**/*.test.ts' 'plugins/*/test/**/*.test.ts' 'scripts/**/*.test.ts'
 

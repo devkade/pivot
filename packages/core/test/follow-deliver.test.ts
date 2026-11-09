@@ -216,7 +216,7 @@ test("DL8: a delivered run that ends without a Report can be nudged under its ow
   const base = profileExecutor({ submit: true });
   const plugin: ExecutorPlugin = {
     ...base.plugin,
-    async deliver(_ticketId, input, context, delivery) {
+    async deliver(ticketId, input, context, delivery) {
       const conversation = context.conversation!;
       const run = await conversation.submit(input, `deliver:${delivery.key}`, { whenBusy: "steer" });
       const outcome = await run.outcome;

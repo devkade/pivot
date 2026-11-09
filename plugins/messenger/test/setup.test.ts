@@ -113,7 +113,7 @@ describe("messenger setup", () => {
     await setup(ctx, { fetch: fakeFetch(api({ guilds: [{ id: "G9", name: "Only" }] })) });
     assert.equal(asked[0]!.choices.length, 1);
     assert.match(asked[0]!.question, /server/);
-    const second = context({}, (_question, choices) => choices[choices.length - 1]!.value);
+    const second = context({}, (question, choices) => choices[choices.length - 1]!.value);
     const result = await setup(second.ctx, { fetch: fakeFetch(api()) });
     assert.equal((result.settings as { guildId: string }).guildId, "G2");
   });

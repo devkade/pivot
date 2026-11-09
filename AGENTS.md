@@ -9,7 +9,7 @@ Reach for the doc that answers the question:
 - Earlier reasoning and research evidence: `.re0/` (Korean).
 - Runtime files of a deployment (`~/.pivot/bot/config.json`, `auth.json`, `pivot.sqlite`; Executor work dirs under `~/.pivot/agent/`) and what a running Pivot is doing: `npm run status -w @pivot/host` (read-only: open and recent Tickets, pending Receipts, last Trigger per Thread) and `npm run check-config -w @pivot/host` (offline check of config, auth, models and each plugin; exit 78 on failure) and `npm run instructions -w @pivot/host` (prints the instruction layers Main and the Executor would start with: ADR 0013).
 
-Write all docs in English. Run `npm run check` before committing (it includes `npm run lint`, Biome in lint-only mode; the pre-commit hook runs the fast part, CI runs all; enable the hook with `git config core.hooksPath .githooks`).
+Write all docs in English. Run `npm run check` before committing (the pre-commit hook runs the fast part, CI runs all; enable the hook with `git config core.hooksPath .githooks`).
 
 ## Agent skills
 

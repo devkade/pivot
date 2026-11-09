@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { CoreError } from "../src/errors.ts";
 import {
   ANSWER_TEXT,
   askLine,
@@ -22,6 +23,9 @@ import { postedTexts } from "./follow-kit.ts";
 import { parseCandidates } from "./follow-format.ts";
 import { deferred, parseTrigger, SOURCE, withTimeout } from "./kit.ts";
 import { TEST_OPTIONS } from "./recovery-kit.ts";
+
+const rejectsWith = (promise: Promise<unknown>, code: string) =>
+  assert.rejects(promise, (error: unknown) => error instanceof CoreError && error.code === code);
 
 const statusesOf = async ({ pivot }: AttentionWorld): Promise<Record<string, string>> =>
   Object.fromEntries((await pivot.core.read({ kind: "open-tickets" })).map((view) => [view.ticketId, view.status]));

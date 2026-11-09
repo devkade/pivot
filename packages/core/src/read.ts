@@ -142,7 +142,7 @@ async function readAny(rt: Runtime, query: ReadQuery): Promise<unknown> {
     }
     case "disposition": {
       const doc = await rt.harness.snapshot(TriggerDoc, triggerKeyOf(query.source, query.triggerId), CTX);
-      if (!doc?.received || doc.disposition === null) return undefined;
+      if (!doc || !doc.received || doc.disposition === null) return undefined;
       return toDisposition(doc.disposition) satisfies Disposition;
     }
     case "thread": {

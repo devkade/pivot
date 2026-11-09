@@ -246,7 +246,7 @@ function main(): number {
   const outDir = values.out ?? join(tmpdir(), "pivot-eval");
   mkdirSync(outDir, { recursive: true });
   const file = join(outDir, `routing-${date.replace(/[:.]/g, "-")}.json`);
-  writeFileSync(file, `${JSON.stringify(report, null, 2)}\n`);
+  writeFileSync(file, JSON.stringify(report, null, 2) + "\n");
 
   console.log(`Main routing eval (dry): scenes v${SCENES_VERSION}, n=${n}, ${date}, messages.ts sha256 ${sha.slice(0, 12)}`);
   for (const r of known) console.log(`${r.scene.id} ${r.scene.category.padEnd(15)} ${sceneLine(r.metrics)}`);

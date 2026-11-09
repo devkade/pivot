@@ -110,7 +110,7 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
   const triggerKey = triggerKeyOf(input.source, input.triggerId);
   return rt.telemetry.startSpan({ name: "pivot.deliver", attributes: { ticketId } }, async (span) => {
     const stored = await rt.harness.snapshot(TriggerDoc, triggerKey, CTX);
-    if (!stored?.received) throw new CoreError("unknown_trigger", "deliver: the Trigger was never received");
+    if (!stored || !stored.received) throw new CoreError("unknown_trigger", "deliver: the Trigger was never received");
     // A Disposition of kind "ticket" names the one Ticket fan-out handed this Trigger to; a call for that same ticketId is
     // the hand-over itself (`receive.ts` drives it through this function), not Main taking owned work, so it still runs.
     const owner = stored.disposition !== null && stored.disposition.kind === "ticket" ? stored.disposition.ticketId : undefined;

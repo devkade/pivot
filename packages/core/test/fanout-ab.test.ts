@@ -249,7 +249,7 @@ function printTable(rows: readonly Metrics[]): void {
     return Array.isArray(value) ? `[${value.join(", ")}]` : String(value);
   };
   const widths = columns.map((column) => Math.max(column.label.length, ...rows.map((row) => cell(row, column.key).length)));
-  const line = (values: readonly string[]) => `| ${values.map((value, index) => value.padEnd(widths[index]!)).join(" | ")} |`;
+  const line = (values: readonly string[]) => "| " + values.map((value, index) => value.padEnd(widths[index]!)).join(" | ") + " |";
   console.log(line(columns.map((column) => column.label)));
   console.log(line(widths.map((width) => "-".repeat(width))));
   for (const row of rows) console.log(line(columns.map((column) => cell(row, column.key))));

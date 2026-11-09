@@ -21,7 +21,7 @@ import {
   withTimeout,
   type Started,
 } from "./kit.ts";
-import { crashAt, execThatReports, fell, profileExecutor, TEST_OPTIONS, TICKET_ID } from "./recovery-kit.ts";
+import { crashAt, execThatReports, fell, profileExecutor, shield, TEST_OPTIONS, TICKET_ID } from "./recovery-kit.ts";
 
 // A Main that only answers: the relays it saw are the evidence, keyed by the Trigger they carried.
 function watchedMain() {
