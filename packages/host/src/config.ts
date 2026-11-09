@@ -48,6 +48,8 @@ export interface LoadedConfig {
   // Fan-out (F1). `fanout` true: a follow-up in a Thread exactly one live Ticket subscribes reaches that Ticket's
   // Executor directly, no Main Session turn. Default false: today's behaviour.
   readonly routing: { readonly fanout: boolean };
+  // `runtime`: tuning that only a restart applies. Absent keys are absent here: the core and Durable keep their defaults.
+  readonly runtime: Static<typeof runtimeSchema>;
   // Instruction layers (ADR 0013): each directory's AGENTS.md becomes an Executor instruction layer. Default: none.
   readonly instructions: { readonly projects: readonly string[] };
 }
@@ -119,6 +121,20 @@ export const operatorSchema = obj({ enabled: opt(bool()) });
 // behaviour byte for byte.
 export const routingSchema = obj({ fanout: opt(bool()) });
 
+// Runtime tuning. Every key is optional and omitted means the Durable default (restartLimit 5; compaction enabled, reserveTokens
+// 16384, keepRecentTokens 20000, backgroundTokens 32768). Only a restart applies a change. Counts and token sizes only: no durations.
+export const runtimeSchema = obj({
+  restartLimit: opt(int({ minimum: 1, description: "How many times in a row a task may be cut off by a crash before it ends instead of running again. Default 5." })),
+  compaction: opt(
+    obj({
+      enabled: opt(bool({ description: "Compact the Main Session's context when it nears the model's window. Default true." })),
+      reserveTokens: opt(int({ minimum: 1, description: "Room kept free for the answer. Default 16384." })),
+      keepRecentTokens: opt(int({ minimum: 1, description: "Approximate size of the recent context a summary keeps verbatim. Default 20000." })),
+      backgroundTokens: opt(int({ minimum: 0, description: "Background compaction starts this many tokens below the blocking threshold; 0 disables it. Default 32768." })),
+    }),
+  ),
+});
+
 // Instruction layers (ADR 0013). Each entry must be an absolute path, checked after the schema (pi-schema has no path
 // format), so the file-not-found case from a relative path never masquerades as a missing project.
 export const instructionsSchema = obj({ projects: opt(arr(str({ minLength: 1 }))) });
@@ -139,6 +155,7 @@ const rootSchema = obj({
   executors: opt(executorsSchema),
   operator: opt(operatorSchema),
   routing: opt(routingSchema),
+  runtime: opt(runtimeSchema),
   instructions: opt(instructionsSchema),
   plugins: map(pluginEntrySchema),
 });
@@ -233,6 +250,7 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
     models: root.models,
     operator: { enabled: root.operator?.enabled ?? true },
     routing: { fanout: root.routing?.fanout ?? false },
+    runtime: root.runtime ?? {},
     instructions: { projects },
   };
 }

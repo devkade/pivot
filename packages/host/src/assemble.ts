@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import type { ModelThinkingLevel, Models } from "@earendil-works/pi-ai";
-import type { HarnessOptions, ModelRef, Storage } from "@earendil-works/pi-durable";
+import type { CompactionSettings, HarnessOptions, ModelRef, Storage } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import { createPivotCore, type BuiltinExecutorOptions, type ExecutorEntryOptions, type LiveSettings, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
@@ -42,6 +42,8 @@ export interface HostConfig {
   readonly testHooks?: PivotTestHooks;
   // Passed to the core: how many restarts it allows before it gives up.
   readonly restartLimit?: number;
+  // Durable's compaction policy for the Main Session, from `runtime.compaction`. Absent: Durable's defaults.
+  readonly compaction?: CompactionSettings;
   readonly watchdogs?: readonly WatchdogFactory[];
   readonly onWatchdogError?: (error: unknown) => void;
   // One call per lifecycle step (trigger, disposition, Ticket opened or finished, Receipt); main.ts prints them.
@@ -82,6 +84,7 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
     ...(config.executorInstructionsSuffix ? { executorInstructionsSuffix: config.executorInstructionsSuffix } : {}),
     ...(config.testHooks ? { testHooks: config.testHooks } : {}),
     ...(config.restartLimit !== undefined ? { restartLimit: config.restartLimit } : {}),
+    ...(config.compaction ? { compaction: config.compaction } : {}),
     ...(config.onEvent ? { onEvent: config.onEvent } : {}),
     ...(config.routing ? { routing: config.routing } : {}),
   });

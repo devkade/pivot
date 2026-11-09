@@ -19,7 +19,7 @@ describe("messenger plugin definition", () => {
     assert.equal(validate.check({ ...settings, extra: "x" }), false);
     assert.equal(validate.check({ ...settings, credential: "n" }), false, "a credential name is no longer a setting");
     assert.equal(validate.check({ guildId: "g", channelId: "c" }), false);
-    assert.deepEqual(Object.keys(messengerSettings.properties as object).sort(), ["botId", "channelId", "extraChannelIds", "freeResponseChannelIds", "guildId", "ignoreNoMention", "requireMention"]);
+    assert.deepEqual(Object.keys(messengerSettings.properties as object).sort(), ["botId", "catchUpMaxPerThread", "channelId", "extraChannelIds", "freeResponseChannelIds", "guildId", "ignoreNoMention", "requireMention"]);
   });
 
   it("homeThread is the watched channel's Thread key, built by the plugin", () => {
@@ -76,5 +76,21 @@ describe("messenger plugin definition", () => {
       }) as never,
     });
     await assert.rejects(plugin.start(async () => {}, sourceContext()), (error: Error) => error instanceof OperatorError);
+  });
+});
+
+describe("messenger settings reach the plugin", () => {
+  it("catchUpMaxPerThread caps the messages one catch-up reads", async () => {
+    const transport = createFakeTransport();
+    const cursors = createMemoryCursors();
+    const seen: string[] = [];
+    const start = async (extra: Partial<MessengerSettings>) => {
+      const plugin = messengerFromSettings({ ...settings, ...extra }, services(), { makeTransport: () => transport, tokenSource: async () => TOKEN });
+      return (await plugin.start(async (t) => void seen.push(t.text), { core: { report: async () => {} }, cursors })) as PluginHandle;
+    };
+    await (await start({})).stop();
+    for (let i = 0; i < 5; i++) await transport.post(CHANNEL_ID, { content: `m${i}` });
+    await (await start({ catchUpMaxPerThread: 3 })).stop();
+    assert.deepEqual(seen, ["m0", "m1", "m2"]);
   });
 });

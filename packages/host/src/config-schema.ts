@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { CONFIG_VERSION, executorsSchema, instructionsSchema, modelChoice, modelsSchema, operatorSchema, providersSchema, routingSchema, type LoadedEntry } from "./config.ts";
+import { CONFIG_VERSION, executorsSchema, instructionsSchema, modelChoice, modelsSchema, operatorSchema, providersSchema, routingSchema, runtimeSchema, type LoadedEntry } from "./config.ts";
 
 export const CONFIG_SCHEMA_FILE = "config.schema.json";
 
@@ -25,6 +25,7 @@ export function configJsonSchema(entries: readonly LoadedEntry[]): object {
       executors: executorsSchema,
       operator: operatorSchema,
       routing: routingSchema,
+      runtime: runtimeSchema,
       instructions: instructionsSchema,
       plugins: {
         type: "object",

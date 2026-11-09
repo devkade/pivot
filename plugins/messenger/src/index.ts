@@ -515,6 +515,7 @@ export function messengerFromSettings(
       channelId: settings.channelId,
       ...(settings.extraChannelIds !== undefined ? { extraChannelIds: settings.extraChannelIds } : {}),
       ...(settings.freeResponseChannelIds !== undefined ? { freeResponseChannelIds: settings.freeResponseChannelIds } : {}),
+      ...(settings.catchUpMaxPerThread !== undefined ? { catchUp: { maxPerThread: settings.catchUpMaxPerThread } } : {}),
       ...(settings.requireMention !== undefined ? { requireMention: settings.requireMention } : {}),
       ...(settings.ignoreNoMention !== undefined ? { ignoreNoMention: settings.ignoreNoMention } : {}),
       getToken,

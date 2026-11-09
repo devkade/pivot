@@ -34,6 +34,20 @@ Each environment tells Main and the Executor who it is through files in `$PIVOT_
 
 Pivot adds a generated environment section (instance name, state and work directories, models) to both roles, so an instance always knows what it is even without files. A file over 16,000 characters stops startup (exit 78). Edits reach Main at the next restart and each new Ticket. Run `npm run instructions -w @pivot/host` to see the text each role would get, and `check-config` to list the files found.
 
+## Tuning
+
+Optional keys in `config.json`. Leave one out and the default stays. A restart applies every key below except where the last column says SIGHUP too. Counts and token sizes only; Pivot has no timing keys.
+
+| Key | Meaning | Default | Applies |
+|---|---|---|---|
+| `executors.maxTurns` | Tool rounds the built-in Executor takes in one run | 120 | restart or SIGHUP |
+| `runtime.restartLimit` | Crash restarts in a row before a task ends | 5 | restart |
+| `runtime.compaction.enabled` | Compact Main's context near the model window | true | restart |
+| `runtime.compaction.reserveTokens` | Room kept free for the answer | 16384 | restart |
+| `runtime.compaction.keepRecentTokens` | Recent context a summary keeps verbatim | 20000 | restart |
+| `runtime.compaction.backgroundTokens` | Background compaction starts this far below the threshold; 0 turns it off | 32768 | restart |
+| `plugins.<messenger>.settings.catchUpMaxPerThread` | Messages one catch-up reads per channel or thread | 500 | restart |
+
 ## Release and deploy
 
 1. In a dev worktree: `npm run check`, then `verify-pivot` for host, core, messenger or Executor changes.

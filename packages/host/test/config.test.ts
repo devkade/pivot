@@ -297,3 +297,21 @@ test("instructions rejects an unknown key", async () => {
   const error = await rejection(loadPivotConfig({ path, importPackage }));
   assert.match(error.message, /instructions\.extra: unknown field/);
 });
+
+test("runtime defaults to empty, accepts restartLimit and a partial compaction policy, and rejects bad values", async () => {
+  assert.deepEqual((await loadPivotConfig({ path: await write(valid()), importPackage })).runtime, {});
+
+  const set = { restartLimit: 3, compaction: { enabled: false, reserveTokens: 20000, backgroundTokens: 0 } };
+  assert.deepEqual((await loadPivotConfig({ path: await write(valid({ runtime: set })), importPackage })).runtime, set);
+
+  for (const [patch, pattern] of [
+    [{ runtime: { restartLimit: 0 } }, /runtime\.restartLimit/],
+    [{ runtime: { compaction: { reserveTokens: 0 } } }, /runtime\.compaction\.reserveTokens/],
+    [{ runtime: { compaction: { enabled: "yes" } } }, /runtime\.compaction\.enabled/],
+    [{ runtime: { stopWaitMs: 1 } }, /runtime\.stopWaitMs: unknown field/],
+  ] as const) {
+    const error = await rejection(loadPivotConfig({ path: await write(valid(patch)), importPackage }));
+    assert.equal(error.code, "invalid");
+    assert.match(error.message, pattern);
+  }
+});
