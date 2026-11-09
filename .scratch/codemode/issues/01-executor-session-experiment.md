@@ -37,9 +37,21 @@ What is proved (tests, `packages/core/test/builtin-resources.test.ts`):
 2. **Declarations.** With the switch off the model's `codemode` call is refused as "Tool codemode is not available"; with it on the same call runs.
 3. **No core change.** The Ticket flow, the Router and the seal are untouched; codemode is one more Durable extension next to the built-in one.
 
+What the kill test found (`packages/e2e/test/codemode/codemode.kill.test.ts`, `npm run test:codemode` in `packages/e2e`, 5/5 repeats):
+
+2. **Crash (acceptance 2).** The script's second of three nested calls kills the host (`kill -9 $PPID`). After Recovery:
+   - every outward guarantee holds: one Trigger, one Ticket, one Report, one Main answer, the lane sealed, no pending Receipt;
+   - the first two nested calls ran **once each and did not repeat** (the `calls.txt` the script appends to holds exactly `1`, `2`);
+   - the script does **not** continue to its third call. Durable restarts the VM from its journal and hands it the earlier results, and the interrupted `bash` comes back as a tool error: `Tool bash was interrupted and may have partially run`, with `bash (ok), bash (error)` listed. The script throws there and the model receives that error as the tool result.
+   - So acceptance 2's "the third call runs once" is **wrong for this design**: an interrupted unsafe nested call is reported, not resumed, and the model decides what to do next. The replay policy is Durable's own: the file and shell tools are `unsafe`, the codemode tool is replay-safe (it restarts from its journal), and a nested call reattaches by key and is not rerun unless its own policy says so.
+
+3. **Seal and stop (acceptance 3).** Proved in `packages/core/test/codemode-stop.test.ts`: a stop while a script is in its second nested call stops the Ticket, seals the lane, a second stop answers `already_stopped`, no open Ticket is left, the script's next file is never written, and the model is not called again.
+
+5. **Storage (acceptance 5).** Measured by running the same three calls twice, once through codemode and once as three direct `bash` calls:
+   - codemode's own documents: 3 rows, **344 bytes** (run 100, journal 104, store 140);
+   - whole database, codemode on after a kill and a recover: 21 documents / 2490 bytes / 19 revisions / 11 639 bytes, against 16 documents / 1916 bytes / 18 revisions / 11 628 bytes for the direct run: **+5 documents, +574 bytes, +1 revision**.
+   - The bookkeeping grows with the number of nested calls (one journal entry each), not with their output size; the nested **results** are what grow with output, and codemode's own output limits are 4 MB per script. At 50 Tickets a day the 344 bytes of bookkeeping is about 6 MB a year, so the year-scale risk is large tool outputs held in the nested calls' documents, which is Batty's 6.6 GB lesson exactly. Worth a per-Ticket cap before this ships anywhere.
+
 What is not done, and why this stays open for a person:
 
-- **Crash (acceptance 2).** The `test:kill` pattern has not been run with a script that has made two of three calls. The replay policy each nested tool declares is Durable's own (`bash` and the file tools are `unsafe`), so a killed script's nested calls may rerun; the codemode tool's own replay restarts the VM from its journal. This needs a failpoint and a `test:codemode` layer.
-- **Stop and seal (acceptance 3).** Not driven with a script in flight.
-- **A/B (acceptance 4).** No run against a real model. This is the experiment's actual question and it costs real tokens; a person decides when to spend them.
-- **Storage (acceptance 5).** Not measured. `CodMode`'s journal and nested-call documents are the rows to count; Batty's 6.6 GB is the reason to measure before enabling it anywhere.
+- **A/B (acceptance 4).** No run against a real model: completion, turns, tokens, wall time and cache-read share, off versus on, on a fixed set of Tickets. This is the experiment's actual question and it costs real tokens; a person decides when to spend them.
