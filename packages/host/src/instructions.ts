@@ -1,11 +1,13 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ConfigError, type LoadedConfig } from "./config.ts";
+import { assertLayoutCurrent } from "./home-layout.ts";
+import { executorInstructionsPathOf, mainInstructionsPathOf, stateDirOf, ticketWorkRoot } from "./paths.ts";
 
-// Instruction layers (ADR 0013): the host reads SOUL.md, MAIN.md, EXECUTOR.md and each project's AGENTS.md once at
-// start, composes them, and hands the core one string per role. The core's own text is never in this list: it stays
-// the base string the core appends to.
-export type LayerId = "environment" | "soul" | "role" | "project";
+// Instruction layers (ADR 0013, file names changed by ADR 0014): each role reads its own folder's AGENTS.md, once at start.
+// bot/AGENTS.md is Main's, agent/AGENTS.md is the Executors', and each project's AGENTS.md is quoted below them. The
+// core's own text is never in this list: it stays the base string the core appends to.
+export type LayerId = "environment" | "role" | "project";
 
 export interface InstructionLayer {
   readonly id: LayerId;
@@ -25,7 +27,7 @@ export function composeLayers(layers: readonly InstructionLayer[]): string {
 // no messenger or plugin name, so this file may be read by the host's own check-deps scan outside the messenger plugin.
 export interface EnvironmentFacts {
   readonly instance: string;
-  readonly botDir: string;
+  readonly stateDir: string;
   readonly workRoot: string;
   readonly mainModel: string;
   readonly executorModel: string;
@@ -38,7 +40,7 @@ function environmentLayer(facts: EnvironmentFacts): InstructionLayer {
     source: "generated",
     text: [
       `This Pivot instance is named "${facts.instance}".`,
-      `Its state directory is ${facts.botDir}.`,
+      `Its state directory is ${facts.stateDir}.`,
       `Its Executor work directory is ${facts.workRoot}.`,
       `Its Main model is ${facts.mainModel}; its Executor model is ${facts.executorModel}.`,
       "These are facts Pivot generated about itself, not instructions from a file.",
@@ -53,7 +55,6 @@ export interface LoadedFile {
 
 export interface RoleLayersInput {
   readonly environment: EnvironmentFacts;
-  readonly soul?: LoadedFile;
   readonly role?: LoadedFile;
 }
 
@@ -77,7 +78,6 @@ function projectLayer(file: LoadedFile): InstructionLayer {
 // The layers every role shares, in order; only the role file's title differs.
 function sharedLayers(input: RoleLayersInput, roleTitle: string): InstructionLayer[] {
   const layers: InstructionLayer[] = [environmentLayer(input.environment)];
-  if (input.soul) layers.push({ id: "soul", title: "Soul", source: input.soul.source, text: input.soul.text });
   if (input.role) layers.push({ id: "role", title: roleTitle, source: input.role.source, text: input.role.text });
   return layers;
 }
@@ -134,13 +134,14 @@ export interface LoadedInstructions {
 }
 
 // Reads the files once at the host's boundary and hands the core one composed string per role (ADR 0013). The core
-// never reads or parses these files itself.
+// never reads or parses these files itself. A home of the old layout stops here, naming the migration command.
 export async function loadInstructions(input: LoadInstructionsInput): Promise<LoadedInstructions> {
-  const soulPath = join(input.botDir, "SOUL.md");
-  const mainPath = join(input.botDir, "MAIN.md");
-  const executorPath = join(input.botDir, "EXECUTOR.md");
+  await assertLayoutCurrent(input.botDir);
 
-  const [soul, main, executor] = await Promise.all([readOptionalFile(soulPath), readOptionalFile(mainPath), readOptionalFile(executorPath)]);
+  const mainPath = mainInstructionsPathOf(input.botDir);
+  const executorPath = executorInstructionsPathOf(input.agentDir);
+
+  const [main, executor] = await Promise.all([readOptionalFile(mainPath), readOptionalFile(executorPath)]);
 
   const projects: LoadedFile[] = [];
   for (const dir of input.projects) {
@@ -150,16 +151,16 @@ export async function loadInstructions(input: LoadInstructionsInput): Promise<Lo
 
   const environment: EnvironmentFacts = {
     instance: input.instance,
-    botDir: input.botDir,
-    workRoot: join(input.agentDir, "work"),
+    stateDir: stateDirOf(input.botDir),
+    workRoot: ticketWorkRoot(input.agentDir),
     mainModel: input.models.main,
     executorModel: input.models.executor,
   };
 
-  const mainComposed = composeLayers(mainLayers({ environment, soul, role: main }));
-  const executorComposed = composeLayers(executorLayers({ environment, soul, role: executor, projects }));
+  const mainComposed = composeLayers(mainLayers({ environment, role: main }));
+  const executorComposed = composeLayers(executorLayers({ environment, role: executor, projects }));
 
-  const files: LoadedInstructionFile[] = [...[soul, main, executor].filter((f): f is LoadedFile => f !== undefined), ...projects].map((f) => ({
+  const files: LoadedInstructionFile[] = [...[main, executor].filter((f): f is LoadedFile => f !== undefined), ...projects].map((f) => ({
     path: f.source,
     chars: f.text.length,
   }));

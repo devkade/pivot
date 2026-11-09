@@ -45,15 +45,16 @@ const validConfig = (patch: object = {}) => ({
 let counter = 0;
 async function deployment(options: { config?: unknown; auth?: unknown; authMode?: number } = {}) {
   const base = join(dir, `d${counter++}`);
-  await mkdir(base, { recursive: true });
-  const configPath = join(base, "config.json");
-  const authPath = join(base, "auth.json");
+  await mkdir(join(base, "bot"), { recursive: true });
+  await mkdir(join(base, "agent"), { recursive: true });
+  const configPath = join(base, "bot", "config.json");
+  const authPath = join(base, "bot", "auth.json");
   await writeFile(configPath, typeof options.config === "string" ? options.config : JSON.stringify(options.config ?? validConfig()));
   if (options.auth !== null) {
     await writeFile(authPath, JSON.stringify(options.auth ?? { prov: { type: "api_key", key: SECRET } }));
     await chmod(authPath, options.authMode ?? 0o600);
   }
-  return { configPath, authPath, agentDir: join(base, "agent"), botDir: base };
+  return { configPath, authPath, agentDir: join(base, "agent"), botDir: join(base, "bot") };
 }
 
 const failed = (lines: readonly { ok: boolean; text: string }[]) => lines.filter((line) => !line.ok).map((line) => line.text);
@@ -67,7 +68,7 @@ test("check-config: a valid deployment passes every check, builds no plugin and 
     [
       `${paths.configPath}: valid (2 plugin entries)`,
       `${paths.authPath}: mode 0600 and readable`,
-      "instructions: no SOUL.md, MAIN.md, EXECUTOR.md or project AGENTS.md found",
+      "instructions: no bot/AGENTS.md, agent/AGENTS.md or project AGENTS.md found",
       "models: main and executor resolve to a defined provider, a defined model and a stored credential",
       "executors: 1 executor entry; new Tickets run on the built-in Executor",
       "plugins.chat.settings: valid for pkg-chat",
@@ -79,23 +80,34 @@ test("check-config: a valid deployment passes every check, builds no plugin and 
   assert.ok(!JSON.stringify(lines).includes(SECRET));
 });
 
-test("check-config: reports each instruction file it finds, by name, with its character count, and no content", async () => {
+test("check-config: reports each instruction file it finds, by its path within the home, with its character count, and no content", async () => {
   const paths = await deployment();
-  await writeFile(join(paths.botDir, "SOUL.md"), "be kind");
-  await writeFile(join(paths.botDir, "EXECUTOR.md"), "write clean code");
+  await writeFile(join(paths.botDir, "AGENTS.md"), "be kind");
+  await writeFile(join(paths.agentDir, "AGENTS.md"), "write clean code");
   const lines = await checkConfig({ ...paths, importPackage: importFrom(packages(passing)) });
   assert.deepEqual(failed(lines), []);
-  assert.ok(lines.some((line) => line.text === "instructions: SOUL.md 7 chars"));
-  assert.ok(lines.some((line) => line.text === "instructions: EXECUTOR.md 16 chars"));
+  assert.ok(lines.some((line) => line.text === "instructions: bot/AGENTS.md 7 chars"));
+  assert.ok(lines.some((line) => line.text === "instructions: agent/AGENTS.md 16 chars"));
   assert.ok(!JSON.stringify(lines).includes("be kind"), "the file's content never appears");
 });
 
 test("check-config: an instruction file over the character cap fails, naming the file and the cap, and builds no plugin", async () => {
   const paths = await deployment();
-  await writeFile(join(paths.botDir, "SOUL.md"), "x".repeat(16_001));
+  await writeFile(join(paths.botDir, "AGENTS.md"), "x".repeat(16_001));
   const lines = await checkConfig({ ...paths, importPackage: importFrom(packages(passing)) });
   assert.equal(failed(lines).length, 1);
-  assert.match(failed(lines)[0]!, /SOUL\.md is 16001 characters, over the 16000 character cap/);
+  assert.match(failed(lines)[0]!, /AGENTS\.md is 16001 characters, over the 16000 character cap/);
+});
+
+// ADR 0014 (layout issue 02): an offline check is the first place an operator sees the old layout.
+test("check-config: a home of the old layout fails one line naming the migration command", async () => {
+  const paths = await deployment();
+  await writeFile(join(paths.botDir, "SOUL.md"), "be kind");
+  const lines = await checkConfig({ ...paths, importPackage: importFrom(packages(passing)) });
+  assert.equal(failed(lines).length, 1);
+  assert.match(failed(lines)[0]!, /old layout/);
+  assert.match(failed(lines)[0]!, /npm run migrate/);
+  assert.ok(!JSON.stringify(lines).includes("be kind"), "the file's content never appears");
 });
 
 test("check-config: a plugin's failing check, a throwing check and an operator error each fail one named line", async () => {

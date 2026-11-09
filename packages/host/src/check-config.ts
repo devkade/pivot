@@ -1,4 +1,4 @@
-import { basename, dirname } from "node:path";
+import { dirname, relative } from "node:path";
 import { OperatorError, systemClock, type HostServices } from "@pivot/plugin-sdk";
 import { AuthError, loadAuth } from "./auth.ts";
 import { ConfigError, configPath, loadPivotConfig, type LoadedConfig, type LoadedEntry } from "./config.ts";
@@ -70,8 +70,13 @@ export async function checkConfig(options: CheckConfigOptions = {}): Promise<rea
 
   try {
     const result = await loadInstructionsFromConfig(config, { botDir, agentDir });
-    if (result.files.length === 0) pass("instructions: no SOUL.md, MAIN.md, EXECUTOR.md or project AGENTS.md found");
-    for (const file of result.files) pass(`instructions: ${dirname(file.path) === botDir ? basename(file.path) : file.path} ${file.chars} chars`);
+    if (result.files.length === 0) pass("instructions: no bot/AGENTS.md, agent/AGENTS.md or project AGENTS.md found");
+    // A file inside the home is named by its path within it (bot/AGENTS.md), a project's by its absolute path.
+    const shown = (path: string): string => {
+      const inside = relative(dirname(botDir), path);
+      return inside.startsWith("..") ? path : inside;
+    };
+    for (const file of result.files) pass(`instructions: ${shown(file.path)} ${file.chars} chars`);
   } catch (error) {
     failAll(error);
   }
