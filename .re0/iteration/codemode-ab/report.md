@@ -1,72 +1,89 @@
 # codemode in the Executor Session: the A/B
 
 `.scratch/codemode/issues/01`, acceptance 4. Measured 2026-11-10 with `node packages/e2e/eval/codemode/run.ts --yes`.
-Raw rows: [codemode-ab.json](codemode-ab.json).
+Raw rows: [codemode-ab-short.json](codemode-ab-short.json) and [codemode-ab-long.json](codemode-ab-long.json). A first, short-only
+run was re-run with corrected token accounting; the correction is explained with the numbers, and the table below is the
+re-run.
 
 ## What ran
 
-Four Tickets a program can check, each in a fresh work directory, the same briefs and the same model in both arms:
+Program-checked Tickets, the same briefs and the same model in both arms, each Ticket in a fresh work directory and each
+arm in its own process. A Ticket counts as completed only when its verifier passes; the model's own `ready` is not the
+score. Model `opencodex/anthropic2/claude-sonnet-5-5`, thinking level from the settings file, turn cap 40 (short) and 60
+(long) in both arms. Main was scripted (create the Ticket, answer the report), so only the Executor's tokens are counted.
 
-| Ticket | Work | Checked by |
+| Set | Ticket | Work |
 |---|---|---|
-| `numbers` | `numbers.txt`, 1 to 100 | the file's 100 lines and their first and last values |
-| `greet` | `greet.sh` printing `hello, <name>` | running it with `world` and comparing the output |
-| `trio` | `a.txt`, `b.txt`, `c.txt` | each file holds its own name |
-| `csv` | `data.csv` and `count.txt` | the header, four lines, and `count.txt` = `3` |
+| short | `numbers` | `numbers.txt`, 1 to 100 |
+| short | `greet` | `greet.sh` printing `hello, <name>` |
+| short | `trio` | `a.txt`, `b.txt`, `c.txt`, each holding its own name |
+| short | `csv` | `data.csv` plus `count.txt` = 3 |
+| long | `sweep` | `in/` holds 12 files with one integer each; write `out/<name>` with the value doubled |
+| long | `search` | `notes/` holds 30 files; find the one containing `NEEDLE` and write its path to `found.txt` |
 
-Model `opencodex/anthropic2/claude-sonnet-5-5`, thinking level from the settings file, turn cap 30 in both arms. Main was
-scripted (create the Ticket, answer the report) so no Main token was spent and the numbers are the Executor's alone.
-`executors.builtin.codemode.enabled` off, then on, each arm in its own process and directory. A Ticket counts as
-completed only when its verifier passes; the model's own `ready` is not the score.
+## Why the prompt grows: the mechanism
+
+`node packages/e2e/eval/codemode/run.ts --explain` counts it without a model. The harness's own self-check is `--dry`
+(a scripted Executor must verify every Ticket, a lazy one must verify none: 4/4 and 2/2 against 0 in both sets). Turning the switch on adds **4 465
+characters, about 1 116 tokens, to every request**, in two pieces:
+
+| Piece | Chars | What it is |
+|---|---|---|
+| the `codemode` tool declaration | 1 636 | 1 456 of them the description: the sandbox rules, the globals (`text`, `image`, `store`/`load`, `searchTools`/`describeTool`/`describeNamespace`) and the `@options` line |
+| the `codemode` prompt section | 2 829 | a lead line plus every callable tool **re-declared as TypeScript** for scripts: `bash` 269, `read` 310, `write` 140, `edit` 338 chars, and `report`/`handback` below them |
+
+The schemas are sent **twice**: once as JSON, because the model has to call `codemode` itself, and once as TypeScript,
+because a script has to call `tools.read(...)` with the right arguments. That duplication is the whole cost, and it is
+structural: nothing can make it smaller except sending fewer tools to scripts.
+
+Beyond that, each script turn adds the script's own source (a few hundred characters) and its result to the conversation,
+so every later request in that Ticket carries them too.
 
 ## Numbers
 
-| Arm | Verified | Turns | Input | Output | Cache read | Cache share | Wall | Cost |
+Token accounting is the provider's: `prompt` is uncached input + cache write + cache read, i.e. everything the request
+carried. The first version of this table reported only *uncached* input and read as "+266% input"; with the prompt total
+the growth is +42% and the per-turn cost is what matters.
+
+### Short set (four Tickets)
+
+| Arm | Verified | Turns | Prompt | per turn | Output | Cache share | Wall | Cost |
 |---|---|---|---|---|---|---|---|---|
-| off | 4/4 | 13 | 2 108 | 1 376 | 30 393 | 94% | 29.7 s | $0 |
-| on | 4/4 | 12 | 7 717 | 1 316 | 38 537 | 83% | 23.0 s | $0 |
+| off | 4/4 | 13 | 32 515 | 2 501 | 1 475 | 99% | 33.8 s | $0 |
+| on | 4/4 | 12 | 46 260 | 3 855 | 1 284 | 99% | 24.2 s | $0 |
 
-Per Ticket:
+Per turn **+1 354 tokens** (+54%), which is the 1 116 of new content plus the script and its result in the history.
+Turns 13 → 12: one Ticket (`csv`, four calls off, three on) folded its shell calls into one script.
 
-| Arm | Ticket | Turns | Input | Output | Cache read | Cache share | Wall |
+### Long set (two Tickets, where a script should pay)
+
+| Arm | Verified | Turns | Prompt | per turn | Output | Wall | Cost |
 |---|---|---|---|---|---|---|---|
-| off | numbers | 3 | 131 | 306 | 7 016 | 98% | 3.8 s |
-| off | greet | 3 | 624 | 310 | 6 582 | 91% | 7.6 s |
-| off | trio | 3 | 660 | 360 | 6 584 | 91% | 5.0 s |
-| off | csv | 4 | 693 | 400 | 10 211 | 94% | 13.3 s |
-| on | numbers | 3 | 5 814 | 264 | 5 691 | 49% | 3.5 s |
-| on | greet | 3 | 624 | 322 | 10 948 | 95% | 4.0 s |
-| on | trio | 3 | 653 | 382 | 10 950 | 94% | 7.1 s |
-| on | csv | 3 | 626 | 348 | 10 948 | 95% | 8.3 s |
+| off | 2/2 | 8 | 23 574 | 2 947 | 869 | 25.5 s | $0 |
+| on | 2/2 | 8 | 36 728 | 4 591 | 842 | 18.6 s | $0 |
+
+Per turn **+1 644 tokens** (+56%) and **no turn saved at all**. The reason is the finding that matters: the off arm's
+`sweep` finished in 4 turns, not 25, because one `bash` command loops over the twelve files. `search` likewise: one
+`grep -rl NEEDLE notes/`. A shell is already a batch primitive, so a loop over files is not a loop of tool calls.
 
 ## Reading it
 
-**Completion did not move.** 4/4 in both arms, all four verified by their own check. Every Ticket already needed only two
-or three tool calls, so there was almost nothing for a script to save.
-
-**Turns moved by one, not more.** 13 → 12. Each Ticket is a short sequence of `bash` calls; codemode folds the sequence
-into one call, which is one turn less per Ticket at most, and `csv` (four turns off, three on) is the only one where it
-happened. On work with ten or twenty calls the saving would compound; this set cannot show it.
-
-**The prompt got heavier.** Input went 2 108 → 7 717 (+266%) while output barely moved (1 376 → 1 316, −4%). The cause is
-the `codemode` extension's own section and tool declarations, which the model receives on every request: the first Ticket
-of the on arm shows 5 814 uncached input tokens with a 49% cache share, against 131 tokens for the same Ticket off. The
-next three Tickets show 94-95% cache share, so the provider's prompt cache absorbs most of it — the cost is a cold start
-per cache window, not per turn. On a workload that keeps its cache warm, the extra prompt is nearly free; on one that
-crosses a window often, it is a 73-token-per-request surcharge that no measured saving pays for.
-
-**Wall time and cost are not trustworthy here.** 29.7 s → 23.0 s (−23%) across four Tickets is one API hiccup away from
-reversing, and the provider reports `$0` cost for every call, so there is no money number at all. Tokens are the honest
-measure.
+- **Completion did not move.** 4/4 and 2/2 in both arms, all verified by their own check.
+- **Turns move only where bash cannot already batch.** A Ticket of two or three shell calls saves at most one turn.
+  A Ticket of twelve or thirty files saves none, because the model writes one shell loop either way.
+- **The prompt grows by a structural ~1.1k tokens per request**, and the provider's prompt cache hides it in the input
+  column while it is warm: 98-99% cache share in both arms, and the money cost is `$0` from this provider, so tokens are
+  the only honest measure. Cold, that 1.1k is paid per request until the cache warms.
+- **Output fell** 1 475 → 1 284 (short) and 869 → 842 (long): within noise, and no gain.
+- **Wall time is not trustworthy** at this size; 24.2 s vs 33.8 s is one slow API call away from reversing.
 
 ## Answer
 
-For Tickets of this shape — a handful of shell and file operations — **codemode does not earn a place**: it changes
-nothing about completion, saves about one turn in thirteen, and adds a large prompt section that only a warm prompt cache
-makes cheap. The switch stays **off by default**; nothing in the product changes.
+For Pivot's built-in Executor, **codemode does not earn a place, and a longer task does not change that.** Its only
+leverage is over a loop whose iterations must be *tool* calls; the Executor's `bash` is unrestricted, so any loop over
+files, text or commands is one `bash` call and codemode just adds prompt. The switch stays **off by default**, and no ADR
+is written, because the answer is negative.
 
-Where it could still pay is the shape this A/B did not test: one Ticket that makes tens of tool calls (a sweep over many
-files, a search-then-read loop), where a script saves most of the round trips and the section is amortized. Testing that
-is a separate run with such a fixture, and the same harness takes it unchanged.
-
-The crash, stop and storage findings are in the issue; this file is the A/B only.
+The shape that could change this is the one the Executor does not have yet: plugin-contributed Durable tools (MCP in the
+2nd milestone), where the iteration is a tool call nothing in the shell can batch, or image work where only the `read`
+tool can attach a picture. Re-run this harness with such a tool installed before reconsidering the switch.

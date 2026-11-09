@@ -1,0 +1,98 @@
+{
+  "model": "opencodex/anthropic2/claude-sonnet-5-5",
+  "turnCap": 60,
+  "tickets": [
+    "sweep",
+    "search"
+  ],
+  "rows": [
+    {
+      "arm": "off",
+      "ticket": "sweep",
+      "completed": true,
+      "verified": true,
+      "turns": 4,
+      "input": 1658,
+      "output": 485,
+      "cacheRead": 11033,
+      "cacheWrite": 0,
+      "prompt": 12691,
+      "cacheShare": 0.8693562367031755,
+      "wallMs": 14386,
+      "cost": 0
+    },
+    {
+      "arm": "off",
+      "ticket": "search",
+      "completed": true,
+      "verified": true,
+      "turns": 4,
+      "input": 682,
+      "output": 384,
+      "cacheRead": 10201,
+      "cacheWrite": 0,
+      "prompt": 10883,
+      "cacheShare": 0.9373334558485712,
+      "wallMs": 11091,
+      "cost": 0
+    },
+    {
+      "arm": "on",
+      "ticket": "sweep",
+      "completed": true,
+      "verified": true,
+      "turns": 4,
+      "input": 1662,
+      "output": 456,
+      "cacheRead": 17586,
+      "cacheWrite": 0,
+      "prompt": 19248,
+      "cacheShare": 0.9136533665835411,
+      "wallMs": 11596,
+      "cost": 0
+    },
+    {
+      "arm": "on",
+      "ticket": "search",
+      "completed": true,
+      "verified": true,
+      "turns": 4,
+      "input": 698,
+      "output": 386,
+      "cacheRead": 16782,
+      "cacheWrite": 0,
+      "prompt": 17480,
+      "cacheShare": 0.9600686498855835,
+      "wallMs": 7052,
+      "cost": 0
+    }
+  ],
+  "off": {
+    "tickets": 2,
+    "verified": 2,
+    "completed": 2,
+    "turns": 8,
+    "input": 2340,
+    "output": 869,
+    "cacheRead": 21234,
+    "cacheWrite": 0,
+    "prompt": 23574,
+    "cacheShare": 0.9007381012980402,
+    "wallMs": 25477,
+    "cost": 0
+  },
+  "on": {
+    "tickets": 2,
+    "verified": 2,
+    "completed": 2,
+    "turns": 8,
+    "input": 2360,
+    "output": 842,
+    "cacheRead": 34368,
+    "cacheWrite": 0,
+    "prompt": 36728,
+    "cacheShare": 0.9357438466565019,
+    "wallMs": 18648,
+    "cost": 0
+  }
+}

@@ -18,9 +18,9 @@ The 2nd milestone lists Fan-out as an option. Before it is planned as milestone 
 
 ## Experiment: codemode in the Executor Session
 
-`executors.builtin.codemode.enabled` (off by default) adds codemode to the Built-in Executor as its own extension. Its behaviour is proved: across a `kill -9` inside a script the outward guarantees hold and no nested call repeats, a stop ends the script, and one script's bookkeeping is about 344 bytes. The A/B on four small Tickets ([report](../.re0/iteration/codemode-ab/report.md)) shows completion unchanged, 13 → 12 turns, and a 266% input increase from the prompt section that only a warm prompt cache makes cheap.
+`executors.builtin.codemode.enabled` (off by default) adds codemode to the Built-in Executor as its own extension. Its behaviour is proved: across a `kill -9` inside a script the outward guarantees hold and no nested call repeats, a stop ends the script, and one script's bookkeeping is about 344 bytes. The A/B ([report](../.re0/iteration/codemode-ab/report.md)) shows completion unchanged on both sets, one turn saved in thirteen on short Tickets and none on long ones (a shell loop already batches), and about 1 116 tokens of extra prompt on every request — the tool declaration plus a section that re-declares each tool as TypeScript for scripts.
 
-**Decision: `executors.builtin.codemode.enabled` stays off by default.** No ADR, because the answer is negative. The one shape the A/B did not test — a Ticket making tens of tool calls, where a script saves most of the round trips — is what a second run would need.
+**Decision: `executors.builtin.codemode.enabled` stays off by default.** No ADR, because the answer is negative. Revisit only when plugin-contributed tools (MCP, 2nd milestone) or image work give a script something `bash` cannot batch.
 
 ## 1st milestone slices
 

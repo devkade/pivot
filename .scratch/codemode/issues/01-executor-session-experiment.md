@@ -54,6 +54,25 @@ What the kill test found (`packages/e2e/test/codemode/codemode.kill.test.ts`, `n
 
 What is not done, and why this stays open for a person:
 
+4. **A/B (acceptance 4).** Run 2026-11-10 with `packages/e2e/eval/codemode/run.ts --yes`, on two sets: four Tickets of two or three tool calls, and two Tickets where a script should pay (`in/` 12 files to double, `notes/` 30 files to search). Same model (`opencodex/anthropic2/claude-sonnet-5-5`) and turn cap in both arms; Main scripted so only the Executor's tokens are counted. Full report with the mechanism, both tables and the correction: [.re0/iteration/codemode-ab/report.md](../../../.re0/iteration/codemode-ab/report.md).
+
+   | set | arm | verified | turns | prompt | per turn | output |
+   |---|---|---|---|---|---|---|
+   | short | off | 4/4 | 13 | 32 515 | 2 501 | 1 475 |
+   | short | on | 4/4 | 12 | 46 260 | 3 855 | 1 284 |
+   | long | off | 2/2 | 8 | 23 574 | 2 947 | 869 |
+   | long | on | 2/2 | 8 | 36 728 | 4 591 | 842 |
+
+   **Why the prompt grows** (`run.ts --explain` counts it without a model): turning the switch on adds 4 465 characters, about 1 116 tokens, to every request — 1 636 for the `codemode` tool's own declaration (1 456 of it the description: sandbox rules, globals, `@options`) and 2 829 for the section that re-declares every callable tool **as TypeScript** for scripts (`bash` 269, `read` 310, `write` 140, `edit` 338 chars, plus `report`/`handback`). The schemas travel twice: as JSON because the model calls `codemode`, as TypeScript because a script calls `tools.read(...)`. Every later request in the Ticket also carries the script and its result.
+
+   An earlier run of this table reported only *uncached* input (+266%, 2 108 → 7 717) because the provider's cache absorbed the rest at a 98-99% share; the prompt total above is the honest figure (+42% short, +56% long). Cost is `$0` from this provider, so tokens are the only measure.
+
+   **The long set settles the "longer task" question.** No turn saved (8 → 8): the off arm finished `sweep` in 4 turns, not 25, because one `bash` command loops over the twelve files, and `search` in 4 with one `grep -rl`. A shell is already the batch primitive, so a loop over files is not a loop of tool calls.
+
+   **Answer: for the built-in Executor, codemode does not earn a place, and a longer task does not change it.** Its leverage is only over a loop whose iterations must be *tool* calls; with an unrestricted `bash`, that set is empty. Revisit only when plugin-contributed Durable tools (MCP, 2nd milestone) or image work give scripts something the shell cannot batch.
+
+What is not done, and why this stays open for a person:
+
 4. **A/B (acceptance 4).** Run 2026-11-10 with `packages/e2e/eval/codemode/run.ts --yes`: four program-checked Tickets, the same model (`opencodex/anthropic2/claude-sonnet-5-5`) and turn cap in both arms, Main scripted so only the Executor's tokens are counted. Full report: [.re0/iteration/codemode-ab/report.md](../../../.re0/iteration/codemode-ab/report.md), raw rows beside it.
 
    | arm | verified | turns | input | output | cache-read | cache share | wall | cost |

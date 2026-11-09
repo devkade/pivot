@@ -19,7 +19,7 @@ import { parseArgs } from "node:util";
 import type { AssistantMessage, Model, SimpleStreamOptions, TranscriptContext } from "@earendil-works/pi-ai";
 import { call, CONSOLE_SOURCE, consoleTrigger, parseTrigger, say, scripted, withPivot, workDirEnv } from "../../../core/test/kit.ts";
 import { ticketIdOf } from "../../../core/src/ids.ts";
-import { TICKETS, type TicketSpec } from "./tickets.ts";
+import { LONG_TICKETS, TICKETS, type TicketSpec } from "./tickets.ts";
 
 // A Ticket is terminal when its stage says so; the spans are a convenience, not the score.
 const TERMINAL = ["completed", "failed", "dropped", "stopped", "faulted"];
@@ -59,6 +59,9 @@ interface Row {
   readonly input: number;
   readonly output: number;
   readonly cacheRead: number;
+  readonly cacheWrite: number;
+  // Everything the request carried: uncached input + what the provider read from and wrote to its cache.
+  readonly prompt: number;
   readonly cacheShare: number | null;
   readonly wallMs: number;
   readonly cost: number;
@@ -99,6 +102,8 @@ function dryExecutor(ticket: TicketSpec) {
       greet: ["printf '#!/bin/sh\\necho \"hello, $1\"\\n' > greet.sh", "chmod +x greet.sh", "bash greet.sh world"],
       trio: ["for n in a b c; do echo $n.txt > $n.txt; done", "cat a.txt b.txt c.txt | sort"],
       csv: ["printf 'name,score\\nann,1\\nbob,2\\ncy,3\\n' > data.csv", "tail -n +2 data.csv | wc -l | tr -d ' ' > count.txt", "cat count.txt"],
+      sweep: ["mkdir -p out && for f in in/*.txt; do echo $(( $(cat $f) * 2 )) > out/$(basename $f); done", "ls out | wc -l"],
+      search: ["grep -rl NEEDLE notes/ > found.txt && cat found.txt"],
     };
     const commands = steps[ticket.id]!;
     if (index < commands.length) return call("bash", { command: commands[index]! });
@@ -117,15 +122,38 @@ const args = parseArgs({
     dry: { type: "boolean" },
     yes: { type: "boolean" },
     n: { type: "string" },
+    set: { type: "string" },
+    explain: { type: "boolean" },
     budget: { type: "string" },
     turns: { type: "string" },
     out: { type: "string" },
   },
 });
 
-const count = args.values.n === undefined ? TICKETS.length : Math.max(1, Math.min(TICKETS.length, Number(args.values.n)));
-const tickets = TICKETS.slice(0, count);
-console.log(`codemode A/B: ${tickets.map((t) => t.id).join(", ")} (off, then on)`);
+const set = args.values.set === "long" ? LONG_TICKETS : TICKETS;
+const count = args.values.n === undefined ? set.length : Math.max(1, Math.min(set.length, Number(args.values.n)));
+const tickets = set.slice(0, count);
+console.log(`codemode A/B (${args.values.set === "long" ? "long" : "short"} set): ${tickets.map((t) => t.id).join(", ")} (off, then on)`);
+
+// --explain: what codemode adds to every request, counted without a model. The two pieces are the tool declaration the
+// provider sends (description + JSON schema) and the prompt section that re-declares every callable tool for scripts.
+if (args.values.explain) {
+  const { builtinExecutorExtensions } = await import("../../../core/src/builtin-executor.ts");
+  const off = builtinExecutorExtensions({ workRoot: "/w", agentHome: "/h" });
+  const on = builtinExecutorExtensions({ workRoot: "/w", agentHome: "/h", codemode: true });
+  const codemodeTool = (on[1]!.tools ?? [])[0]!;
+  const toolJson = JSON.stringify({ name: codemodeTool.name, description: codemodeTool.description, parameters: codemodeTool.parameters });
+  const section = (on[1]!.sections ?? [])[0]!;
+  const text = String(await section.render({ agent: { callable: off[0]!.tools ?? [] } } as never, {} as never));
+  const blocks = [...text.matchAll(/^### `([^`]+)`[\s\S]*?(?=^### |^$)/gm)].map((match) => ({ name: match[1]!, chars: match[0]!.length }));
+  console.log(`\nthe codemode tool declaration: ${toolJson.length} chars (${codemodeTool.description.length} of them the description)`);
+  console.log(`the codemode prompt section: ${text.length} chars, re-declaring ${blocks.length} tools:`);
+  for (const block of blocks) console.log(`  ${block.name.padEnd(10)} ${block.chars} chars`);
+  const total = toolJson.length + text.length;
+  console.log(`total added to every request: ${total} chars, about ${Math.round(total / 4)} tokens`);
+  console.log("(the tool description and the section carry the same tool schemas twice: once as JSON for the codemode call itself, once as TypeScript for scripts)");
+  process.exit(0);
+}
 
 if (args.values.dry) {
   // Self-check, no model: the scripted Executor's work must pass every verifier and the lazy one must fail all of them,
@@ -149,6 +177,8 @@ async function runArmWith(makeExec: (ticket: TicketSpec) => unknown): Promise<{ 
       });
       const triggerId = `dry-${ticket.id}`;
       const ticketId = ticketIdOf(CONSOLE_SOURCE, triggerId, 0);
+      mkdirSync(join(workRoot, ticketId), { recursive: true });
+      ticket.seed?.(join(workRoot, ticketId));
       await withPivot({ main, exec: makeExec(ticket) as never, builtin: { workRoot, agentHome: join(dir, "home") }, env: workDirEnv, messengerless: true }, async ({ core }) => {
         await core.receive(consoleTrigger(triggerId, ticket.brief));
         await waitTerminal(core, ticketId, 60_000);
@@ -197,6 +227,8 @@ for (const arm of ["off", "on"] as const) {
       });
       const triggerId = `${arm}-${ticket.id}`;
       const ticketId = ticketIdOf(CONSOLE_SOURCE, triggerId, 0);
+      mkdirSync(join(workRoot, ticketId), { recursive: true });
+      ticket.seed?.(join(workRoot, ticketId));
       const startedAt = Date.now();
       let stage: string | undefined;
       await withPivot({ main, exec, builtin: { workRoot, agentHome: join(dir, "home"), codemode: arm === "on", maxTurns: turnCap }, env: workDirEnv, messengerless: true }, async ({ core }) => {
@@ -207,6 +239,7 @@ for (const arm of ["off", "on"] as const) {
       const turns = usage.calls - before.calls;
       const input = usage.input - before.input;
       const cacheRead = usage.cacheRead - before.cacheRead;
+      const cacheWrite = usage.cacheWrite - before.cacheWrite;
       const row: Row = {
         arm,
         ticket: ticket.id,
@@ -216,13 +249,15 @@ for (const arm of ["off", "on"] as const) {
         input,
         output: usage.output - before.output,
         cacheRead,
-        cacheShare: input + cacheRead === 0 ? null : cacheRead / (input + cacheRead),
+        cacheWrite,
+        prompt: input + cacheRead + cacheWrite,
+        cacheShare: input + cacheRead + cacheWrite === 0 ? null : cacheRead / (input + cacheRead + cacheWrite),
         wallMs: Date.now() - startedAt,
         cost: usage.cost - before.cost,
       };
       rows.push(row);
       console.log(
-        `  ${arm.padEnd(3)} ${row.ticket.padEnd(8)} ${row.completed ? "completed" : (stage ?? "timeout").padEnd(9)} ${row.verified ? "verified" : "NOT verified"}  turns ${row.turns}  in ${row.input}  out ${row.output}  cache-read ${row.cacheRead} (${pct(row.cacheShare)})  ${ms(row.wallMs)}  ${usd(row.cost)}`,
+        `  ${arm.padEnd(3)} ${row.ticket.padEnd(8)} ${(row.completed ? "completed" : (stage ?? "timeout")).padEnd(9)} ${row.verified ? "verified" : "NOT verified"}  turns ${String(row.turns).padEnd(3)} prompt ${String(row.prompt).padEnd(7)} (uncached ${row.input}, cache write ${row.cacheWrite}, cache read ${row.cacheRead}, share ${pct(row.cacheShare)})  out ${row.output}  ${ms(row.wallMs)}  ${usd(row.cost)}`,
       );
       if (usage.cost > budget) {
         console.log(`  budget ${usd(budget)} reached; stopping the run`);
@@ -236,7 +271,7 @@ for (const arm of ["off", "on"] as const) {
 
 const sums = (arm: "off" | "on") => {
   const of = rows.filter((row) => row.arm === arm);
-  const share = of.reduce((sum, row) => sum + (row.cacheShare === null ? 0 : row.cacheRead), 0) / Math.max(1, of.reduce((sum, row) => sum + row.input + row.cacheRead, 0));
+  const share = of.reduce((sum, row) => sum + row.cacheRead, 0) / Math.max(1, of.reduce((sum, row) => sum + row.prompt, 0));
   return {
     tickets: of.length,
     verified: of.filter((row) => row.verified).length,
@@ -245,6 +280,8 @@ const sums = (arm: "off" | "on") => {
     input: of.reduce((sum, row) => sum + row.input, 0),
     output: of.reduce((sum, row) => sum + row.output, 0),
     cacheRead: of.reduce((sum, row) => sum + row.cacheRead, 0),
+    cacheWrite: of.reduce((sum, row) => sum + row.cacheWrite, 0),
+    prompt: of.reduce((sum, row) => sum + row.prompt, 0),
     cacheShare: Number.isFinite(share) ? share : null,
     wallMs: of.reduce((sum, row) => sum + row.wallMs, 0),
     cost: of.reduce((sum, row) => sum + row.cost, 0),
@@ -253,18 +290,23 @@ const sums = (arm: "off" | "on") => {
 const off = sums("off");
 const on = sums("on");
 const delta = (a: number, b: number): string => (b === 0 ? "-" : `${(((a - b) / b) * 100).toFixed(0)}%`);
-console.log("\narm  verified  completed  turns  input  output  cache-read  cache-share  wall     cost");
+console.log("\narm  verified  completed  turns  prompt     uncached  cache-w  cache-r  share  out    wall     cost");
 for (const [name, s] of [
   ["off", off],
   ["on", on],
 ] as const) {
-  console.log(`${name.padEnd(4)} ${`${s.verified}/${s.tickets}`.padEnd(9)} ${String(s.completed).padEnd(10)} ${String(s.turns).padEnd(6)} ${String(s.input).padEnd(6)} ${String(s.output).padEnd(7)} ${String(s.cacheRead).padEnd(11)} ${pct(s.cacheShare).padEnd(12)} ${ms(s.wallMs).padEnd(8)} ${usd(s.cost)}`);
+  console.log(
+    `${name.padEnd(4)} ${`${s.verified}/${s.tickets}`.padEnd(9)} ${String(s.completed).padEnd(10)} ${String(s.turns).padEnd(6)} ${String(s.prompt).padEnd(10)} ${String(s.input).padEnd(9)} ${String(s.cacheWrite).padEnd(8)} ${String(s.cacheRead).padEnd(8)} ${pct(s.cacheShare).padEnd(6)} ${String(s.output).padEnd(6)} ${ms(s.wallMs).padEnd(8)} ${usd(s.cost)}`,
+  );
 }
-console.log(`\nchange with codemode on: verified ${off.verified} -> ${on.verified}, turns ${off.turns} -> ${on.turns} (${delta(on.turns, off.turns)}), input ${off.input} -> ${on.input} (${delta(on.input, off.input)}), output ${off.output} -> ${on.output} (${delta(on.output, off.output)}), wall ${ms(off.wallMs)} -> ${ms(on.wallMs)} (${delta(on.wallMs, off.wallMs)}), cost ${usd(off.cost)} -> ${usd(on.cost)}`);
+console.log(
+  `\nchange with codemode on: verified ${off.verified} -> ${on.verified}, turns ${off.turns} -> ${on.turns} (${delta(on.turns, off.turns)}), prompt ${off.prompt} -> ${on.prompt} (${delta(on.prompt, off.prompt)}), output ${off.output} -> ${on.output} (${delta(on.output, off.output)}), wall ${ms(off.wallMs)} -> ${ms(on.wallMs)} (${delta(on.wallMs, off.wallMs)}), cost ${usd(off.cost)} -> ${usd(on.cost)}`,
+);
+console.log(`per turn: prompt ${Math.round(off.prompt / Math.max(1, off.turns))} -> ${Math.round(on.prompt / Math.max(1, on.turns))}; turns per Ticket ${(off.turns / Math.max(1, off.tickets)).toFixed(1)} -> ${(on.turns / Math.max(1, on.tickets)).toFixed(1)}`);
 
 if (args.values.out) {
   mkdirSync(args.values.out, { recursive: true });
-  const path = join(args.values.out, "codemode-ab.json");
+  const path = join(args.values.out, `codemode-ab-${args.values.set === "long" ? "long" : "short"}.json`);
   writeFileSync(path, `${JSON.stringify({ model: `${model.provider}/${model.id}`, turnCap, tickets: tickets.map((t) => t.id), rows, off, on }, null, 2)}\n`);
   console.log(`wrote ${path}`);
 }
