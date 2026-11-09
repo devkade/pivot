@@ -51,7 +51,7 @@ The deployment values in `~/.pivot/bot/config.json`, and within an Entry its `se
 _Avoid_: config (when it would blur with Pi's config), environment variables
 
 **Instruction layer**:
-One piece of the instructions Main or an Executor Session starts with. The core's own text is the first layer and is never replaced; the host appends an environment layer it generates and the operator's `SOUL.md`, `MAIN.md` or `EXECUTOR.md` and the `AGENTS.md` of named project directories. The core takes the appended layers as one string per role (`mainInstructionsSuffix`, `executorInstructionsSuffix`). See ADR 0013.
+One piece of the instructions Main or an Executor Session starts with. The core's own text is the first layer and is never replaced; the host appends an environment layer it generates, the role's own `AGENTS.md` (`bot/AGENTS.md` for Main, `agent/AGENTS.md` for an Executor) and the `AGENTS.md` of named project directories. The core takes the appended layers as one string per role (`mainInstructionsSuffix`, `executorInstructionsSuffix`). See ADR 0013 and ADR 0014.
 _Avoid_: Prompt file, System prompt override
 
 **Provider credential**:

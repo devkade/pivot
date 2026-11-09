@@ -28,11 +28,13 @@ Use a bot other than prod's in dev's config (`botId`), registered in agent-messe
 
 ## Instructions per environment
 
-Each environment tells Main and the Executor who it is through files in `$PIVOT_HOME/bot/`, read once at start ([ADR 0013](adr/0013-instructions-are-ordered-layers-and-the-core-layer-is-never-replaced.md)):
+Each environment tells Main and the Executor who it is through one file per role, read once at start ([ADR 0013](adr/0013-instructions-are-ordered-layers-and-the-core-layer-is-never-replaced.md), [ADR 0014](adr/0014-the-home-is-split-by-role-and-each-role-reads-its-own-agents-md.md)):
 
-- `SOUL.md`: identity and tone, for Main and the Executor.
-- `MAIN.md`, `EXECUTOR.md`: rules for one role.
+- `$PIVOT_HOME/bot/AGENTS.md`: Main's rules. The host reads it for Main.
+- `$PIVOT_HOME/agent/AGENTS.md`: the Executors' rules. A Ticket's cwd is `agent/tickets/<id>`, so searching upward from there reaches this file and never `bot/`.
 - `instructions.projects` in `config.json`: absolute paths of project directories whose `AGENTS.md` the Executor receives as quoted text.
+
+Text both roles need is written in both files. There are no `SOUL.md`, `MAIN.md` or `EXECUTOR.md`; a home that still has them does not start (exit 78) until `npm run migrate -w @pivot/host` has run.
 
 Pivot adds a generated environment section (instance name, state and work directories, models) to both roles, so an instance always knows what it is even without files. A file over 16,000 characters stops startup (exit 78). Edits reach Main at the next restart and each new Ticket. Run `npm run instructions -w @pivot/host` to see the text each role would get, and `check-config` to list the files found.
 
@@ -56,7 +58,7 @@ Optional keys in `config.json`. Leave one out and the default stays. A restart a
 2. Merge, then tag: `git tag v<x.y.z> && git push --tags`.
 3. On the prod checkout: `scripts/deploy.sh v<x.y.z>`.
 
-`deploy.sh` stops on any failure and goes back to the previous commit; if the service had restarted it also restores the `pivot.sqlite` backup it took (`~/.pivot/backups/<time>/`), which drops Ticket activity since the deploy.
+`deploy.sh` stops on any failure and goes back to the previous commit; if the service had restarted it also restores the `pivot.sqlite` backup it took (`~/.pivot/bot/state/backups/<time>/`), which drops Ticket activity since the deploy.
 
 ## First time on prod
 
