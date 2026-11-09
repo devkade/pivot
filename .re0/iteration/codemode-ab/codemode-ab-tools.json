@@ -1,0 +1,98 @@
+{
+  "model": "opencodex/anthropic2/claude-sonnet-5-5",
+  "turnCap": 40,
+  "tickets": [
+    "edits",
+    "images"
+  ],
+  "rows": [
+    {
+      "arm": "off",
+      "ticket": "edits",
+      "completed": true,
+      "verified": true,
+      "turns": 5,
+      "input": 2713,
+      "output": 1596,
+      "cacheRead": 16115,
+      "cacheWrite": 0,
+      "prompt": 18828,
+      "cacheShare": 0.8559060973018908,
+      "wallMs": 22970,
+      "cost": 0
+    },
+    {
+      "arm": "off",
+      "ticket": "images",
+      "completed": true,
+      "verified": true,
+      "turns": 5,
+      "input": 2198,
+      "output": 1101,
+      "cacheRead": 15613,
+      "cacheWrite": 0,
+      "prompt": 17811,
+      "cacheShare": 0.8765931166133288,
+      "wallMs": 14113,
+      "cost": 0
+    },
+    {
+      "arm": "on",
+      "ticket": "edits",
+      "completed": true,
+      "verified": true,
+      "turns": 5,
+      "input": 1979,
+      "output": 740,
+      "cacheRead": 24018,
+      "cacheWrite": 0,
+      "prompt": 25997,
+      "cacheShare": 0.9238758318267493,
+      "wallMs": 14365,
+      "cost": 0
+    },
+    {
+      "arm": "on",
+      "ticket": "images",
+      "completed": true,
+      "verified": true,
+      "turns": 5,
+      "input": 3908,
+      "output": 1060,
+      "cacheRead": 25891,
+      "cacheWrite": 0,
+      "prompt": 29799,
+      "cacheShare": 0.868854659552334,
+      "wallMs": 11846,
+      "cost": 0
+    }
+  ],
+  "off": {
+    "tickets": 2,
+    "verified": 2,
+    "completed": 2,
+    "turns": 10,
+    "input": 4911,
+    "output": 2697,
+    "cacheRead": 31728,
+    "cacheWrite": 0,
+    "prompt": 36639,
+    "cacheShare": 0.8659624989765005,
+    "wallMs": 37083,
+    "cost": 0
+  },
+  "on": {
+    "tickets": 2,
+    "verified": 2,
+    "completed": 2,
+    "turns": 10,
+    "input": 5887,
+    "output": 1800,
+    "cacheRead": 49909,
+    "cacheWrite": 0,
+    "prompt": 55796,
+    "cacheShare": 0.8944906444906445,
+    "wallMs": 26211,
+    "cost": 0
+  }
+}

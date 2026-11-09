@@ -14,7 +14,7 @@ The Main Session, six finished Tickets and one question whose answer is not in M
 
 Three batching primitives already exist, and codemode duplicates the weakest:
 
-1. **The model batches independent calls itself.** Six `read_ticket` calls are one assistant turn with six tool calls, not six turns. A loop of independent calls — the shape codemode is documented for — costs one turn already.
+1. **The model batches independent calls itself.** Six `read_ticket` calls are one assistant turn with six tool calls, not six turns; so are twelve `edit` calls and twelve image reads (the tools set: 5 turns in both arms, output −33%, prompt +52%). A loop of independent calls — the shape codemode is documented for — costs one turn already.
 2. **`bash` batches anything a shell can express.** A loop over twelve files is one command; the long set finished in four turns off, not twenty-five.
 3. **The read tools are queries.** `list_tickets` and `find_tickets` return a page with their fields, so Main does not need a per-Ticket call to know the list.
 

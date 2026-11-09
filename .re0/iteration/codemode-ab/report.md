@@ -20,6 +20,8 @@ score. Model `opencodex/anthropic2/claude-sonnet-5-5`, thinking level from the s
 | short | `csv` | `data.csv` plus `count.txt` = 3 |
 | long | `sweep` | `in/` holds 12 files with one integer each; write `out/<name>` with the value doubled |
 | long | `search` | `notes/` holds 30 files; find the one containing `NEEDLE` and write its path to `found.txt` |
+| tools | `edits` | `src/` holds 12 files with the typo `teh`; fix each **with the edit tool** |
+| tools | `images` | `shots/` holds 12 PNGs; look at each and write its colour and whether it has a red band |
 
 ## Why the prompt grows: the mechanism
 
@@ -77,6 +79,19 @@ Per turn **+1 644 tokens** (+56%) and **no turn saved at all**. The reason is th
 - **Output fell** 1 475 → 1 284 (short) and 869 → 842 (long): within noise, and no gain.
 - **Wall time is not trustworthy** at this size; 24.2 s vs 33.8 s is one slow API call away from reversing.
 
+### Tools set (two Tickets whose calls must be tool calls)
+
+| Arm | Verified | Turns | Prompt | per turn | Output | Wall | Cost |
+|---|---|---|---|---|---|---|---|
+| off | 2/2 | 10 | 36 639 | 3 664 | 2 697 | 37.1 s | $0 |
+| on | 2/2 | 10 | 55 796 | 5 580 | 1 800 | 26.2 s | $0 |
+
+Twelve `edit` calls (a tool with exact-match semantics a shell does not have) and twelve image reads (only `read` attaches
+a picture, so `bash` cannot do it at all) still cost **five turns in both arms**. The model issued them as parallel tool
+calls in one assistant turn, which is the same batching the six `read_ticket` calls showed on Main. The one gain that
+appears here is **output tokens, −33%** (2 697 → 1 800): one script replaces twelve per-call rationalisations. The prompt
+still grows 52%, so on this provider, where the cache hides input, the trade is roughly even at best.
+
 ## Main: six Tickets and one question
 
 `packages/e2e/eval/codemode/run-main.ts` builds six finished Tickets **without Main** (an unaddressed Trigger and a direct
@@ -107,8 +122,9 @@ is written, because the answer is negative.
 The same holds for Main, where the measured answer is 2 turns off against 3 on and a prompt that doubles: its read tools
 are queries that return a page, and its conversation already carries every report, its evidence and its status.
 
-Three batching primitives already exist and codemode duplicates the weakest: the model batches independent calls itself,
-`bash` batches anything a shell can express, and the read tools return pages. What is left for a script is a **dependency
+Three batching primitives already exist and codemode duplicates the weakest: the model batches independent calls itself
+(proved on twelve `edit` calls, twelve image reads and six `read_ticket` calls, each one turn), `bash` batches anything a
+shell can express, and the read tools return pages. What is left for a script is a **dependency
 chain** deeper than a turn or two, where each call's arguments come from the last result, or results too large to keep in
 context where only a digest is needed. Neither experiment had that shape. The tools that would make it common — plugin
 Durable tools (MCP, 2nd milestone) and images — are not in the Executor yet. [ADR 0015](../../docs/adr/0015-codemode-stays-off-in-main-and-the-executor.md)

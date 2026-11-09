@@ -19,7 +19,7 @@ import { parseArgs } from "node:util";
 import type { AssistantMessage, Model, SimpleStreamOptions, TranscriptContext } from "@earendil-works/pi-ai";
 import { call, CONSOLE_SOURCE, consoleTrigger, parseTrigger, say, scripted, withPivot, workDirEnv } from "../../../core/test/kit.ts";
 import { ticketIdOf } from "../../../core/src/ids.ts";
-import { LONG_TICKETS, TICKETS, type TicketSpec } from "./tickets.ts";
+import { LONG_TICKETS, TICKETS, TOOLS_TICKETS, type TicketSpec } from "./tickets.ts";
 
 // A Ticket is terminal when its stage says so; the spans are a convenience, not the score.
 const TERMINAL = ["completed", "failed", "dropped", "stopped", "faulted"];
@@ -104,6 +104,14 @@ function dryExecutor(ticket: TicketSpec) {
       csv: ["printf 'name,score\\nann,1\\nbob,2\\ncy,3\\n' > data.csv", "tail -n +2 data.csv | wc -l | tr -d ' ' > count.txt", "cat count.txt"],
       sweep: ["mkdir -p out && for f in in/*.txt; do echo $(( $(cat $f) * 2 )) > out/$(basename $f); done", "ls out | wc -l"],
       search: ["grep -rl NEEDLE notes/ > found.txt && cat found.txt"],
+      edits: [
+        "for f in src/*.txt; do sed -i '' 's/ teh / the /' $f; done",
+        "grep -l ' teh ' src/*.txt || echo none-left",
+      ],
+      images: [
+        "printf '01.png red red\\n02.png red red\\n03.png red red\\n04.png green no-red\\n05.png green no-red\\n06.png green no-red\\n07.png blue no-red\\n08.png blue no-red\\n09.png blue no-red\\n10.png grey no-red\\n11.png grey no-red\\n12.png grey no-red\\n' > report.txt",
+        "wc -l report.txt",
+      ],
     };
     const commands = steps[ticket.id]!;
     if (index < commands.length) return call("bash", { command: commands[index]! });
@@ -130,10 +138,11 @@ const args = parseArgs({
   },
 });
 
-const set = args.values.set === "long" ? LONG_TICKETS : TICKETS;
+const setName = args.values.set === "long" ? "long" : args.values.set === "tools" ? "tools" : "short";
+const set = setName === "long" ? LONG_TICKETS : setName === "tools" ? TOOLS_TICKETS : TICKETS;
 const count = args.values.n === undefined ? set.length : Math.max(1, Math.min(set.length, Number(args.values.n)));
 const tickets = set.slice(0, count);
-console.log(`codemode A/B (${args.values.set === "long" ? "long" : "short"} set): ${tickets.map((t) => t.id).join(", ")} (off, then on)`);
+console.log(`codemode A/B (${setName} set): ${tickets.map((t) => t.id).join(", ")} (off, then on)`);
 
 // --explain: what codemode adds to every request, counted without a model. The two pieces are the tool declaration the
 // provider sends (description + JSON schema) and the prompt section that re-declares every callable tool for scripts.
@@ -306,7 +315,7 @@ console.log(`per turn: prompt ${Math.round(off.prompt / Math.max(1, off.turns))}
 
 if (args.values.out) {
   mkdirSync(args.values.out, { recursive: true });
-  const path = join(args.values.out, `codemode-ab-${args.values.set === "long" ? "long" : "short"}.json`);
+  const path = join(args.values.out, `codemode-ab-${setName}.json`);
   writeFileSync(path, `${JSON.stringify({ model: `${model.provider}/${model.id}`, turnCap, tickets: tickets.map((t) => t.id), rows, off, on }, null, 2)}\n`);
   console.log(`wrote ${path}`);
 }

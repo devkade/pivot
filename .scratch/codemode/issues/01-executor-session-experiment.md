@@ -67,6 +67,8 @@ What is not done, and why this stays open for a person:
 
    An earlier run of this table reported only *uncached* input (+266%, 2 108 → 7 717) because the provider's cache absorbed the rest at a 98-99% share; the prompt total above is the honest figure (+42% short, +56% long). Cost is `$0` from this provider, so tokens are the only measure.
 
+   A third set (`--set tools`) forces calls that must be *tool* calls: twelve `edit`s with exact-match semantics and twelve image reads only `read` can attach. Still **5 turns in both arms** — the model issued them in parallel — with **output −33%** (2 697 → 1 800) and prompt +52%. The report has the table.
+
    **The long set settles the "longer task" question.** No turn saved (8 → 8): the off arm finished `sweep` in 4 turns, not 25, because one `bash` command loops over the twelve files, and `search` in 4 with one `grep -rl`. A shell is already the batch primitive, so a loop over files is not a loop of tool calls.
 
    **Answer: for the built-in Executor, codemode does not earn a place, and a longer task does not change it.** Its leverage is only over a loop whose iterations must be *tool* calls; with an unrestricted `bash`, that set is empty. Revisit only when plugin-contributed Durable tools (MCP, 2nd milestone) or image work give scripts something the shell cannot batch.
