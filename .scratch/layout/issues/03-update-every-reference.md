@@ -1,6 +1,6 @@
 # Update every reference to the old paths
 
-Status: needs-triage
+Status: resolved
 Type: task
 Blocked by: 02
 
@@ -21,3 +21,7 @@ Do not edit `.re0/` records; they describe what was true when written.
 
 - A search for `/bot/` and `.pivot/bot` outside `.re0/` and the superseding ADR finds nothing that describes the current layout.
 - `npm run check`, `npm test`, `bash` of the deploy and environment checks pass.
+
+## Answer
+
+Done with layout/02: `docs/adr/0014-…`, ADR 0012's listing of `bot/`, ADR 0013's layer table and its closing paragraph, `docs/environments.md` (instructions, LaunchAgent log paths, backups), `docs/architecture/overview.md` (operator socket, directories), `GLOSSARY.md`, `AGENTS.md`, the plist template, `scripts/deploy.sh`, both verification skills' scripts and feature notes, and `verify-pivot`'s instruction fixtures (now `bot/AGENTS.md` + `agent/AGENTS.md`). The draft in `.scratch/layout/adr-draft.md` moved to `docs/adr/` and the draft file is now a pointer.
