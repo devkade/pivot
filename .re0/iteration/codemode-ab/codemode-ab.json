@@ -1,0 +1,140 @@
+{
+  "model": "opencodex/anthropic2/claude-sonnet-5-5",
+  "turnCap": 30,
+  "tickets": [
+    "numbers",
+    "greet",
+    "trio",
+    "csv"
+  ],
+  "rows": [
+    {
+      "arm": "off",
+      "ticket": "numbers",
+      "completed": true,
+      "verified": true,
+      "turns": 3,
+      "input": 131,
+      "output": 306,
+      "cacheRead": 7016,
+      "cacheShare": 0.9816706310340003,
+      "wallMs": 3790,
+      "cost": 0
+    },
+    {
+      "arm": "off",
+      "ticket": "greet",
+      "completed": true,
+      "verified": true,
+      "turns": 3,
+      "input": 624,
+      "output": 310,
+      "cacheRead": 6582,
+      "cacheShare": 0.9134054954204829,
+      "wallMs": 7564,
+      "cost": 0
+    },
+    {
+      "arm": "off",
+      "ticket": "trio",
+      "completed": true,
+      "verified": true,
+      "turns": 3,
+      "input": 660,
+      "output": 360,
+      "cacheRead": 6584,
+      "cacheShare": 0.9088901159580343,
+      "wallMs": 5030,
+      "cost": 0
+    },
+    {
+      "arm": "off",
+      "ticket": "csv",
+      "completed": true,
+      "verified": true,
+      "turns": 4,
+      "input": 693,
+      "output": 400,
+      "cacheRead": 10211,
+      "cacheShare": 0.9364453411592076,
+      "wallMs": 13350,
+      "cost": 0
+    },
+    {
+      "arm": "on",
+      "ticket": "numbers",
+      "completed": true,
+      "verified": true,
+      "turns": 3,
+      "input": 5814,
+      "output": 264,
+      "cacheRead": 5691,
+      "cacheShare": 0.49465449804432854,
+      "wallMs": 3535,
+      "cost": 0
+    },
+    {
+      "arm": "on",
+      "ticket": "greet",
+      "completed": true,
+      "verified": true,
+      "turns": 3,
+      "input": 624,
+      "output": 322,
+      "cacheRead": 10948,
+      "cacheShare": 0.9460767369512617,
+      "wallMs": 4040,
+      "cost": 0
+    },
+    {
+      "arm": "on",
+      "ticket": "trio",
+      "completed": true,
+      "verified": true,
+      "turns": 3,
+      "input": 653,
+      "output": 382,
+      "cacheRead": 10950,
+      "cacheShare": 0.9437214513487892,
+      "wallMs": 7100,
+      "cost": 0
+    },
+    {
+      "arm": "on",
+      "ticket": "csv",
+      "completed": true,
+      "verified": true,
+      "turns": 3,
+      "input": 626,
+      "output": 348,
+      "cacheRead": 10948,
+      "cacheShare": 0.9459132538448246,
+      "wallMs": 8343,
+      "cost": 0
+    }
+  ],
+  "off": {
+    "tickets": 4,
+    "verified": 4,
+    "completed": 4,
+    "turns": 13,
+    "input": 2108,
+    "output": 1376,
+    "cacheRead": 30393,
+    "cacheShare": 0.935140457216701,
+    "wallMs": 29734,
+    "cost": 0
+  },
+  "on": {
+    "tickets": 4,
+    "verified": 4,
+    "completed": 4,
+    "turns": 12,
+    "input": 7717,
+    "output": 1316,
+    "cacheRead": 38537,
+    "cacheShare": 0.8331603753188913,
+    "wallMs": 23018,
+    "cost": 0
+  }
+}
