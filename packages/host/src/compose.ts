@@ -6,7 +6,7 @@ import { ConfigError, type LoadedConfig, type LoadedEntry } from "./config.ts";
 import type { NamedFacet } from "./registry.ts";
 
 export interface ComposeInput {
-  readonly config: Pick<LoadedConfig, "instance" | "entries"> & { readonly defaultExecutor?: string };
+  readonly config: Pick<LoadedConfig, "instance" | "entries"> & { readonly defaultExecutor?: string; readonly maxTurns?: number };
   readonly agentDir: string;
   readonly clock?: Clock;
   // Lets a diagnostic script observe a messenger without the host knowing which platform it is.
@@ -102,7 +102,11 @@ export function composeFromConfig(input: ComposeInput): Composed {
     plugins,
     executors: executorEntries,
     ...(config.defaultExecutor === undefined ? {} : { defaultExecutor: config.defaultExecutor }),
-    builtinExecutor: { workRoot: join(input.agentDir, "work"), agentHome: join(input.agentDir, "home") },
+    builtinExecutor: {
+      workRoot: join(input.agentDir, "work"),
+      agentHome: join(input.agentDir, "home"),
+      ...(config.maxTurns === undefined ? {} : { maxTurns: config.maxTurns }),
+    },
     messengers: messengerNames,
     watchdogs,
   };

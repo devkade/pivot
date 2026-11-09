@@ -237,6 +237,8 @@ export interface StartConfig {
   // Instruction layers (ADR 0013), appended after the core text; absent: unchanged, byte for byte.
   readonly mainInstructionsSuffix?: string;
   readonly executorInstructionsSuffix?: string;
+  readonly mainModel?: { readonly provider: string; readonly modelId: string };
+  readonly thinkingLevel?: "low" | "medium" | "high";
 }
 
 const repeat = <T>(item: T, count = 200): T[] => Array.from({ length: count }, () => item);
@@ -244,8 +246,8 @@ const repeat = <T>(item: T, count = 200): T[] => Array.from({ length: count }, (
 export async function startPivot(config: StartConfig) {
   const messenger = config.messenger ?? createFakeMessenger();
   const models = createModels();
-  const mainFaux = fauxProvider({ provider: "faux-main", api: "faux-main", models: [{ id: "main-1", ...(config.mainContextWindow === undefined ? {} : { contextWindow: config.mainContextWindow, maxTokens: 512 }) }] });
-  const execFaux = fauxProvider({ provider: "faux-exec", api: "faux-exec", models: [{ id: "exec-1" }] });
+  const mainFaux = fauxProvider({ provider: "faux-main", api: "faux-main", models: [{ id: "main-2" }, { id: "main-1", ...(config.mainContextWindow === undefined ? {} : { contextWindow: config.mainContextWindow, maxTokens: 512 }) }] });
+  const execFaux = fauxProvider({ provider: "faux-exec", api: "faux-exec", models: [{ id: "exec-1" }, { id: "exec-2" }] });
   models.setProvider(mainFaux.provider);
   models.setProvider(execFaux.provider);
   mainFaux.setResponses(repeat(config.main.factory));
@@ -254,8 +256,9 @@ export async function startPivot(config: StartConfig) {
   const entries: Record<string, ExecutorPlugin> = { ...(config.executor ? { [TEST_EXECUTOR_ID]: config.executor } : {}), ...config.executors };
   const core = createPivotCore({
     models,
-    mainModel: { provider: "faux-main", modelId: "main-1" },
+    mainModel: config.mainModel ?? { provider: "faux-main", modelId: "main-1" },
     executorModel: { provider: "faux-exec", modelId: "exec-1" },
+    ...(config.thinkingLevel ? { thinkingLevel: config.thinkingLevel } : {}),
     ...(Object.keys(entries).length === 0 ? {} : { executors: Object.fromEntries(Object.entries(entries).map(([id, plugin]) => [id, { plugin: plugin.name }])) }),
     ...(config.defaultExecutor !== undefined ? { defaultExecutor: config.defaultExecutor } : config.executor ? { defaultExecutor: TEST_EXECUTOR_ID } : {}),
     ...(config.builtin ? { builtinExecutor: config.builtin } : {}),
@@ -300,6 +303,7 @@ export async function startPivot(config: StartConfig) {
       return probes[0]!;
     },
     running,
+    pivot: core,
     core: running.core,
     mainFaux,
     execFaux,

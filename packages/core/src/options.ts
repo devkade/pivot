@@ -75,9 +75,21 @@ export interface PivotCoreOptions {
   readonly routing?: { readonly fanout?: boolean };
 }
 
+// The settings a running core can change without a restart: the models, the thinking level and the built-in Executor's turn
+// limit. A given field replaces the current value; an absent one changes nothing.
+export interface LiveSettings {
+  readonly mainModel?: ModelRef;
+  readonly executorModel?: ModelRef;
+  readonly thinkingLevel?: ModelThinkingLevel;
+  readonly maxTurns?: number;
+}
+
 export interface PivotCore {
   readonly facet: Facet<Principal>;
   open(input: { storage: Storage; registry: RegistryReader }): Promise<RunningPivot>;
+  // Applies `live` to what runs next: the Main Session from its next turn, a Ticket from its next Assignment. A run in
+  // progress keeps the settings it started with. Before `open` and after a close it only records the values for the next open.
+  reconfigure(live: LiveSettings): Promise<void>;
 }
 
 export interface RunningPivot {

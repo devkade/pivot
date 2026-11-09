@@ -75,6 +75,9 @@ export interface PivotProbe {
   mainMessages(): Promise<readonly { readonly role: string; readonly text: string }[]>;
   // The Main Session's stored `instructions` (ADR 0013): the core text, plus `mainInstructionsSuffix` when set.
   mainInstructions(): Promise<string | undefined>;
+  // The Main Session's stored model, thinking level, and the Ticket Executor conversation's stored model and turn limit.
+  mainSettings(): Promise<{ readonly model?: string; readonly thinkingLevel?: string }>;
+  executorSettings(ticketId: string): Promise<{ readonly model?: string; readonly maxTurns?: number }>;
   // The Ticket's Executor conversation's stored `instructions` (ADR 0013): the profile's text, plus `executorInstructionsSuffix`.
   executorInstructions(ticketId: string): Promise<string | undefined>;
 }

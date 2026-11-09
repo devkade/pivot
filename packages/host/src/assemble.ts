@@ -3,7 +3,7 @@ import type { ModelThinkingLevel, Models } from "@earendil-works/pi-ai";
 import type { HarnessOptions, ModelRef, Storage } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
-import { createPivotCore, type BuiltinExecutorOptions, type ExecutorEntryOptions, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
+import { createPivotCore, type BuiltinExecutorOptions, type ExecutorEntryOptions, type LiveSettings, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
 import type { WatchdogFactory } from "@pivot/plugin-sdk";
 import { startOperatorServer, type OperatorServer } from "./operator/server.ts";
 import { runPivot, type RunPivotOptions } from "./open-loop.ts";
@@ -55,6 +55,8 @@ export interface PivotHost {
   readonly done: Promise<void>;
   // The open Pivot, if any, for tests and diagnostics.
   current(): RunningPivot | undefined;
+  // Applies live settings to the running core (models, thinking level, the built-in Executor's turn limit).
+  reconfigure(live: LiveSettings): Promise<void>;
   // Graceful shutdown: closes the core (stops plugins, closes the Harness), then the Chord host.
   close(): Promise<void>;
 }
@@ -128,6 +130,7 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
   return {
     done,
     current: () => current,
+    reconfigure: (live) => core.reconfigure(live),
     close() {
       closed ??= (async () => {
         closing = true;

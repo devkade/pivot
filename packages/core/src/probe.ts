@@ -84,6 +84,20 @@ export function createProbe(rt: Runtime): PivotProbe {
     async mainInstructions() {
       return (await rt.harness.snapshot(AgentDoc, rt.root.id, CTX))?.instructions;
     },
+    async mainSettings() {
+      const agent = await rt.harness.snapshot(AgentDoc, rt.root.id, CTX);
+      return {
+        ...(agent?.model === undefined ? {} : { model: `${agent.model.provider}/${agent.model.modelId}` }),
+        ...(agent?.thinkingLevel === undefined ? {} : { thinkingLevel: agent.thinkingLevel }),
+      };
+    },
+    async executorSettings(ticketId) {
+      const agent = await rt.harness.snapshot(AgentDoc, await laneOf(ticketId), CTX);
+      return {
+        ...(agent?.model === undefined ? {} : { model: `${agent.model.provider}/${agent.model.modelId}` }),
+        ...(agent?.maxTurns === undefined ? {} : { maxTurns: agent.maxTurns }),
+      };
+    },
     async executorInstructions(ticketId) {
       return (await rt.harness.snapshot(AgentDoc, await laneOf(ticketId), CTX))?.instructions;
     },

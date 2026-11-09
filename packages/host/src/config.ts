@@ -39,6 +39,8 @@ export interface LoadedConfig {
   readonly entries: readonly LoadedEntry[];
   // The Executor entry new Tickets run on unless Main names another. Absent: the built-in Executor.
   readonly defaultExecutor?: string;
+  // `executors.maxTurns`: the built-in Executor's turn limit. Absent: the core's default.
+  readonly maxTurns?: number;
   readonly providers: ProvidersConfig;
   readonly models: ModelsConfig;
   // The operator socket server (ADR 0011). On unless the file says `"operator": {"enabled": false}`.
@@ -107,8 +109,9 @@ export type ProvidersConfig = Static<typeof providersSchema>;
 export type ModelsConfig = Static<typeof modelsSchema>;
 export type ModelChoice = Static<typeof modelChoice>;
 
-// The Executor entry that new Tickets run on. Omitted: the built-in Executor (ADR 0011).
-export const executorsSchema = obj({ default: str({ minLength: 1 }) });
+// `default`: the Executor entry that new Tickets run on; omitted, the built-in Executor (ADR 0011).
+// `maxTurns`: the built-in Executor's tool rounds per run; omitted, the core's default. Both a restart and a reload reach it.
+export const executorsSchema = obj({ default: opt(str({ minLength: 1 })), maxTurns: opt(int({ minimum: 1 })) });
 
 export const operatorSchema = obj({ enabled: opt(bool()) });
 
@@ -225,12 +228,51 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
     instance: root.instance,
     entries,
     ...(defaultExecutor === undefined ? {} : { defaultExecutor }),
+    ...(root.executors?.maxTurns === undefined ? {} : { maxTurns: root.executors.maxTurns }),
     providers: root.providers ?? {},
     models: root.models,
     operator: { enabled: root.operator?.enabled ?? true },
     routing: { fanout: root.routing?.fanout ?? false },
     instructions: { projects },
   };
+}
+
+// What a reload reads: the whole file checked against the root schema, without importing a plugin or building anything.
+// `restartKeys` lists the top-level keys whose value differs from `previous`'s and that only a restart applies.
+export interface LiveConfig {
+  readonly models: ModelsConfig;
+  readonly maxTurns?: number;
+  readonly restartKeys: readonly string[];
+}
+
+const LIVE_KEYS = new Set(["models", "$schema"]);
+
+export async function loadLiveConfig(path: string, previousRoot: Readonly<Record<string, unknown>>): Promise<LiveConfig> {
+  const root = await readRoot(path);
+  if (!validateRoot.check(root)) {
+    throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${issues(validateRoot.errors(root), "")}`);
+  }
+  const next = root as unknown as Record<string, unknown>;
+  const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const restartKeys = [...new Set([...Object.keys(next), ...Object.keys(previousRoot)])]
+    .filter((key) => !LIVE_KEYS.has(key))
+    .filter((key) => {
+      if (key !== "executors") return !same(next[key], previousRoot[key]);
+      // `executors.maxTurns` is live; the rest of the block is not.
+      const { maxTurns: _a, ...a } = (next.executors ?? {}) as Record<string, unknown>;
+      const { maxTurns: _b, ...b } = (previousRoot.executors ?? {}) as Record<string, unknown>;
+      return !same(a, b);
+    });
+  return {
+    models: root.models,
+    ...(root.executors?.maxTurns === undefined ? {} : { maxTurns: root.executors.maxTurns }),
+    restartKeys,
+  };
+}
+
+// The parsed settings file as it is now, to compare a later reload with.
+export async function readConfigRoot(path: string): Promise<Record<string, unknown>> {
+  return (await readRoot(path)) as Record<string, unknown>;
 }
 
 // Imports each entry's package and validates its settings slice against the schema the package supplies.
