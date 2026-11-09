@@ -5,7 +5,7 @@ A person @mentions Pivot in the watched channel with a request. Pivot marks the 
 ## Sub-features
 
 - `ticket-ack` adds the 👀 reaction, opens the thread and posts the ack exactly once.
-- `ticket-work` makes the Executor do the work in `~/.pivot/agent/work/<ticketId>/`.
+- `ticket-work` makes the Executor do the work in `<PIVOT_HOME>/agent/tickets/<ticketId>/` (ADR 0014; older Tickets keep their stored `agent/work/<ticketId>/`).
 - `ticket-result` relays the Executor's Report into the thread, and the Ticket ends `completed`.
 - `ticket-ignore` leaves a channel message without a mention unanswered.
 
@@ -28,7 +28,8 @@ Preconditions:
   - The channel transcript shows the request with `👀x1` and `thread <MID> "<title>" owner PIVOT`.
   - The thread transcript shows, in order: an empty Pivot message replying to `$MID`, exactly one `On it: ...`, and the result.
   - `spans.txt` has `pivot.receive` with `"result":"accepted","disposition":"main-session"`, `pivot.route` with `"addressed":true`, one `pivot.outbox.send` with `"messageId":"ack:<TICKET>","result":"sent"`, and `pivot.ticket` with `"outcome":"completed"`.
-  - `evidence/work/<TICKET>/hello.txt` contains `hi`.
+  - `evidence/work/<TICKET>/hello.txt` contains `hi` (stop.sh copies `agent/tickets/`).
+  - With codemode on by default in the Executor (ADR 0015), the state the run kept shows the conversation's extensions: `strings evidence/state/pivot.sqlite | grep -o '"extensions":\[[^]]*\]'` prints `["pivot.core.executor","pivot.core.builtin-executor","codemode"]` for the Ticket's lane, and `"name":"codemode"` appears among the declared tools.
   - **Negative:** the channel transcript has no Pivot post. The result belongs in the thread only, and `spans.txt` has exactly one `pivot.outbox.send` for the result after the ack.
   - **Negative:** the `--plain` channel message has `pivot.route` `"addressed":false,"disposition":"filtered"` and no 👀.
 
