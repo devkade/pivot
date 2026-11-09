@@ -41,19 +41,20 @@ JSON
   git clone -q "$S/remote.git" "$S/prod" && git -C "$S/prod" checkout -q v1
   chmod +x "$S/prod/scripts/deploy.sh"
 
-  # The database prod "has" before a deploy.
-  sqlite3 "$S/home/.pivot/bot/pivot.sqlite" "create table t(v text); insert into t values('before');"
+  # The database prod "has" before a deploy, in bot/state (ADR 0014).
+  mkdir -p "$S/home/.pivot/bot/state"
+  sqlite3 "$S/home/.pivot/bot/state/pivot.sqlite" "create table t(v text); insert into t values('before');"
 
   # A launchctl that records calls and plays the service: opens, or (code tagged OPEN_FAILS) writes to the DB and never opens.
   cat > "$S/bin/launchctl" <<'SH'
 #!/usr/bin/env bash
 echo "$*" >> "$FAKE_LAUNCHCTL_LOG"
 if [[ "$1" == "kickstart" ]]; then
-  log="$HOME/.pivot/bot/logs/pivot.out.log"; mkdir -p "$(dirname "$log")"
+  log="$HOME/.pivot/bot/state/logs/pivot.out.log"; mkdir -p "$(dirname "$log")"
   if [[ -f "$FAKE_PROD_REPO/OPEN_FAILS" ]]; then
-    sqlite3 "$HOME/.pivot/bot/pivot.sqlite" "insert into t values('poison')"; echo "pivot: session failed" >> "$log"
+    sqlite3 "$HOME/.pivot/bot/state/pivot.sqlite" "insert into t values('poison')"; echo "pivot: session failed" >> "$log"
   else
-    sqlite3 "$HOME/.pivot/bot/pivot.sqlite" "insert into t values('new-service-write')"; echo "pivot: open (attempt 1)" >> "$log"
+    sqlite3 "$HOME/.pivot/bot/state/pivot.sqlite" "insert into t values('new-service-write')"; echo "pivot: open (attempt 1)" >> "$log"
   fi
 fi
 SH
@@ -66,9 +67,9 @@ deploy() { # deploy <tag> [extra env...]; output in $S/out.txt, exit code in $RC
   RC=$?; set -e
 }
 head_tag() { git -C "$S/prod" describe --tags --exact-match HEAD 2>/dev/null || git -C "$S/prod" rev-parse --short HEAD; }
-db_has() { [[ "$(sqlite3 "$S/home/.pivot/bot/pivot.sqlite" "select count(*) from t where v='$1'" 2>/dev/null || echo 0)" == "1" ]]; }
+db_has() { [[ "$(sqlite3 "$S/home/.pivot/bot/state/pivot.sqlite" "select count(*) from t where v='$1'" 2>/dev/null || echo 0)" == "1" ]]; }
 ctl_has() { grep -q "^$1" "$FAKE_LAUNCHCTL_LOG"; }
-backup_db() { ls "$S/home/.pivot/backups/"*/pivot.sqlite 2>/dev/null | head -1; }
+backup_db() { ls "$S/home/.pivot/bot/state/backups/"*/pivot.sqlite 2>/dev/null | head -1; }
 backup_has() { [[ "$(sqlite3 "$(backup_db)" "select count(*) from t where v='$1'" 2>/dev/null || echo 0)" == "1" ]]; }
 
 finish() { # finish <scenario>: evidence file, then reset counters for the next one
@@ -77,8 +78,8 @@ finish() { # finish <scenario>: evidence file, then reset counters for the next 
     echo "## deploy.sh output (exit $RC)"; cat "$S/out.txt"
     echo "## fake launchctl calls"; cat "$FAKE_LAUNCHCTL_LOG"
     echo "## prod checkout now at: $(head_tag)"
-    echo "## database rows"; sqlite3 "$S/home/.pivot/bot/pivot.sqlite" "select v from t" 2>&1 || echo "(database unreadable)"
-    echo "## backups"; ls -R "$S/home/.pivot/backups" 2>/dev/null || echo none
+    echo "## database rows"; sqlite3 "$S/home/.pivot/bot/state/pivot.sqlite" "select v from t" 2>&1 || echo "(database unreadable)"
+    echo "## backups"; ls -R "$S/home/.pivot/bot/state/backups" 2>/dev/null || echo none
   } > "$RUN/evidence/deploy-$1.txt"
 }
 

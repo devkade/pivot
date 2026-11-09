@@ -15,9 +15,9 @@ label="ai.pivot.bot"
 domain="gui/$(id -u)"
 plist="$HOME/Library/LaunchAgents/$label.plist"
 bot="$HOME/.pivot/bot"
-db="$bot/pivot.sqlite"
-log="$bot/logs/pivot.out.log"
-backup="$HOME/.pivot/backups/$(date +%Y%m%d-%H%M%S)"
+db="$bot/state/pivot.sqlite"
+log="$bot/state/logs/pivot.out.log"
+backup="$HOME/.pivot/bot/state/backups/$(date +%Y%m%d-%H%M%S)"
 
 [[ -z "$(git status --porcelain)" ]] || { echo "refusing: the prod checkout has local changes" >&2; exit 1; }
 [[ -f "$plist" ]] || { echo "refusing: $plist is missing; run 'npm run launchd -w @pivot/host -- install --yes' first" >&2; exit 1; }

@@ -22,9 +22,9 @@ has() { grep -q -- "$2" "$EV/$1.txt"; }
   assert "HOME is the real home (agent-messenger's store stays put)" grep -q "HOME=$REAL_HOME[ ]" "$EV/host-env.txt"
 
   # 2. State landed under the sandbox.
-  assert "pivot.sqlite is under <PIVOT_HOME>/bot" test -f "$RUN/pivot/bot/pivot.sqlite"
-  assert "telemetry.sqlite is under <PIVOT_HOME>/bot" test -f "$RUN/pivot/bot/telemetry.sqlite"
-  assert "operator.sock is under <PIVOT_HOME>/bot" test -S "$RUN/pivot/bot/operator.sock"
+  assert "pivot.sqlite is under <PIVOT_HOME>/bot/state" test -f "$RUN/pivot/bot/state/pivot.sqlite"
+  assert "telemetry.sqlite is under <PIVOT_HOME>/bot/state" test -f "$RUN/pivot/bot/state/telemetry.sqlite"
+  assert "operator.sock is under <PIVOT_HOME>/bot/state" test -S "$RUN/pivot/bot/state/operator.sock"
 
   # 3. Prod gained and lost no names, and gained no verification directory.
   { echo "## $PROD_BOT"; ls -1 "$PROD_BOT" 2>/dev/null || true; echo "## $PROD_AGENT"; ls -1 "$PROD_AGENT" 2>/dev/null || true; } > "$EV/prod-after.txt"
@@ -41,7 +41,7 @@ has() { grep -q -- "$2" "$EV/$1.txt"; }
 
   # 5. Status reads the sandbox database, not prod's.
   out status PIVOT_HOME="$RUN/pivot" npm run status -w @pivot/host
-  assert "status snapshots <PIVOT_HOME>/bot/pivot.sqlite" has status "snapshot of $RUN/pivot/bot/pivot.sqlite"
+  assert "status snapshots <PIVOT_HOME>/bot/state/pivot.sqlite" has status "snapshot of $RUN/pivot/bot/state/pivot.sqlite"
 
   # 6. PIVOT_CONFIG replaces only the settings path; auth still follows PIVOT_HOME.
   sed 's/envchk-sandbox/envchk-config-only/' "$RUN/pivot/bot/config.json" > "$RUN/other-config.json"

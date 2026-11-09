@@ -4,6 +4,7 @@ import { systemClock, type Clock, type HostServices, type MessengerPlugin, type 
 import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
 import { ConfigError, type LoadedConfig, type LoadedEntry } from "./config.ts";
 import type { NamedFacet } from "./registry.ts";
+import { agentHomeOf, ticketWorkRoot } from "./paths.ts";
 
 export interface ComposeInput {
   readonly config: Pick<LoadedConfig, "instance" | "entries"> & { readonly defaultExecutor?: string; readonly maxTurns?: number };
@@ -103,8 +104,8 @@ export function composeFromConfig(input: ComposeInput): Composed {
     executors: executorEntries,
     ...(config.defaultExecutor === undefined ? {} : { defaultExecutor: config.defaultExecutor }),
     builtinExecutor: {
-      workRoot: join(input.agentDir, "work"),
-      agentHome: join(input.agentDir, "home"),
+      workRoot: ticketWorkRoot(input.agentDir),
+      agentHome: agentHomeOf(input.agentDir),
       ...(config.maxTurns === undefined ? {} : { maxTurns: config.maxTurns }),
     },
     messengers: messengerNames,

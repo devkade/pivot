@@ -34,8 +34,8 @@
   <key>Umask</key>
   <integer>63</integer>
   <key>StandardOutPath</key>
-  <string>@HOME@/.pivot/bot/logs/pivot.out.log</string>
+  <string>@HOME@/.pivot/bot/state/logs/pivot.out.log</string>
   <key>StandardErrorPath</key>
-  <string>@HOME@/.pivot/bot/logs/pivot.err.log</string>
+  <string>@HOME@/.pivot/bot/state/logs/pivot.err.log</string>
 </dict>
 </plist>

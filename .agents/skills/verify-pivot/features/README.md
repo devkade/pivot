@@ -10,7 +10,7 @@ This directory is the maintained source for verifying what a person can do with 
 | Ask what is going on (a reply with no Ticket) | [status-reply.md](status-reply.md) | 2026-11-07: run `20261107-222030` (`57c7e12`, `routing.fanout` off) passed |
 | Follow-up goes straight to the Ticket (`routing.fanout`, off by default) | [fanout.md](fanout.md) | 2026-11-07: run `20261107-222841` (`57c7e12`, `routing.fanout` on) passed |
 | Pivot dies mid-work and comes back | [restart-recovery.md](restart-recovery.md) | 2026-11-07: run `20261107-222030` (`57c7e12`, `routing.fanout` off) passed |
-| Instruction layers: SOUL.md, MAIN.md, EXECUTOR.md, project AGENTS.md, environment section | [instructions.md](instructions.md) | 2026-11-09: run `20261109-011436` (`86de471`, restarts on `2af87a7`) passed; Main kept an old marker after an edit, see its Gotchas |
+| Instruction layers: bot/AGENTS.md, agent/AGENTS.md, project AGENTS.md, environment section | [instructions.md](instructions.md) | 2026-11-09: run `20261109-011436` (`86de471`, restarts on `2af87a7`) passed; Main kept an old marker after an edit, see its Gotchas |
 
 Not mapped yet: Executor questions and answers (Attention, Blocked), retry after a failed Report, attaching a Ticket to another thread by link, several Tickets from one message, the Watchdog's notices in the channel, and `read_health`. Add a file when one of them is first verified.
 

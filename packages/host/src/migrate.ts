@@ -1,0 +1,287 @@
+import { homedir } from "node:os";
+import { connect } from "node:net";
+import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { backup, DatabaseSync } from "node:sqlite";
+import { MIGRATE_COMMAND, legacyFilesOf } from "./home-layout.ts";
+import { executorInstructionsPathOf, executorSkillsDirOf, pivotPaths, stateDirOf, ticketWorkRoot } from "./paths.ts";
+
+// Moves a home from the flat layout to the role split (ADR 0014), in one command. There is no period in which both
+// layouts work (Q1 of .scratch/layout/decisions.md), so the old files are gone when this returns:
+//   bot/pivot.sqlite, telemetry.sqlite, logs/, operator.sock  ->  bot/state/
+//   bot/SOUL.md + bot/MAIN.md                                 ->  bot/AGENTS.md
+//   bot/EXECUTOR.md                                           ->  agent/AGENTS.md
+//   agent/                                                    ->  mode 0700, with agent/.agents/skills/ created empty
+// agent/work/<id> stays where it is: an existing Ticket holds its own stored cwd and keeps using it.
+
+export interface MigrateDeps {
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  readonly home?: string;
+  // A host on this home would write while we move its database, so a live operator socket refuses the migration.
+  readonly isHostRunning?: (socketPath: string) => Promise<boolean>;
+  // The backup directory's name; injected so a test does not depend on the clock.
+  readonly stamp?: string;
+  readonly log: (line: string) => void;
+  readonly error: (line: string) => void;
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Moves inside a home. A throwaway home in a test's tmpdir can sit on another filesystem, so that case is copied.
+async function movePath(from: string, to: string): Promise<void> {
+  try {
+    await rename(from, to);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
+    await writeFile(to, await readFile(from));
+    await rm(from, { force: true });
+  }
+}
+
+// A database still in WAL mode keeps its schema and rows in <name>-wal until a checkpoint: opening it read-only sees an
+// empty main file, so every count would be vacuous and every copy incomplete. No host runs here (runMigrate refused
+// otherwise), so the checkpoint can be taken with a writable handle and the file is complete before anything moves.
+async function checkpointDatabase(path: string): Promise<void> {
+  const db = new DatabaseSync(path);
+  try {
+    db.exec("pragma wal_checkpoint(truncate)");
+  } finally {
+    db.close();
+  }
+}
+
+// The online backup API, not a file copy: the source may still have a WAL beside it, and a copy of the main file alone
+// would lose what the WAL holds (status.ts snapshots for the same reason).
+async function backupDatabase(source: string, destination: string): Promise<void> {
+  const db = new DatabaseSync(source, { readOnly: true });
+  try {
+    await backup(db, destination);
+  } finally {
+    db.close();
+  }
+}
+
+// A backup is worth nothing until it is shown to be a complete copy: integrity first, then every table's row count.
+export function databaseCounts(path: string): Record<string, number> {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    const integrity = db.prepare("pragma integrity_check").get() as Record<string, unknown>;
+    const verdict = Object.values(integrity)[0];
+    if (verdict !== "ok") throw new Error(`${path}: integrity_check said ${String(verdict)}`);
+    const tables = db.prepare("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' order by name").all() as { name: string }[];
+    const counts: Record<string, number> = {};
+    for (const { name } of tables) {
+      const row = db.prepare(`select count(*) as n from "${name.replace(/"/g, '""')}"`).get() as { n: number };
+      counts[name] = Number(row.n);
+    }
+    return counts;
+  } finally {
+    db.close();
+  }
+}
+
+function describeCounts(counts: Readonly<Record<string, number>>): string {
+  const parts = Object.entries(counts).map(([table, n]) => `${table} ${n}`);
+  return parts.length === 0 ? "no tables" : parts.join(", ");
+}
+
+function sameCounts(a: Readonly<Record<string, number>>, b: Readonly<Record<string, number>>): boolean {
+  const names = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const name of names) if (a[name] !== b[name]) return false;
+  return true;
+}
+
+// The old files' text under a heading that names each one, so the operator sees where every paragraph came from.
+export function mergeInstructionFiles(files: readonly { readonly path: string; readonly name: string; readonly text: string }[]): string {
+  return files.map(({ name, text }) => `# From ${name}\n\n${text.trim()}\n`).join("\n");
+}
+
+export function probeOperatorSocket(socketPath: string, timeoutMs = 1_000): Promise<boolean> {
+  return new Promise((done) => {
+    const socket = connect(socketPath);
+    const finish = (running: boolean): void => {
+      socket.destroy();
+      done(running);
+    };
+    socket.setTimeout(timeoutMs);
+    socket.once("connect", () => finish(true));
+    socket.once("timeout", () => finish(false));
+    socket.once("error", () => finish(false));
+  });
+}
+
+export async function runMigrate(deps: MigrateDeps): Promise<number> {
+  const home = deps.home ?? homedir();
+  const paths = pivotPaths(deps.env ?? process.env, home);
+  const { botDir, agentDir } = paths;
+  const stateDir = stateDirOf(botDir);
+  const log = deps.log;
+
+  if (!(await exists(botDir))) {
+    log(`no home at ${paths.homeDir}; nothing to migrate`);
+    return 0;
+  }
+
+  const socketPath = join(botDir, "operator.sock");
+  if (await (deps.isHostRunning ?? probeOperatorSocket)(socketPath)) {
+    deps.error(`refusing: a Pivot host is running on ${paths.homeDir} (its operator socket answers at ${socketPath}); stop it first`);
+    return 1;
+  }
+
+  const legacy = await legacyFilesOf(botDir);
+  if (legacy.length === 0) {
+    log(`${paths.homeDir} is already in the current layout; nothing to change`);
+    return 0;
+  }
+
+  // Pre-flight, before anything moves. A target that already exists is the operator's own text and is never appended to
+  // behind their back; a state file that is both old and new leaves no way to tell which one holds the work.
+  const mainTarget = join(botDir, "AGENTS.md");
+  const executorTarget = executorInstructionsPathOf(agentDir);
+  const mainSources = [
+    { path: join(botDir, "SOUL.md"), name: "SOUL.md" },
+    { path: join(botDir, "MAIN.md"), name: "MAIN.md" },
+  ];
+  const executorSources = [{ path: join(botDir, "EXECUTOR.md"), name: "EXECUTOR.md" }];
+
+  const present = async (sources: readonly { readonly path: string }[]): Promise<string[]> => {
+    const found: string[] = [];
+    for (const { path } of sources) if (await exists(path)) found.push(path);
+    return found;
+  };
+  for (const [target, sources] of [
+    [mainTarget, mainSources],
+    [executorTarget, executorSources],
+  ] as const) {
+    if (!(await exists(target))) continue;
+    const beside = await present(sources);
+    if (beside.length === 0) continue;
+    deps.error(`refusing: ${target} already exists beside ${beside.join(", ")}; merge them by hand, then run the migration again`);
+    return 1;
+  }
+
+  // Every name the old layout may hold. The list is re-read at move time: a checkpoint or a read can create or remove a
+  // -wal or -shm, and moving a stale list either misses a side file or fails on one that is gone.
+  const candidates = ["pivot.sqlite", "pivot.sqlite-wal", "pivot.sqlite-shm", "telemetry.sqlite", "telemetry.sqlite-wal", "telemetry.sqlite-shm", "logs"];
+  for (const name of candidates) {
+    if (!(await exists(join(botDir, name)))) continue;
+    if (!(await exists(join(stateDir, name)))) continue;
+    if (name.endsWith("-wal") || name.endsWith("-shm")) continue;
+    deps.error(`refusing: both bot/${name} and bot/state/${name} exist; nothing was moved. Compare them and remove the one to drop`);
+    return 1;
+  }
+
+  const undo: string[] = [];
+  let step = 0;
+  const did = (what: string, undoCommand?: string): void => {
+    step += 1;
+    log(`step ${step}  ${what}`);
+    if (undoCommand !== undefined) undo.push(undoCommand);
+  };
+
+  const stamp = deps.stamp ?? new Date().toISOString().replace(/[:.]/g, "-");
+  const backupDir = join(stateDir, "backups", stamp);
+
+  // 1. Back up every database and every instruction file first, and prove each copy before anything moves.
+  const databases: string[] = [];
+  for (const name of ["pivot.sqlite", "telemetry.sqlite"]) if (await exists(join(botDir, name))) databases.push(name);
+  const instructionBackup = join(backupDir, "instructions");
+  if (databases.length > 0 || (await present([...mainSources, ...executorSources])).length > 0) {
+    await mkdir(instructionBackup, { recursive: true, mode: 0o700 });
+    await chmod(join(stateDir, "backups"), 0o700);
+    await chmod(backupDir, 0o700);
+    await chmod(instructionBackup, 0o700);
+    undo.push(`rm -rf ${backupDir}`);
+  }
+  for (const name of databases) {
+    const source = join(botDir, name);
+    const copy = join(backupDir, name);
+    await checkpointDatabase(source);
+    const before = databaseCounts(source);
+    await backupDatabase(source, copy);
+    const after = databaseCounts(copy);
+    if (!sameCounts(before, after)) {
+      deps.error(`refusing: the backup ${copy} does not match ${source} (${describeCounts(before)} vs ${describeCounts(after)}); nothing was moved`);
+      return 1;
+    }
+    did(`backed up ${name} to bot/state/backups/${stamp}/ (${describeCounts(after)})`);
+  }
+  for (const source of [...mainSources, ...executorSources]) {
+    if (!(await exists(source.path))) continue;
+    await writeFile(join(instructionBackup, source.name), await readFile(source.path, "utf8"), { mode: 0o600 });
+  }
+
+  // 2. Move the machine-written files into bot/state, reading the directory again first.
+  const toMove: string[] = [];
+  for (const name of candidates) if (await exists(join(botDir, name))) toMove.push(name);
+  if (toMove.length > 0) {
+    await mkdir(stateDir, { recursive: true, mode: 0o700 });
+    await chmod(stateDir, 0o700);
+  }
+  for (const name of toMove) {
+    const from = join(botDir, name);
+    const to = join(stateDir, name);
+    if (!(await exists(from))) continue;
+    await movePath(from, to);
+    did(`moved bot/${name} to bot/state/${name}`, `mv ${to} ${from}`);
+  }
+  for (const name of databases) {
+    did(`checked bot/state/${name} (${describeCounts(databaseCounts(join(stateDir, name)))})`);
+  }
+  // The socket is not moved: a host recreates it where the new layout expects it.
+  const staleSocket = join(botDir, "operator.sock");
+  if (await exists(staleSocket)) {
+    await rm(staleSocket, { force: true });
+    did("removed the stale bot/operator.sock (a host recreates it in bot/state when it starts)");
+  }
+
+  // 3. One instruction file per role, each paragraph under a heading that names the file it came from.
+  for (const [target, sources] of [
+    [mainTarget, mainSources],
+    [executorTarget, executorSources],
+  ] as const) {
+    const loaded: { path: string; name: string; text: string }[] = [];
+    for (const source of sources) if (await exists(source.path)) loaded.push({ ...source, text: await readFile(source.path, "utf8") });
+    if (loaded.length === 0) continue;
+    await writeFile(target, mergeInstructionFiles(loaded), { mode: 0o600 });
+    for (const { path } of loaded) await rm(path, { force: true });
+    const restore = loaded.map(({ name }) => `cp ${join(instructionBackup, name)} ${join(target, "..", name)}`).join(" && ");
+    did(`wrote ${target} from ${loaded.map((l) => l.name).join(" and ")}`, `${restore} && rm ${target}`);
+  }
+
+  // 4. The Executors' side: mode 0700, and the skills directory the standard search finds from a Ticket's cwd.
+  if (!(await exists(agentDir))) {
+    await mkdir(agentDir, { recursive: true, mode: 0o700 });
+    did("created agent/ (mode 0700)", `rmdir ${agentDir}`);
+  }
+  await chmod(agentDir, 0o700);
+  did("set agent/ to mode 0700", `chmod 755 ${agentDir}`);
+  const skillsDir = executorSkillsDirOf(agentDir);
+  if (!(await exists(skillsDir))) {
+    await mkdir(skillsDir, { recursive: true, mode: 0o700 });
+    did(`created ${skillsDir} (empty; an Executor finds it by searching up from its Ticket directory)`, `rm -rf ${skillsDir}`);
+  }
+
+  // 5. What the operator has to do by hand.
+  if (paths.homeDir === join(home, ".pivot")) {
+    log("note  this is the default (prod) home: reinstall the LaunchAgent so its log paths follow, npm run launchd -w @pivot/host -- install --yes");
+  }
+  if (await exists(join(agentDir, "work"))) {
+    log(`note  ${ticketWorkRoot(agentDir)} is where new Tickets run; agent/work/ is left alone, because an existing Ticket keeps its stored cwd`);
+  }
+
+  log(`done  ${step} step${step === 1 ? "" : "s"}`);
+  if (undo.length > 0) {
+    log("undo (newest first):");
+    for (const line of [...undo].reverse()) log(`  ${line}`);
+  }
+  log(`this migration is idempotent: run \`${MIGRATE_COMMAND}\` again and it reports that there is nothing to change`);
+  return 0;
+}

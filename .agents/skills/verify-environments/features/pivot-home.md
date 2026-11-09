@@ -24,10 +24,10 @@ Preconditions: `doctor.sh` has no `BAD`; `PIVOT_HOME` unset in the shell.
 
 - **Start the sandbox.** Run `$S/launch.sh`. It prints `ready` and the run dir; `host.log` contains `pivot: open (attempt 1)`.
 - **Drive.** Run `$S/check-isolation.sh`. It prints 19 `PASS`/`FAIL` lines and `RESULT`.
-  - `home-state`: `host-env.txt` shows `PIVOT_HOME=<run>/pivot` and the real `HOME`; the three files exist under `<run>/pivot/bot`.
+  - `home-state`: `host-env.txt` shows `PIVOT_HOME=<run>/pivot` and the real `HOME`; the three files exist under `<run>/pivot/bot/state`.
   - `home-prod-untouched`: `prod-before.txt` and `prod-after.txt` are identical.
   - `home-outside-prod`: `prod-root-before.txt` and `prod-root-after.txt` are identical, and the assertion naming `$ENVCHK_ROOT` shows it is not under `~/.pivot`.
-  - `home-clis`: `check-config.txt` names `<run>/pivot/bot/config.json` and `auth.json`; `status.txt` says `snapshot of <run>/pivot/bot/pivot.sqlite`.
+  - `home-clis`: `check-config.txt` names `<run>/pivot/bot/config.json` and `auth.json`; `status.txt` says `snapshot of <run>/pivot/bot/state/pivot.sqlite`.
   - `home-config-override`: `config-override.txt` names `<run>/other-config.json` for the settings and `<run>/pivot/bot/auth.json` for auth.
   - `home-relative`: `relative-home.txt` says `PIVOT_HOME must be an absolute path`, exit not 0.
   - `home-launchd-guard`: `launchd-guard.txt` says `PIVOT_HOME is set`, `exit=2`, no `<plist`.

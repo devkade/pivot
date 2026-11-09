@@ -86,15 +86,15 @@ test("status: works while another process holds the database with a write transa
   }
 });
 
-test("status: the command prints the report for $HOME/.pivot/bot/pivot.sqlite and fails cleanly without one", OPTIONS, async () => {
+test("status: the command prints the report for $HOME/.pivot/bot/state/pivot.sqlite and fails cleanly without one", OPTIONS, async () => {
   const home = join(dir, "home");
-  await mkdir(join(home, ".pivot", "bot"), { recursive: true });
+  await mkdir(join(home, ".pivot", "bot", "state"), { recursive: true });
 
   const missing = await runScript(cliScript, { HOME: home });
   assert.equal(missing.code, 1);
   assert.match(missing.stderr, /pivot\.sqlite does not exist/);
 
-  await copyFile(dbPath, join(home, ".pivot", "bot", "pivot.sqlite"));
+  await copyFile(dbPath, join(home, ".pivot", "bot", "state", "pivot.sqlite"));
   const shown = await runScript(cliScript, { HOME: home });
   assert.equal(shown.code, 0, shown.stderr);
   assert.match(shown.stdout, new RegExp(`${fixture.open}  open/working`));

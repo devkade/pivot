@@ -4,7 +4,7 @@
 #   spans.sh [name-filter, default pivot.%]
 source "$(dirname "$0")/env.sh"
 RUN="$(resolve_run)"
-db="$RUN/pivot/bot/telemetry.sqlite"
+db="$RUN/pivot/bot/state/telemetry.sqlite"
 [[ -f "$db" ]] || db="$RUN/evidence/state/telemetry.sqlite"
 [[ -f "$db" ]] || { echo "no telemetry.sqlite for $RUN" >&2; exit 1; }
 sqlite3 -readonly "$db" \

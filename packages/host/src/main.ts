@@ -6,9 +6,10 @@ import { composeFromConfig, type Composed } from "./compose.ts";
 import { CONFIG_EXIT_CODE, ConfigError, loadPivotConfig, readConfigRoot, type LoadedConfig } from "./config.ts";
 import { buildModels, type HostModels } from "./models.ts";
 import { loadInstructionsFromConfig, type LoadedInstructions } from "./instructions.ts";
+import { assertLayoutCurrent } from "./home-layout.ts";
 import { lifecycleLine } from "./lifecycle-log.ts";
 import { describeFailure } from "./open-loop.ts";
-import { AGENT_DIR, BOT_DIR, OPERATOR_SOCKET_PATH, STORAGE_PATH } from "./paths.ts";
+import { AGENT_DIR, BOT_DIR, OPERATOR_SOCKET_PATH, STATE_DIR, STORAGE_PATH } from "./paths.ts";
 import { reloadLive } from "./reload.ts";
 import { openTelemetry } from "./telemetry.ts";
 
@@ -38,6 +39,13 @@ try {
 }
 
 await mkdir(BOT_DIR, { recursive: true, mode: 0o700 });
+await mkdir(STATE_DIR, { recursive: true, mode: 0o700 });
+// A home of the old layout stops here, before anything opens a database: exit 78 and the migration command.
+try {
+  await assertLayoutCurrent(BOT_DIR);
+} catch (error) {
+  exitOnConfigError(error);
+}
 let models: HostModels;
 try {
   models = await buildModels(config, await loadAuth());

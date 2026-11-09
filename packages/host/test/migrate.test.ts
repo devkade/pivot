@@ -1,0 +1,162 @@
+import assert from "node:assert/strict";
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { after, test } from "node:test";
+import { databaseCounts, runMigrate } from "../src/migrate.ts";
+
+const dir = await mkdtemp(join(tmpdir(), "pivot-migrate-"));
+after(() => rm(dir, { recursive: true, force: true }));
+
+let counter = 0;
+
+// A deployment as the old layout left it: state in bot/ itself, one instruction file per layer, work under agent/work.
+async function oldHome(options: { readonly databases?: boolean } = {}): Promise<string> {
+  const homeDir = join(dir, `home-${counter++}`);
+  await mkdir(join(homeDir, "bot", "logs"), { recursive: true });
+  await mkdir(join(homeDir, "agent", "work", "t1"), { recursive: true });
+  await writeFile(join(homeDir, "bot", "config.json"), "{}\n");
+  await writeFile(join(homeDir, "bot", "SOUL.md"), "be kind\n");
+  await writeFile(join(homeDir, "bot", "MAIN.md"), "greet people\n");
+  await writeFile(join(homeDir, "bot", "EXECUTOR.md"), "write clean code\n");
+  await writeFile(join(homeDir, "bot", "logs", "pivot.out.log"), "pivot: open (attempt 1)\n");
+  await writeFile(join(homeDir, "bot", "operator.sock"), "");
+  await writeFile(join(homeDir, "agent", "work", "t1", "hello.txt"), "the Ticket's own file\n");
+
+  if (options.databases === false) return homeDir;
+  const state = new DatabaseSync(join(homeDir, "bot", "pivot.sqlite"));
+  state.exec("create table documents(id text primary key); create table document_revisions(seq integer primary key, content text);");
+  state.exec("insert into documents values ('a'), ('b'), ('c'); insert into document_revisions(content) values ('one'), ('two');");
+  state.close();
+  const telemetry = new DatabaseSync(join(homeDir, "bot", "telemetry.sqlite"));
+  telemetry.exec("create table spans(id integer primary key); insert into spans default values;");
+  telemetry.close();
+  return homeDir;
+}
+
+async function migrate(homeDir: string, overrides: { readonly isHostRunning?: (path: string) => Promise<boolean>; readonly stamp?: string } = {}) {
+  const lines: string[] = [];
+  const errors: string[] = [];
+  const code = await runMigrate({
+    env: { PIVOT_HOME: homeDir },
+    home: homeDir,
+    isHostRunning: overrides.isHostRunning ?? (async () => false),
+    stamp: overrides.stamp ?? "2026-11-09T00-00-00-000Z",
+    log: (line) => lines.push(line),
+    error: (line) => errors.push(line),
+  });
+  return { code, lines, errors, out: [...lines, ...errors].join("\n") };
+}
+
+const exists = async (path: string): Promise<boolean> => {
+  try {
+    await stat(path);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const mode = async (path: string): Promise<string> => ((await stat(path)).mode & 0o777).toString(8);
+
+test("migrate: moves state to bot/state, keeps every row, and writes one AGENTS.md per role", async () => {
+  const homeDir = await oldHome();
+  const botDir = join(homeDir, "bot");
+  const agentDir = join(homeDir, "agent");
+  const before = databaseCounts(join(botDir, "pivot.sqlite"));
+  assert.deepEqual(before, { document_revisions: 2, documents: 3 });
+
+  const { code, out } = await migrate(homeDir);
+  assert.equal(code, 0, out);
+  assert.deepEqual(databaseCounts(join(botDir, "state", "pivot.sqlite")), before, "the moved database holds exactly what it held");
+
+  for (const moved of ["pivot.sqlite", "telemetry.sqlite", "logs"]) {
+    assert.equal(await exists(join(botDir, moved)), false, `bot/${moved} is gone`);
+    assert.equal(await exists(join(botDir, "state", moved)), true, `bot/state/${moved} is there`);
+  }
+  assert.equal(await exists(join(botDir, "operator.sock")), false, "the stale socket is removed, not moved");
+  assert.deepEqual(await readFile(join(botDir, "state", "backups", "2026-11-09T00-00-00-000Z", "pivot.sqlite")).then(() => databaseCounts(join(botDir, "state", "backups", "2026-11-09T00-00-00-000Z", "pivot.sqlite"))), before);
+
+  assert.equal(await readFile(join(botDir, "AGENTS.md"), "utf8"), "# From SOUL.md\n\nbe kind\n\n# From MAIN.md\n\ngreet people\n");
+  assert.equal(await readFile(join(agentDir, "AGENTS.md"), "utf8"), "# From EXECUTOR.md\n\nwrite clean code\n");
+  for (const gone of ["SOUL.md", "MAIN.md", "EXECUTOR.md"]) assert.equal(await exists(join(botDir, gone)), false, `${gone} is gone`);
+
+  assert.equal(await mode(agentDir), "700");
+  assert.equal(await exists(join(agentDir, ".agents", "skills")), true);
+  assert.equal(await readFile(join(agentDir, "work", "t1", "hello.txt"), "utf8"), "the Ticket's own file\n", "agent/work is left alone");
+
+  assert.match(out, /step 1 {2}backed up pivot\.sqlite/);
+  assert.match(out, /document_revisions 2, documents 3/);
+  assert.match(out, /undo \(newest first\):/);
+  assert.match(out, /bot\/state\/backups/);
+});
+
+// A host leaves its schema and rows in <name>-wal until a checkpoint, so a read-only look at the main file sees no
+// tables at all and a move of that file alone loses them. The migration checkpoints first, then moves.
+test("migrate: rows that are still only in the WAL survive the move, and no side file is left in bot/", async () => {
+  const homeDir = await oldHome({ databases: false });
+  const live = join(dir, `live-${counter++}.sqlite`);
+  const open = new DatabaseSync(live);
+  open.exec("pragma journal_mode=wal");
+  open.exec("pragma wal_autocheckpoint=0");
+  open.exec("create table t(v text)");
+  open.exec("insert into t values ('a'), ('b'), ('c')");
+  await copyFile(live, join(homeDir, "bot", "pivot.sqlite"));
+  await copyFile(`${live}-wal`, join(homeDir, "bot", "pivot.sqlite-wal"));
+  open.close();
+
+  const { code, out } = await migrate(homeDir);
+  assert.equal(code, 0, out);
+  assert.deepEqual(databaseCounts(join(homeDir, "bot", "state", "pivot.sqlite")), { t: 3 }, "the three rows are in the moved database");
+  assert.match(out, /checked bot\/state\/pivot\.sqlite \(t 3\)/);
+  const leftInBot = (await readdir(join(homeDir, "bot"))).filter((name) => name.startsWith("pivot.sqlite"));
+  assert.deepEqual(leftInBot, [], "no pivot.sqlite, -wal or -shm is left in bot/");
+});
+
+test("migrate: a second run changes nothing and says so", async () => {
+  const homeDir = await oldHome();
+  assert.equal((await migrate(homeDir)).code, 0);
+  const agents = await readFile(join(homeDir, "bot", "AGENTS.md"), "utf8");
+  const second = await migrate(homeDir);
+  assert.equal(second.code, 0);
+  assert.match(second.out, /already in the current layout; nothing to change/);
+  assert.equal(await readFile(join(homeDir, "bot", "AGENTS.md"), "utf8"), agents, "the file was not written twice");
+});
+
+test("migrate: refuses while a host runs on the home, and changes nothing", async () => {
+  const homeDir = await oldHome();
+  const { code, out } = await migrate(homeDir, { isHostRunning: async () => true });
+  assert.equal(code, 1);
+  assert.match(out, /refusing: a Pivot host is running/);
+  assert.equal(await exists(join(homeDir, "bot", "pivot.sqlite")), true);
+  assert.equal(await exists(join(homeDir, "bot", "state")), false);
+});
+
+test("migrate: refuses when a target AGENTS.md already exists beside the old files, before moving anything", async () => {
+  const homeDir = await oldHome();
+  await writeFile(join(homeDir, "bot", "AGENTS.md"), "the operator's own text\n");
+  const { code, out } = await migrate(homeDir);
+  assert.equal(code, 1);
+  assert.match(out, /refusing: .*AGENTS\.md already exists beside/);
+  assert.equal(await exists(join(homeDir, "bot", "pivot.sqlite")), true, "nothing moved");
+  assert.equal(await exists(join(homeDir, "bot", "MAIN.md")), true);
+});
+
+test("migrate: a home with no bot/ is nothing to migrate", async () => {
+  const homeDir = join(dir, `empty-${counter++}`);
+  await mkdir(homeDir, { recursive: true });
+  const { code, out } = await migrate(homeDir);
+  assert.equal(code, 0);
+  assert.match(out, /nothing to migrate/);
+});
+
+test("migrate: on the default home it tells the operator to reinstall the LaunchAgent", async () => {
+  const home = join(dir, `prod-${counter++}`);
+  const homeDir = join(home, ".pivot");
+  await mkdir(join(homeDir, "bot"), { recursive: true });
+  await writeFile(join(homeDir, "bot", "SOUL.md"), "be kind\n");
+  const lines: string[] = [];
+  const code = await runMigrate({ env: {}, home, isHostRunning: async () => false, log: (line) => lines.push(line), error: (line) => lines.push(line) });
+  assert.equal(code, 0);
+  assert.ok(lines.some((line) => line.includes("npm run launchd -w @pivot/host -- install --yes")), "the log paths change, so the LaunchAgent is reinstalled");
+});
