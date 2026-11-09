@@ -26,9 +26,12 @@ has() { grep -q -- "$2" "$EV/$1.txt"; }
   assert "telemetry.sqlite is under <PIVOT_HOME>/bot" test -f "$RUN/pivot/bot/telemetry.sqlite"
   assert "operator.sock is under <PIVOT_HOME>/bot" test -S "$RUN/pivot/bot/operator.sock"
 
-  # 3. Prod gained and lost no names.
+  # 3. Prod gained and lost no names, and gained no verification directory.
   { echo "## $PROD_BOT"; ls -1 "$PROD_BOT" 2>/dev/null || true; echo "## $PROD_AGENT"; ls -1 "$PROD_AGENT" 2>/dev/null || true; } > "$EV/prod-after.txt"
   assert "prod's ~/.pivot/bot and ~/.pivot/agent list the same names as before" diff -q "$EV/prod-before.txt" "$EV/prod-after.txt"
+  ls -1 "$PROD_ROOT" 2>/dev/null > "$EV/prod-root-after.txt" || true
+  assert "prod's ~/.pivot root lists the same names as before (no verify/ or verify-env/)" diff -q "$EV/prod-root-before.txt" "$EV/prod-root-after.txt"
+  assert "the run root is outside prod's home ($ENVCHK_ROOT)" bash -c '[[ "$1" != "$2" && "$1" != "$2"/* ]]' _ "$ENVCHK_ROOT" "$PROD_ROOT"
 
   # 4. Offline check reads the sandbox's files.
   out check-config PIVOT_HOME="$RUN/pivot" npm run check-config -w @pivot/host

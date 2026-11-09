@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # Start a sandbox Pivot host under its own PIVOT_HOME: offline (a fake provider, no messenger plugin), empty state.
 # Prints the run directory last. Never touches ~/.pivot/bot or ~/.pivot/agent.
+# Run directories live under the dev home (~/.pivot-dev/verify-env), never inside prod's ~/.pivot.
 source "$(dirname "$0")/env.sh"
 
 if [[ -n "${PIVOT_HOME:-}" ]]; then echo "refusing: PIVOT_HOME is already set in this shell ($PIVOT_HOME)" >&2; exit 1; fi
+case "${ENVCHK_ROOT%/}" in
+  "$PROD_ROOT"|"$PROD_ROOT"/*) echo "refusing: ENVCHK_ROOT ($ENVCHK_ROOT) is inside prod's home; runs belong under the dev home ($REAL_HOME/.pivot-dev/verify-env)" >&2; exit 1;;
+esac
 cur="$(readlink "$ENVCHK_ROOT/current" 2>/dev/null || true)"
 if [[ -n "$cur" && -d "$cur" && -n "$(run_pid "$cur")" ]]; then echo "refusing: run $cur is still alive; run stop.sh" >&2; exit 1; fi
 [[ -d "$REPO/node_modules/@earendil-works" ]] || { echo "refusing: no node_modules in $REPO; run npm ci" >&2; exit 1; }
@@ -23,6 +27,7 @@ chmod 600 "$RUN/pivot/bot/auth.json"
 
 # What prod holds right now, by name, to prove afterwards that nothing was added or removed.
 { echo "## $PROD_BOT"; ls -1 "$PROD_BOT" 2>/dev/null || true; echo "## $PROD_AGENT"; ls -1 "$PROD_AGENT" 2>/dev/null || true; } > "$RUN/evidence/prod-before.txt"
+ls -1 "$PROD_ROOT" 2>/dev/null > "$RUN/evidence/prod-root-before.txt" || true
 printf "head=%s\ndirty=%s\nrun=%s\n" "$(git -C "$REPO" rev-parse --short HEAD)" "$(git -C "$REPO" status --porcelain | wc -l | tr -d ' ')" "$RUN" > "$RUN/evidence/meta.txt"
 
 cd "$REPO"

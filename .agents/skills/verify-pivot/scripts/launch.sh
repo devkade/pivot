@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Start an isolated Pivot host that watches #pivot-verify. Prints the run directory on its last line.
+# Run directories live under the dev home (~/.pivot-dev/verify), never inside prod's ~/.pivot.
 #   launch.sh             # a new run with an empty state; waits up to 90 s for "pivot: open"
 #   launch.sh --restart   # start the host again on the current run's state (after crash.sh), as launchd would
 #   PIVOT_VERIFY_INSTRUCTIONS=<dir> launch.sh   # seed the run's SOUL.md, MAIN.md, EXECUTOR.md and <dir>/project/AGENTS.md (fixtures/instructions)
@@ -7,6 +8,9 @@ source "$(dirname "$0")/env.sh"
 restart=0; [[ "${1:-}" == "--restart" ]] && restart=1
 
 [[ "$PIVOT_BOT" != "$LIVE_BOT" ]] || { echo "refusing: the verify bot is the live instance's bot ($LIVE_BOT)" >&2; exit 1; }
+case "${VERIFY_ROOT%/}" in
+  "$PROD_ROOT"|"$PROD_ROOT"/*) echo "refusing: VERIFY_ROOT ($VERIFY_ROOT) is inside prod's home; runs belong under the dev home ($REAL_HOME/.pivot-dev/verify)" >&2; exit 1;;
+esac
 [[ "$VERIFY_CHANNEL" != "$LIVE_CHANNEL" ]] || { echo "refusing: the verify channel is the live instance's channel ($LIVE_CHANNEL)" >&2; exit 1; }
 [[ "$VERIFY_CHANNEL" != "$DEV_CHANNEL" ]] || { echo "refusing: the verify channel is the standing dev instance's channel ($DEV_CHANNEL)" >&2; exit 1; }
 [[ -f "$DEV_CONFIG" ]] || { echo "missing $DEV_CONFIG (the dev settings to copy providers/models from)" >&2; exit 1; }

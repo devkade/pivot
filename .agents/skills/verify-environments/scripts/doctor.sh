@@ -28,4 +28,10 @@ if cur="$(resolve_run 2>/dev/null)"; then
 else
   echo "info  no sandbox run (launch.sh starts one)"
 fi
+
+# Runs an older version left in prod's home are only evidence, and this skill never deletes them: list them.
+for d in "$PROD_ROOT/verify" "$PROD_ROOT/verify-env"; do
+  [[ -d "$d" ]] || continue
+  echo "info  old verification runs under prod's home: $d ($(ls -1 "$d" 2>/dev/null | wc -l | tr -d ' ') entries; delete by hand, never by a script)"
+done
 exit $rc

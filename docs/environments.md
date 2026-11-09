@@ -11,6 +11,8 @@ One Mac, three instances. Each has its own state, so none can touch another's da
 | Discord | its own bot | another bot, a test channel | none |
 | `auth.json` | own file | symlink to prod's | symlink to prod's |
 
+Verification runs write under the **dev** home, never prod: `verify-pivot` runs in `~/.pivot-dev/verify/<run>` and `verify-environments` runs in `~/.pivot-dev/verify-env/<run>`. A run directory is evidence, not instance state; prod's `~/.pivot` gains nothing from a verification, and both skills refuse a run root inside it. Both are overridable (`PIVOT_VERIFY_ROOT`, `PIVOT_ENVCHK_ROOT`).
+
 ## Set up dev or lab once
 
 ```

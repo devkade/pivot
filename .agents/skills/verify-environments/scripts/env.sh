@@ -6,11 +6,14 @@ REPO="$(cd "$SKILL_DIR/../../.." && pwd)"
 REAL_HOME="${PIVOT_ENVCHK_REAL_HOME:-$HOME}"
 
 # Runs live here. <run>/pivot (the sandbox PIVOT_HOME) and <run>/scratch are removed by stop.sh; <run>/evidence survives.
-ENVCHK_ROOT="${PIVOT_ENVCHK_ROOT:-$REAL_HOME/.pivot/verify-env}"
+# Under the dev home, never inside prod's ~/.pivot: a run directory is evidence, not instance state, and prod's
+# home must gain nothing from a verification (layout issue 04). launch.sh refuses a root inside $PROD_ROOT.
+ENVCHK_ROOT="${PIVOT_ENVCHK_ROOT:-$REAL_HOME/.pivot-dev/verify-env}"
 
 # The real prod instance. Read only: names are listed before and after, never opened or written.
-PROD_BOT="$REAL_HOME/.pivot/bot"
-PROD_AGENT="$REAL_HOME/.pivot/agent"
+PROD_ROOT="${PIVOT_PROD_ROOT:-$REAL_HOME/.pivot}"
+PROD_BOT="$PROD_ROOT/bot"
+PROD_AGENT="$PROD_ROOT/agent"
 
 resolve_run() {
   local run="${PIVOT_ENVCHK_RUN:-}"

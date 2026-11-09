@@ -6,6 +6,7 @@
 
 - `home-state` the host writes `pivot.sqlite`, `telemetry.sqlite` and `operator.sock` under `<PIVOT_HOME>/bot`.
 - `home-prod-untouched` prod's `~/.pivot/bot` and `~/.pivot/agent` gain and lose no names.
+- `home-outside-prod` the run root lives under the dev home (`~/.pivot-dev/verify-env`), so prod's `~/.pivot` gains no `verify/` or `verify-env/`; `launch.sh` refuses a root inside `~/.pivot`.
 - `home-clis` `check-config` and `status` read the sandbox's files.
 - `home-config-override` `PIVOT_CONFIG` replaces only the settings file path.
 - `home-relative` a relative `PIVOT_HOME` stops startup.
@@ -22,9 +23,10 @@
 Preconditions: `doctor.sh` has no `BAD`; `PIVOT_HOME` unset in the shell.
 
 - **Start the sandbox.** Run `$S/launch.sh`. It prints `ready` and the run dir; `host.log` contains `pivot: open (attempt 1)`.
-- **Drive.** Run `$S/check-isolation.sh`. It prints 17 `PASS`/`FAIL` lines and `RESULT`.
+- **Drive.** Run `$S/check-isolation.sh`. It prints 19 `PASS`/`FAIL` lines and `RESULT`.
   - `home-state`: `host-env.txt` shows `PIVOT_HOME=<run>/pivot` and the real `HOME`; the three files exist under `<run>/pivot/bot`.
   - `home-prod-untouched`: `prod-before.txt` and `prod-after.txt` are identical.
+  - `home-outside-prod`: `prod-root-before.txt` and `prod-root-after.txt` are identical, and the assertion naming `$ENVCHK_ROOT` shows it is not under `~/.pivot`.
   - `home-clis`: `check-config.txt` names `<run>/pivot/bot/config.json` and `auth.json`; `status.txt` says `snapshot of <run>/pivot/bot/pivot.sqlite`.
   - `home-config-override`: `config-override.txt` names `<run>/other-config.json` for the settings and `<run>/pivot/bot/auth.json` for auth.
   - `home-relative`: `relative-home.txt` says `PIVOT_HOME must be an absolute path`, exit not 0.
@@ -36,3 +38,4 @@ Preconditions: `doctor.sh` has no `BAD`; `PIVOT_HOME` unset in the shell.
 - The host has no agent directory until an Executor runs one, so `<run>/pivot/agent` is absent; that is not a failure.
 - Do not edit `paths.ts` to test a failure while a sandbox is launched: a broken `PIVOT_HOME` would write into the real `~/.pivot`. Test a broken assertion by editing the assertion in `check-isolation.sh`.
 - A false `prod-after` diff means prod created a new file during the run; rerun.
+- Run directories are evidence, not instance state: they belong under the dev home, never inside prod's `~/.pivot`. An older version left runs in `~/.pivot/verify-env/`; they stay until the operator deletes them, and the scripts never do.

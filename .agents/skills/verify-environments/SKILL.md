@@ -18,7 +18,7 @@ Scripts are in `.agents/skills/verify-environments/scripts/` (run from anywhere;
 |---|---|
 | `doctor.sh` | Read-only: node, sqlite3, node_modules, the branch has `pivotPaths`, where the prod LaunchAgent points, sandbox host alive |
 | `launch.sh` | Start the sandbox host (offline: fake provider, no messenger plugin, empty state) under `PIVOT_HOME=<run>/pivot`; prints the run dir last |
-| `check-isolation.sh` | Drive the running sandbox: 17 assertions, evidence in `<run>/evidence/`, exit 1 on any FAIL |
+| `check-isolation.sh` | Drive the running sandbox: 19 assertions, evidence in `<run>/evidence/`, exit 1 on any FAIL |
 | `deploy-sandbox.sh [all\|success\|check-fails\|host-fails\|refusals]` | Self-contained: build the fixture, run `deploy.sh` through the scenario, assert, delete the fixture |
 | `stop.sh` | Stop the sandbox host, keep evidence, delete the sandbox state |
 
@@ -27,7 +27,7 @@ Scripts are in `.agents/skills/verify-environments/scripts/` (run from anywhere;
 ```bash
 S=.agents/skills/verify-environments/scripts
 $S/doctor.sh        # expect only ok/info lines, warns are explained below
-$S/launch.sh        # "ready", then the run dir (~/.pivot/verify-env/<YYYYMMDD-HHMMSS>)
+$S/launch.sh        # "ready", then the run dir (~/.pivot-dev/verify-env/<YYYYMMDD-HHMMSS>)
 ```
 
 Ready means the host logged `pivot: open (attempt 1)`: Durable opened and Recovery ran against the empty sandbox state. It needs `node_modules` (`npm ci` once) and refuses when `PIVOT_HOME` is already set in your shell or another sandbox host of this skill is alive.
@@ -47,7 +47,7 @@ What each asserts is in `features/`. Read the evidence, not only the exit code.
 
 ## Evidence
 
-Everything is under `~/.pivot/verify-env/<run>/evidence/` and survives `stop.sh`:
+Everything is under `~/.pivot-dev/verify-env/<run>/evidence/` and survives `stop.sh`:
 
 | File | Proves |
 |---|---|
@@ -55,6 +55,7 @@ Everything is under `~/.pivot/verify-env/<run>/evidence/` and survives `stop.sh`
 | `isolation.txt` | every assertion, PASS or FAIL, and the totals |
 | `host-env.txt` | the host process's environment: `PIVOT_HOME=<run>/pivot`, `HOME` unchanged |
 | `prod-before.txt`, `prod-after.txt` | names in `~/.pivot/bot` and `~/.pivot/agent` before the launch and after the drive |
+| `prod-root-before.txt`, `prod-root-after.txt` | names in `~/.pivot` itself: the run root is under the dev home, so prod gains no `verify/` or `verify-env/` |
 | `check-config.txt`, `status.txt`, `config-override.txt` | the CLIs' own output, naming the sandbox paths |
 | `relative-home.txt`, `launchd-guard.txt` | the two refusals, with exit codes |
 | `host.log` | host stdout and stderr |
@@ -75,7 +76,7 @@ Proof standards:
 $S/stop.sh        # SIGTERM to our pid (checked by command line and PIVOT_HOME), SIGKILL after 30 s; sandbox state deleted
 ```
 
-`deploy-sandbox.sh` deletes its fixture itself (an `EXIT` trap), also after a failure. Run `stop.sh` after every failed isolation attempt so no sandbox host keeps running. Never kill by process name. Old runs under `~/.pivot/verify-env/` are only evidence; deleting them is safe.
+`deploy-sandbox.sh` deletes its fixture itself (an `EXIT` trap), also after a failure. Run `stop.sh` after every failed isolation attempt so no sandbox host keeps running. Never kill by process name. Old runs under `~/.pivot-dev/verify-env/` are only evidence; deleting them is safe. An older version left runs under `~/.pivot/verify-env/`: they are evidence too, they are listed, and this skill never deletes them.
 
 ## Not covered (verify on the real target)
 

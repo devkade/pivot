@@ -28,3 +28,9 @@ for p in $(node -e 'const c=require(process.argv[1]); for (const [id,p] of Objec
   code="$(curl -s -m 5 -o /dev/null -w '%{http_code}' "${p#*=}/models" || true)"
   [[ "$code" == 200 ]] && ok "provider ${p%%=*} answers ($code)" || bad "provider ${p%%=*} at ${p#*=} returned '$code'"
 done
+
+# Runs an older version left in prod's home are only evidence, and this skill never deletes them: list them.
+for d in "$PROD_ROOT/verify" "$PROD_ROOT/verify-env"; do
+  [[ -d "$d" ]] || continue
+  echo "info  old verification runs under prod's home: $d ($(ls -1 "$d" 2>/dev/null | wc -l | tr -d ' ') entries; delete by hand, never by a script)"
+done

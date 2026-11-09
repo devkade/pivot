@@ -36,16 +36,18 @@ A live Pivot already runs on this Mac (`npm start` in this repo, `~/.pivot/bot/`
 - **One at a time:** `launch.sh` refuses while another verify run is alive. Two verify hosts on one channel would both answer.
 - Never stop, restart or edit the live instance, its `~/.pivot/bot/`, or #pivot-test. Never kill by process name: every script acts only on the pid in `<run>/pid`, after checking its command line and `PIVOT_HOME`.
 
-The person is the second registered bot, ManDori `1522155576123985950`. Pivot drops only its own bot's messages, so ManDori's messages are handled like a person's. Settings can be overridden with `PIVOT_VERIFY_CHANNEL`, `PIVOT_VERIFY_DRIVER`, `PIVOT_VERIFY_ROOT`, `PIVOT_LIVE_CONFIG`, `PIVOT_LIVE_AUTH` (see `scripts/env.sh`).
+The person is the second registered bot, ManDori `1522155576123985950`. Pivot drops only its own bot's messages, so ManDori's messages are handled like a person's. Settings can be overridden with `PIVOT_VERIFY_CHANNEL`, `PIVOT_VERIFY_DRIVER`, `PIVOT_VERIFY_ROOT`, `PIVOT_PROD_ROOT`, `PIVOT_LIVE_CONFIG`, `PIVOT_LIVE_AUTH` (see `scripts/env.sh`).
+
+- **Never in prod home:** runs live under the dev home (`~/.pivot-dev/verify`) and `launch.sh` refuses a `VERIFY_ROOT` inside `~/.pivot`. A run directory is evidence, not instance state; prod home gains nothing from a verification.
 
 ## Launch
 
 ```bash
 S=.agents/skills/verify-pivot/scripts
-$S/launch.sh          # new run in ~/.pivot/verify/<YYYYMMDD-HHMMSS>/, empty state
+$S/launch.sh          # new run in ~/.pivot-dev/verify/<YYYYMMDD-HHMMSS>/, empty state
 ```
 
-Ready means the host logged `pivot: open (attempt 1)` (Durable opened, Recovery ran, the Discord gateway connected and the channel cursor was seeded). The script waits up to 90 s and prints the run directory last. `~/.pivot/verify/current` links to the newest run, and every other script acts on it (or on `PIVOT_VERIFY_RUN=<dir>`).
+Ready means the host logged `pivot: open (attempt 1)` (Durable opened, Recovery ran, the Discord gateway connected and the channel cursor was seeded). The script waits up to 90 s and prints the run directory last. `~/.pivot-dev/verify/current` links to the newest run, and every other script acts on it (or on `PIVOT_VERIFY_RUN=<dir>`).
 
 If the host exits early, `launch.sh` prints the log tail. Exit 78 is a settings or auth problem and the message names the file. The usual causes are the live `config.json` changing shape, `auth.json` not being 0600, or a bot that is not registered in agent-messenger.
 
@@ -103,12 +105,12 @@ Proof standards:
 ```bash
 $S/transcript.sh "$MID" new-ticket; $S/spans.sh   # capture first, while state exists
 $S/stop.sh
-ls ~/.pivot/verify/<run>/evidence                 # the proof is still there
+ls ~/.pivot-dev/verify/<run>/evidence                 # the proof is still there
 ```
 
 `stop.sh` sends SIGTERM to the run's pid (SIGKILL after 30 s), copies `pivot.sqlite`, `telemetry.sqlite` and `agent/work/` into evidence, then deletes `<run>/pivot` and `<run>/config.json`. Run it after every failed attempt too, so no verify host stays connected to Discord.
 
-The messages stay in #pivot-verify. That is intended: the channel is a visible log of verify runs. A new run never reads them, because the cursor is seeded at the newest message. Old runs under `~/.pivot/verify/` are only evidence, and deleting them is safe.
+The messages stay in #pivot-verify. That is intended: the channel is a visible log of verify runs. A new run never reads them, because the cursor is seeded at the newest message. Old runs under `~/.pivot-dev/verify/` are only evidence, and deleting them is safe. Runs an older version left under `~/.pivot/verify/` are only evidence too; this skill lists them, it never deletes them.
 
 ## Gotchas
 

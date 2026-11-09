@@ -8,9 +8,11 @@ REAL_HOME="${PIVOT_VERIFY_REAL_HOME:-$HOME}"
 
 # The standing dev instance's settings (~/.pivot-dev): read only, copied into each run for providers, models and plugins.
 DEV_CONFIG="${PIVOT_DEV_CONFIG:-$REAL_HOME/.pivot-dev/bot/config.json}"
-# The live (prod) instance's settings: read only, only to refuse sharing its bot or channel.
-LIVE_CONFIG="${PIVOT_LIVE_CONFIG:-$REAL_HOME/.pivot/bot/config.json}"
-LIVE_AUTH="${PIVOT_LIVE_AUTH:-$REAL_HOME/.pivot/bot/auth.json}"
+# The live (prod) instance's home: read only, only to refuse sharing its bot or channel, and to keep run
+# directories out of it.
+PROD_ROOT="${PIVOT_PROD_ROOT:-$REAL_HOME/.pivot}"
+LIVE_CONFIG="${PIVOT_LIVE_CONFIG:-$PROD_ROOT/bot/config.json}"
+LIVE_AUTH="${PIVOT_LIVE_AUTH:-$PROD_ROOT/bot/auth.json}"
 # agent-messenger's store (bot tokens). The verify instance reads it in place; nothing is copied.
 MESSENGER_DIR="${AGENT_MESSENGER_CONFIG_DIR:-$REAL_HOME/.config/agent-messenger}"
 
@@ -20,7 +22,9 @@ VERIFY_CHANNEL="${PIVOT_VERIFY_CHANNEL:-1567571108138319872}"
 DRIVER_BOT="${PIVOT_VERIFY_DRIVER:-1522155576123985950}"
 
 # Runs live here. <run>/pivot is scratch (removed by stop.sh); <run>/evidence survives.
-VERIFY_ROOT="${PIVOT_VERIFY_ROOT:-$REAL_HOME/.pivot/verify}"
+# Under the dev home, never inside prod's ~/.pivot: a run directory is evidence, not instance state, and prod's
+# home must gain nothing from a verification (layout issue 04). launch.sh refuses a root inside $PROD_ROOT.
+VERIFY_ROOT="${PIVOT_VERIFY_ROOT:-$REAL_HOME/.pivot-dev/verify}"
 
 json_get() { node -e 'const v=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); const r=process.argv[2].split(".").reduce((o,k)=>o?.[k],v); if(r===undefined)process.exit(1); console.log(r)' "$1" "$2"; }
 # The verify host runs as the dev bot (pivot-dev), not the live bot, so two hosts never share a gateway session.

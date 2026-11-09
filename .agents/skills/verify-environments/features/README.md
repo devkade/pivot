@@ -4,7 +4,7 @@ This directory is the maintained source for verifying the prod/dev/lab separatio
 
 | Feature | File | Last driven |
 |---|---|---|
-| A sandbox instance keeps all state under its own `PIVOT_HOME` | [pivot-home.md](pivot-home.md) | 2026-11-07: 17/17 passed on `8a7c3d0` + uncommitted changes (run `20261107-222416`) |
+| A sandbox instance keeps all state under its own `PIVOT_HOME` | [pivot-home.md](pivot-home.md) | 2026-11-09: 19/19 passed on `4e197a2` + uncommitted changes (run `20261109-233050`, sandbox under `~/.pivot-dev/verify-env`) |
 | Deploy a release tag | [release-deploy.md](release-deploy.md) | 2026-11-07: 7/7 passed against the fixture |
 | Roll back a failed deploy | [rollback.md](rollback.md) | 2026-11-07: check-fails 6/6, host-fails 6/6; restore line mutated once and caught |
 | Refuse unsafe deploys | [deploy-refusals.md](deploy-refusals.md) | 2026-11-07: 6/6 passed |
