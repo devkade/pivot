@@ -10,6 +10,27 @@ The Executor, two sets of program-checked Tickets ([report](../../.re0/iteration
 
 The Main Session, six finished Tickets and one question whose answer is not in Main's conversation: 2 turns off, 3 on, prompt 13 771 → 28 482. In the off arm the model issued **six `read_ticket` calls in a single turn**.
 
+## Where the prompt cost comes from
+
+The switch adds two pieces to every request. One is the `codemode` tool's own description (1 636 characters: the sandbox
+rules, the globals `text`/`image`/`store`/`load`, `searchTools`, and the `@options` line). The other is its `codemode`
+prompt section (2 829 characters here), which re-declares the session's tools **as TypeScript for scripts**: the same
+schemas the provider already receives as JSON, once for the model's own `codemode` call and once for `tools.read(...)`
+inside a script.
+
+That repetition is not pure waste, and it is not ours to remove: the section carries what a JSON tool declaration does not
+— the JavaScript identifier a script must use (`toCodemodeIdentifier`: `my-tool` becomes `my_tool`, with the raw name
+printed beside it), the **return type** (`Promise<{ output, exitCode, … }>`, which decides whether a script reads `.data`
+or the text), the namespace grouping `searchTools`/`describeTool` answer from, and the tools a sandbox can reach and the
+API list cannot. In Pivot today the tool set is flat and every name is already a valid identifier, so the section *is* a
+duplicate; with namespaced MCP tools it becomes the only place those tools are declared.
+
+The library bounds it: `inlineBudget` defaults to 3 000 tokens of declarations, everything that does not fit is left to
+`searchTools()`, and `deferred` and internal `pi.codemode.*` tools are never inlined. Measured against the built-in
+Executor's six tools: budget 3 000 → 2 829 characters, 1 000 → 2 829 (they all fit), 400 → 1 131, **0 → 112**. Lowering
+the budget is the one lever that would cut the cost without touching the library, and it trades ~680 tokens per request
+for a `searchTools` round trip before the first script. If this is ever reopened, that is the first thing to try.
+
 ## Why the savings do not appear
 
 Three batching primitives already exist, and codemode duplicates the weakest:
