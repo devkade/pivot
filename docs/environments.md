@@ -13,15 +13,26 @@ One Mac, three instances. Each has its own state, so none can touch another's da
 
 Verification runs write under the **dev** home, never prod: `verify-pivot` runs in `~/.pivot-dev/verify/<run>` and `verify-environments` runs in `~/.pivot-dev/verify-env/<run>`. A run directory is evidence, not instance state; prod's `~/.pivot` gains nothing from a verification, and both skills refuse a run root inside it. Both are overridable (`PIVOT_VERIFY_ROOT`, `PIVOT_ENVCHK_ROOT`).
 
+## Start and restart
+
+prod and dev start differently, and each writes its logs into its own home.
+
+| | start and restart | logs |
+|---|---|---|
+| prod | under launchd: `launchctl kickstart -k gui/$(id -u)/ai.pivot.bot` (installed with `npm run launchd -w @pivot/host -- install --yes`) | `~/.pivot/bot/state/logs/pivot.out.log` |
+| dev | by hand: `npm run start:dev` (sets `PIVOT_HOME=$HOME/.pivot-dev`); stop with Ctrl-C or `kill -TERM <pid>` | `~/.pivot-dev/bot/state/logs/pivot.out.log` |
+
+Ready is one `pivot: open (attempt 1)` line in that environment's own log. Never run plain `npm start` in a dev worktree: it is prod's home, and a second host would take prod's bot session. `PIVOT_HOME` is the only difference between the two, so `npm run status -w @pivot/host` reads prod and `PIVOT_HOME=~/.pivot-dev npm run status -w @pivot/host` reads dev.
+
 ## Set up dev or lab once
 
 ```
 export PIVOT_HOME=~/.pivot-dev            # or ~/.pivot-lab
-mkdir -p -m 700 "$PIVOT_HOME/bot"
+mkdir -p -m 700 "$PIVOT_HOME/bot" "$PIVOT_HOME/agent"
 ln -s ~/.pivot/bot/auth.json "$PIVOT_HOME/bot/auth.json"
 npm run setup -w @pivot/host -- <entryId>   # writes $PIVOT_HOME/bot/config.json
 npm run check-config -w @pivot/host
-npm start
+npm run start:dev                           # dev; lab: PIVOT_HOME=~/.pivot-lab npm start
 ```
 
 Use a bot other than prod's in dev's config (`botId`), registered in agent-messenger. Lab's config has no messenger entry. Benchmarks under `packages/e2e/eval` build their own world and need no host. `PIVOT_HOME` must be absolute; `launchd-cli` and `deploy.sh` refuse when it is set.
