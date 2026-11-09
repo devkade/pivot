@@ -240,7 +240,7 @@ for (const arm of ["off", "on"] as const) {
       ticket.seed?.(join(workRoot, ticketId));
       const startedAt = Date.now();
       let stage: string | undefined;
-      await withPivot({ main, exec, builtin: { workRoot, agentHome: join(dir, "home"), codemode: arm === "on", maxTurns: turnCap }, env: workDirEnv, messengerless: true }, async ({ core }) => {
+      await withPivot({ main, exec, builtin: { workRoot, agentHome: join(dir, "home"), ...(arm === "on" ? { codemode: true, codemodeInlineBudget: 0 } : {}), maxTurns: turnCap }, env: workDirEnv, messengerless: true }, async ({ core }) => {
         await core.receive(consoleTrigger(triggerId, ticket.brief));
         stage = await waitTerminal(core, ticketId, 15 * 60_000);
       });

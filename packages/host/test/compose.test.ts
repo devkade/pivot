@@ -95,13 +95,13 @@ describe("composeFromConfig", () => {
     assert.deepEqual(noExecutor.plugins.map((p) => p.name), ["pkg-chat"]);
   });
 
-  it("turns codemode on with a section budget of 0 unless the operator set one (ADR 0015)", () => {
+  it("hands codemode on with a section budget of 0 by default, and off only when asked (ADR 0015)", () => {
     const { entries, config } = rig();
-    const off = composeFromConfig({ config: config([entries.chat]), agentDir: "/agent" });
+    const byDefault = composeFromConfig({ config: config([entries.chat]), agentDir: "/agent" });
+    assert.equal(byDefault.builtinExecutor?.codemode, true, "on without a settings key");
+    assert.equal(byDefault.builtinExecutor?.codemodeInlineBudget, 0, "the default lists no declarations");
+    const off = composeFromConfig({ config: { ...config([entries.chat]), builtin: { codemode: false } }, agentDir: "/agent" });
     assert.equal(off.builtinExecutor?.codemode, undefined);
-    const on = composeFromConfig({ config: { ...config([entries.chat]), builtin: { codemode: true } }, agentDir: "/agent" });
-    assert.equal(on.builtinExecutor?.codemode, true);
-    assert.equal(on.builtinExecutor?.codemodeInlineBudget, 0, "the default lists no declarations");
     const raised = composeFromConfig({ config: { ...config([entries.chat]), builtin: { codemode: true, codemodeInlineBudget: 3000 } }, agentDir: "/agent" });
     assert.equal(raised.builtinExecutor?.codemodeInlineBudget, 3000);
   });
@@ -109,7 +109,7 @@ describe("composeFromConfig", () => {
   it("derives the built-in Executor's paths from agentDir", () => {
     const { entries, config } = rig();
     const composed = composeFromConfig({ config: config([entries.chat]), agentDir: "/agent" });
-    assert.deepEqual(composed.builtinExecutor, { workRoot: "/agent/tickets", agentHome: "/agent/home" });
+    assert.deepEqual(composed.builtinExecutor, { workRoot: "/agent/tickets", agentHome: "/agent/home", codemode: true, codemodeInlineBudget: 0 });
   });
 
   it("builds Watchdogs after messengers, so the notice thread is the messenger's homeThread", () => {

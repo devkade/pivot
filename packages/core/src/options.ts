@@ -97,6 +97,8 @@ export interface PivotCoreOptions {
   // tools, so a script there can only compose the core's own tool list; ADR 0001 and 0002 still hold because every call a
   // script makes is a call through the same tool execution API, with the same Receipts and the same deterministic ids.
   readonly mainCodemode?: boolean;
+  // The Main Session's codemode section budget; 0 lists no declarations (ADR 0015).
+  readonly mainCodemodeInlineBudget?: number;
 }
 
 // The settings a running core can change without a restart: the models, the thinking level and the built-in Executor's turn

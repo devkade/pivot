@@ -5,10 +5,10 @@
     {
       "arm": "off",
       "complete": true,
-      "wallMs": 6475,
+      "wallMs": 8291,
       "calls": 2,
       "input": 3038,
-      "output": 618,
+      "output": 622,
       "cacheRead": 10733,
       "cacheWrite": 0,
       "cost": 0,
@@ -24,16 +24,16 @@
     {
       "arm": "on",
       "complete": true,
-      "wallMs": 10664,
+      "wallMs": 11491,
       "calls": 3,
-      "input": 2939,
+      "input": 5464,
       "output": 561,
-      "cacheRead": 25543,
+      "cacheRead": 16675,
       "cacheWrite": 0,
       "cost": 0,
       "toolCalls": [
         "codemode",
-        "reply"
+        "codemode"
       ]
     }
   ]

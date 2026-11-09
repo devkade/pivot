@@ -52,6 +52,7 @@ export interface HostConfig {
   readonly routing?: { readonly fanout?: boolean };
   // codemode in the Main Session (`.scratch/codemode/issues/02`). Absent: off.
   readonly mainCodemode?: boolean;
+  readonly mainCodemodeInlineBudget?: number;
 }
 
 export interface PivotHost {
@@ -90,6 +91,7 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
     ...(config.onEvent ? { onEvent: config.onEvent } : {}),
     ...(config.routing ? { routing: config.routing } : {}),
     ...(config.mainCodemode === true ? { mainCodemode: true } : {}),
+    ...(config.mainCodemodeInlineBudget === undefined ? {} : { mainCodemodeInlineBudget: config.mainCodemodeInlineBudget }),
   });
   const loaded = await loadPivotRegistry({ core: core.facet, plugins: config.plugins });
   let current: RunningPivot | undefined;

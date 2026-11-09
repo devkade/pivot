@@ -1,8 +1,8 @@
-# codemode stays off, in Main and in the Executor
+# codemode: off in Main, on in the Executor with a zero section budget
 
-> Records the negative answer of the codemode experiments (`.scratch/codemode`). Both switches remain in the settings file and default to off; this ADR says why nobody should turn one on without new evidence.
+> Records the codemode experiments (`.scratch/codemode`) and the operator's call on 2026-11-10: the Executor keeps it on by default with a zero section budget, Main stays off. Read the numbers before changing either.
 
-The Built-in Executor and the Main Session can each be given `codemode` (a QuickJS sandbox where the model writes a script that calls the session's tools). Neither is on, and after measuring both, neither should be.
+The Built-in Executor and the Main Session can each be given `codemode` (a QuickJS sandbox where the model writes a script that calls the session's tools). Both were measured; the evidence argues for neither, and the operator chose to keep it on in the Executor with the smallest possible section (a 112-character lead line) and off in Main.
 
 ## What was measured
 
@@ -76,7 +76,8 @@ What remains for a script is the case none of these cover: a **dependency chain*
 
 ## Consequences
 
-- `executors.builtin.codemode.enabled` and `main.codemode.enabled` stay; both default to off, and the reset of the code is unchanged when they are off (a test pins that).
+- `executors.builtin.codemode.enabled` defaults to **true** with `inlineBudget: 0` (the operator's call, 2026-11-10); `main.codemode.enabled` defaults to **false**. The evidence is against the Executor default: re-measured with that configuration, codemode costs +18% (short and long sets) to +42% (tools set) of the prompt and saves no turns — the one saved turn in the first run was variance. A deployment that wants the cheaper path sets `executors.builtin.codemode.enabled: false`.
+- When the switch is off, the rest of the code is unchanged (a test pins that).
 - No Ticket or Trigger changes shape: the two invariants the experiments checked still hold (one Trigger, one Ticket, one Report and one answer across a `kill -9` inside a script; a stop ends the script). Those results are in `.scratch/codemode/issues/01`.
 - Reopening this needs a new harness run with a tool that `bash` cannot batch, or with a dependency-chain fixture — not an opinion. `packages/e2e/eval/codemode/` takes both with a new Ticket.
 

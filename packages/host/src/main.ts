@@ -93,7 +93,7 @@ const host = await startPivotHost({
   ...(instructions.executor ? { executorInstructionsSuffix: instructions.executor } : {}),
   ...(config.operator.enabled ? { operator: { socketPath: OPERATOR_SOCKET_PATH, instance: config.instance } } : {}),
   routing: config.routing,
-  ...(config.main.codemode ? { mainCodemode: true } : {}),
+  ...(config.main.codemode ? { mainCodemode: true, mainCodemodeInlineBudget: config.main.codemodeInlineBudget ?? 0 } : {}),
   ...(config.runtime.restartLimit === undefined ? {} : { restartLimit: config.runtime.restartLimit }),
   ...(config.runtime.compaction === undefined ? {} : { compaction: config.runtime.compaction }),
   onEvent: (event) => log(lifecycleLine(event)),

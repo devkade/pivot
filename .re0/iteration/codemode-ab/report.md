@@ -23,6 +23,31 @@ score. Model `opencodex/anthropic2/claude-sonnet-5-5`, thinking level from the s
 | tools | `edits` | `src/` holds 12 files with the typo `teh`; fix each **with the edit tool** |
 | tools | `images` | `shots/` holds 12 PNGs; look at each and write its colour and whether it has a red band |
 
+## Re-measured with the product configuration (codemode on, section budget 0)
+
+The first tables below used the port's default: every callable tool re-declared in the section (2 829 characters). Pivot now
+runs the switch with `executors.builtin.codemode.inlineBudget: 0`, so the section is a 112-character lead line and a script
+that needs a return shape calls `describeTool(name)` inside the sandbox. Re-running the same harness with that configuration
+(raw rows: `codemode-ab-{short,long,tools}.json`, `codemode-main-ab.json`; every one of them overwritten by this run):
+
+| Set | off turns / prompt | on turns / prompt | turns | prompt | per turn on (before → after) |
+|---|---|---|---|---|---|
+| short | 12 / 32 504 | 13 / 38 503 | +1 | +18% | 3 855 → 2 962 |
+| long | 8 / 23 574 | 8 / 27 872 | 0 | +18% | 4 591 → 3 484 |
+| tools | 11 / 44 781 | 13 / 63 471 | +2 | +42% | 5 580 → 4 882 |
+| Main | 2 / 13 771 | 3 / 22 139 | +1 | +61% | 9 494 → 7 380 |
+
+Two corrections to the earlier reading:
+
+- **The budget fix is real:** the per-turn prompt of an on arm fell 12-24% in every set, and the Executor's short set went
+  from 4 335 characters of added section to 112. The switch is now about as cheap as the reference implementation's default.
+- **The one save turn out of thirteen was variance.** Re-run, the short set is 12 → 13, the tools set 11 → 13. With four to
+  six calls per Ticket, ±1-2 turns is inside the run-to-run spread; only the prompt difference reproduces across runs.
+
+So with the product configuration codemode costs **+18% to +61% of the prompt and no turns**, which is the same conclusion
+by a smaller bill. The numbers in the sections below are the first run, kept because the mechanism and the crash, stop and
+storage findings do not depend on the budget.
+
 ## Why the prompt grows: the mechanism
 
 `node packages/e2e/eval/codemode/run.ts --explain` counts it without a model. The harness's own self-check is `--dry`

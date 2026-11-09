@@ -88,7 +88,10 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
   // Same extension name as before, so a root created by an earlier build already selects it (S8 contract, 3.6).
   const mainExtension = defineExtension({ ...extensions.main, hooks: [...(extensions.main.hooks ?? []), createCompactionHook(currentRuntime)] });
   // The Main Session's codemode extension, when the experiment is on. Its sandbox and memory limit are the Executor's.
-  const mainCodemode = options.mainCodemode === true ? builtinCodemodeExtension() : undefined;
+  const mainCodemode =
+    options.mainCodemode === true
+      ? builtinCodemodeExtension({ ...(options.mainCodemodeInlineBudget === undefined ? {} : { inlineBudget: options.mainCodemodeInlineBudget }) })
+      : undefined;
 
   const facet: Facet<Principal> = defineFacet((host) => {
     host.serve(PivotPlugins, {

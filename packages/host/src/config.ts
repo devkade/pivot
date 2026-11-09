@@ -42,7 +42,7 @@ export interface LoadedConfig {
   // `executors.builtin`: the built-in Executor's own settings. Absent keys are the core's defaults.
   readonly builtin?: BuiltinExecutorConfig;
   // `main.codemode`: codemode in the Main Session (the experiment of .scratch/codemode/issues/02). Default off.
-  readonly main: { readonly codemode: boolean };
+  readonly main: { readonly codemode: boolean; readonly codemodeInlineBudget?: number };
   readonly providers: ProvidersConfig;
   readonly models: ModelsConfig;
   // The operator socket server (ADR 0011). On unless the file says `"operator": {"enabled": false}`.
@@ -162,7 +162,9 @@ export interface BuiltinExecutorConfig {
 export const operatorSchema = obj({ enabled: opt(bool()) });
 
 // The Main Session's own settings. `codemode` is the experiment of .scratch/codemode/issues/02, off by default.
-export const mainSchema = obj({ codemode: opt(obj({ enabled: opt(bool()) })) });
+export const mainSchema = obj({
+  codemode: opt(obj({ enabled: opt(bool()), inlineBudget: opt(int({ minimum: 0 })) })),
+});
 
 // Fan-out (F1 of the v3-superagent-fanout experiment). Absent `fanout`, or the whole block absent: off, today's
 // behaviour byte for byte.
@@ -316,7 +318,10 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
     entries,
     ...(defaultExecutor === undefined ? {} : { defaultExecutor }),
     ...(builtin === undefined ? {} : { builtin }),
-    main: { codemode: root.main?.codemode?.enabled ?? false },
+    main: {
+      codemode: root.main?.codemode?.enabled ?? false,
+      ...(root.main?.codemode?.inlineBudget === undefined ? {} : { codemodeInlineBudget: root.main.codemode.inlineBudget }),
+    },
     providers: root.providers ?? {},
     models: root.models,
     operator: { enabled: root.operator?.enabled ?? true },

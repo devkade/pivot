@@ -236,6 +236,7 @@ export interface StartConfig {
   readonly routing?: { readonly fanout?: boolean };
   // codemode in the Main Session (`.scratch/codemode/issues/02`). Absent: off.
   readonly mainCodemode?: boolean;
+  readonly mainCodemodeInlineBudget?: number;
   // Instruction layers (ADR 0013), appended after the core text; absent: unchanged, byte for byte.
   readonly mainInstructionsSuffix?: string;
   readonly executorInstructionsSuffix?: string;
@@ -278,6 +279,7 @@ export async function startPivot(config: StartConfig) {
     ...(config.onEvent ? { onEvent: config.onEvent } : {}),
     ...(config.routing ? { routing: config.routing } : {}),
     ...(config.mainCodemode === true ? { mainCodemode: true } : {}),
+    ...(config.mainCodemodeInlineBudget === undefined ? {} : { mainCodemodeInlineBudget: config.mainCodemodeInlineBudget }),
     ...(config.mainInstructionsSuffix === undefined ? {} : { mainInstructionsSuffix: config.mainInstructionsSuffix }),
     ...(config.executorInstructionsSuffix === undefined ? {} : { executorInstructionsSuffix: config.executorInstructionsSuffix }),
     testHooks: { ...config.testHooks, onOpen: (probe) => void probes.push(probe) },

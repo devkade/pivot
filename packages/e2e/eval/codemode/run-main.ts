@@ -105,7 +105,7 @@ async function measure(arm: "off" | "on", driver: (context: TranscriptContext, o
         env: workDirEnv,
         telemetry,
         messengerless: true,
-        mainCodemode: arm === "on",
+        ...(arm === "on" ? { mainCodemode: true, mainCodemodeInlineBudget: 0 } : {}),
       },
       async ({ core, probe }) => {
         // Built without Main: an unaddressed Trigger and a direct createTicket, so the fixtures are in the store and not in
