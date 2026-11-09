@@ -1,4 +1,5 @@
 import { mkdir } from "node:fs/promises";
+import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { startPivotHost } from "./assemble.ts";
 import { AuthError, loadAuth } from "./auth.ts";
@@ -9,7 +10,8 @@ import { loadInstructionsFromConfig, type LoadedInstructions } from "./instructi
 import { assertLayoutCurrent } from "./home-layout.ts";
 import { lifecycleLine } from "./lifecycle-log.ts";
 import { describeFailure } from "./open-loop.ts";
-import { AGENT_DIR, BOT_DIR, OPERATOR_SOCKET_PATH, STATE_DIR, STORAGE_PATH } from "./paths.ts";
+import { AGENT_DIR, BOT_DIR, OPERATOR_SOCKET_PATH, SKILLS_DIR, STATE_DIR, STORAGE_PATH } from "./paths.ts";
+import { formatSkillsForPrompt, loadSkills } from "./skills.ts";
 import { reloadLive } from "./reload.ts";
 import { openTelemetry } from "./telemetry.ts";
 
@@ -52,9 +54,19 @@ try {
 } catch (error) {
   exitOnConfigError(error);
 }
+// Built once per process: Photon's WebAssembly for a large image in `read` (`executors.builtin.images`, on by default),
+// and the skill section's renderer, which re-reads `executors.builtin.skills` before every Executor request.
+let images: Awaited<ReturnType<typeof createNodePhotonImages>> | undefined;
+try {
+  if (config.builtin?.images !== false) images = await createNodePhotonImages();
+} catch (error) {
+  logError(`pivot: the image processor could not start (${error instanceof Error ? error.name : "error"}); read passes images through unchanged`);
+}
+const skills = async (): Promise<string | undefined> =>
+  formatSkillsForPrompt((await loadSkills({ agentSkillsDir: SKILLS_DIR, ...(config.builtin?.skills === undefined ? {} : { config: config.builtin.skills }) })).skills);
 let composed: Composed;
 try {
-  composed = composeFromConfig({ config, agentDir: AGENT_DIR });
+  composed = composeFromConfig({ config, agentDir: AGENT_DIR, skills, ...(images === undefined ? {} : { images }) });
 } catch (error) {
   exitOnConfigError(error);
 }

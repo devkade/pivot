@@ -239,6 +239,49 @@ test("several executor entries load with their own description and model, and th
   assert.equal(byId.get("room")?.description, undefined);
 });
 
+test("executors.builtin loads the built-in Executor's own settings, with codemode normalized to a boolean", async () => {
+  const path = await write(
+    valid({
+      executors: {
+        builtin: {
+          model: { provider: "prov", model: "mod-b" },
+          thinking: "high",
+          maxTurns: 40,
+          skills: { paths: ["~/.agents/skills"], include: ["verify-pivot"] },
+          extensions: ["pivot.extra"],
+          images: false,
+          codemode: { enabled: true },
+        },
+      },
+    }),
+  );
+  const loaded = await loadPivotConfig({ env: { PIVOT_CONFIG: path }, importPackage });
+  assert.deepEqual(loaded.builtin, {
+    model: { provider: "prov", model: "mod-b" },
+    thinking: "high",
+    maxTurns: 40,
+    skills: { paths: ["~/.agents/skills"], include: ["verify-pivot"] },
+    extensions: ["pivot.extra"],
+    images: false,
+    codemode: true,
+  });
+});
+
+test("executors.maxTurns is refused, naming the new place and the migration command", async () => {
+  const error = await rejection(loadPivotConfig({ env: { PIVOT_CONFIG: await write(valid({ executors: { maxTurns: 40 } })) }, importPackage }));
+  assert.equal(error.code, "invalid");
+  assert.match(error.message, /executors\.maxTurns: moved under executors\.builtin/);
+  assert.match(error.message, /npm run migrate/);
+});
+
+test("an unknown key under executors.builtin is refused with its path, so a typo never silently does nothing", async () => {
+  const error = await rejection(
+    loadPivotConfig({ env: { PIVOT_CONFIG: await write(valid({ executors: { builtin: { maxTurn: 40 } } })) }, importPackage }),
+  );
+  assert.equal(error.code, "invalid");
+  assert.match(error.message, /executors\.builtin\.maxTurn/);
+});
+
 test("without an executors section the built-in Executor stays the default", async () => {
   const path = await write(valid());
   assert.equal((await loadPivotConfig({ env: { PIVOT_CONFIG: path }, importPackage })).defaultExecutor, undefined);

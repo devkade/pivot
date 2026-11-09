@@ -33,7 +33,7 @@ async function setup(body: (ctx: { path: string; applied: LiveSettings[]; lines:
 
 test("a reload applies new models, thinking level and maxTurns", async () => {
   await setup(async ({ path, applied, lines, reload }) => {
-    await writeFile(path, file({ executors: { maxTurns: 200 } }, { main: { provider: "p", model: "b" }, executor: { provider: "p", model: "b" }, thinkingLevel: "high" }));
+    await writeFile(path, file({ executors: { builtin: { maxTurns: 200 } } }, { main: { provider: "p", model: "b" }, executor: { provider: "p", model: "b" }, thinkingLevel: "high" }));
     assert.equal(await reload(), true);
     assert.deepEqual(applied, [{ mainModel: { provider: "p", modelId: "b" }, executorModel: { provider: "p", modelId: "b" }, thinkingLevel: "high", maxTurns: 200 }]);
     assert.match(lines.join("\n"), /reload applied main=p\/b executor=p\/b thinking=high maxTurns=200/);

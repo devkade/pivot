@@ -135,9 +135,36 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     return 1;
   }
 
+  // `executors.maxTurns` moved under `executors.builtin` (builtin-executor issue 04). The rewrite is independent of the
+  // layout, so it runs even on an already-migrated home: a home that only has the old key still needs this command.
+  const configPath = join(botDir, "config.json");
+  let undoConfig: string | undefined;
+  if (await exists(configPath)) {
+    const text = await readFile(configPath, "utf8");
+    let root: Record<string, unknown> | undefined;
+    try {
+      root = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      deps.error(`${configPath} is not valid JSON; the settings key was left as it is`);
+    }
+    const executors = (root?.executors ?? undefined) as Record<string, unknown> | undefined;
+    if (executors !== undefined && executors.maxTurns !== undefined) {
+      const builtin = (executors.builtin ?? {}) as Record<string, unknown>;
+      const next = {
+        ...root!,
+        executors: { ...executors, builtin: { maxTurns: executors.maxTurns, ...builtin } },
+      };
+      delete (next.executors as Record<string, unknown>).maxTurns;
+      await writeFile(configPath, `${JSON.stringify(next, null, 2)}
+`);
+      undoConfig = `restore ${configPath} (executors.builtin.maxTurns moved back to executors.maxTurns)`;
+      log("step 0  moved executors.maxTurns to executors.builtin.maxTurns in bot/config.json");
+    }
+  }
+
   const legacy = await legacyFilesOf(botDir);
   if (legacy.length === 0) {
-    log(`${paths.homeDir} is already in the current layout; nothing to change`);
+    log(`${paths.homeDir} is already in the current layout; ${undoConfig === undefined ? "nothing to change" : "only the settings key was moved"}`);
     return 0;
   }
 

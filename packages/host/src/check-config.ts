@@ -83,8 +83,15 @@ export async function checkConfig(options: CheckConfigOptions = {}): Promise<rea
 
   if (auth !== undefined) {
     try {
-      await buildModels(config, auth);
+      const built = await buildModels(config, auth);
       pass("models: main and executor resolve to a defined provider, a defined model and a stored credential");
+      // `executors.builtin.model` narrows the Executor's choice; a name that resolves to nothing is caught here, offline.
+      const builtin = config.builtin?.model;
+      if (builtin !== undefined && built.models.getModel(builtin.provider, builtin.model) === undefined) {
+        fail(`executors.builtin.model: "${builtin.provider}/${builtin.model}" is not a model this Pivot knows`);
+      } else if (builtin !== undefined) {
+        pass(`executors.builtin.model: ${builtin.provider}/${builtin.model}`);
+      }
     } catch (error) {
       failAll(error);
     }

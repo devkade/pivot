@@ -142,6 +142,31 @@ test("migrate: refuses when a target AGENTS.md already exists beside the old fil
   assert.equal(await exists(join(homeDir, "bot", "MAIN.md")), true);
 });
 
+test("migrate: executors.maxTurns moves under executors.builtin in config.json, and the rest of the file is unchanged", async () => {
+  const homeDir = await oldHome();
+  const configPath = join(homeDir, "bot", "config.json");
+  await writeFile(configPath, `${JSON.stringify({ version: 1, instance: "t", executors: { maxTurns: 40, default: "builtin" } }, null, 2)}\n`);
+  const { code, out } = await migrate(homeDir);
+  assert.equal(code, 0, out);
+  const next = JSON.parse(await readFile(configPath, "utf8")) as { executors: Record<string, unknown> };
+  assert.deepEqual(next.executors, { default: "builtin", builtin: { maxTurns: 40 } });
+  assert.match(out, /moved executors\.maxTurns to executors\.builtin\.maxTurns/);
+});
+
+test("migrate: a home that is already current but still has the old settings key is fixed without touching its layout", async () => {
+  const homeDir = join(dir, `settings-only-${counter++}`);
+  await mkdir(join(homeDir, "bot", "state"), { recursive: true });
+  await writeFile(join(homeDir, "bot", "AGENTS.md"), "the operator's text\n");
+  const configPath = join(homeDir, "bot", "config.json");
+  await writeFile(configPath, JSON.stringify({ version: 1, instance: "t", executors: { maxTurns: 7 } }));
+  const { code, out } = await migrate(homeDir);
+  assert.equal(code, 0, out);
+  assert.match(out, /only the settings key was moved/);
+  const next = JSON.parse(await readFile(configPath, "utf8")) as { executors: Record<string, unknown> };
+  assert.deepEqual(next.executors, { builtin: { maxTurns: 7 } });
+  assert.equal(await readFile(join(homeDir, "bot", "AGENTS.md"), "utf8"), "the operator's text\n", "the operator's file is untouched");
+});
+
 test("migrate: a home with no bot/ is nothing to migrate", async () => {
   const homeDir = join(dir, `empty-${counter++}`);
   await mkdir(homeDir, { recursive: true });

@@ -39,8 +39,8 @@ export interface LoadedConfig {
   readonly entries: readonly LoadedEntry[];
   // The Executor entry new Tickets run on unless Main names another. Absent: the built-in Executor.
   readonly defaultExecutor?: string;
-  // `executors.maxTurns`: the built-in Executor's turn limit. Absent: the core's default.
-  readonly maxTurns?: number;
+  // `executors.builtin`: the built-in Executor's own settings. Absent keys are the core's defaults.
+  readonly builtin?: BuiltinExecutorConfig;
   readonly providers: ProvidersConfig;
   readonly models: ModelsConfig;
   // The operator socket server (ADR 0011). On unless the file says `"operator": {"enabled": false}`.
@@ -111,9 +111,44 @@ export type ProvidersConfig = Static<typeof providersSchema>;
 export type ModelsConfig = Static<typeof modelsSchema>;
 export type ModelChoice = Static<typeof modelChoice>;
 
+// The built-in Executor's settings (`.scratch/builtin-executor/issues/04`). `model` and `thinking` narrow the host's
+// `models.executor` and `models.thinkingLevel` for this Executor's Tickets; `skills` names the directories to load and
+// the shared ones to allow; `extensions` adds Durable extensions by name; `images` turns downscaling in `read` off;
+// `codemode` is the experiment switch, off by default.
+export const builtinExecutorSchema = obj({
+  model: opt(modelChoice),
+  thinking: opt(oneOf(THINKING_LEVELS)),
+  maxTurns: opt(int({ minimum: 1 })),
+  skills: opt(
+    obj({
+      paths: opt(arr(str({ minLength: 1 }))),
+      include: opt(arr(str({ minLength: 1 }))),
+    }),
+  ),
+  extensions: opt(arr(str({ minLength: 1 }))),
+  images: opt(bool()),
+  codemode: opt(obj({ enabled: opt(bool()) })),
+});
+
 // `default`: the Executor entry that new Tickets run on; omitted, the built-in Executor (ADR 0011).
-// `maxTurns`: the built-in Executor's tool rounds per run; omitted, the core's default. Both a restart and a reload reach it.
-export const executorsSchema = obj({ default: opt(str({ minLength: 1 })), maxTurns: opt(int({ minimum: 1 })) });
+// `maxTurns` is the old location of the built-in Executor's turn limit; it is refused after parsing with the migration
+// command, which rewrites it under `builtin` (`pivot migrate`). It stays in the schema so the refusal can say that.
+export const executorsSchema = obj({
+  default: opt(str({ minLength: 1 })),
+  maxTurns: opt(int({ minimum: 1 })),
+  builtin: opt(builtinExecutorSchema),
+});
+
+// What the loader hands the rest of the host, normalized: no key carried two ways.
+export interface BuiltinExecutorConfig {
+  readonly model?: ModelChoice;
+  readonly thinking?: Static<typeof builtinExecutorSchema>["thinking"];
+  readonly maxTurns?: number;
+  readonly skills?: { readonly paths?: readonly string[]; readonly include?: readonly string[] };
+  readonly extensions?: readonly string[];
+  readonly images?: boolean;
+  readonly codemode?: boolean;
+}
 
 export const operatorSchema = obj({ enabled: opt(bool()) });
 
@@ -222,6 +257,20 @@ async function readRoot(path: string): Promise<unknown> {
   }
 }
 
+// `codemode: {enabled}` becomes a boolean here, so nothing downstream carries the schema's nesting.
+function builtinConfigOf(schema: Static<typeof builtinExecutorSchema> | undefined): BuiltinExecutorConfig | undefined {
+  if (schema === undefined) return undefined;
+  return {
+    ...(schema.model === undefined ? {} : { model: schema.model }),
+    ...(schema.thinking === undefined ? {} : { thinking: schema.thinking }),
+    ...(schema.maxTurns === undefined ? {} : { maxTurns: schema.maxTurns }),
+    ...(schema.skills === undefined ? {} : { skills: schema.skills }),
+    ...(schema.extensions === undefined ? {} : { extensions: schema.extensions }),
+    ...(schema.images === undefined ? {} : { images: schema.images }),
+    ...(schema.codemode?.enabled === undefined ? {} : { codemode: schema.codemode.enabled }),
+  };
+}
+
 export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<LoadedConfig> {
   const path = options.path ?? configPath(options.env);
   const importPackage = options.importPackage ?? ((specifier: string) => import(specifier));
@@ -236,16 +285,23 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
     }
   }
   const entries = await loadPluginEntries(root.plugins, path, importPackage);
+  if (root.executors?.maxTurns !== undefined) {
+    throw new ConfigError(
+      "invalid",
+      `Settings file ${path} is invalid:\nexecutors.maxTurns: moved under executors.builtin in the role-split layout; run \`npm run migrate -w @pivot/host\` to rewrite it`,
+    );
+  }
   const defaultExecutor = root.executors?.default;
   if (defaultExecutor !== undefined && defaultExecutor !== BUILTIN_EXECUTOR_ID && !entries.some((entry) => entry.entryId === defaultExecutor && entry.definition.kind === "executor")) {
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\nexecutors.default: names no executor entry in "plugins"`);
   }
+  const builtin = builtinConfigOf(root.executors?.builtin);
   return {
     path,
     instance: root.instance,
     entries,
     ...(defaultExecutor === undefined ? {} : { defaultExecutor }),
-    ...(root.executors?.maxTurns === undefined ? {} : { maxTurns: root.executors.maxTurns }),
+    ...(builtin === undefined ? {} : { builtin }),
     providers: root.providers ?? {},
     models: root.models,
     operator: { enabled: root.operator?.enabled ?? true },
@@ -276,14 +332,17 @@ export async function loadLiveConfig(path: string, previousRoot: Readonly<Record
     .filter((key) => !LIVE_KEYS.has(key))
     .filter((key) => {
       if (key !== "executors") return !same(next[key], previousRoot[key]);
-      // `executors.maxTurns` is live; the rest of the block is not.
-      const { maxTurns: _a, ...a } = (next.executors ?? {}) as Record<string, unknown>;
-      const { maxTurns: _b, ...b } = (previousRoot.executors ?? {}) as Record<string, unknown>;
-      return !same(a, b);
+      // `executors.builtin.maxTurns` is live; the rest of the block is not.
+      const withoutLiveKey = (value: unknown): Record<string, unknown> => {
+        const executors = (value ?? {}) as Record<string, unknown>;
+        const { maxTurns: _live, ...restOfBuiltin } = (executors.builtin ?? {}) as Record<string, unknown>;
+        return { ...executors, builtin: restOfBuiltin };
+      };
+      return !same(withoutLiveKey(next.executors), withoutLiveKey(previousRoot.executors));
     });
   return {
     models: root.models,
-    ...(root.executors?.maxTurns === undefined ? {} : { maxTurns: root.executors.maxTurns }),
+    ...(root.executors?.builtin?.maxTurns === undefined ? {} : { maxTurns: root.executors.builtin.maxTurns }),
     restartKeys,
   };
 }

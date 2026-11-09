@@ -3,15 +3,21 @@ import type { BuiltinExecutorOptions, ExecutorEntryOptions } from "@pivot/core";
 import { systemClock, type Clock, type HostServices, type MessengerPlugin, type WatchdogFactory } from "@pivot/plugin-sdk";
 import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
 import { ConfigError, type LoadedConfig, type LoadedEntry } from "./config.ts";
+import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
+import type { BuiltinExecutorConfig } from "./config.ts";
 import type { NamedFacet } from "./registry.ts";
 import { agentHomeOf, ticketWorkRoot } from "./paths.ts";
 
 export interface ComposeInput {
-  readonly config: Pick<LoadedConfig, "instance" | "entries"> & { readonly defaultExecutor?: string; readonly maxTurns?: number };
+  readonly config: Pick<LoadedConfig, "instance" | "entries"> & { readonly defaultExecutor?: string; readonly builtin?: BuiltinExecutorConfig };
   readonly agentDir: string;
   readonly clock?: Clock;
   // Lets a diagnostic script observe a messenger without the host knowing which platform it is.
   readonly wrapMessenger?: (entryId: string, plugin: MessengerPlugin) => MessengerPlugin;
+  // Process-wide values the host builds once (main.ts) and the core only uses: the image processor for `read` and the
+  // renderer of the Executor's skill section. Left out (a test, an eval): neither feature is on.
+  readonly images?: ImageProcessor;
+  readonly skills?: () => Promise<string | undefined>;
 }
 
 export interface Composed {
@@ -106,7 +112,13 @@ export function composeFromConfig(input: ComposeInput): Composed {
     builtinExecutor: {
       workRoot: ticketWorkRoot(input.agentDir),
       agentHome: agentHomeOf(input.agentDir),
-      ...(config.maxTurns === undefined ? {} : { maxTurns: config.maxTurns }),
+      ...(config.builtin?.maxTurns === undefined ? {} : { maxTurns: config.builtin.maxTurns }),
+      ...(config.builtin?.model === undefined ? {} : { model: { provider: config.builtin.model.provider, modelId: config.builtin.model.model } }),
+      ...(config.builtin?.thinking === undefined ? {} : { thinkingLevel: config.builtin.thinking }),
+      ...(config.builtin?.extensions === undefined ? {} : { extensions: config.builtin.extensions }),
+      ...(config.builtin?.codemode === true ? { codemode: true } : {}),
+      ...(input.images === undefined ? {} : { images: input.images }),
+      ...(input.skills === undefined ? {} : { skills: input.skills }),
     },
     messengers: messengerNames,
     watchdogs,
