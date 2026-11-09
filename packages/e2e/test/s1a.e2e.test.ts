@@ -15,7 +15,7 @@ import { builtinExecutorExtension, createBuiltinExecutor } from "@pivot/core";
 import { threadKey, type ExecutorConversation, type ExecutorPlugin } from "@pivot/plugin-sdk";
 import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
 import { CHANNEL_ID, createFakeDiscord, withTimeout, type FakeDiscord } from "./discord-fake.ts";
-import { call, deferred, fauxModels, observedTelemetry, parseReport, parseTrigger, say, scripted, type Msg, type ObservedTelemetry } from "./kit.ts";
+import { call, deferred, fauxModels, observedTelemetry, parseReport, parseTrigger, say, scripted, type Msg } from "./kit.ts";
 
 const SOURCE = { plugin: DISCORD_PLUGIN_NAME, instance: "e2e" } as const;
 const TOKEN_PLACEHOLDER = "discord-token-placeholder-e2e";

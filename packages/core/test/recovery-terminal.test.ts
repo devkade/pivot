@@ -106,7 +106,7 @@ test("a Ticket cut off at the restart limit ends faulted: nothing duplicates on 
     try {
       const thread = messenger.openedThreads[0]!.threadKey;
       await telemetry.waitFor(async () => messenger.posts(thread).some((post) => post.text.startsWith("Sorry")), "Main to tell the person");
-      assert.ok(kills >= LIMIT && kills <= LIMIT + 1, "faulted after " + kills + " kills with restartLimit " + LIMIT);
+      assert.ok(kills >= LIMIT && kills <= LIMIT + 1, `faulted after ${kills} kills with restartLimit ${LIMIT}`);
       const posts = messenger.posts(thread);
       assert.equal(posts.filter((post) => post.text.startsWith("On it:")).length, 1, "one acknowledgement on the way");
       assert.equal(posts.filter((post) => post.text === RESULT_TEXT).length, 1, "one result on the way");

@@ -106,7 +106,7 @@ describe("discord messenger", () => {
   it("derives a stable nonce of at most 25 chars from messageId", async () => {
     assert.equal(nonceFor("r_abc"), nonceFor("r_abc"));
     assert.notEqual(nonceFor("r_abc"), nonceFor("r_abd"));
-    assert.ok(nonceFor("ack:" + "x".repeat(200)).length <= 25);
+    assert.ok(nonceFor(`ack:${"x".repeat(200)}`).length <= 25);
     const { transport, plugin, handle } = await started();
     const thread = discordThreadKey(CHANNEL_ID);
     await plugin.send(thread, "hi", "ack:t1");

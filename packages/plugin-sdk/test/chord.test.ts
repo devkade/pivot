@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createHost, defineFacet, keyedEntries } from "@earendil-works/chord/next";
 import { createRegistry, defineExtension } from "@earendil-works/pi-durable";
-import { type ExecutorPlugin } from "../src/index.ts";
+import type { ExecutorPlugin } from "../src/index.ts";
 import { DurableExtensions, definePivotPluginFacet, PivotPlugins } from "../src/chord.ts";
 
 const executor: ExecutorPlugin = {

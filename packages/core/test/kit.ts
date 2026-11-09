@@ -22,7 +22,7 @@ import type { ExecutorPlugin, MessengerPlugin, Trigger, WatchdogFactory } from "
 import { DurableExtensions, definePivotPluginFacet, PivotPlugins } from "@pivot/plugin-sdk/chord";
 import { createFakeMessenger, type FakeMessenger } from "@pivot/plugin-sdk/testing";
 import { createPivotCore } from "../src/index.ts";
-import type { BuiltinExecutorOptions, FailpointName, PivotEvent, PivotProbe, PivotTestHooks, RunningPivot } from "../src/index.ts";
+import type { BuiltinExecutorOptions, PivotEvent, PivotProbe, PivotTestHooks, RunningPivot } from "../src/index.ts";
 
 export const ctx = BACKGROUND_CONTEXT;
 // The entry id the kit gives the single `executor` plugin of a StartConfig.

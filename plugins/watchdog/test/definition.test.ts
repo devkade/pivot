@@ -64,7 +64,10 @@ describe("watchdog event logger", () => {
       { log: (line) => void lines.push({ level: "log", line }), error: (line) => void lines.push({ level: "error", line }) },
       () => now,
     );
-    return { lines, log, advance: (ms: number) => void (now += ms) };
+    return { lines, log, advance: (ms: number) => {
+        now += ms;
+      },
+    };
   }
 
   it("logs a raised notice and an unknown thread as plain lines", () => {

@@ -237,7 +237,7 @@ class Connection {
 
 // A leftover socket file (the process was killed) is removed; any other file at the path is left alone and fails the start.
 async function removeStale(path: string): Promise<void> {
-  let stat;
+  let stat: Awaited<ReturnType<typeof lstat>>;
   try {
     stat = await lstat(path);
   } catch (error) {

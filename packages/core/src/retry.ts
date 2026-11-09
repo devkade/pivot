@@ -115,7 +115,8 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
 
         const entry = { number: previous.base + state.assignments + 1, text: retryText(state.latestReport) };
         state.assignments += 1;
-        (state.retries ??= []).push({ ...entry, at: rt.now(), afterReportSeq: state.reportSeq });
+        state.retries ??= [];
+        state.retries.push({ ...entry, at: rt.now(), afterReportSeq: state.reportSeq });
         (await tx.doc(AssignmentCountDoc, ticketId, null)).latest = entry.number;
         applyDelivery(state);
         return { kind: "open", entry, input: previous, lane: await laneIn(tx, latest) };

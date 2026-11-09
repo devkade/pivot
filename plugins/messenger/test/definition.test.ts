@@ -52,8 +52,14 @@ describe("messenger plugin definition", () => {
     const asked: string[] = [];
     let getToken: (() => Promise<string>) | undefined;
     const plugin = messengerFromSettings(settings, services(), {
-      makeTransport: (g) => ((getToken = g), transport),
-      tokenSource: async (botId) => (asked.push(botId), TOKEN),
+      makeTransport: (g) => {
+        getToken = g;
+        return transport;
+      },
+      tokenSource: async (botId) => {
+        asked.push(botId);
+        return TOKEN;
+      },
     });
     const handle = (await plugin.start(async () => {}, sourceContext())) as PluginHandle;
     assert.equal(await getToken?.(), TOKEN);
