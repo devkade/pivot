@@ -31,6 +31,35 @@ Executor's six tools: budget 3 000 → 2 829 characters, 1 000 → 2 829 (they a
 the budget is the one lever that would cut the cost without touching the library, and it trades ~680 tokens per request
 for a `searchTools` round trip before the first script. If this is ever reopened, that is the first thing to try.
 
+## The reference implementation costs less than our port of it
+
+pi-coding-agent 1.5.0 ships codemode with the same QuickJS sandbox, and its settings decide what the model sees
+(`docs/codemode.md`, `docs/settings.md`, `dist/extensions/codemode/tool.d.ts`):
+
+- `codemode.mode: "on"` (default) keeps declared tools declared and lists in the `codemode` section **only tools that are
+  not declared**; `"only"` hides the tools from the model and lists every tool scripts can call.
+- Tool **exposure** is a policy per tool (`direct`, `model-only`, `codemode`, `deferred`, `hidden`), and MCP servers
+  default to `codemode`: callable from scripts, never declared, found with `searchTools()`. MCP tool sets therefore never
+  appear twice, and the `codemode` description does not change when a server connects.
+- `codemode.inlineBudget` (3 000 estimated tokens) caps the section; `models` exposes classifiers and image models to
+  scripts; `store()` writes are session entries, branch-aware.
+
+`@earendil-works/pi-durable/codemode` is a port that keeps the sandbox, the journal and the section format but not those
+policies: it lists **every** callable tool in the section, so with declared tools it duplicates them. Measured against the
+Built-in Executor's six tools:
+
+| Configuration | Added to every request |
+|---|---|
+| Pivot today: codemode on, section lists all six declared tools | +4 335 chars (≈1 084 tokens) |
+| pi-coding-agent's default (`mode: "on"`, flat set: nothing undeclared to list) | +1 506 chars (≈377 tokens) |
+| `mode: "only"` on a flat set (six tools hidden, listed once in the section) | +1 615 chars (≈404 tokens) |
+| `mode: "only"` on a large MCP set | a saving: one capped section instead of dozens of declarations |
+
+So the ~1 100-token cost is **our configuration of codemode**, not codemode's nature — but for six flat tools every
+configuration still costs more than none, and the `only` mode only starts saving once the tool set is large enough to
+replace. That is the second half of why the switch stays off: codemode is a prompt-compression mechanism for large or
+remote tool sets, and a batching mechanism for dependency chains, and Pivot has neither.
+
 ## Why the savings do not appear
 
 Three batching primitives already exist, and codemode duplicates the weakest:
