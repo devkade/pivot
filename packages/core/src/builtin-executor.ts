@@ -9,6 +9,7 @@ import {
   type ExecutorPlugin,
 } from "@pivot/plugin-sdk";
 import { shellEnv } from "./builtin-env.ts";
+import { readInstruction } from "./instruction-files.ts";
 import { runSelfCheck, SELF_CHECK_SECTION_KEY, SELF_CHECK_TEXT } from "./builtin-self-check.ts";
 import type { BuiltinExecutorOptions } from "./options.ts";
 
@@ -29,21 +30,14 @@ export interface BuiltinExecutor extends ExecutorPlugin {
   whenIdle(): Promise<void>;
 }
 
-const INSTRUCTIONS = [
-  "You are a Pivot Executor Session. You do the work of one Ticket in your working directory with the shell and file tools.",
-  "The person reads only what you send through the `report` tool.",
-  "A message you are handed may be outside this ticket's work. Do not drop it silently: call `handback` with its triggerRef and one sentence saying why, and the Main Session decides again.",
-  "",
-  SELF_CHECK_TEXT,
-].join("\n");
+const INSTRUCTIONS = `${readInstruction("executor.md")}\n\n${SELF_CHECK_TEXT}`;
 
 // F5b (.re0/iteration/v3-superagent-fanout/ab-real-wording.md): with `routing.fanout` on, the real Executor model
 // absorbed every cancel and thanks-or-status follow-up because the only handback framing it saw read as a topic
 // test ("not part of this ticket's work"), and those follow-ups are plainly about the Ticket even though only Main
 // can act on them. Naming the four categories directly reached 24/24 correct on that measurement's fixture
 // Executor. Appended only when fanout is on; off, INSTRUCTIONS is unchanged, byte for byte (ADR 0002).
-export const FANOUT_HANDBACK_SENTENCE =
-  "Stop, cancel, thanks and status questions belong to the Main Session: hand them back with handback, never answer them yourself.";
+export const FANOUT_HANDBACK_SENTENCE = readInstruction("fanout-handback.md");
 
 // The text the built-in Executor's agentProfile hands its conversation. Exported so an eval can measure this exact
 // text, not a copy of it.
