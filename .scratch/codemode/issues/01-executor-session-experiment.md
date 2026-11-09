@@ -1,6 +1,6 @@
 # Experiment: codemode in the Executor Session
 
-Status: ready-for-human
+Status: resolved
 Type: prototype
 
 ## Question
@@ -27,7 +27,7 @@ Main (issue 02), MCP servers, a codemode for external Executors.
 
 Nothing. Issue 02 should read this issue's answer first.
 
-## Answer (part 1: built, not measured)
+## Answer
 
 The switch is in: `executors.builtin.codemode.enabled` (default false) adds `createCodemodeExtension` to the Built-in Executor's profile, as its own extension (`codemode`), so an off instance has no `codemode` tool and no extra section. The sandbox is `CodemodeSandbox` (QuickJS in a worker thread) with a 256 MB memory limit; `models.*` globals are off, so a script reaches only the session's own tools. The dependency `@earendil-works/pi-codemode` is declared by `@pivot/core`, the package that uses it.
 
@@ -54,4 +54,13 @@ What the kill test found (`packages/e2e/test/codemode/codemode.kill.test.ts`, `n
 
 What is not done, and why this stays open for a person:
 
-- **A/B (acceptance 4).** No run against a real model: completion, turns, tokens, wall time and cache-read share, off versus on, on a fixed set of Tickets. This is the experiment's actual question and it costs real tokens; a person decides when to spend them.
+4. **A/B (acceptance 4).** Run 2026-11-10 with `packages/e2e/eval/codemode/run.ts --yes`: four program-checked Tickets, the same model (`opencodex/anthropic2/claude-sonnet-5-5`) and turn cap in both arms, Main scripted so only the Executor's tokens are counted. Full report: [.re0/iteration/codemode-ab/report.md](../../../.re0/iteration/codemode-ab/report.md), raw rows beside it.
+
+   | arm | verified | turns | input | output | cache-read | cache share | wall | cost |
+   |---|---|---|---|---|---|---|---|---|
+   | off | 4/4 | 13 | 2 108 | 1 376 | 30 393 | 94% | 29.7 s | $0 |
+   | on | 4/4 | 12 | 7 717 | 1 316 | 38 537 | 83% | 23.0 s | $0 |
+
+   Completion did not move (4/4 both). Turns moved 13 → 12: each Ticket is two or three shell calls, so a script saves at most one turn. Input rose 266% because the codemode section and tool declarations ride on every request — the first Ticket of the on arm is 5 814 uncached tokens at a 49% cache share against 131 tokens off, while the next three sit at 94-95% cache share. Output fell 4%. Wall time and cost are not trustworthy at four Tickets, and the provider reports $0 cost for every call.
+
+   **Answer: for Tickets of this shape, codemode does not earn a place.** It changes no completion, saves about one turn in thirteen, and adds a prompt section that only a warm cache makes cheap. The switch stays off by default and no ADR is written, because the answer is negative. A shape this A/B did not test — one Ticket making tens of tool calls, where a script saves most of the round trips — is the only place left where it could pay; the same harness takes it with a different fixture.

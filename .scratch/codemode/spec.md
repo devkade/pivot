@@ -1,6 +1,6 @@
 # Try codemode in Pivot
 
-Status: needs-triage
+Status: resolved
 
 ## Why
 
@@ -42,3 +42,7 @@ Find out, by experiment, whether codemode earns a place in Main, in the Executor
 
 - 01 Executor Session experiment
 - 02 Main Session experiment
+
+## Result
+
+Measured, not assumed. The Executor Session experiment's answer is **negative** and the switch stays off by default ([.re0/iteration/codemode-ab/report.md](../../.re0/iteration/codemode-ab/report.md), issue 01). The Main Session experiment (issue 02) was never needed to decide this one and stays open; anyone starting it should read issue 01's answer first, because the prompt cost measured there applies to Main too.

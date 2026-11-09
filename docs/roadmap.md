@@ -16,6 +16,12 @@ The 2nd milestone lists Fan-out as an option. Before it is planned as milestone 
 
 **Known limit, found on row F4d of the queue:** a restart with `routing.fanout` turned off between the crash and the reopen returns early out of `completeFanoutHandovers` (`recovery.ts`) and leaves a pending fan-out hand-over stranded in `TicketThreadsDoc.pending` for as long as the switch stays off. Turning the switch off mid-flight is not yet a supported transition; see the F4d row in [queue.md](../.re0/iteration/v3-superagent-fanout/queue.md) for the exact line and reproduction conditions.
 
+## Experiment: codemode in the Executor Session
+
+`executors.builtin.codemode.enabled` (off by default) adds codemode to the Built-in Executor as its own extension. Its behaviour is proved: across a `kill -9` inside a script the outward guarantees hold and no nested call repeats, a stop ends the script, and one script's bookkeeping is about 344 bytes. The A/B on four small Tickets ([report](../.re0/iteration/codemode-ab/report.md)) shows completion unchanged, 13 → 12 turns, and a 266% input increase from the prompt section that only a warm prompt cache makes cheap.
+
+**Decision: `executors.builtin.codemode.enabled` stays off by default.** No ADR, because the answer is negative. The one shape the A/B did not test — a Ticket making tens of tool calls, where a script saves most of the round trips — is what a second run would need.
+
 ## 1st milestone slices
 
 Each slice ends with a story a person can try. Nothing goes into the core unless a slice needs it.
