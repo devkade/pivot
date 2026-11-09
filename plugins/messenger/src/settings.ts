@@ -1,4 +1,4 @@
-import { arr, bool, obj, opt, str, type Static } from "@earendil-works/pi-schema";
+import { arr, bool, int, obj, opt, str, type Static } from "@earendil-works/pi-schema";
 
 export const messengerSettings = obj({
   botId: str({
@@ -14,6 +14,9 @@ export const messengerSettings = obj({
     arr(str({ minLength: 1 }), {
       description: "Watched channels (channelId or extraChannelIds) where no mention is needed, whatever requireMention says. Default none.",
     }),
+  ),
+  catchUpMaxPerThread: opt(
+    int({ minimum: 1, description: "Messages read per channel or thread in one catch-up after a restart or a dropped connection. Default 500." }),
   ),
   requireMention: opt(
     bool({

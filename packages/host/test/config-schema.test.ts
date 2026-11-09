@@ -64,7 +64,13 @@ describe("the generated editor schema", () => {
     assert.equal(validate.check(mutate((c) => (c.executors = { default: "coder" }))), true);
     assert.equal(validate.check(mutate((c) => (c.plugins.discord.description = "Says what it is for."))), true);
     assert.equal(validate.check(mutate((c) => (c.plugins.discord.model = { provider: "p", model: "m" }))), true);
-    assert.equal(validate.check(mutate((c) => (c.executors = {}))), false);
+    // `default` is optional so a file can set only `maxTurns`; an empty block just means the built-in Executor.
+    assert.equal(validate.check(mutate((c) => (c.executors = {}))), true);
+    assert.equal(validate.check(mutate((c) => (c.executors = { maxTurns: 200 }))), true);
+    assert.equal(validate.check(mutate((c) => (c.executors = { maxTurns: 0 }))), false);
+    assert.equal(validate.check(mutate((c) => (c.runtime = { restartLimit: 3, compaction: { backgroundTokens: 0 } }))), true);
+    assert.equal(validate.check(mutate((c) => (c.runtime = { restartLimit: 0 }))), false);
+    assert.equal(validate.check(mutate((c) => (c.runtime = { stopWaitMs: 1 }))), false);
     assert.equal(validate.check(mutate((c) => (c.executors = { default: "" }))), false);
     assert.equal(validate.check(mutate((c) => (c.executors = { default: "a", other: 1 }))), false);
     assert.equal(validate.check(mutate((c) => (c.plugins.discord.description = ""))), false);

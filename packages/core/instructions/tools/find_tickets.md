@@ -1,0 +1,1 @@
+Find earlier tickets, finished ones included, by words from the person's request or by a thread. Try distinctive words; try again with other words if nothing matches. Never pick a ticket by topic alone: confirm with read_ticket, and ask the person when more than one fits.

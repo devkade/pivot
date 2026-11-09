@@ -57,6 +57,6 @@ export { createPivotCore } from "./runtime.ts";
 export { readStatus } from "./status.ts";
 export { watchdogReaderOf } from "./watchdogs.ts";
 export type { PendingReceipt, PivotStatus, StatusOptions, ThreadLastTrigger } from "./status.ts";
-export type { BuiltinExecutorOptions, ExecutorEntryOptions, PivotCore, PivotCoreOptions, RunningPivot } from "./runtime.ts";
+export type { BuiltinExecutorOptions, ExecutorEntryOptions, LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./runtime.ts";
 
 export const CORE_PACKAGE_NAME = "@pivot/core";

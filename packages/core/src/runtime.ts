@@ -23,7 +23,7 @@ import { CoreError } from "./errors.ts";
 import { handback } from "./handback.ts";
 import { createFailpoint } from "./failpoints.ts";
 import { appendInstructions, MAIN_INSTRUCTIONS } from "./messages.ts";
-import type { PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
+import type { LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
 import { createProbe } from "./probe.ts";
 import { readEntries, watchEntries } from "./entries.ts";
 import { read } from "./read.ts";
@@ -43,7 +43,7 @@ import { checkExecutorOptions, createExecutorSet } from "./executors.ts";
 import type { TicketInput } from "./ticket-types.ts";
 import { createCoreExtensions } from "./tools.ts";
 
-export type { BuiltinExecutorOptions, ExecutorEntryOptions, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
+export type { BuiltinExecutorOptions, ExecutorEntryOptions, LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
 
 type Shared = { current?: Runtime; table?: PivotPluginTable };
 
@@ -71,7 +71,14 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
           // `fanout` reaches the built-in Executor's own options here, the one place both `routing` and
           // `builtinExecutor` are already in scope (ADR 0002: off leaves BuiltinExecutorOptions, and so the
           // Executor's instructions, unchanged).
-          plugin: createBuiltinExecutor({ ...options.builtinExecutor, fanout: options.routing?.fanout === true }),
+          // `maxTurns` is read at each Assignment, so `reconfigure` reaches Tickets that start later.
+          plugin: createBuiltinExecutor({
+            ...options.builtinExecutor,
+            get maxTurns() {
+              return options.builtinExecutor?.maxTurns;
+            },
+            fanout: options.routing?.fanout === true,
+          }),
           extension: builtinExecutorExtension(options.builtinExecutor),
         }
       : undefined;
@@ -104,6 +111,32 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       },
     });
   });
+
+  const sameModel = (a: { provider: string; modelId: string } | undefined, b: { provider: string; modelId: string }): boolean =>
+    a !== undefined && a.provider === b.provider && a.modelId === b.modelId;
+
+  // Writes the Main Session's model and thinking level only when they differ from the stored ones, so a no-op writes nothing.
+  async function applyMainSettings(root: Runtime["root"]): Promise<void> {
+    const stored = await root.agent(CTX);
+    const thinkingLevel = options.thinkingLevel ?? "medium";
+    const change = {
+      ...(sameModel(stored.model, options.mainModel) ? {} : { model: options.mainModel }),
+      ...(stored.thinkingLevel === thinkingLevel ? {} : { thinkingLevel }),
+    };
+    if (Object.keys(change).length > 0) await root.configure(change, CTX);
+  }
+
+  async function reconfigure(live: LiveSettings): Promise<void> {
+    if (live.maxTurns !== undefined && (!Number.isInteger(live.maxTurns) || live.maxTurns < 1)) {
+      throw new RangeError("maxTurns must be an integer of 1 or more");
+    }
+    if (live.mainModel) options.mainModel = live.mainModel;
+    if (live.executorModel) options.executorModel = live.executorModel;
+    if (live.thinkingLevel) options.thinkingLevel = live.thinkingLevel;
+    if (live.maxTurns !== undefined && options.builtinExecutor) options.builtinExecutor = { ...options.builtinExecutor, maxTurns: live.maxTurns };
+    const running = shared.current;
+    if (running) await applyMainSettings(running.root);
+  }
 
   async function open(input: { storage: Storage; registry: RegistryReader }): Promise<RunningPivot> {
     const table = shared.table;
@@ -154,6 +187,8 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     // root() applies `agent` only when it creates the conversation, so a reopened root keeps the text it was made with.
     // Re-apply the instructions on every open (ADR 0013), but only when they differ, so a restart that changes nothing writes nothing.
     if ((await root.agent(CTX)).instructions !== mainInstructions) await root.configure({ instructions: mainInstructions }, CTX);
+    // The model and thinking level are stored the same way, so a reopened root would keep the ones it was made with: apply the settings.
+    await applyMainSettings(root);
 
     const flags = { closing: false, ended: false };
     const tails = new Map<string, Promise<void>>();
@@ -353,5 +388,5 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     };
   }
 
-  return { facet, open };
+  return { facet, open, reconfigure };
 }

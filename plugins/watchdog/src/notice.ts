@@ -1,7 +1,12 @@
+import { readFileSync } from "node:fs";
 import { threadKey, type Trigger } from "@pivot/plugin-sdk";
 import type { Finding } from "./detect.ts";
 
 export const WATCHDOG_SOURCE_PLUGIN = "watchdog";
+
+// The sentence that tells Main what to do with a notice lives in ../instructions/ so it can be tuned as prose; it is the
+// plugin's own asset, read once at load. One trailing newline is the file's, not the text's.
+const NOTICE_ACTION = readFileSync(new URL("../instructions/notice-action.md", import.meta.url), "utf8").replace(/\n$/, "");
 
 export function noticeText(finding: Finding, now: number): string {
   const lines = ["WATCHDOG NOTICE (machine-generated; no person wrote this)", `kind: ${finding.kind}`];
@@ -14,9 +19,7 @@ export function noticeText(finding: Finding, now: number): string {
   }
   if (finding.kind === "connection") lines.push(`entry: ${f.entry} ${f.status} ${f.detail}`.trimEnd());
   if (finding.kind === "receipt-pending") lines.push(`message: ${finding.messageId}`);
-  lines.push(
-    "Tell the person in this thread, in one or two sentences, what is stuck and for how long. Do not call create_ticket or deliver for this notice, do not guess a cause, and do not promise a fix.",
-  );
+  lines.push(NOTICE_ACTION);
   return lines.join("\n");
 }
 

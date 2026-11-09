@@ -9,6 +9,7 @@ import type { Runtime } from "./runtime-context.ts";
 import { LIST_MAX_LIMIT, LIVE_STATUSES, TICKET_STATUSES } from "./search.ts";
 import type { createTicketTasks } from "./ticket-task.ts";
 import { formatHealth, formatPage, formatTicket } from "./view-text.ts";
+import { readInstruction } from "./instruction-files.ts";
 
 const REPORT_STATES = ["progress", "idle", "ready", "blocked", "failed", "dropped"] as const;
 
@@ -25,8 +26,7 @@ function failure(error: unknown) {
 export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType<typeof createTicketTasks>) {
   const createTicketTool = defineTool({
     name: "create_ticket",
-    description:
-      "Hand a piece of work to an Executor Session. Pass the triggerRef of the message that asked for it and a self-contained brief. Repeating the call for the same triggerRef never creates a second ticket.",
+    description: readInstruction("tools/create_ticket.md"),
     parameters: obj({
       triggerRef: str({ description: "The triggerRef shown on the message, plugin:instance:triggerId" }),
       brief: str({ description: "What the Executor Session must do, complete enough to work from alone" }),
@@ -56,8 +56,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
 
   const deliverTool = defineTool({
     name: "deliver",
-    description:
-      "Hand a person's message to an existing ticket's Executor Session. It joins running work, or reopens a ticket that ended as completed or dropped (the same ticket continues); a stopped ticket cannot take messages. Pass attachThread only when the message explicitly points at the ticket (the candidate says via: reference) and the person wants the work continued there; never for similar topics.",
+    description: readInstruction("tools/deliver.md"),
     parameters: obj({
       triggerRef: str({ description: "The triggerRef of the message to hand over, plugin:instance:triggerId" }),
       ticketId: str({ description: "One of the candidate tickets shown with that message" }),
@@ -93,8 +92,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
 
   const replyTool = defineTool({
     name: "reply",
-    description:
-      "Send text to a person in a messenger thread. Use the thread key shown in the message or report. Each call posts once.",
+    description: readInstruction("tools/reply.md"),
     parameters: obj({
       threadKey: str({ description: "The thread key to answer in" }),
       text: str({ description: "What to say" }),
@@ -116,8 +114,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
 
   const stopTool = defineTool({
     name: "stop_ticket",
-    description:
-      "A person asked to stop a ticket's work for good. A stopped ticket never resumes and cannot take messages. Use it only when the person clearly asks to stop, cancel or abort that ticket; never because topics look similar. Stopping an already finished ticket changes nothing.",
+    description: readInstruction("tools/stop_ticket.md"),
     parameters: obj({
       ticketId: str({ description: "The ticket the person asked to stop" }),
     }),
@@ -136,8 +133,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
 
   const retryTool = defineTool({
     name: "retry_ticket",
-    description:
-      "Run a ticket again after it failed: its Executor reported failed, or it was cut off by too many restarts. It does not take new instructions; deliver a message for that. A stopped ticket cannot be retried.",
+    description: readInstruction("tools/retry_ticket.md"),
     parameters: obj({
       ticketId: str({ description: "The ticket the person asked to retry" }),
       executor: opt(str({ description: "Run the retry on this other Executor (an id from the executors line of the trigger card); omit to retry on the ticket's own" })),
@@ -159,8 +155,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
 
   const listTicketsTool = defineTool({
     name: "list_tickets",
-    description:
-      "List the tickets that are not finished, with their status and any open question, plus counts of every status including the finished ones. Use it to answer 'what is the status', before answering from memory: your earlier messages may have been compacted.",
+    description: readInstruction("tools/list_tickets.md"),
     parameters: obj({ limit: limitSchema, cursor: cursorSchema }),
     replay: "safe",
     async execute(args) {
@@ -180,7 +175,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
 
   const readTicketTool = defineTool({
     name: "read_ticket",
-    description: "Read one ticket in detail by its id (from a message, a card or a list): status, threads, times, brief, latest report, outcome and open questions.",
+    description: readInstruction("tools/read_ticket.md"),
     parameters: obj({ ticketId: str({ description: "The ticket id" }) }),
     replay: "safe",
     async execute(args) {
@@ -196,8 +191,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
 
   const findTicketsTool = defineTool({
     name: "find_tickets",
-    description:
-      "Find earlier tickets, finished ones included, by words from the person's request or by a thread. Try distinctive words; try again with other words if nothing matches. Never pick a ticket by topic alone: confirm with read_ticket, and ask the person when more than one fits.",
+    description: readInstruction("tools/find_tickets.md"),
     parameters: obj({
       text: opt(str({ description: "Words to look for in the ticket's title, brief, latest report, outcome and questions" })),
       threadKey: opt(str({ description: "A thread key the ticket is subscribed to" })),
@@ -232,7 +226,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
 
   const readHealthTool = defineTool({
     name: "read_health",
-    description: "Read the health of Pivot's parts, such as the messenger connection, one line per part.",
+    description: readInstruction("tools/read_health.md"),
     parameters: obj({}),
     replay: "safe",
     async execute() {
@@ -247,8 +241,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
 
   const reportTool = defineTool({
     name: "report",
-    description:
-      "Report the state of your ticket. When the work is finished and you have checked it yourself, report ready with a summary a person can read and the evidence of your checks. To ask a person something while you keep working, report progress with a question; if nothing more can happen until they answer or act, report blocked (with the question). Report idle when there is nothing to do until the next message. Use withdraw with the ids of questions you no longer need answered. The result lists the open questions with their ids.",
+    description: readInstruction("tools/report.md"),
     parameters: obj({
       state: oneOf(REPORT_STATES, { description: "progress, idle, ready, blocked, failed or dropped" }),
       text: str({ description: "The summary a person reads" }),
@@ -290,8 +283,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
 
   const handbackTool = defineTool({
     name: "handback",
-    description:
-      "Return a message that was handed to you but is not part of this ticket's work, with one sentence saying why. The core gives it back to the Main Session as a candidate; never drop an unrelated message silently.",
+    description: readInstruction("tools/handback.md"),
     parameters: obj({
       triggerRef: str({ description: "The triggerRef of the message to hand back, plugin:instance:triggerId" }),
       reason: str({ maxLength: REASON_MAX, description: "One sentence: why this message is outside your ticket's work" }),

@@ -3,12 +3,13 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { startPivotHost } from "./assemble.ts";
 import { AuthError, loadAuth } from "./auth.ts";
 import { composeFromConfig, type Composed } from "./compose.ts";
-import { CONFIG_EXIT_CODE, ConfigError, loadPivotConfig, type LoadedConfig } from "./config.ts";
+import { CONFIG_EXIT_CODE, ConfigError, loadPivotConfig, readConfigRoot, type LoadedConfig } from "./config.ts";
 import { buildModels, type HostModels } from "./models.ts";
 import { loadInstructionsFromConfig, type LoadedInstructions } from "./instructions.ts";
 import { lifecycleLine } from "./lifecycle-log.ts";
 import { describeFailure } from "./open-loop.ts";
 import { AGENT_DIR, BOT_DIR, OPERATOR_SOCKET_PATH, STORAGE_PATH } from "./paths.ts";
+import { reloadLive } from "./reload.ts";
 import { openTelemetry } from "./telemetry.ts";
 
 const log = (line: string): void => console.log(`${new Date().toISOString()} ${line}`);
@@ -55,6 +56,7 @@ try {
 } catch (error) {
   exitOnConfigError(error);
 }
+const startedRoot = await readConfigRoot(config.path);
 const telemetry = await openTelemetry();
 
 const host = await startPivotHost({
@@ -71,6 +73,8 @@ const host = await startPivotHost({
   ...(instructions.executor ? { executorInstructionsSuffix: instructions.executor } : {}),
   ...(config.operator.enabled ? { operator: { socketPath: OPERATOR_SOCKET_PATH, instance: config.instance } } : {}),
   routing: config.routing,
+  ...(config.runtime.restartLimit === undefined ? {} : { restartLimit: config.runtime.restartLimit }),
+  ...(config.runtime.compaction === undefined ? {} : { compaction: config.runtime.compaction }),
   onEvent: (event) => log(lifecycleLine(event)),
   loop: {
     onOpen: (_running, attempt) => log(`pivot: open (attempt ${attempt})`),
@@ -90,6 +94,13 @@ async function shutdown(signal: string): Promise<void> {
     await telemetry.close();
   }
 }
+// SIGHUP re-reads the settings file and applies the live part: models, thinking level, executors.maxTurns.
+let reloading: Promise<unknown> = Promise.resolve();
+process.on("SIGHUP", () => {
+  reloading = reloading.then(() =>
+    reloadLive({ path: config.path, startedRoot, models: models.models, apply: (live) => host.reconfigure(live), log }),
+  );
+});
 process.once("SIGINT", () => void shutdown("SIGINT").then(() => process.exit(0)));
 process.once("SIGTERM", () => void shutdown("SIGTERM").then(() => process.exit(0)));
 
