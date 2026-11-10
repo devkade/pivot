@@ -62,7 +62,7 @@ Delivered ([ADR 0011](adr/0011-the-core-needs-no-plugin-and-meets-callers-throug
 - The core has a built-in Executor, so Pivot runs Tickets with no plugin. Executors are chosen per Ticket, and the `executor-durable` plugin is gone.
 - The core builds the Watchdogs' reader. Boundary rules B9-B10 keep Pivot's documents and the core's internals inside the core.
 - The operator server: a local socket (`operator.sock`) over the core API for talking to Main and following conversations.
-- SIGKILL suites `test:builtin`, `test:executors` and `test:operator` join the earlier seven.
+- SIGKILL suites `test:builtin`, `test:executors` and `test:operator` join the earlier seven. `test:builtin` was later folded into `test:operator`: same five kill points on the same no-plugin path, and the operator suite also proves the socket's dedupe.
 
 Not done:
 

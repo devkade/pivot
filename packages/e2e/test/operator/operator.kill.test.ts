@@ -1,7 +1,8 @@
 // SIGKILL layer for the operator server: a client says one message over the socket, the process is killed between the say and
 // the answer, and after a restart the same clientMessageId is sent again. Each point is repeated PIVOT_KILL_REPEATS times in a
 // fresh directory: the child is killed at the point (leaving its socket file behind), a clean recover finishes, a second
-// recover must change nothing, and exactly one Ticket and one answer exist.
+// recover must change nothing, and exactly one Ticket and one answer exist. The operator server is a source with no messenger
+// and the Ticket runs on the built-in Executor, so this file is also the SIGKILL layer of the path with no plugin at all.
 import assert from "node:assert/strict";
 import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,7 +26,9 @@ interface Result {
   readonly stage: string | null;
   readonly outcomeText: string | null;
   readonly pendingReceipts: readonly string[];
+  readonly ackReceipt: string | null;
   readonly sealed: boolean;
+  readonly workDirExists: boolean;
   readonly main: { readonly triggers: number; readonly created: number; readonly reports: number; readonly results: readonly string[] };
   readonly operator: { readonly said: string | null; readonly ticketsTotal: number; readonly historyTriggers: number; readonly historyAnswers: readonly string[] };
 }
@@ -36,7 +39,9 @@ function assertInvariants(result: Result): void {
   assert.equal(result.stage, "completed", "the Ticket completed");
   assert.equal(result.outcomeText, RESULT_TEXT);
   assert.equal(result.sealed, true, "the Executor conversation is sealed");
+  assert.equal(result.workDirExists, true, "the host's ExecutionEnv mapping made the Ticket's work directory");
   assert.deepEqual(result.pendingReceipts, [], "no Receipt is pending");
+  assert.equal(result.ackReceipt, null, "no ack Receipt exists");
   assert.equal(result.main.triggers, 1, "the Trigger reached Main once");
   assert.equal(result.main.created, 1, "the Ticket's creation is one entry in the Main conversation");
   assert.equal(result.main.reports, 1, "the Report reached Main once");

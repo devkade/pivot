@@ -108,6 +108,7 @@ const testHooks: PivotTestHooks = {
 const theProbe = (): PivotProbe => probe ?? fail("no probe: onOpen did not run");
 
 const socket = socketPath(dir);
+const workRoot = join(dir, "work");
 const stale = existsSync(socket) && lstatSync(socket).isSocket();
 record({ t: "operator.socket", stale });
 
@@ -116,7 +117,7 @@ const host = await startPivotHost({
   openStorage: () => openNodeSqliteStorage(join(dir, "pivot.sqlite")),
   plugins: [],
   messengers: [],
-  builtinExecutor: { workRoot: join(dir, "work"), agentHome: join(dir, "home") },
+  builtinExecutor: { workRoot, agentHome: join(dir, "home") },
   operator: { socketPath: socket, instance: INSTANCE },
   testHooks,
   loop: { onFailure: (error, attempt) => console.error(`child: session failed on attempt ${attempt}`, error instanceof Error ? error.message : error) },
@@ -184,7 +185,9 @@ async function collect() {
     stage: view?.stage ?? null,
     outcomeText: view?.outcome?.text ?? null,
     pendingReceipts: await theProbe().pendingReceipts(),
+    ackReceipt: (await core().read({ kind: "receipt", messageId: `ack:${id}` }))?.status ?? null,
     sealed: await theProbe().sealed(id),
+    workDirExists: existsSync(join(workRoot, id)),
     main: await mainTexts(),
     operator: {
       said: said ?? null,

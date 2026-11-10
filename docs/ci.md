@@ -42,7 +42,7 @@ default). A failure here and not in the PR tier means the extra repeats caught s
 single run did not: see the report for what class of bug that targets, and the honest caveat that
 no instance of this was found in git history.
 
-Run it locally the same way the workflow does:
+Run it locally with `npm run check:soak` (the whole `check` at `PIVOT_KILL_REPEATS=5`), or only the e2e suite the way the workflow does:
 
 ```
 PIVOT_KILL_REPEATS=5 npm run test:e2e
@@ -52,8 +52,10 @@ PIVOT_KILL_REPEATS=5 npm run test:e2e
 
 Every PR and every push to `main` runs the full unit suite and one pass (`REPEATS=1`) of every
 named kill point in `packages/e2e`. Only the nightly soak (or a manual dispatch) runs the kill
-points 5 times each. `npm run check` (used by `pi` locally and as the full pre-merge gate) is
-unchanged: it still runs everything, `REPEATS` at its default of 5.
+points 5 times each. `npm run check` (the full local pre-merge gate) runs what CI runs: everything,
+at `PIVOT_KILL_REPEATS=1` with the compile cache on, unless the caller sets either variable. Measured
+locally on 10 cores: the e2e suite took 124.7 s at 5 repeats with no cache, 92.6 s at 5 with the cache,
+25.4 s at 1 with no cache and 19.5 s at 1 with the cache. `npm run check:soak` keeps the old 5-repeat run.
 
 ## Rollback
 
