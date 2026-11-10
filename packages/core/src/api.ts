@@ -507,7 +507,7 @@ export interface Core {
 
   /**
    * An Executor Session heartbeats what it is doing now: a step, the command behind it, or what a long step waits on.
-   * `progress` rides the Report relay (ADR 0017): the heartbeat is recorded as a `progress` Report, so the Main Session
+   * `progress` rides the Report relay: the heartbeat is recorded as a `progress` Report, so the Main Session
    * posts it in the Ticket's thread by the rule it already has for a status line, and no result is recorded and no stage
    * changes. The step is relayed only when it differs from the last relayed heartbeat and at least the relay window has
    * passed; otherwise nothing is written and nothing reaches the Main Session.
