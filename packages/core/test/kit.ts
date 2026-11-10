@@ -318,6 +318,8 @@ export async function startPivot(config: StartConfig) {
     },
     running,
     pivot: core,
+    // The Chord host the facets were loaded into, for a test that hot-reloads a plugin.
+    chord: host,
     core: running.core,
     mainFaux,
     execFaux,

@@ -10,7 +10,7 @@ import {
   StorageRequestError,
 } from "@earendil-works/pi-durable";
 import { NOOP_TELEMETRY_CONTEXT } from "@earendil-works/pi-telemetry";
-import type { MessengerPlugin, PluginHandle, SourceContext, Trigger } from "@pivot/plugin-sdk";
+import type { MessengerPlugin, PluginHandle, SourceContext, Trigger, WatchdogFactory } from "@pivot/plugin-sdk";
 import { DEFAULT_TIME_ZONE, threadKey as makeThreadKey } from "@pivot/plugin-sdk";
 import { DurableExtensions, PivotPlugins } from "@pivot/plugin-sdk/chord";
 import type { PivotPluginTable } from "@pivot/plugin-sdk/chord";
@@ -296,17 +296,18 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
 
     shared.current = runtime;
     const handles: PluginHandle[] = [];
+    const stopHandles = async (): Promise<void> => {
+      for (const handle of handles.splice(0)) {
+        try {
+          await handle.stop();
+        } catch {
+          // a plugin that cannot stop must not keep Pivot from closing, nor a reload from starting its successor
+        }
+      }
+    };
     let pluginsStopped: Promise<void> | undefined;
     const stopPlugins = (): Promise<void> => {
-      pluginsStopped ??= (async () => {
-        for (const handle of handles.splice(0)) {
-          try {
-            await handle.stop();
-          } catch {
-            // a plugin that cannot stop must not keep Pivot from closing
-          }
-        }
-      })();
+      pluginsStopped ??= stopHandles();
       return pluginsStopped;
     };
 
@@ -344,14 +345,8 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       },
     });
 
-    options.testHooks?.onOpen?.(createProbe(runtime));
-    harness.resume();
-    try {
-      await recoverAssignments(runtime);
-      await runtime.failpoint("recovery.after-assignments");
-      // F4b: before any plugin can hand the core a live Trigger, finish every fan-out hand-over a crash interrupted
-      // between receive.ts's fan-out commit and deliver's own; see completeFanoutHandovers's own comment.
-      await completeFanoutHandovers(runtime);
+    // Starts each configured messenger from the plugin table as it is now: at open, and again after a plugin reload.
+    async function startMessengers(): Promise<void> {
       for (const name of options.messengers) {
         const messenger = runtime.messenger(name);
         if (!messenger) continue;
@@ -360,6 +355,17 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         }, contextFor(name));
         if (handle) handles.push(handle);
       }
+    }
+
+    options.testHooks?.onOpen?.(createProbe(runtime));
+    harness.resume();
+    try {
+      await recoverAssignments(runtime);
+      await runtime.failpoint("recovery.after-assignments");
+      // F4b: before any plugin can hand the core a live Trigger, finish every fan-out hand-over a crash interrupted
+      // between receive.ts's fan-out commit and deliver's own; see completeFanoutHandovers's own comment.
+      await completeFanoutHandovers(runtime);
+      await startMessengers();
       sweeper = startOutboxSweeper(runtime);
       await noticeFaulted(runtime);
     } catch (error) {
@@ -369,20 +375,39 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       await closed;
       throw error;
     }
-    startWatchdogs({
-      core: api,
-      closed,
-      factories: options.watchdogs ?? [],
-      onError: options.onWatchdogError ?? runtime.reportExtension,
-    });
+    const watchdogsFrom = (factories: readonly WatchdogFactory[]) =>
+      startWatchdogs({ core: api, closed, factories, onError: options.onWatchdogError ?? runtime.reportExtension });
+    let watchdogs = watchdogsFrom(options.watchdogs ?? []);
+
+    // Reloads run one at a time; close waits for the one in flight, so no handle it starts outlives the session.
+    let restarting: Promise<void> = Promise.resolve();
+    const restartSources = (input: { readonly watchdogs?: readonly WatchdogFactory[] } = {}): Promise<void> => {
+      const run = restarting.then(async () => {
+        if (flags.closing || flags.ended) throw new CoreError("unavailable", "Pivot is closing");
+        await watchdogs.stop();
+        await stopHandles();
+        await startMessengers();
+        // The session ended while they started: its own stop has already run, so stop what this reload started.
+        if (flags.ended) {
+          await stopHandles();
+          throw new CoreError("unavailable", "Pivot closed during the reload");
+        }
+        if (input.watchdogs) options.watchdogs = input.watchdogs;
+        watchdogs = watchdogsFrom(options.watchdogs ?? []);
+      });
+      restarting = run.catch(() => undefined);
+      return run;
+    };
 
     let closing: Promise<void> | undefined;
     return {
       core: api,
       closed,
+      restartSources,
       close() {
         flags.closing = true;
         closing ??= (async () => {
+          await restarting;
           await stopSweeper();
           await stopPlugins();
           try {
