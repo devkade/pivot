@@ -192,9 +192,9 @@ if (!args.values.yes) {
   process.exit(0);
 }
 
-const { loadPivotConfig, loadAuth, buildModels } = await import("@pivot/host");
+const { loadPivotConfig, openPiModels, buildModels } = await import("@pivot/host");
 const config = await loadPivotConfig();
-const built = await buildModels(config, await loadAuth());
+const built = await buildModels(config, await openPiModels());
 const model = built.models.getModel(config.models.main.provider, config.models.main.model);
 if (!model) {
   console.error(`main model ${config.models.main.provider}/${config.models.main.model} is not defined`);

@@ -13,8 +13,7 @@ case "${VERIFY_ROOT%/}" in
 esac
 [[ "$VERIFY_CHANNEL" != "$LIVE_CHANNEL" ]] || { echo "refusing: the verify channel is the live instance's channel ($LIVE_CHANNEL)" >&2; exit 1; }
 [[ "$VERIFY_CHANNEL" != "$DEV_CHANNEL" ]] || { echo "refusing: the verify channel is the standing dev instance's channel ($DEV_CHANNEL)" >&2; exit 1; }
-[[ -f "$DEV_CONFIG" ]] || { echo "missing $DEV_CONFIG (the dev settings to copy providers/models from)" >&2; exit 1; }
-[[ -f "$LIVE_AUTH" ]] || { echo "missing $LIVE_AUTH (model provider keys)" >&2; exit 1; }
+[[ -f "$DEV_CONFIG" ]] || { echo "missing $DEV_CONFIG (the dev settings to copy models and plugins from)" >&2; exit 1; }
 
 # One verify instance at a time: two hosts on one channel would both answer.
 mkdir -p "$VERIFY_ROOT"
@@ -35,7 +34,7 @@ RUN="$VERIFY_ROOT/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$RUN/evidence" "$RUN/pivot/bot"
 chmod 700 "$RUN/pivot" "$RUN/pivot/bot"
 
-# Same providers, models and plugins as the standing dev instance; another instance name and channel (the dev bot).
+# Same models and plugins as the standing dev instance (providers are Pi's, ADR 0016); another instance name and channel (the dev bot).
 node -e '
   const fs = require("fs");
   const [src, dst, channel, bot] = process.argv.slice(1);
@@ -49,8 +48,7 @@ node -e '
   c.plugins.discord.settings.botId = bot;
   fs.writeFileSync(dst, JSON.stringify(c, null, 2));
 ' "$DEV_CONFIG" "$RUN/config.json" "$VERIFY_CHANNEL" "$PIVOT_BOT"
-# A link, not a copy: the key never lands in the run directory. loadAuth checks the target's 0600 mode.
-ln -s "$LIVE_AUTH" "$RUN/pivot/bot/auth.json"
+# Model logins are Pi's own (~/.pi/agent, ADR 0016), read in place: no key lands in the run directory.
 
 if [[ -n "${PIVOT_VERIFY_INSTRUCTIONS:-}" ]]; then
   # One instruction file per role (ADR 0014): Main reads bot/AGENTS.md, an Executor reads agent/AGENTS.md.

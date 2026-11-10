@@ -1,9 +1,9 @@
 import { execFile } from "node:child_process";
-import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { launchdVars, runLaunchdCommand, type LaunchctlResult, type LaunchdDeps } from "./launchd.ts";
-import { AUTH_PATH, LAUNCH_AGENT_LABEL, LAUNCH_AGENT_PATH, LOG_DIR } from "./paths.ts";
+import { LAUNCH_AGENT_LABEL, LAUNCH_AGENT_PATH, LOG_DIR } from "./paths.ts";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const TEMPLATE = join(REPO, "packages", "host", "launchd", "ai.pivot.bot.plist.in");
@@ -21,7 +21,6 @@ const deps: LaunchdDeps = {
   label: LAUNCH_AGENT_LABEL,
   plistPath: LAUNCH_AGENT_PATH,
   logDir: LOG_DIR,
-  authPath: AUTH_PATH,
   uid: process.getuid!(),
   vars: launchdVars(process.env, process.execPath, REPO),
   readTemplate: () => readFile(TEMPLATE, "utf8"),
@@ -29,14 +28,6 @@ const deps: LaunchdDeps = {
   removeFile: (path) => rm(path, { force: true }),
   makeDir: async (path, mode) => {
     await mkdir(path, { recursive: true, mode });
-  },
-  authMode: async (path) => {
-    try {
-      return (await stat(path)).mode & 0o777;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-      throw error;
-    }
   },
   launchctl,
   log: (line) => console.log(line),

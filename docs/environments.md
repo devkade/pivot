@@ -9,7 +9,7 @@ One Mac, three instances. Each has its own state, so none can touch another's da
 | State | `~/.pivot/{bot,agent}` | `PIVOT_HOME=~/.pivot-dev` | `PIVOT_HOME=~/.pivot-lab` |
 | Runs under | launchd (`ai.pivot.bot`) | by hand | by hand |
 | Discord | its own bot | another bot, a test channel | none |
-| `auth.json` | own file | symlink to prod's | symlink to prod's |
+| Model logins | Pi's (`~/.pi/agent`) | Pi's, shared | Pi's, shared |
 
 Verification runs write under the **dev** home, never prod: `verify-pivot` runs in `~/.pivot-dev/verify/<run>` and `verify-environments` runs in `~/.pivot-dev/verify-env/<run>`. A run directory is evidence, not instance state; prod's `~/.pivot` gains nothing from a verification, and both skills refuse a run root inside it. Both are overridable (`PIVOT_VERIFY_ROOT`, `PIVOT_ENVCHK_ROOT`).
 
@@ -29,7 +29,6 @@ Ready is one `pivot: open (attempt 1)` line in that environment's own log. Never
 ```
 export PIVOT_HOME=~/.pivot-dev            # or ~/.pivot-lab
 mkdir -p -m 700 "$PIVOT_HOME/bot" "$PIVOT_HOME/agent"
-ln -s ~/.pivot/bot/auth.json "$PIVOT_HOME/bot/auth.json"
 npm run setup -w @pivot/host -- <entryId>   # writes $PIVOT_HOME/bot/config.json
 npm run check-config -w @pivot/host
 npm run start:dev                           # dev; lab: PIVOT_HOME=~/.pivot-lab npm start
@@ -84,7 +83,7 @@ Optional keys in `config.json`. Leave one out and the default stays. A restart a
 
 ```
 git clone <repo> ~/pivot-prod && cd ~/pivot-prod && git checkout <tag> && npm ci
-# put config.json and auth.json (0600) in ~/.pivot/bot, then:
+# log in to the model provider with pi, put config.json in ~/.pivot/bot, then:
 npm run check-config -w @pivot/host
 npm run launchd -w @pivot/host -- install --yes
 ```

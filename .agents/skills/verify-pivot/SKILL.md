@@ -33,11 +33,11 @@ A live Pivot already runs on this Mac (`npm start` in this repo, `~/.pivot/bot/`
 - **Channel:** it watches #pivot-verify `1567571108138319872`. The messenger only ingests its own channel and threads whose parent is that channel, so the two hosts do not see each other's work. `launch.sh` refuses if the verify channel equals the live or the standing dev instance's channel, or if the verify bot equals the live bot.
 - **Bot:** the run's config gets `botId` of `pivot-dev`, so the live bot and the verify host never hold the same gateway session. The standing dev instance uses the same bot on its own channel. Its token is read from agent-messenger by that id. Override with `PIVOT_VERIFY_PIVOT_BOT`.
 - **State:** `PIVOT_HOME=<run>/pivot`, so `<run>/pivot/bot` (SQLite, telemetry) and `<run>/pivot/agent` (Executor work) are per run; `HOME` stays real. `PIVOT_CONFIG=<run>/config.json` is the standing dev instance's config (`~/.pivot-dev/bot/config.json`, override `PIVOT_DEV_CONFIG`) with `instance: pivot-verify` and the verify channel.
-- **Secrets:** `auth.json` is a symlink to the live one (never copied); `AGENT_MESSENGER_CONFIG_DIR` points at the real agent-messenger store so the bot token is read in place.
+- **Secrets:** model logins are Pi's own (`~/.pi/agent`, ADR 0016), read in place and never copied; `AGENT_MESSENGER_CONFIG_DIR` points at the real agent-messenger store so the bot token is read in place.
 - **One at a time:** `launch.sh` refuses while another verify run is alive. Two verify hosts on one channel would both answer.
 - Never stop, restart or edit the live instance, its `~/.pivot/bot/`, or #pivot-test. Never kill by process name: every script acts only on the pid in `<run>/pid`, after checking its command line and `PIVOT_HOME`.
 
-The person is the second registered bot, ManDori `1522155576123985950`. Pivot drops only its own bot's messages, so ManDori's messages are handled like a person's. Settings can be overridden with `PIVOT_VERIFY_CHANNEL`, `PIVOT_VERIFY_DRIVER`, `PIVOT_VERIFY_ROOT`, `PIVOT_PROD_ROOT`, `PIVOT_LIVE_CONFIG`, `PIVOT_LIVE_AUTH` (see `scripts/env.sh`).
+The person is the second registered bot, ManDori `1522155576123985950`. Pivot drops only its own bot's messages, so ManDori's messages are handled like a person's. Settings can be overridden with `PIVOT_VERIFY_CHANNEL`, `PIVOT_VERIFY_DRIVER`, `PIVOT_VERIFY_ROOT`, `PIVOT_PROD_ROOT`, `PIVOT_LIVE_CONFIG` (see `scripts/env.sh`).
 
 - **Never in prod home:** runs live under the dev home (`~/.pivot-dev/verify`) and `launch.sh` refuses a `VERIFY_ROOT` inside `~/.pivot`. A run directory is evidence, not instance state; prod home gains nothing from a verification.
 
@@ -50,7 +50,7 @@ $S/launch.sh          # new run in ~/.pivot-dev/verify/<YYYYMMDD-HHMMSS>/, empty
 
 Ready means the host logged `pivot: open (attempt 1)` (Durable opened, Recovery ran, the Discord gateway connected and the channel cursor was seeded). The script waits up to 90 s and prints the run directory last. `~/.pivot-dev/verify/current` links to the newest run, and every other script acts on it (or on `PIVOT_VERIFY_RUN=<dir>`).
 
-If the host exits early, `launch.sh` prints the log tail. Exit 78 is a settings or auth problem and the message names the file. The usual causes are the live `config.json` changing shape, `auth.json` not being 0600, or a bot that is not registered in agent-messenger.
+If the host exits early, `launch.sh` prints the log tail. Exit 78 is a settings or auth problem and the message names the file. The usual causes are the live `config.json` changing shape, the chosen provider missing from Pi's registry or logged out of Pi, or a bot that is not registered in agent-messenger.
 
 The first start seeds the channel cursor at the newest message, so messages posted before launch are never ingested. Post only after `ready`.
 

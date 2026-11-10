@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { isAbsolute } from "node:path";
-import { arr, bool, compile, int, lit, map, nullable, obj, oneOf, opt, str, unknown, type Static, type ValidationError } from "@earendil-works/pi-schema";
+import { arr, bool, compile, int, lit, map, obj, oneOf, opt, str, unknown, type Static, type ValidationError } from "@earendil-works/pi-schema";
 import { BUILTIN_EXECUTOR_ID } from "@pivot/core";
 import { definePivotPluginDefinition, type PivotPluginDefinition } from "@pivot/plugin-sdk";
 import { CONFIG_PATH } from "./paths.ts";
@@ -43,7 +43,6 @@ export interface LoadedConfig {
   readonly builtin?: BuiltinExecutorConfig;
   // `main.codemode`: codemode in the Main Session (the experiment of .scratch/codemode/issues/02). Default off.
   readonly main: { readonly codemode: boolean; readonly codemodeInlineBudget?: number };
-  readonly providers: ProvidersConfig;
   readonly models: ModelsConfig;
   // The operator socket server (ADR 0011). On unless the file says `"operator": {"enabled": false}`.
   readonly operator: { readonly enabled: boolean };
@@ -71,45 +70,11 @@ export function configPath(env: Readonly<Record<string, string | undefined>> = p
 const SECRET_PROPERTY = /^(token|secret|password|apikey)$/;
 
 const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
-const thinkingLevelMapEntry = opt(nullable(str()));
-
-// Custom model providers, in the shape of pi's models.json. There is no apiKey field: a provider's key lives in auth.json
-// under the provider's id, so a key written here is an unknown field and stops startup.
-export const providersSchema = map(
-  obj({
-    baseUrl: str({ minLength: 1 }),
-    api: lit("openai-completions"),
-    compat: opt(map(unknown())),
-    models: arr(
-      obj({
-        id: str({ minLength: 1 }),
-        name: opt(str()),
-        input: opt(arr(oneOf(["text", "image"] as const))),
-        reasoning: opt(bool()),
-        thinkingLevelMap: opt(
-          obj({
-            off: thinkingLevelMapEntry,
-            minimal: thinkingLevelMapEntry,
-            low: thinkingLevelMapEntry,
-            medium: thinkingLevelMapEntry,
-            high: thinkingLevelMapEntry,
-            xhigh: thinkingLevelMapEntry,
-            max: thinkingLevelMapEntry,
-          }),
-        ),
-        contextWindow: opt(int({ minimum: 1 })),
-        maxTokens: opt(int({ minimum: 1 })),
-      }),
-      { minItems: 1 },
-    ),
-  }),
-);
-
+// A model choice names a provider and a model of Pi's registry: pi-ai's built-in providers and Pi's models.json (ADR 0016).
 export const modelChoice = obj({ provider: str({ minLength: 1 }), model: str({ minLength: 1 }) });
 // thinkingLevel is a tunable: omitted, it is "medium".
 export const modelsSchema = obj({ main: modelChoice, executor: modelChoice, thinkingLevel: opt(oneOf(THINKING_LEVELS)) });
 
-export type ProvidersConfig = Static<typeof providersSchema>;
 export type ModelsConfig = Static<typeof modelsSchema>;
 export type ModelChoice = Static<typeof modelChoice>;
 
@@ -199,7 +164,6 @@ const rootSchema = obj({
   $schema: opt(str()),
   version: lit(CONFIG_VERSION),
   instance: str({ minLength: 1 }),
-  providers: opt(providersSchema),
   models: modelsSchema,
   executors: opt(executorsSchema),
   main: opt(mainSchema),
@@ -264,12 +228,18 @@ async function readRoot(path: string): Promise<unknown> {
     }
     throw new ConfigError("unreadable", `Settings file ${path} cannot be read`);
   }
+  let root: unknown;
   try {
-    return JSON.parse(text);
+    root = JSON.parse(text);
   } catch {
     // The parser's message can quote the file's content, so it is dropped.
     throw new ConfigError("malformed", `Settings file ${path} is not valid JSON`);
   }
+  // A settings file written before ADR 0016 still defines its providers; say where they went instead of "unknown field".
+  if (typeof root === "object" && root !== null && !Array.isArray(root) && "providers" in root) {
+    throw new ConfigError("invalid", `Settings file ${path} is invalid:\nproviders: model providers now come from Pi's models.json (ADR 0016); delete this section`);
+  }
+  return root;
 }
 
 // `codemode: {enabled}` becomes a boolean here, so nothing downstream carries the schema's nesting.
@@ -322,7 +292,6 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
       codemode: root.main?.codemode?.enabled ?? false,
       ...(root.main?.codemode?.inlineBudget === undefined ? {} : { codemodeInlineBudget: root.main.codemode.inlineBudget }),
     },
-    providers: root.providers ?? {},
     models: root.models,
     operator: { enabled: root.operator?.enabled ?? true },
     routing: { fanout: root.routing?.fanout ?? false },

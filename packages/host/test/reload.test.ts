@@ -58,7 +58,7 @@ test("a model the running Pivot does not know, or without a credential, is rejec
     await writeFile(path, file({}, { main: { provider: "p", model: "a" }, executor: { provider: "q", model: "a" } }));
     assert.equal(await reload(), false);
     assert.deepEqual(applied, []);
-    assert.match(lines.join("\n"), /providers change only on restart/);
+    assert.match(lines.join("\n"), /Pi's models\.json is read only at start/);
   });
 });
 

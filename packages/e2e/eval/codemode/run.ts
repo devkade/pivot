@@ -7,7 +7,7 @@
 //   node packages/e2e/eval/codemode/run.ts --yes [--n 2] [--budget 3] [--turns 30] [--out <dir>]
 //
 // --yes calls the Executor model configured in ~/.pivot/bot/config.json (PIVOT_CONFIG_PATH overrides), read through
-// `loadPivotConfig`/`loadAuth`/`buildModels` exactly as the other evals do. Main is scripted (create the Ticket, answer the
+// `loadPivotConfig`/`openPiModels`/`buildModels` exactly as the other evals do. Main is scripted (create the Ticket, answer the
 // report) so no Main token is spent and the A/B measures the Executor alone. Nothing here writes to that directory, runs the
 // live host, or touches Discord.
 //
@@ -239,11 +239,10 @@ if (!args.values.yes) {
 }
 
 const { loadPivotConfig } = await import("@pivot/host");
-const { loadAuth } = await import("@pivot/host");
+const { openPiModels } = await import("@pivot/host");
 const { buildModels } = await import("@pivot/host");
 const config = await loadPivotConfig();
-const auth = await loadAuth();
-const built = await buildModels(config, auth);
+const built = await buildModels(config, await openPiModels());
 const model = built.models.getModel(config.models.executor.provider, config.models.executor.model);
 if (!model) {
   console.error(`executor model ${config.models.executor.provider}/${config.models.executor.model} is not defined`);

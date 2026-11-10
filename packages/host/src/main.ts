@@ -2,10 +2,9 @@ import { mkdir } from "node:fs/promises";
 import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { startPivotHost } from "./assemble.ts";
-import { AuthError, loadAuth } from "./auth.ts";
 import { composeFromConfig, type Composed } from "./compose.ts";
 import { CONFIG_EXIT_CODE, ConfigError, loadPivotConfig, readConfigRoot, type LoadedConfig } from "./config.ts";
-import { buildModels, type HostModels } from "./models.ts";
+import { buildModels, openPiModels, type HostModels } from "./models.ts";
 import { loadInstructionsFromConfig, type LoadedInstructions } from "./instructions.ts";
 import { assertLayoutCurrent } from "./home-layout.ts";
 import { lifecycleLine } from "./lifecycle-log.ts";
@@ -26,7 +25,7 @@ process.on("uncaughtException", (error) => exitOnUncaught("uncaught exception", 
 process.on("unhandledRejection", (reason) => exitOnUncaught("unhandled rejection", reason));
 
 function exitOnConfigError(error: unknown): never {
-  if (error instanceof ConfigError || error instanceof AuthError) {
+  if (error instanceof ConfigError) {
     logError(`pivot: ${error.message}`);
     process.exit(CONFIG_EXIT_CODE);
   }
@@ -50,7 +49,7 @@ try {
 }
 let models: HostModels;
 try {
-  models = await buildModels(config, await loadAuth());
+  models = await buildModels(config, await openPiModels());
 } catch (error) {
   exitOnConfigError(error);
 }

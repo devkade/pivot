@@ -24,14 +24,12 @@ function fakeDeps(overrides: Partial<LaunchdDeps> = {}) {
     label: "ai.pivot.bot",
     plistPath: join(dir, "ai.pivot.bot.plist"),
     logDir: join(dir, "logs"),
-    authPath: join(dir, "auth.json"),
     uid: 501,
     vars,
     readTemplate: async () => template,
     writeFile: async (path, content) => void files.set(path, content),
     removeFile: async (path) => void files.delete(path),
     makeDir: async () => {},
-    authMode: async () => 0o600,
     launchctl: async (args): Promise<LaunchctlResult> => {
       calls.push([...args]);
       return { code: 0, stdout: "", stderr: "" };
@@ -77,12 +75,6 @@ test("install --yes writes the plist and bootstraps it once, then kickstarts it"
   );
   assert.deepEqual(calls.at(-1), ["kickstart", "-k", "gui/501/ai.pivot.bot"]);
   assert.match(files.get(deps.plistPath) ?? "", /<string>ai\.pivot\.bot<\/string>/);
-});
-
-test("install refuses when the credential file is missing", async () => {
-  const { deps, calls } = fakeDeps({ authMode: async () => undefined });
-  assert.equal(await runLaunchdCommand(["install", "--yes"], deps), 1);
-  assert.equal(calls.length, 0);
 });
 
 const plutil = "/usr/bin/plutil";

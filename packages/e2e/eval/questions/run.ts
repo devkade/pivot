@@ -134,8 +134,8 @@ function compare(aPath: string, bPath: string): number {
 }
 
 async function runReal(): Promise<number> {
-  const { buildModels, loadAuth, loadPivotConfig } = await import("@pivot/host");
-  await buildModels(await loadPivotConfig(), await loadAuth());
+  const { buildModels, loadPivotConfig, openPiModels } = await import("@pivot/host");
+  await buildModels(await loadPivotConfig(), await openPiModels());
   console.error("real-model Executor driver is not wired in this lane; nothing was run.");
   return 3;
 }
