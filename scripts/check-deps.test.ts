@@ -59,6 +59,9 @@ describe("check:deps rules, each with a violating fixture", () => {
     assert.deepEqual(await rulesOf({ ...CLEAN, "plugins/watchdog/src/b.ts": 'import x from "left-pad";\nexport { x };\n' }), ["B3"]);
     assert.deepEqual(await rulesOf({ ...CLEAN, "plugins/watchdog/src/b.ts": 'import { a } from "@pivot/core";\nexport { a };\n' }), ["B3"]);
     assert.deepEqual(await rulesOf({ ...CLEAN, "plugins/watchdog/src/b.ts": 'export { y } from "../../messenger/src/index.ts";\n' }), ["B3"]);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/console/src/b.ts": 'import { connectOperator } from "@pivot/host";\nimport { createServer } from "node:http";\nexport { connectOperator, createServer };\n' }), []);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/console/src/b.ts": 'import { DatabaseSync } from "node:sqlite";\nexport { DatabaseSync };\n' }), ["B3"]);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/console/src/b.ts": 'import { Harness } from "@earendil-works/pi-durable";\nexport { Harness };\n' }), ["B3"]);
   });
 
   it("B4: no 17-20 digit literal in src, number or string, but test support and tests are free", async () => {

@@ -21,8 +21,9 @@ const ALLOWED_BARE: RegExp[] = [/^@pivot\/plugin-sdk(\/|$)/, /^@earendil-works\/
 
 // agent-messenger is pinned by the Discord messenger plugin alone (contract S1a section 7, point 2).
 const MESSENGER_ONLY: RegExp[] = [/^agent-messenger(\/|$)/];
-// The console is a separate process that reaches Pivot only through the host's public entry, never the core directly.
-const CONSOLE_ONLY: RegExp[] = [/^@pivot\/host(\/|$)/];
+// The console reaches Pivot only through the operator socket (via the host's public entry): never Durable, the core or the
+// database file, so it can never become a second writer of pivot.sqlite.
+const CONSOLE_ONLY: RegExp[] = [/^@pivot\/host$/, /^node:(?!sqlite$)/];
 
 const SPEC_RE = /\b(?:from|import|require)\s*\(?\s*["']([^"'\n]+)["']/g;
 // Any @pivot/plugin-* except the SDK, which core and the host may use.
@@ -170,9 +171,9 @@ function importViolation(file: string, pkgDir: string, spec: string, messengerDi
     if (rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) return "relative path leaves its package";
     return undefined;
   }
+  if (pkgDir === consoleDir) return CONSOLE_ONLY.some((re) => re.test(spec)) ? undefined : "the console imports only @pivot/host and node builtins other than node:sqlite";
   if (ALLOWED_BARE.some((re) => re.test(spec))) return undefined;
   if (pkgDir === messengerDir && MESSENGER_ONLY.some((re) => re.test(spec))) return undefined;
-  if (pkgDir === consoleDir && CONSOLE_ONLY.some((re) => re.test(spec))) return undefined;
   return "bare package outside allowlist";
 }
 
