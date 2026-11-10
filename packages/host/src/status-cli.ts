@@ -1,5 +1,5 @@
 import { DEFAULT_TIME_ZONE } from "@pivot/plugin-sdk";
-import { loadPivotConfig } from "./config.ts";
+import { loadTimeZone } from "./config.ts";
 import { STORAGE_PATH } from "./paths.ts";
 import { formatStatus, readStatusOf, StatusError } from "./status.ts";
 
@@ -7,7 +7,7 @@ import { formatStatus, readStatusOf, StatusError } from "./status.ts";
 // own check-config names the problem, and status still answers, in UTC, which is what it always did.
 async function configuredTimeZone(): Promise<string> {
   try {
-    return (await loadPivotConfig()).timeZone;
+    return await loadTimeZone();
   } catch {
     return DEFAULT_TIME_ZONE;
   }

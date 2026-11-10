@@ -236,6 +236,8 @@ export function sharedParts(): SharedParts {
 export interface ReadOptions {
   readonly restartLimit?: number;
   readonly parts?: SharedParts;
+  // The instance's display zone; absent: UTC, what every read-tool test parsed before.
+  readonly timeZone?: string;
 }
 
 export async function withReads(options: ReadOptions, body: (world: ReadWorld) => Promise<void>): Promise<void> {
@@ -251,6 +253,7 @@ export async function withReads(options: ReadOptions, body: (world: ReadWorld) =
     telemetry,
     now: clock.now,
     ...(options.restartLimit === undefined ? {} : { restartLimit: options.restartLimit }),
+    ...(options.timeZone === undefined ? {} : { timeZone: options.timeZone }),
   });
   let started = 0;
   const world: ReadWorld = {

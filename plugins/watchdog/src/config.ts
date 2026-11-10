@@ -13,8 +13,10 @@ export interface WatchdogConfig {
   readonly receiptPendingMs: number;
 }
 
-// Tunable policy only. `instance` and `timeZone` are deployment values and have no default there: the host supplies them.
-export const DEFAULT_WATCHDOG_CONFIG: Omit<WatchdogConfig, "instance" | "timeZone"> = Object.freeze({
+// Tunable policy only. `instance` is a deployment value with no default: the host supplies it. `timeZone` defaults to UTC,
+// which renders the notice text every deployment produced before the setting existed.
+export const DEFAULT_WATCHDOG_CONFIG: Omit<WatchdogConfig, "instance"> = Object.freeze({
+  timeZone: "UTC",
   tickMs: 60_000,
   maxNoticesPerTick: 5,
   watchStages: Object.freeze(["open"]),
@@ -28,7 +30,7 @@ export const DEFAULT_WATCHDOG_CONFIG: Omit<WatchdogConfig, "instance" | "timeZon
 const POSITIVE = ["tickMs", "maxNoticesPerTick", "stalledAfterMs", "connectionDownMs", "receiptPendingMs"] as const;
 
 export function resolveConfig(partial: Partial<WatchdogConfig> = {}): WatchdogConfig {
-  const config = { ...DEFAULT_WATCHDOG_CONFIG, timeZone: "UTC", ...partial } as WatchdogConfig;
+  const config = { ...DEFAULT_WATCHDOG_CONFIG, ...partial } as WatchdogConfig;
   for (const field of POSITIVE) {
     const value = config[field];
     if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
@@ -37,6 +39,9 @@ export function resolveConfig(partial: Partial<WatchdogConfig> = {}): WatchdogCo
   }
   if (typeof config.instance !== "string" || config.instance.length === 0 || config.instance.includes(":")) {
     throw new TypeError("watchdog config instance must be a non-empty string without ':'");
+  }
+  if (typeof config.timeZone !== "string" || config.timeZone.length === 0) {
+    throw new TypeError("watchdog config timeZone must be a non-empty string when set");
   }
   if (config.notifyThread !== undefined && (typeof config.notifyThread !== "string" || config.notifyThread.length === 0)) {
     throw new TypeError("watchdog config notifyThread must be a non-empty string when set");

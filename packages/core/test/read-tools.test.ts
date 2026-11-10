@@ -193,6 +193,25 @@ test("TL6: read_health mirrors the messenger entry (worst first), adds core/main
   });
 });
 
+test("TL6b: a configured zone renders read_health's times on that wall clock, the epoch instant unchanged", TEST_OPTIONS, async () => {
+  // The dev instance's case: a health entry at 02:26:47Z is 11:26 on KST, not a stale morning time.
+  const instant = Date.parse("2026-11-10T02:26:47Z");
+  await withReads({ timeZone: "Asia/Seoul" }, async (world) => {
+    const { pivot, clock } = world;
+    Object.assign(pivot.messenger, { health: () => [{ key: "connection", status: "ok", detail: "now ok", updatedAt: instant }] });
+    clock.set(instant + 1_000);
+
+    const text = await world.call("read_health");
+    const board = parseHealth(text);
+    const connection = board.entries.find((entry) => entry.key.endsWith("/connection"));
+    assert.ok(connection, `the messenger's entry is in the board: ${text}`);
+    assert.equal(board.asOf, "2026-11-10T11:26:48.000+09:00", "the header's asof is the clock's instant on KST");
+    assert.equal(connection.updated, "2026-11-10T11:26:47.000+09:00");
+    assert.ok(!text.includes("02:26"), `no UTC time leaks into the text: ${text}`);
+    assert.equal(Date.parse(connection.updated), instant, "same instant, only its written clock differs");
+  });
+});
+
 test("TL7: the same read call twice gives the same text and changes nothing (replay safe)", TEST_OPTIONS, async () => {
   await withReads({}, async (world) => {
     const { pivot } = world;

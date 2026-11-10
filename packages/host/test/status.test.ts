@@ -46,6 +46,20 @@ test("status: open and recent Tickets, pending Receipts and the last Trigger per
   assert.match(text, new RegExp(`trigger ${fixture.chatter} from \\S+:\\S+; \\S+; addressed no; filtered`));
 });
 
+test("status: a configured zone prints every time on that wall clock, the same instants", OPTIONS, async () => {
+  const status = await readStatusOf(dbPath);
+  const seoul = formatStatus(status, dbPath, "Asia/Seoul").join("\n");
+  const utc = formatStatus(status, dbPath).join("\n");
+  assert.match(utc, /^pivot status: snapshot of .* at \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/m, "the default stays ISO 8601 UTC");
+  assert.match(seoul, /^pivot status: snapshot of .* at \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}\+09:00$/m);
+  assert.ok(!/Z$/m.test(seoul.replace(/^.*never.*$/gm, "")), "no time in the Korean report ends in Z");
+  assert.equal(
+    Date.parse(/at (\S+)$/m.exec(seoul)![1]!),
+    Date.parse(/at (\S+)$/m.exec(utc)![1]!),
+    "both reports describe one instant",
+  );
+});
+
 test("status: never writes the database file", OPTIONS, async () => {
   const before = await fingerprint(dbPath);
   await readStatusOf(dbPath);

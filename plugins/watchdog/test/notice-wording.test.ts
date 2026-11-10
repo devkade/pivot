@@ -16,3 +16,13 @@ test("the notices are exactly the pinned wording", () => {
   assert.equal(sha(noticeText(connection as never, now)), "39ddcb977cab697f8fd08e44ccc7f8c36e9188a556a34f533210410c7c3dc04c");
   assert.equal(sha(noticeText(receipt as never, now)), "c4369c813fd64e895875daa6ad167ae591f4782bf2f19aeef77102deff3a7eed");
 });
+
+test("with a zone configured, only the `since:` line moves to that wall clock; the epoch instant and the sentence stay", () => {
+  const finding = { kind: "connection", base: Date.parse("2026-11-10T02:26:47Z"), fields: { entry: "discord", status: "down", detail: "closed" } };
+  const utc = noticeText(finding as never, Date.parse("2026-11-10T02:30:00Z"));
+  const kst = noticeText(finding as never, Date.parse("2026-11-10T02:30:00Z"), "Asia/Seoul");
+  assert.match(utc, /^since: 2026-11-10T02:26:47\.000Z$/m, "the default is the ISO 8601 UTC the pin above fixed");
+  assert.match(kst, /^since: 2026-11-10T11:26:47\.000\+09:00$/m);
+  assert.equal(kst.replace(/^since: .*$/m, ""), utc.replace(/^since: .*$/m, ""), "every other line is byte for byte the same");
+  assert.equal(Date.parse(/^since: (\S+)$/m.exec(kst)![1]!), Date.parse(/^since: (\S+)$/m.exec(utc)![1]!), "one instant, two clocks");
+});

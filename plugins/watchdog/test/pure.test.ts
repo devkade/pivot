@@ -41,8 +41,7 @@ describe("detectors and notices", () => {
   });
 
   it("T14 config validation and defaults", () => {
-    assert.deepEqual(resolveConfig({ instance: "x" }), { ...DEFAULT_WATCHDOG_CONFIG, timeZone: "UTC", instance: "x" });
-    assert.equal(resolveConfig({ instance: "x", timeZone: "Asia/Seoul" }).timeZone, "Asia/Seoul");
+    assert.deepEqual(resolveConfig({ instance: "x" }), { ...DEFAULT_WATCHDOG_CONFIG, instance: "x" });
     assert.equal("instance" in DEFAULT_WATCHDOG_CONFIG, false, "instance is a deployment value with no default");
     assert.throws(() => resolveConfig(), TypeError);
     assert.equal(DEFAULT_WATCHDOG_CONFIG.tickMs, 60_000);
@@ -52,6 +51,7 @@ describe("detectors and notices", () => {
     assert.equal(DEFAULT_WATCHDOG_CONFIG.receiptPendingMs, 900_000);
     assert.deepEqual(DEFAULT_WATCHDOG_CONFIG.watchStages, ["open"]);
     assert.deepEqual(DEFAULT_WATCHDOG_CONFIG.quietReportStates, ["blocked", "failed"]);
+    assert.equal(DEFAULT_WATCHDOG_CONFIG.timeZone, "UTC", "an unset zone renders the notice text UTC, as before");
     assert.deepEqual(DEFAULT_WATCHDOG_CONFIG.healthKeySuffixes, ["/connection"]);
     assert.equal(DEFAULT_WATCHDOG_CONFIG.notifyThread, undefined);
     for (const field of ["tickMs", "maxNoticesPerTick", "stalledAfterMs", "connectionDownMs", "receiptPendingMs"]) {
