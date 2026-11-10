@@ -16,7 +16,7 @@ function flagOf(name: string): boolean {
   return process.argv.slice(2).includes(`--${name}`);
 }
 
-// Settings (console.json) first, flags override. A missing settings file is not an error (a dev with no settings
+// Settings (config.json's `console` block) first, flags override. A missing settings file is not an error (a dev with no settings
 // must still get a working console on the default port); an invalid one is, and exits like the host's own CLIs.
 const settings = await (async () => {
   try {

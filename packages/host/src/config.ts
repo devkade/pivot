@@ -130,8 +130,6 @@ export interface BuiltinExecutorConfig {
 
 export const operatorSchema = obj({ enabled: opt(bool()) });
 
-// The default console port, mirrored from packages/console/src/server.ts' DEFAULT_PORT: the host does not import the
-// console (check:deps B3), so the two must be kept in step by hand.
 export const DEFAULT_CONSOLE_PORT = 4780;
 
 // `console`: the operator's web console. The host itself never starts it; this is read by `loadConsoleConfig` for
@@ -388,6 +386,8 @@ export interface LiveConfig {
 }
 
 const LIVE_KEYS = new Set(["models", "$schema"]);
+// Read by the console process, never by the host: changing them needs a console restart, not a Pivot restart.
+const NOT_HOST_KEYS = new Set(["console"]);
 
 export async function loadLiveConfig(path: string, previousRoot: Readonly<Record<string, unknown>>): Promise<LiveConfig> {
   const root = await readRoot(path);
@@ -397,7 +397,7 @@ export async function loadLiveConfig(path: string, previousRoot: Readonly<Record
   const next = root as unknown as Record<string, unknown>;
   const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   const restartKeys = [...new Set([...Object.keys(next), ...Object.keys(previousRoot)])]
-    .filter((key) => !LIVE_KEYS.has(key))
+    .filter((key) => !LIVE_KEYS.has(key) && !NOT_HOST_KEYS.has(key))
     .filter((key) => {
       if (key !== "executors") return !same(next[key], previousRoot[key]);
       // `executors.builtin.maxTurns` is live; the rest of the block is not.

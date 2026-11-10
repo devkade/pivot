@@ -4,11 +4,10 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { OperatorCallError, type ChatSayResult } from "@pivot/host";
+import { DEFAULT_CONSOLE_PORT, OperatorCallError, type ChatSayResult } from "@pivot/host";
 import { Hub, type ConversationRef } from "./hub.ts";
 import { admitRemote, proxied, startTailnet, type TailnetAuthority, type TailnetStatus } from "./tailnet.ts";
 
-export const DEFAULT_PORT = 4780;
 
 const STATIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "static");
 const TEXT_MAX = 100_000;
@@ -236,7 +235,7 @@ export async function startConsoleServer(options: ConsoleServerOptions): Promise
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(options.port ?? DEFAULT_PORT, "127.0.0.1", resolve);
+    server.listen(options.port ?? DEFAULT_CONSOLE_PORT, "127.0.0.1", resolve);
   });
   const port = portOf();
   log(`pivot console: http://127.0.0.1:${port}/?token=${token}`);
