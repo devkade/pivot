@@ -3,14 +3,11 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { launchdVars, LOG_DIR, runLaunchdCommand, type LaunchctlResult, type LaunchdDeps } from "@pivot/host";
+import { launchdVars, pivotPaths, runLaunchdCommand, type LaunchctlResult, type LaunchdDeps } from "@pivot/host";
+import { ConsoleLaunchdError, consoleLaunchdIdentityOf, withPivotHomeBlock } from "./launchd-identity.ts";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const TEMPLATE = join(REPO, "packages", "console", "launchd", "ai.pivot.console.plist.in");
-const LABEL = "ai.pivot.console";
-// Shares the bot's LOG_DIR (and its launchd-created mode): the console is a second LaunchAgent of the same prod
-// instance, not a separate one, so its logs sit next to the bot's under the same directory.
-const PLIST_PATH = join(homedir(), "Library", "LaunchAgents", `${LABEL}.plist`);
 
 function launchctl(args: readonly string[]): Promise<LaunchctlResult> {
   return new Promise((done) => {
@@ -21,13 +18,28 @@ function launchctl(args: readonly string[]): Promise<LaunchctlResult> {
   });
 }
 
+const paths = pivotPaths(process.env);
+const defaultHome = process.env.PIVOT_HOME === undefined || process.env.PIVOT_HOME === "";
+
+const identity = await (async () => {
+  try {
+    return await consoleLaunchdIdentityOf(paths, defaultHome, (path) => readFile(path, "utf8"));
+  } catch (error) {
+    if (!(error instanceof ConsoleLaunchdError)) throw error;
+    console.error(`console launchd-cli: ${error.message}`);
+    process.exit(2);
+  }
+})();
+
+const plistPath = join(homedir(), "Library", "LaunchAgents", `${identity.label}.plist`);
+
 const deps: LaunchdDeps = {
-  label: LABEL,
-  plistPath: PLIST_PATH,
-  logDir: LOG_DIR,
+  label: identity.label,
+  plistPath,
+  logDir: identity.logDir,
   uid: process.getuid!(),
-  vars: launchdVars(process.env, process.execPath, REPO),
-  readTemplate: () => readFile(TEMPLATE, "utf8"),
+  vars: { ...launchdVars(process.env, process.execPath, REPO), LABEL: identity.label, LOG_DIR: identity.logDir },
+  readTemplate: async () => withPivotHomeBlock(await readFile(TEMPLATE, "utf8"), identity.pivotHome),
   writeFile: (path, content) => writeFile(path, content, "utf8"),
   removeFile: (path) => rm(path, { force: true }),
   makeDir: async (path, mode) => {
@@ -38,8 +50,4 @@ const deps: LaunchdDeps = {
   error: (line) => console.error(line),
 };
 
-if (process.env.PIVOT_HOME) {
-  console.error("console launchd-cli: PIVOT_HOME is set; only the default instance (~/.pivot) runs the console under launchd. Unset it.");
-  process.exit(2);
-}
 process.exitCode = await runLaunchdCommand(process.argv.slice(2), deps);

@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>ai.pivot.console</string>
+  <string>@LABEL@</string>
   <key>ProgramArguments</key>
   <array>
     <string>@NODE@</string>
@@ -17,6 +17,7 @@
     <string>@HOME@</string>
     <key>PATH</key>
     <string>@NODE_DIR@:@PATH@</string>
+@PIVOT_HOME_BLOCK@
   </dict>
   <key>RunAtLoad</key>
   <true/>
@@ -34,8 +35,8 @@
   <key>Umask</key>
   <integer>63</integer>
   <key>StandardOutPath</key>
-  <string>@HOME@/.pivot/bot/state/logs/console.out.log</string>
+  <string>@LOG_DIR@/console.out.log</string>
   <key>StandardErrorPath</key>
-  <string>@HOME@/.pivot/bot/state/logs/console.err.log</string>
+  <string>@LOG_DIR@/console.err.log</string>
 </dict>
 </plist>
