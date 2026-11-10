@@ -155,6 +155,21 @@ test("POST /api/say with a ticketId prefixes the text instead of routing to the 
   });
 });
 
+test("GET /api/access carries the identity startConsoleServer was given, alongside the existing tailnet fields", OPTIONS, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pivot-console-"));
+  const consoleServer = await startConsoleServer({ socketPath: join(dir, "operator.sock"), port: 0, identity: { instance: "x-test", home: "~/.pivot-dev", defaultHome: false } });
+  try {
+    const res = await fetch(`http://127.0.0.1:${consoleServer.port}/api/access`);
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { state: string; identity: unknown };
+    assert.equal(body.state, "off");
+    assert.deepEqual(body.identity, { instance: "x-test", home: "~/.pivot-dev", defaultHome: false });
+  } finally {
+    await consoleServer.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("with no operator socket, GET /api/tickets answers 503 unavailable", OPTIONS, async () => {
   await withConsole(async ({ consoleServer }) => {
     const res = await fetch(apiUrl(consoleServer, `/api/tickets`));

@@ -2,6 +2,8 @@
 
 const els = {
   nav: document.getElementById("navItems"),
+  identity: document.getElementById("identity"),
+  instanceLabel: document.getElementById("instanceLabel"),
   health: document.getElementById("healthText"),
   tailnet: document.getElementById("tailnet"),
   transcript: document.getElementById("transcript"),
@@ -203,6 +205,20 @@ async function refreshHealth() {
   }
 }
 
+// Shows which Pivot this console is attached to, so a dev page is never mistaken for prod: the instance name in the
+// header and sidebar, the document title, and (for any PIVOT_HOME other than the default) an amber accent class.
+function renderIdentity(identity) {
+  if (!identity) return;
+  document.title = `Pivot \u00b7 ${identity.instance}`;
+  els.instanceLabel.textContent = identity.instance;
+  els.identity.textContent = identity.instance;
+  const home = document.createElement("span");
+  home.className = "home";
+  home.textContent = identity.home;
+  els.identity.appendChild(home);
+  document.body.classList.toggle("non-default-home", !identity.defaultHome);
+}
+
 async function refreshTailnet() {
   let access;
   try {
@@ -210,6 +226,7 @@ async function refreshTailnet() {
   } catch {
     return;
   }
+  renderIdentity(access.identity);
   els.tailnet.replaceChildren();
   if (access.state !== "ready" || !access.url) return;
   const link = document.createElement("span");

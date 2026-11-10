@@ -5,8 +5,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_CONSOLE_PORT, OperatorCallError, type ChatSayResult } from "@pivot/host";
 import { Hub, type ConversationRef } from "./hub.ts";
+import type { ConsoleIdentity } from "./identity.ts";
 import { admitRemote, proxied, startTailnet, type TailnetAuthority, type TailnetStatus } from "./tailnet.ts";
 
+// Only a test that does not care about identity omits it; main.ts always passes the one it resolved from config.json.
+const FALLBACK_IDENTITY: ConsoleIdentity = { instance: "", home: "", defaultHome: true };
 
 const STATIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "static");
 const TEXT_MAX = 100_000;
@@ -25,6 +28,7 @@ export interface ConsoleServerOptions {
   readonly tailscale?: boolean;
   // Overrides the default tailnet allowlist (the machine owner's Tailscale login).
   readonly allow?: readonly string[];
+  readonly identity?: ConsoleIdentity;
 }
 
 export interface ConsoleServer {
@@ -131,6 +135,7 @@ async function serveStatic(res: ServerResponse, name: string): Promise<void> {
 export async function startConsoleServer(options: ConsoleServerOptions): Promise<ConsoleServer> {
   const hub = new Hub(options.socketPath);
   const log = options.log ?? ((): void => undefined);
+  const identity = options.identity ?? FALLBACK_IDENTITY;
 
   const portOf = (): number => (server.address() as AddressInfo).port;
   let authority: TailnetAuthority | undefined;
@@ -141,7 +146,7 @@ export async function startConsoleServer(options: ConsoleServerOptions): Promise
     const method = req.method ?? "GET";
 
     if (method === "GET" && path === "/api/access") {
-      sendJson(res, 200, tailnetStatus);
+      sendJson(res, 200, { ...tailnetStatus, identity });
       return;
     }
     if (method === "GET" && path === "/api/tickets") {

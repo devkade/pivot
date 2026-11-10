@@ -1,5 +1,6 @@
 import { join } from "node:path";
-import { CONFIG_EXIT_CODE, ConfigError, loadConsoleConfig, pivotPaths, stateDirOf } from "@pivot/host";
+import { CONFIG_EXIT_CODE, ConfigError, configPath, loadConsoleConfig, pivotPaths, stateDirOf } from "@pivot/host";
+import { identityOf } from "./identity.ts";
 import { startConsoleServer } from "./server.ts";
 
 function argOf(name: string): string | undefined {
@@ -35,7 +36,9 @@ const port = (() => {
   return value;
 })();
 
-const stateDir = stateDirOf(pivotPaths(process.env).botDir);
+const paths = pivotPaths(process.env);
+const identity = identityOf(paths, settings.instance);
+const stateDir = stateDirOf(paths.botDir);
 const socketPath = argOf("socket") ?? join(stateDir, "operator.sock");
 const tailscale = flagOf("tailscale") ? true : flagOf("no-tailscale") ? false : settings.tailscale.enabled;
 const allow = argOf("allow")
@@ -43,7 +46,13 @@ const allow = argOf("allow")
   .map((login) => login.trim())
   .filter((login) => login.length > 0) ?? settings.tailscale.allow;
 
-const server = await startConsoleServer({ port, socketPath, tailscale, allow, log: (line) => console.log(line) });
+const server = await startConsoleServer({ port, socketPath, tailscale, allow, identity, log: (line) => console.log(line) }).catch((error: unknown) => {
+  if ((error as NodeJS.ErrnoException).code === "EADDRINUSE") {
+    console.error(`pivot console: port ${port} is already in use; change console.port in ${configPath()}`);
+    process.exit(1);
+  }
+  throw error;
+});
 
 // Node's default SIGINT/SIGTERM handling exits without running `close`, which would leave an adopted or created
 // Tailscale Serve mapping behind; close the console explicitly so its teardown (tailnet included) always runs.
