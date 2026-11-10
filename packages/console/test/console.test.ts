@@ -179,13 +179,35 @@ test("with no operator socket, GET /api/tickets answers 503 unavailable", OPTION
   }, false);
 });
 
-test("the static root serves HTML that loads the app script", OPTIONS, async () => {
+test("the static root serves HTML that loads the app script and the stylesheet", OPTIONS, async () => {
   await withConsole(async ({ consoleServer }) => {
     const res = await fetch(apiUrl(consoleServer, "/"));
     assert.equal(res.status, 200);
     assert.match(res.headers.get("content-type") ?? "", /text\/html/);
     const html = await res.text();
     assert.match(html, /src="\/app\.js"/);
+    assert.match(html, /href="\/style\.css"/);
+  });
+});
+
+test("every module the page imports is served, each with its content type, and nothing else is", OPTIONS, async () => {
+  await withConsole(async ({ consoleServer }) => {
+    for (const [name, type] of [
+      ["style.css", /text\/css/],
+      ["app.js", /text\/javascript/],
+      ["markdown.js", /text\/javascript/],
+      ["model.js", /text\/javascript/],
+      ["tools.js", /text\/javascript/],
+      ["transcript.js", /text\/javascript/],
+    ] as const) {
+      const res = await fetch(apiUrl(consoleServer, `/${name}`));
+      assert.equal(res.status, 200, name);
+      assert.match(res.headers.get("content-type") ?? "", type, name);
+      assert.ok((await res.text()).length > 0, name);
+    }
+    for (const path of ["/server.ts", "/../package.json", "/static/app.js", "/hub.ts"]) {
+      assert.equal((await fetch(apiUrl(consoleServer, path))).status, 404, path);
+    }
   });
 });
 

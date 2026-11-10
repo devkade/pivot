@@ -1,17 +1,28 @@
-// No build step: plain ES module, loaded by index.html. Keeps one `state` object; every render reads it fresh.
+// No build step: plain ES modules, loaded by index.html. One `state` object; every render reads it fresh.
+
+import { buildRows } from "./model.js";
+import { el, renderRows } from "./transcript.js";
 
 const els = {
   nav: document.getElementById("navItems"),
-  identity: document.getElementById("identity"),
-  instanceLabel: document.getElementById("instanceLabel"),
-  health: document.getElementById("healthText"),
+  instance: document.getElementById("instance"),
+  home: document.getElementById("home"),
+  title: document.getElementById("title"),
+  health: document.getElementById("health"),
   tailnet: document.getElementById("tailnet"),
-  transcript: document.getElementById("transcript"),
+  conn: document.getElementById("conn"),
+  connText: document.getElementById("connText"),
+  scroller: document.getElementById("scroller"),
+  rows: document.getElementById("rows"),
   loadOlder: document.getElementById("loadOlder"),
-  status: document.getElementById("status"),
+  hints: document.getElementById("hints"),
+  working: document.getElementById("working"),
+  workingText: document.getElementById("workingText"),
+  toBottom: document.getElementById("toBottom"),
   composer: document.getElementById("composer"),
   input: document.getElementById("input"),
   send: document.getElementById("send"),
+  error: document.getElementById("error"),
 };
 
 const state = {
@@ -20,125 +31,138 @@ const state = {
   // keyed by viewKey(view): { entries: Map<id, entry>, oldest: string|undefined, exhausted: boolean }
   conversations: new Map(),
   sources: [],
+  expanded: new Set(),
+  connected: true,
+  sending: false,
 };
 
-function viewKey(view) {
-  return view.kind === "ticket" ? `ticket:${view.id}` : view.kind;
-}
-
-function conversationParam(view) {
-  return view.kind === "ticket" ? view.id : "main";
-}
+const viewKey = (view) => (view.kind === "ticket" ? `ticket:${view.id}` : view.kind);
+const conversationParam = (view) => (view.kind === "ticket" ? view.id : "main");
+const openTickets = () => state.tickets.filter((ticket) => !["completed", "dropped", "stopped", "faulted", "failed"].includes(ticket.status));
 
 async function api(path, init) {
-  const url = new URL(path, location.origin);
-  const res = await fetch(url, init);
+  const res = await fetch(new URL(path, location.origin), init);
   const body = await res.json().catch(() => undefined);
   if (!res.ok) throw new Error(body?.message ?? `request failed: ${res.status}`);
   return body;
 }
 
-function setStatus(text) {
-  els.status.textContent = text;
+function setConnected(connected, detail) {
+  state.connected = connected;
+  els.conn.classList.toggle("down", !connected);
+  els.connText.textContent = connected ? "live" : (detail ?? "reconnecting\u2026");
 }
 
 function conversationOf(view) {
-  let entry = state.conversations.get(viewKey(view));
-  if (!entry) {
-    entry = { entries: new Map(), oldest: undefined, exhausted: false };
-    state.conversations.set(viewKey(view), entry);
+  const key = viewKey(view);
+  let conversation = state.conversations.get(key);
+  if (!conversation) {
+    conversation = { entries: new Map(), oldest: undefined, exhausted: false };
+    state.conversations.set(key, conversation);
   }
-  return entry;
+  return conversation;
 }
 
 function addEntries(view, entries, tag) {
-  const conv = conversationOf(view);
-  for (const entry of entries) conv.entries.set(entry.id, tag ? { ...entry, tag } : entry);
-  if (state.view === view || viewKey(state.view) === viewKey(view) || state.view.kind === "all") renderTranscript();
+  const conversation = conversationOf(view);
+  for (const entry of entries) conversation.entries.set(entry.id, tag ? { ...entry, tag } : entry);
+  if (viewKey(state.view) === viewKey(view) || state.view.kind === "all") renderTranscript();
 }
 
-function sortedEntries(conv) {
-  return [...conv.entries.values()].sort((a, b) => (a.at - b.at) || a.id.localeCompare(b.id, undefined, { numeric: true }));
+function sortedEntries(conversation) {
+  return [...conversation.entries.values()].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id, undefined, { numeric: true }));
+}
+
+function ago(at) {
+  if (!at) return "";
+  const seconds = Math.max(0, Math.round((Date.now() - at) / 1000));
+  if (seconds < 60) return "now";
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
+  if (seconds < 86_400) return `${Math.floor(seconds / 3600)}h`;
+  if (seconds < 86_400 * 7) return `${Math.floor(seconds / 86_400)}d`;
+  return new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+const STATES = {
+  working: { icon: "\u25cf", tone: "working" },
+  completed: { icon: "\u2713", tone: "completed" },
+  failed: { icon: "\u2717", tone: "failed" },
+  faulted: { icon: "\u2717", tone: "failed" },
+  attention: { icon: "?", tone: "attention" },
+  blocked: { icon: "?", tone: "attention" },
+  stopped: { icon: "\u2013", tone: "muted" },
+  dropped: { icon: "\u2013", tone: "muted" },
+};
+
+function navItem(item) {
+  const button = el("button", `nav-item${viewKey(state.view) === viewKey(item) ? " active" : ""}`);
+  button.type = "button";
+  const state_ = item.status ? (STATES[item.status] ?? { icon: "\u00b7", tone: "muted" }) : undefined;
+  button.append(el("span", state_ ? `state ${state_.tone}` : "state", state_ ? state_.icon : ""), el("span", "nav-title", item.label), el("span", "nav-age", item.age ?? ""));
+  if (item.status) button.title = `${item.label} \u00b7 ${item.status}`;
+  button.addEventListener("click", () => void selectView(item));
+  return button;
 }
 
 function renderSidebar() {
-  els.nav.replaceChildren();
-  const items = [{ kind: "main", label: "Main" }, { kind: "all", label: "All" }, ...state.tickets.map((t) => ({ kind: "ticket", id: t.ticketId, label: t.ticketId, status: t.status }))];
-  for (const item of items) {
-    const div = document.createElement("div");
-    div.className = "nav-item" + (viewKey(state.view) === viewKey(item) ? " active" : "");
-    const label = document.createElement("span");
-    label.textContent = item.label;
-    div.appendChild(label);
-    if (item.status) {
-      const badge = document.createElement("span");
-      badge.className = "badge";
-      badge.textContent = item.status;
-      div.appendChild(badge);
-    }
-    div.addEventListener("click", () => selectView(item));
-    els.nav.appendChild(div);
+  const frag = document.createDocumentFragment();
+  frag.append(navItem({ kind: "main", label: "Main" }), navItem({ kind: "all", label: "All" }));
+  if (state.tickets.length > 0) frag.append(el("div", "nav-section", "tickets"));
+  for (const ticket of state.tickets) {
+    frag.append(navItem({ kind: "ticket", id: ticket.ticketId, label: ticket.title || ticket.ticketId, status: ticket.status, age: ago(ticket.updatedAt) }));
   }
+  els.nav.replaceChildren(frag);
+  const selected = state.view.kind === "ticket" ? state.tickets.find((ticket) => ticket.ticketId === state.view.id) : undefined;
+  els.title.textContent = state.view.kind === "main" ? "Main" : state.view.kind === "all" ? "All" : (selected?.title || state.view.id);
 }
 
-function entryLabel(entry) {
-  const parts = [new Date(entry.at || Date.now()).toLocaleTimeString(), entry.kind];
-  if (entry.tool) parts.push(entry.tool);
-  if (entry.tag) parts.unshift(entry.tag);
-  return parts.join(" \u00b7 ");
-}
-
-function renderEntry(entry) {
-  if (entry.kind === "tool_call" || entry.kind === "tool_result") {
-    const details = document.createElement("details");
-    details.className = "entry kind-" + entry.kind;
-    const summary = document.createElement("summary");
-    summary.textContent = entryLabel(entry);
-    details.appendChild(summary);
-    const pre = document.createElement("pre");
-    pre.textContent = entry.args ?? entry.text ?? "";
-    details.appendChild(pre);
-    return details;
-  }
-  const div = document.createElement("div");
-  div.className = "entry kind-" + entry.kind;
-  const head = document.createElement("div");
-  head.className = "entry-head";
-  head.textContent = entryLabel(entry);
-  const body = document.createElement("div");
-  body.className = "entry-text";
-  body.textContent = entry.text ?? "";
-  div.append(head, body);
-  return div;
+function entriesOfView() {
+  if (state.view.kind !== "all") return sortedEntries(conversationOf(state.view));
+  const main = sortedEntries(conversationOf({ kind: "main" })).map((entry) => ({ ...entry, tag: "main" }));
+  const tickets = openTickets().flatMap((ticket) =>
+    sortedEntries(conversationOf({ kind: "ticket", id: ticket.ticketId })).map((entry) => ({ ...entry, tag: `T-${ticket.ticketId}` })),
+  );
+  return [...main, ...tickets].sort((a, b) => a.at - b.at);
 }
 
 function renderTranscript() {
-  const box = els.transcript;
+  const box = els.scroller;
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
-  const frag = document.createDocumentFragment();
-  if (state.view.kind === "all") {
-    const main = sortedEntries(conversationOf({ kind: "main" })).map((e) => ({ ...e, tag: "[main]" }));
-    const tickets = state.tickets
-      .filter((t) => t.status !== "completed" && t.status !== "dropped" && t.status !== "stopped")
-      .flatMap((t) => sortedEntries(conversationOf({ kind: "ticket", id: t.ticketId })).map((e) => ({ ...e, tag: `[T-${t.ticketId}]` })));
-    const merged = [...main, ...tickets].sort((a, b) => a.at - b.at);
-    for (const entry of merged) frag.appendChild(renderEntry(entry));
-  } else {
-    for (const entry of sortedEntries(conversationOf(state.view))) frag.appendChild(renderEntry(entry));
-  }
-  els.transcript.replaceChildren(els.loadOlder, frag);
-  if (atBottom) box.scrollTop = box.scrollHeight;
+  const { rows, working } = buildRows(entriesOfView());
+  els.rows.replaceChildren(renderRows(rows, state.expanded, toggleSteps));
+  const ticket = state.view.kind === "ticket" ? state.tickets.find((item) => item.ticketId === state.view.id) : undefined;
+  els.working.hidden = !(working || ticket?.status === "working");
+  els.workingText.textContent = working ? "working\u2026" : "the ticket is working\u2026";
+  els.loadOlder.hidden = state.view.kind === "all" || conversationOf(state.view).exhausted;
+  if (atBottom) scrollToBottom();
+  updateToBottom();
+}
+
+function toggleSteps(id) {
+  if (state.expanded.has(id)) state.expanded.delete(id);
+  else state.expanded.add(id);
+  renderTranscript();
+}
+
+function scrollToBottom() {
+  els.scroller.scrollTop = els.scroller.scrollHeight;
+}
+
+function updateToBottom() {
+  const box = els.scroller;
+  els.toBottom.hidden = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
 }
 
 async function loadOlder() {
   if (state.view.kind === "all") return;
-  const conv = conversationOf(state.view);
-  if (conv.exhausted) return;
-  const page = await api(`/api/history?conversation=${encodeURIComponent(conversationParam(state.view))}${conv.oldest ? `&before=${encodeURIComponent(conv.oldest)}` : ""}`);
-  if (page.items.length === 0 && page.next === undefined) conv.exhausted = true;
-  addEntries(state.view, page.items);
-  conv.oldest = page.next;
-  if (page.next === undefined) conv.exhausted = true;
+  const view = state.view;
+  const conversation = conversationOf(view);
+  if (conversation.exhausted) return;
+  const page = await api(`/api/history?conversation=${encodeURIComponent(conversationParam(view))}${conversation.oldest ? `&before=${encodeURIComponent(conversation.oldest)}` : ""}`);
+  addEntries(view, page.items);
+  conversation.oldest = page.next;
+  if (page.next === undefined) conversation.exhausted = true;
+  renderTranscript();
 }
 
 function closeSources() {
@@ -151,17 +175,25 @@ const RETRY_MS = 2000;
 // EventSource gives up for good on a non-200 (Pivot down: 503), and a reopened follow may join a shared one that
 // skips the gap, so every (re)open first merges the newest history page, then follows after its newest id.
 function followConversation(view, tag) {
-  const holder = { source: undefined, closed: false, close() { this.closed = true; this.source?.close(); } };
+  const holder = {
+    source: undefined,
+    closed: false,
+    close() {
+      this.closed = true;
+      this.source?.close();
+    },
+  };
   state.sources.push(holder);
   const open = async () => {
     if (holder.closed) return;
     try {
       const page = await api(`/api/history?conversation=${encodeURIComponent(conversationParam(view))}`);
       addEntries(view, page.items, tag);
-      const conv = conversationOf(view);
-      if (conv.oldest === undefined && !conv.exhausted) conv.oldest = page.next;
+      const conversation = conversationOf(view);
+      if (conversation.oldest === undefined && !conversation.exhausted) conversation.oldest = page.next;
+      if (page.next === undefined) conversation.exhausted = true;
     } catch (error) {
-      setStatus(`${error.message ?? error}; retrying`);
+      setConnected(false, error.message ?? String(error));
       setTimeout(() => void open(), RETRY_MS);
       return;
     }
@@ -169,17 +201,16 @@ function followConversation(view, tag) {
     const newest = sortedEntries(conversationOf(view)).at(-1)?.id;
     const source = new EventSource(`/api/follow?conversation=${encodeURIComponent(conversationParam(view))}${newest ? `&after=${encodeURIComponent(newest)}` : ""}`);
     holder.source = source;
-    source.onopen = () => setStatus("");
+    source.onopen = () => setConnected(true);
     source.onmessage = (event) => {
       const payload = JSON.parse(event.data);
-      if (payload.type === "entries") {
-        addEntries(view, payload.entries, tag);
-        if (view.kind === "main" && payload.entries.length > 0) void refreshTickets();
-      }
+      if (payload.type !== "entries") return;
+      addEntries(view, payload.entries, tag);
+      if (view.kind === "main" && payload.entries.length > 0) void refreshTickets();
     };
     source.onerror = () => {
       source.close();
-      setStatus("follow connection lost; retrying");
+      setConnected(false);
       setTimeout(() => void open(), RETRY_MS);
     };
   };
@@ -192,34 +223,30 @@ async function refreshTickets() {
     state.tickets = page.items;
     renderSidebar();
   } catch (error) {
-    setStatus(String(error.message ?? error));
+    setConnected(false, error.message ?? String(error));
   }
 }
 
 async function refreshHealth() {
   try {
     const { entries } = await api("/api/health");
-    els.health.textContent = entries.map((e) => `${e.key}: ${e.status}${e.detail ? ` (${e.detail})` : ""}`).join("  \u2022  ") || "no health entries";
+    els.health.textContent = entries.map((entry) => `${entry.key}: ${entry.status}`).join("  \u2022  ");
   } catch {
     els.health.textContent = "health unavailable";
   }
 }
 
 // Shows which Pivot this console is attached to, so a dev page is never mistaken for prod: the instance name in the
-// header and sidebar, the document title, and (for any PIVOT_HOME other than the default) an amber accent class.
+// header, the document title, and (for any PIVOT_HOME other than the default) an amber accent class.
 function renderIdentity(identity) {
   if (!identity) return;
   document.title = `Pivot \u00b7 ${identity.instance}`;
-  els.instanceLabel.textContent = identity.instance;
-  els.identity.textContent = identity.instance;
-  const home = document.createElement("span");
-  home.className = "home";
-  home.textContent = identity.home;
-  els.identity.appendChild(home);
+  els.instance.textContent = identity.instance;
+  els.home.textContent = identity.home;
   document.body.classList.toggle("non-default-home", !identity.defaultHome);
 }
 
-async function refreshTailnet() {
+async function refreshAccess() {
   let access;
   try {
     access = await api("/api/access");
@@ -229,52 +256,83 @@ async function refreshTailnet() {
   renderIdentity(access.identity);
   els.tailnet.replaceChildren();
   if (access.state !== "ready" || !access.url) return;
-  const link = document.createElement("span");
-  link.textContent = access.url;
-  const copy = document.createElement("button");
+  const copy = el("button", undefined, "copy");
   copy.type = "button";
-  copy.textContent = "copy";
   copy.addEventListener("click", () => void navigator.clipboard?.writeText(`${access.url}/`));
-  els.tailnet.append(link, copy);
+  els.tailnet.append(el("span", undefined, access.url), copy);
+}
+
+const draftKey = (view) => `pivot.draft.${viewKey(view)}`;
+
+function loadDraft() {
+  els.input.value = localStorage.getItem(draftKey(state.view)) ?? "";
+  autosize();
+}
+
+function autosize() {
+  els.input.style.height = "auto";
+  els.input.style.height = `${Math.min(els.input.scrollHeight, 320)}px`;
 }
 
 async function selectView(view) {
   state.view = view;
   closeSources();
+  state.expanded.clear();
   renderSidebar();
   renderTranscript();
-  setStatus("loading\u2026");
-  try {
-    if (view.kind === "all") {
-      for (const v of [{ kind: "main" }, ...state.tickets.filter((t) => t.status !== "completed" && t.status !== "dropped" && t.status !== "stopped").map((t) => ({ kind: "ticket", id: t.ticketId }))]) {
-        followConversation(v, v.kind === "main" ? "[main]" : `[T-${v.id}]`);
-      }
-    } else {
-      followConversation(view);
-    }
-    setStatus("");
-  } catch (error) {
-    setStatus(String(error.message ?? error));
-  }
-  renderTranscript();
+  loadDraft();
+  els.input.placeholder = view.kind === "ticket" ? `Message Main about this ticket` : "Message Main";
+  // A message sent from a Ticket view still goes to Main, prefixed; say so instead of letting the operator guess.
+  els.hints.textContent = view.kind === "ticket" ? `\u21b5 send \u00b7 \u21e7\u21b5 newline \u00b7 as [re: ticket ${view.id}]` : "\u21b5 send \u00b7 \u21e7\u21b5 newline";
+  const views = view.kind === "all" ? [{ kind: "main" }, ...openTickets().map((ticket) => ({ kind: "ticket", id: ticket.ticketId }))] : [view];
+  for (const each of views) followConversation(each, view.kind === "all" ? (each.kind === "main" ? "main" : `T-${each.id}`) : undefined);
+  scrollToBottom();
 }
 
 els.loadOlder.addEventListener("click", () => void loadOlder());
+els.toBottom.addEventListener("click", () => scrollToBottom());
+els.scroller.addEventListener("scroll", updateToBottom);
+els.input.addEventListener("input", () => {
+  autosize();
+  localStorage.setItem(draftKey(state.view), els.input.value);
+});
+
+// The copy button of a code block lives in rendered markdown, so one delegated listener serves every block.
+els.rows.addEventListener("click", (event) => {
+  const button = event.target.closest?.("[data-copy]");
+  if (!button) return;
+  const code = button.parentElement?.querySelector("code");
+  if (!code) return;
+  void navigator.clipboard?.writeText(code.textContent ?? "");
+  button.textContent = "copied";
+  setTimeout(() => void (button.textContent = "copy"), 1200);
+});
 
 els.composer.addEventListener("submit", async (event) => {
   event.preventDefault();
   const text = els.input.value.trim();
-  if (!text) return;
+  if (!text || state.sending) return;
+  state.sending = true;
   els.send.disabled = true;
+  els.send.classList.add("sending");
+  els.input.readOnly = true;
+  els.error.textContent = "";
   try {
     const body = { text, clientMessageId: crypto.randomUUID() };
     if (state.view.kind === "ticket") body.ticketId = state.view.id;
     await api("/api/say", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
     els.input.value = "";
+    localStorage.removeItem(draftKey(state.view));
+    autosize();
+    scrollToBottom();
   } catch (error) {
-    setStatus(String(error.message ?? error));
+    els.error.textContent = error.message ?? String(error);
   } finally {
+    state.sending = false;
     els.send.disabled = false;
+    els.send.classList.remove("sending");
+    els.input.readOnly = false;
+    els.input.focus();
   }
 });
 
@@ -289,6 +347,7 @@ window.addEventListener("focus", () => void refreshTickets());
 
 await refreshTickets();
 await refreshHealth();
-await refreshTailnet();
+await refreshAccess();
 setInterval(() => void refreshHealth(), 30_000);
+setInterval(() => renderSidebar(), 30_000);
 await selectView({ kind: "main" });

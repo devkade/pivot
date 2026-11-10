@@ -120,12 +120,27 @@ function readJsonBody(req: IncomingMessage, maxBytes: number): Promise<unknown> 
   });
 }
 
-const CONTENT_TYPES: Record<string, string> = { "index.html": "text/html; charset=utf-8", "app.js": "text/javascript; charset=utf-8" };
+// An allow-list, never a path join of whatever was asked for: the page is these files and nothing else.
+const STATIC_FILES: Readonly<Record<string, string>> = {
+  "index.html": "text/html; charset=utf-8",
+  "style.css": "text/css; charset=utf-8",
+  "app.js": "text/javascript; charset=utf-8",
+  "markdown.js": "text/javascript; charset=utf-8",
+  "model.js": "text/javascript; charset=utf-8",
+  "tools.js": "text/javascript; charset=utf-8",
+  "transcript.js": "text/javascript; charset=utf-8",
+};
+
+function staticName(pathname: string): string | undefined {
+  if (pathname === "/" || pathname === "/index.html") return "index.html";
+  const name = pathname.slice(1);
+  return Object.hasOwn(STATIC_FILES, name) ? name : undefined;
+}
 
 async function serveStatic(res: ServerResponse, name: string): Promise<void> {
   try {
     const body = await readFile(join(STATIC_DIR, name));
-    res.writeHead(200, { "content-type": CONTENT_TYPES[name] ?? "application/octet-stream", "content-length": body.length });
+    res.writeHead(200, { "content-type": STATIC_FILES[name] ?? "application/octet-stream", "content-length": body.length });
     res.end(body);
   } catch {
     sendJson(res, 404, { error: "not_found", message: `no static file ${name}` });
@@ -222,8 +237,8 @@ export async function startConsoleServer(options: ConsoleServerOptions): Promise
         const url = new URL(req.url ?? "/", "http://localhost");
         const remote = proxied(req.headers);
         if (remote ? !admitRemote(req.headers, authority).admitted : !loopbackHost(req, portOf())) return void sendJson(res, 403, { error: "forbidden", message: "not a loopback or admitted tailnet request" });
-        if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) return void (await serveStatic(res, "index.html"));
-        if (req.method === "GET" && url.pathname === "/app.js") return void (await serveStatic(res, "app.js"));
+        const file = req.method === "GET" ? staticName(url.pathname) : undefined;
+        if (file !== undefined) return void (await serveStatic(res, file));
         if (!url.pathname.startsWith("/api/")) return void sendJson(res, 404, { error: "not_found", message: "no such route" });
         await handleApi(req, res, url, remote);
       } catch (error) {
