@@ -21,7 +21,9 @@
     "check": "npm run typecheck && npm run check:deps && npm run check:stale-paths && npm test",
     "check:fast": "npm run typecheck && npm run check:deps && npm run check:stale-paths && npm run test:unit",
     "check:stale-paths": "node scripts/check-stale-paths.ts",
-    "issues": "node scripts/issues.ts"
+    "issues": "node scripts/issues.ts",
+    "issues:frontier": "node scripts/issues.ts --frontier",
+    "issues:blockers": "node scripts/issues.ts --blockers"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
