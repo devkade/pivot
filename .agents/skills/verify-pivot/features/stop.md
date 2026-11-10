@@ -31,3 +31,5 @@ Preconditions:
 - If the Executor finishes before the stop arrives, the stop result is `already_ended`, and the test checks `stop-ended` instead. Keep the `sleep` long.
 - The Main Session may ask which Ticket to stop when two open Tickets fit. Run one Ticket at a time.
 - Do not judge "stopped" by the reply alone. The `pivot.stop` span and the missing `done.txt` are the proof.
+- The stop itself can time out: `stop.ts` raises `unavailable` ("repeat the call") when the abort does not converge in 30 s. A single wait can capture that error instead of a confirmation; if it does, repeat the stop once and read the spans.
+- "New work needs a new request" holds, but a new Ticket started from a message **inside** the stopped thread gets no thread of its own (Discord cannot open a thread from a thread message): its ack and result land in the stopped Ticket's thread with the new ticket id (run `20261110-094717`: `ticket opened ... thread=discord:<stopped thread>`). Assert by ticket id, and stop that new Ticket too.

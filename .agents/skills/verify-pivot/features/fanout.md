@@ -21,9 +21,11 @@ Only with `routing.fanout` on, which is off by default. A person's follow-up in 
 
 ## Gotchas
 
-- Not driven live yet: a fault with a Trigger held, a crash at the hand-over, and more than one live Ticket in a Thread. They are proven only by `packages/core/test/fanout*.test.ts`.
+- Not driven live yet: a fault with a Trigger held, a crash at the hand-over, and more than one live Ticket in a Thread. They are proven by `packages/core/test/fanout*.test.ts` and `packages/e2e/eval/fanout/`.
+- "Exactly one live Ticket" includes a **faulted** one (`candidates.ts: stageOf` treats it as open), and a subscription made only by reference does not count (`receive.ts`).
 - The Executor may write `alpha` first and overwrite it with `beta`: the follow-up reaches it while the shell is asleep, and the order of its steps is its own. Assert on the final file.
 - Do not judge fan-out by the model's words. Judge it by the `disposition` span and the missing Main post.
+- The direct hand-over has no Main relay, so the Executor can report work it did from the follow-up while saying no message asked for it (run `20261110-100750`: it wrote `beta` and then wrote "No message of yours asked for beta"). The `disposition: ticket` span and the file are the proof the message reached it.
 
 ## Live finding: the Executor's current turn delays a stop and an unrelated request (run `20261108-015539`, `57c7e12`, fan-out on)
 

@@ -1,6 +1,6 @@
 # Follow up in a Ticket's thread
 
-A person writes again in a Ticket's thread. If the Ticket is open, the message is delivered to its Executor Session. If the Ticket ended (Completed, Dropped or Faulted), the same Ticket reopens in a new period with the same Executor conversation and no new ack. Pivot answers in that thread.
+A person writes again in a Ticket's thread. With `routing.fanout` off (the default) the message first reaches the Main Session, which decides: `deliver` to the open period while the Ticket works, a Resume when it has ended, or `reply` for chat. With fan-out on, a follow-up while exactly one Ticket in that Thread is open skips Main (see `fanout.md`). A Resume reopens the same Ticket id with the same Executor conversation and no new ack, and Pivot answers in that thread.
 
 ## Sub-features
 
@@ -31,3 +31,4 @@ Preconditions:
 - The Main Session decides between deliver, create and reply. A vague follow-up ("ok") may get only a reply. Make the follow-up ask for work on the same artifact.
 - A follow-up posted before the first result arrives goes to the open period (`follow-deliver`), not a resume. Wait for the result first when testing `follow-resume`.
 - After a host restart, the messenger detects Pivot's threads by the thread owner (the bot) rather than from memory. A follow-up right after `launch.sh --restart` tests that path.
+- Chat replies are Main's and can arrive out of order: in run `20261110-094717` a "thanks!" was answered ("Anytime!") after a later question was posted, and the question's answer came one post later. Read the thread, do not assume the first reply answers the latest message.

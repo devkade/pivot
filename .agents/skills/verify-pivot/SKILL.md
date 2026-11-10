@@ -108,7 +108,7 @@ $S/stop.sh
 ls ~/.pivot-dev/verify/<run>/evidence                 # the proof is still there
 ```
 
-`stop.sh` sends SIGTERM to the run's pid (SIGKILL after 30 s), copies `pivot.sqlite`, `telemetry.sqlite` and `agent/work/` into evidence, then deletes `<run>/pivot` and `<run>/config.json`. Run it after every failed attempt too, so no verify host stays connected to Discord.
+`stop.sh` sends SIGTERM to the run's pid (SIGKILL after 30 s), copies `pivot.sqlite`, `telemetry.sqlite`, `agent/tickets/` (as `evidence/work/`) and, if the run made one, `agent/work/` (as `evidence/work-legacy/`), then deletes `<run>/pivot` and `<run>/config.json`. A Ticket's cwd is `agent/tickets/<id>` since ADR 0014; `agent/work/` only holds Tickets created before the migration. Run it after every failed attempt too, so no verify host stays connected to Discord.
 
 The messages stay in #pivot-verify. That is intended: the channel is a visible log of verify runs. A new run never reads them, because the cursor is seeded at the newest message. Old runs under `~/.pivot-dev/verify/` are only evidence, and deleting them is safe. Runs an older version left under `~/.pivot/verify/` are only evidence too; this skill lists them, it never deletes them.
 
