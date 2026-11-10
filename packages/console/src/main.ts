@@ -1,6 +1,7 @@
 import { join } from "node:path";
-import { pivotPaths, stateDirOf } from "@pivot/host";
-import { DEFAULT_PORT, startConsoleServer } from "./server.ts";
+import { CONFIG_EXIT_CODE, ConfigError, loadConsoleConfig, pivotPaths, stateDirOf } from "@pivot/host";
+import { startConsoleServer } from "./server.ts";
+import { loadOrCreateToken } from "./token.ts";
 
 function argOf(name: string): string | undefined {
   const flag = `--${name}`;
@@ -15,22 +16,36 @@ function flagOf(name: string): boolean {
   return process.argv.slice(2).includes(`--${name}`);
 }
 
+// Settings (console.json) first, flags override. A missing settings file is not an error (a dev with no settings
+// must still get a working console on the default port); an invalid one is, and exits like the host's own CLIs.
+const settings = await (async () => {
+  try {
+    return await loadConsoleConfig();
+  } catch (error) {
+    if (!(error instanceof ConfigError)) throw error;
+    console.error(`pivot console: ${error.message}`);
+    process.exit(CONFIG_EXIT_CODE);
+  }
+})();
+
 const port = (() => {
   const raw = argOf("port");
-  if (raw === undefined) return DEFAULT_PORT;
+  if (raw === undefined) return settings.port;
   const value = Number(raw);
   if (!Number.isInteger(value) || value < 0 || value > 65535) throw new Error(`--port must be an integer port, got "${raw}"`);
   return value;
 })();
 
-const socketPath = argOf("socket") ?? join(stateDirOf(pivotPaths(process.env).botDir), "operator.sock");
-const tailscale = flagOf("tailscale");
+const stateDir = stateDirOf(pivotPaths(process.env).botDir);
+const socketPath = argOf("socket") ?? join(stateDir, "operator.sock");
+const tailscale = flagOf("tailscale") ? true : flagOf("no-tailscale") ? false : settings.tailscale.enabled;
 const allow = argOf("allow")
   ?.split(",")
   .map((login) => login.trim())
-  .filter((login) => login.length > 0);
+  .filter((login) => login.length > 0) ?? settings.tailscale.allow;
+const token = await loadOrCreateToken(join(stateDir, "console.token"));
 
-const server = await startConsoleServer({ port, socketPath, tailscale, allow, log: (line) => console.log(line) });
+const server = await startConsoleServer({ port, socketPath, tailscale, allow, token, log: (line) => console.log(line) });
 
 // Node's default SIGINT/SIGTERM handling exits without running `close`, which would leave an adopted or created
 // Tailscale Serve mapping behind; close the console explicitly so its teardown (tailnet included) always runs.
