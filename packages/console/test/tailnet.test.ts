@@ -44,8 +44,15 @@ if (args[0] === "serve") {
   const authority = \`\${dns}:\${https.slice("--https=".length)}\`;
   control.serve = control.serve ?? {};
   control.serve.Web = control.serve.Web ?? {};
-  if (args.at(-1) === "off") delete control.serve.Web[authority];
-  else control.serve.Web[authority] = { Handlers: { "/": { Proxy: args.at(-1) } } };
+  control.serve.TCP = control.serve.TCP ?? {};
+  const port = https.slice("--https=".length);
+  if (args.at(-1) === "off") {
+    delete control.serve.Web[authority];
+    delete control.serve.TCP[port];
+  } else {
+    control.serve.Web[authority] = { Handlers: { "/": { Proxy: args.at(-1) } } };
+    control.serve.TCP[port] = { HTTPS: true };
+  }
   writeFileSync(controlPath, JSON.stringify(control));
   process.exit(0);
 }
@@ -202,7 +209,7 @@ test("port conflict: Serve already maps P to a foreign target, so no serve call 
     const probe = await startConsoleServer({ socketPath: join(mkdtempSync(join(tmpdir(), "pivot-probe-")), "operator.sock"), port: 0, tailscale: false });
     const port = probe.port;
     await probe.close();
-    const control = { status: statusOf(), serve: { Web: { [`${DNS}:${port}`]: { Handlers: { "/": { Proxy: "http://127.0.0.1:9999" } } } } } };
+    const control = { status: statusOf(), serve: { TCP: { [String(port)]: { HTTPS: true } }, Web: { [`${DNS}:${port}`]: { Handlers: { "/": { Proxy: "http://127.0.0.1:9999" } } } } } };
     writeFileSync(join(fixture.dir, "control.json"), JSON.stringify(control));
 
     const dir = mkdtempSync(join(tmpdir(), "pivot-console-"));
@@ -228,7 +235,7 @@ test("adoption and teardown: an existing mapping to our target is adopted with n
     const probe = await startConsoleServer({ socketPath: join(mkdtempSync(join(tmpdir(), "pivot-probe-")), "operator.sock"), port: 0, tailscale: false });
     const port = probe.port;
     await probe.close();
-    const control = { status: statusOf(), serve: { Web: { [`${DNS}:${port}`]: { Handlers: { "/": { Proxy: `http://127.0.0.1:${port}` } } } } } };
+    const control = { status: statusOf(), serve: { TCP: { [String(port)]: { HTTPS: true } }, Web: { [`${DNS}:${port}`]: { Handlers: { "/": { Proxy: `http://127.0.0.1:${port}` } } } } } };
     writeFileSync(join(fixture.dir, "control.json"), JSON.stringify(control));
 
     const dir = mkdtempSync(join(tmpdir(), "pivot-console-"));

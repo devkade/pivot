@@ -66,13 +66,14 @@ function ownerLoginOf(node: StatusJson): readonly string[] | undefined {
 }
 
 // The current Serve mapping of `${dns}:${port}`: the single proxy target it points at, or `foreign` when the port
-// is occupied by anything we cannot safely adopt or replace (Funnel, a TCP mapping, another authority sharing the
-// port, or more than one handler).
+// is occupied by anything we cannot safely adopt or replace (Funnel, a raw TCP mapping, another authority sharing the
+// port, or more than one handler). Serve writes `TCP[port] = {HTTPS: true}` beside every HTTPS Web mapping, so a TCP
+// entry is foreign only when no Web mapping of this authority explains it.
 function mappingOf(serve: ServeJson, dns: string, port: number): { readonly proxy: string | undefined; readonly foreign: boolean } {
   const authority = `${dns}:${port}`;
   if (
     serve.AllowFunnel?.[authority] === true ||
-    serve.TCP?.[String(port)] !== undefined ||
+    (serve.TCP?.[String(port)] !== undefined && serve.Web?.[authority] === undefined) ||
     Object.keys(serve.Web ?? {}).some((key) => key !== authority && Number(key.split(":").at(-1)) === port)
   )
     return { proxy: undefined, foreign: true };
@@ -149,7 +150,6 @@ export async function startTailnet(options: TailnetOptions): Promise<TailnetHand
 
   const authority: TailnetAuthority = { dns, port, allow };
   const url = `https://${dns}:${port}`;
-  log(`pivot console: ${url} (tailnet)`);
   return {
     status: { state: "ready", url, allow },
     authority,

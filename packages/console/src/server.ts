@@ -244,6 +244,7 @@ export async function startConsoleServer(options: ConsoleServerOptions): Promise
   const tailnet = await startTailnet({ enabled: options.tailscale ?? false, allow: options.allow, localPort: port, log });
   authority = tailnet.authority;
   tailnetStatus = tailnet.status;
+  if (tailnet.status.state === "ready") log(`pivot console: ${tailnet.status.url}/?token=${token} (tailnet)`);
 
   return {
     port,
