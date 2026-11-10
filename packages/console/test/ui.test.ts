@@ -65,14 +65,16 @@ test("a tool summary says what each Pivot tool did, and falls back to key=value"
   assert.equal(summary("find_tickets", { text: "deploy", status: ["working"] }), 'text=deploy status=["working"]');
   assert.equal(summary("list_tickets", { limit: 5 }), "limit=5");
   assert.equal(summary("unknown_tool", { a: 1, b: "two words" }), "a=1 b=two words");
-  assert.equal(toolSummary("bash", "{\"command\":\"ls\"..."), '{"command":"ls"...', "arguments the core cut are shown as they came");
+  assert.equal(toolSummary("bash", '{"command":"ls -la","timeout":5...'), "$ ls -la", "a call whose arguments the core cut still gets its line");
+  assert.equal(toolSummary("report", '{"state":"ready","text":"Fixed: times are local now and the rest of t...'), "ready: Fixed: times are local now and the rest of t...");
+  assert.equal(toolSummary("bash", "not json at all"), "not json at all", "arguments that hold no field at all are shown as they came");
   assert.equal(shortPath("/Users/someone/x"), "~/x");
 });
 
 test("arguments are pretty JSON when they parse and raw with a truncated flag when they do not", () => {
   assert.deepEqual(prettyArgs('{"a":1}'), { text: '{\n  "a": 1\n}', truncated: false, pretty: true });
   const cut = prettyArgs('{"a":"bbb...');
-  assert.equal(cut.pretty, false);
+  assert.equal(cut.pretty, false, "a cut object is never re-printed as whole JSON");
   assert.equal(cut.truncated, true);
   assert.equal(cut.text, '{"a":"bbb...');
 });

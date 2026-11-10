@@ -191,7 +191,8 @@ body.non-default-home #identity { border-bottom-color: var(--warning); }
 .row.user .bubble {
   border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--muted) 60%, transparent);
+  /* Not a mix with the page: on the light scheme a translucent muted tone lands back on the page colour. */
+  background: var(--muted);
   padding: 10px 14px;
   font-size: 15px;
   line-height: 1.6;

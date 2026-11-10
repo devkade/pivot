@@ -193,6 +193,7 @@ function followConversation(view, tag) {
       if (conversation.oldest === undefined && !conversation.exhausted) conversation.oldest = page.next;
       if (page.next === undefined) conversation.exhausted = true;
     } catch (error) {
+      if (holder.closed) return;
       setConnected(false, error.message ?? String(error));
       setTimeout(() => void open(), RETRY_MS);
       return;
@@ -210,6 +211,8 @@ function followConversation(view, tag) {
     };
     source.onerror = () => {
       source.close();
+      // Leaving a view closes its follow, and the browser reports that as an error: it is not a lost connection.
+      if (holder.closed) return;
       setConnected(false);
       setTimeout(() => void open(), RETRY_MS);
     };
