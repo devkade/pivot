@@ -384,7 +384,7 @@ test("F2-replay: a repeated handback with the same reason returns the recorded r
 });
 
 // Gap 4 (review of 093062a): the disposition overwrite discarded the started/delivered lists that said which other
-// Tickets the Trigger reached, and handback ran even with `routing.fanout` off (ADR 0002: off is unchanged).
+// Tickets the Trigger reached, and handback ran even with `routing.fanout` off (off is unchanged).
 
 test("F2-disposition: handback carries forward the Tickets the Trigger already reached, instead of resetting them", TEST_OPTIONS, async () => {
   await withFollow({ routing: { fanout: true } }, async ({ pivot }) => {
@@ -527,7 +527,7 @@ test("F3-off: with routing.fanout off, stopping a Ticket that still holds a deli
 
     await pivot.core.stop({ ticketId });
 
-    assert.equal(main.calls.length, callsBefore, "fan-out is off: stop relays nothing new, matching today's Pivot (ADR 0002)");
+    assert.equal(main.calls.length, callsBefore, "fan-out is off: stop relays nothing new, matching today's Pivot");
     const disposition = await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
     assert.equal(disposition?.kind, "main-session", "off the switch, the ordinary deliver's own Trigger stays a Main candidate, untouched by stop");
   });

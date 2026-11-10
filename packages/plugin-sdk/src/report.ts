@@ -16,7 +16,7 @@ export interface Report {
   readonly state: ReportState;
   // The summary a person reads.
   readonly text: string;
-  // On `ready`: what the Executor Session checked (commands run, results). The core stores it and never judges it (ADR 0001).
+  // On `ready`: what the Executor Session checked (commands run, results). The core stores it and never judges it.
   readonly evidence?: string;
   // A question for a person. Work that does not need the answer continues. Non-blocking unless `blocking` or state "blocked".
   readonly question?: string;

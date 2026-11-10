@@ -38,5 +38,5 @@ Used by `/wayfinder`. The **map** is a file with one **child** file per ticket.
 `npm run issues` (one line per issue, with its blockers), `npm run issues:blockers`, and `npm run issues:frontier`. A flag after `npm run issues` needs `--` (`npm run issues -- --frontier`): npm eats an unrecognised flag, and the command then quietly prints the full list. They parse the conventions above rather than keeping a second list, and they exit 1 when an open issue names a blocker that can never clear (missing, or closed `wontfix`). The parser is line-based, so one writing rule follows:
 
 - Every `feature/NN` on the `Blocked by:` line is a blocker, and a bare number means the same feature. Prose on that line is ignored (`(paths)`, `unless done together`). To name another issue without blocking on it, write it in the body, not on that line.
-- A dependency that is not an issue (a decision, an ADR to write) cannot be seen by the command; put it in the body and keep `Blocked by:` for issue references.
+- A dependency that is not an issue (a decision to make) cannot be seen by the command; put it in the body and keep `Blocked by:` for issue references.
 - `Deferred: <reason>` marks an issue that is open but must not start; the frontier leaves it out.

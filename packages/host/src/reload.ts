@@ -21,7 +21,7 @@ async function checkChoice(models: Models, label: string, choice: ModelChoice): 
   return auth === undefined ? `${label}: the provider "${choice.provider}" has no credential in Pi` : undefined;
 }
 
-// Re-reads the settings file and applies the live part (ADR 0009 stands: nothing else is re-read). A bad file or an unknown
+// Re-reads the settings file and applies the live part (nothing else is re-read). A bad file or an unknown
 // model changes nothing and returns false, so a half-written edit cannot take a running Pivot down.
 export async function reloadLive(input: ReloadInput): Promise<boolean> {
   try {

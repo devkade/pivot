@@ -16,7 +16,7 @@ export function pivotPaths(env: Readonly<Record<string, string | undefined>>, ho
   return { homeDir, botDir: join(homeDir, "bot"), agentDir: join(homeDir, "agent") };
 }
 
-// The role split (ADR 0014): bot/ is Main's side and holds what the operator wrote by hand, agent/ is the Executors'
+// The role split: bot/ is Main's side and holds what the operator wrote by hand, agent/ is the Executors'
 // side. Machine-written files sit under bot/state, so a listing of bot/ shows only the operator's own files.
 export function stateDirOf(botDir: string): string {
   return join(botDir, "state");

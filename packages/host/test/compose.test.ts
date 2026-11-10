@@ -95,7 +95,7 @@ describe("composeFromConfig", () => {
     assert.deepEqual(noExecutor.plugins.map((p) => p.name), ["pkg-chat"]);
   });
 
-  it("hands codemode on with a section budget of 0 by default, and off only when asked (ADR 0015)", () => {
+  it("hands codemode on with a section budget of 0 by default, and off only when asked", () => {
     const { entries, config } = rig();
     const byDefault = composeFromConfig({ config: config([entries.chat]), agentDir: "/agent" });
     assert.equal(byDefault.builtinExecutor?.codemode, true, "on without a settings key");

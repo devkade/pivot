@@ -6,7 +6,7 @@ import { backup, DatabaseSync } from "node:sqlite";
 import { MIGRATE_COMMAND, legacyFilesOf } from "./home-layout.ts";
 import { executorInstructionsPathOf, executorSkillsDirOf, pivotPaths, stateDirOf, ticketWorkRoot } from "./paths.ts";
 
-// Moves a home from the flat layout to the role split (ADR 0014), in one command. There is no period in which both
+// Moves a home from the flat layout to the role split, in one command. There is no period in which both
 // layouts work (Q1 of .scratch/layout/decisions.md), so the old files are gone when this returns:
 //   bot/pivot.sqlite, telemetry.sqlite, logs/, operator.sock  ->  bot/state/
 //   bot/SOUL.md + bot/MAIN.md                                 ->  bot/AGENTS.md

@@ -1,6 +1,6 @@
 # Environments: prod, dev, lab
 
-One Mac, three instances. Each has its own state, so none can touch another's database or Executor work ([ADR 0012](adr/0012-one-pivot-home-moves-a-whole-instance-so-prod-dev-and-lab-never-share-state.md)).
+One Mac, three instances. Each has its own state, so none can touch another's database or Executor work.
 
 | | prod | dev | lab |
 |---|---|---|---|
@@ -38,7 +38,7 @@ Use a bot other than prod's in dev's config (`botId`), registered in agent-messe
 
 ## Instructions per environment
 
-Each environment tells Main and the Executor who it is through one file per role, read once at start ([ADR 0013](adr/0013-instructions-are-ordered-layers-and-the-core-layer-is-never-replaced.md), [ADR 0014](adr/0014-the-home-is-split-by-role-and-each-role-reads-its-own-agents-md.md)):
+Each environment tells Main and the Executor who it is through one file per role, read once at start:
 
 - `$PIVOT_HOME/bot/AGENTS.md`: Main's rules. The host reads it for Main.
 - `$PIVOT_HOME/agent/AGENTS.md`: the Executors' rules. A Ticket's cwd is `agent/tickets/<id>`, so searching upward from there reaches this file and never `bot/`.
@@ -60,9 +60,9 @@ Optional keys in `config.json`. Leave one out and the default stays. A restart a
 | `executors.builtin.skills` | `paths` to look for `SKILL.md` and `include`, the shared skills to allow | `~/.agents/skills` (nothing allowed) plus `agent/.agents/skills/` (all) | next request |
 | `executors.builtin.extensions` | Durable extensions added to the built-in Executor by name | none | restart |
 | `executors.builtin.images` | Downscale a large image in the Executor's `read` | true | restart |
-| `executors.builtin.codemode.enabled` | The codemode experiment: a script calls the session's tools (ADR 0015) | true | restart |
+| `executors.builtin.codemode.enabled` | The codemode experiment: a script calls the session's tools | true | restart |
 | `executors.builtin.codemode.inlineBudget` | Tokens (characters / 4) the codemode section may spend listing tools for scripts; 0 lists none | 0 | restart |
-| `main.codemode.enabled` | The codemode experiment for Main: a script composes Main's own tools (ADR 0015 keeps it off) | false | restart |
+| `main.codemode.enabled` | The codemode experiment for Main: a script composes Main's own tools (measured, kept off) | false | restart |
 | `main.codemode.inlineBudget` | Tokens the Main codemode section may spend listing tools; 0 lists none | 0 | restart |
 | `runtime.restartLimit` | Crash restarts in a row before a task ends | 5 | restart |
 | `runtime.compaction.enabled` | Compact Main's context near the model window | true | restart |

@@ -46,7 +46,7 @@ export interface MessengerPlugin extends SourcePlugin {
   // first-occurrence order, without duplicates. The Trigger's own Threads need not be removed: the core drops them.
   extractReferences?(trigger: Trigger): readonly ThreadKey[];
   // True when the messages in this Thread form one conversation; false for a channel stream. Default true. The core
-  // attaches only a conversation to a Ticket (ADR 0005).
+  // attaches only a conversation to a Ticket.
   attachable?(threadKey: ThreadKey): boolean;
   // The Thread where this messenger's notices go (Watchdog notices, for one). The messenger owns the key format; the
   // same value every call.
@@ -64,7 +64,7 @@ export interface Delivery {
 // no Report for the Ticket begins after it resolves. For a Durable Executor the core also aborts the conversation itself;
 // `stop` then only releases what the plugin started outside it (processes, timers).
 //
-// Two kinds, told apart by `agentProfile` (ADR 0011):
+// Two kinds, told apart by `agentProfile`:
 // - With a profile, the core makes the Ticket's conversation, hands it in `context.conversation` and the plugin drives it.
 // - Without one (an external agent such as Claude Code or Codex), the core makes no conversation: the Executor does the
 //   work itself and reports itself through `context.core.report`, owning its own progress. After a restart the core

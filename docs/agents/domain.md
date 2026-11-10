@@ -4,39 +4,15 @@ How the engineering skills should consume this repo's domain documentation when 
 
 ## Before exploring, read these
 
-- **`GLOSSARY.md`** at the repo root, or
-- **`GLOSSARY-MAP.md`** at the repo root if it exists: it points at one `GLOSSARY.md` per context. Read each one relevant to the topic.
-- **`docs/adr/`**: read ADRs that touch the area you're about to work in. In multi-context repos, also check `src/<context>/docs/adr/` for context-scoped decisions.
+- **`GLOSSARY.md`** at the repo root.
+- **`docs/architecture/overview.md`** for the current design.
+- **`git log` on the files you are about to change** for why they are the way they are. Commit messages carry the reasons.
 
-If any of these files don't exist, **proceed silently**. Don't flag their absence; don't suggest creating them upfront. The `/domain-modeling` skill (reached via `/grill-with-docs` and `/improve-codebase-architecture`) creates them lazily when terms or decisions actually get resolved.
+## No decision records
 
-## File structure
+This repo keeps no ADRs. A decision that must keep holding is enforced instead: a boundary rule in `npm run check:deps`, a gate in `npm run check:stale-paths`, a pinned hash, or a test that fails when the decision is undone. What no check can hold is a short line under "Rules no check enforces" in `AGENTS.md`. The reason goes in the commit message.
 
-Single-context repo (most repos):
-
-```
-/
-├── GLOSSARY.md
-├── docs/adr/
-│   ├── 0001-event-sourced-orders.md
-│   └── 0002-postgres-for-write-model.md
-└── src/
-```
-
-Multi-context repo (presence of `GLOSSARY-MAP.md` at the root):
-
-```
-/
-├── GLOSSARY-MAP.md
-├── docs/adr/                          ← system-wide decisions
-└── src/
-    ├── ordering/
-    │   ├── GLOSSARY.md
-    │   └── docs/adr/                  ← context-specific decisions
-    └── billing/
-        ├── GLOSSARY.md
-        └── docs/adr/
-```
+When a skill (such as `/domain-modeling`) offers to write an ADR, write the check or the test instead and put the reasoning in the commit. `check:stale-paths` (rule S4) fails on a file in the old records directory and on a numbered ADR citation, so a record cannot come back unnoticed. The records kept until 2026-11-10 are at the `adr-archive` tag.
 
 ## Use the glossary's vocabulary
 
@@ -44,8 +20,6 @@ When your output names a domain concept (in an issue title, a refactor proposal,
 
 If the concept you need isn't in the glossary yet, that's a signal: either you're inventing language the project doesn't use (reconsider) or there's a real gap (note it for `/domain-modeling`).
 
-## Flag ADR conflicts
+## Flag conflicts with an enforced decision
 
-If your output contradicts an existing ADR, surface it explicitly rather than silently overriding:
-
-> _Contradicts ADR-0007 (event-sourced orders), but worth reopening because…_
+If your change makes a check or a pinned test fail, the decision behind it is being reopened. Say so in the change and in the commit message, rather than editing the check to pass.

@@ -1,6 +1,6 @@
 # Instruction layers
 
-The operator sets what Main and the Executor start with through one `AGENTS.md` per role and the generated environment section ([ADR 0013](../../../../docs/adr/0013-instructions-are-ordered-layers-and-the-core-layer-is-never-replaced.md), [ADR 0014](../../../../docs/adr/0014-the-home-is-split-by-role-and-each-role-reads-its-own-agents-md.md)): Main reads `bot/AGENTS.md`, an Executor reads `agent/AGENTS.md`. A person sees it as Pivot knowing which instance it is and following the operator's rules.
+The operator sets what Main and the Executor start with through one `AGENTS.md` per role and the generated environment section: Main reads `bot/AGENTS.md`, an Executor reads `agent/AGENTS.md`. A person sees it as Pivot knowing which instance it is and following the operator's rules.
 
 ## Sub-features
 
@@ -33,7 +33,7 @@ Preconditions:
 - The fixtures' headings (`# From SOUL.md`, `# From MAIN.md`, `# From EXECUTOR.md`) are what `pivot migrate` writes when it merges the old files; they are content, not a leftover.
 - The Executor writes `executor-canary.txt` and `project-canary.txt` **where it chose to work**. A model that writes absolute paths elsewhere still proves the layer reached it (it knew the words), but the work-directory check fails; report the drive as failed rather than calling the layer unproven.
 - A changed `bot/AGENTS.md` reaches Main's stored instructions at once, but a model with a long history keeps imitating its own earlier replies. In run `20261109-011436` Main kept ending with the old marker after two edits, while the stored instructions held the new text. Assert the stored revision, and use a new canary word rather than a changed format when you test behaviour.
-- A Ticket keeps the instructions it started with. A retry that switches the Ticket to another Executor creates a new conversation with the running process's instructions (ADR 0013). Not driven yet.
+- A Ticket keeps the instructions it started with. A retry that switches the Ticket to another Executor creates a new conversation with the running process's instructions. Not driven yet.
 - The Executor's result text may mention the canary files. Check the files in `evidence/work/`, not the wording.
 - The standing dev instance's `instructions.projects` is dropped by `launch.sh` (the run has only the fixture's layers), so a run never reads the repo's own `AGENTS.md` unless you seed it.
 - `check-config` prints file names and character counts only. `npm run instructions` prints the contents, so keep its output out of shared channels if the files hold anything private.

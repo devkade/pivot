@@ -1,7 +1,7 @@
 // Manual live check of S1a against the real messenger channel from the settings file. NOT part of npm test; run only with the
 // user's approval (roadmap: live channel checks only after approval). Needs the settings file (PIVOT_CONFIG or
 // ~/.pivot/bot/config.json) written by setup and completed with its `models` section, the bot registered in agent-messenger,
-// and Pi (~/.pi/agent) logged in to the chosen model provider (ADR 0016).
+// and Pi (~/.pi/agent) logged in to the chosen model provider.
 //
 //   node packages/e2e/live/discord-live.ts
 //

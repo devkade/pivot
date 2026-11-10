@@ -4,7 +4,7 @@ import { ConfigError, type LoadedConfig } from "./config.ts";
 import { assertLayoutCurrent } from "./home-layout.ts";
 import { executorInstructionsPathOf, mainInstructionsPathOf, stateDirOf, ticketWorkRoot } from "./paths.ts";
 
-// Instruction layers (ADR 0013, file names changed by ADR 0014): each role reads its own folder's AGENTS.md, once at start.
+// Instruction layers: each role reads its own folder's AGENTS.md, once at start.
 // bot/AGENTS.md is Main's, agent/AGENTS.md is the Executors', and each project's AGENTS.md is quoted below them. The
 // core's own text is never in this list: it stays the base string the core appends to.
 type LayerId = "environment" | "role" | "project";
@@ -23,7 +23,7 @@ export function composeLayers(layers: readonly InstructionLayer[]): string {
   return `# Instance context\n\n${body}`;
 }
 
-// Generated, never read from a file, so an instance cannot be told it is something it is not (ADR 0013). Platform-neutral:
+// Generated, never read from a file, so an instance cannot be told it is something it is not. Platform-neutral:
 // no messenger or plugin name, so this file may be read by the host's own check-deps scan outside the messenger plugin.
 interface EnvironmentFacts {
   readonly instance: string;
@@ -58,7 +58,7 @@ export interface RoleLayersInput {
   readonly role?: LoadedFile;
 }
 
-// Quotes a project's AGENTS.md as someone else's text, never a rule of the core layer's own rank (ADR 0013).
+// Quotes a project's AGENTS.md as someone else's text, never a rule of the core layer's own rank.
 function quote(text: string): string {
   return text
     .split("\n")
@@ -94,7 +94,7 @@ export function executorLayers(input: ExecutorLayersInput): InstructionLayer[] {
   return [...sharedLayers(input, "Executor role"), ...input.projects.map(projectLayer)];
 }
 
-// Per-file cap (ADR 0013): a file over it stops startup instead of being cut silently.
+// Per-file cap: a file over it stops startup instead of being cut silently.
 export const INSTRUCTION_FILE_CAP = 16_000;
 
 // A whitespace-only file is skipped before the cap check: a file of blanks is not the operator's intent to exceed it.
@@ -133,7 +133,7 @@ export interface LoadedInstructions {
   readonly files: readonly LoadedInstructionFile[];
 }
 
-// Reads the files once at the host's boundary and hands the core one composed string per role (ADR 0013). The core
+// Reads the files once at the host's boundary and hands the core one composed string per role. The core
 // never reads or parses these files itself. A home of the old layout stops here, naming the migration command.
 export async function loadInstructions(input: LoadInstructionsInput): Promise<LoadedInstructions> {
   await assertLayoutCurrent(input.botDir);

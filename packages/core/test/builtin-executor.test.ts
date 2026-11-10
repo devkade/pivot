@@ -7,7 +7,7 @@ import { ackMessageId, ticketIdOf } from "../src/ids.ts";
 import { builtinExecutorInstructions, FANOUT_HANDBACK_SENTENCE } from "../src/builtin-executor.ts";
 import { call, CONSOLE_SOURCE, consoleTrigger, mainThatAnswersInText, observedTelemetry, say, scripted, withPivot, workDirEnv } from "./kit.ts";
 
-// Pinned literally (ADR 0002): `routing.fanout` off must leave the built-in Executor's instructions byte for byte
+// Pinned literally: `routing.fanout` off must leave the built-in Executor's instructions byte for byte
 // what they are today. A change to this string, intended or not, fails this test; update it only as a deliberate,
 // reviewed change to the off path.
 const OFF_INSTRUCTIONS =
@@ -27,7 +27,7 @@ const OFF_INSTRUCTIONS =
   "If you cannot do the work, call `report` with state \"failed\" and say why. Never end a run without calling `report`.\n" +
   "If the person asks you to drop the work, or it should not be done, call `report` with state \"dropped\" and say why.";
 
-test("routing.fanout off: the built-in Executor's instructions are today's text, byte for byte (ADR 0002)", () => {
+test("routing.fanout off: the built-in Executor's instructions are today's text, byte for byte", () => {
   assert.equal(builtinExecutorInstructions(false), OFF_INSTRUCTIONS);
 });
 

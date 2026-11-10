@@ -1,7 +1,7 @@
 import { readInstruction } from "./instruction-files.ts";
 import type { ExecutorConversation, ExecutorRun, PluginCore } from "@pivot/plugin-sdk";
 
-// ADR 0001: completion is the Executor's job. The section tells the session to check its own work before it reports;
+// Completion is the Executor's job; the core never judges it. The section tells the session to check its own work before it reports;
 // the loop nudges a session that ended without reporting, and gives up with a failed Report.
 
 export const SELF_CHECK_SECTION_KEY = "pivot-self-check";

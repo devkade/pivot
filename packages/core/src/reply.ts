@@ -20,7 +20,7 @@ export async function reply(rt: Runtime, input: ReplyInput): Promise<ReplyResult
   const thread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(input.threadKey), CTX);
   if (!thread) throw new CoreError("unknown_thread", `reply: the thread ${input.threadKey} is unknown`);
 
-  // No Receipt may exist for a thread whose source has no messenger: nothing would ever send it (ADR 0011).
+  // No Receipt may exist for a thread whose source has no messenger: nothing would ever send it.
   if (!rt.messenger(thread.plugin)) {
     throw new CoreError("no_messenger", `reply: the thread ${input.threadKey} has no messenger; answer in plain text in this conversation instead`);
   }

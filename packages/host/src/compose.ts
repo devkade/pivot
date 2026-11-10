@@ -50,7 +50,7 @@ function created<T>(entry: LoadedEntry, build: () => T): T {
 }
 
 // Maps each entry to what the core takes: any number of Executors, messengers and Watchdogs. None is required: the core has a
-// built-in Executor, and a Pivot without a messenger answers in the Main conversation (ADR 0011).
+// built-in Executor, and a Pivot without a messenger answers in the Main conversation.
 // Executors are built first, then messengers, then Watchdogs, so a Watchdog can ask for a messenger's home thread.
 export function composeFromConfig(input: ComposeInput): Composed {
   const { config } = input;
@@ -116,7 +116,7 @@ export function composeFromConfig(input: ComposeInput): Composed {
       ...(config.builtin?.model === undefined ? {} : { model: { provider: config.builtin.model.provider, modelId: config.builtin.model.model } }),
       ...(config.builtin?.thinking === undefined ? {} : { thinkingLevel: config.builtin.thinking }),
       ...(config.builtin?.extensions === undefined ? {} : { extensions: config.builtin.extensions }),
-      // On by default, with no tool declarations in the section (ADR 0015): `codemode: false` is the way to turn it off, and
+      // On by default, with no tool declarations in the section: `codemode: false` is the way to turn it off, and
       // the budget is there for a tool set too big to know from the declarations.
       ...(config.builtin?.codemode === false ? {} : { codemode: true, codemodeInlineBudget: config.builtin?.codemodeInlineBudget ?? 0 }),
       ...(input.images === undefined ? {} : { images: input.images }),

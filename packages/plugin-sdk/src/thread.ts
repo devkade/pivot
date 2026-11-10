@@ -1,6 +1,6 @@
 declare const threadKeyBrand: unique symbol;
 
-// Opaque: only the Source plugin that minted a key knows what it encodes; the core compares keys for equality (ADR 0005).
+// Opaque: only the Source plugin that minted a key knows what it encodes; the core compares keys for equality.
 export type ThreadKey = string & { readonly [threadKeyBrand]: true };
 
 export function threadKey(value: string): ThreadKey {

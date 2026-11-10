@@ -11,7 +11,7 @@ import { createCoreExtensions } from "../src/tools.ts";
 
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
 
-// The core's wording was measured (ADR 0002, ADR 0013). A change to instructions/*.md must change these hashes in the same
+// The core's wording was measured. A change to instructions/*.md must change these hashes in the same
 // commit, so a wording change is always a visible, intended edit. Recompute with `node -e` over the exported constants.
 const PINNED = {
   main: "a6b2d1632d343230f1a215c262b7dde4e779a799a26f0e2e9bd381b13869b265",

@@ -18,9 +18,9 @@ The 2nd milestone lists Fan-out as an option. Before it is planned as milestone 
 
 ## Experiment: codemode in the Executor Session
 
-`executors.builtin.codemode.enabled` (off by default) adds codemode to the Built-in Executor as its own extension. Its behaviour is proved: across a `kill -9` inside a script the outward guarantees hold and no nested call repeats, a stop ends the script, and one script's bookkeeping is about 344 bytes. The A/B ([report](../.re0/iteration/codemode-ab/report.md)) shows completion unchanged on both sets, one turn saved in thirteen on short Tickets and none on long ones (a shell loop already batches), and about 1 116 tokens of extra prompt on every request — the tool declaration plus a section that re-declares each tool as TypeScript for scripts.
+`executors.builtin.codemode.enabled` adds codemode to the Built-in Executor as its own extension. Its behaviour is proved: across a `kill -9` inside a script the outward guarantees hold and no nested call repeats, a stop ends the script, and one script's bookkeeping is about 344 bytes. The A/B ([report](../.re0/iteration/codemode-ab/report.md)) shows completion unchanged on both sets, one turn saved in thirteen on short Tickets and none on long ones (a shell loop already batches), and about 1 116 tokens of extra prompt on every request — the tool declaration plus a section that re-declares each tool as TypeScript for scripts.
 
-**Decision: codemode stays off in both places**, recorded in [ADR 0015](adr/0015-codemode-stays-off-in-main-and-the-executor.md). The reason is mechanical: the model already batches independent tool calls in one turn, `bash` batches anything a shell can express, and the read tools return pages — so a script has no loop left to collapse, and its section adds about 1 100 tokens (Executor) or doubles the prompt (Main). Revisit only with a dependency-chain fixture or a plugin tool `bash` cannot batch (MCP, 2nd milestone).
+**Decision (the operator's call, 2026-11-10): on in the Built-in Executor with a section budget of 0, off in Main** (`packages/host/test/compose.test.ts` pins the Executor default; `packages/core/test/codemode-main.test.ts` covers Main with it off and on). The evidence argued for off in both: re-measured with the zero budget, codemode still costs +18% to +42% of the prompt and saves no turn. The reason is mechanical: the model already batches independent tool calls in one turn, `bash` batches anything a shell can express, and the read tools return pages — so a script has no loop left to collapse, and its section adds about 1 100 tokens (Executor) or doubles the prompt (Main). Revisit only with a dependency-chain fixture or a plugin tool `bash` cannot batch (MCP, 2nd milestone).
 
 ## 1st milestone slices
 
@@ -45,7 +45,7 @@ Order: S0 → S1a → S1b → S2 → S3 → S4 → S5 → S6 → S7 → S8.
 
 Done and committed, each with the deterministic behaviour tests its Check column asks for: S0, S1a, S2, S3, S4, S5, S6, S7, S8. `npm run typecheck`, `npm test` (1118 pass, 1 skip: a contract case for an adapter without the optional hook) and `npm run check:deps` all exit 0, and the SIGKILL layers pass: `test:kill` 175, `test:concurrent` 25, `test:follow` 100, `test:attention` 65, `test:stop` 80, `test:watchdog` 40, `test:compaction` 25.
 
-Settings are done as well ([ADR 0009](adr/0009-settings-in-one-file-plugins-own-their-settings-schema.md)): `~/.pivot/bot/config.json` is the one deployment file, plugins export a `pivotPlugin` definition with their own settings schema, the host composes from it, `npm run setup` replaces the old provision script, and `check:deps` enforces the boundary rules B1 to B7. No real network call was made for any of it; the setup command has not been run against the real Discord API.
+Settings are done as well: `~/.pivot/bot/config.json` is the one deployment file, plugins export a `pivotPlugin` definition with their own settings schema, the host composes from it, `npm run setup` replaces the old provision script, and `check:deps` enforces the boundary rules B1 to B7. No real network call was made for any of it; the setup command has not been run against the real Discord API.
 
 Not done:
 
@@ -56,7 +56,7 @@ Not done:
 
 ## State, 2026-11-05: the core needs no plugin
 
-Delivered ([ADR 0011](adr/0011-the-core-needs-no-plugin-and-meets-callers-through-one-core-api.md)):
+Delivered:
 
 - A source with no messenger is answered in the Main conversation, with no Receipt and no thread.
 - The core has a built-in Executor, so Pivot runs Tickets with no plugin. Executors are chosen per Ticket, and the `executor-durable` plugin is gone.

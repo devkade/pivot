@@ -24,7 +24,7 @@ who="$(agent-discordbot --bot "$PIVOT_BOT" whoami 2>&1)"; echo "$who" | grep -q 
 who="$(agent-discordbot --bot "$DRIVER_BOT" whoami 2>&1)"; echo "$who" | grep -q "\"id\":\"$DRIVER_BOT\"" && ok "driver bot (ManDori) token valid" || bad "driver bot: $who"
 agent-discordbot --bot "$DRIVER_BOT" message list "$VERIFY_CHANNEL" --limit 1 >/dev/null 2>&1 && ok "driver can read the verify channel" || bad "driver cannot read the verify channel"
 
-# The chosen providers live in Pi's models.json (ADR 0016); only their id and baseUrl are read, never a key.
+# The chosen providers live in Pi's models.json; only their id and baseUrl are read, never a key.
 PI_MODELS="${PI_CODING_AGENT_DIR:-$REAL_HOME/.pi/agent}/models.json"
 for p in $(node -e 'const fs=require("fs"); const c=require(process.argv[1]); const pi=fs.existsSync(process.argv[2])?JSON.parse(fs.readFileSync(process.argv[2],"utf8")).providers??{}:{}; for (const id of new Set([c.models.main.provider,c.models.executor.provider])) if (pi[id]?.baseUrl) console.log(id+"="+pi[id].baseUrl)' "$RUN/config.json" "$PI_MODELS"); do
   code="$(curl -s -m 5 -o /dev/null -w '%{http_code}' "${p#*=}/models" || true)"

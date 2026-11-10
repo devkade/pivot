@@ -15,7 +15,7 @@ const card = (key: string): string => {
   return text;
 };
 
-// Appended after a role's core instructions (ADR 0013): the core text is never replaced, only extended.
+// Appended after a role's core instructions: the core text is never replaced, only extended.
 export function appendInstructions(base: string, suffix: string | undefined): string {
   return suffix === undefined || suffix.length === 0 ? base : `${base}\n\n${suffix}`;
 }

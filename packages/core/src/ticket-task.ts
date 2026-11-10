@@ -26,7 +26,7 @@ function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: E
     model,
     thinkingLevel: profile.thinkingLevel ?? runtime.options.thinkingLevel ?? "medium",
     extensions,
-    // Every Executor with an agentProfile gets the host's suffix here, the one place the core applies it (ADR 0013).
+    // Every Executor with an agentProfile gets the host's suffix here, the one place the core applies it.
     instructions: appendInstructions(profile.instructions, runtime.options.executorInstructionsSuffix),
     cwd: profile.workDir,
     ...(profile.maxTurns === undefined ? {} : { maxTurns: profile.maxTurns }),
@@ -126,7 +126,7 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
         await rt.commit(async (tx) => {
           const state = await tx.doc(TicketStateDoc, task.id);
           const result = state.result;
-          // Read phase, before this commit's first write (F3c). Gated the same way the rest of fan-out is (ADR 0002):
+          // Read phase, before this commit's first write (F3c). Gated the same way the rest of fan-out is:
           // off, this reads and writes nothing.
           const index = result !== null && runtime.options.routing?.fanout === true ? await tx.doc(TicketThreadsDoc, task.input.ticketId, null) : undefined;
           if (lane !== null) await configure(tx, lane, { model: null });

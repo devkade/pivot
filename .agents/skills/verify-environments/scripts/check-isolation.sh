@@ -2,7 +2,7 @@
 # Drive PIVOT_HOME against the running sandbox host (launch.sh first). Writes evidence/isolation.txt; exit 1 on any FAIL.
 source "$(dirname "$0")/env.sh"
 RUN="$(resolve_run)"
-# Every command below reads the sandbox Pi that launch.sh wrote, never the operator's ~/.pi/agent (ADR 0016).
+# Every command below reads the sandbox Pi that launch.sh wrote, never the operator's ~/.pi/agent.
 export PI_CODING_AGENT_DIR="$RUN/pi"
 EV="$RUN/evidence"
 pid="$(run_pid "$RUN")"
@@ -35,7 +35,7 @@ has() { grep -q -- "$2" "$EV/$1.txt"; }
   assert "prod's ~/.pivot root lists the same names as before (no verify/ or verify-env/)" diff -q "$EV/prod-root-before.txt" "$EV/prod-root-after.txt"
   assert "the run root is outside prod's home ($ENVCHK_ROOT)" bash -c '[[ "$1" != "$2" && "$1" != "$2"/* ]]' _ "$ENVCHK_ROOT" "$PROD_ROOT"
 
-  # 4. A home of the old layout (ADR 0014) stops with exit 78 and the migration command, before opening storage.
+  # 4. A home of the old layout stops with exit 78 and the migration command, before opening storage.
   old="$RUN/old-layout"
   mkdir -p "$old/bot"
   cp "$RUN/pivot/bot/config.json" "$old/bot/config.json"

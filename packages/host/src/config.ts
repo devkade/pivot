@@ -44,14 +44,14 @@ export interface LoadedConfig {
   // `main.codemode`: codemode in the Main Session (the experiment of .scratch/codemode/issues/02). Default off.
   readonly main: { readonly codemode: boolean; readonly codemodeInlineBudget?: number };
   readonly models: ModelsConfig;
-  // The operator socket server (ADR 0011). On unless the file says `"operator": {"enabled": false}`.
+  // The operator socket server. On unless the file says `"operator": {"enabled": false}`.
   readonly operator: { readonly enabled: boolean };
   // Fan-out (F1). `fanout` true: a follow-up in a Thread exactly one live Ticket subscribes reaches that Ticket's
   // Executor directly, no Main Session turn. Default false: today's behaviour.
   readonly routing: { readonly fanout: boolean };
   // `runtime`: tuning that only a restart applies. Absent keys are absent here: the core and Durable keep their defaults.
   readonly runtime: Static<typeof runtimeSchema>;
-  // Instruction layers (ADR 0013): each directory's AGENTS.md becomes an Executor instruction layer. Default: none.
+  // Instruction layers: each directory's AGENTS.md becomes an Executor instruction layer. Default: none.
   readonly instructions: { readonly projects: readonly string[] };
 }
 
@@ -70,7 +70,7 @@ export function configPath(env: Readonly<Record<string, string | undefined>> = p
 const SECRET_PROPERTY = /^(token|secret|password|apikey)$/;
 
 const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
-// A model choice names a provider and a model of Pi's registry: pi-ai's built-in providers and Pi's models.json (ADR 0016).
+// A model choice names a provider and a model of Pi's registry: pi-ai's built-in providers and Pi's models.json.
 export const modelChoice = obj({ provider: str({ minLength: 1 }), model: str({ minLength: 1 }) });
 // thinkingLevel is a tunable: omitted, it is "medium".
 export const modelsSchema = obj({ main: modelChoice, executor: modelChoice, thinkingLevel: opt(oneOf(THINKING_LEVELS)) });
@@ -97,12 +97,12 @@ const builtinExecutorSchema = obj({
   codemode: opt(
     obj({
       enabled: opt(bool()),
-      inlineBudget: opt(int({ minimum: 0, description: "Estimated tokens (characters / 4) the codemode section may spend listing tools for scripts. 0 lists none. Default 0 for Pivot's flat tool set; ADR 0015." })),
+      inlineBudget: opt(int({ minimum: 0, description: "Estimated tokens (characters / 4) the codemode section may spend listing tools for scripts. 0 lists none. Default 0 for Pivot's flat tool set." })),
     }),
   ),
 });
 
-// `default`: the Executor entry that new Tickets run on; omitted, the built-in Executor (ADR 0011).
+// `default`: the Executor entry that new Tickets run on; omitted, the built-in Executor.
 // `maxTurns` is the old location of the built-in Executor's turn limit; it is refused after parsing with the migration
 // command, which rewrites it under `builtin` (`pivot migrate`). It stays in the schema so the refusal can say that.
 export const executorsSchema = obj({
@@ -120,7 +120,7 @@ export interface BuiltinExecutorConfig {
   readonly extensions?: readonly string[];
   readonly images?: boolean;
   readonly codemode?: boolean;
-  // `executors.builtin.codemode.inlineBudget`. Absent: the extension's own default, which Pivot sets to 0 (ADR 0015).
+  // `executors.builtin.codemode.inlineBudget`. Absent: the extension's own default, which Pivot sets to 0.
   readonly codemodeInlineBudget?: number;
 }
 
@@ -149,7 +149,7 @@ export const runtimeSchema = obj({
   ),
 });
 
-// Instruction layers (ADR 0013). Each entry must be an absolute path, checked after the schema (pi-schema has no path
+// Instruction layers. Each entry must be an absolute path, checked after the schema (pi-schema has no path
 // format), so the file-not-found case from a relative path never masquerades as a missing project.
 export const instructionsSchema = obj({ projects: opt(arr(str({ minLength: 1 }))) });
 
@@ -235,9 +235,9 @@ async function readRoot(path: string): Promise<unknown> {
     // The parser's message can quote the file's content, so it is dropped.
     throw new ConfigError("malformed", `Settings file ${path} is not valid JSON`);
   }
-  // A settings file written before ADR 0016 still defines its providers; say where they went instead of "unknown field".
+  // A settings file written before providers moved to Pi still defines its providers; say where they went instead of "unknown field".
   if (typeof root === "object" && root !== null && !Array.isArray(root) && "providers" in root) {
-    throw new ConfigError("invalid", `Settings file ${path} is invalid:\nproviders: model providers now come from Pi's models.json (ADR 0016); delete this section`);
+    throw new ConfigError("invalid", `Settings file ${path} is invalid:\nproviders: model providers now come from Pi's models.json; delete this section`);
   }
   return root;
 }

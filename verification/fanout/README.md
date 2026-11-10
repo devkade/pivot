@@ -1,6 +1,6 @@
 # Fan-out model (F0)
 
-`FanOut.tla` asks the question of [the plan](../../../.re0/iteration/v3-superagent-fanout/plan.md) before any code exists: **when a follow-up in a Thread a live Ticket follows goes straight to that Ticket's Executor, does Pivot keep the promises ADR 0002 buys, and what must be added to keep them?**
+`FanOut.tla` asks the question of [the plan](../../../.re0/iteration/v3-superagent-fanout/plan.md) before any code exists: **when a follow-up in a Thread a live Ticket follows goes straight to that Ticket's Executor, does Pivot keep the promises of routing every input through Main, and what must be added to keep them?**
 
 `FanOut` is the switch. `FALSE` is Pivot today (every message is decided by the Main Session); `TRUE` is the experiment (a live follower takes it, Main may only stop it).
 

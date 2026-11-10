@@ -8,16 +8,16 @@ import type { FanOutCore } from "./api.ts";
 import type { PivotEvent } from "./events.ts";
 import type { PivotTestHooks } from "./failpoints.ts";
 
-// What the built-in Executor needs; the host derives every value (ADR 0011). Nothing here is a default of the core.
+// What the built-in Executor needs; the host derives every value. Nothing here is a default of the core.
 export interface BuiltinExecutorOptions {
   // Each Ticket works in <workRoot>/<ticketId>.
   readonly workRoot: string;
-  // HOME of every Executor shell (ADR 0008).
+  // HOME of every Executor shell.
   readonly agentHome: string;
   // Process environment keys passed to shells beyond PATH, HOME, LANG, TMPDIR.
   readonly extraEnv?: readonly string[];
   readonly maxTurns?: number;
-  // `routing.fanout`, passed through at construction (ADR 0002: off is unchanged, byte for byte). True appends the
+  // `routing.fanout`, passed through at construction (off is unchanged, byte for byte). True appends the
   // fan-out handback sentence to the Executor's instructions (.re0/iteration/v3-superagent-fanout/ab-real-wording.md).
   readonly fanout?: boolean;
   // Overrides `executorModel` for Tickets on the built-in Executor (`executors.builtin.model`). A Ticket's stored model
@@ -37,7 +37,7 @@ export interface BuiltinExecutorOptions {
   readonly codemode?: boolean;
   // Estimated tokens (characters / 4) the codemode section may spend re-declaring tools for scripts. 0 lists none and
   // leaves scripts to `searchTools()`/`ALL_TOOLS`; Durable's own default is 3000. Pivot's flat six-tool set fits in 1 000,
-  // so listing them twice is what costs ~680 tokens a request (ADR 0015).
+  // so listing them twice is what costs ~680 tokens a request.
   readonly codemodeInlineBudget?: number;
 }
 
@@ -60,20 +60,20 @@ export interface PivotCoreOptions {
   thinkingLevel?: ModelThinkingLevel;
   telemetry?: TelemetryContext;
   now?: () => number;
-  // The configured Executors by id. Several may be listed; a Ticket stores the id it runs on (ADR 0011).
+  // The configured Executors by id. Several may be listed; a Ticket stores the id it runs on.
   executors?: Readonly<Record<string, ExecutorEntryOptions>>;
   // The id a Ticket gets when its creator names none. Absent: the built-in Executor, which needs `builtinExecutor`.
   defaultExecutor?: string;
   // The built-in Executor, always available under BUILTIN_EXECUTOR_ID when this is given. The host derives every value.
   builtinExecutor?: BuiltinExecutorOptions;
   messengers: readonly string[];
-  // Built and started per open with a scoped read of the core API and a read-only SourceContext (ADR 0011).
+  // Built and started per open with a scoped read of the core API and a read-only SourceContext.
   watchdogs?: readonly WatchdogFactory[];
   // Receives a Watchdog that failed to build, start or stop. Absent: reported through `onReport` as an extension error.
   onWatchdogError?: (error: unknown) => void;
   env?: HarnessOptions["env"];
   mainInstructions?: string;
-  // Appended after the Main or Executor core text, never replacing it (ADR 0013): the host's instruction layers.
+  // Appended after the Main or Executor core text, never replacing it: the host's instruction layers.
   mainInstructionsSuffix?: string;
   executorInstructionsSuffix?: string;
   testHooks?: PivotTestHooks;
@@ -93,11 +93,11 @@ export interface PivotCoreOptions {
   // straight to the one live Ticket its Thread subscribes, instead of relaying to the Main Session. Absent, or
   // `fanout` absent or false: today's behaviour, byte for byte.
   readonly routing?: { readonly fanout?: boolean };
-  // codemode in the Main Session (`.scratch/codemode/issues/02`), off by default like the Executor's. Main has no work
-  // tools, so a script there can only compose the core's own tool list; ADR 0001 and 0002 still hold because every call a
+  // codemode in the Main Session (`.scratch/codemode/issues/02`), off by default (the Executor's is on). Main has no work
+  // tools, so a script there can only compose the core's own tool list; the Router and completion rules still hold because every call a
   // script makes is a call through the same tool execution API, with the same Receipts and the same deterministic ids.
   readonly mainCodemode?: boolean;
-  // The Main Session's codemode section budget; 0 lists no declarations (ADR 0015).
+  // The Main Session's codemode section budget; 0 lists no declarations.
   readonly mainCodemodeInlineBudget?: number;
 }
 

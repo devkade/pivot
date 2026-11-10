@@ -32,7 +32,7 @@ export interface HostConfig {
   readonly builtinExecutor?: BuiltinExecutorOptions;
   readonly messengers: readonly string[];
   readonly env?: HarnessOptions["env"];
-  // Instruction layers (ADR 0013), composed by the host and appended after the core's own text. Absent or empty: unchanged.
+  // Instruction layers, composed by the host and appended after the core's own text. Absent or empty: unchanged.
   readonly mainInstructionsSuffix?: string;
   readonly executorInstructionsSuffix?: string;
   readonly loop?: RunPivotOptions;

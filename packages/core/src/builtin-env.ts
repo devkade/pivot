@@ -1,4 +1,4 @@
-// ADR 0008: Executor shells never inherit Pivot's process environment. Only an allowlist passes, and HOME points at the
+// Executor shells never inherit Pivot's process environment. Only an allowlist passes, and HOME points at the
 // agent's own home so tools that read ~ do not find Pivot's state.
 
 const BASE_ENV_KEYS: readonly string[] = ["PATH", "HOME", "LANG", "TMPDIR"];

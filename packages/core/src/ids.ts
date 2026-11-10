@@ -3,7 +3,7 @@ import type { SourceInstance } from "@pivot/plugin-sdk";
 
 const sha256 = (value: string): string => createHash("sha256").update(value).digest("hex");
 
-/** `sha256(JSON.stringify([plugin, instance, triggerId, index]))`, first 16 hex chars (ADR 0004). */
+/** `sha256(JSON.stringify([plugin, instance, triggerId, index]))`, first 16 hex chars. */
 export function ticketIdOf(source: SourceInstance, triggerId: string, index: number): string {
   return sha256(JSON.stringify([source.plugin, source.instance, triggerId, index])).slice(0, 16);
 }
@@ -16,7 +16,7 @@ export function triggerKeyOf(source: SourceInstance, triggerId: string): string 
   return sha256(JSON.stringify([source.plugin, source.instance, triggerId])).slice(0, 16);
 }
 
-/** The delivery ledger key of a Trigger handed to a Ticket's Executor (ADR 0004: one key per Trigger, so a repeat never runs twice). */
+/** The delivery ledger key of a Trigger handed to a Ticket's Executor (one key per Trigger, so a repeat never runs twice). */
 export function deliverKeyOf(source: SourceInstance, triggerId: string): string {
   return `trigger:${triggerKeyOf(source, triggerId)}`;
 }

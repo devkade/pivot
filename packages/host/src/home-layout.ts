@@ -6,7 +6,7 @@ import { ConfigError } from "./config.ts";
 // (.scratch/cli) it becomes `pivot migrate` and this string is the one line that changes.
 export const MIGRATE_COMMAND = "npm run migrate -w @pivot/host";
 
-// Files the old layout kept in bot/ itself. Any of them means the home predates the role split (ADR 0014), so the host
+// Files the old layout kept in bot/ itself. Any of them means the home predates the role split, so the host
 // would open fresh state beside its own database and read no instructions; starting is refused instead (exit 78).
 // agent/work/<id> is not on the list: a migrated home keeps it, because an existing Ticket holds its own stored cwd.
 const LEGACY_BOT_FILES = ["pivot.sqlite", "telemetry.sqlite", "SOUL.md", "MAIN.md", "EXECUTOR.md"] as const;

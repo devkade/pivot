@@ -13,7 +13,7 @@ export interface CheckLine {
 
 export interface CheckConfigOptions {
   readonly configPath?: string;
-  // Pi's auth.json and models.json; unset, Pi's own (ADR 0016).
+  // Pi's auth.json and models.json; unset, Pi's own.
   readonly pi?: PiModelPaths;
   readonly agentDir?: string;
   readonly botDir?: string;
@@ -65,9 +65,9 @@ export async function checkConfig(options: CheckConfigOptions = {}): Promise<rea
   } catch (error) {
     failAll(error);
   }
-  // Pivot's own credential file before ADR 0016: nothing reads it any more, and it still holds keys.
+  // Pivot's own credential file from before model logins moved to Pi: nothing reads it any more, and it still holds keys.
   const oldAuth = join(botDir, "auth.json");
-  if (await access(oldAuth).then(() => true, () => false)) pass(`${oldAuth}: no longer read (ADR 0016); delete it`);
+  if (await access(oldAuth).then(() => true, () => false)) pass(`${oldAuth}: no longer read (model logins are Pi's); delete it`);
 
   if (config === undefined) return lines;
 

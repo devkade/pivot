@@ -34,7 +34,7 @@ RUN="$VERIFY_ROOT/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$RUN/evidence" "$RUN/pivot/bot"
 chmod 700 "$RUN/pivot" "$RUN/pivot/bot"
 
-# Same models and plugins as the standing dev instance (providers are Pi's, ADR 0016); another instance name and channel (the dev bot).
+# Same models and plugins as the standing dev instance (providers are Pi's); another instance name and channel (the dev bot).
 node -e '
   const fs = require("fs");
   const [src, dst, channel, bot] = process.argv.slice(1);
@@ -48,10 +48,10 @@ node -e '
   c.plugins.discord.settings.botId = bot;
   fs.writeFileSync(dst, JSON.stringify(c, null, 2));
 ' "$DEV_CONFIG" "$RUN/config.json" "$VERIFY_CHANNEL" "$PIVOT_BOT"
-# Model logins are Pi's own (~/.pi/agent, ADR 0016), read in place: no key lands in the run directory.
+# Model logins are Pi's own (~/.pi/agent), read in place: no key lands in the run directory.
 
 if [[ -n "${PIVOT_VERIFY_INSTRUCTIONS:-}" ]]; then
-  # One instruction file per role (ADR 0014): Main reads bot/AGENTS.md, an Executor reads agent/AGENTS.md.
+  # One instruction file per role: Main reads bot/AGENTS.md, an Executor reads agent/AGENTS.md.
   [[ -f "$PIVOT_VERIFY_INSTRUCTIONS/bot/AGENTS.md" ]] && cp "$PIVOT_VERIFY_INSTRUCTIONS/bot/AGENTS.md" "$RUN/pivot/bot/AGENTS.md"
   if [[ -f "$PIVOT_VERIFY_INSTRUCTIONS/agent/AGENTS.md" ]]; then
     mkdir -p "$RUN/pivot/agent" && chmod 700 "$RUN/pivot/agent"

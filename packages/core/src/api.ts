@@ -1,4 +1,4 @@
-// The public interface of the Pivot core: eight entry points, only glossary terms (ADR 0007).
+// The public interface of the Pivot core: eight entry points, only glossary terms.
 //
 // Nothing here names a Durable task id, latch, request id, conversation id, or document layout. Those stay inside the
 // core implementation, so a Durable API change edits the core only.
@@ -13,7 +13,7 @@
 //   unchanged; every entry point is safe to repeat (see its idempotency note).
 import type { HealthEntry, Report, ReportState, SourceInstance, ThreadKey, Trigger } from "@pivot/plugin-sdk";
 
-/** The deterministic id of a Ticket: `key(source instance, start Trigger id, index)` (ADR 0004). */
+/** The deterministic id of a Ticket: `key(source instance, start Trigger id, index)`. */
 export type TicketId = string;
 
 export type CoreErrorCode =
@@ -54,8 +54,8 @@ export type Disposition =
   | { readonly kind: "filtered"; readonly reason: "unaddressed" }
   /**
    * Sent to the Main Session. `candidates` are the Tickets subscribed to the Trigger's Threads, then the Tickets the
-   * message points at, at receive time (ADR 0002; empty for a new Thread). `started` are the Tickets the Main Session
-   * created from this Trigger, and the ticketId also lands here (ADR 0004): it grows when `createTicket` runs for this
+   * message points at, at receive time (empty for a new Thread). `started` are the Tickets the Main Session
+   * created from this Trigger, and the ticketId also lands here: it grows when `createTicket` runs for this
    * Trigger. `delivered` are the Tickets the Main Session handed this Trigger to with `deliver` (S4).
    */
   | {
@@ -467,7 +467,7 @@ export interface Core {
   reply(input: ReplyInput): Promise<ReplyResult>;
 
   /**
-   * An Executor Session reports status for its Ticket. The core does not judge it (ADR 0001). `ready` writes the
+   * An Executor Session reports status for its Ticket. The core does not judge it. `ready` writes the
    * result, wakes the Ticket's open period so it ends as Completed (the Executor conversation is sealed once its run
    * finishes), and relays the Report to the Main Session so a person gets the result. `dropped` does the same and
    * ends the period as Dropped.
@@ -514,7 +514,7 @@ export interface Core {
    * path would find, carrying forward whatever Tickets that Disposition already named as started or delivered, so the
    * Trigger reaches the Main Session again without losing track of who else it reached. Fan-out hands a Trigger to at
    * most one live Ticket (F0), so there is always exactly one Ticket to hand back from. Refuses `fanout_off` unless
-   * `routing.fanout` is on: off is today's Pivot, unchanged (ADR 0002), and handback is this experiment's.
+   * `routing.fanout` is on: off is today's Pivot, unchanged, and handback is this experiment's.
    *
    * Idempotent: the record and the Disposition are written in one commit under the same per-Ticket lock `deliver` takes,
    * so a crash before it lands repeats nothing, and a `replay: "safe"` rerun with the same ticketId, Trigger and reason

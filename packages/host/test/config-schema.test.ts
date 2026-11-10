@@ -27,7 +27,7 @@ describe("the sample settings file", () => {
   });
 
   it("chooses the models by Pi's provider and model ids, and the strict loader reads them", () => {
-    assert.equal("providers" in sample, false, "providers come from Pi's models.json (ADR 0016)");
+    assert.equal("providers" in sample, false, "providers come from Pi's models.json");
     assert.deepEqual(loaded.models.main, { provider: "<provider id>", model: "<model id>" });
     assert.equal(loaded.models.thinkingLevel, "medium");
   });

@@ -142,7 +142,7 @@ test("loadInstructions: an unreadable file (not just missing) is reported, namin
   );
 });
 
-// The layout guard (ADR 0014, layout issue 02): an old home must stop naming the migration, never start on the new paths
+// The layout guard: an old home must stop naming the migration, never start on the new paths
 // with the instructions silently empty.
 test("loadInstructions: a home of the old layout stops with a ConfigError naming the migration command", async () => {
   const homeDir = await homeWith({ "bot/SOUL.md": "be kind" });

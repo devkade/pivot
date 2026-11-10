@@ -4,7 +4,7 @@
 (* (.re0/iteration/v3-superagent-fanout/plan.md).                           *)
 (*                                                                          *)
 (* One Thread, the human messages on it, and the Tickets that follow it.    *)
-(*   FanOut = FALSE   today's Pivot: Main decides every message (ADR 0002). *)
+(*   FanOut = FALSE   today's Pivot: Main decides every message. *)
 (*   FanOut = TRUE    a message on a Thread a LIVE Ticket follows goes to   *)
 (*                    that Ticket's Executor; Main may only stop the work.  *)
 (*                                                                          *)

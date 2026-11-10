@@ -1,11 +1,11 @@
 ---
 name: verify-environments
-description: "Prove that Pivot's prod, dev and lab environments are really separated and that scripts/deploy.sh deploys and rolls back safely: run a sandbox host under its own PIVOT_HOME and show prod's ~/.pivot gained nothing, then drive deploy.sh against a throwaway git remote, temp HOME and fake launchctl. Use after changing packages/host/src/paths.ts, launchd-cli.ts, scripts/deploy.sh, ADR 0012 or docs/environments.md, before the first real deploy, or when asked whether the state separation works."
+description: "Prove that Pivot's prod, dev and lab environments are really separated and that scripts/deploy.sh deploys and rolls back safely: run a sandbox host under its own PIVOT_HOME and show prod's ~/.pivot gained nothing, then drive deploy.sh against a throwaway git remote, temp HOME and fake launchctl. Use after changing packages/host/src/paths.ts, launchd-cli.ts, scripts/deploy.sh or docs/environments.md, before the first real deploy, or when asked whether the state separation works."
 ---
 
 # Verify environments
 
-Pivot runs as prod (default `~/.pivot`, launchd), dev and lab (`PIVOT_HOME=<dir>`, by hand) on one Mac ([ADR 0012](../../../docs/adr/0012-one-pivot-home-moves-a-whole-instance-so-prod-dev-and-lab-never-share-state.md), [docs/environments.md](../../../docs/environments.md)). This skill proves two things without touching the running prod:
+Pivot runs as prod (default `~/.pivot`, launchd), dev and lab (`PIVOT_HOME=<dir>`, by hand) on one Mac ([docs/environments.md](../../../docs/environments.md)). This skill proves two things without touching the running prod:
 
 1. **`PIVOT_HOME` isolates a whole instance.** A real host process starts under a sandbox `PIVOT_HOME` and everything it writes lands there; prod's directories gain and lose no names.
 2. **`scripts/deploy.sh` deploys, refuses and rolls back correctly.** It runs against a fixture: temp `HOME`, a local bare git remote with tags, a tiny npm workspace project, a fake `launchctl` on `PATH`.

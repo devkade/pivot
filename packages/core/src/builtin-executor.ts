@@ -15,8 +15,8 @@ import { readInstruction } from "./instruction-files.ts";
 import { runSelfCheck, SELF_CHECK_SECTION_KEY, SELF_CHECK_TEXT } from "./builtin-self-check.ts";
 import type { BuiltinExecutorOptions } from "./options.ts";
 
-// The core's own Execution capability (ADR 0011): an Executor Session in the core's Harness with the coding tools, the
-// filtered shell environment of ADR 0008 and one work directory per Ticket. It is an ExecutorPlugin without being a plugin:
+// The core's own Execution capability: an Executor Session in the core's Harness with the coding tools, the
+// filtered shell environment (builtin-env.ts) and one work directory per Ticket. It is an ExecutorPlugin without being a plugin:
 // nothing loads it, the core uses it when no Executor entry is configured. The host passes every path in.
 
 const BUILTIN_EXECUTOR_NAME = "pivot.builtin-executor";
@@ -44,7 +44,7 @@ const INSTRUCTIONS = `${readInstruction("executor.md")}\n\n${SELF_CHECK_TEXT}`;
 // absorbed every cancel and thanks-or-status follow-up because the only handback framing it saw read as a topic
 // test ("not part of this ticket's work"), and those follow-ups are plainly about the Ticket even though only Main
 // can act on them. Naming the four categories directly reached 24/24 correct on that measurement's fixture
-// Executor. Appended only when fanout is on; off, INSTRUCTIONS is unchanged, byte for byte (ADR 0002).
+// Executor. Appended only when fanout is on; off, INSTRUCTIONS is unchanged, byte for byte.
 export const FANOUT_HANDBACK_SENTENCE = readInstruction("fanout-handback.md");
 
 // The text the built-in Executor's agentProfile hands its conversation. Exported so an eval can measure this exact
