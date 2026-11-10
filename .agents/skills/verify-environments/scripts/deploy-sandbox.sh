@@ -91,6 +91,7 @@ scenario_success() {
   assert "a database backup was taken before the restart" test -n "$(backup_db)"
   assert "the backup holds the pre-deploy row and not the new service's" bash -c "$(declare -f backup_has backup_db); S='$S'; backup_has before && ! backup_has new-service-write"
   assert "the live database kept the pre-deploy row" db_has before
+  assert "the restarted service's own write is in the live database" db_has new-service-write
   assert "status ran at the end" grep -q "status ok" "$S/out.txt"
 }
 scenario_check_fails() {
@@ -99,6 +100,7 @@ scenario_check_fails() {
   assert "prod checkout is back at v1" test "$(head_tag)" = v1
   assert "the service was never restarted" bash -c "! grep -q . '$FAKE_LAUNCHCTL_LOG'"
   assert "no database backup was taken" test -z "$(backup_db)"
+  assert "no backup directory was created at all" test -z "$(ls -d "$S/home/.pivot/bot/state/backups" 2>/dev/null)"
   assert "the database is untouched" db_has before
   assert "the output says it rolled back" grep -q "rolling back" "$S/out.txt"
 }
@@ -107,6 +109,7 @@ scenario_host_fails() {
   assert "exit non-zero" test "$RC" -ne 0
   assert "prod checkout is back at v1" test "$(head_tag)" = v1
   assert "the service was restarted, stopped and started again" bash -c "grep -q '^kickstart' '$FAKE_LAUNCHCTL_LOG' && grep -q '^bootout' '$FAKE_LAUNCHCTL_LOG' && grep -q '^bootstrap' '$FAKE_LAUNCHCTL_LOG'"
+  assert "in that order: kickstart, then bootout, then bootstrap" bash -c "awk '/^kickstart/{k=NR} /^bootout/{b=NR} /^bootstrap/{s=NR} END{exit !(k && b && s && k < b && b < s)}' '$FAKE_LAUNCHCTL_LOG'"
   assert "the failed release's database write is gone" bash -c "$(declare -f db_has); S='$S'; ! db_has poison"
   assert "the pre-deploy row is back" db_has before
   assert "the backup survives for inspection" test -n "$(backup_db)"
@@ -117,11 +120,14 @@ scenario_refusals() {
   deploy v2 PIVOT_HOME=/tmp/x; local rc_home=$RC
   deploy no-such-tag; local rc_tag=$RC; local out_tag; out_tag="$(cat "$S/out.txt")"
   rm "$S/home/Library/LaunchAgents/ai.pivot.bot.plist"; deploy v2; local rc_plist=$RC
-  RC="dirty=$rc_dirty home=$rc_home tag=$rc_tag plist=$rc_plist"; finish refusals
+  deploy ""; local rc_usage=$RC
+  RC="dirty=$rc_dirty home=$rc_home tag=$rc_tag plist=$rc_plist usage=$rc_usage"; finish refusals
   assert "a dirty prod checkout is refused (exit 1)" test "$rc_dirty" -eq 1
   assert "a set PIVOT_HOME is refused (exit 2)" test "$rc_home" -eq 2
   assert "an unknown tag is refused (exit 1) and says so" bash -c "[[ $rc_tag -eq 1 ]] && grep -q 'no tag' <<< '$out_tag'"
   assert "a missing LaunchAgent plist is refused (exit 1)" test "$rc_plist" -eq 1
+  assert "a missing tag argument is refused (exit 2)" test "$rc_usage" -eq 2
+  assert "the usage line is printed" grep -q "usage: scripts/deploy.sh" "$S/out.txt"
   assert "none of them touched the service or the checkout" bash -c "! grep -q . '$FAKE_LAUNCHCTL_LOG'" && assert "the checkout is still v1" test "$(head_tag)" = v1
 }
 

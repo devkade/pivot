@@ -18,7 +18,7 @@ Scripts are in `.agents/skills/verify-environments/scripts/` (run from anywhere;
 |---|---|
 | `doctor.sh` | Read-only: node, sqlite3, node_modules, the branch has `pivotPaths`, where the prod LaunchAgent points, sandbox host alive |
 | `launch.sh` | Start the sandbox host (offline: fake provider, no messenger plugin, empty state) under `PIVOT_HOME=<run>/pivot`; prints the run dir last |
-| `check-isolation.sh` | Drive the running sandbox: 19 assertions, evidence in `<run>/evidence/`, exit 1 on any FAIL |
+| `check-isolation.sh` | Drive the running sandbox: 20 assertions, evidence in `<run>/evidence/`, exit 1 on any FAIL |
 | `deploy-sandbox.sh [all\|success\|check-fails\|host-fails\|refusals]` | Self-contained: build the fixture, run `deploy.sh` through the scenario, assert, delete the fixture |
 | `stop.sh` | Stop the sandbox host, keep evidence, delete the sandbox state |
 

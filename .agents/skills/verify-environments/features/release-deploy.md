@@ -13,10 +13,10 @@ On the prod checkout (`~/pivot-prod`): `scripts/deploy.sh v1.2.0`.
 
 ## Driving it with the verify-environments scripts
 
-Preconditions: `sqlite3` present; no sandbox needed.
+Preconditions: `sqlite3` present. The scenario needs no real instance: `deploy-sandbox.sh` builds a throwaway fixture (temp `HOME`, a bare git remote with tags, a fake `launchctl` on `PATH`) and deletes it afterwards.
 
 - **Run the scenario.** `$S/deploy-sandbox.sh success`. The fixture's prod checkout starts at `v1` with a database holding row `before`.
-- **Expect.** `RESULT  7 passed, 0 failed`. In `evidence/deploy-success.txt`: exit 0; the checkout is `v2`; the fake launchctl log has `kickstart -k gui/<uid>/ai.pivot.bot`; the backup directory holds `pivot.sqlite` with `before` and without `new-service-write`; the live database has both; `status ok` is in the output.
+- **Expect.** `RESULT  8 passed, 0 failed`. In `evidence/deploy-success.txt`: exit 0; the checkout is `v2`; the fake launchctl log has `kickstart -k gui/<uid>/ai.pivot.bot`; the backup directory holds `pivot.sqlite` with `before` and without `new-service-write`; the live database has both (the pre-deploy row and the restarted service's own write); `status ok` is in the output.
 
 ## Gotchas
 

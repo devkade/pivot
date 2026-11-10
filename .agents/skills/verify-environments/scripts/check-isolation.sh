@@ -33,7 +33,15 @@ has() { grep -q -- "$2" "$EV/$1.txt"; }
   assert "prod's ~/.pivot root lists the same names as before (no verify/ or verify-env/)" diff -q "$EV/prod-root-before.txt" "$EV/prod-root-after.txt"
   assert "the run root is outside prod's home ($ENVCHK_ROOT)" bash -c '[[ "$1" != "$2" && "$1" != "$2"/* ]]' _ "$ENVCHK_ROOT" "$PROD_ROOT"
 
-  # 4. Offline check reads the sandbox's files.
+  # 4. A home of the old layout (ADR 0014) stops with exit 78 and the migration command, before opening storage.
+  old="$RUN/old-layout"
+  mkdir -p "$old/bot"
+  cp "$RUN/pivot/bot/config.json" "$old/bot/config.json"
+  : > "$old/bot/pivot.sqlite"
+  out old-layout PIVOT_HOME="$old" node packages/host/src/main.ts
+  assert "an old-layout home exits 78 naming npm run migrate" bash -c "grep -q 'npm run migrate' '$EV/old-layout.txt' && grep -q '^exit=78' '$EV/old-layout.txt'"
+
+  # 5. Offline check reads the sandbox's files.
   out check-config PIVOT_HOME="$RUN/pivot" npm run check-config -w @pivot/host
   assert "check-config passes and names <PIVOT_HOME>/bot/config.json" has check-config "$RUN/pivot/bot/config.json: valid"
   assert "check-config reads <PIVOT_HOME>/bot/auth.json" has check-config "$RUN/pivot/bot/auth.json: mode 0600"

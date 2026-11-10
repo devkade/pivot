@@ -9,6 +9,6 @@ if [[ -n "$pid" ]]; then
   if kill -0 "$pid" 2>/dev/null; then kill -KILL "$pid" 2>/dev/null || true; fi
 fi
 mkdir -p "$RUN/evidence/state"
-cp -p "$RUN/pivot/bot/"*.sqlite* "$RUN/evidence/state/" 2>/dev/null || true
+cp -p "$RUN/pivot/bot/state/"*.sqlite* "$RUN/evidence/state/" 2>/dev/null || true
 rm -rf "$RUN/pivot" "$RUN/scratch"
 echo "stopped; evidence kept in $RUN/evidence"
