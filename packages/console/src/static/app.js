@@ -4,7 +4,8 @@ const token = new URLSearchParams(location.search).get("token") ?? "";
 
 const els = {
   nav: document.getElementById("navItems"),
-  health: document.getElementById("health"),
+  health: document.getElementById("healthText"),
+  tailnet: document.getElementById("tailnet"),
   transcript: document.getElementById("transcript"),
   loadOlder: document.getElementById("loadOlder"),
   status: document.getElementById("status"),
@@ -206,6 +207,24 @@ async function refreshHealth() {
   }
 }
 
+async function refreshTailnet() {
+  let access;
+  try {
+    access = await api("/api/access");
+  } catch {
+    return;
+  }
+  els.tailnet.replaceChildren();
+  if (access.state !== "ready" || !access.url) return;
+  const link = document.createElement("span");
+  link.textContent = access.url;
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.textContent = "copy";
+  copy.addEventListener("click", () => void navigator.clipboard?.writeText(`${access.url}/?token=${token}`));
+  els.tailnet.append(link, copy);
+}
+
 async function selectView(view) {
   state.view = view;
   closeSources();
@@ -257,5 +276,6 @@ window.addEventListener("focus", () => void refreshTickets());
 
 await refreshTickets();
 await refreshHealth();
+await refreshTailnet();
 setInterval(() => void refreshHealth(), 30_000);
 await selectView({ kind: "main" });
