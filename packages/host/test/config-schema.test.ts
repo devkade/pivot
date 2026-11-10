@@ -80,6 +80,19 @@ describe("the generated editor schema", () => {
     assert.equal(validate.check(copy), true);
   });
 
+  it("accepts the console block and rejects a malformed one", () => {
+    const mutate = (change: (copy: Record<string, any>) => void): unknown => {
+      const copy = structuredClone(sample);
+      change(copy);
+      return copy;
+    };
+    assert.equal(validate.check(mutate((c) => (c.console = { port: 5050, tailscale: { enabled: true, allow: ["alice@github"] } }))), true);
+    assert.equal(validate.check(mutate((c) => (c.console = {}))), true);
+    assert.equal(validate.check(mutate((c) => (c.console = { port: 0 }))), false);
+    assert.equal(validate.check(mutate((c) => (c.console = { tailscale: { allow: [] } }))), false);
+    assert.equal(validate.check(mutate((c) => (c.console = { unknown: 1 }))), false);
+  });
+
   it("accepts instructions.projects as a list of strings and rejects a malformed one", () => {
     const mutate = (change: (copy: Record<string, any>) => void): unknown => {
       const copy = structuredClone(sample);

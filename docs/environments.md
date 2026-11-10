@@ -71,6 +71,13 @@ Optional keys in `config.json`. Leave one out and the default stays. A restart a
 | `runtime.compaction.backgroundTokens` | Background compaction starts this far below the threshold; 0 turns it off | 32768 | restart |
 | `timeZone` | IANA zone the times in text a person or a model reads are shown in (read tools, `status`, Watchdog notices); state, logs and the operator's JSON stay UTC | `UTC` | restart |
 | `plugins.<messenger>.settings.catchUpMaxPerThread` | Messages one catch-up reads per channel or thread | 500 | restart |
+| `console.port` | Local port the console listens on | 4780 | console restart |
+| `console.tailscale.enabled` | Publish the console on the operator's Tailscale tailnet over HTTPS | false | console restart |
+| `console.tailscale.allow` | Tailscale logins allowed to reach the console remotely | the machine owner's own login | console restart |
+
+## Remote access (the console)
+
+The console (`@pivot/console`) is its own LaunchAgent, `ai.pivot.console`, installed and restarted separately from Pivot itself (`npm run console:launchd -- install --yes`, `uninstall`, `status`). `scripts/deploy.sh` kickstarts it after a successful Pivot deploy when its plist is present; a missing plist or a failed console restart never touches Pivot's own deploy. Its token is a file (`<stateDir>/console.token`, mode 0600) persisted across restarts, so a saved phone URL keeps working under launchd.
 
 ## Release and deploy
 

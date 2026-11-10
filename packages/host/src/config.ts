@@ -130,6 +130,28 @@ export interface BuiltinExecutorConfig {
 
 export const operatorSchema = obj({ enabled: opt(bool()) });
 
+// The default console port, mirrored from packages/console/src/server.ts' DEFAULT_PORT: the host does not import the
+// console (check:deps B3), so the two must be kept in step by hand.
+export const DEFAULT_CONSOLE_PORT = 4780;
+
+// `console`: the operator's web console. The host itself never starts it; this is read by `loadConsoleConfig` for
+// packages/console/src/main.ts, so a saved URL keeps working under launchd. `tailscale.allow` default is the
+// machine owner's Tailscale login, resolved at startup (see tailnet.ts), not here.
+export const consoleSchema = obj({
+  port: opt(int({ minimum: 1, maximum: 65535, description: `Local port the console listens on. Default ${DEFAULT_CONSOLE_PORT}.` })),
+  tailscale: opt(
+    obj({
+      enabled: opt(bool({ description: "Publish the console on the operator's Tailscale tailnet over HTTPS. Default false." })),
+      allow: opt(arr(str({ minLength: 1 }), { minItems: 1, description: "Tailscale logins allowed to reach the console remotely. Default: the machine owner's own login." })),
+    }),
+  ),
+});
+
+export interface ConsoleConfig {
+  readonly port: number;
+  readonly tailscale: { readonly enabled: boolean; readonly allow?: readonly string[] };
+}
+
 // The Main Session's own settings. `codemode` is the experiment of .scratch/codemode/issues/02, off by default.
 const mainSchema = obj({
   codemode: opt(obj({ enabled: opt(bool()), inlineBudget: opt(int({ minimum: 0 })) })),
@@ -179,6 +201,7 @@ const rootSchema = obj({
   executors: opt(executorsSchema),
   main: opt(mainSchema),
   operator: opt(operatorSchema),
+  console: opt(consoleSchema),
   routing: opt(routingSchema),
   runtime: opt(runtimeSchema),
   instructions: opt(instructionsSchema),
@@ -330,6 +353,30 @@ export async function loadTimeZone(path: string = configPath()): Promise<string>
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${issues(validateRoot.errors(root), "")}`);
   }
   return timeZoneOf(root, path);
+}
+
+// The console block alone, checked against the root schema without importing a plugin, like loadTimeZone: a missing
+// settings file is not an error here (console main.ts must still start for a dev with no settings yet), but an
+// invalid one is, so the console can exit 78 naming the path the same way the host does.
+export async function loadConsoleConfig(path: string = configPath()): Promise<ConsoleConfig> {
+  let root: unknown;
+  try {
+    root = await readRoot(path);
+  } catch (error) {
+    if (error instanceof ConfigError && error.code === "missing") return { port: DEFAULT_CONSOLE_PORT, tailscale: { enabled: false } };
+    throw error;
+  }
+  if (!validateRoot.check(root)) {
+    throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${issues(validateRoot.errors(root), "")}`);
+  }
+  const console_ = root.console;
+  return {
+    port: console_?.port ?? DEFAULT_CONSOLE_PORT,
+    tailscale: {
+      enabled: console_?.tailscale?.enabled ?? false,
+      ...(console_?.tailscale?.allow === undefined ? {} : { allow: console_.tailscale.allow }),
+    },
+  };
 }
 
 // What a reload reads: the whole file checked against the root schema, without importing a plugin or building anything.
