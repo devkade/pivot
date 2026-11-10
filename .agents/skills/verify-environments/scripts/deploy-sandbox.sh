@@ -56,6 +56,8 @@ if [[ "$1" == "kickstart" && "$*" == *ai.pivot.console ]]; then
   exit 0
 fi
 if [[ "$1" == "kickstart" ]]; then
+  # Whether deploy.sh still held the supervisor's pause marker when it restarted the service.
+  [[ -f "$HOME/.pivot/bot/state/supervisor.paused" ]] && echo "pause-marker present at kickstart" >> "$FAKE_LAUNCHCTL_LOG"
   log="$HOME/.pivot/bot/state/logs/pivot.out.log"; mkdir -p "$(dirname "$log")"
   if [[ -f "$FAKE_PROD_REPO/OPEN_FAILS" ]]; then
     sqlite3 "$HOME/.pivot/bot/state/pivot.sqlite" "insert into t values('poison')"; echo "pivot: session failed" >> "$log"
@@ -75,6 +77,7 @@ deploy() { # deploy <tag> [extra env...]; output in $S/out.txt, exit code in $RC
 head_tag() { git -C "$S/prod" describe --tags --exact-match HEAD 2>/dev/null || git -C "$S/prod" rev-parse --short HEAD; }
 db_has() { [[ "$(sqlite3 "$S/home/.pivot/bot/state/pivot.sqlite" "select count(*) from t where v='$1'" 2>/dev/null || echo 0)" == "1" ]]; }
 ctl_has() { grep -q "^$1" "$FAKE_LAUNCHCTL_LOG"; }
+no_pause() { [[ ! -e "$S/home/.pivot/bot/state/supervisor.paused" ]]; }
 backup_db() { ls "$S/home/.pivot/bot/state/backups/"*/pivot.sqlite 2>/dev/null | head -1; }
 backup_has() { [[ "$(sqlite3 "$(backup_db)" "select count(*) from t where v='$1'" 2>/dev/null || echo 0)" == "1" ]]; }
 
@@ -99,6 +102,8 @@ scenario_success() {
   assert "the live database kept the pre-deploy row" db_has before
   assert "the restarted service's own write is in the live database" db_has new-service-write
   assert "status ran at the end" grep -q "status ok" "$S/out.txt"
+  assert "the supervisor was paused while the checkout switched (marker present at the restart)" ctl_has "pause-marker present at kickstart"
+  assert "the pause marker is gone after the deploy" no_pause
 }
 scenario_check_fails() {
   echo "== check-fails: deploy a tag whose npm run check fails"; build_fixture; deploy vbad-check; finish check-fails
@@ -109,6 +114,7 @@ scenario_check_fails() {
   assert "no backup directory was created at all" test -z "$(ls -d "$S/home/.pivot/bot/state/backups" 2>/dev/null)"
   assert "the database is untouched" db_has before
   assert "the output says it rolled back" grep -q "rolling back" "$S/out.txt"
+  assert "the pause marker is gone after the rollback" no_pause
 }
 scenario_host_fails() {
   echo "== host-fails: deploy a tag whose host never logs 'pivot: open'"; build_fixture; deploy vopen-fails; finish host-fails
@@ -119,6 +125,7 @@ scenario_host_fails() {
   assert "the failed release's database write is gone" bash -c "$(declare -f db_has); S='$S'; ! db_has poison"
   assert "the pre-deploy row is back" db_has before
   assert "the backup survives for inspection" test -n "$(backup_db)"
+  assert "the pause marker is gone after the rollback" no_pause
 }
 scenario_refusals() {
   echo "== refusals: dirty tree, PIVOT_HOME, missing tag, missing plist"; build_fixture

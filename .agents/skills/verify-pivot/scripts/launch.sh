@@ -75,8 +75,10 @@ opened_before=0
 fi
 
 cd "$REPO"
+# PIVOT_VERIFY_SUPERVISOR=1 runs the host under the supervisor, as launchd does: changes to the checkout apply live.
+entry=main; [[ -n "${PIVOT_VERIFY_SUPERVISOR:-}" ]] && entry=supervisor-cli
 PIVOT_HOME="$RUN/pivot" PIVOT_CONFIG="$RUN/config.json" AGENT_MESSENGER_CONFIG_DIR="$MESSENGER_DIR" \
-  nohup node packages/host/src/main.ts >> "$RUN/evidence/host.log" 2>&1 < /dev/null &
+  nohup node "packages/host/src/$entry.ts" >> "$RUN/evidence/host.log" 2>&1 < /dev/null &
 echo $! > "$RUN/pid"
 ln -sfn "$RUN" "$VERIFY_ROOT/current"
 

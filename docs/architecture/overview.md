@@ -102,14 +102,14 @@ Disposition is the business record of where each Trigger went; the Health board 
 
 ![Code layout](figures/13-code-layout.svg)
 
-Plugins are Chord facets in separate packages in this repository, importing only `packages/plugin-sdk`; they hot-reload without restarting Pivot and will move to their own repositories once the interface settles.
+Plugins are Chord facets in separate packages in this repository, importing only `packages/plugin-sdk`; a change to their code reloads them inside the running process (the supervisor, [environments](../environments.md#changes-apply-while-it-runs)), and they will move to their own repositories once the interface settles.
 
 The host composes the plugins from the settings file: each entry names a package, the host imports it, finds its `pivotPlugin` definition, validates the entry's `settings` against the schema the plugin supplies, and calls `create(settings, services)`. The core, the SDK, and the host name no plugin and no platform field.
 
 ## Operations
 
-- **Host:** an always-on Mac; launchd restarts Pivot; sleep and automatic updates must not stop it.
-- **Deploy:** prod runs from its own checkout pinned to a release tag; `scripts/deploy.sh <tag>` checks out the tag, runs `npm ci`, `npm run check` and `check-config`, backs up `pivot.sqlite`, restarts the LaunchAgent and waits for `pivot: open`, and rolls back on any failure. Recovery continues the work after a restart; plugins reload by Chord hot reload. Environments: prod (default `~/.pivot`), dev and lab (`PIVOT_HOME=<dir>`, run by hand, own bot or none).
+- **Host:** an always-on Mac; launchd keeps the supervisor running, and the supervisor runs Pivot, restarts it when it dies, and applies a change to the checkout while it runs: plugin code by an in-process reload, anything else by swapping the process; sleep and automatic updates must not stop it.
+- **Deploy:** prod runs from its own checkout pinned to a release tag; `scripts/deploy.sh <tag>` checks out the tag, runs `npm ci`, `npm run check` and `check-config`, backs up `pivot.sqlite`, restarts the LaunchAgent and waits for `pivot: open`, and rolls back on any failure. Recovery continues the work after a restart or a swap; a plugin change reloads in place. While it switches the checkout, deploy.sh holds the supervisor's pause marker. Environments: prod (default `~/.pivot`), dev and lab (`PIVOT_HOME=<dir>`, run by hand, own bot or none).
 - **Directories:** `~/.pivot/bot/` (or `<PIVOT_HOME>/bot/`) for Main's side — the operator's `config.json` and `AGENTS.md`, with machine-written `state/` (`pivot.sqlite`, `telemetry.sqlite`, `operator.sock`, `logs/`, `backups/`) — and `~/.pivot/agent/` for the Executors' side (`AGENTS.md`, `.agents/skills/`, `tickets/<id>/`, `home/`). An old home stops with exit 78 and `npm run migrate -w @pivot/host`.
 - **Settings:** `config.json`, the only deployment configuration; `PIVOT_CONFIG` overrides its path, and `PIVOT_HOME` moves the whole instance. Startup stops with exit code 78 and a path-named message when it is missing or invalid. `npm run setup -w @pivot/host -- <entryId>` writes an entry, never a secret.
 - **Secrets:** a messenger token stays in agent-messenger's own store and the messenger plugin reads it by bot ID on each open; model-provider logins are Pi's own, in `~/.pi/agent/auth.json`; Executor shells get a filtered environment.
