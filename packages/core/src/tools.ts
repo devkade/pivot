@@ -281,6 +281,37 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     },
   });
 
+  const progressTool = defineTool({
+    name: "progress",
+    description: readInstruction("tools/progress.md"),
+    parameters: obj({
+      step: str({ description: "What you are doing now, in a few words" }),
+      detail: opt(str({ description: "The last command you ran, or what you found; optional" })),
+      blocker: opt(str({ description: "What a long step is waiting on; optional" })),
+    }),
+    replay: "safe",
+    async execute(args, api) {
+      const runtime = runtimeOf();
+      const ticketId = await runtime.ticketOfConversation(api.conversationId);
+      if (ticketId === undefined) return text("invalid_input: this conversation is not the Executor Session of a ticket", true);
+      try {
+        const result = await runtime.api.progress({
+          ticketId,
+          step: args.step,
+          ...(args.detail === undefined ? {} : { detail: args.detail }),
+          ...(args.blocker === undefined ? {} : { blocker: args.blocker }),
+        });
+        if (result.result === "relayed") return text("progress relayed; Pivot posts it in the ticket's thread as one status line");
+        if (result.result === "ignored") return text("progress not relayed: the ticket ended or its stop was decided");
+        const minutes = Math.max(1, Math.ceil(result.waitMs / 60_000));
+        const why = result.reason === "unchanged" ? "that is the step the last heartbeat gave" : "a heartbeat went out less than a few minutes ago";
+        return text(`progress not relayed: ${why}; keep working and call it again in about ${minutes}m, or report when the step is done`);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  });
+
   const handbackTool = defineTool({
     name: "handback",
     description: readInstruction("tools/handback.md"),
@@ -306,6 +337,6 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
 
   return {
     main: defineExtension({ name: "pivot.core", tools: [createTicketTool, deliverTool, replyTool, stopTool, retryTool, listTicketsTool, readTicketTool, findTicketsTool, readHealthTool], tasks: [tasks.Ticket, tasks.Latch] }),
-    executor: defineExtension({ name: "pivot.core.executor", tools: [reportTool, handbackTool] }),
+    executor: defineExtension({ name: "pivot.core.executor", tools: [reportTool, progressTool, handbackTool] }),
   };
 }

@@ -175,6 +175,29 @@ export type ReportResult =
    */
   | { readonly result: "ignored"; readonly stage: TicketStage };
 
+/** One heartbeat from an Executor Session, sent while it works (S10). @slice S10 */
+export interface ProgressInput {
+  readonly ticketId: TicketId;
+  /** What the session is doing now, in a few words. */
+  readonly step: string;
+  /** The last command it ran, or a notable fact. */
+  readonly detail?: string;
+  /** What a long step is waiting on. When nothing can happen until a person acts, report `blocked` instead. */
+  readonly blocker?: string;
+}
+
+/** @slice S10 */
+export type ProgressResult =
+  /** The heartbeat was recorded as the Ticket's latest Report and relayed to the Main Session. */
+  | { readonly result: "relayed"; readonly at: number }
+  /**
+   * Nothing was written and nothing was relayed. `unchanged`: the same step was the last heartbeat; `rate`: one went out
+   * less than the relay window ago. `waitMs` is when the next heartbeat may be relayed.
+   */
+  | { readonly result: "skipped"; readonly reason: "unchanged" | "rate"; readonly waitMs: number }
+  /** The Ticket ended, or a stop was decided: no heartbeat reaches the Main Session. */
+  | { readonly result: "ignored" };
+
 /** @slice S6 */
 export interface StopInput {
   readonly ticketId: TicketId;
@@ -483,6 +506,20 @@ export interface Core {
   report(report: Report): Promise<ReportResult>;
 
   /**
+   * An Executor Session heartbeats what it is doing now: a step, the command behind it, or what a long step waits on.
+   * `progress` rides the Report relay (ADR 0017): the heartbeat is recorded as a `progress` Report, so the Main Session
+   * posts it in the Ticket's thread by the rule it already has for a status line, and no result is recorded and no stage
+   * changes. The step is relayed only when it differs from the last relayed heartbeat and at least the relay window has
+   * passed; otherwise nothing is written and nothing reaches the Main Session.
+   *
+   * Rejects `invalid_input` (empty ticketId or step, a non-string detail or blocker), `unknown_ticket`, `unavailable`.
+   * A heartbeat for a Ticket that ended, or whose stop was decided, is `ignored`.
+   *
+   * @slice S10
+   */
+  progress(input: ProgressInput): Promise<ProgressResult>;
+
+  /**
    * A person stops a Ticket for good. One commit decides it: it flags the open period as stopping and seals the Executor
    * conversation, so no model request starts after it and no Report, delivery or retry is accepted. Then, in this order:
    * the Executor plugin's `stop`, `Conversation.abort` on the Executor conversation (a resumed Ticket's conversation
@@ -575,7 +612,12 @@ export type S9EntryPoint = S6EntryPoint | "entries" | "watchEntries";
 
 export type S9Core = Pick<Core, S9EntryPoint>;
 
-/** S9's entry points plus `handback` (the fan-out experiment's F2, not a numbered milestone slice). */
-export type FanOutEntryPoint = S9EntryPoint | "handback";
+/** The entry points S10 implements: S9's plus `progress`, an Executor Session's heartbeat. */
+export type S10EntryPoint = S9EntryPoint | "progress";
+
+export type S10Core = Pick<Core, S10EntryPoint>;
+
+/** S10's entry points plus `handback` (the fan-out experiment's F2, not a numbered milestone slice). */
+export type FanOutEntryPoint = S10EntryPoint | "handback";
 
 export type FanOutCore = Pick<Core, FanOutEntryPoint>;

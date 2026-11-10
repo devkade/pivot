@@ -30,6 +30,7 @@ import { read } from "./read.ts";
 import { receive } from "./receive.ts";
 import { completeFanoutHandovers, noticeFaulted, recoverAssignments, startOutboxSweeper } from "./recovery.ts";
 import { reply } from "./reply.ts";
+import { progress } from "./progress.ts";
 import { report } from "./report.ts";
 import { retry } from "./retry.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -283,6 +284,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       deliver: (request) => guarded(() => deliver(runtime, request)),
       reply: (request) => guarded(() => reply(runtime, request)),
       report: (request) => guarded(() => report(runtime, request)),
+      progress: (request) => guarded(() => progress(runtime, request)),
       stop: (request) => guarded(() => stop(runtime, request)),
       retry: (request) => guarded(() => retry(runtime, request)),
       read: <Q extends ReadQuery>(query: Q) => guarded(() => read(runtime, query)),

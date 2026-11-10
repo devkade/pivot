@@ -14,7 +14,7 @@ const sha = (text: string): string => createHash("sha256").update(text).digest("
 // The core's wording was measured (ADR 0002, ADR 0013). A change to instructions/*.md must change these hashes in the same
 // commit, so a wording change is always a visible, intended edit. Recompute with `node -e` over the exported constants.
 const PINNED = {
-  main: "a6b2d1632d343230f1a215c262b7dde4e779a799a26f0e2e9bd381b13869b265",
+  main: "0fce8e23e90fbdbecbd6fe4960afab1bcb3f31ff22409529b18fe287e09c03e1",
   executor: "0c11f05bacb0ae35d447a4b72c450c27230b37e30a206d5642b4a4a8f78ec81b",
   executorFanout: "86b41e8415201d6e3c2de4396aef9a4936890b10ceb460b485f89760c7411b1a",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
@@ -31,6 +31,7 @@ const TOOL_PINS: Record<string, string> = {
   find_tickets: "9cf1b73d97637aa216b06f1c4a894c64091b6bfa610d882a1a0df75bf44b0cf9",
   read_health: "067ea58c111b651ebf38dfedce63951da03681a823084bf75abcc93eb9e03950",
   report: "fe676965943f7484a88a1d57b99522071cfe83a69f126ad6cd20f58a3134ae2e",
+  progress: "2d5548bbbdb5de1662b1343be86a0300fc344658ca91435a198e78dee9bfe6e9",
   handback: "f3943da9abd7c04875ce0198b439cbbfde1ae93f553b5f5514020d58e3a2699f",
 };
 
@@ -82,6 +83,8 @@ const CARD_PINS: Record<string, string> = {
   resumeDropped: "3a48176339c6dde0eddedb2f3574aaad6fed4634b26291673ab60f10e0824d75",
   resumeFaulted: "f983ac3d61ab3148e30e5f5b1271876ee276b40ed0c2a898789f3f524f24af1b",
   answerText: "9a636e56a6d7a998d48cef4e22393daac7d61494d1f2265ec406d19528bd43e4",
+  progressText: "07c7df6c2f960207e12c73d883d8879ba22b2e63e7add0f0b83e92219a390a50",
+  progressTextBlocker: "6e44abdb29813d7cf54ff439ce6d0bfeb00a70951cdac5466de319284b5e7ff2",
 };
 
 test("the cards and notices Main and Executors read are exactly the pinned wording, with their values filled in", () => {
@@ -102,6 +105,9 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
     resumeDropped: messages.resumeText(trigger, "dropped"),
     resumeFaulted: messages.resumeText(trigger, "faulted"),
     answerText: messages.answerText(trigger, questions),
+    // S10: a heartbeat's words, with elapsed time and a blocker.
+    progressText: messages.progressText({ step: "running the checks", detail: "npm test" }, 6 * 60_000),
+    progressTextBlocker: messages.progressText({ step: "waiting for CI", detail: "gh run watch", blocker: "the runner" }, 40 * 60_000),
   };
   for (const [name, text] of Object.entries(rendered)) assert.equal(sha(text), CARD_PINS[name], name);
 });

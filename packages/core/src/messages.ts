@@ -45,6 +45,17 @@ export function titleOf(brief: string): string {
   return line.length > 80 ? `${line.slice(0, 77)}...` : line;
 }
 
+// The text of one heartbeat (S10), the words a person reads in the ticket's thread. Elapsed time is outside the content the
+// throttle compares, so repeating a step with only the clock moved is not news. The parts arrive already clipped by
+// `progress.ts`, which owns the limits.
+export function progressText(
+  input: { readonly step: string; readonly detail?: string; readonly blocker?: string },
+  elapsedMs: number,
+): string {
+  const parts = [input.step, ...(input.detail === undefined ? [] : [input.detail]), ...(input.blocker === undefined ? [] : [`waiting on: ${input.blocker}`])];
+  return `${parts.join(" — ")}${elapsedMs >= 60_000 ? ` (for ${Math.floor(elapsedMs / 60_000)}m)` : ""}`;
+}
+
 // F2b: the notice Main gets when fan-out hands a Trigger straight to a Ticket's Executor. Not a decision card like the
 // ordinary relay: Main may only stop the ticket (create_ticket and deliver refuse it), so there is no candidate block.
 export function fanoutNoticeText(trigger: Trigger, ticketId: string, reason: string): string {

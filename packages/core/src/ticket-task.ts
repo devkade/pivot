@@ -84,6 +84,8 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
           const latch = await tx.createTask(Latch, null, { ownership: { kind: "task", taskId: task.id } });
           made.latch = latch;
           state.assignments = 1;
+          // The heartbeat clock (S10): how long this Assignment has run when it speaks.
+          state.assignmentStartedAt = rt.now();
           suppressResume = state.resumeSuppressed === true;
           return {
             status: "waiting",

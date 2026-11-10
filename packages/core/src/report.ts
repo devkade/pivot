@@ -24,7 +24,11 @@ const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 
 const endedStage = (state: "ready" | "dropped"): TicketStage => (state === "dropped" ? "dropped" : "completed");
 
-export async function report(rt: Runtime, input: Report): Promise<ReportResult> {
+// A Report the core's own progress tool sends: `heartbeat` marks it so the self-check's "did this run report?" stays false
+// (S10). No plugin can set it: the SDK's Report has no such field, and Core.report takes a Report.
+export type ReportInput = Report & { readonly heartbeat?: boolean };
+
+export async function report(rt: Runtime, input: ReportInput): Promise<ReportResult> {
   if (
     typeof input?.ticketId !== "string" ||
     input.ticketId === "" ||
@@ -77,6 +81,7 @@ export async function report(rt: Runtime, input: Report): Promise<ReportResult> 
       question: input.question?.trim() ?? null,
       blocking: input.blocking === true,
       withdraw: [...(input.withdraw ?? [])],
+      ...(input.heartbeat === true ? { heartbeat: true } : {}),
     };
     if (ending !== undefined) state.result = { state: ending, text: input.text, evidence, at: now };
 

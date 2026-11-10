@@ -6,8 +6,9 @@ export type RunStatus = "answered" | "unanswered" | "aborted";
 
 export interface RunOutcome {
   readonly status: RunStatus;
-  // True when a Report for this Ticket was accepted while this run was open. A run that ends answered without a Report is
-  // the self-check's cue to nudge the session or report failed.
+  // True when a Report that answers (or fails) the run was accepted while this run was open. A `progress` heartbeat is not
+  // one: a run that says "testing" once and then ends without a result still needs its nudge. A run that ends answered
+  // without such a Report is the self-check's cue to nudge the session or report failed.
   readonly reported: boolean;
   // The session's last text, when it produced one.
   readonly text?: string;
