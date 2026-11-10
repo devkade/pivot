@@ -118,7 +118,7 @@ test("parseSections keys each section by its heading and trims the text; a repea
   assert.throws(() => parseSections("## a\n\n## b\ntwo\n", "x.md"), /is empty/);
 });
 
-test("cards.md loads with the nine sections the messages use", () => {
-  assert.equal(Object.keys(readSections("cards.md")).length, 9);
+test("cards.md loads with the eleven sections the messages use", () => {
+  assert.equal(Object.keys(readSections("cards.md")).length, 11);
   assert.throws(() => readSections("no-such-file.md"));
 });

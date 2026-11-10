@@ -24,3 +24,9 @@ Open questions still waiting for an answer
 
 ## resume-continue
 Continue it with what the person wrote, check it yourself, and report again.
+
+## reply-channel
+call the reply tool; text you write here is not delivered
+
+## reply-nudge
+Your last message reached no one: text you write in this conversation is not delivered. If the person needs an answer, send it now with the reply tool in that thread; if not, end your turn with no text.

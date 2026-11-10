@@ -43,7 +43,8 @@ export interface LoadedConfig {
   // `executors.builtin`: the built-in Executor's own settings. Absent keys are the core's defaults.
   readonly builtin?: BuiltinExecutorConfig;
   // `main.codemode`: codemode in the Main Session (the experiment of .scratch/codemode/issues/02). Default off.
-  readonly main: { readonly codemode: boolean; readonly codemodeInlineBudget?: number };
+  // `main.replyGuard`: the core's reply guard (packages/core/src/reply-guard.ts). Default on.
+  readonly main: { readonly codemode: boolean; readonly codemodeInlineBudget?: number; readonly replyGuard: boolean };
   readonly models: ModelsConfig;
   // The operator socket server. On unless the file says `"operator": {"enabled": false}`.
   readonly operator: { readonly enabled: boolean };
@@ -133,6 +134,11 @@ export const operatorSchema = obj({ enabled: opt(bool()) });
 // The Main Session's own settings. `codemode` is the experiment of .scratch/codemode/issues/02, off by default.
 const mainSchema = obj({
   codemode: opt(obj({ enabled: opt(bool()), inlineBudget: opt(int({ minimum: 0 })) })),
+  replyGuard: opt(
+    obj({
+      enabled: opt(bool({ description: "A person's message that asks for a reply gets one even when the Main model answers in plain text: one nudge, then Pivot sends the text. Default true." })),
+    }),
+  ),
 });
 
 // Fan-out (F1 of the v3-superagent-fanout experiment). Absent `fanout`, or the whole block absent: off, today's
@@ -311,6 +317,7 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
     ...(builtin === undefined ? {} : { builtin }),
     main: {
       codemode: root.main?.codemode?.enabled ?? false,
+      replyGuard: root.main?.replyGuard?.enabled ?? true,
       ...(root.main?.codemode?.inlineBudget === undefined ? {} : { codemodeInlineBudget: root.main.codemode.inlineBudget }),
     },
     models: root.models,

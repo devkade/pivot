@@ -7,7 +7,7 @@ import { deliver, deliverLanded } from "./deliver.ts";
 import { type DispositionState, ThreadDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
-import { answerHow, executorsLine, fanoutNoticeText } from "./messages.ts";
+import { answerLine, executorsLine, fanoutNoticeText } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { upsertCursor } from "./source-cursors.ts";
 
@@ -48,13 +48,13 @@ export function executorsCard(rt: Runtime): string | undefined {
   return available.length < 2 ? undefined : executorsLine(available, rt.executors.defaultId);
 }
 
-export function relayText(trigger: Trigger, candidates: readonly Candidate[], canAttach: boolean, hasMessenger: boolean, executors: string | undefined): string {
+export function relayText(trigger: Trigger, candidates: readonly Candidate[], canAttach: boolean, hasMessenger: boolean, executors: string | undefined, replyGuard: boolean): string {
   const ref = triggerRefOf(trigger.source, trigger.triggerId);
   const [primary, ...others] = trigger.threadKeys;
   const lines = [
     `[trigger ${ref}] from ${trigger.author.name ?? trigger.author.id} in thread ${primary}`,
     `addressed to Pivot: ${trigger.addressed ? "yes" : "no"}`,
-    `answer: ${answerHow(primary, hasMessenger)}`,
+    answerLine(primary, hasMessenger, replyGuard),
   ];
   if (others.length > 0) lines.push(`also in threads: ${others.join(", ")}`);
   if (executors !== undefined) lines.push(executors);
@@ -91,7 +91,7 @@ async function fallbackToMain(
     doc.disposition = { kind: "main-session", candidates: candidateIds, started: [], delivered: [] };
     await rt.root.submit(tx, {
       type: "input",
-      content: relayText(trigger, candidates, canAttach, messenger !== undefined, executorsCard(rt)),
+      content: relayText(trigger, candidates, canAttach, messenger !== undefined, executorsCard(rt), rt.options.replyGuard === true),
       requestId: `relay:${key}`,
       whenBusy: "followUp",
       entry: {
@@ -201,7 +201,7 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
           route.setAttributes({ disposition: "main-session", candidates: candidates.length });
           await rt.root.submit(tx, {
             type: "input",
-            content: relayText(trigger, candidates, canAttach, messenger !== undefined, executorsCard(rt)),
+            content: relayText(trigger, candidates, canAttach, messenger !== undefined, executorsCard(rt), rt.options.replyGuard === true),
             requestId: `relay:${key}`,
             whenBusy: "followUp",
             entry: {

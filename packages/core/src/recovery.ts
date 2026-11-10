@@ -126,7 +126,7 @@ async function releaseFaultedTriggers(rt: Runtime, ticketId: string): Promise<vo
       const first = cards[0]!;
       await rt.root.submit(tx, {
         type: "input",
-        content: cards.map((card) => relayText(card.trigger, card.candidates, card.canAttach, card.hasMessenger, executorsCard(rt))).join("\n\n---\n\n"),
+        content: cards.map((card) => relayText(card.trigger, card.candidates, card.canAttach, card.hasMessenger, executorsCard(rt), rt.options.replyGuard === true)).join("\n\n---\n\n"),
         requestId: `fault-release:${ticketId}:${releasedKeys.join(",")}`,
         whenBusy: "followUp",
         entry: {
@@ -200,7 +200,7 @@ async function releaseStuckHandover(rt: Runtime, ticketId: string, key: string, 
     if (!out) return undefined;
     await rt.root.submit(tx, {
       type: "input",
-      content: relayText(out.trigger, out.candidates, out.canAttach, out.hasMessenger, executorsCard(rt)),
+      content: relayText(out.trigger, out.candidates, out.canAttach, out.hasMessenger, executorsCard(rt), rt.options.replyGuard === true),
       requestId: `fanout-stuck:${ticketId}:${key}`,
       whenBusy: "followUp",
       entry: {
