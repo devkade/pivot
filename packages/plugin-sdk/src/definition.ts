@@ -16,6 +16,9 @@ export interface MessengerRef {
 export interface HostServices {
   // The deployment's instance name (config root `instance`).
   readonly instance: string;
+  // The zone the deployment shows times in (config root `timeZone`, "UTC" when unset or unreadable). A plugin that writes a
+  // time into text a person reads renders it with `formatTime(ms, services.timeZone)`.
+  readonly timeZone: string;
   // This entry's id in the config's `plugins` map.
   readonly entryId: string;
   // Directory under which Executors keep their work and shell home. The host owns file locations.

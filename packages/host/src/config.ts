@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { arr, bool, compile, int, lit, map, obj, oneOf, opt, str, unknown, type Static, type ValidationError } from "@earendil-works/pi-schema";
 import { BUILTIN_EXECUTOR_ID } from "@pivot/core";
+import { DEFAULT_TIME_ZONE, isTimeZone } from "@pivot/plugin-sdk";
 import { definePivotPluginDefinition, type PivotPluginDefinition } from "@pivot/plugin-sdk";
 import { CONFIG_PATH } from "./paths.ts";
 
@@ -53,6 +54,9 @@ export interface LoadedConfig {
   readonly runtime: Static<typeof runtimeSchema>;
   // Instruction layers (ADR 0013): each directory's AGENTS.md becomes an Executor instruction layer. Default: none.
   readonly instructions: { readonly projects: readonly string[] };
+  // The zone every time in text a person or a model reads is rendered on (read tools, `status`, Watchdog notices).
+  // Machine-readable times (state documents, logs, the operator's JSON) stay UTC. Default: UTC, unchanged text.
+  readonly timeZone: string;
 }
 
 export interface LoadConfigOptions {
@@ -153,6 +157,13 @@ export const runtimeSchema = obj({
 // format), so the file-not-found case from a relative path never masquerades as a missing project.
 export const instructionsSchema = obj({ projects: opt(arr(str({ minLength: 1 }))) });
 
+// The zone text times are shown in. An IANA name such as "Asia/Seoul"; pi-schema has no enum of them, so the loader
+// checks it with Intl after the schema (like instructions.projects' absolute-path check).
+export const timeZoneSchema = str({
+  minLength: 1,
+  description: `Zone every time in text a person or a model reads is shown in, as an IANA name (e.g. Asia/Seoul). Machine-readable times stay UTC. Default ${DEFAULT_TIME_ZONE}.`,
+});
+
 const pluginEntrySchema = obj({
   package: str({ minLength: 1 }),
   settings: unknown(),
@@ -171,9 +182,18 @@ const rootSchema = obj({
   routing: opt(routingSchema),
   runtime: opt(runtimeSchema),
   instructions: opt(instructionsSchema),
+  timeZone: opt(timeZoneSchema),
   plugins: map(pluginEntrySchema),
 });
 const validateRoot = compile(rootSchema);
+
+// pi-schema cannot enumerate IANA names, so the loader checks the setting with Intl after the schema, as it does for
+// instructions.projects' absolute paths.
+function timeZoneOf(root: Static<typeof rootSchema>, path: string): string {
+  const timeZone = root.timeZone ?? DEFAULT_TIME_ZONE;
+  if (!isTimeZone(timeZone)) throw new ConfigError("invalid", `Settings file ${path} is invalid:\ntimeZone: not an IANA time zone name`);
+  return timeZone;
+}
 
 function jsonPath(pointer: string): string {
   if (pointer === "") return "(root)";
@@ -270,6 +290,7 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
       throw new ConfigError("invalid", `Settings file ${path} is invalid:\ninstructions.projects.${index}: must be an absolute path`);
     }
   }
+  const timeZone = timeZoneOf(root, path);
   const entries = await loadPluginEntries(root.plugins, path, importPackage);
   if (root.executors?.maxTurns !== undefined) {
     throw new ConfigError(
@@ -297,7 +318,18 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
     routing: { fanout: root.routing?.fanout ?? false },
     runtime: root.runtime ?? {},
     instructions: { projects },
+    timeZone,
   };
+}
+
+// The zone alone, checked against the root schema without importing a plugin: enough for `status`, whose whole job is to
+// print times, and for anything else that only needs the display zone.
+export async function loadTimeZone(path: string = configPath()): Promise<string> {
+  const root = await readRoot(path);
+  if (!validateRoot.check(root)) {
+    throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${issues(validateRoot.errors(root), "")}`);
+  }
+  return timeZoneOf(root, path);
 }
 
 // What a reload reads: the whole file checked against the root schema, without importing a plugin or building anything.

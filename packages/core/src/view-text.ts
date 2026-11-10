@@ -1,5 +1,6 @@
 // The plain text the Main Session's read tools return (S8 contract, section 1.3). Pure functions: the same input always gives
 // the same text, every output is bounded, and the line prefixes are machine-consumed by tests (`test/read-format.ts`).
+import { DEFAULT_TIME_ZONE, formatTime } from "@pivot/plugin-sdk";
 import type { HealthBoardEntry, TicketPage, TicketSummary, TicketView } from "./api.ts";
 import { CARD_TEXT_MAX } from "./messages.ts";
 
@@ -22,9 +23,13 @@ export function clip(text: string, max: number): string {
   return flat.length > max ? `${flat.slice(0, max - 3)}...` : flat;
 }
 
-/** ISO 8601 UTC of a time in milliseconds since the Unix epoch. */
-export function isoOf(ms: number): string {
-  return Number.isFinite(ms) && Math.abs(ms) <= 8.64e15 ? new Date(ms).toISOString() : String(ms);
+/**
+ * ISO 8601 of a time in milliseconds since the Unix epoch on `timeZone`'s wall clock (`2026-11-10T02:26:47.000Z` in UTC,
+ * `2026-11-10T11:26:47.000+09:00` in Asia/Seoul). The default zone is UTC, so a caller that names none renders what it
+ * always did; the text Main and the operator read passes the instance's zone, and the compaction snapshot keeps UTC.
+ */
+export function isoOf(ms: number, timeZone: string = DEFAULT_TIME_ZONE): string {
+  return formatTime(ms, timeZone);
 }
 
 function threadsText(startThread: string, threads: readonly string[]): string {
@@ -37,11 +42,11 @@ function threadsText(startThread: string, threads: readonly string[]): string {
 
 const cursorOf = (item: TicketSummary): string => `${item.updatedAt}:${item.ticketId}`;
 
-function summaryBlock(item: TicketSummary): string {
+function summaryBlock(item: TicketSummary, timeZone: string): string {
   const lines = [
     `ticket ${item.ticketId} (${item.status}) "${item.title}"`,
     `  threads: ${threadsText(item.startThread, item.threads)}`,
-    `  started: ${isoOf(item.startedAt)}; updated: ${isoOf(item.updatedAt)}; assignments: ${item.assignments}`,
+    `  started: ${isoOf(item.startedAt, timeZone)}; updated: ${isoOf(item.updatedAt, timeZone)}; assignments: ${item.assignments}`,
   ];
   if (item.latest !== undefined) lines.push(`  latest: ${clip(item.latest, CARD_TEXT_MAX)}`);
   for (const question of item.questions.slice(0, ITEM_QUESTIONS_MAX)) {
@@ -52,12 +57,12 @@ function summaryBlock(item: TicketSummary): string {
 }
 
 /** The text of `list_tickets` and `find_tickets`: header, counts, whole blocks while they fit, then `next:` when anything is left. */
-export function formatPage(page: TicketPage): string {
+export function formatPage(page: TicketPage, timeZone: string = DEFAULT_TIME_ZONE): string {
   const counts = `counts: ${Object.entries(page.counts)
     .map(([status, count]) => `${status} ${count}`)
     .join(", ")}`;
-  const header = (shown: number): string => `tickets: showing ${shown} of ${page.total} matching; asof ${isoOf(page.asOf)}`;
-  const blocks = page.items.map(summaryBlock);
+  const header = (shown: number): string => `tickets: showing ${shown} of ${page.total} matching; asof ${isoOf(page.asOf, timeZone)}`;
+  const blocks = page.items.map((item) => summaryBlock(item, timeZone));
 
   let used = header(blocks.length).length + counts.length + 2 + TAIL_RESERVE;
   let shown = 0;
@@ -75,24 +80,24 @@ export function formatPage(page: TicketPage): string {
 }
 
 /** The text of `read_ticket`: one Ticket in detail, at most `TOOL_OUTPUT_MAX` characters. */
-export function formatTicket(view: TicketView): string {
+export function formatTicket(view: TicketView, timeZone: string = DEFAULT_TIME_ZONE): string {
   const head = [
     `ticket ${view.ticketId} (${view.status}) "${view.title}"`,
     `stage: ${view.stage}`,
     `threads: ${threadsText(view.startThread, view.threads)}`,
-    `started: ${isoOf(view.startedAt)}; updated: ${isoOf(view.updatedAt)}; assignments: ${view.assignments}`,
+    `started: ${isoOf(view.startedAt, timeZone)}; updated: ${isoOf(view.updatedAt, timeZone)}; assignments: ${view.assignments}`,
     `brief: ${clip(view.brief, DETAIL_TEXT_MAX)}`,
   ];
   if (view.latestReport) {
-    head.push(`latest report: ${view.latestReport.state} at ${isoOf(view.latestReport.receivedAt)}: ${clip(view.latestReport.text, DETAIL_REPORT_MAX)}`);
+    head.push(`latest report: ${view.latestReport.state} at ${isoOf(view.latestReport.receivedAt, timeZone)}: ${clip(view.latestReport.text, DETAIL_REPORT_MAX)}`);
   }
   const evidence = view.latestReport?.evidence ?? view.outcome?.evidence;
   if (evidence !== undefined) head.push(`evidence: ${clip(evidence, DETAIL_EVIDENCE_MAX)}`);
-  if (view.outcome) head.push(`outcome: ${view.outcome.state} at ${isoOf(view.outcome.endedAt)}: ${clip(view.outcome.text, DETAIL_TEXT_MAX)}`);
+  if (view.outcome) head.push(`outcome: ${view.outcome.state} at ${isoOf(view.outcome.endedAt, timeZone)}: ${clip(view.outcome.text, DETAIL_TEXT_MAX)}`);
 
   const questions = view.questions
     .slice(0, DETAIL_QUESTIONS_MAX)
-    .map((question) => `question: ${question.id} (${question.blocking ? "blocking" : "non-blocking"}) asked ${isoOf(question.askedAt)}: ${clip(question.text, DETAIL_QUESTION_MAX)}`);
+    .map((question) => `question: ${question.id} (${question.blocking ? "blocking" : "non-blocking"}) asked ${isoOf(question.askedAt, timeZone)}: ${clip(question.text, DETAIL_QUESTION_MAX)}`);
   let used = head.join("\n").length;
   let shown = 0;
   for (const line of questions) {
@@ -107,12 +112,12 @@ export function formatTicket(view: TicketView): string {
 const HEALTH_RANK = { down: 0, degraded: 1, ok: 2 } as const;
 
 /** The text of `read_health`: worst first, then by key. */
-export function formatHealth(entries: readonly HealthBoardEntry[], asOf: number): string {
+export function formatHealth(entries: readonly HealthBoardEntry[], asOf: number, timeZone: string = DEFAULT_TIME_ZONE): string {
   const sorted = [...entries].sort((a, b) => HEALTH_RANK[a.status] - HEALTH_RANK[b.status] || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-  const header = `health: ${sorted.length} ${sorted.length === 1 ? "entry" : "entries"}; asof ${isoOf(asOf)}`;
+  const header = `health: ${sorted.length} ${sorted.length === 1 ? "entry" : "entries"}; asof ${isoOf(asOf, timeZone)}`;
   const lines = sorted.map(
     (entry) =>
-      `health ${entry.key} status=${entry.status} updated=${isoOf(entry.updatedAt)}${entry.detail === undefined ? "" : ` detail=${clip(entry.detail, HEALTH_DETAIL_MAX)}`}`,
+      `health ${entry.key} status=${entry.status} updated=${isoOf(entry.updatedAt, timeZone)}${entry.detail === undefined ? "" : ` detail=${clip(entry.detail, HEALTH_DETAIL_MAX)}`}`,
   );
   let used = header.length + 40;
   let shown = 0;

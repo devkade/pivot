@@ -1,6 +1,6 @@
 import { access } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
-import { OperatorError, systemClock, type HostServices } from "@pivot/plugin-sdk";
+import { DEFAULT_TIME_ZONE, OperatorError, systemClock, type HostServices } from "@pivot/plugin-sdk";
 import { ConfigError, configPath, loadPivotConfig, type LoadedConfig, type LoadedEntry } from "./config.ts";
 import { loadInstructionsFromConfig } from "./instructions.ts";
 import { buildModels, openPiModels, type PiModelPaths } from "./models.ts";
@@ -31,6 +31,7 @@ function issuesOf(error: unknown): string[] {
 function servicesFor(config: LoadedConfig, entry: LoadedEntry, agentDir: string): HostServices {
   return {
     instance: config.instance,
+    timeZone: config.timeZone ?? DEFAULT_TIME_ZONE,
     entryId: entry.entryId,
     agentDir,
     clock: systemClock,

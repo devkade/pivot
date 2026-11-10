@@ -329,6 +329,14 @@ test("a relative instructions.projects entry is rejected, naming its index", asy
   assert.match(error.message, /instructions\.projects\.1: must be an absolute path/);
 });
 
+test("timeZone defaults to UTC, keeps an IANA name and rejects anything Intl does not know", async () => {
+  assert.equal((await loadPivotConfig({ path: await write(valid()), importPackage })).timeZone, "UTC");
+  assert.equal((await loadPivotConfig({ path: await write(valid({ timeZone: "Asia/Seoul" })), importPackage })).timeZone, "Asia/Seoul");
+  const error = await rejection(loadPivotConfig({ path: await write(valid({ timeZone: "Mars/Olympus" })), importPackage }));
+  assert.equal(error.code, "invalid");
+  assert.match(error.message, /timeZone: not an IANA time zone name/);
+});
+
 test("instructions rejects an unknown key", async () => {
   const path = await write(valid({ instructions: { projects: [], extra: 1 } }));
   const error = await rejection(loadPivotConfig({ path, importPackage }));

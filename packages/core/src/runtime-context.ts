@@ -18,6 +18,8 @@ export type ReadRuntime = Pick<Runtime, "harness" | "now">;
 
 export interface Runtime {
   readonly harness: Harness;
+  // The zone the read tools render times in; always set on a running core (falls back to UTC).
+  readonly timeZone: string;
   readonly root: Conversation;
   readonly options: PivotCoreOptions;
   readonly now: () => number;

@@ -2,6 +2,7 @@ export const PLUGIN_SDK_PACKAGE_NAME = "@pivot/plugin-sdk";
 
 export { systemClock } from "./clock.ts";
 export type { Clock } from "./clock.ts";
+export { DEFAULT_TIME_ZONE, formatTime, isTimeZone } from "./time.ts";
 export { definePivotPluginDefinition } from "./definition.ts";
 export type {
   CheckResult,

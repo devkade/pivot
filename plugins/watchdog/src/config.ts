@@ -1,5 +1,7 @@
 export interface WatchdogConfig {
   readonly instance: string;
+  // The zone notices show `since:` in; the host supplies it (config root `timeZone`). "UTC" keeps the old ISO text.
+  readonly timeZone: string;
   readonly tickMs: number;
   readonly maxNoticesPerTick: number;
   readonly notifyThread?: string;
@@ -11,8 +13,8 @@ export interface WatchdogConfig {
   readonly receiptPendingMs: number;
 }
 
-// Tunable policy only. `instance` is a deployment value and has no default: the host supplies it.
-export const DEFAULT_WATCHDOG_CONFIG: Omit<WatchdogConfig, "instance"> = Object.freeze({
+// Tunable policy only. `instance` and `timeZone` are deployment values and have no default there: the host supplies them.
+export const DEFAULT_WATCHDOG_CONFIG: Omit<WatchdogConfig, "instance" | "timeZone"> = Object.freeze({
   tickMs: 60_000,
   maxNoticesPerTick: 5,
   watchStages: Object.freeze(["open"]),
@@ -26,7 +28,7 @@ export const DEFAULT_WATCHDOG_CONFIG: Omit<WatchdogConfig, "instance"> = Object.
 const POSITIVE = ["tickMs", "maxNoticesPerTick", "stalledAfterMs", "connectionDownMs", "receiptPendingMs"] as const;
 
 export function resolveConfig(partial: Partial<WatchdogConfig> = {}): WatchdogConfig {
-  const config = { ...DEFAULT_WATCHDOG_CONFIG, ...partial } as WatchdogConfig;
+  const config = { ...DEFAULT_WATCHDOG_CONFIG, timeZone: "UTC", ...partial } as WatchdogConfig;
   for (const field of POSITIVE) {
     const value = config[field];
     if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {

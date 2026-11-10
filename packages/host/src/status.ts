@@ -7,6 +7,7 @@ import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { readStatus, type PivotStatus, type StatusOptions } from "@pivot/core";
+import { DEFAULT_TIME_ZONE, formatTime } from "@pivot/plugin-sdk";
 import { STORAGE_PATH } from "./paths.ts";
 
 export class StatusError extends Error {
@@ -53,25 +54,27 @@ export async function readStatusOf(path: string = STORAGE_PATH, options: StatusO
   });
 }
 
-const iso = (ms: number): string => (ms > 0 ? new Date(ms).toISOString() : "never");
+const iso = (ms: number, timeZone: string): string => (ms > 0 ? formatTime(ms, timeZone) : "never");
 const list = (items: readonly string[]): string => (items.length === 0 ? "none" : items.join(", "));
 const quoted = (text: string): string => JSON.stringify(text);
 
-export function formatStatus(status: PivotStatus, path: string): string[] {
-  const lines = [`pivot status: snapshot of ${path} at ${iso(status.asOf)}`];
+// `timeZone`: the instance's zone for every time printed; the default keeps ISO 8601 UTC, the text a status always had.
+export function formatStatus(status: PivotStatus, path: string, timeZone: string = DEFAULT_TIME_ZONE): string[] {
+  const at = (ms: number): string => iso(ms, timeZone);
+  const lines = [`pivot status: snapshot of ${path} at ${at(status.asOf)}`];
   const counts = Object.entries(status.counts).filter(([, count]) => count > 0);
   lines.push(`tickets: ${counts.length === 0 ? "none" : counts.map(([name, count]) => `${name} ${count}`).join(", ")}`);
 
   const ticket = (item: PivotStatus["open"][number]): string[] => [
     `  ${item.ticketId}  ${item.stage}/${item.status}  ${quoted(item.title)}`,
-    `    start ${item.startThread}; attached ${list(item.threads.slice(1))}; assignments ${item.assignments}; updated ${iso(item.updatedAt)}`,
+    `    start ${item.startThread}; attached ${list(item.threads.slice(1))}; assignments ${item.assignments}; updated ${at(item.updatedAt)}`,
   ];
   lines.push(`open tickets (${status.open.length}):`, ...status.open.flatMap(ticket));
   lines.push(`recent finished tickets (${status.recent.length}):`, ...status.recent.flatMap(ticket));
 
   lines.push(`pending receipts (${status.pendingReceipts.length}):`);
   for (const receipt of status.pendingReceipts) {
-    lines.push(`  ${receipt.messageId}  thread ${receipt.threadKey}; attempts ${receipt.attempts}; created ${iso(receipt.createdAt)}; last attempt ${iso(receipt.lastAttemptAt)}`);
+    lines.push(`  ${receipt.messageId}  thread ${receipt.threadKey}; attempts ${receipt.attempts}; created ${at(receipt.createdAt)}; last attempt ${at(receipt.lastAttemptAt)}`);
   }
 
   lines.push(`last trigger per thread (${status.threads.latest.length} of ${status.threads.total}, newest first):`);
@@ -83,7 +86,7 @@ export function formatStatus(status: PivotStatus, path: string): string[] {
     }
     const outcome = trigger.disposition === "main-session" ? `main-session; started ${list(trigger.started)}; delivered ${list(trigger.delivered)}` : trigger.disposition;
     lines.push(
-      `  ${thread.threadKey}  trigger ${thread.triggerId} from ${trigger.source.plugin}:${trigger.source.instance}; ${iso(trigger.receivedAt)}; addressed ${trigger.addressed ? "yes" : "no"}; ${outcome}`,
+      `  ${thread.threadKey}  trigger ${thread.triggerId} from ${trigger.source.plugin}:${trigger.source.instance}; ${at(trigger.receivedAt)}; addressed ${trigger.addressed ? "yes" : "no"}; ${outcome}`,
     );
   }
   return lines;

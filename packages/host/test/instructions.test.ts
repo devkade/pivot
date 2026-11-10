@@ -21,6 +21,13 @@ async function homeWith(files: Readonly<Record<string, string>>): Promise<string
 
 const facts = { instance: "dev", stateDir: "/bot/state", workRoot: "/agent/tickets", mainModel: "prov/main-1", executorModel: "prov/exec-1" };
 
+test("the environment layer gains a time zone line only for a zone other than UTC", () => {
+  const environmentText = (timeZone?: string): string => mainLayers({ environment: { ...facts, timeZone } })[0].text;
+  assert.equal(environmentText("UTC"), environmentText(), "an unset zone and UTC give byte-identical text");
+  assert.doesNotMatch(environmentText(), /time/i);
+  assert.match(environmentText("Asia/Seoul"), /^Times in what you read are shown in Asia\/Seoul, not UTC;/m);
+});
+
 test("composeLayers of an empty list is an empty string", () => {
   assert.equal(composeLayers([]), "");
 });

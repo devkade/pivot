@@ -160,13 +160,14 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     replay: "safe",
     async execute(args) {
       try {
-        const page = await runtimeOf().api.read({
+        const runtime = runtimeOf();
+        const page = await runtime.api.read({
           kind: "tickets",
           where: { status: LIVE_STATUSES },
           ...(args.limit === undefined ? {} : { limit: args.limit }),
           ...(args.cursor === undefined ? {} : { cursor: args.cursor }),
         });
-        return text(formatPage(page));
+        return text(formatPage(page, runtime.timeZone));
       } catch (error) {
         return failure(error);
       }
@@ -180,9 +181,10 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     replay: "safe",
     async execute(args) {
       try {
-        const view = await runtimeOf().api.read({ kind: "ticket", ticketId: args.ticketId });
+        const runtime = runtimeOf();
+        const view = await runtime.api.read({ kind: "ticket", ticketId: args.ticketId });
         if (view === undefined) return text(`unknown_ticket: no Ticket ${args.ticketId}`, true);
-        return text(formatTicket(view));
+        return text(formatTicket(view, runtime.timeZone));
       } catch (error) {
         return failure(error);
       }
@@ -207,7 +209,8 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         return text("invalid_input: give text, threadKey or status; list_tickets lists the unfinished tickets", true);
       }
       try {
-        const page = await runtimeOf().api.read({
+        const runtime = runtimeOf();
+        const page = await runtime.api.read({
           kind: "tickets",
           where: {
             ...(words === "" ? {} : { text: words }),
@@ -217,7 +220,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ...(args.limit === undefined ? {} : { limit: args.limit }),
           ...(args.cursor === undefined ? {} : { cursor: args.cursor }),
         });
-        return text(formatPage(page));
+        return text(formatPage(page, runtime.timeZone));
       } catch (error) {
         return failure(error);
       }
@@ -232,7 +235,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     async execute() {
       try {
         const runtime = runtimeOf();
-        return text(formatHealth(await runtime.api.read({ kind: "health" }), runtime.now()));
+        return text(formatHealth(await runtime.api.read({ kind: "health" }), runtime.now(), runtime.timeZone));
       } catch (error) {
         return failure(error);
       }

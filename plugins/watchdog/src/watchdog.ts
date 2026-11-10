@@ -121,7 +121,7 @@ export function createWatchdog(options: WatchdogOptions): Watchdog {
       let accepted = false;
       try {
         await hooks.beforeRaise?.(finding);
-        await take(triggerOf(finding, { instance: config.instance, now: clock.now() }));
+        await take(triggerOf(finding, { instance: config.instance, now: clock.now(), timeZone: config.timeZone }));
         accepted = true;
         raised.add(finding.id);
         done.push(finding.id);

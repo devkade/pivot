@@ -11,7 +11,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { NOOP_TELEMETRY_CONTEXT } from "@earendil-works/pi-telemetry";
 import type { MessengerPlugin, PluginHandle, SourceContext, Trigger } from "@pivot/plugin-sdk";
-import { threadKey as makeThreadKey } from "@pivot/plugin-sdk";
+import { DEFAULT_TIME_ZONE, threadKey as makeThreadKey } from "@pivot/plugin-sdk";
 import { DurableExtensions, PivotPlugins } from "@pivot/plugin-sdk/chord";
 import type { PivotPluginTable } from "@pivot/plugin-sdk/chord";
 import type { FanOutCore, ReadQuery, S4Core } from "./api.ts";
@@ -205,6 +205,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       harness,
       root,
       options,
+      timeZone: options.timeZone ?? DEFAULT_TIME_ZONE,
       now,
       telemetry,
       spans: createTicketSpans(telemetry),
