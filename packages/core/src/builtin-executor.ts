@@ -19,18 +19,18 @@ import type { BuiltinExecutorOptions } from "./options.ts";
 // filtered shell environment of ADR 0008 and one work directory per Ticket. It is an ExecutorPlugin without being a plugin:
 // nothing loads it, the core uses it when no Executor entry is configured. The host passes every path in.
 
-export const BUILTIN_EXECUTOR_NAME = "pivot.builtin-executor";
+const BUILTIN_EXECUTOR_NAME = "pivot.builtin-executor";
 export const BUILTIN_EXTENSION_NAME = "pivot.core.builtin-executor";
 // The codemode extension, installed only when the switch is on, so an off instance has no `codemode` tool at all. The
 // name is the library's own: `createCodemodeExtension` names itself "codemode", and the profile must name it exactly.
-export const BUILTIN_CODEMODE_EXTENSION_NAME = "codemode";
+const BUILTIN_CODEMODE_EXTENSION_NAME = "codemode";
 export const SKILLS_SECTION_KEY = "skills";
 // The Experiment's sandbox: QuickJS in a worker thread, with a 256 MB memory ceiling (Pots' choice, `.scratch/codemode`).
 export const CODEMODE_MEMORY_LIMIT_BYTES = 256 * 1024 * 1024;
-export const BUILTIN_DEFAULT_MAX_TURNS = 120;
+const BUILTIN_DEFAULT_MAX_TURNS = 120;
 // The id a Ticket stores for the built-in Executor. Executor entries cannot take it (the core refuses it at creation).
 export const BUILTIN_EXECUTOR_ID = "builtin";
-export const BUILTIN_EXECUTOR_DESCRIPTION =
+const BUILTIN_EXECUTOR_DESCRIPTION =
   "Pivot's own coding Executor: a model session with a shell and file tools in a work directory of its own per Ticket. Good for general software and file work that needs no outside agent.";
 
 export interface BuiltinExecutor extends ExecutorPlugin {

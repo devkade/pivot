@@ -30,10 +30,10 @@ export interface LoadedSkills {
 }
 
 // The user's own skills directory, then the Executors' (the caller appends that one, which must come last to win).
-export const DEFAULT_SKILL_PATHS = ["~/.agents/skills"] as const;
+const DEFAULT_SKILL_PATHS = ["~/.agents/skills"] as const;
 const DESCRIPTION_LIMIT = 300;
 
-export function expandHome(path: string, home: string = homedir()): string {
+function expandHome(path: string, home: string = homedir()): string {
   if (path === "~") return home;
   return path.startsWith("~/") ? join(home, path.slice(2)) : path;
 }

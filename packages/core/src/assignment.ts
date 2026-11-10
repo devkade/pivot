@@ -21,7 +21,7 @@ export function assignmentOf(input: TicketInput, suppressResume = false): Assign
 }
 
 // A retry recorded inside an open period (TicketStateValue.retries).
-export function retryAssignmentOf(ticketId: string, entry: { readonly number: number; readonly text: string }): Assignment {
+function retryAssignmentOf(ticketId: string, entry: { readonly number: number; readonly text: string }): Assignment {
   return { ticketId, number: entry.number, reason: "retry", brief: entry.text };
 }
 

@@ -22,7 +22,7 @@ export function appendInstructions(base: string, suffix: string | undefined): st
 
 
 // How Main answers a person: the reply tool in the thread when the source has a messenger, plain text otherwise.
-export const PLAIN_ANSWER = "answer in plain text in this conversation";
+const PLAIN_ANSWER = "answer in plain text in this conversation";
 
 export function answerHow(threadKey: string, hasMessenger: boolean): string {
   return hasMessenger ? `reply in thread ${threadKey}` : PLAIN_ANSWER;

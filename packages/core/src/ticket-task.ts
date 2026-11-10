@@ -11,7 +11,7 @@ import type { TicketCheckpoint, TicketInput, TicketResult } from "./ticket-types
 
 const LATCH_SLEEP_MS = 7 * 24 * 3600_000;
 // A Ticket whose Executor is not available waits in its start phase and looks again at this interval (and after a restart).
-export const EXECUTOR_RECHECK_MS = 30_000;
+const EXECUTOR_RECHECK_MS = 30_000;
 
 function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: ExecutorAgentProfile, model: ModelRef): AgentChange {
   // A name the operator wrote in config but nothing registered (a disabled plugin, a typo) is skipped with a warning:

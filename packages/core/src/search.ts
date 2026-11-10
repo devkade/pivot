@@ -10,7 +10,7 @@ import type { ReadRuntime } from "./runtime-context.ts";
 import { inputOf, scanTickets, type TicketRecord } from "./ticket-lookup.ts";
 import { clip } from "./view-text.ts";
 
-export const LIST_DEFAULT_LIMIT = 10;
+const LIST_DEFAULT_LIMIT = 10;
 export const LIST_MAX_LIMIT = 25;
 const TERMS_MAX = 8;
 
@@ -19,7 +19,7 @@ export const LIVE_STATUSES: readonly TicketStatus[] = ["working", "attention", "
 
 const invalid = (message: string): CoreError => new CoreError("invalid_input", `read tickets: ${message}`);
 
-export function termsOf(text: string): string[] {
+function termsOf(text: string): string[] {
   return text
     .toLowerCase()
     .split(/\s+/)
@@ -27,13 +27,13 @@ export function termsOf(text: string): string[] {
     .slice(0, TERMS_MAX);
 }
 
-export function haystackOf(view: TicketView): string {
+function haystackOf(view: TicketView): string {
   return [view.ticketId, view.title, view.brief, view.latestReport?.text ?? "", view.outcome?.text ?? "", ...view.questions.map((question) => question.text)]
     .join("\n")
     .toLowerCase();
 }
 
-export function summaryOf(view: TicketView): TicketSummary {
+function summaryOf(view: TicketView): TicketSummary {
   const report = view.latestReport;
   const latest = report ? `${report.state}: ${clip(report.text, CARD_TEXT_MAX)}` : view.outcome ? `${view.outcome.state}: ${clip(view.outcome.text, CARD_TEXT_MAX)}` : undefined;
   return {
@@ -51,7 +51,7 @@ export function summaryOf(view: TicketView): TicketSummary {
   };
 }
 
-export function parseCursor(cursor: string): { readonly updatedAt: number; readonly ticketId: string } {
+function parseCursor(cursor: string): { readonly updatedAt: number; readonly ticketId: string } {
   const match = /^(\d+):(\S+)$/.exec(cursor);
   if (!match) throw invalid("malformed cursor");
   return { updatedAt: Number(match[1]), ticketId: match[2]! };

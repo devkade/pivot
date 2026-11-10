@@ -10,7 +10,7 @@ export const SELF_CHECK_TEXT = readInstruction("self-check.md");
 
 export const NUDGE_TEXT = "You ended without reporting; check your work and call report.";
 
-export const MAX_NUDGES = 2;
+const MAX_NUDGES = 2;
 
 export interface SelfCheckInput {
   readonly ticketId: string;

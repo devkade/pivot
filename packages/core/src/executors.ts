@@ -6,7 +6,7 @@ import { CoreError } from "./errors.ts";
 import type { PivotCoreOptions } from "./options.ts";
 
 // An Executor the core can start work on now.
-export interface ResolvedExecutor {
+interface ResolvedExecutor {
   readonly id: string;
   readonly plugin: ExecutorPlugin;
   readonly description: string;

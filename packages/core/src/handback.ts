@@ -66,7 +66,7 @@ export type ReleasedCard = {
 //     delivered (which fan-out never owns and the model does not represent), a delivery record for this Ticket exists;
 //   - that delivery record was not already cancelled by a handback.
 // `TicketThreadsDoc.pending` finds candidates and never decides: a key no release may act on is simply refused here.
-export function releasable(trigger: TriggerState, ticketId: string): boolean {
+function releasable(trigger: TriggerState, ticketId: string): boolean {
   if (!trigger.received || trigger.reported !== undefined) return false;
   const delivered = trigger.delivered ?? [];
   const disposition = trigger.disposition;

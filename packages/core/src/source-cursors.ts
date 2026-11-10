@@ -5,8 +5,8 @@ import { SourceDoc, type SourceState } from "./docs.ts";
 import { sourceKeyOf } from "./ids.ts";
 import type { Runtime } from "./runtime-context.ts";
 
-export const CATCH_UP_RETENTION_MS = 14 * 24 * 3600_000;
-export const CATCH_UP_MAX_THREADS = 50;
+const CATCH_UP_RETENTION_MS = 14 * 24 * 3600_000;
+const CATCH_UP_MAX_THREADS = 50;
 
 type Draft = { plugin: string; instance: string; threads: Record<string, { after: string; at: number }> };
 

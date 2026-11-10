@@ -99,11 +99,11 @@ function sameCounts(a: Readonly<Record<string, number>>, b: Readonly<Record<stri
 }
 
 // The old files' text under a heading that names each one, so the operator sees where every paragraph came from.
-export function mergeInstructionFiles(files: readonly { readonly path: string; readonly name: string; readonly text: string }[]): string {
+function mergeInstructionFiles(files: readonly { readonly path: string; readonly name: string; readonly text: string }[]): string {
   return files.map(({ name, text }) => `# From ${name}\n\n${text.trim()}\n`).join("\n");
 }
 
-export function probeOperatorSocket(socketPath: string, timeoutMs = 1_000): Promise<boolean> {
+function probeOperatorSocket(socketPath: string, timeoutMs = 1_000): Promise<boolean> {
   return new Promise((done) => {
     const socket = connect(socketPath);
     const finish = (running: boolean): void => {

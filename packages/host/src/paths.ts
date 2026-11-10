@@ -48,27 +48,20 @@ export function executorInstructionsPathOf(agentDir: string): string {
 
 const paths = pivotPaths(process.env);
 
-export const HOME_DIR = paths.homeDir;
 export const BOT_DIR = paths.botDir;
 export const AGENT_DIR = paths.agentDir;
 
 export const STATE_DIR = stateDirOf(BOT_DIR);
-export const TICKETS_DIR = ticketWorkRoot(AGENT_DIR);
-export const AGENT_HOME = agentHomeOf(AGENT_DIR);
 export const SKILLS_DIR = executorSkillsDirOf(AGENT_DIR);
 
 export const AUTH_PATH = join(BOT_DIR, "auth.json");
 export const CONFIG_PATH = join(BOT_DIR, "config.json");
-export const MAIN_INSTRUCTIONS_PATH = mainInstructionsPathOf(BOT_DIR);
-export const EXECUTOR_INSTRUCTIONS_PATH = executorInstructionsPathOf(AGENT_DIR);
 
 export const STORAGE_PATH = join(STATE_DIR, "pivot.sqlite");
 export const TELEMETRY_PATH = join(STATE_DIR, "telemetry.sqlite");
 export const OPERATOR_SOCKET_PATH = join(STATE_DIR, "operator.sock");
 // The per-user LaunchAgent (launchd does not create LOG_DIR, so install creates it). Only the default instance (prod) has one.
 export const LOG_DIR = join(STATE_DIR, "logs");
-// deploy.sh keeps its pre-deploy copy here; machine-written, so it stays out of bot/'s own listing.
-export const BACKUP_DIR = join(STATE_DIR, "backups");
 
 export const LAUNCH_AGENT_LABEL = "ai.pivot.bot";
 export const LAUNCH_AGENT_PATH = join(homedir(), "Library", "LaunchAgents", `${LAUNCH_AGENT_LABEL}.plist`);

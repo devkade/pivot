@@ -8,8 +8,8 @@ import { triggerKeyOf } from "./ids.ts";
 import type { ReadRuntime } from "./runtime-context.ts";
 import { LIST_MAX_LIMIT, LIVE_STATUSES, searchTickets } from "./search.ts";
 
-export const STATUS_RECENT_TICKETS = 10;
-export const STATUS_THREADS = 20;
+const STATUS_RECENT_TICKETS = 10;
+const STATUS_THREADS = 20;
 
 const FINISHED_STATUSES: readonly TicketStatus[] = ["completed", "dropped", "stopped"];
 const SCAN_PAGE = 100;

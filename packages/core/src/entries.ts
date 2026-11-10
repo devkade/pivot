@@ -7,10 +7,10 @@ import { CoreError } from "./errors.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { findTicketIn, laneIn } from "./ticket-lookup.ts";
 
-export const ENTRY_TEXT_MAX = 8000;
+const ENTRY_TEXT_MAX = 8000;
 export const ENTRY_ARGS_MAX = 400;
-export const ENTRIES_LIMIT_DEFAULT = 50;
-export const ENTRIES_LIMIT_MAX = 200;
+const ENTRIES_LIMIT_DEFAULT = 50;
+const ENTRIES_LIMIT_MAX = 200;
 // The replay window of a watch: it holds the newest REPLAY_MIN entries at the start and grows to REPLAY_MAX before it drops old ones.
 const REPLAY_MIN = 100;
 const REPLAY_MAX = 1000;
@@ -30,7 +30,7 @@ function userKind(text: string): EntryKind {
 }
 
 /** One stored entry as rendered lines, oldest first. Bookkeeping entries render to nothing. */
-export function renderEntry(entry: EntryRecord): ConversationEntry[] {
+function renderEntry(entry: EntryRecord): ConversationEntry[] {
   const message = entry.model?.[0];
   const at = (message as { timestamp?: number } | undefined)?.timestamp ?? 0;
   const id = String(entry.id);

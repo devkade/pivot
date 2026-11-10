@@ -145,4 +145,3 @@ export function createDiscordRest(options: DiscordRestOptions) {
   };
 }
 
-export type DiscordRest = ReturnType<typeof createDiscordRest>;

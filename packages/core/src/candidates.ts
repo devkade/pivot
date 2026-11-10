@@ -6,11 +6,9 @@ import { TicketStateDoc } from "./docs.ts";
 import { CARD_TEXT_MAX, MAX_CANDIDATE_CARDS, titleOf } from "./messages.ts";
 import { endedOf, inputOf, resultOf, scanTickets, stageOf, type TicketRecord } from "./ticket-lookup.ts";
 
-export { CARD_TEXT_MAX, MAX_CANDIDATE_CARDS };
-
-export type Via = "start-thread" | "attached-thread" | "reference";
-export type CandidateStage = "open" | "completed" | "dropped" | "stopped" | "faulted";
-export type DeliveryHint = "continue" | "resume" | "refused";
+type Via = "start-thread" | "attached-thread" | "reference";
+type CandidateStage = "open" | "completed" | "dropped" | "stopped" | "faulted";
+type DeliveryHint = "continue" | "resume" | "refused";
 
 export interface Candidate {
   readonly ticketId: string;

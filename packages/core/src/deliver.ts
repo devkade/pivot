@@ -13,7 +13,7 @@ import type { Runtime } from "./runtime-context.ts";
 import { checkpointOf, endedOf, findTicketIn, inputOf, isEnded, laneIn, periodsIn, resultOf } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
-export const RESUME_WAIT_MS = 30_000;
+const RESUME_WAIT_MS = 30_000;
 
 // A Report is relayed under `report:<ticketId>:<reportSeq>` and every period counts from its own document, so a resumed
 // period starts its count in a range of its own: its first Report must not dedupe onto an earlier period's relay.

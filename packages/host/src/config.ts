@@ -117,7 +117,7 @@ export type ModelChoice = Static<typeof modelChoice>;
 // `models.executor` and `models.thinkingLevel` for this Executor's Tickets; `skills` names the directories to load and
 // the shared ones to allow; `extensions` adds Durable extensions by name; `images` turns downscaling in `read` off;
 // `codemode` is the experiment switch, off by default.
-export const builtinExecutorSchema = obj({
+const builtinExecutorSchema = obj({
   model: opt(modelChoice),
   thinking: opt(oneOf(THINKING_LEVELS)),
   maxTurns: opt(int({ minimum: 1 })),
@@ -162,7 +162,7 @@ export interface BuiltinExecutorConfig {
 export const operatorSchema = obj({ enabled: opt(bool()) });
 
 // The Main Session's own settings. `codemode` is the experiment of .scratch/codemode/issues/02, off by default.
-export const mainSchema = obj({
+const mainSchema = obj({
   codemode: opt(obj({ enabled: opt(bool()), inlineBudget: opt(int({ minimum: 0 })) })),
 });
 
@@ -188,7 +188,7 @@ export const runtimeSchema = obj({
 // format), so the file-not-found case from a relative path never masquerades as a missing project.
 export const instructionsSchema = obj({ projects: opt(arr(str({ minLength: 1 }))) });
 
-export const pluginEntrySchema = obj({
+const pluginEntrySchema = obj({
   package: str({ minLength: 1 }),
   settings: unknown(),
   description: opt(str({ minLength: 1 })),

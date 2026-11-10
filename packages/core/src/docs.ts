@@ -65,7 +65,7 @@ export const TriggerDoc = defineDocFamily<TriggerState, null>({
   checkpointWhen,
 });
 
-export type Subscription = { ticketId: string; kind: "start" | "attached"; at: number };
+type Subscription = { ticketId: string; kind: "start" | "attached"; at: number };
 
 export type ThreadState = {
   threadKey: string;
@@ -116,7 +116,7 @@ export const OutboxDoc = defineDoc<OutboxState>({
   checkpointWhen,
 });
 
-export type SourceThreadState = { after: string; at: number };
+type SourceThreadState = { after: string; at: number };
 
 export type SourceState = {
   plugin: string;
@@ -175,7 +175,7 @@ export type StoredReport = {
 // An open question. `id` is `q<seq>` with seq the reportSeq of the Report that opened it (unique across a Ticket's periods).
 export type QuestionState = { id: string; text: string; blocking: boolean; seq: number; askedAt: number };
 
-export type ClosedQuestion = { id: string; text: string; at: number; by: "answer" | "withdrawn" };
+type ClosedQuestion = { id: string; text: string; at: number; by: "answer" | "withdrawn" };
 
 export type AttentionState = { open: QuestionState[]; closed: ClosedQuestion[] };
 

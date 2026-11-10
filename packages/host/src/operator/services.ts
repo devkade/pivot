@@ -36,10 +36,10 @@ export interface ServiceDeps {
   readonly now?: () => number;
 }
 
-export const HISTORY_LIMIT_DEFAULT = 20;
-export const HISTORY_LIMIT_MAX = 50;
+const HISTORY_LIMIT_DEFAULT = 20;
+const HISTORY_LIMIT_MAX = 50;
 // Keeps one update frame well under the frame maximum.
-export const FOLLOW_BATCH = 10;
+const FOLLOW_BATCH = 10;
 const TEXT_MAX = 100_000;
 const ID_MAX = 200;
 const TICKETS_LIMIT_MAX = 25;

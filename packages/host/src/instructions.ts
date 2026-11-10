@@ -7,7 +7,7 @@ import { executorInstructionsPathOf, mainInstructionsPathOf, stateDirOf, ticketW
 // Instruction layers (ADR 0013, file names changed by ADR 0014): each role reads its own folder's AGENTS.md, once at start.
 // bot/AGENTS.md is Main's, agent/AGENTS.md is the Executors', and each project's AGENTS.md is quoted below them. The
 // core's own text is never in this list: it stays the base string the core appends to.
-export type LayerId = "environment" | "role" | "project";
+type LayerId = "environment" | "role" | "project";
 
 export interface InstructionLayer {
   readonly id: LayerId;
@@ -25,7 +25,7 @@ export function composeLayers(layers: readonly InstructionLayer[]): string {
 
 // Generated, never read from a file, so an instance cannot be told it is something it is not (ADR 0013). Platform-neutral:
 // no messenger or plugin name, so this file may be read by the host's own check-deps scan outside the messenger plugin.
-export interface EnvironmentFacts {
+interface EnvironmentFacts {
   readonly instance: string;
   readonly stateDir: string;
   readonly workRoot: string;
@@ -48,7 +48,7 @@ function environmentLayer(facts: EnvironmentFacts): InstructionLayer {
   };
 }
 
-export interface LoadedFile {
+interface LoadedFile {
   readonly source: string;
   readonly text: string;
 }
@@ -121,7 +121,7 @@ export interface LoadInstructionsInput {
   readonly projects: readonly string[];
 }
 
-export interface LoadedInstructionFile {
+interface LoadedInstructionFile {
   readonly path: string;
   readonly chars: number;
 }

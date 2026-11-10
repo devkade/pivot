@@ -14,10 +14,10 @@ import type { Runtime } from "./runtime-context.ts";
 import { carryOutStop } from "./stop.ts";
 import { checkpointOf, inputOf, isEnded, isFaulted, scanTickets, type TicketRecord } from "./ticket-lookup.ts";
 
-export const OUTBOX_SWEEP_MS = 30_000;
-export const OUTBOX_MAX_ATTEMPTS = 8;
-export const OUTBOX_BACKOFF_BASE_MS = 5_000;
-export const OUTBOX_BACKOFF_MAX_MS = 300_000;
+const OUTBOX_SWEEP_MS = 30_000;
+const OUTBOX_MAX_ATTEMPTS = 8;
+const OUTBOX_BACKOFF_BASE_MS = 5_000;
+const OUTBOX_BACKOFF_MAX_MS = 300_000;
 
 const backoffMs = (attempts: number): number => Math.min(OUTBOX_BACKOFF_MAX_MS, OUTBOX_BACKOFF_BASE_MS * 2 ** attempts);
 

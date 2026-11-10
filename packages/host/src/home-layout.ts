@@ -9,7 +9,7 @@ export const MIGRATE_COMMAND = "npm run migrate -w @pivot/host";
 // Files the old layout kept in bot/ itself. Any of them means the home predates the role split (ADR 0014), so the host
 // would open fresh state beside its own database and read no instructions; starting is refused instead (exit 78).
 // agent/work/<id> is not on the list: a migrated home keeps it, because an existing Ticket holds its own stored cwd.
-export const LEGACY_BOT_FILES = ["pivot.sqlite", "telemetry.sqlite", "SOUL.md", "MAIN.md", "EXECUTOR.md"] as const;
+const LEGACY_BOT_FILES = ["pivot.sqlite", "telemetry.sqlite", "SOUL.md", "MAIN.md", "EXECUTOR.md"] as const;
 
 async function exists(path: string): Promise<boolean> {
   try {
@@ -29,7 +29,7 @@ export async function legacyFilesOf(botDir: string): Promise<string[]> {
   return found;
 }
 
-export function legacyLayoutError(files: readonly string[]): ConfigError {
+function legacyLayoutError(files: readonly string[]): ConfigError {
   return new ConfigError(
     "layout",
     `this home uses the old layout (${files.join(", ")}); run \`${MIGRATE_COMMAND}\` to move its state to <PIVOT_HOME>/bot/state and its instructions to one AGENTS.md per role`,

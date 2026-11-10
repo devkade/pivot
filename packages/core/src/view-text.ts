@@ -4,13 +4,13 @@ import type { HealthBoardEntry, TicketPage, TicketSummary, TicketView } from "./
 import { CARD_TEXT_MAX } from "./messages.ts";
 
 export const TOOL_OUTPUT_MAX = 6000;
-export const DETAIL_TEXT_MAX = 1200;
-export const DETAIL_QUESTION_MAX = 400;
-export const DETAIL_REPORT_MAX = 800;
-export const DETAIL_EVIDENCE_MAX = 400;
-export const TOOL_THREADS_MAX = 6;
-export const HEALTH_LINES_MAX = 40;
-export const HEALTH_DETAIL_MAX = 160;
+const DETAIL_TEXT_MAX = 1200;
+const DETAIL_QUESTION_MAX = 400;
+const DETAIL_REPORT_MAX = 800;
+const DETAIL_EVIDENCE_MAX = 400;
+const TOOL_THREADS_MAX = 6;
+const HEALTH_LINES_MAX = 40;
+const HEALTH_DETAIL_MAX = 160;
 const ITEM_QUESTIONS_MAX = 3;
 const DETAIL_QUESTIONS_MAX = 8;
 // Room kept for the `truncated:` and `next:` lines of a list.

@@ -82,7 +82,7 @@ export interface PivotProbe {
   executorInstructions(ticketId: string): Promise<string | undefined>;
 }
 
-export interface PeriodView {
+interface PeriodView {
   readonly reason: "start" | "resume" | "retry";
   readonly hasPrev: boolean;
   readonly status: "open" | "completed" | "dropped" | "stopped" | "faulted";

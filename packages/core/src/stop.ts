@@ -14,7 +14,7 @@ import type { Runtime } from "./runtime-context.ts";
 import { endedOf, findTicketIn, inputOf, laneIn } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
-export const STOP_WAIT_MS = 30_000;
+const STOP_WAIT_MS = 30_000;
 
 export type StopTarget = { readonly ticketId: string; readonly taskId: number; readonly input: TicketInput };
 
