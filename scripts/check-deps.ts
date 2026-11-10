@@ -21,6 +21,8 @@ const ALLOWED_BARE: RegExp[] = [/^@pivot\/plugin-sdk(\/|$)/, /^@earendil-works\/
 
 // agent-messenger is pinned by the Discord messenger plugin alone (contract S1a section 7, point 2).
 const MESSENGER_ONLY: RegExp[] = [/^agent-messenger(\/|$)/];
+// The console is a separate process that reaches Pivot only through the host's public entry, never the core directly.
+const CONSOLE_ONLY: RegExp[] = [/^@pivot\/host(\/|$)/];
 
 const SPEC_RE = /\b(?:from|import|require)\s*\(?\s*["']([^"'\n]+)["']/g;
 // Any @pivot/plugin-* except the SDK, which core and the host may use.
@@ -161,7 +163,7 @@ function lineOf(text: string, index: number): number {
   return text.slice(0, index).split("\n").length;
 }
 
-function importViolation(file: string, pkgDir: string, spec: string, messengerDir: string): string | undefined {
+function importViolation(file: string, pkgDir: string, spec: string, messengerDir: string, consoleDir: string): string | undefined {
   if (spec === "@pivot/core" || spec.startsWith("@pivot/core/")) return "imports @pivot/core";
   if (spec.startsWith(".") || spec.startsWith("/")) {
     const rel = relative(pkgDir, resolve(dirname(file), spec));
@@ -170,6 +172,7 @@ function importViolation(file: string, pkgDir: string, spec: string, messengerDi
   }
   if (ALLOWED_BARE.some((re) => re.test(spec))) return undefined;
   if (pkgDir === messengerDir && MESSENGER_ONLY.some((re) => re.test(spec))) return undefined;
+  if (pkgDir === consoleDir && CONSOLE_ONLY.some((re) => re.test(spec))) return undefined;
   return "bare package outside allowlist";
 }
 
@@ -191,18 +194,20 @@ export async function checkTree(root: string): Promise<CheckResult> {
   const offenders: Offender[] = [];
   const seen = new Set<string>();
   const messengerDir = join(root, "plugins", "messenger");
+  const consoleSrcDir = join(root, "packages", "console", "src");
   const add = (file: string, text: string, index: number, rule: Rule, reason: string, spec?: string): void =>
     void offenders.push({ file: relative(root, file), line: lineOf(text, index), rule, reason, ...(spec !== undefined ? { spec } : {}) });
 
-  // B3: plugin packages and the SDK import only the SDK and host packages.
-  const importDirs = [...(await subdirs(join(root, "plugins"))), join(root, "packages", "plugin-sdk")];
+  // B3: plugin packages, the SDK and the console's own source import only their allowed packages. The console's
+  // tests are exempt: they reuse @pivot/host's test kit by relative path, as its own tests do.
+  const importDirs = [...(await subdirs(join(root, "plugins"))), join(root, "packages", "plugin-sdk"), consoleSrcDir];
   for (const pkgDir of importDirs) {
     for (const file of await listTsFiles(pkgDir)) {
       seen.add(file);
       const { code } = lex(await readFile(file, "utf8"));
       for (const m of code.matchAll(SPEC_RE)) {
         const spec = m[1] ?? "";
-        const reason = importViolation(file, pkgDir, spec, messengerDir);
+        const reason = importViolation(file, pkgDir, spec, messengerDir, consoleSrcDir);
         if (reason) add(file, code, m.index ?? 0, "B3", reason, spec);
       }
     }
