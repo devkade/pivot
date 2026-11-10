@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Read-only: is this checkout worth measuring, and will the timings mean anything? Run it first, and whenever a number
+# looks off. Exit 0: measure. Exit 1: fix what it names first.
+set -u
+root=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "FAIL not inside a git checkout"; exit 1; }
+cd "$root"
+fail=0
+ok() { echo "ok   $*"; }
+bad() { echo "FAIL $*"; fail=1; }
+warn() { echo "warn $*"; }
+
+major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
+[ "$major" -ge 24 ] && ok "node $(node -v)" || bad "node 24 or later is needed (have $(node -v 2>/dev/null || echo none))"
+[ -f package.json ] && grep -q '"name": "pivot"' package.json && ok "Pivot checkout at $root" || bad "$root is not the Pivot repository"
+
+# Workspace links must point into this checkout, or the unit timings measure another tree (a worktree without its own
+# npm ci resolves @pivot/* to the main checkout).
+for pkg in core host plugin-sdk; do
+  link=node_modules/@pivot/$pkg
+  if [ ! -e "$link" ]; then bad "$link missing: run npm ci"; continue; fi
+  target=$(cd "$link" && pwd -P)
+  case "$target" in "$(pwd -P)"/*) ok "@pivot/$pkg -> this checkout" ;; *) bad "@pivot/$pkg resolves to $target, not this checkout: run npm ci here" ;; esac
+done
+
+dirty=$(git status --porcelain | wc -l | tr -d ' ')
+[ "$dirty" -eq 0 ] && ok "clean tree at $(git rev-parse --short HEAD)" || warn "$dirty uncommitted files: the numbers describe the working tree, not $(git rev-parse --short HEAD)"
+
+cores=$(sysctl -n hw.ncpu 2>/dev/null || nproc)
+load=$(uptime | sed -E 's/.*load averages?: ([0-9.]+).*/\1/')
+others=$(pgrep -fl 'node .*--test|node .*child\.ts' | grep -v "$$" | wc -l | tr -d ' ')
+if awk "BEGIN{exit !($load > $cores)}"; then warn "load $load > $cores cores: timings will not compare with other runs"; else ok "load $load on $cores cores"; fi
+[ "$others" -eq 0 ] && ok "no other test run on this machine" || warn "$others other node test processes running (pgrep -fl 'node .*--test'): timings will be inflated"
+command -v java >/dev/null 2>&1 && java -version >/dev/null 2>&1 && ok "java present (TLA+ branches can run by hand)" || warn "no Java runtime: the TLA+ branches are listed but cannot run here"
+exit $fail

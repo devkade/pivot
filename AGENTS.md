@@ -7,6 +7,7 @@ Reach for the doc that answers the question:
 - Structure and which dependency does what (durable, chord, telemetry): `docs/architecture/overview.md`.
 - Scope and slices: `docs/roadmap.md`. Open work and what blocks it: `npm run issues` (and `npm run issues:frontier` for what can start now).
 - Earlier reasoning and research evidence: `.re0/` (Korean).
+- How big and how tangled the code is, which verification branches exist, what each touches and costs, and what a change did to them: the `verify-codebase` skill (`node .agents/skills/verify-codebase/scripts/metrics.ts`, report under `~/.pivot-dev/verify-codebase/`).
 - Model providers and logins are Pi's own (`~/.pi/agent/auth.json`, `models.json`).
 - Runtime files of a deployment (`~/.pivot/bot/config.json`, `AGENTS.md`, state under `~/.pivot/bot/state/`; Executor work dirs under `~/.pivot/agent/tickets/`) and what a running Pivot is doing: `npm run status -w @pivot/host` (read-only: open and recent Tickets, pending Receipts, last Trigger per Thread) and `npm run check-config -w @pivot/host` (offline check of config, auth, models and each plugin; exit 78 on failure) and `npm run instructions -w @pivot/host` (prints the instruction layers Main and the Executor would start with).
 
