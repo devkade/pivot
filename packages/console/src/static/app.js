@@ -114,6 +114,8 @@ function renderEntry(entry) {
 }
 
 function renderTranscript() {
+  const box = els.transcript;
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   const frag = document.createDocumentFragment();
   if (state.view.kind === "all") {
     const main = sortedEntries(conversationOf({ kind: "main" })).map((e) => ({ ...e, tag: "[main]" }));
@@ -126,6 +128,7 @@ function renderTranscript() {
     for (const entry of sortedEntries(conversationOf(state.view))) frag.appendChild(renderEntry(entry));
   }
   els.transcript.replaceChildren(els.loadOlder, frag);
+  if (atBottom) box.scrollTop = box.scrollHeight;
 }
 
 async function loadOlder() {
