@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import type { BuiltinExecutorOptions, ExecutorEntryOptions } from "@pivot/core";
-import { systemClock, type Clock, type HostServices, type MessengerPlugin, type WatchdogFactory } from "@pivot/plugin-sdk";
+import { DEFAULT_TIME_ZONE, systemClock, type Clock, type HostServices, type MessengerPlugin, type WatchdogFactory } from "@pivot/plugin-sdk";
 import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
 import { ConfigError, type LoadedConfig, type LoadedEntry } from "./config.ts";
 import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
@@ -9,7 +9,12 @@ import type { NamedFacet } from "./registry.ts";
 import { agentHomeOf, ticketWorkRoot } from "./paths.ts";
 
 export interface ComposeInput {
-  readonly config: Pick<LoadedConfig, "instance" | "entries"> & { readonly defaultExecutor?: string; readonly builtin?: BuiltinExecutorConfig };
+  readonly config: Pick<LoadedConfig, "instance" | "entries"> & {
+    readonly defaultExecutor?: string;
+    readonly builtin?: BuiltinExecutorConfig;
+    // Absent: UTC, the text a plugin wrote before the setting existed.
+    readonly timeZone?: string;
+  };
   readonly agentDir: string;
   readonly clock?: Clock;
   // Lets a diagnostic script observe a messenger without the host knowing which platform it is.
@@ -62,6 +67,7 @@ export function composeFromConfig(input: ComposeInput): Composed {
 
   const servicesFor = (entry: LoadedEntry): HostServices => ({
     instance: config.instance,
+    timeZone: config.timeZone ?? DEFAULT_TIME_ZONE,
     entryId: entry.entryId,
     agentDir: input.agentDir,
     clock: input.clock ?? systemClock,

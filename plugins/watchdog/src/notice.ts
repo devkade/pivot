@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { threadKey, type Trigger } from "@pivot/plugin-sdk";
+import { DEFAULT_TIME_ZONE, formatTime, threadKey, type Trigger } from "@pivot/plugin-sdk";
 import type { Finding } from "./detect.ts";
 
 export const WATCHDOG_SOURCE_PLUGIN = "watchdog";
@@ -8,10 +8,11 @@ export const WATCHDOG_SOURCE_PLUGIN = "watchdog";
 // plugin's own asset, read once at load. One trailing newline is the file's, not the text's.
 const NOTICE_ACTION = readFileSync(new URL("../instructions/notice-action.md", import.meta.url), "utf8").replace(/\n$/, "");
 
-export function noticeText(finding: Finding, now: number): string {
+// `timeZone` renders `since:` on the deployment's wall clock; absent or UTC, the same ISO 8601 UTC text as before.
+export function noticeText(finding: Finding, now: number, timeZone: string = DEFAULT_TIME_ZONE): string {
   const lines = ["WATCHDOG NOTICE (machine-generated; no person wrote this)", `kind: ${finding.kind}`];
   if (finding.ticketId !== undefined) lines.push(`ticket: ${finding.ticketId}`);
-  lines.push(`since: ${new Date(finding.base).toISOString()}`);
+  lines.push(`since: ${formatTime(finding.base, timeZone)}`);
   lines.push(`silent_for_minutes: ${Math.floor((now - finding.base) / 60_000)}`);
   const f = finding.fields;
   if (finding.kind === "stalled-ticket" && f.lastReportState !== undefined) {
@@ -23,14 +24,14 @@ export function noticeText(finding: Finding, now: number): string {
   return lines.join("\n");
 }
 
-export function triggerOf(finding: Finding, options: { readonly instance: string; readonly now: number }): Trigger {
+export function triggerOf(finding: Finding, options: { readonly instance: string; readonly now: number; readonly timeZone?: string }): Trigger {
   if (finding.threadKey === undefined) throw new TypeError(`finding ${finding.id} has no thread`);
   return {
     source: { plugin: WATCHDOG_SOURCE_PLUGIN, instance: options.instance },
     triggerId: finding.id,
     threadKeys: [threadKey(finding.threadKey)],
     author: { id: "watchdog", name: "Watchdog" },
-    text: noticeText(finding, options.now),
+    text: noticeText(finding, options.now, options.timeZone ?? DEFAULT_TIME_ZONE),
     addressed: true,
     receivedAt: options.now,
     raw: { kind: finding.kind, ...finding.fields },

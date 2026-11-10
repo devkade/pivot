@@ -120,6 +120,10 @@ _Avoid_: resume (when it could be confused with a Ticket's Resume), 재개, 재�
 A status notice an Executor Session sends to the Main Session. Its state is one of progress, idle, ready, blocked, failed, or dropped.
 _Avoid_: 중간 보고 (when used without this format)
 
+**Progress**:
+A heartbeat an Executor Session sends while it works: the step it is on, the command behind it, how long its Assignment has run, and what a long step waits on. It rides the Report relay as a Report with state `progress`, so the Main Session passes it on in the Ticket's Thread, and it answers nothing and ends nothing. At most one reaches the Thread every few minutes, and only when the step changed.
+_Avoid_: 중간 보고 (when it means a Report that decides something), status update
+
 **Ready**:
 The completion report an Executor Session sends after checking the work itself. Pivot does not judge it and ends the Ticket as Completed.
 _Avoid_: verified, 검증 통과, 완료 주장 (when it implies a judgment follows)

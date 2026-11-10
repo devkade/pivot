@@ -136,8 +136,9 @@ describe("composeFromConfig", () => {
     assert.ok(seen.settings.some((s) => JSON.stringify(s) === JSON.stringify({ room: "r1" })));
     assert.ok(seen.settings.some((s) => JSON.stringify(s) === JSON.stringify({ notify: "chat" })));
     for (const services of seen.services) {
-      assert.deepEqual(Object.keys(services).sort(), ["agentDir", "clock", "entryId", "instance", "messenger"]);
+      assert.deepEqual(Object.keys(services).sort(), ["agentDir", "clock", "entryId", "instance", "messenger", "timeZone"]);
       assert.equal(services.instance, "inst-1");
+      assert.equal(services.timeZone, "UTC");
       assert.equal(services.agentDir, "/agent-dir");
     }
     assert.deepEqual(seen.services.map((s) => s.entryId), ["exec", "chat", "dog"]);

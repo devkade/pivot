@@ -69,6 +69,7 @@ Optional keys in `config.json`. Leave one out and the default stays. A restart a
 | `runtime.compaction.reserveTokens` | Room kept free for the answer | 16384 | restart |
 | `runtime.compaction.keepRecentTokens` | Recent context a summary keeps verbatim | 20000 | restart |
 | `runtime.compaction.backgroundTokens` | Background compaction starts this far below the threshold; 0 turns it off | 32768 | restart |
+| `timeZone` | IANA zone the times in text a person or a model reads are shown in (read tools, `status`, Watchdog notices); state, logs and the operator's JSON stay UTC | `UTC` | restart |
 | `plugins.<messenger>.settings.catchUpMaxPerThread` | Messages one catch-up reads per channel or thread | 500 | restart |
 
 ## Release and deploy

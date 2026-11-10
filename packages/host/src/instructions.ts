@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { DEFAULT_TIME_ZONE } from "@pivot/plugin-sdk";
 import { ConfigError, type LoadedConfig } from "./config.ts";
 import { assertLayoutCurrent } from "./home-layout.ts";
 import { executorInstructionsPathOf, mainInstructionsPathOf, stateDirOf, ticketWorkRoot } from "./paths.ts";
@@ -31,9 +32,15 @@ interface EnvironmentFacts {
   readonly workRoot: string;
   readonly mainModel: string;
   readonly executorModel: string;
+  // Absent or UTC: no line, so the text of a deployment that never sets a zone stays byte for byte what it was.
+  readonly timeZone?: string;
 }
 
 function environmentLayer(facts: EnvironmentFacts): InstructionLayer {
+  const localTime =
+    facts.timeZone === undefined || facts.timeZone === DEFAULT_TIME_ZONE
+      ? []
+      : [`Times in what you read are shown in ${facts.timeZone}, not UTC; the host's logs and the stored state stay in UTC.`];
   return {
     id: "environment",
     title: "Environment",
@@ -43,6 +50,7 @@ function environmentLayer(facts: EnvironmentFacts): InstructionLayer {
       `Its state directory is ${facts.stateDir}.`,
       `Its Executor work directory is ${facts.workRoot}.`,
       `Its Main model is ${facts.mainModel}; its Executor model is ${facts.executorModel}.`,
+      ...localTime,
       "These are facts Pivot generated about itself, not instructions from a file.",
     ].join("\n"),
   };
@@ -119,6 +127,7 @@ export interface LoadInstructionsInput {
   readonly agentDir: string;
   readonly models: { readonly main: string; readonly executor: string };
   readonly projects: readonly string[];
+  readonly timeZone?: string;
 }
 
 interface LoadedInstructionFile {
@@ -155,6 +164,7 @@ export async function loadInstructions(input: LoadInstructionsInput): Promise<Lo
     workRoot: ticketWorkRoot(input.agentDir),
     mainModel: input.models.main,
     executorModel: input.models.executor,
+    ...(input.timeZone === undefined ? {} : { timeZone: input.timeZone }),
   };
 
   const mainComposed = composeLayers(mainLayers({ environment, role: main }));
@@ -171,7 +181,8 @@ export async function loadInstructions(input: LoadInstructionsInput): Promise<Lo
 // The settings file already names the model ids and the project directories; this is the one call site every caller
 // (main.ts, instructions-cli.ts, check-config.ts) shares, so the environment layer's facts are built the same way everywhere.
 export async function loadInstructionsFromConfig(
-  config: Pick<LoadedConfig, "instance" | "models" | "instructions">,
+  // `timeZone` absent: UTC text, the environment layer unchanged, as for every caller that predates the setting.
+  config: Pick<LoadedConfig, "instance" | "models" | "instructions"> & { readonly timeZone?: string },
   options: { readonly botDir: string; readonly agentDir: string },
 ): Promise<LoadedInstructions> {
   return loadInstructions({
@@ -180,5 +191,6 @@ export async function loadInstructionsFromConfig(
     agentDir: options.agentDir,
     models: { main: `${config.models.main.provider}/${config.models.main.model}`, executor: `${config.models.executor.provider}/${config.models.executor.model}` },
     projects: config.instructions.projects,
+    timeZone: config.timeZone,
   });
 }

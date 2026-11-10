@@ -99,6 +99,9 @@ export interface PivotCoreOptions {
   readonly mainCodemode?: boolean;
   // The Main Session's codemode section budget; 0 lists no declarations (ADR 0015).
   readonly mainCodemodeInlineBudget?: number;
+  // The zone the read tools render times in (`read_health`, `list_tickets`, `read_ticket`, `find_tickets`). Absent or
+  // "UTC": ISO 8601 UTC exactly as before. The compaction snapshot stays UTC either way.
+  readonly timeZone?: string;
 }
 
 // The settings a running core can change without a restart: the models, the thinking level and the built-in Executor's turn

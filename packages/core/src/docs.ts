@@ -170,6 +170,9 @@ export type StoredReport = {
   question?: string | null;
   blocking?: boolean;
   withdraw?: string[];
+  // True when the Report is a heartbeat from the progress tool (S10): the session is still working, so it must not count as
+  // the run having answered (executor-context.ts). Absent on every other Report, and on records written before S10.
+  heartbeat?: boolean;
 };
 
 // An open question. `id` is `q<seq>` with seq the reportSeq of the Report that opened it (unique across a Ticket's periods).
@@ -201,6 +204,13 @@ export type TicketStateValue = {
   stopping?: boolean;
   // Retried Assignments of this period, in order (S6). `afterReportSeq` is the reportSeq the retry answered. Absent before S6.
   retries?: { number: number; at: number; text: string; afterReportSeq: number }[];
+  // When this period's newest Assignment started (S10), so a heartbeat can say how long it has run. Written by the start
+  // phase and by a retry. Absent on records written before the progress tool; readers fall back to the heartbeat's own time.
+  assignmentStartedAt?: number;
+  // The newest heartbeat the progress tool relayed: `content` is the step/detail/blocker the throttle compares (the
+  // relayed text carries elapsed time, so it cannot be compared) and `at` is when it was relayed (S10). Task scope, so a
+  // new period starts with no throttle memory. Absent until the first relayed heartbeat.
+  latestProgress?: { content: string; at: number };
   // Set when a release (`handback` or F3's stop) cancels the Trigger whose text this period's own `TicketInput.resume`
   // carries: that text is immutable once the period was created, so `assignmentOf` reads this flag instead of the input
   // to stop a reopen or Recovery from re-handing it. Absent otherwise, read as false.

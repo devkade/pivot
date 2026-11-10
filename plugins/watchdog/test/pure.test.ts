@@ -41,7 +41,8 @@ describe("detectors and notices", () => {
   });
 
   it("T14 config validation and defaults", () => {
-    assert.deepEqual(resolveConfig({ instance: "x" }), { ...DEFAULT_WATCHDOG_CONFIG, instance: "x" });
+    assert.deepEqual(resolveConfig({ instance: "x" }), { ...DEFAULT_WATCHDOG_CONFIG, timeZone: "UTC", instance: "x" });
+    assert.equal(resolveConfig({ instance: "x", timeZone: "Asia/Seoul" }).timeZone, "Asia/Seoul");
     assert.equal("instance" in DEFAULT_WATCHDOG_CONFIG, false, "instance is a deployment value with no default");
     assert.throws(() => resolveConfig(), TypeError);
     assert.equal(DEFAULT_WATCHDOG_CONFIG.tickMs, 60_000);

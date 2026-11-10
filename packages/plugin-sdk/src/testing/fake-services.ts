@@ -3,6 +3,7 @@ import { systemClock } from "../clock.ts";
 
 export interface FakeHostServicesOptions {
   readonly instance?: string;
+  readonly timeZone?: string;
   readonly entryId?: string;
   readonly agentDir?: string;
   // Entry id -> messenger. An unlisted id throws, as the host does for an entry that is not a messenger.
@@ -14,6 +15,7 @@ export function createFakeHostServices(options: FakeHostServicesOptions = {}): H
   const messengers = options.messengers ?? {};
   return {
     instance: options.instance ?? "test",
+    timeZone: options.timeZone ?? "UTC",
     entryId: options.entryId ?? "entry",
     agentDir: options.agentDir ?? "/tmp/pivot-test-agent",
     clock: options.clock ?? systemClock,
