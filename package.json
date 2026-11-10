@@ -20,6 +20,7 @@
     "start:dev": "PIVOT_HOME=$HOME/.pivot-dev node packages/host/src/main.ts",
     "console": "node packages/console/src/main.ts",
     "console:dev": "PIVOT_HOME=$HOME/.pivot-dev node packages/console/src/main.ts",
+    "console:launchd": "node packages/console/src/launchd-cli.ts",
     "check": "npm run typecheck && npm run check:deps && npm run check:stale-paths && PIVOT_KILL_REPEATS=${PIVOT_KILL_REPEATS:-1} NODE_COMPILE_CACHE=${NODE_COMPILE_CACHE:-${TMPDIR:-/tmp}/pivot-node-compile-cache} npm test",
     "check:soak": "PIVOT_KILL_REPEATS=5 npm run check",
     "check:fast": "npm run typecheck && npm run check:deps && npm run check:stale-paths && npm run test:unit",
