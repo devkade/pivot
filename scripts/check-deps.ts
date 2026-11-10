@@ -28,7 +28,7 @@ const PLUGIN_PACKAGE_RE = /@pivot\/plugin-(?!sdk(?:\/|$))/;
 const PLATFORM_WORD_RE = /discord|slack|telegram/i;
 const SNOWFLAKE_RE = /\b\d{17,20}\b/;
 const INSTANCE_LITERAL_RE = /\binstance\s*:\s*(["'`])(?!\1)/;
-// B7: a string literal used as a key of the credential store (auth.json) or as a provider id; those come from config.json.
+// B7: a string literal used as a key of the credential store (Pi's auth.json) or as a provider id; those come from config.json.
 const CREDENTIAL_KEY_LITERAL_RE =
   /(?:\b\w*(?:cred|store|auth)\w*\s*\.\s*(?:read|modify|delete)|\.\s*(?:getAuth|getProvider|getModel|checkAuth|getAvailable))\s*\(\s*["'`]/i;
 const PROVIDER_ID_LITERAL_RE = /(?:\bprovider(?:Id)?\s*:|\bcreateProvider\s*(?:<[^>]*>)?\s*\(\s*\{\s*id\s*:)\s*["'`](?!["'`])/;

@@ -10,14 +10,12 @@ export interface LaunchdDeps {
   readonly label: string;
   readonly plistPath: string;
   readonly logDir: string;
-  readonly authPath: string;
   readonly uid: number;
   readonly vars: Readonly<Record<string, string>>;
   readonly readTemplate: () => Promise<string>;
   readonly writeFile: (path: string, content: string) => Promise<void>;
   readonly removeFile: (path: string) => Promise<void>;
   readonly makeDir: (path: string, mode: number) => Promise<void>;
-  readonly authMode: (path: string) => Promise<number | undefined>;
   readonly launchctl: (args: readonly string[]) => Promise<LaunchctlResult>;
   readonly log: (line: string) => void;
   readonly error: (line: string) => void;
@@ -66,15 +64,6 @@ export async function runLaunchdCommand(argv: readonly string[], deps: LaunchdDe
       return 0;
     }
     case "install": {
-      const mode = await deps.authMode(deps.authPath);
-      if (mode === undefined) {
-        deps.error(`${deps.authPath} is missing; run setup first: npm run setup -w @pivot/host -- <entryId>`);
-        return 1;
-      }
-      if (mode !== 0o600) {
-        deps.error(`${deps.authPath} has mode ${mode.toString(8).padStart(4, "0")}; it must be 0600`);
-        return 1;
-      }
       const plist = renderPlist(await deps.readTemplate(), deps.vars);
       if (!yes) {
         deps.log(`would create ${deps.logDir} (mode 0700)`);

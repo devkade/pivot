@@ -6,13 +6,12 @@ SKILL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO="$(cd "$SKILL_DIR/../../.." && pwd)"
 REAL_HOME="${PIVOT_VERIFY_REAL_HOME:-$HOME}"
 
-# The standing dev instance's settings (~/.pivot-dev): read only, copied into each run for providers, models and plugins.
+# The standing dev instance's settings (~/.pivot-dev): read only, copied into each run for models and plugins.
 DEV_CONFIG="${PIVOT_DEV_CONFIG:-$REAL_HOME/.pivot-dev/bot/config.json}"
 # The live (prod) instance's home: read only, only to refuse sharing its bot or channel, and to keep run
 # directories out of it.
 PROD_ROOT="${PIVOT_PROD_ROOT:-$REAL_HOME/.pivot}"
 LIVE_CONFIG="${PIVOT_LIVE_CONFIG:-$PROD_ROOT/bot/config.json}"
-LIVE_AUTH="${PIVOT_LIVE_AUTH:-$PROD_ROOT/bot/auth.json}"
 # agent-messenger's store (bot tokens). The verify instance reads it in place; nothing is copied.
 MESSENGER_DIR="${AGENT_MESSENGER_CONFIG_DIR:-$REAL_HOME/.config/agent-messenger}"
 

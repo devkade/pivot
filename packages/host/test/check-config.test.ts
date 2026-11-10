@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,28 +33,28 @@ const importFrom = (table: Record<string, unknown>) => async (specifier: string)
 const passing = async (settings: { room: string }): Promise<readonly CheckResult[]> => [{ ok: true, message: `settings.room: ${settings.room.length} characters, as expected` }];
 
 const choice = { provider: "prov", model: "mod" };
+// Pi's models.json and auth.json of each deployment (ADR 0016): the provider is Pi's, its key a login in Pi's auth.json.
+const piModels = { providers: { prov: { baseUrl: "http://localhost:1", api: "openai-completions", models: [{ id: "mod" }] } } };
 const validConfig = (patch: object = {}) => ({
   version: 1,
   instance: "inst",
-  providers: { prov: { baseUrl: "http://localhost:1", api: "openai-completions", models: [{ id: "mod" }] } },
   models: { main: choice, executor: choice },
   plugins: { chat: { package: "pkg-chat", settings: { room: "r1" } }, exec: { package: "pkg-exec", settings: {} } },
   ...patch,
 });
 
 let counter = 0;
-async function deployment(options: { config?: unknown; auth?: unknown; authMode?: number } = {}) {
+async function deployment(options: { config?: unknown; auth?: unknown; models?: string } = {}) {
   const base = join(dir, `d${counter++}`);
   await mkdir(join(base, "bot"), { recursive: true });
   await mkdir(join(base, "agent"), { recursive: true });
+  await mkdir(join(base, "pi"), { recursive: true });
   const configPath = join(base, "bot", "config.json");
-  const authPath = join(base, "bot", "auth.json");
+  const pi = { authPath: join(base, "pi", "auth.json"), modelsPath: join(base, "pi", "models.json") };
   await writeFile(configPath, typeof options.config === "string" ? options.config : JSON.stringify(options.config ?? validConfig()));
-  if (options.auth !== null) {
-    await writeFile(authPath, JSON.stringify(options.auth ?? { prov: { type: "api_key", key: SECRET } }));
-    await chmod(authPath, options.authMode ?? 0o600);
-  }
-  return { configPath, authPath, agentDir: join(base, "agent"), botDir: join(base, "bot") };
+  await writeFile(pi.modelsPath, options.models ?? JSON.stringify(piModels));
+  await writeFile(pi.authPath, JSON.stringify(options.auth ?? { prov: { type: "api_key", key: SECRET } }), { mode: 0o600 });
+  return { configPath, pi, agentDir: join(base, "agent"), botDir: join(base, "bot") };
 }
 
 const failed = (lines: readonly { ok: boolean; text: string }[]) => lines.filter((line) => !line.ok).map((line) => line.text);
@@ -67,9 +67,9 @@ test("check-config: a valid deployment passes every check, builds no plugin and 
     lines.map((line) => line.text),
     [
       `${paths.configPath}: valid (2 plugin entries)`,
-      `${paths.authPath}: mode 0600 and readable`,
+      "pi: model registry loaded (built-in providers, Pi's models.json and Pi's logins)",
       "instructions: no bot/AGENTS.md, agent/AGENTS.md or project AGENTS.md found",
-      "models: main and executor resolve to a defined provider, a defined model and a stored credential",
+      "models: main and executor resolve to a provider Pi knows, a defined model and a credential",
       "executors: 1 executor entry; new Tickets run on the built-in Executor",
       "plugins.chat.settings: valid for pkg-chat",
       "plugins.chat.settings.room: 2 characters, as expected",
@@ -123,29 +123,33 @@ test("check-config: a plugin's failing check, a throwing check and an operator e
   for (const lines of [failing, throwing, operator]) assert.ok(!JSON.stringify(lines).includes(SECRET));
 });
 
-test("check-config: credential file problems name the file and skip the model check", async () => {
-  const missing = await deployment({ auth: null });
-  const lines = await checkConfig({ ...missing, importPackage: importFrom(packages(passing)) });
-  assert.equal(failed(lines).length, 1);
-  assert.ok(failed(lines)[0]!.startsWith(`Credential file ${missing.authPath} does not exist`));
+test("check-config: a models.json Pi cannot load fails one line without quoting it, and skips the model check", async () => {
+  const broken = await deployment({ models: `{ "providers": { "prov": { "apiKey": "${SECRET}" ` });
+  const lines = await checkConfig({ ...broken, importPackage: importFrom(packages(passing)) });
+  assert.deepEqual(failed(lines), [`Pi's models.json (${broken.pi.modelsPath}) could not be loaded; run pi to see why`]);
   assert.ok(!lines.some((line) => line.text.startsWith("models:")));
+  assert.ok(!JSON.stringify(lines).includes(SECRET));
+});
 
-  const open = await deployment({ authMode: 0o644 });
-  const insecure = await checkConfig({ ...open, importPackage: importFrom(packages(passing)) });
-  assert.match(failed(insecure)[0]!, /has mode 0644; it must be 0600/);
-  assert.ok(!JSON.stringify(insecure).includes(SECRET));
+test("check-config: Pivot's own auth.json from before ADR 0016 is named as unread, never read", async () => {
+  const paths = await deployment();
+  await writeFile(join(paths.botDir, "auth.json"), JSON.stringify({ prov: { type: "api_key", key: SECRET } }), { mode: 0o600 });
+  const lines = await checkConfig({ ...paths, importPackage: importFrom(packages(passing)) });
+  assert.deepEqual(failed(lines), []);
+  assert.ok(lines.some((line) => line.ok && line.text === `${join(paths.botDir, "auth.json")}: no longer read (ADR 0016); delete it`));
+  assert.ok(!JSON.stringify(lines).includes(SECRET));
 });
 
 test("check-config: an unknown provider and a missing credential are reported per settings path", async () => {
   const unknown = await deployment({ config: validConfig({ models: { main: { provider: "nope", model: "mod" }, executor: choice } }) });
   assert.deepEqual(failed(await checkConfig({ ...unknown, importPackage: importFrom(packages(passing)) })), [
-    'models.main.provider: no provider with this id is defined in "providers"',
+    "models.main.provider: Pi knows no provider with this id (pi-ai's built-in providers and Pi's models.json)",
   ]);
 
   const noKey = await deployment({ auth: {} });
   assert.deepEqual(failed(await checkConfig({ ...noKey, importPackage: importFrom(packages(passing)) })), [
-    "models.main.provider: the chosen provider has no api_key credential in auth.json under its id; add one",
-    "models.executor.provider: the chosen provider has no api_key credential in auth.json under its id; add one",
+    "models.main.provider: the chosen provider has no credential in Pi; log in with pi (/login) or give it an apiKey in Pi's models.json",
+    "models.executor.provider: the chosen provider has no credential in Pi; log in with pi (/login) or give it an apiKey in Pi's models.json",
   ]);
 });
 
@@ -153,7 +157,7 @@ test("check-config: a broken settings file fails once, and a deployment without 
   const broken = await deployment({ config: `{ "version": 1, "instance": "${SECRET}` });
   const lines = await checkConfig({ ...broken, importPackage: importFrom(packages(passing)) });
   assert.deepEqual(failed(lines), [`Settings file ${broken.configPath} is not valid JSON`]);
-  assert.equal(lines.length, 2, "only the credential file is still checked");
+  assert.equal(lines.length, 2, "only Pi's registry is still checked");
 
   const noMessenger = await deployment({ config: validConfig({ plugins: { exec: { package: "pkg-exec", settings: {} } } }) });
   assert.deepEqual(failed(await checkConfig({ ...noMessenger, importPackage: importFrom(packages(passing)) })), []);
@@ -177,8 +181,10 @@ test("check-config: the command, with the real messenger package, checks the bot
     },
   });
   await writeFile(join(home, ".pivot", "bot", "config.json"), JSON.stringify(config));
-  await writeFile(join(home, ".pivot", "bot", "auth.json"), JSON.stringify({ prov: { type: "api_key", key: SECRET } }));
-  await chmod(join(home, ".pivot", "bot", "auth.json"), 0o600);
+  // Pi's own files under the test HOME: the command opens Pi's registry from its defaults (ADR 0016).
+  await mkdir(join(home, ".pi", "agent"), { recursive: true });
+  await writeFile(join(home, ".pi", "agent", "models.json"), JSON.stringify(piModels));
+  await writeFile(join(home, ".pi", "agent", "auth.json"), JSON.stringify({ prov: { type: "api_key", key: SECRET } }), { mode: 0o600 });
   const register = (bots: object) =>
     writeFile(join(store, "discordbot-credentials.json"), JSON.stringify({ current: null, bots, current_server: null, servers: {} }), { mode: 0o600 });
   const env = { HOME: home, AGENT_MESSENGER_CONFIG_DIR: store };
@@ -201,7 +207,7 @@ test("check-config: an executor entry's own model is checked like the models sec
     config: validConfig({ plugins: { exec: { package: "pkg-exec", settings: {}, model: { provider: "nope", model: "m" } } }, executors: { default: "exec" } }),
   });
   const lines = await checkConfig({ ...stray, importPackage: importFrom(packages(passing)) });
-  assert.deepEqual(failed(lines), ['plugins.exec.model.provider: no provider with this id is defined in "providers"']);
+  assert.deepEqual(failed(lines), ["plugins.exec.model.provider: Pi knows no provider with this id (pi-ai's built-in providers and Pi's models.json)"]);
   assert.ok(lines.some((line) => line.ok && line.text === "executors: 1 executor entry; new Tickets run on plugins.exec"));
 
   const plain = await deployment({ config: validConfig() });

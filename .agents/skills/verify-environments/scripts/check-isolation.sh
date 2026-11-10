@@ -2,6 +2,8 @@
 # Drive PIVOT_HOME against the running sandbox host (launch.sh first). Writes evidence/isolation.txt; exit 1 on any FAIL.
 source "$(dirname "$0")/env.sh"
 RUN="$(resolve_run)"
+# Every command below reads the sandbox Pi that launch.sh wrote, never the operator's ~/.pi/agent (ADR 0016).
+export PI_CODING_AGENT_DIR="$RUN/pi"
 EV="$RUN/evidence"
 pid="$(run_pid "$RUN")"
 [[ -n "$pid" ]] || { echo "no live sandbox host for $RUN; run launch.sh" >&2; exit 1; }
@@ -44,18 +46,18 @@ has() { grep -q -- "$2" "$EV/$1.txt"; }
   # 5. Offline check reads the sandbox's files.
   out check-config PIVOT_HOME="$RUN/pivot" npm run check-config -w @pivot/host
   assert "check-config passes and names <PIVOT_HOME>/bot/config.json" has check-config "$RUN/pivot/bot/config.json: valid"
-  assert "check-config reads <PIVOT_HOME>/bot/auth.json" has check-config "$RUN/pivot/bot/auth.json: mode 0600"
+  assert "check-config reads the sandbox Pi's registry" has check-config "pi: model registry loaded"
   assert "check-config exit 0" has check-config "exit=0"
 
   # 5. Status reads the sandbox database, not prod's.
   out status PIVOT_HOME="$RUN/pivot" npm run status -w @pivot/host
   assert "status snapshots <PIVOT_HOME>/bot/state/pivot.sqlite" has status "snapshot of $RUN/pivot/bot/state/pivot.sqlite"
 
-  # 6. PIVOT_CONFIG replaces only the settings path; auth still follows PIVOT_HOME.
+  # 6. PIVOT_CONFIG replaces only the settings path; the models still resolve against the sandbox Pi.
   sed 's/envchk-sandbox/envchk-config-only/' "$RUN/pivot/bot/config.json" > "$RUN/other-config.json"
   out config-override PIVOT_HOME="$RUN/pivot" PIVOT_CONFIG="$RUN/other-config.json" npm run check-config -w @pivot/host
   assert "PIVOT_CONFIG moves the settings file" has config-override "$RUN/other-config.json: valid"
-  assert "auth.json still follows PIVOT_HOME" has config-override "$RUN/pivot/bot/auth.json: mode 0600"
+  assert "the models still resolve with PIVOT_CONFIG set" has config-override "models: main and executor resolve"
 
   # 7. A relative PIVOT_HOME stops startup; launchd refuses a non-default instance.
   out relative-home PIVOT_HOME=relative/dir node packages/host/src/main.ts

@@ -2,21 +2,6 @@
   "$schema": "./config.schema.json",
   "version": 1,
   "instance": "<name of this deployment>",
-  "providers": {
-    "<provider id>": {
-      "baseUrl": "<base URL of an OpenAI-compatible endpoint>",
-      "api": "openai-completions",
-      "models": [
-        {
-          "id": "<model id>",
-          "name": "<display name>",
-          "reasoning": true,
-          "contextWindow": 200000,
-          "maxTokens": 32000
-        }
-      ]
-    }
-  },
   "models": {
     "main": {
       "provider": "<provider id>",

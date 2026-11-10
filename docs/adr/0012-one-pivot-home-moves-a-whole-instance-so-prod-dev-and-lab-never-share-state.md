@@ -1,5 +1,7 @@
 # One PIVOT_HOME moves a whole instance, so prod, dev and lab share one checkout layout and never one state
 
+> **Superseded in part by [ADR 0016](0016-model-logins-and-providers-are-shared-with-pi.md):** there is no `auth.json` to symlink; every environment uses Pi's logins.
+
 > Supersedes the "only override is the config path" sentence of [ADR 0009](0009-settings-in-one-file-plugins-own-their-settings-schema.md).
 
 Pivot runs in three environments on one Mac: **prod** (the always-on instance under launchd), **dev** (code work and `verify-pivot`), and **lab** (research and benchmarks that call real models in bulk). `PIVOT_HOME` is an absolute path that moves the whole instance: Pivot's state is `<PIVOT_HOME>/bot`, machine-written files under `bot/state/` (`pivot.sqlite`, `telemetry.sqlite`, `operator.sock`, `logs/`, `backups/`), and Executor work is `<PIVOT_HOME>/agent` (ADR 0014 split the two sides by role). Unset, they are `~/.pivot/bot` and `~/.pivot/agent`, so prod needs no variable. A relative path stops startup. `PIVOT_CONFIG` stays and overrides only the settings file's path; every other path follows `PIVOT_HOME`. `HOME` is never changed, so agent-messenger keeps one credential store.

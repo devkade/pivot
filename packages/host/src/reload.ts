@@ -15,10 +15,10 @@ export interface ReloadInput {
 
 async function checkChoice(models: Models, label: string, choice: ModelChoice): Promise<string | undefined> {
   if (models.getModel(choice.provider, choice.model) === undefined) {
-    return `${label}: "${choice.provider}/${choice.model}" is not a model the running Pivot knows (providers change only on restart)`;
+    return `${label}: "${choice.provider}/${choice.model}" is not a model the running Pivot knows (Pi's models.json is read only at start)`;
   }
   const auth = await models.getAuth(choice.provider).catch(() => undefined);
-  return auth === undefined ? `${label}: the provider "${choice.provider}" has no credential in auth.json` : undefined;
+  return auth === undefined ? `${label}: the provider "${choice.provider}" has no credential in Pi` : undefined;
 }
 
 // Re-reads the settings file and applies the live part (ADR 0009 stands: nothing else is re-read). A bad file or an unknown

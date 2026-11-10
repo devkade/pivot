@@ -26,8 +26,8 @@ describe("the sample settings file", () => {
     assert.doesNotMatch(text, /"(token|secret|password|apiKey)"/i);
   });
 
-  it("defines the model providers and the model choices, and the strict loader reads them", () => {
-    assert.deepEqual(Object.keys(loaded.providers), ["<provider id>"]);
+  it("chooses the models by Pi's provider and model ids, and the strict loader reads them", () => {
+    assert.equal("providers" in sample, false, "providers come from Pi's models.json (ADR 0016)");
     assert.deepEqual(loaded.models.main, { provider: "<provider id>", model: "<model id>" });
     assert.equal(loaded.models.thinkingLevel, "medium");
   });
@@ -50,9 +50,7 @@ describe("the generated editor schema", () => {
     assert.equal(validate.check(mutate((c) => (c.plugins.discord.settings.unknown = "x"))), false);
     assert.equal(validate.check(mutate((c) => delete c.instance)), false);
     assert.equal(validate.check(mutate((c) => delete c.models)), false);
-    assert.equal(validate.check(mutate((c) => (c.providers["<provider id>"].apiKey = "x"))), false);
-    assert.equal(validate.check(mutate((c) => (c.providers["<provider id>"].api = "anthropic-messages"))), false);
-    assert.equal(validate.check(mutate((c) => delete c.providers)), true, "providers is optional");
+    assert.equal(validate.check(mutate((c) => (c.providers = {}))), false, "providers is no longer a settings key");
   });
 
   it("accepts the executors section and an executor entry's description and model, and rejects a malformed one", () => {

@@ -1,6 +1,5 @@
-import type { CredentialStore, Model, ModelThinkingLevel, Models } from "@earendil-works/pi-ai";
-import { createModels, createProvider } from "@earendil-works/pi-ai/models";
-import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
+import type { ModelThinkingLevel, Models } from "@earendil-works/pi-ai";
+import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { ModelRef } from "@earendil-works/pi-durable";
 import { ConfigError, type LoadedConfig } from "./config.ts";
 
@@ -13,54 +12,41 @@ export interface HostModels {
   readonly thinkingLevel: ModelThinkingLevel;
 }
 
+// Where Pi keeps its logins and its own providers. Unset, Pi's defaults: `~/.pi/agent/auth.json` and `models.json`
+// (`PI_CODING_AGENT_DIR` moves both). Tests point them at a temporary directory.
+export interface PiModelPaths {
+  readonly authPath?: string;
+  readonly modelsPath?: string;
+}
+
+// Pi's model registry (ADR 0016): pi-ai's built-in providers, the providers of Pi's models.json and Pi's logins, shared with
+// pi itself, so a login or a token refresh in either reaches both. Opened offline: no catalog is fetched over the network.
+// A models.json Pi cannot read stops startup; its error text is not shown, because the file can hold a literal key.
+export async function openPiModels(paths: PiModelPaths = {}): Promise<ModelRuntime> {
+  const runtime = await ModelRuntime.create({
+    ...(paths.authPath === undefined ? {} : { authPath: paths.authPath }),
+    ...(paths.modelsPath === undefined ? {} : { modelsPath: paths.modelsPath }),
+  });
+  if (runtime.getError() !== undefined) {
+    throw new ConfigError("invalid", `Pi's models.json${paths.modelsPath === undefined ? "" : ` (${paths.modelsPath})`} could not be loaded; run pi to see why`);
+  }
+  return runtime;
+}
+
 const ROLES = ["main", "executor"] as const;
 
-// Builds the model providers from the settings file's `providers` section. A provider's key is never in the settings file:
-// pi-ai reads the credential stored under the provider's id in the credential store (auth.json) and hands it to resolve().
-// Errors name the settings path (models.main.provider) and never a value from the file.
-export async function buildModels(
-  config: Pick<LoadedConfig, "path" | "providers" | "models"> & { readonly entries?: LoadedConfig["entries"] },
-  credentials: CredentialStore,
-): Promise<HostModels> {
-  const models = createModels({ credentials });
-  for (const [providerId, provider] of Object.entries(config.providers)) {
-    models.setProvider(
-      createProvider<"openai-completions">({
-        id: providerId,
-        baseUrl: provider.baseUrl,
-        auth: {
-          apiKey: {
-            name: "api key from the credential file",
-            resolve: async ({ credential }) => (credential?.key ? { auth: { apiKey: credential.key }, source: "auth.json" } : undefined),
-          },
-        },
-        api: openAICompletionsApi(),
-        models: provider.models.map((m) => ({
-          id: m.id,
-          name: m.name ?? m.id,
-          api: "openai-completions" as const,
-          provider: providerId,
-          baseUrl: provider.baseUrl,
-          input: m.input ?? ["text"],
-          reasoning: m.reasoning ?? false,
-          ...(m.thinkingLevelMap ? { thinkingLevelMap: m.thinkingLevelMap } : {}),
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-          contextWindow: m.contextWindow ?? 200_000,
-          maxTokens: m.maxTokens ?? 32_000,
-          ...(provider.compat ? { compat: provider.compat as Model<"openai-completions">["compat"] } : {}),
-        })),
-      }),
-    );
-  }
-
+// Checks the settings file's model choices against Pi's registry: each names a provider Pi knows, a model of that provider
+// and a provider with a credential (a login, or a key in Pi's models.json). Errors name the settings path
+// (models.main.provider) and never a value from either file.
+export async function buildModels(config: Pick<LoadedConfig, "path" | "models"> & { readonly entries?: LoadedConfig["entries"] }, models: Models): Promise<HostModels> {
   const problems: string[] = [];
   const choices = [
     ...ROLES.map((role) => [`models.${role}`, config.models[role]] as const),
     ...(config.entries ?? []).flatMap((entry) => (entry.model === undefined ? [] : [[`plugins.${entry.entryId}.model`, entry.model] as const])),
   ];
   for (const [label, choice] of choices) {
-    if (!(choice.provider in config.providers)) {
-      problems.push(`${label}.provider: no provider with this id is defined in "providers"`);
+    if (models.getProvider(choice.provider) === undefined) {
+      problems.push(`${label}.provider: Pi knows no provider with this id (pi-ai's built-in providers and Pi's models.json)`);
       continue;
     }
     if (models.getModel(choice.provider, choice.model) === undefined) {
@@ -68,7 +54,7 @@ export async function buildModels(
     }
     const auth = await models.getAuth(choice.provider).catch(() => undefined);
     if (auth === undefined) {
-      problems.push(`${label}.provider: the chosen provider has no api_key credential in auth.json under its id; add one`);
+      problems.push(`${label}.provider: the chosen provider has no credential in Pi; log in with pi (/login) or give it an apiKey in Pi's models.json`);
     }
   }
   if (problems.length > 0) throw new ConfigError("invalid", `Settings file ${config.path} is invalid:\n${problems.join("\n")}`);

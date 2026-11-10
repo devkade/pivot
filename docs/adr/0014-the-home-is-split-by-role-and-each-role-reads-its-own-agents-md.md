@@ -10,7 +10,7 @@
     AGENTS.md                      Main's instructions (replaces SOUL.md and MAIN.md)
     (.agents/skills/<name>/)       reserved for Main's skills; not created now (Main skills deferred)
     config.json
-    auth.json     0600
+    auth.json     0600             no longer read since ADR 0016 (Pi's logins)
     state/                         machine-written: pivot.sqlite (+wal, shm), telemetry.sqlite, operator.sock, logs/, backups/
   agent/          0700             the Executors' side; trusted as a read source
     AGENTS.md                      Executors' instructions (replaces EXECUTOR.md)

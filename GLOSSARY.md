@@ -55,7 +55,7 @@ One piece of the instructions Main or an Executor Session starts with. The core'
 _Avoid_: Prompt file, System prompt override
 
 **Provider credential**:
-A model provider's key in `~/.pivot/bot/auth.json`, stored under the provider's id in Pi's `auth.json` format. It is the only thing `auth.json` holds; a messenger's token stays in agent-messenger.
+A model provider's login or key, kept by Pi: in `~/.pi/agent/auth.json` under the provider's id, or as an `apiKey` in Pi's `models.json` (ADR 0016). Pivot stores none; a messenger's token stays in agent-messenger.
 _Avoid_: token (for a messenger bot's secret), plugin credential
 
 **Watchdog**:

@@ -1,10 +1,10 @@
-import { dirname, relative } from "node:path";
+import { access } from "node:fs/promises";
+import { dirname, join, relative } from "node:path";
 import { OperatorError, systemClock, type HostServices } from "@pivot/plugin-sdk";
-import { AuthError, loadAuth } from "./auth.ts";
 import { ConfigError, configPath, loadPivotConfig, type LoadedConfig, type LoadedEntry } from "./config.ts";
 import { loadInstructionsFromConfig } from "./instructions.ts";
-import { buildModels } from "./models.ts";
-import { AGENT_DIR, AUTH_PATH, BOT_DIR } from "./paths.ts";
+import { buildModels, openPiModels, type PiModelPaths } from "./models.ts";
+import { AGENT_DIR, BOT_DIR } from "./paths.ts";
 
 export interface CheckLine {
   readonly ok: boolean;
@@ -13,7 +13,8 @@ export interface CheckLine {
 
 export interface CheckConfigOptions {
   readonly configPath?: string;
-  readonly authPath?: string;
+  // Pi's auth.json and models.json; unset, Pi's own (ADR 0016).
+  readonly pi?: PiModelPaths;
   readonly agentDir?: string;
   readonly botDir?: string;
   readonly importPackage?: (specifier: string) => Promise<unknown>;
@@ -22,7 +23,7 @@ export interface CheckConfigOptions {
 // The errors of the loaders name a file or a JSON path and never a value, so their text may be printed; a multi-issue
 // message becomes one failed check per issue.
 function issuesOf(error: unknown): string[] {
-  if (!(error instanceof ConfigError || error instanceof AuthError)) return [`unexpected error (${error instanceof Error ? error.name : "non-Error value"})`];
+  if (!(error instanceof ConfigError)) return [`unexpected error (${error instanceof Error ? error.name : "non-Error value"})`];
   const lines = error.message.split("\n");
   return lines[0]?.endsWith(" is invalid:") ? lines.slice(1) : lines;
 }
@@ -39,7 +40,7 @@ function servicesFor(config: LoadedConfig, entry: LoadedEntry, agentDir: string)
   };
 }
 
-// Offline validation of a deployment: the settings file, the credential file, the models and each plugin's own check.
+// Offline validation of a deployment: the settings file, Pi's model registry, the models and each plugin's own check.
 // Nothing is started and nothing leaves the machine. Every line names a file or a settings path and holds no secret.
 export async function checkConfig(options: CheckConfigOptions = {}): Promise<readonly CheckLine[]> {
   const lines: CheckLine[] = [];
@@ -47,7 +48,6 @@ export async function checkConfig(options: CheckConfigOptions = {}): Promise<rea
   const fail = (text: string): void => void lines.push({ ok: false, text });
   const failAll = (error: unknown): void => issuesOf(error).forEach(fail);
   const agentDir = options.agentDir ?? AGENT_DIR;
-  const authPath = options.authPath ?? AUTH_PATH;
   const botDir = options.botDir ?? BOT_DIR;
 
   let config: LoadedConfig | undefined;
@@ -58,13 +58,16 @@ export async function checkConfig(options: CheckConfigOptions = {}): Promise<rea
     failAll(error);
   }
 
-  let auth: Awaited<ReturnType<typeof loadAuth>> | undefined;
+  let models: Awaited<ReturnType<typeof openPiModels>> | undefined;
   try {
-    auth = await loadAuth(authPath);
-    pass(`${authPath}: mode 0600 and readable`);
+    models = await openPiModels(options.pi);
+    pass("pi: model registry loaded (built-in providers, Pi's models.json and Pi's logins)");
   } catch (error) {
     failAll(error);
   }
+  // Pivot's own credential file before ADR 0016: nothing reads it any more, and it still holds keys.
+  const oldAuth = join(botDir, "auth.json");
+  if (await access(oldAuth).then(() => true, () => false)) pass(`${oldAuth}: no longer read (ADR 0016); delete it`);
 
   if (config === undefined) return lines;
 
@@ -81,10 +84,10 @@ export async function checkConfig(options: CheckConfigOptions = {}): Promise<rea
     failAll(error);
   }
 
-  if (auth !== undefined) {
+  if (models !== undefined) {
     try {
-      const built = await buildModels(config, auth);
-      pass("models: main and executor resolve to a defined provider, a defined model and a stored credential");
+      const built = await buildModels(config, models);
+      pass("models: main and executor resolve to a provider Pi knows, a defined model and a credential");
       // `executors.builtin.model` narrows the Executor's choice; a name that resolves to nothing is caught here, offline.
       const builtin = config.builtin?.model;
       if (builtin !== undefined && built.models.getModel(builtin.provider, builtin.model) === undefined) {

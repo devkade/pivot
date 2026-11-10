@@ -54,7 +54,6 @@ export const AGENT_DIR = paths.agentDir;
 export const STATE_DIR = stateDirOf(BOT_DIR);
 export const SKILLS_DIR = executorSkillsDirOf(AGENT_DIR);
 
-export const AUTH_PATH = join(BOT_DIR, "auth.json");
 export const CONFIG_PATH = join(BOT_DIR, "config.json");
 
 export const STORAGE_PATH = join(STATE_DIR, "pivot.sqlite");

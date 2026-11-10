@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // F5's real-model A/B (.re0/iteration/v3-superagent-fanout/ab-real.md): the same scenes, `routing.fanout` off then
 // on, scored for routing correctness and Main turns/tokens. Off: the real Main model decides every follow-up
-// (packages/host's own `buildModels`/`loadAuth`/`loadPivotConfig`, the exact pattern packages/e2e/eval/status/run.ts
+// (packages/host's own `buildModels`/`openPiModels`/`loadPivotConfig`, the exact pattern packages/e2e/eval/status/run.ts
 // already uses for Main). On: the real Executor model decides whether to absorb the follow-up or call `handback`;
 // only a handback reaches the real Main model at all. Never part of `npm test`, and no package.json script runs it.
 //
@@ -10,7 +10,7 @@
 //   node packages/e2e/eval/fanout/run.ts --yes --variant v1-handback [--n 3] [--out <dir>]
 //
 // --yes calls the Main and Executor models configured in ~/.pivot/bot/config.json (PIVOT_CONFIG_PATH overrides),
-// reading them only through `loadAuth`/`loadPivotConfig` exactly as the status eval does: nothing here writes to that
+// reading them only through `openPiModels`/`loadPivotConfig` exactly as the status eval does: nothing here writes to that
 // directory, runs the live host, or touches Discord.
 //
 // --variant (.re0/iteration/v3-superagent-fanout/ab-real-wording.md): wording-only, `routing.fanout` on only (the
@@ -85,9 +85,9 @@ interface Row {
 }
 
 async function runReal(n: number, sceneId: string | undefined, outDir: string | undefined, variant: Variant | undefined): Promise<number> {
-  const { buildModels, loadAuth, loadPivotConfig } = await import("@pivot/host");
+  const { buildModels, loadPivotConfig, openPiModels } = await import("@pivot/host");
   const config = await loadPivotConfig();
-  const host = await buildModels(config, await loadAuth());
+  const host = await buildModels(config, await openPiModels());
   const mainModel = host.models.getModel(host.mainModel.provider, host.mainModel.modelId);
   const executorModel = host.models.getModel(host.executorModel.provider, host.executorModel.modelId);
   if (!mainModel) throw new Error(`no model ${host.mainModel.provider}/${host.mainModel.modelId}`);

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { obj, opt, str, int } from "@earendil-works/pi-schema";
 import { definePivotPlugin, definePivotPluginDefinition } from "@pivot/plugin-sdk";
-import { CONFIG_EXIT_CODE, ConfigError, configPath, loadPivotConfig } from "../src/config.ts";
+import { CONFIG_EXIT_CODE, ConfigError, configPath, loadLiveConfig, loadPivotConfig } from "../src/config.ts";
 import { CONFIG_PATH } from "../src/paths.ts";
 
 const SECRET = "value-that-must-never-be-echoed-0123456789";
@@ -89,39 +89,32 @@ test("loads from PIVOT_CONFIG and returns each entry with its validated settings
   assert.equal(entry?.packageName, "pkg-chat");
   assert.equal(entry?.definition, chat);
   assert.deepEqual(entry?.settings, { room: "r1" });
-  assert.deepEqual(loaded.providers, {}, "providers is optional");
   assert.deepEqual(loaded.models, { main: choice, executor: choice });
 });
 
-const provider = {
-  baseUrl: "http://127.0.0.1:9/v1",
-  api: "openai-completions",
-  compat: { supportsStore: false },
-  models: [{ id: "m1", name: "M1", input: ["text", "image"], reasoning: true, thinkingLevelMap: { off: null, low: "low" }, contextWindow: 1000, maxTokens: 100 }, { id: "m2" }],
-};
-
-test("providers and models are loaded in pi's models.json shape", async () => {
-  const path = await write(valid({ providers: { prov: provider }, models: { main: choice, executor: choice, thinkingLevel: "high" } }));
+test("the models section is loaded with its thinking level", async () => {
+  const path = await write(valid({ models: { main: choice, executor: choice, thinkingLevel: "high" } }));
   const loaded = await loadPivotConfig({ path, importPackage });
-  assert.deepEqual(loaded.providers, { prov: provider });
-  assert.equal(loaded.models.thinkingLevel, "high");
+  assert.deepEqual(loaded.models, { main: choice, executor: choice, thinkingLevel: "high" });
 });
 
-test("models is required, and a provider takes no apiKey or other unknown field", async () => {
+test("models is required", async () => {
   const noModels = valid() as Record<string, unknown>;
   delete noModels.models;
   assert.match((await rejection(loadPivotConfig({ path: await write(noModels), importPackage }))).message, /models: missing/);
-  const withKey = await write(valid({ providers: { prov: { ...provider, apiKey: SECRET } } }));
-  assert.match((await rejection(loadPivotConfig({ path: withKey, importPackage }))).message, /providers\.prov\.apiKey: unknown field/);
-  const modelKey = await write(valid({ providers: { prov: { ...provider, models: [{ id: "m1", apiKey: SECRET }] } } }));
-  assert.match((await rejection(loadPivotConfig({ path: modelKey, importPackage }))).message, /providers\.prov\.models\.0\.apiKey: unknown field/);
 });
 
-test("a provider with an unsupported api, no models, or a wrong choice fails with its path", async () => {
-  const badApi = await write(valid({ providers: { prov: { ...provider, api: "anthropic-messages" } } }));
-  assert.match((await rejection(loadPivotConfig({ path: badApi, importPackage }))).message, /providers\.prov\.api: /);
-  const noModels = await write(valid({ providers: { prov: { ...provider, models: [] } } }));
-  assert.match((await rejection(loadPivotConfig({ path: noModels, importPackage }))).message, /providers\.prov\.models: /);
+test("a settings file that still defines providers says they moved to Pi's models.json, naming no value", async () => {
+  const provider = { baseUrl: "http://127.0.0.1:9/v1", api: "openai-completions", apiKey: SECRET, models: [{ id: "m1" }] };
+  const path = await write(valid({ providers: { prov: provider } }));
+  for (const load of [() => loadPivotConfig({ path, importPackage }), () => loadLiveConfig(path, {})]) {
+    const error = await rejection(load());
+    assert.equal(error.code, "invalid");
+    assert.equal(error.message, `Settings file ${path} is invalid:\nproviders: model providers now come from Pi's models.json (ADR 0016); delete this section`);
+  }
+});
+
+test("a wrong model choice fails with its path", async () => {
   const badChoice = await write(valid({ models: { main: { provider: 5, model: "m" }, executor: choice, thinkingLevel: "loud" } }));
   const error = await rejection(loadPivotConfig({ path: badChoice, importPackage }));
   assert.match(error.message, /models\.main\.provider: /);
