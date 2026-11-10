@@ -13,7 +13,7 @@
 //   unchanged; every entry point is safe to repeat (see its idempotency note).
 import type { HealthEntry, Report, ReportState, SourceInstance, ThreadKey, Trigger } from "@pivot/plugin-sdk";
 
-/** The deterministic id of a Ticket: `key(source instance, start Trigger id, index)`. */
+/** The deterministic id of a Ticket: `key(source instance, start Trigger id, index)`. 16 hex characters; the key of every record, task, Receipt, Thread subscription and work directory. Text a person reads shows `<slug>-<ticketId>` (`displayId`); the tools accept either form. */
 export type TicketId = string;
 
 export type CoreErrorCode =
@@ -266,6 +266,11 @@ export interface QuestionView {
 /** @slice S1a */
 export interface TicketView {
   readonly ticketId: TicketId;
+  /**
+   * What a person reads: `<slug>-<ticketId>`, or `ticketId` alone when the title left no slug (a Korean title, say). The
+   * slug is stored when the Ticket is created and never recomputed, so this names one Ticket for good. @slice S8
+   */
+  readonly displayId: string;
   readonly stage: TicketStage;
   /** @slice S5 */
   readonly status: TicketStatus;
@@ -298,6 +303,8 @@ export interface TicketView {
 /** One Ticket in a `tickets` page: bounded text only (free text is clipped to 160 characters). @slice S8 */
 export interface TicketSummary {
   readonly ticketId: TicketId;
+  /** `<slug>-<ticketId>`, or `ticketId` alone when the title left no slug. */
+  readonly displayId: string;
   /** `titleOf(brief)`, at most 80 characters. */
   readonly title: string;
   readonly status: TicketStatus;

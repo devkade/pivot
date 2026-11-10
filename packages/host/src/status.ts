@@ -65,8 +65,9 @@ export function formatStatus(status: PivotStatus, path: string, timeZone: string
   const counts = Object.entries(status.counts).filter(([, count]) => count > 0);
   lines.push(`tickets: ${counts.length === 0 ? "none" : counts.map(([name, count]) => `${name} ${count}`).join(", ")}`);
 
+  // `<slug>-<ticketId>`: the id a person reads in a thread and on a Report relay (core slug.ts).
   const ticket = (item: PivotStatus["open"][number]): string[] => [
-    `  ${item.ticketId}  ${item.stage}/${item.status}  ${quoted(item.title)}`,
+    `  ${item.displayId}  ${item.stage}/${item.status}  ${quoted(item.title)}`,
     `    start ${item.startThread}; attached ${list(item.threads.slice(1))}; assignments ${item.assignments}; updated ${at(item.updatedAt)}`,
   ];
   lines.push(`open tickets (${status.open.length}):`, ...status.open.flatMap(ticket));

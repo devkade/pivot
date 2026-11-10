@@ -35,6 +35,7 @@ function ticketSnapshot(ticket: TicketView): TicketSnapshot {
   const report = ticket.latestReport;
   return {
     ticketId: ticket.ticketId,
+    displayId: ticket.displayId,
     stage: ticket.stage,
     startThread: ticket.startThread,
     brief: ticket.brief,

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { titleOf } from "../src/messages.ts";
+import { ticketIdFrom } from "../src/slug.ts";
 import { waitStatus } from "./attention-kit.ts";
 import { parseReportLines } from "./follow-format.ts";
 import { periodsSettled, post } from "./follow-kit.ts";
@@ -37,7 +38,8 @@ test("RI1: the Report relay carries a title: line between status: and threads: (
     const view = await pivot.core.read({ kind: "ticket", ticketId: faulted.ticketId });
     assert.ok(view);
     const lines = fault.split("\n");
-    assert.ok(lines[0]!.startsWith(`[fault ticket ${faulted.ticketId}] reply in thread `));
+    assert.equal(lines[0], `[fault ticket ${view.displayId}] reply in thread ${view.startThread}`, "the header names the Ticket as a person reads it, and ends in its id");
+    assert.ok(view.displayId.endsWith(faulted.ticketId));
     assert.equal(lines.length, 3);
     assert.equal(lines[2], `title: ${view.title}`);
   } finally {
@@ -53,7 +55,10 @@ test("RI2: every id a relay or a read tool shows is accepted by a tool that take
     await pivot.messenger.emit({ text: brief, addressed: true });
     const created = /^ticket (\S+) created; its thread is (\S+);/.exec(await main.whenResult((text) => text.startsWith("ticket ")));
     assert.ok(created);
-    const [, ticketId, thread] = created as unknown as [string, string, string];
+    const [, shown, thread] = created as unknown as [string, string, string];
+    // The result names the Ticket `<slug>-<ticketId>`: the title, kebab-cased, then the id the core keys on.
+    assert.equal(shown, `new-draft-the-annual-plan-${ticketIdFrom(shown)}`);
+    const ticketId = ticketIdFrom(shown);
 
     await waitStatus(pivot, telemetry, ticketId, "attention");
     await pivot.probe.mainIdle();
@@ -80,11 +85,16 @@ test("RI2: every id a relay or a read tool shows is accepted by a tool that take
     await pivot.probe.mainIdle();
 
     const seen = [...main.calls.map((call) => call.text), ...main.results];
-    const ids = matches(seen, /\bticket ([0-9a-f]{16})\b/g);
-    assert.ok(ids.has(ticketId));
+    // Every id a relay or a result showed: `<slug>-<ticketId>`, or the bare id for a Ticket whose title left no slug.
+    const ids = matches(seen, /\bticket ([0-9a-z-]*?[0-9a-f]{16})\b/g);
+    assert.ok(ids.has(shown), "the create_ticket result's slug-id is in there");
     for (const id of ids) {
-      const text = await world.call("read_ticket", { ticketId: id });
-      assert.equal(parseTicketDetail(text).ticketId, id, "read_ticket accepts every ticket id shown");
+      const detail = parseTicketDetail(await world.call("read_ticket", { ticketId: id }));
+      assert.equal(detail.ticketId, ticketIdFrom(id), "read_ticket accepts every ticket id shown, slug-id or bare");
+      assert.ok(id.endsWith(detail.ticketId), `the id shown ends in the bare id: ${id}`);
+      // The bare id is what documents, filenames and work directories carry: a tool still takes it.
+      const bare = parseTicketDetail(await world.call("read_ticket", { ticketId: ticketIdFrom(id) }));
+      assert.deepEqual(bare, detail, "the bare id and the slug-id name the same Ticket");
     }
 
     const threads = matches(seen, /\b(?:in|reply in|is) thread (\S+?)(?=[;,\s]|$)/g);
@@ -134,7 +144,8 @@ test("RI4: the create_ticket result keeps its old prefix and ends with title \"<
     assert.ok(old, "the earlier prefix parses as before");
     const full = /^ticket (\S+) created; its thread is (\S+); title (".*")$/.exec(result);
     assert.ok(full, result);
-    const view = await pivot.core.read({ kind: "ticket", ticketId: full[1]! });
+    assert.equal(full[1], `new-name-this-ticket-${ticketIdFrom(full[1]!)}`, "the result's id is the title's slug plus the id");
+    const view = await pivot.core.read({ kind: "ticket", ticketId: ticketIdFrom(full[1]!) });
     assert.equal(view?.title, JSON.parse(full[3]!) as string);
     assert.equal(view?.title, titleOf(brief));
     world.release();

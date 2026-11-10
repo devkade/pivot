@@ -7,6 +7,7 @@ import { ReceiptDoc, ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } f
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf, triggerKeyOf } from "./ids.ts";
 import { titleOf } from "./messages.ts";
+import { displayIdOf, slugOfTicket } from "./slug.ts";
 import { toReceipt } from "./outbox.ts";
 import { toDisposition } from "./receive.ts";
 import type { ReadRuntime, Runtime } from "./runtime-context.ts";
@@ -24,6 +25,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord): Promise
   const known = [startedAt, resumedAt, ...(attached?.threads.map((thread) => thread.at) ?? [])];
   const base = {
     ticketId: input.ticketId,
+    displayId: displayIdOf(input.ticketId, slugOfTicket(input)),
     start: { source: { ...input.source }, triggerId: input.triggerId, index: input.index },
     startThread: makeThreadKey(input.startThread),
     threads: attached && attached.threads.length > 0 ? attached.threads.map((thread) => makeThreadKey(thread.threadKey)) : [makeThreadKey(input.startThread)],

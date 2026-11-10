@@ -16,6 +16,7 @@ import {
 import { CoreError } from "./errors.ts";
 import { ackMessageId, sourceKeyOf, threadDocKeyOf, ticketIdOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { ackText, titleOf } from "./messages.ts";
+import { displayIdOf, slugOf } from "./slug.ts";
 import { deliverReceipt } from "./outbox.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { findTicketIn, inputOf } from "./ticket-lookup.ts";
@@ -59,7 +60,7 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
       model: [
         {
           role: "user",
-          content: `[ticket ${ticket.ticketId} created from ${triggerRefOf(ticket.source, ticket.triggerId)}; its thread is ${ticket.startThread}] ${title}${announced ? "" : `\n${ackText(ticket.ticketId, title)} (recorded here only: this source has no messenger)`}`,
+          content: `[ticket ${displayIdOf(ticket.ticketId, ticket.slug)} created from ${triggerRefOf(ticket.source, ticket.triggerId)}; its thread is ${ticket.startThread}] ${title}${announced ? "" : `\n${ackText(displayIdOf(ticket.ticketId, ticket.slug), title)} (recorded here only: this source has no messenger)`}`,
           timestamp: rt.now(),
         },
       ],
@@ -95,7 +96,7 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
   if (announced) {
     const receipt = await tx.doc(ReceiptDoc, ackMessageId(ticket.ticketId), null);
     receipt.threadKey = ticket.startThread;
-    receipt.text = ackText(ticket.ticketId, title);
+    receipt.text = ackText(displayIdOf(ticket.ticketId, ticket.slug), title);
     receipt.status = "pending";
     receipt.attempts = 0;
     receipt.updatedAt = rt.now();
@@ -148,6 +149,9 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
     }
     const trigger = triggerFromState(stored);
     const title = input.title?.trim() || titleOf(input.brief);
+    // Worked out once, here, from the title this Ticket is created with (an explicit `title` included, which nothing else
+    // stores), and carried by every later period through `...previous` in deliver and retry.
+    const slug = slugOf(title);
 
     // A source without a messenger cannot open a thread: the core makes the Ticket's thread key itself.
     let startThread: string = messenger ? trigger.threadKeys[0] : `${trigger.source.plugin}:t-${ticketId}`;
@@ -173,6 +177,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
             index,
             startThread,
             brief: input.brief,
+            slug,
             executor,
             prev: null,
             lane: null,

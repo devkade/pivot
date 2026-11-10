@@ -5,6 +5,8 @@ import type { WatchdogPlugin } from "./plugin.ts";
 // rename in the core fails tsc there.
 export interface TicketSnapshot {
   readonly ticketId: string;
+  // What a person reads: `<slug>-<ticketId>` (core slug.ts). The core always sets it; a fake reader may leave it out.
+  readonly displayId?: string;
   readonly stage: string;
   readonly startThread: string;
   readonly brief: string;

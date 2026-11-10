@@ -25,6 +25,7 @@ import {
   type Started,
 } from "./kit.ts";
 import { fell, shield, type Crash } from "./recovery-kit.ts";
+import { ticketIdFrom } from "../src/slug.ts";
 
 export const TEST_OPTIONS = { timeout: 90_000 };
 
@@ -48,7 +49,7 @@ export function mainForAsks(options: MainOptions = {}): Scripted {
     const report = parseReport(last.text);
     if (report) return call("reply", { threadKey: report.thread, text: report.body });
     const fault = /^\[fault ticket (\S+)\] reply in thread (\S+)/.exec(last.text);
-    if (fault) return call("reply", { threadKey: fault[2]!, text: `FAULT:${fault[1]}` });
+    if (fault) return call("reply", { threadKey: fault[2]!, text: `FAULT:${ticketIdFrom(fault[1]!)}` });
     return say("ok");
   });
 }

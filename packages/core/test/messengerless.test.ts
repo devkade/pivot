@@ -4,7 +4,7 @@ import { threadKey } from "@pivot/plugin-sdk";
 import { createFakeExecutor } from "@pivot/plugin-sdk/testing";
 import { CoreError } from "../src/index.ts";
 import { ackMessageId, ticketIdOf } from "../src/ids.ts";
-import { call, CONSOLE_SOURCE as SOURCE, CONSOLE_THREAD as THREAD, consoleTrigger as triggerOf, mainThatAnswersInText, observedTelemetry, parseTrigger, say, scripted, withPivot } from "./kit.ts";
+import { call, CONSOLE_SOURCE as SOURCE, CONSOLE_THREAD as THREAD, consoleTrigger as triggerOf, mainThatAnswersInText, observedTelemetry, parseTrigger, say, scripted, shownAs, withPivot } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
 test("a Trigger from a source without a messenger runs a Ticket and its result is answered in the Main conversation with no Receipt", OPTIONS, async () => {
@@ -23,7 +23,7 @@ test("a Trigger from a source without a messenger runs a Ticket and its result i
     assert.doesNotMatch(main.calls[0]!.text, /reply in thread/);
 
     const messages = await probe.mainMessages();
-    const created = messages.find((message) => message.text.startsWith(`[ticket ${ticketId} created`));
+    const created = messages.find((message) => message.text.startsWith(`[ticket ${shownAs(ticketId, "write hello.txt containing hi")} created`));
     assert.ok(created, "the Ticket's creation is a core entry in the Main conversation");
     assert.ok(created.text.includes(`its thread is console:t-${ticketId}]`), "the thread key is core-made");
     assert.ok(created.text.includes("On it:"), "the ack is that entry");

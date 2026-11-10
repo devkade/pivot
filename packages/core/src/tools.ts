@@ -5,6 +5,7 @@ import { CoreError } from "./errors.ts";
 import { REASON_MAX } from "./handback.ts";
 import { parseTriggerRef } from "./ids.ts";
 import { titleOf } from "./messages.ts";
+import { ticketIdFrom } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { LIST_MAX_LIMIT, LIVE_STATUSES, TICKET_STATUSES } from "./search.ts";
 import type { createTicketTasks } from "./ticket-task.ts";
@@ -23,6 +24,14 @@ function failure(error: unknown) {
   throw error;
 }
 
+// The boundary for ticket ids, both ways round (slug.ts). A tool takes either form, `ticketIdFrom` pulls out the bare key
+// the core works with; a result names the Ticket as a person reads it, `<slug>-<ticketId>`, and falls back to the id it
+// was given when no Ticket answers.
+const idOf = (shown: string): string => ticketIdFrom(shown);
+async function shownId(runtime: Runtime, ticketId: string): Promise<string> {
+  return (await runtime.api.read({ kind: "ticket", ticketId }))?.displayId ?? ticketId;
+}
+
 export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType<typeof createTicketTasks>) {
   const createTicketTool = defineTool({
     name: "create_ticket",
@@ -39,7 +48,8 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       const parsed = parseTriggerRef(args.triggerRef);
       if (!parsed) return text("invalid_input: triggerRef must look like plugin:instance:triggerId", true);
       try {
-        const result = await runtimeOf().api.createTicket({
+        const runtime = runtimeOf();
+        const result = await runtime.api.createTicket({
           source: parsed.source,
           triggerId: parsed.triggerId,
           brief: args.brief,
@@ -47,7 +57,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ...(args.index === undefined ? {} : { index: args.index }),
           ...(args.executor === undefined ? {} : { executor: args.executor }),
         });
-        return text(`ticket ${result.ticketId} ${result.created ? "created" : "already existed"}; its thread is ${result.startThread}; title ${JSON.stringify(args.title ?? titleOf(args.brief))}`);
+        return text(`ticket ${await shownId(runtime, result.ticketId)} ${result.created ? "created" : "already existed"}; its thread is ${result.startThread}; title ${JSON.stringify(args.title ?? titleOf(args.brief))}`);
       } catch (error) {
         return failure(error);
       }
@@ -59,7 +69,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     description: readInstruction("tools/deliver.md"),
     parameters: obj({
       triggerRef: str({ description: "The triggerRef of the message to hand over, plugin:instance:triggerId" }),
-      ticketId: str({ description: "One of the candidate tickets shown with that message" }),
+      ticketId: str({ description: "One of the candidate tickets shown with that message, as slug-id or its bare id" }),
       attachThread: opt(bool({ description: "Also follow the message's thread with this ticket; default false" })),
       answers: opt(
         arr(str(), {
@@ -73,8 +83,9 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       const parsed = parseTriggerRef(args.triggerRef);
       if (!parsed) return text("invalid_input: triggerRef must look like plugin:instance:triggerId", true);
       try {
-        const result = await runtimeOf().api.deliver({
-          ticketId: args.ticketId,
+        const runtime = runtimeOf();
+        const result = await runtime.api.deliver({
+          ticketId: idOf(args.ticketId),
           source: parsed.source,
           triggerId: parsed.triggerId,
           ...(args.attachThread === undefined ? {} : { attachThread: args.attachThread }),
@@ -82,8 +93,9 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         });
         const follows = result.attached ? "; this thread now follows the ticket" : "";
         const answered = result.answered === undefined ? "" : `; answered ${result.answered.join(", ")}`;
-        if (result.result === "delivered") return text(`ticket ${result.ticketId} delivered${answered}${follows}`);
-        return text(`ticket ${result.ticketId} resumed; it is open again${follows}`);
+        const shown = await shownId(runtime, result.ticketId);
+        if (result.result === "delivered") return text(`ticket ${shown} delivered${answered}${follows}`);
+        return text(`ticket ${shown} resumed; it is open again${follows}`);
       } catch (error) {
         return failure(error);
       }
@@ -116,15 +128,17 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     name: "stop_ticket",
     description: readInstruction("tools/stop_ticket.md"),
     parameters: obj({
-      ticketId: str({ description: "The ticket the person asked to stop" }),
+      ticketId: str({ description: "The ticket the person asked to stop, as slug-id or its bare id" }),
     }),
     replay: "safe",
     async execute(args) {
       try {
-        const result = await runtimeOf().api.stop({ ticketId: args.ticketId });
-        if (result.result === "stopped") return text(`ticket ${result.ticketId} stopped`);
-        if (result.result === "already_stopped") return text(`ticket ${result.ticketId} already stopped`);
-        return text(`ticket ${result.ticketId} already ended as ${result.status}; nothing to stop`);
+        const runtime = runtimeOf();
+        const result = await runtime.api.stop({ ticketId: idOf(args.ticketId) });
+        const shown = await shownId(runtime, result.ticketId);
+        if (result.result === "stopped") return text(`ticket ${shown} stopped`);
+        if (result.result === "already_stopped") return text(`ticket ${shown} already stopped`);
+        return text(`ticket ${shown} already ended as ${result.status}; nothing to stop`);
       } catch (error) {
         return failure(error);
       }
@@ -135,15 +149,17 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     name: "retry_ticket",
     description: readInstruction("tools/retry_ticket.md"),
     parameters: obj({
-      ticketId: str({ description: "The ticket the person asked to retry" }),
+      ticketId: str({ description: "The ticket the person asked to retry, as slug-id or its bare id" }),
       executor: opt(str({ description: "Run the retry on this other Executor (an id from the executors line of the trigger card); omit to retry on the ticket's own" })),
     }),
     replay: "safe",
     async execute(args) {
       try {
-        const result = await runtimeOf().api.retry({ ticketId: args.ticketId, ...(args.executor === undefined ? {} : { executor: args.executor }) });
-        if (result.result === "retried") return text(`ticket ${result.ticketId} retried as assignment ${result.assignment}`);
-        return text(`ticket ${result.ticketId} was not retried: it is ${result.status}`);
+        const runtime = runtimeOf();
+        const result = await runtime.api.retry({ ticketId: idOf(args.ticketId), ...(args.executor === undefined ? {} : { executor: args.executor }) });
+        const shown = await shownId(runtime, result.ticketId);
+        if (result.result === "retried") return text(`ticket ${shown} retried as assignment ${result.assignment}`);
+        return text(`ticket ${shown} was not retried: it is ${result.status}`);
       } catch (error) {
         return failure(error);
       }
@@ -177,12 +193,12 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
   const readTicketTool = defineTool({
     name: "read_ticket",
     description: readInstruction("tools/read_ticket.md"),
-    parameters: obj({ ticketId: str({ description: "The ticket id" }) }),
+    parameters: obj({ ticketId: str({ description: "The ticket id: the slug-id a card, a relay or a list showed, or its bare id" }) }),
     replay: "safe",
     async execute(args) {
       try {
         const runtime = runtimeOf();
-        const view = await runtime.api.read({ kind: "ticket", ticketId: args.ticketId });
+        const view = await runtime.api.read({ kind: "ticket", ticketId: idOf(args.ticketId) });
         if (view === undefined) return text(`unknown_ticket: no Ticket ${args.ticketId}`, true);
         return text(formatTicket(view, runtime.timeZone));
       } catch (error) {
@@ -331,7 +347,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       if (ticketId === undefined) return text("invalid_input: this conversation is not the Executor Session of a ticket", true);
       try {
         const result = await runtime.api.handback({ ticketId, source: parsed.source, triggerId: parsed.triggerId, reason: args.reason });
-        return text(`ticket ${result.ticketId} handed the message back; the Main Session decides again`);
+        return text(`ticket ${await shownId(runtime, result.ticketId)} handed the message back; the Main Session decides again`);
       } catch (error) {
         return failure(error);
       }

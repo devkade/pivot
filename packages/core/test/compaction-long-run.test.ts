@@ -16,6 +16,7 @@ import { SOURCE, withTimeout } from "./kit.ts";
 import { parseTicketList } from "./read-format.ts";
 import { TEST_OPTIONS } from "./recovery-kit.ts";
 import { parseSummary } from "./compaction-kit.ts";
+import { parseCandidates } from "./follow-format.ts";
 
 const ALPHA = "alpha blocked job";
 const BETA = "beta working job";
@@ -46,7 +47,7 @@ test("LR1: after two compactions an answer, a status question and an old-work re
     await withTimeout(pivot.probe.mainIdle(), "Main to finish the answer");
     const relay = main.calls.find((last) => last.text.includes(`ANSWER:${a.ticketId}`));
     assert.ok(relay, "Main saw the answer");
-    assert.ok(relay.text.includes(`ticket ${a.ticketId}`), "the router card names Ticket A");
+    assert.ok(parseCandidates(relay.text).cards.some((card) => card.ticketId === a.ticketId), "the router card names Ticket A");
     assert.ok(relay.text.includes(`question: q1 (blocking): ${BLOCKING_QUESTION}`), "and its open question, built from durable state");
     await telemetry.waitFor(async () => (await questionIds(pivot, a.ticketId)).length === 0, "A's question to close");
     assert.equal(executor.deliveries.length, 1);

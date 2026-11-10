@@ -92,6 +92,10 @@ The record of how one Trigger was handled: whether it was filtered, sent to the 
 One piece of work a person handed over. After it ends, it can be resumed when a person speaks again in its Thread.
 _Avoid_: lane, job, task, 작업 (when naming the unit)
 
+**Ticket display id**:
+The readable form of a Ticket's id: the title's slug, then the id, such as `ideate-operations-watchdog-f672de30a9f95887`. The slug is worked out once, when the Ticket is created, and stored on its record, so editing a title later never renames a Ticket someone already mentioned. A title with no ASCII letters at all (Korean, say) leaves the bare id, rather than a transliteration. Everything a person or the Main Session reads shows this form, and the tools take either it or the bare id; records, tasks, Receipts, Thread keys and work directories keep the bare id. Pinned by `packages/core/test/slug.test.ts` and `packages/core/test/read-ids.test.ts`.
+_Avoid_: ticket name (that is the title), id (unqualified, when the display id is meant)
+
 **Assignment**:
 One attempt by the Executor to run a Ticket. A new one starts when the Ticket is first handed over, retried, or resumed.
 _Avoid_: attempt, lane run

@@ -5,7 +5,7 @@ import { createFakeMessenger, type FakeMessenger } from "@pivot/plugin-sdk/testi
 import type { Trigger } from "@pivot/plugin-sdk";
 import { BLOCKING_QUESTION, execForQuestions, mainForAnswers, QUESTION, rep, round, waitStatus, type ExecQ } from "./attention-kit.ts";
 import { deliverInput, OTHER_THREAD, periodsSettled, post, userTexts } from "./follow-kit.ts";
-import { call, deferred, lastOf, observedTelemetry, parseTrigger, say, SOURCE, startPivot, withTimeout, type Last, type ObservedTelemetry, type Scripted, type Started } from "./kit.ts";
+import { call, deferred, lastOf, observedTelemetry, parseTrigger, relayNames, say, SOURCE, startPivot, withTimeout, type Last, type ObservedTelemetry, type Scripted, type Started } from "./kit.ts";
 import { parseTicketList } from "./read-format.ts";
 import { profileExecutor, shield } from "./recovery-kit.ts";
 
@@ -278,7 +278,7 @@ export async function withReads(options: ReadOptions, body: (world: ReadWorld) =
           if (kind === "wide") {
             const lastStep = `step ${VERBOSE_QUESTIONS - 1}`;
             await telemetry.waitFor(
-              async () => main.calls.some((last) => last.text.startsWith(`[report ticket ${ticketId}]`) && last.text.includes(lastStep)),
+              async () => main.calls.some((last) => relayNames(last.text, ticketId) && last.text.includes(lastStep)),
               `Main to see the last Report of ${ticketId}`,
             );
           }

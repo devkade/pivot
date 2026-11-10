@@ -7,6 +7,7 @@ import { TicketStateDoc, TicketThreadsDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { markReported } from "./handback.ts";
 import { answerHow, titleOf } from "./messages.ts";
+import { displayIdOf, slugOfTicket } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { checkpointOf, findTicketIn, inputOf, isEnded, stageOf } from "./ticket-lookup.ts";
 
@@ -106,7 +107,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     await rt.root.submit(tx, {
       type: "input",
       content: [
-        `[report ticket ${input.ticketId}] state: ${input.state}; ${answerHow(startThread, rt.messenger(inputOf(record).source.plugin) !== undefined)}`,
+        `[report ticket ${displayIdOf(input.ticketId, slugOfTicket(inputOf(record)))}] state: ${input.state}; ${answerHow(startThread, rt.messenger(inputOf(record).source.plugin) !== undefined)}`,
         input.text,
         ...(evidence === null ? [] : [`evidence: ${evidence}`]),
         ...questionLines,

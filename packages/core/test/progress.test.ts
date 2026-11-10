@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ExecutorConversation, ExecutorPlugin } from "@pivot/plugin-sdk";
 import { ticketIdOf } from "../src/ids.ts";
-import { call, observedTelemetry, parseReport, parseTrigger, say, scripted, SOURCE, withPivot } from "./kit.ts";
+import { call, observedTelemetry, parseReport, parseTrigger, relayNames, say, scripted, SOURCE, withPivot } from "./kit.ts";
 
 // S10: an Executor Session's heartbeat. What these tests hold: a step reaches the Main Session as a `progress` Report,
 // the throttle drops a step that repeats or arrives too soon, and a heartbeat never counts as the run having reported.
@@ -110,7 +110,7 @@ test("S10-progress: a step is relayed, a repeating or too-soon step is dropped, 
     assert.equal(messenger.posts(thread).length, 4, "two heartbeats were relayed: the too-soon and the unchanged ones were dropped");
 
     // What the Main Session received: a `progress` Report, never a result.
-    const heartbeats = main.calls.map((entry) => entry.text).filter((text) => text.startsWith(`[report ticket ${ticketId}] state: progress`));
+    const heartbeats = main.calls.map((entry) => entry.text).filter((text) => relayNames(text, ticketId) && text.includes("] state: progress"));
     assert.equal(heartbeats.length, 2);
     assert.ok(heartbeats[0]!.includes("\nreading the brief\n"), "the heartbeat's own words reach Main");
     assert.ok(heartbeats[1]!.includes("\nrunning the checks — npm test (for 6m)\n"));

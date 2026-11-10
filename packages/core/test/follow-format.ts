@@ -1,3 +1,5 @@
+import { ticketIdFrom } from "../src/slug.ts";
+
 export type CardStage = "open" | "completed" | "dropped" | "stopped" | "faulted";
 export type CardDelivery = "continue" | "resume" | "refused";
 
@@ -75,7 +77,8 @@ const ATTRIBUTE = /^ {2}(via|latest|delivery|attach|status|question): (.*)$/;
 const QUESTION = /^(\S+) \((blocking|non-blocking)\): (.*)$/;
 const MORE = /^\+(\d+) more candidate tickets: (.*)$/;
 
-// Reads the machine-consumed candidate block of a relay text (S4 contract, section 2.2). No block: no cards.
+// Reads the machine-consumed candidate block of a relay text (S4 contract, section 2.2). No block: no cards. A card names
+// its Ticket `<slug>-<ticketId>`; the parser returns the bare id, as the tools and the core use it.
 export function parseCandidates(relayText: string): ParsedCandidates {
   const lines = relayText.split("\n");
   const start = lines.findIndex((line) => line.startsWith(HEADER));
@@ -88,7 +91,7 @@ export function parseCandidates(relayText: string): ParsedCandidates {
     if (line === "") break;
     const card = CARD.exec(line);
     if (card) {
-      cards.push({ ticketId: card[1], stage: card[2], title: card[3] });
+      cards.push({ ticketId: ticketIdFrom(card[1]!), stage: card[2], title: card[3] });
       continue;
     }
     const attribute = ATTRIBUTE.exec(line);
@@ -108,7 +111,7 @@ export function parseCandidates(relayText: string): ParsedCandidates {
     const rest = MORE.exec(line);
     if (rest) {
       more = Number(rest[1]);
-      moreIds = rest[2]!.split(", ");
+      moreIds = rest[2]!.split(", ").map((id) => ticketIdFrom(id));
       continue;
     }
     throw new Error(`unrecognised line in the candidate block: ${line}`);

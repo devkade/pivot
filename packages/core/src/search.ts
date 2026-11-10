@@ -28,7 +28,7 @@ function termsOf(text: string): string[] {
 }
 
 function haystackOf(view: TicketView): string {
-  return [view.ticketId, view.title, view.brief, view.latestReport?.text ?? "", view.outcome?.text ?? "", ...view.questions.map((question) => question.text)]
+  return [view.ticketId, view.displayId, view.title, view.brief, view.latestReport?.text ?? "", view.outcome?.text ?? "", ...view.questions.map((question) => question.text)]
     .join("\n")
     .toLowerCase();
 }
@@ -38,6 +38,7 @@ function summaryOf(view: TicketView): TicketSummary {
   const latest = report ? `${report.state}: ${clip(report.text, CARD_TEXT_MAX)}` : view.outcome ? `${view.outcome.state}: ${clip(view.outcome.text, CARD_TEXT_MAX)}` : undefined;
   return {
     ticketId: view.ticketId,
+    displayId: view.displayId,
     title: view.title,
     status: view.status,
     stage: view.stage,

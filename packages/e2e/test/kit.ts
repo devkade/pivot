@@ -2,6 +2,7 @@ import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
 import { InMemoryTelemetryContext, type SpanOptions, type TelemetryContext, type TelemetrySpan } from "@earendil-works/pi-telemetry";
+import { ticketIdFrom } from "@pivot/core";
 import { withTimeout } from "./discord-fake.ts";
 
 export type Msg = { readonly role: string; readonly text: string };
@@ -22,7 +23,8 @@ export function parseTrigger(text: string): { ref: string; thread: string; body:
 }
 export function parseReport(text: string): { ticketId: string; thread: string; body: string } | undefined {
   const match = /^\[report ticket (\S+)\] state: \w+; reply in thread (\S+)\n([^\n]*)/.exec(text);
-  return match ? { ticketId: match[1]!, thread: match[2]!, body: match[3]! } : undefined;
+  // The header shows `<slug>-<ticketId>`; the bare id is what the core and the assertions name.
+  return match ? { ticketId: ticketIdFrom(match[1]!), thread: match[2]!, body: match[3]! } : undefined;
 }
 
 export interface Scripted {

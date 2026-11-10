@@ -1,5 +1,6 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { parseCards } from "../follow/cards.ts";
+import { ticketIdFrom } from "@pivot/core";
 import { call, parseReport, parseTrigger, say, type Msg } from "../kit.ts";
 
 export const SOURCE = { plugin: "discord", instance: "e2e" } as const;
@@ -18,7 +19,7 @@ export const WORLD = { file: "world.txt", content: "yo" } as const;
 // The core's fault note format (packages/core/src/messages.ts).
 export function parseFault(text: string): { ticketId: string; thread: string } | undefined {
   const match = /^\[fault ticket (\S+)\] reply in thread (\S+)/.exec(text);
-  return match ? { ticketId: match[1]!, thread: match[2]! } : undefined;
+  return match ? { ticketId: ticketIdFrom(match[1]!), thread: match[2]! } : undefined;
 }
 
 // S4: the person's follow-up in the Ticket thread, the link post in another thread, and the texts Main answers with.
@@ -219,7 +220,7 @@ export function followMainRouter(messages: readonly Msg[]): AssistantMessage {
     const done = /^ticket (\S+) (?:delivered|resumed)/.exec(last.text);
     const refused = /^ticket_stopped: .*Ticket (\S+) was stopped/.exec(last.text);
     const trigger = done || refused ? lastTrigger(messages) : undefined;
-    if (trigger && done) return call("reply", { threadKey: trigger.thread, text: followAckFor(done[1]!) });
+    if (trigger && done) return call("reply", { threadKey: trigger.thread, text: followAckFor(ticketIdFrom(done[1]!)) });
     if (trigger && refused) return call("reply", { threadKey: trigger.thread, text: explainFor(refused[1]!) });
   }
   const report = last.role === "user" ? parseReport(last.text) : undefined;
@@ -409,8 +410,8 @@ export function stopMainRouter(messages: readonly Msg[]): AssistantMessage {
     const stopped = /^ticket (\S+) (?:stopped|already stopped|already ended as )/.exec(last.text);
     const retried = /^ticket (\S+) retried as assignment/.exec(last.text);
     const trigger = stopped || retried ? lastTrigger(messages) : undefined;
-    if (trigger && stopped) return call("reply", { threadKey: trigger.thread, text: stopConfirmFor(stopped[1]!) });
-    if (trigger && retried) return call("reply", { threadKey: trigger.thread, text: retryAckFor(retried[1]!) });
+    if (trigger && stopped) return call("reply", { threadKey: trigger.thread, text: stopConfirmFor(ticketIdFrom(stopped[1]!)) });
+    if (trigger && retried) return call("reply", { threadKey: trigger.thread, text: retryAckFor(ticketIdFrom(retried[1]!)) });
   }
   const trigger = last.role === "user" ? parseTrigger(last.text) : undefined;
   const line = trigger?.body.split("\n").find((l) => isStopMessage(l) || isRetryMessage(l));
@@ -487,11 +488,11 @@ export function compactMainRouter(messages: readonly Msg[]): AssistantMessage {
         const found = listed[0]?.[1];
         return found ? call("deliver", { triggerRef: trigger.ref, ticketId: found }) : call("reply", { threadKey: trigger.thread, text: "nothing found" });
       }
-      const live = listed.filter((m) => m[2] !== "completed" && m[2] !== "dropped" && m[2] !== "stopped").map((m) => m[1]!);
+      const live = listed.filter((m) => m[2] !== "completed" && m[2] !== "dropped" && m[2] !== "stopped").map((m) => ticketIdFrom(m[1]!));
       return call("reply", { threadKey: trigger.thread, text: statusReplyFor(live) });
     }
     const resumed = /^ticket (\S+) (?:delivered|resumed)/.exec(last.text);
-    if (resumed) return call("reply", { threadKey: trigger.thread, text: resumedReplyFor(resumed[1]!) });
+    if (resumed) return call("reply", { threadKey: trigger.thread, text: resumedReplyFor(ticketIdFrom(resumed[1]!)) });
     return say(lines.includes(FILLER_PAD) ? PAD_TEXT : "ok");
   }
   const report = parseReport(last.text);

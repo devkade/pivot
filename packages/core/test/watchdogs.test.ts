@@ -50,6 +50,7 @@ test("W2: the reader makes only the four read queries", async () => {
 test("W3: the reader narrows a TicketView and a Receipt to their snapshots", async () => {
   const ticket = {
     ticketId: "t1",
+    displayId: "do-it-t1",
     stage: "working",
     startThread: "discord:c1",
     brief: "do it",
@@ -64,6 +65,7 @@ test("W3: the reader narrows a TicketView and a Receipt to their snapshots", asy
   const [snapshot] = await reader.openTickets();
   assert.deepEqual(snapshot, {
     ticketId: "t1",
+    displayId: "do-it-t1",
     stage: "working",
     startThread: "discord:c1",
     brief: "do it",
