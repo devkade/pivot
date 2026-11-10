@@ -1,0 +1,245 @@
+// No build step: plain ES module, loaded by index.html. Keeps one `state` object; every render reads it fresh.
+
+const token = new URLSearchParams(location.search).get("token") ?? "";
+
+const els = {
+  nav: document.getElementById("navItems"),
+  health: document.getElementById("health"),
+  transcript: document.getElementById("transcript"),
+  loadOlder: document.getElementById("loadOlder"),
+  status: document.getElementById("status"),
+  composer: document.getElementById("composer"),
+  input: document.getElementById("input"),
+  send: document.getElementById("send"),
+};
+
+const state = {
+  view: { kind: "main" },
+  tickets: [],
+  // keyed by viewKey(view): { entries: Map<id, entry>, oldest: string|undefined, exhausted: boolean }
+  conversations: new Map(),
+  sources: [],
+};
+
+function viewKey(view) {
+  return view.kind === "ticket" ? `ticket:${view.id}` : view.kind;
+}
+
+function conversationParam(view) {
+  return view.kind === "ticket" ? view.id : "main";
+}
+
+async function api(path, init) {
+  const url = new URL(path, location.origin);
+  if (!init || init.method === undefined || init.method === "GET") url.searchParams.set("token", token);
+  const headers = { ...(init?.headers ?? {}), "x-pivot-token": token };
+  const res = await fetch(url, { ...init, headers });
+  const body = await res.json().catch(() => undefined);
+  if (!res.ok) throw new Error(body?.message ?? `request failed: ${res.status}`);
+  return body;
+}
+
+function setStatus(text) {
+  els.status.textContent = text;
+}
+
+function conversationOf(view) {
+  let entry = state.conversations.get(viewKey(view));
+  if (!entry) {
+    entry = { entries: new Map(), oldest: undefined, exhausted: false };
+    state.conversations.set(viewKey(view), entry);
+  }
+  return entry;
+}
+
+function addEntries(view, entries, tag) {
+  const conv = conversationOf(view);
+  for (const entry of entries) conv.entries.set(entry.id, tag ? { ...entry, tag } : entry);
+  if (state.view === view || viewKey(state.view) === viewKey(view) || state.view.kind === "all") renderTranscript();
+}
+
+function sortedEntries(conv) {
+  return [...conv.entries.values()].sort((a, b) => (a.at - b.at) || a.id.localeCompare(b.id, undefined, { numeric: true }));
+}
+
+function renderSidebar() {
+  els.nav.replaceChildren();
+  const items = [{ kind: "main", label: "Main" }, { kind: "all", label: "All" }, ...state.tickets.map((t) => ({ kind: "ticket", id: t.ticketId, label: t.ticketId, status: t.status }))];
+  for (const item of items) {
+    const div = document.createElement("div");
+    div.className = "nav-item" + (viewKey(state.view) === viewKey(item) ? " active" : "");
+    const label = document.createElement("span");
+    label.textContent = item.label;
+    div.appendChild(label);
+    if (item.status) {
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent = item.status;
+      div.appendChild(badge);
+    }
+    div.addEventListener("click", () => selectView(item));
+    els.nav.appendChild(div);
+  }
+}
+
+function entryLabel(entry) {
+  const parts = [new Date(entry.at || Date.now()).toLocaleTimeString(), entry.kind];
+  if (entry.tool) parts.push(entry.tool);
+  if (entry.tag) parts.unshift(entry.tag);
+  return parts.join(" \u00b7 ");
+}
+
+function renderEntry(entry) {
+  if (entry.kind === "tool_call" || entry.kind === "tool_result") {
+    const details = document.createElement("details");
+    details.className = "entry kind-" + entry.kind;
+    const summary = document.createElement("summary");
+    summary.textContent = entryLabel(entry);
+    details.appendChild(summary);
+    const pre = document.createElement("pre");
+    pre.textContent = entry.args ?? entry.text ?? "";
+    details.appendChild(pre);
+    return details;
+  }
+  const div = document.createElement("div");
+  div.className = "entry kind-" + entry.kind;
+  const head = document.createElement("div");
+  head.className = "entry-head";
+  head.textContent = entryLabel(entry);
+  const body = document.createElement("div");
+  body.className = "entry-text";
+  body.textContent = entry.text ?? "";
+  div.append(head, body);
+  return div;
+}
+
+function renderTranscript() {
+  const frag = document.createDocumentFragment();
+  if (state.view.kind === "all") {
+    const main = sortedEntries(conversationOf({ kind: "main" })).map((e) => ({ ...e, tag: "[main]" }));
+    const tickets = state.tickets
+      .filter((t) => t.status !== "completed" && t.status !== "dropped" && t.status !== "stopped")
+      .flatMap((t) => sortedEntries(conversationOf({ kind: "ticket", id: t.ticketId })).map((e) => ({ ...e, tag: `[T-${t.ticketId}]` })));
+    const merged = [...main, ...tickets].sort((a, b) => a.at - b.at);
+    for (const entry of merged) frag.appendChild(renderEntry(entry));
+  } else {
+    for (const entry of sortedEntries(conversationOf(state.view))) frag.appendChild(renderEntry(entry));
+  }
+  els.transcript.replaceChildren(els.loadOlder, frag);
+}
+
+async function loadOlder() {
+  if (state.view.kind === "all") return;
+  const conv = conversationOf(state.view);
+  if (conv.exhausted) return;
+  const page = await api(`/api/history?conversation=${encodeURIComponent(conversationParam(state.view))}${conv.oldest ? `&before=${encodeURIComponent(conv.oldest)}` : ""}`);
+  if (page.items.length === 0 && page.next === undefined) conv.exhausted = true;
+  addEntries(state.view, page.items);
+  conv.oldest = page.next;
+  if (page.next === undefined) conv.exhausted = true;
+}
+
+function closeSources() {
+  for (const source of state.sources) source.close();
+  state.sources = [];
+}
+
+function followConversation(view, tag) {
+  const conv = conversationOf(view);
+  const newest = sortedEntries(conv).at(-1)?.id;
+  const source = new EventSource(`/api/follow?conversation=${encodeURIComponent(conversationParam(view))}${newest ? `&after=${encodeURIComponent(newest)}` : ""}&token=${encodeURIComponent(token)}`);
+  source.onmessage = (event) => {
+    const payload = JSON.parse(event.data);
+    if (payload.type === "entries") {
+      addEntries(view, payload.entries, tag);
+      if (view.kind === "main" && payload.entries.length > 0) void refreshTickets();
+    }
+  };
+  source.onerror = () => setStatus("follow connection lost; retrying");
+  state.sources.push(source);
+}
+
+async function refreshTickets() {
+  try {
+    const page = await api("/api/tickets");
+    state.tickets = page.items;
+    renderSidebar();
+  } catch (error) {
+    setStatus(String(error.message ?? error));
+  }
+}
+
+async function refreshHealth() {
+  try {
+    const { entries } = await api("/api/health");
+    els.health.textContent = entries.map((e) => `${e.name ?? e.id ?? "?"}: ${e.status ?? e.text ?? ""}`).join("  \u2022  ") || "no health entries";
+  } catch {
+    els.health.textContent = "health unavailable";
+  }
+}
+
+async function selectView(view) {
+  state.view = view;
+  closeSources();
+  renderSidebar();
+  renderTranscript();
+  setStatus("loading\u2026");
+  try {
+    if (view.kind === "all") {
+      await Promise.all([{ kind: "main" }, ...state.tickets.filter((t) => t.status !== "completed" && t.status !== "dropped" && t.status !== "stopped").map((t) => ({ kind: "ticket", id: t.ticketId }))].map(async (v) => {
+        const conv = conversationOf(v);
+        if (conv.entries.size === 0) {
+          const page = await api(`/api/history?conversation=${encodeURIComponent(conversationParam(v))}`);
+          addEntries(v, page.items);
+          conv.oldest = page.next;
+        }
+        followConversation(v, v.kind === "main" ? "[main]" : `[T-${v.id}]`);
+      }));
+    } else {
+      const conv = conversationOf(view);
+      if (conv.entries.size === 0) {
+        const page = await api(`/api/history?conversation=${encodeURIComponent(conversationParam(view))}`);
+        addEntries(view, page.items);
+        conv.oldest = page.next;
+      }
+      followConversation(view);
+    }
+    setStatus("");
+  } catch (error) {
+    setStatus(String(error.message ?? error));
+  }
+  renderTranscript();
+}
+
+els.loadOlder.addEventListener("click", () => void loadOlder());
+
+els.composer.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const text = els.input.value.trim();
+  if (!text) return;
+  els.send.disabled = true;
+  try {
+    const body = { text, clientMessageId: crypto.randomUUID() };
+    if (state.view.kind === "ticket") body.ticketId = state.view.id;
+    await api("/api/say", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
+    els.input.value = "";
+  } catch (error) {
+    setStatus(String(error.message ?? error));
+  } finally {
+    els.send.disabled = false;
+  }
+});
+
+els.input.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    els.composer.requestSubmit();
+  }
+});
+
+window.addEventListener("focus", () => void refreshTickets());
+
+await refreshTickets();
+await refreshHealth();
+setInterval(() => void refreshHealth(), 30_000);
+await selectView({ kind: "main" });
