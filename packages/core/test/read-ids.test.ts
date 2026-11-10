@@ -57,7 +57,7 @@ test("RI2: every id a relay or a read tool shows is accepted by a tool that take
     assert.ok(created);
     const [, shown, thread] = created as unknown as [string, string, string];
     // The result names the Ticket `<slug>-<ticketId>`: the title, kebab-cased, then the id the core keys on.
-    assert.equal(shown, `new-draft-the-annual-plan-${ticketIdFrom(shown)}`);
+    assert.equal(shown, `new-draft-${ticketIdFrom(shown)}`, "the first two words of the title, then the id");
     const ticketId = ticketIdFrom(shown);
 
     await waitStatus(pivot, telemetry, ticketId, "attention");
@@ -144,7 +144,7 @@ test("RI4: the create_ticket result keeps its old prefix and ends with title \"<
     assert.ok(old, "the earlier prefix parses as before");
     const full = /^ticket (\S+) created; its thread is (\S+); title (".*")$/.exec(result);
     assert.ok(full, result);
-    assert.equal(full[1], `new-name-this-ticket-${ticketIdFrom(full[1]!)}`, "the result's id is the title's slug plus the id");
+    assert.equal(full[1], `new-name-${ticketIdFrom(full[1]!)}`, "the result's id is the title's slug plus the id");
     const view = await pivot.core.read({ kind: "ticket", ticketId: ticketIdFrom(full[1]!) });
     assert.equal(view?.title, JSON.parse(full[3]!) as string);
     assert.equal(view?.title, titleOf(brief));

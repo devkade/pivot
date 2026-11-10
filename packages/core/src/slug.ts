@@ -5,7 +5,10 @@
 import { titleOf } from "./messages.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
-/** Longest slug kept, so a display id is at most 40 + 1 + 16 characters. */
+/** How many words of the title a slug keeps: the first two, so a display id stays short enough to read at a glance. */
+export const SLUG_WORDS_MAX = 2;
+
+/** Longest slug kept, so a display id is at most 40 + 1 + 16 characters even when a single word is very long. */
 export const SLUG_MAX = 40;
 
 // The few Latin letters NFKD leaves alone. They are folded to ASCII so a European title keeps a slug; anything further
@@ -13,10 +16,12 @@ export const SLUG_MAX = 40;
 const LIGATURES: Record<string, string> = { "ß": "ss", "æ": "ae", "œ": "oe", "ø": "o", "đ": "d", "ð": "d", "þ": "th", "ł": "l", "ı": "i" };
 
 /**
- * The slug of a title: lowercase ASCII kebab-case. Accents are folded (`Café` gives `cafe`), everything that is not ASCII
- * letter or digit becomes one dash, leading and trailing dashes go, and a slug longer than `SLUG_MAX` is cut at a dash.
- * A title with no ASCII letter or digit at all (Korean, Chinese, emoji) gives `""`: the Ticket is then shown by its id
- * alone. Transliterating would guess at a name and read worse than the id.
+ * The slug of a title: lowercase ASCII kebab-case, at most `SLUG_WORDS_MAX` words. Accents are folded (`Café` gives
+ * `cafe`), everything that is not ASCII letter or digit becomes one dash, leading and trailing dashes go, and only the
+ * first two words are kept: `Ideate operations watchdog` gives `ideate-operations`. A slug still longer than `SLUG_MAX`
+ * (one very long word) is cut to it, without a trailing dash. A title with no ASCII letter or digit at all (Korean,
+ * Chinese, emoji) gives `""`: the Ticket is then shown by its id alone. Transliterating would guess at a name and read
+ * worse than the id.
  */
 export function slugOf(title: string): string {
   const folded = title
@@ -24,14 +29,14 @@ export function slugOf(title: string): string {
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[ßæœøđðþłı]/g, (letter) => LIGATURES[letter] ?? letter);
-  const kebab = folded
-    .toLowerCase()
+  const words = folded
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  if (kebab.length <= SLUG_MAX) return kebab;
-  const cut = kebab.slice(0, SLUG_MAX);
-  const lastDash = cut.lastIndexOf("-");
-  return lastDash > 0 ? cut.slice(0, lastDash) : cut;
+    .replace(/^-+|-+$/g, "")
+    .split("-")
+    .filter((word) => word !== "")
+    .slice(0, SLUG_WORDS_MAX);
+  const slug = words.join("-");
+  return slug.length <= SLUG_MAX ? slug : slug.slice(0, SLUG_MAX).replace(/-+$/, "");
 }
 
 /** The slug a Ticket record carries. Records written before slugs existed have none: theirs is derived from `brief`, which never changes, so it is just as stable. */
