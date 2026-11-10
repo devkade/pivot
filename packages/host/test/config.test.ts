@@ -365,16 +365,18 @@ test("without a console block, loadPivotConfig's result is unchanged and loadCon
   const path = await write(valid());
   const loaded = await loadPivotConfig({ path, importPackage });
   assert.equal("console" in loaded, false);
-  assert.deepEqual(await loadConsoleConfig(path), { port: 4780, tailscale: { enabled: false } });
+  assert.deepEqual(await loadConsoleConfig(path), { port: 4780, instance: "inst", tailscale: { enabled: false } });
 });
 
 test("a console block is read, with tailscale.allow carried through", async () => {
   const path = await write(valid({ console: { port: 5050, tailscale: { enabled: true, allow: ["alice@github"] } } }));
-  assert.deepEqual(await loadConsoleConfig(path), { port: 5050, tailscale: { enabled: true, allow: ["alice@github"] } });
+  assert.deepEqual(await loadConsoleConfig(path), { port: 5050, instance: "inst", tailscale: { enabled: true, allow: ["alice@github"] } });
 });
 
-test("loadConsoleConfig defaults to the console port when the file has no settings yet", async () => {
-  assert.deepEqual(await loadConsoleConfig(join(dir, "no-such-config.json")), { port: 4780, tailscale: { enabled: false } });
+test("loadConsoleConfig defaults to the console port when the file has no settings yet, naming the PIVOT_HOME directory as the instance", async () => {
+  // config.json sits at <home>/bot/config.json; the fallback instance is <home>'s own basename.
+  const path = join(dir, "no-such-home", "bot", "config.json");
+  assert.deepEqual(await loadConsoleConfig(path), { port: 4780, instance: "no-such-home", tailscale: { enabled: false } });
 });
 
 test("bad console values fail naming the path, and an invalid file still fails loadPivotConfig too", async () => {

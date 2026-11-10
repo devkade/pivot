@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { isAbsolute } from "node:path";
+import { basename, dirname, isAbsolute } from "node:path";
 import { arr, bool, compile, int, lit, map, obj, oneOf, opt, str, unknown, type Static, type ValidationError } from "@earendil-works/pi-schema";
 import { BUILTIN_EXECUTOR_ID } from "@pivot/core";
 import { DEFAULT_TIME_ZONE, isTimeZone } from "@pivot/plugin-sdk";
@@ -147,6 +147,9 @@ export const consoleSchema = obj({
 
 export interface ConsoleConfig {
   readonly port: number;
+  // The settings file's `instance`; a settings file is optional (a dev console may run before one is written), so a
+  // missing file falls back to the PIVOT_HOME directory's own name instead of failing the console's startup.
+  readonly instance: string;
   readonly tailscale: { readonly enabled: boolean; readonly allow?: readonly string[] };
 }
 
@@ -361,7 +364,10 @@ export async function loadConsoleConfig(path: string = configPath()): Promise<Co
   try {
     root = await readRoot(path);
   } catch (error) {
-    if (error instanceof ConfigError && error.code === "missing") return { port: DEFAULT_CONSOLE_PORT, tailscale: { enabled: false } };
+    if (error instanceof ConfigError && error.code === "missing") {
+      // path is CONFIG_PATH-shaped (<home>/bot/config.json); its grandparent is the PIVOT_HOME directory itself.
+      return { port: DEFAULT_CONSOLE_PORT, instance: basename(dirname(dirname(path))), tailscale: { enabled: false } };
+    }
     throw error;
   }
   if (!validateRoot.check(root)) {
@@ -370,6 +376,7 @@ export async function loadConsoleConfig(path: string = configPath()): Promise<Co
   const console_ = root.console;
   return {
     port: console_?.port ?? DEFAULT_CONSOLE_PORT,
+    instance: root.instance,
     tailscale: {
       enabled: console_?.tailscale?.enabled ?? false,
       ...(console_?.tailscale?.allow === undefined ? {} : { allow: console_.tailscale.allow }),
