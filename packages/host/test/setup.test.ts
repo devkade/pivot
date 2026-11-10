@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
@@ -96,6 +96,8 @@ describe("host setup", () => {
     const authText = JSON.stringify({ "some-provider": { type: "api_key", key: "keep-me" } });
     await mkdir(join(p.dir, "bot"), { recursive: true });
     await writeFile(p.authPath, authText, { mode: 0o644 });
+    // The umask masks the mode `writeFile` asks open(2) for, so pin it: the assertion below is about setup, not about the shell.
+    await chmod(p.authPath, 0o644);
     const config = JSON.parse(await readFile(p.configPath, "utf8"));
     config.$schema = "./config.schema.json";
     config.plugins.second = { package: "pkg-chat", settings: { room: "r2" } };
