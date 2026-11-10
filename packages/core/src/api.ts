@@ -384,7 +384,7 @@ export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket
 export type ConversationRef = "main" | { readonly ticketId: TicketId };
 
 /** What a rendered entry is: the Trigger or input that started a turn, text the model said, a tool call, its result, a Report relay, or a note of the core or the context. @slice S9 */
-export type EntryKind = "trigger" | "assistant" | "tool_call" | "tool_result" | "report" | "system";
+export type EntryKind = "trigger" | "assistant" | "thinking" | "tool_call" | "tool_result" | "report" | "system";
 
 /**
  * One rendered line of a conversation. One stored entry can render to several (an assistant turn with text and tool calls).
@@ -401,6 +401,10 @@ export interface ConversationEntry {
   readonly tool?: string;
   /** `tool_call` only: the arguments as JSON, cut to a fixed length. */
   readonly args?: string;
+  /** `tool_call` and `tool_result` only: the model's id for the call, so a reader pairs a call with its result. */
+  readonly callId?: string;
+  /** `tool_result` only, and only when the tool failed. */
+  readonly isError?: boolean;
 }
 
 /** @slice S9 */
