@@ -53,6 +53,8 @@ export interface HostConfig {
   // codemode in the Main Session (`.scratch/codemode/issues/02`). Absent: off.
   readonly mainCodemode?: boolean;
   readonly mainCodemodeInlineBudget?: number;
+  // The core's reply guard (packages/core/src/reply-guard.ts). Absent: off; the host's main.ts turns it on from config.
+  readonly replyGuard?: boolean;
   // The zone the read tools render times in (`config.json` `timeZone`). Absent or "UTC": ISO 8601 UTC, as before.
   readonly timeZone?: string;
 }
@@ -94,6 +96,7 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
     ...(config.routing ? { routing: config.routing } : {}),
     ...(config.mainCodemode === true ? { mainCodemode: true } : {}),
     ...(config.mainCodemodeInlineBudget === undefined ? {} : { mainCodemodeInlineBudget: config.mainCodemodeInlineBudget }),
+    ...(config.replyGuard === true ? { replyGuard: true } : {}),
     ...(config.timeZone === undefined ? {} : { timeZone: config.timeZone }),
   });
   const loaded = await loadPivotRegistry({ core: core.facet, plugins: config.plugins });
