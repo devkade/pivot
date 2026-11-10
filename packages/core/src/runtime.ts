@@ -17,6 +17,7 @@ import type { PivotPluginTable } from "@pivot/plugin-sdk/chord";
 import type { FanOutCore, ReadQuery, S4Core } from "./api.ts";
 import { createTicket } from "./create-ticket.ts";
 import { createCompactionHook } from "./compaction.ts";
+import { createReplyGuardHook } from "./reply-guard.ts";
 import { CTX } from "./ctx.ts";
 import { deliver } from "./deliver.ts";
 import { CoreError } from "./errors.ts";
@@ -87,7 +88,12 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
   const tasks = createTicketTasks(currentRuntime);
   const extensions = createCoreExtensions(currentRuntime, tasks);
   // Same extension name as before, so a root created by an earlier build already selects it (S8 contract, 3.6).
-  const mainExtension = defineExtension({ ...extensions.main, hooks: [...(extensions.main.hooks ?? []), createCompactionHook(currentRuntime)] });
+  const mainExtension = defineExtension({ ...extensions.main, hooks: [
+      ...(extensions.main.hooks ?? []),
+      createCompactionHook(currentRuntime),
+      ...(options.replyGuard === true ? [createReplyGuardHook(currentRuntime)] : []),
+    ],
+  });
   // The Main Session's codemode extension, when the experiment is on. Its sandbox and memory limit are the Executor's.
   const mainCodemode =
     options.mainCodemode === true

@@ -237,6 +237,7 @@ export interface StartConfig {
   // codemode in the Main Session (`.scratch/codemode/issues/02`). Absent: off.
   readonly mainCodemode?: boolean;
   readonly mainCodemodeInlineBudget?: number;
+  readonly replyGuard?: boolean;
   // Instruction layers, appended after the core text; absent: unchanged, byte for byte.
   readonly mainInstructionsSuffix?: string;
   readonly executorInstructionsSuffix?: string;
@@ -280,6 +281,7 @@ export async function startPivot(config: StartConfig) {
     ...(config.routing ? { routing: config.routing } : {}),
     ...(config.mainCodemode === true ? { mainCodemode: true } : {}),
     ...(config.mainCodemodeInlineBudget === undefined ? {} : { mainCodemodeInlineBudget: config.mainCodemodeInlineBudget }),
+    ...(config.replyGuard === true ? { replyGuard: true } : {}),
     ...(config.mainInstructionsSuffix === undefined ? {} : { mainInstructionsSuffix: config.mainInstructionsSuffix }),
     ...(config.executorInstructionsSuffix === undefined ? {} : { executorInstructionsSuffix: config.executorInstructionsSuffix }),
     testHooks: { ...config.testHooks, onOpen: (probe) => void probes.push(probe) },

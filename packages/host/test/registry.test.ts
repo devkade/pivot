@@ -70,3 +70,25 @@ test("one telemetry context is shared by the core and the Harness", { timeout: 3
   assert.ok(names.has("pivot.receive"), "core spans recorded");
   assert.ok([...names].some((name) => !name.startsWith("pivot.")), `Harness spans recorded in the same context: ${[...names].join(", ")}`);
 });
+
+test("the host hands replyGuard to the core: a text answer to an addressed message is nudged, then sent", { timeout: 30_000 }, async () => {
+  const nudged = deferred();
+  const main = scripted((last) => {
+    if (last.text.startsWith("[no reply sent for trigger ")) {
+      nudged.resolve();
+      return say("still two");
+    }
+    return parseTrigger(last.text) ? say("two") : say("");
+  });
+  const { config, messenger } = setup();
+  const host = await startPivotHost({ ...config, ...fauxModels(main), replyGuard: true });
+  try {
+    await messenger.emit({ text: "how many?" });
+    await withTimeout(nudged.promise, "the nudge to reach Main");
+    assert.match(main.calls[0]!.text, /\(call the reply tool; text you write here is not delivered\)/, "the card carries the guard's line");
+    for (let i = 0; i < 100 && messenger.posts(messenger.channel).length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(messenger.posts(messenger.channel).map((post) => post.text), ["still two"]);
+  } finally {
+    await host.close();
+  }
+});

@@ -7,7 +7,7 @@ import { triggerFromState } from "./create-ticket.ts";
 import { ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc, type TicketStateValue, type TriggerState } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
-import { answerHow } from "./messages.ts";
+import { answerLine } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { findTicketIn, inputOf, isEnded } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
@@ -33,14 +33,14 @@ function validate(input: HandbackInput): void {
 
 // The same two blocks `receive`'s relay puts first (test/kit.ts's parseTrigger, test/follow-format.ts's parseCandidates),
 // plus the handback's own reason, so the Main Session reads one shape whichever path put the Trigger in front of it.
-function handbackText(trigger: Trigger, ticketId: string, reason: string, candidates: readonly Candidate[], canAttach: boolean, hasMessenger: boolean): string {
+function handbackText(trigger: Trigger, ticketId: string, reason: string, candidates: readonly Candidate[], canAttach: boolean, hasMessenger: boolean, replyGuard: boolean): string {
   const ref = triggerRefOf(trigger.source, trigger.triggerId);
   const [primary, ...others] = trigger.threadKeys;
   const lines = [
     `[trigger ${ref}] from ${trigger.author.name ?? trigger.author.id} in thread ${primary}`,
     `handed back by ticket ${ticketId}: ${reason}`,
     `addressed to Pivot: ${trigger.addressed ? "yes" : "no"}`,
-    `answer: ${answerHow(primary, hasMessenger)}`,
+    answerLine(primary, hasMessenger, replyGuard),
   ];
   if (others.length > 0) lines.push(`also in threads: ${others.join(", ")}`);
   lines.push(...candidateLines(candidates, { canAttach }));
@@ -217,7 +217,7 @@ export function handback(rt: Runtime, input: HandbackInput): Promise<HandbackRes
 
         await rt.root.submit(tx, {
           type: "input",
-          content: handbackText(released.trigger, ticketId, reason, released.candidates, released.canAttach, released.hasMessenger),
+          content: handbackText(released.trigger, ticketId, reason, released.candidates, released.canAttach, released.hasMessenger, rt.options.replyGuard === true),
           requestId: `handback:${key}:${ticketId}`,
           whenBusy: "followUp",
           entry: {

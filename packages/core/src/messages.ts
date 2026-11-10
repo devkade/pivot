@@ -28,6 +28,20 @@ export function answerHow(threadKey: string, hasMessenger: boolean): string {
   return hasMessenger ? `reply in thread ${threadKey}` : PLAIN_ANSWER;
 }
 
+// The answer line of a card Main reads for a person's message. With a messenger it also says the reply tool is the only
+// way out: measured on pivot-dev's flash model, a rule here, next to the message, held where the same rule in main.md did not.
+// Without the reply guard the line is exactly what it was.
+export function answerLine(threadKey: string, hasMessenger: boolean, replyGuard: boolean): string {
+  const line = `answer: ${answerHow(threadKey, hasMessenger)}`;
+  return hasMessenger && replyGuard ? `${line} (${card("reply-channel")})` : line;
+}
+
+// The one message the reply guard adds when a Main run ended in text that reached no one (reply-guard.ts). The first line
+// names the trigger and thread the way a card does, so the model knows where the answer goes.
+export function replyNudgeText(triggerRef: string, threadKey: string): string {
+  return `[no reply sent for trigger ${triggerRef}] answer: reply in thread ${threadKey}\n${card("reply-nudge")}`;
+}
+
 export function ackText(ticketId: string, title: string): string {
   return `On it: ${title} (ticket ${ticketId})`;
 }

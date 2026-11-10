@@ -314,6 +314,16 @@ test("the operator server is on unless the file turns it off, and enabled must b
   assert.match(error.message, /operator\.enabled/);
 });
 
+test("the reply guard is on unless the file turns it off, and enabled must be a boolean", async () => {
+  const env = async (patch: object) => ({ PIVOT_CONFIG: await write(valid(patch)) });
+  assert.equal((await loadPivotConfig({ env: await env({}), importPackage })).main.replyGuard, true);
+  assert.equal((await loadPivotConfig({ env: await env({ main: { replyGuard: {} } }), importPackage })).main.replyGuard, true);
+  assert.equal((await loadPivotConfig({ env: await env({ main: { replyGuard: { enabled: false } } }), importPackage })).main.replyGuard, false);
+  const error = await rejection(loadPivotConfig({ env: await env({ main: { replyGuard: { enabled: "yes" } } }), importPackage }));
+  assert.equal(error.code, "invalid");
+  assert.match(error.message, /main\.replyGuard\.enabled/);
+});
+
 test("instructions.projects defaults to empty and accepts a list of absolute paths", async () => {
   const noSection = await write(valid());
   assert.deepEqual((await loadPivotConfig({ path: noSection, importPackage })).instructions, { projects: [] });

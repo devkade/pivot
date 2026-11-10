@@ -63,7 +63,7 @@ export async function releaseStranded(tx: Tx, rt: Runtime, ticketId: string, sta
     const first = cards[0]!;
     await rt.root.submit(tx, {
       type: "input",
-      content: cards.map((card) => relayText(card.trigger, card.candidates, card.canAttach, card.hasMessenger, executorsCard(rt))).join("\n\n---\n\n"),
+      content: cards.map((card) => relayText(card.trigger, card.candidates, card.canAttach, card.hasMessenger, executorsCard(rt), rt.options.replyGuard === true)).join("\n\n---\n\n"),
       requestId: `release:${ticketId}:${keys.join(",")}`,
       whenBusy: "followUp",
       entry: {
