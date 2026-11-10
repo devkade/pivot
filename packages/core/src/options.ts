@@ -130,4 +130,8 @@ export interface RunningPivot {
   readonly core: FanOutCore;
   readonly closed: Promise<{ kind: "closed" } | { kind: "failed"; error: unknown }>;
   close(): Promise<void>;
+  // After a plugin hot reload: stops every messenger and Watchdog this open started, then starts the messengers from
+  // the plugin table as it is now and the Watchdogs from `watchdogs` (absent: the factories it started with). The
+  // Harness, Main and running Tickets are untouched; an Executor is looked up in the table at each use already.
+  restartSources(input?: { readonly watchdogs?: readonly WatchdogFactory[] }): Promise<void>;
 }

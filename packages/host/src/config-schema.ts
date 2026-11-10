@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   CONFIG_VERSION,
+  consoleSchema,
   executorsSchema,
   instructionsSchema,
   modelChoice,
@@ -34,6 +35,7 @@ export function configJsonSchema(entries: readonly LoadedEntry[]): object {
       models: modelsSchema,
       executors: executorsSchema,
       operator: operatorSchema,
+      console: consoleSchema,
       routing: routingSchema,
       runtime: runtimeSchema,
       instructions: instructionsSchema,

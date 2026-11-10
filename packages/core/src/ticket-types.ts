@@ -8,6 +8,10 @@ export type TicketInput = {
   startThread: string;
   // The facts of the start, copied unchanged into every period's input.
   brief: string;
+  // The readable half of the Ticket's display id (`<slug>-<ticketId>`), fixed here once so a later title edit cannot
+  // rename the Ticket. "" when the title had no ASCII letters: the Ticket is then shown by its id alone. Absent on
+  // records written before slugs existed; readers derive one from `brief` (`slugOfTicket` in slug.ts).
+  slug?: string;
   // The Executor this Ticket runs on: an entry id or BUILTIN_EXECUTOR_ID. Resume and retry periods copy it, so Recovery,
   // `deliver` and `stop` reach the same Executor after a restart. Absent in older records: read as the default.
   executor?: string;

@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { viewOf } from "./attention-kit.ts";
 import { countIn, OTHER_THREAD, post, postedTexts } from "./follow-kit.ts";
-import { deferred, withTimeout } from "./kit.ts";
+import { deferred, shownAs, withTimeout } from "./kit.ts";
 import { TEST_OPTIONS } from "./recovery-kit.ts";
 import { lastPeriod, modelCalls, openTicket, periodIs, resumedTicket } from "./stop-kit.ts";
 import { replyTextFor, withMainStops, type MainStopWorld } from "./stop-main-kit.ts";
 
 const STOPPED = (ticketId: string) => replyTextFor("stop_ticket", ticketId);
+// The id the tool shows: the Ticket's title slug, then its id (`openTicket` creates with the brief "work").
+const shown = (ticketId: string) => shownAs(ticketId, "work");
 
 async function ask(world: MainStopWorld, thread: string, text: string, results: number): Promise<void> {
   await post(world.pivot, thread, text);
@@ -23,7 +25,7 @@ test("TS1: STOP in the Ticket thread: stop_ticket then one reply there; the Tick
     await world.exec.whenCalls(1);
 
     await ask(world, startThread, `STOP:${ticketId}`, 1);
-    assert.ok(main.results[0]!.text.startsWith(`ticket ${ticketId} stopped`), main.results[0]!.text);
+    assert.ok(main.results[0]!.text.startsWith(`ticket ${shown(ticketId)} stopped`), main.results[0]!.text);
     assert.equal(main.results[0]!.isError, false);
     assert.equal(countIn(postedTexts(pivot, startThread), STOPPED(ticketId)), 1, "one reply in that thread");
     assert.equal((await viewOf(pivot, ticketId)).stage, "stopped");
@@ -41,7 +43,7 @@ test("TS2: STOP of a resumed Ticket through Main: no model call after the stop, 
     const calls = modelCalls(world.exec);
 
     await ask(world, startThread, `STOP:${ticketId}`, 1);
-    assert.ok(main.results[0]!.text.startsWith(`ticket ${ticketId} stopped`), main.results[0]!.text);
+    assert.ok(main.results[0]!.text.startsWith(`ticket ${shown(ticketId)} stopped`), main.results[0]!.text);
     gate.resolve();
     await periodIs(world, ticketId, "stopped");
     await withTimeout(pivot.probe.mainIdle(), "Main to settle");
@@ -62,7 +64,7 @@ test("TS3: stop_ticket on a completed Ticket says it already ended; Main replies
     const before = await viewOf(pivot, ticketId);
 
     await ask(world, startThread, `STOP:${ticketId}`, 1);
-    assert.ok(main.results[0]!.text.startsWith(`ticket ${ticketId} already ended as completed`), main.results[0]!.text);
+    assert.ok(main.results[0]!.text.startsWith(`ticket ${shown(ticketId)} already ended as completed`), main.results[0]!.text);
     assert.equal(countIn(postedTexts(pivot, startThread), STOPPED(ticketId)), 1);
     assert.deepEqual(await viewOf(pivot, ticketId), before);
     assert.deepEqual(executor.stops, []);
@@ -77,7 +79,7 @@ test("TS4: stop_ticket on a stopped Ticket, an unknown id and an empty id: alrea
     assert.equal((await pivot.core.stop({ ticketId })).result, "stopped");
 
     await ask(world, startThread, `STOP:${ticketId}`, 1);
-    assert.ok(main.results[0]!.text.startsWith(`ticket ${ticketId} already stopped`), main.results[0]!.text);
+    assert.ok(main.results[0]!.text.startsWith(`ticket ${shown(ticketId)} already stopped`), main.results[0]!.text);
     assert.equal(main.results[0]!.isError, false);
 
     await ask(world, startThread, "STOP:T-nope", 2);
@@ -99,8 +101,8 @@ test("TS5: a replayed stop_ticket call answers already stopped, and the person g
     const { ticketId, startThread } = await openTicket(world);
 
     await ask(world, startThread, `STOP:${ticketId}`, 2);
-    assert.ok(main.results[0]!.text.startsWith(`ticket ${ticketId} stopped`));
-    assert.ok(main.results[1]!.text.startsWith(`ticket ${ticketId} already stopped`));
+    assert.ok(main.results[0]!.text.startsWith(`ticket ${shown(ticketId)} stopped`));
+    assert.ok(main.results[1]!.text.startsWith(`ticket ${shown(ticketId)} already stopped`));
     assert.equal(countIn(postedTexts(pivot, startThread), STOPPED(ticketId)), 1);
     assert.deepEqual(executor.stops, [ticketId]);
     gate.resolve();

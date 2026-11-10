@@ -45,7 +45,7 @@ run_pid() {
   local run="$1" pid
   pid="$(cat "$run/pid" 2>/dev/null || true)"
   [[ -n "$pid" ]] || return 0
-  if ps -p "$pid" -o command= 2>/dev/null | grep -q "packages/host/src/main.ts" \
+  if ps -p "$pid" -o command= 2>/dev/null | grep -qE "packages/host/src/(main|supervisor-cli)\.ts" \
      && ps eww -p "$pid" -o command= 2>/dev/null | grep -q "PIVOT_HOME=$run/pivot"; then
     echo "$pid"
   fi

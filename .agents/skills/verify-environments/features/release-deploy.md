@@ -6,6 +6,7 @@
 
 - `deploy-ok` v1 to v2 succeeds, in order: checkout, `npm ci`, `npm run check`, `check-config`, backup, restart, status.
 - `deploy-backup` the backup is taken before the restart and holds only pre-deploy data.
+- `deploy-console` after a successful deploy, `~/Library/LaunchAgents/ai.pivot.console.plist` is kickstarted when present; absent, nothing console-related runs; a failed console kickstart is reported but never rolls back the Pivot deploy that already succeeded (the console is not Pivot).
 
 ## How to get to it (user POV)
 
@@ -17,6 +18,8 @@ Preconditions: `sqlite3` present. The scenario needs no real instance: `deploy-s
 
 - **Run the scenario.** `$S/deploy-sandbox.sh success`. The fixture's prod checkout starts at `v1` with a database holding row `before`.
 - **Expect.** `RESULT  8 passed, 0 failed`. In `evidence/deploy-success.txt`: exit 0; the checkout is `v2`; the fake launchctl log has `kickstart -k gui/<uid>/ai.pivot.bot`; the backup directory holds `pivot.sqlite` with `before` and without `new-service-write`; the live database has both (the pre-deploy row and the restarted service's own write); `status ok` is in the output.
+- **Run the console scenario.** `$S/deploy-sandbox.sh console`. Three deploys over the same fixture: no `ai.pivot.console.plist`, then one present, then one present with `FAKE_CONSOLE_KICKSTART_FAIL=1`.
+- **Expect.** `RESULT  7 passed, 0 failed` in `evidence/deploy-console.txt`: the first deploy's launchctl log has no `ai.pivot.console` call; the second's has `kickstart -k gui/<uid>/ai.pivot.console` and the output says `restarted ai.pivot.console`; the third still exits 0 (Pivot's own deploy is not rolled back) and the output carries the `failed to restart ai.pivot.console` warning.
 
 ## Gotchas
 

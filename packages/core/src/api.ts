@@ -13,7 +13,7 @@
 //   unchanged; every entry point is safe to repeat (see its idempotency note).
 import type { HealthEntry, Report, ReportState, SourceInstance, ThreadKey, Trigger } from "@pivot/plugin-sdk";
 
-/** The deterministic id of a Ticket: `key(source instance, start Trigger id, index)`. */
+/** The deterministic id of a Ticket: `key(source instance, start Trigger id, index)`. 16 hex characters; the key of every record, task, Receipt, Thread subscription and work directory. Text a person reads shows `<slug>-<ticketId>` (`displayId`); the tools accept either form. */
 export type TicketId = string;
 
 export type CoreErrorCode =
@@ -266,6 +266,11 @@ export interface QuestionView {
 /** @slice S1a */
 export interface TicketView {
   readonly ticketId: TicketId;
+  /**
+   * What a person reads: `<slug>-<ticketId>`, or `ticketId` alone when the title left no slug (a Korean title, say). The
+   * slug is stored when the Ticket is created and never recomputed, so this names one Ticket for good. @slice S8
+   */
+  readonly displayId: string;
   readonly stage: TicketStage;
   /** @slice S5 */
   readonly status: TicketStatus;
@@ -298,6 +303,8 @@ export interface TicketView {
 /** One Ticket in a `tickets` page: bounded text only (free text is clipped to 160 characters). @slice S8 */
 export interface TicketSummary {
   readonly ticketId: TicketId;
+  /** `<slug>-<ticketId>`, or `ticketId` alone when the title left no slug. */
+  readonly displayId: string;
   /** `titleOf(brief)`, at most 80 characters. */
   readonly title: string;
   readonly status: TicketStatus;
@@ -384,7 +391,7 @@ export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket
 export type ConversationRef = "main" | { readonly ticketId: TicketId };
 
 /** What a rendered entry is: the Trigger or input that started a turn, text the model said, a tool call, its result, a Report relay, or a note of the core or the context. @slice S9 */
-export type EntryKind = "trigger" | "assistant" | "tool_call" | "tool_result" | "report" | "system";
+export type EntryKind = "trigger" | "assistant" | "thinking" | "tool_call" | "tool_result" | "report" | "system";
 
 /**
  * One rendered line of a conversation. One stored entry can render to several (an assistant turn with text and tool calls).
@@ -401,6 +408,10 @@ export interface ConversationEntry {
   readonly tool?: string;
   /** `tool_call` only: the arguments as JSON, cut to a fixed length. */
   readonly args?: string;
+  /** `tool_call` and `tool_result` only: the model's id for the call, so a reader pairs a call with its result. */
+  readonly callId?: string;
+  /** `tool_result` only, and only when the tool failed. */
+  readonly isError?: boolean;
 }
 
 /** @slice S9 */

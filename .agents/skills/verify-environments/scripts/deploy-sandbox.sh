@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Drive scripts/deploy.sh against a throwaway fixture, never the real prod:
 #   a temp HOME, a local bare git remote with tags, a tiny project, and a fake `launchctl` on PATH.
-# usage: deploy-sandbox.sh [all|success|check-fails|host-fails|refusals]
+# usage: deploy-sandbox.sh [all|success|check-fails|host-fails|refusals|console]
 # Evidence goes to <run>/evidence/deploy-<scenario>.txt; the fixture is deleted on exit.
 source "$(dirname "$0")/env.sh"
 want="${1:-all}"
-case "$want" in all|success|check-fails|host-fails|refusals) ;; *) echo "usage: deploy-sandbox.sh [all|success|check-fails|host-fails|refusals]" >&2; exit 2;; esac
+case "$want" in all|success|check-fails|host-fails|refusals|console) ;; *) echo "usage: deploy-sandbox.sh [all|success|check-fails|host-fails|refusals|console]" >&2; exit 2;; esac
 command -v sqlite3 >/dev/null || { echo "sqlite3 is required" >&2; exit 1; }
 
 RUN="${PIVOT_ENVCHK_RUN:-$ENVCHK_ROOT/deploy-$(date +%Y%m%d-%H%M%S)}"
@@ -45,11 +45,19 @@ JSON
   mkdir -p "$S/home/.pivot/bot/state"
   sqlite3 "$S/home/.pivot/bot/state/pivot.sqlite" "create table t(v text); insert into t values('before');"
 
-  # A launchctl that records calls and plays the service: opens, or (code tagged OPEN_FAILS) writes to the DB and never opens.
+  # A launchctl that records calls and plays the service: opens, or (code tagged OPEN_FAILS) writes to the DB and never
+  # opens. Only a kickstart of ai.pivot.bot drives the Pivot log and database; a kickstart of ai.pivot.console (the
+  # deploy.sh console restart) is just recorded, and fails when FAKE_CONSOLE_KICKSTART_FAIL is set.
   cat > "$S/bin/launchctl" <<'SH'
 #!/usr/bin/env bash
 echo "$*" >> "$FAKE_LAUNCHCTL_LOG"
+if [[ "$1" == "kickstart" && "$*" == *ai.pivot.console ]]; then
+  [[ -z "${FAKE_CONSOLE_KICKSTART_FAIL:-}" ]] || exit 1
+  exit 0
+fi
 if [[ "$1" == "kickstart" ]]; then
+  # Whether deploy.sh still held the supervisor's pause marker when it restarted the service.
+  [[ -f "$HOME/.pivot/bot/state/supervisor.paused" ]] && echo "pause-marker present at kickstart" >> "$FAKE_LAUNCHCTL_LOG"
   log="$HOME/.pivot/bot/state/logs/pivot.out.log"; mkdir -p "$(dirname "$log")"
   if [[ -f "$FAKE_PROD_REPO/OPEN_FAILS" ]]; then
     sqlite3 "$HOME/.pivot/bot/state/pivot.sqlite" "insert into t values('poison')"; echo "pivot: session failed" >> "$log"
@@ -69,6 +77,7 @@ deploy() { # deploy <tag> [extra env...]; output in $S/out.txt, exit code in $RC
 head_tag() { git -C "$S/prod" describe --tags --exact-match HEAD 2>/dev/null || git -C "$S/prod" rev-parse --short HEAD; }
 db_has() { [[ "$(sqlite3 "$S/home/.pivot/bot/state/pivot.sqlite" "select count(*) from t where v='$1'" 2>/dev/null || echo 0)" == "1" ]]; }
 ctl_has() { grep -q "^$1" "$FAKE_LAUNCHCTL_LOG"; }
+no_pause() { [[ ! -e "$S/home/.pivot/bot/state/supervisor.paused" ]]; }
 backup_db() { ls "$S/home/.pivot/bot/state/backups/"*/pivot.sqlite 2>/dev/null | head -1; }
 backup_has() { [[ "$(sqlite3 "$(backup_db)" "select count(*) from t where v='$1'" 2>/dev/null || echo 0)" == "1" ]]; }
 
@@ -93,6 +102,8 @@ scenario_success() {
   assert "the live database kept the pre-deploy row" db_has before
   assert "the restarted service's own write is in the live database" db_has new-service-write
   assert "status ran at the end" grep -q "status ok" "$S/out.txt"
+  assert "the supervisor was paused while the checkout switched (marker present at the restart)" ctl_has "pause-marker present at kickstart"
+  assert "the pause marker is gone after the deploy" no_pause
 }
 scenario_check_fails() {
   echo "== check-fails: deploy a tag whose npm run check fails"; build_fixture; deploy vbad-check; finish check-fails
@@ -103,6 +114,7 @@ scenario_check_fails() {
   assert "no backup directory was created at all" test -z "$(ls -d "$S/home/.pivot/bot/state/backups" 2>/dev/null)"
   assert "the database is untouched" db_has before
   assert "the output says it rolled back" grep -q "rolling back" "$S/out.txt"
+  assert "the pause marker is gone after the rollback" no_pause
 }
 scenario_host_fails() {
   echo "== host-fails: deploy a tag whose host never logs 'pivot: open'"; build_fixture; deploy vopen-fails; finish host-fails
@@ -113,6 +125,7 @@ scenario_host_fails() {
   assert "the failed release's database write is gone" bash -c "$(declare -f db_has); S='$S'; ! db_has poison"
   assert "the pre-deploy row is back" db_has before
   assert "the backup survives for inspection" test -n "$(backup_db)"
+  assert "the pause marker is gone after the rollback" no_pause
 }
 scenario_refusals() {
   echo "== refusals: dirty tree, PIVOT_HOME, missing tag, missing plist"; build_fixture
@@ -131,10 +144,34 @@ scenario_refusals() {
   assert "none of them touched the service or the checkout" bash -c "! grep -q . '$FAKE_LAUNCHCTL_LOG'" && assert "the checkout is still v1" test "$(head_tag)" = v1
 }
 
+scenario_console() {
+  echo "== console: a present ai.pivot.console.plist is kickstarted after a successful deploy, an absent one changes nothing, and a failed console restart does not roll back Pivot"
+  build_fixture; deploy v2; local rc_absent=$RC
+  local calls_absent; calls_absent="$(cat "$FAKE_LAUNCHCTL_LOG")"
+  local out_absent; out_absent="$(cat "$S/out.txt")"
+
+  : > "$S/home/Library/LaunchAgents/ai.pivot.console.plist"
+  deploy v2; local rc_present=$RC
+  local calls_present; calls_present="$(cat "$FAKE_LAUNCHCTL_LOG")"
+  local out_present; out_present="$(cat "$S/out.txt")"
+
+  deploy v2 FAKE_CONSOLE_KICKSTART_FAIL=1; local rc_fail=$RC
+  local out_fail; out_fail="$(cat "$S/out.txt")"
+
+  RC="absent=$rc_absent present=$rc_present restart-fails=$rc_fail"; finish console
+  assert "a missing console plist: deploy exits 0" test "$rc_absent" -eq 0
+  assert "a missing console plist: no ai.pivot.console call at all" bash -c "! grep -q ai.pivot.console <<< '$calls_absent'"
+  assert "a present console plist: deploy still exits 0" test "$rc_present" -eq 0
+  assert "a present console plist: kickstart -k gui/\$(id -u)/ai.pivot.console was called" grep -q "kickstart -k gui/$(id -u)/ai.pivot.console" <<< "$calls_present"
+  assert "a present console plist: the output says it restarted the console" grep -q "restarted ai.pivot.console" <<< "$out_present"
+  assert "a failed console restart: deploy still exits 0, Pivot's own deploy is not rolled back" test "$rc_fail" -eq 0
+  assert "a failed console restart: the warning is reported" grep -q "failed to restart ai.pivot.console" <<< "$out_fail"
+}
+
 run_one() { "scenario_$1"; }
 {
   case "$want" in
-    all) run_one success; run_one check_fails; run_one host_fails; run_one refusals;;
+    all) run_one success; run_one check_fails; run_one host_fails; run_one refusals; run_one console;;
     check-fails) run_one check_fails;; host-fails) run_one host_fails;; *) run_one "$want";;
   esac
   echo "RESULT  $PASS passed, $FAIL failed"

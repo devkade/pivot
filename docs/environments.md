@@ -22,7 +22,28 @@ prod and dev start differently, and each writes its logs into its own home.
 | prod | under launchd: `launchctl kickstart -k gui/$(id -u)/ai.pivot.bot` (installed with `npm run launchd -w @pivot/host -- install --yes`) | `~/.pivot/bot/state/logs/pivot.out.log` |
 | dev | by hand: `npm run start:dev` (sets `PIVOT_HOME=$HOME/.pivot-dev`); stop with Ctrl-C or `kill -TERM <pid>` | `~/.pivot-dev/bot/state/logs/pivot.out.log` |
 
-Ready is one `pivot: open (attempt 1)` line in that environment's own log. Never run plain `npm start` in a dev worktree: it is prod's home, and a second host would take prod's bot session. `PIVOT_HOME` is the only difference between the two, so `npm run status -w @pivot/host` reads prod and `PIVOT_HOME=~/.pivot-dev npm run status -w @pivot/host` reads dev.
+Ready is one `pivot: open (attempt 1)` line in that environment's own log.
+
+## Changes apply while it runs
+
+`npm start`, `npm run start:dev` and the LaunchAgent run the supervisor (`packages/host/src/supervisor-cli.ts`), which runs the host (`main.ts`) as its child and watches the checkout. `npm run start:direct` runs the host alone, with no watching. A saved change passes the gate first (`tsc -p tsconfig.json`, then `check-config`); a change that fails it is logged and the running process stays as it is.
+
+| What changed | How it goes live |
+|---|---|
+| `plugins/<name>/` (not `test/`, not its `package.json`) | Reloaded inside the running process: the plugin facets swap through Chord, then every messenger and Watchdog restarts on the new code. Main, the Harness and running Tickets keep going. A reload that adds, removes or renames a messenger or Executor plugin, or that fails, is not applied in place: the first swaps the process, the second keeps the previous plugins and logs why. |
+| `packages/{core,host,plugin-sdk}/`, `plugins/<name>/package.json`, the root `package.json`, `package-lock.json`, `tsconfig.json` | The process is swapped: the old one closes (SIGTERM) and releases the database, a new one opens it, and Recovery continues the work it had. A Ticket that was running carries on in the new process. |
+| `packages/console/`, `packages/e2e/`, tests, docs, `.scratch/` | Nothing. |
+| `config.json` | Nothing by itself; SIGHUP to the supervisor reaches the host and applies the live keys (table below). |
+
+The supervisor also restarts a host that dies (after 1, 2, then 4 s), and waits for the next change after three starts in a row that never opened or after a settings error (exit 78). Its lines are prefixed `pivot-supervisor:` in the same log. `scripts/deploy.sh` writes `bot/state/supervisor.paused` while it switches prod to a tag, so a half-checked-out tree is never applied; the restart at its end runs the tag as a whole, and the marker is removed on success and on rollback. Never run plain `npm start` in a dev worktree: it is prod's home, and a second host would take prod's bot session. `PIVOT_HOME` is the only difference between the two, so `npm run status -w @pivot/host` reads prod and `PIVOT_HOME=~/.pivot-dev npm run status -w @pivot/host` reads dev.
+
+## Running a dev console beside prod
+
+Every home's console defaults to the same port (4780), so a dev console started beside prod's needs its own: set `console.port` in that home's own `config.json` before starting it, for example `4781` in `~/.pivot-dev/bot/config.json`. A `console` block can only be added once that home's own Pivot has started at least once with code that knows the key; the root settings schema rejects an unknown top-level key, so writing `console` into a config.json an older checkout still reads would fail that Pivot's own startup.
+
+To run the dev console always, not by hand: `PIVOT_HOME=~/.pivot-dev npm run console:launchd -- install --yes`. `console:launchd` reads the target home's own `config.json` for its `instance` and labels the LaunchAgent `ai.pivot.console.<instance>` (the default home alone keeps the fixed `ai.pivot.console` that `scripts/deploy.sh` restarts), and writes that home's own `bot/state/logs/console.{out,err}.log`. It refuses, naming the settings path, when that home has no settings file yet or its `instance` holds characters a launchd label cannot carry.
+
+The console's page itself always names the Pivot it is attached to (`GET /api/access`'s `identity`: `instance`, `home`, `defaultHome`), with an amber accent for any home other than the default, so a dev page and a prod page are never mistaken for each other even side by side.
 
 ## Set up dev or lab once
 
@@ -72,6 +93,13 @@ Optional keys in `config.json`. Leave one out and the default stays. A restart a
 | `runtime.compaction.backgroundTokens` | Background compaction starts this far below the threshold; 0 turns it off | 32768 | restart |
 | `timeZone` | IANA zone the times in text a person or a model reads are shown in (read tools, `status`, Watchdog notices); state, logs and the operator's JSON stay UTC | `UTC` | restart |
 | `plugins.<messenger>.settings.catchUpMaxPerThread` | Messages one catch-up reads per channel or thread | 500 | restart |
+| `console.port` | Local port the console listens on | 4780 | console restart |
+| `console.tailscale.enabled` | Publish the console on the operator's Tailscale tailnet over HTTPS | false | console restart |
+| `console.tailscale.allow` | Tailscale logins allowed to reach the console remotely | the machine owner's own login | console restart |
+
+## Remote access (the console)
+
+The console (`@pivot/console`) is its own LaunchAgent, `ai.pivot.console`, installed and restarted separately from Pivot itself (`npm run console:launchd -- install --yes`, `uninstall`, `status`). `scripts/deploy.sh` kickstarts it after a successful Pivot deploy when its plist is present; a missing plist or a failed console restart never touches Pivot's own deploy.
 
 ## Release and deploy
 

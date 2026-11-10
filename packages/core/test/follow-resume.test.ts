@@ -224,9 +224,10 @@ test("RS7: the report of a resumed period names the Start Thread, the Attached T
 
     const relay = main.calls.find((last) => last.text.startsWith("[report ticket") && last.text.includes(RESULT2))!;
     const lines = relay.text.split("\n");
-    assert.equal(lines[0], `[report ticket ${ticketId}] state: ready; reply in thread ${startThread}`);
+    const view = await pivot.core.read({ kind: "ticket", ticketId });
+    assert.equal(lines[0], `[report ticket ${view!.displayId}] state: ready; reply in thread ${startThread}`, "the header names the Ticket as a person reads it");
     assert.equal(lines.at(-1), `threads: start ${startThread}; attached ${OTHER}; latest message from ${OTHER}`);
-    assert.deepEqual((await pivot.core.read({ kind: "ticket", ticketId }))?.threads, [startThread, OTHER]);
+    assert.deepEqual(view?.threads, [startThread, OTHER]);
   });
 });
 

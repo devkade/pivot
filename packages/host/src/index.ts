@@ -1,4 +1,4 @@
-export { startPivotHost, workDirEnv, type HostConfig, type PivotHost } from "./assemble.ts";
+export { ReloadNeedsRestart, startPivotHost, workDirEnv, type HostConfig, type PivotHost, type PluginSet } from "./assemble.ts";
 export { CONFIG_SCHEMA_FILE, configJsonSchema, writeConfigSchema } from "./config-schema.ts";
 export { checkConfig, type CheckConfigOptions, type CheckLine } from "./check-config.ts";
 export { composeFromConfig, type Composed, type ComposeInput } from "./compose.ts";
@@ -12,16 +12,20 @@ export {
   CONFIG_VERSION,
   ConfigError,
   configPath,
+  DEFAULT_CONSOLE_PORT,
+  loadConsoleConfig,
   loadPivotConfig,
   loadPluginEntries,
   modelsSchema,
   type ConfigErrorCode,
+  type ConsoleConfig,
   type LoadConfigOptions,
   type LoadedConfig,
   type LoadedEntry,
   type ModelsConfig,
 } from "./config.ts";
 export { HostSetupError, runSetup, type SetupDeps } from "./setup.ts";
+export { LOG_DIR, pivotPaths, stateDirOf, type PivotPaths } from "./paths.ts";
 export { buildModels, DEFAULT_THINKING_LEVEL, openPiModels, type HostModels, type PiModelPaths } from "./models.ts";
 export { DEFAULT_BACKOFF, describeFailure, runPivot, type Backoff, type RunPivotOptions } from "./open-loop.ts";
 export { loadPivotRegistry, type NamedFacet, type PivotRegistry } from "./registry.ts";

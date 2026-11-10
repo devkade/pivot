@@ -1,4 +1,7 @@
 // Parsers for the machine-consumed text of the read tools (S8 contract, section 1.3). Unknown lines throw, so a format change fails loudly.
+// A ticket id in that text is `<slug>-<ticketId>`; the parsers return the bare id, so a test can compare it with what the core recorded.
+import { ticketIdFrom } from "../src/slug.ts";
+
 export interface ListedQuestion {
   readonly id: string;
   readonly blocking: boolean;
@@ -90,7 +93,7 @@ export function parseTicketList(text: string): ParsedList {
   for (const line of lines.slice(2)) {
     const item = ITEM.exec(line);
     if (item) {
-      drafts.push({ ticketId: item[1]!, status: item[2]!, title: item[3]!, questions: [], moreQuestions: 0 });
+      drafts.push({ ticketId: ticketIdFrom(item[1]!), status: item[2]!, title: item[3]!, questions: [], moreQuestions: 0 });
       continue;
     }
     const cut = TRUNCATED.exec(line);
@@ -157,7 +160,7 @@ export function parseTicketDetail(text: string): ParsedDetail {
   const lines = text.split("\n");
   const head = ITEM.exec(lines[0] ?? "");
   if (!head) throw new Error(`unrecognised detail header: ${lines[0]}`);
-  const detail: Record<string, unknown> = { ticketId: head[1], status: head[2], title: head[3], questions: [], moreQuestions: 0 };
+  const detail: Record<string, unknown> = { ticketId: ticketIdFrom(head[1]!), status: head[2], title: head[3], questions: [], moreQuestions: 0 };
   for (const line of lines.slice(1)) {
     const stage = /^stage: (\S+)$/.exec(line);
     const threads = /^threads: (.*)$/.exec(line);

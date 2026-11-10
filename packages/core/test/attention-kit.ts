@@ -26,6 +26,7 @@ import {
   type Started,
 } from "./kit.ts";
 import { crashAt, fell, profileExecutor, shield } from "./recovery-kit.ts";
+import { ticketIdFrom } from "../src/slug.ts";
 
 export { ACK, FOLLOW_MARKER, newTicket, periodsSettled, post };
 
@@ -168,7 +169,7 @@ export function mainForAnswers(): MainQ {
       return say("ok");
     }
     const fault = /^\[fault ticket (\S+)\] reply in thread (\S+)/.exec(last.text);
-    if (fault) return call("reply", { threadKey: fault[2]!, text: `FAULT:${fault[1]}` });
+    if (fault) return call("reply", { threadKey: fault[2]!, text: `FAULT:${ticketIdFrom(fault[1]!)}` });
     const report = parseReport(last.text);
     if (report) {
       const lines = parseReportLines(last.text);

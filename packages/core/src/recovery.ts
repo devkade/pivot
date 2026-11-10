@@ -8,6 +8,7 @@ import { threadDocKeyOf, triggerRefOf } from "./ids.ts";
 import { CoreError } from "./errors.ts";
 import { releaseRecord, type ReleasedCard } from "./handback.ts";
 import { faultText, titleOf } from "./messages.ts";
+import { displayIdOf, slugOfTicket } from "./slug.ts";
 import { deliverReceipt } from "./outbox.ts";
 import { executorsCard, relayText } from "./receive.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -230,7 +231,7 @@ export async function noticeFaulted(rt: Runtime): Promise<void> {
       if (await tx.submissionByRequest(rt.root.id, requestId)) return;
       await rt.root.submit(tx, {
         type: "input",
-        content: faultText(input.ticketId, input.startThread, titleOf(input.brief), rt.messenger(input.source.plugin) !== undefined),
+        content: faultText(displayIdOf(input.ticketId, slugOfTicket(input)), input.startThread, titleOf(input.brief), rt.messenger(input.source.plugin) !== undefined),
         requestId,
         whenBusy: "followUp",
         entry: { kind: "pivot.fault", data: { ticketId: input.ticketId, startThread: input.startThread } },

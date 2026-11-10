@@ -11,6 +11,9 @@ export interface NamedFacet {
 export interface PivotRegistry {
   // What core.open takes. Requests resolve extensions from the current composed snapshot (hot reload, S0 E6).
   readonly registry: RegistryReader;
+  // Hot reload: swaps the plugin facets for `plugins` (the core facet stays) and composes the plugin table again, so the
+  // core sees the new objects before anything restarts them. A facet that fails keeps its previous version; that throws.
+  reload(plugins: readonly NamedFacet[]): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -33,6 +36,12 @@ export async function loadPivotRegistry(input: {
   const durable = await host.registry(DurableExtensions, ctx);
   return {
     registry: registryReader(durable, ctx),
+    async reload(plugins) {
+      const report = await host.reload([{ name: "@pivot/core", facet: input.core }, ...plugins], ctx);
+      // Chord composes a registry when it is read: read the table now, so the core's view is the new one.
+      await host.registry(PivotPlugins, ctx);
+      if (report.failed.length > 0) throw new Error(`Facets failed to reload: ${report.failed.map((f) => f.plugin).join(", ")}`);
+    },
     close: () => host.close(ctx),
   };
 }

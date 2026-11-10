@@ -19,9 +19,11 @@ import {
   type World,
 } from "./concurrent-kit.ts";
 import { crashAt, fell } from "./recovery-kit.ts";
+import { ticketIdFrom } from "../src/slug.ts";
 
 const recoverySpan = (world: World) => world.telemetry.inner.getSpans().find((span) => span.name === "pivot.recovery");
-const faultNotes = (cluster: Cluster, ask: Ask): number => cluster.main.calls.filter((last) => last.text.startsWith(`[fault ticket ${ask.ticketId}]`)).length;
+const faultNotes = (cluster: Cluster, ask: Ask): number =>
+  cluster.main.calls.filter((last) => ticketIdFrom(/^\[fault ticket (\S+)\]/.exec(last.text)?.[1] ?? "") === ask.ticketId).length;
 
 test("CR1: two Tickets cut off before their first start are both started once by Recovery", TEST_OPTIONS, async () => {
   const cluster = createCluster(["a", "b"]);

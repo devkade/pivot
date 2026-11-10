@@ -22,6 +22,8 @@ import type { ExecutorPlugin, MessengerPlugin, Trigger, WatchdogFactory } from "
 import { DurableExtensions, definePivotPluginFacet, PivotPlugins } from "@pivot/plugin-sdk/chord";
 import { createFakeMessenger, type FakeMessenger } from "@pivot/plugin-sdk/testing";
 import { createPivotCore } from "../src/index.ts";
+import { displayIdOf, slugOf, ticketIdFrom } from "../src/slug.ts";
+import { titleOf } from "../src/messages.ts";
 import type { BuiltinExecutorOptions, FailpointName, PivotEvent, PivotProbe, PivotTestHooks, RunningPivot } from "../src/index.ts";
 
 export const ctx = BACKGROUND_CONTEXT;
@@ -48,9 +50,16 @@ export function parseTrigger(text: string): { ref: string; thread: string } | un
   return match ? { ref: match[1]!, thread: match[2]! } : undefined;
 }
 
+// The id a tool shows for a Ticket created with `brief`: `<slug>-<ticketId>`, from the title's slug (src/slug.ts).
+export const shownAs = (ticketId: string, brief: string): string => displayIdOf(ticketId, slugOf(titleOf(brief)));
+
+// Whether this relay names this Ticket: the header shows `<slug>-<ticketId>`, so the id is taken out before comparing.
+export const relayNames = (text: string, ticketId: string): boolean => ticketIdFrom(/^\[report ticket (\S+)\]/.exec(text)?.[1] ?? "") === ticketId;
+
+// The relay names the Ticket `<slug>-<ticketId>`; the parser returns the bare id, so a test can compare it with what the core recorded.
 export function parseReport(text: string): { ticketId: string; thread: string; body: string } | undefined {
   const match = /^\[report ticket (\S+)\] state: \w+; reply in thread (\S+)\n([^\n]*)/.exec(text);
-  return match ? { ticketId: match[1]!, thread: match[2]!, body: match[3]! } : undefined;
+  return match ? { ticketId: ticketIdFrom(match[1]!), thread: match[2]!, body: match[3]! } : undefined;
 }
 
 export const CONSOLE_SOURCE = { plugin: "console", instance: "operator" } as const;
@@ -311,6 +320,8 @@ export async function startPivot(config: StartConfig) {
     },
     running,
     pivot: core,
+    // The Chord host the facets were loaded into, for a test that hot-reloads a plugin.
+    chord: host,
     core: running.core,
     mainFaux,
     execFaux,

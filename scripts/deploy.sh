@@ -18,6 +18,9 @@ bot="$HOME/.pivot/bot"
 db="$bot/state/pivot.sqlite"
 log="$bot/state/logs/pivot.out.log"
 backup="$HOME/.pivot/bot/state/backups/$(date +%Y%m%d-%H%M%S)"
+# The supervisor applies changes to this checkout as they land; while this file exists it only notes them, so the switch
+# below (checkout, npm ci) is never applied half done. The restart at the end runs the new tag as a whole.
+pause="$bot/state/supervisor.paused"
 
 [[ -z "$(git status --porcelain)" ]] || { echo "refusing: the prod checkout has local changes" >&2; exit 1; }
 [[ -f "$plist" ]] || { echo "refusing: $plist is missing; run 'npm run launchd -w @pivot/host -- install --yes' first" >&2; exit 1; }
@@ -37,12 +40,15 @@ rollback() {
     fi
     launchctl bootstrap "$domain" "$plist"
   fi
+  rm -f "$pause"
   echo "rolled back; the service runs ${previous:0:12}" >&2
 }
 trap 'rollback' ERR
 
 git fetch --tags --quiet
 git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null || { trap - ERR; echo "no tag $tag" >&2; exit 1; }
+mkdir -p "$bot/state"
+touch "$pause"
 git checkout --quiet "tags/$tag"
 npm ci --silent
 npm run check
@@ -60,7 +66,17 @@ open_timeout="${PIVOT_DEPLOY_OPEN_TIMEOUT:-60}"
 for _ in $(seq 1 "$open_timeout"); do
   if tail -n +"$((start_lines + 1))" "$log" 2>/dev/null | grep -q "pivot: open (attempt"; then
     trap - ERR
+    rm -f "$pause"
     npm run status -w @pivot/host
+    console_plist="$HOME/Library/LaunchAgents/ai.pivot.console.plist"
+    if [[ -f "$console_plist" ]]; then
+      # The console is not Pivot: a restart failure here is reported but never rolls back the deploy that just succeeded.
+      if launchctl kickstart -k "$domain/ai.pivot.console"; then
+        echo "restarted ai.pivot.console"
+      else
+        echo "warning: failed to restart ai.pivot.console (the console, not Pivot itself)" >&2
+      fi
+    fi
     echo "deployed $tag ($(git rev-parse --short HEAD)); previous ${previous:0:12}; backup $backup"
     exit 0
   fi

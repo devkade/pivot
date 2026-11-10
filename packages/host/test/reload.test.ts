@@ -79,3 +79,11 @@ test("a changed runtime block is reported as needing a restart, and applies noth
     assert.equal(applied.every((live) => live.maxTurns === undefined), true);
   });
 });
+
+test("a changed console block asks for no Pivot restart: only the console reads it", async () => {
+  await setup(async ({ path, lines, reload }) => {
+    await writeFile(path, file({ console: { port: 4790, tailscale: { enabled: true } } }));
+    await reload();
+    assert.doesNotMatch(lines.join("\n"), /only a restart applies them/);
+  });
+});

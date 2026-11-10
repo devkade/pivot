@@ -44,7 +44,7 @@ const cursorOf = (item: TicketSummary): string => `${item.updatedAt}:${item.tick
 
 function summaryBlock(item: TicketSummary, timeZone: string): string {
   const lines = [
-    `ticket ${item.ticketId} (${item.status}) "${item.title}"`,
+    `ticket ${item.displayId} (${item.status}) "${item.title}"`,
     `  threads: ${threadsText(item.startThread, item.threads)}`,
     `  started: ${isoOf(item.startedAt, timeZone)}; updated: ${isoOf(item.updatedAt, timeZone)}; assignments: ${item.assignments}`,
   ];
@@ -82,7 +82,7 @@ export function formatPage(page: TicketPage, timeZone: string = DEFAULT_TIME_ZON
 /** The text of `read_ticket`: one Ticket in detail, at most `TOOL_OUTPUT_MAX` characters. */
 export function formatTicket(view: TicketView, timeZone: string = DEFAULT_TIME_ZONE): string {
   const head = [
-    `ticket ${view.ticketId} (${view.status}) "${view.title}"`,
+    `ticket ${view.displayId} (${view.status}) "${view.title}"`,
     `stage: ${view.stage}`,
     `threads: ${threadsText(view.startThread, view.threads)}`,
     `started: ${isoOf(view.startedAt, timeZone)}; updated: ${isoOf(view.updatedAt, timeZone)}; assignments: ${view.assignments}`,

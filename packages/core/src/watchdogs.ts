@@ -35,6 +35,7 @@ function ticketSnapshot(ticket: TicketView): TicketSnapshot {
   const report = ticket.latestReport;
   return {
     ticketId: ticket.ticketId,
+    displayId: ticket.displayId,
     stage: ticket.stage,
     startThread: ticket.startThread,
     brief: ticket.brief,
@@ -76,9 +77,15 @@ export interface WatchdogHost {
   readonly onError: (error: unknown) => void;
 }
 
+export interface RunningWatchdogs {
+  // Stops every Watchdog this start built, once; the session's close calls it too. Resolves after each start settled.
+  stop(): Promise<void>;
+}
+
 // Builds and starts each Watchdog for one open. A factory that throws, a start that rejects, or a stop that rejects
 // reaches onError and never keeps the others from running.
-export function startWatchdogs(host: WatchdogHost): void {
+export function startWatchdogs(host: WatchdogHost): RunningWatchdogs {
+  const starts: Promise<PluginHandle | undefined>[] = [];
   for (const factory of host.factories) {
     let plugin: WatchdogPlugin;
     try {
@@ -87,25 +94,30 @@ export function startWatchdogs(host: WatchdogHost): void {
       host.onError(error);
       continue;
     }
-    void startWatchdog(plugin, host);
+    starts.push(startWatchdog(plugin, host));
   }
+  let stopped: Promise<void> | undefined;
+  const stop = (): Promise<void> => {
+    stopped ??= (async () => {
+      for (const handle of await Promise.all(starts)) {
+        if (handle) await Promise.resolve().then(() => handle.stop()).catch(host.onError);
+      }
+    })();
+    return stopped;
+  };
+  void host.closed.then(stop);
+  return { stop };
 }
 
-async function startWatchdog(plugin: WatchdogPlugin, host: WatchdogHost): Promise<void> {
+async function startWatchdog(plugin: WatchdogPlugin, host: WatchdogHost): Promise<PluginHandle | undefined> {
   const receive: Receive = async (trigger) => {
     await host.core.receive(trigger);
   };
-  const handle = await Promise.resolve()
+  return Promise.resolve()
     .then(() => plugin.start(receive, readOnlySourceContext()))
     .then((result): PluginHandle | undefined => result || undefined)
     .catch((error: unknown) => {
       host.onError(error);
       return undefined;
     });
-  if (!handle) return;
-  void host.closed.then(() =>
-    Promise.resolve()
-      .then(() => handle.stop())
-      .catch(host.onError),
-  );
 }

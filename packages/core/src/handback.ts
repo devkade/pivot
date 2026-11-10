@@ -8,6 +8,7 @@ import { ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc, type TicketSta
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { answerLine } from "./messages.ts";
+import { displayIdOf, slugOfTicket } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { findTicketIn, inputOf, isEnded } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
@@ -208,6 +209,8 @@ export function handback(rt: Runtime, input: HandbackInput): Promise<HandbackRes
         const openRecord = await findTicketIn(tx, ticketId);
         const openState = openRecord && !isEnded(openRecord) ? await tx.doc(TicketStateDoc, openRecord.id as TaskId) : undefined;
         const openInput = openState ? inputOf(openRecord!) : undefined;
+        // What Main reads: the slug-id the Ticket goes by, not the bare key (slug.ts). Absent record: the id it was called with.
+        const shown = openRecord === undefined ? ticketId : displayIdOf(ticketId, slugOfTicket(inputOf(openRecord)));
         const released = await releaseRecord(tx, rt, trigger, ticketId, key, recorded, reason, openState, openInput);
         // The same condition every other release site reads (`releasable`): the Executor is holding a Trigger a period
         // of this Ticket was handed and then reported on, so the Main Session already has its answer coming (F4e).
@@ -217,7 +220,7 @@ export function handback(rt: Runtime, input: HandbackInput): Promise<HandbackRes
 
         await rt.root.submit(tx, {
           type: "input",
-          content: handbackText(released.trigger, ticketId, reason, released.candidates, released.canAttach, released.hasMessenger, rt.options.replyGuard === true),
+          content: handbackText(released.trigger, shown, reason, released.candidates, released.canAttach, released.hasMessenger, rt.options.replyGuard === true),
           requestId: `handback:${key}:${ticketId}`,
           whenBusy: "followUp",
           entry: {

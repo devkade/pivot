@@ -11,7 +11,8 @@ const NOTICE_ACTION = readFileSync(new URL("../instructions/notice-action.md", i
 // `timeZone` renders `since:` on the deployment's wall clock; absent or UTC, the same ISO 8601 UTC text as before.
 export function noticeText(finding: Finding, now: number, timeZone: string = DEFAULT_TIME_ZONE): string {
   const lines = ["WATCHDOG NOTICE (machine-generated; no person wrote this)", `kind: ${finding.kind}`];
-  if (finding.ticketId !== undefined) lines.push(`ticket: ${finding.ticketId}`);
+  // `<slug>-<ticketId>` when the finding came from a Ticket view; the bare id otherwise (a pending acknowledgement only knows the key).
+  if (finding.ticketId !== undefined) lines.push(`ticket: ${finding.displayId ?? finding.ticketId}`);
   lines.push(`since: ${formatTime(finding.base, timeZone)}`);
   lines.push(`silent_for_minutes: ${Math.floor((now - finding.base) / 60_000)}`);
   const f = finding.fields;

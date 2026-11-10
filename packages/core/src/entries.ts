@@ -8,7 +8,7 @@ import type { Runtime } from "./runtime-context.ts";
 import { findTicketIn, laneIn } from "./ticket-lookup.ts";
 
 const ENTRY_TEXT_MAX = 8000;
-export const ENTRY_ARGS_MAX = 400;
+export const ENTRY_ARGS_MAX = 4000;
 const ENTRIES_LIMIT_DEFAULT = 50;
 const ENTRIES_LIMIT_MAX = 200;
 // The replay window of a watch: it holds the newest REPLAY_MIN entries at the start and grows to REPLAY_MAX before it drops old ones.
@@ -50,15 +50,27 @@ function renderEntry(entry: EntryRecord): ConversationEntry[] {
     message.content.forEach((part, index) => {
       if (part.type === "text") {
         if (part.text.length > 0) lines.push({ id: `${id}.${index}`, at, kind: "assistant", text: cut(part.text, ENTRY_TEXT_MAX) });
+      } else if (part.type === "thinking") {
+        const text = part.redacted === true ? "(redacted)" : part.thinking;
+        if (text.length > 0) lines.push({ id: `${id}.${index}`, at, kind: "thinking", text: cut(text, ENTRY_TEXT_MAX) });
       } else if (part.type === "toolCall") {
-        lines.push({ id: `${id}.${index}`, at, kind: "tool_call", text: "", tool: part.name, args: cut(JSON.stringify(part.arguments), ENTRY_ARGS_MAX) });
+        lines.push({ id: `${id}.${index}`, at, kind: "tool_call", text: "", tool: part.name, callId: part.id, args: cut(JSON.stringify(part.arguments), ENTRY_ARGS_MAX) });
       }
     });
     return lines;
   }
   if (ToolResultEntry.is(entry)) {
-    const tool = message?.role === "toolResult" ? message.toolName : undefined;
-    return [{ id, at, kind: "tool_result", text: cut(textOf(message), ENTRY_TEXT_MAX), ...(tool === undefined ? {} : { tool }) }];
+    const result = message?.role === "toolResult" ? message : undefined;
+    return [
+      {
+        id,
+        at,
+        kind: "tool_result",
+        text: cut(textOf(message), ENTRY_TEXT_MAX),
+        ...(result === undefined ? {} : { tool: result.toolName, callId: result.toolCallId }),
+        ...(result?.isError === true ? { isError: true } : {}),
+      },
+    ];
   }
   if (CompactionEntry.is(entry)) return [{ id, at, kind: "system", text: cut(textOf(message), ENTRY_TEXT_MAX) }];
   if (ResetEntry.is(entry)) return [{ id, at, kind: "system", text: cut(textOf(message) || "context reset", ENTRY_TEXT_MAX) }];

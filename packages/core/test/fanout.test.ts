@@ -10,6 +10,7 @@ import { deliverInput, execForFollowUps, FOLLOW_TEXT, mainForFollowUps, newTicke
 import { parseCandidates } from "./follow-format.ts";
 import { profileExecutor, shield, TEST_OPTIONS } from "./recovery-kit.ts";
 import { gatedExec, holdAt, hooksOf } from "./stop-kit.ts";
+import { shownAs } from "./kit.ts";
 
 // F1: with `routing.fanout` on, a follow-up in a Thread exactly one live Ticket subscribes goes straight to that
 // Ticket's Executor, with no Main Session turn; off (the default), today's behaviour is unchanged byte for byte.
@@ -155,7 +156,7 @@ test("F2-handback: an Executor hands a follow-up back with a reason; Main gets i
     await withTimeout(main.whenCalls(callsBefore + 1), "the handback to reach Main as a candidate");
 
     const relay = main.calls[callsBefore]!.text;
-    assert.ok(relay.includes(`handed back by ticket ${ticketId}: ${HANDBACK_REASON}`), "the reason is on the relay Main reads");
+    assert.ok(relay.includes(`handed back by ticket ${shownAs(ticketId, "work")}: ${HANDBACK_REASON}`), "the reason is on the relay Main reads, named by the id a person sees");
     const cards = parseCandidates(relay).cards;
     assert.ok(cards.some((card) => card.ticketId === ticketId), "the handed-back ticket is a Main Session candidate again");
 
@@ -721,7 +722,7 @@ test("F4-handback: a crash right after handback's commit lands still gets Main t
     // other durable input, with no release step of handback's own needed.
     await withTimeout(main.whenCalls(1), "the handback's relay to reach Main after reopen");
     assert.equal(main.calls.length, 1, "the relay the crashed commit already queued landed exactly once, not lost or doubled");
-    assert.ok(main.calls[0]!.text.includes(`handed back by ticket ${ticketId}: ${HANDBACK_REASON}`), "the reason the crashed call recorded is on the relay");
+    assert.ok(main.calls[0]!.text.includes(`handed back by ticket ${shownAs(ticketId, "work")}: ${HANDBACK_REASON}`), "the reason the crashed call recorded is on the relay");
 
     const disposition = await second.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
     assert.equal(disposition?.kind, "main-session", "the Trigger is Main's candidate again, not stuck on the dead commit's ticket");

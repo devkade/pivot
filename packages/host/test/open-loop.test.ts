@@ -17,7 +17,7 @@ const dir = await mkdtemp(join(tmpdir(), "pivot-reopen-"));
 after(() => rm(dir, { recursive: true, force: true }));
 
 function fakeRunning(end: Awaited<RunningPivot["closed"]>): RunningPivot {
-  return { core: undefined as never, closed: Promise.resolve(end), close: async () => {} };
+  return { core: undefined as never, closed: Promise.resolve(end), close: async () => {}, restartSources: async () => {} };
 }
 
 test("closed ends the loop; failed reopens with a bounded, doubling backoff", async () => {

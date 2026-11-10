@@ -8,6 +8,8 @@ export interface Finding {
   // Undefined only for a connection finding when no notifyThread is configured.
   readonly threadKey: string | undefined;
   readonly ticketId?: string;
+  // What a person reads instead of the bare id: `<slug>-<ticketId>`. Absent when the finding has no Ticket view.
+  readonly displayId?: string;
   readonly messageId?: string;
   readonly base: number;
   readonly fields: Readonly<Record<string, string | number>>;
@@ -52,7 +54,7 @@ export function detectStalled(tickets: readonly TicketSnapshot[], ctx: StalledCo
     const base = Math.max(source, ctx.startedAt);
     if (ctx.now - base < ctx.stalledAfterMs) continue;
     const anchor = report === undefined ? "none" : `r${report.receivedAt}`;
-    const fields: Record<string, string | number> = { ticketId: ticket.ticketId, assignments: ticket.assignments };
+    const fields: Record<string, string | number> = { ticketId: ticket.ticketId, ...(ticket.displayId === undefined ? {} : { displayId: ticket.displayId }), assignments: ticket.assignments };
     if (report !== undefined) {
       fields.lastReportState = report.state;
       fields.lastReportText = report.text.slice(0, 120);
@@ -62,6 +64,7 @@ export function detectStalled(tickets: readonly TicketSnapshot[], ctx: StalledCo
       id: `stalled:${ticket.ticketId}:${ticket.assignments}:${anchor}`,
       threadKey: ticket.startThread,
       ticketId: ticket.ticketId,
+      ...(ticket.displayId === undefined ? {} : { displayId: ticket.displayId }),
       base,
       fields,
     });

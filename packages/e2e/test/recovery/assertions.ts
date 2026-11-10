@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { BOT_ID, CHANNEL_ID, loadDiscordState, PERSON_ID, type DiscordCall, type DiscordState } from "./discord-persistent.ts";
 import { callsPath, discordPath, readEvents, resultPath, type ChildEvent, type ChildResult } from "./events.ts";
 import { askFor, HELLO, resultFor, SOURCE } from "./scenarios.ts";
+import { ticketIdFrom } from "@pivot/core";
 
 export const ACK_PREFIX = "On it:";
 
@@ -102,7 +103,8 @@ export function assertInvariants(ctx: Loaded, options: InvariantOptions = {}): v
     assert.equal(new Set(call.reports).size, call.reports.length, `a Report reached Main twice in one conversation: ${call.reports}`);
     for (const ref of call.triggers) seenTriggers.add(ref);
     const created = /^ticket (\S+) created;/.exec(call.toolResult ?? "");
-    if (created) assert.ok(ticketIds.has(created[1]!), `create_ticket created a Ticket that is not the expected one: ${created[1]}`);
+    // The result shows `<slug>-<ticketId>`; the assertion wants the bare id.
+    if (created) assert.ok(ticketIds.has(ticketIdFrom(created[1]!)), `create_ticket created a Ticket that is not the expected one: ${created[1]}`);
   }
   for (const ask of asks) {
     assert.ok(seenTriggers.has(`${SOURCE.plugin}:${SOURCE.instance}:${askMessage(ctx, ask).id}`), `Main saw the ask for ${ask.file}`);

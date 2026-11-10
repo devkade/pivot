@@ -42,13 +42,14 @@ export function replyNudgeText(triggerRef: string, threadKey: string): string {
   return `[no reply sent for trigger ${triggerRef}] answer: reply in thread ${threadKey}\n${card("reply-nudge")}`;
 }
 
-export function ackText(ticketId: string, title: string): string {
-  return `On it: ${title} (ticket ${ticketId})`;
+// `displayId`: `<slug>-<ticketId>`, or the bare id for a Ticket whose title left no slug (slug.ts).
+export function ackText(displayId: string, title: string): string {
+  return `On it: ${title} (ticket ${displayId})`;
 }
 
-export function faultText(ticketId: string, thread: string, title: string, hasMessenger = true): string {
+export function faultText(displayId: string, thread: string, title: string, hasMessenger = true): string {
   return [
-    `[fault ticket ${ticketId}] ${answerHow(thread, hasMessenger)}`,
+    `[fault ticket ${displayId}] ${answerHow(thread, hasMessenger)}`,
     card("fault"),
     `title: ${title}`,
   ].join("\n");
