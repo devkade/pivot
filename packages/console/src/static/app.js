@@ -144,19 +144,44 @@ function closeSources() {
   state.sources = [];
 }
 
+const RETRY_MS = 2000;
+
+// EventSource gives up for good on a non-200 (Pivot down: 503), and a reopened follow may join a shared one that
+// skips the gap, so every (re)open first merges the newest history page, then follows after its newest id.
 function followConversation(view, tag) {
-  const conv = conversationOf(view);
-  const newest = sortedEntries(conv).at(-1)?.id;
-  const source = new EventSource(`/api/follow?conversation=${encodeURIComponent(conversationParam(view))}${newest ? `&after=${encodeURIComponent(newest)}` : ""}&token=${encodeURIComponent(token)}`);
-  source.onmessage = (event) => {
-    const payload = JSON.parse(event.data);
-    if (payload.type === "entries") {
-      addEntries(view, payload.entries, tag);
-      if (view.kind === "main" && payload.entries.length > 0) void refreshTickets();
+  const holder = { source: undefined, closed: false, close() { this.closed = true; this.source?.close(); } };
+  state.sources.push(holder);
+  const open = async () => {
+    if (holder.closed) return;
+    try {
+      const page = await api(`/api/history?conversation=${encodeURIComponent(conversationParam(view))}`);
+      addEntries(view, page.items, tag);
+      const conv = conversationOf(view);
+      if (conv.oldest === undefined && !conv.exhausted) conv.oldest = page.next;
+    } catch (error) {
+      setStatus(`${error.message ?? error}; retrying`);
+      setTimeout(() => void open(), RETRY_MS);
+      return;
     }
+    if (holder.closed) return;
+    const newest = sortedEntries(conversationOf(view)).at(-1)?.id;
+    const source = new EventSource(`/api/follow?conversation=${encodeURIComponent(conversationParam(view))}${newest ? `&after=${encodeURIComponent(newest)}` : ""}&token=${encodeURIComponent(token)}`);
+    holder.source = source;
+    source.onopen = () => setStatus("");
+    source.onmessage = (event) => {
+      const payload = JSON.parse(event.data);
+      if (payload.type === "entries") {
+        addEntries(view, payload.entries, tag);
+        if (view.kind === "main" && payload.entries.length > 0) void refreshTickets();
+      }
+    };
+    source.onerror = () => {
+      source.close();
+      setStatus("follow connection lost; retrying");
+      setTimeout(() => void open(), RETRY_MS);
+    };
   };
-  source.onerror = () => setStatus("follow connection lost; retrying");
-  state.sources.push(source);
+  void open();
 }
 
 async function refreshTickets() {
@@ -172,7 +197,7 @@ async function refreshTickets() {
 async function refreshHealth() {
   try {
     const { entries } = await api("/api/health");
-    els.health.textContent = entries.map((e) => `${e.name ?? e.id ?? "?"}: ${e.status ?? e.text ?? ""}`).join("  \u2022  ") || "no health entries";
+    els.health.textContent = entries.map((e) => `${e.key}: ${e.status}${e.detail ? ` (${e.detail})` : ""}`).join("  \u2022  ") || "no health entries";
   } catch {
     els.health.textContent = "health unavailable";
   }
@@ -186,22 +211,10 @@ async function selectView(view) {
   setStatus("loading\u2026");
   try {
     if (view.kind === "all") {
-      await Promise.all([{ kind: "main" }, ...state.tickets.filter((t) => t.status !== "completed" && t.status !== "dropped" && t.status !== "stopped").map((t) => ({ kind: "ticket", id: t.ticketId }))].map(async (v) => {
-        const conv = conversationOf(v);
-        if (conv.entries.size === 0) {
-          const page = await api(`/api/history?conversation=${encodeURIComponent(conversationParam(v))}`);
-          addEntries(v, page.items);
-          conv.oldest = page.next;
-        }
+      for (const v of [{ kind: "main" }, ...state.tickets.filter((t) => t.status !== "completed" && t.status !== "dropped" && t.status !== "stopped").map((t) => ({ kind: "ticket", id: t.ticketId }))]) {
         followConversation(v, v.kind === "main" ? "[main]" : `[T-${v.id}]`);
-      }));
-    } else {
-      const conv = conversationOf(view);
-      if (conv.entries.size === 0) {
-        const page = await api(`/api/history?conversation=${encodeURIComponent(conversationParam(view))}`);
-        addEntries(view, page.items);
-        conv.oldest = page.next;
       }
+    } else {
       followConversation(view);
     }
     setStatus("");

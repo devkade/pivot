@@ -8,8 +8,14 @@ export function keyOf(conversation: ConversationRef): ConversationKey {
   return conversation === "main" ? "main" : `ticket:${conversation.ticketId}`;
 }
 
+export interface FollowListener {
+  readonly onEntries: (entries: readonly ConversationEntry[]) => void;
+  // The operator ended the follow (Pivot closed or restarted); the browser reopens it with its newest id.
+  readonly onEnd: () => void;
+}
+
 interface Follow {
-  readonly listeners: Set<(entries: readonly ConversationEntry[]) => void>;
+  readonly listeners: Set<FollowListener>;
   // Settles once the operator subscription is open; cancelling before then awaits it first.
   readonly ready: Promise<{ cancel(): Promise<string | undefined> }>;
 }
@@ -63,18 +69,24 @@ export class Hub {
 
   // Joins the shared follow of `conversation`, opening it on the operator the first time anyone joins. `after`
   // seeds the catch-up window only for the subscriber that opens it; later joiners see entries from when they join.
-  async join(conversation: ConversationRef, after: string | undefined, onEntries: (entries: readonly ConversationEntry[]) => void): Promise<() => void> {
+  async join(conversation: ConversationRef, after: string | undefined, listener: FollowListener): Promise<() => void> {
     const key = keyOf(conversation);
     let follow = this.#follows.get(key);
     if (!follow) {
-      const listeners = new Set<(entries: readonly ConversationEntry[]) => void>([onEntries]);
+      const listeners = new Set<FollowListener>([listener]);
       const ready = (async () => {
         const client = await this.#connect();
-        return client.subscribe("chat", "follow", { conversation, ...(after === undefined ? {} : { after }) }, (update) => {
-          for (const listener of listeners) listener((update as ChatFollowUpdate).entries);
+        const sub = await client.subscribe("chat", "follow", { conversation, ...(after === undefined ? {} : { after }) }, (update) => {
+          for (const each of listeners) each.onEntries((update as ChatFollowUpdate).entries);
         });
+        void sub.ended.then(() => {
+          if (this.#follows.get(key) === created) this.#follows.delete(key);
+          for (const each of [...listeners]) each.onEnd();
+        });
+        return sub;
       })();
-      follow = { listeners, ready };
+      const created: Follow = { listeners, ready };
+      follow = created;
       this.#follows.set(key, follow);
       try {
         await ready;
@@ -83,14 +95,14 @@ export class Hub {
         throw unavailable(error);
       }
     } else {
-      follow.listeners.add(onEntries);
+      follow.listeners.add(listener);
     }
     const active = follow;
     let left = false;
     return () => {
       if (left) return;
       left = true;
-      active.listeners.delete(onEntries);
+      active.listeners.delete(listener);
       if (active.listeners.size === 0 && this.#follows.get(key) === active) {
         this.#follows.delete(key);
         void active.ready.then((sub) => sub.cancel()).catch(() => undefined);

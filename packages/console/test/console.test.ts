@@ -161,3 +161,16 @@ test("the static root serves HTML that loads the app script", OPTIONS, async () 
     assert.match(html, /src="\/app\.js"/);
   });
 });
+
+test("a follow stream ends when Pivot closes, so the browser can reopen it after a restart", OPTIONS, async () => {
+  await withConsole(async ({ host, consoleServer }) => {
+    const follow = await fetch(apiUrl(consoleServer, `/api/follow?conversation=main&token=${consoleServer.token}`));
+    assert.equal(follow.status, 200);
+    const reader = follow.body!.getReader();
+    await host.close();
+    const drained = (async () => {
+      for (;;) if ((await reader.read()).done) return true;
+    })();
+    assert.equal(await withTimeout(drained, "the follow stream to end", 10_000), true);
+  });
+});

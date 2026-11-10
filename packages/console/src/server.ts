@@ -166,7 +166,7 @@ export async function startConsoleServer(options: ConsoleServerOptions): Promise
       const after = url.searchParams.get("after") ?? undefined;
       let leave: (() => void) | undefined;
       try {
-        leave = await hub.join(conversation, after, (entries) => writeSse(res, { type: "entries", entries }));
+        leave = await hub.join(conversation, after, { onEntries: (entries) => writeSse(res, { type: "entries", entries }), onEnd: () => res.end() });
       } catch (error) {
         sendError(res, error);
         return;
