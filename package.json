@@ -18,8 +18,10 @@
     "check:deps": "node scripts/check-deps.ts",
     "start": "node packages/host/src/main.ts",
     "start:dev": "PIVOT_HOME=$HOME/.pivot-dev node packages/host/src/main.ts",
-    "check": "npm run typecheck && npm run check:deps && npm test",
-    "check:fast": "npm run typecheck && npm run check:deps && npm run test:unit"
+    "check": "npm run typecheck && npm run check:deps && npm run check:stale-paths && npm test",
+    "check:fast": "npm run typecheck && npm run check:deps && npm run check:stale-paths && npm run test:unit",
+    "check:stale-paths": "node scripts/check-stale-paths.ts",
+    "issues": "node scripts/issues.ts"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

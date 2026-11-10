@@ -29,6 +29,14 @@ Used by `/wayfinder`. The **map** is a file with one **child** file per ticket.
 - **Map**: `.scratch/<effort>/map.md` (the Notes / Decisions-so-far / Fog body).
 - **Child ticket**: `.scratch/<effort>/issues/NN-<slug>.md`, numbered from `01`, with the question in the body. A `Type:` line records the ticket type (`research`/`prototype`/`grilling`/`task`); a `Status:` line records `claimed`/`resolved`.
 - **Blocking**: a `Blocked by: NN, NN` line near the top. A ticket is unblocked when every file it lists is `resolved`.
-- **Frontier**: scan `.scratch/<effort>/issues/` for files that are open, unblocked, and unclaimed; first by number wins.
+- **Frontier**: `npm run issues --frontier` lists the issues that are open, unblocked and not deferred, first by number.
 - **Claim**: set `Status: claimed` and save before any work.
 - **Resolve**: append the answer under an `## Answer` heading, set `Status: resolved`, then append a context pointer (gist + link) to the map's Decisions-so-far in `map.md`.
+
+## The commands
+
+`npm run issues` (one line per issue, with its blockers), `npm run issues --blockers`, and `npm run issues --frontier`. They parse the conventions above rather than keeping a second list, and they exit 1 when an open issue names a blocker that can never clear (missing, or closed `wontfix`). The parser is line-based, so one writing rule follows:
+
+- Every `feature/NN` on the `Blocked by:` line is a blocker, and a bare number means the same feature. Prose on that line is ignored (`(paths)`, `unless done together`). To name another issue without blocking on it, write it in the body, not on that line.
+- A dependency that is not an issue (a decision, an ADR to write) cannot be seen by the command; put it in the body and keep `Blocked by:` for issue references.
+- `Deferred: <reason>` marks an issue that is open but must not start; the frontier leaves it out.

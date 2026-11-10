@@ -1,0 +1,116 @@
+import { readdir, readFile } from "node:fs/promises";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// A stale path is a document or a comment that still names the layout ADR 0014 removed as if it were current. The repo
+// learned this the hard way: the role-split change edited about forty files, and the leftovers in skill docs and harness
+// scripts were found by hand weeks later (`.scratch/layout`, the verify skills). The check is a gate on the present, not a
+// migration tool: the files that are *about* the old layout are listed below with the reason they are allowed.
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+export interface StaleRule {
+  readonly name: string;
+  readonly pattern: RegExp;
+  readonly reason: string;
+}
+
+export const RULES: readonly StaleRule[] = [
+  {
+    name: "S1",
+    pattern: /\bbot\/(?:pivot\.sqlite|telemetry\.sqlite|operator\.sock|logs)\b/,
+    reason: "machine-written state lives in bot/state since ADR 0014",
+  },
+  {
+    name: "S2",
+    pattern: /\bagent\/work\b/,
+    reason: "a Ticket's cwd is agent/tickets; agent/work only holds Tickets created before the migration",
+  },
+  {
+    name: "S3",
+    pattern: /\b(?:SOUL|MAIN|EXECUTOR)\.md\b/,
+    reason: "one AGENTS.md per role replaced the three layer files (ADR 0014)",
+  },
+];
+
+// Paths that name the old layout on purpose, each with the reason. A prefix is a directory (ending with a separator) or a file (matched from its start).
+// This script itself is exempt: its rules and reasons spell the tokens out.
+export const ALLOWED: readonly { readonly prefix: string; readonly reason: string }[] = [
+  { prefix: ".scratch/", reason: "the issue record quotes the old paths" },
+  { prefix: "docs/adr/0014-", reason: "the ADR that removed them" },
+  { prefix: "docs/environments.md", reason: "one sentence says there are no such files" },
+  { prefix: "packages/host/src/home-layout.ts", reason: "the guard that names the old files" },
+  { prefix: "packages/host/src/migrate.ts", reason: "the migration that moves them" },
+  { prefix: "packages/host/test/", reason: "tests build both the old and the new layout" },
+  { prefix: "packages/core/test/", reason: "fixtures still quote the old instruction files" },
+  { prefix: ".agents/skills/verify-pivot/fixtures/", reason: "the headings the migration writes into AGENTS.md" },
+  { prefix: ".agents/skills/verify-pivot/features/new-ticket.md", reason: "the legacy note on a Ticket's cwd" },
+  { prefix: ".agents/skills/verify-pivot/features/instructions.md", reason: "the note that the fixture headings come from the migration" },
+  { prefix: ".agents/skills/verify-pivot/SKILL.md", reason: "the legacy work directory stop.sh copies if present" },
+  { prefix: ".agents/skills/verify-pivot/scripts/stop.sh", reason: "it copies a legacy agent/work if a run has one" },
+  { prefix: ".agents/skills/verify-environments/features/pivot-home.md", reason: "describes the old-layout guard" },
+  { prefix: ".agents/skills/verify-environments/scripts/check-isolation.sh", reason: "builds an old home to assert the guard" },
+  { prefix: "scripts/check-stale-paths.test.ts", reason: "the fixtures the rules are tested on" },
+];
+
+const TEXT_FILE = /\.(?:md|ts|sh|json)$/;
+// Historical reasoning, harness state and dependencies: not this repo's documents.
+const SKIP_DIRS = new Set(["node_modules", ".git", ".re0", ".pi", ".omo", ".senpi"]);
+
+export interface Offender {
+  readonly file: string;
+  readonly line: number;
+  readonly rule: string;
+  readonly reason: string;
+  readonly text: string;
+}
+
+export interface StaleResult {
+  readonly offenders: readonly Offender[];
+  readonly scanned: number;
+}
+
+const allowed = (path: string): boolean => path === "scripts/check-stale-paths.ts" || ALLOWED.some((entry) => path.startsWith(entry.prefix));
+
+// Pure enough to test: takes a list of {path, text} rather than walking the disk.
+export function scan(files: readonly { readonly path: string; readonly text: string }[]): StaleResult {
+  const offenders: Offender[] = [];
+  for (const file of files) {
+    if (allowed(file.path)) continue;
+    const lines = file.text.split("\n");
+    for (const [index, line] of lines.entries()) {
+      for (const rule of RULES) {
+        if (!rule.pattern.test(line)) continue;
+        offenders.push({ file: file.path, line: index + 1, rule: rule.name, reason: rule.reason, text: line.trim().slice(0, 160) });
+        break;
+      }
+    }
+  }
+  return { offenders, scanned: files.length };
+}
+
+export async function checkTree(root: string = repoRoot): Promise<StaleResult> {
+  const files: { path: string; text: string }[] = [];
+  async function walk(dir: string): Promise<void> {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (SKIP_DIRS.has(entry.name)) continue;
+        await walk(path);
+        continue;
+      }
+      const rel = relative(root, path).split(sep).join("/");
+      if (!TEXT_FILE.test(entry.name)) continue;
+      files.push({ path: rel, text: await readFile(path, "utf8") });
+    }
+  }
+  await walk(root);
+  return scan(files);
+}
+
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const result = await checkTree();
+  for (const offender of result.offenders) console.log(`${offender.file}:${offender.line}: ${offender.rule} ${offender.reason}\n    ${offender.text}`);
+  console.log(`stale paths ${result.offenders.length === 0 ? "ok" : `FAILED (${result.offenders.length})`}: ${result.scanned} files scanned`);
+  process.exitCode = result.offenders.length === 0 ? 0 : 1;
+}

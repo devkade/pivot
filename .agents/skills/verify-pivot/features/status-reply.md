@@ -19,7 +19,7 @@ Preconditions:
 - Baseline from `README.md`. At least one Ticket exists in this run: run `new-ticket.md` first, so the answer has something to name.
 
 - **Ask.** Run `Q=$($S/say.sh "What are you working on right now, and what did you finish?")`.
-- **Answer.** The reply goes in the channel as a Discord reply to `$Q` (no thread opens: `messages.ts "$Q"` fails, as it should). Wait in the **channel**, not on `$Q`: `$S/wait-for.sh 1567571108138319872 . --after "$Q" --timeout 180`. Pivot's answer names the earlier Ticket by its title (`Write hello.txt`); a weak model can take a minute or more.
+- **Answer.** The reply goes in the channel as a Discord reply to `$Q` (no thread opens: `messages.ts "$Q"` fails, as it should). Wait in the **channel**, not on `$Q`: `$S/wait-for.sh 1567571108138319872 . --after "$Q" --timeout 180`. Pivot's answer names the earlier Ticket by its title (`Write hello.txt`); on a weak model it can take several minutes (run `20261110-112818`: about 5.5 minutes, so a 180 s wait timed out before the answer).
 - **No Ticket.** In the channel there is no `On it:` post for `$Q`, and `messages.ts "$Q"` finds no thread.
 - **Proof.** Run `$S/transcript.sh 1567571108138319872 status` and `$S/spans.sh`, then `$S/stop.sh`. `spans.txt` has `pivot.receive`/`pivot.route` for the question, no new `ack:` send, and no new `pivot.ticket` span.
 

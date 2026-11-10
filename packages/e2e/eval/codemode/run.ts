@@ -34,6 +34,14 @@ async function waitTerminal(core: { read: (query: { readonly kind: "ticket"; rea
 }
 
 const pct = (x: number | null): string => (x === null ? "-" : `${(100 * x).toFixed(0)}%`);
+// A request's whole prompt is uncached input plus what the provider read from and wrote to its cache. Counting only
+// `input` is what once read as "+266%" in a report: the cache had absorbed the rest. Kept as functions so --dry can test
+// the arithmetic without a model.
+const promptOf = (u: { readonly input: number; readonly cacheRead: number; readonly cacheWrite: number }): number => u.input + u.cacheRead + u.cacheWrite;
+const shareOf = (u: { readonly input: number; readonly cacheRead: number; readonly cacheWrite: number }): number | null => {
+  const prompt = promptOf(u);
+  return prompt === 0 ? null : u.cacheRead / prompt;
+};
 const usd = (x: number): string => (x === 0 ? "$0" : `$${x.toFixed(3)}`);
 const ms = (x: number): string => `${(x / 1000).toFixed(1)}s`;
 
@@ -138,6 +146,10 @@ const args = parseArgs({
   },
 });
 
+if (args.values.set !== undefined && !["short", "long", "tools"].includes(args.values.set)) {
+  console.error(`unknown --set ${args.values.set}; use short, long or tools`);
+  process.exit(2);
+}
 const setName = args.values.set === "long" ? "long" : args.values.set === "tools" ? "tools" : "short";
 const set = setName === "long" ? LONG_TICKETS : setName === "tools" ? TOOLS_TICKETS : TICKETS;
 const count = args.values.n === undefined ? set.length : Math.max(1, Math.min(set.length, Number(args.values.n)));
@@ -164,13 +176,34 @@ if (args.values.explain) {
   process.exit(0);
 }
 
+// The dry self-check's other half: the numbers the report prints must be the numbers the rows hold.
+function accountingFailures(): string[] {
+  const failures: string[] = [];
+  const usage = { input: 100, cacheRead: 700, cacheWrite: 200 };
+  if (promptOf(usage) !== 1000) failures.push(`promptOf gave ${promptOf(usage)}, expected 1000 (uncached + read + written)`);
+  if (shareOf(usage) !== 0.7) failures.push(`shareOf gave ${shareOf(usage)}, expected 0.7`);
+  if (shareOf({ input: 0, cacheRead: 0, cacheWrite: 0 }) !== null) failures.push("an empty prompt must report no share, not 0");
+  const row: Row = { arm: "off", ticket: "synthetic", completed: true, verified: true, turns: 2, input: 100, output: 60, cacheRead: 700, cacheWrite: 200, prompt: promptOf(usage), cacheShare: shareOf(usage), wallMs: 1_000, cost: 0 };
+  const total = sumOf([row, { ...row, input: 0, cacheRead: 300, cacheWrite: 0, prompt: 300, cacheShare: 1 }]);
+  if (total.prompt !== 1_300) failures.push(`arm prompt ${total.prompt}, expected 1300`);
+  if (total.input !== 100 || total.cacheRead !== 1_000 || total.cacheWrite !== 200) failures.push("arm components do not add up to its prompt");
+  if (total.cacheShare !== 1_000 / 1_300) failures.push(`arm share ${total.cacheShare}, expected 10/13`);
+  if (total.turns !== 4) failures.push(`arm turns ${total.turns}, expected 4`);
+  const perTurn = Math.round(total.prompt / total.turns);
+  if (perTurn !== 325) failures.push(`per-turn ${perTurn}, expected 325`);
+  return failures;
+}
+
 if (args.values.dry) {
   // Self-check, no model: the scripted Executor's work must pass every verifier and the lazy one must fail all of them,
   // which is what makes "verified" a real score rather than a claim.
   const good = await runArmWith(dryExecutor);
   const bad = await runArmWith(() => lazyExecutor());
+  const accounting = accountingFailures();
   console.log(`dry: scripted Executor ${good.verified}/${good.total} verified, lazy Executor ${bad.verified}/${bad.total} verified`);
-  process.exit(good.verified === good.total && bad.verified === 0 ? 0 : 1);
+  console.log(`dry: accounting ${accounting.length === 0 ? "ok" : `FAILED (${accounting.length})`}`);
+  for (const failure of accounting) console.log(`  ${failure}`);
+  process.exit(good.verified === good.total && bad.verified === 0 && accounting.length === 0 ? 0 : 1);
 }
 
 async function runArmWith(makeExec: (ticket: TicketSpec) => unknown): Promise<{ verified: number; total: number }> {
@@ -259,8 +292,8 @@ for (const arm of ["off", "on"] as const) {
         output: usage.output - before.output,
         cacheRead,
         cacheWrite,
-        prompt: input + cacheRead + cacheWrite,
-        cacheShare: input + cacheRead + cacheWrite === 0 ? null : cacheRead / (input + cacheRead + cacheWrite),
+        prompt: promptOf({ input, cacheRead, cacheWrite }),
+        cacheShare: shareOf({ input, cacheRead, cacheWrite }),
         wallMs: Date.now() - startedAt,
         cost: usage.cost - before.cost,
       };
@@ -278,8 +311,8 @@ for (const arm of ["off", "on"] as const) {
   }
 }
 
-const sums = (arm: "off" | "on") => {
-  const of = rows.filter((row) => row.arm === arm);
+const sums = (arm: "off" | "on") => sumOf(rows.filter((row) => row.arm === arm));
+function sumOf(of: readonly Row[]) {
   const share = of.reduce((sum, row) => sum + row.cacheRead, 0) / Math.max(1, of.reduce((sum, row) => sum + row.prompt, 0));
   return {
     tickets: of.length,
@@ -295,7 +328,7 @@ const sums = (arm: "off" | "on") => {
     wallMs: of.reduce((sum, row) => sum + row.wallMs, 0),
     cost: of.reduce((sum, row) => sum + row.cost, 0),
   };
-};
+}
 const off = sums("off");
 const on = sums("on");
 const delta = (a: number, b: number): string => (b === 0 ? "-" : `${(((a - b) / b) * 100).toFixed(0)}%`);

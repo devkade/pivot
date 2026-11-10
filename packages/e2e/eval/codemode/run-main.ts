@@ -16,6 +16,22 @@ import { call, CONSOLE_SOURCE, consoleTrigger, observedTelemetry, say, scripted,
 import { ticketIdOf } from "../../../core/src/ids.ts";
 
 const usd = (x: number): string => (x === 0 ? "$0" : `$${x.toFixed(3)}`);
+// Same accounting as the Executor A/B: a request's prompt is uncached + cache-read + cache-write. Kept as functions so
+// --dry tests the arithmetic without a model.
+const promptOf = (u: { readonly input: number; readonly cacheRead: number; readonly cacheWrite: number }): number => u.input + u.cacheRead + u.cacheWrite;
+const shareOf = (u: { readonly input: number; readonly cacheRead: number; readonly cacheWrite: number }): number | null => {
+  const prompt = promptOf(u);
+  return prompt === 0 ? null : u.cacheRead / prompt;
+};
+// The dry self-check's other half: the numbers printed for an arm must be the numbers its usage holds.
+function accountingFailures(): string[] {
+  const failures: string[] = [];
+  const usage = { input: 100, cacheRead: 700, cacheWrite: 200 };
+  if (promptOf(usage) !== 1_000) failures.push(`promptOf gave ${promptOf(usage)}, expected 1000`);
+  if (shareOf(usage) !== 0.7) failures.push(`shareOf gave ${shareOf(usage)}, expected 0.7`);
+  if (shareOf({ input: 0, cacheRead: 0, cacheWrite: 0 }) !== null) failures.push("an empty prompt must report no share, not 0");
+  return failures;
+}
 const ms = (x: number): string => `${(x / 1000).toFixed(1)}s`;
 
 interface Usage {
@@ -164,8 +180,11 @@ if (args.values.dry) {
   const driverOf = (policy: Scripted) => (context: TranscriptContext, options?: SimpleStreamOptions) => policy.factory(context, options);
   const good = await measure("off", driverOf(scriptedPolicy), fresh());
   const bad = await measure("off", driverOf(lazyPolicy), fresh());
+  const accounting = accountingFailures();
   console.log(`dry: an answer naming every result scores ${good.complete ? "complete" : "INCOMPLETE"}, one naming a single result scores ${bad.complete ? "COMPLETE (wrong)" : "incomplete"}`);
-  process.exit(good.complete && !bad.complete ? 0 : 1);
+  console.log(`dry: accounting ${accounting.length === 0 ? "ok" : `FAILED (${accounting.length})`}`);
+  for (const failure of accounting) console.log(`  ${failure}`);
+  process.exit(good.complete && !bad.complete && accounting.length === 0 ? 0 : 1);
 }
 
 if (!args.values.yes) {
@@ -191,7 +210,7 @@ for (const arm of ["off", "on"] as const) {
     built.models.completeSimple(model, context, { ...(options?.signal ? { signal: options.signal } : {}) });
   const result = await measure(arm, driver, usage);
   rows.push({ arm, usage, complete: result.complete, wallMs: result.wallMs, answer: result.answer });
-  const prompt = usage.input + usage.cacheRead + usage.cacheWrite;
+  const prompt = promptOf(usage);
   console.log(
     `  ${arm.padEnd(3)} ${result.complete ? "complete  " : "INCOMPLETE"} turns ${String(usage.calls).padEnd(3)} prompt ${String(prompt).padEnd(7)} (uncached ${usage.input}, cache read ${usage.cacheRead})  out ${usage.output}  ${ms(result.wallMs)}  ${usd(usage.cost)}  tools ${usage.toolCalls.join(", ") || "(none)"}`,
   );

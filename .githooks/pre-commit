@@ -1,3 +1,4 @@
 #!/bin/sh
 # Fast checks only; the full suite (npm run check) runs in CI.
-npm run typecheck && npm run check:deps
+# check:fast is typecheck + check:deps + check:stale-paths + the unit tests: a commit that breaks a test or a path should not pass.
+npm run check:fast

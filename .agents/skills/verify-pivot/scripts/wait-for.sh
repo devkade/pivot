@@ -5,9 +5,25 @@
 # Pivot's thread for a Ticket has the id of the message that asked for it.
 source "$(dirname "$0")/env.sh"
 target="$1"; regex="$2"; shift 2
-after=0; timeout=300
+after=0; timeout=300; grace=60
 while [[ $# -gt 0 ]]; do
-  case "$1" in --after) after="$2"; shift 2 ;; --timeout) timeout="$2"; shift 2 ;; *) echo "unknown $1" >&2; exit 2 ;; esac
+  case "$1" in --after) after="$2"; shift 2 ;; --timeout) timeout="$2"; shift 2 ;; --grace) grace="$2"; shift 2 ;; *) echo "unknown $1" >&2; exit 2 ;; esac
+done
+# Fail fast when the target is not a channel or thread: a top-level question is answered in the channel, so waiting on the
+# question's own id (a message inside the channel, not a thread) used to burn the whole timeout in silence (run
+# 20261110-104850 lost 180 s that way).
+# The thread a Ticket opens has the id of the person's message, and it appears a moment after the message is posted, so a
+# readable target is not required on the first attempt: wait up to --grace (default 60 s) for it to exist. A top-level
+# question's id never becomes a thread, so after the grace the wait fails with the hint instead of burning the timeout.
+probe_deadline=$(( $(date +%s) + grace ))
+while :; do
+  probe="$(PIVOT_VERIFY_DRIVER="$DRIVER_BOT" AGENT_MESSENGER_CONFIG_DIR="$MESSENGER_DIR" node "$SKILL_DIR/scripts/messages.ts" "$target" 1 2>&1 >/dev/null)" && break
+  if (( $(date +%s) >= probe_deadline )); then
+    echo "cannot read $target after ${grace}s: ${probe:-unknown error}" >&2
+    echo "$target is not a channel or thread. Wait on the channel id for a top-level answer; a Ticket's thread has the id of the message that asked for it." >&2
+    exit 2
+  fi
+  sleep 2
 done
 deadline=$(( $(date +%s) + timeout ))
 while :; do

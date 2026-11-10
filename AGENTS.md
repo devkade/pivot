@@ -5,7 +5,7 @@ Reach for the doc that answers the question:
 - Term or concept (Ticket, Router, Executor): `GLOSSARY.md`.
 - Why a decision was made: `docs/adr/` (filenames state the decision).
 - Structure and which dependency does what (durable, chord, telemetry): `docs/architecture/overview.md`.
-- Scope and slices: `docs/roadmap.md`.
+- Scope and slices: `docs/roadmap.md`. Open work and what blocks it: `npm run issues` (and `npm run issues --frontier` for what can start now).
 - Earlier reasoning and research evidence: `.re0/` (Korean).
 - Runtime files of a deployment (`~/.pivot/bot/config.json`, `auth.json`, `AGENTS.md`, state under `~/.pivot/bot/state/`; Executor work dirs under `~/.pivot/agent/tickets/`) and what a running Pivot is doing: `npm run status -w @pivot/host` (read-only: open and recent Tickets, pending Receipts, last Trigger per Thread) and `npm run check-config -w @pivot/host` (offline check of config, auth, models and each plugin; exit 78 on failure) and `npm run instructions -w @pivot/host` (prints the instruction layers Main and the Executor would start with: ADR 0013).
 

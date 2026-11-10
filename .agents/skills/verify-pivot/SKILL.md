@@ -18,7 +18,8 @@ All helpers are in `.agents/skills/verify-pivot/scripts/` (run them from anywher
 | `PIVOT_VERIFY_INSTRUCTIONS=<dir> launch.sh` | Same, seeded with instruction files (`fixtures/instructions`, `features/instructions.md`) |
 | `doctor.sh` | Read-only health check of the current run |
 | `say.sh [--in <thread>] [--plain] [--reply <msg>] <text>` | Post as the person (ManDori); @mentions Pivot unless `--plain`; prints the message id |
-| `wait-for.sh <thread-or-channel> <regex> [--after <msg>] [--timeout <s>]` | Wait for a Pivot post matching the regex; prints it as JSON |
+| `wait-for.sh <thread-or-channel> <regex> [--after <msg>] [--timeout <s>]` | Wait for a Pivot post matching the regex; prints it as JSON. A target that never becomes a channel or thread fails after `--grace` (default 60 s) instead of the timeout |
+| `wait-ticket.sh <thread> <ticket> <ack-id> [--timeout <s>]` | Wait for a Ticket's result post, printing its stage from the run's status every minute; prints the post as JSON |
 | `messages.ts <thread-or-channel> [limit]` | Raw messages, oldest first, with author ids, reactions, reply targets, thread starts (`node messages.ts ...`) |
 | `transcript.sh <thread-or-channel> <name>` | Save a transcript into evidence |
 | `spans.sh [name-like]` | Save Pivot's telemetry spans into evidence |
@@ -70,7 +71,8 @@ MID=$($S/say.sh "Write hello.txt containing hi and tell me when done.")
 ACK=$($S/wait-for.sh "$MID" '^On it: .+ \(ticket [0-9a-f]{16}\)$' --timeout 180)
 TICKET=$(echo "$ACK" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).content.match(/ticket ([0-9a-f]+)/)[1]')
 ACK_ID=$(echo "$ACK" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).id')
-$S/wait-for.sh "$MID" . --after "$ACK_ID" --timeout 600     # the first Pivot post after the ack: the result
+$S/wait-ticket.sh "$MID" "$TICKET" "$ACK_ID" --timeout 1800 # the result, with the stage printed while it takes minutes
+# wait-for.sh "$MID" . --after "$ACK_ID" --timeout 600 works too, but says nothing until it times out.
 ```
 
 Wait on message order (`--after`), not on words from the request: the ack's title repeats the request, so a regex such as `hello\.txt` matches the ack. Model-written text varies, so assert on structure (ack format, thread, order) and on side effects, and read the result text yourself.

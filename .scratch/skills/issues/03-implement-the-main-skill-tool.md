@@ -3,7 +3,7 @@
 Status: needs-triage
 Type: task
 Deferred: the operator decided Main needs no skills for now (record: `.scratch/layout/decisions.md`, Q5). Do not start until that changes.
-Blocked by: skills/01 (shared loader), layout/02 (paths)
+Blocked by: the operator's deferral above; layout/02 (resolved). The shared loader this once named is wontfix now, so a loader decision is part of starting it (a reference here would read as a blocker that can never clear)
 
 ## What
 
