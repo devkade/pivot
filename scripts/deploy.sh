@@ -61,6 +61,15 @@ for _ in $(seq 1 "$open_timeout"); do
   if tail -n +"$((start_lines + 1))" "$log" 2>/dev/null | grep -q "pivot: open (attempt"; then
     trap - ERR
     npm run status -w @pivot/host
+    console_plist="$HOME/Library/LaunchAgents/ai.pivot.console.plist"
+    if [[ -f "$console_plist" ]]; then
+      # The console is not Pivot: a restart failure here is reported but never rolls back the deploy that just succeeded.
+      if launchctl kickstart -k "$domain/ai.pivot.console"; then
+        echo "restarted ai.pivot.console"
+      else
+        echo "warning: failed to restart ai.pivot.console (the console, not Pivot itself)" >&2
+      fi
+    fi
     echo "deployed $tag ($(git rev-parse --short HEAD)); previous ${previous:0:12}; backup $backup"
     exit 0
   fi
