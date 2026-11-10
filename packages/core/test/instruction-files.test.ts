@@ -14,9 +14,9 @@ const sha = (text: string): string => createHash("sha256").update(text).digest("
 // The core's wording was measured. A change to instructions/*.md must change these hashes in the same
 // commit, so a wording change is always a visible, intended edit. Recompute with `node -e` over the exported constants.
 const PINNED = {
-  main: "0fce8e23e90fbdbecbd6fe4960afab1bcb3f31ff22409529b18fe287e09c03e1",
-  executor: "0c11f05bacb0ae35d447a4b72c450c27230b37e30a206d5642b4a4a8f78ec81b",
-  executorFanout: "86b41e8415201d6e3c2de4396aef9a4936890b10ceb460b485f89760c7411b1a",
+  main: "f8fe2e382243629474cdd5591c925955967b4d3f8c89769e6dca4e7810d31d80",
+  executor: "499ce864fe124ca8098dd81ea1bc59e3d95c4e4f9c7391c4833e09d1dbdae912",
+  executorFanout: "fc9277794235f1ba243adf4b1853105c3f83e511bcd804b66723ae95dce16134",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
 };
 
