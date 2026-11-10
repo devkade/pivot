@@ -1,4 +1,4 @@
-export { startPivotHost, workDirEnv, type HostConfig, type PivotHost } from "./assemble.ts";
+export { ReloadNeedsRestart, startPivotHost, workDirEnv, type HostConfig, type PivotHost, type PluginSet } from "./assemble.ts";
 export { CONFIG_SCHEMA_FILE, configJsonSchema, writeConfigSchema } from "./config-schema.ts";
 export { checkConfig, type CheckConfigOptions, type CheckLine } from "./check-config.ts";
 export { composeFromConfig, type Composed, type ComposeInput } from "./compose.ts";
