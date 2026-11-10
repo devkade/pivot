@@ -24,6 +24,14 @@ prod and dev start differently, and each writes its logs into its own home.
 
 Ready is one `pivot: open (attempt 1)` line in that environment's own log. Never run plain `npm start` in a dev worktree: it is prod's home, and a second host would take prod's bot session. `PIVOT_HOME` is the only difference between the two, so `npm run status -w @pivot/host` reads prod and `PIVOT_HOME=~/.pivot-dev npm run status -w @pivot/host` reads dev.
 
+## Running a dev console beside prod
+
+Every home's console defaults to the same port (4780), so a dev console started beside prod's needs its own: set `console.port` in that home's own `config.json` before starting it, for example `4781` in `~/.pivot-dev/bot/config.json`. A `console` block can only be added once that home's own Pivot has started at least once with code that knows the key; the root settings schema rejects an unknown top-level key, so writing `console` into a config.json an older checkout still reads would fail that Pivot's own startup.
+
+To run the dev console always, not by hand: `PIVOT_HOME=~/.pivot-dev npm run console:launchd -- install --yes`. `console:launchd` reads the target home's own `config.json` for its `instance` and labels the LaunchAgent `ai.pivot.console.<instance>` (the default home alone keeps the fixed `ai.pivot.console` that `scripts/deploy.sh` restarts), and writes that home's own `bot/state/logs/console.{out,err}.log`. It refuses, naming the settings path, when that home has no settings file yet or its `instance` holds characters a launchd label cannot carry.
+
+The console's page itself always names the Pivot it is attached to (`GET /api/access`'s `identity`: `instance`, `home`, `defaultHome`), with an amber accent for any home other than the default, so a dev page and a prod page are never mistaken for each other even side by side.
+
 ## Set up dev or lab once
 
 ```
