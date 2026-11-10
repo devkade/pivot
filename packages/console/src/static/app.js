@@ -1,7 +1,5 @@
 // No build step: plain ES module, loaded by index.html. Keeps one `state` object; every render reads it fresh.
 
-const token = new URLSearchParams(location.search).get("token") ?? "";
-
 const els = {
   nav: document.getElementById("navItems"),
   health: document.getElementById("healthText"),
@@ -32,9 +30,7 @@ function conversationParam(view) {
 
 async function api(path, init) {
   const url = new URL(path, location.origin);
-  if (!init || init.method === undefined || init.method === "GET") url.searchParams.set("token", token);
-  const headers = { ...(init?.headers ?? {}), "x-pivot-token": token };
-  const res = await fetch(url, { ...init, headers });
+  const res = await fetch(url, init);
   const body = await res.json().catch(() => undefined);
   if (!res.ok) throw new Error(body?.message ?? `request failed: ${res.status}`);
   return body;
@@ -169,7 +165,7 @@ function followConversation(view, tag) {
     }
     if (holder.closed) return;
     const newest = sortedEntries(conversationOf(view)).at(-1)?.id;
-    const source = new EventSource(`/api/follow?conversation=${encodeURIComponent(conversationParam(view))}${newest ? `&after=${encodeURIComponent(newest)}` : ""}&token=${encodeURIComponent(token)}`);
+    const source = new EventSource(`/api/follow?conversation=${encodeURIComponent(conversationParam(view))}${newest ? `&after=${encodeURIComponent(newest)}` : ""}`);
     holder.source = source;
     source.onopen = () => setStatus("");
     source.onmessage = (event) => {
@@ -221,7 +217,7 @@ async function refreshTailnet() {
   const copy = document.createElement("button");
   copy.type = "button";
   copy.textContent = "copy";
-  copy.addEventListener("click", () => void navigator.clipboard?.writeText(`${access.url}/?token=${token}`));
+  copy.addEventListener("click", () => void navigator.clipboard?.writeText(`${access.url}/`));
   els.tailnet.append(link, copy);
 }
 

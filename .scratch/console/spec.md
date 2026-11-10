@@ -8,7 +8,7 @@ Pivot posted only results in Discord. What the Main Session decided and what eac
 
 ## What exists
 
-`packages/console` (`npm run console`, `npm run console:dev`): a separate process that reaches Pivot only through the operator socket (`chat.history`, `chat.follow`, `chat.say`, `tickets.*`, `health.read`) and serves a no-build web page on 127.0.0.1 behind a startup token and an Origin check on its one write. `check:deps` B3 keeps it off Durable, the core and `node:sqlite`. Every web message goes to Main; one sent from a Ticket view is prefixed `[re: ticket <id>]` and Main decides whether to deliver it.
+`packages/console` (`npm run console`, `npm run console:dev`): a separate process that reaches Pivot only through the operator socket (`chat.history`, `chat.follow`, `chat.say`, `tickets.*`, `health.read`) and serves a no-build web page on 127.0.0.1 behind a loopback Host check and an Origin check on its one write (no token). `check:deps` B3 keeps it off Durable, the core and `node:sqlite`. Every web message goes to Main; one sent from a Ticket view is prefixed `[re: ticket <id>]` and Main decides whether to deliver it.
 
 ## Proof
 

@@ -1,7 +1,6 @@
 import { join } from "node:path";
 import { CONFIG_EXIT_CODE, ConfigError, loadConsoleConfig, pivotPaths, stateDirOf } from "@pivot/host";
 import { startConsoleServer } from "./server.ts";
-import { loadOrCreateToken } from "./token.ts";
 
 function argOf(name: string): string | undefined {
   const flag = `--${name}`;
@@ -43,9 +42,8 @@ const allow = argOf("allow")
   ?.split(",")
   .map((login) => login.trim())
   .filter((login) => login.length > 0) ?? settings.tailscale.allow;
-const token = await loadOrCreateToken(join(stateDir, "console.token"));
 
-const server = await startConsoleServer({ port, socketPath, tailscale, allow, token, log: (line) => console.log(line) });
+const server = await startConsoleServer({ port, socketPath, tailscale, allow, log: (line) => console.log(line) });
 
 // Node's default SIGINT/SIGTERM handling exits without running `close`, which would leave an adopted or created
 // Tailscale Serve mapping behind; close the console explicitly so its teardown (tailnet included) always runs.

@@ -77,7 +77,7 @@ Optional keys in `config.json`. Leave one out and the default stays. A restart a
 
 ## Remote access (the console)
 
-The console (`@pivot/console`) is its own LaunchAgent, `ai.pivot.console`, installed and restarted separately from Pivot itself (`npm run console:launchd -- install --yes`, `uninstall`, `status`). `scripts/deploy.sh` kickstarts it after a successful Pivot deploy when its plist is present; a missing plist or a failed console restart never touches Pivot's own deploy. Its token is a file (`<stateDir>/console.token`, mode 0600) persisted across restarts, so a saved phone URL keeps working under launchd.
+The console (`@pivot/console`) is its own LaunchAgent, `ai.pivot.console`, installed and restarted separately from Pivot itself (`npm run console:launchd -- install --yes`, `uninstall`, `status`). `scripts/deploy.sh` kickstarts it after a successful Pivot deploy when its plist is present; a missing plist or a failed console restart never touches Pivot's own deploy.
 
 ## Release and deploy
 

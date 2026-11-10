@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -21,7 +20,6 @@ export interface ConsoleServerOptions {
   readonly socketPath: string;
   // 0 picks an ephemeral port; the started server reports the one actually bound.
   readonly port?: number;
-  readonly token?: string;
   readonly log?: (line: string) => void;
   // Publishes the console on the operator's Tailscale tailnet (see tailnet.ts). Off by default.
   readonly tailscale?: boolean;
@@ -31,7 +29,6 @@ export interface ConsoleServerOptions {
 
 export interface ConsoleServer {
   readonly port: number;
-  readonly token: string;
   close(): Promise<void>;
 }
 
@@ -81,10 +78,11 @@ function conversationOf(raw: string | null): ConversationRef | undefined {
   return raw === "main" ? "main" : { ticketId: raw };
 }
 
-function tokenOf(req: IncomingMessage, url: URL): string | undefined {
-  const header = req.headers["x-pivot-token"];
-  if (typeof header === "string" && header.length > 0) return header;
-  return url.searchParams.get("token") ?? undefined;
+// A local request must name the loopback authority it was sent to. A page on another domain that resolves to
+// 127.0.0.1 (DNS rebinding) is same-origin to the browser, but its Host is still that domain.
+function loopbackHost(req: IncomingMessage, port: number): boolean {
+  const host = req.headers.host;
+  return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
 }
 
 function originOk(req: IncomingMessage, port: number, remote: boolean, authority: TailnetAuthority | undefined): boolean {
@@ -131,7 +129,6 @@ async function serveStatic(res: ServerResponse, name: string): Promise<void> {
 }
 
 export async function startConsoleServer(options: ConsoleServerOptions): Promise<ConsoleServer> {
-  const token = options.token ?? randomBytes(24).toString("hex");
   const hub = new Hub(options.socketPath);
   const log = options.log ?? ((): void => undefined);
 
@@ -219,13 +216,10 @@ export async function startConsoleServer(options: ConsoleServerOptions): Promise
       try {
         const url = new URL(req.url ?? "/", "http://localhost");
         const remote = proxied(req.headers);
-        // Static files carry no token, so remote admission is the only gate in front of them; it applies to every
-        // route, api included, before the per-route token and origin checks below run.
-        if (remote && !admitRemote(req.headers, authority).admitted) return void sendJson(res, 403, { error: "forbidden", message: "not an admitted tailnet request" });
+        if (remote ? !admitRemote(req.headers, authority).admitted : !loopbackHost(req, portOf())) return void sendJson(res, 403, { error: "forbidden", message: "not a loopback or admitted tailnet request" });
         if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) return void (await serveStatic(res, "index.html"));
         if (req.method === "GET" && url.pathname === "/app.js") return void (await serveStatic(res, "app.js"));
         if (!url.pathname.startsWith("/api/")) return void sendJson(res, 404, { error: "not_found", message: "no such route" });
-        if (tokenOf(req, url) !== token) return void sendJson(res, 403, { error: "forbidden", message: "missing or invalid token" });
         await handleApi(req, res, url, remote);
       } catch (error) {
         sendError(res, error);
@@ -238,16 +232,15 @@ export async function startConsoleServer(options: ConsoleServerOptions): Promise
     server.listen(options.port ?? DEFAULT_CONSOLE_PORT, "127.0.0.1", resolve);
   });
   const port = portOf();
-  log(`pivot console: http://127.0.0.1:${port}/?token=${token}`);
+  log(`pivot console: http://127.0.0.1:${port}/`);
 
   const tailnet = await startTailnet({ enabled: options.tailscale ?? false, allow: options.allow, localPort: port, log });
   authority = tailnet.authority;
   tailnetStatus = tailnet.status;
-  if (tailnet.status.state === "ready") log(`pivot console: ${tailnet.status.url}/?token=${token} (tailnet)`);
+  if (tailnet.status.state === "ready") log(`pivot console: ${tailnet.status.url}/ (tailnet)`);
 
   return {
     port,
-    token,
     // A follow is a live SSE connection: `close` alone would wait forever for a browser to disconnect it.
     close: () =>
       new Promise<void>((resolve) => {

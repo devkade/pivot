@@ -157,7 +157,7 @@ test("ready: serve is called with --bg --yes --https=P http://127.0.0.1:P, and /
     await withConsole(fixture, {}, async ({ consoleServer, authority }) => {
       const port = consoleServer.port;
       assert.ok(fixture.argv().some((argv) => argv.join(" ") === `serve --bg --yes --https=${port} http://127.0.0.1:${port}`), `expected a serve call, got ${JSON.stringify(fixture.argv())}`);
-      const res = await rawRequest(port, "/api/access", { headers: { "x-pivot-token": consoleServer.token } });
+      const res = await rawRequest(port, "/api/access", {});
       assert.equal(res.status, 200);
       const body = JSON.parse(res.body) as { state: string; url?: string; allow?: string[] };
       assert.equal(body.state, "ready");
@@ -167,11 +167,11 @@ test("ready: serve is called with --bg --yes --https=P http://127.0.0.1:P, and /
   });
 });
 
-test("remote admission: allowed login, right Host and token reach a token-protected route; disallowed login, no login, wrong Host, or a loopback Origin on POST /api/say are refused", OPTIONS, async () => {
+test("remote admission: allowed login, and right Host reach an API route; disallowed login, no login, wrong Host, or a loopback Origin on POST /api/say are refused", OPTIONS, async () => {
   await withFakeTailscale({ status: statusOf(), serve: {} }, async (fixture) => {
     await withConsole(fixture, { allow: [LOGIN] }, async ({ consoleServer, authority }) => {
       const port = consoleServer.port;
-      const base = { "x-forwarded-for": "100.64.0.5", "x-pivot-token": consoleServer.token, host: authority };
+      const base = { "x-forwarded-for": "100.64.0.5", host: authority };
 
       const admitted = await rawRequest(port, "/api/tickets", { headers: { ...base, "tailscale-user-login": LOGIN } });
       assert.equal(admitted.status, 200);
@@ -216,12 +216,12 @@ test("port conflict: Serve already maps P to a foreign target, so no serve call 
     const consoleServer = await startConsoleServer({ socketPath: join(dir, "operator.sock"), port, tailscale: true, allow: [LOGIN] });
     try {
       assert.ok(!fixture.argv().some((argv) => argv[0] === "serve" && argv[1] !== "status"), "no serve mutation should run on conflict");
-      const res = await rawRequest(port, "/api/access", { headers: { "x-pivot-token": consoleServer.token } });
+      const res = await rawRequest(port, "/api/access", {});
       const body = JSON.parse(res.body) as { state: string };
       assert.equal(body.state, "port-conflict");
       // No operator socket is attached in this test: the local console still serves the request, reaching its own
       // "unavailable" response rather than the 403 a blocked request would get.
-      const local = await rawRequest(port, "/api/tickets", { headers: { "x-pivot-token": consoleServer.token } });
+      const local = await rawRequest(port, "/api/tickets", {});
       assert.equal(local.status, 503);
     } finally {
       await consoleServer.close();
@@ -272,7 +272,7 @@ test("without --tailscale, no tailscale CLI call is made at all", OPTIONS, async
     const consoleServer = await startConsoleServer({ socketPath: join(dir, "operator.sock"), port: 0 });
     try {
       assert.deepEqual(fixture.argv(), []);
-      const res = await rawRequest(consoleServer.port, "/api/access", { headers: { "x-pivot-token": consoleServer.token } });
+      const res = await rawRequest(consoleServer.port, "/api/access", {});
       assert.equal(JSON.parse(res.body).state, "off");
     } finally {
       await consoleServer.close();

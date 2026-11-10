@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { request } from "node:http";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { startPivotHost, type PivotHost } from "@pivot/host";
@@ -85,14 +86,14 @@ class FollowReader {
   }
 }
 
-test("POST /api/say with a valid token and Origin reaches Main, whose reply appears on the follow", OPTIONS, async () => {
+test("POST /api/say with a loopback Origin reaches Main, whose reply appears on the follow", OPTIONS, async () => {
   await withConsole(async ({ consoleServer, origin }) => {
-    const follow = await fetch(apiUrl(consoleServer, `/api/follow?conversation=main&token=${consoleServer.token}`));
+    const follow = await fetch(apiUrl(consoleServer, `/api/follow?conversation=main`));
     assert.equal(follow.status, 200);
     const reader = new FollowReader(follow);
     const said = await fetch(apiUrl(consoleServer, "/api/say"), {
       method: "POST",
-      headers: { "content-type": "application/json", "x-pivot-token": consoleServer.token, origin },
+      headers: { "content-type": "application/json", origin },
       body: JSON.stringify({ text: "hello from the browser", clientMessageId: "m1" }),
     });
     assert.equal(said.status, 200);
@@ -105,32 +106,43 @@ test("POST /api/say with a valid token and Origin reaches Main, whose reply appe
   });
 });
 
-test("a missing token is refused with 403 and an Origin mismatch on POST is refused with 403; nothing reaches Main", OPTIONS, async () => {
-  await withConsole(async ({ consoleServer, origin }) => {
-    const noToken = await fetch(apiUrl(consoleServer, "/api/tickets"));
-    assert.equal(noToken.status, 403);
+test("a rebinding Host is refused on reads, a foreign Origin is refused on POST; nothing reaches Main", OPTIONS, async () => {
+  await withConsole(async ({ consoleServer }) => {
+    assert.equal(await statusWithHost(consoleServer.port, "/api/tickets", "evil.example:" + consoleServer.port), 403);
+    assert.equal(await statusWithHost(consoleServer.port, "/", "evil.example:" + consoleServer.port), 403);
 
     const badOrigin = await fetch(apiUrl(consoleServer, "/api/say"), {
       method: "POST",
-      headers: { "content-type": "application/json", "x-pivot-token": consoleServer.token, origin: "http://evil.example" },
+      headers: { "content-type": "application/json", origin: "http://evil.example" },
       body: JSON.stringify({ text: "should not land", clientMessageId: "m2" }),
     });
     assert.equal(badOrigin.status, 403);
 
-    const history = await fetch(apiUrl(consoleServer, `/api/history?conversation=main&token=${consoleServer.token}`));
+    const history = await fetch(apiUrl(consoleServer, "/api/history?conversation=main"));
     const page = (await history.json()) as { items: { text: string }[] };
     assert.ok(!page.items.some((item) => item.text === "should not land"));
-    void origin;
   });
 });
 
+// fetch cannot set Host; a DNS-rebinding page reaches 127.0.0.1 with its own domain in Host.
+function statusWithHost(port: number, path: string, host: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = request({ host: "127.0.0.1", port, path, headers: { host } }, (res) => {
+      res.resume();
+      resolve(res.statusCode ?? 0);
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
+
 test("POST /api/say with a ticketId prefixes the text instead of routing to the Ticket", OPTIONS, async () => {
   await withConsole(async ({ consoleServer, origin }) => {
-    const follow = await fetch(apiUrl(consoleServer, `/api/follow?conversation=main&token=${consoleServer.token}`));
+    const follow = await fetch(apiUrl(consoleServer, `/api/follow?conversation=main`));
     const reader = new FollowReader(follow);
     const said = await fetch(apiUrl(consoleServer, "/api/say"), {
       method: "POST",
-      headers: { "content-type": "application/json", "x-pivot-token": consoleServer.token, origin },
+      headers: { "content-type": "application/json", origin },
       body: JSON.stringify({ text: "status please", clientMessageId: "m3", ticketId: "tk-42" }),
     });
     assert.equal(said.status, 200);
@@ -145,7 +157,7 @@ test("POST /api/say with a ticketId prefixes the text instead of routing to the 
 
 test("with no operator socket, GET /api/tickets answers 503 unavailable", OPTIONS, async () => {
   await withConsole(async ({ consoleServer }) => {
-    const res = await fetch(apiUrl(consoleServer, `/api/tickets?token=${consoleServer.token}`));
+    const res = await fetch(apiUrl(consoleServer, `/api/tickets`));
     assert.equal(res.status, 503);
     const body = (await res.json()) as { error: string };
     assert.equal(body.error, "unavailable");
@@ -164,7 +176,7 @@ test("the static root serves HTML that loads the app script", OPTIONS, async () 
 
 test("a follow stream ends when Pivot closes, so the browser can reopen it after a restart", OPTIONS, async () => {
   await withConsole(async ({ host, consoleServer }) => {
-    const follow = await fetch(apiUrl(consoleServer, `/api/follow?conversation=main&token=${consoleServer.token}`));
+    const follow = await fetch(apiUrl(consoleServer, `/api/follow?conversation=main`));
     assert.equal(follow.status, 200);
     const reader = follow.body!.getReader();
     await host.close();
