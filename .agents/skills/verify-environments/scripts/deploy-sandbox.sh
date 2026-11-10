@@ -41,7 +41,7 @@ JSON
   git clone -q "$S/remote.git" "$S/prod" && git -C "$S/prod" checkout -q v1
   chmod +x "$S/prod/scripts/deploy.sh"
 
-  # The database prod "has" before a deploy, in bot/state (ADR 0014).
+  # The database prod "has" before a deploy, in bot/state.
   mkdir -p "$S/home/.pivot/bot/state"
   sqlite3 "$S/home/.pivot/bot/state/pivot.sqlite" "create table t(v text); insert into t values('before');"
 

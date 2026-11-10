@@ -68,7 +68,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     const now = rt.now();
     // The terminal fact about every Trigger fan-out handed this run: this commit is what the fact means, and the seal
     // that follows it can be lost to a fault (F4g, handback.ts's markReported). Before the first write to `state`,
-    // and gated the same way the rest of fan-out is (ADR 0002): off, this reads and writes nothing.
+    // and gated the same way the rest of fan-out is: off, this reads and writes nothing.
     if (ending !== undefined && rt.options.routing?.fanout === true) await markReported(tx, inputOf(record), state, now);
     const seq = state.reportSeq + 1;
     const effect = applyReport(state, input, seq, now);

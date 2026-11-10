@@ -33,7 +33,7 @@ A live Pivot already runs on this Mac (`npm start` in this repo, `~/.pivot/bot/`
 - **Channel:** it watches #pivot-verify `1567571108138319872`. The messenger only ingests its own channel and threads whose parent is that channel, so the two hosts do not see each other's work. `launch.sh` refuses if the verify channel equals the live or the standing dev instance's channel, or if the verify bot equals the live bot.
 - **Bot:** the run's config gets `botId` of `pivot-dev`, so the live bot and the verify host never hold the same gateway session. The standing dev instance uses the same bot on its own channel. Its token is read from agent-messenger by that id. Override with `PIVOT_VERIFY_PIVOT_BOT`.
 - **State:** `PIVOT_HOME=<run>/pivot`, so `<run>/pivot/bot` (SQLite, telemetry) and `<run>/pivot/agent` (Executor work) are per run; `HOME` stays real. `PIVOT_CONFIG=<run>/config.json` is the standing dev instance's config (`~/.pivot-dev/bot/config.json`, override `PIVOT_DEV_CONFIG`) with `instance: pivot-verify` and the verify channel.
-- **Secrets:** model logins are Pi's own (`~/.pi/agent`, ADR 0016), read in place and never copied; `AGENT_MESSENGER_CONFIG_DIR` points at the real agent-messenger store so the bot token is read in place.
+- **Secrets:** model logins are Pi's own (`~/.pi/agent`), read in place and never copied; `AGENT_MESSENGER_CONFIG_DIR` points at the real agent-messenger store so the bot token is read in place.
 - **One at a time:** `launch.sh` refuses while another verify run is alive. Two verify hosts on one channel would both answer.
 - Never stop, restart or edit the live instance, its `~/.pivot/bot/`, or #pivot-test. Never kill by process name: every script acts only on the pid in `<run>/pid`, after checking its command line and `PIVOT_HOME`.
 
@@ -110,7 +110,7 @@ $S/stop.sh
 ls ~/.pivot-dev/verify/<run>/evidence                 # the proof is still there
 ```
 
-`stop.sh` sends SIGTERM to the run's pid (SIGKILL after 30 s), copies `pivot.sqlite`, `telemetry.sqlite`, `agent/tickets/` (as `evidence/work/`) and, if the run made one, `agent/work/` (as `evidence/work-legacy/`), then deletes `<run>/pivot` and `<run>/config.json`. A Ticket's cwd is `agent/tickets/<id>` since ADR 0014; `agent/work/` only holds Tickets created before the migration. Run it after every failed attempt too, so no verify host stays connected to Discord.
+`stop.sh` sends SIGTERM to the run's pid (SIGKILL after 30 s), copies `pivot.sqlite`, `telemetry.sqlite`, `agent/tickets/` (as `evidence/work/`) and, if the run made one, `agent/work/` (as `evidence/work-legacy/`), then deletes `<run>/pivot` and `<run>/config.json`. A Ticket's cwd is `agent/tickets/<id>` since the role split; `agent/work/` only holds Tickets created before the migration. Run it after every failed attempt too, so no verify host stays connected to Discord.
 
 The messages stay in #pivot-verify. That is intended: the channel is a visible log of verify runs. A new run never reads them, because the cursor is seeded at the newest message. Old runs under `~/.pivot-dev/verify/` are only evidence, and deleting them is safe. Runs an older version left under `~/.pivot/verify/` are only evidence too; this skill lists them, it never deletes them.
 

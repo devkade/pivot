@@ -36,7 +36,7 @@ interface ScriptedRun {
   readonly gate?: Promise<void>;
 }
 
-// A profile-less (external) Executor: the core makes it no conversation, it reports itself (ADR 0011).
+// A profile-less (external) Executor: the core makes it no conversation, it reports itself.
 export function createFakeExecutor(options: { readonly name?: string; readonly description?: string } = {}): FakeExecutor {
   return buildExecutor(options.name ?? "fake-executor", options.description ?? "A scripted external executor for tests.", newBacking());
 }

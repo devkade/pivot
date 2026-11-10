@@ -102,7 +102,7 @@ async function releasePendingKey(tx: Tx, rt: Runtime, ticketId: string, index: T
 // hand-over into `TicketThreadsDoc.pending` (session scope, so it survives the seal); this is the only place that index
 // is ever read back for a faulted period. Idempotent and safe to call on every boot: a key already released (or never
 // fan-out's to begin with) is pruned here without a second relay, same guards `releasePendingKey` itself already
-// carries (disposition kind, no prior handback). Gated the same way `handback` and `stop`'s release are (ADR 0002):
+// carries (disposition kind, no prior handback). Gated the same way `handback` and `stop`'s release are:
 // off, this runs nothing and writes nothing.
 async function releaseFaultedTriggers(rt: Runtime, ticketId: string): Promise<void> {
   const released = await rt.harness.commit(async (tx): Promise<ReleasedFault[]> => {
@@ -158,7 +158,7 @@ async function releaseFaultedTriggers(rt: Runtime, ticketId: string): Promise<vo
 // this to do, so a second boot before the first finished is just another crash. `deliver` itself can fail after its
 // own commit already landed (F4c: its Executor hand-off, not the commit, refused), so a CoreError here is only ever
 // read as "release to Main" once a fresh read confirms no `delivered` entry exists; see the catch block below. Gated
-// the same way the rest of fan-out is (ADR 0002): off, this reads and writes nothing.
+// the same way the rest of fan-out is: off, this reads and writes nothing.
 export async function completeFanoutHandovers(rt: Runtime): Promise<void> {
   if (rt.options.routing?.fanout !== true) return;
   const records = await rt.harness.commit((tx) => scanTickets(tx), CTX);

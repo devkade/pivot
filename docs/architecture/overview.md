@@ -1,6 +1,6 @@
 # Pivot architecture overview
 
-This is the current design. Terms follow [GLOSSARY.md](../../GLOSSARY.md); the reasons behind hard-to-reverse choices are in [docs/adr/](../adr/); the build order is in [docs/roadmap.md](../roadmap.md). The 1st milestone is implemented except slice S1b (Slack) and the live Discord check; the code lives in `packages/` and `plugins/`. The decision log and evidence (research notes, spikes) live under `.re0/`.
+This is the current design. Terms follow [GLOSSARY.md](../../GLOSSARY.md); the reasons behind hard-to-reverse choices are in the commit history (`git log`; the old decision records are at the `adr-archive` tag); the build order is in [docs/roadmap.md](../roadmap.md). The 1st milestone is implemented except slice S1b (Slack) and the live Discord check; the code lives in `packages/` and `plugins/`. The decision log and evidence (research notes, spikes) live under `.re0/`.
 
 Figures are SVGs rendered with [Pele](https://pele.run) from the Mermaid sources next to them in [figures/](figures/); re-render with `figures/render.mjs`.
 
@@ -12,7 +12,7 @@ Pivot talks with people in Discord and Slack server channels, turns requests int
 
 ## Layers
 
-- **Router** (runs 24/7): a deterministic part (Source plugins, intake, Threads and Subscriptions, Ticket tasks, outbox, Health board) plus the **Main Session**. The Main Session handles every interaction with people. It has no work tools and never judges completion ([ADR 0001](../adr/0001-completion-is-the-executors-job.md)).
+- **Router** (runs 24/7): a deterministic part (Source plugins, intake, Threads and Subscriptions, Ticket tasks, outbox, Health board) plus the **Main Session**. The Main Session handles every interaction with people. It has no work tools and never judges completion.
 - **Executor Sessions**: one isolated session per Ticket, with work tools. Each checks its own work and reports.
 - **Watchdog**: a plugin that sleeps, reads Health, and raises timer Triggers.
 
@@ -24,11 +24,11 @@ Everything runs on one pi-durable Harness: one storage, one writer.
 
 | Module | Interface | Seam and adapters |
 |---|---|---|
-| Pivot core | 8 entry points: `receive`, `createTicket`, `deliver`, `reply`, `report`, `stop`, `retry`, `read`. Only glossary terms cross it; idempotency and error behaviour are part of it (a repeated `createTicket` for the same Trigger returns the same Ticket; `deliver` to an ended Ticket resumes it; a stopped Ticket refuses) | Uses pi-durable directly; storage varies only inside Durable (`MemoryStorage` in tests, SQLite in production) ([ADR 0007](../adr/0007-the-core-uses-durable-directly.md)) |
+| Pivot core | 8 entry points: `receive`, `createTicket`, `deliver`, `reply`, `report`, `stop`, `retry`, `read`. Only glossary terms cross it; idempotency and error behaviour are part of it (a repeated `createTicket` for the same Trigger returns the same Ticket; `deliver` to an ended Ticket resumes it; a stopped Ticket refuses) | Uses pi-durable directly; storage varies only inside Durable (`MemoryStorage` in tests, SQLite in production) |
 | Messenger plugin | `start(receive)`, `send(threadKey, text, messageId) → sent \| gone`, `openThread`, `threadContext`, Health entries. Thread keys are opaque | Discord, Slack (via a pinned `agent-messenger`), fake |
-| Executor | `description`, `start(assignment)`, `deliver(ticketId, input)`, `stop(ticketId)`; results come back through `core.report`. With an `agentProfile` the core runs it as a durable conversation; without one it is an external agent that reports itself. Several may be configured (each with a `description`, optionally its own `model`), plus the core's built-in Executor, always available under the reserved id `builtin`. A Ticket stores its Executor id; Recovery, `deliver` and `stop` reach the same one. A Ticket whose stored Executor is not available stays open and waits (its start phase re-checks every 30 s and after a restart), and the Health board shows a `core/executor:<id>` entry as `down` until the Executor is back ([ADR 0011](../adr/0011-the-core-needs-no-plugin-and-meets-callers-through-one-core-api.md)) | built-in, fake; later Claude Code, Codex, pi-coding-agent |
+| Executor | `description`, `start(assignment)`, `deliver(ticketId, input)`, `stop(ticketId)`; results come back through `core.report`. With an `agentProfile` the core runs it as a durable conversation; without one it is an external agent that reports itself. Several may be configured (each with a `description`, optionally its own `model`), plus the core's built-in Executor, always available under the reserved id `builtin`. A Ticket stores its Executor id; Recovery, `deliver` and `stop` reach the same one. A Ticket whose stored Executor is not available stays open and waits (its start phase re-checks every 30 s and after a restart), and the Health board shows a `core/executor:<id>` entry as `down` until the Executor is back | built-in, fake; later Claude Code, Codex, pi-coding-agent |
 | Watchdog plugin | Reuses the Source seam | none new |
-| Models | pi-ai `Models` | Pi's registry (pi-coding-agent `ModelRuntime`: pi-ai's built-in providers and Pi's `models.json`), faux (tests) ([ADR 0016](../adr/0016-model-logins-and-providers-are-shared-with-pi.md)) |
+| Models | pi-ai `Models` | Pi's registry (pi-coding-agent `ModelRuntime`: pi-ai's built-in providers and Pi's `models.json`), faux (tests) |
 | Telemetry | pi-telemetry `TelemetryContext` | `chord/telemetry-sqlite`, in-memory, no-op |
 | Credentials | pi-ai `CredentialStore` (model-provider logins only) | Pi's `~/.pi/agent/auth.json`, in-memory (tests) |
 
@@ -36,10 +36,10 @@ The core tools the Main Session and Executors call are a thin Durable extension 
 
 ## Core API and capabilities
 
-The core needs no plugin ([ADR 0011](../adr/0011-the-core-needs-no-plugin-and-meets-callers-through-one-core-api.md)). It branches on whether a capability is present, never on a plugin's name, and a missing capability is a visible state rather than a failure:
+The core needs no plugin. It branches on whether a capability is present, never on a plugin's name, and a missing capability is a visible state rather than a failure:
 
 - **Carrying text to a thread** is a messenger's capability. A Trigger whose source has no messenger is answered in plain text in the Main conversation: no Receipt, no thread, and the Ticket's thread key is made by the core (`<source>:t-<ticketId>`). `reply` to such a thread is refused with `no_messenger`. The Trigger card tells Main which way to answer.
-- **Running an Assignment** is an Executor's capability. The core has its own built-in Executor (reserved id `builtin`): a durable conversation owned by the Ticket's task, with the coding tools and the filtered shell environment of ADR 0008. Executor plugins add more, and Main picks one per Ticket through `create_ticket` or `retry_ticket`. `executors.default` in `config.json` chooses the default; without it the built-in Executor is the default.
+- **Running an Assignment** is an Executor's capability. The core has its own built-in Executor (reserved id `builtin`): a durable conversation owned by the Ticket's task, with the coding tools and the filtered shell environment (only an allowlist of variables reaches a shell). Executor plugins add more, and Main picks one per Ticket through `create_ticket` or `retry_ticket`. `executors.default` in `config.json` chooses the default; without it the built-in Executor is the default.
 - **Watchdogs** get a scoped read of the core (health, open Tickets, a thread's Tickets, a Receipt) built by the core, not the host.
 
 Every caller outside the core uses one core API (`packages/core/src/api.ts`): the eight entry points plus `entries` and `watchEntries`, which read and follow the Main conversation or a Ticket's Executor conversation. Main's tools, the host and the operator server all go through it.
@@ -50,7 +50,7 @@ The **operator server** is a host feature, not a plugin: a Unix socket at `~/.pi
 
 ## Flows
 
-All input goes through the Router in the 1st milestone ([ADR 0002](../adr/0002-all-input-goes-through-the-router.md)). The deterministic part finds candidate Tickets from the Thread's Subscriptions; the Main Session decides to deliver, create a Ticket, or reply.
+All input goes through the Router in the 1st milestone. The deterministic part finds candidate Tickets from the Thread's Subscriptions; the Main Session decides to deliver, create a Ticket, or reply.
 
 **New work.** The messenger plugin opens a thread for the new Ticket.
 
@@ -80,7 +80,7 @@ All input goes through the Router in the 1st milestone ([ADR 0002](../adr/0002-a
 
 ![Ticket lifecycle](figures/09-ticket-lifecycle.svg)
 
-A Ticket's open period is one Durable task waiting on a latch ([ADR 0003](../adr/0003-a-ticket-is-a-durable-task-with-a-latch.md)). Its ID is deterministic ([ADR 0004](../adr/0004-deterministic-ticket-ids.md)). Tickets link to Threads by structure only: their Start Thread and Attached Threads ([ADR 0005](../adr/0005-tickets-link-to-threads-structurally.md)).
+A Ticket's open period is one Durable task waiting on a latch. Its ID is deterministic. Tickets link to Threads by structure only: their Start Thread and Attached Threads.
 
 ## Ownership and cancellation
 
@@ -102,18 +102,18 @@ Disposition is the business record of where each Trigger went; the Health board 
 
 ![Code layout](figures/13-code-layout.svg)
 
-Plugins are Chord facets in separate packages in this repository, importing only `packages/plugin-sdk`; they hot-reload without restarting Pivot and will move to their own repositories once the interface settles ([ADR 0006](../adr/0006-plugins-are-chord-facets-behind-a-plugin-sdk.md)).
+Plugins are Chord facets in separate packages in this repository, importing only `packages/plugin-sdk`; they hot-reload without restarting Pivot and will move to their own repositories once the interface settles.
 
-The host composes the plugins from the settings file ([ADR 0009](../adr/0009-settings-in-one-file-plugins-own-their-settings-schema.md)): each entry names a package, the host imports it, finds its `pivotPlugin` definition, validates the entry's `settings` against the schema the plugin supplies, and calls `create(settings, services)`. The core, the SDK, and the host name no plugin and no platform field.
+The host composes the plugins from the settings file: each entry names a package, the host imports it, finds its `pivotPlugin` definition, validates the entry's `settings` against the schema the plugin supplies, and calls `create(settings, services)`. The core, the SDK, and the host name no plugin and no platform field.
 
 ## Operations
 
 - **Host:** an always-on Mac; launchd restarts Pivot; sleep and automatic updates must not stop it.
-- **Deploy:** prod runs from its own checkout pinned to a release tag; `scripts/deploy.sh <tag>` checks out the tag, runs `npm ci`, `npm run check` and `check-config`, backs up `pivot.sqlite`, restarts the LaunchAgent and waits for `pivot: open`, and rolls back on any failure. Recovery continues the work after a restart; plugins reload by Chord hot reload. Environments: prod (default `~/.pivot`), dev and lab (`PIVOT_HOME=<dir>`, run by hand, own bot or none) ([ADR 0012](../adr/0012-one-pivot-home-moves-a-whole-instance-so-prod-dev-and-lab-never-share-state.md)).
-- **Directories:** `~/.pivot/bot/` (or `<PIVOT_HOME>/bot/`) for Main's side — the operator's `config.json` and `AGENTS.md`, with machine-written `state/` (`pivot.sqlite`, `telemetry.sqlite`, `operator.sock`, `logs/`, `backups/`) — and `~/.pivot/agent/` for the Executors' side (`AGENTS.md`, `.agents/skills/`, `tickets/<id>/`, `home/`) ([ADR 0014](../adr/0014-the-home-is-split-by-role-and-each-role-reads-its-own-agents-md.md)). An old home stops with exit 78 and `npm run migrate -w @pivot/host`.
-- **Settings:** `config.json`, the only deployment configuration; `PIVOT_CONFIG` overrides its path, and `PIVOT_HOME` moves the whole instance ([ADR 0012](../adr/0012-one-pivot-home-moves-a-whole-instance-so-prod-dev-and-lab-never-share-state.md)). Startup stops with exit code 78 and a path-named message when it is missing or invalid. `npm run setup -w @pivot/host -- <entryId>` writes an entry, never a secret ([ADR 0009](../adr/0009-settings-in-one-file-plugins-own-their-settings-schema.md)).
-- **Secrets:** a messenger token stays in agent-messenger's own store and the messenger plugin reads it by bot ID on each open; model-provider logins are Pi's own, in `~/.pi/agent/auth.json` ([ADR 0016](../adr/0016-model-logins-and-providers-are-shared-with-pi.md)); Executor shells get a filtered environment ([ADR 0008](../adr/0008-secrets-in-a-pivot-auth-file-with-a-filtered-executor-shell.md)).
-- **Models:** providers are Pi's (pi-ai's built-in ones and Pi's `models.json`); `config.json` chooses the provider and model for the Main Session and for Executors (`models`), with a thinking level that defaults to medium. Startup fails, naming the settings path, when a chosen provider or model is unknown to Pi or its provider has no credential in Pi ([ADR 0016](../adr/0016-model-logins-and-providers-are-shared-with-pi.md)).
+- **Deploy:** prod runs from its own checkout pinned to a release tag; `scripts/deploy.sh <tag>` checks out the tag, runs `npm ci`, `npm run check` and `check-config`, backs up `pivot.sqlite`, restarts the LaunchAgent and waits for `pivot: open`, and rolls back on any failure. Recovery continues the work after a restart; plugins reload by Chord hot reload. Environments: prod (default `~/.pivot`), dev and lab (`PIVOT_HOME=<dir>`, run by hand, own bot or none).
+- **Directories:** `~/.pivot/bot/` (or `<PIVOT_HOME>/bot/`) for Main's side — the operator's `config.json` and `AGENTS.md`, with machine-written `state/` (`pivot.sqlite`, `telemetry.sqlite`, `operator.sock`, `logs/`, `backups/`) — and `~/.pivot/agent/` for the Executors' side (`AGENTS.md`, `.agents/skills/`, `tickets/<id>/`, `home/`). An old home stops with exit 78 and `npm run migrate -w @pivot/host`.
+- **Settings:** `config.json`, the only deployment configuration; `PIVOT_CONFIG` overrides its path, and `PIVOT_HOME` moves the whole instance. Startup stops with exit code 78 and a path-named message when it is missing or invalid. `npm run setup -w @pivot/host -- <entryId>` writes an entry, never a secret.
+- **Secrets:** a messenger token stays in agent-messenger's own store and the messenger plugin reads it by bot ID on each open; model-provider logins are Pi's own, in `~/.pi/agent/auth.json`; Executor shells get a filtered environment.
+- **Models:** providers are Pi's (pi-ai's built-in ones and Pi's `models.json`); `config.json` chooses the provider and model for the Main Session and for Executors (`models`), with a thinking level that defaults to medium. Startup fails, naming the settings path, when a chosen provider or model is unknown to Pi or its provider has no credential in Pi.
 - **Telemetry:** one shared `TelemetryContext` passed to the Harness, so Durable spans and Pivot spans (`pivot.receive`, `pivot.route`, `pivot.deliver`, `pivot.ticket`, `pivot.outbox.send`, `pivot.plugin.reload`) share traces; stored with `chord/telemetry-sqlite` for 7 days.
 - **24/7 basics in the 1st milestone:** external restart, Recovery with message catch-up, Main Session context management (compaction and read tools), Main Session turns that never block, and messenger connection status on the Health board.
 - **Backup:** none during development.

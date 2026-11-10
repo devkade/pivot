@@ -78,8 +78,8 @@ test("the skills section is absent without a renderer and is re-rendered on ever
   assert.equal(second, "skills call 2", "a skill added while a Ticket runs is in its next request");
 });
 
-// The experiment's own acceptance 1 (`.scratch/codemode/issues/01`): a script that calls `bash` runs it with the ADR 0008
-// environment, so a nested call cannot see a process secret the Executor's own shell was never given.
+// The experiment's own acceptance 1 (`.scratch/codemode/issues/01`): a script that calls `bash` runs it with the filtered
+// Executor environment, so a nested call cannot see a process secret the Executor's own shell was never given.
 test("codemode on: a script's bash call sees the filtered environment, exactly like a direct bash call", OPTIONS, async () => {
   await inTempDir(async (dir) => {
     const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home"), codemode: true };

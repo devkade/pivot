@@ -110,7 +110,7 @@ test("a settings file that still defines providers says they moved to Pi's model
   for (const load of [() => loadPivotConfig({ path, importPackage }), () => loadLiveConfig(path, {})]) {
     const error = await rejection(load());
     assert.equal(error.code, "invalid");
-    assert.equal(error.message, `Settings file ${path} is invalid:\nproviders: model providers now come from Pi's models.json (ADR 0016); delete this section`);
+    assert.equal(error.message, `Settings file ${path} is invalid:\nproviders: model providers now come from Pi's models.json; delete this section`);
   }
 });
 

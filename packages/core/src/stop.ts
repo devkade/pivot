@@ -165,7 +165,7 @@ export function stop(rt: Runtime, input: StopInput): Promise<StopResult> {
           state.stopping = true;
           const lane = await laneIn(tx, latest);
           if (lane !== null) await configure(tx, lane as ConversationId, { model: null });
-          // Gated the same way handback is (ADR 0002): off, a stop must relay nothing new.
+          // Gated the same way handback is: off, a stop must relay nothing new.
           if (rt.options.routing?.fanout === true) released = await releaseStranded(tx, rt, ticketId, state, target.input);
         }
         return { kind: "stopping", target, released };

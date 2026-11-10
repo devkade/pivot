@@ -178,7 +178,7 @@ export async function releaseRecord(
 
 export function handback(rt: Runtime, input: HandbackInput): Promise<HandbackResult> {
   validate(input);
-  // Gated the same way F1's hand-over is: off (the default) is today's Pivot, byte for byte (ADR 0002). The tool stays
+  // Gated the same way F1's hand-over is: off (the default) is today's Pivot, byte for byte. The tool stays
   // registered either way; an Executor that calls it with the switch off gets this refusal instead of silent no-op.
   if (rt.options.routing?.fanout !== true) {
     throw new CoreError("fanout_off", "handback: routing.fanout is off; the fan-out experiment's handback is not available");

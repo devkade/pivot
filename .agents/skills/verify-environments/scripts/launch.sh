@@ -21,7 +21,7 @@ cat > "$RUN/pivot/bot/config.json" <<JSON
  "models":{"main":{"provider":"fake","model":"m"},"executor":{"provider":"fake","model":"m"}},
  "plugins":{},"operator":{"enabled":true}}
 JSON
-# A sandbox Pi (ADR 0016): its own models.json and auth.json, so the run never reads or writes the operator's ~/.pi/agent.
+# A sandbox Pi: its own models.json and auth.json, so the run never reads or writes the operator's ~/.pi/agent.
 cat > "$RUN/pi/models.json" <<JSON
 {"providers":{"fake":{"baseUrl":"http://127.0.0.1:9/v1","api":"openai-completions","models":[{"id":"m","name":"m","reasoning":false,"contextWindow":8000,"maxTokens":1000}]}}}
 JSON

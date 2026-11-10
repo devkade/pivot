@@ -295,7 +295,7 @@ test("AW8: an answer with attachThread answers and attaches in one call; both su
   }
 });
 
-test("AW9: when Main never links, the Executor gets nothing and the question stays open (ADR 0002)", TEST_OPTIONS, async () => {
+test("AW9: when Main never links, the Executor gets nothing and the question stays open", TEST_OPTIONS, async () => {
   const exec = execForQuestions(({ first }) => (first ? rep({ state: "blocked", text: "cannot go on", question: BLOCKING_QUESTION }) : undefined));
   await withAttention({ exec }, async (world) => {
     const { pivot, executor, say } = world;

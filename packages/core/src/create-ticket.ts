@@ -41,7 +41,7 @@ type Created = { readonly created: boolean; readonly startThread: string };
 // anywhere rolls all of it back together.
 // `announced`: the source has a messenger, so the start notice is a Receipt the outbox sends. Without one, the notice is
 // the core's own entry in the Main conversation (the same `pivot.ticket-created` write that records the Ticket), and no
-// Receipt exists: nothing could ever send it (ADR 0011). pi-durable 1.5.0 needs no new mechanism for this.
+// Receipt exists: nothing could ever send it. pi-durable 1.5.0 needs no new mechanism for this.
 async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: string, announced: boolean): Promise<Created> {
   const existing = await findTicketIn(tx, ticket.ticketId);
   if (existing) return { created: false, startThread: inputOf(existing).startThread };

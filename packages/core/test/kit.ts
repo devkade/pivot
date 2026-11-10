@@ -237,7 +237,7 @@ export interface StartConfig {
   // codemode in the Main Session (`.scratch/codemode/issues/02`). Absent: off.
   readonly mainCodemode?: boolean;
   readonly mainCodemodeInlineBudget?: number;
-  // Instruction layers (ADR 0013), appended after the core text; absent: unchanged, byte for byte.
+  // Instruction layers, appended after the core text; absent: unchanged, byte for byte.
   readonly mainInstructionsSuffix?: string;
   readonly executorInstructionsSuffix?: string;
   readonly mainModel?: { readonly provider: string; readonly modelId: string };

@@ -59,7 +59,7 @@ function assertInvariants(dir: string, result: Result): void {
   assert.deepEqual(result.pendingReceipts, [], "no Receipt is pending");
   assert.equal(result.ackReceipt, null, "no ack Receipt exists");
   // routing.fanout is off here, so F3's release is gated off too (fix(core)): a stop relays nothing new, matching
-  // today's Pivot (ADR 0002). Both Triggers reach Main once each, from their own ordinary relays.
+  // today's Pivot. Both Triggers reach Main once each, from their own ordinary relays.
   assert.equal(result.main.triggers, 2, "both Triggers reached Main once; the stop adds nothing with routing.fanout off");
   const ref = (triggerId: string) => `${SOURCE.plugin}:${SOURCE.instance}:${triggerId}`;
   assert.deepEqual(result.main.triggerRefs, [ref(FIRST_TRIGGER), ref(SECOND_TRIGGER)], "one card per Trigger, in order, no release card");

@@ -33,7 +33,7 @@ const importFrom = (table: Record<string, unknown>) => async (specifier: string)
 const passing = async (settings: { room: string }): Promise<readonly CheckResult[]> => [{ ok: true, message: `settings.room: ${settings.room.length} characters, as expected` }];
 
 const choice = { provider: "prov", model: "mod" };
-// Pi's models.json and auth.json of each deployment (ADR 0016): the provider is Pi's, its key a login in Pi's auth.json.
+// Pi's models.json and auth.json of each deployment: the provider is Pi's, its key a login in Pi's auth.json.
 const piModels = { providers: { prov: { baseUrl: "http://localhost:1", api: "openai-completions", models: [{ id: "mod" }] } } };
 const validConfig = (patch: object = {}) => ({
   version: 1,
@@ -99,7 +99,7 @@ test("check-config: an instruction file over the character cap fails, naming the
   assert.match(failed(lines)[0]!, /AGENTS\.md is 16001 characters, over the 16000 character cap/);
 });
 
-// ADR 0014 (layout issue 02): an offline check is the first place an operator sees the old layout.
+// Layout issue 02: an offline check is the first place an operator sees the old layout.
 test("check-config: a home of the old layout fails one line naming the migration command", async () => {
   const paths = await deployment();
   await writeFile(join(paths.botDir, "SOUL.md"), "be kind");
@@ -131,12 +131,12 @@ test("check-config: a models.json Pi cannot load fails one line without quoting 
   assert.ok(!JSON.stringify(lines).includes(SECRET));
 });
 
-test("check-config: Pivot's own auth.json from before ADR 0016 is named as unread, never read", async () => {
+test("check-config: Pivot's own auth.json from before Pi's logins is named as unread, never read", async () => {
   const paths = await deployment();
   await writeFile(join(paths.botDir, "auth.json"), JSON.stringify({ prov: { type: "api_key", key: SECRET } }), { mode: 0o600 });
   const lines = await checkConfig({ ...paths, importPackage: importFrom(packages(passing)) });
   assert.deepEqual(failed(lines), []);
-  assert.ok(lines.some((line) => line.ok && line.text === `${join(paths.botDir, "auth.json")}: no longer read (ADR 0016); delete it`));
+  assert.ok(lines.some((line) => line.ok && line.text === `${join(paths.botDir, "auth.json")}: no longer read (model logins are Pi's); delete it`));
   assert.ok(!JSON.stringify(lines).includes(SECRET));
 });
 
@@ -181,7 +181,7 @@ test("check-config: the command, with the real messenger package, checks the bot
     },
   });
   await writeFile(join(home, ".pivot", "bot", "config.json"), JSON.stringify(config));
-  // Pi's own files under the test HOME: the command opens Pi's registry from its defaults (ADR 0016).
+  // Pi's own files under the test HOME: the command opens Pi's registry from its defaults.
   await mkdir(join(home, ".pi", "agent"), { recursive: true });
   await writeFile(join(home, ".pi", "agent", "models.json"), JSON.stringify(piModels));
   await writeFile(join(home, ".pi", "agent", "auth.json"), JSON.stringify({ prov: { type: "api_key", key: SECRET } }), { mode: 0o600 });

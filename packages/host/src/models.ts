@@ -19,7 +19,7 @@ export interface PiModelPaths {
   readonly modelsPath?: string;
 }
 
-// Pi's model registry (ADR 0016): pi-ai's built-in providers, the providers of Pi's models.json and Pi's logins, shared with
+// Pi's model registry: pi-ai's built-in providers, the providers of Pi's models.json and Pi's logins, shared with
 // pi itself, so a login or a token refresh in either reaches both. Opened offline: no catalog is fetched over the network.
 // A models.json Pi cannot read stops startup; its error text is not shown, because the file can hold a literal key.
 export async function openPiModels(paths: PiModelPaths = {}): Promise<ModelRuntime> {

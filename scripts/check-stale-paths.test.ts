@@ -32,10 +32,9 @@ test("each rule fires on its own token, once per line even when several match", 
   assert.deepEqual(rules, ["S2", "S3", "S1"], "one offender per line, in line order");
 });
 
-test("the files that are about the old layout are allowed: the record, the ADR, the migration, the tests, the fixtures", () => {
+test("the files that are about the old layout are allowed: the record, the migration, the tests, the fixtures", () => {
   const paths = [
     ".scratch/layout/issues/02-move-the-paths-and-migrate-a-home.md",
-    "docs/adr/0014-the-home-is-split-by-role-and-each-role-reads-its-own-agents-md.md",
     "packages/host/src/migrate.ts",
     "packages/host/src/home-layout.ts",
     "packages/host/test/migrate.test.ts",
@@ -67,4 +66,18 @@ test("this repository has no stale paths today (the gate)", async () => {
   const result = await checkTree();
   assert.deepEqual(result.offenders, [], "fix the document, or add its path to ALLOWED with a reason");
   assert.ok(result.scanned > 100, `the walk found ${result.scanned} files; a broken walk would pass silently`);
+});
+
+test("S4: a decision-record citation is reported, and any file under docs/adr/ is reported by its path", () => {
+  const { offenders } = scan([
+    { path: "docs/how.md", text: "see ADR 0013\nthe reasons are in docs/adr/\nan adr is fine in prose\n" },
+    { path: "docs/adr/0017-something.md", text: "# a new record\n" },
+    { path: ".scratch/old/issues/01-x.md", text: "decided in ADR 0016\n" },
+    { path: "docs/environments.md", text: "the old layout had no bot/pivot.sqlite\nADR 0015 keeps it off\n" },
+  ]);
+  assert.deepEqual(
+    offenders.map((offender) => `${offender.file}:${offender.line}:${offender.rule}`),
+    ["docs/how.md:1:S4", "docs/how.md:2:S4", "docs/adr/0017-something.md:1:S4", "docs/environments.md:2:S4"],
+    "a file allowed to name the old layout may still not cite a decision record",
+  );
 });

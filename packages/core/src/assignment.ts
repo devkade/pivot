@@ -9,7 +9,7 @@ import { findTicketIn } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
 // `suppressResume` reads the resume as absent: a release already cancelled the Trigger it carried, and the input itself
-// cannot be rewritten (ADR: TicketInput has no rewrite API in use), so the caller passes what a record on TicketStateDoc says.
+// cannot be rewritten (TicketInput has no rewrite API in use), so the caller passes what a record on TicketStateDoc says.
 export function assignmentOf(input: TicketInput, suppressResume = false): Assignment {
   const resume = suppressResume ? null : input.resume;
   return {

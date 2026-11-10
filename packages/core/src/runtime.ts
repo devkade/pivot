@@ -70,7 +70,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     options.builtinExecutor !== undefined
       ? {
           // `fanout` reaches the built-in Executor's own options here, the one place both `routing` and
-          // `builtinExecutor` are already in scope (ADR 0002: off leaves BuiltinExecutorOptions, and so the
+          // `builtinExecutor` are already in scope (off leaves BuiltinExecutorOptions, and so the
           // Executor's instructions, unchanged).
           // `maxTurns` is read at each Assignment, so `reconfigure` reaches Tickets that start later.
           plugin: createBuiltinExecutor({
@@ -192,7 +192,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       },
     });
     // root() applies `agent` only when it creates the conversation, so a reopened root keeps the text it was made with.
-    // Re-apply the instructions on every open (ADR 0013), but only when they differ, so a restart that changes nothing writes nothing.
+    // Re-apply the instructions on every open, but only when they differ, so a restart that changes nothing writes nothing.
     if ((await root.agent(CTX)).instructions !== mainInstructions) await root.configure({ instructions: mainInstructions }, CTX);
     // The model and thinking level are stored the same way, so a reopened root would keep the ones it was made with: apply the settings.
     await applyMainSettings(root);

@@ -1,6 +1,6 @@
 // What the core lends an Executor plugin whose work runs in the core's Harness (the Durable Executor). The core creates and
-// owns the conversation (ADR 0003: owned by the Ticket's task, sealed after the Ticket ends, only the core submits to it),
-// so the plugin never sees Durable's Conversation, task ids, or storage (ADR 0006, 0007).
+// owns the conversation (owned by the Ticket's task, sealed after the Ticket ends, only the core submits to it),
+// so the plugin never sees Durable's Conversation, task ids, or storage.
 
 export type RunStatus = "answered" | "unanswered" | "aborted";
 
@@ -26,18 +26,18 @@ export interface ExecutorConversation {
   submit(input: string, submissionKey: string, options?: { readonly whenBusy?: "steer" | "followUp" }): Promise<ExecutorRun>;
 }
 
-// pi-ai's ModelThinkingLevel, spelled here because the plugin API has no dependency on pi-ai (ADR 0007: models belong
+// pi-ai's ModelThinkingLevel, spelled here because the plugin API has no dependency on pi-ai (models belong
 // to the host). An Executor may narrow the host's level for its own Tickets; the core reads it with the host's as fallback.
 export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
 // Plain data the core applies to the Ticket's conversation when it creates it. Names refer to Durable extensions the
 // same plugin contributes through the `DurableExtensions` registry (see chord.ts). The model is not here: models belong
-// to the host (ADR 0007).
+// to the host.
 export interface ExecutorAgentProfile {
   readonly extensions: readonly string[];
   // Appended to the session's prompt: the plugin's working rules and its self-check protocol.
   readonly instructions: string;
-  // Directory the session's shell and file tools start in. The host maps it to an environment (ADR 0008).
+  // Directory the session's shell and file tools start in. The host maps it to an environment.
   readonly workDir: string;
   // Tool rounds one run takes at most; a guard against a runaway session.
   readonly maxTurns?: number;

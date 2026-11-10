@@ -1,6 +1,6 @@
 import type { ThreadKey } from "./thread.ts";
 
-// Ticket ids derive from (source instance, triggerId, index) (ADR 0004), so both fields must be stable across restarts.
+// Ticket ids derive from (source instance, triggerId, index), so both fields must be stable across restarts.
 export interface SourceInstance {
   readonly plugin: string;
   readonly instance: string;
@@ -14,7 +14,7 @@ export interface Author {
 export interface Trigger {
   readonly source: SourceInstance;
   readonly triggerId: string;
-  // The first key is the primary Thread (ADR 0005).
+  // The first key is the primary Thread.
   readonly threadKeys: readonly [ThreadKey, ...ThreadKey[]];
   readonly author: Author;
   readonly text: string;
