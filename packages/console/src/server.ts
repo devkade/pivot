@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { OperatorCallError, type ChatSayResult } from "@pivot/host";
 import { Hub, type ConversationRef } from "./hub.ts";
+import { admitRemote, proxied, startTailnet, type TailnetAuthority, type TailnetStatus } from "./tailnet.ts";
 
 export const DEFAULT_PORT = 4780;
 
@@ -23,6 +24,10 @@ export interface ConsoleServerOptions {
   readonly port?: number;
   readonly token?: string;
   readonly log?: (line: string) => void;
+  // Publishes the console on the operator's Tailscale tailnet (see tailnet.ts). Off by default.
+  readonly tailscale?: boolean;
+  // Overrides the default tailnet allowlist (the machine owner's Tailscale login).
+  readonly allow?: readonly string[];
 }
 
 export interface ConsoleServer {
@@ -83,8 +88,9 @@ function tokenOf(req: IncomingMessage, url: URL): string | undefined {
   return url.searchParams.get("token") ?? undefined;
 }
 
-function originOk(req: IncomingMessage, port: number): boolean {
+function originOk(req: IncomingMessage, port: number, remote: boolean, authority: TailnetAuthority | undefined): boolean {
   const origin = req.headers.origin;
+  if (remote) return authority !== undefined && origin === `https://${authority.dns}:${authority.port}`;
   return typeof origin === "string" && (origin === `http://127.0.0.1:${port}` || origin === `http://localhost:${port}`);
 }
 
@@ -131,11 +137,17 @@ export async function startConsoleServer(options: ConsoleServerOptions): Promise
   const log = options.log ?? ((): void => undefined);
 
   const portOf = (): number => (server.address() as AddressInfo).port;
+  let authority: TailnetAuthority | undefined;
+  let tailnetStatus: TailnetStatus = { state: "off" };
 
-  async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+  async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL, remote: boolean): Promise<void> {
     const path = url.pathname;
     const method = req.method ?? "GET";
 
+    if (method === "GET" && path === "/api/access") {
+      sendJson(res, 200, tailnetStatus);
+      return;
+    }
     if (method === "GET" && path === "/api/tickets") {
       const status = url.searchParams.get("status");
       const cursor = url.searchParams.get("cursor") ?? undefined;
@@ -184,7 +196,7 @@ export async function startConsoleServer(options: ConsoleServerOptions): Promise
       return;
     }
     if (method === "POST" && path === "/api/say") {
-      if (!originOk(req, portOf())) return void sendJson(res, 403, { error: "forbidden", message: "bad or missing Origin" });
+      if (!originOk(req, portOf(), remote, authority)) return void sendJson(res, 403, { error: "forbidden", message: "bad or missing Origin" });
       let body: unknown;
       try {
         body = await readJsonBody(req, SAY_BODY_MAX);
@@ -207,11 +219,15 @@ export async function startConsoleServer(options: ConsoleServerOptions): Promise
     void (async () => {
       try {
         const url = new URL(req.url ?? "/", "http://localhost");
+        const remote = proxied(req.headers);
+        // Static files carry no token, so remote admission is the only gate in front of them; it applies to every
+        // route, api included, before the per-route token and origin checks below run.
+        if (remote && !admitRemote(req.headers, authority).admitted) return void sendJson(res, 403, { error: "forbidden", message: "not an admitted tailnet request" });
         if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) return void (await serveStatic(res, "index.html"));
         if (req.method === "GET" && url.pathname === "/app.js") return void (await serveStatic(res, "app.js"));
         if (!url.pathname.startsWith("/api/")) return void sendJson(res, 404, { error: "not_found", message: "no such route" });
         if (tokenOf(req, url) !== token) return void sendJson(res, 403, { error: "forbidden", message: "missing or invalid token" });
-        await handleApi(req, res, url);
+        await handleApi(req, res, url, remote);
       } catch (error) {
         sendError(res, error);
       }
@@ -225,14 +241,18 @@ export async function startConsoleServer(options: ConsoleServerOptions): Promise
   const port = portOf();
   log(`pivot console: http://127.0.0.1:${port}/?token=${token}`);
 
+  const tailnet = await startTailnet({ enabled: options.tailscale ?? false, allow: options.allow, localPort: port, log });
+  authority = tailnet.authority;
+  tailnetStatus = tailnet.status;
+
   return {
     port,
     token,
     // A follow is a live SSE connection: `close` alone would wait forever for a browser to disconnect it.
     close: () =>
-      new Promise((resolve) => {
+      new Promise<void>((resolve) => {
         server.close(() => resolve());
         server.closeAllConnections();
-      }),
+      }).then(() => tailnet.close()),
   };
 }

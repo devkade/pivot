@@ -11,6 +11,10 @@ function argOf(name: string): string | undefined {
   return eq?.slice(flag.length + 1);
 }
 
+function flagOf(name: string): boolean {
+  return process.argv.slice(2).includes(`--${name}`);
+}
+
 const port = (() => {
   const raw = argOf("port");
   if (raw === undefined) return DEFAULT_PORT;
@@ -20,5 +24,20 @@ const port = (() => {
 })();
 
 const socketPath = argOf("socket") ?? join(stateDirOf(pivotPaths(process.env).botDir), "operator.sock");
+const tailscale = flagOf("tailscale");
+const allow = argOf("allow")
+  ?.split(",")
+  .map((login) => login.trim())
+  .filter((login) => login.length > 0);
 
-await startConsoleServer({ port, socketPath, log: (line) => console.log(line) });
+const server = await startConsoleServer({ port, socketPath, tailscale, allow, log: (line) => console.log(line) });
+
+// Node's default SIGINT/SIGTERM handling exits without running `close`, which would leave an adopted or created
+// Tailscale Serve mapping behind; close the console explicitly so its teardown (tailnet included) always runs.
+let closing: Promise<void> | undefined;
+const shutdown = (): void => {
+  closing ??= server.close();
+  void closing.then(() => process.exit(0));
+};
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);
