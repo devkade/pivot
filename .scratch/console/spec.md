@@ -1,0 +1,19 @@
+# Console: watch Main and the Executors, talk to Main, from a browser
+
+Status: resolved
+
+## Why
+
+Pivot posted only results in Discord. What the Main Session decided and what each Executor Session ran (tool calls, results, Reports) was invisible.
+
+## What exists
+
+`packages/console` (`npm run console`, `npm run console:dev`): a separate process that reaches Pivot only through the operator socket (`chat.history`, `chat.follow`, `chat.say`, `tickets.*`, `health.read`) and serves a no-build web page on 127.0.0.1 behind a startup token and an Origin check on its one write. `check:deps` B3 keeps it off Durable, the core and `node:sqlite`. Every web message goes to Main; one sent from a Ticket view is prefixed `[re: ticket <id>]` and Main decides whether to deliver it.
+
+## Proof
+
+`verify-pivot` run `~/.pivot-dev/verify/20261110-152448/evidence`: a Discord request, its Ticket's Executor transcript live in the browser, a web question answered by Main, a web follow-up from the Discord Ticket's view delivered by Main (`pivot.deliver result: resumed`, `work/d855a81edaf25dcd/bye2.txt`), and a SIGKILL plus restart of the host under an open page that recovered with no reload (`console-*.png`).
+
+## Issues
+
+See `issues/`.
