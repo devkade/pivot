@@ -72,3 +72,6 @@ Pinned sticky strip at the transcript top (h-0, `pointer-events-none`, z-10; tra
 
 ### Gaps vs. our entries
 No `toolCallId` pairing → the call/result link must be positional: a `tool_result` row closes the most recent open call in the same assistant turn; otherwise status is “running”. No `isError` → use a neutral ✓ and detect failures only heuristically (e.g. result text starting `Error:`), or expose the raw text with no red. No thinking text → omit §2 reasoning, or reuse the collapsed-trigger pattern for “working”. Args cut at 400 chars → render args as raw text inside a `<pre>` with a “truncated” flag rather than `JSON.parse`; derive the one-line summary from per-tool keys (`command`, `path`, `file_path`) with the generic `key=value` fallback.
+## Proof (lead)
+
+`verify-pivot` run `~/.pivot-dev/verify/20261110-170636/evidence` on 3370704: a Discord Ticket whose Executor history carries `callId` on 7/7 calls and 7/7 results (two results arriving out of call order still paired), 2 `thinking` entries, and one `isError` result from a bare `ls nothere` follow-up delivered to the same Ticket (`pivot.deliver result: resumed`). The console drew it as folded steps with a red ✗ on that bash call (`ui-ticket-desktop.png`, `ui-ticket-phone.png`); `work/a1176dab257b59b6/notes.md` is the side effect.
