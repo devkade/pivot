@@ -56,6 +56,12 @@ export function formatCost(cost) {
   return `$${cost.toFixed(3)}`;
 }
 
+/** `$3/$15`: a model's price per million tokens, in and out, rounded to at most two decimals. */
+export function formatPrice(cost) {
+  const round = (value) => Math.round(value * 100) / 100;
+  return `$${round(cost.input)}/$${round(cost.output)}`;
+}
+
 /** `cacheRead / (input + cacheRead)` in percent; 0 with no tokens at all, never NaN. */
 export function cacheHitRate(usage) {
   const base = usage.input + usage.cacheRead;

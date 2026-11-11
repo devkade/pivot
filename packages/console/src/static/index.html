@@ -30,10 +30,17 @@
   </div>
   <button id="toBottom" type="button" title="scroll to the newest" hidden>&#8595;</button>
   <div id="agentBar" hidden>
-    <button id="agentToggle" type="button"></button>
-    <div id="agentPicker" hidden>
-      <div id="agentModels"></div>
-      <div id="agentLevels"></div>
+    <div class="agent-control">
+      <button id="modelToggle" type="button"></button>
+      <div id="modelPicker" class="agent-popover" hidden>
+        <div id="agentModels"></div>
+      </div>
+    </div>
+    <div class="agent-control">
+      <button id="thinkingToggle" type="button"></button>
+      <div id="thinkingPicker" class="agent-popover" hidden>
+        <div id="agentLevels"></div>
+      </div>
     </div>
   </div>
   <form id="composer">

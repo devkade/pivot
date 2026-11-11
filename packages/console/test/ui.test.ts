@@ -6,7 +6,7 @@ const load = (name: string): Promise<Record<string, Function>> => import(new URL
 
 const { renderMarkdown } = await load("markdown.js");
 const { toolSummary, prettyArgs, shortPath } = await load("tools.js");
-const { abbreviate, buildRows, cacheHitRate, contextTone, contextUsePercent, formatContext, formatCost, formatUsage, TICKET_SECTION: RAW_TICKET_SECTION } = await load("model.js");
+const { abbreviate, buildRows, cacheHitRate, contextTone, contextUsePercent, formatContext, formatCost, formatPrice, formatUsage, TICKET_SECTION: RAW_TICKET_SECTION } = await load("model.js");
 const TICKET_SECTION = RAW_TICKET_SECTION as unknown as Record<string, string>;
 
 interface Entry {
@@ -212,6 +212,12 @@ test("the context percentage crosses into the warning tone above 70% and the err
   assert.equal(contextTone(71), "warn");
   assert.equal(contextTone(90), "warn", "90 itself is not yet the error tone");
   assert.equal(contextTone(91), "err");
+});
+
+test("a model's price per million tokens reads as $in/$out, rounded to at most two decimals", () => {
+  assert.equal(formatPrice({ input: 3, output: 15 }), "$3/$15");
+  assert.equal(formatPrice({ input: 0.15, output: 0.6 }), "$0.15/$0.6");
+  assert.equal(formatPrice({ input: 3.005, output: 0 }), "$3.01/$0", "rounded, not truncated");
 });
 
 test("the sidebar split table maps every Ticket status to exactly one section", () => {
