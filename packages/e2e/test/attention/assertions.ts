@@ -7,6 +7,7 @@ import type { ChildResult } from "../recovery/events.ts";
 import { ANSWER_TEXT, ASK_QUESTION, BLOCKED_TEXT, HELLO, isAnswerMessage, questionFor, resultFor, SOURCE, WORLD } from "../recovery/scenarios.ts";
 import { readFollowEvents, type FollowEvent } from "../follow/events.ts";
 import { readAttentionEvents, type AttentionEvent, type AttentionResult } from "./events.ts";
+import { ticketIdFrom } from "@pivot/core";
 
 export type Kind = "ask" | "block";
 // resolved: the person answered and the Ticket completed. waiting: the person is away; the Ticket waits for the answer.
@@ -88,7 +89,10 @@ function assertMain(ctx: AttentionContext, kind: Kind, mode: Mode): void {
   assert.equal(relays.filter((r) => r.status === "attention").length, kind === "ask" ? 1 : 0, `attention relays: ${JSON.stringify(relays)}`);
   if (mode === "waiting") return;
   for (const answer of ctx.answers) assert.ok(seen.has(`${SOURCE.plugin}:${SOURCE.instance}:${answer.id}`), "Main saw the answer");
-  const delivered = results.filter((text) => text.startsWith(`ticket ${ctx.ticketId} delivered; answered ${opened[0]!.opened[0]}`));
+  const delivered = results.filter((text) => {
+    const shown = /^ticket (\S+) delivered; answered (\S+)/.exec(text);
+    return shown !== null && ticketIdFrom(shown[1]!) === ctx.ticketId && shown[2] === opened[0]!.opened[0];
+  });
   assert.ok(delivered.length >= 1, `Main's deliver linked the answer to ${opened[0]!.opened[0]}; it saw ${JSON.stringify(results)}`);
   assert.ok(!results.some((text) => text.startsWith("invalid_input")), "no tool call was rejected");
   assert.ok(relays.some((r) => r.status === "completed"), "the ending Report was relayed as completed");
