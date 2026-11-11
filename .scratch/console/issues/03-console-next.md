@@ -3,7 +3,6 @@
 Status: needs-triage
 Type: task
 
-- **Thinking and full arguments.** `packages/core/src/entries.ts` drops thinking blocks and cuts tool arguments at 400 characters. Only the operator reads these entries today (no model does), so a `thinking` kind and a size setting change no model input.
 - **Ticket period changes** (start, report, stop, resume) are not entries; the console infers them from the Ticket list.
 - **Telemetry timeline.** Spans in `telemetry.sqlite` (`pivot.route` to `pivot.ticket`) per Ticket, read from a snapshot like `status` does.
 - **A sent message shows only when Main takes it.** While Main is busy the page shows nothing for the message; show it as pending until its trigger entry arrives.
