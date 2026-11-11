@@ -43,7 +43,7 @@ VARIABLES
     started,       \* rt.started marker (volatile)
     cont,          \* the start phase's continuation after its commit has not run yet (volatile)
     laneExists, laneSealed,   \* the Executor conversation; sealed = configure(model: null)
-    execRunning,   \* the Executor plugin has a live Assignment for the Ticket
+    execRunning,   \* the Executor extension has a live Assignment for the Ticket
     lk,            \* the holder of rt.lock(ticketId): "none" | "stop" | "deliver" | "drive"
     stopPc, drv, delPending,
     abortInFlight, \* stop's abortTask(ticket task) was issued and the stop gave up waiting for it (unavailable)
@@ -234,15 +234,15 @@ StopIntent ==
     /\ stopping' = [stopping EXCEPT ![np] = TRUE]
     /\ laneSealed' = IF StopSealsLaneAtIntent /\ laneExists THEN TRUE ELSE laneSealed
     /\ Take("stop")
-    /\ stopPc' = "plugin"
+    /\ stopPc' = "extension"
     /\ stops' = stops + 1
     /\ UNCHANGED <<abortInFlight, np, pst, result, latch, abortPending, ledger, driven, started, cont, laneExists,
                    execRunning, drv, delPending, needRecovery, crashes, execAfterStop, relayAfterStop,
                    resultRelays, stopReturned>>
 
-\* Code: carryOutStop: pluginStop(), then abortLane().
-StopPlugin ==
-    /\ stopPc = "plugin"
+\* Code: carryOutStop: extensionStop(), then abortLane().
+StopExtension ==
+    /\ stopPc = "extension"
     /\ execRunning' = FALSE
     /\ stopPc' = "task"
     /\ UNCHANGED <<abortInFlight, np, pst, stopping, result, latch, abortPending, ledger, driven, started, cont,
@@ -282,7 +282,7 @@ AbortLandsLate ==
                    execRunning, lk, stopPc, drv, delPending, needRecovery, crashes, stops, execAfterStop,
                    relayAfterStop, resultRelays, stopReturned>>
 
-\* Code: converge(): a lane that is still configured is sealed and the plugin is stopped again.
+\* Code: converge(): a lane that is still configured is sealed and the extension is stopped again.
 StopConverge ==
     /\ stopPc = "converge"
     /\ IF StopConverges /\ laneExists /\ ~laneSealed
@@ -338,7 +338,7 @@ Next ==
     \/ \E p \in P : PhStart(p) \/ StartAssign(p) \/ AbortLatch(p) \/ Settle(p)
     \/ \E p \in P, s \in {"ready", "dropped"} : ReportCommit(p, s)
     \/ DeliverResume \/ DeliverLive \/ DriveCheck \/ DriveCall \/ DeliverRelease
-    \/ StopIntent \/ StopPlugin \/ StopTaskLands \/ StopTimesOut \/ AbortLandsLate \/ StopConverge
+    \/ StopIntent \/ StopExtension \/ StopTaskLands \/ StopTimesOut \/ AbortLandsLate \/ StopConverge
 
 Spec == Init /\ [][Next]_vars
 
@@ -347,14 +347,14 @@ TypeOK ==
     /\ np \in 0..MaxP
     /\ \A p \in P : pst[p] \in {"none", "start", "settle", "completed", "dropped", "stopped"}
     /\ lk \in {"none", "stop", "deliver", "drive"}
-    /\ stopPc \in {"idle", "plugin", "task", "converge"}
+    /\ stopPc \in {"idle", "extension", "task", "converge"}
     /\ abortInFlight \in BOOLEAN
 
 \* P1. A stop is final: the period with a stop intent is the newest, and no period follows a stopped one.
 \*     (docs: "A Ticket a person stopped never resumes")
 StoppedNeverResumes == \A p \in P : (stopping[p] \/ pst[p] = "stopped") => np = p
 
-\* P2. After the stop intent commit nothing new reaches the Executor plugin (start or deliver).
+\* P2. After the stop intent commit nothing new reaches the Executor extension (start or deliver).
 \*     (stop-core.test.ts SA7, X-3)
 NoExecutorCallAfterStopIntent == ~execAfterStop
 

@@ -1,6 +1,6 @@
 ---
 name: verify-pivot
-description: "Drive the real Pivot host end to end through Discord and capture proof: launch an isolated instance on #pivot-verify, post as a person (the ManDori bot), wait for Pivot's thread, ack and result, and save transcripts, telemetry spans and the Executor's files. Use before calling a change to the host, core, messenger or executor plugin done, when asked to check that Pivot actually works, or to reproduce a bug a person saw in Discord."
+description: "Drive the real Pivot host end to end through Discord and capture proof: launch an isolated instance on #pivot-verify, post as a person (the ManDori bot), wait for Pivot's thread, ack and result, and save transcripts, telemetry spans and the Executor's files. Use before calling a change to the host, core, messenger or executor extension done, when asked to check that Pivot actually works, or to reproduce a bug a person saw in Discord."
 ---
 
 # Verify Pivot
@@ -15,7 +15,7 @@ All helpers are in `.agents/skills/verify-pivot/scripts/` (run them from anywher
 |---|---|
 | `launch.sh [--restart]` | Start a verify host; `--restart` restarts it on the same state |
 | `PIVOT_VERIFY_FANOUT=1 launch.sh` | Same, with `routing.fanout` on (`features/fanout.md`) |
-| `PIVOT_VERIFY_SUPERVISOR=1 launch.sh` | Same, under the supervisor as launchd runs it: saved changes reload plugins or swap the process (`docs/environments.md`) |
+| `PIVOT_VERIFY_SUPERVISOR=1 launch.sh` | Same, under the supervisor as launchd runs it: saved changes reload extensions or swap the process (`docs/environments.md`) |
 | `PIVOT_VERIFY_PROMPTS=<dir> launch.sh` | Same, seeded with prompt files (`fixtures/prompts`, `features/prompts.md`) |
 | `doctor.sh` | Read-only health check of the current run |
 | `say.sh [--in <thread>] [--plain] [--reply <msg>] <text>` | Post as the person (ManDori); @mentions Pivot unless `--plain`; prints the message id |
@@ -33,7 +33,7 @@ A live Pivot already runs on this Mac (`npm start` in this repo, `~/.pivot/bot/`
 
 - **Channel:** it watches #pivot-verify `1567571108138319872`. The messenger only ingests its own channel and threads whose parent is that channel, so the two hosts do not see each other's work. `launch.sh` refuses if the verify channel equals the live or the standing dev instance's channel, or if the verify bot equals the live bot.
 - **Bot:** the run's config gets `botId` of `pivot-dev`, so the live bot and the verify host never hold the same gateway session. The standing dev instance uses the same bot on its own channel. Its token is read from agent-messenger by that id. Override with `PIVOT_VERIFY_PIVOT_BOT`.
-- **State:** `PIVOT_HOME=<run>/pivot`, so `<run>/pivot/bot` (SQLite, telemetry) and `<run>/pivot/agent` (Executor work) are per run; `HOME` stays real. `PIVOT_CONFIG=<run>/config.json` is the standing dev instance's config (`~/.pivot-dev/bot/config.json`, override `PIVOT_DEV_CONFIG`) with `instance: pivot-verify` and the verify channel.
+- **State:** `PIVOT_HOME=<run>/pivot`, so `<run>/pivot/bot` (SQLite, telemetry) and `<run>/pivot/agent` (Executor work) are per run; `HOME` stays real. `PIVOT_CONFIG=<run>/config.json` is the standing dev instance's config (`~/.pivot-dev/bot/config.json`, override `PIVOT_DEV_CONFIG`) with `instance: pivot-verify` and the verify channel. The copy is passed through `npm run migrate -- --settings-only` first, so a dev config still on an older settings key runs under new code; `~/.pivot-dev` itself is never written to.
 - **Secrets:** model logins are Pi's own (`~/.pi/agent`), read in place and never copied; `AGENT_MESSENGER_CONFIG_DIR` points at the real agent-messenger store so the bot token is read in place.
 - **One at a time:** `launch.sh` refuses while another verify run is alive. Two verify hosts on one channel would both answer.
 - Never stop, restart or edit the live instance, its `~/.pivot/bot/`, or #pivot-test. Never kill by process name: every script acts only on the pid in `<run>/pid`, after checking its command line and `PIVOT_HOME`.
@@ -69,8 +69,8 @@ The person's path is: post in the channel with a mention → Pivot reacts 👀, 
 
 ```bash
 MID=$($S/say.sh "Write hello.txt containing hi and tell me when done.")
-ACK=$($S/wait-for.sh "$MID" '^On it: .+ \(ticket [0-9a-f]{16}\)$' --timeout 180)
-TICKET=$(echo "$ACK" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).content.match(/ticket ([0-9a-f]+)/)[1]')
+ACK=$($S/wait-for.sh "$MID" '^On it: .+ \(ticket [a-z0-9-]*[0-9a-f]{16}\)$' --timeout 180)
+TICKET=$(echo "$ACK" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).content.match(/ticket \S*?([0-9a-f]{16})\)/)[1]')
 ACK_ID=$(echo "$ACK" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).id')
 $S/wait-ticket.sh "$MID" "$TICKET" "$ACK_ID" --timeout 1800 # the result, with the stage printed while it takes minutes
 # wait-for.sh "$MID" . --after "$ACK_ID" --timeout 600 works too, but says nothing until it times out.

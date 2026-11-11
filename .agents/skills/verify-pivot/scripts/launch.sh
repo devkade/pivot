@@ -13,7 +13,7 @@ case "${VERIFY_ROOT%/}" in
 esac
 [[ "$VERIFY_CHANNEL" != "$LIVE_CHANNEL" ]] || { echo "refusing: the verify channel is the live instance's channel ($LIVE_CHANNEL)" >&2; exit 1; }
 [[ "$VERIFY_CHANNEL" != "$DEV_CHANNEL" ]] || { echo "refusing: the verify channel is the standing dev instance's channel ($DEV_CHANNEL)" >&2; exit 1; }
-[[ -f "$DEV_CONFIG" ]] || { echo "missing $DEV_CONFIG (the dev settings to copy models and plugins from)" >&2; exit 1; }
+[[ -f "$DEV_CONFIG" ]] || { echo "missing $DEV_CONFIG (the dev settings to copy models and extensions from)" >&2; exit 1; }
 
 # One verify instance at a time: two hosts on one channel would both answer.
 mkdir -p "$VERIFY_ROOT"
@@ -34,7 +34,14 @@ RUN="$VERIFY_ROOT/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$RUN/evidence" "$RUN/pivot/bot"
 chmod 700 "$RUN/pivot" "$RUN/pivot/bot"
 
-# Same models and plugins as the standing dev instance (providers are Pi's); another instance name and channel (the dev bot).
+# The standing dev instance may still be on a settings key from before a rename, and this run's host is new code. Its
+# own copy is migrated with the host's own command, in a throwaway home; ~/.pivot-dev is never written to.
+mkdir -p "$RUN/migrate/bot"
+cp "$DEV_CONFIG" "$RUN/migrate/bot/config.json"
+PIVOT_HOME="$RUN/migrate" node "$REPO/packages/host/src/migrate-cli.ts" --settings-only >> "$RUN/evidence/host.log" 2>&1
+DEV_CONFIG="$RUN/migrate/bot/config.json"
+
+# Same models and extensions as the standing dev instance (providers are Pi's); another instance name and channel (the dev bot).
 node -e '
   const fs = require("fs");
   const [src, dst, channel, bot] = process.argv.slice(1);
@@ -46,10 +53,11 @@ node -e '
   delete c.instructions;
   delete c.prompts;
   if (process.env.PIVOT_VERIFY_FANOUT === "1") c.routing = { fanout: true };
-  c.plugins.discord.settings.channelId = channel;
-  c.plugins.discord.settings.botId = bot;
+  c.extensions.discord.settings.channelId = channel;
+  c.extensions.discord.settings.botId = bot;
   fs.writeFileSync(dst, JSON.stringify(c, null, 2));
 ' "$DEV_CONFIG" "$RUN/config.json" "$VERIFY_CHANNEL" "$PIVOT_BOT"
+rm -rf "$RUN/migrate"
 # Model logins are Pi's own (~/.pi/agent), read in place: no key lands in the run directory.
 
 # The variable's older name, still read so a saved command keeps seeding the run.

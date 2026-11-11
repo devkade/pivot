@@ -30,7 +30,7 @@ test("TS1: STOP in the Ticket thread: stop_ticket then one reply there; the Tick
     assert.equal(countIn(postedTexts(pivot, startThread), STOPPED(ticketId)), 1, "one reply in that thread");
     assert.equal((await viewOf(pivot, ticketId)).stage, "stopped");
     assert.equal(await pivot.probe.sealed(ticketId), true);
-    assert.deepEqual(executor.stops, [ticketId], "plugin.stop once");
+    assert.deepEqual(executor.stops, [ticketId], "extension.stop once");
     gate.resolve();
   });
 });

@@ -5,7 +5,7 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai/providers/faux";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { PLUGIN_SDK_PACKAGE_NAME } from "@pivot/plugin-sdk";
+import { EXTENSION_SDK_PACKAGE_NAME } from "@pivot/extension-api";
 
 test("pi-durable harness opens on memory storage and yields a root", async () => {
   const models = createModels();
@@ -20,6 +20,6 @@ test("pi-durable harness opens on memory storage and yields a root", async () =>
   await harness.close(BACKGROUND_CONTEXT);
 });
 
-test("workspace plugin-sdk resolves as a .ts import under node", () => {
-  assert.equal(PLUGIN_SDK_PACKAGE_NAME, "@pivot/plugin-sdk");
+test("workspace extension-api resolves as a .ts import under node", () => {
+  assert.equal(EXTENSION_SDK_PACKAGE_NAME, "@pivot/extension-api");
 });

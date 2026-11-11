@@ -53,7 +53,7 @@ test("AW1: an answer closes its question in the commit of its ledger entry; the 
     assert.deepEqual(await questionIds(pivot, ticketId), ["q1"]);
 
     const answer = await say(startThread, `ANSWER:${ticketId} ${ANSWER_TEXT}`);
-    await withTimeout(executor.whenDelivered(1), "plugin.deliver");
+    await withTimeout(executor.whenDelivered(1), "extension.deliver");
     await waitStatus(pivot, telemetry, ticketId, "working");
     assert.deepEqual(await questionIds(pivot, ticketId), []);
     assert.deepEqual(await pivot.core.deliver({ ticketId, source: SOURCE, triggerId: answer.triggerId, answers: ["q1"] }), {
@@ -158,7 +158,7 @@ test("AW4: a plain deliver closes nothing, even with exactly one open question a
     await settledAndQuiet(world, ticketId, "attention");
 
     await say(startThread, `PLAIN:${ticketId} ${ANSWER_TEXT}`);
-    await withTimeout(executor.whenDelivered(1), "plugin.deliver");
+    await withTimeout(executor.whenDelivered(1), "extension.deliver");
     assert.deepEqual(await questionIds(pivot, ticketId), ["q1"], "the question stays open");
     assert.equal(await statusOf(pivot, ticketId), "attention");
     assert.ok(executor.deliveries[0]!.input.includes(ANSWER_TEXT), "the Executor got the text");
@@ -223,7 +223,7 @@ test("AW6: the same answer twice and at once hands over once, with the same resu
     assert.deepEqual(results[0], results[1]);
     assert.deepEqual(results[0], { result: "delivered", ticketId, attached: false, answered: ["q1"] });
     assert.deepEqual(await pivot.core.deliver(input), results[0]);
-    assert.equal(executor.deliveries.length, 1, "one plugin.deliver (I14)");
+    assert.equal(executor.deliveries.length, 1, "one extension.deliver (I14)");
     hold.resolve();
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the Ticket to complete and seal");
     assert.equal(countOf(exec.lastRequest(), "no, all of it"), 1);
@@ -354,7 +354,7 @@ test("AW11: an answer delivered while the run is still going steers into it; one
     await waitStatus(pivot, telemetry, ticketId, "attention");
 
     await say(startThread, `ANSWER:${ticketId} ${ANSWER_TEXT}`);
-    await withTimeout(executor.whenDelivered(1), "plugin.deliver");
+    await withTimeout(executor.whenDelivered(1), "extension.deliver");
     assert.deepEqual(await questionIds(pivot, ticketId), []);
     hold.resolve();
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the Ticket to complete and seal");

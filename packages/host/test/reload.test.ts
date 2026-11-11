@@ -15,7 +15,7 @@ const models = {
 } as unknown as Models;
 
 const file = (over: Record<string, unknown> = {}, models: object = { main: { provider: "p", model: "a" }, executor: { provider: "p", model: "a" } }) =>
-  JSON.stringify({ version: 1, instance: "t", models, plugins: {}, ...over });
+  JSON.stringify({ version: 1, instance: "t", models, extensions: {}, ...over });
 
 async function setup(body: (ctx: { path: string; applied: LiveSettings[]; lines: string[]; reload: () => Promise<boolean> }) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), "pivot-reload-"));

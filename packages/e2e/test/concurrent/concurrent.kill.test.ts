@@ -33,7 +33,7 @@ const POINTS: readonly Point[] = [
     check: (dir) => {
       const ctx = loadContext(dir);
       const run = ctx.events.filter((e) => e.tag === "run");
-      assert.equal(new Set(run.flatMap((e) => (e.t === "plugin.start" ? [e.ticketId] : []))).size, 2, "both Tickets were started before the kill");
+      assert.equal(new Set(run.flatMap((e) => (e.t === "extension.start" ? [e.ticketId] : []))).size, 2, "both Tickets were started before the kill");
       assertInvariants(ctx, { asks: TWO });
       assertWorkFiles(ctx, TWO);
     },

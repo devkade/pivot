@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createFakeExecutor } from "@pivot/plugin-sdk/testing";
+import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { call, observedTelemetry, parseTrigger, say, scripted, SOURCE, withPivot, withTimeout } from "./kit.ts";
 
 const OPTIONS = { timeout: 20_000 };

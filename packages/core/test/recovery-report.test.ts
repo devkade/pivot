@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { createFakeExecutor, createFakeMessenger } from "@pivot/plugin-sdk/testing";
+import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
 import { ticketIdOf } from "../src/ids.ts";
 import { observedTelemetry, say, scripted, SOURCE, startPivot } from "./kit.ts";
 import { crashAt, fell, shield, TEST_OPTIONS, ticketTerminal } from "./recovery-kit.ts";
 
-test("a Report from a plugin cut off before the latch was aborted: Recovery aborts the latch and the Ticket completes (CP-P2)", TEST_OPTIONS, async () => {
+test("a Report from an extension cut off before the latch was aborted: Recovery aborts the latch and the Ticket completes (CP-P2)", TEST_OPTIONS, async () => {
   const main = scripted(() => say("ok"));
   const executor = createFakeExecutor();
   const messenger = createFakeMessenger();
@@ -30,7 +30,7 @@ test("a Report from a plugin cut off before the latch was aborted: Recovery abor
     assert.equal(view?.outcome?.text, "done");
     assert.equal(view?.assignments, 1);
     const pass = telemetry.inner.getSpans().find((span) => span.name === "pivot.recovery");
-    assert.equal(pass?.attributes?.latches, 1, "the recovery pass aborted the latch (no tool call replays a plugin's Report)");
+    assert.equal(pass?.attributes?.latches, 1, "the recovery pass aborted the latch (no tool call replays an extension's Report)");
     assert.equal(pass?.attributes?.assignments, 0, "and did not start the finished Assignment again");
     assert.equal(executor.started.length, 1);
   } finally {

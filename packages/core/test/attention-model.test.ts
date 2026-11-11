@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Report } from "@pivot/plugin-sdk";
+import type { Report } from "@pivot/extension-api";
 import type { TicketStatus } from "../src/api.ts";
 import {
   MAX_IDS,

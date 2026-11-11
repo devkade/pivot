@@ -9,7 +9,7 @@ Reach for the doc that answers the question:
 - Earlier reasoning and research evidence: `.re0/` (Korean).
 - How big and how tangled the code is, which verification branches exist, what each touches and costs, and what a change did to them: the `verify-codebase` skill (`node .agents/skills/verify-codebase/scripts/metrics.ts`, report under `~/.pivot-dev/verify-codebase/`).
 - Model providers and logins are Pi's own (`~/.pi/agent/auth.json`, `models.json`).
-- Runtime files of a deployment (`~/.pivot/bot/config.json`, `AGENTS.md`, state under `~/.pivot/bot/state/`; Executor work dirs under `~/.pivot/agent/tickets/`) and what a running Pivot is doing: `npm run status -w @pivot/host` (read-only: open and recent Tickets, pending Receipts, last Trigger per Thread) and `npm run check-config -w @pivot/host` (offline check of config, auth, models and each plugin; exit 78 on failure) and `npm run prompts -w @pivot/host` (prints the prompt layers Main and the Executor would start with; `npm run instructions` is its deprecated alias).
+- Runtime files of a deployment (`~/.pivot/bot/config.json`, `AGENTS.md`, state under `~/.pivot/bot/state/`; Executor work dirs under `~/.pivot/agent/tickets/`) and what a running Pivot is doing: `npm run status -w @pivot/host` (read-only: open and recent Tickets, pending Receipts, last Trigger per Thread) and `npm run check-config -w @pivot/host` (offline check of config, auth, models and each extension; exit 78 on failure) and `npm run prompts -w @pivot/host` (prints the prompt layers Main and the Executor would start with; `npm run instructions` is its deprecated alias).
 
 Write all docs in English. Run `npm run check:dev` before committing: the fast checks plus only the e2e suites your change reaches (`scripts/e2e-affected.ts`; `npm run test:e2e:affected -- --list` shows why; add `--base origin/main` for a whole branch). One full e2e run fills the machine and several sessions share it, so leave the full `npm run check` to CI, or run it before a merge. The pre-commit hook runs the fast part; enable it with `git config core.hooksPath .githooks`.
 
@@ -31,7 +31,7 @@ Single-context: one `GLOSSARY.md` at the repo root, and no decision records. See
 
 A decision that must keep holding becomes a check or a test (`check:deps`, `check:stale-paths`, a pinned hash, a contract test), and its reason goes in the commit message. Only what no check can hold is a line below; keep the list short.
 
-- Wording a model reads (`prompts/*.md`, the Watchdog's in its plugin) is pinned by hash: edit the file and its pin in one commit and say what you measured. The core text is only appended to, never replaced.
+- Wording a model reads (`prompts/*.md`, the Watchdog's in its extension) is pinned by hash: edit the file and its pin in one commit and say what you measured. The core text is only appended to, never replaced.
 - A new option that is off leaves text and behaviour byte for byte unchanged, with a test that says so.
 - A setting that configures a Durable conversation needs a test that reopens with a changed value: Durable applies an agent only when it creates the conversation.
 - A new tunable is a count or a size, never a duration, with its default in the schema description and a row in `docs/environments.md`.

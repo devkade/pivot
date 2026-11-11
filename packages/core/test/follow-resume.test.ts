@@ -15,14 +15,14 @@ test("RS1: a follow-up to a Completed ticket resumes it in the same Executor con
   const exec = execForFollowUps({ gates: { 2: hold.promise } });
   const executor = profileExecutor({ submit: true });
   const telemetry = observedTelemetry();
-  await withPivot({ main, exec, executor: executor.plugin, telemetry }, async (pivot) => {
+  await withPivot({ main, exec, executor: executor.extension, telemetry }, async (pivot) => {
     const { ticketId, startThread, trigger: first } = await newTicket(pivot, () => executor.whenStarted(1));
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the first period to end and seal");
     assert.equal(await pivot.probe.sealed(ticketId), true);
 
     const follow = await post(pivot, startThread, `FOLLOW: ${FOLLOW}`);
     await telemetry.waitEnded("pivot.deliver");
-    await withTimeout(executor.whenStarted(2), "the second plugin.start");
+    await withTimeout(executor.whenStarted(2), "the second extension.start");
     await withTimeout(exec.whenCalls(3), "the Executor's resume run, held at the gate");
 
     assert.deepEqual(await pivot.probe.periods(ticketId), [
@@ -123,7 +123,7 @@ test("RS3: a ready result is recorded but the run is still finishing: deliver wa
       { reason: "start", hasPrev: false, status: "completed" },
       { reason: "resume", hasPrev: true, status: "open" },
     ]);
-    await withTimeout(executor.whenStarted(2), "the second plugin.start");
+    await withTimeout(executor.whenStarted(2), "the second extension.start");
     assert.equal(await pivot.probe.sealed(ticketId), false, "never sealed under the open period");
 
     release2.resolve();
@@ -202,7 +202,7 @@ test("RS6: a second Trigger delivered right after a Resume joins the new period 
 
     assert.equal((await pivot.core.deliver(deliverInput(ticketId, first))).result, "resumed");
     assert.equal((await pivot.core.deliver(deliverInput(ticketId, second))).result, "delivered");
-    await withTimeout(executor.whenDelivered(1), "plugin.deliver");
+    await withTimeout(executor.whenDelivered(1), "extension.deliver");
     assert.deepEqual(executor.order, ["start:1", "start:2", `deliver:${deliverKeyOf(SOURCE, second.triggerId)}`]);
     assert.equal((await pivot.probe.periods(ticketId)).length, 2);
 
@@ -240,7 +240,7 @@ test("RS8: open-tickets lists the ticket again after a Resume and its Subscripti
 
     await post(pivot, startThread, `FOLLOW: ${FOLLOW}`);
     await telemetry.waitEnded("pivot.deliver");
-    await withTimeout(executor.whenStarted(2), "the second plugin.start");
+    await withTimeout(executor.whenStarted(2), "the second extension.start");
     const open = await pivot.core.read({ kind: "open-tickets" });
     assert.deepEqual(open.map((view) => view.ticketId), [ticketId]);
     assert.deepEqual(await pivot.core.read({ kind: "thread", threadKey: startThread as never }), { threadKey: startThread, tickets: [ticketId] });

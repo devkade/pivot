@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { makeAssignment } from "@pivot/plugin-sdk/testing";
-import type { Report } from "@pivot/plugin-sdk";
+import { makeAssignment } from "@pivot/extension-api/testing";
+import type { Report } from "@pivot/extension-api";
 import { NUDGE_TEXT } from "../src/builtin-self-check.ts";
 import { makeBuiltinAdapter } from "./builtin-adapter.ts";
 
@@ -17,7 +17,7 @@ const ready = { state: "ready", text: "done", evidence: "ok" } as const;
 test("deliver submits under deliver:<key> with whenBusy steer", async () => {
   const { adapter, base } = harness();
   adapter.driver.script("t1", [ready]);
-  await adapter.plugin.deliver("t1", "also check the tests", base, { key: "trigger:abc" });
+  await adapter.extension.deliver("t1", "also check the tests", base, { key: "trigger:abc" });
   await adapter.driver.settle();
   assert.deepEqual(adapter.conversationFor("t1").submissions, [
     { input: "also check the tests", submissionKey: "deliver:trigger:abc", whenBusy: "steer" },
@@ -29,9 +29,9 @@ test("identical text under different keys runs twice; the same key twice runs on
   adapter.driver.script("t1", [{ state: "progress", text: "one" }]);
   adapter.driver.script("t1", [{ state: "progress", text: "two" }]);
   adapter.driver.script("t1", [{ state: "progress", text: "three" }]);
-  await adapter.plugin.deliver("t1", "same", base, { key: "k1" });
-  await adapter.plugin.deliver("t1", "same", base, { key: "k2" });
-  await adapter.plugin.deliver("t1", "same", base, { key: "k2" });
+  await adapter.extension.deliver("t1", "same", base, { key: "k1" });
+  await adapter.extension.deliver("t1", "same", base, { key: "k2" });
+  await adapter.extension.deliver("t1", "same", base, { key: "k2" });
   await adapter.driver.settle();
   assert.deepEqual(adapter.conversationFor("t1").submissions.map((s) => s.submissionKey), ["deliver:k1", "deliver:k2"]);
   assert.deepEqual(reports.map((r) => r.text), ["one", "two"]);
@@ -41,9 +41,9 @@ test("start for number 2 on the same conversation is a new Assignment keyed assi
   const { adapter, reports, base } = harness();
   adapter.driver.script("t1", [{ state: "ready", text: "first" }]);
   adapter.driver.script("t1", [{ state: "ready", text: "resumed" }]);
-  await adapter.plugin.start(makeAssignment({ ticketId: "t1" }), base);
+  await adapter.extension.start(makeAssignment({ ticketId: "t1" }), base);
   await adapter.driver.settle();
-  await adapter.plugin.start(makeAssignment({ ticketId: "t1", number: 2, reason: "resume", brief: "go on" }), base);
+  await adapter.extension.start(makeAssignment({ ticketId: "t1", number: 2, reason: "resume", brief: "go on" }), base);
   await adapter.driver.settle();
   assert.deepEqual(adapter.conversationFor("t1").submissions.map((s) => s.submissionKey), ["assign:1", "assign:2"]);
   assert.deepEqual(reports.map((r) => r.text), ["first", "resumed"]);
@@ -53,7 +53,7 @@ test("a delivered run that ends unreported is nudged with keys scoped to the del
   const { adapter, reports, base } = harness();
   adapter.driver.script("t1", []);
   adapter.driver.script("t1", [ready]);
-  await adapter.plugin.deliver("t1", "more", base, { key: "k7" });
+  await adapter.extension.deliver("t1", "more", base, { key: "k7" });
   await adapter.driver.settle();
   const submissions = adapter.conversationFor("t1").submissions;
   assert.deepEqual(submissions.map((s) => s.submissionKey), ["deliver:k7", "nudge:k7:1"]);
@@ -65,7 +65,7 @@ test("an Assignment's nudges are scoped by its number", async () => {
   const { adapter, base } = harness();
   adapter.driver.script("t1", []);
   adapter.driver.script("t1", [ready]);
-  await adapter.plugin.start(makeAssignment({ ticketId: "t1", number: 3, reason: "resume" }), base);
+  await adapter.extension.start(makeAssignment({ ticketId: "t1", number: 3, reason: "resume" }), base);
   await adapter.driver.settle();
   assert.deepEqual(adapter.conversationFor("t1").submissions.map((s) => s.submissionKey), ["assign:3", "nudge:3:1"]);
 });

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { MessengerPlugin, PluginHandle, WatchdogFactory, WatchdogPlugin } from "@pivot/plugin-sdk";
-import { definePivotPluginFacet, PivotPlugins } from "@pivot/plugin-sdk/chord";
-import { createFakeExecutor, createFakeMessenger, type FakeMessenger } from "@pivot/plugin-sdk/testing";
+import type { MessengerExtension, ExtensionHandle, WatchdogFactory, WatchdogExtension } from "@pivot/extension-api";
+import { definePivotExtensionFacet, PivotExtensions } from "@pivot/extension-api/chord";
+import { createFakeExecutor, createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import type { PivotEvent } from "../src/index.ts";
 import { ctx, say, scripted, startPivot, withTimeout } from "./kit.ts";
 
@@ -10,9 +10,9 @@ const OPTIONS = { timeout: 30_000 };
 
 // The same fake, with each start and stop recorded under `label`.
 function tracked(fake: FakeMessenger, label: string, log: string[]): FakeMessenger {
-  const start: MessengerPlugin["start"] = async (receive, context) => {
+  const start: MessengerExtension["start"] = async (receive, context) => {
     log.push(`${label} start`);
-    const handle = (await fake.start(receive, context)) as PluginHandle;
+    const handle = (await fake.start(receive, context)) as ExtensionHandle;
     return {
       stop: async () => {
         log.push(`${label} stop`);
@@ -24,7 +24,7 @@ function tracked(fake: FakeMessenger, label: string, log: string[]): FakeMesseng
 }
 
 function watchdog(label: string, log: string[]): WatchdogFactory {
-  return (): WatchdogPlugin => ({
+  return (): WatchdogExtension => ({
     kind: "watchdog",
     name: label,
     start: async () => {
@@ -56,13 +56,13 @@ test("restartSources: after a Chord reload the new messenger takes the posts and
     const report = await pivot.chord.reload(
       [
         { name: "@pivot/core", facet: pivot.pivot.facet },
-        { name: "@pivot/test-messenger", facet: definePivotPluginFacet(second) },
+        { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(second) },
       ],
       ctx,
     );
     assert.deepEqual(report.failed, []);
-    // Chord composes a registry when it is read: the host reads the plugin table before it restarts the sources.
-    void (await pivot.chord.registry(PivotPlugins, ctx)).value;
+    // Chord composes a registry when it is read: the host reads the extension table before it restarts the sources.
+    void (await pivot.chord.registry(PivotExtensions, ctx)).value;
     await pivot.running.restartSources({ watchdogs: [watchdog("w2", log)] });
     await withTimeout(
       (async () => {

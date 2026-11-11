@@ -3,8 +3,8 @@
   "include": [
     "packages/*/src/**/*.ts",
     "packages/*/test/**/*.ts",
-    "plugins/*/src/**/*.ts",
-    "plugins/*/test/**/*.ts",
+    "extensions/*/src/**/*.ts",
+    "extensions/*/test/**/*.ts",
     "scripts/**/*.ts"
   ]
 }

@@ -27,13 +27,13 @@ test("a path no rule names runs every suite", () => {
 });
 
 test("docs, unit tests, repo scripts and root docs reach no e2e suite", () => {
-  for (const path of ["docs/roadmap.md", "AGENTS.md", "packages/core/test/stop.test.ts", "plugins/messenger/test/x.test.ts", "scripts/issues.ts", ".scratch/a/01.md", "plugins/watchdog/test/notice-wording.test.ts", "packages/e2e/eval/routing/run.ts"]) {
+  for (const path of ["docs/roadmap.md", "AGENTS.md", "packages/core/test/stop.test.ts", "extensions/messenger/test/x.test.ts", "scripts/issues.ts", ".scratch/a/01.md", "extensions/watchdog/test/notice-wording.test.ts", "packages/e2e/eval/routing/run.ts"]) {
     assert.deepEqual(testsOf(path), [], path);
   }
 });
 
 test("a feature file runs only its suites", () => {
-  assert.deepEqual(testsOf("plugins/watchdog/src/plugin.ts"), suiteFiles("watchdog", root).sort());
+  assert.deepEqual(testsOf("extensions/watchdog/src/extension.ts"), suiteFiles("watchdog", root).sort());
   const compaction = testsOf("packages/core/src/compaction.ts");
   assert.notEqual(compaction, ALL);
   assert.ok((compaction as string[]).some((t) => t.includes("/compaction/")));

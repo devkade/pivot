@@ -24,7 +24,7 @@ test("the console exits 1, naming the port and the settings path, when its port 
     const configPath = join(botDir, "config.json");
     writeFileSync(
       configPath,
-      JSON.stringify({ version: 1, instance: "port-test", models: { main: { provider: "p", model: "m" }, executor: { provider: "p", model: "m" } }, plugins: {}, console: { port } }),
+      JSON.stringify({ version: 1, instance: "port-test", models: { main: { provider: "p", model: "m" }, executor: { provider: "p", model: "m" } }, extensions: {}, console: { port } }),
       "utf8",
     );
 

@@ -50,7 +50,7 @@ async function inTempDir(body: (dir: string) => Promise<void>): Promise<void> {
   }
 }
 
-test("with no plugin at all, a Trigger runs a Ticket on the built-in Executor and Main answers in text with zero Receipts", OPTIONS, async () => {
+test("with no extension at all, a Trigger runs a Ticket on the built-in Executor and Main answers in text with zero Receipts", OPTIONS, async () => {
   await inTempDir(async (dir) => {
     const main = mainThatAnswersInText();
     const exec = scripted((last) =>

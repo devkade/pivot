@@ -27,7 +27,7 @@ export interface ThreadLastTrigger {
   readonly triggerId: string;
   // Absent when the Trigger's record cannot be found (its Source instance is unknown).
   readonly trigger?: {
-    readonly source: { readonly plugin: string; readonly instance: string };
+    readonly source: { readonly extension: string; readonly instance: string };
     readonly receivedAt: number;
     readonly addressed: boolean;
     readonly disposition: "filtered" | "main-session" | "ticket" | "none";
@@ -85,10 +85,10 @@ async function pendingReceipts(rt: ReadRuntime): Promise<PendingReceipt[]> {
 }
 
 async function lastTriggers(rt: ReadRuntime, storage: Storage, limit: number): Promise<PivotStatus["threads"]> {
-  const sources: { plugin: string; instance: string }[] = [];
+  const sources: { extension: string; instance: string }[] = [];
   for await (const key of documentKeys(storage, SOURCE_DOC_KIND)) {
     const source = await rt.harness.snapshot(SourceDoc, key, CTX);
-    if (source && source.plugin !== "") sources.push({ plugin: source.plugin, instance: source.instance });
+    if (source && source.extension !== "") sources.push({ extension: source.extension, instance: source.instance });
   }
 
   const found: ThreadLastTrigger[] = [];
@@ -96,7 +96,7 @@ async function lastTriggers(rt: ReadRuntime, storage: Storage, limit: number): P
     const thread = await rt.harness.snapshot(ThreadDoc, key, CTX);
     if (!thread || thread.threadKey === "" || thread.lastTriggerId === "") continue;
     let entry: ThreadLastTrigger = { threadKey: thread.threadKey, triggerId: thread.lastTriggerId };
-    for (const source of sources.filter((candidate) => candidate.plugin === thread.plugin)) {
+    for (const source of sources.filter((candidate) => candidate.extension === thread.extension)) {
       const doc = await rt.harness.snapshot(TriggerDoc, triggerKeyOf(source, thread.lastTriggerId), CTX);
       if (!doc?.received) continue;
       const disposition = doc.disposition;

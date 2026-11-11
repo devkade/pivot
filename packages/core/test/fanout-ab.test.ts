@@ -4,7 +4,7 @@
 // regardless of how fast the faux model answers. Run directly: `node --test packages/core/test/fanout-ab.test.ts`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { threadKey } from "@pivot/plugin-sdk";
+import { threadKey } from "@pivot/extension-api";
 import type { PivotEvent } from "../src/index.ts";
 import { parseCandidates } from "./follow-format.ts";
 import { newTicket, post } from "./follow-kit.ts";
@@ -27,7 +27,7 @@ import {
 const OPTIONS = { timeout: 60_000 };
 const ACK = "on it";
 
-// Extracts deliver.ts's deliveryText ref, "(message plugin:instance:triggerId): ...", the same way fanout.test.ts does.
+// Extracts deliver.ts's deliveryText ref, "(message extension:instance:triggerId): ...", the same way fanout.test.ts does.
 const refOf = (text: string): string => /\(message (\S+)\):/.exec(text)?.[1] ?? "";
 const messageOf = (relay: string): string => relay.slice(relay.indexOf("\n\n") + 2);
 
@@ -130,11 +130,11 @@ async function runSequential(fanout: boolean): Promise<Metrics> {
   const executor = profileExecutor({ submit: true });
   const telemetry = observedTelemetry();
   const events: PivotEvent[] = [];
-  const pivot = await startPivot({ main, exec, executor: executor.plugin, telemetry, onEvent: (event) => void events.push(event), routing: { fanout } });
+  const pivot = await startPivot({ main, exec, executor: executor.extension, telemetry, onEvent: (event) => void events.push(event), routing: { fanout } });
   try {
     const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
     // The assignment's own first model call must actually land before a follow-up is posted: `whenStarted` only waits
-    // for `plugin.start` to begin, so posting right after it can race the ticket's own "started" bookkeeping.
+    // for `extension.start` to begin, so posting right after it can race the ticket's own "started" bookkeeping.
     await withTimeout(exec.whenCalls(1), "the ticket's own first Executor turn");
     const triggerIds: string[] = [];
     const stepsBeforeHandover: number[] = [];
@@ -193,7 +193,7 @@ async function runConcurrent(fanout: boolean): Promise<Metrics> {
   const executor = profileExecutor({ submit: true });
   const telemetry = observedTelemetry();
   const events: PivotEvent[] = [];
-  const pivot = await startPivot({ main, exec, executor: executor.plugin, telemetry, onEvent: (event) => void events.push(event), routing: { fanout } });
+  const pivot = await startPivot({ main, exec, executor: executor.extension, telemetry, onEvent: (event) => void events.push(event), routing: { fanout } });
   try {
     const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
     const triggerIds: string[] = [];

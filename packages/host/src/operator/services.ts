@@ -1,6 +1,6 @@
 import type { ConversationEntry, ConversationRef, EntryWatch, S9Core, TicketStatus } from "@pivot/core";
-import { threadKey } from "@pivot/plugin-sdk";
-import { OPERATOR_HOME_THREAD, OPERATOR_PLUGIN, type OperatorErrorCode } from "./protocol.ts";
+import { threadKey } from "@pivot/extension-api";
+import { OPERATOR_HOME_THREAD, OPERATOR_EXTENSION, type OperatorErrorCode } from "./protocol.ts";
 
 export class ServiceError extends Error {
   readonly code: OperatorErrorCode;
@@ -102,14 +102,14 @@ export function createServices(deps: ServiceDeps): ServiceTable {
     if (ticketId !== undefined) {
       const view = await core.read({ kind: "ticket", ticketId });
       if (view === undefined) throw new ServiceError("unknown_ticket", `no Ticket ${ticketId}`);
-      if (view.start.source.plugin !== OPERATOR_PLUGIN) throw new ServiceError("invalid_input", `Ticket ${ticketId} was not started by the operator`);
+      if (view.start.source.extension !== OPERATOR_EXTENSION) throw new ServiceError("invalid_input", `Ticket ${ticketId} was not started by the operator`);
       thread = view.startThread;
     }
     return core.receive({
-      source: { plugin: OPERATOR_PLUGIN, instance: deps.instance },
+      source: { extension: OPERATOR_EXTENSION, instance: deps.instance },
       triggerId: clientMessageId,
       threadKeys: [threadKey(thread)],
-      author: { id: OPERATOR_PLUGIN },
+      author: { id: OPERATOR_EXTENSION },
       text: body,
       addressed: true,
       receivedAt: now(),

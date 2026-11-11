@@ -1,6 +1,6 @@
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { arr, bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
-import { threadKey } from "@pivot/plugin-sdk";
+import { threadKey } from "@pivot/extension-api";
 import { CoreError } from "./errors.ts";
 import { REASON_MAX } from "./handback.ts";
 import { parseTriggerRef } from "./ids.ts";
@@ -37,7 +37,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     name: "create_ticket",
     description: readPrompt("tools/create_ticket.md"),
     parameters: obj({
-      triggerRef: str({ description: "The triggerRef shown on the message, plugin:instance:triggerId" }),
+      triggerRef: str({ description: "The triggerRef shown on the message, extension:instance:triggerId" }),
       brief: str({ description: "What the Executor Session must do, complete enough to work from alone" }),
       title: opt(str({ description: "Short name for the ticket thread" })),
       index: opt(int({ minimum: 0, description: "Separates several tickets from one message; default 0" })),
@@ -46,7 +46,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     replay: "safe",
     async execute(args) {
       const parsed = parseTriggerRef(args.triggerRef);
-      if (!parsed) return text("invalid_input: triggerRef must look like plugin:instance:triggerId", true);
+      if (!parsed) return text("invalid_input: triggerRef must look like extension:instance:triggerId", true);
       try {
         const runtime = runtimeOf();
         const result = await runtime.api.createTicket({
@@ -68,7 +68,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     name: "deliver",
     description: readPrompt("tools/deliver.md"),
     parameters: obj({
-      triggerRef: str({ description: "The triggerRef of the message to hand over, plugin:instance:triggerId" }),
+      triggerRef: str({ description: "The triggerRef of the message to hand over, extension:instance:triggerId" }),
       ticketId: str({ description: "One of the candidate tickets shown with that message, as slug-id or its bare id" }),
       attachThread: opt(bool({ description: "Also follow the message's thread with this ticket; default false" })),
       answers: opt(
@@ -81,7 +81,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     replay: "safe",
     async execute(args) {
       const parsed = parseTriggerRef(args.triggerRef);
-      if (!parsed) return text("invalid_input: triggerRef must look like plugin:instance:triggerId", true);
+      if (!parsed) return text("invalid_input: triggerRef must look like extension:instance:triggerId", true);
       try {
         const runtime = runtimeOf();
         const result = await runtime.api.deliver({
@@ -335,13 +335,13 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     name: "handback",
     description: readPrompt("tools/handback.md"),
     parameters: obj({
-      triggerRef: str({ description: "The triggerRef of the message to hand back, plugin:instance:triggerId" }),
+      triggerRef: str({ description: "The triggerRef of the message to hand back, extension:instance:triggerId" }),
       reason: str({ maxLength: REASON_MAX, description: "One sentence: why this message is outside your ticket's work" }),
     }),
     replay: "safe",
     async execute(args, api) {
       const parsed = parseTriggerRef(args.triggerRef);
-      if (!parsed) return text("invalid_input: triggerRef must look like plugin:instance:triggerId", true);
+      if (!parsed) return text("invalid_input: triggerRef must look like extension:instance:triggerId", true);
       const runtime = runtimeOf();
       const ticketId = await runtime.ticketOfConversation(api.conversationId);
       if (ticketId === undefined) return text("invalid_input: this conversation is not the Executor Session of a ticket", true);

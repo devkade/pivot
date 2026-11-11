@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { SendAttempt } from "@pivot/plugin-sdk";
-import { createFakeExecutor, createFakeMessenger } from "@pivot/plugin-sdk/testing";
+import type { SendAttempt } from "@pivot/extension-api";
+import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
 import { say, scripted, withPivot } from "./kit.ts";
 import { TEST_OPTIONS } from "./recovery-kit.ts";
 
@@ -40,7 +40,7 @@ test("deliverReceipt counts an attempt before the send: the first goes out plain
     const retried = await core.reply({ threadKey: messenger.channel, text: "two", idempotencyKey: "k2" });
     assert.equal(retried.receipt.status, "sent");
     assert.equal(retried.receipt.attempts, 2);
-    assert.deepEqual(attempts[2], { earlierAttemptAt: failedAt }, "attempts > 0 is in doubt: the plugin is told when the earlier one began");
+    assert.deepEqual(attempts[2], { earlierAttemptAt: failedAt }, "attempts > 0 is in doubt: the extension is told when the earlier one began");
     assert.deepEqual(await probe.pendingReceipts(), [], "a sent Receipt leaves the index");
     assert.equal(messenger.sent.length, 2);
   });

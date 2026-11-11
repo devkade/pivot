@@ -1,6 +1,6 @@
 // S6 additions to the child's records. One append-only log (stop-events.jsonl, written synchronously, so a line before a
 // SIGKILL is never lost) holds everything a stop assertion orders against the stop's own failpoints: because failpoints,
-// model calls and plugin calls share ONE file, "after stop.after-intent-commit" is a position in that file.
+// model calls and extension calls share ONE file, "after stop.after-intent-commit" is a position in that file.
 import { appendFileSync, readFileSync } from "node:fs";
 
 export type StopEvent = { readonly pid: number; readonly tag: string } & (
@@ -8,7 +8,7 @@ export type StopEvent = { readonly pid: number; readonly tag: string } & (
   | { readonly t: "failpoint"; readonly name: string; readonly hit: number }
   // Every Executor model call: the file the Ticket's brief names, and how many user turns the model was shown.
   | { readonly t: "model-call"; readonly n: number; readonly file: string | null; readonly users: number }
-  // Every plugin.start and plugin.deliver call.
+  // Every extension.start and extension.deliver call.
   | { readonly t: "start"; readonly ticketId: string; readonly number: number; readonly reason: string }
   | { readonly t: "deliver"; readonly ticketId: string; readonly key: string }
   // The candidate cards a Trigger relay showed Main, by Trigger ref.

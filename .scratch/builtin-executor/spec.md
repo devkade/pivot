@@ -4,7 +4,7 @@ Status: needs-triage
 
 ## Why
 
-The operator chose to build on the Built-in Executor (durable, in the core's Harness) rather than an external pi-coding-agent process: it keeps per-tool replay rules and exactly-once submissions, and Pivot plugins can add tools to it as Durable extensions (`definePivotPluginFacet(plugin, { durable })`, `plugin-sdk/src/chord.ts`). pi-coding-agent extensions cannot run in a Harness; what carries over from pi is resources (skills, `AGENTS.md`), MCP configuration and codemode.
+The operator chose to build on the Built-in Executor (durable, in the core's Harness) rather than an external pi-coding-agent process: it keeps per-tool replay rules and exactly-once submissions, and Pivot extensions can add tools to it as Durable extensions (`definePivotExtensionFacet(extension, { durable })`, `extension-api/src/chord.ts`). pi-coding-agent extensions cannot run in a Harness; what carries over from pi is resources (skills, `AGENTS.md`), MCP configuration and codemode.
 
 ## Today (read in code)
 

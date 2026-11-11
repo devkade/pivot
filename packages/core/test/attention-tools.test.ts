@@ -128,7 +128,7 @@ test("MX5: a run that ends with only a non-blocking question open stays attentio
   });
 });
 
-test("MX6: a run with no Report is nudged twice, then the plugin reports failed: never blocked, idle or attention (D11)", TEST_OPTIONS, async () => {
+test("MX6: a run with no Report is nudged twice, then the extension reports failed: never blocked, idle or attention (D11)", TEST_OPTIONS, async () => {
   const silent = execForQuestions(() => say("no report"));
   const executor = selfCheckExecutor();
   await withAttention({ exec: silent, executor }, async ({ pivot, main, ticket }) => {

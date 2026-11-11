@@ -10,14 +10,14 @@ import type { Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { startPivotHost, type PivotHost, type RunPivotOptions } from "@pivot/host";
-import { createDiscordMessenger, DISCORD_PLUGIN_NAME } from "@pivot/plugin-messenger";
+import { createDiscordMessenger, DISCORD_EXTENSION_NAME } from "@pivot/extension-messenger";
 import { builtinExecutorExtension, createBuiltinExecutor } from "@pivot/core";
-import { threadKey, type ExecutorConversation, type ExecutorPlugin } from "@pivot/plugin-sdk";
-import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
+import { threadKey, type ExecutorConversation, type ExecutorExtension } from "@pivot/extension-api";
+import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { CHANNEL_ID, createFakeDiscord, withTimeout, type FakeDiscord } from "./discord-fake.ts";
 import { call, deferred, fauxModels, observedTelemetry, parseReport, parseTrigger, say, scripted, type Msg, type ObservedTelemetry } from "./kit.ts";
 
-const SOURCE = { plugin: DISCORD_PLUGIN_NAME, instance: "e2e" } as const;
+const SOURCE = { extension: DISCORD_EXTENSION_NAME, instance: "e2e" } as const;
 const TOKEN_PLACEHOLDER = "discord-token-placeholder-e2e";
 const SECRET = "pivot-e2e-secret-value";
 const ASK = "Write hello.txt containing hi and tell me when done.";
@@ -95,9 +95,9 @@ async function startE2E(setup: Setup) {
   const telemetry = observedTelemetry();
   const executorConfig = { workRoot: join(work, "work"), agentHome: join(work, "home") };
   const builtin = createBuiltinExecutor(executorConfig);
-  // The real plugin, observed: the test keeps each Ticket's conversation handle to prove the seal (step 5).
+  // The real extension, observed: the test keeps each Ticket's conversation handle to prove the seal (step 5).
   const conversations = new Map<string, ExecutorConversation>();
-  const executor: ExecutorPlugin = {
+  const executor: ExecutorExtension = {
     ...builtin,
     async start(assignment, context) {
       if (context.conversation) conversations.set(assignment.ticketId, context.conversation);
@@ -112,13 +112,13 @@ async function startE2E(setup: Setup) {
     ...models,
     openStorage: setup.openStorage,
     telemetry,
-    plugins: [
-      { name: "@pivot/plugin-messenger", facet: definePivotPluginFacet(messenger) },
-      { name: "test-executor", facet: definePivotPluginFacet(executor, { durable: builtinExecutorExtension(executorConfig) }) },
+    extensions: [
+      { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(messenger) },
+      { name: "test-executor", facet: definePivotExtensionFacet(executor, { durable: builtinExecutorExtension(executorConfig) }) },
     ],
-    executors: { test: { plugin: builtin.name } },
+    executors: { test: { extension: builtin.name } },
     defaultExecutor: "test",
-    messengers: [DISCORD_PLUGIN_NAME],
+    messengers: [DISCORD_EXTENSION_NAME],
     ...(setup.loop ? { loop: setup.loop } : {}),
   });
   return { host, main, execFaux, discord, telemetry, conversations, executorConfig, hold, holdGate };

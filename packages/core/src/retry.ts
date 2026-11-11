@@ -8,7 +8,7 @@ import { AssignmentCountDoc, TicketStateDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { retryFaultText, retrySwitchText, retryText, SWITCHED_RESULT_TEXT } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
-import { pluginStop, releaseStranded, type Released } from "./stop.ts";
+import { extensionStop, releaseStranded, type Released } from "./stop.ts";
 import { checkpointOf, endedOf, inputOf, laneIn, periodsIn, resultOf } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
@@ -139,8 +139,8 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
           await rt.failpoint("retry.after-commit");
           if (outcome.ended) {
             await rt.harness.abortTask(outcome.ended.latch as TaskId, CTX);
-            const stays = rt.executors.of(outcome.ended.input)?.plugin === rt.executors.of({ executor: requested })?.plugin;
-            if (!stays) await pluginStop(rt, { ticketId, taskId: outcome.ended.taskId, input: outcome.ended.input }, (outcome.ended.lane ?? null) as ConversationId | null);
+            const stays = rt.executors.of(outcome.ended.input)?.extension === rt.executors.of({ executor: requested })?.extension;
+            if (!stays) await extensionStop(rt, { ticketId, taskId: outcome.ended.taskId, input: outcome.ended.input }, (outcome.ended.lane ?? null) as ConversationId | null);
           }
           return { result: "retried", ticketId, assignment: outcome.number };
         case "open":

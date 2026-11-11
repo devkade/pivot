@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createFakeExecutor } from "@pivot/plugin-sdk/testing";
+import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { call, consoleTrigger, observedTelemetry, parseTrigger, say, scripted, withPivot } from "./kit.ts";
 
 // The reply guard (src/reply-guard.ts): a person's message that asks for a reply in a messenger thread gets one, also

@@ -1,6 +1,6 @@
 import { configure, defineTask } from "@earendil-works/pi-durable";
 import type { AgentChange, ConversationId, ModelRef, RegistrySnapshot, TaskId } from "@earendil-works/pi-durable";
-import { profilePrompt, type Assignment, type ExecutorAgentProfile } from "@pivot/plugin-sdk";
+import { profilePrompt, type Assignment, type ExecutorAgentProfile } from "@pivot/extension-api";
 import { assignmentOf, startAssignment } from "./assignment.ts";
 import { driveDeliveries } from "./deliver.ts";
 import { TicketStateDoc, TicketThreadsDoc } from "./docs.ts";
@@ -14,7 +14,7 @@ const LATCH_SLEEP_MS = 7 * 24 * 3600_000;
 const EXECUTOR_RECHECK_MS = 30_000;
 
 function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: ExecutorAgentProfile, model: ModelRef): AgentChange {
-  // A name the operator wrote in config but nothing registered (a disabled plugin, a typo) is skipped with a warning:
+  // A name the operator wrote in config but nothing registered (a disabled extension, a typo) is skipped with a warning:
   // refusing here would take down every Ticket, and the missing capability is a state the Health board can show (B2).
   const extensions = ["pivot.core.executor", ...profile.extensions].flatMap((name) => {
     const extension = registry.extension(name);
@@ -59,7 +59,7 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
           return;
         }
         const assignment: Assignment = assignmentOf(input);
-        const profile = executor.plugin.agentProfile?.(assignment);
+        const profile = executor.extension.agentProfile?.(assignment);
         const made: { lane?: ConversationId; latch?: TaskId } = {};
 
         await runtime.failpoint("ticket.before-start-commit");

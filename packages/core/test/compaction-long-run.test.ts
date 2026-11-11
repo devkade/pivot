@@ -43,7 +43,7 @@ test("LR1: after two compactions an answer, a status question and an old-work re
     await world.driveUntilCompactions(2, 400);
 
     const answer = await world.say(a.startThread, `ANSWER:${a.ticketId} ${ANSWER_TEXT}`);
-    await withTimeout(executor.whenDelivered(1), "plugin.deliver of the answer");
+    await withTimeout(executor.whenDelivered(1), "extension.deliver of the answer");
     await withTimeout(pivot.probe.mainIdle(), "Main to finish the answer");
     const relay = main.calls.find((last) => last.text.includes(`ANSWER:${a.ticketId}`));
     assert.ok(relay, "Main saw the answer");
@@ -105,7 +105,7 @@ test("LR3: a follow-up routed by the card after a compaction reaches its Ticket 
     await world.driveUntilCompactions(1);
     const reads = world.main.readResults.length;
     await world.say(b.startThread, `PLAIN:${b.ticketId} one more thing`);
-    await withTimeout(world.executor.whenDelivered(1), "plugin.deliver to B");
+    await withTimeout(world.executor.whenDelivered(1), "extension.deliver to B");
     await withTimeout(world.pivot.probe.mainIdle(), "Main to finish");
     assert.equal(world.executor.deliveries.at(-1)?.ticketId, b.ticketId);
     assert.equal(world.main.readResults.length, reads, "Main used no read tool");

@@ -8,8 +8,8 @@
 // zero model calls, and is the one place `setting === "on"`'s Executor is not the real model (see run.ts's header).
 import type { AssistantMessage, Message, Model, Models, ModelThinkingLevel, SimpleStreamOptions, TranscriptContext } from "@earendil-works/pi-ai";
 import { builtinExecutorPrompt } from "@pivot/core";
-import { profilePrompt, type Assignment, type ExecutorAgentProfile, type ExecutorPlugin } from "@pivot/plugin-sdk";
-import { threadKey } from "@pivot/plugin-sdk";
+import { profilePrompt, type Assignment, type ExecutorAgentProfile, type ExecutorExtension } from "@pivot/extension-api";
+import { threadKey } from "@pivot/extension-api";
 import { deferred, lastOf, say, SOURCE, startPivot, withTimeout, type Last, type Scripted, type Started } from "../../../core/test/kit.ts";
 import { profileExecutor } from "../../../core/test/recovery-kit.ts";
 import type { Scene } from "./scenes.ts";
@@ -173,13 +173,13 @@ export function patchHandbackDescription(context: TranscriptContext, description
 }
 
 // V2/V3: the one added sentence goes on the Executor's own agentProfile.prompt, the same seam a real Executor
-// plugin exposes (ExecutorAgentProfile.prompt, plugin-sdk's executor.ts); `profileExecutor` itself (recovery-kit.ts)
+// extension exposes (ExecutorAgentProfile.prompt, extension-api's executor.ts); `profileExecutor` itself (recovery-kit.ts)
 // is never edited, only wrapped.
-function withExecPromptSuffix(plugin: ExecutorPlugin, suffix: string): ExecutorPlugin {
-  if (!plugin.agentProfile) return plugin;
-  const agentProfile = plugin.agentProfile;
+function withExecPromptSuffix(extension: ExecutorExtension, suffix: string): ExecutorExtension {
+  if (!extension.agentProfile) return extension;
+  const agentProfile = extension.agentProfile;
   return {
-    ...plugin,
+    ...extension,
     agentProfile: (assignment: Assignment): ExecutorAgentProfile => {
       const profile = agentProfile(assignment);
       return { ...profile, prompt: `${profilePrompt(profile)} ${suffix}` };
@@ -189,11 +189,11 @@ function withExecPromptSuffix(plugin: ExecutorPlugin, suffix: string): ExecutorP
 
 // "product"/"product-baseline": replaces the fixture's prompt outright with the real product text, so the
 // sentence (when present) competes with the real prompt's own length, not with the fixture's one line.
-function withExecPromptOverride(plugin: ExecutorPlugin, prompt: string): ExecutorPlugin {
-  if (!plugin.agentProfile) return plugin;
-  const agentProfile = plugin.agentProfile;
+function withExecPromptOverride(extension: ExecutorExtension, prompt: string): ExecutorExtension {
+  if (!extension.agentProfile) return extension;
+  const agentProfile = extension.agentProfile;
   return {
-    ...plugin,
+    ...extension,
     agentProfile: (assignment: Assignment): ExecutorAgentProfile => ({ ...agentProfile(assignment), prompt }),
   };
 }
@@ -251,7 +251,7 @@ function ackExecScripted(): Scripted {
 // On's Executor: the same no-report ack for the assignment's own setup turn, then the real model from the moment a
 // delivery (the follow-up, marked by FOLLOWUP_MARKER) is the thing being answered, for every turn after that,
 // including the tool-result continuation of whatever it calls. A category B scene can make Main call create_ticket
-// after the handback, which starts a second, brand-new Executor conversation on this same shared plugin; its own
+// after the handback, which starts a second, brand-new Executor conversation on this same shared extension; its own
 // first message is always the fresh assignment brief, never containing FOLLOWUP_MARKER, so keying "real" by each
 // conversation's own first message (stable for that conversation's whole life) keeps the second ticket's setup
 // scripted, instead of inheriting "real" from the first ticket's follow-up.
@@ -264,7 +264,7 @@ function execScripted(driver: RawDriver): Scripted {
       const last = lastOf(context.messages);
       w.push(last);
       // The conversation's own first non-system message, stable for its whole life: every ticket on this shared
-      // plugin gets the fixed system prompt (agentProfile's text, identical for all of them), so `messages[0]`
+      // extension gets the fixed system prompt (agentProfile's text, identical for all of them), so `messages[0]`
       // alone cannot tell two tickets apart; their assignment briefs can.
       const first = context.messages.find((message) => (message.role as string) !== "system");
       const key = first ? textOf(first) : "";
@@ -287,11 +287,11 @@ export async function runScene(scene: Scene, setting: Setting, real: RealModels,
 
   const main = mainScripted(cappedRealDriver(real.mainModel, real.models, real.thinkingLevel, mainOutputs, mainTokens, MAX_MAIN_TURNS, mainCapped, () => {}));
   const executor = profileExecutor({ submit: true });
-  const execPlugin = variant?.execPromptOverride
-    ? withExecPromptOverride(executor.plugin, variant.execPromptOverride)
+  const execExtension = variant?.execPromptOverride
+    ? withExecPromptOverride(executor.extension, variant.execPromptOverride)
     : variant?.execPromptSuffix
-      ? withExecPromptSuffix(executor.plugin, variant.execPromptSuffix)
-      : executor.plugin;
+      ? withExecPromptSuffix(executor.extension, variant.execPromptSuffix)
+      : executor.extension;
   const exec =
     setting === "on"
       ? execScripted(
@@ -301,12 +301,12 @@ export async function runScene(scene: Scene, setting: Setting, real: RealModels,
         )
       : ackExecScripted();
 
-  const pivot: Started = await startPivot({ main, exec, executor: execPlugin, routing: { fanout: setting === "on" } });
+  const pivot: Started = await startPivot({ main, exec, executor: execExtension, routing: { fanout: setting === "on" } });
   try {
     const started = await pivot.messenger.emit({ text: `start ${scene.ticketBrief}`, addressed: false });
     const created = await pivot.core.createTicket({ source: SOURCE, triggerId: started.triggerId, brief: scene.ticketBrief });
     await executor.whenStarted(1);
-    // The known F5 lesson (ab.md): `whenStarted` only waits for `plugin.start` to begin, not for the Executor's own
+    // The known F5 lesson (ab.md): `whenStarted` only waits for `extension.start` to begin, not for the Executor's own
     // first turn (the assignment ack) to land. Waiting on the exec script's own call count avoids posting the
     // follow-up into a Ticket whose "open" bookkeeping has not caught up yet. One call, because the ack itself makes
     // no tool call and so needs no tool-result continuation.

@@ -25,7 +25,7 @@ async function withConsole(body: (ctx: Ctx) => Promise<void>, startHost = true):
     ? await startPivotHost({
         ...fauxModels(main),
         openStorage: async () => new MemoryStorage(),
-        plugins: [],
+        extensions: [],
         messengers: [],
         builtinExecutor: { workRoot: join(dir, "work"), agentHome: join(dir, "home") },
         operator: { socketPath, instance: "test-instance" },

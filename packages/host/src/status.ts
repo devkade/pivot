@@ -7,7 +7,7 @@ import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { readStatus, type PivotStatus, type StatusOptions } from "@pivot/core";
-import { DEFAULT_TIME_ZONE, formatTime } from "@pivot/plugin-sdk";
+import { DEFAULT_TIME_ZONE, formatTime } from "@pivot/extension-api";
 import { STORAGE_PATH } from "./paths.ts";
 
 export class StatusError extends Error {
@@ -87,7 +87,7 @@ export function formatStatus(status: PivotStatus, path: string, timeZone: string
     }
     const outcome = trigger.disposition === "main-session" ? `main-session; started ${list(trigger.started)}; delivered ${list(trigger.delivered)}` : trigger.disposition;
     lines.push(
-      `  ${thread.threadKey}  trigger ${thread.triggerId} from ${trigger.source.plugin}:${trigger.source.instance}; ${at(trigger.receivedAt)}; addressed ${trigger.addressed ? "yes" : "no"}; ${outcome}`,
+      `  ${thread.threadKey}  trigger ${thread.triggerId} from ${trigger.source.extension}:${trigger.source.instance}; ${at(trigger.receivedAt)}; addressed ${trigger.addressed ? "yes" : "no"}; ${outcome}`,
     );
   }
   return lines;

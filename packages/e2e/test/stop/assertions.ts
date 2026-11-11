@@ -51,7 +51,7 @@ function assertSettled(ctx: StopContext, options: { readonly topAsks: number; re
   assert.deepEqual(lateWork, [], "the second recover did no Executor work");
   for (const pid of new Set(stopEvents.map((e) => e.pid))) {
     const starts = stopEvents.flatMap((e) => (e.t === "start" && e.pid === pid ? [`${e.ticketId}#${e.number}`] : []));
-    assert.equal(new Set(starts).size, starts.length, `plugin.start ran twice for one Assignment in one process: ${starts}`);
+    assert.equal(new Set(starts).size, starts.length, `extension.start ran twice for one Assignment in one process: ${starts}`);
   }
 }
 
@@ -140,7 +140,7 @@ export function assertAskAfterStop(ctx: StopContext, newAsk: { readonly id: stri
   const stoppedId: string = stopped.ticketId;
   assert.equal(ctx.follow.sealed[stoppedId], true, "the stopped Ticket stays sealed");
 
-  const ref = `${SOURCE.plugin}:${SOURCE.instance}:${newAsk.id}`;
+  const ref = `${SOURCE.extension}:${SOURCE.instance}:${newAsk.id}`;
   const shown: CardsEvent[] = [];
   for (const e of ctx.stopEvents) if (e.t === "cards" && e.ref === ref) shown.push(e);
   assert.ok(shown.length > 0, "Main was shown the later ask");
@@ -168,7 +168,7 @@ export function assertAskAfterStop(ctx: StopContext, newAsk: { readonly id: stri
 }
 
 export interface RetryExpectation {
-  // Where plugin.start for the retry's Assignment (number 2) must have run: before the kill, after it, or both.
+  // Where extension.start for the retry's Assignment (number 2) must have run: before the kill, after it, or both.
   readonly retryStartedIn?: "run" | "recover" | "both";
 }
 

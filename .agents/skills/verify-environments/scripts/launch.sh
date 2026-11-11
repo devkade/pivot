@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start a sandbox Pivot host under its own PIVOT_HOME: offline (a fake provider, no messenger plugin), empty state.
+# Start a sandbox Pivot host under its own PIVOT_HOME: offline (a fake provider, no messenger extension), empty state.
 # Prints the run directory last. Never touches ~/.pivot/bot or ~/.pivot/agent.
 # Run directories live under the dev home (~/.pivot-dev/verify-env), never inside prod's ~/.pivot.
 source "$(dirname "$0")/env.sh"
@@ -19,7 +19,7 @@ chmod 700 "$RUN" "$RUN/pivot" "$RUN/pivot/bot" "$RUN/pi"
 cat > "$RUN/pivot/bot/config.json" <<JSON
 {"version":1,"instance":"envchk-sandbox",
  "models":{"main":{"provider":"fake","model":"m"},"executor":{"provider":"fake","model":"m"}},
- "plugins":{},"operator":{"enabled":true}}
+ "extensions":{},"operator":{"enabled":true}}
 JSON
 # A sandbox Pi: its own models.json and auth.json, so the run never reads or writes the operator's ~/.pi/agent.
 cat > "$RUN/pi/models.json" <<JSON

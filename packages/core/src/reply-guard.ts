@@ -1,7 +1,7 @@
 import type { Context } from "@earendil-works/chord";
 import type { Message } from "@earendil-works/pi-ai";
 import { GenerationTask, hook, type EntryRecord, type HookApi, type HookRegistration, type RunSummary } from "@earendil-works/pi-durable";
-import { threadKey as makeThreadKey } from "@pivot/plugin-sdk";
+import { threadKey as makeThreadKey } from "@pivot/extension-api";
 import { CTX } from "./ctx.ts";
 import { replyNudgeText } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";

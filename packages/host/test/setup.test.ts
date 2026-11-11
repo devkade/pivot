@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { compile, obj, str } from "@earendil-works/pi-schema";
-import { definePivotPlugin, definePivotPluginDefinition, type SetupContext, type SetupResult } from "@pivot/plugin-sdk";
+import { definePivotExtension, definePivotExtensionDefinition, type SetupContext, type SetupResult } from "@pivot/extension-api";
 import { configJsonSchema } from "../src/config-schema.ts";
 import { loadPivotConfig } from "../src/config.ts";
 import { HostSetupError, runSetup } from "../src/setup.ts";
@@ -13,8 +13,8 @@ const TOKEN = "token-that-must-never-be-printed-or-logged";
 const root = await mkdtemp(join(tmpdir(), "pivot-host-setup-"));
 after(() => rm(root, { recursive: true, force: true }));
 
-const noop = definePivotPlugin({ kind: "watchdog", name: "noop", start: async () => {} });
-const definition = definePivotPluginDefinition({
+const noop = definePivotExtension({ kind: "watchdog", name: "noop", start: async () => {} });
+const definition = definePivotExtensionDefinition({
   kind: "watchdog",
   settingsSchema: obj({ room: str() }),
   create: () => () => noop,
@@ -24,13 +24,13 @@ let contexts: SetupContext[] = [];
 let result: SetupResult = { settings: { room: "r1" } };
 const packages: Record<string, unknown> = {
   "pkg-chat": {
-    pivotPlugin: definition,
+    pivotExtension: definition,
     setup: async (context: SetupContext) => {
       contexts.push(context);
       return result;
     },
   },
-  "pkg-nosetup": { pivotPlugin: definition },
+  "pkg-nosetup": { pivotExtension: definition },
 };
 const importPackage = async (specifier: string): Promise<unknown> => {
   if (!(specifier in packages)) throw new Error("not installed");
@@ -72,7 +72,7 @@ describe("host setup", () => {
     const lines: string[] = [];
     const choice = { provider: "prov", model: "mod" };
     await mkdir(join(p.dir, "bot"), { recursive: true });
-    await writeFile(p.configPath, JSON.stringify({ version: 1, instance: "inst-1", models: { main: choice, executor: choice }, plugins: {} }));
+    await writeFile(p.configPath, JSON.stringify({ version: 1, instance: "inst-1", models: { main: choice, executor: choice }, extensions: {} }));
     await runSetup(deps(p, ["chat", "--package", "pkg-chat", "--bot", "B7"], lines));
     await assert.rejects(stat(p.authPath), "setup creates no credential file");
     const loaded = await loadPivotConfig({ path: p.configPath, importPackage });
@@ -84,7 +84,7 @@ describe("host setup", () => {
     const schemaFile = JSON.parse(await readFile(join(p.dir, "bot", "config.schema.json"), "utf8"));
     assert.deepEqual(schemaFile, JSON.parse(JSON.stringify(configJsonSchema(loaded.entries))));
     assert.equal(compile(schemaFile).check(written), true, "the generated schema validates the file setup wrote");
-    assert.deepEqual(contexts[0]?.options, { bot: "B7" }, "unused flags reach the plugin, the host's own do not");
+    assert.deepEqual(contexts[0]?.options, { bot: "B7" }, "unused flags reach the extension, the host's own do not");
     assert.equal(contexts[0]?.entryId, "chat");
     assert.equal(contexts[0]?.homeDir, p.dir);
     assert.ok(lines.length === 1 && lines[0]!.includes(p.configPath) && !lines[0]!.includes("auth"), "the log line names only the settings file");
@@ -100,7 +100,7 @@ describe("host setup", () => {
     await chmod(p.authPath, 0o644);
     const config = JSON.parse(await readFile(p.configPath, "utf8"));
     config.$schema = "./config.schema.json";
-    config.plugins.second = { package: "pkg-chat", settings: { room: "r2" } };
+    config.extensions.second = { package: "pkg-chat", settings: { room: "r2" } };
     await writeFile(p.configPath, JSON.stringify(config));
     result = { settings: { room: "r9" } };
     await runSetup(deps(p, ["chat"]));
@@ -109,12 +109,12 @@ describe("host setup", () => {
     const written = JSON.parse(await readFile(p.configPath, "utf8"));
     assert.equal(written.$schema, "./config.schema.json");
     assert.equal(written.instance, "inst-1");
-    assert.deepEqual(written.plugins.chat.settings, { room: "r9" });
-    assert.deepEqual(written.plugins.second.settings, { room: "r2" });
+    assert.deepEqual(written.extensions.chat.settings, { room: "r9" });
+    assert.deepEqual(written.extensions.second.settings, { room: "r2" });
     result = { settings: { room: "r1" } };
   });
 
-  it("writes nothing when the plugin's settings fail its own schema", async () => {
+  it("writes nothing when the extension's settings fail its own schema", async () => {
     const p = paths();
     result = { settings: { room: 5 } };
     await rejection(runSetup(deps(p, ["chat", "--package", "pkg-chat", "--instance", "i"])));

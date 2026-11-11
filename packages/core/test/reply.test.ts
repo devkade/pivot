@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { threadKey } from "@pivot/plugin-sdk";
-import { createFakeExecutor } from "@pivot/plugin-sdk/testing";
+import { threadKey } from "@pivot/extension-api";
+import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { CoreError } from "../src/index.ts";
 import { say, scripted, withPivot } from "./kit.ts";
 

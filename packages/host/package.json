@@ -25,8 +25,8 @@
     "@earendil-works/pi-schema": "1.5.0",
     "@earendil-works/pi-telemetry": "1.5.0",
     "@pivot/core": "0.0.0",
-    "@pivot/plugin-messenger": "0.0.0",
-    "@pivot/plugin-sdk": "0.0.0",
-    "@pivot/plugin-watchdog": "0.0.0"
+    "@pivot/extension-messenger": "0.0.0",
+    "@pivot/extension-api": "0.0.0",
+    "@pivot/extension-watchdog": "0.0.0"
   }
 }

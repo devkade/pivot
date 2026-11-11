@@ -20,7 +20,7 @@ test("F3c: stop releases two stranded Triggers held by one Ticket, in the same c
   const exec = scripted((last: Last) => say(last.role === "toolResult" ? "ok" : "noted, continuing"));
   const executor = profileExecutor({ submit: true });
   const events: PivotEvent[] = [];
-  const pivot = await startPivot({ main, exec, executor: executor.plugin, onEvent: (event) => void events.push(event), routing: { fanout: true } });
+  const pivot = await startPivot({ main, exec, executor: executor.extension, onEvent: (event) => void events.push(event), routing: { fanout: true } });
   try {
     const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
     await withTimeout(exec.whenCalls(1), "the ticket's own first Executor turn");

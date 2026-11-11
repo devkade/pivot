@@ -1,4 +1,4 @@
-import { runExecutorContract } from "@pivot/plugin-sdk/testing";
+import { runExecutorContract } from "@pivot/extension-api/testing";
 import { makeBuiltinAdapter } from "./builtin-adapter.ts";
 
 runExecutorContract(makeBuiltinAdapter, "built-in executor contract");

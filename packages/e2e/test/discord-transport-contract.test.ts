@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after } from "node:test";
-import { discordTransportContract } from "@pivot/plugin-messenger/testing";
+import { discordTransportContract } from "@pivot/extension-messenger/testing";
 import { CHANNEL_ID as FAKE_CHANNEL_ID, createFakeDiscord } from "./discord-fake.ts";
 import { CHANNEL_ID as PERSISTENT_CHANNEL_ID, createPersistentDiscord, initDiscordState } from "./recovery/discord-persistent.ts";
 

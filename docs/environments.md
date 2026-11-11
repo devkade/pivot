@@ -30,8 +30,8 @@ Ready is one `pivot: open (attempt 1)` line in that environment's own log.
 
 | What changed | How it goes live |
 |---|---|
-| `plugins/<name>/` (not `test/`, not its `package.json`) | Reloaded inside the running process: the plugin facets swap through Chord, then every messenger and Watchdog restarts on the new code. Main, the Harness and running Tickets keep going. A reload that adds, removes or renames a messenger or Executor plugin, or that fails, is not applied in place: the first swaps the process, the second keeps the previous plugins and logs why. |
-| `packages/{core,host,plugin-sdk}/`, `plugins/<name>/package.json`, the root `package.json`, `package-lock.json`, `tsconfig.json` | The process is swapped: the old one closes (SIGTERM) and releases the database, a new one opens it, and Recovery continues the work it had. A Ticket that was running carries on in the new process. |
+| `extensions/<name>/` (not `test/`, not its `package.json`) | Reloaded inside the running process: the extension facets swap through Chord, then every messenger and Watchdog restarts on the new code. Main, the Harness and running Tickets keep going. A reload that adds, removes or renames a messenger or Executor extension, or that fails, is not applied in place: the first swaps the process, the second keeps the previous extensions and logs why. |
+| `packages/{core,host,extension-api}/`, `extensions/<name>/package.json`, the root `package.json`, `package-lock.json`, `tsconfig.json` | The process is swapped: the old one closes (SIGTERM) and releases the database, a new one opens it, and Recovery continues the work it had. A Ticket that was running carries on in the new process. |
 | `packages/console/`, `packages/e2e/`, tests, docs, `.scratch/` | Nothing. |
 | `config.json` | Nothing by itself; SIGHUP to the supervisor reaches the host and applies the live keys (table below). |
 
@@ -92,7 +92,7 @@ Optional keys in `config.json`. Leave one out and the default stays. A restart a
 | `runtime.compaction.keepRecentTokens` | Recent context a summary keeps verbatim | 20000 | restart |
 | `runtime.compaction.backgroundTokens` | Background compaction starts this far below the threshold; 0 turns it off | 32768 | restart |
 | `timeZone` | IANA zone the times in text a person or a model reads are shown in (read tools, `status`, Watchdog notices); state, logs and the operator's JSON stay UTC | `UTC` | restart |
-| `plugins.<messenger>.settings.catchUpMaxPerThread` | Messages one catch-up reads per channel or thread | 500 | restart |
+| `extensions.<messenger>.settings.catchUpMaxPerThread` | Messages one catch-up reads per channel or thread | 500 | restart |
 | `console.port` | Local port the console listens on | 4780 | console restart |
 | `console.tailscale.enabled` | Publish the console on the operator's Tailscale tailnet over HTTPS | false | console restart |
 | `console.tailscale.allow` | Tailscale logins allowed to reach the console remotely | the machine owner's own login | console restart |
@@ -107,7 +107,9 @@ The console (`@pivot/console`) is its own LaunchAgent, `ai.pivot.console`, insta
 2. Merge, then tag: `git tag v<x.y.z> && git push --tags`.
 3. On the prod checkout: `scripts/deploy.sh v<x.y.z>`.
 
-`deploy.sh` stops on any failure and goes back to the previous commit; if the service had restarted it also restores the `pivot.sqlite` backup it took (`~/.pivot/bot/state/backups/<time>/`), which drops Ticket activity since the deploy.
+After `npm ci`, `deploy.sh` copies `bot/config.json` into the same backup directory and runs `npm run migrate -w @pivot/host -- --settings-only`, which rewrites the settings keys that moved (today `extensions` to `extensions`) and touches no state, so the release's own `check-config` reads a file it understands and a deploy never leaves the service stopped on exit 78. It is idempotent: a file already on the new keys is left as it is.
+
+`deploy.sh` stops on any failure and goes back to the previous commit and to the settings file it copied; if the service had restarted it also restores the `pivot.sqlite` backup it took (`~/.pivot/bot/state/backups/<time>/`), which drops Ticket activity since the deploy.
 
 ## First time on prod
 

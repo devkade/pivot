@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { threadKey } from "@pivot/plugin-sdk";
-import { createFakeMessenger } from "@pivot/plugin-sdk/testing";
+import { threadKey } from "@pivot/extension-api";
+import { createFakeMessenger } from "@pivot/extension-api/testing";
 import type { FailpointName } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import {
@@ -96,7 +96,7 @@ test("FR1: crash before the deliver commit (live): the replayed call delivers on
   await crashed("deliver.before-commit", 1, "live", ({ executor }) => assert.equal(executor.deliveries.length, 1));
 });
 
-test("FR2: crash after the deliver commit (live): Recovery drives the ledger, one plugin.deliver effect", TEST_OPTIONS, async () => {
+test("FR2: crash after the deliver commit (live): Recovery drives the ledger, one extension.deliver effect", TEST_OPTIONS, async () => {
   await crashed("deliver.after-commit", 1, "live", ({ executor }) => assert.equal(executor.deliveries.length, 1));
 });
 
@@ -123,7 +123,7 @@ test("FR7: crash before the unseal commit: the conversation is unsealed once or 
   await crashed("ticket.before-start-commit", 2, "resume");
 });
 
-test("FR8: crash after the start commit: plugin.start for the resume Assignment runs after the reopen", TEST_OPTIONS, async () => {
+test("FR8: crash after the start commit: extension.start for the resume Assignment runs after the reopen", TEST_OPTIONS, async () => {
   await crashed("ticket.after-start-commit", 2, "resume", ({ executor, startsBeforeCrash }) => {
     assert.equal(startsBeforeCrash, 1);
     assert.ok(executor.starts.slice(startsBeforeCrash).some((assignment) => assignment.number === 2 && assignment.reason === "resume"));
@@ -167,7 +167,7 @@ test("FR15: a period that faults after a Resume is noted once, however often the
   const first = createFakeMessenger();
   const crash = crashAt("settle.before-seal", 2);
   const telemetry = observedTelemetry();
-  const opened = await startPivot({ main, exec, executor: executor.plugin, messenger: first, storage: crash.wrap(base), testHooks: crash.hooks, restartLimit: LIMIT, telemetry });
+  const opened = await startPivot({ main, exec, executor: executor.extension, messenger: first, storage: crash.wrap(base), testHooks: crash.hooks, restartLimit: LIMIT, telemetry });
   void first.emit({ text: "NEW: write hello.txt" }).catch(() => undefined);
   const ticketId = ticketIdOf(SOURCE, "msg-1", 0);
   await telemetry.waitFor(async () => (await opened.probe.periods(ticketId)).length === 1 && (await opened.probe.periods(ticketId))[0]!.status === "completed", "the first period to end");
@@ -178,7 +178,7 @@ test("FR15: a period that faults after a Resume is noted once, however often the
   const messenger = await reopenUntilFaulted({ main, exec, executor, base, messenger: first, restartLimit: LIMIT, kills: 1, faults: 1 });
 
   for (const open of [1, 2]) {
-    const again = await startPivot({ main, exec, executor: executor.plugin, messenger: messenger.restart(), storage: shield(base), restartLimit: LIMIT });
+    const again = await startPivot({ main, exec, executor: executor.extension, messenger: messenger.restart(), storage: shield(base), restartLimit: LIMIT });
     try {
       await again.probe.sweepOutbox();
       assert.deepEqual(

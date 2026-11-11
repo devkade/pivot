@@ -1,4 +1,4 @@
-// The process the operator-server SIGKILL test kills: the real host assembly on SQLite with no plugin at all and the operator
+// The process the operator-server SIGKILL test kills: the real host assembly on SQLite with no extension at all and the operator
 // socket on, driven by a client over that socket. A kill is process.kill(SIGKILL) at an exact program point (a core failpoint
 // or a model call), never at a time. The recover phase resends the same clientMessageId.
 //
@@ -13,7 +13,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { connectOperator, startPivotHost, type PivotProbe, type PivotTestHooks } from "@pivot/host";
 import { call, fauxModels, parseTrigger, say, scripted } from "../kit.ts";
 import { appendEvent, resultPath, type EventInput } from "../recovery/events.ts";
-import { ASK, CLIENT_MESSAGE_ID, INSTANCE, RESULT_TEXT, SOURCE_PLUGIN, socketPath } from "./shared.ts";
+import { ASK, CLIENT_MESSAGE_ID, INSTANCE, RESULT_TEXT, SOURCE_EXTENSION, socketPath } from "./shared.ts";
 
 const { values } = parseArgs({ options: { dir: { type: "string" }, phase: { type: "string" }, scenario: { type: "string" }, tag: { type: "string" } } });
 const dir = values.dir ?? fail("--dir is required");
@@ -115,7 +115,7 @@ record({ t: "operator.socket", stale });
 const host = await startPivotHost({
   ...fauxModels(main, exec).config,
   openStorage: () => openNodeSqliteStorage(join(dir, "pivot.sqlite")),
-  plugins: [],
+  extensions: [],
   messengers: [],
   builtinExecutor: { workRoot, agentHome: join(dir, "home") },
   operator: { socketPath: socket, instance: INSTANCE },
@@ -150,7 +150,7 @@ async function history(): Promise<Entry[]> {
 }
 
 async function ticketId(): Promise<string | undefined> {
-  const disposition = await core().read({ kind: "disposition", source: { plugin: SOURCE_PLUGIN, instance: INSTANCE }, triggerId: CLIENT_MESSAGE_ID });
+  const disposition = await core().read({ kind: "disposition", source: { extension: SOURCE_EXTENSION, instance: INSTANCE }, triggerId: CLIENT_MESSAGE_ID });
   return disposition?.kind === "main-session" ? disposition.started[0] : undefined;
 }
 

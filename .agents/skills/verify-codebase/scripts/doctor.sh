@@ -15,7 +15,7 @@ major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
 
 # Workspace links must point into this checkout, or the unit timings measure another tree (a worktree without its own
 # npm ci resolves @pivot/* to the main checkout).
-for pkg in core host plugin-sdk; do
+for pkg in core host extension-api; do
   link=node_modules/@pivot/$pkg
   if [ ! -e "$link" ]; then bad "$link missing: run npm ci"; continue; fi
   target=$(cd "$link" && pwd -P)

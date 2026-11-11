@@ -2,7 +2,7 @@ import type { Ended } from "./ticket-lookup.ts";
 
 export type TicketInput = {
   ticketId: string;
-  source: { plugin: string; instance: string };
+  source: { extension: string; instance: string };
   triggerId: string;
   index: number;
   startThread: string;
@@ -22,7 +22,7 @@ export type TicketInput = {
   // Assignments of earlier periods; 0 in the first period.
   base: number;
   resume: null | {
-    source: { plugin: string; instance: string };
+    source: { extension: string; instance: string };
     triggerId: string;
     threadKey: string;
     // resumeText(trigger, after): the Assignment's brief.
