@@ -4,7 +4,7 @@ import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/pro
 import { join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { MIGRATE_COMMAND, legacyFilesOf } from "./home-layout.ts";
-import { executorInstructionsPathOf, executorSkillsDirOf, pivotPaths, stateDirOf, ticketWorkRoot } from "./paths.ts";
+import { executorPromptFileOf, executorSkillsDirOf, pivotPaths, stateDirOf, ticketWorkRoot } from "./paths.ts";
 
 // Moves a home from the flat layout to the role split, in one command. There is no period in which both
 // layouts work (Q1 of .scratch/layout/decisions.md), so the old files are gone when this returns:
@@ -99,7 +99,7 @@ function sameCounts(a: Readonly<Record<string, number>>, b: Readonly<Record<stri
 }
 
 // The old files' text under a heading that names each one, so the operator sees where every paragraph came from.
-function mergeInstructionFiles(files: readonly { readonly path: string; readonly name: string; readonly text: string }[]): string {
+function mergePromptFiles(files: readonly { readonly path: string; readonly name: string; readonly text: string }[]): string {
   return files.map(({ name, text }) => `# From ${name}\n\n${text.trim()}\n`).join("\n");
 }
 
@@ -171,7 +171,7 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
   // Pre-flight, before anything moves. A target that already exists is the operator's own text and is never appended to
   // behind their back; a state file that is both old and new leaves no way to tell which one holds the work.
   const mainTarget = join(botDir, "AGENTS.md");
-  const executorTarget = executorInstructionsPathOf(agentDir);
+  const executorTarget = executorPromptFileOf(agentDir);
   const mainSources = [
     { path: join(botDir, "SOUL.md"), name: "SOUL.md" },
     { path: join(botDir, "MAIN.md"), name: "MAIN.md" },
@@ -216,15 +216,15 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
   const stamp = deps.stamp ?? new Date().toISOString().replace(/[:.]/g, "-");
   const backupDir = join(stateDir, "backups", stamp);
 
-  // 1. Back up every database and every instruction file first, and prove each copy before anything moves.
+  // 1. Back up every database and every prompt file first, and prove each copy before anything moves.
   const databases: string[] = [];
   for (const name of ["pivot.sqlite", "telemetry.sqlite"]) if (await exists(join(botDir, name))) databases.push(name);
-  const instructionBackup = join(backupDir, "instructions");
+  const promptBackup = join(backupDir, "prompts");
   if (databases.length > 0 || (await present([...mainSources, ...executorSources])).length > 0) {
-    await mkdir(instructionBackup, { recursive: true, mode: 0o700 });
+    await mkdir(promptBackup, { recursive: true, mode: 0o700 });
     await chmod(join(stateDir, "backups"), 0o700);
     await chmod(backupDir, 0o700);
-    await chmod(instructionBackup, 0o700);
+    await chmod(promptBackup, 0o700);
     undo.push(`rm -rf ${backupDir}`);
   }
   for (const name of databases) {
@@ -242,7 +242,7 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
   }
   for (const source of [...mainSources, ...executorSources]) {
     if (!(await exists(source.path))) continue;
-    await writeFile(join(instructionBackup, source.name), await readFile(source.path, "utf8"), { mode: 0o600 });
+    await writeFile(join(promptBackup, source.name), await readFile(source.path, "utf8"), { mode: 0o600 });
   }
 
   // 2. Move the machine-written files into bot/state, reading the directory again first.
@@ -269,7 +269,7 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     did("removed the stale bot/operator.sock (a host recreates it in bot/state when it starts)");
   }
 
-  // 3. One instruction file per role, each paragraph under a heading that names the file it came from.
+  // 3. One prompt file per role, each paragraph under a heading that names the file it came from.
   for (const [target, sources] of [
     [mainTarget, mainSources],
     [executorTarget, executorSources],
@@ -277,9 +277,9 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     const loaded: { path: string; name: string; text: string }[] = [];
     for (const source of sources) if (await exists(source.path)) loaded.push({ ...source, text: await readFile(source.path, "utf8") });
     if (loaded.length === 0) continue;
-    await writeFile(target, mergeInstructionFiles(loaded), { mode: 0o600 });
+    await writeFile(target, mergePromptFiles(loaded), { mode: 0o600 });
     for (const { path } of loaded) await rm(path, { force: true });
-    const restore = loaded.map(({ name }) => `cp ${join(instructionBackup, name)} ${join(target, "..", name)}`).join(" && ");
+    const restore = loaded.map(({ name }) => `cp ${join(promptBackup, name)} ${join(target, "..", name)}`).join(" && ");
     did(`wrote ${target} from ${loaded.map((l) => l.name).join(" and ")}`, `${restore} && rm ${target}`);
   }
 

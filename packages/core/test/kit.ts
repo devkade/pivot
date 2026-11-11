@@ -247,9 +247,9 @@ export interface StartConfig {
   readonly mainCodemode?: boolean;
   readonly mainCodemodeInlineBudget?: number;
   readonly replyGuard?: boolean;
-  // Instruction layers, appended after the core text; absent: unchanged, byte for byte.
-  readonly mainInstructionsSuffix?: string;
-  readonly executorInstructionsSuffix?: string;
+  // Prompt layers, appended after the core text; absent: unchanged, byte for byte.
+  readonly mainPromptSuffix?: string;
+  readonly executorPromptSuffix?: string;
   readonly mainModel?: { readonly provider: string; readonly modelId: string };
   readonly thinkingLevel?: "low" | "medium" | "high";
 }
@@ -291,8 +291,8 @@ export async function startPivot(config: StartConfig) {
     ...(config.mainCodemode === true ? { mainCodemode: true } : {}),
     ...(config.mainCodemodeInlineBudget === undefined ? {} : { mainCodemodeInlineBudget: config.mainCodemodeInlineBudget }),
     ...(config.replyGuard === true ? { replyGuard: true } : {}),
-    ...(config.mainInstructionsSuffix === undefined ? {} : { mainInstructionsSuffix: config.mainInstructionsSuffix }),
-    ...(config.executorInstructionsSuffix === undefined ? {} : { executorInstructionsSuffix: config.executorInstructionsSuffix }),
+    ...(config.mainPromptSuffix === undefined ? {} : { mainPromptSuffix: config.mainPromptSuffix }),
+    ...(config.executorPromptSuffix === undefined ? {} : { executorPromptSuffix: config.executorPromptSuffix }),
     testHooks: { ...config.testHooks, onOpen: (probe) => void probes.push(probe) },
   });
   const probes: PivotProbe[] = [];

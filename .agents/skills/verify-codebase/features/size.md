@@ -4,7 +4,7 @@ How much code each area holds, so a cleanup or a new feature can be weighed in l
 
 ## Sub-features
 
-- `size-areas` non-blank lines and file counts per area (core, host, plugin-sdk, plugins, e2e tests and evals, scripts, TLA+ models, project skills, docs, model-facing instructions).
+- `size-areas` non-blank lines and file counts per area (core, host, plugin-sdk, plugins, e2e tests and evals, scripts, TLA+ models, project skills, docs, model-facing prompts).
 - `size-ratio` total src lines, total test lines and test-to-src ratio.
 - `size-largest` the ten largest source files.
 - `size-delta` each of the above against a baseline run.

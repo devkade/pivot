@@ -23,7 +23,7 @@ export function stateDirOf(botDir: string): string {
 }
 
 // Where a Ticket's Executor works. The one definition: compose.ts gives it to the built-in Executor and
-// instructions.ts states it in the environment layer, so the two can never disagree.
+// prompts.ts states it in the environment layer, so the two can never disagree.
 export function ticketWorkRoot(agentDir: string): string {
   return join(agentDir, "tickets");
 }
@@ -38,11 +38,11 @@ export function executorSkillsDirOf(agentDir: string): string {
   return join(agentDir, ".agents", "skills");
 }
 
-export function mainInstructionsPathOf(botDir: string): string {
+export function mainPromptFileOf(botDir: string): string {
   return join(botDir, "AGENTS.md");
 }
 
-export function executorInstructionsPathOf(agentDir: string): string {
+export function executorPromptFileOf(agentDir: string): string {
   return join(agentDir, "AGENTS.md");
 }
 

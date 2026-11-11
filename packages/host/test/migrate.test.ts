@@ -11,7 +11,7 @@ after(() => rm(dir, { recursive: true, force: true }));
 
 let counter = 0;
 
-// A deployment as the old layout left it: state in bot/ itself, one instruction file per layer, work under agent/work.
+// A deployment as the old layout left it: state in bot/ itself, one prompt file per layer, work under agent/work.
 async function oldHome(options: { readonly databases?: boolean } = {}): Promise<string> {
   const homeDir = join(dir, `home-${counter++}`);
   await mkdir(join(homeDir, "bot", "logs"), { recursive: true });

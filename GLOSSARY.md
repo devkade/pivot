@@ -50,9 +50,13 @@ _Avoid_: plugin id, instance (that word names a Source's instance)
 The deployment values in `~/.pivot/bot/config.json`, and within an Entry its `settings` slice, which the plugin's own schema validates. A setting never holds a secret: a messenger names its bot by ID, and a model choice names a provider whose key is in `auth.json`.
 _Avoid_: config (when it would blur with Pi's config), environment variables
 
-**Instruction layer**:
-One piece of the instructions Main or an Executor Session starts with. The core's own text is the first layer and is never replaced; the host appends an environment layer it generates, the role's own `AGENTS.md` (`bot/AGENTS.md` for Main, `agent/AGENTS.md` for an Executor) and the `AGENTS.md` of named project directories. The core takes the appended layers as one string per role (`mainInstructionsSuffix`, `executorInstructionsSuffix`).
-_Avoid_: Prompt file, System prompt override
+**Prompt**:
+The text Pivot writes for a model to read before it acts: the core's own Main and Executor texts, every tool description, and the sentence cards Main and the Executors read. Each one is a prose file under `packages/core/prompts/` (the Watchdog's notice sentence under `plugins/watchdog/prompts/`), pinned by hash in the test that also says which text reaches which role, so wording never sits as a string literal inside code.
+_Avoid_: system prompt, instruction, instruction file
+
+**Prompt layer**:
+One piece of the prompt Main or an Executor Session starts with, written by the operator rather than by Pivot. The core's own prompt text is the first layer and is never replaced; the host appends an environment layer it generates, the role's own `AGENTS.md` (`bot/AGENTS.md` for Main, `agent/AGENTS.md` for an Executor) and the `AGENTS.md` of named project directories. The core takes the appended layers as one string per role (`mainPromptSuffix`, `executorPromptSuffix`).
+_Avoid_: instruction layer, prompt file, system prompt override
 
 **Provider credential**:
 A model provider's login or key, kept by Pi: in `~/.pi/agent/auth.json` under the provider's id, or as an `apiKey` in Pi's `models.json`. Pivot stores none; a messenger's token stays in agent-messenger.

@@ -23,7 +23,7 @@ import { deliver } from "./deliver.ts";
 import { CoreError } from "./errors.ts";
 import { handback } from "./handback.ts";
 import { createFailpoint } from "./failpoints.ts";
-import { appendInstructions, MAIN_INSTRUCTIONS } from "./messages.ts";
+import { appendPrompt, MAIN_PROMPT } from "./messages.ts";
 import type { LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
 import { createProbe } from "./probe.ts";
 import { readEntries, watchEntries } from "./entries.ts";
@@ -72,7 +72,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       ? {
           // `fanout` reaches the built-in Executor's own options here, the one place both `routing` and
           // `builtinExecutor` are already in scope (off leaves BuiltinExecutorOptions, and so the
-          // Executor's instructions, unchanged).
+          // Executor's prompt, unchanged).
           // `maxTurns` is read at each Assignment, so `reconfigure` reaches Tickets that start later.
           plugin: createBuiltinExecutor({
             ...options.builtinExecutor,
@@ -188,18 +188,18 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       },
       CTX,
     );
-    const mainInstructions = appendInstructions(options.mainInstructions ?? MAIN_INSTRUCTIONS, options.mainInstructionsSuffix);
+    const mainPrompt = appendPrompt(options.mainPrompt ?? MAIN_PROMPT, options.mainPromptSuffix);
     const root = await harness.root(CTX, {
       agent: {
         model: options.mainModel,
         thinkingLevel: options.thinkingLevel ?? "medium",
         extensions: mainCodemode === undefined ? [mainExtension] : [mainExtension, mainCodemode],
-        instructions: mainInstructions,
+        instructions: mainPrompt,
       },
     });
     // root() applies `agent` only when it creates the conversation, so a reopened root keeps the text it was made with.
-    // Re-apply the instructions on every open, but only when they differ, so a restart that changes nothing writes nothing.
-    if ((await root.agent(CTX)).instructions !== mainInstructions) await root.configure({ instructions: mainInstructions }, CTX);
+    // Re-apply the prompt on every open, but only when they differ, so a restart that changes nothing writes nothing.
+    if ((await root.agent(CTX)).instructions !== mainPrompt) await root.configure({ instructions: mainPrompt }, CTX);
     // The model and thinking level are stored the same way, so a reopened root would keep the ones it was made with: apply the settings.
     await applyMainSettings(root);
 

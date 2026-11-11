@@ -24,7 +24,7 @@ function profileExecutor() {
     kind: "executor",
     name: "demo-executor",
     description: "A demo executor.",
-    agentProfile: () => ({ extensions: [], instructions: "Do the work, check it, report ready.", workDir: "/tmp/pivot-progress-demo" }),
+    agentProfile: () => ({ extensions: [], prompt: "Do the work, check it, report ready.", workDir: "/tmp/pivot-progress-demo" }),
     async start(assignment, context) {
       const conversation = context.conversation as ExecutorConversation;
       await conversation.submit(assignment.brief, "assign:1");

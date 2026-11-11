@@ -93,15 +93,17 @@ describe("the generated editor schema", () => {
     assert.equal(validate.check(mutate((c) => (c.console = { unknown: 1 }))), false);
   });
 
-  it("accepts instructions.projects as a list of strings and rejects a malformed one", () => {
+  it("accepts prompts.projects and the deprecated instructions.projects as a list of strings and rejects a malformed one", () => {
     const mutate = (change: (copy: Record<string, any>) => void): unknown => {
       const copy = structuredClone(sample);
       change(copy);
       return copy;
     };
-    assert.equal(validate.check(mutate((c) => (c.instructions = { projects: ["/a/repo"] }))), true);
-    assert.equal(validate.check(mutate((c) => (c.instructions = {}))), true);
-    assert.equal(validate.check(mutate((c) => (c.instructions = { projects: [1] }))), false);
-    assert.equal(validate.check(mutate((c) => (c.instructions = { projects: [], extra: 1 }))), false);
+    for (const key of ["prompts", "instructions"]) {
+      assert.equal(validate.check(mutate((c) => (c[key] = { projects: ["/a/repo"] }))), true);
+      assert.equal(validate.check(mutate((c) => (c[key] = {}))), true);
+      assert.equal(validate.check(mutate((c) => (c[key] = { projects: [1] }))), false);
+      assert.equal(validate.check(mutate((c) => (c[key] = { projects: [], extra: 1 }))), false);
+    }
   });
 });

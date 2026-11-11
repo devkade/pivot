@@ -4,9 +4,9 @@ import type { Finding } from "./detect.ts";
 
 export const WATCHDOG_SOURCE_PLUGIN = "watchdog";
 
-// The sentence that tells Main what to do with a notice lives in ../instructions/ so it can be tuned as prose; it is the
+// The sentence that tells Main what to do with a notice lives in ../prompts/ so it can be tuned as prose; it is the
 // plugin's own asset, read once at load. One trailing newline is the file's, not the text's.
-const NOTICE_ACTION = readFileSync(new URL("../instructions/notice-action.md", import.meta.url), "utf8").replace(/\n$/, "");
+const NOTICE_ACTION = readFileSync(new URL("../prompts/notice-action.md", import.meta.url), "utf8").replace(/\n$/, "");
 
 // `timeZone` renders `since:` on the deployment's wall clock; absent or UTC, the same ISO 8601 UTC text as before.
 export function noticeText(finding: Finding, now: number, timeZone: string = DEFAULT_TIME_ZONE): string {

@@ -10,7 +10,7 @@ import type { Runtime } from "./runtime-context.ts";
 import { LIST_MAX_LIMIT, LIVE_STATUSES, TICKET_STATUSES } from "./search.ts";
 import type { createTicketTasks } from "./ticket-task.ts";
 import { formatHealth, formatPage, formatTicket } from "./view-text.ts";
-import { readInstruction } from "./instruction-files.ts";
+import { readPrompt } from "./prompt-files.ts";
 
 const REPORT_STATES = ["progress", "idle", "ready", "blocked", "failed", "dropped"] as const;
 
@@ -35,7 +35,7 @@ async function shownId(runtime: Runtime, ticketId: string): Promise<string> {
 export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType<typeof createTicketTasks>) {
   const createTicketTool = defineTool({
     name: "create_ticket",
-    description: readInstruction("tools/create_ticket.md"),
+    description: readPrompt("tools/create_ticket.md"),
     parameters: obj({
       triggerRef: str({ description: "The triggerRef shown on the message, plugin:instance:triggerId" }),
       brief: str({ description: "What the Executor Session must do, complete enough to work from alone" }),
@@ -66,7 +66,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
 
   const deliverTool = defineTool({
     name: "deliver",
-    description: readInstruction("tools/deliver.md"),
+    description: readPrompt("tools/deliver.md"),
     parameters: obj({
       triggerRef: str({ description: "The triggerRef of the message to hand over, plugin:instance:triggerId" }),
       ticketId: str({ description: "One of the candidate tickets shown with that message, as slug-id or its bare id" }),
@@ -104,7 +104,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
 
   const replyTool = defineTool({
     name: "reply",
-    description: readInstruction("tools/reply.md"),
+    description: readPrompt("tools/reply.md"),
     parameters: obj({
       threadKey: str({ description: "The thread key to answer in" }),
       text: str({ description: "What to say" }),
@@ -126,7 +126,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
 
   const stopTool = defineTool({
     name: "stop_ticket",
-    description: readInstruction("tools/stop_ticket.md"),
+    description: readPrompt("tools/stop_ticket.md"),
     parameters: obj({
       ticketId: str({ description: "The ticket the person asked to stop, as slug-id or its bare id" }),
     }),
@@ -147,7 +147,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
 
   const retryTool = defineTool({
     name: "retry_ticket",
-    description: readInstruction("tools/retry_ticket.md"),
+    description: readPrompt("tools/retry_ticket.md"),
     parameters: obj({
       ticketId: str({ description: "The ticket the person asked to retry, as slug-id or its bare id" }),
       executor: opt(str({ description: "Run the retry on this other Executor (an id from the executors line of the trigger card); omit to retry on the ticket's own" })),
@@ -171,7 +171,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
 
   const listTicketsTool = defineTool({
     name: "list_tickets",
-    description: readInstruction("tools/list_tickets.md"),
+    description: readPrompt("tools/list_tickets.md"),
     parameters: obj({ limit: limitSchema, cursor: cursorSchema }),
     replay: "safe",
     async execute(args) {
@@ -192,7 +192,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
 
   const readTicketTool = defineTool({
     name: "read_ticket",
-    description: readInstruction("tools/read_ticket.md"),
+    description: readPrompt("tools/read_ticket.md"),
     parameters: obj({ ticketId: str({ description: "The ticket id: the slug-id a card, a relay or a list showed, or its bare id" }) }),
     replay: "safe",
     async execute(args) {
@@ -209,7 +209,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
 
   const findTicketsTool = defineTool({
     name: "find_tickets",
-    description: readInstruction("tools/find_tickets.md"),
+    description: readPrompt("tools/find_tickets.md"),
     parameters: obj({
       text: opt(str({ description: "Words to look for in the ticket's title, brief, latest report, outcome and questions" })),
       threadKey: opt(str({ description: "A thread key the ticket is subscribed to" })),
@@ -245,7 +245,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
 
   const readHealthTool = defineTool({
     name: "read_health",
-    description: readInstruction("tools/read_health.md"),
+    description: readPrompt("tools/read_health.md"),
     parameters: obj({}),
     replay: "safe",
     async execute() {
@@ -260,7 +260,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
 
   const reportTool = defineTool({
     name: "report",
-    description: readInstruction("tools/report.md"),
+    description: readPrompt("tools/report.md"),
     parameters: obj({
       state: oneOf(REPORT_STATES, { description: "progress, idle, ready, blocked, failed or dropped" }),
       text: str({ description: "The summary a person reads" }),
@@ -302,7 +302,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
 
   const progressTool = defineTool({
     name: "progress",
-    description: readInstruction("tools/progress.md"),
+    description: readPrompt("tools/progress.md"),
     parameters: obj({
       step: str({ description: "What you are doing now, in a few words" }),
       detail: opt(str({ description: "The last command you ran, or what you found; optional" })),
@@ -333,7 +333,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
 
   const handbackTool = defineTool({
     name: "handback",
-    description: readInstruction("tools/handback.md"),
+    description: readPrompt("tools/handback.md"),
     parameters: obj({
       triggerRef: str({ description: "The triggerRef of the message to hand back, plugin:instance:triggerId" }),
       reason: str({ maxLength: REASON_MAX, description: "One sentence: why this message is outside your ticket's work" }),

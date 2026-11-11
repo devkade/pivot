@@ -3,7 +3,7 @@
 # Run directories live under the dev home (~/.pivot-dev/verify), never inside prod's ~/.pivot.
 #   launch.sh             # a new run with an empty state; waits up to 90 s for "pivot: open"
 #   launch.sh --restart   # start the host again on the current run's state (after crash.sh), as launchd would
-#   PIVOT_VERIFY_INSTRUCTIONS=<dir> launch.sh   # seed the run's bot/AGENTS.md, agent/AGENTS.md and <dir>/project/AGENTS.md (fixtures/instructions)
+#   PIVOT_VERIFY_PROMPTS=<dir> launch.sh   # seed the run's bot/AGENTS.md, agent/AGENTS.md and <dir>/project/AGENTS.md (fixtures/prompts)
 source "$(dirname "$0")/env.sh"
 restart=0; [[ "${1:-}" == "--restart" ]] && restart=1
 
@@ -41,8 +41,10 @@ node -e '
   const c = JSON.parse(fs.readFileSync(src, "utf8"));
   delete c.$schema;
   c.instance = "pivot-verify";
-  // The standing dev project list must not leak into a run: a run has only the layers it is seeded with.
+  // The standing dev project list must not leak into a run: a run has only the layers it is seeded with. Both names,
+  // because a home written before the rename still says instructions.
   delete c.instructions;
+  delete c.prompts;
   if (process.env.PIVOT_VERIFY_FANOUT === "1") c.routing = { fanout: true };
   c.plugins.discord.settings.channelId = channel;
   c.plugins.discord.settings.botId = bot;
@@ -50,16 +52,22 @@ node -e '
 ' "$DEV_CONFIG" "$RUN/config.json" "$VERIFY_CHANNEL" "$PIVOT_BOT"
 # Model logins are Pi's own (~/.pi/agent), read in place: no key lands in the run directory.
 
-if [[ -n "${PIVOT_VERIFY_INSTRUCTIONS:-}" ]]; then
-  # One instruction file per role: Main reads bot/AGENTS.md, an Executor reads agent/AGENTS.md.
-  [[ -f "$PIVOT_VERIFY_INSTRUCTIONS/bot/AGENTS.md" ]] && cp "$PIVOT_VERIFY_INSTRUCTIONS/bot/AGENTS.md" "$RUN/pivot/bot/AGENTS.md"
-  if [[ -f "$PIVOT_VERIFY_INSTRUCTIONS/agent/AGENTS.md" ]]; then
+# The variable's older name, still read so a saved command keeps seeding the run.
+if [[ -z "${PIVOT_VERIFY_PROMPTS:-}" && -n "${PIVOT_VERIFY_INSTRUCTIONS:-}" ]]; then
+  echo "launch: PIVOT_VERIFY_INSTRUCTIONS is deprecated; use PIVOT_VERIFY_PROMPTS" >&2
+  PIVOT_VERIFY_PROMPTS="$PIVOT_VERIFY_INSTRUCTIONS"
+fi
+
+if [[ -n "${PIVOT_VERIFY_PROMPTS:-}" ]]; then
+  # One prompt file per role: Main reads bot/AGENTS.md, an Executor reads agent/AGENTS.md.
+  [[ -f "$PIVOT_VERIFY_PROMPTS/bot/AGENTS.md" ]] && cp "$PIVOT_VERIFY_PROMPTS/bot/AGENTS.md" "$RUN/pivot/bot/AGENTS.md"
+  if [[ -f "$PIVOT_VERIFY_PROMPTS/agent/AGENTS.md" ]]; then
     mkdir -p "$RUN/pivot/agent" && chmod 700 "$RUN/pivot/agent"
-    cp "$PIVOT_VERIFY_INSTRUCTIONS/agent/AGENTS.md" "$RUN/pivot/agent/AGENTS.md"
+    cp "$PIVOT_VERIFY_PROMPTS/agent/AGENTS.md" "$RUN/pivot/agent/AGENTS.md"
   fi
-  if [[ -d "$PIVOT_VERIFY_INSTRUCTIONS/project" ]]; then
-    cp -R "$PIVOT_VERIFY_INSTRUCTIONS/project" "$RUN/pivot/project"
-    node -e 'const fs=require("fs");const [p,d]=process.argv.slice(1);const c=JSON.parse(fs.readFileSync(p,"utf8"));c.instructions={projects:[d]};fs.writeFileSync(p,JSON.stringify(c,null,2))' "$RUN/config.json" "$RUN/pivot/project"
+  if [[ -d "$PIVOT_VERIFY_PROMPTS/project" ]]; then
+    cp -R "$PIVOT_VERIFY_PROMPTS/project" "$RUN/pivot/project"
+    node -e 'const fs=require("fs");const [p,d]=process.argv.slice(1);const c=JSON.parse(fs.readFileSync(p,"utf8"));c.prompts={projects:[d]};fs.writeFileSync(p,JSON.stringify(c,null,2))' "$RUN/config.json" "$RUN/pivot/project"
   fi
 fi
 

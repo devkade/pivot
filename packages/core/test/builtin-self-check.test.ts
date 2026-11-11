@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { makeAssignment } from "@pivot/plugin-sdk/testing";
-import type { ExecutorConversation, Report, RunOutcome } from "@pivot/plugin-sdk";
+import { profilePrompt, type ExecutorConversation, type Report, type RunOutcome } from "@pivot/plugin-sdk";
 import { BUILTIN_EXTENSION_NAME, createBuiltinExecutor } from "../src/builtin-executor.ts";
 import { NUDGE_TEXT } from "../src/builtin-self-check.ts";
 import { makeBuiltinAdapter } from "./builtin-adapter.ts";
@@ -53,7 +53,7 @@ test("agentProfile names the extension, the Ticket's work directory and maxTurns
   assert.deepEqual(profile.extensions, [BUILTIN_EXTENSION_NAME]);
   assert.equal(profile.workDir, "/w/abc");
   assert.equal(profile.maxTurns, 7);
-  assert.match(profile.instructions, /report/);
+  assert.match(profilePrompt(profile), /report/);
 });
 
 test("start without a conversation handle rejects", async () => {

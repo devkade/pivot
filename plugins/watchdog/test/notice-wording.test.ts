@@ -5,7 +5,7 @@ import { noticeText } from "../src/notice.ts";
 
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
 
-// The sentence in instructions/notice-action.md tells Main what to do with a notice. A change to it must change
+// The sentence in prompts/notice-action.md tells Main what to do with a notice. A change to it must change
 // these pins in the same commit.
 test("the notices are exactly the pinned wording", () => {
   const now = 10_000_000;

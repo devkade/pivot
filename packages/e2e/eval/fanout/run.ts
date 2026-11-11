@@ -15,11 +15,11 @@
 //
 // --variant (.re0/iteration/v3-superagent-fanout/ab-real-wording.md): wording-only, `routing.fanout` on only (the
 // Executor's own decision is the only thing a variant changes). v1-handback patches the handback tool's description
-// the Executor's request carries; v2-instructions appends one sentence to the Executor's own agentProfile.instructions;
+// the Executor's request carries; v2-instructions appends one sentence to the Executor's own agentProfile.prompt;
 // v3-both does both. Neither edits packages/core/src (world.ts's own header says where and how). product/
-// product-baseline instead run the real built-in Executor's own instructions (@pivot/core's builtinExecutorInstructions,
+// product-baseline instead run the real built-in Executor's own prompt (@pivot/core's builtinExecutorPrompt,
 // imported, never copied), with and without the shipped sentence, so the sentence is measured against its real
-// competition, not the fixture's one-line instructions.
+// competition, not the fixture's one-line prompt.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

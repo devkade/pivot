@@ -11,7 +11,7 @@ import {
   type ExecutorPlugin,
 } from "@pivot/plugin-sdk";
 import { shellEnv } from "./builtin-env.ts";
-import { readInstruction } from "./instruction-files.ts";
+import { readPrompt } from "./prompt-files.ts";
 import { runSelfCheck, SELF_CHECK_SECTION_KEY, SELF_CHECK_TEXT } from "./builtin-self-check.ts";
 import type { BuiltinExecutorOptions } from "./options.ts";
 
@@ -30,27 +30,26 @@ export const CODEMODE_MEMORY_LIMIT_BYTES = 256 * 1024 * 1024;
 const BUILTIN_DEFAULT_MAX_TURNS = 120;
 // The id a Ticket stores for the built-in Executor. Executor entries cannot take it (the core refuses it at creation).
 export const BUILTIN_EXECUTOR_ID = "builtin";
-const BUILTIN_EXECUTOR_DESCRIPTION =
-  "Pivot's own coding Executor: a model session with a shell and file tools in a work directory of its own per Ticket. Good for general software and file work that needs no outside agent.";
+const BUILTIN_EXECUTOR_DESCRIPTION = readPrompt("executor-description.md");
 
 export interface BuiltinExecutor extends ExecutorPlugin {
   // Resolves when no self-check loop is running. For tests and shutdown; the core does not need it.
   whenIdle(): Promise<void>;
 }
 
-const INSTRUCTIONS = `${readInstruction("executor.md")}\n\n${SELF_CHECK_TEXT}`;
+const PROMPT = `${readPrompt("executor.md")}\n\n${SELF_CHECK_TEXT}`;
 
 // F5b (.re0/iteration/v3-superagent-fanout/ab-real-wording.md): with `routing.fanout` on, the real Executor model
 // absorbed every cancel and thanks-or-status follow-up because the only handback framing it saw read as a topic
 // test ("not part of this ticket's work"), and those follow-ups are plainly about the Ticket even though only Main
 // can act on them. Naming the four categories directly reached 24/24 correct on that measurement's fixture
-// Executor. Appended only when fanout is on; off, INSTRUCTIONS is unchanged, byte for byte.
-export const FANOUT_HANDBACK_SENTENCE = readInstruction("fanout-handback.md");
+// Executor. Appended only when fanout is on; off, PROMPT is unchanged, byte for byte.
+export const FANOUT_HANDBACK_SENTENCE = readPrompt("fanout-handback.md");
 
 // The text the built-in Executor's agentProfile hands its conversation. Exported so an eval can measure this exact
 // text, not a copy of it.
-export function builtinExecutorInstructions(fanout: boolean): string {
-  return fanout ? `${INSTRUCTIONS}\n${FANOUT_HANDBACK_SENTENCE}` : INSTRUCTIONS;
+export function builtinExecutorPrompt(fanout: boolean): string {
+  return fanout ? `${PROMPT}\n${FANOUT_HANDBACK_SENTENCE}` : PROMPT;
 }
 
 // The tools and prompt sections of the built-in Executor; the Ticket's conversation selects it by name through agentProfile.
@@ -139,7 +138,7 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinE
           ...(options.extensions ?? []),
           ...(options.codemode === true ? [BUILTIN_CODEMODE_EXTENSION_NAME] : []),
         ],
-        instructions: builtinExecutorInstructions(options.fanout === true),
+        prompt: builtinExecutorPrompt(options.fanout === true),
         workDir: join(options.workRoot, assignment.ticketId),
         maxTurns: options.maxTurns ?? BUILTIN_DEFAULT_MAX_TURNS,
         ...(options.thinkingLevel === undefined ? {} : { thinkingLevel: options.thinkingLevel }),

@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import { call, lastOf, parseTrigger, say } from "../../../core/test/kit.ts";
-import { MAIN_INSTRUCTIONS } from "../../../core/src/messages.ts";
+import { MAIN_PROMPT } from "../../../core/src/messages.ts";
 import { SCENES, SCENES_VERSION, type Scene } from "./scenes.ts";
 import { classify } from "./classify.ts";
 import { METRIC_KEYS, scoreRun, summarize, type MetricKey, type Metrics, type Rate, type RunScore } from "./score.ts";
@@ -138,7 +138,7 @@ const long = (r: Rate): string => (r.n === 0 ? "-" : `${pct(r.p)} [${pct(r.lo)}-
 function promptHash(): string {
   const tools = readFileSync(new URL("../../../core/src/tools.ts", import.meta.url), "utf8");
   const descriptions = [...tools.matchAll(/name: "(list_tickets|read_ticket|find_tickets|read_health)",\s*description:\s*("(?:[^"\\]|\\.)*")/g)].map((m) => m[0]);
-  return createHash("sha256").update(JSON.stringify([descriptions, MAIN_INSTRUCTIONS])).digest("hex").slice(0, 16);
+  return createHash("sha256").update(JSON.stringify([descriptions, MAIN_PROMPT])).digest("hex").slice(0, 16);
 }
 
 function report(mode: string, model: string, n: number, results: readonly SceneResult[], extra: Record<string, unknown>, outDir: string | undefined): { file: string; overall: Metrics } {

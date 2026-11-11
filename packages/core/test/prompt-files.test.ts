@@ -2,22 +2,24 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
-import { builtinExecutorInstructions } from "../src/builtin-executor.ts";
-import { SELF_CHECK_TEXT } from "../src/builtin-self-check.ts";
-import { parseSections, readSections } from "../src/instruction-files.ts";
+import { builtinExecutorPrompt, createBuiltinExecutor } from "../src/builtin-executor.ts";
+import { NUDGE_TEXT, SELF_CHECK_TEXT } from "../src/builtin-self-check.ts";
+import { parseSections, readPrompt, readSections } from "../src/prompt-files.ts";
 import * as messages from "../src/messages.ts";
-import { MAIN_INSTRUCTIONS } from "../src/messages.ts";
+import { MAIN_PROMPT } from "../src/messages.ts";
 import { createCoreExtensions } from "../src/tools.ts";
 
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
 
-// The core's wording was measured. A change to instructions/*.md must change these hashes in the same
+// The core's wording was measured. A change to prompts/*.md must change these hashes in the same
 // commit, so a wording change is always a visible, intended edit. Recompute with `node -e` over the exported constants.
 const PINNED = {
   main: "f8fe2e382243629474cdd5591c925955967b4d3f8c89769e6dca4e7810d31d80",
   executor: "499ce864fe124ca8098dd81ea1bc59e3d95c4e4f9c7391c4833e09d1dbdae912",
   executorFanout: "fc9277794235f1ba243adf4b1853105c3f83e511bcd804b66723ae95dce16134",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
+  nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
+  executorDescription: "3e28a2f9f58a51ef995f324d2276444657d0c772dc7a927d38e85fec3347fb20",
 };
 
 const TOOL_PINS: Record<string, string> = {
@@ -35,17 +37,27 @@ const TOOL_PINS: Record<string, string> = {
   handback: "f3943da9abd7c04875ce0198b439cbbfde1ae93f553b5f5514020d58e3a2699f",
 };
 
-test("the core's instruction texts are exactly the pinned wording", () => {
-  assert.equal(sha(MAIN_INSTRUCTIONS), PINNED.main);
-  assert.equal(sha(builtinExecutorInstructions(false)), PINNED.executor);
-  assert.equal(sha(builtinExecutorInstructions(true)), PINNED.executorFanout);
+test("the core's prompt texts are exactly the pinned wording", () => {
+  assert.equal(sha(MAIN_PROMPT), PINNED.main);
+  assert.equal(sha(builtinExecutorPrompt(false)), PINNED.executor);
+  assert.equal(sha(builtinExecutorPrompt(true)), PINNED.executorFanout);
   assert.equal(sha(SELF_CHECK_TEXT), PINNED.selfCheck);
 });
 
-test("every instructions/*.md file ends with one newline, has no carriage return and no trailing blank line", () => {
-  const dir = new URL("../instructions/", import.meta.url);
+// The nudge of the self-check loop and the description Main chooses an Executor by are prompt text like the rest: in a file,
+// pinned, and read from that file rather than written beside it.
+test("the self-check nudge and the built-in Executor's description are pinned wording from prompts/", () => {
+  assert.equal(sha(NUDGE_TEXT), PINNED.nudge);
+  assert.equal(NUDGE_TEXT, readPrompt("self-check-nudge.md"));
+  const plugin = createBuiltinExecutor({ workRoot: "/tmp/pivot-test-work", agentHome: "/tmp/pivot-test-home" });
+  assert.equal(sha(plugin.description), PINNED.executorDescription);
+  assert.equal(plugin.description, readPrompt("executor-description.md"));
+});
+
+test("every prompts/*.md file ends with one newline, has no carriage return and no trailing blank line", () => {
+  const dir = new URL("../prompts/", import.meta.url);
   const names = readdirSync(dir).filter((name) => name.endsWith(".md"));
-  assert.deepEqual(names.sort(), ["cards.md", "executor.md", "fanout-handback.md", "main.md", "self-check.md"]);
+  assert.deepEqual(names.sort(), ["cards.md", "executor-description.md", "executor.md", "fanout-handback.md", "main.md", "self-check-nudge.md", "self-check.md"]);
   for (const name of names) {
     const text = readFileSync(new URL(name, dir), "utf8");
     assert.ok(text.endsWith("\n") && !text.endsWith("\n\n"), `${name} ends with exactly one newline`);
@@ -53,17 +65,17 @@ test("every instructions/*.md file ends with one newline, has no carriage return
   }
 });
 
-test("every model-facing tool description is exactly the pinned wording and comes from instructions/tools/", () => {
+test("every model-facing tool description is exactly the pinned wording and comes from prompts/tools/", () => {
   const extensions = createCoreExtensions(() => {
     throw new Error("not called");
   }, {} as never);
   const tools = [...(extensions.main as unknown as { tools: { name: string; description: string }[] }).tools, ...(extensions.executor as unknown as { tools: { name: string; description: string }[] }).tools];
   assert.deepEqual(tools.map((tool) => tool.name).sort(), Object.keys(TOOL_PINS).sort());
   for (const tool of tools) assert.equal(sha(tool.description), TOOL_PINS[tool.name], `${tool.name} description`);
-  const files = readdirSync(new URL("../instructions/tools/", import.meta.url)).sort();
+  const files = readdirSync(new URL("../prompts/tools/", import.meta.url)).sort();
   assert.deepEqual(files, Object.keys(TOOL_PINS).map((name) => `${name}.md`).sort());
   for (const file of files) {
-    const text = readFileSync(new URL(`../instructions/tools/${file}`, import.meta.url), "utf8");
+    const text = readFileSync(new URL(`../prompts/tools/${file}`, import.meta.url), "utf8");
     assert.ok(text.endsWith("\n") && !text.endsWith("\n\n") && !text.includes("\r"), `${file} ends with exactly one newline, no carriage return`);
   }
 });
@@ -118,7 +130,7 @@ test("parseSections keys each section by its heading and trims the text; a repea
   assert.throws(() => parseSections("## a\n\n## b\ntwo\n", "x.md"), /is empty/);
 });
 
-test("cards.md loads with the eleven sections the messages use", () => {
-  assert.equal(Object.keys(readSections("cards.md")).length, 11);
+test("cards.md loads with the twelve sections the messages use", () => {
+  assert.equal(Object.keys(readSections("cards.md")).length, 12);
   assert.throws(() => readSections("no-such-file.md"));
 });

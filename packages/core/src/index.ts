@@ -55,7 +55,7 @@ export { CoreError } from "./errors.ts";
 export type { PivotEvent } from "./events.ts";
 export { FAILPOINTS } from "./failpoints.ts";
 export type { FailpointName, PivotProbe, PivotTestHooks } from "./failpoints.ts";
-export { BUILTIN_EXECUTOR_ID, builtinExecutorExtension, builtinExecutorInstructions, createBuiltinExecutor } from "./builtin-executor.ts";
+export { BUILTIN_EXECUTOR_ID, builtinExecutorExtension, builtinExecutorPrompt, createBuiltinExecutor } from "./builtin-executor.ts";
 export type { BuiltinExecutor } from "./builtin-executor.ts";
 export { createPivotCore } from "./runtime.ts";
 // The readable half of a Ticket id (`<slug>-<ticketId>`): the slug rules, and the parse back to the bare key.
