@@ -121,9 +121,11 @@ async function assertHandoverTarget(tx: Tx, ticketId: string): Promise<void> {
   if (state?.stopping === true) throw new CoreError("ticket_stopped", `receive: Ticket ${ticketId} was stopped and never resumes`);
 }
 
-// Drops the key of a hand-over the Ticket refused after the commit above (a stop that landed in between), so Recovery's
-// `completeFanoutHandovers` cannot keep retrying a Trigger this Ticket will never take.
-async function dropPendingKey(rt: Runtime, ticketId: string, key: string): Promise<void> {
+// Takes the hand-over's key out of the index once the operator's route is finished with it: a refused one so Recovery's
+// `completeFanoutHandovers` cannot retry a Trigger this Ticket will never take, a landed one because `deliver` already
+// records the delivery on the Trigger and that scan is gated on `routing.fanout`, off in most Pivots, so nothing else
+// would ever prune it. Fan-out's own keys stay: its scan reads them.
+async function removePendingKey(rt: Runtime, ticketId: string, key: string): Promise<void> {
   await rt.harness.commit(async (tx) => {
     const pending = (await tx.doc(TicketThreadsDoc, ticketId, null)).pending;
     const position = pending.indexOf(key);
@@ -316,8 +318,8 @@ export function receive(rt: Runtime, trigger: Trigger, options: ReceiveOptions =
             finalResult = { ...finalResult, delivery: landed };
           } else if (deliverTo !== undefined) {
             // An operator's message has no second route: the Ticket stopped or vanished between the commit and here, so the
-            // hand-over is refused and its pending key is dropped rather than left for Recovery to retry for ever.
-            await dropPendingKey(rt, handoverTicketId, key);
+            // hand-over is refused and its pending key is taken back rather than left for Recovery to retry for ever.
+            await removePendingKey(rt, handoverTicketId, key);
             throw error;
           } else if (result.result === "accepted") {
             // The Ticket fan-out picked would not take it after all: a person's message must not disappear, so it goes
@@ -326,6 +328,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: ReceiveOptions =
             finalResult = { result: "accepted", disposition };
           }
         }
+        if (handedOver && deliverTo !== undefined) await removePendingKey(rt, handoverTicketId, key);
         if (handedOver) await submitNotice(rt, trigger, key, handoverTicketId, notice);
       }
 

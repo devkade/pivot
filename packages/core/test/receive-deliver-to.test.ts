@@ -49,6 +49,7 @@ test("deliverTo hands a Trigger to the Ticket's Executor: one delivery, one note
     assert.ok(notes[0]!.text.startsWith("[trigger console:operator:op1] from person in thread console:chat-1"), "the note names the Trigger");
     assert.ok(!notes[0]!.text.includes(TEXT), "the note does not hand the words to Main");
     assert.deepEqual(await pivot.probe.periods(ticketId), [{ reason: "start", hasPrev: false, status: "open" }], "the open Ticket took it as a delivery");
+    assert.deepEqual(await pivot.probe.pendingHandovers(ticketId), [], "a landed operator delivery leaves no key for Recovery");
 
     hold.resolve();
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the period to end and seal");
