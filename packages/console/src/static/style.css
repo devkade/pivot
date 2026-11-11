@@ -122,6 +122,9 @@ body.non-default-home #identity { border-bottom-color: var(--warning); }
 .nav-item .state.attention { color: var(--brand); }
 .nav-item .state.muted { color: var(--muted-fg); }
 .nav-section { margin: 12px 14px 4px; font-family: var(--mono); font-size: 11px; color: color-mix(in srgb, var(--muted-fg) 80%, transparent); text-transform: lowercase; }
+.nav-section-toggle { display: flex; align-items: center; gap: 4px; background: none; border: none; padding: 0; font: inherit; color: inherit; cursor: pointer; width: 100%; text-align: left; }
+.nav-section-toggle .chevron { font-size: 11px; }
+.nav-section-toggle .chevron.open { transform: rotate(90deg); }
 
 /* Main column */
 #main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }

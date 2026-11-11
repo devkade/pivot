@@ -8,6 +8,19 @@ import { toolSummary } from "./tools.js";
 
 const STEP_KINDS = new Set(["tool_call", "tool_result", "thinking"]);
 
+// One lookup from a Ticket's status to its sidebar section, so a status is read in exactly one place instead of a
+// second boolean repeating the same split.
+export const TICKET_SECTION = {
+  working: "inFlight",
+  attention: "inFlight",
+  blocked: "inFlight",
+  idle: "inFlight",
+  faulted: "inFlight",
+  completed: "finished",
+  dropped: "finished",
+  stopped: "finished",
+};
+
 function toolItem(entry) {
   return {
     kind: "tool",

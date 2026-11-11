@@ -1,6 +1,6 @@
 // No build step: plain ES modules, loaded by index.html. One `state` object; every render reads it fresh.
 
-import { buildRows } from "./model.js";
+import { buildRows, TICKET_SECTION } from "./model.js";
 import { el, renderRows } from "./transcript.js";
 
 const els = {
@@ -104,12 +104,37 @@ function navItem(item) {
   return button;
 }
 
+const FINISHED_OPEN_KEY = "pivot.sidebar.finishedOpen";
+const finishedOpen = () => localStorage.getItem(FINISHED_OPEN_KEY) === "1";
+
+function ticketNavItem(ticket) {
+  return navItem({ kind: "ticket", id: ticket.ticketId, label: ticket.title || ticket.ticketId, status: ticket.status, age: ago(ticket.updatedAt) });
+}
+
+function finishedHeader(count, open) {
+  const button = el("button", "nav-section nav-section-toggle");
+  button.type = "button";
+  button.append(el("span", `chevron${open ? " open" : ""}`, "\u203a"), el("span", undefined, `finished (${count})`));
+  button.addEventListener("click", () => {
+    localStorage.setItem(FINISHED_OPEN_KEY, open ? "0" : "1");
+    renderSidebar();
+  });
+  return button;
+}
+
 function renderSidebar() {
   const frag = document.createDocumentFragment();
   frag.append(navItem({ kind: "main", label: "Main" }), navItem({ kind: "all", label: "All" }));
-  if (state.tickets.length > 0) frag.append(el("div", "nav-section", "tickets"));
-  for (const ticket of state.tickets) {
-    frag.append(navItem({ kind: "ticket", id: ticket.ticketId, label: ticket.title || ticket.ticketId, status: ticket.status, age: ago(ticket.updatedAt) }));
+  const inFlight = state.tickets.filter((ticket) => (TICKET_SECTION[ticket.status] ?? "inFlight") === "inFlight");
+  const finished = state.tickets.filter((ticket) => TICKET_SECTION[ticket.status] === "finished");
+  if (inFlight.length > 0) {
+    frag.append(el("div", "nav-section", "in flight"));
+    for (const ticket of inFlight) frag.append(ticketNavItem(ticket));
+  }
+  if (finished.length > 0) {
+    const open = finishedOpen();
+    frag.append(finishedHeader(finished.length, open));
+    if (open) for (const ticket of finished) frag.append(ticketNavItem(ticket));
   }
   els.nav.replaceChildren(frag);
   const selected = state.view.kind === "ticket" ? state.tickets.find((ticket) => ticket.ticketId === state.view.id) : undefined;
