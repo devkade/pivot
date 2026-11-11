@@ -21,7 +21,7 @@ Preconditions:
 - Baseline from `features/README.md`, on a fresh run.
 
 - **Ask.** Post the request as the person. Run `MID=$($S/say.sh "Write hello.txt containing hi and tell me when done.")`. A message id prints.
-- **Ack.** Wait for the ack in the thread named after that message. Run `ACK=$($S/wait-for.sh "$MID" '^On it: .+ \(ticket [0-9a-f]{16}\)$' --timeout 180)`, then take `TICKET` and `ACK_ID` from it (see `SKILL.md` Drive). Took about 3 s.
+- **Ack.** Wait for the ack in the thread named after that message. Run `ACK=$($S/wait-for.sh "$MID" '^On it: .+ \(ticket [a-z0-9-]*[0-9a-f]{16}\)$' --timeout 180)`, then take `TICKET` and `ACK_ID` from it (see `SKILL.md` Drive). Took about 3 s.
 - **Result.** Wait for the first Pivot post after the ack. Run `$S/wait-for.sh "$MID" . --after "$ACK_ID" --timeout 600`. The post states the result. Took about 15 s for this request.
 - **Ignore.** Post without a mention. Run `$S/say.sh --plain "just chatting, no request here"`. Wait 30 s. Run `node $S/messages.ts 1567571108138319872 5`. The message has no 👀 reaction and no `thread`, and no new Pivot post exists.
 - **Proof.** Run `$S/transcript.sh 1567571108138319872 channel`, `$S/transcript.sh "$MID" new-ticket`, and `$S/spans.sh`, then `$S/stop.sh`.
