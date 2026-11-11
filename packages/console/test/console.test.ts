@@ -62,6 +62,22 @@ async function waitForTicket(consoleServer: ConsoleServer): Promise<string> {
   );
 }
 
+// A Ticket exists before its Executor conversation does (the period's start phase creates it), and a follow of a
+// conversation that does not exist yet answers 503. The browser retries the same way; a test must too, or a slow start
+// phase reads as "the follow stream ended".
+async function openFollow(consoleServer: ConsoleServer, conversation: string): Promise<Response> {
+  return withTimeout(
+    (async () => {
+      for (;;) {
+        const res = await fetch(apiUrl(consoleServer, `/api/follow?conversation=${conversation}`));
+        if (res.status === 200) return res;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    })(),
+    "the Ticket's Executor conversation to exist",
+  );
+}
+
 function apiUrl(consoleServer: ConsoleServer, path: string): string {
   return `http://127.0.0.1:${consoleServer.port}${path}`;
 }
@@ -199,7 +215,8 @@ test("POST /api/deliver reaches the Ticket's Executor with no [re: ticket] prefi
       });
       assert.equal(foreign.status, 403);
 
-      const follow = await fetch(apiUrl(consoleServer, `/api/follow?conversation=${ticketId}`));
+      const follow = await openFollow(consoleServer, ticketId);
+      assert.equal(follow.status, 200);
       const reader = new FollowReader(follow);
       const delivered = await fetch(apiUrl(consoleServer, "/api/deliver"), {
         method: "POST",
