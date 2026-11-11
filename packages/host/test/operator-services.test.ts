@@ -54,7 +54,10 @@ class Feed {
   }
 }
 
-async function withOperator(body: (ctx: { client: OperatorClient; commits: string[][]; probe: PivotProbe; mainCalls: () => number; telemetry: ReturnType<typeof observedTelemetry> }) => Promise<void>) {
+async function withOperator(
+  body: (ctx: { client: OperatorClient; commits: string[][]; probe: PivotProbe; mainCalls: () => number; telemetry: ReturnType<typeof observedTelemetry> }) => Promise<void>,
+  options: { readonly reasoning?: boolean } = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), "pivot-ops-"));
   const main = scripted((last) => {
     if (last.role === "toolResult") return say("started");
@@ -69,7 +72,7 @@ async function withOperator(body: (ctx: { client: OperatorClient; commits: strin
   const { storage, commits } = countingStorage(new MemoryStorage());
   let probe: PivotProbe | undefined;
   const host = await startPivotHost({
-    ...fauxModels(main, exec),
+    ...fauxModels(main, exec, options),
     openStorage: async () => storage,
     telemetry,
     plugins: [],
@@ -181,4 +184,75 @@ test("services refuse bad input and unknown names", OPTIONS, async () => {
     assert.equal(await codeOf(client.call("chat", "write", {})), "unknown_member");
     assert.equal(await codeOf(client.call("files", "read", {})), "unknown_service");
   });
+});
+
+test("chat.deliver types into a Ticket's Executor: a resumed Ticket runs it, and Main reads a system note", OPTIONS, async () => {
+  await withOperator(async ({ client, probe, mainCalls, telemetry }) => {
+    const feed = new Feed();
+    await client.subscribe("chat", "follow", { conversation: "main" }, feed.push);
+    await client.call("chat", "say", { text: "please write hello.txt", clientMessageId: "m1" });
+    await feed.until((entry) => entry.kind === "assistant" && entry.text.startsWith("The result:"), "Main's answer");
+    await telemetry.waitEnded("pivot.ticket");
+    await probe.mainIdle();
+    const list = await client.call<{ items: { ticketId: string }[] }>("tickets", "list", {});
+    const ticketId = list.items[0]!.ticketId;
+
+    const executor = new Feed();
+    await client.subscribe("chat", "follow", { conversation: { ticketId } }, executor.push);
+
+    const calls = mainCalls();
+    const delivered = await client.call<{ result: string; delivery: string; ticketId: string; status: string; disposition: { kind: string; ticketId: string } }>("chat", "deliver", {
+      ticketId,
+      text: "and write bye.txt",
+      clientMessageId: "d1",
+    });
+    assert.equal(delivered.result, "accepted");
+    assert.equal(delivered.delivery, "resumed", "the Ticket had ended, so this resumes it");
+    assert.equal(delivered.ticketId, ticketId);
+    assert.deepEqual(delivered.disposition, { kind: "ticket", ticketId });
+    assert.ok(typeof delivered.status === "string" && delivered.status.length > 0, "the Ticket's status after the call");
+
+    const typed = await executor.until((entry) => entry.kind === "trigger" && entry.text.includes("and write bye.txt"), "the Executor's input");
+    assert.ok(typed.text.includes("wrote in thread"), "it arrives as the core's own delivery, not as a brief");
+    const note = await feed.until((entry) => entry.kind === "system" && entry.text.includes(`ticket ${ticketId} took it`), "Main's note");
+    assert.ok(note.text.startsWith("[trigger operator:test-instance:d1]"), "Main reads a system line naming the Trigger");
+    assert.equal(mainCalls(), calls, "Main's conversation grew and it was still not asked to speak");
+
+    const again = await client.call<{ result: string; delivery: string }>("chat", "deliver", { ticketId, text: "and write bye.txt", clientMessageId: "d1" });
+    assert.equal(again.result, "duplicate");
+    assert.equal(again.delivery, "resumed", "the recorded delivery answers a repeat");
+    assert.equal(await codeOf(client.call("chat", "deliver", { ticketId: "nope", text: "hi", clientMessageId: "d2" })), "unknown_ticket");
+    assert.equal(await codeOf(client.call("chat", "deliver", { ticketId, text: "", clientMessageId: "d3" })), "invalid_input");
+  });
+});
+
+test("agent.configure clamps the level to the model, and the catalogue offers what a picker can choose", OPTIONS, async () => {
+  await withOperator(
+    async ({ client }) => {
+      const catalogue = await client.call<{ items: { provider: string; model: string; contextWindow: number; thinkingLevels: string[] }[] }>("agent", "catalogue", {});
+      const byName = new Map(catalogue.items.map((item) => [`${item.provider}/${item.model}`, item]));
+      assert.ok(byName.has("faux-main/main-1") && byName.has("faux-exec/exec-1"), "every model with a credential is offered");
+      assert.deepEqual(byName.get("faux-main/main-1")!.thinkingLevels, ["off", "minimal", "low", "medium", "high"], "the levels this model takes");
+      assert.ok(byName.get("faux-main/main-1")!.contextWindow > 0);
+
+      assert.deepEqual(await client.call("agent", "settings", { conversation: "main" }), { model: { provider: "faux-main", model: "main-1" }, thinkingLevel: "medium" });
+      assert.deepEqual(
+        await client.call("agent", "configure", { conversation: "main", thinkingLevel: "xhigh" }),
+        { model: { provider: "faux-main", model: "main-1" }, thinkingLevel: "high" },
+        "a level this model does not take is clamped to the nearest one it does",
+      );
+      assert.deepEqual(
+        await client.call("agent", "configure", { conversation: "main", model: { provider: "faux-exec", model: "exec-1" }, thinkingLevel: "minimal" }),
+        { model: { provider: "faux-exec", model: "exec-1" }, thinkingLevel: "minimal" },
+        "a level the model takes is kept as asked",
+      );
+      assert.deepEqual(await client.call("agent", "settings", { conversation: "main" }), { model: { provider: "faux-exec", model: "exec-1" }, thinkingLevel: "minimal" });
+
+      assert.equal(await codeOf(client.call("agent", "configure", { conversation: "main", model: { provider: "faux-main", model: "nope" } })), "invalid_input");
+      assert.equal(await codeOf(client.call("agent", "configure", { conversation: "main", thinkingLevel: "loud" })), "invalid_input");
+      assert.equal(await codeOf(client.call("agent", "configure", { conversation: "other" })), "invalid_input");
+      assert.equal(await codeOf(client.call("agent", "settings", { conversation: { ticketId: "nope" } })), "unknown_ticket");
+    },
+    { reasoning: true },
+  );
 });

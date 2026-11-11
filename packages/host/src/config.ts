@@ -73,7 +73,8 @@ export function configPath(env: Readonly<Record<string, string | undefined>> = p
 
 const SECRET_PROPERTY = /^(token|secret|password|apikey)$/;
 
-const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+/** The thinking levels a settings file and an operator request may name, in Pi's own order. */
+export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 // A model choice names a provider and a model of Pi's registry: pi-ai's built-in providers and Pi's models.json.
 export const modelChoice = obj({ provider: str({ minLength: 1 }), model: str({ minLength: 1 }) });
 // thinkingLevel is a tunable: omitted, it is "medium".

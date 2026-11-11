@@ -1,4 +1,6 @@
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type {
+  AgentSettings,
   ConversationEntry,
   ConversationRef,
   CoreErrorCode,
@@ -70,6 +72,43 @@ export interface ChatHistoryArgs {
   readonly limit?: number;
 }
 export type ChatHistoryResult = EntriesPage;
+
+// A message typed straight into a Ticket's Executor: no Main turn in between, and a Stopped Ticket refuses with
+// ticket_stopped.
+export interface ChatDeliverArgs {
+  readonly ticketId: string;
+  readonly text: string;
+  // Names this message: the Trigger id. Sending it again hands nothing over twice and answers with the recorded delivery.
+  readonly clientMessageId: string;
+}
+// `delivery` says `delivered` for a Ticket that was open and `resumed` for one that had ended; `status` is the Ticket's own
+// state after the call.
+export type ChatDeliverResult = ReceiveResult & { readonly ticketId: string; readonly status: TicketStatus };
+
+export interface AgentConfigureArgs {
+  readonly conversation: ConversationRef;
+  // Absent changes nothing, null clears it. A model Pi's registry does not know is invalid_input.
+  readonly model?: { readonly provider: string; readonly model: string } | null;
+  // Clamped to what the model supports, so what comes back may be lower than what was asked for.
+  readonly thinkingLevel?: ModelThinkingLevel | null;
+}
+export type AgentConfigureResult = AgentSettings;
+
+export interface AgentSettingsArgs {
+  readonly conversation: ConversationRef;
+}
+// null: a Ticket whose Executor conversation does not exist yet.
+export type AgentSettingsResult = AgentSettings | null;
+
+export interface AgentCatalogueEntry {
+  readonly provider: string;
+  readonly model: string;
+  readonly contextWindow: number;
+  readonly thinkingLevels: readonly ModelThinkingLevel[];
+}
+export interface AgentCatalogueResult {
+  readonly items: readonly AgentCatalogueEntry[];
+}
 
 export interface ChatFollowArgs {
   readonly conversation: ConversationRef;
