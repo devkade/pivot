@@ -2,10 +2,10 @@ import type { Message } from "@earendil-works/pi-ai";
 import { AssistantEntry, CompactionEntry, ResetEntry, SystemEntry, ToolResultEntry, UserEntry } from "@earendil-works/pi-durable";
 import type { Conversation, ConversationId, EntryId, EntryRecord } from "@earendil-works/pi-durable";
 import type { ConversationEntry, ConversationRef, EntriesPage, EntriesQuery, EntryKind, EntryWatch, WatchEntriesInput } from "./api.ts";
+import { conversationOf, validConversationRef } from "./conversations.ts";
 import { CTX } from "./ctx.ts";
 import { CoreError } from "./errors.ts";
 import type { Runtime } from "./runtime-context.ts";
-import { findTicketIn, laneIn } from "./ticket-lookup.ts";
 
 const ENTRY_TEXT_MAX = 8000;
 export const ENTRY_ARGS_MAX = 4000;
@@ -85,41 +85,20 @@ function renderEntry(entry: EntryRecord): ConversationEntry[] {
   return [];
 }
 
-function validRef(ref: unknown): ConversationRef {
-  if (ref === "main") return ref;
-  if (typeof ref === "object" && ref !== null && typeof (ref as { ticketId?: unknown }).ticketId === "string" && (ref as { ticketId: string }).ticketId.length > 0) {
-    return { ticketId: (ref as { ticketId: string }).ticketId };
-  }
-  throw new CoreError("invalid_input", 'entries: conversation must be "main" or {ticketId}');
-}
-
 // An entry id as the cursor and `after` carry it: the stored entry's id, with an optional `.part` suffix.
 function entryIdOf(value: string, what: string): number {
   if (!/^\d+(\.\d+)?$/.test(value)) throw new CoreError("invalid_input", `entries: ${what} is not an entry id`);
   return Number(value.split(".")[0]);
 }
 
-// undefined: the Ticket's Executor conversation does not exist (yet).
-async function conversationOf(rt: Runtime, ref: ConversationRef): Promise<Conversation | undefined> {
-  if (ref === "main") return rt.root;
-  const lane = await rt.harness.commit(async (tx) => {
-    const record = await findTicketIn(tx, ref.ticketId);
-    if (!record) return "unknown" as const;
-    return laneIn(tx, record);
-  }, CTX);
-  if (lane === "unknown") throw new CoreError("unknown_ticket", `entries: no Ticket ${ref.ticketId}`);
-  if (lane === null) return undefined;
-  return rt.harness.conversation(lane as ConversationId, CTX);
-}
-
 export async function readEntries(rt: Runtime, query: EntriesQuery): Promise<EntriesPage> {
-  const ref = validRef(query.conversation);
+  const ref = validConversationRef(query.conversation, "entries");
   const limit = query.limit ?? ENTRIES_LIMIT_DEFAULT;
   if (!Number.isInteger(limit) || limit < 1 || limit > ENTRIES_LIMIT_MAX) {
     throw new CoreError("invalid_input", `entries: limit must be an integer from 1 to ${ENTRIES_LIMIT_MAX}`);
   }
   const before = query.before === undefined ? undefined : entryIdOf(query.before, "before");
-  const conversation = await conversationOf(rt, ref);
+  const conversation = await conversationOf(rt, ref, "entries");
   if (conversation === undefined) return { items: [] };
   const page = await conversation.entries(before === undefined ? {} : { maxEntryId: (before - 1) as EntryId }, limit, undefined, CTX);
   const oldest = page.items.at(-1);
@@ -130,9 +109,9 @@ export async function readEntries(rt: Runtime, query: EntriesQuery): Promise<Ent
 }
 
 export async function watchEntries(rt: Runtime, input: WatchEntriesInput, listener: (entries: readonly ConversationEntry[]) => void): Promise<EntryWatch> {
-  const ref = validRef(input.conversation);
+  const ref = validConversationRef(input.conversation, "entries");
   const after = input.after === undefined ? undefined : entryIdOf(input.after, "after");
-  const conversation = await conversationOf(rt, ref);
+  const conversation = await conversationOf(rt, ref, "entries");
   if (conversation === undefined) throw new CoreError("unavailable", "entries: the Ticket's Executor conversation does not exist yet");
   const handle = await conversation.watch(CTX, after === undefined ? { min: REPLAY_MIN, max: REPLAY_MAX } : { from: (after + 1) as EntryId, min: REPLAY_MIN, max: REPLAY_MAX });
 

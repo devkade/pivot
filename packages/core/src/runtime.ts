@@ -14,7 +14,7 @@ import type { MessengerPlugin, PluginHandle, SourceContext, Trigger } from "@piv
 import { DEFAULT_TIME_ZONE, threadKey as makeThreadKey } from "@pivot/plugin-sdk";
 import { DurableExtensions, PivotPlugins } from "@pivot/plugin-sdk/chord";
 import type { PivotPluginTable } from "@pivot/plugin-sdk/chord";
-import type { FanOutCore, ReadQuery, S4Core } from "./api.ts";
+import type { ConsoleCore, ReadQuery, S4Core } from "./api.ts";
 import { createTicket } from "./create-ticket.ts";
 import { createCompactionHook } from "./compaction.ts";
 import { CTX } from "./ctx.ts";
@@ -25,6 +25,7 @@ import { createFailpoint } from "./failpoints.ts";
 import { appendInstructions, MAIN_INSTRUCTIONS } from "./messages.ts";
 import type { LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
 import { createProbe } from "./probe.ts";
+import { setAgent } from "./agent-settings.ts";
 import { readEntries, watchEntries } from "./entries.ts";
 import { read } from "./read.ts";
 import { receive } from "./receive.ts";
@@ -279,7 +280,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         new Promise<boolean>((resolve) => setImmediate(() => resolve(false))),
       ]);
     }
-    const api: FanOutCore = {
+    const api: ConsoleCore = {
       receive: (trigger, options) => guarded(async () => receive(runtime, trigger, options)),
       createTicket: (request) => guarded(() => createTicket(runtime, request)),
       deliver: (request) => guarded(() => deliver(runtime, request)),
@@ -291,6 +292,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       read: <Q extends ReadQuery>(query: Q) => guarded(() => read(runtime, query)),
       entries: (query) => guarded(() => readEntries(runtime, query)),
       watchEntries: (input, listener) => guarded(() => watchEntries(runtime, input, listener)),
+      setAgent: (input) => guarded(() => setAgent(runtime, input)),
       handback: (request) => guarded(() => handback(runtime, request)),
     };
 

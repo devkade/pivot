@@ -1,7 +1,9 @@
 import { LiveDoc, type LiveState, type TaskId } from "@earendil-works/pi-durable";
 import { threadKey as makeThreadKey } from "@pivot/plugin-sdk";
 import type { Disposition, HealthBoardEntry, ReadQuery, ReadResult, TicketView } from "./api.ts";
+import { readAgentSettings } from "./agent-settings.ts";
 import { questionViews, statusOf } from "./attention.ts";
+import { validConversationRef } from "./conversations.ts";
 import { CTX } from "./ctx.ts";
 import { ReceiptDoc, ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
@@ -158,6 +160,8 @@ async function readAny(rt: Runtime, query: ReadQuery): Promise<unknown> {
       return healthBoard(rt);
     case "tickets":
       return searchTickets(rt, query);
+    case "agent":
+      return readAgentSettings(rt, validConversationRef(query.conversation, "read"));
     default:
       throw new CoreError("invalid_input", "read: unknown query kind");
   }
