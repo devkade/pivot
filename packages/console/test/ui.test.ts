@@ -6,7 +6,8 @@ const load = (name: string): Promise<Record<string, Function>> => import(new URL
 
 const { renderMarkdown } = await load("markdown.js");
 const { toolSummary, prettyArgs, shortPath } = await load("tools.js");
-const { buildRows } = await load("model.js");
+const { buildRows, cacheHitRate, contextTone, contextUsePercent, TICKET_SECTION: RAW_TICKET_SECTION } = await load("model.js");
+const TICKET_SECTION = RAW_TICKET_SECTION as unknown as Record<string, string>;
 
 interface Entry {
   readonly id: string;
@@ -17,6 +18,9 @@ interface Entry {
   readonly args?: string;
   readonly callId?: string;
   readonly isError?: boolean;
+  readonly model?: string;
+  readonly thinkingLevel?: string;
+  readonly usage?: { input: number; output: number; cacheRead: number; cacheWrite: number; totalTokens: number; cost: number };
 }
 
 const entry = (parts: Partial<Entry> & { kind: string; id: string }): Entry => ({ at: 1, text: "", ...parts }) as Entry;
@@ -141,4 +145,59 @@ test("a result whose call is older than the page still shows its output", () => 
   const items = (rows[0] as { items: { status: string; result: { text: string } }[] }).items;
   assert.equal(items[0]!.status, "done");
   assert.equal(items[0]!.result.text, "late");
+});
+
+test("a divider row appears only before an assistant row whose model or thinking level changed", () => {
+  const { rows } = buildRows([
+    entry({ id: "1", kind: "assistant", text: "one", model: "p/a", thinkingLevel: "high" }),
+    entry({ id: "2", kind: "assistant", text: "two", model: "p/a", thinkingLevel: "high" }),
+    entry({ id: "3", kind: "assistant", text: "three", model: "p/b", thinkingLevel: "max" }),
+  ]);
+  assert.deepEqual(
+    rows.map((row: { kind: string }) => row.kind),
+    ["assistant", "assistant", "divider", "assistant"],
+    "the unchanged second response draws no divider; the third, which changed both fields, does",
+  );
+  assert.equal((rows[2] as { text: string }).text, "model a \u2192 b \u00b7 thinking high \u2192 max");
+});
+
+test("a divider names only the field that changed", () => {
+  const { rows } = buildRows([
+    entry({ id: "1", kind: "assistant", text: "one", model: "p/a", thinkingLevel: "high" }),
+    entry({ id: "2", kind: "assistant", text: "two", model: "p/a", thinkingLevel: "max" }),
+  ]);
+  assert.equal((rows[1] as { text: string }).text, "thinking high \u2192 max", "the model did not change, so it is not named");
+});
+
+test("the first assistant response in a conversation never draws a divider", () => {
+  const { rows } = buildRows([entry({ id: "1", kind: "assistant", text: "one", model: "p/a", thinkingLevel: "high" })]);
+  assert.deepEqual(
+    rows.map((row: { kind: string }) => row.kind),
+    ["assistant"],
+    "nothing to compare against yet",
+  );
+});
+
+test("the cache hit rate and the context use percentage compute from usage against a fixed window", () => {
+  const usage = { input: 400, output: 100, cacheRead: 600, cacheWrite: 0, totalTokens: 1100, cost: 0.02 };
+  assert.equal(cacheHitRate(usage), 60, "600 / (400 + 600) = 60%");
+  assert.equal(contextUsePercent(usage, 2000), 50, "(400 + 600) / 2000 = 50%");
+  assert.equal(contextUsePercent(usage, undefined), undefined, "an unknown window is omitted, not guessed");
+  assert.equal(cacheHitRate({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: 0 }), 0, "no tokens at all is 0%, not NaN");
+});
+
+test("the context percentage crosses into the warning tone above 70% and the error tone above 90%", () => {
+  assert.equal(contextTone(50), undefined);
+  assert.equal(contextTone(70), undefined, "70 itself is not yet the warning tone");
+  assert.equal(contextTone(71), "warn");
+  assert.equal(contextTone(90), "warn", "90 itself is not yet the error tone");
+  assert.equal(contextTone(91), "err");
+});
+
+test("the sidebar split table maps every Ticket status to exactly one section", () => {
+  const IN_FLIGHT = ["working", "attention", "blocked", "idle", "faulted"];
+  const FINISHED = ["completed", "dropped", "stopped"];
+  for (const status of IN_FLIGHT) assert.equal(TICKET_SECTION[status], "inFlight", status);
+  for (const status of FINISHED) assert.equal(TICKET_SECTION[status], "finished", status);
+  assert.equal(Object.keys(TICKET_SECTION).length, IN_FLIGHT.length + FINISHED.length, "every status maps, and only those statuses");
 });
