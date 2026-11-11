@@ -78,6 +78,8 @@ test("classifyChange: extension code reloads, the rest of what the host runs swa
     "packages/console/src/main.ts": undefined,
     "packages/e2e/src/world.ts": undefined,
     "packages/core/test/kit.ts": undefined,
+    // The reload area moved with the directory: a leftover plugins/ path in a stale checkout is nothing the host runs.
+    "plugins/messenger/src/rest.ts": undefined,
     "package-lock.json": "core",
     "package.json": "core",
     "README.md": undefined,
