@@ -1,6 +1,6 @@
 // No build step: plain ES modules, loaded by index.html. One `state` object; every render reads it fresh.
 
-import { buildRows, cacheHitRate, contextTone, contextUsePercent, formatContext, formatCost, formatPrice, formatUsage, shortModel, TICKET_SECTION } from "./model.js";
+import { buildRows, cacheHitRate, contextTone, contextUsePercent, formatContext, formatCost, formatPrice, formatUsage, nextLevel, shortModel, TICKET_SECTION } from "./model.js";
 import { el, renderRows } from "./transcript.js";
 
 const els = {
@@ -456,11 +456,20 @@ async function refreshAgent() {
   renderStatus();
 }
 
-// Escape closes whichever popover is open, same as a click outside it.
+// Escape closes whichever popover is open, same as a click outside it. Shift+Tab cycles the shown conversation's
+// thinking level, like Pi; the browser's own focus shift is prevented only when there is a level to cycle to.
 document.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape" || state.openPicker === undefined) return;
+  if (event.key === "Escape") {
+    if (state.openPicker === undefined) return;
+    event.preventDefault();
+    setOpenPicker(undefined);
+    return;
+  }
+  if (event.key !== "Tab" || !event.shiftKey || state.view.kind === "all" || !state.agent) return;
+  const next = nextLevel(currentCatalogueModel()?.thinkingLevels, state.agent.settings?.thinkingLevel ?? "off");
+  if (next === undefined) return;
   event.preventDefault();
-  setOpenPicker(undefined);
+  void applyAgentChange({ thinkingLevel: next });
 });
 
 // The one control that can put text in the wrong place: the chip and the hint both name where it goes.
@@ -469,7 +478,8 @@ function renderComposerMeta() {
   els.targetChip.hidden = !ticket;
   if (ticket) els.targetChip.textContent = state.target === "ticket" ? "\u2192 Main" : "\u2192 this ticket";
   const destination = !ticket ? "to Main" : state.target === "ticket" ? "to this ticket" : "to Main";
-  els.hints.textContent = `\u21b5 send \u00b7 \u21e7\u21b5 newline \u00b7 ${destination}`;
+  const thinkingHint = state.view.kind === "all" ? "" : " \u00b7 \u21e7\u21e5 thinking";
+  els.hints.textContent = `\u21b5 send \u00b7 \u21e7\u21b5 newline \u00b7 ${destination}${thinkingHint}`;
   els.input.placeholder = !ticket ? "Message Main" : state.target === "ticket" ? "Message this ticket's Executor" : "Message Main about this ticket";
 }
 

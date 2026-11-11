@@ -62,6 +62,14 @@ export function formatPrice(cost) {
   return `$${round(cost.input)}/$${round(cost.output)}`;
 }
 
+/** The level after `current` in `levels`, wrapping to the first; `undefined` with nothing to cycle to (no levels, or
+ * only one). A `current` the list does not hold (an older response's level, since clamped away) wraps to the first. */
+export function nextLevel(levels, current) {
+  if (!levels || levels.length < 2) return undefined;
+  const at = levels.indexOf(current);
+  return levels[(at + 1) % levels.length];
+}
+
 /** `cacheRead / (input + cacheRead)` in percent; 0 with no tokens at all, never NaN. */
 export function cacheHitRate(usage) {
   const base = usage.input + usage.cacheRead;

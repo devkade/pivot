@@ -6,7 +6,7 @@ const load = (name: string): Promise<Record<string, Function>> => import(new URL
 
 const { renderMarkdown } = await load("markdown.js");
 const { toolSummary, prettyArgs, shortPath } = await load("tools.js");
-const { abbreviate, buildRows, cacheHitRate, contextTone, contextUsePercent, formatContext, formatCost, formatPrice, formatUsage, TICKET_SECTION: RAW_TICKET_SECTION } = await load("model.js");
+const { abbreviate, buildRows, cacheHitRate, contextTone, contextUsePercent, formatContext, formatCost, formatPrice, formatUsage, nextLevel, TICKET_SECTION: RAW_TICKET_SECTION } = await load("model.js");
 const TICKET_SECTION = RAW_TICKET_SECTION as unknown as Record<string, string>;
 
 interface Entry {
@@ -218,6 +218,14 @@ test("a model's price per million tokens reads as $in/$out, rounded to at most t
   assert.equal(formatPrice({ input: 3, output: 15 }), "$3/$15");
   assert.equal(formatPrice({ input: 0.15, output: 0.6 }), "$0.15/$0.6");
   assert.equal(formatPrice({ input: 3.005, output: 0 }), "$3.01/$0", "rounded, not truncated");
+});
+
+test("the thinking level cycle wraps, skips nothing to cycle, and recovers from a level the list does not hold", () => {
+  assert.equal(nextLevel(["off", "low", "high"], "low"), "high");
+  assert.equal(nextLevel(["off", "low", "high"], "high"), "off", "wraps to the first");
+  assert.equal(nextLevel(["off", "low", "high"], "max"), "off", "a level not in the list wraps to the first too");
+  assert.equal(nextLevel(["off"], "off"), undefined, "one level alone is nothing to cycle to");
+  assert.equal(nextLevel(undefined, "off"), undefined, "no levels at all");
 });
 
 test("the sidebar split table maps every Ticket status to exactly one section", () => {
