@@ -8,7 +8,9 @@ import { fileURLToPath } from "node:url";
 // zero changes, so a reviewer can rerun it and compare instead of reading every line of the diff it produced:
 //   node scripts/rename-plugin-to-extension.ts            apply
 //   node scripts/rename-plugin-to-extension.ts --check    report what it would change, exit 1 if anything
-// What it deliberately leaves alone is EXCLUDED and PROTECTED below, each with its reason.
+// What it deliberately leaves alone is EXCLUDED and PROTECTED below, each with its reason. KEEPS_OLD_NAME is the
+// migration path written after the rename: those files must name the old key, so --check skips them, while applying the
+// rename to a checkout from before the rename still covers them.
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -27,6 +29,19 @@ export const EXCLUDED: readonly ExcludedPath[] = [
 
 // Files whose path follows the rename but whose content is written by a generator, not by hand.
 const GENERATED: readonly ExcludedPath[] = [{ prefix: "docs/architecture/figures/", suffix: ".svg", reason: "rendered by figures/render.mjs from the .mmd source beside it" }];
+
+// Written after the rename, and about the old name: a --check on a renamed checkout skips them.
+const KEEPS_OLD_NAME: readonly ExcludedPath[] = [
+  { prefix: "packages/host/src/config.ts", reason: "the loader's refusal names the old settings key" },
+  { prefix: "packages/host/src/migrate.ts", reason: "the migration that rewrites the old settings key and package names" },
+  { prefix: "packages/host/test/", reason: "tests build a settings file and a change path with the old names" },
+  { prefix: "packages/core/src/runtime.ts", reason: "Chord's own field name" },
+  { prefix: "packages/host/src/registry.ts", reason: "Chord's own field name" },
+  { prefix: "packages/extension-api/test/chord.test.ts", reason: "Chord's own field name" },
+  { prefix: "docs/environments.md", reason: "the deploy procedure names the key the migration rewrites" },
+  { prefix: ".agents/skills/verify-pivot/scripts/env.sh", reason: "reads a deployment that has not been upgraded yet" },
+  { prefix: ".agents/skills/verify-environments/", reason: "the deploy scenario drives the migration with an old settings file" },
+];
 
 // A .scratch issue or spec that is closed is a record of what was decided then. Only open ones are renamed.
 const CLOSED_STATUS = /^Status:\s*(?:resolved|wontfix|recorded)\s*$/im;
@@ -100,6 +115,7 @@ export function run(apply: boolean, log: (line: string) => void): number {
       if (/plugin/i.test(text)) skippedRecords.push(path);
       continue;
     }
+    if (!apply && matches(KEEPS_OLD_NAME, path) !== undefined) continue;
     if (matches(GENERATED, path) === undefined) {
       const renamed = renameWord(text);
       if (renamed !== text) {
@@ -123,6 +139,7 @@ export function run(apply: boolean, log: (line: string) => void): number {
   log(`${apply ? "renamed" : "would rename"} ${moved.length} path${moved.length === 1 ? "" : "s"}`);
   for (const [from, to] of moved) log(`  ${from} -> ${to}`);
   if (skippedRecords.length > 0) log(`left ${skippedRecords.length} closed .scratch record${skippedRecords.length === 1 ? "" : "s"} as written`);
+  if (!apply) for (const rule of KEEPS_OLD_NAME) log(`names the old word on purpose: ${rule.prefix} (${rule.reason})`);
   return edited.length + moved.length;
 }
 
