@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
-import { call, consoleTrigger, observedTelemetry, parseTrigger, say, scripted, withPivot } from "./kit.ts";
+import { ticketIdOf } from "../src/ids.ts";
+import { CONSOLE_SOURCE, call, consoleTrigger, observedTelemetry, parseTrigger, say, scripted, SOURCE, withPivot } from "./kit.ts";
 
 // A Main run's final text is the answer (src/main-answer.ts). These are the cases the reply guard it replaced (6ad1af2)
 // had to get right: several messages in one run, an empty answer, a run that already answered with a tool, a source
@@ -100,5 +101,60 @@ test("MA6: an unaddressed message is not answered: its text stays in the convers
     await probe.mainIdle();
     assert.deepEqual(messenger.sent, []);
     assert.equal(telemetry.endedCount("pivot.main-answer"), 0);
+  });
+});
+
+// A Ticket's result is the other input that asks for an answer (2026-11-12): `report.ts` records the Report and relays
+// it to Main, and the card names the thread the result belongs in. Before this, the result reached the person only when
+// the model happened to call `reply` (verify-pivot run 20261112-012254: a completed Discord Ticket whose thread held
+// only the ack). No Executor runs here: the Report is the input under test.
+
+const RESULT = "Done — hello.txt now contains hi.";
+
+// Main answers a report relay in plain text, which is what pivot-dev's flash model did.
+const answersReportsInText = () =>
+  scripted((last) => (/^\[report ticket \S+\] state: /.test(last.text) ? say(RESULT) : say("")));
+
+test("MA7: a ready Report's result is posted in the thread its card names, even when Main ends in text", OPTIONS, async () => {
+  const telemetry = observedTelemetry();
+  await withPivot({ main: answersReportsInText(), executor: createFakeExecutor(), telemetry }, async ({ messenger, probe, core }) => {
+    const trigger = await messenger.emit({ text: "write hello.txt" });
+    await probe.mainIdle();
+    const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "write hello.txt" });
+    await core.report({ ticketId, state: "ready", text: "wrote hello.txt" });
+    await probe.mainIdle();
+    const ticket = await core.read({ kind: "ticket", ticketId });
+    assert.deepEqual(
+      messenger.sent.filter((m) => m.text === RESULT).map((m) => m.threadKey),
+      [ticket!.startThread],
+      "the result went to the Ticket's thread, once",
+    );
+    assert.equal(telemetry.endedCount("pivot.main-answer"), 1);
+  });
+});
+
+test("MA8: a progress Report asks for nothing; the ready one after it is answered once", OPTIONS, async () => {
+  await withPivot({ main: answersReportsInText(), executor: createFakeExecutor() }, async ({ messenger, probe, core }) => {
+    const trigger = await messenger.emit({ text: "write hello.txt" });
+    await probe.mainIdle();
+    await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "write hello.txt" });
+    const ticketId = ticketIdOf(SOURCE, trigger.triggerId, 0);
+    await core.report({ ticketId, state: "progress", text: "halfway" });
+    await probe.mainIdle();
+    await core.report({ ticketId, state: "ready", text: "wrote hello.txt" });
+    await probe.mainIdle();
+    assert.deepEqual(messenger.sent.map((m) => m.text).filter((t) => t === RESULT), [RESULT], "the heartbeat posted nothing");
+  });
+});
+
+test("MA9: a Report whose thread has no channel keeps its answer in the conversation", OPTIONS, async () => {
+  const telemetry = observedTelemetry();
+  await withPivot({ main: answersReportsInText(), executor: createFakeExecutor(), telemetry, messengerless: true }, async ({ core, probe }) => {
+    await core.receive(consoleTrigger("m9", "write hello.txt"));
+    await probe.mainIdle();
+    await core.createTicket({ source: CONSOLE_SOURCE, triggerId: "m9", brief: "write hello.txt" });
+    await core.report({ ticketId: ticketIdOf(CONSOLE_SOURCE, "m9", 0), state: "ready", text: "wrote hello.txt" });
+    await probe.mainIdle();
+    assert.equal(telemetry.endedCount("pivot.main-answer"), 0, "there is no thread to post in");
   });
 });

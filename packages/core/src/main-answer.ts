@@ -10,8 +10,13 @@ import type { Runtime } from "./runtime-context.ts";
 // a person gets an answer, and making the model call a tool for it was the means that kept failing on flash-class
 // models (packages/e2e/eval/reply-channel). `reply` stays for answering in another thread, or before the run ends.
 //
-// An empty final text is a choice to stay silent. An unaddressed message, a report relay and a source without a
-// messenger (the operator's console) are not answered this way: their text stays in Main's conversation, as before.
+// A Report relay is the second such input (2026-11-12): its card names the thread the result belongs in (`reply in
+// thread X`) when the Ticket's thread has a channel, and before this the result reached the person only if the model
+// happened to call `reply` (verify-pivot run 20261112-012254: a completed Discord Ticket whose thread held only the
+// ack). An `idle` or `progress` Report still asks for nothing.
+//
+// An empty final text is a choice to stay silent. An unaddressed message and a source without a messenger (the
+// operator's console) are not answered this way: their text stays in Main's conversation, as before.
 //
 // It runs after the answer is committed (`afterRun`), never before: work in `onYield` holds the answer's commit back,
 // and a stop in that window makes the next process ask the model again. The idempotency key is the trigger's, so a
@@ -23,26 +28,41 @@ const ANSWERED_BY_TOOL = new Set(["reply", "create_ticket"]);
 const RUN_MAX = 400;
 const PAGE = 100;
 
-interface Addressed {
-  readonly triggerRef: string;
-  readonly threadKey: string;
-}
-
 function textOf(message: Message): string {
   const content = message.content as string | readonly { type: string; text?: string }[];
   if (typeof content === "string") return content;
   return content.flatMap((part) => (part.type === "text" ? [part.text ?? ""] : [])).join("");
 }
 
-// The cards of one relay entry (a fault release joins several), oldest first. Only an addressed person's message with
-// a messenger thread asks for an answer: a Watchdog or console card says "answer in plain text" and never matches.
-function addressedIn(text: string): Addressed[] {
-  const found: Addressed[] = [];
+// A card that asks for the run's final text in a thread: a person's addressed message, or a Ticket's Report whose card
+// names the thread. `key` is the reply's idempotency key, so a replay or a Recovery posts nothing twice.
+interface Answer {
+  readonly key: string;
+  readonly threadKey: string;
+  readonly attribute: string;
+}
+
+// Report states that ask a person nothing: a heartbeat, and the "nothing to do right now" report.
+const QUIET_REPORT_STATES: ReadonlySet<string> = new Set(["progress", "idle"]);
+
+// Only a card that asks for an answer matches: a Watchdog or console card says "answer in plain text" and never does.
+function answersIn(entry: EntryRecord, text: string): Answer[] {
+  const found: Answer[] = [];
   for (const card of text.split("\n\n---\n\n")) {
     const head = /^\[trigger (\S+)\]/.exec(card);
     const answer = /^answer: in thread (\S+)/m.exec(card);
-    if (head && answer && /^addressed to Pivot: yes$/m.test(card)) found.push({ triggerRef: head[1]!, threadKey: answer[1]! });
+    if (head && answer && /^addressed to Pivot: yes$/m.test(card)) {
+      found.push({ key: `main-answer:${head[1]!}`, threadKey: answer[1]!, attribute: `triggerRef:${head[1]!}` });
+    }
   }
+  if (entry.kind !== "pivot.report") return found;
+  const data = entry.data as { ticketId?: unknown; state?: unknown; seq?: unknown } | undefined;
+  if (typeof data?.ticketId !== "string" || typeof data.state !== "string" || QUIET_REPORT_STATES.has(data.state)) return found;
+  // Only the card that names a thread: without a channel it says the answer stays in this conversation.
+  const thread = /^\[report ticket \S+\] state: \w+; reply in thread (\S+)$/m.exec(text);
+  if (thread === null) return found;
+  const seq = typeof data.seq === "number" ? data.seq : 0;
+  found.push({ key: `main-answer:report:${data.ticketId}:${seq}`, threadKey: thread[1]!, attribute: `report:${data.ticketId}:${seq}` });
   return found;
 }
 
@@ -67,7 +87,7 @@ export function createMainAnswerHook(runtimeOf: () => Runtime): HookRegistration
         const answer = entries.find((entry) => entry.id === run.answer)?.model?.find((message) => message.role === "assistant");
         const text = answer === undefined ? "" : textOf(answer).trim();
         if (text === "") return undefined;
-        const addressed: Addressed[] = [];
+        const answers: Answer[] = [];
         // A thread the run already posted in, and the triggerRef of every message it opened a Ticket for: both are
         // answers the person can read, so the final text would repeat them.
         const answeredThreads = new Set<string>();
@@ -82,13 +102,18 @@ export function createMainAnswerHook(runtimeOf: () => Runtime): HookRegistration
                 if (typeof args?.triggerRef === "string") answeredTriggers.add(args.triggerRef);
               }
             }
-            if (entry.kind === "pivot.trigger" && message.role === "user") addressed.push(...addressedIn(textOf(message)));
+            if (message.role === "user" && (entry.kind === "pivot.trigger" || entry.kind === "pivot.report")) {
+              answers.push(...answersIn(entry, textOf(message)));
+            }
           }
         }
-        for (const { triggerRef, threadKey } of addressed) {
-          if (answeredThreads.has(threadKey) || answeredTriggers.has(triggerRef)) continue;
-          await rt.telemetry.startSpan({ name: "pivot.main-answer", attributes: { triggerRef } }, () =>
-            rt.api.reply({ threadKey: makeThreadKey(threadKey), text, idempotencyKey: `main-answer:${triggerRef}` }),
+        for (const answer of answers) {
+          if (answeredThreads.has(answer.threadKey)) continue;
+          // A ticket's start notice already answers the message that opened it; a Report has no trigger of its own.
+          if (answer.attribute.startsWith("triggerRef:") && answeredTriggers.has(answer.attribute.slice("triggerRef:".length))) continue;
+          const [attribute, value] = answer.attribute.split(/:(.*)/s) as [string, string];
+          await rt.telemetry.startSpan({ name: "pivot.main-answer", attributes: { [attribute]: value } }, () =>
+            rt.api.reply({ threadKey: makeThreadKey(answer.threadKey), text, idempotencyKey: answer.key }),
           );
         }
       } catch (error) {

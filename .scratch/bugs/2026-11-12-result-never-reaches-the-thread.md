@@ -1,6 +1,6 @@
 # A Ticket's result reaches the person by luck, not by rule
 
-Status: needs-triage
+Status: resolved
 Type: bug
 Found by: verify-pivot run `~/.pivot-dev/verify/20261112-012254` (HEAD `d2cbf78`, paved with `e7d78c7`)
 Affects: `main` as well as `refactor/slim-core-tools` — the rule was set by `1501745`, which is on both
@@ -51,3 +51,15 @@ call `reply` by construction, so they cannot see a model that does not.
   run resolution and the `PIVOT_HOME` check compare a symlinked path (`…/verify/current/pivot`) with the resolved one
   the process carries, so `stop.sh` left the host running until it was stopped by hand. The evidence here was captured
   by running the same queries directly.
+
+## Answer
+
+Fixed in `packages/core/src/main-answer.ts`: a Report relay whose card names a thread is answered by the run's final
+text, the same way an addressed person's message is; `progress` and `idle` Reports ask for nothing, and a Report card
+that says the answer stays in the conversation is untouched. Tests: `main-answer.test.ts` MA7, MA8, MA9 (MA8 fails
+without the change). Both child issues are resolved by this one change.
+
+Still open, from the same run: the Executor wrote outside its Ticket directory (`agent/tickets/` instead of
+`agent/tickets/<ticketId>/`), and `verify-pivot`'s `transcript.sh`, `spans.sh` and `stop.sh` exit 1 silently when the run
+is reached through `~/.pivot-dev/verify/current` (a symlinked path compared against the resolved one), which left the
+verify host running until it was stopped by hand.
