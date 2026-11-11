@@ -19,7 +19,7 @@ Scripts are in `.agents/skills/verify-environments/scripts/` (run from anywhere;
 | `doctor.sh` | Read-only: node, sqlite3, node_modules, the branch has `pivotPaths`, where the prod LaunchAgent points, sandbox host alive |
 | `launch.sh` | Start the sandbox host (offline: fake provider, no messenger extension, empty state) under `PIVOT_HOME=<run>/pivot`; prints the run dir last |
 | `check-isolation.sh` | Drive the running sandbox: 20 assertions, evidence in `<run>/evidence/`, exit 1 on any FAIL |
-| `deploy-sandbox.sh [all\|success\|check-fails\|host-fails\|refusals]` | Self-contained: build the fixture, run `deploy.sh` through the scenario, assert, delete the fixture |
+| `deploy-sandbox.sh [all\|success\|check-fails\|host-fails\|refusals\|console\|settings]` | Self-contained: build the fixture, run `deploy.sh` through the scenario, assert, delete the fixture |
 | `stop.sh` | Stop the sandbox host, keep evidence, delete the sandbox state |
 
 ## Launch
@@ -40,7 +40,7 @@ Ready means the host logged `pivot: open (attempt 1)`: Durable opened and Recove
 
 ```bash
 $S/check-isolation.sh          # against the sandbox host
-$S/deploy-sandbox.sh all       # four scenarios, about 20 s, no host needed
+$S/deploy-sandbox.sh all       # six scenarios, about a minute, no host needed
 ```
 
 What each asserts is in `features/`. Read the evidence, not only the exit code.
@@ -61,6 +61,7 @@ Everything is under `~/.pivot-dev/verify-env/<run>/evidence/` and survives `stop
 | `host.log` | host stdout and stderr |
 | `state/` | `pivot.sqlite` and `telemetry.sqlite` copied at stop |
 | `deploy-<scenario>.txt`, `deploy-summary.txt` | `deploy.sh` output and exit code, the fake launchctl calls, the checkout's tag, database rows, backups |
+| `deploy-settings-migrated.txt`, `deploy-settings-rollback.txt` | The settings migration a deploy runs, and the settings file a rollback puts back |
 
 Proof standards:
 

@@ -192,6 +192,26 @@ test("migrate: the plugins key becomes extensions, keeping the entries and their
   assert.equal(await readFile(configPath, "utf8"), written, "the second run changes nothing");
 });
 
+test("migrate --settings-only: rewrites the key while a host runs, and leaves the old layout where it is", async () => {
+  const homeDir = await oldHome();
+  const configPath = join(homeDir, "bot", "config.json");
+  await writeFile(configPath, `${JSON.stringify({ version: 1, instance: "t", plugins: { chat: { package: "p", settings: {} } } }, null, 2)}\n`);
+  const lines: string[] = [];
+  const code = await runMigrate({
+    env: { PIVOT_HOME: homeDir },
+    home: homeDir,
+    settingsOnly: true,
+    isHostRunning: async () => true,
+    log: (line) => lines.push(line),
+    error: (line) => lines.push(line),
+  });
+  assert.equal(code, 0, lines.join("\n"));
+  const next = JSON.parse(await readFile(configPath, "utf8")) as Record<string, unknown>;
+  assert.ok(next.extensions, "the key was rewritten with the host up");
+  await stat(join(homeDir, "bot", "pivot.sqlite"));
+  await stat(join(homeDir, "bot", "SOUL.md"));
+});
+
 test("migrate: a settings file with both keys is refused, naming both, and nothing is written", async () => {
   const homeDir = join(dir, `both-keys-${counter++}`);
   await mkdir(join(homeDir, "bot", "state"), { recursive: true });

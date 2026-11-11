@@ -21,6 +21,10 @@ export interface MigrateDeps {
   readonly isHostRunning?: (socketPath: string) => Promise<boolean>;
   // The backup directory's name; injected so a test does not depend on the clock.
   readonly stamp?: string;
+  // Rewrite the settings keys that moved and stop there. Nothing under the home is read or moved, so this is the one
+  // mode that is safe while a host runs on it: scripts/deploy.sh uses it between `npm ci` and check-config, with the
+  // service still up.
+  readonly settingsOnly?: boolean;
   readonly log: (line: string) => void;
   readonly error: (line: string) => void;
 }
@@ -130,7 +134,7 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
   }
 
   const socketPath = join(botDir, "operator.sock");
-  if (await (deps.isHostRunning ?? probeOperatorSocket)(socketPath)) {
+  if (!deps.settingsOnly && (await (deps.isHostRunning ?? probeOperatorSocket)(socketPath))) {
     deps.error(`refusing: a Pivot host is running on ${paths.homeDir} (its operator socket answers at ${socketPath}); stop it first`);
     return 1;
   }
@@ -173,6 +177,11 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
 `);
       log(`step 0  ${moved.join(" and ")} in bot/config.json`);
     }
+  }
+
+  if (deps.settingsOnly) {
+    log(undoConfig === undefined ? `${configPath}: the settings keys are already current; nothing to change` : "done  1 step");
+    return 0;
   }
 
   const legacy = await legacyFilesOf(botDir);

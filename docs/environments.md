@@ -107,7 +107,9 @@ The console (`@pivot/console`) is its own LaunchAgent, `ai.pivot.console`, insta
 2. Merge, then tag: `git tag v<x.y.z> && git push --tags`.
 3. On the prod checkout: `scripts/deploy.sh v<x.y.z>`.
 
-`deploy.sh` stops on any failure and goes back to the previous commit; if the service had restarted it also restores the `pivot.sqlite` backup it took (`~/.pivot/bot/state/backups/<time>/`), which drops Ticket activity since the deploy.
+After `npm ci`, `deploy.sh` copies `bot/config.json` into the same backup directory and runs `npm run migrate -w @pivot/host -- --settings-only`, which rewrites the settings keys that moved (today `plugins` to `extensions`) and touches no state, so the release's own `check-config` reads a file it understands and a deploy never leaves the service stopped on exit 78. It is idempotent: a file already on the new keys is left as it is.
+
+`deploy.sh` stops on any failure and goes back to the previous commit and to the settings file it copied; if the service had restarted it also restores the `pivot.sqlite` backup it took (`~/.pivot/bot/state/backups/<time>/`), which drops Ticket activity since the deploy.
 
 ## First time on prod
 
