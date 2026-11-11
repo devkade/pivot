@@ -228,7 +228,13 @@ export function createServices(deps: ServiceDeps): ServiceTable {
   call("agent.catalogue", async () => {
     const available = await deps.models().getAvailable();
     return {
-      items: available.map((model) => ({ provider: model.provider, model: model.id, contextWindow: model.contextWindow, thinkingLevels: getSupportedThinkingLevels(model) })),
+      items: available.map((model) => ({
+        provider: model.provider,
+        model: model.id,
+        contextWindow: model.contextWindow,
+        thinkingLevels: getSupportedThinkingLevels(model),
+        cost: { input: model.cost.input, output: model.cost.output },
+      })),
     };
   });
 

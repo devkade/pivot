@@ -50,7 +50,8 @@ export function scripted(router: (last: Last) => AssistantMessage): Scripted {
 export function fauxModels(main: Scripted, exec?: Scripted, options: { readonly reasoning?: boolean } = {}) {
   const thinking = options.reasoning === true ? { reasoning: true } : {};
   const models = createModels();
-  const mainFaux = fauxProvider({ provider: "faux-main", api: "faux-main", models: [{ id: "main-1", ...thinking }] });
+  // A non-zero cost on main-1 only, so a catalogue test can tell a model that has one from exec-1's faux default of all zeros.
+  const mainFaux = fauxProvider({ provider: "faux-main", api: "faux-main", models: [{ id: "main-1", ...thinking, cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 } }] });
   const execFaux = fauxProvider({ provider: "faux-exec", api: "faux-exec", models: [{ id: "exec-1", ...thinking }] });
   models.setProvider(mainFaux.provider);
   models.setProvider(execFaux.provider);

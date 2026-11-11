@@ -229,11 +229,13 @@ test("chat.deliver types into a Ticket's Executor: a resumed Ticket runs it, and
 test("agent.configure clamps the level to the model, and the catalogue offers what a picker can choose", OPTIONS, async () => {
   await withOperator(
     async ({ client }) => {
-      const catalogue = await client.call<{ items: { provider: string; model: string; contextWindow: number; thinkingLevels: string[] }[] }>("agent", "catalogue", {});
+      const catalogue = await client.call<{ items: { provider: string; model: string; contextWindow: number; thinkingLevels: string[]; cost: { input: number; output: number } }[] }>("agent", "catalogue", {});
       const byName = new Map(catalogue.items.map((item) => [`${item.provider}/${item.model}`, item]));
       assert.ok(byName.has("faux-main/main-1") && byName.has("faux-exec/exec-1"), "every model with a credential is offered");
       assert.deepEqual(byName.get("faux-main/main-1")!.thinkingLevels, ["off", "minimal", "low", "medium", "high"], "the levels this model takes");
       assert.ok(byName.get("faux-main/main-1")!.contextWindow > 0);
+      assert.deepEqual(byName.get("faux-main/main-1")!.cost, { input: 3, output: 15 }, "a model that has a price carries it, per million tokens");
+      assert.deepEqual(byName.get("faux-exec/exec-1")!.cost, { input: 0, output: 0 }, "a model with no price set still carries the field, at zero");
 
       assert.deepEqual(await client.call("agent", "settings", { conversation: "main" }), { model: { provider: "faux-main", model: "main-1" }, thinkingLevel: "medium" });
       assert.deepEqual(

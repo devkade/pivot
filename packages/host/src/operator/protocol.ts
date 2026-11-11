@@ -105,6 +105,8 @@ export interface AgentCatalogueEntry {
   readonly model: string;
   readonly contextWindow: number;
   readonly thinkingLevels: readonly ModelThinkingLevel[];
+  // USD per million tokens: pi-ai's calculateCost divides a model's cost rates by 1_000_000 before multiplying by a token count.
+  readonly cost: { readonly input: number; readonly output: number };
 }
 export interface AgentCatalogueResult {
   readonly items: readonly AgentCatalogueEntry[];
