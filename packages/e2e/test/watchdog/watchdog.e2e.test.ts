@@ -118,7 +118,9 @@ async function startStack(options: Options = {}) {
       pending = helloReplies;
       return call("reply", { threadKey: trigger.thread, text: "hello back" });
     }
-    return say("noted");
+    // A run's final text answers the person's message; empty text is the choice to stay silent, so these
+    // scenarios count only the replies they script.
+    return say("");
   });
   const { config: models } = fauxModels(main, scripted(() => say("nothing to do")));
 
