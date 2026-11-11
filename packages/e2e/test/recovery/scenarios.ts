@@ -3,7 +3,7 @@ import { parseCards } from "../follow/cards.ts";
 import { ticketIdFrom } from "@pivot/core";
 import { call, parseReport, parseTrigger, say, type Msg } from "../kit.ts";
 
-export const SOURCE = { plugin: "discord", instance: "e2e" } as const;
+export const SOURCE = { extension: "discord", instance: "e2e" } as const;
 export const GUILD_ID = "guild-kill";
 
 export const WRITE_ASK = /^Write (\S+) containing (\S+)/;
@@ -89,8 +89,8 @@ export interface Scenario {
   readonly quiescence: Quiescence;
   // The Executor ends its first run without a Report and reports after the nudge.
   readonly nudge?: boolean;
-  // The Executor model does no work; the executor plugin calls core.report itself right after start.
-  readonly pluginReports?: boolean;
+  // The Executor model does no work; the executor extension calls core.report itself right after start.
+  readonly extensionReports?: boolean;
   // Every Executor model call hangs, so the Ticket stays open until the process is killed.
   readonly holdExec?: boolean;
   // The first receive fails once (CP-D3).
@@ -142,7 +142,7 @@ export const COMPACT_CONTEXT_WINDOW = 32_000;
 export const SCENARIOS: Readonly<Record<string, Scenario>> = {
   single: { asks: [HELLO_ASK], play: "asks", quiescence: "tickets" },
   nudge: { asks: [HELLO_ASK], play: "asks", quiescence: "tickets", nudge: true },
-  "plugin-report": { asks: [HELLO_ASK], play: "asks", quiescence: "tickets", pluginReports: true },
+  "extension-report": { asks: [HELLO_ASK], play: "asks", quiescence: "tickets", extensionReports: true },
   gated: { asks: [HELLO_ASK], play: "abort-then-kill", quiescence: "aborted", holdExec: true },
   "gateway-drop": { asks: [HELLO_ASK], play: "gateway-drop", quiescence: "tickets" },
   "receive-fails-once": { asks: [NOTE_ONE, NOTE_TWO], play: "receive-fails-once", quiescence: "notes", receiveFailsOnce: true },
@@ -369,7 +369,7 @@ export function execRouter(
     if (holdExec) return hang(signal);
     const brief = messages.find((m) => m.role === "user")?.text ?? "";
     const write = WRITE_ASK.exec(brief);
-    if (!write || scenario.pluginReports) return say("nothing to do");
+    if (!write || scenario.extensionReports) return say("nothing to do");
     const [, file, content] = write as unknown as [string, string, string];
     const results = completedResults(messages);
     if (holdFor !== undefined && results.length === 0) {

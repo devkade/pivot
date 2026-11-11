@@ -17,19 +17,19 @@ import type { CompactionSettings, Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { InMemoryTelemetryContext } from "@earendil-works/pi-telemetry";
 import type { SpanOptions, TelemetryContext, TelemetrySpan } from "@earendil-works/pi-telemetry";
-import { threadKey } from "@pivot/plugin-sdk";
-import type { ExecutorPlugin, MessengerPlugin, Trigger, WatchdogFactory } from "@pivot/plugin-sdk";
-import { DurableExtensions, definePivotPluginFacet, PivotPlugins } from "@pivot/plugin-sdk/chord";
-import { createFakeMessenger, type FakeMessenger } from "@pivot/plugin-sdk/testing";
+import { threadKey } from "@pivot/extension-api";
+import type { ExecutorExtension, MessengerExtension, Trigger, WatchdogFactory } from "@pivot/extension-api";
+import { DurableExtensions, definePivotExtensionFacet, PivotExtensions } from "@pivot/extension-api/chord";
+import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import { createPivotCore } from "../src/index.ts";
 import { displayIdOf, slugOf, ticketIdFrom } from "../src/slug.ts";
 import { titleOf } from "../src/messages.ts";
 import type { BuiltinExecutorOptions, FailpointName, PivotEvent, PivotProbe, PivotTestHooks, RunningPivot } from "../src/index.ts";
 
 export const ctx = BACKGROUND_CONTEXT;
-// The entry id the kit gives the single `executor` plugin of a StartConfig.
+// The entry id the kit gives the single `executor` extension of a StartConfig.
 export const TEST_EXECUTOR_ID = "test";
-export const SOURCE = { plugin: "fake-messenger", instance: "test" } as const;
+export const SOURCE = { extension: "fake-messenger", instance: "test" } as const;
 
 export type Last = { readonly role: string; readonly text: string };
 
@@ -62,7 +62,7 @@ export function parseReport(text: string): { ticketId: string; thread: string; b
   return match ? { ticketId: ticketIdFrom(match[1]!), thread: match[2]!, body: match[3]! } : undefined;
 }
 
-export const CONSOLE_SOURCE = { plugin: "console", instance: "operator" } as const;
+export const CONSOLE_SOURCE = { extension: "console", instance: "operator" } as const;
 export const CONSOLE_THREAD = threadKey("console:chat-1");
 
 export function consoleTrigger(triggerId: string, text: string, thread = CONSOLE_THREAD): Trigger {
@@ -217,10 +217,10 @@ export const workDirEnv: NonNullable<HarnessOptions["env"]> = async (target) => 
 export interface StartConfig {
   readonly main: Scripted;
   readonly exec?: Scripted;
-  // Absent: no Executor plugin is loaded and the core runs Tickets on its built-in Executor (needs `builtin`).
-  readonly executor?: ExecutorPlugin;
+  // Absent: no Executor extension is loaded and the core runs Tickets on its built-in Executor (needs `builtin`).
+  readonly executor?: ExecutorExtension;
   // More Executor entries by id, loaded next to `executor` (entry id TEST_EXECUTOR_ID). `defaultExecutor` picks the default entry id.
-  readonly executors?: Readonly<Record<string, ExecutorPlugin>>;
+  readonly executors?: Readonly<Record<string, ExecutorExtension>>;
   readonly defaultExecutor?: string;
   readonly builtin?: BuiltinExecutorOptions;
   readonly env?: HarnessOptions["env"];
@@ -263,13 +263,13 @@ export async function startPivot(config: StartConfig) {
   mainFaux.setResponses(repeat(config.main.factory));
   execFaux.setResponses(repeat((config.exec ?? failingExecutorScript()).factory));
 
-  const entries: Record<string, ExecutorPlugin> = { ...(config.executor ? { [TEST_EXECUTOR_ID]: config.executor } : {}), ...config.executors };
+  const entries: Record<string, ExecutorExtension> = { ...(config.executor ? { [TEST_EXECUTOR_ID]: config.executor } : {}), ...config.executors };
   const core = createPivotCore({
     models,
     mainModel: config.mainModel ?? { provider: "faux-main", modelId: "main-1" },
     executorModel: { provider: "faux-exec", modelId: "exec-1" },
     ...(config.thinkingLevel ? { thinkingLevel: config.thinkingLevel } : {}),
-    ...(Object.keys(entries).length === 0 ? {} : { executors: Object.fromEntries(Object.entries(entries).map(([id, plugin]) => [id, { plugin: plugin.name }])) }),
+    ...(Object.keys(entries).length === 0 ? {} : { executors: Object.fromEntries(Object.entries(entries).map(([id, extension]) => [id, { extension: extension.name }])) }),
     ...(config.defaultExecutor !== undefined ? { defaultExecutor: config.defaultExecutor } : config.executor ? { defaultExecutor: TEST_EXECUTOR_ID } : {}),
     ...(config.builtin ? { builtinExecutor: config.builtin } : {}),
     ...(config.env ? { env: config.env } : {}),
@@ -296,13 +296,13 @@ export async function startPivot(config: StartConfig) {
   const report = await host.load(
     [
       { name: "@pivot/core", facet: core.facet },
-      ...(config.messengerless ? [] : [{ name: "@pivot/test-messenger", facet: definePivotPluginFacet(messenger as MessengerPlugin) }]),
-      ...Object.entries(entries).map(([id, plugin]) => ({ name: `@pivot/test-executor-${id}`, facet: definePivotPluginFacet(plugin) })),
+      ...(config.messengerless ? [] : [{ name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger as MessengerExtension) }]),
+      ...Object.entries(entries).map(([id, extension]) => ({ name: `@pivot/test-executor-${id}`, facet: definePivotExtensionFacet(extension) })),
     ],
     ctx,
   );
   if (report.failed.length > 0) throw new Error(`facets failed to load: ${JSON.stringify(report.failed)}`);
-  await host.registry(PivotPlugins, ctx);
+  await host.registry(PivotExtensions, ctx);
   const durable = await host.registry(DurableExtensions, ctx);
   const registry = registryReader(durable, ctx);
   const storage = config.storage ?? new MemoryStorage();
@@ -315,7 +315,7 @@ export async function startPivot(config: StartConfig) {
     },
     running,
     pivot: core,
-    // The Chord host the facets were loaded into, for a test that hot-reloads a plugin.
+    // The Chord host the facets were loaded into, for a test that hot-reloads an extension.
     chord: host,
     core: running.core,
     mainFaux,

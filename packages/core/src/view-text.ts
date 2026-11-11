@@ -1,6 +1,6 @@
 // The plain text the Main Session's read tools return (S8 contract, section 1.3). Pure functions: the same input always gives
 // the same text, every output is bounded, and the line prefixes are machine-consumed by tests (`test/read-format.ts`).
-import { DEFAULT_TIME_ZONE, formatTime } from "@pivot/plugin-sdk";
+import { DEFAULT_TIME_ZONE, formatTime } from "@pivot/extension-api";
 import type { HealthBoardEntry, TicketPage, TicketSummary, TicketView } from "./api.ts";
 import { CARD_TEXT_MAX } from "./messages.ts";
 

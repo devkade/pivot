@@ -1,5 +1,5 @@
 import type { TaskId } from "@earendil-works/pi-durable";
-import type { Report, ReportState } from "@pivot/plugin-sdk";
+import type { Report, ReportState } from "@pivot/extension-api";
 import type { ReportResult, TicketStage } from "./api.ts";
 import { applyReport, checkReportFields, sameReport, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
@@ -25,7 +25,7 @@ const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 const endedStage = (state: "ready" | "dropped"): TicketStage => (state === "dropped" ? "dropped" : "completed");
 
 // A Report the core's own progress tool sends: `heartbeat` marks it so the self-check's "did this run report?" stays false
-// (S10). No plugin can set it: the SDK's Report has no such field, and Core.report takes a Report.
+// (S10). No extension can set it: the extension API's Report has no such field, and Core.report takes a Report.
 export type ReportInput = Report & { readonly heartbeat?: boolean };
 
 export async function report(rt: Runtime, input: ReportInput): Promise<ReportResult> {
@@ -102,7 +102,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     await rt.root.submit(tx, {
       type: "input",
       content: [
-        `[report ticket ${displayIdOf(input.ticketId, slugOfTicket(inputOf(record)))}] state: ${input.state}; ${answerHow(startThread, rt.messenger(inputOf(record).source.plugin) !== undefined)}`,
+        `[report ticket ${displayIdOf(input.ticketId, slugOfTicket(inputOf(record)))}] state: ${input.state}; ${answerHow(startThread, rt.messenger(inputOf(record).source.extension) !== undefined)}`,
         input.text,
         ...(evidence === null ? [] : [`evidence: ${evidence}`]),
         ...questionLines,

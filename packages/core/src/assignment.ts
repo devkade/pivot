@@ -1,5 +1,5 @@
 import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
-import type { Assignment } from "@pivot/plugin-sdk";
+import type { Assignment } from "@pivot/extension-api";
 import { CTX } from "./ctx.ts";
 import { TicketStateDoc } from "./docs.ts";
 import { executorContextFor } from "./executor-context.ts";
@@ -45,7 +45,7 @@ export async function startRetry(
   const executor = runtime.executors.of(input);
   if (!executor) return;
   try {
-    await executor.plugin.start(retryAssignmentOf(input.ticketId, entry), executorContextFor(runtime, input, lane));
+    await executor.extension.start(retryAssignmentOf(input.ticketId, entry), executorContextFor(runtime, input, lane));
   } catch (error) {
     onError(error);
     await report(runtime, {
@@ -56,7 +56,7 @@ export async function startRetry(
   }
 }
 
-// Used by the start phase and by Recovery. The plugin must treat a repeated start of the same Assignment as one.
+// Used by the start phase and by Recovery. The extension must treat a repeated start of the same Assignment as one.
 export async function startAssignment(
   runtime: Runtime,
   input: TicketInput,
@@ -68,7 +68,7 @@ export async function startAssignment(
   if (!executor) return;
   runtime.spans.open(input.ticketId, { ticketId: input.ticketId, startThread: input.startThread });
   try {
-    await executor.plugin.start(assignmentOf(input), executorContextFor(runtime, input, lane));
+    await executor.extension.start(assignmentOf(input), executorContextFor(runtime, input, lane));
   } catch (error) {
     onError(error);
     await report(runtime, {

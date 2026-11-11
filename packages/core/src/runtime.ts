@@ -10,10 +10,10 @@ import {
   StorageRequestError,
 } from "@earendil-works/pi-durable";
 import { NOOP_TELEMETRY_CONTEXT } from "@earendil-works/pi-telemetry";
-import type { MessengerPlugin, PluginHandle, SourceContext, Trigger, WatchdogFactory } from "@pivot/plugin-sdk";
-import { DEFAULT_TIME_ZONE, threadKey as makeThreadKey } from "@pivot/plugin-sdk";
-import { DurableExtensions, PivotPlugins } from "@pivot/plugin-sdk/chord";
-import type { PivotPluginTable } from "@pivot/plugin-sdk/chord";
+import type { MessengerExtension, ExtensionHandle, SourceContext, Trigger, WatchdogFactory } from "@pivot/extension-api";
+import { DEFAULT_TIME_ZONE, threadKey as makeThreadKey } from "@pivot/extension-api";
+import { DurableExtensions, PivotExtensions } from "@pivot/extension-api/chord";
+import type { PivotExtensionTable } from "@pivot/extension-api/chord";
 import type { ReadQuery, S4Core, S10Core } from "./api.ts";
 import { createTicket } from "./create-ticket.ts";
 import { createCompactionHook } from "./compaction.ts";
@@ -46,7 +46,7 @@ import { createCoreExtensions } from "./tools.ts";
 
 export type { BuiltinExecutorOptions, ExecutorEntryOptions, LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
 
-type Shared = { current?: Runtime; table?: PivotPluginTable };
+type Shared = { current?: Runtime; table?: PivotExtensionTable };
 
 function translate(error: unknown, ended: boolean): unknown {
   if (error instanceof CoreError) return error;
@@ -70,7 +70,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     options.builtinExecutor !== undefined
       ? {
           // `maxTurns` is read at each Assignment, so `reconfigure` reaches Tickets that start later.
-          plugin: createBuiltinExecutor({
+          extension: createBuiltinExecutor({
             ...options.builtinExecutor,
             get maxTurns() {
               return options.builtinExecutor?.maxTurns;
@@ -96,12 +96,12 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       : undefined;
 
   const facet: Facet<Principal> = defineFacet((host) => {
-    host.serve(PivotPlugins, {
+    host.serve(PivotExtensions, {
       compose: (table, context) => {
-        const composed: PivotPluginTable = new Map(
+        const composed: PivotExtensionTable = new Map(
           keyedEntries(table, (value) => value, context.report)
             .entries()
-            .map(([name, item]) => [name, { plugin: item.plugin, value: item.value }]),
+            .map(([name, item]) => [name, { extension: item.plugin, value: item.value }]),
         );
         shared.table = composed;
         return composed;
@@ -149,13 +149,13 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
   async function open(input: { storage: Storage; registry: RegistryReader }): Promise<RunningPivot> {
     const table = shared.table;
     if (!table) {
-      throw new Error("The Pivot plugin table is not composed yet: read host.registry(PivotPlugins) before opening the core");
+      throw new Error("The Pivot extension table is not composed yet: read host.registry(PivotExtensions) before opening the core");
     }
     for (const [id, entry] of Object.entries(options.executors ?? {})) {
-      if (table.get(entry.plugin)?.value.kind !== "executor") throw new Error(`The executor plugin "${entry.plugin}" of entry "${id}" is not loaded`);
+      if (table.get(entry.extension)?.value.kind !== "executor") throw new Error(`The executor extension "${entry.extension}" of entry "${id}" is not loaded`);
     }
     for (const name of options.messengers) {
-      if (table.get(name)?.value.kind !== "messenger") throw new Error(`The messenger plugin "${name}" is not loaded`);
+      if (table.get(name)?.value.kind !== "messenger") throw new Error(`The messenger extension "${name}" is not loaded`);
     }
     if (!input.registry.snapshot().extension(mainExtension.name)) {
       throw new Error("The registry lacks the pivot.core extension: load the core facet into the Chord host");
@@ -231,12 +231,12 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
           // a log listener that throws must not change the outcome of the step it reports on
         }
       },
-      pluginTable: () => shared.table ?? table,
+      extensionTable: () => shared.table ?? table,
       messenger(name) {
-        const plugin = this.pluginTable().get(name)?.value;
-        return plugin?.kind === "messenger" ? (plugin as MessengerPlugin) : undefined;
+        const extension = this.extensionTable().get(name)?.value;
+        return extension?.kind === "messenger" ? (extension as MessengerExtension) : undefined;
       },
-      executors: createExecutorSet(options, builtin?.plugin, () => shared.table ?? table),
+      executors: createExecutorSet(options, builtin?.extension, () => shared.table ?? table),
       lock(key, body) {
         const run = (tails.get(key) ?? Promise.resolve()).then(body);
         const tail = run.then(
@@ -295,20 +295,20 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     };
 
     shared.current = runtime;
-    const handles: PluginHandle[] = [];
+    const handles: ExtensionHandle[] = [];
     const stopHandles = async (): Promise<void> => {
       for (const handle of handles.splice(0)) {
         try {
           await handle.stop();
         } catch {
-          // a plugin that cannot stop must not keep Pivot from closing, nor a reload from starting its successor
+          // an extension that cannot stop must not keep Pivot from closing, nor a reload from starting its successor
         }
       }
     };
-    let pluginsStopped: Promise<void> | undefined;
-    const stopPlugins = (): Promise<void> => {
-      pluginsStopped ??= stopHandles();
-      return pluginsStopped;
+    let extensionsStopped: Promise<void> | undefined;
+    const stopExtensions = (): Promise<void> => {
+      extensionsStopped ??= stopHandles();
+      return extensionsStopped;
     };
 
     let sweeper: { stop(): Promise<void> } | undefined;
@@ -319,7 +319,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     const closed = harness.closed.then(async (end) => {
       flags.ended = true;
       await stopSweeper();
-      await stopPlugins();
+      await stopExtensions();
       await runtime.spans.closeAll();
       if (shared.current === runtime) shared.current = undefined;
       return end.kind === "closed" ? ({ kind: "closed" } as const) : ({ kind: "failed", error: end.error } as const);
@@ -334,18 +334,18 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       cursors: {
         list: (source) =>
           guarded(async () => {
-            if (source.plugin !== name) throw new CoreError("invalid_input", `cursors: the source ${source.plugin} is not the plugin ${name}`);
+            if (source.extension !== name) throw new CoreError("invalid_input", `cursors: the source ${source.extension} is not the extension ${name}`);
             return (await listCursors(runtime, source)).map((cursor) => ({ threadKey: makeThreadKey(cursor.threadKey), after: cursor.after }));
           }),
         seed: (source, threadKey, after) =>
           guarded(async () => {
-            if (source.plugin !== name) throw new CoreError("invalid_input", `cursors: the source ${source.plugin} is not the plugin ${name}`);
+            if (source.extension !== name) throw new CoreError("invalid_input", `cursors: the source ${source.extension} is not the extension ${name}`);
             await seedCursor(runtime, source, threadKey, after);
           }),
       },
     });
 
-    // Starts each configured messenger from the plugin table as it is now: at open, and again after a plugin reload.
+    // Starts each configured messenger from the extension table as it is now: at open, and again after an extension reload.
     async function startMessengers(): Promise<void> {
       for (const name of options.messengers) {
         const messenger = runtime.messenger(name);
@@ -367,7 +367,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       await noticeFaulted(runtime);
     } catch (error) {
       await stopSweeper();
-      await stopPlugins();
+      await stopExtensions();
       await harness.close(CTX);
       await closed;
       throw error;
@@ -406,7 +406,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         closing ??= (async () => {
           await restarting;
           await stopSweeper();
-          await stopPlugins();
+          await stopExtensions();
           try {
             await harness.close(CTX);
           } catch (error) {

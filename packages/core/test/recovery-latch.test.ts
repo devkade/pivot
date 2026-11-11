@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { createFakeMessenger } from "@pivot/plugin-sdk/testing";
+import { createFakeMessenger } from "@pivot/extension-api/testing";
 import { ctx, deferred, observedTelemetry, startPivot } from "./kit.ts";
 import {
   assertRecovered,
@@ -49,12 +49,12 @@ function crashAfterLatchSettled(): Crash {
 test("a Ticket waiting on a latch that settled before the crash wakes after the reopen and completes (contract section 6, point 1)", TEST_OPTIONS, async () => {
   const main = mainThatRelays();
   const exec = execThatReports();
-  const { plugin, conversations } = profileExecutor({ submit: true });
+  const { extension, conversations } = profileExecutor({ submit: true });
   const messenger = createFakeMessenger();
   const base = new MemoryStorage();
   const crash = crashAfterLatchSettled();
 
-  const first = await startPivot({ main, exec, executor: plugin, messenger, storage: crash.wrap(base) });
+  const first = await startPivot({ main, exec, executor: extension, messenger, storage: crash.wrap(base) });
   void messenger.emit({ text: "please write hello.txt" }).catch(() => undefined);
   await fell(first, crash);
 
@@ -64,7 +64,7 @@ test("a Ticket waiting on a latch that settled before the crash wakes after the 
 
   const telemetry = observedTelemetry();
   const platform = messenger.restart();
-  const second = await startPivot({ main, exec, executor: plugin, messenger: platform, storage: shield(base), telemetry });
+  const second = await startPivot({ main, exec, executor: extension, messenger: platform, storage: shield(base), telemetry });
   try {
     await assertRecovered({
       pivot: second,

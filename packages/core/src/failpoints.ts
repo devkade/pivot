@@ -1,4 +1,4 @@
-import type { RunOutcome } from "@pivot/plugin-sdk";
+import type { RunOutcome } from "@pivot/extension-api";
 
 // Closed list of awaited points in the core. They are no-ops unless `PivotCoreOptions.testHooks.failpoint` is set; a test
 // (or the SIGKILL harness) acts at the exact program point and never at a time.

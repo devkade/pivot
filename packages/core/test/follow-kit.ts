@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import type { Message } from "@earendil-works/pi-ai";
 import type { Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { createFakeMessenger, type FakeMessenger } from "@pivot/plugin-sdk/testing";
+import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import type { FailpointName } from "../src/index.ts";
-import { threadKey } from "@pivot/plugin-sdk";
-import type { Trigger } from "@pivot/plugin-sdk";
+import { threadKey } from "@pivot/extension-api";
+import type { Trigger } from "@pivot/extension-api";
 import type { DeliverInput } from "../src/api.ts";
 import { parseCandidates } from "./follow-format.ts";
 import {
@@ -188,7 +188,7 @@ export async function reopenUntilFaulted(loop: FaultLoop): Promise<FakeMessenger
     const opened = await startPivot({
       main: loop.main,
       exec: loop.exec,
-      executor: loop.executor.plugin,
+      executor: loop.executor.extension,
       messenger,
       storage: crash.wrap(loop.base),
       testHooks: crash.hooks,
@@ -233,7 +233,7 @@ export interface FollowRecovered {
   readonly executor: ReturnType<typeof profileExecutor>;
   readonly ticketId: string;
   readonly startThread: string;
-  // plugin.start calls made before the process died.
+  // extension.start calls made before the process died.
   readonly startsBeforeCrash: number;
   reopen(): Promise<FollowRecovered>;
 }
@@ -260,7 +260,7 @@ export async function crashFollowUp(point: FailpointName, hit: number, variant: 
       await crash.hooks.failpoint!.call(crash.hooks, name, count);
     },
   };
-  const first = await startPivot({ main, exec, executor: executor.plugin, messenger, storage: crash.wrap(base), testHooks, telemetry });
+  const first = await startPivot({ main, exec, executor: executor.extension, messenger, storage: crash.wrap(base), testHooks, telemetry });
   const { ticketId, startThread } = await newTicket(first, () => executor.whenStarted(1));
   if (variant === "live") await withTimeout(exec.whenCalls(1), "the first run, held at the gate");
   if (variant === "wait") await withTimeout(exec.whenCalls(2), "the closing request, held at the gate");
@@ -285,7 +285,7 @@ export async function crashFollowUp(point: FailpointName, hit: number, variant: 
 
   const open = async (platform: FakeMessenger): Promise<FollowRecovered> => {
     const reopened = observedTelemetry();
-    const pivot = await startPivot({ main, exec, executor: executor.plugin, messenger: platform, storage: shield(base), telemetry: reopened });
+    const pivot = await startPivot({ main, exec, executor: executor.extension, messenger: platform, storage: shield(base), telemetry: reopened });
     return { pivot, messenger: platform, telemetry: reopened, storage: base, main, exec, executor, ticketId, startThread, startsBeforeCrash, reopen: () => open(platform.restart()) };
   };
   return open(messenger.restart());
@@ -309,7 +309,7 @@ export async function withFollow(options: FollowOptions, body: (world: FollowWor
   const pivot = await startPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     telemetry,
     ...(options.onReport ? { onReport: options.onReport } : {}),
     ...(options.resumeWaitMs === undefined ? {} : { resumeWaitMs: options.resumeWaitMs }),

@@ -1,4 +1,4 @@
-import { DEFAULT_TIME_ZONE } from "@pivot/plugin-sdk";
+import { DEFAULT_TIME_ZONE } from "@pivot/extension-api";
 import { loadPivotConfig } from "./config.ts";
 import { STORAGE_PATH } from "./paths.ts";
 import { formatStatus, readStatusOf, StatusError } from "./status.ts";

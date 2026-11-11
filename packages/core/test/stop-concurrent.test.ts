@@ -24,7 +24,7 @@ async function withConcurrent(names: readonly string[], plans: Readonly<Record<s
   const exec = perCallExec(names, plans);
   const executor = stopExecutor();
   const telemetry = observedTelemetry();
-  const pivot = await startPivot({ main, exec, executor: executor.plugin, telemetry });
+  const pivot = await startPivot({ main, exec, executor: executor.extension, telemetry });
   try {
     await body({ pivot, main, exec, executor, telemetry });
   } finally {
@@ -120,7 +120,7 @@ test("CS3: stop three Tickets at once, each twice: three stopped, three already 
       assert.equal(await pivot.probe.sealed(ask.ticketId), true, `${ask.name} sealed`);
       assert.equal((await viewOf(pivot, ask.ticketId)).stage, "stopped");
     }
-    assert.deepEqual([...executor.stops].sort(), asks.map((ask) => ask.ticketId).sort(), "plugin.stop once per Ticket");
+    assert.deepEqual([...executor.stops].sort(), asks.map((ask) => ask.ticketId).sort(), "extension.stop once per Ticket");
   });
 });
 

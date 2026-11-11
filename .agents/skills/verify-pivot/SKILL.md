@@ -1,6 +1,6 @@
 ---
 name: verify-pivot
-description: "Drive the real Pivot host end to end through Discord and capture proof: launch an isolated instance on #pivot-verify, post as a person (the ManDori bot), wait for Pivot's thread, ack and result, and save transcripts, telemetry spans and the Executor's files. Use before calling a change to the host, core, messenger or executor plugin done, when asked to check that Pivot actually works, or to reproduce a bug a person saw in Discord."
+description: "Drive the real Pivot host end to end through Discord and capture proof: launch an isolated instance on #pivot-verify, post as a person (the ManDori bot), wait for Pivot's thread, ack and result, and save transcripts, telemetry spans and the Executor's files. Use before calling a change to the host, core, messenger or executor extension done, when asked to check that Pivot actually works, or to reproduce a bug a person saw in Discord."
 ---
 
 # Verify Pivot
@@ -14,7 +14,7 @@ All helpers are in `.agents/skills/verify-pivot/scripts/` (run them from anywher
 | Script | Does |
 |---|---|
 | `launch.sh [--restart]` | Start a verify host; `--restart` restarts it on the same state |
-| `PIVOT_VERIFY_SUPERVISOR=1 launch.sh` | Same, under the supervisor as launchd runs it: saved changes reload plugins or swap the process (`docs/environments.md`) |
+| `PIVOT_VERIFY_SUPERVISOR=1 launch.sh` | Same, under the supervisor as launchd runs it: saved changes reload extensions or swap the process (`docs/environments.md`) |
 | `PIVOT_VERIFY_PROMPTS=<dir> launch.sh` | Same, seeded with prompt files (`fixtures/prompts`, `features/prompts.md`) |
 | `doctor.sh` | Read-only health check of the current run |
 | `say.sh [--in <thread>] [--plain] [--reply <msg>] <text>` | Post as the person (ManDori); @mentions Pivot unless `--plain`; prints the message id |

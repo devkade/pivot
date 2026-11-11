@@ -35,7 +35,7 @@ test("lifecycle lines: a real host run logs each step with ids only", { timeout:
 });
 
 test("lifecycle lines: every event kind has a one-line format", () => {
-  const source = { plugin: "chat", instance: "main" };
+  const source = { extension: "chat", instance: "main" };
   const lines = [
     lifecycleLine({ kind: "trigger-received", source, triggerId: "t1", addressed: false, duplicate: true }),
     lifecycleLine({ kind: "disposition", source, triggerId: "t1", outcome: "delivered", ticketIds: ["k1"] }),

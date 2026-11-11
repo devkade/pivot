@@ -1,14 +1,14 @@
 import type { ChildMessage, SupervisorMessage } from "./supervisor-protocol.ts";
 
 // The supervisor keeps one Pivot process (main.ts) running and applies a change to the checkout while it runs:
-// - a change to a plugin package's code reloads the plugins inside the running process (main.ts reloadPlugins);
-// - any other change to what the host runs (the core, the host, the SDK, the dependencies) swaps the process: the old one
+// - a change to an extension package's code reloads the extensions inside the running process (main.ts reloadExtensions);
+// - any other change to what the host runs (the core, the host, the extension API, the dependencies) swaps the process: the old one
 //   closes its database, a new one opens it, and Durable's Recovery continues the work it had.
 // Both wait for the gate (type check and check-config) first; a change that fails it leaves the running process as it is.
 // It also restarts a process that dies, with a doubling delay, and waits for the next change after three boots in a row
 // that never opened, or after a settings error (exit 78), instead of spinning.
 
-export type ChangeKind = "plugin" | "core";
+export type ChangeKind = "extension" | "core";
 
 // What a path (relative to the repository root, `/`-separated) changes. Undefined: nothing the host runs.
 export function classifyChange(path: string): ChangeKind | undefined {
@@ -18,7 +18,7 @@ export function classifyChange(path: string): ChangeKind | undefined {
   if (parts.some((part) => part === "node_modules" || part === "test" || part.startsWith("."))) return undefined;
   if (parts.length === 1) return ["package.json", "package-lock.json", "tsconfig.json"].includes(name) ? "core" : undefined;
   const [area, pkg] = parts;
-  if (area === "plugins" && pkg !== undefined && parts.length > 2) return parts.length === 3 && name === "package.json" ? "core" : "plugin";
+  if (area === "extensions" && pkg !== undefined && parts.length > 2) return parts.length === 3 && name === "package.json" ? "core" : "extension";
   // The console and the end-to-end harness run in their own processes; the host never loads them.
   if (area === "packages" && pkg !== undefined && pkg !== "console" && pkg !== "e2e" && parts.length > 2) return "core";
   return undefined;
@@ -77,7 +77,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
   let failedBoots = 0;
   let stopped = false;
   let waitingForChange = false;
-  let pending: { plugin: boolean; core: boolean } = { plugin: false, core: false };
+  let pending: { extension: boolean; core: boolean } = { extension: false, core: false };
   let settle: Promise<void> | undefined;
   let work: Promise<void> = Promise.resolve();
   let reloadId = 0;
@@ -159,7 +159,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
   async function reload(entry: Running): Promise<ChildMessage> {
     const id = ++reloadId;
     const answer = new Promise<ChildMessage>((resolve) => reloads.set(id, resolve));
-    entry.child.send({ type: "reload-plugins", id });
+    entry.child.send({ type: "reload-extensions", id });
     const result = await Promise.race([answer, deps.delay(RELOAD_WAIT_MS).then(() => undefined)]);
     reloads.delete(id);
     return result ?? { type: "reload-result", id, outcome: "restart", detail: `no answer in ${RELOAD_WAIT_MS} ms` };
@@ -167,8 +167,8 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
 
   async function apply(): Promise<void> {
     const change = pending;
-    pending = { plugin: false, core: false };
-    if (!change.plugin && !change.core) return;
+    pending = { extension: false, core: false };
+    if (!change.extension && !change.core) return;
     if (stopped) return;
     if (deps.paused()) {
       deps.log("pivot-supervisor: a change arrived while deploy holds the pause marker; not applying it");
@@ -186,9 +186,9 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     }
     const result = await reload(entry);
     if (result.type !== "reload-result") return;
-    if (result.outcome === "reloaded") deps.log(`pivot-supervisor: plugins reloaded in process ${entry.generation}`);
-    else if (result.outcome === "restart") await swap(`the plugin change needs a new process (${result.detail ?? "no detail"})`);
-    else deps.logError(`pivot-supervisor: the plugin reload failed; the previous plugins keep running (${result.detail ?? "no detail"})`);
+    if (result.outcome === "reloaded") deps.log(`pivot-supervisor: extensions reloaded in process ${entry.generation}`);
+    else if (result.outcome === "restart") await swap(`the extension change needs a new process (${result.detail ?? "no detail"})`);
+    else deps.logError(`pivot-supervisor: the extension reload failed; the previous extensions keep running (${result.detail ?? "no detail"})`);
   }
 
   return {

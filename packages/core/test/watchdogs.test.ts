@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { threadKey, type PluginHandle, type WatchdogFactory, type WatchdogPlugin, type WatchdogReader } from "@pivot/plugin-sdk";
-import { createFakeExecutor } from "@pivot/plugin-sdk/testing";
+import { threadKey, type ExtensionHandle, type WatchdogFactory, type WatchdogExtension, type WatchdogReader } from "@pivot/extension-api";
+import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { readOnlySourceContext, startWatchdogs, watchdogReaderOf } from "../src/watchdogs.ts";
 import { consoleTrigger, deferred, say, scripted, withPivot, withTimeout } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
 
-function plugin(name: string, begin: () => Promise<PluginHandle | void>): WatchdogPlugin {
+function extension(name: string, begin: () => Promise<ExtensionHandle | void>): WatchdogExtension {
   return { kind: "watchdog", name, start: () => begin() };
 }
 
@@ -18,7 +18,7 @@ test("W1: starting stops each Watchdog when the session closes, and builds one p
   let factoryCalls = 0;
   const factory: WatchdogFactory = () => {
     factoryCalls++;
-    return plugin("fake-watchdog", async () => {
+    return extension("fake-watchdog", async () => {
       started.resolve();
       return { stop: async () => stopped.resolve() };
     });
@@ -78,7 +78,7 @@ test("W3: the reader narrows a TicketView and a Receipt to their snapshots", asy
 test("W4: the read-only context rejects every report and never lists or keeps cursors", async () => {
   const context = readOnlySourceContext();
   await assert.rejects(context.core.report(undefined as never), /no authority to report/);
-  const source = { plugin: "discord", instance: "main" };
+  const source = { extension: "discord", instance: "main" };
   assert.deepEqual(await context.cursors.list(source), []);
   await context.cursors.seed(source, threadKey("discord:c1"), "");
   assert.deepEqual(await context.cursors.list(source), []);
@@ -99,16 +99,16 @@ test("W5: a throw, a rejected start, and a rejected stop each reach onError whil
     throw new Error("factory threw");
   };
   const startRejects: WatchdogFactory = () =>
-    plugin("start-rejects", async () => {
+    extension("start-rejects", async () => {
       throw new Error("start rejected");
     });
   const good: WatchdogFactory = () =>
-    plugin("good", async () => {
+    extension("good", async () => {
       goodStarted.resolve();
       return { stop: async () => {} };
     });
   const stopRejects: WatchdogFactory = () =>
-    plugin("stop-rejects", async () => ({
+    extension("stop-rejects", async () => ({
       stop: async () => {
         throw new Error("stop rejected");
       },

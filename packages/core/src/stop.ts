@@ -26,13 +26,13 @@ const laneOf = (rt: Runtime, taskId: number): Promise<ConversationId | null> =>
     return record ? ((await laneIn(tx, record)) as ConversationId | null) : null;
   }, CTX);
 
-export async function pluginStop(rt: Runtime, target: StopTarget, lane: ConversationId | null): Promise<void> {
+export async function extensionStop(rt: Runtime, target: StopTarget, lane: ConversationId | null): Promise<void> {
   const executor = rt.executors.of(target.input);
   if (!executor) return;
   try {
-    await executor.plugin.stop(target.ticketId, executorContextFor(rt, target.input, lane ?? undefined));
+    await executor.extension.stop(target.ticketId, executorContextFor(rt, target.input, lane ?? undefined));
   } catch (error) {
-    // A plugin that cannot stop must not keep the Ticket from stopping (R8); the host sees it through onReport.
+    // An extension that cannot stop must not keep the Ticket from stopping (R8); the host sees it through onReport.
     rt.reportExtension(error);
   }
 }
@@ -64,7 +64,7 @@ async function abortAndWait(rt: Runtime, taskId: number): Promise<void> {
 }
 
 // S4: a lane that is still configured (a foreign abort left it so, or a start phase created it after the intent commit) is
-// sealed, told to the plugin again, and aborted. In the ordinary case the lane is sealed already and nothing happens.
+// sealed, told to the extension again, and aborted. In the ordinary case the lane is sealed already and nothing happens.
 async function converge(rt: Runtime, target: StopTarget): Promise<void> {
   const lane = await laneOf(rt, target.taskId);
   if (lane === null) return;
@@ -72,7 +72,7 @@ async function converge(rt: Runtime, target: StopTarget): Promise<void> {
   await rt.harness.commit(async (tx) => {
     await configure(tx, lane, { model: null });
   }, CTX);
-  await pluginStop(rt, target, lane);
+  await extensionStop(rt, target, lane);
   await abortLane(rt, lane);
 }
 
@@ -80,7 +80,7 @@ async function converge(rt: Runtime, target: StopTarget): Promise<void> {
 // Shared by `stop` and by Recovery.
 export async function carryOutStop(rt: Runtime, target: StopTarget): Promise<void> {
   const lane = await laneOf(rt, target.taskId);
-  await pluginStop(rt, target, lane);
+  await extensionStop(rt, target, lane);
   if (lane !== null) await abortLane(rt, lane);
   await rt.failpoint("stop.after-conversation-abort");
   await abortAndWait(rt, target.taskId);

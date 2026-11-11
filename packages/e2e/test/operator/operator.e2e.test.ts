@@ -9,7 +9,7 @@ import { withTimeout } from "../discord-fake.ts";
 import { call, fauxModels, parseTrigger, say, scripted } from "../kit.ts";
 import { ASK, INSTANCE, RESULT_TEXT, socketPath } from "./shared.ts";
 
-test("with no messenger and no Executor plugin, a client says a task over the socket and sees Main's answer through follow", { timeout: 60_000 }, async () => {
+test("with no messenger and no Executor extension, a client says a task over the socket and sees Main's answer through follow", { timeout: 60_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), "pivot-operator-e2e-"));
   const main = scripted((messages) => {
     const last = messages.at(-1)!;
@@ -25,7 +25,7 @@ test("with no messenger and no Executor plugin, a client says a task over the so
   const host = await startPivotHost({
     ...fauxModels(main, exec).config,
     openStorage: () => openNodeSqliteStorage(join(dir, "pivot.sqlite")),
-    plugins: [],
+    extensions: [],
     messengers: [],
     builtinExecutor: { workRoot: join(dir, "work"), agentHome: join(dir, "home") },
     operator: { socketPath: socketPath(dir), instance: INSTANCE },

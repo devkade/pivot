@@ -65,19 +65,21 @@ function harness(options: { gate?: boolean; paused?: boolean; reloadAnswer?: "re
   return { supervisor, children, lines, state, fire, flush, gates: () => gates };
 }
 
-test("classifyChange: plugin code reloads, the rest of what the host runs swaps, everything else is ignored", () => {
-  const cases: Record<string, "plugin" | "core" | undefined> = {
-    "plugins/messenger/src/rest.ts": "plugin",
-    "plugins/watchdog/prompts/notice-action.md": "plugin",
-    "plugins/messenger/package.json": "core",
-    "plugins/messenger/test/rest.test.ts": undefined,
+test("classifyChange: extension code reloads, the rest of what the host runs swaps, everything else is ignored", () => {
+  const cases: Record<string, "extension" | "core" | undefined> = {
+    "extensions/messenger/src/rest.ts": "extension",
+    "extensions/watchdog/prompts/notice-action.md": "extension",
+    "extensions/messenger/package.json": "core",
+    "extensions/messenger/test/rest.test.ts": undefined,
     "packages/core/src/runtime.ts": "core",
     "packages/core/prompts/main.md": "core",
     "packages/host/src/main.ts": "core",
-    "packages/plugin-sdk/src/plugin.ts": "core",
+    "packages/extension-api/src/extension.ts": "core",
     "packages/console/src/main.ts": undefined,
     "packages/e2e/src/world.ts": undefined,
     "packages/core/test/kit.ts": undefined,
+    // The reload area moved with the directory: a leftover plugins/ path in a stale checkout is nothing the host runs.
+    "plugins/messenger/src/rest.ts": undefined,
     "package-lock.json": "core",
     "package.json": "core",
     "README.md": undefined,
@@ -92,17 +94,17 @@ test("classifyChange: plugin code reloads, the rest of what the host runs swaps,
   for (const [path, kind] of Object.entries(cases)) assert.equal(classifyChange(path), kind, path);
 });
 
-test("a plugin change passes the gate and reloads inside the running process; no swap", async () => {
+test("an extension change passes the gate and reloads inside the running process; no swap", async () => {
   const h = harness();
   h.supervisor.start();
   h.children[0]!.emit({ type: "ready" });
-  h.supervisor.changed("plugins/messenger/src/rest.ts");
-  h.supervisor.changed("plugins/messenger/src/transport.ts");
+  h.supervisor.changed("extensions/messenger/src/rest.ts");
+  h.supervisor.changed("extensions/messenger/src/transport.ts");
   await h.supervisor.idle();
   assert.equal(h.children.length, 1);
-  assert.deepEqual(h.children[0]!.sent, [{ type: "reload-plugins", id: 1 }], "one reload for a burst of saves");
+  assert.deepEqual(h.children[0]!.sent, [{ type: "reload-extensions", id: 1 }], "one reload for a burst of saves");
   assert.equal(h.gates(), 1);
-  assert.ok(h.lines.some((line) => line.includes("plugins reloaded in process 1")));
+  assert.ok(h.lines.some((line) => line.includes("extensions reloaded in process 1")));
 });
 
 test("a core change swaps the process: the old one is told to close before the new one starts", async () => {
@@ -110,7 +112,7 @@ test("a core change swaps the process: the old one is told to close before the n
   h.supervisor.start();
   h.children[0]!.emit({ type: "ready" });
   h.supervisor.changed("packages/core/src/runtime.ts");
-  h.supervisor.changed("plugins/messenger/src/rest.ts");
+  h.supervisor.changed("extensions/messenger/src/rest.ts");
   await h.supervisor.idle();
   assert.equal(h.children.length, 2);
   assert.deepEqual(h.children[0]!.signals, ["SIGTERM"]);
@@ -122,7 +124,7 @@ test("a change that fails the gate leaves the running process alone and says why
   h.supervisor.start();
   h.children[0]!.emit({ type: "ready" });
   h.supervisor.changed("packages/core/src/runtime.ts");
-  h.supervisor.changed("plugins/messenger/src/rest.ts");
+  h.supervisor.changed("extensions/messenger/src/rest.ts");
   await h.supervisor.idle();
   assert.equal(h.children.length, 1);
   assert.deepEqual(h.children[0]!.signals, []);
@@ -130,18 +132,18 @@ test("a change that fails the gate leaves the running process alone and says why
   assert.ok(h.lines.some((line) => line.startsWith("ERR") && line.includes("error TS1005")));
 });
 
-test("a plugin reload the process answers with restart becomes a swap; a failed one keeps the process", async () => {
+test("an extension reload the process answers with restart becomes a swap; a failed one keeps the process", async () => {
   const restart = harness({ reloadAnswer: "restart" });
   restart.supervisor.start();
   restart.children[0]!.emit({ type: "ready" });
-  restart.supervisor.changed("plugins/messenger/src/rest.ts");
+  restart.supervisor.changed("extensions/messenger/src/rest.ts");
   await restart.supervisor.idle();
   assert.equal(restart.children.length, 2);
 
   const failed = harness({ reloadAnswer: "failed" });
   failed.supervisor.start();
   failed.children[0]!.emit({ type: "ready" });
-  failed.supervisor.changed("plugins/messenger/src/rest.ts");
+  failed.supervisor.changed("extensions/messenger/src/rest.ts");
   await failed.supervisor.idle();
   assert.equal(failed.children.length, 1);
   assert.deepEqual(failed.children[0]!.signals, []);
@@ -195,9 +197,9 @@ test("a settings error (exit 78) waits for a change instead of restarting", asyn
   h.fire(1_000);
   await h.supervisor.idle();
   assert.equal(h.children.length, 1);
-  h.supervisor.changed("plugins/messenger/src/rest.ts");
+  h.supervisor.changed("extensions/messenger/src/rest.ts");
   await h.supervisor.idle();
-  assert.equal(h.children.length, 2, "with no process running, even a plugin change starts one");
+  assert.equal(h.children.length, 2, "with no process running, even an extension change starts one");
 });
 
 test("stop closes the process and nothing restarts after it", async () => {

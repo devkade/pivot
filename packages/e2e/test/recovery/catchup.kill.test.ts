@@ -8,7 +8,7 @@ import { discordPath } from "./events.ts";
 import { expectExit, expectKilled, inFreshDir, recoverTwice, REPEATS, runChild } from "./harness.ts";
 import { askFor, HELLO, NOTE_ONE, NOTE_TWO, SOURCE, WORLD } from "./scenarios.ts";
 
-const refOf = (id: string): string => `${SOURCE.plugin}:${SOURCE.instance}:${id}`;
+const refOf = (id: string): string => `${SOURCE.extension}:${SOURCE.instance}:${id}`;
 
 describe("SIGKILL catch-up", { concurrency: 4 }, () => {
   describe("CP-D1 messages posted while Pivot was down", { concurrency: REPEATS }, () => {

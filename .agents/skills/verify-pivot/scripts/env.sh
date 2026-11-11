@@ -6,7 +6,7 @@ SKILL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO="$(cd "$SKILL_DIR/../../.." && pwd)"
 REAL_HOME="${PIVOT_VERIFY_REAL_HOME:-$HOME}"
 
-# The standing dev instance's settings (~/.pivot-dev): read only, copied into each run for models and plugins.
+# The standing dev instance's settings (~/.pivot-dev): read only, copied into each run for models and extensions.
 DEV_CONFIG="${PIVOT_DEV_CONFIG:-$REAL_HOME/.pivot-dev/bot/config.json}"
 # The live (prod) instance's home: read only, only to refuse sharing its bot or channel, and to keep run
 # directories out of it.
@@ -28,9 +28,12 @@ VERIFY_ROOT="${PIVOT_VERIFY_ROOT:-$REAL_HOME/.pivot-dev/verify}"
 json_get() { node -e 'const v=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); const r=process.argv[2].split(".").reduce((o,k)=>o?.[k],v); if(r===undefined)process.exit(1); console.log(r)' "$1" "$2"; }
 # The verify host runs as the dev bot (pivot-dev), not the live bot, so two hosts never share a gateway session.
 PIVOT_BOT="${PIVOT_VERIFY_PIVOT_BOT:-1503647432913846372}"
-LIVE_BOT="$(json_get "$LIVE_CONFIG" plugins.discord.settings.botId)"
-LIVE_CHANNEL="$(json_get "$LIVE_CONFIG" plugins.discord.settings.channelId)"
-DEV_CHANNEL="$(json_get "$DEV_CONFIG" plugins.discord.settings.channelId)"
+# A deployment that has not been upgraded yet still holds its entries under the old `extensions` key, so an entry is read
+# from whichever of the two the file has. A run's own copy is migrated by launch.sh and always has `extensions`.
+entry_get() { json_get "$1" "extensions.$2" 2>/dev/null || json_get "$1" "extensions.$2"; }
+LIVE_BOT="$(entry_get "$LIVE_CONFIG" discord.settings.botId)"
+LIVE_CHANNEL="$(entry_get "$LIVE_CONFIG" discord.settings.channelId)"
+DEV_CHANNEL="$(entry_get "$DEV_CONFIG" discord.settings.channelId)"
 
 # The run to act on: $PIVOT_VERIFY_RUN, else the newest run (the `current` link).
 resolve_run() {

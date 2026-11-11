@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { HealthEntry } from "@pivot/plugin-sdk";
+import type { HealthEntry } from "@pivot/extension-api";
 import { LIVE_STATUSES } from "../src/search.ts";
 import { TOOL_OUTPUT_MAX } from "../src/view-text.ts";
 import { BLOCKING_QUESTION, QUESTION } from "./attention-kit.ts";

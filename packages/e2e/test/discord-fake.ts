@@ -1,5 +1,5 @@
-import type { DiscordMessageEvent, DiscordTransport, TransportHandlers } from "@pivot/plugin-messenger";
-import { DiscordGoneError } from "@pivot/plugin-messenger";
+import type { DiscordMessageEvent, DiscordTransport, TransportHandlers } from "@pivot/extension-messenger";
+import { DiscordGoneError } from "@pivot/extension-messenger";
 
 // A network-free Discord: channels, threads made from messages, nonce dedupe, and a connection the test can drop.
 export const BOT_ID = "bot-e2e";

@@ -79,7 +79,7 @@ function assertMain(ctx: AttentionContext, kind: Kind, mode: Mode): void {
     if (e.toolResult !== null) results.push(e.toolResult);
   }
   const seen = new Set(ctx.events.flatMap((e) => (e.t === "main.call" ? e.triggers : [])));
-  assert.ok(seen.has(`${SOURCE.plugin}:${SOURCE.instance}:${ctx.askId}`), "Main saw the ask");
+  assert.ok(seen.has(`${SOURCE.extension}:${SOURCE.instance}:${ctx.askId}`), "Main saw the ask");
   const relays = relaysOf(ctx).filter((r) => r.ticketId === ctx.ticketId);
   const opened = relays.filter((r) => r.opened.length > 0);
   assert.equal(opened.length, 1, `exactly one Report relay opened an item; saw ${JSON.stringify(relays)}`);
@@ -88,7 +88,7 @@ function assertMain(ctx: AttentionContext, kind: Kind, mode: Mode): void {
   assert.equal(relays.filter((r) => r.status === "blocked").length, kind === "block" ? 1 : 0, `blocked relays: ${JSON.stringify(relays)}`);
   assert.equal(relays.filter((r) => r.status === "attention").length, kind === "ask" ? 1 : 0, `attention relays: ${JSON.stringify(relays)}`);
   if (mode === "waiting") return;
-  for (const answer of ctx.answers) assert.ok(seen.has(`${SOURCE.plugin}:${SOURCE.instance}:${answer.id}`), "Main saw the answer");
+  for (const answer of ctx.answers) assert.ok(seen.has(`${SOURCE.extension}:${SOURCE.instance}:${answer.id}`), "Main saw the answer");
   const delivered = results.filter((text) => {
     const shown = /^ticket (\S+) delivered; answered (\S+)/.exec(text);
     return shown !== null && ticketIdFrom(shown[1]!) === ctx.ticketId && shown[2] === opened[0]!.opened[0];
@@ -137,11 +137,11 @@ function assertResolved(ctx: AttentionContext, kind: Kind): void {
   assert.equal(readFileSync(join(ctx.dir, "work", ticketId, WORLD.file), "utf8"), WORLD.content);
   assert.equal(answerTurns(ctx), 1, "the answer is in the Executor conversation exactly once");
 
-  for (const pid of new Set(ctx.events.filter((e) => e.t === "plugin.start").map((e) => e.pid))) {
-    const starts = ctx.events.filter((e) => e.t === "plugin.start" && e.pid === pid).length;
-    assert.ok(starts <= 1, `plugin.start ran ${starts} times for the Ticket in one process`);
+  for (const pid of new Set(ctx.events.filter((e) => e.t === "extension.start").map((e) => e.pid))) {
+    const starts = ctx.events.filter((e) => e.t === "extension.start" && e.pid === pid).length;
+    assert.ok(starts <= 1, `extension.start ran ${starts} times for the Ticket in one process`);
   }
-  assert.equal(ctx.events.filter((e) => e.t === "plugin.start" && e.tag === "recover2").length, 0, "a Completed Ticket is never started again (I5)");
+  assert.equal(ctx.events.filter((e) => e.t === "extension.start" && e.tag === "recover2").length, 0, "a Completed Ticket is never started again (I5)");
   for (const e of [...ctx.events, ...ctx.followEvents]) {
     if (e.tag !== "recover2") continue;
     assert.ok(e.t !== "main.call" && e.t !== "exec.call" && e.t !== "deliver", `the second recover did work: ${e.t}`);

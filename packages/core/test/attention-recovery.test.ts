@@ -129,7 +129,7 @@ test("QR10: an answered Ticket whose ready is cut off until the restart limit: f
   const { main, exec, executor, storage, ticketId, startThread } = first;
   const messenger = await reopenKilling("settle.before-seal", { main, exec, executor, base: storage, messenger: first.messenger, restartLimit: LIMIT, ticketId });
   const telemetry = observedTelemetry();
-  const again = await startPivot({ main, exec, executor: executor.plugin, messenger: messenger.restart(), storage: shield(storage), restartLimit: LIMIT, telemetry });
+  const again = await startPivot({ main, exec, executor: executor.extension, messenger: messenger.restart(), storage: shield(storage), restartLimit: LIMIT, telemetry });
   try {
     const view = await viewOf(again, ticketId);
     assert.deepEqual([view.status, view.stage, view.questions], ["faulted", "open", []]);

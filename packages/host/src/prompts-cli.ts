@@ -4,7 +4,7 @@ import { AGENT_DIR, BOT_DIR, SKILLS_DIR } from "./paths.ts";
 import { describeSkills, loadSkills } from "./skills.ts";
 
 // Prints the composed text each role would get, from the same function the host starts with. Offline: it
-// reads only the files under BOT_DIR and the settings file's own model ids, and builds no plugin and no model.
+// reads only the files under BOT_DIR and the settings file's own model ids, and builds no extension and no model.
 try {
   const config = await loadPivotConfig();
   const result = await loadPromptsFromConfig(config, { botDir: BOT_DIR, agentDir: AGENT_DIR });

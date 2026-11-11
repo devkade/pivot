@@ -82,12 +82,12 @@ test("SR3: stopping a Resume period before its start phase ran never unseals the
     const starts = executor.starts.length;
 
     const stopping = pivot.core.stop({ ticketId });
-    await withTimeout(laneAborted.reached, "the stop's plugin and lane steps");
+    await withTimeout(laneAborted.reached, "the stop's extension and lane steps");
     start.release();
     laneAborted.release();
     assert.deepEqual(await stopping, { result: "stopped", ticketId });
     assert.equal(await pivot.probe.sealed(ticketId), true, "the lane stays sealed");
-    assert.equal(executor.starts.length, starts, "plugin.start was not called for the Resume Assignment");
+    assert.equal(executor.starts.length, starts, "extension.start was not called for the Resume Assignment");
     assert.equal(executor.deliveries.length, 0);
     assert.equal(modelCalls(exec), calls);
     assert.equal(exec.requests.flat().some((text) => text.includes("a follow-up that must never arrive")), false, "the follow-up never reached the Executor");

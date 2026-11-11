@@ -15,7 +15,7 @@ ref, cancels a stale run when a new commit lands before the old one finishes.
 Two jobs, run in parallel (no `needs:` dependency between them):
 
 - `unit`: `typecheck`, `check:deps`, `check:stale-paths`, `npm run test:unit` (every `*.test.ts` under
-  `packages/{core,host,plugin-sdk}`, `plugins/*`, and `scripts/`, i.e. everything except
+  `packages/{core,host,extension-api}`, `extensions/*`, and `scripts/`, i.e. everything except
   `packages/e2e`).
 - `e2e`: the `packages/e2e` suite, `PIVOT_KILL_REPEATS=1`, sharded 4 ways with Node's
   `--test-shard=N/4`, one job per shard (`fail-fast: false` so one shard's failure doesn't hide

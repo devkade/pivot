@@ -200,7 +200,7 @@ export async function withMainStops(
   const pivot = await startStopPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     telemetry,
     ...(options.holds ? { testHooks: hooksOf(...options.holds) } : {}),
     ...(options.stopWaitMs === undefined ? {} : { stopWaitMs: options.stopWaitMs }),

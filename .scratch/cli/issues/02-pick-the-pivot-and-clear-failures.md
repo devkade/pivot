@@ -17,4 +17,4 @@ ADR 0012 makes `PIVOT_HOME` the only thing that separates prod, dev and lab. A C
 - One resolver used by all subcommands; `pivot status` prints which home it used on its first line.
 - With `PIVOT_HOME` set, no command touches `~/.pivot`. Test with a temp home and a recorded file listing of the real one, as `verify-environments` does.
 - Socket not reachable: message names the home, whether a host process is running there, and the command that starts it.
-- A missing capability or plugin is shown as a state, not an exception (ADR 0011).
+- A missing capability or extension is shown as a state, not an exception (ADR 0011).

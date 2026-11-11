@@ -1,9 +1,9 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { compile } from "@earendil-works/pi-schema";
-import type { PivotPluginDefinition, PluginSetup, SetupChoice } from "@pivot/plugin-sdk";
+import type { PivotExtensionDefinition, ExtensionSetup, SetupChoice } from "@pivot/extension-api";
 import { CONFIG_SCHEMA_FILE, writeConfigSchema } from "./config-schema.ts";
-import { CONFIG_VERSION, loadPluginEntries } from "./config.ts";
+import { CONFIG_VERSION, loadExtensionEntries } from "./config.ts";
 
 // Messages name files, flags and entries, never a value from them.
 export class HostSetupError extends Error {
@@ -70,7 +70,7 @@ export async function runSetup(deps: SetupDeps): Promise<void> {
   const importPackage = deps.importPackage ?? ((specifier: string) => import(specifier));
 
   const config = await readJsonObject(deps.configPath, "Settings file");
-  const entries = (config?.plugins ?? {}) as Record<string, { package?: unknown } | undefined>;
+  const entries = (config?.extensions ?? {}) as Record<string, { package?: unknown } | undefined>;
   const packageName = packageFlag ?? (typeof entries[entryId]?.package === "string" ? (entries[entryId]!.package as string) : undefined);
   if (packageName === undefined) throw new HostSetupError(`entry "${entryId}" is not in the settings file; pass --package <name>`);
   const instance = typeof config?.instance === "string" ? config.instance : instanceFlag;
@@ -78,19 +78,19 @@ export async function runSetup(deps: SetupDeps): Promise<void> {
     throw new HostSetupError("the settings file has no instance yet; pass --instance <name>");
   }
 
-  let loaded: { pivotPlugin?: PivotPluginDefinition; setup?: PluginSetup };
+  let loaded: { pivotExtension?: PivotExtensionDefinition; setup?: ExtensionSetup };
   try {
     loaded = (await importPackage(packageName)) as typeof loaded;
   } catch {
     throw new HostSetupError(`cannot import package "${packageName}"`);
   }
   if (typeof loaded.setup !== "function") throw new HostSetupError(`package "${packageName}" exports no setup`);
-  if (loaded.pivotPlugin === undefined) throw new HostSetupError(`package "${packageName}" exports no pivotPlugin`);
+  if (loaded.pivotExtension === undefined) throw new HostSetupError(`package "${packageName}" exports no pivotExtension`);
 
   const result = await loaded.setup({ entryId, homeDir: deps.homeDir, options, choose: deps.choose });
-  const validate = compile(loaded.pivotPlugin.settingsSchema);
+  const validate = compile(loaded.pivotExtension.settingsSchema);
   if (!validate.check(result.settings)) {
-    throw new HostSetupError(`setup of "${packageName}" produced settings that fail the plugin's own schema`);
+    throw new HostSetupError(`setup of "${packageName}" produced settings that fail the extension's own schema`);
   }
 
   const next = {
@@ -98,14 +98,14 @@ export async function runSetup(deps: SetupDeps): Promise<void> {
     $schema: typeof config?.$schema === "string" ? config.$schema : `./${CONFIG_SCHEMA_FILE}`,
     version: CONFIG_VERSION,
     instance,
-    plugins: { ...entries, [entryId]: { package: packageName, settings: result.settings } },
+    extensions: { ...entries, [entryId]: { package: packageName, settings: result.settings } },
   };
   await mkdir(dirname(deps.configPath), { recursive: true });
   await writeFile(deps.configPath, `${JSON.stringify(next, null, 2)}\n`);
   try {
-    await writeConfigSchema(deps.configPath, await loadPluginEntries(next.plugins as never, deps.configPath, importPackage));
+    await writeConfigSchema(deps.configPath, await loadExtensionEntries(next.extensions as never, deps.configPath, importPackage));
   } catch (error) {
     deps.log(`setup: the editor schema ${CONFIG_SCHEMA_FILE} was not refreshed (${error instanceof Error ? error.name : "error"})`);
   }
-  deps.log(`setup: wrote plugins.${entryId} to ${deps.configPath}`);
+  deps.log(`setup: wrote extensions.${entryId} to ${deps.configPath}`);
 }

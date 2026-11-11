@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createFakeExecutorConversation, makeAssignment } from "@pivot/plugin-sdk/testing";
-import type { ExecutorContext, PluginCore, Report } from "@pivot/plugin-sdk";
+import { createFakeExecutorConversation, makeAssignment } from "@pivot/extension-api/testing";
+import type { ExecutorContext, ExtensionCore, Report } from "@pivot/extension-api";
 import { BUILTIN_EXTENSION_NAME, createBuiltinExecutor } from "../src/builtin-executor.ts";
 
 const WAIT_MS = 2000;
@@ -23,7 +23,7 @@ function within<T>(promise: Promise<T>, label: string): Promise<T> {
 
 function makeCore(onReport?: (report: Report) => void) {
   const reports: Report[] = [];
-  const core: PluginCore = {
+  const core: ExtensionCore = {
     async report(report: Report) {
       reports.push(report);
       onReport?.(report);

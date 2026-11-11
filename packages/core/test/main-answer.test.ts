@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createFakeExecutor } from "@pivot/plugin-sdk/testing";
+import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { call, consoleTrigger, observedTelemetry, parseTrigger, say, scripted, withPivot } from "./kit.ts";
 
 // A Main run's final text is the answer (src/main-answer.ts). These are the cases the reply guard it replaced (6ad1af2)

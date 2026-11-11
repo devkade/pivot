@@ -1,0 +1,28 @@
+import type { HostServices, MessengerRef } from "../definition.ts";
+import { systemClock } from "../clock.ts";
+
+export interface FakeHostServicesOptions {
+  readonly instance?: string;
+  readonly timeZone?: string;
+  readonly entryId?: string;
+  readonly agentDir?: string;
+  // Entry id -> messenger. An unlisted id throws, as the host does for an entry that is not a messenger.
+  readonly messengers?: Readonly<Record<string, MessengerRef>>;
+  readonly clock?: HostServices["clock"];
+}
+
+export function createFakeHostServices(options: FakeHostServicesOptions = {}): HostServices {
+  const messengers = options.messengers ?? {};
+  return {
+    instance: options.instance ?? "test",
+    timeZone: options.timeZone ?? "UTC",
+    entryId: options.entryId ?? "entry",
+    agentDir: options.agentDir ?? "/tmp/pivot-test-agent",
+    clock: options.clock ?? systemClock,
+    messenger(entryId) {
+      const messenger = messengers[entryId];
+      if (messenger === undefined) throw new Error(`extension entry "${entryId}" is not a messenger`);
+      return messenger;
+    },
+  };
+}

@@ -6,7 +6,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 export const MARKER = "WD-MARKER";
 export const PROGRESS_TEXT = "halfway there";
 export const WATCHDOG_INSTANCE = "e2e";
-export const WATCHDOG_SOURCE = { plugin: "watchdog", instance: WATCHDOG_INSTANCE } as const;
+export const WATCHDOG_SOURCE = { extension: "watchdog", instance: WATCHDOG_INSTANCE } as const;
 
 export type WatchdogEvent = { readonly pid: number; readonly tag: string } & (
   // Every event the Watchdog itself emits (type, finding id and phase only).

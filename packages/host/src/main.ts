@@ -11,7 +11,7 @@ import { lifecycleLine } from "./lifecycle-log.ts";
 import { describeFailure } from "./open-loop.ts";
 import { AGENT_DIR, BOT_DIR, OPERATOR_SOCKET_PATH, SKILLS_DIR, STATE_DIR, STORAGE_PATH } from "./paths.ts";
 import { formatSkillsForPrompt, loadSkills } from "./skills.ts";
-import { pluginModules } from "./plugin-modules.ts";
+import { extensionModules } from "./extension-modules.ts";
 import { reloadLive } from "./reload.ts";
 import { isSupervisorMessage, type ChildMessage, type ReloadResult } from "./supervisor-protocol.ts";
 import { openTelemetry } from "./telemetry.ts";
@@ -82,18 +82,18 @@ const startedRoot = await readConfigRoot(config.path);
 const telemetry = await openTelemetry();
 
 // Under the supervisor (supervisor.ts) this process has an IPC channel: it says when Pivot is open and reloads the
-// plugin code on request. Run directly, there is no channel and nothing here does anything.
+// extension code on request. Run directly, there is no channel and nothing here does anything.
 const send = (message: ChildMessage): void => {
   if (process.send && process.connected) process.send(message);
 };
-const modules = pluginModules();
+const modules = extensionModules();
 for (const entry of config.entries) modules.mark(entry.packageName);
 
 const host = await startPivotHost({
   openStorage: () => openNodeSqliteStorage(STORAGE_PATH),
   ...models,
   telemetry: telemetry.context,
-  plugins: composed.plugins,
+  extensions: composed.extensions,
   executors: composed.executors,
   ...(composed.defaultExecutor ? { defaultExecutor: composed.defaultExecutor } : {}),
   builtinExecutor: composed.builtinExecutor,
@@ -135,28 +135,28 @@ process.on("SIGHUP", () => {
     reloadLive({ path: config.path, startedRoot, models: models.models, apply: (live) => host.reconfigure(live), log }),
   );
 });
-// The plugin packages' code again, under the same settings file read anew: the facets swap and the messengers and
+// The extension packages' code again, under the same settings file read anew: the facets swap and the messengers and
 // Watchdogs restart on the new objects, while Main and running Tickets keep going.
-async function reloadPlugins(): Promise<Pick<ReloadResult, "outcome" | "detail">> {
+async function reloadExtensions(): Promise<Pick<ReloadResult, "outcome" | "detail">> {
   modules.bump();
   try {
     const next = await loadPivotConfig();
     for (const entry of next.entries) modules.mark(entry.packageName);
     const set = compose(next);
-    await host.reloadPlugins({ plugins: set.plugins, messengers: set.messengers, executors: set.executors, watchdogs: set.watchdogs });
-    log(`pivot: plugins reloaded (${set.plugins.map((plugin) => plugin.name).join(", ") || "none"})`);
+    await host.reloadExtensions({ extensions: set.extensions, messengers: set.messengers, executors: set.executors, watchdogs: set.watchdogs });
+    log(`pivot: extensions reloaded (${set.extensions.map((extension) => extension.name).join(", ") || "none"})`);
     return { outcome: "reloaded" };
   } catch (error) {
     const detail = error instanceof ConfigError || error instanceof ReloadNeedsRestart ? error.message : describeFailure(error);
     const outcome = error instanceof ReloadNeedsRestart ? "restart" : "failed";
-    logError(`pivot: plugin reload ${outcome === "restart" ? "needs a restart" : "failed, the previous plugins keep running"}: ${detail}`);
+    logError(`pivot: extension reload ${outcome === "restart" ? "needs a restart" : "failed, the previous extensions keep running"}: ${detail}`);
     return { outcome, detail };
   }
 }
-let reloadingPlugins: Promise<unknown> = Promise.resolve();
+let reloadingExtensions: Promise<unknown> = Promise.resolve();
 process.on("message", (message: unknown) => {
   if (!isSupervisorMessage(message)) return;
-  reloadingPlugins = reloadingPlugins.then(async () => send({ type: "reload-result", id: message.id, ...(await reloadPlugins()) }));
+  reloadingExtensions = reloadingExtensions.then(async () => send({ type: "reload-result", id: message.id, ...(await reloadExtensions()) }));
 });
 process.once("SIGINT", () => void shutdown("SIGINT").then(() => process.exit(0)));
 process.once("SIGTERM", () => void shutdown("SIGTERM").then(() => process.exit(0)));

@@ -17,17 +17,17 @@ export interface CheckResult {
   readonly scanned: number;
 }
 
-const ALLOWED_BARE: RegExp[] = [/^@pivot\/plugin-sdk(\/|$)/, /^@earendil-works\//, /^node:/];
+const ALLOWED_BARE: RegExp[] = [/^@pivot\/extension-api(\/|$)/, /^@earendil-works\//, /^node:/];
 
-// agent-messenger is pinned by the Discord messenger plugin alone (contract S1a section 7, point 2).
+// agent-messenger is pinned by the Discord messenger extension alone (contract S1a section 7, point 2).
 const MESSENGER_ONLY: RegExp[] = [/^agent-messenger(\/|$)/];
 // The console reaches Pivot only through the operator socket (via the host's public entry): never Durable, the core or the
 // database file, so it can never become a second writer of pivot.sqlite.
 const CONSOLE_ONLY: RegExp[] = [/^@pivot\/host$/, /^node:(?!sqlite$)/];
 
 const SPEC_RE = /\b(?:from|import|require)\s*\(?\s*["']([^"'\n]+)["']/g;
-// Any @pivot/plugin-* except the SDK, which core and the host may use.
-const PLUGIN_PACKAGE_RE = /@pivot\/plugin-(?!sdk(?:\/|$))/;
+// Any @pivot/extension-* except the extension API, which core and the host may use.
+const EXTENSION_PACKAGE_RE = /@pivot\/extension-(?!api(?:\/|$))/;
 const PLATFORM_WORD_RE = /discord|slack|telegram/i;
 const SNOWFLAKE_RE = /\b\d{17,20}\b/;
 const INSTANCE_LITERAL_RE = /\binstance\s*:\s*(["'`])(?!\1)/;
@@ -158,7 +158,7 @@ async function subdirs(dir: string): Promise<string[]> {
   }
 }
 
-type Area = "core" | "sdk" | "host" | "plugin" | "other";
+type Area = "core" | "api" | "host" | "extension" | "other";
 
 function lineOf(text: string, index: number): number {
   return text.slice(0, index).split("\n").length;
@@ -194,14 +194,14 @@ function isTestSupport(file: string): boolean {
 export async function checkTree(root: string): Promise<CheckResult> {
   const offenders: Offender[] = [];
   const seen = new Set<string>();
-  const messengerDir = join(root, "plugins", "messenger");
+  const messengerDir = join(root, "extensions", "messenger");
   const consoleSrcDir = join(root, "packages", "console", "src");
   const add = (file: string, text: string, index: number, rule: Rule, reason: string, spec?: string): void =>
     void offenders.push({ file: relative(root, file), line: lineOf(text, index), rule, reason, ...(spec !== undefined ? { spec } : {}) });
 
-  // B3: plugin packages, the SDK and the console's own source import only their allowed packages. The console's
+  // B3: extension packages, the extension API and the console's own source import only their allowed packages. The console's
   // tests are exempt: they reuse @pivot/host's test kit by relative path, as its own tests do.
-  const importDirs = [...(await subdirs(join(root, "plugins"))), join(root, "packages", "plugin-sdk"), consoleSrcDir];
+  const importDirs = [...(await subdirs(join(root, "extensions"))), join(root, "packages", "extension-api"), consoleSrcDir];
   for (const pkgDir of importDirs) {
     for (const file of await listTsFiles(pkgDir)) {
       seen.add(file);
@@ -217,25 +217,25 @@ export async function checkTree(root: string): Promise<CheckResult> {
   const srcDirs: { dir: string; area: Area }[] = [];
   for (const pkg of await subdirs(join(root, "packages"))) {
     const name = pkg.split(sep).pop();
-    const area: Area = name === "core" ? "core" : name === "plugin-sdk" ? "sdk" : name === "host" ? "host" : "other";
+    const area: Area = name === "core" ? "core" : name === "extension-api" ? "api" : name === "host" ? "host" : "other";
     srcDirs.push({ dir: join(pkg, "src"), area });
   }
-  for (const pkg of await subdirs(join(root, "plugins"))) srcDirs.push({ dir: join(pkg, "src"), area: "plugin" });
+  for (const pkg of await subdirs(join(root, "extensions"))) srcDirs.push({ dir: join(pkg, "src"), area: "extension" });
 
   for (const { dir, area } of srcDirs) {
     for (const file of await listTsFiles(dir)) {
       seen.add(file);
       const { code, strings } = lex(await readFile(file, "utf8"));
       const support = isTestSupport(file);
-      if (area === "core" || area === "sdk") {
+      if (area === "core" || area === "api") {
         for (const s of strings) {
-          if (PLUGIN_PACKAGE_RE.test(s.value)) add(file, code, s.index, "B1", "names a plugin package", s.value);
+          if (EXTENSION_PACKAGE_RE.test(s.value)) add(file, code, s.index, "B1", "names an extension package", s.value);
         }
       }
       if (area === "host") {
         for (const m of code.matchAll(SPEC_RE)) {
           const spec = m[1] ?? "";
-          if (PLUGIN_PACKAGE_RE.test(spec)) add(file, code, m.index ?? 0, "B2", "imports a plugin package by name", spec);
+          if (EXTENSION_PACKAGE_RE.test(spec)) add(file, code, m.index ?? 0, "B2", "imports an extension package by name", spec);
         }
         for (const pattern of [CREDENTIAL_KEY_LITERAL_RE, PROVIDER_ID_LITERAL_RE]) {
           const hit = pattern.exec(code);
@@ -259,9 +259,9 @@ export async function checkTree(root: string): Promise<CheckResult> {
         const instance = INSTANCE_LITERAL_RE.exec(code);
         if (instance) add(file, code, instance.index, "B6", "instance set to a string literal; it comes from the settings file");
       }
-      if (area === "core" || area === "sdk" || area === "host") {
+      if (area === "core" || area === "api" || area === "host") {
         const word = PLATFORM_WORD_RE.exec(code);
-        if (word) add(file, code, word.index, "B5", `platform word "${word[0]}" outside the messenger plugin`);
+        if (word) add(file, code, word.index, "B5", `platform word "${word[0]}" outside the messenger extension`);
       }
     }
   }

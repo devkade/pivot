@@ -2,8 +2,8 @@
 // (temp file + rename) on every mutation, so a kill can never lose what the platform already accepted. The test parent can
 // load the same file to play a person posting while Pivot is down.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
-import type { DiscordMessageEvent, DiscordTransport, TransportHandlers } from "@pivot/plugin-messenger";
-import { DiscordGoneError } from "@pivot/plugin-messenger";
+import type { DiscordMessageEvent, DiscordTransport, TransportHandlers } from "@pivot/extension-messenger";
+import { DiscordGoneError } from "@pivot/extension-messenger";
 
 export const BOT_ID = "bot-kill";
 export const PERSON_ID = "person-1";
@@ -22,7 +22,7 @@ export interface DiscordChannelState {
 export interface DiscordState {
   seq: number;
   lastTimestamp: number;
-  // How long a repeated nonce returns the original message (the platform side of the plugin's nonceWindowMs).
+  // How long a repeated nonce returns the original message (the platform side of the extension's nonceWindowMs).
   nonceWindowMs: number;
   channels: Record<string, DiscordChannelState>;
   nonces: Record<string, { id: string; at: number }>;

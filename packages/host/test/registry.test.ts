@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { InMemoryTelemetryContext } from "@earendil-works/pi-telemetry";
-import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
-import { createFakeExecutor, createFakeMessenger } from "@pivot/plugin-sdk/testing";
+import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
+import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
 import { startPivotHost } from "../src/assemble.ts";
 import { call, deferred, fauxModels, parseTrigger, say, scripted, withTimeout } from "./kit.ts";
 
@@ -23,18 +23,18 @@ function setup(telemetry?: InMemoryTelemetryContext) {
     ...fauxModels(main),
     openStorage: async () => storage,
     ...(telemetry ? { telemetry } : {}),
-    plugins: [
-      { name: "@pivot/test-messenger", facet: definePivotPluginFacet(messenger) },
-      { name: "@pivot/test-executor", facet: definePivotPluginFacet(executor) },
+    extensions: [
+      { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger) },
+      { name: "@pivot/test-executor", facet: definePivotExtensionFacet(executor) },
     ],
-    executors: { test: { plugin: executor.name } },
+    executors: { test: { extension: executor.name } },
     defaultExecutor: "test",
     messengers: [messenger.name],
   };
   return { config, messenger, executor, ticketCreated };
 }
 
-test("the Chord host wires the plugins: one Trigger becomes a Ticket, then shutdown stops everything", { timeout: 30_000 }, async () => {
+test("the Chord host wires the extensions: one Trigger becomes a Ticket, then shutdown stops everything", { timeout: 30_000 }, async () => {
   const { config, messenger, executor, ticketCreated } = setup();
   const host = await startPivotHost(config);
   const running = host.current();

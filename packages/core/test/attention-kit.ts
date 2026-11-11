@@ -3,8 +3,8 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import type { Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import type { ExecutorPlugin } from "@pivot/plugin-sdk";
-import { createFakeMessenger, type FakeMessenger } from "@pivot/plugin-sdk/testing";
+import type { ExecutorExtension } from "@pivot/extension-api";
+import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import type { FailpointName, TicketStatus } from "../src/index.ts";
 import { ACK, FOLLOW_MARKER, newTicket, periodsSettled, post, userTexts } from "./follow-kit.ts";
 import { parseCandidates, parseReportLines } from "./follow-format.ts";
@@ -227,11 +227,11 @@ export function parseStatusLine(toolResult: string): { readonly status: string |
 
 export const countOf = (texts: readonly string[], needle: string): number => texts.filter((text) => text.includes(needle)).length;
 
-// ---------------------------------------------------------------- an Executor plugin with the self-check loop
+// ---------------------------------------------------------------- an Executor extension with the self-check loop
 
-// The durable plugin's nudge loop, as the contract defines it (plugin-sdk SelfCheckInput), on top of recovery-kit's
-// profileExecutor: a run that ended without a Report is nudged twice under fixed keys, then the plugin reports `failed`.
-// The core tests cannot import the real plugin, so MX5 to MX7 use this copy of the rule.
+// The durable extension's nudge loop, as the contract defines it (extension-api SelfCheckInput), on top of recovery-kit's
+// profileExecutor: a run that ended without a Report is nudged twice under fixed keys, then the extension reports `failed`.
+// The core tests cannot import the real extension, so MX5 to MX7 use this copy of the rule.
 export function selfCheckExecutor(base: ReturnType<typeof profileExecutor> = profileExecutor({ submit: true })) {
   const nudges: string[] = [];
   const loops: Promise<void>[] = [];
@@ -239,13 +239,13 @@ export function selfCheckExecutor(base: ReturnType<typeof profileExecutor> = pro
     try {
       await body();
     } catch {
-      // The session was closed under the loop (a test ending or a crash); the real plugin ends its loop the same way.
+      // The session was closed under the loop (a test ending or a crash); the real extension ends its loop the same way.
     }
   };
-  const plugin: ExecutorPlugin = {
-    ...base.plugin,
+  const extension: ExecutorExtension = {
+    ...base.extension,
     async start(assignment, context) {
-      await base.plugin.start(assignment, context);
+      await base.extension.start(assignment, context);
       const conversation = context.conversation!;
       const first = await conversation.submit(assignment.brief, `assign:${assignment.number}`);
       loops.push(
@@ -265,7 +265,7 @@ export function selfCheckExecutor(base: ReturnType<typeof profileExecutor> = pro
       );
     },
   };
-  return { ...base, plugin, nudges, whenIdle: () => Promise.all(loops).then(() => undefined) };
+  return { ...base, extension, nudges, whenIdle: () => Promise.all(loops).then(() => undefined) };
 }
 
 // ---------------------------------------------------------------- a world
@@ -284,7 +284,7 @@ export interface AttentionWorld {
   readonly exec: ExecQ;
   readonly executor: ExecutorKit;
   readonly telemetry: ObservedTelemetry;
-  // A new Ticket with the brief; resolves once the Executor plugin was started for it.
+  // A new Ticket with the brief; resolves once the Executor extension was started for it.
   ticket(brief?: string): Promise<{ readonly ticketId: string; readonly startThread: string }>;
   // The person posts in a Ticket thread.
   say(thread: string, text: string): ReturnType<typeof post>;
@@ -298,7 +298,7 @@ export async function withAttention(options: AttentionOptions, body: (world: Att
   const pivot = await startPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     telemetry,
     ...(options.testHooks ? { testHooks: options.testHooks } : {}),
     ...(options.restartLimit === undefined ? {} : { restartLimit: options.restartLimit }),
@@ -314,7 +314,7 @@ export async function withAttention(options: AttentionOptions, body: (world: Att
     async ticket(brief = "work") {
       const trigger = await pivot.messenger.emit({ text: `start ${brief}`, addressed: false });
       started += 1;
-      const { ticketId, startThread } = await pivot.core.createTicket({ source: { plugin: "fake-messenger", instance: "test" }, triggerId: trigger.triggerId, brief });
+      const { ticketId, startThread } = await pivot.core.createTicket({ source: { extension: "fake-messenger", instance: "test" }, triggerId: trigger.triggerId, brief });
       await executor.whenStarted(started);
       return { ticketId, startThread };
     },
@@ -398,7 +398,7 @@ export async function playAttention(point: FailpointName | undefined, hit: numbe
   const first = await startPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     messenger,
     storage: crash ? crash.wrap(base) : shield(base),
     ...(crash ? { testHooks: crash.hooks } : {}),
@@ -422,7 +422,7 @@ export async function playAttention(point: FailpointName | undefined, hit: numbe
     const pivot = await startPivot({
       main,
       exec,
-      executor: executor.plugin,
+      executor: executor.extension,
       messenger: platform,
       storage: shield(base),
       ...(restartLimit === undefined ? {} : { restartLimit }),
@@ -464,7 +464,7 @@ export async function reopenKilling(point: FailpointName, loop: {
     const opened = await startPivot({
       main: loop.main,
       exec: loop.exec,
-      executor: loop.executor.plugin,
+      executor: loop.executor.extension,
       messenger,
       storage: crash.wrap(loop.base),
       testHooks: crash.hooks,

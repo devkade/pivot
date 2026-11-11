@@ -1,5 +1,5 @@
 import { LiveDoc, type LiveState, type TaskId } from "@earendil-works/pi-durable";
-import { threadKey as makeThreadKey } from "@pivot/plugin-sdk";
+import { threadKey as makeThreadKey } from "@pivot/extension-api";
 import type { Disposition, HealthBoardEntry, ReadQuery, ReadResult, TicketView } from "./api.ts";
 import { questionViews, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
@@ -118,7 +118,7 @@ async function waitingExecutors(rt: Runtime): Promise<readonly HealthBoardEntry[
 
 async function healthBoard(rt: Runtime): Promise<readonly HealthBoardEntry[]> {
   const parts: [string, readonly HealthBoardEntry[]][] = [];
-  for (const [name, entry] of rt.pluginTable()) {
+  for (const [name, entry] of rt.extensionTable()) {
     parts.push([name, (entry.value.health?.() ?? []).map((health) => ({ ...health, key: `${name}/${health.key}` }))]);
   }
   const live = await rt.harness.snapshot(LiveDoc, rt.root.id, CTX);

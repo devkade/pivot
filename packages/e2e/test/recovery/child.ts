@@ -15,10 +15,10 @@ import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import { startPivotHost, type PivotProbe, type PivotTestHooks } from "@pivot/host";
-import { createDiscordMessenger, DISCORD_PLUGIN_NAME } from "@pivot/plugin-messenger";
+import { createDiscordMessenger, DISCORD_EXTENSION_NAME } from "@pivot/extension-messenger";
 import { builtinExecutorExtension, createBuiltinExecutor } from "@pivot/core";
-import { threadKey, type ExecutorContext, type ExecutorPlugin } from "@pivot/plugin-sdk";
-import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
+import { threadKey, type ExecutorContext, type ExecutorExtension } from "@pivot/extension-api";
+import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { appendAttentionEvent, readAttentionEvents, type AttentionResult } from "../attention/events.ts";
 import { appendCompactionEvent, type CompactionResult } from "../compaction/events.ts";
 import { parseCards } from "../follow/cards.ts";
@@ -323,7 +323,7 @@ const testHooks: PivotTestHooks = {
   },
 };
 
-// Counts the runs the plugin submitted and the runs that ended, so quiescence can tell an Executor that is still going from
+// Counts the runs the extension submitted and the runs that ended, so quiescence can tell an Executor that is still going from
 // one that has ended its run and waits for the person.
 let runsSubmitted = 0;
 let runsEnded = 0;
@@ -349,10 +349,10 @@ function tracked(context: ExecutorContext): ExecutorContext {
 
 const executorConfig = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
 const builtin = createBuiltinExecutor(executorConfig);
-const executor: ExecutorPlugin = {
+const executor: ExecutorExtension = {
   ...builtin,
   async start(assignment, context) {
-    record({ t: "plugin.start", ticketId: assignment.ticketId });
+    record({ t: "extension.start", ticketId: assignment.ticketId });
     appendFollowEvent(dir, tag, {
       t: "start",
       ticketId: assignment.ticketId,
@@ -362,11 +362,11 @@ const executor: ExecutorPlugin = {
     });
     recordStop({ t: "start", ticketId: assignment.ticketId, number: assignment.number, reason: assignment.reason });
     const started = await builtin.start(assignment, tracked(context));
-    if (scenario.pluginReports) {
+    if (scenario.extensionReports) {
       const file = WRITE_ASK.exec(assignment.brief)?.[1] ?? "unknown";
       void context.core
-        .report({ ticketId: assignment.ticketId, state: "ready", text: resultFor(file), evidence: "reported by the plugin" })
-        .catch((error: unknown) => console.error("child: plugin report failed", error));
+        .report({ ticketId: assignment.ticketId, state: "ready", text: resultFor(file), evidence: "reported by the extension" })
+        .catch((error: unknown) => console.error("child: extension report failed", error));
     }
     return started;
   },
@@ -396,13 +396,13 @@ const host = await startPivotHost({
   ...models,
   openStorage: () => openNodeSqliteStorage(join(dir, "pivot.sqlite")),
   telemetry,
-  plugins: [
-    { name: "@pivot/plugin-messenger", facet: definePivotPluginFacet(messenger) },
-    { name: "test-executor", facet: definePivotPluginFacet(executor, { durable: builtinExecutorExtension(executorConfig) }) },
+  extensions: [
+    { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(messenger) },
+    { name: "test-executor", facet: definePivotExtensionFacet(executor, { durable: builtinExecutorExtension(executorConfig) }) },
   ],
-  executors: { test: { plugin: builtin.name } },
+  executors: { test: { extension: builtin.name } },
   defaultExecutor: "test",
-  messengers: [DISCORD_PLUGIN_NAME],
+  messengers: [DISCORD_EXTENSION_NAME],
   testHooks,
   ...(restartLimit !== undefined ? { restartLimit } : {}),
   loop: { onFailure: (error, attempt) => console.error(`child: session failed on attempt ${attempt}`, error instanceof Error ? error.message : error) },

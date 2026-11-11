@@ -50,7 +50,7 @@ Sequence, in the code's words (`./run.sh trace f1-guard-removed`, 10 states):
 
 The period stayed open, read Completed, and every later `deliver` rejected `unavailable` ("the previous period is still settling") until a restart. The Executor was also started for a Ticket that was already decided.
 
-Fix: `report.ts` ignores a Report (`stage: "open"`) while the period's checkpoint is not `settle`, i.e. before its start phase committed. Regression test: `packages/core/test/report-before-start.test.ts` (RB1). The model needs `LateReports=TRUE` to reach it: it assumes a plugin can call `core.report` outside a started Assignment, which today only a non-durable Executor can.
+Fix: `report.ts` ignores a Report (`stage: "open"`) while the period's checkpoint is not `settle`, i.e. before its start phase committed. Regression test: `packages/core/test/report-before-start.test.ts` (RB1). The model needs `LateReports=TRUE` to reach it: it assumes an extension can call `core.report` outside a started Assignment, which today only a non-durable Executor can.
 
 ## What the model covers
 
@@ -64,7 +64,7 @@ Each model action is one `harness.commit` or one non-commit step. Code as of the
 | `ReportCommit`, `AbortLatch` | `report.ts` `report`: the commit, then `abortTask(latch)` |
 | `Settle` | `ticket-task.ts` `phases.settle` |
 | `DeliverResume`, `DeliverLive`, `DriveCheck`, `DriveCall`, `DeliverRelease` | `deliver.ts` `deliver`, `driveDeliveries`, under `rt.lock` |
-| `StopIntent`, `StopPlugin`, `StopTaskLands`, `StopTimesOut`, `AbortLandsLate`, `StopConverge` | `stop.ts` `stop`, `carryOutStop`, `abortAndWait` (incl. the `STOP_WAIT_MS` timeout), `converge` |
+| `StopIntent`, `StopExtension`, `StopTaskLands`, `StopTimesOut`, `AbortLandsLate`, `StopConverge` | `stop.ts` `stop`, `carryOutStop`, `abortAndWait` (incl. the `STOP_WAIT_MS` timeout), `converge` |
 | `Crash`, `Recover` | process death; `recovery.ts` `recoverAssignments` |
 
 The model flags (`Constant=TRUE` in `base.cfg`) are guards that exist in the code; `sync-check.sh` pins each to its source line.
@@ -74,7 +74,7 @@ The model flags (`Constant=TRUE` in `base.cfg`) are guards that exist in the cod
 - One Ticket, at most 3 periods, at most 2 crashes, at most 2 stop intents, one delivery entry per period, Reports of state `ready` or `dropped` only.
 - `rt.lock(ticketId)` is a mutex held by stop, deliver and the drive; `StartAssign` does not take it. The check `isStopping` and the `executor.start` call are one step, because the code has no `await` between them.
 - `Recover` is one atomic step, run before any API call. In the code it is several steps under the lock, and it runs after `harness.resume()`, so Durable phases can overlap it.
-- The Executor plugin is a black box with two observable facts: `execRunning` and "was called after the stop intent". Its internal ordering (`start` still in flight when `stop` arrives) is not modelled. `StartAssign` (assignment.ts) and `Recover` (recovery.ts) can also skip the call outright when `rt.executors.of(input)` resolves to nothing (a Ticket's configured executor id is not available in this process). The model still forces `execRunning' = TRUE` on those branches. Checked against the nine properties below: none requires `execRunning` to ever become `TRUE`, and the skip does not unlock any new path to a committed result, a relay or a lane change, so this is a liveness gap (a period can wait forever for its executor) accepted uncovered rather than modelled as a safety one.
+- The Executor extension is a black box with two observable facts: `execRunning` and "was called after the stop intent". Its internal ordering (`start` still in flight when `stop` arrives) is not modelled. `StartAssign` (assignment.ts) and `Recover` (recovery.ts) can also skip the call outright when `rt.executors.of(input)` resolves to nothing (a Ticket's configured executor id is not available in this process). The model still forces `execRunning' = TRUE` on those branches. Checked against the nine properties below: none requires `execRunning` to ever become `TRUE`, and the skip does not unlock any new path to a committed result, a relay or a lane change, so this is a liveness gap (a period can wait forever for its executor) accepted uncovered rather than modelled as a safety one.
 - Not covered: `retry.ts` and Retry Assignments, faulted periods (a Ticket task that throws), Source/receive/outbox/compaction, the Main Session, multiple Tickets, a foreign abort (`probe.abortTicket`, which ends a Ticket as Stopped without a stop), more than one process.
 - Safety only; nothing here proves that a Ticket eventually finishes.
 

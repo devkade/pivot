@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { threadKey } from "@pivot/plugin-sdk";
-import { createFakeExecutor } from "@pivot/plugin-sdk/testing";
+import { threadKey } from "@pivot/extension-api";
+import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { call, deferred, observedTelemetry, parseTrigger, say, scripted, withPivot } from "./kit.ts";
 
 test("receive does not wait for the Main Session, and busy Triggers are answered into their own Threads", { timeout: 30_000 }, async () => {
