@@ -8,7 +8,7 @@ Pivot posted only results in Discord. What the Main Session decided and what eac
 
 ## What exists
 
-`packages/console` (`npm run console`, `npm run console:dev`): a separate process that reaches Pivot only through the operator socket (`chat.history`, `chat.follow`, `chat.say`, `chat.deliver`, `agent.settings`, `agent.configure`, `agent.catalogue`, `tickets.*`, `health.read`) and serves a no-build web page on 127.0.0.1 behind a loopback Host check and an Origin check on its one write (no token). `check:deps` B3 keeps it off Durable, the core and `node:sqlite`. Every web message goes to Main; one sent from a Ticket view is prefixed `[re: ticket <id>]` and Main decides whether to deliver it.
+`packages/console` (`npm run console`, `npm run console:dev`): a separate process that reaches Pivot only through the operator socket (`chat.history`, `chat.follow`, `chat.say`, `chat.deliver`, `agent.settings`, `agent.configure`, `agent.catalogue`, `tickets.*`, `health.read`) and serves a no-build web page on 127.0.0.1 behind a loopback Host check and an Origin check on each of its three writes (`POST /api/say`, `POST /api/deliver`, `POST /api/agent`; no token). `check:deps` B3 keeps it off Durable, the core and `node:sqlite`. A Ticket view's composer defaults to `POST /api/deliver`, straight into that Ticket's Executor; a target chip switches it to Main, `POST /api/say`, prefixed `[re: ticket <id>]` as before, and Main decides whether to deliver it. A toolbar above the composer reads and sets the shown conversation's model and thinking level (`GET /api/agents`, `POST /api/agent`).
 
 ## Proof
 
