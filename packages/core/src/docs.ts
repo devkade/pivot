@@ -5,10 +5,7 @@ const CHECKPOINT_AFTER_DELTAS = 8;
 const checkpointWhen = (_value: unknown, _ops: unknown, info: { readonly deltasSinceBase: number }): boolean =>
   info.deltasSinceBase >= CHECKPOINT_AFTER_DELTAS;
 
-export type DispositionState =
-  | { kind: "filtered" }
-  | { kind: "main-session"; candidates: string[]; started: string[]; delivered: string[] }
-  | { kind: "ticket"; ticketId: string };
+export type DispositionState = { kind: "filtered" } | { kind: "main-session"; candidates: string[]; started: string[]; delivered: string[] };
 
 export type TriggerState = {
   received: boolean;
@@ -25,18 +22,7 @@ export type TriggerState = {
   references: string[];
   // Tickets this Trigger was delivered to. Records written before S4 lack the field, so readers default it to [].
   // `answers` (S5): the question ids that delivery closed; present only when the delivery named some.
-  // `handback` (fan-out F2): set once this Ticket returns the Trigger, beside the delivery record it cancels; its
-  // presence is the once-only guard, so a second handback for the same Ticket has nothing new to check.
-  delivered: { ticketId: string; result: "delivered" | "resumed"; attached: boolean; answers?: string[]; handback?: { reason: string; at: number } }[];
-  // Fan-out's terminal fact about this Trigger, written once and never cleared (F4e). A period of the Ticket fan-out
-  // handed it to was handed it and then ended on its own Report, so no site may give it back to the Main Session any
-  // more. It does not say a question was answered. Nothing links a Report to a delivery (`deliveries[].answers` holds
-  // the question ids a delivery closed), so "the period that held it ended on its own Report" is the strongest fact
-  // these records can carry. Written by the commit that records that Report (`report.ts`), for the period's delivery
-  // ledger and for the Trigger its own `TicketInput.resume` carries; the seal that follows can be lost to a fault and
-  // this fact must not be (F4g). Absent on a version-1 stored doc, and on every Trigger Main routed itself; absent
-  // means not set.
-  reported?: { ticketId: string; at: number };
+  delivered: { ticketId: string; result: "delivered" | "resumed"; attached: boolean; answers?: string[] }[];
 };
 
 export const TriggerDoc = defineDocFamily<TriggerState, null>({
@@ -44,10 +30,9 @@ export const TriggerDoc = defineDocFamily<TriggerState, null>({
   version: 2,
   scope: "session",
   family: true,
-  // v1 -> v2: `reported` (F4e) did not exist yet, and absent is exactly what "no period reported on it" reads as, so a
-  // v1 value needs no backfill. The function itself is what pi-durable needs to accept the older stored version at all
-  // (`checkRecordVersion`): without it every Trigger written before this row throws on its next read.
-  migrate: (value, fromVersion) => (fromVersion < 2 ? { ...(value as TriggerState) } : (value as TriggerState)),
+  // v2 added the fan-out experiment's `reported`, which this version no longer writes or reads. The function is what
+  // pi-durable needs to accept a stored v1 document at all (`checkRecordVersion`).
+  migrate: (value) => ({ ...(value as TriggerState) }),
   initial: () => ({
     received: false,
     source: { plugin: "", instance: "" },
@@ -137,15 +122,6 @@ export const SourceDoc = defineDocFamily<SourceState, null>({
 
 export type TicketThreadsState = {
   threads: { threadKey: string; kind: "start" | "attached"; at: number }[];
-  // F3b's reverse index (fanout only): a Trigger key for every Ticket fan-out has started or finished handing over.
-  // `receive.ts`'s fan-out commit pushes the key in the same commit as the Disposition that names this Ticket, before
-  // `deliver` ever runs, so a crash between the two (F4b) can never leave a Disposition with no index entry; `deliver`
-  // itself still mirrors the push (idempotent) for the ordinary case. Pruned by the same `releaseRecord` that clears
-  // the `TicketStateDoc.deliveries` entry once one exists. Session scope, so it survives the terminal seal a faulted
-  // period's task-scoped ledger does not: Recovery reads it to find what a no-Report end, or a crashed hand-over, left
-  // unroutable. Absent on a version-1 stored doc (written before this row existed); `migrate` below backfills it to []
-  // so every reader can trust the field is always present.
-  pending: string[];
 };
 
 // Every Thread a Ticket is subscribed to, the Start Thread first. The Ticket-side twin of ThreadDoc.subscriptions.
@@ -154,10 +130,10 @@ export const TicketThreadsDoc = defineDocFamily<TicketThreadsState, null>({
   version: 2,
   scope: "session",
   family: true,
-  initial: () => ({ threads: [], pending: [] }),
-  // v1 -> v2: `pending` (F3b) did not exist yet; a v1 stored value is read here exactly once, backfilled, and written
-  // back at v2 by whatever commit touches the document next.
-  migrate: (value, fromVersion) => (fromVersion < 2 ? { threads: (value as Partial<TicketThreadsState>).threads ?? [], pending: [] } : (value as TicketThreadsState)),
+  initial: () => ({ threads: [] }),
+  // v2 added the fan-out experiment's `pending` index, which this version no longer writes or reads: a stored value of
+  // either version is read down to the Threads alone, and the next commit that touches the document writes it back so.
+  migrate: (value) => ({ threads: (value as Partial<TicketThreadsState>).threads ?? [] }),
   checkpointWhen,
 });
 
@@ -186,9 +162,8 @@ export type TicketStateValue = {
   latestReport: StoredReport | null;
   reportSeq: number;
   // How this period ended: its own Report, or `retry`'s synthetic `dropped` result when a switch ends it so the Ticket
-  // can move to another Executor. Nothing reads which: the terminal fact about the inputs a period was handed is
-  // written by the Report's own commit (F4g, handback.ts's markReported), so a result this period never reported
-  // writes none of it. A record stored with the `switched` flag F4f added carries a field no reader asks for.
+  // can move to another Executor. Nothing reads which. A record stored with the `switched` flag F4f added carries a
+  // field no reader asks for.
   result: { state: "ready" | "dropped"; text: string; evidence: string | null; at: number } | null;
   assignments: number;
   // null: no question was ever asked in this period. Records written before S5 hold null and lack `idle`.
@@ -211,10 +186,6 @@ export type TicketStateValue = {
   // relayed text carries elapsed time, so it cannot be compared) and `at` is when it was relayed (S10). Task scope, so a
   // new period starts with no throttle memory. Absent until the first relayed heartbeat.
   latestProgress?: { content: string; at: number };
-  // Set when a release (`handback` or F3's stop) cancels the Trigger whose text this period's own `TicketInput.resume`
-  // carries: that text is immutable once the period was created, so `assignmentOf` reads this flag instead of the input
-  // to stop a reopen or Recovery from re-handing it. Absent otherwise, read as false.
-  resumeSuppressed?: boolean;
 };
 
 export const TicketStateDoc = defineDoc<TicketStateValue>({

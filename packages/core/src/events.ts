@@ -6,18 +6,15 @@ export type PivotEvent =
   /** A Trigger reached `receive`. `duplicate`: this Source instance delivered it before; nothing was recorded again. */
   | { readonly kind: "trigger-received"; readonly source: SourceInstance; readonly triggerId: string; readonly addressed: boolean; readonly duplicate: boolean }
   /**
-   * What became of a Trigger. `filtered`: dropped before the Main Session. `main-session`: relayed to it, `ticketIds` are the
-   * candidate Tickets. `ticket`: fan-out handed it straight to the one live Ticket its Thread subscribes, no Main Session
-   * turn; `ticketIds` is that Ticket, and a `delivered` event follows once the hand-over itself lands. `started`: the Main
-   * Session created Tickets from it. `delivered` / `resumed`: it was handed to a Ticket (`resumed`: the Ticket had ended
-   * and is open again). `handback` (fan-out F2): that Ticket returned it with a reason; `ticketIds` is that Ticket, and
-   * it is a Main Session candidate again.
+   * What became of a Trigger. `filtered`: dropped before the Main Session. `main-session`: relayed to it, `ticketIds` are
+   * the candidate Tickets. `started`: the Main Session created Tickets from it. `delivered` / `resumed`: it was handed
+   * to a Ticket (`resumed`: the Ticket had ended and is open again).
    */
   | {
       readonly kind: "disposition";
       readonly source: SourceInstance;
       readonly triggerId: string;
-      readonly outcome: "filtered" | "main-session" | "ticket" | "started" | "delivered" | "resumed" | "handback";
+      readonly outcome: "filtered" | "main-session" | "started" | "delivered" | "resumed";
       readonly ticketIds: readonly string[];
     }
   /** A Ticket was created, in the Thread the messenger opened for it (or the Trigger's own). */

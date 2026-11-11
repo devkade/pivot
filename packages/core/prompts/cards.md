@@ -1,9 +1,6 @@
 ## fault
 The Executor Session of this ticket was cut off by too many restarts and will not run again. Tell the person the work did not finish.
 
-## fanout-action
-the only action here is stop_ticket: create_ticket and deliver refuse this Trigger while it is owned
-
 ## retry-failed-head
 Your last attempt on this ticket ended with a report of failure.
 

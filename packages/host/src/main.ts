@@ -102,7 +102,6 @@ const host = await startPivotHost({
   ...(prompts.main ? { mainPromptSuffix: prompts.main } : {}),
   ...(prompts.executor ? { executorPromptSuffix: prompts.executor } : {}),
   ...(config.operator.enabled ? { operator: { socketPath: OPERATOR_SOCKET_PATH, instance: config.instance } } : {}),
-  routing: config.routing,
   ...(config.main.codemode ? { mainCodemode: true, mainCodemodeInlineBudget: config.main.codemodeInlineBudget ?? 0 } : {}),
   ...(config.main.replyGuard ? { replyGuard: true } : {}),
   timeZone: config.timeZone,

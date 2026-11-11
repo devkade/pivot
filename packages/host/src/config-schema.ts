@@ -8,7 +8,6 @@ import {
   modelChoice,
   modelsSchema,
   operatorSchema,
-  routingSchema,
   runtimeSchema,
   timeZoneSchema,
   type LoadedEntry,
@@ -36,7 +35,6 @@ export function configJsonSchema(entries: readonly LoadedEntry[]): object {
       executors: executorsSchema,
       operator: operatorSchema,
       console: consoleSchema,
-      routing: routingSchema,
       runtime: runtimeSchema,
       prompts: promptsSchema,
       // The deprecated name: still in the editor schema so an older settings file validates, gone in the next release.

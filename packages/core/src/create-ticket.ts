@@ -142,11 +142,6 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
     if (!stored || !stored.received) {
       throw new CoreError("unknown_trigger", "createTicket: the Trigger was never received; deliver it through receive first");
     }
-    // Fan-out's own hand-over never reaches this path (it drives the existing Ticket through `deliver`), so a Disposition
-    // of kind "ticket" here always means Main is trying to take owned work as a new Ticket; it must only be able to stop it.
-    if (stored.disposition !== null && stored.disposition.kind === "ticket") {
-      throw new CoreError("trigger_owned", `createTicket: ticket ${stored.disposition.ticketId} already holds this Trigger (fan-out); only stop_ticket can act on it`);
-    }
     const trigger = triggerFromState(stored);
     const title = input.title?.trim() || titleOf(input.brief);
     // Worked out once, here, from the title this Ticket is created with (an explicit `title` included, which nothing else

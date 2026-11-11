@@ -66,7 +66,6 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
         let refused = false;
         // Read inside the commit this phase already makes, not a separate read right before `startAssignment`: an
         // extra tick between this commit and the Executor's own `start` call breaks its conversation setup.
-        let suppressResume = false;
         await rt.commit(async (tx) => {
           const state = await tx.doc(TicketStateDoc, task.id);
           // A stop decided before this commit wins: nothing is created, the lane is never unsealed (X-6).
@@ -87,7 +86,6 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
           state.assignments = 1;
           // The heartbeat clock (S10): how long this Assignment has run when it speaks.
           state.assignmentStartedAt = rt.now();
-          suppressResume = state.resumeSuppressed === true;
           return {
             status: "waiting",
             on: [latch],
@@ -101,7 +99,7 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
         }
 
         await runtime.failpoint("ticket.after-start-commit");
-        await startAssignment(runtime, input, made.lane, (error) => rt.report(error, { kind: "extension" }), suppressResume);
+        await startAssignment(runtime, input, made.lane, (error) => rt.report(error, { kind: "extension" }));
         runtime.started.add(task.id);
         // A stop holds the Ticket lock and aborts this task, and an abort joins this phase: waiting for the lock past the
         // abort would be a deadlock. The drive it skips would find the Ticket stopping and do nothing.
@@ -129,26 +127,10 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
         await rt.commit(async (tx) => {
           const state = await tx.doc(TicketStateDoc, task.id);
           const result = state.result;
-          // Read phase, before this commit's first write (F3c). Gated the same way the rest of fan-out is:
-          // off, this reads and writes nothing.
-          const index = result !== null && runtime.options.routing?.fanout === true ? await tx.doc(TicketThreadsDoc, task.input.ticketId, null) : undefined;
           if (lane !== null) await configure(tx, lane, { model: null });
           if (result === null) return { status: "terminal", outcome: { status: "aborted", reason: "the latch settled without a result" } };
           completed = true;
           dropped = result.state === "dropped";
-          // F3b's pending index (fanout only) prunes only on release (handback, a stop's stranded sweep, or
-          // Recovery's faulted-period pass); a period that ends here, on its own Report, runs none of those, so
-          // every key this period's own deliveries mirrored into the index would otherwise outlive it. The terminal
-          // fact the Report's own commit wrote (F4e, F4g) is what keeps a key the prune misses from being released
-          // (the resumed branch writes no ledger entry at all); this keeps the index from growing for ever, which no
-          // record can see.
-          if (index) {
-            for (const delivery of state.deliveries ?? []) {
-              if (!delivery.key.startsWith("trigger:")) continue;
-              const position = index.pending.indexOf(delivery.key.slice("trigger:".length));
-              if (position >= 0) index.pending.splice(position, 1);
-            }
-          }
           return {
             status: "terminal",
             outcome: {

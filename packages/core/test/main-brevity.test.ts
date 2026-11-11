@@ -11,6 +11,5 @@ test("Main's core prompt says to keep answers short and to the point", () => {
 });
 
 test("the brevity rule is Main's, not the Executor's", () => {
-  assert.ok(!builtinExecutorPrompt(false).includes("Keep every answer short"));
-  assert.ok(!builtinExecutorPrompt(true).includes("Keep every answer short"));
+  assert.ok(!builtinExecutorPrompt().includes("Keep every answer short"));
 });

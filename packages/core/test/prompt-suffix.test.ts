@@ -38,7 +38,7 @@ test("with no suffix configured, Main's and the built-in Executor's stored promp
       await core.receive(consoleTrigger("m1", "please write hello.txt"));
       await probe.mainIdle();
       assert.equal(await probe.mainPrompt(), MAIN_PROMPT);
-      assert.equal(await probe.executorPrompt(ticketId), builtinExecutorPrompt(false));
+      assert.equal(await probe.executorPrompt(ticketId), builtinExecutorPrompt());
     });
   });
 });
@@ -55,7 +55,7 @@ test("mainPromptSuffix and executorPromptSuffix are appended after the core text
         await core.receive(consoleTrigger("m1", "please write hello.txt"));
         await probe.mainIdle();
         assert.equal(await probe.mainPrompt(), `${MAIN_PROMPT}\n\n${mainSuffix}`);
-        assert.equal(await probe.executorPrompt(ticketId), `${builtinExecutorPrompt(false)}\n\n${executorSuffix}`);
+        assert.equal(await probe.executorPrompt(ticketId), `${builtinExecutorPrompt()}\n\n${executorSuffix}`);
       },
     );
   });

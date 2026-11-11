@@ -299,7 +299,7 @@ export interface FollowWorld {
   readonly telemetry: ObservedTelemetry;
 }
 
-export type FollowOptions = ExecOptions & Pick<StartConfig, "onReport" | "resumeWaitMs" | "testHooks" | "restartLimit" | "routing">;
+export type FollowOptions = ExecOptions & Pick<StartConfig, "onReport" | "resumeWaitMs" | "testHooks" | "restartLimit">;
 
 export async function withFollow(options: FollowOptions, body: (world: FollowWorld) => Promise<void>): Promise<void> {
   const main = mainForFollowUps();
@@ -315,7 +315,6 @@ export async function withFollow(options: FollowOptions, body: (world: FollowWor
     ...(options.resumeWaitMs === undefined ? {} : { resumeWaitMs: options.resumeWaitMs }),
     ...(options.testHooks ? { testHooks: options.testHooks } : {}),
     ...(options.restartLimit === undefined ? {} : { restartLimit: options.restartLimit }),
-    ...(options.routing ? { routing: options.routing } : {}),
   });
   try {
     await body({ pivot, main, exec, executor, telemetry });

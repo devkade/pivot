@@ -14,7 +14,6 @@ All helpers are in `.agents/skills/verify-pivot/scripts/` (run them from anywher
 | Script | Does |
 |---|---|
 | `launch.sh [--restart]` | Start a verify host; `--restart` restarts it on the same state |
-| `PIVOT_VERIFY_FANOUT=1 launch.sh` | Same, with `routing.fanout` on (`features/fanout.md`) |
 | `PIVOT_VERIFY_SUPERVISOR=1 launch.sh` | Same, under the supervisor as launchd runs it: saved changes reload plugins or swap the process (`docs/environments.md`) |
 | `PIVOT_VERIFY_PROMPTS=<dir> launch.sh` | Same, seeded with prompt files (`fixtures/prompts`, `features/prompts.md`) |
 | `doctor.sh` | Read-only health check of the current run |

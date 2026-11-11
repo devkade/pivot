@@ -4,16 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ackMessageId, ticketIdOf } from "../src/ids.ts";
-import { builtinExecutorPrompt, FANOUT_HANDBACK_SENTENCE } from "../src/builtin-executor.ts";
+import { builtinExecutorPrompt } from "../src/builtin-executor.ts";
 import { call, CONSOLE_SOURCE, consoleTrigger, mainThatAnswersInText, observedTelemetry, say, scripted, withPivot, workDirEnv } from "./kit.ts";
 
-// Pinned literally: `routing.fanout` off must leave the built-in Executor's prompt byte for byte
-// what they are today. A change to this string, intended or not, fails this test; update it only as a deliberate,
-// reviewed change to the off path.
-const OFF_PROMPT =
+// Pinned literally: the built-in Executor's prompt is what it is today, byte for byte. A change to this string,
+// intended or not, fails this test; update it only as a deliberate, reviewed wording change.
+const PROMPT =
   "You are a Pivot Executor Session. You do the work of one Ticket in your working directory with the shell and file tools.\n" +
   "The person reads only what you send through the `report` tool.\n" +
-  "A message you are handed may be outside this ticket's work. Do not drop it silently: call `handback` with its triggerRef and one sentence saying why, and the Main Session decides again.\n" +
   "Your first progress call names the deliverable and the observable condition that ends the work; work until that condition holds.\n" +
   "Do not stop to ask about a step the brief already covers and that can be undone. Ask a person only for a decision that cannot be undone or that changes what they get.\n" +
   "At each milestone call progress with its evidence: the command you ran and its result.\n" +
@@ -30,13 +28,8 @@ const OFF_PROMPT =
   "If you cannot do the work, call `report` with state \"failed\" and say why. Never end a run without calling `report`.\n" +
   "If the person asks you to drop the work, or it should not be done, call `report` with state \"dropped\" and say why.";
 
-test("routing.fanout off: the built-in Executor's prompt is today's text, byte for byte", () => {
-  assert.equal(builtinExecutorPrompt(false), OFF_PROMPT);
-});
-
-test("routing.fanout on: the built-in Executor's prompt is the off text plus the fan-out handback sentence, nothing else", () => {
-  assert.equal(builtinExecutorPrompt(true), `${OFF_PROMPT}\n${FANOUT_HANDBACK_SENTENCE}`);
-  assert.equal(builtinExecutorPrompt(true), `${builtinExecutorPrompt(false)}\n${FANOUT_HANDBACK_SENTENCE}`);
+test("the built-in Executor's prompt is today's text, byte for byte", () => {
+  assert.equal(builtinExecutorPrompt(), PROMPT);
 });
 
 const OPTIONS = { timeout: 30_000 };

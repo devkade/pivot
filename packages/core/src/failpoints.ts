@@ -5,14 +5,12 @@ import type { RunOutcome } from "@pivot/plugin-sdk";
 export const FAILPOINTS = [
   "receive.before-commit",
   "receive.after-commit",
-  "receive.after-fanout-commit",
   "create.after-open-thread",
   "create.after-commit",
   "deliver.before-commit",
   "deliver.after-wait",
   "deliver.after-commit",
   "deliver.after-handoff",
-  "handback.after-commit",
   "ticket.before-start-commit",
   "ticket.after-start-commit",
   "exec.after-submit",
@@ -33,7 +31,6 @@ export const FAILPOINTS = [
   "outbox.after-send",
   "outbox.after-status-commit",
   "recovery.after-assignments",
-  "recovery.after-release",
   "compaction.before-summary",
   "compaction.after-summary",
 ] as const;

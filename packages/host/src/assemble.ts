@@ -48,8 +48,6 @@ export interface HostConfig {
   readonly onWatchdogError?: (error: unknown) => void;
   // One call per lifecycle step (trigger, disposition, Ticket opened or finished, Receipt); main.ts prints them.
   readonly onEvent?: (event: PivotEvent) => void;
-  // Fan-out (F1), passed straight through to the core. Absent, or `fanout` absent: off.
-  readonly routing?: { readonly fanout?: boolean };
   // codemode in the Main Session (`.scratch/codemode/issues/02`). Absent: off.
   readonly mainCodemode?: boolean;
   readonly mainCodemodeInlineBudget?: number;
@@ -123,7 +121,6 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
     ...(config.restartLimit !== undefined ? { restartLimit: config.restartLimit } : {}),
     ...(config.compaction ? { compaction: config.compaction } : {}),
     ...(config.onEvent ? { onEvent: config.onEvent } : {}),
-    ...(config.routing ? { routing: config.routing } : {}),
     ...(config.mainCodemode === true ? { mainCodemode: true } : {}),
     ...(config.mainCodemodeInlineBudget === undefined ? {} : { mainCodemodeInlineBudget: config.mainCodemodeInlineBudget }),
     ...(config.replyGuard === true ? { replyGuard: true } : {}),

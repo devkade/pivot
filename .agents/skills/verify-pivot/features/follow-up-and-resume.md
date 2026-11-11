@@ -1,6 +1,6 @@
 # Follow up in a Ticket's thread
 
-A person writes again in a Ticket's thread. With `routing.fanout` off (the default) the message first reaches the Main Session, which decides: `deliver` to the open period while the Ticket works, a Resume when it has ended, or `reply` for chat. With fan-out on, a follow-up while exactly one Ticket in that Thread is open skips Main (see `fanout.md`). A Resume reopens the same Ticket id with the same Executor conversation and no new ack, and Pivot answers in that thread.
+A person writes again in a Ticket's thread. The message first reaches the Main Session, which decides: `deliver` to the open period while the Ticket works, a Resume when it has ended, or `reply` for chat. A Resume reopens the same Ticket id with the same Executor conversation and no new ack, and Pivot answers in that thread.
 
 ## Sub-features
 

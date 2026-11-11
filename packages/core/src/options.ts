@@ -4,7 +4,7 @@ import type { CompactionSettings, HarnessOptions, ModelRef, RegistryReader, Stor
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import type { Facet, Principal } from "@earendil-works/chord/next";
 import type { WatchdogFactory } from "@pivot/plugin-sdk";
-import type { FanOutCore } from "./api.ts";
+import type { S10Core } from "./api.ts";
 import type { PivotEvent } from "./events.ts";
 import type { PivotTestHooks } from "./failpoints.ts";
 
@@ -17,9 +17,6 @@ export interface BuiltinExecutorOptions {
   // Process environment keys passed to shells beyond PATH, HOME, LANG, TMPDIR.
   readonly extraEnv?: readonly string[];
   readonly maxTurns?: number;
-  // `routing.fanout`, passed through at construction (off is unchanged, byte for byte). True appends the
-  // fan-out handback sentence to the Executor's prompt (.re0/iteration/v3-superagent-fanout/ab-real-wording.md).
-  readonly fanout?: boolean;
   // Overrides `executorModel` for Tickets on the built-in Executor (`executors.builtin.model`). A Ticket's stored model
   // is what a Resume configures, so this is the only place the choice is made.
   readonly model?: ModelRef;
@@ -89,10 +86,6 @@ export interface PivotCoreOptions {
   onReport?: HarnessOptions["onReport"];
   // Receives one PivotEvent per lifecycle step, after the step is committed. A listener that throws is ignored.
   onEvent?: (event: PivotEvent) => void;
-  // Fan-out (F1 of the v3-superagent-fanout experiment), off by default. `fanout: true`: `receive` hands a follow-up
-  // straight to the one live Ticket its Thread subscribes, instead of relaying to the Main Session. Absent, or
-  // `fanout` absent or false: today's behaviour, byte for byte.
-  readonly routing?: { readonly fanout?: boolean };
   // codemode in the Main Session (`.scratch/codemode/issues/02`), off by default (the Executor's is on). Main has no work
   // tools, so a script there can only compose the core's own tool list; the Router and completion rules still hold because every call a
   // script makes is a call through the same tool execution API, with the same Receipts and the same deterministic ids.
@@ -127,7 +120,7 @@ export interface PivotCore {
 }
 
 export interface RunningPivot {
-  readonly core: FanOutCore;
+  readonly core: S10Core;
   readonly closed: Promise<{ kind: "closed" } | { kind: "failed"; error: unknown }>;
   close(): Promise<void>;
   // After a plugin hot reload: stops every messenger and Watchdog this open started, then starts the messengers from

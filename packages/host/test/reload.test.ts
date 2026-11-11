@@ -64,10 +64,10 @@ test("a model the running Pivot does not know, or without a credential, is rejec
 
 test("keys only a restart applies are named, and the live part is still applied", async () => {
   await setup(async ({ path, applied, lines, reload }) => {
-    await writeFile(path, file({ routing: { fanout: true }, instance: "t2" }));
+    await writeFile(path, file({ operator: { enabled: false }, instance: "t2" }));
     assert.equal(await reload(), true);
     assert.equal(applied.length, 1);
-    assert.match(lines.join("\n"), /only a restart applies them: (routing, instance|instance, routing)/);
+    assert.match(lines.join("\n"), /only a restart applies them: (operator, instance|instance, operator)/);
   });
 });
 

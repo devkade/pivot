@@ -45,7 +45,6 @@ node -e '
   // because a home written before the rename still says instructions.
   delete c.instructions;
   delete c.prompts;
-  if (process.env.PIVOT_VERIFY_FANOUT === "1") c.routing = { fanout: true };
   c.plugins.discord.settings.channelId = channel;
   c.plugins.discord.settings.botId = bot;
   fs.writeFileSync(dst, JSON.stringify(c, null, 2));

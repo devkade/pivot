@@ -1,1 +1,0 @@
-Return a message that was handed to you but is not part of this ticket's work, with one sentence saying why. The core gives it back to the Main Session as a candidate; never drop an unrelated message silently.

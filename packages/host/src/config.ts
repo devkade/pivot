@@ -48,9 +48,6 @@ export interface LoadedConfig {
   readonly models: ModelsConfig;
   // The operator socket server. On unless the file says `"operator": {"enabled": false}`.
   readonly operator: { readonly enabled: boolean };
-  // Fan-out (F1). `fanout` true: a follow-up in a Thread exactly one live Ticket subscribes reaches that Ticket's
-  // Executor directly, no Main Session turn. Default false: today's behaviour.
-  readonly routing: { readonly fanout: boolean };
   // `runtime`: tuning that only a restart applies. Absent keys are absent here: the core and Durable keep their defaults.
   readonly runtime: Static<typeof runtimeSchema>;
   // Prompt layers: each directory's AGENTS.md becomes an Executor prompt layer. Default: none. In the settings file this is
@@ -165,10 +162,6 @@ const mainSchema = obj({
   ),
 });
 
-// Fan-out (F1 of the v3-superagent-fanout experiment). Absent `fanout`, or the whole block absent: off, today's
-// behaviour byte for byte.
-export const routingSchema = obj({ fanout: opt(bool()) });
-
 // Runtime tuning. Every key is optional and omitted means the Durable default (restartLimit 5; compaction enabled, reserveTokens
 // 16384, keepRecentTokens 20000, backgroundTokens 32768). Only a restart applies a change. Counts and token sizes only: no durations.
 export const runtimeSchema = obj({
@@ -210,7 +203,6 @@ const rootSchema = obj({
   main: opt(mainSchema),
   operator: opt(operatorSchema),
   console: opt(consoleSchema),
-  routing: opt(routingSchema),
   runtime: opt(runtimeSchema),
   prompts: opt(promptsSchema),
   // The name `prompts` replaced. Still accepted so a settings file written before the rename starts unchanged; `prompts` and
@@ -363,7 +355,6 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
     },
     models: root.models,
     operator: { enabled: root.operator?.enabled ?? true },
-    routing: { fanout: root.routing?.fanout ?? false },
     runtime: root.runtime ?? {},
     prompts: { projects },
     timeZone,

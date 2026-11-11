@@ -15,8 +15,7 @@ const sha = (text: string): string => createHash("sha256").update(text).digest("
 // commit, so a wording change is always a visible, intended edit. Recompute with `node -e` over the exported constants.
 const PINNED = {
   main: "f8fe2e382243629474cdd5591c925955967b4d3f8c89769e6dca4e7810d31d80",
-  executor: "499ce864fe124ca8098dd81ea1bc59e3d95c4e4f9c7391c4833e09d1dbdae912",
-  executorFanout: "fc9277794235f1ba243adf4b1853105c3f83e511bcd804b66723ae95dce16134",
+  executor: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
   executorDescription: "3e28a2f9f58a51ef995f324d2276444657d0c772dc7a927d38e85fec3347fb20",
@@ -34,13 +33,11 @@ const TOOL_PINS: Record<string, string> = {
   read_health: "067ea58c111b651ebf38dfedce63951da03681a823084bf75abcc93eb9e03950",
   report: "fe676965943f7484a88a1d57b99522071cfe83a69f126ad6cd20f58a3134ae2e",
   progress: "2d5548bbbdb5de1662b1343be86a0300fc344658ca91435a198e78dee9bfe6e9",
-  handback: "f3943da9abd7c04875ce0198b439cbbfde1ae93f553b5f5514020d58e3a2699f",
 };
 
 test("the core's prompt texts are exactly the pinned wording", () => {
   assert.equal(sha(MAIN_PROMPT), PINNED.main);
-  assert.equal(sha(builtinExecutorPrompt(false)), PINNED.executor);
-  assert.equal(sha(builtinExecutorPrompt(true)), PINNED.executorFanout);
+  assert.equal(sha(builtinExecutorPrompt()), PINNED.executor);
   assert.equal(sha(SELF_CHECK_TEXT), PINNED.selfCheck);
 });
 
@@ -57,7 +54,7 @@ test("the self-check nudge and the built-in Executor's description are pinned wo
 test("every prompts/*.md file ends with one newline, has no carriage return and no trailing blank line", () => {
   const dir = new URL("../prompts/", import.meta.url);
   const names = readdirSync(dir).filter((name) => name.endsWith(".md"));
-  assert.deepEqual(names.sort(), ["cards.md", "executor-description.md", "executor.md", "fanout-handback.md", "main.md", "self-check-nudge.md", "self-check.md"]);
+  assert.deepEqual(names.sort(), ["cards.md", "executor-description.md", "executor.md", "main.md", "self-check-nudge.md", "self-check.md"]);
   for (const name of names) {
     const text = readFileSync(new URL(name, dir), "utf8");
     assert.ok(text.endsWith("\n") && !text.endsWith("\n\n"), `${name} ends with exactly one newline`);
@@ -83,7 +80,6 @@ test("every model-facing tool description is exactly the pinned wording and come
 const CARD_PINS: Record<string, string> = {
   faultMsg: "d16a8b94b9fab77fa8f2141d2ee59bf5cbab56c15bae6c4b491c9205749ec2af",
   faultPlain: "cf6af00618e97b0d97de36d03d335fb77c21899e6f4233110902951bd5b06c59",
-  fanoutNotice: "ce549c074eebdfc05b8d31b53386494c0d3ee4a36a2ec172862d480168d48c1a",
   retryText: "26df74c7b297a610037b01674ce41aa06fe1d59611fbb222ced27f2f47296ca2",
   retryTextNone: "8597c14f0600bead1048c5be244aca70dc23c2ce6af7fedd4059ab9d47812ac7",
   retryFault: "cabe350a092363a5f69e100390713a29ac796a0f4d5ed89d9e472f10a09a2672",
@@ -105,7 +101,6 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
   const rendered: Record<string, string> = {
     faultMsg: messages.faultText("abc", "p:thread", "Title"),
     faultPlain: messages.faultText("abc", "p:thread", "Title", false),
-    fanoutNotice: messages.fanoutNoticeText(trigger, "abc", "it fits"),
     retryText: messages.retryText({ text: "boom" }),
     retryTextNone: messages.retryText(undefined),
     retryFault: messages.retryFaultText(),
@@ -130,7 +125,7 @@ test("parseSections keys each section by its heading and trims the text; a repea
   assert.throws(() => parseSections("## a\n\n## b\ntwo\n", "x.md"), /is empty/);
 });
 
-test("cards.md loads with the twelve sections the messages use", () => {
-  assert.equal(Object.keys(readSections("cards.md")).length, 12);
+test("cards.md loads with the eleven sections the messages use", () => {
+  assert.equal(Object.keys(readSections("cards.md")).length, 11);
   assert.throws(() => readSections("no-such-file.md"));
 });
