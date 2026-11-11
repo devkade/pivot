@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import type { Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { threadKey, type Assignment, type ExecutorConversation, type ExecutorPlugin } from "@pivot/plugin-sdk";
-import { createFakeMessenger, type FakeMessenger } from "@pivot/plugin-sdk/testing";
+import { threadKey, type Assignment, type ExecutorConversation, type ExecutorExtension } from "@pivot/extension-api";
+import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import type { FailpointName, PivotTestHooks } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import {
@@ -107,12 +107,12 @@ export function profileExecutor(options: { readonly submit: boolean }) {
   const whenStarted = (count: number): Promise<void> =>
     conversations.length >= count
       ? Promise.resolve()
-      : withTimeout(new Promise<void>((resolve) => waiters.push({ count, resolve })), "plugin.start call " + count, 15_000);
+      : withTimeout(new Promise<void>((resolve) => waiters.push({ count, resolve })), "extension.start call " + count, 15_000);
   const whenDelivered = (count: number): Promise<void> =>
     deliveries.length >= count
       ? Promise.resolve()
-      : withTimeout(new Promise<void>((resolve) => deliveryWaiters.push({ count, resolve })), "plugin.deliver call " + count, 15_000);
-  const plugin: ExecutorPlugin = {
+      : withTimeout(new Promise<void>((resolve) => deliveryWaiters.push({ count, resolve })), "extension.deliver call " + count, 15_000);
+  const extension: ExecutorExtension = {
     kind: "executor",
     name: "profile-executor",
     description: "A test executor.",
@@ -140,7 +140,7 @@ export function profileExecutor(options: { readonly submit: boolean }) {
     async stop() {},
   };
   return {
-    plugin,
+    extension,
     conversations,
     starts,
     deliveries,
@@ -208,7 +208,7 @@ export function isSettled(pivot: Started, messenger: FakeMessenger, storage: Sto
 export async function crashAndReopen(point: FailpointName, hit = 1): Promise<Recovered> {
   const main = mainThatRelays();
   const exec = execThatReports();
-  const { plugin, conversations } = profileExecutor({ submit: true });
+  const { extension, conversations } = profileExecutor({ submit: true });
   const messenger = createFakeMessenger();
   const base = new MemoryStorage();
   if (
@@ -222,20 +222,20 @@ export async function crashAndReopen(point: FailpointName, hit = 1): Promise<Rec
     // The deliver points are crashed in follow-recovery.test.ts, the attention point in attention-recovery.test.ts, the stop
     // and retry points in stop-recovery.test.ts, the compaction points in compaction-recovery.test.ts.
     const telemetry = observedTelemetry();
-    const first = await startPivot({ main, exec, executor: plugin, messenger, storage: shield(base), telemetry });
+    const first = await startPivot({ main, exec, executor: extension, messenger, storage: shield(base), telemetry });
     void messenger.emit({ text: "please write hello.txt" }).catch(() => undefined);
     await telemetry.waitFor(isSettled(first, messenger, base), "the story to settle without a crash");
     await first.stop();
   } else {
     const crash = crashAt(point, hit);
-    const first = await startPivot({ main, exec, executor: plugin, messenger, storage: crash.wrap(base), testHooks: crash.hooks });
+    const first = await startPivot({ main, exec, executor: extension, messenger, storage: crash.wrap(base), testHooks: crash.hooks });
     void messenger.emit({ text: "please write hello.txt" }).catch(() => undefined);
     await fell(first, crash);
   }
 
   const open = async (platform: FakeMessenger): Promise<Recovered> => {
     const telemetry = observedTelemetry();
-    const pivot = await startPivot({ main, exec, executor: plugin, messenger: platform, storage: shield(base), telemetry });
+    const pivot = await startPivot({ main, exec, executor: extension, messenger: platform, storage: shield(base), telemetry });
     return { pivot, messenger: platform, telemetry, storage: base, conversations, main, exec, reopen: () => open(platform.restart()) };
   };
   return open(messenger.restart());

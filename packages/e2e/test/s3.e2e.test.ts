@@ -8,14 +8,14 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { startPivotHost, type PivotHost, type PivotProbe } from "@pivot/host";
-import { createDiscordMessenger, DISCORD_PLUGIN_NAME } from "@pivot/plugin-messenger";
+import { createDiscordMessenger, DISCORD_EXTENSION_NAME } from "@pivot/extension-messenger";
 import { builtinExecutorExtension, createBuiltinExecutor } from "@pivot/core";
-import type { ExecutorConversation, ExecutorPlugin } from "@pivot/plugin-sdk";
-import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
+import type { ExecutorConversation, ExecutorExtension } from "@pivot/extension-api";
+import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { CHANNEL_ID, createFakeDiscord, withTimeout, type FakeDiscord } from "./discord-fake.ts";
 import { call, deferred, fauxModels, observedTelemetry, parseReport, parseTrigger, say, scripted } from "./kit.ts";
 
-const SOURCE = { plugin: DISCORD_PLUGIN_NAME, instance: "e2e" } as const;
+const SOURCE = { extension: DISCORD_EXTENSION_NAME, instance: "e2e" } as const;
 const OPTIONS = { timeout: 120_000 };
 const WRITE = /Write (\S+) containing (\S+)/;
 const askFor = (file: string, content: string) => `Write ${file} containing ${content} and tell me when done.`;
@@ -73,10 +73,10 @@ async function startS3(contents: readonly string[]) {
   const telemetry = observedTelemetry();
   const executorConfig = { workRoot: join(work, "work"), agentHome: join(work, "home") };
   const builtin = createBuiltinExecutor(executorConfig);
-  // The real plugin, observed: every submission key per Ticket, and the conversation handle for the seal probe.
+  // The real extension, observed: every submission key per Ticket, and the conversation handle for the seal probe.
   const conversations = new Map<string, ExecutorConversation>();
   const submissions = new Map<string, string[]>();
-  const executor: ExecutorPlugin = {
+  const executor: ExecutorExtension = {
     ...builtin,
     async start(assignment, context) {
       const inner = context.conversation;
@@ -103,13 +103,13 @@ async function startS3(contents: readonly string[]) {
     ...models,
     openStorage: async () => storage,
     telemetry,
-    plugins: [
-      { name: "@pivot/plugin-messenger", facet: definePivotPluginFacet(messenger) },
-      { name: "test-executor", facet: definePivotPluginFacet(executor, { durable: builtinExecutorExtension(executorConfig) }) },
+    extensions: [
+      { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(messenger) },
+      { name: "test-executor", facet: definePivotExtensionFacet(executor, { durable: builtinExecutorExtension(executorConfig) }) },
     ],
-    executors: { test: { plugin: builtin.name } },
+    executors: { test: { extension: builtin.name } },
     defaultExecutor: "test",
-    messengers: [DISCORD_PLUGIN_NAME],
+    messengers: [DISCORD_EXTENSION_NAME],
     testHooks: {
       onOpen(p) {
         probe = p;
@@ -214,7 +214,7 @@ test("ES2: aborting one Ticket stops its Executor and leaves the other running",
 
     await telemetry.waitEnded("pivot.ticket", 2);
     await discord.waitUntil(() => texts(discord, b!.id).length === 2, "the other Ticket's result");
-    await withTimeout(builtin.whenIdle(), "the executor plugin to go idle");
+    await withTimeout(builtin.whenIdle(), "the executor extension to go idle");
 
     assert.equal((await core(host).read({ kind: "ticket", ticketId: ticketA }))?.stage, "stopped");
     assert.deepEqual(submissions.get(ticketA), keysAtAbort, "no nudge or further submit to the aborted Ticket's conversation");

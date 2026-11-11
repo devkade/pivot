@@ -1,5 +1,5 @@
 import type { Tx } from "@earendil-works/pi-durable";
-import type { SourceInstance } from "@pivot/plugin-sdk";
+import type { SourceInstance } from "@pivot/extension-api";
 import { CTX } from "./ctx.ts";
 import { SourceDoc, type SourceState } from "./docs.ts";
 import { sourceKeyOf } from "./ids.ts";
@@ -8,7 +8,7 @@ import type { Runtime } from "./runtime-context.ts";
 const CATCH_UP_RETENTION_MS = 14 * 24 * 3600_000;
 const CATCH_UP_MAX_THREADS = 50;
 
-type Draft = { plugin: string; instance: string; threads: Record<string, { after: string; at: number }> };
+type Draft = { extension: string; instance: string; threads: Record<string, { after: string; at: number }> };
 
 function prune(doc: Draft, now: number): void {
   for (const [key, cursor] of Object.entries(doc.threads)) {
@@ -18,8 +18,8 @@ function prune(doc: Draft, now: number): void {
 
 async function open(tx: Tx, source: SourceInstance): Promise<Draft> {
   const doc = (await tx.doc(SourceDoc, sourceKeyOf(source), null)) as unknown as Draft;
-  if (doc.plugin === "") {
-    doc.plugin = source.plugin;
+  if (doc.extension === "") {
+    doc.extension = source.extension;
     doc.instance = source.instance;
   }
   doc.threads ??= {};

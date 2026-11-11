@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { createFakeExecutor, createFakeMessenger } from "@pivot/plugin-sdk/testing";
+import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
 import { CoreError } from "../src/errors.ts";
 import type { PivotEvent } from "../src/index.ts";
 import { triggerKeyOf } from "../src/ids.ts";
@@ -42,7 +42,7 @@ test(
     const first = await startPivot({
       main,
       exec,
-      executor: executor.plugin,
+      executor: executor.extension,
       messenger,
       storage: crash.wrap(base),
       testHooks: {
@@ -90,7 +90,7 @@ test(
     const final = await startPivot({
       main,
       exec,
-      executor: executor.plugin,
+      executor: executor.extension,
       messenger: messenger.restart(),
       storage: shield(base),
       routing: { fanout: true },
@@ -150,7 +150,7 @@ test(
     const pivot = await startPivot({
       main,
       exec,
-      executor: executor.plugin,
+      executor: executor.extension,
       telemetry,
       testHooks: { failpoint: (name, hit) => route.check(name, hit) },
       routing: { fanout: true },
@@ -211,7 +211,7 @@ test(
     const pivot = await startPivot({
       main,
       exec,
-      executor: executor.plugin,
+      executor: executor.extension,
       telemetry,
       routing: { fanout: true },
       onEvent: (event) => void events.push(event),
@@ -268,7 +268,7 @@ test(
     const pivot = await startPivot({
       main,
       exec,
-      executor: executor.plugin,
+      executor: executor.extension,
       executors: { beta },
       telemetry,
       routing: { fanout: true },
@@ -347,7 +347,7 @@ test(
     const first = await startPivot({
       main,
       exec,
-      executor: executor.plugin,
+      executor: executor.extension,
       messenger,
       storage: crash.wrap(base),
       testHooks: crash.hooks,
@@ -391,7 +391,7 @@ test(
     const final = await startPivot({
       main,
       exec,
-      executor: executor.plugin,
+      executor: executor.extension,
       messenger: messenger.restart(),
       storage: shield(base),
       routing: { fanout: true },

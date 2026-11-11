@@ -3,8 +3,8 @@ import type { Message } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import type { Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import type { Assignment, ExecutorContext, ExecutorConversation, ExecutorPlugin, ThreadKey } from "@pivot/plugin-sdk";
-import { createFakeMessenger, type FakeMessenger } from "@pivot/plugin-sdk/testing";
+import type { Assignment, ExecutorContext, ExecutorConversation, ExecutorExtension, ThreadKey } from "@pivot/extension-api";
+import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import type { FailpointName, PivotTestHooks } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import {
@@ -142,7 +142,7 @@ export function profileExecutorPerTicket(options: ProfileExecutorOptions = {}) {
   const workDirs = new Map<string, string>();
   const failing: { match: (brief: string) => boolean; remaining: number }[] = [];
   const waiters: { count: number; resolve: () => void }[] = [];
-  const plugin: ExecutorPlugin = {
+  const extension: ExecutorExtension = {
     kind: "executor",
     name: "profile-executor",
     description: "A test executor.",
@@ -168,7 +168,7 @@ export function profileExecutorPerTicket(options: ProfileExecutorOptions = {}) {
     async stop() {},
   };
   return {
-    plugin,
+    extension,
     starts,
     workDirs,
     startsOf: (ticketId: string) => starts.filter((start) => start.ticketId === ticketId),
@@ -178,7 +178,7 @@ export function profileExecutorPerTicket(options: ProfileExecutorOptions = {}) {
     whenStarted: (count: number): Promise<void> =>
       starts.length >= count
         ? Promise.resolve()
-        : withTimeout(new Promise<void>((resolve) => waiters.push({ count, resolve })), `plugin.start call ${count}`, 15_000),
+        : withTimeout(new Promise<void>((resolve) => waiters.push({ count, resolve })), `extension.start call ${count}`, 15_000),
   };
 }
 
@@ -343,7 +343,7 @@ export interface World {
   readonly telemetry: ObservedTelemetry;
 }
 
-// One MemoryStorage, one Main script, one Executor script and one executor plugin shared by every open of a story.
+// One MemoryStorage, one Main script, one Executor script and one executor extension shared by every open of a story.
 export function createCluster(names: readonly string[], options: ClusterOptions = {}) {
   const main = options.main ?? mainForAsks();
   const exec = execByBrief(names);
@@ -365,7 +365,7 @@ export function createCluster(names: readonly string[], options: ClusterOptions 
       const pivot = await startPivot({
         main,
         exec,
-        executor: executor.plugin,
+        executor: executor.extension,
         messenger,
         storage: crash ? crash.wrap(base) : shield(base),
         telemetry,

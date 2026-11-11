@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import type { Assignment } from "@pivot/plugin-sdk";
-import { createFakeExecutor, type FakeExecutor } from "@pivot/plugin-sdk/testing";
+import type { Assignment } from "@pivot/extension-api";
+import { createFakeExecutor, type FakeExecutor } from "@pivot/extension-api/testing";
 import { CoreError } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import {

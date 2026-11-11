@@ -5,16 +5,16 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import type { Storage } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
-import type { PluginHandle, WatchdogFactory, WatchdogPlugin } from "@pivot/plugin-sdk";
-import { createFakeExecutor, createFakeMessenger } from "@pivot/plugin-sdk/testing";
+import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
+import type { ExtensionHandle, WatchdogFactory, WatchdogExtension } from "@pivot/extension-api";
+import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
 import { startPivotHost } from "../src/assemble.ts";
 import { fauxModels, say, scripted, withTimeout } from "./kit.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "pivot-watchdog-"));
 after(() => rm(dir, { recursive: true, force: true }));
 
-function plugin(name: string, begin: () => Promise<PluginHandle | void>): WatchdogPlugin {
+function extension(name: string, begin: () => Promise<ExtensionHandle | void>): WatchdogExtension {
   return { kind: "watchdog", name, start: () => begin() };
 }
 
@@ -53,7 +53,7 @@ test("H5: reopening the host stops the old Watchdog and starts a new one", { tim
   let instances = 0;
   const watchdog: WatchdogFactory = () => {
     const id = ++instances;
-    return plugin(`watchdog-${id}`, async () => {
+    return extension(`watchdog-${id}`, async () => {
       note(`start:${id}`);
       return { stop: async () => note(`stop:${id}`) };
     });
@@ -63,11 +63,11 @@ test("H5: reopening the host stops the old Watchdog and starts a new one", { tim
     openStorage: async () =>
       failingOnce(await openNodeSqliteStorage(path), (batches) => armed && JSON.stringify(batches).includes("second message")),
     ...fauxModels(main),
-    plugins: [
-      { name: "@pivot/test-messenger", facet: definePivotPluginFacet(messenger) },
-      { name: "@pivot/test-executor", facet: definePivotPluginFacet(executor) },
+    extensions: [
+      { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger) },
+      { name: "@pivot/test-executor", facet: definePivotExtensionFacet(executor) },
     ],
-    executors: { test: { plugin: executor.name } },
+    executors: { test: { extension: executor.name } },
     defaultExecutor: "test",
     messengers: [messenger.name],
     watchdogs: [watchdog],

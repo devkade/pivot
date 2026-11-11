@@ -3,7 +3,7 @@ import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import type { CompactionSettings, HarnessOptions, ModelRef, RegistryReader, Storage } from "@earendil-works/pi-durable";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import type { Facet, Principal } from "@earendil-works/chord/next";
-import type { WatchdogFactory } from "@pivot/plugin-sdk";
+import type { WatchdogFactory } from "@pivot/extension-api";
 import type { FanOutCore } from "./api.ts";
 import type { PivotEvent } from "./events.ts";
 import type { PivotTestHooks } from "./failpoints.ts";
@@ -41,12 +41,12 @@ export interface BuiltinExecutorOptions {
   readonly codemodeInlineBudget?: number;
 }
 
-// One configured Executor plugin, addressed by an id the host chooses (the entry id in the settings file). The id is what a
-// Ticket stores; it is never a plugin name the core looks for, and it can never be BUILTIN_EXECUTOR_ID.
+// One configured Executor extension, addressed by an id the host chooses (the entry id in the settings file). The id is what a
+// Ticket stores; it is never an extension name the core looks for, and it can never be BUILTIN_EXECUTOR_ID.
 export interface ExecutorEntryOptions {
-  // The Executor plugin's name in the plugin table.
-  readonly plugin: string;
-  // Overrides the plugin's own description in what Main sees.
+  // The Executor extension's name in the extension table.
+  readonly extension: string;
+  // Overrides the extension's own description in what Main sees.
   readonly description?: string;
   // Overrides `executorModel` for Tickets on this Executor.
   readonly model?: ModelRef;
@@ -85,7 +85,7 @@ export interface PivotCoreOptions {
   resumeWaitMs?: number;
   // How long `stop` waits for the Ticket task to end before it rejects `unavailable` (default STOP_WAIT_MS).
   stopWaitMs?: number;
-  // Receives non-fatal failures: Durable's own reports, and a plugin that threw in `deliver` outside a task.
+  // Receives non-fatal failures: Durable's own reports, and an extension that threw in `deliver` outside a task.
   onReport?: HarnessOptions["onReport"];
   // Receives one PivotEvent per lifecycle step, after the step is committed. A listener that throws is ignored.
   onEvent?: (event: PivotEvent) => void;
@@ -130,8 +130,8 @@ export interface RunningPivot {
   readonly core: FanOutCore;
   readonly closed: Promise<{ kind: "closed" } | { kind: "failed"; error: unknown }>;
   close(): Promise<void>;
-  // After a plugin hot reload: stops every messenger and Watchdog this open started, then starts the messengers from
-  // the plugin table as it is now and the Watchdogs from `watchdogs` (absent: the factories it started with). The
+  // After an extension hot reload: stops every messenger and Watchdog this open started, then starts the messengers from
+  // the extension table as it is now and the Watchdogs from `watchdogs` (absent: the factories it started with). The
   // Harness, Main and running Tickets are untouched; an Executor is looked up in the table at each use already.
   restartSources(input?: { readonly watchdogs?: readonly WatchdogFactory[] }): Promise<void>;
 }

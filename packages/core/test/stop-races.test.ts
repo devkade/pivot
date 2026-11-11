@@ -72,7 +72,7 @@ test("RC3: stop vs a live deliver, deliver first: the run gets the follow-up, th
 
     assert.equal((await delivering).result, "delivered");
     assert.deepEqual(await stopping, { result: "stopped", ticketId });
-    assert.equal(executor.deliveries.length, 1, "the plugin got the delivery once");
+    assert.equal(executor.deliveries.length, 1, "the extension got the delivery once");
     assert.equal(executor.order.filter((entry) => entry.startsWith("deliver:")).length, 1);
     assert.ok(executor.order.indexOf("stop") > executor.order.findIndex((entry) => entry.startsWith("deliver:")), "the stop came after the delivery");
     gate.resolve();

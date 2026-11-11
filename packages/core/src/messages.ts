@@ -1,4 +1,4 @@
-import type { Trigger } from "@pivot/plugin-sdk";
+import type { Trigger } from "@pivot/extension-api";
 import { triggerRefOf } from "./ids.ts";
 import { readInstruction, readSections } from "./instruction-files.ts";
 

@@ -1,6 +1,6 @@
 import type { JsonObject } from "@earendil-works/pi-durable";
 import type { Disposition, ReceiveResult } from "./api.ts";
-import type { MessengerPlugin, Trigger } from "@pivot/plugin-sdk";
+import type { MessengerExtension, Trigger } from "@pivot/extension-api";
 import { attachableOf, candidateLines, candidatesIn, referencesOf, type Candidate, type Found } from "./candidates.ts";
 import { CTX } from "./ctx.ts";
 import { deliver, deliverLanded } from "./deliver.ts";
@@ -17,7 +17,7 @@ function validate(trigger: Trigger): void {
   const ok =
     typeof trigger === "object" &&
     trigger !== null &&
-    nonEmpty(trigger.source?.plugin) &&
+    nonEmpty(trigger.source?.extension) &&
     nonEmpty(trigger.source?.instance) &&
     nonEmpty(trigger.triggerId) &&
     Array.isArray(trigger.threadKeys) &&
@@ -83,7 +83,7 @@ async function fallbackToMain(
   key: string,
   candidates: readonly Candidate[],
   canAttach: boolean,
-  messenger: MessengerPlugin | undefined,
+  messenger: MessengerExtension | undefined,
 ): Promise<Disposition> {
   const candidateIds = candidates.map((candidate) => candidate.ticketId);
   return rt.harness.commit(async (tx) => {
@@ -110,11 +110,11 @@ async function fallbackToMain(
 export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
   validate(trigger);
   return rt.telemetry.startSpan(
-    { name: "pivot.receive", attributes: { plugin: trigger.source.plugin, instance: trigger.source.instance } },
+    { name: "pivot.receive", attributes: { extension: trigger.source.extension, instance: trigger.source.instance } },
     async (span) => {
       const key = triggerKeyOf(trigger.source, trigger.triggerId);
       await rt.failpoint("receive.before-commit");
-      const messenger = rt.messenger(trigger.source.plugin);
+      const messenger = rt.messenger(trigger.source.extension);
       const references = referencesOf(messenger, trigger);
       const canAttach = attachableOf(messenger, trigger.threadKeys[0]);
       // tx.doc creates a missing document, so only Threads that already exist are read inside the commit.
@@ -160,14 +160,14 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
             const thread = threads[position]!;
             if (thread.threadKey === "") {
               thread.threadKey = threadKey;
-              thread.plugin = trigger.source.plugin;
+              thread.extension = trigger.source.extension;
             }
             thread.lastTriggerId = trigger.triggerId;
             await upsertCursor(tx, trigger.source, threadKey, trigger.triggerId, rt.now());
           }
 
           doc.received = true;
-          doc.source = { plugin: trigger.source.plugin, instance: trigger.source.instance };
+          doc.source = { extension: trigger.source.extension, instance: trigger.source.instance };
           doc.triggerId = trigger.triggerId;
           doc.threadKeys = [...trigger.threadKeys];
           doc.author = { id: trigger.author.id, name: trigger.author.name ?? null };
@@ -264,7 +264,7 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
       }
 
       span.setAttributes({ result: finalResult.result, disposition: finalResult.disposition.kind });
-      const source = { plugin: trigger.source.plugin, instance: trigger.source.instance };
+      const source = { extension: trigger.source.extension, instance: trigger.source.instance };
       rt.emit({ kind: "trigger-received", source, triggerId: trigger.triggerId, addressed: trigger.addressed, duplicate: finalResult.result === "duplicate" });
       if (finalResult.result === "accepted") {
         const { disposition } = finalResult;

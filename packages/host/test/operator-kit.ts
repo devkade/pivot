@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { PivotEvent } from "@pivot/core";
-import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
-import { createFakeExecutor, createFakeMessenger } from "@pivot/plugin-sdk/testing";
+import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
+import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
 import { startPivotHost } from "../src/assemble.ts";
 import { lifecycleLine } from "../src/lifecycle-log.ts";
 import { call, fauxModels, parseTrigger, say, scripted, withTimeout } from "./kit.ts";
@@ -65,7 +65,7 @@ export interface Populated {
   readonly chatter: string;
 }
 
-// Runs a real host against a SQLite file with fake plugins and ends with: one Completed Ticket, one open Ticket whose
+// Runs a real host against a SQLite file with fake extensions and ends with: one Completed Ticket, one open Ticket whose
 // acknowledgement is still a pending Receipt, and one unaddressed message. The host is closed when this returns.
 export async function populate(path: string, extra: { readonly onEvent?: (event: PivotEvent) => void } = {}): Promise<Populated> {
   const log = eventLog();
@@ -81,11 +81,11 @@ export async function populate(path: string, extra: { readonly onEvent?: (event:
   const host = await startPivotHost({
     ...fauxModels(main),
     openStorage: () => openNodeSqliteStorage(path),
-    plugins: [
-      { name: "@pivot/test-messenger", facet: definePivotPluginFacet(messenger) },
-      { name: "@pivot/test-executor", facet: definePivotPluginFacet(executor) },
+    extensions: [
+      { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger) },
+      { name: "@pivot/test-executor", facet: definePivotExtensionFacet(executor) },
     ],
-    executors: { test: { plugin: executor.name } },
+    executors: { test: { extension: executor.name } },
     defaultExecutor: "test",
     messengers: [messenger.name],
     onEvent(event) {

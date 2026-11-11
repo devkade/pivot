@@ -16,9 +16,9 @@ type Outcome = { status: string; result?: { state: string } };
 test("DR1: a dropped Report ends the Ticket as Dropped, aborts the latch, seals the conversation and is relayed", TEST_OPTIONS, async () => {
   const main = scripted(() => say("ok"));
   const exec = scripted(() => say("unused"));
-  const { plugin, whenStarted } = profileExecutor({ submit: false });
+  const { extension, whenStarted } = profileExecutor({ submit: false });
   const telemetry = observedTelemetry();
-  await withPivot({ main, exec, executor: plugin, telemetry }, async (pivot) => {
+  await withPivot({ main, exec, executor: extension, telemetry }, async (pivot) => {
     const { core } = pivot;
     const { ticketId, startThread } = await newTicket(pivot, () => whenStarted(1));
 
@@ -65,9 +65,9 @@ test("LR1: a later ready replaces the recorded result while the period is open; 
     await gate.promise;
     return say("finished");
   });
-  const { plugin, whenStarted } = profileExecutor({ submit: true });
+  const { extension, whenStarted } = profileExecutor({ submit: true });
   const telemetry = observedTelemetry();
-  await withPivot({ main, exec, executor: plugin, telemetry }, async (pivot) => {
+  await withPivot({ main, exec, executor: extension, telemetry }, async (pivot) => {
     const { core } = pivot;
     const { ticketId } = await newTicket(pivot, () => whenStarted(1));
     await withTimeout(exec.whenCalls(1), "the Executor's first model call, held at the gate");
@@ -101,8 +101,8 @@ test("LR1: a later ready replaces the recorded result while the period is open; 
 test("LV1: TicketView.threads and the Thread's Subscriptions start with the Start Thread (Attached Threads: follow-attach, AT1)", TEST_OPTIONS, async () => {
   const main = scripted(() => say("ok"));
   const exec = scripted(() => say("unused"));
-  const { plugin, whenStarted } = profileExecutor({ submit: false });
-  await withPivot({ main, exec, executor: plugin }, async (pivot) => {
+  const { extension, whenStarted } = profileExecutor({ submit: false });
+  await withPivot({ main, exec, executor: extension }, async (pivot) => {
     const { ticketId, startThread } = await newTicket(pivot, () => whenStarted(1));
     const view = await pivot.core.read({ kind: "ticket", ticketId });
     assert.deepEqual(view?.threads, [startThread]);

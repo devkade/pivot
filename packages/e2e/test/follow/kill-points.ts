@@ -55,8 +55,8 @@ export const FOLLOW_POINTS: readonly FollowPoint[] = [
     kind: "resume",
     killAt: "ticket.after-start-commit#2",
     extra: (ctx) => {
-      assert.equal(resumeStarts(ctx).filter((e) => inRun(e.tag)).length, 0, "plugin.start for the resume Assignment did not run before the kill");
-      assert.ok(resumeStarts(ctx).some((e) => isRecoverTag(e.tag)), "plugin.start for the resume Assignment ran in the recover process");
+      assert.equal(resumeStarts(ctx).filter((e) => inRun(e.tag)).length, 0, "extension.start for the resume Assignment did not run before the kill");
+      assert.ok(resumeStarts(ctx).some((e) => isRecoverTag(e.tag)), "extension.start for the resume Assignment ran in the recover process");
     },
   },
   { id: "KF6", row: "CP-U3", scenario: "follow", kind: "resume", killAt: "exec.after-submit#2" },
@@ -91,7 +91,7 @@ export const FOLLOW_POINTS: readonly FollowPoint[] = [
     scenario: "follow-live",
     kind: "live",
     killAt: "deliver.after-handoff#1",
-    extra: (ctx) => assert.ok(deliversIn(ctx, inRun).length > 0, "the delivery had been handed to the plugin before the kill"),
+    extra: (ctx) => assert.ok(deliversIn(ctx, inRun).length > 0, "the delivery had been handed to the extension before the kill"),
   },
   {
     id: "KF11",

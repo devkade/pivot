@@ -19,7 +19,7 @@ A skill is a written procedure, not a work tool, so it does not conflict with AD
 
 ## Why
 
-Skills hand an agent a reusable procedure without growing the base prompt. Pots and Batty both load them. I found no skill handling in Pivot's `packages` or `plugins` source (searched, read, not run), and Pivot's own tree has no `@earendil-works/pi-coding-agent` in `node_modules` or in any `package.json`.
+Skills hand an agent a reusable procedure without growing the base prompt. Pots and Batty both load them. I found no skill handling in Pivot's `packages` or `extensions` source (searched, read, not run), and Pivot's own tree has no `@earendil-works/pi-coding-agent` in `node_modules` or in any `package.json`.
 
 ## How the two load skills (code read this session)
 

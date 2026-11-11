@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ExecutorPlugin, Trigger } from "@pivot/plugin-sdk";
+import type { ExecutorExtension, Trigger } from "@pivot/extension-api";
 import { CoreError } from "../src/errors.ts";
 import { deliverKeyOf } from "../src/ids.ts";
 import {
@@ -33,7 +33,7 @@ test("DL1: a follow-up reaches the running Executor once, and Main acknowledges 
 
     const follow = await post(pivot, startThread, `FOLLOW: ${FOLLOW}`);
     await telemetry.waitEnded("pivot.deliver");
-    await withTimeout(executor.whenDelivered(1), "plugin.deliver");
+    await withTimeout(executor.whenDelivered(1), "extension.deliver");
     await withTimeout(pivot.probe.mainIdle(), "Main to finish its turn");
 
     assert.equal(executor.deliveries.length, 1);
@@ -73,7 +73,7 @@ test("DL2: the same delivery repeated, or made twice at once, hands over once", 
     assert.deepEqual(
       executor.deliveries.map((delivery) => delivery.key),
       [deliverKeyOf(SOURCE, first.triggerId), deliverKeyOf(SOURCE, second.triggerId)],
-      "one plugin.deliver per Trigger, in order",
+      "one extension.deliver per Trigger, in order",
     );
     assert.equal((await pivot.probe.periods(ticketId)).length, 1);
 
@@ -101,7 +101,7 @@ test("DL3: a follow-up joins the running generation at its next request (steer, 
   });
 });
 
-test("DL4: a follow-up that arrives before plugin.start is handed over after it", TEST_OPTIONS, async () => {
+test("DL4: a follow-up that arrives before extension.start is handed over after it", TEST_OPTIONS, async () => {
   const reached = deferred();
   const hold = deferred();
   await withFollow(
@@ -120,11 +120,11 @@ test("DL4: a follow-up that arrives before plugin.start is handed over after it"
       });
       const follow = await post(pivot, startThread, `FOLLOW: ${FOLLOW}`);
       await telemetry.waitEnded("pivot.deliver");
-      assert.deepEqual(executor.order, [], "the plugin has not been called yet");
+      assert.deepEqual(executor.order, [], "the extension has not been called yet");
       assert.deepEqual((await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: follow.triggerId }))?.kind, "main-session");
 
       hold.resolve();
-      await withTimeout(executor.whenDelivered(1), "plugin.deliver");
+      await withTimeout(executor.whenDelivered(1), "extension.deliver");
       assert.deepEqual(executor.order, ["start:1", `deliver:${deliverKeyOf(SOURCE, follow.triggerId)}`]);
       await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the period to end and seal");
     },
@@ -154,7 +154,7 @@ test("DL5: bad input is rejected and writes nothing", TEST_OPTIONS, async () => 
   });
 });
 
-test("DL6: a plugin that throws in deliver is reported, the call is retryable, and the repeat succeeds", TEST_OPTIONS, async () => {
+test("DL6: an extension that throws in deliver is reported, the call is retryable, and the repeat succeeds", TEST_OPTIONS, async () => {
   const hold = deferred();
   const reports: { kind: string; error: unknown }[] = [];
   await withFollow({ gates: { 0: hold.promise }, onReport: (report) => void reports.push(report) }, async ({ pivot, exec, executor, telemetry }) => {
@@ -162,14 +162,14 @@ test("DL6: a plugin that throws in deliver is reported, the call is retryable, a
     await withTimeout(exec.whenCalls(1), "the Executor's first model call");
     const follow = await post(pivot, startThread, `more: ${FOLLOW}`);
 
-    executor.failDeliver(new Error("plugin is down"));
+    executor.failDeliver(new Error("extension is down"));
     await assert.rejects(
       pivot.core.deliver(deliverInput(ticketId, follow)),
       (error: unknown) => error instanceof CoreError && error.code === "unavailable" && error.retryable,
     );
     assert.equal(reports.length, 1);
     assert.equal(reports[0]!.kind, "extension_error");
-    assert.match((reports[0]!.error as Error).message, /plugin is down/);
+    assert.match((reports[0]!.error as Error).message, /extension is down/);
     assert.equal(executor.deliveries.length, 0);
 
     assert.deepEqual(await pivot.core.deliver(deliverInput(ticketId, follow)), { result: "delivered", ticketId, attached: false });
@@ -214,8 +214,8 @@ test("DL8: a delivered run that ends without a Report can be nudged under its ow
   const outcomes: { status: string; reported: boolean }[] = [];
   const nudged = deferred();
   const base = profileExecutor({ submit: true });
-  const plugin: ExecutorPlugin = {
-    ...base.plugin,
+  const extension: ExecutorExtension = {
+    ...base.extension,
     async deliver(ticketId, input, context, delivery) {
       const conversation = context.conversation!;
       const run = await conversation.submit(input, `deliver:${delivery.key}`, { whenBusy: "steer" });
@@ -228,7 +228,7 @@ test("DL8: a delivered run that ends without a Report can be nudged under its ow
     },
   };
   const telemetry = observedTelemetry();
-  const pivot = await startPivot({ main, exec, executor: plugin, telemetry });
+  const pivot = await startPivot({ main, exec, executor: extension, telemetry });
   try {
     const { ticketId, startThread } = await newTicket(pivot, () => base.whenStarted(1));
     await withTimeout(exec.whenCalls(1), "the Assignment's run");

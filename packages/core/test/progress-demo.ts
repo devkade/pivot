@@ -4,7 +4,7 @@
 // stores and relays them, the Main Session answers each relay in the Ticket's thread, and the script prints the thread and
 // what the core has stored for the Ticket. The same scripted Main and Executor the tests use stand in for the models; the
 // code on the path (the progress tool, the Report commit, the throttle, the outbox) is the product's.
-import type { ExecutorConversation, ExecutorPlugin } from "@pivot/plugin-sdk";
+import type { ExecutorConversation, ExecutorExtension } from "@pivot/extension-api";
 import { ticketIdOf } from "../src/ids.ts";
 import { call, parseReport, parseTrigger, say, scripted, SOURCE, withPivot } from "./kit.ts";
 
@@ -20,7 +20,7 @@ async function waitFor(what: string, done: () => boolean): Promise<void> {
 }
 
 function profileExecutor() {
-  const plugin: ExecutorPlugin = {
+  const extension: ExecutorExtension = {
     kind: "executor",
     name: "demo-executor",
     description: "A demo executor.",
@@ -32,7 +32,7 @@ function profileExecutor() {
     async deliver() {},
     async stop() {},
   };
-  return plugin;
+  return extension;
 }
 
 // Main: one Ticket per trigger, and every Report (a heartbeat included) is posted in the thread the report names.

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ExecutorConversation, ExecutorPlugin } from "@pivot/plugin-sdk";
-import { createFakeExecutor } from "@pivot/plugin-sdk/testing";
+import type { ExecutorConversation, ExecutorExtension } from "@pivot/extension-api";
+import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { ticketIdOf } from "../src/ids.ts";
 import { assertRecovered, crashAndReopen } from "./recovery-kit.ts";
 import { call, observedTelemetry, parseReport, parseTrigger, say, scripted, SOURCE, withPivot, withTimeout } from "./kit.ts";
@@ -10,7 +10,7 @@ const OPTIONS = { timeout: 30_000 };
 
 function profileExecutor(options: { readonly submit: boolean }) {
   const conversations: ExecutorConversation[] = [];
-  const plugin: ExecutorPlugin = {
+  const extension: ExecutorExtension = {
     kind: "executor",
     name: "profile-executor",
     description: "A test executor.",
@@ -24,7 +24,7 @@ function profileExecutor(options: { readonly submit: boolean }) {
     async deliver() {},
     async stop() {},
   };
-  return { plugin, conversations };
+  return { extension, conversations };
 }
 
 function mainThatRelays() {
@@ -44,9 +44,9 @@ test("a Ticket flows from a Trigger to a relayed result and a sealed Executor co
       ? say("finished")
       : call("report", { state: "ready", text: "hello.txt written", evidence: "cat hello.txt printed hi" }),
   );
-  const { plugin, conversations } = profileExecutor({ submit: true });
+  const { extension, conversations } = profileExecutor({ submit: true });
   const telemetry = observedTelemetry();
-  await withPivot({ main, exec, executor: plugin, telemetry }, async ({ core, messenger, execFaux }) => {
+  await withPivot({ main, exec, executor: extension, telemetry }, async ({ core, messenger, execFaux }) => {
     const trigger = await messenger.emit({ text: "please write hello.txt" });
     await telemetry.waitEnded("pivot.ticket");
     await telemetry.waitEnded("pivot.outbox.send", 2);
@@ -96,9 +96,9 @@ test("telemetry sees receive, route, ticket and outbox spans", OPTIONS, async ()
 test("without a reopen nothing re-enters the start phase: Recovery runs at open, so an unstarted Assignment waits for it", OPTIONS, async () => {
   const main = mainThatRelays();
   const exec = scripted(() => say("unused"));
-  const { plugin } = profileExecutor({ submit: false });
+  const { extension } = profileExecutor({ submit: false });
   const telemetry = observedTelemetry();
-  await withPivot({ main, exec, executor: plugin, telemetry }, async ({ core, messenger, execFaux }) => {
+  await withPivot({ main, exec, executor: extension, telemetry }, async ({ core, messenger, execFaux }) => {
     const trigger = await messenger.emit({ text: "please write hello.txt" });
     await telemetry.waitEnded("pivot.outbox.send");
     await withTimeout(main.whenCalls(2), "the Main Session's turn");
@@ -113,7 +113,7 @@ test("S2: an Assignment interrupted before its first submit is resumed by Recove
   const recovered = await crashAndReopen("ticket.after-start-commit");
   try {
     await assertRecovered(recovered);
-    assert.equal(recovered.conversations.length, 1, "plugin.start was called once, by the recovery pass");
+    assert.equal(recovered.conversations.length, 1, "extension.start was called once, by the recovery pass");
     assert.equal(recovered.pivot.execFaux.state.callCount, 2, "the Assignment ran once: one report call, one closing answer");
     const pass = recovered.telemetry.inner.getSpans().find((span) => span.name === "pivot.recovery");
     assert.equal(pass?.attributes?.assignments, 1);

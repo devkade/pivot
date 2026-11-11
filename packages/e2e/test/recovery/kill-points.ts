@@ -38,12 +38,12 @@ function repostedByNonce(match: (text: string) => boolean): (p: PointContext) =>
   };
 }
 
-// The nonce window is closed: the plugin must read the thread and find its own message instead of posting.
+// The nonce window is closed: the extension must read the thread and find its own message instead of posting.
 function foundInHistory(match: (text: string) => boolean): (p: PointContext) => void {
   return (p) => {
-    assert.equal(sendsOf(p, match).length, 0, "the plugin did not post again");
+    assert.equal(sendsOf(p, match).length, 0, "the extension did not post again");
     const lookups = recoverCalls(p).filter((call) => call.kind === "history" && call.channelId === p.threadId && BigInt(call.afterId) < BigInt(p.threadId));
-    assert.ok(lookups.length > 0, "the plugin read the thread history before the thread's first message, as the in-doubt lookup does");
+    assert.ok(lookups.length > 0, "the extension read the thread history before the thread's first message, as the in-doubt lookup does");
   };
 }
 
@@ -78,7 +78,7 @@ export const KILL_POINTS: readonly KillPoint[] = [
     row: "CP-S2",
     scenario: "single",
     killAt: "ticket.after-start-commit#1",
-    extra: (p) => assert.ok(p.ctx.events.some((e) => e.t === "plugin.start" && isRecoverTag(e.tag)), "plugin.start was called again in a recover process"),
+    extra: (p) => assert.ok(p.ctx.events.some((e) => e.t === "extension.start" && isRecoverTag(e.tag)), "extension.start was called again in a recover process"),
   },
   {
     id: "K-S3",
@@ -109,7 +109,7 @@ export const KILL_POINTS: readonly KillPoint[] = [
   },
   { id: "K-P1", row: "CP-P1", scenario: "single", killAt: "report.before-commit#1" },
   { id: "K-P2", row: "CP-P2", scenario: "single", killAt: "report.after-commit#1" },
-  { id: "K-P2b", row: "CP-P2", scenario: "plugin-report", killAt: "report.after-commit#1", invariants: { shellEvidence: false } },
+  { id: "K-P2b", row: "CP-P2", scenario: "extension-report", killAt: "report.after-commit#1", invariants: { shellEvidence: false } },
   { id: "K-Z1", row: "CP-Z1", scenario: "single", killAt: "settle.before-seal#1" },
   { id: "K-Z2", row: "CP-Z2", scenario: "single", killAt: "settle.after-seal#1", invariants: { terminalBeforeRecover: true } },
   { id: "K-O1", row: "CP-O1", scenario: "single", killAt: "reply.after-receipt-commit#1" },

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type { FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
 import { CompactionEntry } from "@earendil-works/pi-durable";
 import type { Storage } from "@earendil-works/pi-durable";
-import type { Trigger } from "@pivot/plugin-sdk";
+import type { Trigger } from "@pivot/extension-api";
 import { ticketIdFrom } from "../src/slug.ts";
 import { ACK } from "./follow-kit.ts";
 import { waitStatus } from "./attention-kit.ts";
@@ -296,7 +296,7 @@ export async function startCompaction(options: CompactionOptions): Promise<Compa
   const pivot = await startPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     messenger: parts.messenger,
     storage: (options.wrap ?? shield)(parts.storage),
     telemetry,

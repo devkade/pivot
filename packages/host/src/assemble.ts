@@ -4,7 +4,7 @@ import type { CompactionSettings, HarnessOptions, ModelRef, Storage } from "@ear
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import { createPivotCore, type BuiltinExecutorOptions, type ExecutorEntryOptions, type LiveSettings, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
-import type { WatchdogFactory } from "@pivot/plugin-sdk";
+import type { WatchdogFactory } from "@pivot/extension-api";
 import { startOperatorServer, type OperatorServer } from "./operator/server.ts";
 import { runPivot, type RunPivotOptions } from "./open-loop.ts";
 import { loadPivotRegistry, type NamedFacet } from "./registry.ts";
@@ -25,7 +25,7 @@ export interface HostConfig {
   readonly thinkingLevel?: ModelThinkingLevel;
   // The one shared context: the core passes it to the Harness, so both record into it.
   readonly telemetry?: TelemetryContext;
-  readonly plugins: readonly NamedFacet[];
+  readonly extensions: readonly NamedFacet[];
   // The Executor entries by id, and the id new Tickets run on. Absent: the built-in Executor, which needs `builtinExecutor`.
   readonly executors?: Readonly<Record<string, ExecutorEntryOptions>>;
   readonly defaultExecutor?: string;
@@ -66,24 +66,24 @@ export interface PivotHost {
   current(): RunningPivot | undefined;
   // Applies live settings to the running core (models, thinking level, the built-in Executor's turn limit).
   reconfigure(live: LiveSettings): Promise<void>;
-  // Hot reload of the plugin code: swaps the facets, then restarts the messengers and Watchdogs on the new objects.
+  // Hot reload of the extension code: swaps the facets, then restarts the messengers and Watchdogs on the new objects.
   // Main, the Harness and running Tickets keep going. Throws ReloadNeedsRestart when the reload would change what the
-  // core was built with (a messenger or Executor plugin added, removed or renamed): only a restart applies that. Any
-  // other failure puts the previous plugins back and rethrows.
-  reloadPlugins(next: PluginSet): Promise<void>;
-  // Graceful shutdown: closes the core (stops plugins, closes the Harness), then the Chord host.
+  // core was built with (a messenger or Executor extension added, removed or renamed): only a restart applies that. Any
+  // other failure puts the previous extensions back and rethrows.
+  reloadExtensions(next: ExtensionSet): Promise<void>;
+  // Graceful shutdown: closes the core (stops extensions, closes the Harness), then the Chord host.
   close(): Promise<void>;
 }
 
-// What a plugin reload installs; the same fields as HostConfig's.
-export interface PluginSet {
-  readonly plugins: readonly NamedFacet[];
+// What an extension reload installs; the same fields as HostConfig's.
+export interface ExtensionSet {
+  readonly extensions: readonly NamedFacet[];
   readonly messengers: readonly string[];
   readonly executors?: Readonly<Record<string, ExecutorEntryOptions>>;
   readonly watchdogs?: readonly WatchdogFactory[];
 }
 
-// A plugin reload this process cannot apply: a new process can. Its message names no settings value.
+// An extension reload this process cannot apply: a new process can. Its message names no settings value.
 export class ReloadNeedsRestart extends Error {
   constructor(message: string) {
     super(message);
@@ -91,9 +91,9 @@ export class ReloadNeedsRestart extends Error {
   }
 }
 
-function shapeChange(from: PluginSet, to: PluginSet): string | undefined {
+function shapeChange(from: ExtensionSet, to: ExtensionSet): string | undefined {
   const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
-  if (!same(from.plugins.map((p) => p.name), to.plugins.map((p) => p.name))) return "the plugin packages";
+  if (!same(from.extensions.map((p) => p.name), to.extensions.map((p) => p.name))) return "the extension packages";
   if (!same(from.messengers, to.messengers)) return "the messengers";
   if (!same(from.executors ?? {}, to.executors ?? {})) return "the executor entries";
   if ((from.watchdogs ?? []).length !== (to.watchdogs ?? []).length) return "the Watchdogs";
@@ -129,7 +129,7 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
     ...(config.replyGuard === true ? { replyGuard: true } : {}),
     ...(config.timeZone === undefined ? {} : { timeZone: config.timeZone }),
   });
-  const loaded = await loadPivotRegistry({ core: core.facet, plugins: config.plugins });
+  const loaded = await loadPivotRegistry({ core: core.facet, extensions: config.extensions });
   let current: RunningPivot | undefined;
   let closing = false;
   let markOpen!: () => void;
@@ -171,21 +171,21 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
     }
   }
   let closed: Promise<void> | undefined;
-  let installed: PluginSet = config;
+  let installed: ExtensionSet = config;
   let reloading: Promise<void> = Promise.resolve();
-  const reloadPlugins = (next: PluginSet): Promise<void> => {
+  const reloadExtensions = (next: ExtensionSet): Promise<void> => {
     const run = reloading.then(async () => {
       const change = shapeChange(installed, next);
-      if (change !== undefined) throw new ReloadNeedsRestart(`the plugin reload changes ${change}; only a restart applies it`);
+      if (change !== undefined) throw new ReloadNeedsRestart(`the extension reload changes ${change}; only a restart applies it`);
       const running = current;
       if (closing || running === undefined) throw new ReloadNeedsRestart("Pivot is not open");
       const previous = installed;
       try {
-        await loaded.reload(next.plugins);
+        await loaded.reload(next.extensions);
         await running.restartSources({ watchdogs: next.watchdogs ?? [] });
         installed = next;
       } catch (error) {
-        await loaded.reload(previous.plugins).catch(() => undefined);
+        await loaded.reload(previous.extensions).catch(() => undefined);
         await running.restartSources({ watchdogs: previous.watchdogs ?? [] }).catch(() => undefined);
         throw error;
       }
@@ -197,7 +197,7 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
     done,
     current: () => current,
     reconfigure: (live) => core.reconfigure(live),
-    reloadPlugins,
+    reloadExtensions,
     close() {
       closed ??= (async () => {
         closing = true;

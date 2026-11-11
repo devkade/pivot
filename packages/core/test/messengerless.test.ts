@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { threadKey } from "@pivot/plugin-sdk";
-import { createFakeExecutor } from "@pivot/plugin-sdk/testing";
+import { threadKey } from "@pivot/extension-api";
+import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { CoreError } from "../src/index.ts";
 import { ackMessageId, ticketIdOf } from "../src/ids.ts";
 import { call, CONSOLE_SOURCE as SOURCE, CONSOLE_THREAD as THREAD, consoleTrigger as triggerOf, mainThatAnswersInText, observedTelemetry, parseTrigger, say, scripted, shownAs, withPivot } from "./kit.ts";

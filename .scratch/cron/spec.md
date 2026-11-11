@@ -5,17 +5,17 @@ Status: needs-triage
 ## Decided (grilling, see `.scratch/layout/decisions.md`)
 
 - The name is **Cron** (glossary: _Avoid_ schedule, timer, routine, job; the Watchdog's timer Triggers keep their name).
-- Cron is part of the core, not a plugin. The core keeps each Cron and its next firing time durably.
+- Cron is part of the core, not an extension. The core keeps each Cron and its next firing time durably.
 - A firing is a Trigger that goes through `receive` and the Router to Main. Main decides: create a Ticket, deliver, reply, or nothing. ADR 0002 holds.
 - R3-4: a firing goes to Main with the Tickets linked to that Cron as candidates; it is not a Thread message and never takes the fan-out path. The Cron's reply Thread (where it was made) is where Main answers and where a new Ticket starts. See "Cron firing" in `.scratch/layout/decisions.md`.
 - R3-5: the card carries the Cron's name, the original request verbatim, the occurrence time, and a line saying no person sent it now.
 - R3-6: Main has `create_cron`, `list_crons`, `remove_cron`; the operator has `pivot cron`; both through the core API.
 
-The earlier text below that puts the clock in a Source plugin, or lets a Cron create a Ticket itself, is superseded.
+The earlier text below that puts the clock in a Source extension, or lets a Cron create a Ticket itself, is superseded.
 
 ## Why
 
-Pivot reacts to people. Its only clock today is the Watchdog, which reads Health and raises timer Triggers (`plugins/watchdog`, roadmap S7). A person cannot say "every Monday, check X" or "remind me at 5 pm" and get a Ticket. Pots and Batty both have this, built differently, and each has a rule Pivot would have to choose on purpose.
+Pivot reacts to people. Its only clock today is the Watchdog, which reads Health and raises timer Triggers (`extensions/watchdog`, roadmap S7). A person cannot say "every Monday, check X" or "remind me at 5 pm" and get a Ticket. Pots and Batty both have this, built differently, and each has a rule Pivot would have to choose on purpose.
 
 ## What the others do (docs read; code not read for this)
 

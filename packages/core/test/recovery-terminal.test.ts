@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { createFakeMessenger } from "@pivot/plugin-sdk/testing";
+import { createFakeMessenger } from "@pivot/extension-api/testing";
 import { ticketIdOf } from "../src/ids.ts";
 import { call, observedTelemetry, parseReport, parseTrigger, say, scripted, SOURCE, startPivot } from "./kit.ts";
 import {
@@ -17,19 +17,19 @@ import {
   TICKET_ID,
   ticketTerminal,
 } from "./recovery-kit.ts";
-import type { FakeMessenger } from "@pivot/plugin-sdk/testing";
+import type { FakeMessenger } from "@pivot/extension-api/testing";
 import type { Storage } from "@earendil-works/pi-durable";
 import { ctx } from "./kit.ts";
 
 test("an aborted Ticket is not started again after a reopen", TEST_OPTIONS, async () => {
   const main = scripted(() => say("ok"));
   const exec = scripted(() => say("unused"));
-  const { plugin, conversations, whenStarted } = profileExecutor({ submit: false });
+  const { extension, conversations, whenStarted } = profileExecutor({ submit: false });
   const messenger = createFakeMessenger();
   const base = new MemoryStorage();
   const telemetry = observedTelemetry();
 
-  const first = await startPivot({ main, exec, executor: plugin, messenger, storage: shield(base), telemetry });
+  const first = await startPivot({ main, exec, executor: extension, messenger, storage: shield(base), telemetry });
   const trigger = await messenger.emit({ text: "quiet", addressed: false });
   const ticketId = ticketIdOf(SOURCE, trigger.triggerId, 0);
   await first.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
@@ -41,9 +41,9 @@ test("an aborted Ticket is not started again after a reopen", TEST_OPTIONS, asyn
   const posts = messenger.posts(messenger.openedThreads[0]!.threadKey).length;
   await first.stop();
 
-  const second = await startPivot({ main, exec, executor: plugin, messenger: messenger.restart(), storage: shield(base) });
+  const second = await startPivot({ main, exec, executor: extension, messenger: messenger.restart(), storage: shield(base) });
   try {
-    assert.equal(conversations.length, 1, "plugin.start was not called for an aborted Ticket (I5)");
+    assert.equal(conversations.length, 1, "extension.start was not called for an aborted Ticket (I5)");
     assert.equal((await second.core.read({ kind: "ticket", ticketId }))?.stage, "stopped");
     assert.deepEqual(await second.core.read({ kind: "open-tickets" }), []);
     assert.equal(messenger.posts(messenger.openedThreads[0]!.threadKey).length, posts, "no new message");
@@ -69,12 +69,12 @@ test("a Ticket cut off at the restart limit ends faulted: nothing duplicates on 
     return say("ok");
   });
   const exec = execThatReports();
-  const { plugin } = profileExecutor({ submit: true });
+  const { extension } = profileExecutor({ submit: true });
   const base = new MemoryStorage();
   let messenger: FakeMessenger = createFakeMessenger();
 
   const firstCrash = crashAt("settle.before-seal");
-  const first = await startPivot({ main, exec, executor: plugin, messenger, storage: firstCrash.wrap(base), testHooks: firstCrash.hooks, restartLimit: LIMIT });
+  const first = await startPivot({ main, exec, executor: extension, messenger, storage: firstCrash.wrap(base), testHooks: firstCrash.hooks, restartLimit: LIMIT });
   void messenger.emit({ text: "please write hello.txt" }).catch(() => undefined);
   await fell(first, firstCrash);
   let kills = 1;
@@ -84,7 +84,7 @@ test("a Ticket cut off at the restart limit ends faulted: nothing duplicates on 
     messenger = messenger.restart();
     const crash = crashAt("settle.before-seal");
     const telemetry = observedTelemetry();
-    const opened = await startPivot({ main, exec, executor: plugin, messenger, storage: crash.wrap(base), testHooks: crash.hooks, restartLimit: LIMIT, telemetry }).then(
+    const opened = await startPivot({ main, exec, executor: extension, messenger, storage: crash.wrap(base), testHooks: crash.hooks, restartLimit: LIMIT, telemetry }).then(
       (started) => ({ started }),
       (error: unknown) => ({ error }),
     );
@@ -120,7 +120,7 @@ test("a Ticket cut off at the restart limit ends faulted: nothing duplicates on 
     break;
   }
 
-  const again = await startPivot({ main, exec, executor: plugin, messenger: messenger.restart(), storage: shield(base), restartLimit: LIMIT });
+  const again = await startPivot({ main, exec, executor: extension, messenger: messenger.restart(), storage: shield(base), restartLimit: LIMIT });
   try {
     await again.probe.sweepOutbox();
     assert.equal(main.calls.filter((last) => last.text.startsWith("[fault ticket")).length, 1, "a later open does not note the fault again");
@@ -133,18 +133,18 @@ test("a Ticket cut off at the restart limit ends faulted: nothing duplicates on 
 test("a Completed Ticket is not started again by any later open", TEST_OPTIONS, async () => {
   const main = mainThatRelays();
   const exec = execThatReports();
-  const { plugin, conversations } = profileExecutor({ submit: true });
+  const { extension, conversations } = profileExecutor({ submit: true });
   const messenger = createFakeMessenger();
   const base = new MemoryStorage();
   const telemetry = observedTelemetry();
-  const first = await startPivot({ main, exec, executor: plugin, messenger, storage: shield(base), telemetry });
+  const first = await startPivot({ main, exec, executor: extension, messenger, storage: shield(base), telemetry });
   await messenger.emit({ text: "please write hello.txt" });
   await telemetry.waitFor(async () => (await ticketTerminal(base)) && (await first.probe.pendingReceipts()).length === 0, "the Ticket to complete");
   const started = conversations.length;
   await first.stop();
 
   const second = observedTelemetry();
-  const reopened = await startPivot({ main, exec, executor: plugin, messenger: messenger.restart(), storage: shield(base), telemetry: second });
+  const reopened = await startPivot({ main, exec, executor: extension, messenger: messenger.restart(), storage: shield(base), telemetry: second });
   try {
     await assertRecovered({
       pivot: reopened,
@@ -156,7 +156,7 @@ test("a Completed Ticket is not started again by any later open", TEST_OPTIONS, 
       exec,
       reopen: () => Promise.reject(new Error("not used")),
     });
-    assert.equal(conversations.length, started, "plugin.start was not called again");
+    assert.equal(conversations.length, started, "extension.start was not called again");
     const pass = second.inner.getSpans().find((span) => span.name === "pivot.recovery");
     assert.equal(pass?.attributes?.assignments, 0);
   } finally {

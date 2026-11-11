@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { createFakeMessenger } from "@pivot/plugin-sdk/testing";
+import { createFakeMessenger } from "@pivot/extension-api/testing";
 import { ticketIdOf } from "../src/ids.ts";
 import { call, observedTelemetry, say, scripted, SOURCE, startPivot } from "./kit.ts";
 import { profileExecutor, shield, TEST_OPTIONS, ticketTerminal } from "./recovery-kit.ts";
@@ -10,9 +10,9 @@ const reportReady = () => call("report", { state: "ready", text: "done", evidenc
 
 test("reported is true when the Report was accepted during the run", TEST_OPTIONS, async () => {
   const exec = scripted((last) => (last.role === "toolResult" ? say("finished") : reportReady()));
-  const { plugin, conversations, whenStarted } = profileExecutor({ submit: false });
+  const { extension, conversations, whenStarted } = profileExecutor({ submit: false });
   const messenger = createFakeMessenger();
-  const pivot = await startPivot({ main: scripted(() => say("ok")), exec, executor: plugin, messenger });
+  const pivot = await startPivot({ main: scripted(() => say("ok")), exec, executor: extension, messenger });
   try {
     const trigger = await messenger.emit({ text: "quiet", addressed: false });
     await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
@@ -29,11 +29,11 @@ test("reported is true when the Report was accepted during the run", TEST_OPTION
 test("the ledger survives a reopen: the unreported run stays unreported, its key dedupes, the nudge reports", TEST_OPTIONS, async () => {
   const exec = scripted((last, index) => (index === 0 ? say("working on it") : last.role === "toolResult" ? say("finished") : reportReady()));
   const main = scripted(() => say("ok"));
-  const { plugin, conversations, whenStarted } = profileExecutor({ submit: false });
+  const { extension, conversations, whenStarted } = profileExecutor({ submit: false });
   const messenger = createFakeMessenger();
   const base = new MemoryStorage();
 
-  const first = await startPivot({ main, exec, executor: plugin, messenger, storage: shield(base) });
+  const first = await startPivot({ main, exec, executor: extension, messenger, storage: shield(base) });
   const trigger = await messenger.emit({ text: "quiet", addressed: false });
   const ticketId = ticketIdOf(SOURCE, trigger.triggerId, 0);
   await first.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
@@ -43,7 +43,7 @@ test("the ledger survives a reopen: the unreported run stays unreported, its key
   await first.stop();
 
   const telemetry = observedTelemetry();
-  const second = await startPivot({ main, exec, executor: plugin, messenger: messenger.restart(), storage: shield(base), telemetry });
+  const second = await startPivot({ main, exec, executor: extension, messenger: messenger.restart(), storage: shield(base), telemetry });
   try {
     assert.equal(conversations.length, 2, "Recovery started the open Assignment again");
     const calls = second.execFaux.state.callCount;

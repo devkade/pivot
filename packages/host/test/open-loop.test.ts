@@ -6,9 +6,9 @@ import { after, test } from "node:test";
 import type { Storage } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { RunningPivot } from "@pivot/core";
-import { OperatorError } from "@pivot/plugin-sdk";
-import { createFakeExecutor, createFakeMessenger } from "@pivot/plugin-sdk/testing";
-import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
+import { OperatorError } from "@pivot/extension-api";
+import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
+import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { startPivotHost } from "../src/assemble.ts";
 import { describeFailure, runPivot } from "../src/open-loop.ts";
 import { deferred, fauxModels, say, scripted, withTimeout } from "./kit.ts";
@@ -116,11 +116,11 @@ test("a failed session reopens the same SQLite file; replays and resubmits relay
         },
       );
     },
-    plugins: [
-      { name: "@pivot/test-messenger", facet: definePivotPluginFacet(messenger) },
-      { name: "@pivot/test-executor", facet: definePivotPluginFacet(executor) },
+    extensions: [
+      { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger) },
+      { name: "@pivot/test-executor", facet: definePivotExtensionFacet(executor) },
     ],
-    executors: { test: { plugin: executor.name } },
+    executors: { test: { extension: executor.name } },
     defaultExecutor: "test",
     messengers: [messenger.name],
     loop: {

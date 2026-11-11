@@ -8,12 +8,12 @@
   },
   "workspaces": [
     "packages/*",
-    "plugins/*"
+    "extensions/*"
   ],
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --test 'packages/*/test/**/*.test.ts' 'plugins/*/test/**/*.test.ts' 'scripts/**/*.test.ts'",
-    "test:unit": "node --test 'packages/{core,host,plugin-sdk,console}/test/**/*.test.ts' 'plugins/*/test/**/*.test.ts' 'scripts/**/*.test.ts'",
+    "test": "node --test 'packages/*/test/**/*.test.ts' 'extensions/*/test/**/*.test.ts' 'scripts/**/*.test.ts'",
+    "test:unit": "node --test 'packages/{core,host,extension-api,console}/test/**/*.test.ts' 'extensions/*/test/**/*.test.ts' 'scripts/**/*.test.ts'",
     "test:e2e": "node --test 'packages/e2e/test/**/*.test.ts'",
     "check:deps": "node scripts/check-deps.ts",
     "start": "node packages/host/src/supervisor-cli.ts",

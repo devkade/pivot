@@ -38,7 +38,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run check:deps
       - run: npm run check:stale-paths
-      - run: node --test --test-shard=${{ matrix.shard }}/2 'packages/{core,host,plugin-sdk}/test/**/*.test.ts' 'plugins/*/test/**/*.test.ts' 'scripts/**/*.test.ts'
+      - run: node --test --test-shard=${{ matrix.shard }}/2 'packages/{core,host,extension-api}/test/**/*.test.ts' 'extensions/*/test/**/*.test.ts' 'scripts/**/*.test.ts'
 
   e2e:
     runs-on: ubuntu-latest

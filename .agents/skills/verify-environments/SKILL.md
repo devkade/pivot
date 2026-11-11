@@ -17,7 +17,7 @@ Scripts are in `.agents/skills/verify-environments/scripts/` (run from anywhere;
 | Script | Does |
 |---|---|
 | `doctor.sh` | Read-only: node, sqlite3, node_modules, the branch has `pivotPaths`, where the prod LaunchAgent points, sandbox host alive |
-| `launch.sh` | Start the sandbox host (offline: fake provider, no messenger plugin, empty state) under `PIVOT_HOME=<run>/pivot`; prints the run dir last |
+| `launch.sh` | Start the sandbox host (offline: fake provider, no messenger extension, empty state) under `PIVOT_HOME=<run>/pivot`; prints the run dir last |
 | `check-isolation.sh` | Drive the running sandbox: 20 assertions, evidence in `<run>/evidence/`, exit 1 on any FAIL |
 | `deploy-sandbox.sh [all\|success\|check-fails\|host-fails\|refusals]` | Self-contained: build the fixture, run `deploy.sh` through the scenario, assert, delete the fixture |
 | `stop.sh` | Stop the sandbox host, keep evidence, delete the sandbox state |
@@ -86,5 +86,5 @@ The fake `launchctl` records calls and plays the service. These stay unverified 
 
 - `prod-before/after` compare names, not sizes: the live prod rewrites its SQLite files constantly. A new name in prod during the run (a log file, a socket) shows up as a false FAIL; rerun and read the diff.
 - `status` prints the database path it snapshotted; that line is the proof it read the sandbox, not prod.
-- The sandbox config has no messenger plugin and the fake provider's port is closed, so no Ticket can run. That is intended: this skill proves paths and deploy mechanics.
+- The sandbox config has no messenger extension and the fake provider's port is closed, so no Ticket can run. That is intended: this skill proves paths and deploy mechanics.
 - `deploy.sh` waits `PIVOT_DEPLOY_OPEN_TIMEOUT` seconds (default 60) for `pivot: open`; the sandbox sets 4.

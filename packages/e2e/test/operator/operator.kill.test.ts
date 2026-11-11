@@ -2,7 +2,7 @@
 // the answer, and after a restart the same clientMessageId is sent again. Each point is repeated PIVOT_KILL_REPEATS times in a
 // fresh directory: the child is killed at the point (leaving its socket file behind), a clean recover finishes, a second
 // recover must change nothing, and exactly one Ticket and one answer exist. The operator server is a source with no messenger
-// and the Ticket runs on the built-in Executor, so this file is also the SIGKILL layer of the path with no plugin at all.
+// and the Ticket runs on the built-in Executor, so this file is also the SIGKILL layer of the path with no extension at all.
 import assert from "node:assert/strict";
 import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ThreadKey } from "@pivot/plugin-sdk";
+import type { ThreadKey } from "@pivot/extension-api";
 import {
   askFor,
   assertAllCompleted,

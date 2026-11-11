@@ -23,7 +23,7 @@ Preconditions:
 
 - **Measure.** Run `node .agents/skills/verify-codebase/scripts/metrics.ts --tests none`. `metrics.md` has a `## Structure` section: the counts line, then each cycle, the cross-package edges, the hubs, the most called functions and the lonely exports.
 - **Check a cycle.** For each `runtime cycle: a <-> b`, open both files and find the value import each makes of the other. A type-only cycle needs no action.
-- **Check a lonely export.** For each `own file only` or `nowhere` entry, run `grep -rn "<name>" packages plugins` to confirm before removing anything; the counts are textual.
+- **Check a lonely export.** For each `own file only` or `nowhere` entry, run `grep -rn "<name>" packages extensions` to confirm before removing anything; the counts are textual.
 - **Proof.** `metrics.json` `structure` holds every list.
 
 ## Gotchas

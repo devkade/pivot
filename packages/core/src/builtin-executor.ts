@@ -8,15 +8,15 @@ import {
   type ExecutorAgentProfile,
   type ExecutorContext,
   type ExecutorConversation,
-  type ExecutorPlugin,
-} from "@pivot/plugin-sdk";
+  type ExecutorExtension,
+} from "@pivot/extension-api";
 import { shellEnv } from "./builtin-env.ts";
 import { readInstruction } from "./instruction-files.ts";
 import { runSelfCheck, SELF_CHECK_SECTION_KEY, SELF_CHECK_TEXT } from "./builtin-self-check.ts";
 import type { BuiltinExecutorOptions } from "./options.ts";
 
 // The core's own Execution capability: an Executor Session in the core's Harness with the coding tools, the
-// filtered shell environment (builtin-env.ts) and one work directory per Ticket. It is an ExecutorPlugin without being a plugin:
+// filtered shell environment (builtin-env.ts) and one work directory per Ticket. It is an ExecutorExtension without being an extension:
 // nothing loads it, the core uses it when no Executor entry is configured. The host passes every path in.
 
 const BUILTIN_EXECUTOR_NAME = "pivot.builtin-executor";
@@ -33,7 +33,7 @@ export const BUILTIN_EXECUTOR_ID = "builtin";
 const BUILTIN_EXECUTOR_DESCRIPTION =
   "Pivot's own coding Executor: a model session with a shell and file tools in a work directory of its own per Ticket. Good for general software and file work that needs no outside agent.";
 
-export interface BuiltinExecutor extends ExecutorPlugin {
+export interface BuiltinExecutor extends ExecutorExtension {
   // Resolves when no self-check loop is running. For tests and shutdown; the core does not need it.
   whenIdle(): Promise<void>;
 }

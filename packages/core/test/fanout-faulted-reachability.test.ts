@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { commitWrites } from "@earendil-works/pi-durable/testing";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { threadKey } from "@pivot/plugin-sdk";
-import { createFakeMessenger } from "@pivot/plugin-sdk/testing";
+import { threadKey } from "@pivot/extension-api";
+import { createFakeMessenger } from "@pivot/extension-api/testing";
 import { CoreError } from "../src/errors.ts";
 import type { PivotEvent } from "../src/index.ts";
 import { call, ctx, deferred, observedTelemetry, say, SOURCE, startPivot, withTimeout } from "./kit.ts";
@@ -39,7 +39,7 @@ test(
     const first = await startPivot({
       main,
       exec,
-      executor: executor.plugin,
+      executor: executor.extension,
       messenger,
       storage: crash.wrap(base),
       testHooks: crash.hooks,
@@ -75,7 +75,7 @@ test(
     const final = await startPivot({
       main,
       exec,
-      executor: executor.plugin,
+      executor: executor.extension,
       messenger: messenger.restart(),
       storage: shield(base),
       telemetry: finalTelemetry,
@@ -153,7 +153,7 @@ test(
     const again = await startPivot({
       main,
       exec,
-      executor: executor.plugin,
+      executor: executor.extension,
       messenger: messenger.restart(),
       storage: shield(base),
       telemetry: againTelemetry,
@@ -198,7 +198,7 @@ test(
     const first = await startPivot({
       main,
       exec,
-      executor: executor.plugin,
+      executor: executor.extension,
       messenger,
       storage: crash.wrap(base),
       testHooks: crash.hooks,
@@ -224,7 +224,7 @@ test(
     const final = await startPivot({
       main,
       exec,
-      executor: executor.plugin,
+      executor: executor.extension,
       messenger: messenger.restart(),
       storage: shield(base),
       telemetry: finalTelemetry,
@@ -283,7 +283,7 @@ test(
     const first = await startPivot({
       main,
       exec,
-      executor: executor.plugin,
+      executor: executor.extension,
       messenger,
       storage: crash.wrap(base),
       testHooks: {
@@ -327,7 +327,7 @@ test(
       startPivot({
         main,
         exec,
-        executor: executor.plugin,
+        executor: executor.extension,
         messenger: messenger.restart(),
         storage: shield(base),
         routing: { fanout: true },
@@ -342,7 +342,7 @@ test(
     const second = await startPivot({
       main,
       exec,
-      executor: executor.plugin,
+      executor: executor.extension,
       messenger: messenger.restart(),
       storage: shield(base),
       telemetry: secondTelemetry,
@@ -389,7 +389,7 @@ test(
     // shape can only be seeded once no live session still caches the doc; the held gate keeps the first turn from
     // reporting and sealing the period before that stop.
     const execA = gatedExec({ gates: { 0: new Promise(() => {}) } });
-    const first = await startPivot({ main, exec: execA, executor: executor.plugin, messenger, storage: shield(base) });
+    const first = await startPivot({ main, exec: execA, executor: executor.extension, messenger, storage: shield(base) });
     const { ticketId, startThread } = await newTicket(first, () => executor.whenStarted(1));
     await first.stop();
 
@@ -411,7 +411,7 @@ test(
     const second = await startPivot({
       main,
       exec: execB,
-      executor: executor.plugin,
+      executor: executor.extension,
       messenger,
       storage: crash.wrap(base),
       testHooks: crash.hooks,
@@ -436,7 +436,7 @@ test(
     const third = await startPivot({
       main,
       exec: execB,
-      executor: executor.plugin,
+      executor: executor.extension,
       messenger: messenger.restart(),
       storage: shield(base),
       routing: { fanout: true },
@@ -478,7 +478,7 @@ test(
     const first = await startPivot({
       main,
       exec,
-      executor: executor.plugin,
+      executor: executor.extension,
       messenger,
       storage: crash.wrap(base),
       testHooks: crash.hooks,
@@ -512,7 +512,7 @@ test(
     const final = await startPivot({
       main,
       exec,
-      executor: executor.plugin,
+      executor: executor.extension,
       messenger: messenger.restart(),
       storage: shield(base),
       routing: { fanout: true },
@@ -567,7 +567,7 @@ test(
     const first = await startPivot({
       main,
       exec,
-      executor: executor.plugin,
+      executor: executor.extension,
       messenger,
       storage: crash.wrap(base),
       testHooks: {
@@ -615,7 +615,7 @@ test(
     const final = await startPivot({
       main,
       exec,
-      executor: executor.plugin,
+      executor: executor.extension,
       messenger: messenger.restart(),
       storage: shield(base),
       routing: { fanout: true },

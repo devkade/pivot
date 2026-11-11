@@ -1,4 +1,4 @@
-// Builds a scene's world on the real core (the Chord assembly of packages/core/test/kit.ts, MemoryStorage, the SDK fake
+// Builds a scene's world on the real core (the Chord assembly of packages/core/test/kit.ts, MemoryStorage, the extension API's fake
 // messenger and the scripted Executor of read-kit.ts that puts each Ticket into its state through core.report), posts the
 // person's message and records what the Main model produced for it. Only the Main model varies: a scripted policy (--dry)
 // or the real model (--yes).
@@ -76,7 +76,7 @@ export async function runScene(scene: Scene, driver: MainDriver): Promise<Observ
   const pivot: Started = await startPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     telemetry,
     ...(scene.compact === "before-question" ? { compaction: COMPACT_POLICY } : {}),
   });

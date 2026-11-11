@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { BuiltinExecutorOptions, ExecutorEntryOptions } from "@pivot/core";
-import { DEFAULT_TIME_ZONE, systemClock, type Clock, type HostServices, type MessengerPlugin, type WatchdogFactory } from "@pivot/plugin-sdk";
-import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
+import { DEFAULT_TIME_ZONE, systemClock, type Clock, type HostServices, type MessengerExtension, type WatchdogFactory } from "@pivot/extension-api";
+import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { ConfigError, type LoadedConfig, type LoadedEntry } from "./config.ts";
 import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import type { BuiltinExecutorConfig } from "./config.ts";
@@ -12,13 +12,13 @@ export interface ComposeInput {
   readonly config: Pick<LoadedConfig, "instance" | "entries"> & {
     readonly defaultExecutor?: string;
     readonly builtin?: BuiltinExecutorConfig;
-    // Absent: UTC, the text a plugin wrote before the setting existed.
+    // Absent: UTC, the text an extension wrote before the setting existed.
     readonly timeZone?: string;
   };
   readonly agentDir: string;
   readonly clock?: Clock;
   // Lets a diagnostic script observe a messenger without the host knowing which platform it is.
-  readonly wrapMessenger?: (entryId: string, plugin: MessengerPlugin) => MessengerPlugin;
+  readonly wrapMessenger?: (entryId: string, extension: MessengerExtension) => MessengerExtension;
   // Process-wide values the host builds once (main.ts) and the core only uses: the image processor for `read` and the
   // renderer of the Executor's skill section. Left out (a test, an eval): neither feature is on.
   readonly images?: ImageProcessor;
@@ -26,7 +26,7 @@ export interface ComposeInput {
 }
 
 export interface Composed {
-  readonly plugins: readonly NamedFacet[];
+  readonly extensions: readonly NamedFacet[];
   // The Executor entries by entry id. Empty: only the built-in Executor, which is always available.
   readonly executors: Readonly<Record<string, ExecutorEntryOptions>>;
   // The entry id new Tickets run on unless Main names another. Absent: the built-in Executor.
@@ -50,7 +50,7 @@ function created<T>(entry: LoadedEntry, build: () => T): T {
     return build();
   } catch (error) {
     const safe = error instanceof HostServiceError;
-    throw new ConfigError("plugin", `plugins.${entry.entryId}: ${safe ? error.message : `the plugin failed to start (${error instanceof Error ? error.name : "error"})`}`);
+    throw new ConfigError("extension", `extensions.${entry.entryId}: ${safe ? error.message : `the extension failed to start (${error instanceof Error ? error.name : "error"})`}`);
   }
 }
 
@@ -63,7 +63,7 @@ export function composeFromConfig(input: ComposeInput): Composed {
   const ofKind = (kind: LoadedEntry["definition"]["kind"]) => entries.filter((entry) => entry.definition.kind === kind);
   const executors = ofKind("executor");
   const kinds = new Map(entries.map((entry) => [entry.entryId, entry.definition.kind]));
-  const messengers = new Map<string, MessengerPlugin>();
+  const messengers = new Map<string, MessengerExtension>();
 
   const servicesFor = (entry: LoadedEntry): HostServices => ({
     instance: config.instance,
@@ -73,15 +73,15 @@ export function composeFromConfig(input: ComposeInput): Composed {
     clock: input.clock ?? systemClock,
     messenger(entryId) {
       const kind = kinds.get(entryId);
-      if (kind === undefined) throw new HostServiceError(`plugin entry "${entryId}" does not exist`);
-      if (kind !== "messenger") throw new HostServiceError(`plugin entry "${entryId}" is not a messenger`);
+      if (kind === undefined) throw new HostServiceError(`extension entry "${entryId}" does not exist`);
+      if (kind !== "messenger") throw new HostServiceError(`extension entry "${entryId}" is not a messenger`);
       const built = messengers.get(entryId);
       if (built === undefined) throw new HostServiceError(`messenger entry "${entryId}" is not built yet`);
       return built;
     },
   });
 
-  const plugins: NamedFacet[] = [];
+  const extensions: NamedFacet[] = [];
   const watchdogs: WatchdogFactory[] = [];
   const executorEntries: Record<string, ExecutorEntryOptions> = {};
   const messengerNames: string[] = [];
@@ -91,20 +91,20 @@ export function composeFromConfig(input: ComposeInput): Composed {
     if (definition.kind !== "executor") continue;
     const instance = created(entry, () => definition.create(entry.settings, servicesFor(entry)));
     executorEntries[entry.entryId] = {
-      plugin: instance.plugin.name,
+      extension: instance.extension.name,
       ...(entry.description === undefined ? {} : { description: entry.description }),
       ...(entry.model === undefined ? {} : { model: { provider: entry.model.provider, modelId: entry.model.model } }),
     };
-    plugins.push({ name: entry.packageName, facet: definePivotPluginFacet(instance.plugin, instance.durable ? { durable: instance.durable } : {}) });
+    extensions.push({ name: entry.packageName, facet: definePivotExtensionFacet(instance.extension, instance.durable ? { durable: instance.durable } : {}) });
   }
   for (const entry of ofKind("messenger")) {
     const { definition } = entry;
     if (definition.kind !== "messenger") continue;
     const built = created(entry, () => definition.create(entry.settings, servicesFor(entry)));
-    const plugin = input.wrapMessenger?.(entry.entryId, built) ?? built;
-    messengers.set(entry.entryId, plugin);
-    messengerNames.push(plugin.name);
-    plugins.push({ name: entry.packageName, facet: definePivotPluginFacet(plugin) });
+    const extension = input.wrapMessenger?.(entry.entryId, built) ?? built;
+    messengers.set(entry.entryId, extension);
+    messengerNames.push(extension.name);
+    extensions.push({ name: entry.packageName, facet: definePivotExtensionFacet(extension) });
   }
   for (const entry of ofKind("watchdog")) {
     const { definition } = entry;
@@ -112,7 +112,7 @@ export function composeFromConfig(input: ComposeInput): Composed {
     watchdogs.push(created(entry, () => definition.create(entry.settings, servicesFor(entry))));
   }
   return {
-    plugins,
+    extensions,
     executors: executorEntries,
     ...(config.defaultExecutor === undefined ? {} : { defaultExecutor: config.defaultExecutor }),
     builtinExecutor: {

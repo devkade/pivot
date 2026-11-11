@@ -88,7 +88,7 @@ const CARD_PINS: Record<string, string> = {
 };
 
 test("the cards and notices Main and Executors read are exactly the pinned wording, with their values filled in", () => {
-  const trigger = { source: { plugin: "p", instance: "i" }, triggerId: "t1", threadKeys: ["p:thread"], author: { id: "u1", name: "Ann" }, text: "hello there", addressed: true, receivedAt: 0, raw: {} } as never;
+  const trigger = { source: { extension: "p", instance: "i" }, triggerId: "t1", threadKeys: ["p:thread"], author: { id: "u1", name: "Ann" }, text: "hello there", addressed: true, receivedAt: 0, raw: {} } as never;
   const questions = [{ id: "q1", text: "which  file?" }, { id: "q2", text: "ok?" }];
   const rendered: Record<string, string> = {
     faultMsg: messages.faultText("abc", "p:thread", "Title"),

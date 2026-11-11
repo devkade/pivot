@@ -38,7 +38,7 @@ test("CR1: two Tickets cut off before their first start are both started once by
   const world = await cluster.open();
   try {
     await settled(world.pivot, world.telemetry, [a, b]);
-    assert.equal(cluster.executor.starts.length - startedBefore, 2, "exactly two plugin.start calls in the recovery pass");
+    assert.equal(cluster.executor.starts.length - startedBefore, 2, "exactly two extension.start calls in the recovery pass");
     assert.equal(cluster.executor.startsOf(a.ticketId).length, 1);
     assert.equal(cluster.executor.startsOf(b.ticketId).length, 1);
     assert.equal(recoverySpan(world)?.attributes?.assignments, 2);
@@ -178,7 +178,7 @@ test("CR6: a completed neighbour is never touched while the other Ticket is cycl
     for (const messageId of bMessageIds) assert.equal((await world.pivot.core.read({ kind: "receipt", messageId }))?.status, "sent");
     const viewB = await world.pivot.core.read({ kind: "ticket", ticketId: b.ticketId });
     assert.equal(viewB?.stage, "completed");
-    assert.equal(cluster.executor.startsOf(b.ticketId).length, 1, "plugin.start was never called for b again");
+    assert.equal(cluster.executor.startsOf(b.ticketId).length, 1, "extension.start was never called for b again");
     assert.equal(faultNotes(cluster, a), 1);
     assert.equal(faultNotes(cluster, b), 0);
   } finally {

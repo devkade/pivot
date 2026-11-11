@@ -1,5 +1,5 @@
 import type { TaskId, Tx } from "@earendil-works/pi-durable";
-import type { Trigger } from "@pivot/plugin-sdk";
+import type { Trigger } from "@pivot/extension-api";
 import type { HandbackInput, HandbackResult } from "./api.ts";
 import { attachableOf, candidateLines, candidatesIn, type Candidate, type Found } from "./candidates.ts";
 import { CTX } from "./ctx.ts";
@@ -23,7 +23,7 @@ function validate(input: HandbackInput): void {
     typeof input === "object" &&
     input !== null &&
     nonEmpty(input.ticketId) &&
-    nonEmpty(input.source?.plugin) &&
+    nonEmpty(input.source?.extension) &&
     nonEmpty(input.source?.instance) &&
     nonEmpty(input.triggerId) &&
     typeof input.reason === "string" &&
@@ -149,7 +149,7 @@ export async function releaseRecord(
   const pendingIndex = pending.indexOf(key);
   if (pendingIndex >= 0) pending.splice(pendingIndex, 1);
   // The delivery ledger entry this release cancels: gone, so a reopen (whose `rt.driven` starts empty) never hands the
-  // same text to an Executor again; only the plugin's own key dedupe guarded against that before.
+  // same text to an Executor again; only the extension's own key dedupe guarded against that before.
   if (openState) {
     openState.deliveries ??= [];
     const index = openState.deliveries.findIndex((entry) => entry.key === `trigger:${key}`);
@@ -168,7 +168,7 @@ export async function releaseRecord(
   const priorDelivered = prior !== null && prior.kind === "main-session" ? (prior.delivered ?? []) : [];
   trigger.disposition = { kind: "main-session", candidates: candidateIds, started: [...priorStarted], delivered: [...priorDelivered] };
 
-  const messenger = rt.messenger(trigger.source.plugin);
+  const messenger = rt.messenger(trigger.source.extension);
   return {
     trigger: triggerFromState(trigger),
     candidates,

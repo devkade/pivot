@@ -40,7 +40,7 @@ A sub-agent an Executor Session splits work off to. It reports only to its own E
 
 **Extension**:
 A replaceable unit that fills one or more Attach points and so adds a Capability to Pivot. Extensions are installed and selected by name, swapping one never changes the core, and Pivot runs with none. One extension may fill several attach points: the Discord messenger is inbound and outbound at once.
-_Avoid_: plugin, 플러그인
+_Avoid_: extension, 플러그인
 
 **Attach point**:
 Where an Extension attaches to Pivot. There are three. **Inbound**: turning outside input into Triggers for the Router (a messenger's receiving side, the Watchdog). **Outbound**: carrying Pivot's text out (a messenger's sending side). **Agent**: attaching to Main's or an Executor's behaviour (Executors, the tools a model calls, prompt sections).

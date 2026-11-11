@@ -8,7 +8,7 @@ export type ChildMessage =
   | ReloadResult;
 
 // The answer to a reload request. `restart`: the change needs a new process (assemble.ts ReloadNeedsRestart). `failed`:
-// the previous plugins keep running. `detail` is safe to log: it names no settings value.
+// the previous extensions keep running. `detail` is safe to log: it names no settings value.
 export interface ReloadResult {
   readonly type: "reload-result";
   readonly id: number;
@@ -16,12 +16,12 @@ export interface ReloadResult {
   readonly detail?: string;
 }
 
-// Supervisor to child: load the plugin packages' code again and restart the messengers and Watchdogs on it.
-export type SupervisorMessage = { readonly type: "reload-plugins"; readonly id: number };
+// Supervisor to child: load the extension packages' code again and restart the messengers and Watchdogs on it.
+export type SupervisorMessage = { readonly type: "reload-extensions"; readonly id: number };
 
 export function isSupervisorMessage(value: unknown): value is SupervisorMessage {
   const message = value as { type?: unknown; id?: unknown } | null;
-  return typeof message === "object" && message !== null && message.type === "reload-plugins" && typeof message.id === "number";
+  return typeof message === "object" && message !== null && message.type === "reload-extensions" && typeof message.id === "number";
 }
 
 export function isChildMessage(value: unknown): value is ChildMessage {

@@ -1,5 +1,5 @@
 import type { RunningPivot } from "@pivot/core";
-import { OperatorError } from "@pivot/plugin-sdk";
+import { OperatorError } from "@pivot/extension-api";
 
 // What may be logged about a failure: the message of an OperatorError (written for the operator, free of secrets), else only the error's name.
 export function describeFailure(error: unknown): string {

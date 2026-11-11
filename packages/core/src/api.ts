@@ -11,7 +11,7 @@
 //   that retries cannot mistake it for a failure.
 // - A call that cannot be answered rejects with a `CoreError`. `retryable` says whether the same call may be repeated
 //   unchanged; every entry point is safe to repeat (see its idempotency note).
-import type { HealthEntry, Report, ReportState, SourceInstance, ThreadKey, Trigger } from "@pivot/plugin-sdk";
+import type { HealthEntry, Report, ReportState, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
 
 /** The deterministic id of a Ticket: `key(source instance, start Trigger id, index)`. 16 hex characters; the key of every record, task, Receipt, Thread subscription and work directory. Text a person reads shows `<slug>-<ticketId>` (`displayId`); the tools accept either form. */
 export type TicketId = string;
@@ -351,7 +351,7 @@ export interface ThreadView {
   readonly tickets: readonly TicketId[];
 }
 
-/** One Health board entry; `key` is namespaced by the plugin name (`<plugin>/<entry key>`). */
+/** One Health board entry; `key` is namespaced by the extension name (`<extension>/<entry key>`). */
 export type HealthBoardEntry = HealthEntry;
 
 export type ReadQuery =
@@ -365,7 +365,7 @@ export type ReadQuery =
   | { readonly kind: "thread"; readonly threadKey: ThreadKey }
   /** One outgoing message's Receipt. @slice S1a */
   | { readonly kind: "receipt"; readonly messageId: string }
-  /** The Health board: every plugin's current entries. @slice S1a */
+  /** The Health board: every extension's current entries. @slice S1a */
   | { readonly kind: "health" }
   /** A bounded page of Tickets of any stage, filtered and ordered by newest activity. @slice S8 */
   | { readonly kind: "tickets"; readonly where?: TicketsWhere; readonly limit?: number; readonly cursor?: string };
@@ -447,9 +447,9 @@ export interface EntryWatch {
 
 export interface Core {
   /**
-   * A Source plugin hands over one Trigger. Dedupes by (source instance, triggerId), records the Trigger, updates its
+   * A Source extension hands over one Trigger. Dedupes by (source instance, triggerId), records the Trigger, updates its
    * Threads (every key in `threadKeys`, the first primary), records the Disposition, and, unless filtered, relays the
-   * Trigger to the Main Session. Resolves once that is durably committed: the plugin may then advance its read cursor.
+   * Trigger to the Main Session. Resolves once that is durably committed: the extension may then advance its read cursor.
    * It does not wait for the Main Session's turn, so a slow turn never holds up a Source.
    *
    * Idempotent: repeating a Trigger returns `duplicate` with the original Disposition and relays nothing (reconnect
@@ -533,7 +533,7 @@ export interface Core {
   /**
    * A person stops a Ticket for good. One commit decides it: it flags the open period as stopping and seals the Executor
    * conversation, so no model request starts after it and no Report, delivery or retry is accepted. Then, in this order:
-   * the Executor plugin's `stop`, `Conversation.abort` on the Executor conversation (a resumed Ticket's conversation
+   * the Executor extension's `stop`, `Conversation.abort` on the Executor conversation (a resumed Ticket's conversation
    * belongs to its first, ended period), `abortTask` on the open period, and a bounded wait for the task to end. Stopped
    * never resumes. A crash in between is finished by Recovery from the flag.
    *

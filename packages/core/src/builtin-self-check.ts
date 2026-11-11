@@ -1,5 +1,5 @@
 import { readInstruction } from "./instruction-files.ts";
-import type { ExecutorConversation, ExecutorRun, PluginCore } from "@pivot/plugin-sdk";
+import type { ExecutorConversation, ExecutorRun, ExtensionCore } from "@pivot/extension-api";
 
 // Completion is the Executor's job; the core never judges it. The section tells the session to check its own work before it reports;
 // the loop nudges a session that ended without reporting, and gives up with a failed Report.
@@ -16,7 +16,7 @@ export interface SelfCheckInput {
   readonly ticketId: string;
   readonly run: ExecutorRun;
   readonly conversation: ExecutorConversation;
-  readonly core: PluginCore;
+  readonly core: ExtensionCore;
   // True once the Executor was stopped for this Ticket; the loop then submits and reports nothing more.
   isStopped(): boolean;
   // The fixed submission key of the n-th nudge (n from 1), scoped by the caller: an Assignment uses nudge:<number>:<n>,

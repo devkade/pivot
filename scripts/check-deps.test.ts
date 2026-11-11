@@ -25,10 +25,10 @@ async function rulesOf(files: Record<string, string>): Promise<Rule[]> {
 }
 
 const CLEAN = {
-  "packages/core/src/a.ts": 'import { threadKey } from "@pivot/plugin-sdk";\nexport const a = threadKey;\n',
-  "packages/plugin-sdk/src/index.ts": 'export const PLUGIN_SDK_PACKAGE_NAME = "@pivot/plugin-sdk";\n',
+  "packages/core/src/a.ts": 'import { threadKey } from "@pivot/extension-api";\nexport const a = threadKey;\n',
+  "packages/extension-api/src/index.ts": 'export const EXTENSION_SDK_PACKAGE_NAME = "@pivot/extension-api";\n',
   "packages/host/src/main.ts": 'import { a } from "@pivot/core";\nexport { a };\nconst load = (name: string) => import(name);\nvoid load;\n',
-  "plugins/messenger/src/index.ts": 'import { threadKey } from "@pivot/plugin-sdk";\nimport "agent-messenger";\nexport const discordKey = threadKey("discord:1");\n',
+  "extensions/messenger/src/index.ts": 'import { threadKey } from "@pivot/extension-api";\nimport "agent-messenger";\nexport const discordKey = threadKey("discord:1");\n',
 };
 
 describe("check:deps on the real tree", () => {
@@ -44,47 +44,47 @@ describe("check:deps rules, each with a violating fixture", () => {
     assert.deepEqual(await rulesOf(CLEAN), []);
   });
 
-  it("B1: core and the SDK name no plugin package, in an import or in a string", async () => {
-    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/core/src/b.ts": 'import { x } from "@pivot/plugin-messenger";\nexport { x };\n' }), ["B1"]);
-    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/plugin-sdk/src/b.ts": 'export const NAME = "@pivot/plugin-watchdog";\n' }), ["B1"]);
-    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/core/src/b.ts": "export const n = `@pivot/plugin-${'x'}`;\n" }), ["B1"]);
+  it("B1: core and the extension API name no extension package, in an import or in a string", async () => {
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/core/src/b.ts": 'import { x } from "@pivot/extension-messenger";\nexport { x };\n' }), ["B1"]);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/extension-api/src/b.ts": 'export const NAME = "@pivot/extension-watchdog";\n' }), ["B1"]);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/core/src/b.ts": "export const n = `@pivot/extension-${'x'}`;\n" }), ["B1"]);
   });
 
-  it("B2: the host imports no plugin package by name, statically or with a literal dynamic import", async () => {
-    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/b.ts": 'import { m } from "@pivot/plugin-messenger";\nexport { m };\n' }), ["B2"]);
-    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/b.ts": 'export const m = import("@pivot/plugin-watchdog");\n' }), ["B2"]);
+  it("B2: the host imports no extension package by name, statically or with a literal dynamic import", async () => {
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/b.ts": 'import { m } from "@pivot/extension-messenger";\nexport { m };\n' }), ["B2"]);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/b.ts": 'export const m = import("@pivot/extension-watchdog");\n' }), ["B2"]);
   });
 
-  it("B3: a plugin imports only the SDK and host packages", async () => {
-    assert.deepEqual(await rulesOf({ ...CLEAN, "plugins/watchdog/src/b.ts": 'import x from "left-pad";\nexport { x };\n' }), ["B3"]);
-    assert.deepEqual(await rulesOf({ ...CLEAN, "plugins/watchdog/src/b.ts": 'import { a } from "@pivot/core";\nexport { a };\n' }), ["B3"]);
-    assert.deepEqual(await rulesOf({ ...CLEAN, "plugins/watchdog/src/b.ts": 'export { y } from "../../messenger/src/index.ts";\n' }), ["B3"]);
+  it("B3: an extension imports only the extension API and host packages", async () => {
+    assert.deepEqual(await rulesOf({ ...CLEAN, "extensions/watchdog/src/b.ts": 'import x from "left-pad";\nexport { x };\n' }), ["B3"]);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "extensions/watchdog/src/b.ts": 'import { a } from "@pivot/core";\nexport { a };\n' }), ["B3"]);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "extensions/watchdog/src/b.ts": 'export { y } from "../../messenger/src/index.ts";\n' }), ["B3"]);
     assert.deepEqual(await rulesOf({ ...CLEAN, "packages/console/src/b.ts": 'import { connectOperator } from "@pivot/host";\nimport { createServer } from "node:http";\nexport { connectOperator, createServer };\n' }), []);
     assert.deepEqual(await rulesOf({ ...CLEAN, "packages/console/src/b.ts": 'import { DatabaseSync } from "node:sqlite";\nexport { DatabaseSync };\n' }), ["B3"]);
     assert.deepEqual(await rulesOf({ ...CLEAN, "packages/console/src/b.ts": 'import { Harness } from "@earendil-works/pi-durable";\nexport { Harness };\n' }), ["B3"]);
   });
 
   it("B4: no 17-20 digit literal in src, number or string, but test support and tests are free", async () => {
-    assert.deepEqual(await rulesOf({ ...CLEAN, "plugins/messenger/src/b.ts": "export const id = 12345678901234567;\n" }), ["B4"]);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "extensions/messenger/src/b.ts": "export const id = 12345678901234567;\n" }), ["B4"]);
     assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/b.ts": 'export const id = "12345678901234567890";\n' }), ["B4"]);
-    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/plugin-sdk/src/testing/b.ts": "export const id = 12345678901234567;\n" }), []);
-    assert.deepEqual(await rulesOf({ ...CLEAN, "plugins/messenger/test/b.ts": "export const id = 12345678901234567;\n" }), []);
-    assert.deepEqual(await rulesOf({ ...CLEAN, "plugins/messenger/src/b.ts": "export const id = 1234567890123456;\n" }), []);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/extension-api/src/testing/b.ts": "export const id = 12345678901234567;\n" }), []);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "extensions/messenger/test/b.ts": "export const id = 12345678901234567;\n" }), []);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "extensions/messenger/src/b.ts": "export const id = 1234567890123456;\n" }), []);
   });
 
-  it("B5: no platform word in host, core or SDK code, but comments may use it", async () => {
+  it("B5: no platform word in host, core or extension-API code, but comments may use it", async () => {
     assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/b.ts": 'export const DISCORD_X = 1;\n' }), ["B5"]);
     assert.deepEqual(await rulesOf({ ...CLEAN, "packages/core/src/b.ts": 'export const kind = "slack";\n' }), ["B5"]);
-    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/plugin-sdk/src/b.ts": "export const telegramKey = 1;\n" }), ["B5"]);
-    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/b.ts": "// Discord and Slack are named only in the messenger plugin\n/* telegram */\nexport const ok = 1;\n" }), []);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/extension-api/src/b.ts": "export const telegramKey = 1;\n" }), ["B5"]);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/b.ts": "// Discord and Slack are named only in the messenger extension\n/* telegram */\nexport const ok = 1;\n" }), []);
   });
 
   it("B6: no instance set to a string literal in src, but an empty initial value and tests are free", async () => {
-    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/b.ts": 'export const s = { plugin: "p", instance: "prod" };\n' }), ["B6"]);
-    assert.deepEqual(await rulesOf({ ...CLEAN, "plugins/watchdog/src/b.ts": "export const s = { instance: `main` };\n" }), ["B6"]);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/b.ts": 'export const s = { extension: "p", instance: "prod" };\n' }), ["B6"]);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "extensions/watchdog/src/b.ts": "export const s = { instance: `main` };\n" }), ["B6"]);
     assert.deepEqual(await rulesOf({ ...CLEAN, "packages/core/src/b.ts": 'export const s = { instance: "" };\n' }), []);
-    assert.deepEqual(await rulesOf({ ...CLEAN, "plugins/watchdog/src/b.ts": "export const f = (instance: string) => ({ instance });\n" }), []);
-    assert.deepEqual(await rulesOf({ ...CLEAN, "plugins/watchdog/test/b.ts": 'export const s = { instance: "main" };\n' }), []);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "extensions/watchdog/src/b.ts": "export const f = (instance: string) => ({ instance });\n" }), []);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "extensions/watchdog/test/b.ts": 'export const s = { instance: "main" };\n' }), []);
   });
 
   it("B7: the host uses no string literal as an auth.json key or a provider id", async () => {
@@ -107,16 +107,16 @@ describe("check:deps rules, each with a violating fixture", () => {
     assert.deepEqual(await host("export const F = defineDoc({ kind: 'x' });\n"), ["B9"]);
     assert.deepEqual(await host("export const f = (tx: { doc(d: unknown): unknown }) => tx.doc(D);\n"), ["B9"]);
     assert.deepEqual(await host("export const f = (harness: { commit(fn: unknown): void }) => harness.commit(() => {});\n"), ["B9"]);
-    assert.deepEqual(await rulesOf({ ...CLEAN, "plugins/watchdog/src/b.ts": "export const f = (self: { harness: { commit(fn: unknown): void } }) => self.harness.commit(() => {});\n" }), ["B9"]);
-    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/plugin-sdk/src/b.ts": "export const F = defineDoc({});\n" }), ["B9"]);
-    // The core's document module is off limits by import, from the host (also B10), the SDK (also B3) and plugins (also B3).
+    assert.deepEqual(await rulesOf({ ...CLEAN, "extensions/watchdog/src/b.ts": "export const f = (self: { harness: { commit(fn: unknown): void } }) => self.harness.commit(() => {});\n" }), ["B9"]);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/extension-api/src/b.ts": "export const F = defineDoc({});\n" }), ["B9"]);
+    // The core's document module is off limits by import, from the host (also B10), the extension API (also B3) and extensions (also B3).
     assert.deepEqual(await host('import { TriggerDoc } from "@pivot/core/src/docs.ts";\nexport { TriggerDoc };\n'), ["B10", "B9"]);
     assert.deepEqual(await host('import { TriggerDoc } from "../../core/src/docs.ts";\nexport { TriggerDoc };\n'), ["B10", "B9"]);
-    assert.deepEqual(await rulesOf({ ...CLEAN, "plugins/watchdog/src/b.ts": 'import { TriggerDoc } from "../../../packages/core/src/docs.ts";\nexport { TriggerDoc };\n' }), ["B3", "B9"]);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "extensions/watchdog/src/b.ts": 'import { TriggerDoc } from "../../../packages/core/src/docs.ts";\nexport { TriggerDoc };\n' }), ["B3", "B9"]);
     // The core itself, tests, test support, comments and a plain `commit` or `doc` name are free.
     assert.deepEqual(await rulesOf({ ...CLEAN, "packages/core/src/b.ts": "export const F = defineDoc({});\nexport const f = (tx: { doc(d: unknown): unknown }, harness: { commit(fn: unknown): void }) => (tx.doc(F), harness.commit(() => {}));\n" }), []);
     assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/test/b.ts": "export const F = defineDoc({});\n" }), []);
-    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/plugin-sdk/src/testing/b.ts": "export const f = (harness: { commit(fn: unknown): void }) => harness.commit(() => {});\n" }), []);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/extension-api/src/testing/b.ts": "export const f = (harness: { commit(fn: unknown): void }) => harness.commit(() => {});\n" }), []);
     assert.deepEqual(await host("// defineDoc and harness.commit( are the core's alone\nexport const f = (git: { commit(): void }) => git.commit();\n"), []);
   });
 

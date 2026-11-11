@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import type { Trigger } from "@pivot/plugin-sdk";
-import { createFakeExecutor, createFakeMessenger } from "@pivot/plugin-sdk/testing";
+import type { Trigger } from "@pivot/extension-api";
+import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
 import { triggerRefOf } from "../src/ids.ts";
 import type { TicketView } from "../src/index.ts";
 import { execForFollowUps, mainForFollowUps, reopenUntilFaulted } from "./follow-kit.ts";
@@ -151,12 +151,12 @@ test("ST3b: a Ticket that faulted reads status faulted and stage open", TEST_OPT
   const first = createFakeMessenger();
   const crash = crashAt("settle.before-seal", 1);
   const telemetry = observedTelemetry();
-  const opened = await startPivot({ main, exec, executor: executor.plugin, messenger: first, storage: crash.wrap(base), testHooks: crash.hooks, restartLimit: LIMIT, telemetry });
+  const opened = await startPivot({ main, exec, executor: executor.extension, messenger: first, storage: crash.wrap(base), testHooks: crash.hooks, restartLimit: LIMIT, telemetry });
   void first.emit({ text: "NEW: write hello.txt" }).catch(() => undefined);
   await fell(opened, crash);
 
   const messenger = await reopenUntilFaulted({ main, exec, executor, base, messenger: first, restartLimit: LIMIT, kills: 1, faults: 1 });
-  const again = await startPivot({ main, exec, executor: executor.plugin, messenger: messenger.restart(), storage: shield(base), restartLimit: LIMIT });
+  const again = await startPivot({ main, exec, executor: executor.extension, messenger: messenger.restart(), storage: shield(base), restartLimit: LIMIT });
   try {
     const view = await again.core.read({ kind: "ticket", ticketId: TICKET_ID });
     assert.deepEqual([view?.status, view?.stage, view?.questions], ["faulted", "open", []]);
@@ -172,7 +172,7 @@ test("ST5: a reopen with an open question keeps status and questions and relays 
   const messenger = createFakeMessenger();
   const base = new MemoryStorage();
   const firstTelemetry = observedTelemetry();
-  const first = await startPivot({ main, exec: failingExecutorScript(), executor: executor.plugin, messenger, storage: shield(base), telemetry: firstTelemetry });
+  const first = await startPivot({ main, exec: failingExecutorScript(), executor: executor.extension, messenger, storage: shield(base), telemetry: firstTelemetry });
   const trigger = await first.messenger.emit({ text: "start", addressed: false });
   const { ticketId } = await first.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
   await executor.whenStarted(1);
@@ -185,7 +185,7 @@ test("ST5: a reopen with an open question keeps status and questions and relays 
   await first.stop();
 
   const secondTelemetry = observedTelemetry();
-  const second = await startPivot({ main, exec: failingExecutorScript(), executor: executor.plugin, messenger: messenger.restart(), storage: shield(base), telemetry: secondTelemetry });
+  const second = await startPivot({ main, exec: failingExecutorScript(), executor: executor.extension, messenger: messenger.restart(), storage: shield(base), telemetry: secondTelemetry });
   try {
     await secondTelemetry.waitFor(async () => executor.starts.length === 2, "Recovery to start the Assignment again");
     assert.deepEqual(await second.core.read({ kind: "ticket", ticketId }), before, "status, questions and the rest are what they were");
@@ -194,7 +194,7 @@ test("ST5: a reopen with an open question keeps status and questions and relays 
     await second.core.report({ ticketId, state: "progress", text: "after the reopen" });
     await withTimeout(main.whenCalls(2), "the next relay");
     assert.equal(parseReport(main.calls[1]!.text)?.body, "after the reopen", "the question was not relayed again");
-    assert.equal(executor.starts.length, 2, "plugin.start ran once per process");
+    assert.equal(executor.starts.length, 2, "extension.start ran once per process");
   } finally {
     await second.stop();
   }

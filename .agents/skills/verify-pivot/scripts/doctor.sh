@@ -17,8 +17,8 @@ head_now="$(git -C "$REPO" rev-parse --short HEAD)"
 head_run="$(sed -n 's/^head=//p' "$RUN/evidence/meta.txt" | tail -1)"
 [[ "$head_now" == "$head_run" ]] && ok "running HEAD $head_run" || echo "warn host runs $head_run but checkout is $head_now: relaunch to test the new code"
 
-[[ "$(json_get "$RUN/config.json" plugins.discord.settings.channelId)" == "$VERIFY_CHANNEL" && "$VERIFY_CHANNEL" != "$DEV_CHANNEL" && "$VERIFY_CHANNEL" != "$LIVE_CHANNEL" ]] && ok "watches the verify channel ($VERIFY_CHANNEL), live watches $LIVE_CHANNEL, standing dev watches $DEV_CHANNEL" || bad "run config does not watch $VERIFY_CHANNEL"
-[[ "$(json_get "$RUN/config.json" plugins.discord.settings.botId)" == "$PIVOT_BOT" && "$PIVOT_BOT" != "$LIVE_BOT" ]] && ok "runs as the dev bot $PIVOT_BOT, live runs as $LIVE_BOT" || bad "run config bot is not $PIVOT_BOT, or equals the live bot"
+[[ "$(json_get "$RUN/config.json" extensions.discord.settings.channelId)" == "$VERIFY_CHANNEL" && "$VERIFY_CHANNEL" != "$DEV_CHANNEL" && "$VERIFY_CHANNEL" != "$LIVE_CHANNEL" ]] && ok "watches the verify channel ($VERIFY_CHANNEL), live watches $LIVE_CHANNEL, standing dev watches $DEV_CHANNEL" || bad "run config does not watch $VERIFY_CHANNEL"
+[[ "$(json_get "$RUN/config.json" extensions.discord.settings.botId)" == "$PIVOT_BOT" && "$PIVOT_BOT" != "$LIVE_BOT" ]] && ok "runs as the dev bot $PIVOT_BOT, live runs as $LIVE_BOT" || bad "run config bot is not $PIVOT_BOT, or equals the live bot"
 
 who="$(agent-discordbot --bot "$PIVOT_BOT" whoami 2>&1)"; echo "$who" | grep -q "\"id\":\"$PIVOT_BOT\"" && ok "dev bot token valid" || bad "dev bot: $who"
 who="$(agent-discordbot --bot "$DRIVER_BOT" whoami 2>&1)"; echo "$who" | grep -q "\"id\":\"$DRIVER_BOT\"" && ok "driver bot (ManDori) token valid" || bad "driver bot: $who"

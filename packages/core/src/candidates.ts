@@ -1,5 +1,5 @@
 import type { TaskId, Tx } from "@earendil-works/pi-durable";
-import type { MessengerPlugin, Trigger } from "@pivot/plugin-sdk";
+import type { MessengerExtension, Trigger } from "@pivot/extension-api";
 import type { QuestionView, TicketStatus } from "./api.ts";
 import { questionViews, statusOf } from "./attention.ts";
 import { TicketStateDoc } from "./docs.ts";
@@ -38,8 +38,8 @@ const oneLine = (text: string): string => {
   return flat.length > CARD_TEXT_MAX ? `${flat.slice(0, CARD_TEXT_MAX - 3)}...` : flat;
 };
 
-// A throwing plugin means "no references": the Trigger must still be delivered.
-export function referencesOf(messenger: MessengerPlugin | undefined, trigger: Trigger): string[] {
+// A throwing extension means "no references": the Trigger must still be delivered.
+export function referencesOf(messenger: MessengerExtension | undefined, trigger: Trigger): string[] {
   try {
     const own = new Set<string>(trigger.threadKeys);
     const found = (messenger?.extractReferences?.(trigger) ?? []).filter((key) => typeof key === "string" && key !== "" && !own.has(key));
@@ -49,8 +49,8 @@ export function referencesOf(messenger: MessengerPlugin | undefined, trigger: Tr
   }
 }
 
-// A plugin without the hook says every Thread is a conversation; one that throws cannot vouch for it.
-export function attachableOf(messenger: MessengerPlugin | undefined, key: string): boolean {
+// An extension without the hook says every Thread is a conversation; one that throws cannot vouch for it.
+export function attachableOf(messenger: MessengerExtension | undefined, key: string): boolean {
   try {
     return messenger?.attachable?.(key as never) !== false;
   } catch {

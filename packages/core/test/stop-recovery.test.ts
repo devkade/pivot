@@ -13,8 +13,8 @@ const stoppedAndSealed = async (recovered: StopRecovered) => {
 };
 
 const nothingNewStarted = (recovered: StopRecovered) => {
-  assert.equal(recovered.executor.starts.length, recovered.startsBeforeCrash, "no plugin.start in the new process");
-  assert.equal(recovered.executor.deliveries.length, recovered.deliveriesBeforeCrash, "no plugin.deliver in the new process");
+  assert.equal(recovered.executor.starts.length, recovered.startsBeforeCrash, "no extension.start in the new process");
+  assert.equal(recovered.executor.deliveries.length, recovered.deliveriesBeforeCrash, "no extension.deliver in the new process");
   assert.equal(recovered.exec.calls.length, recovered.callsBeforeCrash, "no model call in the new process");
 };
 
@@ -43,7 +43,7 @@ for (const variant of ["open", "resume"] as const) {
       try {
         await stoppedAndSealed(recovered);
         nothingNewStarted(recovered);
-        assert.ok(recovered.executor.stops.length > recovered.stopsBeforeCrash, "plugin.stop was called in the new process");
+        assert.ok(recovered.executor.stops.length > recovered.stopsBeforeCrash, "extension.stop was called in the new process");
         assert.deepEqual(await recovered.pivot.core.read({ kind: "open-tickets" }), []);
       } finally {
         crashed.release();

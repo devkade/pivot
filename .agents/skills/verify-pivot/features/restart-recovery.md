@@ -33,6 +33,6 @@ Preconditions:
 
 - `crash.sh` kills only the host. An Executor shell command it started (`sleep`) may outlive it as an orphan. Check `pgrep -f "sleep 60"` before reporting, and kill only the pid you can tie to this run.
 - `stop.sh` removes the state. Use `crash.sh` for this feature, and `stop.sh` only at the very end.
-- Catch-up reads at most `plugins.<messenger>.settings.catchUpMaxPerThread` messages per channel (default 500) and does not reschedule itself when it hits that cap; thread cursors are recovered for the 50 most recent threads. A message older than those is not caught up.
+- Catch-up reads at most `extensions.<messenger>.settings.catchUpMaxPerThread` messages per channel (default 500) and does not reschedule itself when it hits that cap; thread cursors are recovered for the 50 most recent threads. A message older than those is not caught up.
 - A caught-up Ticket runs on the running model, and a weak or slow model can take many minutes: in run `20261110-101705` the caught-up request took about 28 minutes, so the 600 s waits timed out twice while the Executor was still working. Wait in steps (or with 1800 s) and check `status` before calling it lost.
 - `packages/e2e/test/recovery/*.kill.test.ts` covers the kill points exhaustively with a fake Discord. This recipe checks that the real gateway, SQLite file and provider survive one crash.

@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { DEFAULT_TIME_ZONE } from "@pivot/plugin-sdk";
+import { DEFAULT_TIME_ZONE } from "@pivot/extension-api";
 import { ConfigError, type LoadedConfig } from "./config.ts";
 import { assertLayoutCurrent } from "./home-layout.ts";
 import { executorInstructionsPathOf, mainInstructionsPathOf, stateDirOf, ticketWorkRoot } from "./paths.ts";
@@ -25,7 +25,7 @@ export function composeLayers(layers: readonly InstructionLayer[]): string {
 }
 
 // Generated, never read from a file, so an instance cannot be told it is something it is not. Platform-neutral:
-// no messenger or plugin name, so this file may be read by the host's own check-deps scan outside the messenger plugin.
+// no messenger or extension name, so this file may be read by the host's own check-deps scan outside the messenger extension.
 interface EnvironmentFacts {
   readonly instance: string;
   readonly stateDir: string;

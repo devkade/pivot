@@ -1,4 +1,4 @@
-// S7 end to end (contract section 4.3, E-STALL to E-REOPEN): the real host assembly and core with the SDK's fake messenger and
+// S7 end to end (contract section 4.3, E-STALL to E-REOPEN): the real host assembly and core with the extension API's fake messenger and
 // fake executor, a faux Main Session, MemoryStorage and a manual clock. The Watchdog's timer is inert here (`every` never
 // fires): the test drives `tick()` itself, so every tick runs at a time the test chose. Every wait is an exact event with a
 // bounded timeout.
@@ -12,17 +12,17 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { watchdogReaderOf } from "@pivot/core";
 import { startPivotHost, type PivotProbe } from "@pivot/host";
-import { threadKey, type Clock, type ExecutorContext, type ExecutorPlugin, type SourceContext } from "@pivot/plugin-sdk";
-import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
-import { createFakeExecutor, createFakeMessenger } from "@pivot/plugin-sdk/testing";
-import { ACK_MESSAGE_PREFIX, createWatchdog, DEFAULT_WATCHDOG_CONFIG, type Watchdog, type WatchdogEvent } from "@pivot/plugin-watchdog";
-import { createManualClock } from "@pivot/plugin-watchdog/testing";
+import { threadKey, type Clock, type ExecutorContext, type ExecutorExtension, type SourceContext } from "@pivot/extension-api";
+import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
+import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
+import { ACK_MESSAGE_PREFIX, createWatchdog, DEFAULT_WATCHDOG_CONFIG, type Watchdog, type WatchdogEvent } from "@pivot/extension-watchdog";
+import { createManualClock } from "@pivot/extension-watchdog/testing";
 import { withTimeout } from "../discord-fake.ts";
 import { call, deferred, fauxModels, observedTelemetry, parseReport, parseTrigger, say, scripted } from "../kit.ts";
 
 const OPTIONS = { timeout: 60_000 };
-const MESSENGER_SOURCE = { plugin: "fake-messenger", instance: "test" } as const;
-const WATCH_SOURCE = { plugin: "watchdog", instance: "e2e" } as const;
+const MESSENGER_SOURCE = { extension: "fake-messenger", instance: "test" } as const;
+const WATCH_SOURCE = { extension: "watchdog", instance: "e2e" } as const;
 const ASK = "Write a.txt containing aa and tell me when done.";
 const MARKER = "WD-MARKER";
 const PAST_STALL_MS = DEFAULT_WATCHDOG_CONFIG.stalledAfterMs + 3_600_000;
@@ -75,7 +75,7 @@ async function startStack(options: Options = {}) {
   const messenger = createFakeMessenger();
   const fake = createFakeExecutor();
   const reported: Promise<void>[] = [];
-  const executor: ExecutorPlugin = {
+  const executor: ExecutorExtension = {
     ...fake,
     async start(assignment, context) {
       const result = await fake.start(assignment, context);
@@ -152,11 +152,11 @@ async function startStack(options: Options = {}) {
     ...models,
     telemetry,
     openStorage: options.openStorage ?? (async () => memory),
-    plugins: [
-      { name: "@pivot/test-messenger", facet: definePivotPluginFacet(messenger) },
-      { name: "@pivot/test-executor", facet: definePivotPluginFacet(executor) },
+    extensions: [
+      { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger) },
+      { name: "@pivot/test-executor", facet: definePivotExtensionFacet(executor) },
     ],
-    executors: { test: { plugin: executor.name } },
+    executors: { test: { extension: executor.name } },
     defaultExecutor: "test",
     messengers: [messenger.name],
     watchdogs: [watchdog],
@@ -263,7 +263,7 @@ test("E-STALL: a Ticket with no Report is noticed once and the notice reaches Ma
     for (let i = 0; i < 3; i++) assert.equal((await s.current().tick()).raised.length, 0, "a later tick raises nothing");
 
     assert.equal(s.notices.length, 1, "Main saw one notice");
-    assert.ok(s.notices[0]!.ref.startsWith(`${WATCH_SOURCE.plugin}:${WATCH_SOURCE.instance}:`), "the relay names the watchdog source");
+    assert.ok(s.notices[0]!.ref.startsWith(`${WATCH_SOURCE.extension}:${WATCH_SOURCE.instance}:`), "the relay names the watchdog source");
     assert.equal(s.notices[0]!.fields.ticket, ticketId);
     assert.equal(s.notices[0]!.fields.kind, "stalled-ticket");
     assert.deepEqual(s.markers(thread).map((p) => p.text), [markerFor(s.notices[0]!.fields)], "Main replied once, in the Ticket thread");
