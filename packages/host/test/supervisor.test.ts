@@ -68,11 +68,11 @@ function harness(options: { gate?: boolean; paused?: boolean; reloadAnswer?: "re
 test("classifyChange: plugin code reloads, the rest of what the host runs swaps, everything else is ignored", () => {
   const cases: Record<string, "plugin" | "core" | undefined> = {
     "plugins/messenger/src/rest.ts": "plugin",
-    "plugins/watchdog/instructions/notice.md": "plugin",
+    "plugins/watchdog/prompts/notice-action.md": "plugin",
     "plugins/messenger/package.json": "core",
     "plugins/messenger/test/rest.test.ts": undefined,
     "packages/core/src/runtime.ts": "core",
-    "packages/core/instructions/main.md": "core",
+    "packages/core/prompts/main.md": "core",
     "packages/host/src/main.ts": "core",
     "packages/plugin-sdk/src/plugin.ts": "core",
     "packages/console/src/main.ts": undefined,

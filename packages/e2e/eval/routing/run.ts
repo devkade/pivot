@@ -224,7 +224,7 @@ function main(): number {
   }));
   const overall = summarize(allKnown);
   const sha = createHash("sha256")
-    .update(readFileSync(fileURLToPath(new URL("../../../core/src/messages.ts", import.meta.url))))
+    .update(readFileSync(fileURLToPath(new URL("../../../core/prompts/main.md", import.meta.url))))
     .digest("hex");
   const date = new Date().toISOString();
 
@@ -235,7 +235,7 @@ function main(): number {
       n,
       date,
       policy: "known (scenes.ts KNOWN_POLICY); wrong policy checked separately",
-      instructions: { file: "packages/core/src/messages.ts", sha256: sha },
+      prompts: { file: "packages/core/prompts/main.md", sha256: sha },
       selfCheck: { passed: failures.length === 0, failures },
     },
     scenes: known.map((r) => ({ id: r.scene.id, category: r.scene.category, metrics: r.metrics })),

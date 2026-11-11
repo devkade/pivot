@@ -2,7 +2,7 @@ import { access } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { DEFAULT_TIME_ZONE, OperatorError, systemClock, type HostServices } from "@pivot/plugin-sdk";
 import { ConfigError, configPath, loadPivotConfig, type LoadedConfig, type LoadedEntry } from "./config.ts";
-import { loadInstructionsFromConfig } from "./instructions.ts";
+import { loadPromptsFromConfig } from "./prompts.ts";
 import { buildModels, openPiModels, type PiModelPaths } from "./models.ts";
 import { AGENT_DIR, BOT_DIR } from "./paths.ts";
 
@@ -73,14 +73,14 @@ export async function checkConfig(options: CheckConfigOptions = {}): Promise<rea
   if (config === undefined) return lines;
 
   try {
-    const result = await loadInstructionsFromConfig(config, { botDir, agentDir });
-    if (result.files.length === 0) pass("instructions: no bot/AGENTS.md, agent/AGENTS.md or project AGENTS.md found");
+    const result = await loadPromptsFromConfig(config, { botDir, agentDir });
+    if (result.files.length === 0) pass("prompts: no bot/AGENTS.md, agent/AGENTS.md or project AGENTS.md found");
     // A file inside the home is named by its path within it (bot/AGENTS.md), a project's by its absolute path.
     const shown = (path: string): string => {
       const inside = relative(dirname(botDir), path);
       return inside.startsWith("..") ? path : inside;
     };
-    for (const file of result.files) pass(`instructions: ${shown(file.path)} ${file.chars} chars`);
+    for (const file of result.files) pass(`prompts: ${shown(file.path)} ${file.chars} chars`);
   } catch (error) {
     failAll(error);
   }

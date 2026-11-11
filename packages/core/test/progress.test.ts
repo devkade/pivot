@@ -16,7 +16,7 @@ function profileExecutor() {
     kind: "executor",
     name: "profile-executor",
     description: "A test executor.",
-    agentProfile: () => ({ extensions: [], instructions: "Do the work, check it, report ready.", workDir: "/tmp/pivot-core-test" }),
+    agentProfile: () => ({ extensions: [], prompt: "Do the work, check it, report ready.", workDir: "/tmp/pivot-core-test" }),
     async start(assignment, context) {
       const conversation = context.conversation;
       assert.ok(conversation, "an executor with an agentProfile gets a conversation");

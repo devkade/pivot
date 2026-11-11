@@ -25,6 +25,9 @@ Open questions still waiting for an answer
 ## resume-continue
 Continue it with what the person wrote, check it yourself, and report again.
 
+## plain-answer
+answer in plain text in this conversation
+
 ## reply-channel
 call the reply tool; text you write here is not delivered
 

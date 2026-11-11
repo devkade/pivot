@@ -38,7 +38,7 @@ test("the files that are about the old layout are allowed: the record, the migra
     "packages/host/src/migrate.ts",
     "packages/host/src/home-layout.ts",
     "packages/host/test/migrate.test.ts",
-    ".agents/skills/verify-pivot/fixtures/instructions/bot/AGENTS.md",
+    ".agents/skills/verify-pivot/fixtures/prompts/bot/AGENTS.md",
     "scripts/check-stale-paths.ts",
   ];
   const files = paths.map((path) => ({ path, text: "bot/pivot.sqlite, agent/work, SOUL.md, MAIN.md, EXECUTOR.md" }));

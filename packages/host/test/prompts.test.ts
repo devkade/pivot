@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { ConfigError } from "../src/config.ts";
-import { composeLayers, executorLayers, INSTRUCTION_FILE_CAP, loadInstructions, loadInstructionsFromConfig, mainLayers, type InstructionLayer } from "../src/instructions.ts";
+import { composeLayers, executorLayers, PROMPT_FILE_CAP, loadPrompts, loadPromptsFromConfig, mainLayers, type PromptLayer } from "../src/prompts.ts";
 
-const dir = await mkdtemp(join(tmpdir(), "pivot-instructions-"));
+const dir = await mkdtemp(join(tmpdir(), "pivot-prompts-"));
 after(() => rm(dir, { recursive: true, force: true }));
 
 let counter = 0;
@@ -33,7 +33,7 @@ test("composeLayers of an empty list is an empty string", () => {
 });
 
 test("composeLayers renders each layer under one leading heading, joined by a blank line", () => {
-  const layers: InstructionLayer[] = [
+  const layers: PromptLayer[] = [
     { id: "environment", title: "Environment", source: "generated", text: "fact one" },
     { id: "role", title: "Main role", source: "/home/bot/AGENTS.md", text: "be kind" },
   ];
@@ -73,9 +73,9 @@ test("composeLayers is pure: the same layers compose to the same string every ti
   assert.equal(composeLayers(layers), composeLayers(layers));
 });
 
-test("loadInstructions: with no files, each role's string carries only the environment layer, platform-neutral", async () => {
+test("loadPrompts: with no files, each role's string carries only the environment layer, platform-neutral", async () => {
   const homeDir = await homeWith({});
-  const result = await loadInstructions({ botDir: join(homeDir, "bot"), agentDir: join(homeDir, "agent"), instance: "dev", models: { main: "prov/main-1", executor: "prov/exec-1" }, projects: [] });
+  const result = await loadPrompts({ botDir: join(homeDir, "bot"), agentDir: join(homeDir, "agent"), instance: "dev", models: { main: "prov/main-1", executor: "prov/exec-1" }, projects: [] });
   assert.ok(result.main.includes("## Environment"));
   assert.ok(result.main.includes("dev"), "the instance name is in the environment layer");
   assert.ok(!result.main.includes("## Main role") && !result.main.includes("## Executor role"), "no other layer heading appears");
@@ -86,16 +86,16 @@ test("loadInstructions: with no files, each role's string carries only the envir
   }
 });
 
-test("loadInstructions: the environment layer names bot/state and agent/tickets, the paths a Ticket actually runs under", async () => {
+test("loadPrompts: the environment layer names bot/state and agent/tickets, the paths a Ticket actually runs under", async () => {
   const homeDir = await homeWith({});
-  const result = await loadInstructions({ botDir: join(homeDir, "bot"), agentDir: join(homeDir, "agent"), instance: "dev", models: { main: "a", executor: "b" }, projects: [] });
+  const result = await loadPrompts({ botDir: join(homeDir, "bot"), agentDir: join(homeDir, "agent"), instance: "dev", models: { main: "a", executor: "b" }, projects: [] });
   assert.ok(result.executor.includes(join(homeDir, "bot", "state")), "the state directory is bot/state");
   assert.ok(result.executor.includes(join(homeDir, "agent", "tickets")), "a Ticket's work directory is agent/tickets");
 });
 
-test("loadInstructions: bot/AGENTS.md is Main's alone and agent/AGENTS.md is the Executor's alone", async () => {
+test("loadPrompts: bot/AGENTS.md is Main's alone and agent/AGENTS.md is the Executor's alone", async () => {
   const homeDir = await homeWith({ "bot/AGENTS.md": "greet people", "agent/AGENTS.md": "write clean code" });
-  const result = await loadInstructions({ botDir: join(homeDir, "bot"), agentDir: join(homeDir, "agent"), instance: "dev", models: { main: "a", executor: "b" }, projects: [] });
+  const result = await loadPrompts({ botDir: join(homeDir, "bot"), agentDir: join(homeDir, "agent"), instance: "dev", models: { main: "a", executor: "b" }, projects: [] });
   assert.ok(result.main.includes("greet people"));
   assert.ok(!result.main.includes("write clean code"), "Main never reads agent/AGENTS.md");
   assert.ok(result.executor.includes("write clean code"));
@@ -103,44 +103,44 @@ test("loadInstructions: bot/AGENTS.md is Main's alone and agent/AGENTS.md is the
   assert.deepEqual(result.files.map((f) => f.path), [join(homeDir, "bot", "AGENTS.md"), join(homeDir, "agent", "AGENTS.md")]);
 });
 
-test("loadInstructions: a project's AGENTS.md is in the Executor's string, quoted with its path, and never in Main's", async () => {
+test("loadPrompts: a project's AGENTS.md is in the Executor's string, quoted with its path, and never in Main's", async () => {
   const homeDir = await homeWith({});
   const project = join(dir, `project-${counter++}`);
   await mkdir(project, { recursive: true });
   await writeFile(join(project, "AGENTS.md"), "use tabs, not spaces");
-  const result = await loadInstructions({ botDir: join(homeDir, "bot"), agentDir: join(homeDir, "agent"), instance: "dev", models: { main: "a", executor: "b" }, projects: [project] });
+  const result = await loadPrompts({ botDir: join(homeDir, "bot"), agentDir: join(homeDir, "agent"), instance: "dev", models: { main: "a", executor: "b" }, projects: [project] });
   assert.ok(result.executor.includes("use tabs, not spaces"));
   assert.ok(result.executor.includes(join(project, "AGENTS.md")));
   assert.ok(!result.main.includes("use tabs, not spaces"), "Main never includes a project layer");
 });
 
-test("loadInstructions: a project directory with no AGENTS.md adds no layer and is not an error", async () => {
+test("loadPrompts: a project directory with no AGENTS.md adds no layer and is not an error", async () => {
   const homeDir = await homeWith({});
   const project = join(dir, `project-${counter++}`);
   await mkdir(project, { recursive: true });
-  const result = await loadInstructions({ botDir: join(homeDir, "bot"), agentDir: join(homeDir, "agent"), instance: "dev", models: { main: "a", executor: "b" }, projects: [project] });
+  const result = await loadPrompts({ botDir: join(homeDir, "bot"), agentDir: join(homeDir, "agent"), instance: "dev", models: { main: "a", executor: "b" }, projects: [project] });
   assert.ok(!result.executor.includes("## Project"));
   assert.equal(result.files.length, 0);
 });
 
-test("loadInstructions: a file over the character cap throws a ConfigError naming the file and the cap, never truncating", async () => {
-  const homeDir = await homeWith({ "bot/AGENTS.md": "x".repeat(INSTRUCTION_FILE_CAP + 1) });
+test("loadPrompts: a file over the character cap throws a ConfigError naming the file and the cap, never truncating", async () => {
+  const homeDir = await homeWith({ "bot/AGENTS.md": "x".repeat(PROMPT_FILE_CAP + 1) });
   await assert.rejects(
-    loadInstructions({ botDir: join(homeDir, "bot"), agentDir: join(homeDir, "agent"), instance: "dev", models: { main: "a", executor: "b" }, projects: [] }),
+    loadPrompts({ botDir: join(homeDir, "bot"), agentDir: join(homeDir, "agent"), instance: "dev", models: { main: "a", executor: "b" }, projects: [] }),
     (error: unknown) => {
       assert.ok(error instanceof ConfigError);
       assert.ok(error.message.includes("AGENTS.md"));
-      assert.ok(error.message.includes(String(INSTRUCTION_FILE_CAP)));
+      assert.ok(error.message.includes(String(PROMPT_FILE_CAP)));
       return true;
     },
   );
 });
 
-test("loadInstructions: an unreadable file (not just missing) is reported, naming the file", async () => {
+test("loadPrompts: an unreadable file (not just missing) is reported, naming the file", async () => {
   const homeDir = await homeWith({});
   await mkdir(join(homeDir, "bot", "AGENTS.md"));
   await assert.rejects(
-    loadInstructions({ botDir: join(homeDir, "bot"), agentDir: join(homeDir, "agent"), instance: "dev", models: { main: "a", executor: "b" }, projects: [] }),
+    loadPrompts({ botDir: join(homeDir, "bot"), agentDir: join(homeDir, "agent"), instance: "dev", models: { main: "a", executor: "b" }, projects: [] }),
     (error: unknown) => {
       assert.ok(error instanceof ConfigError);
       assert.ok(error.message.includes("AGENTS.md"));
@@ -150,11 +150,11 @@ test("loadInstructions: an unreadable file (not just missing) is reported, namin
 });
 
 // The layout guard: an old home must stop naming the migration, never start on the new paths
-// with the instructions silently empty.
-test("loadInstructions: a home of the old layout stops with a ConfigError naming the migration command", async () => {
+// with the prompt text silently empty.
+test("loadPrompts: a home of the old layout stops with a ConfigError naming the migration command", async () => {
   const homeDir = await homeWith({ "bot/SOUL.md": "be kind" });
   await assert.rejects(
-    loadInstructions({ botDir: join(homeDir, "bot"), agentDir: join(homeDir, "agent"), instance: "dev", models: { main: "a", executor: "b" }, projects: [] }),
+    loadPrompts({ botDir: join(homeDir, "bot"), agentDir: join(homeDir, "agent"), instance: "dev", models: { main: "a", executor: "b" }, projects: [] }),
     (error: unknown) => {
       assert.ok(error instanceof ConfigError);
       assert.equal(error.code, "layout");
@@ -165,10 +165,10 @@ test("loadInstructions: a home of the old layout stops with a ConfigError naming
   );
 });
 
-test("loadInstructionsFromConfig reads the model ids and the project directories off the settings file's own fields", async () => {
+test("loadPromptsFromConfig reads the model ids and the project directories off the settings file's own fields", async () => {
   const homeDir = await homeWith({ "bot/AGENTS.md": "greet people" });
-  const config = { instance: "dev", models: { main: { provider: "p", model: "m1" }, executor: { provider: "p", model: "m2" } }, instructions: { projects: [] } };
-  const result = await loadInstructionsFromConfig(config, { botDir: join(homeDir, "bot"), agentDir: join(homeDir, "agent") });
+  const config = { instance: "dev", models: { main: { provider: "p", model: "m1" }, executor: { provider: "p", model: "m2" } }, prompts: { projects: [] } };
+  const result = await loadPromptsFromConfig(config, { botDir: join(homeDir, "bot"), agentDir: join(homeDir, "agent") });
   assert.ok(result.main.includes("p/m1") && result.main.includes("p/m2"), "both model ids are in the environment layer");
   assert.ok(result.main.includes("greet people"));
 });

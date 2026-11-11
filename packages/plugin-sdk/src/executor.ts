@@ -33,14 +33,36 @@ export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhi
 // Plain data the core applies to the Ticket's conversation when it creates it. Names refer to Durable extensions the
 // same plugin contributes through the `DurableExtensions` registry (see chord.ts). The model is not here: models belong
 // to the host.
-export interface ExecutorAgentProfile {
-  readonly extensions: readonly string[];
+// The profile's prompt text, under its name or the one it replaced. The two variants keep the text required at the type
+// level: a profile that names neither does not compile.
+interface ExecutorPromptText {
   // Appended to the session's prompt: the plugin's working rules and its self-check protocol.
+  readonly prompt: string;
+  // The field this text was called before the rename to `prompt`. Still read when `prompt` is absent, so an Executor
+  // plugin built against the older SDK keeps working; new plugins define `prompt`. Read it through `profilePrompt`.
+  // @deprecated use `prompt`
+  readonly instructions?: string;
+}
+
+interface ExecutorPromptTextLegacyName {
+  readonly prompt?: undefined;
+  // @deprecated use `prompt`
   readonly instructions: string;
+}
+
+export type ExecutorAgentProfile = (ExecutorPromptText | ExecutorPromptTextLegacyName) & {
+  readonly extensions: readonly string[];
   // Directory the session's shell and file tools start in. The host maps it to an environment.
   readonly workDir: string;
   // Tool rounds one run takes at most; a guard against a runaway session.
   readonly maxTurns?: number;
   // Overrides the host's thinking level for Tickets on this Executor.
   readonly thinkingLevel?: ThinkingLevel;
+};
+
+// The profile's prompt text, whichever name the plugin used: `prompt`, or the deprecated `instructions` alias. An empty
+// string when a profile gives neither, which the contract test refuses.
+export function profilePrompt(profile: ExecutorAgentProfile): string {
+  // The empty fallback is for a profile built in plain JavaScript, which the contract test then refuses.
+  return profile.prompt ?? profile.instructions ?? "";
 }

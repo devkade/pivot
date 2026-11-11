@@ -73,13 +73,14 @@ export interface PivotProbe {
   mainCompactions(): Promise<number>;
   // The messages of the Main Session's model context, oldest first, as role and text.
   mainMessages(): Promise<readonly { readonly role: string; readonly text: string }[]>;
-  // The Main Session's stored `instructions`: the core text, plus `mainInstructionsSuffix` when set.
-  mainInstructions(): Promise<string | undefined>;
+  // The Main Session's stored text (Durable's `instructions` field): the core prompt, plus `mainPromptSuffix` when set.
+  mainPrompt(): Promise<string | undefined>;
   // The Main Session's stored model, thinking level, and the Ticket Executor conversation's stored model and turn limit.
   mainSettings(): Promise<{ readonly model?: string; readonly thinkingLevel?: string }>;
   executorSettings(ticketId: string): Promise<{ readonly model?: string; readonly maxTurns?: number }>;
-  // The Ticket's Executor conversation's stored `instructions`: the profile's text, plus `executorInstructionsSuffix`.
-  executorInstructions(ticketId: string): Promise<string | undefined>;
+  // The Ticket's Executor conversation's stored text (Durable's `instructions` field): the profile's prompt, plus
+  // `executorPromptSuffix`.
+  executorPrompt(ticketId: string): Promise<string | undefined>;
 }
 
 interface PeriodView {

@@ -10,7 +10,7 @@ export const CONFIG_VERSION = 1;
 // sysexits EX_CONFIG: the process manager sees a configuration failure, not a crash.
 export const CONFIG_EXIT_CODE = 78;
 
-export type ConfigErrorCode = "missing" | "unreadable" | "malformed" | "invalid" | "package" | "definition" | "secret_property" | "plugin" | "instructions" | "layout";
+export type ConfigErrorCode = "missing" | "unreadable" | "malformed" | "invalid" | "package" | "definition" | "secret_property" | "plugin" | "prompts" | "layout";
 
 // Messages name the file or the JSON path and the problem, never a value from the file.
 export class ConfigError extends Error {
@@ -53,8 +53,9 @@ export interface LoadedConfig {
   readonly routing: { readonly fanout: boolean };
   // `runtime`: tuning that only a restart applies. Absent keys are absent here: the core and Durable keep their defaults.
   readonly runtime: Static<typeof runtimeSchema>;
-  // Instruction layers: each directory's AGENTS.md becomes an Executor instruction layer. Default: none.
-  readonly instructions: { readonly projects: readonly string[] };
+  // Prompt layers: each directory's AGENTS.md becomes an Executor prompt layer. Default: none. In the settings file this is
+  // `prompts`; the older key `instructions` is still read as a deprecated alias.
+  readonly prompts: { readonly projects: readonly string[] };
   // The zone every time in text a person or a model reads is rendered on (read tools, `status`, Watchdog notices).
   // Machine-readable times (state documents, logs, the operator's JSON) stay UTC. Default: UTC, unchanged text.
   readonly timeZone: string;
@@ -182,12 +183,12 @@ export const runtimeSchema = obj({
   ),
 });
 
-// Instruction layers. Each entry must be an absolute path, checked after the schema (pi-schema has no path
+// Prompt layers. Each entry must be an absolute path, checked after the schema (pi-schema has no path
 // format), so the file-not-found case from a relative path never masquerades as a missing project.
-export const instructionsSchema = obj({ projects: opt(arr(str({ minLength: 1 }))) });
+export const promptsSchema = obj({ projects: opt(arr(str({ minLength: 1 }))) });
 
 // The zone text times are shown in. An IANA name such as "Asia/Seoul"; pi-schema has no enum of them, so the loader
-// checks it with Intl after the schema (like instructions.projects' absolute-path check).
+// checks it with Intl after the schema (like prompts.projects' absolute-path check).
 export const timeZoneSchema = str({
   minLength: 1,
   description: `Zone every time in text a person or a model reads is shown in, as an IANA name (e.g. Asia/Seoul). Machine-readable times stay UTC. Default ${DEFAULT_TIME_ZONE}.`,
@@ -211,18 +212,33 @@ const rootSchema = obj({
   console: opt(consoleSchema),
   routing: opt(routingSchema),
   runtime: opt(runtimeSchema),
-  instructions: opt(instructionsSchema),
+  prompts: opt(promptsSchema),
+  // The name `prompts` replaced. Still accepted so a settings file written before the rename starts unchanged; `prompts` and
+  // `instructions` together are refused rather than one silently winning.
+  instructions: opt(promptsSchema),
   timeZone: opt(timeZoneSchema),
   plugins: map(pluginEntrySchema),
 });
 const validateRoot = compile(rootSchema);
 
 // pi-schema cannot enumerate IANA names, so the loader checks the setting with Intl after the schema, as it does for
-// instructions.projects' absolute paths.
+// prompts.projects' absolute paths.
 function timeZoneOf(root: Static<typeof rootSchema>, path: string): string {
   const timeZone = root.timeZone ?? DEFAULT_TIME_ZONE;
   if (!isTimeZone(timeZone)) throw new ConfigError("invalid", `Settings file ${path} is invalid:\ntimeZone: not an IANA time zone name`);
   return timeZone;
+}
+
+// `prompts` is the section's name; `instructions` is the alias it replaced, still read so a settings file written before
+// the rename starts unchanged. Both together are refused rather than one silently winning, and the old name is announced on
+// every load, so an operator knows to rename it.
+function promptsSectionOf(root: Static<typeof rootSchema>, path: string): "prompts" | "instructions" | undefined {
+  if (root.prompts !== undefined && root.instructions !== undefined) {
+    throw new ConfigError("invalid", `Settings file ${path} is invalid:\nprompts: given together with the deprecated instructions; keep prompts and delete instructions`);
+  }
+  if (root.instructions === undefined) return root.prompts === undefined ? undefined : "prompts";
+  console.warn(`pivot: settings file ${path}: "instructions" is deprecated; rename it to "prompts"`);
+  return "instructions";
 }
 
 function jsonPath(pointer: string): string {
@@ -314,10 +330,11 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
   if (!validateRoot.check(root)) {
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${issues(validateRoot.errors(root), "")}`);
   }
-  const projects = root.instructions?.projects ?? [];
+  const sectionName = promptsSectionOf(root, path);
+  const projects = sectionName === undefined ? [] : (root[sectionName]?.projects ?? []);
   for (const [index, project] of projects.entries()) {
     if (!isAbsolute(project)) {
-      throw new ConfigError("invalid", `Settings file ${path} is invalid:\ninstructions.projects.${index}: must be an absolute path`);
+      throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${sectionName}.projects.${index}: must be an absolute path`);
     }
   }
   const timeZone = timeZoneOf(root, path);
@@ -348,7 +365,7 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
     operator: { enabled: root.operator?.enabled ?? true },
     routing: { fanout: root.routing?.fanout ?? false },
     runtime: root.runtime ?? {},
-    instructions: { projects },
+    prompts: { projects },
     timeZone,
   };
 }

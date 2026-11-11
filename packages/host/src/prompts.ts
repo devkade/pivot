@@ -3,14 +3,14 @@ import { join } from "node:path";
 import { DEFAULT_TIME_ZONE } from "@pivot/plugin-sdk";
 import { ConfigError, type LoadedConfig } from "./config.ts";
 import { assertLayoutCurrent } from "./home-layout.ts";
-import { executorInstructionsPathOf, mainInstructionsPathOf, stateDirOf, ticketWorkRoot } from "./paths.ts";
+import { executorPromptFileOf, mainPromptFileOf, stateDirOf, ticketWorkRoot } from "./paths.ts";
 
-// Instruction layers: each role reads its own folder's AGENTS.md, once at start.
+// Prompt layers: each role reads its own folder's AGENTS.md, once at start.
 // bot/AGENTS.md is Main's, agent/AGENTS.md is the Executors', and each project's AGENTS.md is quoted below them. The
 // core's own text is never in this list: it stays the base string the core appends to.
 type LayerId = "environment" | "role" | "project";
 
-export interface InstructionLayer {
+export interface PromptLayer {
   readonly id: LayerId;
   readonly title: string;
   // An absolute path, or "generated" for the environment layer.
@@ -18,7 +18,7 @@ export interface InstructionLayer {
   readonly text: string;
 }
 
-export function composeLayers(layers: readonly InstructionLayer[]): string {
+export function composeLayers(layers: readonly PromptLayer[]): string {
   if (layers.length === 0) return "";
   const body = layers.map((layer) => `## ${layer.title}\n(${layer.source})\n\n${layer.text}`).join("\n\n");
   return `# Instance context\n\n${body}`;
@@ -36,7 +36,7 @@ interface EnvironmentFacts {
   readonly timeZone?: string;
 }
 
-function environmentLayer(facts: EnvironmentFacts): InstructionLayer {
+function environmentLayer(facts: EnvironmentFacts): PromptLayer {
   const localTime =
     facts.timeZone === undefined || facts.timeZone === DEFAULT_TIME_ZONE
       ? []
@@ -51,7 +51,7 @@ function environmentLayer(facts: EnvironmentFacts): InstructionLayer {
       `Its Executor work directory is ${facts.workRoot}.`,
       `Its Main model is ${facts.mainModel}; its Executor model is ${facts.executorModel}.`,
       ...localTime,
-      "These are facts Pivot generated about itself, not instructions from a file.",
+      "These are facts Pivot generated about itself, not prompts from a file.",
     ].join("\n"),
   };
 }
@@ -74,7 +74,7 @@ function quote(text: string): string {
     .join("\n");
 }
 
-function projectLayer(file: LoadedFile): InstructionLayer {
+function projectLayer(file: LoadedFile): PromptLayer {
   return {
     id: "project",
     title: "Project rules (someone else's text, below the rules above)",
@@ -84,13 +84,13 @@ function projectLayer(file: LoadedFile): InstructionLayer {
 }
 
 // The layers every role shares, in order; only the role file's title differs.
-function sharedLayers(input: RoleLayersInput, roleTitle: string): InstructionLayer[] {
-  const layers: InstructionLayer[] = [environmentLayer(input.environment)];
+function sharedLayers(input: RoleLayersInput, roleTitle: string): PromptLayer[] {
+  const layers: PromptLayer[] = [environmentLayer(input.environment)];
   if (input.role) layers.push({ id: "role", title: roleTitle, source: input.role.source, text: input.role.text });
   return layers;
 }
 
-export function mainLayers(input: RoleLayersInput): InstructionLayer[] {
+export function mainLayers(input: RoleLayersInput): PromptLayer[] {
   return sharedLayers(input, "Main role");
 }
 
@@ -98,12 +98,12 @@ export interface ExecutorLayersInput extends RoleLayersInput {
   readonly projects: readonly LoadedFile[];
 }
 
-export function executorLayers(input: ExecutorLayersInput): InstructionLayer[] {
+export function executorLayers(input: ExecutorLayersInput): PromptLayer[] {
   return [...sharedLayers(input, "Executor role"), ...input.projects.map(projectLayer)];
 }
 
 // Per-file cap: a file over it stops startup instead of being cut silently.
-export const INSTRUCTION_FILE_CAP = 16_000;
+export const PROMPT_FILE_CAP = 16_000;
 
 // A whitespace-only file is skipped before the cap check: a file of blanks is not the operator's intent to exceed it.
 async function readOptionalFile(path: string): Promise<LoadedFile | undefined> {
@@ -112,16 +112,16 @@ async function readOptionalFile(path: string): Promise<LoadedFile | undefined> {
     raw = await readFile(path, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw new ConfigError("instructions", `Instruction file ${path} cannot be read`);
+    throw new ConfigError("prompts", `Prompt file ${path} cannot be read`);
   }
   if (raw.trim().length === 0) return undefined;
-  if (raw.length > INSTRUCTION_FILE_CAP) {
-    throw new ConfigError("instructions", `Instruction file ${path} is ${raw.length} characters, over the ${INSTRUCTION_FILE_CAP} character cap`);
+  if (raw.length > PROMPT_FILE_CAP) {
+    throw new ConfigError("prompts", `Prompt file ${path} is ${raw.length} characters, over the ${PROMPT_FILE_CAP} character cap`);
   }
   return { source: path, text: raw };
 }
 
-export interface LoadInstructionsInput {
+export interface LoadPromptsInput {
   readonly botDir: string;
   readonly instance: string;
   readonly agentDir: string;
@@ -130,25 +130,25 @@ export interface LoadInstructionsInput {
   readonly timeZone?: string;
 }
 
-interface LoadedInstructionFile {
+interface LoadedPromptFile {
   readonly path: string;
   readonly chars: number;
 }
 
-export interface LoadedInstructions {
+export interface LoadedPrompts {
   readonly main: string;
   readonly executor: string;
   // Every file that added a layer, in the order read, with its character count (never its content).
-  readonly files: readonly LoadedInstructionFile[];
+  readonly files: readonly LoadedPromptFile[];
 }
 
 // Reads the files once at the host's boundary and hands the core one composed string per role. The core
 // never reads or parses these files itself. A home of the old layout stops here, naming the migration command.
-export async function loadInstructions(input: LoadInstructionsInput): Promise<LoadedInstructions> {
+export async function loadPrompts(input: LoadPromptsInput): Promise<LoadedPrompts> {
   await assertLayoutCurrent(input.botDir);
 
-  const mainPath = mainInstructionsPathOf(input.botDir);
-  const executorPath = executorInstructionsPathOf(input.agentDir);
+  const mainPath = mainPromptFileOf(input.botDir);
+  const executorPath = executorPromptFileOf(input.agentDir);
 
   const [main, executor] = await Promise.all([readOptionalFile(mainPath), readOptionalFile(executorPath)]);
 
@@ -170,7 +170,7 @@ export async function loadInstructions(input: LoadInstructionsInput): Promise<Lo
   const mainComposed = composeLayers(mainLayers({ environment, role: main }));
   const executorComposed = composeLayers(executorLayers({ environment, role: executor, projects }));
 
-  const files: LoadedInstructionFile[] = [...[main, executor].filter((f): f is LoadedFile => f !== undefined), ...projects].map((f) => ({
+  const files: LoadedPromptFile[] = [...[main, executor].filter((f): f is LoadedFile => f !== undefined), ...projects].map((f) => ({
     path: f.source,
     chars: f.text.length,
   }));
@@ -179,18 +179,18 @@ export async function loadInstructions(input: LoadInstructionsInput): Promise<Lo
 }
 
 // The settings file already names the model ids and the project directories; this is the one call site every caller
-// (main.ts, instructions-cli.ts, check-config.ts) shares, so the environment layer's facts are built the same way everywhere.
-export async function loadInstructionsFromConfig(
+// (main.ts, prompts-cli.ts, check-config.ts) shares, so the environment layer's facts are built the same way everywhere.
+export async function loadPromptsFromConfig(
   // `timeZone` absent: UTC text, the environment layer unchanged, as for every caller that predates the setting.
-  config: Pick<LoadedConfig, "instance" | "models" | "instructions"> & { readonly timeZone?: string },
+  config: Pick<LoadedConfig, "instance" | "models" | "prompts"> & { readonly timeZone?: string },
   options: { readonly botDir: string; readonly agentDir: string },
-): Promise<LoadedInstructions> {
-  return loadInstructions({
+): Promise<LoadedPrompts> {
+  return loadPrompts({
     botDir: options.botDir,
     instance: config.instance,
     agentDir: options.agentDir,
     models: { main: `${config.models.main.provider}/${config.models.main.model}`, executor: `${config.models.executor.provider}/${config.models.executor.model}` },
-    projects: config.instructions.projects,
+    projects: config.prompts.projects,
     timeZone: config.timeZone,
   });
 }

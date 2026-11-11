@@ -149,7 +149,7 @@ export function profileExecutorPerTicket(options: ProfileExecutorOptions = {}) {
     agentProfile: (assignment) => {
       const workDir = `/tmp/pivot-core-test/${assignment.ticketId}`;
       workDirs.set(assignment.ticketId, workDir);
-      return { extensions: [], instructions: "Do the work, check it, report ready.", workDir };
+      return { extensions: [], prompt: "Do the work, check it, report ready.", workDir };
     },
     async start(assignment, context) {
       const conversation = context.conversation;

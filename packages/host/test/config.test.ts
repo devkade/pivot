@@ -324,19 +324,32 @@ test("the reply guard is on unless the file turns it off, and enabled must be a 
   assert.match(error.message, /main\.replyGuard\.enabled/);
 });
 
-test("instructions.projects defaults to empty and accepts a list of absolute paths", async () => {
+test("prompts.projects defaults to empty and accepts a list of absolute paths", async () => {
   const noSection = await write(valid());
-  assert.deepEqual((await loadPivotConfig({ path: noSection, importPackage })).instructions, { projects: [] });
+  assert.deepEqual((await loadPivotConfig({ path: noSection, importPackage })).prompts, { projects: [] });
 
-  const withProjects = await write(valid({ instructions: { projects: ["/a/repo", "/b/repo"] } }));
-  assert.deepEqual((await loadPivotConfig({ path: withProjects, importPackage })).instructions, { projects: ["/a/repo", "/b/repo"] });
+  const withProjects = await write(valid({ prompts: { projects: ["/a/repo", "/b/repo"] } }));
+  assert.deepEqual((await loadPivotConfig({ path: withProjects, importPackage })).prompts, { projects: ["/a/repo", "/b/repo"] });
 });
 
-test("a relative instructions.projects entry is rejected, naming its index", async () => {
-  const path = await write(valid({ instructions: { projects: ["/a/repo", "relative/repo"] } }));
+test("the deprecated instructions section still loads as prompts.projects, and both together are refused", async () => {
+  const legacy = await write(valid({ instructions: { projects: ["/a/repo"] } }));
+  assert.deepEqual((await loadPivotConfig({ path: legacy, importPackage })).prompts, { projects: ["/a/repo"] });
+
+  const both = await write(valid({ prompts: { projects: ["/a/repo"] }, instructions: { projects: ["/b/repo"] } }));
+  const error = await rejection(loadPivotConfig({ path: both, importPackage }));
+  assert.equal(error.code, "invalid");
+  assert.match(error.message, /prompts: given together with the deprecated instructions/);
+});
+
+test("a relative prompts.projects entry is rejected, naming its index under the key that was used", async () => {
+  const path = await write(valid({ prompts: { projects: ["/a/repo", "relative/repo"] } }));
   const error = await rejection(loadPivotConfig({ path, importPackage }));
   assert.equal(error.code, "invalid");
-  assert.match(error.message, /instructions\.projects\.1: must be an absolute path/);
+  assert.match(error.message, /prompts\.projects\.1: must be an absolute path/);
+
+  const legacy = await write(valid({ instructions: { projects: ["relative/repo"] } }));
+  assert.match((await rejection(loadPivotConfig({ path: legacy, importPackage }))).message, /instructions\.projects\.0: must be an absolute path/);
 });
 
 test("timeZone defaults to UTC, keeps an IANA name and rejects anything Intl does not know", async () => {
@@ -347,10 +360,12 @@ test("timeZone defaults to UTC, keeps an IANA name and rejects anything Intl doe
   assert.match(error.message, /timeZone: not an IANA time zone name/);
 });
 
-test("instructions rejects an unknown key", async () => {
-  const path = await write(valid({ instructions: { projects: [], extra: 1 } }));
-  const error = await rejection(loadPivotConfig({ path, importPackage }));
-  assert.match(error.message, /instructions\.extra: unknown field/);
+test("prompts and the deprecated instructions both reject an unknown key", async () => {
+  for (const key of ["prompts", "instructions"]) {
+    const path = await write(valid({ [key]: { projects: [], extra: 1 } }));
+    const error = await rejection(loadPivotConfig({ path, importPackage }));
+    assert.match(error.message, new RegExp(`${key}\\.extra: unknown field`));
+  }
 });
 
 test("runtime defaults to empty, accepts restartLimit and a partial compaction policy, and rejects bad values", async () => {

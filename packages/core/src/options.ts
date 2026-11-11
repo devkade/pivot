@@ -18,7 +18,7 @@ export interface BuiltinExecutorOptions {
   readonly extraEnv?: readonly string[];
   readonly maxTurns?: number;
   // `routing.fanout`, passed through at construction (off is unchanged, byte for byte). True appends the
-  // fan-out handback sentence to the Executor's instructions (.re0/iteration/v3-superagent-fanout/ab-real-wording.md).
+  // fan-out handback sentence to the Executor's prompt (.re0/iteration/v3-superagent-fanout/ab-real-wording.md).
   readonly fanout?: boolean;
   // Overrides `executorModel` for Tickets on the built-in Executor (`executors.builtin.model`). A Ticket's stored model
   // is what a Resume configures, so this is the only place the choice is made.
@@ -72,10 +72,10 @@ export interface PivotCoreOptions {
   // Receives a Watchdog that failed to build, start or stop. Absent: reported through `onReport` as an extension error.
   onWatchdogError?: (error: unknown) => void;
   env?: HarnessOptions["env"];
-  mainInstructions?: string;
-  // Appended after the Main or Executor core text, never replacing it: the host's instruction layers.
-  mainInstructionsSuffix?: string;
-  executorInstructionsSuffix?: string;
+  mainPrompt?: string;
+  // Appended after the Main or Executor core text, never replacing it: the host's prompt layers.
+  mainPromptSuffix?: string;
+  executorPromptSuffix?: string;
   testHooks?: PivotTestHooks;
   restartLimit?: number;
   // Durable's compaction policy for the Main Session (`settings.compaction`). Absent: Durable's defaults. @slice S8

@@ -4,7 +4,7 @@ import {
   CONFIG_VERSION,
   consoleSchema,
   executorsSchema,
-  instructionsSchema,
+  promptsSchema,
   modelChoice,
   modelsSchema,
   operatorSchema,
@@ -38,7 +38,9 @@ export function configJsonSchema(entries: readonly LoadedEntry[]): object {
       console: consoleSchema,
       routing: routingSchema,
       runtime: runtimeSchema,
-      instructions: instructionsSchema,
+      prompts: promptsSchema,
+      // The deprecated name: still in the editor schema so an older settings file validates, gone in the next release.
+      instructions: promptsSchema,
       timeZone: timeZoneSchema,
       plugins: {
         type: "object",

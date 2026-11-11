@@ -1,11 +1,11 @@
 import type { Trigger } from "@pivot/plugin-sdk";
 import { triggerRefOf } from "./ids.ts";
-import { readInstruction, readSections } from "./instruction-files.ts";
+import { readPrompt, readSections } from "./prompt-files.ts";
 
 export const MAX_CANDIDATE_CARDS = 8;
 export const CARD_TEXT_MAX = 160;
 
-export const MAIN_INSTRUCTIONS = readInstruction("main.md");
+export const MAIN_PROMPT = readPrompt("main.md");
 
 // The fixed directive sentences of the cards and notices Main and Executors read; the values that vary stay in code.
 const CARDS = readSections("cards.md");
@@ -15,17 +15,15 @@ const card = (key: string): string => {
   return text;
 };
 
-// Appended after a role's core instructions: the core text is never replaced, only extended.
-export function appendInstructions(base: string, suffix: string | undefined): string {
+// Appended after a role's core prompt: the core text is never replaced, only extended.
+export function appendPrompt(base: string, suffix: string | undefined): string {
   return suffix === undefined || suffix.length === 0 ? base : `${base}\n\n${suffix}`;
 }
 
 
 // How Main answers a person: the reply tool in the thread when the source has a messenger, plain text otherwise.
-const PLAIN_ANSWER = "answer in plain text in this conversation";
-
 export function answerHow(threadKey: string, hasMessenger: boolean): string {
-  return hasMessenger ? `reply in thread ${threadKey}` : PLAIN_ANSWER;
+  return hasMessenger ? `reply in thread ${threadKey}` : card("plain-answer");
 }
 
 // The answer line of a card Main reads for a person's message. With a messenger it also says the reply tool is the only

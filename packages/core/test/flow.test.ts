@@ -4,7 +4,7 @@ import type { ExecutorConversation, ExecutorPlugin } from "@pivot/plugin-sdk";
 import { createFakeExecutor } from "@pivot/plugin-sdk/testing";
 import { ticketIdOf } from "../src/ids.ts";
 import { assertRecovered, crashAndReopen } from "./recovery-kit.ts";
-import { call, observedTelemetry, parseReport, parseTrigger, say, scripted, SOURCE, withPivot, withTimeout } from "./kit.ts";
+import { call, CONSOLE_SOURCE, consoleTrigger, mainThatAnswersInText, observedTelemetry, parseReport, parseTrigger, say, scripted, SOURCE, withPivot, withTimeout } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
 
@@ -14,7 +14,7 @@ function profileExecutor(options: { readonly submit: boolean }) {
     kind: "executor",
     name: "profile-executor",
     description: "A test executor.",
-    agentProfile: () => ({ extensions: [], instructions: "Do the work, check it, report ready.", workDir: "/tmp/pivot-core-test" }),
+    agentProfile: () => ({ extensions: [], prompt: "Do the work, check it, report ready.", workDir: "/tmp/pivot-core-test" }),
     async start(assignment, context) {
       const conversation = context.conversation;
       assert.ok(conversation, "an executor with an agentProfile gets a conversation");
@@ -36,6 +36,22 @@ function mainThatRelays() {
     return say("ok");
   });
 }
+
+// The SDK's field for this text was called `instructions` before the rename to `prompt`. A plugin built against the old
+// name keeps working: the core reads it through `profilePrompt`, so a Ticket's conversation still gets the plugin's text.
+test("an Executor plugin that still names its prompt text `instructions` reaches its Ticket through the alias", OPTIONS, async () => {
+  const base = profileExecutor({ submit: false });
+  const legacy: ExecutorPlugin = {
+    ...base.plugin,
+    agentProfile: () => ({ extensions: [], instructions: "Do the work, check it, report ready.", workDir: "/tmp/pivot-core-test" }),
+  };
+  const ticketId = ticketIdOf(CONSOLE_SOURCE, "legacy-profile", 0);
+  await withPivot({ main: mainThatAnswersInText(), executor: legacy, messengerless: true }, async ({ core, probe }) => {
+    await core.receive(consoleTrigger("legacy-profile", "please write hello.txt"));
+    await probe.mainIdle();
+    assert.match((await probe.executorPrompt(ticketId)) ?? "", /Do the work, check it, report ready\./);
+  });
+});
 
 test("a Ticket flows from a Trigger to a relayed result and a sealed Executor conversation", OPTIONS, async () => {
   const main = mainThatRelays();

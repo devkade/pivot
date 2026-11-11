@@ -1,4 +1,4 @@
-import { readInstruction } from "./instruction-files.ts";
+import { readPrompt } from "./prompt-files.ts";
 import type { ExecutorConversation, ExecutorRun, PluginCore } from "@pivot/plugin-sdk";
 
 // Completion is the Executor's job; the core never judges it. The section tells the session to check its own work before it reports;
@@ -6,9 +6,9 @@ import type { ExecutorConversation, ExecutorRun, PluginCore } from "@pivot/plugi
 
 export const SELF_CHECK_SECTION_KEY = "pivot-self-check";
 
-export const SELF_CHECK_TEXT = readInstruction("self-check.md");
+export const SELF_CHECK_TEXT = readPrompt("self-check.md");
 
-export const NUDGE_TEXT = "You ended without reporting; check your work and call report.";
+export const NUDGE_TEXT = readPrompt("self-check-nudge.md");
 
 const MAX_NUDGES = 2;
 

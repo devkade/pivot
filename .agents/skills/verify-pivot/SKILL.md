@@ -16,7 +16,7 @@ All helpers are in `.agents/skills/verify-pivot/scripts/` (run them from anywher
 | `launch.sh [--restart]` | Start a verify host; `--restart` restarts it on the same state |
 | `PIVOT_VERIFY_FANOUT=1 launch.sh` | Same, with `routing.fanout` on (`features/fanout.md`) |
 | `PIVOT_VERIFY_SUPERVISOR=1 launch.sh` | Same, under the supervisor as launchd runs it: saved changes reload plugins or swap the process (`docs/environments.md`) |
-| `PIVOT_VERIFY_INSTRUCTIONS=<dir> launch.sh` | Same, seeded with instruction files (`fixtures/instructions`, `features/instructions.md`) |
+| `PIVOT_VERIFY_PROMPTS=<dir> launch.sh` | Same, seeded with prompt files (`fixtures/prompts`, `features/prompts.md`) |
 | `doctor.sh` | Read-only health check of the current run |
 | `say.sh [--in <thread>] [--plain] [--reply <msg>] <text>` | Post as the person (ManDori); @mentions Pivot unless `--plain`; prints the message id |
 | `wait-for.sh <thread-or-channel> <regex> [--after <msg>] [--timeout <s>]` | Wait for a Pivot post matching the regex; prints it as JSON. A target that never becomes a channel or thread fails after `--grace` (default 60 s) instead of the timeout |

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { ExecutorContext, PluginCore } from "../context.ts";
+import { profilePrompt } from "../executor.ts";
 import { definePivotPlugin, type ExecutorPlugin } from "../plugin.ts";
 import type { Report } from "../report.ts";
 import { makeAssignment } from "./builders.ts";
@@ -70,7 +71,7 @@ export function executorContractCases(makeAdapter: MakeExecutorAdapter): readonl
           return;
         }
         assert.ok(profile, "a conversation executor returns a profile for an Assignment");
-        assert.ok(profile.instructions.trim() !== "", "a profile says how the session works");
+        assert.ok(profilePrompt(profile).trim() !== "", "a profile says how the session works");
         assert.ok(profile.workDir !== "", "a profile names the work directory");
       },
     },

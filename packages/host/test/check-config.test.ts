@@ -68,7 +68,7 @@ test("check-config: a valid deployment passes every check, builds no plugin and 
     [
       `${paths.configPath}: valid (2 plugin entries)`,
       "pi: model registry loaded (built-in providers, Pi's models.json and Pi's logins)",
-      "instructions: no bot/AGENTS.md, agent/AGENTS.md or project AGENTS.md found",
+      "prompts: no bot/AGENTS.md, agent/AGENTS.md or project AGENTS.md found",
       "models: main and executor resolve to a provider Pi knows, a defined model and a credential",
       "executors: 1 executor entry; new Tickets run on the built-in Executor",
       "plugins.chat.settings: valid for pkg-chat",
@@ -80,18 +80,18 @@ test("check-config: a valid deployment passes every check, builds no plugin and 
   assert.ok(!JSON.stringify(lines).includes(SECRET));
 });
 
-test("check-config: reports each instruction file it finds, by its path within the home, with its character count, and no content", async () => {
+test("check-config: reports each prompt file it finds, by its path within the home, with its character count, and no content", async () => {
   const paths = await deployment();
   await writeFile(join(paths.botDir, "AGENTS.md"), "be kind");
   await writeFile(join(paths.agentDir, "AGENTS.md"), "write clean code");
   const lines = await checkConfig({ ...paths, importPackage: importFrom(packages(passing)) });
   assert.deepEqual(failed(lines), []);
-  assert.ok(lines.some((line) => line.text === "instructions: bot/AGENTS.md 7 chars"));
-  assert.ok(lines.some((line) => line.text === "instructions: agent/AGENTS.md 16 chars"));
+  assert.ok(lines.some((line) => line.text === "prompts: bot/AGENTS.md 7 chars"));
+  assert.ok(lines.some((line) => line.text === "prompts: agent/AGENTS.md 16 chars"));
   assert.ok(!JSON.stringify(lines).includes("be kind"), "the file's content never appears");
 });
 
-test("check-config: an instruction file over the character cap fails, naming the file and the cap, and builds no plugin", async () => {
+test("check-config: a prompt file over the character cap fails, naming the file and the cap, and builds no plugin", async () => {
   const paths = await deployment();
   await writeFile(join(paths.botDir, "AGENTS.md"), "x".repeat(16_001));
   const lines = await checkConfig({ ...paths, importPackage: importFrom(packages(passing)) });

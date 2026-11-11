@@ -5,7 +5,7 @@ import { ReloadNeedsRestart, startPivotHost } from "./assemble.ts";
 import { composeFromConfig, type Composed } from "./compose.ts";
 import { CONFIG_EXIT_CODE, ConfigError, loadPivotConfig, readConfigRoot, type LoadedConfig } from "./config.ts";
 import { buildModels, openPiModels, type HostModels } from "./models.ts";
-import { loadInstructionsFromConfig, type LoadedInstructions } from "./instructions.ts";
+import { loadPromptsFromConfig, type LoadedPrompts } from "./prompts.ts";
 import { assertLayoutCurrent } from "./home-layout.ts";
 import { lifecycleLine } from "./lifecycle-log.ts";
 import { describeFailure } from "./open-loop.ts";
@@ -72,9 +72,9 @@ try {
 } catch (error) {
   exitOnConfigError(error);
 }
-let instructions: LoadedInstructions;
+let prompts: LoadedPrompts;
 try {
-  instructions = await loadInstructionsFromConfig(config, { botDir: BOT_DIR, agentDir: AGENT_DIR });
+  prompts = await loadPromptsFromConfig(config, { botDir: BOT_DIR, agentDir: AGENT_DIR });
 } catch (error) {
   exitOnConfigError(error);
 }
@@ -99,8 +99,8 @@ const host = await startPivotHost({
   builtinExecutor: composed.builtinExecutor,
   messengers: composed.messengers,
   watchdogs: composed.watchdogs,
-  ...(instructions.main ? { mainInstructionsSuffix: instructions.main } : {}),
-  ...(instructions.executor ? { executorInstructionsSuffix: instructions.executor } : {}),
+  ...(prompts.main ? { mainPromptSuffix: prompts.main } : {}),
+  ...(prompts.executor ? { executorPromptSuffix: prompts.executor } : {}),
   ...(config.operator.enabled ? { operator: { socketPath: OPERATOR_SOCKET_PATH, instance: config.instance } } : {}),
   routing: config.routing,
   ...(config.main.codemode ? { mainCodemode: true, mainCodemodeInlineBudget: config.main.codemodeInlineBudget ?? 0 } : {}),

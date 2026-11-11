@@ -50,7 +50,7 @@ const codeLines = (text: string): number => text.split("\n").filter((line) => li
 // An area is where a file sits and what it is for; a file belongs to the first pattern it matches.
 const AREAS: readonly (readonly [string, RegExp])[] = [
   ["core src", /^packages\/core\/src\/.*\.ts$/],
-  ["core instructions (model-facing prose)", /^packages\/core\/instructions\/.*\.md$/],
+  ["core prompts (model-facing prose)", /^packages\/core\/prompts\/.*\.md$/],
   ["core test", /^packages\/core\/test\/.*\.ts$/],
   ["host src", /^packages\/host\/src\/.*\.ts$/],
   ["host test", /^packages\/host\/test\/.*\.ts$/],

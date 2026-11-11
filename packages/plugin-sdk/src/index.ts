@@ -20,6 +20,7 @@ export type {
   SourceCursors,
   ThreadCursor,
 } from "./context.ts";
+export { profilePrompt } from "./executor.ts";
 export type {
   ExecutorAgentProfile,
   ExecutorConversation,

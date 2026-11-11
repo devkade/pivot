@@ -1,11 +1,11 @@
 import { configure, defineTask } from "@earendil-works/pi-durable";
 import type { AgentChange, ConversationId, ModelRef, RegistrySnapshot, TaskId } from "@earendil-works/pi-durable";
-import type { Assignment, ExecutorAgentProfile } from "@pivot/plugin-sdk";
+import { profilePrompt, type Assignment, type ExecutorAgentProfile } from "@pivot/plugin-sdk";
 import { assignmentOf, startAssignment } from "./assignment.ts";
 import { driveDeliveries } from "./deliver.ts";
 import { TicketStateDoc, TicketThreadsDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
-import { appendInstructions } from "./messages.ts";
+import { appendPrompt } from "./messages.ts";
 import type { Runtime, TicketTask } from "./runtime-context.ts";
 import type { TicketCheckpoint, TicketInput, TicketResult } from "./ticket-types.ts";
 
@@ -26,8 +26,9 @@ function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: E
     model,
     thinkingLevel: profile.thinkingLevel ?? runtime.options.thinkingLevel ?? "medium",
     extensions,
-    // Every Executor with an agentProfile gets the host's suffix here, the one place the core applies it.
-    instructions: appendInstructions(profile.instructions, runtime.options.executorInstructionsSuffix),
+    // Every Executor with an agentProfile gets the host's suffix here, the one place the core applies it. `instructions` is
+    // Durable's field on the agent document, not Pivot's name for this text.
+    instructions: appendPrompt(profilePrompt(profile), runtime.options.executorPromptSuffix),
     cwd: profile.workDir,
     ...(profile.maxTurns === undefined ? {} : { maxTurns: profile.maxTurns }),
   };

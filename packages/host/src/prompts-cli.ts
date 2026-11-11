@@ -1,5 +1,5 @@
 import { CONFIG_EXIT_CODE, ConfigError, loadPivotConfig } from "./config.ts";
-import { loadInstructionsFromConfig } from "./instructions.ts";
+import { loadPromptsFromConfig } from "./prompts.ts";
 import { AGENT_DIR, BOT_DIR, SKILLS_DIR } from "./paths.ts";
 import { describeSkills, loadSkills } from "./skills.ts";
 
@@ -7,7 +7,7 @@ import { describeSkills, loadSkills } from "./skills.ts";
 // reads only the files under BOT_DIR and the settings file's own model ids, and builds no plugin and no model.
 try {
   const config = await loadPivotConfig();
-  const result = await loadInstructionsFromConfig(config, { botDir: BOT_DIR, agentDir: AGENT_DIR });
+  const result = await loadPromptsFromConfig(config, { botDir: BOT_DIR, agentDir: AGENT_DIR });
   console.log("== files ==");
   if (result.files.length === 0) console.log("(none)");
   for (const file of result.files) console.log(`${file.path}: ${file.chars} chars`);
