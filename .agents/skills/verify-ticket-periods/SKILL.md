@@ -88,7 +88,7 @@ The model flags (`Constant=TRUE` in `base.cfg`) are guards that exist in the cod
 
 ## Sync record
 
-Sync commit: `6e0fed8` (fan-out F4g landed; the two hunks since `88627c1` in the covered files, the terminal fact moving into `report.ts`'s own commit and leaving `ticket-task.ts`'s settle, both touch only documents outside the model's tracked state; see `.re0/iteration/v3-superagent-fanout/queue.md`'s F4g sync row for the hunk table).
+Sync commit: `6b71ed9` (the console's `deliverTo` work landed on top of seven covered files that moved since `6e0fed8`; none adds a step or a guard the model tracks, and `run.sh` and `sync-check.sh` both pass with every anchor unchanged). The hunks since `6e0fed8`, and why each sits outside the model's state: comment-only edits dropping ADR citations (`assignment.ts`, `deliver.ts`, `recovery.ts`, `report.ts`, `stop.ts`); `deliverLanded` answering the recorded `delivered`/`resumed` result instead of a boolean (`deliver.ts`, a read-only helper, no commit of its own); `report` carrying a `progress` Report's `heartbeat` into `latestReport` (`report.ts`, a Report that records no result and ends no period, an assumption the bounds already name); an unregistered Executor extension skipped with a warning and instructions appended at Assignment setup (`ticket-task.ts`); registry building, `applyMainSettings`, `reconfigure` and `setAgent` (`runtime.ts`, settings, not the lock or a period step). `stop`'s seal at the intent commit still configures `{model: null}`, unchanged.
 
 Covered files: `packages/core/src/ticket-task.ts`, `report.ts`, `deliver.ts`, `stop.ts`, `recovery.ts`, `assignment.ts`, `ticket-lookup.ts`, `runtime.ts` (the `lock` function only).
 
