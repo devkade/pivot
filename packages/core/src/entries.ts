@@ -49,13 +49,25 @@ function renderEntry(entry: EntryRecord): ConversationEntry[] {
   }
   if (AssistantEntry.is(entry)) {
     if (message?.role !== "assistant") return [];
+    // Which model answered and what the turn cost: detail only the console reads, since no model prompt is built from a
+    // rendered entry.
+    const model = `${message.provider}/${message.model}`;
+    const usage = {
+      input: message.usage.input,
+      output: message.usage.output,
+      cacheRead: message.usage.cacheRead,
+      cacheWrite: message.usage.cacheWrite,
+      totalTokens: message.usage.totalTokens,
+      cost: message.usage.cost.total,
+    };
+    const turn = { model, ...(message.thinkingLevel === undefined ? {} : { thinkingLevel: message.thinkingLevel }), usage };
     const lines: ConversationEntry[] = [];
     message.content.forEach((part, index) => {
       if (part.type === "text") {
-        if (part.text.length > 0) lines.push({ id: `${id}.${index}`, at, kind: "assistant", text: cut(part.text, ENTRY_TEXT_MAX) });
+        if (part.text.length > 0) lines.push({ id: `${id}.${index}`, at, kind: "assistant", text: cut(part.text, ENTRY_TEXT_MAX), ...turn });
       } else if (part.type === "thinking") {
         const text = part.redacted === true ? "(redacted)" : part.thinking;
-        if (text.length > 0) lines.push({ id: `${id}.${index}`, at, kind: "thinking", text: cut(text, ENTRY_TEXT_MAX) });
+        if (text.length > 0) lines.push({ id: `${id}.${index}`, at, kind: "thinking", text: cut(text, ENTRY_TEXT_MAX), model });
       } else if (part.type === "toolCall") {
         lines.push({ id: `${id}.${index}`, at, kind: "tool_call", text: "", tool: part.name, callId: part.id, args: cut(JSON.stringify(part.arguments), ENTRY_ARGS_MAX) });
       }

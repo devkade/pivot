@@ -443,6 +443,20 @@ export interface ConversationEntry {
   readonly callId?: string;
   /** `tool_result` only, and only when the tool failed. */
   readonly isError?: boolean;
+  /** `assistant` and `thinking` only: the model that produced the entry, as `"<provider>/<model>"`. A redacted thinking block still came from one. */
+  readonly model?: string;
+  /** `assistant` only: the thinking level the request asked for. */
+  readonly thinkingLevel?: ModelThinkingLevel;
+  /** `assistant` only: the tokens the turn reported and what they cost. */
+  readonly usage?: {
+    readonly input: number;
+    readonly output: number;
+    readonly cacheRead: number;
+    readonly cacheWrite: number;
+    readonly totalTokens: number;
+    /** `cost.total`: what the provider billed, or the catalogue's estimate of it. */
+    readonly cost: number;
+  };
 }
 
 /** @slice S9 */
