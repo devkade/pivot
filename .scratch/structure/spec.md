@@ -56,6 +56,7 @@ host's HTTP server, a local socket, a webhook) is a separate axis; today both ar
 | 6 | Surfaces are many and equal: a web UI, messengers, a desktop app | not started |
 | 7 | Internal agent functions are split into extensions, one per function | not started |
 | 8 | Both Executor structures stay open in the design: built-in only, or a terminal multiplexer running outside coding agents | not started |
+| 9b | A swap overlaps the way Ultimate's does: prepare the next generation before releasing the old one (P9); applying a change stays the watcher's job (P10) | decided 2026-11-12 |
 | 9 | The three judgement seams below get a place in the contracts now and no implementation | this file |
 
 ## Reserved seams (a place in the contract, nothing built)
@@ -80,6 +81,8 @@ Each is a judgement, so by the rule above it is an extension's work; the contrac
 | P6 | The multiplexer Executor is one extension and touches no core code: one pane per Ticket named from the Ticket id, re-attached after a restart, input injected only when the pane is idle, completion read from a claim file that must carry evidence, a count limit on live sessions | an Executor without `agentProfile` gets only `context.core.report`; the Dori precedent in `.re0/research/dori.md` |
 | P7 | Four properties hold for either Executor and so belong in the executor contract: a progress signal (a stall is not "time since the last Report"), evidence with a minimum form, a count limit per Executor, one work directory per Ticket | `limits-pivot.md` P2 and P5; verify-pivot run `20261112-012254` found an Executor writing outside its Ticket directory |
 | P8 | A subagent lives inside an Executor, as the glossary defines it | `.scratch/builtin-executor/issues/05-decide-subagents.md` is open |
+| P9 | A generation swap overlaps like Ultimate's: the next child loads its config, composes the extensions and binds its port (not the database), reports `prepared`, and only after the old child answers `released` does the next one open the database and become `ready`. While the old child exits the supervisor holds connections | storage is opened lazily inside `core.open` (`assemble.ts:136`), so preparing touches no database and the single-writer rule holds; a compose or bind failure is then caught while the old generation still serves, which today's gate cannot do |
+| P10 | Watching the checkout stays the only trigger for applying a change. A manual restart, if one is wanted, is a person's (`POST /api/restart` sets a flag the supervisor reads), never an agent tool | Pivot's watcher applies extension and core changes both, behind a gate, so it is a superset of Ultimate's `restart` tool; adding the tool would give one task two ways |
 
 ## Open
 
