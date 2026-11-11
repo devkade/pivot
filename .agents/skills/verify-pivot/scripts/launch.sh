@@ -34,6 +34,13 @@ RUN="$VERIFY_ROOT/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$RUN/evidence" "$RUN/pivot/bot"
 chmod 700 "$RUN/pivot" "$RUN/pivot/bot"
 
+# The standing dev instance may still be on a settings key from before a rename, and this run's host is new code. Its
+# own copy is migrated with the host's own command, in a throwaway home; ~/.pivot-dev is never written to.
+mkdir -p "$RUN/migrate/bot"
+cp "$DEV_CONFIG" "$RUN/migrate/bot/config.json"
+PIVOT_HOME="$RUN/migrate" node "$REPO/packages/host/src/migrate-cli.ts" --settings-only >> "$RUN/evidence/host.log" 2>&1
+DEV_CONFIG="$RUN/migrate/bot/config.json"
+
 # Same models and extensions as the standing dev instance (providers are Pi's); another instance name and channel (the dev bot).
 node -e '
   const fs = require("fs");
@@ -48,6 +55,7 @@ node -e '
   c.extensions.discord.settings.botId = bot;
   fs.writeFileSync(dst, JSON.stringify(c, null, 2));
 ' "$DEV_CONFIG" "$RUN/config.json" "$VERIFY_CHANNEL" "$PIVOT_BOT"
+rm -rf "$RUN/migrate"
 # Model logins are Pi's own (~/.pi/agent), read in place: no key lands in the run directory.
 
 if [[ -n "${PIVOT_VERIFY_INSTRUCTIONS:-}" ]]; then
