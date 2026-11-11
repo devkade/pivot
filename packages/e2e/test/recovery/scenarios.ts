@@ -190,7 +190,9 @@ export const SCENARIOS: Readonly<Record<string, Scenario>> = {
   "compact-limit": { asks: COMPACT_ASKS.map((a) => askFor(a.file, a.content)), play: "compact", quiescence: "compacted", compact: true, compactRetry: true },
 };
 
-// The Main Session: hands work over, relays Reports and fault notes with reply, notes everything else.
+// The Main Session: hands work over, relays Reports and fault notes with reply, and ends everything else with empty text.
+// A run's final text answers the person's message it handled (1501745); empty text is the choice to stay silent, so the
+// scenarios count only the replies they script.
 export function mainRouter(messages: readonly Msg[]): AssistantMessage {
   const last = messages.at(-1)!;
   const report = parseReport(last.text);
@@ -198,10 +200,10 @@ export function mainRouter(messages: readonly Msg[]): AssistantMessage {
   const fault = parseFault(last.text);
   if (fault) return call("reply", { threadKey: fault.thread, text: faultReplyFor(fault.ticketId) });
   const trigger = last.role === "user" ? parseTrigger(last.text) : undefined;
-  if (!trigger) return say("ok");
+  if (!trigger) return say("");
   const ask = trigger.body.split("\n").find((line) => WRITE_ASK.test(line));
   if (ask) return call("create_ticket", { triggerRef: trigger.ref, brief: ask });
-  return say("noted");
+  return say("");
 }
 
 const lastTrigger = (messages: readonly Msg[]) => {
@@ -236,7 +238,7 @@ export function followMainRouter(messages: readonly Msg[]): AssistantMessage {
     const card = wantsLink
       ? cards.find((c) => c.via.includes("reference") && c.attach === "possible")
       : (cards.find((c) => c.delivery !== "refused") ?? cards[0]);
-    if (!card) return say("noted");
+    if (!card) return say("");
     return call("deliver", { triggerRef: trigger.ref, ticketId: card.ticketId, ...(wantsLink ? { attachThread: true } : {}) });
   }
   return mainRouter(messages);
@@ -268,7 +270,7 @@ export function attentionMainRouter(messages: readonly Msg[]): AssistantMessage 
     if (trigger?.body.split("\n").some(isAnswerMessage)) {
       const card = parseCards(trigger.body)[0];
       const ids = trigger.body.split("\n").flatMap((line) => CARD_QUESTION.exec(line)?.[1] ?? []);
-      if (!card || ids.length === 0) return say("noted");
+      if (!card || ids.length === 0) return say("");
       return call("deliver", { triggerRef: trigger.ref, ticketId: card.ticketId, answers: ids });
     }
   }
@@ -417,7 +419,7 @@ export function stopMainRouter(messages: readonly Msg[]): AssistantMessage {
   const line = trigger?.body.split("\n").find((l) => isStopMessage(l) || isRetryMessage(l));
   if (trigger && line) {
     const card = parseCards(trigger.body).find((c) => c.via.includes("thread")) ?? parseCards(trigger.body)[0];
-    if (!card) return say("noted");
+    if (!card) return say("");
     return call(isStopMessage(line) ? "stop_ticket" : "retry_ticket", { ticketId: card.ticketId });
   }
   return followMainRouter(messages);
