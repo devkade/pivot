@@ -6,6 +6,7 @@ import { BOT_ID, CHANNEL_ID, PERSON_ID } from "../recovery/discord-persistent.ts
 import type { ChildResult } from "../recovery/events.ts";
 import { explainFor, followAckFor, HELLO, isFollowMessage, resultFor, SOURCE, WORLD } from "../recovery/scenarios.ts";
 import { readFollowEvents, type FollowEvent, type FollowResult } from "./events.ts";
+import { ticketIdFrom } from "@pivot/core";
 
 // resume: the follow-up reopened the ended Ticket; live: it joined the open period; link: it came from a linked thread that
 // was attached; stopped: the Ticket was stopped and the follow-up was refused.
@@ -73,7 +74,10 @@ function assertMain(ctx: FollowContext, kind: Kind): void {
   }
   const word = kind === "live" ? "delivered" : "resumed";
   assert.ok(
-    delivered.some((text) => text.startsWith(`ticket ${ctx.ticketId} ${word}`)),
+    delivered.some((text) => {
+      const shown = /^ticket (\S+) (\w+)/.exec(text);
+      return shown !== null && ticketIdFrom(shown[1]!) === ctx.ticketId && shown[2] === word;
+    }),
     `Main's deliver answered ${word}; it saw ${JSON.stringify(delivered)}`,
   );
   if (kind === "link") assert.ok(delivered.some((text) => text.includes("this thread now follows the ticket")), "the attach was reported");
