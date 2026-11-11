@@ -56,9 +56,10 @@ export function progressText(
   return `${parts.join(" — ")}${elapsedMs >= 60_000 ? ` (for ${Math.floor(elapsedMs / 60_000)}m)` : ""}`;
 }
 
-// F2b: the notice Main gets when fan-out hands a Trigger straight to a Ticket's Executor. Not a decision card like the
-// ordinary relay: Main may only stop the ticket (create_ticket and deliver refuse it), so there is no candidate block.
-export function fanoutNoticeText(trigger: Trigger, ticketId: string, reason: string): string {
+// F2b: the notice Main gets when a Trigger goes straight to a Ticket's Executor, whether fan-out picked that Ticket or the
+// operator typed into it. Not a decision card like the ordinary relay: Main may only stop the ticket (create_ticket and
+// deliver refuse it), so there is no candidate block.
+export function handoverNoticeText(trigger: Trigger, ticketId: string, reason: string): string {
   const ref = triggerRefOf(trigger.source, trigger.triggerId);
   return [
     `[trigger ${ref}] from ${trigger.author.name ?? trigger.author.id} in thread ${trigger.threadKeys[0]}`,

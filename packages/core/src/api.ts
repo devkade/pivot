@@ -67,12 +67,28 @@ export type Disposition =
   /** Reserved for Fan-out; not produced before the 2nd milestone. */
   | { readonly kind: "ticket"; readonly ticketId: TicketId };
 
+/** How `receive` hands a Trigger on (S1a), plus the operator's direct route to one Ticket. */
+export interface ReceiveOptions {
+  /**
+   * Hands the Trigger to this Ticket instead of relaying it to the Main Session. An ended Ticket resumes, exactly like
+   * `deliver`; a Stopped one refuses with `ticket_stopped`. The Trigger is recorded as any other, so a repeat is a
+   * `duplicate`, and Main gets one passive entry naming the Ticket instead of a turn.
+   */
+  readonly deliverTo?: TicketId;
+}
+
 /** @slice S1a */
 export interface ReceiveResult {
   /** `duplicate`: this Source instance already delivered this triggerId; nothing was recorded or relayed again. */
   readonly result: "accepted" | "duplicate";
   /** The Disposition now on record: the new one, or the original one for a duplicate. */
   readonly disposition: Disposition;
+  /**
+   * Present when this call handed the Trigger to a Ticket (fan-out's choice, or `deliverTo`): `delivered` for a Ticket that
+   * was open, `resumed` for one that had ended and came back. On a repeat it is the recorded delivery's result, so a
+   * retrying caller gets the same answer without a second hand-over.
+   */
+  readonly delivery?: DeliverResult["result"];
 }
 
 /** @slice S1a */
@@ -445,12 +461,17 @@ export interface Core {
    * Trigger to the Main Session. Resolves once that is durably committed: the plugin may then advance its read cursor.
    * It does not wait for the Main Session's turn, so a slow turn never holds up a Source.
    *
+   * With `deliverTo` the Trigger goes to that Ticket's Executor Session instead: no filter decision and no relay, a
+   * hand-over through `deliver` (so an ended Ticket resumes and a Stopped one refuses), and one passive entry in the Main
+   * conversation naming the Ticket. Resolves once the hand-over is recorded, which is after the first commit.
+   *
    * Idempotent: repeating a Trigger returns `duplicate` with the original Disposition and relays nothing (reconnect
-   * catch-up replays history, so duplicates are the normal path). Rejects `invalid_input`, `unavailable`.
+   * catch-up replays history, so duplicates are the normal path). Rejects `invalid_input`, `unknown_ticket`,
+   * `ticket_stopped` (both `deliverTo` only, and before anything is recorded), `unavailable`.
    *
    * @slice S1a
    */
-  receive(trigger: Trigger): Promise<ReceiveResult>;
+  receive(trigger: Trigger, options?: ReceiveOptions): Promise<ReceiveResult>;
 
   /**
    * Starts a Ticket for a received Trigger. The Ticket's id is deterministic, so this is the idempotency key. In order:

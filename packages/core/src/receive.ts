@@ -1,15 +1,16 @@
-import type { JsonObject } from "@earendil-works/pi-durable";
-import type { Disposition, ReceiveResult } from "./api.ts";
+import type { JsonObject, TaskId, Tx } from "@earendil-works/pi-durable";
+import type { Disposition, ReceiveOptions, ReceiveResult } from "./api.ts";
 import type { MessengerPlugin, Trigger } from "@pivot/plugin-sdk";
 import { attachableOf, candidateLines, candidatesIn, referencesOf, type Candidate, type Found } from "./candidates.ts";
 import { CTX } from "./ctx.ts";
 import { deliver, deliverLanded } from "./deliver.ts";
-import { type DispositionState, ThreadDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
+import { type DispositionState, ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
-import { answerHow, executorsLine, fanoutNoticeText } from "./messages.ts";
+import { answerHow, executorsLine, handoverNoticeText } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { upsertCursor } from "./source-cursors.ts";
+import { endedOf, periodsIn } from "./ticket-lookup.ts";
 
 const nonEmpty = (value: unknown): value is string => typeof value === "string" && value !== "";
 
@@ -66,12 +67,68 @@ export function relayText(trigger: Trigger, candidates: readonly Candidate[], ca
 // The only routing rule fan-out has today (see fanoutOwnerOf), named for the notice Main reads about it.
 const FANOUT_REASON = "its own thread subscribes exactly one open ticket";
 
+// An operator typed straight into the Ticket's Executor: the same kind of hand-over fan-out makes, so Main reads the same
+// notice about who holds the Trigger and what it may still do with it.
+const OPERATOR_REASON = "the operator typed straight into its Executor";
+
 // Fan-out may only take a Trigger whose own Threads (not a reference) subscribe exactly one open Ticket: with none or
 // more than one, a Thread alone does not decide whose work the message is, so it stays Main's call, as today.
 function fanoutOwnerOf(rt: Runtime, candidates: readonly Candidate[]): string | undefined {
   if (rt.options.routing?.fanout !== true) return undefined;
   const subscribed = candidates.filter((candidate) => candidate.stage === "open" && candidate.vias.some((via) => via !== "reference"));
   return subscribed.length === 1 ? subscribed[0]!.ticketId : undefined;
+}
+
+// How one hand-over is announced to Main: a fan-out hand-over keeps `pivot.trigger` (Main reads it as a person's message
+// in a thread it never answered), an operator's input gets its own kind, which renders as a system line.
+interface Notice {
+  readonly requestId: string;
+  readonly entryKind: string;
+  readonly reason: string;
+}
+
+const FANOUT_NOTICE: Notice = { requestId: "fanout-notice", entryKind: "pivot.trigger", reason: FANOUT_REASON };
+const OPERATOR_NOTICE: Notice = { requestId: "operator-notice", entryKind: "pivot.operator-input", reason: OPERATOR_REASON };
+
+// Outside the commit that recorded the hand-over, and outside the catch around `deliver`: the hand-over already landed, so a
+// problem writing this notice must never read as the Ticket refusing it. A `type: "write"` entry settles without a run
+// (F2b), so Main is told who holds the Trigger without ever costing it a turn, and the requestId dedupes a notice this
+// same crash-replay path would otherwise send twice.
+async function submitNotice(rt: Runtime, trigger: Trigger, key: string, ticketId: string, notice: Notice): Promise<void> {
+  await rt.root.submit(
+    {
+      type: "write",
+      requestId: `${notice.requestId}:${key}`,
+      entry: {
+        kind: notice.entryKind,
+        data: { triggerRef: triggerRefOf(trigger.source, trigger.triggerId), threadKey: trigger.threadKeys[0], text: trigger.text },
+        model: [{ role: "user", content: handoverNoticeText(trigger, ticketId, notice.reason), timestamp: rt.now() }],
+      },
+    },
+    CTX,
+  );
+}
+
+// Refuses a `deliverTo` hand-over this Ticket cannot take, inside the commit that would otherwise record it: the pending key
+// (`TicketThreadsDoc.pending`) names a Trigger only an open period can ever hand back, so a Stopped Ticket must not get one.
+// Reads only, and throws before that commit's first write.
+async function assertHandoverTarget(tx: Tx, ticketId: string): Promise<void> {
+  const latest = (await periodsIn(tx, ticketId)).at(-1);
+  if (!latest) throw new CoreError("unknown_ticket", `receive: no Ticket ${ticketId}`);
+  const ended = endedOf(latest);
+  if (ended === "stopped") throw new CoreError("ticket_stopped", `receive: Ticket ${ticketId} was stopped and never resumes`);
+  const state = ended === undefined ? await tx.doc(TicketStateDoc, latest.id as TaskId) : undefined;
+  if (state?.stopping === true) throw new CoreError("ticket_stopped", `receive: Ticket ${ticketId} was stopped and never resumes`);
+}
+
+// Drops the key of a hand-over the Ticket refused after the commit above (a stop that landed in between), so Recovery's
+// `completeFanoutHandovers` cannot keep retrying a Trigger this Ticket will never take.
+async function dropPendingKey(rt: Runtime, ticketId: string, key: string): Promise<void> {
+  await rt.harness.commit(async (tx) => {
+    const pending = (await tx.doc(TicketThreadsDoc, ticketId, null)).pending;
+    const position = pending.indexOf(key);
+    if (position >= 0) pending.splice(position, 1);
+  }, CTX);
 }
 
 // The Ticket fan-out picked refused the hand-over after the first commit (stopped, gone, or its Executor unavailable): a
@@ -107,8 +164,9 @@ async function fallbackToMain(
   }, CTX);
 }
 
-export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
+export function receive(rt: Runtime, trigger: Trigger, options: ReceiveOptions = {}): Promise<ReceiveResult> {
   validate(trigger);
+  const deliverTo = options.deliverTo;
   return rt.telemetry.startSpan(
     { name: "pivot.receive", attributes: { plugin: trigger.source.plugin, instance: trigger.source.instance } },
     async (span) => {
@@ -130,7 +188,8 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
         const doc = await tx.doc(TriggerDoc, key, null);
         if (doc.received) {
           const stored = doc.disposition ?? { kind: "filtered" as const };
-          return { result: "duplicate", disposition: toDisposition(stored as DispositionState) };
+          const recorded = deliverTo === undefined ? undefined : (doc.delivered ?? []).find((entry) => entry.ticketId === deliverTo)?.result;
+          return { result: "duplicate", disposition: toDisposition(stored as DispositionState), ...(recorded === undefined ? {} : { delivery: recorded }) };
         }
 
         return rt.telemetry.startSpan({ name: "pivot.route", attributes: { addressed: trigger.addressed } }, async (route) => {
@@ -140,10 +199,12 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
           const referenceThreads = [];
           for (const referenceKey of referenced) referenceThreads.push(await tx.doc(ThreadDoc, threadDocKeyOf(referenceKey), null));
 
+          if (deliverTo !== undefined) await assertHandoverTarget(tx, deliverTo);
+
           const primaryHasSubscriptions = (threads[0]?.subscriptions.length ?? 0) > 0;
-          const filtered = !trigger.addressed && !primaryHasSubscriptions;
+          const filtered = deliverTo === undefined && !trigger.addressed && !primaryHasSubscriptions;
           let candidates: Candidate[] = [];
-          if (!filtered) {
+          if (deliverTo === undefined && !filtered) {
             const found: Found[] = [];
             for (const thread of threads) {
               for (const { ticketId, kind, at } of thread.subscriptions) {
@@ -183,6 +244,17 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
             return { result: "accepted", disposition: { kind: "filtered", reason: "unaddressed" } };
           }
 
+          if (deliverTo !== undefined) {
+            doc.disposition = { kind: "ticket", ticketId: deliverTo };
+            // F4b, the same reason the fan-out branch pushes here: the index entry is named in the commit that records the
+            // Disposition, before `deliver` (called after this commit returns) ever runs, so a crash in between leaves both
+            // or neither, never a hand-over Recovery has no way to find.
+            const pending = (await tx.doc(TicketThreadsDoc, deliverTo, null)).pending;
+            if (!pending.includes(key)) pending.push(key);
+            route.setAttributes({ disposition: "ticket", candidates: 0 });
+            return { result: "accepted", disposition: { kind: "ticket", ticketId: deliverTo } };
+          }
+
           const fanoutTicketId = fanoutOwnerOf(rt, candidates);
           if (fanoutTicketId !== undefined) {
             fanoutCandidates = candidates;
@@ -218,24 +290,35 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
       }, CTX);
 
       let finalResult = result;
-      const fanoutTicketId = result.disposition.kind === "ticket" ? result.disposition.ticketId : undefined;
-      if (fanoutTicketId !== undefined) {
+      const handoverTicketId = result.disposition.kind === "ticket" ? result.disposition.ticketId : undefined;
+      // `deliverTo` drives only the Ticket it named: a repeat whose recorded Disposition names another Ticket (fan-out's) is a
+      // duplicate and leaves that Ticket's own hand-over alone.
+      if (handoverTicketId !== undefined && (deliverTo === undefined || deliverTo === handoverTicketId)) {
+        const notice = deliverTo === undefined ? FANOUT_NOTICE : OPERATOR_NOTICE;
         await rt.failpoint("receive.after-fanout-commit");
         let handedOver = false;
         try {
           // Also on a duplicate: the disposition is stored by one commit and the hand-over runs after it, so a crash in
           // between leaves a Trigger with a Ticket's disposition and no delivery. `deliver` records what it handed to
           // which Ticket, so this call completes a missing hand-over and leaves a completed one alone.
-          await deliver(rt, { ticketId: fanoutTicketId, source: trigger.source, triggerId: trigger.triggerId });
+          const handed = await deliver(rt, { ticketId: handoverTicketId, source: trigger.source, triggerId: trigger.triggerId });
           handedOver = true;
+          finalResult = { ...finalResult, delivery: handed.result };
         } catch (error) {
           if (!(error instanceof CoreError)) throw error;
           // F4c/F4d: `deliver` commits the ledger entry before it ever hands the text to the Executor, so a CoreError
           // here can land on either side of that commit. `deliverLanded` (deliver.ts) tells them apart; a landed
           // commit stays the Ticket's, for the open period's own ledger replay, same as completeFanoutHandovers's own
           // reconciliation of a crashed hand-over (recovery.ts).
-          if (await deliverLanded(rt, key, fanoutTicketId)) {
+          const landed = await deliverLanded(rt, key, handoverTicketId);
+          if (landed !== undefined) {
             handedOver = true;
+            finalResult = { ...finalResult, delivery: landed };
+          } else if (deliverTo !== undefined) {
+            // An operator's message has no second route: the Ticket stopped or vanished between the commit and here, so the
+            // hand-over is refused and its pending key is dropped rather than left for Recovery to retry for ever.
+            await dropPendingKey(rt, handoverTicketId, key);
+            throw error;
           } else if (result.result === "accepted") {
             // The Ticket fan-out picked would not take it after all: a person's message must not disappear, so it goes
             // through the ordinary path instead, exactly as if no live Ticket had matched.
@@ -243,24 +326,7 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
             finalResult = { result: "accepted", disposition };
           }
         }
-        // Outside the catch above: the hand-over already landed, so a problem writing this notice must never read as the
-        // Ticket refusing it and send a second hand-over through fallbackToMain. A `type: "write"` entry settles without a
-        // run (F2b), so Main is told who holds the Trigger without ever costing it a turn, and the requestId dedupes a
-        // notice this same crash-replay path would otherwise send twice.
-        if (handedOver) {
-          await rt.root.submit(
-            {
-              type: "write",
-              requestId: `fanout-notice:${key}`,
-              entry: {
-                kind: "pivot.trigger",
-                data: { triggerRef: triggerRefOf(trigger.source, trigger.triggerId), threadKey: trigger.threadKeys[0], text: trigger.text },
-                model: [{ role: "user", content: fanoutNoticeText(trigger, fanoutTicketId, FANOUT_REASON), timestamp: rt.now() }],
-              },
-            },
-            CTX,
-          );
-        }
+        if (handedOver) await submitNotice(rt, trigger, key, handoverTicketId, notice);
       }
 
       span.setAttributes({ result: finalResult.result, disposition: finalResult.disposition.kind });

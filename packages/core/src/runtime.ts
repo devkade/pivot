@@ -280,7 +280,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       ]);
     }
     const api: FanOutCore = {
-      receive: (trigger) => guarded(async () => receive(runtime, trigger)),
+      receive: (trigger, options) => guarded(async () => receive(runtime, trigger, options)),
       createTicket: (request) => guarded(() => createTicket(runtime, request)),
       deliver: (request) => guarded(() => deliver(runtime, request)),
       reply: (request) => guarded(() => reply(runtime, request)),

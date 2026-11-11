@@ -57,6 +57,8 @@ export interface PivotProbe {
   submitLate(ticketId: string, input: string): Promise<RunOutcome>;
   // The outbox index: messageIds of Receipts still pending.
   pendingReceipts(): Promise<readonly string[]>;
+  // The hand-over index of one Ticket (`TicketThreadsDoc.pending`): the Trigger keys no site has taken over or released yet.
+  pendingHandovers(ticketId: string): Promise<readonly string[]>;
   // One periodic sweeper pass now (backoff applies), for tests that drive the clock.
   sweepOutbox(): Promise<void>;
   // The Ticket's Executor conversation has no model configured (sealed).

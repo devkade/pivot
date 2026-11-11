@@ -93,7 +93,7 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
   const rendered: Record<string, string> = {
     faultMsg: messages.faultText("abc", "p:thread", "Title"),
     faultPlain: messages.faultText("abc", "p:thread", "Title", false),
-    fanoutNotice: messages.fanoutNoticeText(trigger, "abc", "it fits"),
+    fanoutNotice: messages.handoverNoticeText(trigger, "abc", "it fits"),
     retryText: messages.retryText({ text: "boom" }),
     retryTextNone: messages.retryText(undefined),
     retryFault: messages.retryFaultText(),

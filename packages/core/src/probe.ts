@@ -3,7 +3,7 @@ import { AgentDoc, CompactionEntry } from "@earendil-works/pi-durable";
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import type { PivotProbe } from "./failpoints.ts";
 import { CTX } from "./ctx.ts";
-import { OutboxDoc } from "./docs.ts";
+import { OutboxDoc, TicketThreadsDoc } from "./docs.ts";
 import { submitToExecutor } from "./executor-context.ts";
 import { sweepOutbox } from "./recovery.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -43,6 +43,9 @@ export function createProbe(rt: Runtime): PivotProbe {
     },
     async pendingReceipts() {
       return [...((await rt.harness.snapshot(OutboxDoc, CTX))?.pending ?? [])];
+    },
+    async pendingHandovers(ticketId) {
+      return [...((await rt.harness.snapshot(TicketThreadsDoc, ticketId, CTX))?.pending ?? [])];
     },
     async sweepOutbox() {
       await sweepOutbox(rt);
