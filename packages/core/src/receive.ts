@@ -82,13 +82,13 @@ function fanoutOwnerOf(rt: Runtime, candidates: readonly Candidate[]): string | 
 // How one hand-over is announced to Main: a fan-out hand-over keeps `pivot.trigger` (Main reads it as a person's message
 // in a thread it never answered), an operator's input gets its own kind, which renders as a system line.
 interface Notice {
-  readonly requestId: string;
+  readonly requestIdPrefix: string;
   readonly entryKind: string;
   readonly reason: string;
 }
 
-const FANOUT_NOTICE: Notice = { requestId: "fanout-notice", entryKind: "pivot.trigger", reason: FANOUT_REASON };
-const OPERATOR_NOTICE: Notice = { requestId: "operator-notice", entryKind: "pivot.operator-input", reason: OPERATOR_REASON };
+const FANOUT_NOTICE: Notice = { requestIdPrefix: "fanout-notice", entryKind: "pivot.trigger", reason: FANOUT_REASON };
+const OPERATOR_NOTICE: Notice = { requestIdPrefix: "operator-notice", entryKind: "pivot.operator-input", reason: OPERATOR_REASON };
 
 // Outside the commit that recorded the hand-over, and outside the catch around `deliver`: the hand-over already landed, so a
 // problem writing this notice must never read as the Ticket refusing it. A `type: "write"` entry settles without a run
@@ -98,7 +98,7 @@ async function submitNotice(rt: Runtime, trigger: Trigger, key: string, ticketId
   await rt.root.submit(
     {
       type: "write",
-      requestId: `${notice.requestId}:${key}`,
+      requestId: `${notice.requestIdPrefix}:${key}`,
       entry: {
         kind: notice.entryKind,
         data: { triggerRef: triggerRefOf(trigger.source, trigger.triggerId), threadKey: trigger.threadKeys[0], text: trigger.text },

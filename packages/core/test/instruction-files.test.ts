@@ -71,7 +71,7 @@ test("every model-facing tool description is exactly the pinned wording and come
 const CARD_PINS: Record<string, string> = {
   faultMsg: "d16a8b94b9fab77fa8f2141d2ee59bf5cbab56c15bae6c4b491c9205749ec2af",
   faultPlain: "cf6af00618e97b0d97de36d03d335fb77c21899e6f4233110902951bd5b06c59",
-  fanoutNotice: "ce549c074eebdfc05b8d31b53386494c0d3ee4a36a2ec172862d480168d48c1a",
+  handoverNotice: "ce549c074eebdfc05b8d31b53386494c0d3ee4a36a2ec172862d480168d48c1a",
   retryText: "26df74c7b297a610037b01674ce41aa06fe1d59611fbb222ced27f2f47296ca2",
   retryTextNone: "8597c14f0600bead1048c5be244aca70dc23c2ce6af7fedd4059ab9d47812ac7",
   retryFault: "cabe350a092363a5f69e100390713a29ac796a0f4d5ed89d9e472f10a09a2672",
@@ -93,7 +93,7 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
   const rendered: Record<string, string> = {
     faultMsg: messages.faultText("abc", "p:thread", "Title"),
     faultPlain: messages.faultText("abc", "p:thread", "Title", false),
-    fanoutNotice: messages.handoverNoticeText(trigger, "abc", "it fits"),
+    handoverNotice: messages.handoverNoticeText(trigger, "abc", "it fits"),
     retryText: messages.retryText({ text: "boom" }),
     retryTextNone: messages.retryText(undefined),
     retryFault: messages.retryFaultText(),

@@ -43,6 +43,7 @@ test("setAgent refuses a bad or unknown conversation and a bad value, and a Tick
   };
   const pivot = await startPivot({ main: scripted(() => say("ok")), exec: execForFollowUps(), executor: profileExecutor({ submit: true }).plugin, testHooks });
   try {
+    await rejectsWith(pivot.core.setAgent(null as never), "invalid_input");
     await rejectsWith(pivot.core.setAgent({ conversation: "other" as never }), "invalid_input");
     await rejectsWith(pivot.core.setAgent({ conversation: { ticketId: "nope" } }), "unknown_ticket");
     await rejectsWith(pivot.core.setAgent({ conversation: "main", thinkingLevel: "loud" as never }), "invalid_input");

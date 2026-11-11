@@ -209,9 +209,12 @@ export function createServices(deps: ServiceDeps): ServiceTable {
     }
     // What the request leaves in effect: its own model, else the one the conversation uses now. No model either way leaves
     // nothing to clamp to, and the level is stored as asked.
-    const effective = model === undefined ? (await core.read({ kind: "agent", conversation }))?.model : (model ?? undefined);
-    const supported = effective === undefined ? undefined : registry.getModel(effective.provider, effective.model);
-    const clamped = level === undefined || level === null || supported === undefined ? level : clampThinkingLevel(supported, level);
+    let clamped = level;
+    if (level !== undefined && level !== null) {
+      const effective = model === undefined ? (await core.read({ kind: "agent", conversation }))?.model : (model ?? undefined);
+      const supported = effective === undefined ? undefined : registry.getModel(effective.provider, effective.model);
+      if (supported !== undefined) clamped = clampThinkingLevel(supported, level);
+    }
     return core.setAgent({
       conversation,
       ...(model === undefined ? {} : { model }),

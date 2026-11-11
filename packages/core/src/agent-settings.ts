@@ -14,11 +14,14 @@ const THINKING_LEVELS: readonly ModelThinkingLevel[] = ["off", "minimal", "low",
 
 const nonEmpty = (value: unknown): value is string => typeof value === "string" && value !== "";
 
+// The operator socket validates its own arguments; this guards the js caller that is not one.
 function validate(input: AgentChangeInput): void {
-  const { model, thinkingLevel } = input;
+  const valid = typeof input === "object" && input !== null;
+  const model = valid ? input.model : undefined;
+  const thinkingLevel = valid ? input.thinkingLevel : undefined;
   const modelOk = model === undefined || model === null || (typeof model.provider === "string" && nonEmpty(model.provider) && typeof model.model === "string" && nonEmpty(model.model));
   const levelOk = thinkingLevel === undefined || thinkingLevel === null || THINKING_LEVELS.includes(thinkingLevel);
-  if (typeof input !== "object" || input === null || !modelOk || !levelOk) {
+  if (!valid || !modelOk || !levelOk) {
     throw new CoreError("invalid_input", "setAgent: conversation, a {provider, model} or null, and a thinking level or null are required");
   }
 }
