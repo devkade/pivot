@@ -167,6 +167,43 @@ test("migrate: a home that is already current but still has the old settings key
   assert.equal(await readFile(join(homeDir, "bot", "AGENTS.md"), "utf8"), "the operator's text\n", "the operator's file is untouched");
 });
 
+test("migrate: the plugins key becomes extensions, keeping the entries and their order, and a second run changes nothing", async () => {
+  const homeDir = join(dir, `settings-key-${counter++}`);
+  await mkdir(join(homeDir, "bot", "state"), { recursive: true });
+  const configPath = join(homeDir, "bot", "config.json");
+  const file = {
+    version: 1,
+    instance: "t",
+    plugins: { chat: { package: "@pivot/extension-messenger", settings: { botId: "1" } }, watch: { package: "@pivot/extension-watchdog", settings: {} } },
+    timeZone: "Asia/Seoul",
+  };
+  await writeFile(configPath, `${JSON.stringify(file, null, 2)}\n`);
+
+  const first = await migrate(homeDir);
+  assert.equal(first.code, 0, first.out);
+  assert.match(first.out, /renamed "plugins" to "extensions"/);
+  const next = JSON.parse(await readFile(configPath, "utf8")) as Record<string, unknown>;
+  assert.deepEqual(Object.keys(next), ["version", "instance", "extensions", "timeZone"], "the key is renamed in place");
+  assert.deepEqual(next.extensions, file.plugins);
+
+  const written = await readFile(configPath, "utf8");
+  const second = await migrate(homeDir);
+  assert.equal(second.code, 0, second.out);
+  assert.equal(await readFile(configPath, "utf8"), written, "the second run changes nothing");
+});
+
+test("migrate: a settings file with both keys is refused, naming both, and nothing is written", async () => {
+  const homeDir = join(dir, `both-keys-${counter++}`);
+  await mkdir(join(homeDir, "bot", "state"), { recursive: true });
+  const configPath = join(homeDir, "bot", "config.json");
+  const file = { version: 1, instance: "t", plugins: { a: { package: "p", settings: {} } }, extensions: { b: { package: "p", settings: {} } } };
+  await writeFile(configPath, `${JSON.stringify(file, null, 2)}\n`);
+  const { code, out } = await migrate(homeDir);
+  assert.equal(code, 1);
+  assert.match(out, /both "plugins" and "extensions"/);
+  assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")), file);
+});
+
 test("migrate: a home with no bot/ is nothing to migrate", async () => {
   const homeDir = join(dir, `empty-${counter++}`);
   await mkdir(homeDir, { recursive: true });

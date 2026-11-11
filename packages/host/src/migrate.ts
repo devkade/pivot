@@ -135,8 +135,9 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     return 1;
   }
 
-  // `executors.maxTurns` moved under `executors.builtin` (builtin-executor issue 04). The rewrite is independent of the
-  // layout, so it runs even on an already-migrated home: a home that only has the old key still needs this command.
+  // Settings keys that moved: `executors.maxTurns` under `executors.builtin` (builtin-executor issue 04), and `plugins`
+  // to `extensions`. Both rewrites are independent of the layout, so they run even on an already-migrated home: a home
+  // that only has an old key still needs this command. Writing once keeps the file's shape when both apply.
   const configPath = join(botDir, "config.json");
   let undoConfig: string | undefined;
   if (await exists(configPath)) {
@@ -147,18 +148,30 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     } catch {
       deps.error(`${configPath} is not valid JSON; the settings key was left as it is`);
     }
-    const executors = (root?.executors ?? undefined) as Record<string, unknown> | undefined;
-    if (executors !== undefined && executors.maxTurns !== undefined) {
+    if (root?.plugins !== undefined && root.extensions !== undefined) {
+      deps.error(`refusing: ${configPath} has both "plugins" and "extensions"; merge them into "extensions" by hand, then run the migration again`);
+      return 1;
+    }
+    let next = root;
+    const moved: string[] = [];
+    const executors = (next?.executors ?? undefined) as Record<string, unknown> | undefined;
+    if (next !== undefined && executors !== undefined && executors.maxTurns !== undefined) {
       const builtin = (executors.builtin ?? {}) as Record<string, unknown>;
-      const next = {
-        ...root!,
-        executors: { ...executors, builtin: { maxTurns: executors.maxTurns, ...builtin } },
-      };
+      next = { ...next, executors: { ...executors, builtin: { maxTurns: executors.maxTurns, ...builtin } } };
       delete (next.executors as Record<string, unknown>).maxTurns;
+      moved.push("moved executors.maxTurns to executors.builtin.maxTurns");
+      undoConfig = `restore ${configPath} (executors.builtin.maxTurns moved back to executors.maxTurns)`;
+    }
+    if (next?.plugins !== undefined) {
+      // Renamed in place, so the entries keep the order the operator wrote them in.
+      next = Object.fromEntries(Object.entries(next).map(([key, value]) => (key === "plugins" ? ["extensions", value] : [key, value])));
+      moved.push('renamed "plugins" to "extensions"');
+      undoConfig = `restore ${configPath} (the settings keys this command moved)`;
+    }
+    if (moved.length > 0) {
       await writeFile(configPath, `${JSON.stringify(next, null, 2)}
 `);
-      undoConfig = `restore ${configPath} (executors.builtin.maxTurns moved back to executors.maxTurns)`;
-      log("step 0  moved executors.maxTurns to executors.builtin.maxTurns in bot/config.json");
+      log(`step 0  ${moved.join(" and ")} in bot/config.json`);
     }
   }
 

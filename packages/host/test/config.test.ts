@@ -268,6 +268,14 @@ test("executors.maxTurns is refused, naming the new place and the migration comm
   assert.match(error.message, /npm run migrate/);
 });
 
+test("the old plugins key is refused, naming the new key and the migration command", async () => {
+  const { extensions, ...rest } = valid();
+  const error = await rejection(loadPivotConfig({ env: { PIVOT_CONFIG: await write({ ...rest, plugins: extensions }) }, importPackage }));
+  assert.equal(error.code, "invalid");
+  assert.match(error.message, /plugins: renamed to "extensions"/);
+  assert.match(error.message, /npm run migrate -w @pivot\/host/);
+});
+
 test("an unknown key under executors.builtin is refused with its path, so a typo never silently does nothing", async () => {
   const error = await rejection(
     loadPivotConfig({ env: { PIVOT_CONFIG: await write(valid({ executors: { builtin: { maxTurn: 40 } } })) }, importPackage }),

@@ -289,6 +289,10 @@ async function readRoot(path: string): Promise<unknown> {
   if (typeof root === "object" && root !== null && !Array.isArray(root) && "providers" in root) {
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\nproviders: model providers now come from Pi's models.json; delete this section`);
   }
+  // A settings file written before extensions were called that; the same shape under a new key, so the migration rewrites it.
+  if (typeof root === "object" && root !== null && !Array.isArray(root) && "plugins" in root) {
+    throw new ConfigError("invalid", `Settings file ${path} is invalid:\nplugins: renamed to "extensions"; run \`npm run migrate -w @pivot/host\` to rewrite it`);
+  }
   return root;
 }
 
