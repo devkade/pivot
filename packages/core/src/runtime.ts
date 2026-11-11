@@ -14,7 +14,7 @@ import type { MessengerExtension, ExtensionHandle, SourceContext, Trigger, Watch
 import { DEFAULT_TIME_ZONE, threadKey as makeThreadKey } from "@pivot/extension-api";
 import { DurableExtensions, PivotExtensions } from "@pivot/extension-api/chord";
 import type { PivotExtensionTable } from "@pivot/extension-api/chord";
-import type { FanOutCore, ReadQuery, S4Core } from "./api.ts";
+import type { ConsoleCore, ReadQuery, S4Core } from "./api.ts";
 import { createTicket } from "./create-ticket.ts";
 import { createCompactionHook } from "./compaction.ts";
 import { createReplyGuardHook } from "./reply-guard.ts";
@@ -26,6 +26,7 @@ import { createFailpoint } from "./failpoints.ts";
 import { appendPrompt, MAIN_PROMPT } from "./messages.ts";
 import type { LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
 import { createProbe } from "./probe.ts";
+import { setAgent } from "./agent-settings.ts";
 import { readEntries, watchEntries } from "./entries.ts";
 import { read } from "./read.ts";
 import { receive } from "./receive.ts";
@@ -286,8 +287,8 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         new Promise<boolean>((resolve) => setImmediate(() => resolve(false))),
       ]);
     }
-    const api: FanOutCore = {
-      receive: (trigger) => guarded(async () => receive(runtime, trigger)),
+    const api: ConsoleCore = {
+      receive: (trigger, options) => guarded(async () => receive(runtime, trigger, options)),
       createTicket: (request) => guarded(() => createTicket(runtime, request)),
       deliver: (request) => guarded(() => deliver(runtime, request)),
       reply: (request) => guarded(() => reply(runtime, request)),
@@ -298,6 +299,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       read: <Q extends ReadQuery>(query: Q) => guarded(() => read(runtime, query)),
       entries: (query) => guarded(() => readEntries(runtime, query)),
       watchEntries: (input, listener) => guarded(() => watchEntries(runtime, input, listener)),
+      setAgent: (input) => guarded(() => setAgent(runtime, input)),
       handback: (request) => guarded(() => handback(runtime, request)),
     };
 

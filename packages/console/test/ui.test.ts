@@ -6,7 +6,8 @@ const load = (name: string): Promise<Record<string, Function>> => import(new URL
 
 const { renderMarkdown } = await load("markdown.js");
 const { toolSummary, prettyArgs, shortPath } = await load("tools.js");
-const { buildRows } = await load("model.js");
+const { abbreviate, buildRows, cacheHitRate, contextTone, contextUsePercent, formatContext, formatCost, formatPrice, formatUsage, nextLevel, TICKET_SECTION: RAW_TICKET_SECTION } = await load("model.js");
+const TICKET_SECTION = RAW_TICKET_SECTION as unknown as Record<string, string>;
 
 interface Entry {
   readonly id: string;
@@ -17,6 +18,9 @@ interface Entry {
   readonly args?: string;
   readonly callId?: string;
   readonly isError?: boolean;
+  readonly model?: string;
+  readonly thinkingLevel?: string;
+  readonly usage?: { input: number; output: number; cacheRead: number; cacheWrite: number; totalTokens: number; cost: number };
 }
 
 const entry = (parts: Partial<Entry> & { kind: string; id: string }): Entry => ({ at: 1, text: "", ...parts }) as Entry;
@@ -141,4 +145,93 @@ test("a result whose call is older than the page still shows its output", () => 
   const items = (rows[0] as { items: { status: string; result: { text: string } }[] }).items;
   assert.equal(items[0]!.status, "done");
   assert.equal(items[0]!.result.text, "late");
+});
+
+test("a divider row appears only before an assistant row whose model or thinking level changed", () => {
+  const { rows } = buildRows([
+    entry({ id: "1", kind: "assistant", text: "one", model: "p/a", thinkingLevel: "high" }),
+    entry({ id: "2", kind: "assistant", text: "two", model: "p/a", thinkingLevel: "high" }),
+    entry({ id: "3", kind: "assistant", text: "three", model: "p/b", thinkingLevel: "max" }),
+  ]);
+  assert.deepEqual(
+    rows.map((row: { kind: string }) => row.kind),
+    ["assistant", "assistant", "divider", "assistant"],
+    "the unchanged second response draws no divider; the third, which changed both fields, does",
+  );
+  assert.equal((rows[2] as { text: string }).text, "model a \u2192 b \u00b7 thinking high \u2192 max");
+});
+
+test("a divider names only the field that changed", () => {
+  const { rows } = buildRows([
+    entry({ id: "1", kind: "assistant", text: "one", model: "p/a", thinkingLevel: "high" }),
+    entry({ id: "2", kind: "assistant", text: "two", model: "p/a", thinkingLevel: "max" }),
+  ]);
+  assert.equal((rows[1] as { text: string }).text, "thinking high \u2192 max", "the model did not change, so it is not named");
+});
+
+test("the first assistant response in a conversation never draws a divider", () => {
+  const { rows } = buildRows([entry({ id: "1", kind: "assistant", text: "one", model: "p/a", thinkingLevel: "high" })]);
+  assert.deepEqual(
+    rows.map((row: { kind: string }) => row.kind),
+    ["assistant"],
+    "nothing to compare against yet",
+  );
+});
+
+test("the cache hit rate and the context use percentage compute from usage against a fixed window", () => {
+  const usage = { input: 400, output: 100, cacheRead: 600, cacheWrite: 0, totalTokens: 1100, cost: 0.02 };
+  assert.equal(cacheHitRate(usage), 60, "600 / (400 + 600) = 60%");
+  assert.equal(contextUsePercent(usage, 2000), 50, "(400 + 600) / 2000 = 50%");
+  assert.equal(contextUsePercent(usage, undefined), undefined, "an unknown window is omitted, not guessed");
+  assert.equal(cacheHitRate({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: 0 }), 0, "no tokens at all is 0%, not NaN");
+});
+
+test("counts abbreviate the way a footer reads: 278k, 17M, and one decimal under ten", () => {
+  assert.equal(abbreviate(0), "0");
+  assert.equal(abbreviate(999), "999", "below a thousand stays exact");
+  assert.equal(abbreviate(1000), "1.0k");
+  assert.equal(abbreviate(59000), "59k");
+  assert.equal(abbreviate(278000), "278k");
+  assert.equal(abbreviate(1_000_000), "1.0M");
+  assert.equal(abbreviate(17_000_000), "17M");
+  assert.equal(abbreviate(9_950_000), "10M", "rounding past ten drops the decimal rather than printing 9.95");
+  assert.equal(abbreviate(Number.NaN), "0", "a missing count never prints NaN");
+});
+
+test("the status line reads input, output, cache, hit rate, cost and the share of a known window", () => {
+  const usage = { input: 278000, output: 88000, cacheRead: 17_000_000, cacheWrite: 59000, totalTokens: 17_366_000, cost: 0.8471 };
+  assert.equal(formatUsage(usage), "\u2191278k \u219388k R17M W59k");
+  assert.equal(formatCost(usage.cost), "$0.847", "three decimals, the granularity a footer shows");
+  assert.equal(formatContext(26, 1_000_000), "26.0%/1.0M", "the share and the window it is a share of");
+  assert.equal(formatContext(26.04, 200_000), "26.0%/200k");
+});
+
+test("the context percentage crosses into the warning tone above 70% and the error tone above 90%", () => {
+  assert.equal(contextTone(50), undefined);
+  assert.equal(contextTone(70), undefined, "70 itself is not yet the warning tone");
+  assert.equal(contextTone(71), "warn");
+  assert.equal(contextTone(90), "warn", "90 itself is not yet the error tone");
+  assert.equal(contextTone(91), "err");
+});
+
+test("a model's price per million tokens reads as $in/$out, rounded to at most two decimals", () => {
+  assert.equal(formatPrice({ input: 3, output: 15 }), "$3/$15");
+  assert.equal(formatPrice({ input: 0.15, output: 0.6 }), "$0.15/$0.6");
+  assert.equal(formatPrice({ input: 3.005, output: 0 }), "$3.01/$0", "rounded, not truncated");
+});
+
+test("the thinking level cycle wraps, skips nothing to cycle, and recovers from a level the list does not hold", () => {
+  assert.equal(nextLevel(["off", "low", "high"], "low"), "high");
+  assert.equal(nextLevel(["off", "low", "high"], "high"), "off", "wraps to the first");
+  assert.equal(nextLevel(["off", "low", "high"], "max"), "off", "a level not in the list wraps to the first too");
+  assert.equal(nextLevel(["off"], "off"), undefined, "one level alone is nothing to cycle to");
+  assert.equal(nextLevel(undefined, "off"), undefined, "no levels at all");
+});
+
+test("the sidebar split table maps every Ticket status to exactly one section", () => {
+  const IN_FLIGHT = ["working", "attention", "blocked", "idle", "faulted"];
+  const FINISHED = ["completed", "dropped", "stopped"];
+  for (const status of IN_FLIGHT) assert.equal(TICKET_SECTION[status], "inFlight", status);
+  for (const status of FINISHED) assert.equal(TICKET_SECTION[status], "finished", status);
+  assert.equal(Object.keys(TICKET_SECTION).length, IN_FLIGHT.length + FINISHED.length, "every status maps, and only those statuses");
 });

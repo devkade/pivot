@@ -1,4 +1,4 @@
-// The public interface of the Pivot core: eight entry points, only glossary terms.
+// The public interface of the Pivot core: its entry points, only glossary terms.
 //
 // Nothing here names a Durable task id, latch, request id, conversation id, or document layout. Those stay inside the
 // core implementation, so a Durable API change edits the core only.
@@ -11,6 +11,7 @@
 //   that retries cannot mistake it for a failure.
 // - A call that cannot be answered rejects with a `CoreError`. `retryable` says whether the same call may be repeated
 //   unchanged; every entry point is safe to repeat (see its idempotency note).
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { HealthEntry, Report, ReportState, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
 
 /** The deterministic id of a Ticket: `key(source instance, start Trigger id, index)`. 16 hex characters; the key of every record, task, Receipt, Thread subscription and work directory. Text a person reads shows `<slug>-<ticketId>` (`displayId`); the tools accept either form. */
@@ -67,12 +68,28 @@ export type Disposition =
   /** Reserved for Fan-out; not produced before the 2nd milestone. */
   | { readonly kind: "ticket"; readonly ticketId: TicketId };
 
+/** How `receive` hands a Trigger on (S1a), plus the operator's direct route to one Ticket. */
+export interface ReceiveOptions {
+  /**
+   * Hands the Trigger to this Ticket instead of relaying it to the Main Session. An ended Ticket resumes, exactly like
+   * `deliver`; a Stopped one refuses with `ticket_stopped`. The Trigger is recorded as any other, so a repeat is a
+   * `duplicate`, and Main gets one passive entry naming the Ticket instead of a turn.
+   */
+  readonly deliverTo?: TicketId;
+}
+
 /** @slice S1a */
 export interface ReceiveResult {
   /** `duplicate`: this Source instance already delivered this triggerId; nothing was recorded or relayed again. */
   readonly result: "accepted" | "duplicate";
   /** The Disposition now on record: the new one, or the original one for a duplicate. */
   readonly disposition: Disposition;
+  /**
+   * Present when this call handed the Trigger to a Ticket (fan-out's choice, or `deliverTo`): `delivered` for a Ticket that
+   * was open, `resumed` for one that had ended and came back. On a repeat it is the recorded delivery's result, so a
+   * retrying caller gets the same answer without a second hand-over.
+   */
+  readonly delivery?: DeliverResult["result"];
 }
 
 /** @slice S1a */
@@ -368,7 +385,9 @@ export type ReadQuery =
   /** The Health board: every extension's current entries. @slice S1a */
   | { readonly kind: "health" }
   /** A bounded page of Tickets of any stage, filtered and ordered by newest activity. @slice S8 */
-  | { readonly kind: "tickets"; readonly where?: TicketsWhere; readonly limit?: number; readonly cursor?: string };
+  | { readonly kind: "tickets"; readonly where?: TicketsWhere; readonly limit?: number; readonly cursor?: string }
+  /** What one conversation's next request would ask for; `undefined` for a Ticket whose Executor conversation does not exist yet (as `entries`). @slice S10 */
+  | { readonly kind: "agent"; readonly conversation: ConversationRef };
 
 /** The answer type of each query. A missing record is `undefined`; `read` never creates anything and never throws for absence. */
 export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket" }
@@ -385,10 +404,29 @@ export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket
             ? readonly HealthBoardEntry[]
             : Q extends { readonly kind: "tickets" }
               ? TicketPage
-              : never;
+              : Q extends { readonly kind: "agent" }
+                ? AgentSettings | undefined
+                : never;
 
 /** The conversation of the Main Session, or the Executor conversation of a Ticket (resolved from the Ticket's task; ended Tickets included). @slice S9 */
 export type ConversationRef = "main" | { readonly ticketId: TicketId };
+
+/** What a conversation's next request would ask for. @slice S10 */
+export interface AgentSettings {
+  /** Absent when the conversation has no model of its own: a sealed Executor conversation, or one cleared with `null`. */
+  readonly model?: { readonly provider: string; readonly model: string };
+  /** The level Durable resolved: `off` when the conversation stores none. */
+  readonly thinkingLevel: ModelThinkingLevel;
+}
+
+/** A change to one conversation's agent. @slice S10 */
+export interface AgentChangeInput {
+  readonly conversation: ConversationRef;
+  /** Absent changes nothing; `null` clears it, so the conversation follows the host's model for its next Assignment. */
+  readonly model?: { readonly provider: string; readonly model: string } | null;
+  /** Absent changes nothing; `null` clears it. */
+  readonly thinkingLevel?: ModelThinkingLevel | null;
+}
 
 /** What a rendered entry is: the Trigger or input that started a turn, text the model said, a tool call, its result, a Report relay, or a note of the core or the context. @slice S9 */
 export type EntryKind = "trigger" | "assistant" | "thinking" | "tool_call" | "tool_result" | "report" | "system";
@@ -412,6 +450,20 @@ export interface ConversationEntry {
   readonly callId?: string;
   /** `tool_result` only, and only when the tool failed. */
   readonly isError?: boolean;
+  /** `assistant` and `thinking` only: the model that produced the entry, as `"<provider>/<model>"`. A redacted thinking block still came from one. */
+  readonly model?: string;
+  /** `assistant` only: the thinking level the request asked for. */
+  readonly thinkingLevel?: ModelThinkingLevel;
+  /** `assistant` only: the tokens the turn reported and what they cost. */
+  readonly usage?: {
+    readonly input: number;
+    readonly output: number;
+    readonly cacheRead: number;
+    readonly cacheWrite: number;
+    readonly totalTokens: number;
+    /** `cost.total`: what the provider billed, or the catalogue's estimate of it. */
+    readonly cost: number;
+  };
 }
 
 /** @slice S9 */
@@ -452,12 +504,17 @@ export interface Core {
    * Trigger to the Main Session. Resolves once that is durably committed: the extension may then advance its read cursor.
    * It does not wait for the Main Session's turn, so a slow turn never holds up a Source.
    *
+   * With `deliverTo` the Trigger goes to that Ticket's Executor Session instead: no filter decision and no relay, a
+   * hand-over through `deliver` (so an ended Ticket resumes and a Stopped one refuses), and one passive entry in the Main
+   * conversation naming the Ticket. Resolves once the hand-over is recorded, which is after the first commit.
+   *
    * Idempotent: repeating a Trigger returns `duplicate` with the original Disposition and relays nothing (reconnect
-   * catch-up replays history, so duplicates are the normal path). Rejects `invalid_input`, `unavailable`.
+   * catch-up replays history, so duplicates are the normal path). Rejects `invalid_input`, `unknown_ticket`,
+   * `ticket_stopped` (both `deliverTo` only, and before anything is recorded), `unavailable`.
    *
    * @slice S1a
    */
-  receive(trigger: Trigger): Promise<ReceiveResult>;
+  receive(trigger: Trigger, options?: ReceiveOptions): Promise<ReceiveResult>;
 
   /**
    * Starts a Ticket for a received Trigger. The Ticket's id is deterministic, so this is the idempotency key. In order:
@@ -601,6 +658,20 @@ export interface Core {
    * @slice S9
    */
   watchEntries(input: WatchEntriesInput, listener: (entries: readonly ConversationEntry[]) => void): Promise<EntryWatch>;
+
+  /**
+   * Sets the model and thinking level of one conversation's next request. Only the fields given change, `null` clears a
+   * field, and an unknown model is the host's to refuse (the core has no registry). Durable applies an agent only when it
+   * creates a conversation, so this writes the stored `pi.agent` explicitly; what a later open re-applies on top is the
+   * host's setting (the Main Session's model and level every open, a Ticket's model at each period's start), and an
+   * Executor's thinking level this call set survives both.
+   *
+   * Idempotent. Rejects `invalid_input`, `unknown_ticket`, `unavailable` (also for a Ticket whose Executor conversation
+   * does not exist yet).
+   *
+   * @slice S10
+   */
+  setAgent(input: AgentChangeInput): Promise<AgentSettings>;
 }
 
 /** The entry points S1a implements. The rest stay type-only until their slice. */
@@ -632,3 +703,8 @@ export type S10Core = Pick<Core, S10EntryPoint>;
 export type FanOutEntryPoint = S10EntryPoint | "handback";
 
 export type FanOutCore = Pick<Core, FanOutEntryPoint>;
+
+/** What the operator socket uses: fan-out's and S10's entry points plus `setAgent`, which no slice before the console needed. */
+export type ConsoleEntryPoint = FanOutEntryPoint | "setAgent";
+
+export type ConsoleCore = Pick<Core, ConsoleEntryPoint>;
