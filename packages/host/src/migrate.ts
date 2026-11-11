@@ -23,6 +23,8 @@ export interface MigrateDeps {
   readonly stamp?: string;
   readonly log: (line: string) => void;
   readonly error: (line: string) => void;
+  // Rewrite the settings keys below and stop: the layout is left exactly as it is. `npm run migrate -- --settings-only`.
+  readonly settingsOnly?: boolean;
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -135,8 +137,10 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     return 1;
   }
 
-  // `executors.maxTurns` moved under `executors.builtin` (builtin-executor issue 04). The rewrite is independent of the
-  // layout, so it runs even on an already-migrated home: a home that only has the old key still needs this command.
+  // Settings keys that moved or were removed. The rewrite is independent of the layout, so it runs even on an
+  // already-migrated home: a home that only has an old key still needs this command.
+  //   `executors.maxTurns` -> `executors.builtin.maxTurns` (builtin-executor issue 04)
+  //   `main.replyGuard`    -> deleted; a Main run's final text is delivered by itself (main-answer.ts)
   const configPath = join(botDir, "config.json");
   let undoConfig: string | undefined;
   if (await exists(configPath)) {
@@ -145,26 +149,41 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     try {
       root = JSON.parse(text) as Record<string, unknown>;
     } catch {
-      deps.error(`${configPath} is not valid JSON; the settings key was left as it is`);
+      deps.error(`${configPath} is not valid JSON; the settings keys were left as they are`);
     }
-    const executors = (root?.executors ?? undefined) as Record<string, unknown> | undefined;
+    let next = root;
+    const undo: string[] = [];
+    const executors = (next?.executors ?? undefined) as Record<string, unknown> | undefined;
     if (executors !== undefined && executors.maxTurns !== undefined) {
-      const builtin = (executors.builtin ?? {}) as Record<string, unknown>;
-      const next = {
-        ...root!,
-        executors: { ...executors, builtin: { maxTurns: executors.maxTurns, ...builtin } },
-      };
+      next = { ...next!, executors: { ...executors, builtin: { maxTurns: executors.maxTurns, ...((executors.builtin ?? {}) as Record<string, unknown>) } } };
       delete (next.executors as Record<string, unknown>).maxTurns;
-      await writeFile(configPath, `${JSON.stringify(next, null, 2)}
-`);
-      undoConfig = `restore ${configPath} (executors.builtin.maxTurns moved back to executors.maxTurns)`;
+      undo.push("executors.builtin.maxTurns moved back to executors.maxTurns");
       log("step 0  moved executors.maxTurns to executors.builtin.maxTurns in bot/config.json");
     }
+    const mainSettings = (next?.main ?? undefined) as Record<string, unknown> | undefined;
+    if (mainSettings !== undefined && mainSettings.replyGuard !== undefined) {
+      const rest = { ...mainSettings };
+      delete rest.replyGuard;
+      next = { ...next!, main: rest };
+      if (Object.keys(rest).length === 0) delete (next as Record<string, unknown>).main;
+      undo.push("main.replyGuard put back");
+      log("step 0  deleted main.replyGuard from bot/config.json (a Main run's final text is delivered by itself)");
+    }
+    if (undo.length > 0) {
+      await writeFile(configPath, `${JSON.stringify(next, null, 2)}
+`);
+      undoConfig = `restore ${configPath} (${undo.join("; ")})`;
+    }
+  }
+
+  if (deps.settingsOnly === true) {
+    log(undoConfig === undefined ? `${paths.homeDir}: no settings key to rewrite` : `${paths.homeDir}: the settings keys were rewritten; the layout was left as it is`);
+    return 0;
   }
 
   const legacy = await legacyFilesOf(botDir);
   if (legacy.length === 0) {
-    log(`${paths.homeDir} is already in the current layout; ${undoConfig === undefined ? "nothing to change" : "only the settings key was moved"}`);
+    log(`${paths.homeDir} is already in the current layout; ${undoConfig === undefined ? "nothing to change" : "only the settings keys were rewritten"}`);
     return 0;
   }
 

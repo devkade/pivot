@@ -39,7 +39,9 @@ test("SR1: stopping a resumed Ticket really stops its run (the roadmap check)", 
     const trigger = await post(pivot, startThread, "and once more");
     await assert.rejects(pivot.core.deliver(deliverInput(ticketId, trigger)), stoppedError);
     await pivot.probe.mainIdle();
-    assert.equal(postedTexts(pivot, startThread).length, posts, "nothing was posted in the Ticket thread after the stop");
+    // Main answers the person's new message with its own final text (main-answer.ts); nothing of the stopped Ticket's
+    // own work is posted after the stop.
+    assert.deepEqual(postedTexts(pivot, startThread).slice(posts), ["ok"], "only Main's answer to the new message");
   });
 });
 

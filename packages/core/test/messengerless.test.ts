@@ -80,11 +80,11 @@ test("reply to a thread whose source has no messenger is refused and leaves no R
   });
 });
 
-test("a source with a messenger still gets the reply-in-thread card", OPTIONS, async () => {
+test("a source with a messenger gets the in-thread answer card", OPTIONS, async () => {
   const main = scripted((last) => (parseTrigger(last.text) ? say("ok") : say("ok")));
   await withPivot({ main, executor: createFakeExecutor() }, async ({ messenger, probe }) => {
     await messenger.emit({ text: "hello" });
     await probe.mainIdle();
-    assert.match(main.calls[0]!.text, new RegExp(`answer: reply in thread ${messenger.channel}`));
+    assert.match(main.calls[0]!.text, new RegExp(`answer: in thread ${messenger.channel} \\(`));
   });
 });

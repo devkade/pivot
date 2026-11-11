@@ -314,14 +314,15 @@ test("the operator server is on unless the file turns it off, and enabled must b
   assert.match(error.message, /operator\.enabled/);
 });
 
-test("the reply guard is on unless the file turns it off, and enabled must be a boolean", async () => {
+test("main.replyGuard is refused, naming the migration command, and a file without it loads", async () => {
   const env = async (patch: object) => ({ PIVOT_CONFIG: await write(valid(patch)) });
-  assert.equal((await loadPivotConfig({ env: await env({}), importPackage })).main.replyGuard, true);
-  assert.equal((await loadPivotConfig({ env: await env({ main: { replyGuard: {} } }), importPackage })).main.replyGuard, true);
-  assert.equal((await loadPivotConfig({ env: await env({ main: { replyGuard: { enabled: false } } }), importPackage })).main.replyGuard, false);
-  const error = await rejection(loadPivotConfig({ env: await env({ main: { replyGuard: { enabled: "yes" } } }), importPackage }));
-  assert.equal(error.code, "invalid");
-  assert.match(error.message, /main\.replyGuard\.enabled/);
+  assert.deepEqual((await loadPivotConfig({ env: await env({}), importPackage })).main, { codemode: false });
+  for (const patch of [{ main: { replyGuard: {} } }, { main: { replyGuard: { enabled: false } } }]) {
+    const error = await rejection(loadPivotConfig({ env: await env(patch), importPackage }));
+    assert.equal(error.code, "invalid");
+    assert.match(error.message, /main\.replyGuard: removed/);
+    assert.match(error.message, /npm run migrate -w @pivot\/host -- --settings-only/);
+  }
 });
 
 test("prompts.projects defaults to empty and accepts a list of absolute paths", async () => {

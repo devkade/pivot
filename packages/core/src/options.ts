@@ -92,11 +92,6 @@ export interface PivotCoreOptions {
   readonly mainCodemode?: boolean;
   // The Main Session's codemode section budget; 0 lists no declarations.
   readonly mainCodemodeInlineBudget?: number;
-  // The reply guard (reply-guard.ts): a person's message that asks for a reply in a messenger thread gets one even when
-  // the Main model ends its run in plain text. On: the card's answer line says the reply tool is the only way out, a run
-  // that ends in text with no answer gets one nudge, and if that run ends in text too Pivot sends the text. Absent or
-  // false: cards and behaviour are what they were. The host turns it on unless the settings file turns it off.
-  readonly replyGuard?: boolean;
   // The zone the read tools render times in (`read_health`, `read_ticket`, `find_tickets`). Absent or
   // "UTC": ISO 8601 UTC exactly as before. The compaction snapshot stays UTC either way.
   readonly timeZone?: string;

@@ -4,6 +4,7 @@ import { arr, bool, compile, int, lit, map, obj, oneOf, opt, str, unknown, type 
 import { BUILTIN_EXECUTOR_ID } from "@pivot/core";
 import { DEFAULT_TIME_ZONE, isTimeZone } from "@pivot/plugin-sdk";
 import { definePivotPluginDefinition, type PivotPluginDefinition } from "@pivot/plugin-sdk";
+import { MIGRATE_COMMAND } from "./home-layout.ts";
 import { CONFIG_PATH } from "./paths.ts";
 
 export const CONFIG_VERSION = 1;
@@ -43,8 +44,7 @@ export interface LoadedConfig {
   // `executors.builtin`: the built-in Executor's own settings. Absent keys are the core's defaults.
   readonly builtin?: BuiltinExecutorConfig;
   // `main.codemode`: codemode in the Main Session (the experiment of .scratch/codemode/issues/02). Default off.
-  // `main.replyGuard`: the core's reply guard (packages/core/src/reply-guard.ts). Default on.
-  readonly main: { readonly codemode: boolean; readonly codemodeInlineBudget?: number; readonly replyGuard: boolean };
+  readonly main: { readonly codemode: boolean; readonly codemodeInlineBudget?: number };
   readonly models: ModelsConfig;
   // The operator socket server. On unless the file says `"operator": {"enabled": false}`.
   readonly operator: { readonly enabled: boolean };
@@ -153,13 +153,11 @@ export interface ConsoleConfig {
 }
 
 // The Main Session's own settings. `codemode` is the experiment of .scratch/codemode/issues/02, off by default.
+// `replyGuard` is the removed reply guard: it is still in the schema so a file that sets it gets the refusal below
+// naming the migration command, instead of the generic "unknown key".
 const mainSchema = obj({
   codemode: opt(obj({ enabled: opt(bool()), inlineBudget: opt(int({ minimum: 0 })) })),
-  replyGuard: opt(
-    obj({
-      enabled: opt(bool({ description: "A person's message that asks for a reply gets one even when the Main model answers in plain text: one nudge, then Pivot sends the text. Default true." })),
-    }),
-  ),
+  replyGuard: opt(obj({ enabled: opt(bool({ description: "Removed: a Main run's final text is delivered by itself." })) })),
 });
 
 // Runtime tuning. Every key is optional and omitted means the Durable default (restartLimit 5; compaction enabled, reserveTokens
@@ -331,6 +329,12 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
   }
   const timeZone = timeZoneOf(root, path);
   const entries = await loadPluginEntries(root.plugins, path, importPackage);
+  if (root.main?.replyGuard !== undefined) {
+    throw new ConfigError(
+      "invalid",
+      `Settings file ${path} is invalid:\nmain.replyGuard: removed; a Main run's final text is now delivered to the message it answers; run \`${MIGRATE_COMMAND} -- --settings-only\` to delete the key`,
+    );
+  }
   if (root.executors?.maxTurns !== undefined) {
     throw new ConfigError(
       "invalid",
@@ -350,7 +354,6 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
     ...(builtin === undefined ? {} : { builtin }),
     main: {
       codemode: root.main?.codemode?.enabled ?? false,
-      replyGuard: root.main?.replyGuard?.enabled ?? true,
       ...(root.main?.codemode?.inlineBudget === undefined ? {} : { codemodeInlineBudget: root.main.codemode.inlineBudget }),
     },
     models: root.models,

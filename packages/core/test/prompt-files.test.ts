@@ -14,7 +14,7 @@ const sha = (text: string): string => createHash("sha256").update(text).digest("
 // The core's wording was measured. A change to prompts/*.md must change these hashes in the same
 // commit, so a wording change is always a visible, intended edit. Recompute with `node -e` over the exported constants.
 const PINNED = {
-  main: "c34069fac3718af72d02c23a5eca790eaf05673288d1eaa3e1b496e17eae7f9d",
+  main: "42d05e18bdb440bc8c379ee6bb0ea11e4d5ce43de5177e8c0e62f456752654e2",
   executor: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
@@ -24,7 +24,7 @@ const PINNED = {
 const TOOL_PINS: Record<string, string> = {
   create_ticket: "7f3ece23432368f8424424fb03d8b6371c8db1b185fc7a2aeec02b121f6da3fa",
   deliver: "01d6c8408b294b35a151dc627005bf5a749a298a55970ba03f6d0f388f7a0b51",
-  reply: "74a4a5ea4fa24464207171ca5457a23767ff5e494f2f4c7422ccb5b6b2338f40",
+  reply: "73e7e26cb9afa9913cda531626a95d919df38705835a676d982d7693cf4e7252",
   stop_ticket: "32512efcbad7fb4a1c6afe26193254aee7f03af95605082e4e67e17ede33f010",
   retry_ticket: "abf07ed3ca235575075b71d83e5ff9582aed628deab5f0783e78cc81ac74d8e4",
   read_ticket: "70e575420eba98f6a7899caa542af403823564be63d1672b5097f224130b4b5e",
@@ -124,7 +124,7 @@ test("parseSections keys each section by its heading and trims the text; a repea
   assert.throws(() => parseSections("## a\n\n## b\ntwo\n", "x.md"), /is empty/);
 });
 
-test("cards.md loads with the eleven sections the messages use", () => {
-  assert.equal(Object.keys(readSections("cards.md")).length, 11);
+test("cards.md loads with the ten sections the messages use", () => {
+  assert.equal(Object.keys(readSections("cards.md")).length, 10);
   assert.throws(() => readSections("no-such-file.md"));
 });

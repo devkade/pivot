@@ -85,7 +85,6 @@ Optional keys in `config.json`. Leave one out and the default stays. A restart a
 | `executors.builtin.codemode.inlineBudget` | Tokens (characters / 4) the codemode section may spend listing tools for scripts; 0 lists none | 0 | restart |
 | `main.codemode.enabled` | The codemode experiment for Main: a script composes Main's own tools (measured, kept off) | false | restart |
 | `main.codemode.inlineBudget` | Tokens the Main codemode section may spend listing tools; 0 lists none | 0 | restart |
-| `main.replyGuard.enabled` | A person's message that asks for a reply gets one even when the Main model answers in plain text: one nudge, then Pivot sends the text | true | restart |
 | `runtime.restartLimit` | Crash restarts in a row before a task ends | 5 | restart |
 | `runtime.compaction.enabled` | Compact Main's context near the model window | true | restart |
 | `runtime.compaction.reserveTokens` | Room kept free for the answer | 16384 | restart |

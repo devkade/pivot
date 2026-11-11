@@ -9,7 +9,7 @@
 //     --db /tmp/repro/pivot.sqlite [--conversation 1] [--n 5] [--history all|none|<last-k-messages>] [--text "..."]
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
-import { answerLine, replyNudgeText } from "../../../core/src/messages.ts";
+import { answerLine } from "../../../core/src/messages.ts";
 import { createCoreExtensions } from "../../../core/src/tools.ts";
 
 const { values } = parseArgs({
@@ -29,9 +29,10 @@ const { values } = parseArgs({
     variant: { type: "string", default: "" },
     // Deterministic lever: tool_choice "required" plus a terminal done tool, so a turn cannot end in plain text.
     "tool-choice": { type: "boolean", default: false },
-    // The shipped reply guard: the card's answer line and the nudge are the core's own text (messages.ts). Outcomes:
-    // reply (first try), nudgedReply, nudgedSilent (ended with no text after the nudge), sent (Pivot sends the text).
-    guard: { type: "boolean", default: false },
+    // The shipped answer rule: the card's answer line is the core's own text (messages.ts) and a run that ends in
+    // text is answered by the core (main-answer.ts), so `textOnly` counts as delivered. Before 2026-11-11 this arm
+    // was the reply guard's: a nudge, then Pivot sending the text.
+    shipped: { type: "boolean", default: false },
   },
 });
 if (!values.db) throw new Error("--db <copy of pivot.sqlite> is required");
@@ -78,10 +79,11 @@ const model = host.models.getModel(host.mainModel.provider, host.mainModel.model
 if (!model) throw new Error("no model");
 
 const triggerId = `9${Date.now()}`;
-const card = `[trigger discord:pivot-dev:${triggerId}] from Kade in thread ${values.thread}\naddressed to Pivot: yes\n${values.guard ? answerLine(values.thread!, true, true) : `answer: reply in thread ${values.thread}${variants.has("card") ? " (call the reply tool; text you write here is not delivered)" : ""}`}\n\n${values.text}`;
+const card = `[trigger discord:pivot-dev:${triggerId}] from Kade in thread ${values.thread}\naddressed to Pivot: yes\n${values.shipped ? answerLine(values.thread!, true) : `answer: reply in thread ${values.thread}${variants.has("card") ? " (call the reply tool; text you write here is not delivered)" : ""}`}\n\n${values.text}`;
 console.log(`model ${host.mainModel.provider}/${host.mainModel.modelId}; history ${values.history} = ${kept.length} messages of ${history.length}; system ${systemPrompt.length} chars`);
 
 const tally = { reply: 0, textOnly: 0, silent: 0, other: 0 };
+// With --shipped, reply and textOnly are both a delivered answer: reply posts it, the core posts the final text.
 for (let i = 0; i < Number(values.n); i++) {
   const messages = [...kept, { role: "user", content: card, timestamp: Date.now() }];
   let verdict = "silent";
@@ -98,13 +100,15 @@ for (let i = 0; i < Number(values.n); i++) {
     if (acting) { verdict = "other"; said = `${acting.name} ${JSON.stringify(acting.arguments).slice(0, 120)}`; break; }
     for (const c of calls) messages.push({ role: "toolResult", toolCallId: c.id, toolName: c.name, content: [{ type: "text", text: READ_RESULT[c.name] ?? "no ticket found" }], isError: false, timestamp: Date.now() });
   }
-  if ((values.nudge || values.guard) && verdict === "textOnly") {
-    const nudge = values.guard ? replyNudgeText(`discord:pivot-dev:${triggerId}`, values.thread!) : `[pivot] Your last message was not delivered: text you write here reaches no one. Send your answer to trigger discord:pivot-dev:${triggerId} with the reply tool in thread ${values.thread} now.`;
+  // The shipped rule needs no second call: the text the run ended with is the answer, and `textOnly` is a delivered
+  // answer. --nudge still measures what one corrective message would do to a wording that does not deliver it.
+  if (values.nudge && verdict === "textOnly") {
+    const nudge = `[pivot] Your last message was not delivered: text you write here reaches no one. Send your answer to trigger discord:pivot-dev:${triggerId} with the reply tool in thread ${values.thread} now.`;
     messages.push({ role: "user", content: nudge, timestamp: Date.now() });
     const out: any = await host.models.completeSimple(model, { systemPrompt, messages, tools }, requestOptionsOf(host));
     const r = out.content.find((p: any) => p.type === "toolCall" && p.name === "reply");
     const after = out.content.filter((p: any) => p.type === "text").map((p: any) => p.text).join("").trim();
-    verdict = r ? "nudgedReply" : values.guard ? (after === "" ? "nudgedSilent" : "sent") : "nudgedFail";
+    verdict = r ? "nudgedReply" : after === "" ? "nudgedSilent" : "nudgedFail";
     said = r ? r.arguments.text : out.content.map((p: any) => p.text ?? p.name).join(" ");
   }
   (tally as any)[verdict] = ((tally as any)[verdict] ?? 0) + 1;

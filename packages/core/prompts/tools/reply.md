@@ -1,1 +1,1 @@
-Send text to a person in a messenger thread. Use the thread key shown in the message or report. Each call posts once.
+Send text to a person in a messenger thread. Use the thread key shown in the message or report. Each call posts once. The text you end your turn with already reaches the person whose message you are answering, so use this tool to answer in another thread, to answer a report, to answer two people differently, or to send something before your turn ends.

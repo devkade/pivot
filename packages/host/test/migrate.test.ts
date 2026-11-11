@@ -153,6 +153,29 @@ test("migrate: executors.maxTurns moves under executors.builtin in config.json, 
   assert.match(out, /moved executors\.maxTurns to executors\.builtin\.maxTurns/);
 });
 
+test("migrate: main.replyGuard is deleted, with --settings-only leaving the layout alone", async () => {
+  const homeDir = await oldHome();
+  const configPath = join(homeDir, "bot", "config.json");
+  await writeFile(configPath, `${JSON.stringify({ version: 1, instance: "t", main: { replyGuard: { enabled: false }, codemode: { enabled: true } } }, null, 2)}\n`);
+  const lines: string[] = [];
+  const code = await runMigrate({ env: { PIVOT_HOME: homeDir }, home: homeDir, settingsOnly: true, isHostRunning: async () => false, log: (line) => lines.push(line), error: (line) => lines.push(line) });
+  assert.equal(code, 0, lines.join("\n"));
+  const next = JSON.parse(await readFile(configPath, "utf8")) as { main: Record<string, unknown> };
+  assert.deepEqual(next.main, { codemode: { enabled: true } }, "only replyGuard is gone");
+  assert.match(lines.join("\n"), /deleted main\.replyGuard/);
+  assert.equal(await readFile(join(homeDir, "bot", "SOUL.md"), "utf8"), "be kind\n", "--settings-only moved no file");
+});
+
+test("migrate: a main block that held only replyGuard is removed with it", async () => {
+  const homeDir = await oldHome();
+  const configPath = join(homeDir, "bot", "config.json");
+  await writeFile(configPath, `${JSON.stringify({ version: 1, instance: "t", main: { replyGuard: { enabled: true } } }, null, 2)}\n`);
+  const { code, out } = await migrate(homeDir);
+  assert.equal(code, 0, out);
+  const next = JSON.parse(await readFile(configPath, "utf8")) as Record<string, unknown>;
+  assert.equal("main" in next, false);
+});
+
 test("migrate: a home that is already current but still has the old settings key is fixed without touching its layout", async () => {
   const homeDir = join(dir, `settings-only-${counter++}`);
   await mkdir(join(homeDir, "bot", "state"), { recursive: true });
@@ -161,7 +184,7 @@ test("migrate: a home that is already current but still has the old settings key
   await writeFile(configPath, JSON.stringify({ version: 1, instance: "t", executors: { maxTurns: 7 } }));
   const { code, out } = await migrate(homeDir);
   assert.equal(code, 0, out);
-  assert.match(out, /only the settings key was moved/);
+  assert.match(out, /only the settings keys were rewritten/);
   const next = JSON.parse(await readFile(configPath, "utf8")) as { executors: Record<string, unknown> };
   assert.deepEqual(next.executors, { builtin: { maxTurns: 7 } });
   assert.equal(await readFile(join(homeDir, "bot", "AGENTS.md"), "utf8"), "the operator's text\n", "the operator's file is untouched");

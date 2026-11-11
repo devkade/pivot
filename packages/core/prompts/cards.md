@@ -25,8 +25,5 @@ Continue it with what the person wrote, check it yourself, and report again.
 ## plain-answer
 answer in plain text in this conversation
 
-## reply-channel
-call the reply tool; text you write here is not delivered
-
-## reply-nudge
-Your last message reached no one: text you write in this conversation is not delivered. If the person needs an answer, send it now with the reply tool in that thread; if not, end your turn with no text.
+## answer-channel
+the text you end your turn with is sent there, once; use the reply tool for another thread, or to send something before your turn ends

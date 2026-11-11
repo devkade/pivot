@@ -26,18 +26,11 @@ export function answerHow(threadKey: string, hasMessenger: boolean): string {
   return hasMessenger ? `reply in thread ${threadKey}` : card("plain-answer");
 }
 
-// The answer line of a card Main reads for a person's message. With a messenger it also says the reply tool is the only
-// way out: measured on pivot-dev's flash model, a rule here, next to the message, held where the same rule in main.md did not.
-// Without the reply guard the line is exactly what it was.
-export function answerLine(threadKey: string, hasMessenger: boolean, replyGuard: boolean): string {
-  const line = `answer: ${answerHow(threadKey, hasMessenger)}`;
-  return hasMessenger && replyGuard ? `${line} (${card("reply-channel")})` : line;
-}
-
-// The one message the reply guard adds when a Main run ended in text that reached no one (reply-guard.ts). The first line
-// names the trigger and thread the way a card does, so the model knows where the answer goes.
-export function replyNudgeText(triggerRef: string, threadKey: string): string {
-  return `[no reply sent for trigger ${triggerRef}] answer: reply in thread ${threadKey}\n${card("reply-nudge")}`;
+// The answer line of a card Main reads for a person's message. With a messenger it says where the run's final text goes
+// (main-answer.ts): the rule sits next to the message, which is where a rule held on pivot-dev's flash model when the
+// same rule in main.md did not. Without a messenger the answer stays in Main's conversation, as before.
+export function answerLine(threadKey: string, hasMessenger: boolean): string {
+  return hasMessenger ? `answer: in thread ${threadKey} (${card("answer-channel")})` : `answer: ${card("plain-answer")}`;
 }
 
 // `displayId`: `<slug>-<ticketId>`, or the bare id for a Ticket whose title left no slug (slug.ts).
