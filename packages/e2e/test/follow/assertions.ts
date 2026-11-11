@@ -6,6 +6,7 @@ import { BOT_ID, CHANNEL_ID, PERSON_ID } from "../recovery/discord-persistent.ts
 import type { ChildResult } from "../recovery/events.ts";
 import { explainFor, followAckFor, HELLO, isFollowMessage, resultFor, SOURCE, WORLD } from "../recovery/scenarios.ts";
 import { readFollowEvents, type FollowEvent, type FollowResult } from "./events.ts";
+import { ticketIdFrom } from "@pivot/core";
 
 // resume: the follow-up reopened the ended Ticket; live: it joined the open period; link: it came from a linked thread that
 // was attached; stopped: the Ticket was stopped and the follow-up was refused.
@@ -60,7 +61,7 @@ function assertMain(ctx: FollowContext, kind: Kind): void {
   }
   const seen = new Set(ctx.events.flatMap((e) => (e.t === "main.call" ? e.triggers : [])));
   for (const message of ctx.followMessages) {
-    assert.ok(seen.has(`${SOURCE.plugin}:${SOURCE.instance}:${message.id}`), "Main saw the follow-up");
+    assert.ok(seen.has(`${SOURCE.extension}:${SOURCE.instance}:${message.id}`), "Main saw the follow-up");
   }
   const delivered = results.filter((text) => /^ticket \S+ (?:delivered|resumed)/.test(text));
   if (kind === "stopped") {
@@ -73,7 +74,10 @@ function assertMain(ctx: FollowContext, kind: Kind): void {
   }
   const word = kind === "live" ? "delivered" : "resumed";
   assert.ok(
-    delivered.some((text) => text.startsWith(`ticket ${ctx.ticketId} ${word}`)),
+    delivered.some((text) => {
+      const shown = /^ticket (\S+) (\w+)/.exec(text);
+      return shown !== null && ticketIdFrom(shown[1]!) === ctx.ticketId && shown[2] === word;
+    }),
     `Main's deliver answered ${word}; it saw ${JSON.stringify(delivered)}`,
   );
   if (kind === "link") assert.ok(delivered.some((text) => text.includes("this thread now follows the ticket")), "the attach was reported");
@@ -108,7 +112,7 @@ export function assertFollow(ctx: FollowContext, kind: Kind): void {
     assert.equal(ticket.outcome, null, "no result invented");
     assert.deepEqual(follow.periods[ticketId]?.map((p) => [p.reason, p.hasPrev, p.status]), [["start", false, "stopped"]], "no period was created");
     assert.deepEqual(follow.dispositions[followMessage!.id], { kind: "main-session", started: [], delivered: [] }, "nothing was delivered");
-    assert.equal(ctx.followEvents.filter((e) => e.t === "deliver").length, 0, "the Executor plugin was never asked to deliver");
+    assert.equal(ctx.followEvents.filter((e) => e.t === "deliver").length, 0, "the Executor extension was never asked to deliver");
     assert.equal(resumeStarts(ctx).length, 0, "no Assignment was started for the follow-up");
     assert.equal(followUpTurns(ctx), 0, "the Executor never saw the follow-up");
     assert.ok(!existsSync(join(ctx.dir, "work", ticketId, WORLD.file)), "the follow-up's file was never written");
@@ -164,7 +168,7 @@ export function assertFollow(ctx: FollowContext, kind: Kind): void {
   for (const pid of new Set(startsOf(ctx).map((e) => e.pid))) {
     for (const number of new Set(startsOf(ctx).map((e) => e.number))) {
       const calls = startsOf(ctx).filter((e) => e.pid === pid && e.number === number).length;
-      assert.ok(calls <= 1, `plugin.start ran ${calls} times for Assignment ${number} in one process`);
+      assert.ok(calls <= 1, `extension.start ran ${calls} times for Assignment ${number} in one process`);
     }
   }
   assert.equal(startsOf(ctx).filter((e) => e.tag === "recover2").length, 0, "an ended or stopped Ticket is never started again (I5)");

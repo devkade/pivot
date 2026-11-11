@@ -1,7 +1,7 @@
 import type { Conversation, Harness, Task } from "@earendil-works/pi-durable";
 import type { ConversationId } from "@earendil-works/pi-durable";
-import type { MessengerPlugin } from "@pivot/plugin-sdk";
-import type { PivotPluginTable } from "@pivot/plugin-sdk/chord";
+import type { MessengerExtension } from "@pivot/extension-api";
+import type { PivotExtensionTable } from "@pivot/extension-api/chord";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import type { ConsoleCore } from "./api.ts";
 import type { PivotEvent } from "./events.ts";
@@ -28,16 +28,16 @@ export interface Runtime {
   readonly ticketTask: TicketTask;
   failpoint(name: FailpointName): Promise<void>;
   readonly api: ConsoleCore;
-  // Delivery ledger entries handed to the plugin since this open, as `<taskId>:<key>`. Empty after a reopen, so Recovery
-  // re-drives every entry of the open period (the plugin dedupes by key).
+  // Delivery ledger entries handed to the extension since this open, as `<taskId>:<key>`. Empty after a reopen, so Recovery
+  // re-drives every entry of the open period (the extension dedupes by key).
   readonly driven: Set<string>;
-  // Ticket tasks whose Assignment reached `plugin.start` since this open: only then may a delivery reach the plugin.
+  // Ticket tasks whose Assignment reached `extension.start` since this open: only then may a delivery reach the extension.
   readonly started: Set<number>;
   // Forwards a non-fatal failure outside a task to `PivotCoreOptions.onReport`.
   reportExtension(error: unknown): void;
   emit(event: PivotEvent): void;
-  pluginTable(): PivotPluginTable;
-  messenger(name: string): MessengerPlugin | undefined;
+  extensionTable(): PivotExtensionTable;
+  messenger(name: string): MessengerExtension | undefined;
   readonly executors: ExecutorSet;
   lock<T>(key: string, body: () => Promise<T>): Promise<T>;
   ticketOfConversation(id: ConversationId): Promise<string | undefined>;

@@ -17,8 +17,8 @@ import type {
 export const OPERATOR_PROTOCOL_VERSION = 1;
 export const OPERATOR_MAX_FRAME_BYTES = 1024 * 1024;
 export const OPERATOR_HELLO_TIMEOUT_MS = 5000;
-// The Source plugin name of what the operator says; no messenger is registered for it.
-export const OPERATOR_PLUGIN = "operator";
+// The Source extension name of what the operator says; no messenger is registered for it.
+export const OPERATOR_EXTENSION = "operator";
 export const OPERATOR_HOME_THREAD = "operator:home";
 
 export type OperatorErrorCode =

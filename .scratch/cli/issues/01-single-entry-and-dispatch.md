@@ -16,7 +16,7 @@ Six entry files each set their own `process.exitCode` and parse `process.argv` b
 - `pivot --help` lists every subcommand with a one-line description; `pivot <cmd> --help` works.
 - An unknown command prints the list and exits non-zero.
 - Exit codes are unchanged: 78 for configuration failure (check-config, instructions), 1 for other failures, 2 for launchd misuse. A test asserts them through the new entry.
-- Subcommands are loaded with dynamic `import()`, so `pivot status` does not load the plugins or the core's Durable setup (Pots does this because its agent shell calls `pots` often; Pivot's reason is startup time of the read-only commands).
+- Subcommands are loaded with dynamic `import()`, so `pivot status` does not load the extensions or the core's Durable setup (Pots does this because its agent shell calls `pots` often; Pivot's reason is startup time of the read-only commands).
 - `npm run check` passes, including `check:deps`: the entry imports the host's public pieces only.
 
 ## Open

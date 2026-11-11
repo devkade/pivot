@@ -3,7 +3,7 @@
 # Run directories live under the dev home (~/.pivot-dev/verify), never inside prod's ~/.pivot.
 #   launch.sh             # a new run with an empty state; waits up to 90 s for "pivot: open"
 #   launch.sh --restart   # start the host again on the current run's state (after crash.sh), as launchd would
-#   PIVOT_VERIFY_INSTRUCTIONS=<dir> launch.sh   # seed the run's bot/AGENTS.md, agent/AGENTS.md and <dir>/project/AGENTS.md (fixtures/instructions)
+#   PIVOT_VERIFY_PROMPTS=<dir> launch.sh   # seed the run's bot/AGENTS.md, agent/AGENTS.md and <dir>/project/AGENTS.md (fixtures/prompts)
 source "$(dirname "$0")/env.sh"
 restart=0; [[ "${1:-}" == "--restart" ]] && restart=1
 
@@ -13,7 +13,7 @@ case "${VERIFY_ROOT%/}" in
 esac
 [[ "$VERIFY_CHANNEL" != "$LIVE_CHANNEL" ]] || { echo "refusing: the verify channel is the live instance's channel ($LIVE_CHANNEL)" >&2; exit 1; }
 [[ "$VERIFY_CHANNEL" != "$DEV_CHANNEL" ]] || { echo "refusing: the verify channel is the standing dev instance's channel ($DEV_CHANNEL)" >&2; exit 1; }
-[[ -f "$DEV_CONFIG" ]] || { echo "missing $DEV_CONFIG (the dev settings to copy models and plugins from)" >&2; exit 1; }
+[[ -f "$DEV_CONFIG" ]] || { echo "missing $DEV_CONFIG (the dev settings to copy models and extensions from)" >&2; exit 1; }
 
 # One verify instance at a time: two hosts on one channel would both answer.
 mkdir -p "$VERIFY_ROOT"
@@ -34,32 +34,48 @@ RUN="$VERIFY_ROOT/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$RUN/evidence" "$RUN/pivot/bot"
 chmod 700 "$RUN/pivot" "$RUN/pivot/bot"
 
-# Same models and plugins as the standing dev instance (providers are Pi's); another instance name and channel (the dev bot).
+# The standing dev instance may still be on a settings key from before a rename, and this run's host is new code. Its
+# own copy is migrated with the host's own command, in a throwaway home; ~/.pivot-dev is never written to.
+mkdir -p "$RUN/migrate/bot"
+cp "$DEV_CONFIG" "$RUN/migrate/bot/config.json"
+PIVOT_HOME="$RUN/migrate" node "$REPO/packages/host/src/migrate-cli.ts" --settings-only >> "$RUN/evidence/host.log" 2>&1
+DEV_CONFIG="$RUN/migrate/bot/config.json"
+
+# Same models and extensions as the standing dev instance (providers are Pi's); another instance name and channel (the dev bot).
 node -e '
   const fs = require("fs");
   const [src, dst, channel, bot] = process.argv.slice(1);
   const c = JSON.parse(fs.readFileSync(src, "utf8"));
   delete c.$schema;
   c.instance = "pivot-verify";
-  // The standing dev project list must not leak into a run: a run has only the layers it is seeded with.
+  // The standing dev project list must not leak into a run: a run has only the layers it is seeded with. Both names,
+  // because a home written before the rename still says instructions.
   delete c.instructions;
+  delete c.prompts;
   if (process.env.PIVOT_VERIFY_FANOUT === "1") c.routing = { fanout: true };
-  c.plugins.discord.settings.channelId = channel;
-  c.plugins.discord.settings.botId = bot;
+  c.extensions.discord.settings.channelId = channel;
+  c.extensions.discord.settings.botId = bot;
   fs.writeFileSync(dst, JSON.stringify(c, null, 2));
 ' "$DEV_CONFIG" "$RUN/config.json" "$VERIFY_CHANNEL" "$PIVOT_BOT"
+rm -rf "$RUN/migrate"
 # Model logins are Pi's own (~/.pi/agent), read in place: no key lands in the run directory.
 
-if [[ -n "${PIVOT_VERIFY_INSTRUCTIONS:-}" ]]; then
-  # One instruction file per role: Main reads bot/AGENTS.md, an Executor reads agent/AGENTS.md.
-  [[ -f "$PIVOT_VERIFY_INSTRUCTIONS/bot/AGENTS.md" ]] && cp "$PIVOT_VERIFY_INSTRUCTIONS/bot/AGENTS.md" "$RUN/pivot/bot/AGENTS.md"
-  if [[ -f "$PIVOT_VERIFY_INSTRUCTIONS/agent/AGENTS.md" ]]; then
+# The variable's older name, still read so a saved command keeps seeding the run.
+if [[ -z "${PIVOT_VERIFY_PROMPTS:-}" && -n "${PIVOT_VERIFY_INSTRUCTIONS:-}" ]]; then
+  echo "launch: PIVOT_VERIFY_INSTRUCTIONS is deprecated; use PIVOT_VERIFY_PROMPTS" >&2
+  PIVOT_VERIFY_PROMPTS="$PIVOT_VERIFY_INSTRUCTIONS"
+fi
+
+if [[ -n "${PIVOT_VERIFY_PROMPTS:-}" ]]; then
+  # One prompt file per role: Main reads bot/AGENTS.md, an Executor reads agent/AGENTS.md.
+  [[ -f "$PIVOT_VERIFY_PROMPTS/bot/AGENTS.md" ]] && cp "$PIVOT_VERIFY_PROMPTS/bot/AGENTS.md" "$RUN/pivot/bot/AGENTS.md"
+  if [[ -f "$PIVOT_VERIFY_PROMPTS/agent/AGENTS.md" ]]; then
     mkdir -p "$RUN/pivot/agent" && chmod 700 "$RUN/pivot/agent"
-    cp "$PIVOT_VERIFY_INSTRUCTIONS/agent/AGENTS.md" "$RUN/pivot/agent/AGENTS.md"
+    cp "$PIVOT_VERIFY_PROMPTS/agent/AGENTS.md" "$RUN/pivot/agent/AGENTS.md"
   fi
-  if [[ -d "$PIVOT_VERIFY_INSTRUCTIONS/project" ]]; then
-    cp -R "$PIVOT_VERIFY_INSTRUCTIONS/project" "$RUN/pivot/project"
-    node -e 'const fs=require("fs");const [p,d]=process.argv.slice(1);const c=JSON.parse(fs.readFileSync(p,"utf8"));c.instructions={projects:[d]};fs.writeFileSync(p,JSON.stringify(c,null,2))' "$RUN/config.json" "$RUN/pivot/project"
+  if [[ -d "$PIVOT_VERIFY_PROMPTS/project" ]]; then
+    cp -R "$PIVOT_VERIFY_PROMPTS/project" "$RUN/pivot/project"
+    node -e 'const fs=require("fs");const [p,d]=process.argv.slice(1);const c=JSON.parse(fs.readFileSync(p,"utf8"));c.prompts={projects:[d]};fs.writeFileSync(p,JSON.stringify(c,null,2))' "$RUN/config.json" "$RUN/pivot/project"
   fi
 fi
 
@@ -75,8 +91,10 @@ opened_before=0
 fi
 
 cd "$REPO"
+# PIVOT_VERIFY_SUPERVISOR=1 runs the host under the supervisor, as launchd does: changes to the checkout apply live.
+entry=main; [[ -n "${PIVOT_VERIFY_SUPERVISOR:-}" ]] && entry=supervisor-cli
 PIVOT_HOME="$RUN/pivot" PIVOT_CONFIG="$RUN/config.json" AGENT_MESSENGER_CONFIG_DIR="$MESSENGER_DIR" \
-  nohup node packages/host/src/main.ts >> "$RUN/evidence/host.log" 2>&1 < /dev/null &
+  nohup node "packages/host/src/$entry.ts" >> "$RUN/evidence/host.log" 2>&1 < /dev/null &
 echo $! > "$RUN/pid"
 ln -sfn "$RUN" "$VERIFY_ROOT/current"
 

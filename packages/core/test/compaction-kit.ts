@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import type { FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
 import { CompactionEntry } from "@earendil-works/pi-durable";
 import type { Storage } from "@earendil-works/pi-durable";
-import type { Trigger } from "@pivot/plugin-sdk";
+import type { Trigger } from "@pivot/extension-api";
+import { ticketIdFrom } from "../src/slug.ts";
 import { ACK } from "./follow-kit.ts";
 import { waitStatus } from "./attention-kit.ts";
 import { deliverInput, periodsSettled, post, userTexts } from "./follow-kit.ts";
@@ -78,7 +79,7 @@ export function parseSummary(text: string): ParsedSummary {
     else if ((match = TICKET.exec(line))) {
       flush();
       current = {
-        ticketId: match[1]!,
+        ticketId: ticketIdFrom(match[1]!),
         status: match[2]!,
         title: match[3]!,
         ...(match[4] === undefined ? {} : { start: match[4] }),
@@ -295,7 +296,7 @@ export async function startCompaction(options: CompactionOptions): Promise<Compa
   const pivot = await startPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     messenger: parts.messenger,
     storage: (options.wrap ?? shield)(parts.storage),
     telemetry,

@@ -23,7 +23,7 @@ export function stateDirOf(botDir: string): string {
 }
 
 // Where a Ticket's Executor works. The one definition: compose.ts gives it to the built-in Executor and
-// instructions.ts states it in the environment layer, so the two can never disagree.
+// prompts.ts states it in the environment layer, so the two can never disagree.
 export function ticketWorkRoot(agentDir: string): string {
   return join(agentDir, "tickets");
 }
@@ -38,11 +38,11 @@ export function executorSkillsDirOf(agentDir: string): string {
   return join(agentDir, ".agents", "skills");
 }
 
-export function mainInstructionsPathOf(botDir: string): string {
+export function mainPromptFileOf(botDir: string): string {
   return join(botDir, "AGENTS.md");
 }
 
-export function executorInstructionsPathOf(agentDir: string): string {
+export function executorPromptFileOf(agentDir: string): string {
   return join(agentDir, "AGENTS.md");
 }
 
@@ -59,6 +59,9 @@ export const CONFIG_PATH = join(BOT_DIR, "config.json");
 export const STORAGE_PATH = join(STATE_DIR, "pivot.sqlite");
 export const TELEMETRY_PATH = join(STATE_DIR, "telemetry.sqlite");
 export const OPERATOR_SOCKET_PATH = join(STATE_DIR, "operator.sock");
+// While this file exists the supervisor sees changes to the checkout but does not apply them: scripts/deploy.sh writes it
+// around the switch to a release tag, so a half-checked-out tree is never applied.
+export const SUPERVISOR_PAUSE_PATH = join(STATE_DIR, "supervisor.paused");
 // The per-user LaunchAgent (launchd does not create LOG_DIR, so install creates it). Only the default instance (prod) has one.
 export const LOG_DIR = join(STATE_DIR, "logs");
 

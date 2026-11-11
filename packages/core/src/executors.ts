@@ -1,6 +1,6 @@
 import type { ModelRef } from "@earendil-works/pi-durable";
-import type { ExecutorPlugin } from "@pivot/plugin-sdk";
-import type { PivotPluginTable } from "@pivot/plugin-sdk/chord";
+import type { ExecutorExtension } from "@pivot/extension-api";
+import type { PivotExtensionTable } from "@pivot/extension-api/chord";
 import { BUILTIN_EXECUTOR_ID } from "./builtin-executor.ts";
 import { CoreError } from "./errors.ts";
 import type { PivotCoreOptions } from "./options.ts";
@@ -8,13 +8,13 @@ import type { PivotCoreOptions } from "./options.ts";
 // An Executor the core can start work on now.
 interface ResolvedExecutor {
   readonly id: string;
-  readonly plugin: ExecutorPlugin;
+  readonly extension: ExecutorExtension;
   readonly description: string;
   readonly model: ModelRef;
 }
 
 // What a Ticket stores is an id; this set turns it into an Executor, or into nothing when that Executor is not available
-// in this process. Nothing here names a plugin: ids and the plugin table come from the options.
+// in this process. Nothing here names an extension: ids and the extension table come from the options.
 export interface ExecutorSet {
   readonly defaultId: string;
   // The Executor of a Ticket's input (the stored id, else the default), or undefined when it is not available now.
@@ -44,7 +44,7 @@ export function checkExecutorOptions(options: PivotCoreOptions): void {
   }
 }
 
-export function createExecutorSet(options: PivotCoreOptions, builtin: ExecutorPlugin | undefined, table: () => PivotPluginTable): ExecutorSet {
+export function createExecutorSet(options: PivotCoreOptions, builtin: ExecutorExtension | undefined, table: () => PivotExtensionTable): ExecutorSet {
   const entries = options.executors ?? {};
   const defaultId = options.defaultExecutor ?? BUILTIN_EXECUTOR_ID;
 
@@ -52,13 +52,13 @@ export function createExecutorSet(options: PivotCoreOptions, builtin: ExecutorPl
     if (id === BUILTIN_EXECUTOR_ID) {
       return builtin === undefined
         ? undefined
-        : { id, plugin: builtin, description: builtin.description, model: options.builtinExecutor?.model ?? options.executorModel };
+        : { id, extension: builtin, description: builtin.description, model: options.builtinExecutor?.model ?? options.executorModel };
     }
     if (!Object.hasOwn(entries, id)) return undefined;
     const entry = entries[id]!;
-    const plugin = table().get(entry.plugin)?.value;
-    if (plugin?.kind !== "executor") return undefined;
-    return { id, plugin, description: entry.description ?? plugin.description, model: entry.model ?? options.executorModel };
+    const extension = table().get(entry.extension)?.value;
+    if (extension?.kind !== "executor") return undefined;
+    return { id, extension, description: entry.description ?? extension.description, model: entry.model ?? options.executorModel };
   }
 
   const available = (): readonly ResolvedExecutor[] =>

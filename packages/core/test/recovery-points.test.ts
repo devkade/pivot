@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { createFakeMessenger } from "@pivot/plugin-sdk/testing";
+import { createFakeMessenger } from "@pivot/extension-api/testing";
 import { FAILPOINTS, type FailpointName } from "../src/index.ts";
 import { observedTelemetry, startPivot } from "./kit.ts";
 import {
@@ -60,7 +60,7 @@ test("a second open changes nothing and never starts the finished Ticket again (
   const again = await recovered.reopen();
   try {
     await again.telemetry.waitEnded("pivot.recovery.outbox");
-    assert.equal(again.conversations.length, started, "plugin.start was not called for a Completed Ticket");
+    assert.equal(again.conversations.length, started, "extension.start was not called for a Completed Ticket");
     assert.equal(again.messenger.posts(again.messenger.openedThreads[0]!.threadKey).length, posts, "nothing was posted again");
     await assertRecovered(again);
   } finally {
@@ -71,26 +71,26 @@ test("a second open changes nothing and never starts the finished Ticket again (
 test("a crash inside Recovery (recovery.after-assignments) is just another crash: the next open finishes the story", TEST_OPTIONS, async () => {
   const main = mainThatRelays();
   const exec = execThatReports();
-  const { plugin, conversations } = profileExecutor({ submit: true });
+  const { extension, conversations } = profileExecutor({ submit: true });
   const messenger = createFakeMessenger();
   const base = new MemoryStorage();
 
   const firstCrash = crashAt("create.after-commit");
-  const first = await startPivot({ main, exec, executor: plugin, messenger, storage: firstCrash.wrap(base), testHooks: firstCrash.hooks });
+  const first = await startPivot({ main, exec, executor: extension, messenger, storage: firstCrash.wrap(base), testHooks: firstCrash.hooks });
   void messenger.emit({ text: "please write hello.txt" }).catch(() => undefined);
   await fell(first, firstCrash);
 
   const secondCrash = crashAt("recovery.after-assignments");
   const secondMessenger = messenger.restart();
   await assert.rejects(
-    startPivot({ main, exec, executor: plugin, messenger: secondMessenger, storage: secondCrash.wrap(base), testHooks: secondCrash.hooks }),
+    startPivot({ main, exec, executor: extension, messenger: secondMessenger, storage: secondCrash.wrap(base), testHooks: secondCrash.hooks }),
     /recovery\.after-assignments/,
   );
   await secondCrash.hit;
 
   const telemetry = observedTelemetry();
   const thirdMessenger = secondMessenger.restart();
-  const third = await startPivot({ main, exec, executor: plugin, messenger: thirdMessenger, storage: shield(base), telemetry });
+  const third = await startPivot({ main, exec, executor: extension, messenger: thirdMessenger, storage: shield(base), telemetry });
   try {
     await assertRecovered({
       pivot: third,

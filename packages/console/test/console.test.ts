@@ -31,7 +31,7 @@ async function withConsole(body: (ctx: Ctx) => Promise<void>, options: WithConso
     ? await startPivotHost({
         ...models,
         openStorage: async () => new MemoryStorage(),
-        plugins: [],
+        extensions: [],
         messengers: [],
         builtinExecutor: { workRoot: join(dir, "work"), agentHome: join(dir, "home") },
         operator: { socketPath, instance: "test-instance" },

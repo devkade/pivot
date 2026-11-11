@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, test } from "node:test";
 import { obj, str } from "@earendil-works/pi-schema";
-import { definePivotPluginDefinition, OperatorError, type CheckResult } from "@pivot/plugin-sdk";
+import { definePivotExtensionDefinition, OperatorError, type CheckResult } from "@pivot/extension-api";
 import { checkConfig } from "../src/check-config.ts";
 import { CONFIG_EXIT_CODE } from "../src/config.ts";
 import { runScript } from "./operator-kit.ts";
@@ -17,13 +17,13 @@ after(() => rm(dir, { recursive: true, force: true }));
 let built = 0;
 const never = () => {
   built += 1;
-  throw new Error("an offline check builds no plugin");
+  throw new Error("an offline check builds no extension");
 };
 
 function packages(chatCheck: (settings: { room: string }) => Promise<readonly CheckResult[]>): Record<string, unknown> {
   return {
-    "pkg-chat": { pivotPlugin: definePivotPluginDefinition({ kind: "messenger", settingsSchema: obj({ room: str() }), create: never, check: chatCheck }) },
-    "pkg-exec": { pivotPlugin: definePivotPluginDefinition({ kind: "executor", settingsSchema: obj({}), create: never }) },
+    "pkg-chat": { pivotExtension: definePivotExtensionDefinition({ kind: "messenger", settingsSchema: obj({ room: str() }), create: never, check: chatCheck }) },
+    "pkg-exec": { pivotExtension: definePivotExtensionDefinition({ kind: "executor", settingsSchema: obj({}), create: never }) },
   };
 }
 const importFrom = (table: Record<string, unknown>) => async (specifier: string) => {
@@ -39,7 +39,7 @@ const validConfig = (patch: object = {}) => ({
   version: 1,
   instance: "inst",
   models: { main: choice, executor: choice },
-  plugins: { chat: { package: "pkg-chat", settings: { room: "r1" } }, exec: { package: "pkg-exec", settings: {} } },
+  extensions: { chat: { package: "pkg-chat", settings: { room: "r1" } }, exec: { package: "pkg-exec", settings: {} } },
   ...patch,
 });
 
@@ -59,39 +59,39 @@ async function deployment(options: { config?: unknown; auth?: unknown; models?: 
 
 const failed = (lines: readonly { ok: boolean; text: string }[]) => lines.filter((line) => !line.ok).map((line) => line.text);
 
-test("check-config: a valid deployment passes every check, builds no plugin and prints no secret", async () => {
+test("check-config: a valid deployment passes every check, builds no extension and prints no secret", async () => {
   const paths = await deployment();
   const lines = await checkConfig({ ...paths, importPackage: importFrom(packages(passing)) });
   assert.deepEqual(failed(lines), []);
   assert.deepEqual(
     lines.map((line) => line.text),
     [
-      `${paths.configPath}: valid (2 plugin entries)`,
+      `${paths.configPath}: valid (2 extension entries)`,
       "pi: model registry loaded (built-in providers, Pi's models.json and Pi's logins)",
-      "instructions: no bot/AGENTS.md, agent/AGENTS.md or project AGENTS.md found",
+      "prompts: no bot/AGENTS.md, agent/AGENTS.md or project AGENTS.md found",
       "models: main and executor resolve to a provider Pi knows, a defined model and a credential",
       "executors: 1 executor entry; new Tickets run on the built-in Executor",
-      "plugins.chat.settings: valid for pkg-chat",
-      "plugins.chat.settings.room: 2 characters, as expected",
-      "plugins.exec.settings: valid for pkg-exec",
+      "extensions.chat.settings: valid for pkg-chat",
+      "extensions.chat.settings.room: 2 characters, as expected",
+      "extensions.exec.settings: valid for pkg-exec",
     ],
   );
   assert.equal(built, 0);
   assert.ok(!JSON.stringify(lines).includes(SECRET));
 });
 
-test("check-config: reports each instruction file it finds, by its path within the home, with its character count, and no content", async () => {
+test("check-config: reports each prompt file it finds, by its path within the home, with its character count, and no content", async () => {
   const paths = await deployment();
   await writeFile(join(paths.botDir, "AGENTS.md"), "be kind");
   await writeFile(join(paths.agentDir, "AGENTS.md"), "write clean code");
   const lines = await checkConfig({ ...paths, importPackage: importFrom(packages(passing)) });
   assert.deepEqual(failed(lines), []);
-  assert.ok(lines.some((line) => line.text === "instructions: bot/AGENTS.md 7 chars"));
-  assert.ok(lines.some((line) => line.text === "instructions: agent/AGENTS.md 16 chars"));
+  assert.ok(lines.some((line) => line.text === "prompts: bot/AGENTS.md 7 chars"));
+  assert.ok(lines.some((line) => line.text === "prompts: agent/AGENTS.md 16 chars"));
   assert.ok(!JSON.stringify(lines).includes("be kind"), "the file's content never appears");
 });
 
-test("check-config: an instruction file over the character cap fails, naming the file and the cap, and builds no plugin", async () => {
+test("check-config: a prompt file over the character cap fails, naming the file and the cap, and builds no extension", async () => {
   const paths = await deployment();
   await writeFile(join(paths.botDir, "AGENTS.md"), "x".repeat(16_001));
   const lines = await checkConfig({ ...paths, importPackage: importFrom(packages(passing)) });
@@ -110,16 +110,16 @@ test("check-config: a home of the old layout fails one line naming the migration
   assert.ok(!JSON.stringify(lines).includes("be kind"), "the file's content never appears");
 });
 
-test("check-config: a plugin's failing check, a throwing check and an operator error each fail one named line", async () => {
+test("check-config: an extension's failing check, a throwing check and an operator error each fail one named line", async () => {
   const paths = await deployment();
   const failing = await checkConfig({ ...paths, importPackage: importFrom(packages(async () => [{ ok: false, message: "settings.room: not what the machine has" }])) });
-  assert.deepEqual(failed(failing), ["plugins.chat.settings.room: not what the machine has"]);
+  assert.deepEqual(failed(failing), ["extensions.chat.settings.room: not what the machine has"]);
 
   const throwing = await checkConfig({ ...paths, importPackage: importFrom(packages(async () => Promise.reject(new Error(`leaks ${SECRET}`)))) });
-  assert.deepEqual(failed(throwing), ["plugins.chat: the plugin's check failed (Error)"]);
+  assert.deepEqual(failed(throwing), ["extensions.chat: the extension's check failed (Error)"]);
 
   const operator = await checkConfig({ ...paths, importPackage: importFrom(packages(async () => Promise.reject(new OperatorError("fix the store")))) });
-  assert.deepEqual(failed(operator), ["plugins.chat: the plugin's check failed (fix the store)"]);
+  assert.deepEqual(failed(operator), ["extensions.chat: the extension's check failed (fix the store)"]);
   for (const lines of [failing, throwing, operator]) assert.ok(!JSON.stringify(lines).includes(SECRET));
 });
 
@@ -159,13 +159,13 @@ test("check-config: a broken settings file fails once, and a deployment without 
   assert.deepEqual(failed(lines), [`Settings file ${broken.configPath} is not valid JSON`]);
   assert.equal(lines.length, 2, "only Pi's registry is still checked");
 
-  const noMessenger = await deployment({ config: validConfig({ plugins: { exec: { package: "pkg-exec", settings: {} } } }) });
+  const noMessenger = await deployment({ config: validConfig({ extensions: { exec: { package: "pkg-exec", settings: {} } } }) });
   assert.deepEqual(failed(await checkConfig({ ...noMessenger, importPackage: importFrom(packages(passing)) })), []);
 
-  const badSettings = await deployment({ config: validConfig({ plugins: { chat: { package: "pkg-chat", settings: { room: 5 } }, exec: { package: "pkg-exec", settings: {} } } }) });
+  const badSettings = await deployment({ config: validConfig({ extensions: { chat: { package: "pkg-chat", settings: { room: 5 } }, exec: { package: "pkg-exec", settings: {} } } }) });
   const invalid = failed(await checkConfig({ ...badSettings, importPackage: importFrom(packages(passing)) }));
   assert.equal(invalid.length, 1);
-  assert.match(invalid[0]!, /^plugins\.chat\.settings/);
+  assert.match(invalid[0]!, /^extensions\.chat\.settings/);
 });
 
 const cliScript = fileURLToPath(new URL("../src/check-config-cli.ts", import.meta.url));
@@ -176,8 +176,8 @@ test("check-config: the command, with the real messenger package, checks the bot
   await mkdir(join(home, ".pivot", "bot"), { recursive: true });
   await mkdir(store, { recursive: true });
   const config = validConfig({
-    plugins: {
-      discord: { package: "@pivot/plugin-messenger", settings: { botId: "B1", guildId: "G1", channelId: "C1" } },
+    extensions: {
+      discord: { package: "@pivot/extension-messenger", settings: { botId: "B1", guildId: "G1", channelId: "C1" } },
     },
   });
   await writeFile(join(home, ".pivot", "bot", "config.json"), JSON.stringify(config));
@@ -192,23 +192,23 @@ test("check-config: the command, with the real messenger package, checks the bot
   await register({ B1: { bot_id: "B1", bot_name: "bot", token: SECRET } });
   const ok = await runScript(cliScript, env);
   assert.equal(ok.code, 0, ok.stdout + ok.stderr);
-  assert.match(ok.stdout, /^ok   plugins\.discord\.settings\.botId: the bot is registered with agent-messenger$/m);
+  assert.match(ok.stdout, /^ok   extensions\.discord\.settings\.botId: the bot is registered with agent-messenger$/m);
   assert.ok(!(ok.stdout + ok.stderr).includes(SECRET));
 
   await register({});
   const bad = await runScript(cliScript, env);
   assert.equal(bad.code, CONFIG_EXIT_CODE);
-  assert.match(bad.stdout, /^FAIL plugins\.discord\.settings\.botId: the bot is not registered with agent-messenger; register it with: agent-discordbot auth set <token>$/m);
+  assert.match(bad.stdout, /^FAIL extensions\.discord\.settings\.botId: the bot is not registered with agent-messenger; register it with: agent-discordbot auth set <token>$/m);
   assert.ok(!(bad.stdout + bad.stderr).includes(SECRET));
 });
 
 test("check-config: an executor entry's own model is checked like the models section", async () => {
   const stray = await deployment({
-    config: validConfig({ plugins: { exec: { package: "pkg-exec", settings: {}, model: { provider: "nope", model: "m" } } }, executors: { default: "exec" } }),
+    config: validConfig({ extensions: { exec: { package: "pkg-exec", settings: {}, model: { provider: "nope", model: "m" } } }, executors: { default: "exec" } }),
   });
   const lines = await checkConfig({ ...stray, importPackage: importFrom(packages(passing)) });
-  assert.deepEqual(failed(lines), ["plugins.exec.model.provider: Pi knows no provider with this id (pi-ai's built-in providers and Pi's models.json)"]);
-  assert.ok(lines.some((line) => line.ok && line.text === "executors: 1 executor entry; new Tickets run on plugins.exec"));
+  assert.deepEqual(failed(lines), ["extensions.exec.model.provider: Pi knows no provider with this id (pi-ai's built-in providers and Pi's models.json)"]);
+  assert.ok(lines.some((line) => line.ok && line.text === "executors: 1 executor entry; new Tickets run on extensions.exec"));
 
   const plain = await deployment({ config: validConfig() });
   assert.ok((await checkConfig({ ...plain, importPackage: importFrom(packages(passing)) })).some((line) => line.ok && line.text === "executors: 1 executor entry; new Tickets run on the built-in Executor"));

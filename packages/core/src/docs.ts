@@ -12,7 +12,7 @@ export type DispositionState =
 
 export type TriggerState = {
   received: boolean;
-  source: { plugin: string; instance: string };
+  source: { extension: string; instance: string };
   triggerId: string;
   threadKeys: string[];
   author: { id: string; name: string | null };
@@ -50,7 +50,7 @@ export const TriggerDoc = defineDocFamily<TriggerState, null>({
   migrate: (value, fromVersion) => (fromVersion < 2 ? { ...(value as TriggerState) } : (value as TriggerState)),
   initial: () => ({
     received: false,
-    source: { plugin: "", instance: "" },
+    source: { extension: "", instance: "" },
     triggerId: "",
     threadKeys: [],
     author: { id: "", name: null },
@@ -69,7 +69,7 @@ type Subscription = { ticketId: string; kind: "start" | "attached"; at: number }
 
 export type ThreadState = {
   threadKey: string;
-  plugin: string;
+  extension: string;
   subscriptions: Subscription[];
   lastTriggerId: string;
 };
@@ -81,7 +81,7 @@ export const ThreadDoc = defineDocFamily<ThreadState, null>({
   version: 1,
   scope: "session",
   family: true,
-  initial: () => ({ threadKey: "", plugin: "", subscriptions: [], lastTriggerId: "" }),
+  initial: () => ({ threadKey: "", extension: "", subscriptions: [], lastTriggerId: "" }),
   checkpointWhen,
 });
 
@@ -119,7 +119,7 @@ export const OutboxDoc = defineDoc<OutboxState>({
 type SourceThreadState = { after: string; at: number };
 
 export type SourceState = {
-  plugin: string;
+  extension: string;
   instance: string;
   threads: Record<string, SourceThreadState>;
 };
@@ -131,7 +131,7 @@ export const SourceDoc = defineDocFamily<SourceState, null>({
   version: 1,
   scope: "session",
   family: true,
-  initial: () => ({ plugin: "", instance: "", threads: {} }),
+  initial: () => ({ extension: "", instance: "", threads: {} }),
   checkpointWhen,
 });
 

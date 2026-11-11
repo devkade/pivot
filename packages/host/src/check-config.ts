@@ -1,8 +1,8 @@
 import { access } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
-import { DEFAULT_TIME_ZONE, OperatorError, systemClock, type HostServices } from "@pivot/plugin-sdk";
+import { DEFAULT_TIME_ZONE, OperatorError, systemClock, type HostServices } from "@pivot/extension-api";
 import { ConfigError, configPath, loadPivotConfig, type LoadedConfig, type LoadedEntry } from "./config.ts";
-import { loadInstructionsFromConfig } from "./instructions.ts";
+import { loadPromptsFromConfig } from "./prompts.ts";
 import { buildModels, openPiModels, type PiModelPaths } from "./models.ts";
 import { AGENT_DIR, BOT_DIR } from "./paths.ts";
 
@@ -36,12 +36,12 @@ function servicesFor(config: LoadedConfig, entry: LoadedEntry, agentDir: string)
     agentDir,
     clock: systemClock,
     messenger() {
-      throw new Error("no plugin is built during an offline check");
+      throw new Error("no extension is built during an offline check");
     },
   };
 }
 
-// Offline validation of a deployment: the settings file, Pi's model registry, the models and each plugin's own check.
+// Offline validation of a deployment: the settings file, Pi's model registry, the models and each extension's own check.
 // Nothing is started and nothing leaves the machine. Every line names a file or a settings path and holds no secret.
 export async function checkConfig(options: CheckConfigOptions = {}): Promise<readonly CheckLine[]> {
   const lines: CheckLine[] = [];
@@ -54,7 +54,7 @@ export async function checkConfig(options: CheckConfigOptions = {}): Promise<rea
   let config: LoadedConfig | undefined;
   try {
     config = await loadPivotConfig({ path: options.configPath ?? configPath(), ...(options.importPackage ? { importPackage: options.importPackage } : {}) });
-    pass(`${config.path}: valid (${config.entries.length} plugin entries)`);
+    pass(`${config.path}: valid (${config.entries.length} extension entries)`);
   } catch (error) {
     failAll(error);
   }
@@ -73,14 +73,14 @@ export async function checkConfig(options: CheckConfigOptions = {}): Promise<rea
   if (config === undefined) return lines;
 
   try {
-    const result = await loadInstructionsFromConfig(config, { botDir, agentDir });
-    if (result.files.length === 0) pass("instructions: no bot/AGENTS.md, agent/AGENTS.md or project AGENTS.md found");
+    const result = await loadPromptsFromConfig(config, { botDir, agentDir });
+    if (result.files.length === 0) pass("prompts: no bot/AGENTS.md, agent/AGENTS.md or project AGENTS.md found");
     // A file inside the home is named by its path within it (bot/AGENTS.md), a project's by its absolute path.
     const shown = (path: string): string => {
       const inside = relative(dirname(botDir), path);
       return inside.startsWith("..") ? path : inside;
     };
-    for (const file of result.files) pass(`instructions: ${shown(file.path)} ${file.chars} chars`);
+    for (const file of result.files) pass(`prompts: ${shown(file.path)} ${file.chars} chars`);
   } catch (error) {
     failAll(error);
   }
@@ -102,10 +102,10 @@ export async function checkConfig(options: CheckConfigOptions = {}): Promise<rea
   }
 
   const executorCount = config.entries.filter((entry) => entry.definition.kind === "executor").length;
-  pass(`executors: ${executorCount} executor ${executorCount === 1 ? "entry" : "entries"}; new Tickets run on ${config.defaultExecutor === undefined ? "the built-in Executor" : `plugins.${config.defaultExecutor}`}`);
+  pass(`executors: ${executorCount} executor ${executorCount === 1 ? "entry" : "entries"}; new Tickets run on ${config.defaultExecutor === undefined ? "the built-in Executor" : `extensions.${config.defaultExecutor}`}`);
 
   for (const entry of config.entries) {
-    const where = `plugins.${entry.entryId}`;
+    const where = `extensions.${entry.entryId}`;
     pass(`${where}.settings: valid for ${entry.packageName}`);
     if (!entry.definition.check) continue;
     try {
@@ -113,7 +113,7 @@ export async function checkConfig(options: CheckConfigOptions = {}): Promise<rea
         (result.ok ? pass : fail)(`${where}.${result.message}`);
       }
     } catch (error) {
-      fail(`${where}: the plugin's check failed (${error instanceof OperatorError ? error.message : error instanceof Error ? error.name : "error"})`);
+      fail(`${where}: the extension's check failed (${error instanceof OperatorError ? error.message : error instanceof Error ? error.name : "error"})`);
     }
   }
   return lines;

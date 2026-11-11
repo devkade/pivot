@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { createFakeMessenger } from "@pivot/plugin-sdk/testing";
+import { createFakeMessenger } from "@pivot/extension-api/testing";
 import { CoreError } from "../src/errors.ts";
 import { deliverInput, execForFollowUps, mainForFollowUps, newTicket, periodsSettled, post, withFollow } from "./follow-kit.ts";
 import { parseCandidates } from "./follow-format.ts";
@@ -86,7 +86,7 @@ test("AT4: attach and Resume in one call; both survive a reopen", TEST_OPTIONS, 
   const base = new MemoryStorage();
   const messenger = createFakeMessenger();
   const telemetry = observedTelemetry();
-  const first = await startPivot({ main, exec, executor: executor.plugin, messenger, storage: shield(base), telemetry });
+  const first = await startPivot({ main, exec, executor: executor.extension, messenger, storage: shield(base), telemetry });
   let second: Started | undefined;
   try {
     const { ticketId, startThread } = await newTicket(first, () => executor.whenStarted(1));
@@ -96,7 +96,7 @@ test("AT4: attach and Resume in one call; both survive a reopen", TEST_OPTIONS, 
     await telemetry.waitFor(periodsSettled(first, ticketId, 2), "the resumed period to end and seal");
     await first.stop();
 
-    second = await startPivot({ main, exec, executor: executor.plugin, messenger: messenger.restart(), storage: shield(base) });
+    second = await startPivot({ main, exec, executor: executor.extension, messenger: messenger.restart(), storage: shield(base) });
     assert.deepEqual(await second.probe.periods(ticketId), [
       { reason: "start", hasPrev: false, status: "completed" },
       { reason: "resume", hasPrev: true, status: "completed" },

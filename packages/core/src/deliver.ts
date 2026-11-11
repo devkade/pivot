@@ -30,7 +30,7 @@ function validate(input: DeliverInput): void {
     typeof input === "object" &&
     input !== null &&
     nonEmpty(input.ticketId) &&
-    nonEmpty(input.source?.plugin) &&
+    nonEmpty(input.source?.extension) &&
     nonEmpty(input.source?.instance) &&
     nonEmpty(input.triggerId) &&
     (input.attachThread === undefined || typeof input.attachThread === "boolean");
@@ -45,7 +45,7 @@ function validate(input: DeliverInput): void {
 // `deliver` commits the Trigger's ledger entry (TriggerDoc.delivered, TicketStateDoc.deliveries) before it ever hands
 // the text to the Executor (driveDeliveries below), so a CoreError out of `deliver` can land on either side of that
 // commit: a genuine refusal before it (the Ticket never took the hand-over), or an Executor hand-off failure after it
-// (the ledger already names the Ticket; only the plugin call failed). A caller that reads every CoreError as a refusal
+// (the ledger already names the Ticket; only the extension call failed). A caller that reads every CoreError as a refusal
 // double-routes an already-committed hand-over back to Main on top of the ledger entry that already owns it (F4c/F4d).
 // Re-reading `delivered` tells the two apart: a recorded entry means the commit landed (and says `delivered` or
 // `resumed`), so the caller must leave it where it is for the open period's own ledger replay instead of also
@@ -55,8 +55,8 @@ export async function deliverLanded(rt: Runtime, triggerKey: string, ticketId: s
   return (after?.delivered ?? []).find((entry) => entry.ticketId === ticketId)?.result;
 }
 
-// Hands every ledger entry of the Ticket's open period to the Executor plugin, in order, once per open. The caller holds
-// `rt.lock(ticketId)`. A period whose Assignment has not reached `plugin.start` yet is left alone: the start phase (or
+// Hands every ledger entry of the Ticket's open period to the Executor extension, in order, once per open. The caller holds
+// `rt.lock(ticketId)`. A period whose Assignment has not reached `extension.start` yet is left alone: the start phase (or
 // Recovery) drives the ledger right after `start` returned, so `start` always comes first.
 export async function driveDeliveries(rt: Runtime, ticketId: string): Promise<void> {
   const open = await rt.harness.commit(async (tx) => {
@@ -78,11 +78,11 @@ export async function driveDeliveries(rt: Runtime, ticketId: string): Promise<vo
     }
     try {
       const lane = (open.lane ?? undefined) as ConversationId | undefined;
-      await executor.plugin.deliver(ticketId, entry.text, executorContextFor(rt, open.input, lane), { key: entry.key });
+      await executor.extension.deliver(ticketId, entry.text, executorContextFor(rt, open.input, lane), { key: entry.key });
     } catch (error) {
       rt.reportExtension(error);
       if (error instanceof CoreError) throw error;
-      throw new CoreError("unavailable", `deliver: the Executor plugin failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+      throw new CoreError("unavailable", `deliver: the Executor extension failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
     rt.driven.add(marker);
   }
@@ -131,7 +131,7 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
           break;
         }
       }
-      attachable = attachableOf(rt.messenger(stored.source.plugin), primary);
+      attachable = attachableOf(rt.messenger(stored.source.extension), primary);
     }
 
     const result = await rt.lock(ticketId, async () => {
@@ -223,7 +223,7 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
               base: Math.max(previous.base + earlier, (await tx.doc(AssignmentCountDoc, ticketId, null)).latest),
               retry: null,
               resume: {
-                source: { plugin: trigger.source.plugin, instance: trigger.source.instance },
+                source: { extension: trigger.source.extension, instance: trigger.source.instance },
                 triggerId: trigger.triggerId,
                 threadKey: primary,
                 text: resumeText(text, after),
@@ -270,7 +270,7 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
       if (step.kind !== "recorded") {
         rt.emit({
           kind: "disposition",
-          source: { plugin: input.source.plugin, instance: input.source.instance },
+          source: { extension: input.source.extension, instance: input.source.instance },
           triggerId: input.triggerId,
           outcome: step.kind === "resumed" ? "resumed" : "delivered",
           ticketIds: [ticketId],

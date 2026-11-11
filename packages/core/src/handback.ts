@@ -1,5 +1,5 @@
 import type { TaskId, Tx } from "@earendil-works/pi-durable";
-import type { Trigger } from "@pivot/plugin-sdk";
+import type { Trigger } from "@pivot/extension-api";
 import type { HandbackInput, HandbackResult } from "./api.ts";
 import { attachableOf, candidateLines, candidatesIn, type Candidate, type Found } from "./candidates.ts";
 import { CTX } from "./ctx.ts";
@@ -7,7 +7,8 @@ import { triggerFromState } from "./create-ticket.ts";
 import { ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc, type TicketStateValue, type TriggerState } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
-import { answerHow } from "./messages.ts";
+import { answerLine } from "./messages.ts";
+import { displayIdOf, slugOfTicket } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { findTicketIn, inputOf, isEnded } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
@@ -22,7 +23,7 @@ function validate(input: HandbackInput): void {
     typeof input === "object" &&
     input !== null &&
     nonEmpty(input.ticketId) &&
-    nonEmpty(input.source?.plugin) &&
+    nonEmpty(input.source?.extension) &&
     nonEmpty(input.source?.instance) &&
     nonEmpty(input.triggerId) &&
     typeof input.reason === "string" &&
@@ -33,14 +34,14 @@ function validate(input: HandbackInput): void {
 
 // The same two blocks `receive`'s relay puts first (test/kit.ts's parseTrigger, test/follow-format.ts's parseCandidates),
 // plus the handback's own reason, so the Main Session reads one shape whichever path put the Trigger in front of it.
-function handbackText(trigger: Trigger, ticketId: string, reason: string, candidates: readonly Candidate[], canAttach: boolean, hasMessenger: boolean): string {
+function handbackText(trigger: Trigger, ticketId: string, reason: string, candidates: readonly Candidate[], canAttach: boolean, hasMessenger: boolean, replyGuard: boolean): string {
   const ref = triggerRefOf(trigger.source, trigger.triggerId);
   const [primary, ...others] = trigger.threadKeys;
   const lines = [
     `[trigger ${ref}] from ${trigger.author.name ?? trigger.author.id} in thread ${primary}`,
     `handed back by ticket ${ticketId}: ${reason}`,
     `addressed to Pivot: ${trigger.addressed ? "yes" : "no"}`,
-    `answer: ${answerHow(primary, hasMessenger)}`,
+    answerLine(primary, hasMessenger, replyGuard),
   ];
   if (others.length > 0) lines.push(`also in threads: ${others.join(", ")}`);
   lines.push(...candidateLines(candidates, { canAttach }));
@@ -148,7 +149,7 @@ export async function releaseRecord(
   const pendingIndex = pending.indexOf(key);
   if (pendingIndex >= 0) pending.splice(pendingIndex, 1);
   // The delivery ledger entry this release cancels: gone, so a reopen (whose `rt.driven` starts empty) never hands the
-  // same text to an Executor again; only the plugin's own key dedupe guarded against that before.
+  // same text to an Executor again; only the extension's own key dedupe guarded against that before.
   if (openState) {
     openState.deliveries ??= [];
     const index = openState.deliveries.findIndex((entry) => entry.key === `trigger:${key}`);
@@ -167,7 +168,7 @@ export async function releaseRecord(
   const priorDelivered = prior !== null && prior.kind === "main-session" ? (prior.delivered ?? []) : [];
   trigger.disposition = { kind: "main-session", candidates: candidateIds, started: [...priorStarted], delivered: [...priorDelivered] };
 
-  const messenger = rt.messenger(trigger.source.plugin);
+  const messenger = rt.messenger(trigger.source.extension);
   return {
     trigger: triggerFromState(trigger),
     candidates,
@@ -208,6 +209,8 @@ export function handback(rt: Runtime, input: HandbackInput): Promise<HandbackRes
         const openRecord = await findTicketIn(tx, ticketId);
         const openState = openRecord && !isEnded(openRecord) ? await tx.doc(TicketStateDoc, openRecord.id as TaskId) : undefined;
         const openInput = openState ? inputOf(openRecord!) : undefined;
+        // What Main reads: the slug-id the Ticket goes by, not the bare key (slug.ts). Absent record: the id it was called with.
+        const shown = openRecord === undefined ? ticketId : displayIdOf(ticketId, slugOfTicket(inputOf(openRecord)));
         const released = await releaseRecord(tx, rt, trigger, ticketId, key, recorded, reason, openState, openInput);
         // The same condition every other release site reads (`releasable`): the Executor is holding a Trigger a period
         // of this Ticket was handed and then reported on, so the Main Session already has its answer coming (F4e).
@@ -217,7 +220,7 @@ export function handback(rt: Runtime, input: HandbackInput): Promise<HandbackRes
 
         await rt.root.submit(tx, {
           type: "input",
-          content: handbackText(released.trigger, ticketId, reason, released.candidates, released.canAttach, released.hasMessenger),
+          content: handbackText(released.trigger, shown, reason, released.candidates, released.canAttach, released.hasMessenger, rt.options.replyGuard === true),
           requestId: `handback:${key}:${ticketId}`,
           whenBusy: "followUp",
           entry: {

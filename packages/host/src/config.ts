@@ -2,15 +2,15 @@ import { readFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute } from "node:path";
 import { arr, bool, compile, int, lit, map, obj, oneOf, opt, str, unknown, type Static, type ValidationError } from "@earendil-works/pi-schema";
 import { BUILTIN_EXECUTOR_ID } from "@pivot/core";
-import { DEFAULT_TIME_ZONE, isTimeZone } from "@pivot/plugin-sdk";
-import { definePivotPluginDefinition, type PivotPluginDefinition } from "@pivot/plugin-sdk";
+import { DEFAULT_TIME_ZONE, isTimeZone } from "@pivot/extension-api";
+import { definePivotExtensionDefinition, type PivotExtensionDefinition } from "@pivot/extension-api";
 import { CONFIG_PATH } from "./paths.ts";
 
 export const CONFIG_VERSION = 1;
 // sysexits EX_CONFIG: the process manager sees a configuration failure, not a crash.
 export const CONFIG_EXIT_CODE = 78;
 
-export type ConfigErrorCode = "missing" | "unreadable" | "malformed" | "invalid" | "package" | "definition" | "secret_property" | "plugin" | "instructions" | "layout";
+export type ConfigErrorCode = "missing" | "unreadable" | "malformed" | "invalid" | "package" | "definition" | "secret_property" | "extension" | "prompts" | "layout";
 
 // Messages name the file or the JSON path and the problem, never a value from the file.
 export class ConfigError extends Error {
@@ -25,10 +25,10 @@ export class ConfigError extends Error {
 export interface LoadedEntry {
   readonly entryId: string;
   readonly packageName: string;
-  readonly definition: PivotPluginDefinition;
+  readonly definition: PivotExtensionDefinition;
   // Validated against the definition's settingsSchema; this entry's slice only.
   readonly settings: unknown;
-  // Executor entries only: what Main reads to choose this Executor (default: the plugin's own), and the model its Tickets use
+  // Executor entries only: what Main reads to choose this Executor (default: the extension's own), and the model its Tickets use
   // (default: models.executor).
   readonly description?: string;
   readonly model?: ModelChoice;
@@ -43,7 +43,8 @@ export interface LoadedConfig {
   // `executors.builtin`: the built-in Executor's own settings. Absent keys are the core's defaults.
   readonly builtin?: BuiltinExecutorConfig;
   // `main.codemode`: codemode in the Main Session (the experiment of .scratch/codemode/issues/02). Default off.
-  readonly main: { readonly codemode: boolean; readonly codemodeInlineBudget?: number };
+  // `main.replyGuard`: the core's reply guard (packages/core/src/reply-guard.ts). Default on.
+  readonly main: { readonly codemode: boolean; readonly codemodeInlineBudget?: number; readonly replyGuard: boolean };
   readonly models: ModelsConfig;
   // The operator socket server. On unless the file says `"operator": {"enabled": false}`.
   readonly operator: { readonly enabled: boolean };
@@ -52,8 +53,9 @@ export interface LoadedConfig {
   readonly routing: { readonly fanout: boolean };
   // `runtime`: tuning that only a restart applies. Absent keys are absent here: the core and Durable keep their defaults.
   readonly runtime: Static<typeof runtimeSchema>;
-  // Instruction layers: each directory's AGENTS.md becomes an Executor instruction layer. Default: none.
-  readonly instructions: { readonly projects: readonly string[] };
+  // Prompt layers: each directory's AGENTS.md becomes an Executor prompt layer. Default: none. In the settings file this is
+  // `prompts`; the older key `instructions` is still read as a deprecated alias.
+  readonly prompts: { readonly projects: readonly string[] };
   // The zone every time in text a person or a model reads is rendered on (read tools, `status`, Watchdog notices).
   // Machine-readable times (state documents, logs, the operator's JSON) stay UTC. Default: UTC, unchanged text.
   readonly timeZone: string;
@@ -62,7 +64,7 @@ export interface LoadedConfig {
 export interface LoadConfigOptions {
   readonly path?: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
-  // The specifier is data (the config's `package`), so the host reaches plugins only through this.
+  // The specifier is data (the config's `package`), so the host reaches extensions only through this.
   readonly importPackage?: (specifier: string) => Promise<unknown>;
 }
 
@@ -157,6 +159,11 @@ export interface ConsoleConfig {
 // The Main Session's own settings. `codemode` is the experiment of .scratch/codemode/issues/02, off by default.
 const mainSchema = obj({
   codemode: opt(obj({ enabled: opt(bool()), inlineBudget: opt(int({ minimum: 0 })) })),
+  replyGuard: opt(
+    obj({
+      enabled: opt(bool({ description: "A person's message that asks for a reply gets one even when the Main model answers in plain text: one nudge, then Pivot sends the text. Default true." })),
+    }),
+  ),
 });
 
 // Fan-out (F1 of the v3-superagent-fanout experiment). Absent `fanout`, or the whole block absent: off, today's
@@ -177,18 +184,18 @@ export const runtimeSchema = obj({
   ),
 });
 
-// Instruction layers. Each entry must be an absolute path, checked after the schema (pi-schema has no path
+// Prompt layers. Each entry must be an absolute path, checked after the schema (pi-schema has no path
 // format), so the file-not-found case from a relative path never masquerades as a missing project.
-export const instructionsSchema = obj({ projects: opt(arr(str({ minLength: 1 }))) });
+export const promptsSchema = obj({ projects: opt(arr(str({ minLength: 1 }))) });
 
 // The zone text times are shown in. An IANA name such as "Asia/Seoul"; pi-schema has no enum of them, so the loader
-// checks it with Intl after the schema (like instructions.projects' absolute-path check).
+// checks it with Intl after the schema (like prompts.projects' absolute-path check).
 export const timeZoneSchema = str({
   minLength: 1,
   description: `Zone every time in text a person or a model reads is shown in, as an IANA name (e.g. Asia/Seoul). Machine-readable times stay UTC. Default ${DEFAULT_TIME_ZONE}.`,
 });
 
-const pluginEntrySchema = obj({
+const extensionEntrySchema = obj({
   package: str({ minLength: 1 }),
   settings: unknown(),
   description: opt(str({ minLength: 1 })),
@@ -206,18 +213,33 @@ const rootSchema = obj({
   console: opt(consoleSchema),
   routing: opt(routingSchema),
   runtime: opt(runtimeSchema),
-  instructions: opt(instructionsSchema),
+  prompts: opt(promptsSchema),
+  // The name `prompts` replaced. Still accepted so a settings file written before the rename starts unchanged; `prompts` and
+  // `instructions` together are refused rather than one silently winning.
+  instructions: opt(promptsSchema),
   timeZone: opt(timeZoneSchema),
-  plugins: map(pluginEntrySchema),
+  extensions: map(extensionEntrySchema),
 });
 const validateRoot = compile(rootSchema);
 
 // pi-schema cannot enumerate IANA names, so the loader checks the setting with Intl after the schema, as it does for
-// instructions.projects' absolute paths.
+// prompts.projects' absolute paths.
 function timeZoneOf(root: Static<typeof rootSchema>, path: string): string {
   const timeZone = root.timeZone ?? DEFAULT_TIME_ZONE;
   if (!isTimeZone(timeZone)) throw new ConfigError("invalid", `Settings file ${path} is invalid:\ntimeZone: not an IANA time zone name`);
   return timeZone;
+}
+
+// `prompts` is the section's name; `instructions` is the alias it replaced, still read so a settings file written before
+// the rename starts unchanged. Both together are refused rather than one silently winning, and the old name is announced on
+// every load, so an operator knows to rename it.
+function promptsSectionOf(root: Static<typeof rootSchema>, path: string): "prompts" | "instructions" | undefined {
+  if (root.prompts !== undefined && root.instructions !== undefined) {
+    throw new ConfigError("invalid", `Settings file ${path} is invalid:\nprompts: given together with the deprecated instructions; keep prompts and delete instructions`);
+  }
+  if (root.instructions === undefined) return root.prompts === undefined ? undefined : "prompts";
+  console.warn(`pivot: settings file ${path}: "instructions" is deprecated; rename it to "prompts"`);
+  return "instructions";
 }
 
 function jsonPath(pointer: string): string {
@@ -284,6 +306,10 @@ async function readRoot(path: string): Promise<unknown> {
   if (typeof root === "object" && root !== null && !Array.isArray(root) && "providers" in root) {
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\nproviders: model providers now come from Pi's models.json; delete this section`);
   }
+  // A settings file written before extensions were called that; the same shape under a new key, so the migration rewrites it.
+  if (typeof root === "object" && root !== null && !Array.isArray(root) && "plugins" in root) {
+    throw new ConfigError("invalid", `Settings file ${path} is invalid:\nplugins: renamed to "extensions"; run \`npm run migrate -w @pivot/host\` to rewrite it`);
+  }
   return root;
 }
 
@@ -309,14 +335,15 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
   if (!validateRoot.check(root)) {
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${issues(validateRoot.errors(root), "")}`);
   }
-  const projects = root.instructions?.projects ?? [];
+  const sectionName = promptsSectionOf(root, path);
+  const projects = sectionName === undefined ? [] : (root[sectionName]?.projects ?? []);
   for (const [index, project] of projects.entries()) {
     if (!isAbsolute(project)) {
-      throw new ConfigError("invalid", `Settings file ${path} is invalid:\ninstructions.projects.${index}: must be an absolute path`);
+      throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${sectionName}.projects.${index}: must be an absolute path`);
     }
   }
   const timeZone = timeZoneOf(root, path);
-  const entries = await loadPluginEntries(root.plugins, path, importPackage);
+  const entries = await loadExtensionEntries(root.extensions, path, importPackage);
   if (root.executors?.maxTurns !== undefined) {
     throw new ConfigError(
       "invalid",
@@ -325,7 +352,7 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
   }
   const defaultExecutor = root.executors?.default;
   if (defaultExecutor !== undefined && defaultExecutor !== BUILTIN_EXECUTOR_ID && !entries.some((entry) => entry.entryId === defaultExecutor && entry.definition.kind === "executor")) {
-    throw new ConfigError("invalid", `Settings file ${path} is invalid:\nexecutors.default: names no executor entry in "plugins"`);
+    throw new ConfigError("invalid", `Settings file ${path} is invalid:\nexecutors.default: names no executor entry in "extensions"`);
   }
   const builtin = builtinConfigOf(root.executors?.builtin);
   return {
@@ -336,18 +363,19 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
     ...(builtin === undefined ? {} : { builtin }),
     main: {
       codemode: root.main?.codemode?.enabled ?? false,
+      replyGuard: root.main?.replyGuard?.enabled ?? true,
       ...(root.main?.codemode?.inlineBudget === undefined ? {} : { codemodeInlineBudget: root.main.codemode.inlineBudget }),
     },
     models: root.models,
     operator: { enabled: root.operator?.enabled ?? true },
     routing: { fanout: root.routing?.fanout ?? false },
     runtime: root.runtime ?? {},
-    instructions: { projects },
+    prompts: { projects },
     timeZone,
   };
 }
 
-// The zone alone, checked against the root schema without importing a plugin: enough for `status`, whose whole job is to
+// The zone alone, checked against the root schema without importing an extension: enough for `status`, whose whole job is to
 // print times, and for anything else that only needs the display zone.
 export async function loadTimeZone(path: string = configPath()): Promise<string> {
   const root = await readRoot(path);
@@ -357,7 +385,7 @@ export async function loadTimeZone(path: string = configPath()): Promise<string>
   return timeZoneOf(root, path);
 }
 
-// The console block alone, checked against the root schema without importing a plugin, like loadTimeZone: a missing
+// The console block alone, checked against the root schema without importing an extension, like loadTimeZone: a missing
 // settings file is not an error here (console main.ts must still start for a dev with no settings yet), but an
 // invalid one is, so the console can exit 78 naming the path the same way the host does.
 export async function loadConsoleConfig(path: string = configPath()): Promise<ConsoleConfig> {
@@ -385,7 +413,7 @@ export async function loadConsoleConfig(path: string = configPath()): Promise<Co
   };
 }
 
-// What a reload reads: the whole file checked against the root schema, without importing a plugin or building anything.
+// What a reload reads: the whole file checked against the root schema, without importing an extension or building anything.
 // `restartKeys` lists the top-level keys whose value differs from `previous`'s and that only a restart applies.
 export interface LiveConfig {
   readonly models: ModelsConfig;
@@ -429,14 +457,14 @@ export async function readConfigRoot(path: string): Promise<Record<string, unkno
 }
 
 // Imports each entry's package and validates its settings slice against the schema the package supplies.
-export async function loadPluginEntries(
-  plugins: Readonly<Record<string, { readonly package: string; readonly settings: unknown; readonly description?: string; readonly model?: ModelChoice }>>,
+export async function loadExtensionEntries(
+  extensions: Readonly<Record<string, { readonly package: string; readonly settings: unknown; readonly description?: string; readonly model?: ModelChoice }>>,
   path: string,
   importPackage: (specifier: string) => Promise<unknown>,
 ): Promise<LoadedEntry[]> {
   const entries: LoadedEntry[] = [];
-  for (const [entryId, entry] of Object.entries(plugins)) {
-    const where = `plugins.${entryId}`;
+  for (const [entryId, entry] of Object.entries(extensions)) {
+    const where = `extensions.${entryId}`;
     if (entryId === BUILTIN_EXECUTOR_ID) {
       throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${where}: the id "${entryId}" is reserved for the built-in Executor`);
     }
@@ -447,15 +475,15 @@ export async function loadPluginEntries(
       const code = (error as NodeJS.ErrnoException).code;
       throw new ConfigError("package", `${where}.package: cannot import "${entry.package}"${typeof code === "string" ? ` (${code})` : ""}`);
     }
-    const exported = (loaded as { pivotPlugin?: unknown } | null)?.pivotPlugin;
+    const exported = (loaded as { pivotExtension?: unknown } | null)?.pivotExtension;
     if (exported === undefined) {
-      throw new ConfigError("package", `${where}.package: "${entry.package}" exports no pivotPlugin`);
+      throw new ConfigError("package", `${where}.package: "${entry.package}" exports no pivotExtension`);
     }
-    let definition: PivotPluginDefinition;
+    let definition: PivotExtensionDefinition;
     try {
-      definition = definePivotPluginDefinition(exported as PivotPluginDefinition);
+      definition = definePivotExtensionDefinition(exported as PivotExtensionDefinition);
     } catch (error) {
-      throw new ConfigError("definition", `${where}.package: ${error instanceof Error ? error.message : "invalid plugin definition"}`);
+      throw new ConfigError("definition", `${where}.package: ${error instanceof Error ? error.message : "invalid extension definition"}`);
     }
     if (definition.kind !== "executor" && (entry.description !== undefined || entry.model !== undefined)) {
       throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${where}: only an executor entry takes a description or a model`);

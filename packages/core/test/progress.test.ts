@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ExecutorConversation, ExecutorPlugin } from "@pivot/plugin-sdk";
+import type { ExecutorConversation, ExecutorExtension } from "@pivot/extension-api";
 import { ticketIdOf } from "../src/ids.ts";
-import { call, observedTelemetry, parseReport, parseTrigger, say, scripted, SOURCE, withPivot } from "./kit.ts";
+import { call, observedTelemetry, parseReport, parseTrigger, relayNames, say, scripted, SOURCE, withPivot } from "./kit.ts";
 
 // S10: an Executor Session's heartbeat. What these tests hold: a step reaches the Main Session as a `progress` Report,
 // the throttle drops a step that repeats or arrives too soon, and a heartbeat never counts as the run having reported.
@@ -12,11 +12,11 @@ const MIN = 60_000;
 
 function profileExecutor() {
   const conversations: ExecutorConversation[] = [];
-  const plugin: ExecutorPlugin = {
+  const extension: ExecutorExtension = {
     kind: "executor",
     name: "profile-executor",
     description: "A test executor.",
-    agentProfile: () => ({ extensions: [], instructions: "Do the work, check it, report ready.", workDir: "/tmp/pivot-core-test" }),
+    agentProfile: () => ({ extensions: [], prompt: "Do the work, check it, report ready.", workDir: "/tmp/pivot-core-test" }),
     async start(assignment, context) {
       const conversation = context.conversation;
       assert.ok(conversation, "an executor with an agentProfile gets a conversation");
@@ -26,18 +26,18 @@ function profileExecutor() {
     async deliver() {},
     async stop() {},
   };
-  return { plugin, conversations };
+  return { extension, conversations };
 }
 
-// The nudge rule the durable plugins run (plugin-sdk's SelfCheckInput), cut to the first nudge: a run that ended without
+// The nudge rule the durable extensions run (extension-api's SelfCheckInput), cut to the first nudge: a run that ended without
 // answering the Ticket asks its session once more. The reported flag it reads is what a heartbeat must not set.
 function selfCheckExecutor() {
   const base = profileExecutor();
   const nudges: string[] = [];
-  const plugin: ExecutorPlugin = {
-    ...base.plugin,
+  const extension: ExecutorExtension = {
+    ...base.extension,
     async start(assignment, context) {
-      await base.plugin.start(assignment, context);
+      await base.extension.start(assignment, context);
       const conversation = context.conversation!;
       const first = await conversation.submit(assignment.brief, `assign:${assignment.number}`);
       void (async () => {
@@ -50,12 +50,12 @@ function selfCheckExecutor() {
             run = await conversation.submit("You ended without reporting; check your work and call report.", `nudge:${assignment.number}:${nudge}`);
           }
         } catch {
-          // The session was closed under the loop (the test ending): the real plugin ends its loop the same way.
+          // The session was closed under the loop (the test ending): the real extension ends its loop the same way.
         }
       })();
     },
   };
-  return { ...base, plugin, nudges };
+  return { ...base, extension, nudges };
 }
 
 // Main answers a trigger with a Ticket and every Report (a heartbeat included) in the Thread the report names.
@@ -93,9 +93,9 @@ test("S10-progress: a step is relayed, a repeating or too-soon step is dropped, 
     }
     return call("report", { state: "ready", text: "checks pass", evidence: "npm test printed ok" });
   });
-  const { plugin } = profileExecutor();
+  const { extension } = profileExecutor();
   const telemetry = observedTelemetry();
-  await withPivot({ main, exec, executor: plugin, telemetry, now: () => clock.t }, async ({ core, messenger, execFaux }) => {
+  await withPivot({ main, exec, executor: extension, telemetry, now: () => clock.t }, async ({ core, messenger, execFaux }) => {
     const trigger = await messenger.emit({ text: "please write hello.txt" });
     await telemetry.waitEnded("pivot.ticket");
     await telemetry.waitEnded("pivot.outbox.send", 4);
@@ -110,7 +110,7 @@ test("S10-progress: a step is relayed, a repeating or too-soon step is dropped, 
     assert.equal(messenger.posts(thread).length, 4, "two heartbeats were relayed: the too-soon and the unchanged ones were dropped");
 
     // What the Main Session received: a `progress` Report, never a result.
-    const heartbeats = main.calls.map((entry) => entry.text).filter((text) => text.startsWith(`[report ticket ${ticketId}] state: progress`));
+    const heartbeats = main.calls.map((entry) => entry.text).filter((text) => relayNames(text, ticketId) && text.includes("] state: progress"));
     assert.equal(heartbeats.length, 2);
     assert.ok(heartbeats[0]!.includes("\nreading the brief\n"), "the heartbeat's own words reach Main");
     assert.ok(heartbeats[1]!.includes("\nrunning the checks — npm test (for 6m)\n"));
@@ -136,9 +136,9 @@ test("S10-nudge: a run that heartbeats and then ends without a report is still n
     if (last.text.startsWith("You ended without reporting")) return call("report", { state: "ready", text: "done after the nudge" });
     return call("progress", { step: "starting" });
   });
-  const { plugin, nudges } = selfCheckExecutor();
+  const { extension, nudges } = selfCheckExecutor();
   const telemetry = observedTelemetry();
-  await withPivot({ main, exec, executor: plugin, telemetry, now: () => clock.t }, async ({ messenger }) => {
+  await withPivot({ main, exec, executor: extension, telemetry, now: () => clock.t }, async ({ messenger }) => {
     await messenger.emit({ text: "please write hello.txt" });
     await telemetry.waitEnded("pivot.ticket");
 
@@ -151,8 +151,8 @@ test("S10-nudge: a run that heartbeats and then ends without a report is still n
 });
 
 test("S10-input: a heartbeat needs a ticket and a step", OPTIONS, async () => {
-  const { plugin } = profileExecutor();
-  await withPivot({ main: mainThatRelays(), exec: scripted(() => say("ok")), executor: plugin }, async ({ core }) => {
+  const { extension } = profileExecutor();
+  await withPivot({ main: mainThatRelays(), exec: scripted(() => say("ok")), executor: extension }, async ({ core }) => {
     await assert.rejects(() => core.progress({ ticketId: "", step: "x" }), /ticketId and a non-empty step/);
     await assert.rejects(() => core.progress({ ticketId: "abc", step: "   " }), /ticketId and a non-empty step/);
     await assert.rejects(() => core.progress({ ticketId: "abc", step: "x" }), /no Ticket abc/);

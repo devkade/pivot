@@ -10,19 +10,20 @@ import {
   StorageRequestError,
 } from "@earendil-works/pi-durable";
 import { NOOP_TELEMETRY_CONTEXT } from "@earendil-works/pi-telemetry";
-import type { MessengerPlugin, PluginHandle, SourceContext, Trigger } from "@pivot/plugin-sdk";
-import { DEFAULT_TIME_ZONE, threadKey as makeThreadKey } from "@pivot/plugin-sdk";
-import { DurableExtensions, PivotPlugins } from "@pivot/plugin-sdk/chord";
-import type { PivotPluginTable } from "@pivot/plugin-sdk/chord";
+import type { MessengerExtension, ExtensionHandle, SourceContext, Trigger, WatchdogFactory } from "@pivot/extension-api";
+import { DEFAULT_TIME_ZONE, threadKey as makeThreadKey } from "@pivot/extension-api";
+import { DurableExtensions, PivotExtensions } from "@pivot/extension-api/chord";
+import type { PivotExtensionTable } from "@pivot/extension-api/chord";
 import type { ConsoleCore, ReadQuery, S4Core } from "./api.ts";
 import { createTicket } from "./create-ticket.ts";
 import { createCompactionHook } from "./compaction.ts";
+import { createReplyGuardHook } from "./reply-guard.ts";
 import { CTX } from "./ctx.ts";
 import { deliver } from "./deliver.ts";
 import { CoreError } from "./errors.ts";
 import { handback } from "./handback.ts";
 import { createFailpoint } from "./failpoints.ts";
-import { appendInstructions, MAIN_INSTRUCTIONS } from "./messages.ts";
+import { appendPrompt, MAIN_PROMPT } from "./messages.ts";
 import type { LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
 import { createProbe } from "./probe.ts";
 import { setAgent } from "./agent-settings.ts";
@@ -47,7 +48,7 @@ import { createCoreExtensions } from "./tools.ts";
 
 export type { BuiltinExecutorOptions, ExecutorEntryOptions, LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
 
-type Shared = { current?: Runtime; table?: PivotPluginTable };
+type Shared = { current?: Runtime; table?: PivotExtensionTable };
 
 function translate(error: unknown, ended: boolean): unknown {
   if (error instanceof CoreError) return error;
@@ -72,9 +73,9 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       ? {
           // `fanout` reaches the built-in Executor's own options here, the one place both `routing` and
           // `builtinExecutor` are already in scope (off leaves BuiltinExecutorOptions, and so the
-          // Executor's instructions, unchanged).
+          // Executor's prompt, unchanged).
           // `maxTurns` is read at each Assignment, so `reconfigure` reaches Tickets that start later.
-          plugin: createBuiltinExecutor({
+          extension: createBuiltinExecutor({
             ...options.builtinExecutor,
             get maxTurns() {
               return options.builtinExecutor?.maxTurns;
@@ -88,7 +89,12 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
   const tasks = createTicketTasks(currentRuntime);
   const extensions = createCoreExtensions(currentRuntime, tasks);
   // Same extension name as before, so a root created by an earlier build already selects it (S8 contract, 3.6).
-  const mainExtension = defineExtension({ ...extensions.main, hooks: [...(extensions.main.hooks ?? []), createCompactionHook(currentRuntime)] });
+  const mainExtension = defineExtension({ ...extensions.main, hooks: [
+      ...(extensions.main.hooks ?? []),
+      createCompactionHook(currentRuntime),
+      ...(options.replyGuard === true ? [createReplyGuardHook(currentRuntime)] : []),
+    ],
+  });
   // The Main Session's codemode extension, when the experiment is on. Its sandbox and memory limit are the Executor's.
   const mainCodemode =
     options.mainCodemode === true
@@ -96,12 +102,13 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       : undefined;
 
   const facet: Facet<Principal> = defineFacet((host) => {
-    host.serve(PivotPlugins, {
+    host.serve(PivotExtensions, {
       compose: (table, context) => {
-        const composed: PivotPluginTable = new Map(
+        const composed: PivotExtensionTable = new Map(
           keyedEntries(table, (value) => value, context.report)
             .entries()
-            .map(([name, item]) => [name, { plugin: item.plugin, value: item.value }]),
+            // item.extension is Chord's own word for the facet that contributed the entry; ours is the extension's name.
+            .map(([name, item]) => [name, { extension: item.plugin, value: item.value }]),
         );
         shared.table = composed;
         return composed;
@@ -149,13 +156,13 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
   async function open(input: { storage: Storage; registry: RegistryReader }): Promise<RunningPivot> {
     const table = shared.table;
     if (!table) {
-      throw new Error("The Pivot plugin table is not composed yet: read host.registry(PivotPlugins) before opening the core");
+      throw new Error("The Pivot extension table is not composed yet: read host.registry(PivotExtensions) before opening the core");
     }
     for (const [id, entry] of Object.entries(options.executors ?? {})) {
-      if (table.get(entry.plugin)?.value.kind !== "executor") throw new Error(`The executor plugin "${entry.plugin}" of entry "${id}" is not loaded`);
+      if (table.get(entry.extension)?.value.kind !== "executor") throw new Error(`The executor extension "${entry.extension}" of entry "${id}" is not loaded`);
     }
     for (const name of options.messengers) {
-      if (table.get(name)?.value.kind !== "messenger") throw new Error(`The messenger plugin "${name}" is not loaded`);
+      if (table.get(name)?.value.kind !== "messenger") throw new Error(`The messenger extension "${name}" is not loaded`);
     }
     if (!input.registry.snapshot().extension(mainExtension.name)) {
       throw new Error("The registry lacks the pivot.core extension: load the core facet into the Chord host");
@@ -183,18 +190,18 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       },
       CTX,
     );
-    const mainInstructions = appendInstructions(options.mainInstructions ?? MAIN_INSTRUCTIONS, options.mainInstructionsSuffix);
+    const mainPrompt = appendPrompt(options.mainPrompt ?? MAIN_PROMPT, options.mainPromptSuffix);
     const root = await harness.root(CTX, {
       agent: {
         model: options.mainModel,
         thinkingLevel: options.thinkingLevel ?? "medium",
         extensions: mainCodemode === undefined ? [mainExtension] : [mainExtension, mainCodemode],
-        instructions: mainInstructions,
+        instructions: mainPrompt,
       },
     });
     // root() applies `agent` only when it creates the conversation, so a reopened root keeps the text it was made with.
-    // Re-apply the instructions on every open, but only when they differ, so a restart that changes nothing writes nothing.
-    if ((await root.agent(CTX)).instructions !== mainInstructions) await root.configure({ instructions: mainInstructions }, CTX);
+    // Re-apply the prompt on every open, but only when they differ, so a restart that changes nothing writes nothing.
+    if ((await root.agent(CTX)).instructions !== mainPrompt) await root.configure({ instructions: mainPrompt }, CTX);
     // The model and thinking level are stored the same way, so a reopened root would keep the ones it was made with: apply the settings.
     await applyMainSettings(root);
 
@@ -231,12 +238,12 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
           // a log listener that throws must not change the outcome of the step it reports on
         }
       },
-      pluginTable: () => shared.table ?? table,
+      extensionTable: () => shared.table ?? table,
       messenger(name) {
-        const plugin = this.pluginTable().get(name)?.value;
-        return plugin?.kind === "messenger" ? (plugin as MessengerPlugin) : undefined;
+        const extension = this.extensionTable().get(name)?.value;
+        return extension?.kind === "messenger" ? (extension as MessengerExtension) : undefined;
       },
-      executors: createExecutorSet(options, builtin?.plugin, () => shared.table ?? table),
+      executors: createExecutorSet(options, builtin?.extension, () => shared.table ?? table),
       lock(key, body) {
         const run = (tails.get(key) ?? Promise.resolve()).then(body);
         const tail = run.then(
@@ -297,19 +304,20 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     };
 
     shared.current = runtime;
-    const handles: PluginHandle[] = [];
-    let pluginsStopped: Promise<void> | undefined;
-    const stopPlugins = (): Promise<void> => {
-      pluginsStopped ??= (async () => {
-        for (const handle of handles.splice(0)) {
-          try {
-            await handle.stop();
-          } catch {
-            // a plugin that cannot stop must not keep Pivot from closing
-          }
+    const handles: ExtensionHandle[] = [];
+    const stopHandles = async (): Promise<void> => {
+      for (const handle of handles.splice(0)) {
+        try {
+          await handle.stop();
+        } catch {
+          // an extension that cannot stop must not keep Pivot from closing, nor a reload from starting its successor
         }
-      })();
-      return pluginsStopped;
+      }
+    };
+    let extensionsStopped: Promise<void> | undefined;
+    const stopExtensions = (): Promise<void> => {
+      extensionsStopped ??= stopHandles();
+      return extensionsStopped;
     };
 
     let sweeper: { stop(): Promise<void> } | undefined;
@@ -320,7 +328,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     const closed = harness.closed.then(async (end) => {
       flags.ended = true;
       await stopSweeper();
-      await stopPlugins();
+      await stopExtensions();
       await runtime.spans.closeAll();
       if (shared.current === runtime) shared.current = undefined;
       return end.kind === "closed" ? ({ kind: "closed" } as const) : ({ kind: "failed", error: end.error } as const);
@@ -335,25 +343,19 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       cursors: {
         list: (source) =>
           guarded(async () => {
-            if (source.plugin !== name) throw new CoreError("invalid_input", `cursors: the source ${source.plugin} is not the plugin ${name}`);
+            if (source.extension !== name) throw new CoreError("invalid_input", `cursors: the source ${source.extension} is not the extension ${name}`);
             return (await listCursors(runtime, source)).map((cursor) => ({ threadKey: makeThreadKey(cursor.threadKey), after: cursor.after }));
           }),
         seed: (source, threadKey, after) =>
           guarded(async () => {
-            if (source.plugin !== name) throw new CoreError("invalid_input", `cursors: the source ${source.plugin} is not the plugin ${name}`);
+            if (source.extension !== name) throw new CoreError("invalid_input", `cursors: the source ${source.extension} is not the extension ${name}`);
             await seedCursor(runtime, source, threadKey, after);
           }),
       },
     });
 
-    options.testHooks?.onOpen?.(createProbe(runtime));
-    harness.resume();
-    try {
-      await recoverAssignments(runtime);
-      await runtime.failpoint("recovery.after-assignments");
-      // F4b: before any plugin can hand the core a live Trigger, finish every fan-out hand-over a crash interrupted
-      // between receive.ts's fan-out commit and deliver's own; see completeFanoutHandovers's own comment.
-      await completeFanoutHandovers(runtime);
+    // Starts each configured messenger from the extension table as it is now: at open, and again after an extension reload.
+    async function startMessengers(): Promise<void> {
       for (const name of options.messengers) {
         const messenger = runtime.messenger(name);
         if (!messenger) continue;
@@ -362,31 +364,61 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         }, contextFor(name));
         if (handle) handles.push(handle);
       }
+    }
+
+    options.testHooks?.onOpen?.(createProbe(runtime));
+    harness.resume();
+    try {
+      await recoverAssignments(runtime);
+      await runtime.failpoint("recovery.after-assignments");
+      // F4b: before any extension can hand the core a live Trigger, finish every fan-out hand-over a crash interrupted
+      // between receive.ts's fan-out commit and deliver's own; see completeFanoutHandovers's own comment.
+      await completeFanoutHandovers(runtime);
+      await startMessengers();
       sweeper = startOutboxSweeper(runtime);
       await noticeFaulted(runtime);
     } catch (error) {
       await stopSweeper();
-      await stopPlugins();
+      await stopExtensions();
       await harness.close(CTX);
       await closed;
       throw error;
     }
-    startWatchdogs({
-      core: api,
-      closed,
-      factories: options.watchdogs ?? [],
-      onError: options.onWatchdogError ?? runtime.reportExtension,
-    });
+    const watchdogsFrom = (factories: readonly WatchdogFactory[]) =>
+      startWatchdogs({ core: api, closed, factories, onError: options.onWatchdogError ?? runtime.reportExtension });
+    let watchdogs = watchdogsFrom(options.watchdogs ?? []);
+
+    // Reloads run one at a time; close waits for the one in flight, so no handle it starts outlives the session.
+    let restarting: Promise<void> = Promise.resolve();
+    const restartSources = (input: { readonly watchdogs?: readonly WatchdogFactory[] } = {}): Promise<void> => {
+      const run = restarting.then(async () => {
+        if (flags.closing || flags.ended) throw new CoreError("unavailable", "Pivot is closing");
+        await watchdogs.stop();
+        await stopHandles();
+        await startMessengers();
+        // The session ended while they started: its own stop has already run, so stop what this reload started.
+        if (flags.ended) {
+          await stopHandles();
+          throw new CoreError("unavailable", "Pivot closed during the reload");
+        }
+        if (input.watchdogs) options.watchdogs = input.watchdogs;
+        watchdogs = watchdogsFrom(options.watchdogs ?? []);
+      });
+      restarting = run.catch(() => undefined);
+      return run;
+    };
 
     let closing: Promise<void> | undefined;
     return {
       core: api,
       closed,
+      restartSources,
       close() {
         flags.closing = true;
         closing ??= (async () => {
+          await restarting;
           await stopSweeper();
-          await stopPlugins();
+          await stopExtensions();
           try {
             await harness.close(CTX);
           } catch (error) {

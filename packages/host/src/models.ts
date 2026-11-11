@@ -42,7 +42,7 @@ export async function buildModels(config: Pick<LoadedConfig, "path" | "models"> 
   const problems: string[] = [];
   const choices = [
     ...ROLES.map((role) => [`models.${role}`, config.models[role]] as const),
-    ...(config.entries ?? []).flatMap((entry) => (entry.model === undefined ? [] : [[`plugins.${entry.entryId}.model`, entry.model] as const])),
+    ...(config.entries ?? []).flatMap((entry) => (entry.model === undefined ? [] : [[`extensions.${entry.entryId}.model`, entry.model] as const])),
   ];
   for (const [label, choice] of choices) {
     if (models.getProvider(choice.provider) === undefined) {

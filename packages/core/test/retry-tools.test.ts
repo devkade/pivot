@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { viewOf } from "./attention-kit.ts";
 import { countIn, post, postedTexts } from "./follow-kit.ts";
-import { deferred, withTimeout } from "./kit.ts";
+import { deferred, shownAs, withTimeout } from "./kit.ts";
 import { TEST_OPTIONS } from "./recovery-kit.ts";
 import { failThenReady, FAILURE_TEXT, latestReportIs, openTicket, periodIs, RETRY_RESULT } from "./stop-kit.ts";
 import { decide, replyTextFor, withMainStops, type MainStopWorld } from "./stop-main-kit.ts";
@@ -21,7 +21,7 @@ test("TR1: a failed Report is relayed, the person asks RETRY, Main calls retry_t
     await telemetry.waitFor(async () => postedTexts(pivot, startThread).includes(FAILURE_TEXT), "the failed Report relayed to the person");
 
     await ask(world, startThread, `RETRY:${ticketId}`, 1);
-    assert.ok(main.results[0]!.text.startsWith(`ticket ${ticketId} retried as assignment 2`), main.results[0]!.text);
+    assert.ok(main.results[0]!.text.startsWith(`ticket ${shownAs(ticketId, "work")} retried as assignment 2`), main.results[0]!.text);
     assert.equal(countIn(postedTexts(pivot, startThread), replyTextFor("retry_ticket", ticketId)), 1);
     assert.equal(executor.starts.at(-1)?.reason, "retry");
 
@@ -43,7 +43,7 @@ test("TR2: retry_ticket on a working Ticket is not retried; on a Stopped one it 
     await world.exec.whenCalls(1);
 
     await ask(world, startThread, `RETRY:${ticketId}`, 1);
-    assert.ok(main.results[0]!.text.startsWith(`ticket ${ticketId} was not retried: it is working`), main.results[0]!.text);
+    assert.ok(main.results[0]!.text.startsWith(`ticket ${shownAs(ticketId, "work")} was not retried: it is working`), main.results[0]!.text);
     assert.equal(main.results[0]!.isError, false);
     assert.equal(executor.starts.length, 1, "nothing started");
 

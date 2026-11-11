@@ -1,13 +1,13 @@
 import type { JsonObject, TaskId, Tx } from "@earendil-works/pi-durable";
 import type { Disposition, ReceiveOptions, ReceiveResult } from "./api.ts";
-import type { MessengerPlugin, Trigger } from "@pivot/plugin-sdk";
+import type { MessengerExtension, Trigger } from "@pivot/extension-api";
 import { attachableOf, candidateLines, candidatesIn, referencesOf, type Candidate, type Found } from "./candidates.ts";
 import { CTX } from "./ctx.ts";
 import { deliver, deliverLanded } from "./deliver.ts";
 import { type DispositionState, ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
-import { answerHow, executorsLine, handoverNoticeText } from "./messages.ts";
+import { answerLine, executorsLine, handoverNoticeText } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { upsertCursor } from "./source-cursors.ts";
 import { endedOf, periodsIn } from "./ticket-lookup.ts";
@@ -18,7 +18,7 @@ function validate(trigger: Trigger): void {
   const ok =
     typeof trigger === "object" &&
     trigger !== null &&
-    nonEmpty(trigger.source?.plugin) &&
+    nonEmpty(trigger.source?.extension) &&
     nonEmpty(trigger.source?.instance) &&
     nonEmpty(trigger.triggerId) &&
     Array.isArray(trigger.threadKeys) &&
@@ -49,13 +49,13 @@ export function executorsCard(rt: Runtime): string | undefined {
   return available.length < 2 ? undefined : executorsLine(available, rt.executors.defaultId);
 }
 
-export function relayText(trigger: Trigger, candidates: readonly Candidate[], canAttach: boolean, hasMessenger: boolean, executors: string | undefined): string {
+export function relayText(trigger: Trigger, candidates: readonly Candidate[], canAttach: boolean, hasMessenger: boolean, executors: string | undefined, replyGuard: boolean): string {
   const ref = triggerRefOf(trigger.source, trigger.triggerId);
   const [primary, ...others] = trigger.threadKeys;
   const lines = [
     `[trigger ${ref}] from ${trigger.author.name ?? trigger.author.id} in thread ${primary}`,
     `addressed to Pivot: ${trigger.addressed ? "yes" : "no"}`,
-    `answer: ${answerHow(primary, hasMessenger)}`,
+    answerLine(primary, hasMessenger, replyGuard),
   ];
   if (others.length > 0) lines.push(`also in threads: ${others.join(", ")}`);
   if (executors !== undefined) lines.push(executors);
@@ -142,7 +142,7 @@ async function fallbackToMain(
   key: string,
   candidates: readonly Candidate[],
   canAttach: boolean,
-  messenger: MessengerPlugin | undefined,
+  messenger: MessengerExtension | undefined,
 ): Promise<Disposition> {
   const candidateIds = candidates.map((candidate) => candidate.ticketId);
   return rt.harness.commit(async (tx) => {
@@ -150,7 +150,7 @@ async function fallbackToMain(
     doc.disposition = { kind: "main-session", candidates: candidateIds, started: [], delivered: [] };
     await rt.root.submit(tx, {
       type: "input",
-      content: relayText(trigger, candidates, canAttach, messenger !== undefined, executorsCard(rt)),
+      content: relayText(trigger, candidates, canAttach, messenger !== undefined, executorsCard(rt), rt.options.replyGuard === true),
       requestId: `relay:${key}`,
       whenBusy: "followUp",
       entry: {
@@ -170,11 +170,11 @@ export function receive(rt: Runtime, trigger: Trigger, options: ReceiveOptions =
   validate(trigger);
   const deliverTo = options.deliverTo;
   return rt.telemetry.startSpan(
-    { name: "pivot.receive", attributes: { plugin: trigger.source.plugin, instance: trigger.source.instance } },
+    { name: "pivot.receive", attributes: { extension: trigger.source.extension, instance: trigger.source.instance } },
     async (span) => {
       const key = triggerKeyOf(trigger.source, trigger.triggerId);
       await rt.failpoint("receive.before-commit");
-      const messenger = rt.messenger(trigger.source.plugin);
+      const messenger = rt.messenger(trigger.source.extension);
       const references = referencesOf(messenger, trigger);
       const canAttach = attachableOf(messenger, trigger.threadKeys[0]);
       // tx.doc creates a missing document, so only Threads that already exist are read inside the commit.
@@ -223,14 +223,14 @@ export function receive(rt: Runtime, trigger: Trigger, options: ReceiveOptions =
             const thread = threads[position]!;
             if (thread.threadKey === "") {
               thread.threadKey = threadKey;
-              thread.plugin = trigger.source.plugin;
+              thread.extension = trigger.source.extension;
             }
             thread.lastTriggerId = trigger.triggerId;
             await upsertCursor(tx, trigger.source, threadKey, trigger.triggerId, rt.now());
           }
 
           doc.received = true;
-          doc.source = { plugin: trigger.source.plugin, instance: trigger.source.instance };
+          doc.source = { extension: trigger.source.extension, instance: trigger.source.instance };
           doc.triggerId = trigger.triggerId;
           doc.threadKeys = [...trigger.threadKeys];
           doc.author = { id: trigger.author.id, name: trigger.author.name ?? null };
@@ -275,7 +275,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: ReceiveOptions =
           route.setAttributes({ disposition: "main-session", candidates: candidates.length });
           await rt.root.submit(tx, {
             type: "input",
-            content: relayText(trigger, candidates, canAttach, messenger !== undefined, executorsCard(rt)),
+            content: relayText(trigger, candidates, canAttach, messenger !== undefined, executorsCard(rt), rt.options.replyGuard === true),
             requestId: `relay:${key}`,
             whenBusy: "followUp",
             entry: {
@@ -333,7 +333,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: ReceiveOptions =
       }
 
       span.setAttributes({ result: finalResult.result, disposition: finalResult.disposition.kind });
-      const source = { plugin: trigger.source.plugin, instance: trigger.source.instance };
+      const source = { extension: trigger.source.extension, instance: trigger.source.instance };
       rt.emit({ kind: "trigger-received", source, triggerId: trigger.triggerId, addressed: trigger.addressed, duplicate: finalResult.result === "duplicate" });
       if (finalResult.result === "accepted") {
         const { disposition } = finalResult;

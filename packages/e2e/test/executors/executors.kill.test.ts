@@ -61,7 +61,7 @@ function assertInvariants(dir: string, result: Result): void {
   // routing.fanout is off here, so F3's release is gated off too (fix(core)): a stop relays nothing new, matching
   // today's Pivot. Both Triggers reach Main once each, from their own ordinary relays.
   assert.equal(result.main.triggers, 2, "both Triggers reached Main once; the stop adds nothing with routing.fanout off");
-  const ref = (triggerId: string) => `${SOURCE.plugin}:${SOURCE.instance}:${triggerId}`;
+  const ref = (triggerId: string) => `${SOURCE.extension}:${SOURCE.instance}:${triggerId}`;
   assert.deepEqual(result.main.triggerRefs, [ref(FIRST_TRIGGER), ref(SECOND_TRIGGER)], "one card per Trigger, in order, no release card");
   assert.equal(result.main.created, 1, "the Ticket's creation is one entry in the Main conversation");
   assert.equal(result.main.reports, 1, `the external Executor's report ("${PROGRESS_TEXT}") reached Main once`);

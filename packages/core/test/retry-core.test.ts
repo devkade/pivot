@@ -99,7 +99,7 @@ test("RT3: retry is idempotent until something is reported; numbers only grow (I
     assert.deepEqual(await pivot.core.retry({ ticketId }), { result: "retried", ticketId, assignment: 2 });
     const both = await Promise.all([pivot.core.retry({ ticketId }), pivot.core.retry({ ticketId })]);
     assert.deepEqual(both.map((result) => (result.result === "retried" ? result.assignment : undefined)), [2, 2]);
-    assert.equal(retryStarts(world).length, 1, "one plugin.start for the retry");
+    assert.equal(retryStarts(world).length, 1, "one extension.start for the retry");
 
     gate.resolve();
     await telemetry.waitFor(async () => (await viewOf(pivot, ticketId)).latestReport?.text === "second failure", "the second failure");
@@ -162,7 +162,7 @@ test("RT6: a faulted period that had a retry numbers its retry after the counter
     assert.notEqual(number, 2);
     await executor.whenAssignment((assignment) => assignment.reason === "retry" && assignment.number === number);
     await exec.whenCalls(5);
-    assert.ok(executor.submissions.includes(`assign:${number}`), "the plugin started a run under a new key");
+    assert.ok(executor.submissions.includes(`assign:${number}`), "the extension started a run under a new key");
   } finally {
     hold.resolve();
     await pivot.stop();

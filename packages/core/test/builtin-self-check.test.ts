@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { makeAssignment } from "@pivot/plugin-sdk/testing";
-import type { ExecutorConversation, Report, RunOutcome } from "@pivot/plugin-sdk";
+import { makeAssignment } from "@pivot/extension-api/testing";
+import { profilePrompt, type ExecutorConversation, type Report, type RunOutcome } from "@pivot/extension-api";
 import { BUILTIN_EXTENSION_NAME, createBuiltinExecutor } from "../src/builtin-executor.ts";
 import { NUDGE_TEXT } from "../src/builtin-self-check.ts";
 import { makeBuiltinAdapter } from "./builtin-adapter.ts";
@@ -13,9 +13,9 @@ function harness() {
   return { adapter, reports, base };
 }
 
-test("a session that never reports is nudged twice, then the plugin reports failed", async () => {
+test("a session that never reports is nudged twice, then the extension reports failed", async () => {
   const { adapter, reports, base } = harness();
-  await adapter.plugin.start(makeAssignment({ ticketId: "t1" }), base);
+  await adapter.extension.start(makeAssignment({ ticketId: "t1" }), base);
   await adapter.driver.settle();
   const submissions = adapter.conversationFor("t1").submissions;
   assert.deepEqual(submissions.map((s) => s.submissionKey), ["assign:1", "nudge:1:1", "nudge:1:2"]);
@@ -29,7 +29,7 @@ test("a session that reports after one nudge is not failed", async () => {
   const { adapter, reports, base } = harness();
   adapter.driver.script("t1", []);
   adapter.driver.script("t1", [{ state: "ready", text: "done", evidence: "cat ok" }]);
-  await adapter.plugin.start(makeAssignment({ ticketId: "t1" }), base);
+  await adapter.extension.start(makeAssignment({ ticketId: "t1" }), base);
   await adapter.driver.settle();
   assert.deepEqual(adapter.conversationFor("t1").submissions.map((s) => s.submissionKey), ["assign:1", "nudge:1:1"]);
   assert.deepEqual(reports.map((r) => r.state), ["ready"]);
@@ -39,8 +39,8 @@ test("stop ends the nudge loop: no nudge and no failed report after it", async (
   const { adapter, reports, base } = harness();
   let release!: () => void;
   adapter.driver.script("t1", [], { gate: new Promise<void>((r) => (release = r)) });
-  await adapter.plugin.start(makeAssignment({ ticketId: "t1" }), base);
-  await adapter.plugin.stop("t1", base);
+  await adapter.extension.start(makeAssignment({ ticketId: "t1" }), base);
+  await adapter.extension.stop("t1", base);
   release();
   await adapter.driver.settle();
   assert.deepEqual(adapter.conversationFor("t1").submissions.map((s) => s.submissionKey), ["assign:1"]);
@@ -53,7 +53,7 @@ test("agentProfile names the extension, the Ticket's work directory and maxTurns
   assert.deepEqual(profile.extensions, [BUILTIN_EXTENSION_NAME]);
   assert.equal(profile.workDir, "/w/abc");
   assert.equal(profile.maxTurns, 7);
-  assert.match(profile.instructions, /report/);
+  assert.match(profilePrompt(profile), /report/);
 });
 
 test("start without a conversation handle rejects", async () => {
@@ -90,7 +90,7 @@ function gate() {
   return { promise, open };
 }
 
-test("after a crash a new plugin object re-walks the fixed keys and continues where the loop was", async () => {
+test("after a crash a new extension object re-walks the fixed keys and continues where the loop was", async () => {
   const reports: Report[] = [];
   const core = { async report(r: Report) { reports.push(r); } };
   const nudge1 = gate();

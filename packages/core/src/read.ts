@@ -1,5 +1,5 @@
 import { LiveDoc, type LiveState, type TaskId } from "@earendil-works/pi-durable";
-import { threadKey as makeThreadKey } from "@pivot/plugin-sdk";
+import { threadKey as makeThreadKey } from "@pivot/extension-api";
 import type { Disposition, HealthBoardEntry, ReadQuery, ReadResult, TicketView } from "./api.ts";
 import { readAgentSettings } from "./agent-settings.ts";
 import { questionViews, statusOf } from "./attention.ts";
@@ -9,6 +9,7 @@ import { ReceiptDoc, ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } f
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf, triggerKeyOf } from "./ids.ts";
 import { titleOf } from "./messages.ts";
+import { displayIdOf, slugOfTicket } from "./slug.ts";
 import { toReceipt } from "./outbox.ts";
 import { toDisposition } from "./receive.ts";
 import type { ReadRuntime, Runtime } from "./runtime-context.ts";
@@ -26,6 +27,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord): Promise
   const known = [startedAt, resumedAt, ...(attached?.threads.map((thread) => thread.at) ?? [])];
   const base = {
     ticketId: input.ticketId,
+    displayId: displayIdOf(input.ticketId, slugOfTicket(input)),
     start: { source: { ...input.source }, triggerId: input.triggerId, index: input.index },
     startThread: makeThreadKey(input.startThread),
     threads: attached && attached.threads.length > 0 ? attached.threads.map((thread) => makeThreadKey(thread.threadKey)) : [makeThreadKey(input.startThread)],
@@ -118,7 +120,7 @@ async function waitingExecutors(rt: Runtime): Promise<readonly HealthBoardEntry[
 
 async function healthBoard(rt: Runtime): Promise<readonly HealthBoardEntry[]> {
   const parts: [string, readonly HealthBoardEntry[]][] = [];
-  for (const [name, entry] of rt.pluginTable()) {
+  for (const [name, entry] of rt.extensionTable()) {
     parts.push([name, (entry.value.health?.() ?? []).map((health) => ({ ...health, key: `${name}/${health.key}` }))]);
   }
   const live = await rt.harness.snapshot(LiveDoc, rt.root.id, CTX);

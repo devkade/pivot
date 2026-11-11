@@ -4,6 +4,7 @@ import { resultOf } from "./concurrent-kit.ts";
 import { mainForFollowUps } from "./follow-kit.ts";
 import { call, deferred, lastOf, observedTelemetry, parseReport, parseTrigger, say, withTimeout, type Last, type ObservedTelemetry, type Scripted, type Started } from "./kit.ts";
 import { gatedExec, hooksOf, startStopPivot, stopExecutor, type GatedExec, type StopExecutor, type WorldOptions } from "./stop-kit.ts";
+import { ticketIdFrom } from "../src/slug.ts";
 
 const messageOf = (relay: string): string => relay.slice(relay.indexOf("\n\n") + 2);
 
@@ -43,8 +44,12 @@ export interface MainStopsOptions {
 
 export const replyTextFor = (tool: StopTool, ticketId: string): string => `${tool === "stop_ticket" ? "STOPPED" : "RETRIED"}:${ticketId}`;
 
-// The tool result's ticket id (`ticket <id> ...`), or the id Main asked about when the result is an error.
-const ticketOfResult = (text: string, asked: string): string => /^ticket (\S+) /.exec(text)?.[1] ?? asked;
+// The tool result's ticket id (`ticket <slug>-<id> ...`, so the bare id is taken out), or the id Main asked about when the
+// result is an error.
+const ticketOfResult = (text: string, asked: string): string => {
+  const shown = /^ticket (\S+) /.exec(text)?.[1];
+  return shown === undefined ? asked : ticketIdFrom(shown);
+};
 
 // Scripted Main: `STOP:<id>` calls stop_ticket then reply with the result's ticket id; `RETRY:<id>` likewise with
 // retry_ticket; everything else (a relayed `failed` Report included) behaves as mainForFollowUps.
@@ -195,7 +200,7 @@ export async function withMainStops(
   const pivot = await startStopPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     telemetry,
     ...(options.holds ? { testHooks: hooksOf(...options.holds) } : {}),
     ...(options.stopWaitMs === undefined ? {} : { stopWaitMs: options.stopWaitMs }),

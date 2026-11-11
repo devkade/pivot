@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { threadKey, type Trigger } from "@pivot/plugin-sdk";
+import { threadKey, type Trigger } from "@pivot/extension-api";
 import { CoreError, type ConversationEntry, type FailpointName } from "../src/index.ts";
 import { triggerKeyOf } from "../src/ids.ts";
 import { execForFollowUps, mainForFollowUps, newTicket, periodsSettled } from "./follow-kit.ts";
@@ -25,7 +25,7 @@ test("deliverTo hands a Trigger to the Ticket's Executor: one delivery, one note
   const exec = execForFollowUps({ gates: { 0: hold.promise } });
   const executor = profileExecutor({ submit: true });
   const telemetry = observedTelemetry();
-  const pivot = await startPivot({ main, exec, executor: executor.plugin, telemetry });
+  const pivot = await startPivot({ main, exec, executor: executor.extension, telemetry });
   try {
     const { ticketId } = await newTicket(pivot, () => executor.whenStarted(1));
     const mainCalls = main.calls.length;
@@ -62,7 +62,7 @@ test("deliverTo hands a Trigger to the Ticket's Executor: one delivery, one note
 test("deliverTo resumes an ended Ticket; a repeat is a duplicate that hands nothing over twice", TEST_OPTIONS, async () => {
   const executor = profileExecutor({ submit: true });
   const telemetry = observedTelemetry();
-  const pivot = await startPivot({ main: mainForFollowUps(), exec: execForFollowUps(), executor: executor.plugin, telemetry });
+  const pivot = await startPivot({ main: mainForFollowUps(), exec: execForFollowUps(), executor: executor.extension, telemetry });
   try {
     const { ticketId } = await newTicket(pivot, () => executor.whenStarted(1));
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the first period to end and seal");
@@ -93,7 +93,7 @@ test("an unknown Ticket is refused before anything is recorded; a Stopped one le
   const hold = deferred();
   const exec = execForFollowUps({ gates: { 0: hold.promise } });
   const executor = profileExecutor({ submit: true });
-  const pivot = await startPivot({ main: mainForFollowUps(), exec, executor: executor.plugin });
+  const pivot = await startPivot({ main: mainForFollowUps(), exec, executor: executor.extension });
   try {
     const { ticketId } = await newTicket(pivot, () => executor.whenStarted(1));
 
@@ -128,7 +128,7 @@ test("a Ticket that stops between the commit and the hand-over drops its key and
       if (name === "stop.after-intent-commit") hold.resolve();
     },
   };
-  pivot = await startPivot({ main: mainForFollowUps(), exec, executor: executor.plugin, testHooks });
+  pivot = await startPivot({ main: mainForFollowUps(), exec, executor: executor.extension, testHooks });
   try {
     ({ ticketId } = await newTicket(pivot, () => executor.whenStarted(1)));
     await rejectsWith(pivot.core.receive(consoleTrigger("op5", TEXT), { deliverTo: ticketId }), "ticket_stopped");
@@ -145,7 +145,7 @@ test("a Trigger fan-out already handed to a Ticket stays that Ticket's: the oper
   const hold = deferred();
   const exec = execForFollowUps({ gates: { 0: hold.promise, 1: hold.promise } });
   const executor = profileExecutor({ submit: true });
-  const pivot = await startPivot({ main: mainForFollowUps(), exec, executor: executor.plugin, routing: { fanout: true } });
+  const pivot = await startPivot({ main: mainForFollowUps(), exec, executor: executor.extension, routing: { fanout: true } });
   try {
     const first = await newTicket(pivot, () => executor.whenStarted(1));
     const second = await newTicket(pivot, () => executor.whenStarted(2), "and other work");

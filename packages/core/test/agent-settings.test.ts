@@ -12,7 +12,7 @@ const rejectsWith = (promise: Promise<unknown>, code: string) =>
 test("setAgent writes the model and level a conversation's next request asks for; the read agrees with Durable", TEST_OPTIONS, async () => {
   const hold = deferred();
   const executor = profileExecutor({ submit: true });
-  const pivot = await startPivot({ main: mainForFollowUps(), exec: execForFollowUps({ gates: { 0: hold.promise } }), executor: executor.plugin });
+  const pivot = await startPivot({ main: mainForFollowUps(), exec: execForFollowUps({ gates: { 0: hold.promise } }), executor: executor.extension });
   try {
     assert.deepEqual(await pivot.core.read({ kind: "agent", conversation: "main" }), { model: { provider: "faux-main", model: "main-1" }, thinkingLevel: "medium" });
 
@@ -41,7 +41,7 @@ test("setAgent refuses a bad or unknown conversation and a bad value, and a Tick
       if (name === "ticket.before-start-commit") await gate.promise;
     },
   };
-  const pivot = await startPivot({ main: scripted(() => say("ok")), exec: execForFollowUps(), executor: profileExecutor({ submit: true }).plugin, testHooks });
+  const pivot = await startPivot({ main: scripted(() => say("ok")), exec: execForFollowUps(), executor: profileExecutor({ submit: true }).extension, testHooks });
   try {
     await rejectsWith(pivot.core.setAgent(null as never), "invalid_input");
     await rejectsWith(pivot.core.setAgent({ conversation: "other" as never }), "invalid_input");
@@ -64,7 +64,7 @@ test("a reopen keeps an Executor's configured level, since nothing re-applies it
   const storage = shield(new MemoryStorage());
   const executor = profileExecutor({ submit: true });
   const telemetry = observedTelemetry();
-  const first = await startPivot({ main: mainForFollowUps(), exec: execForFollowUps(), executor: executor.plugin, storage, telemetry });
+  const first = await startPivot({ main: mainForFollowUps(), exec: execForFollowUps(), executor: executor.extension, storage, telemetry });
   let ticketId: string;
   try {
     ({ ticketId } = await newTicket(first, () => executor.whenStarted(1)));
@@ -76,7 +76,7 @@ test("a reopen keeps an Executor's configured level, since nothing re-applies it
   }
 
   const resume = deferred();
-  const reopened = await startPivot({ main: mainForFollowUps(), exec: execForFollowUps({ gates: { 0: resume.promise } }), executor: executor.plugin, storage, thinkingLevel: "low" });
+  const reopened = await startPivot({ main: mainForFollowUps(), exec: execForFollowUps({ gates: { 0: resume.promise } }), executor: executor.extension, storage, thinkingLevel: "low" });
   try {
     assert.deepEqual(await reopened.core.read({ kind: "agent", conversation: { ticketId } }), { thinkingLevel: "high" }, "an explicit configure outlives the open that made it");
     assert.equal((await reopened.core.read({ kind: "agent", conversation: "main" }))?.thinkingLevel, "low", "the host's thinking level is applied to Main on every open");

@@ -136,7 +136,7 @@ async function withConsole(fixture: Fixture, extra: Partial<Parameters<typeof st
   const host = await startPivotHost({
     ...fauxModels(main),
     openStorage: async () => new MemoryStorage(),
-    plugins: [],
+    extensions: [],
     messengers: [],
     builtinExecutor: { workRoot: join(dir, "work"), agentHome: join(dir, "home") },
     operator: { socketPath, instance: "test-instance" },

@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { threadKey, type Trigger } from "@pivot/plugin-sdk";
-import { createFakeMessenger } from "@pivot/plugin-sdk/testing";
+import { threadKey, type Trigger } from "@pivot/extension-api";
+import { createFakeMessenger } from "@pivot/extension-api/testing";
 import { ticketIdOf } from "../src/ids.ts";
 import {
   askFor,
@@ -196,7 +196,7 @@ test("CF5: five receives and five createTicket calls at once lose no update", TE
   const executor = profileExecutorPerTicket({ onStart: async () => "handled" });
   const messenger = createFakeMessenger();
   const telemetry = observedTelemetry();
-  const pivot = await startPivot({ main: scripted(() => say("ok")), executor: executor.plugin, messenger, telemetry });
+  const pivot = await startPivot({ main: scripted(() => say("ok")), executor: executor.extension, messenger, telemetry });
   try {
     const triggers: Trigger[] = [0, 1, 2, 3, 4].map((index) => ({
       source: SOURCE,
@@ -314,13 +314,13 @@ test("CF7: a reply cut off after its Receipt commit is sent once after the reope
   const messenger = createFakeMessenger();
   const executor = profileExecutorPerTicket();
 
-  const first = await startPivot({ main, executor: executor.plugin, messenger, storage: crash.wrap(base), testHooks: crash.hooks });
+  const first = await startPivot({ main, executor: executor.extension, messenger, storage: crash.wrap(base), testHooks: crash.hooks });
   void messenger.emit({ text: "first", inThread: threadA }).catch(() => undefined);
   await fell(first, crash);
 
   const telemetry = observedTelemetry();
   const platform = messenger.restart();
-  const second = await startPivot({ main, executor: executor.plugin, messenger: platform, storage: shield(base), telemetry });
+  const second = await startPivot({ main, executor: executor.extension, messenger: platform, storage: shield(base), telemetry });
   try {
     await until(telemetry, "the first reply after Recovery", async () => platform.posts(threadA).length === 1 && (await second.probe.pendingReceipts()).length === 0);
     await platform.emit({ text: "second", inThread: threadB });

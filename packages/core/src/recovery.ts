@@ -1,5 +1,5 @@
 import type { ConversationId, TaskId, Tx } from "@earendil-works/pi-durable";
-import type { SourceInstance } from "@pivot/plugin-sdk";
+import type { SourceInstance } from "@pivot/extension-api";
 import { startAssignment, startRetry } from "./assignment.ts";
 import { CTX } from "./ctx.ts";
 import { deliver, deliverLanded, driveDeliveries } from "./deliver.ts";
@@ -8,6 +8,7 @@ import { threadDocKeyOf, triggerRefOf } from "./ids.ts";
 import { CoreError } from "./errors.ts";
 import { releaseRecord, type ReleasedCard } from "./handback.ts";
 import { faultText, titleOf } from "./messages.ts";
+import { displayIdOf, slugOfTicket } from "./slug.ts";
 import { deliverReceipt } from "./outbox.ts";
 import { executorsCard, relayText } from "./receive.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -55,7 +56,7 @@ export function recoverAssignments(rt: Runtime): Promise<void> {
         continue;
       }
       // `resumeSuppressed` reads off `state`, already fetched above: a second read right before `startAssignment`
-      // delays the plugin's own `start` call by a tick, which a period's first start cannot tolerate (see assignment.ts).
+      // delays the extension's own `start` call by a tick, which a period's first start cannot tolerate (see assignment.ts).
       const suppressResume = state.resumeSuppressed === true;
       await rt.lock(input.ticketId, async () => {
         const lane = (checkpoint.lane ?? undefined) as ConversationId | undefined;
@@ -119,14 +120,14 @@ async function releaseFaultedTriggers(rt: Runtime, ticketId: string): Promise<vo
       if (!out) continue;
       cards.push(out);
       releasedKeys.push(key);
-      result.push({ source: { plugin: out.trigger.source.plugin, instance: out.trigger.source.instance }, triggerId: out.trigger.triggerId });
+      result.push({ source: { extension: out.trigger.source.extension, instance: out.trigger.source.instance }, triggerId: out.trigger.triggerId });
     }
     // Write phase: the one admission this commit may make, carrying every released Trigger's relay.
     if (cards.length > 0) {
       const first = cards[0]!;
       await rt.root.submit(tx, {
         type: "input",
-        content: cards.map((card) => relayText(card.trigger, card.candidates, card.canAttach, card.hasMessenger, executorsCard(rt))).join("\n\n---\n\n"),
+        content: cards.map((card) => relayText(card.trigger, card.candidates, card.canAttach, card.hasMessenger, executorsCard(rt), rt.options.replyGuard === true)).join("\n\n---\n\n"),
         requestId: `fault-release:${ticketId}:${releasedKeys.join(",")}`,
         whenBusy: "followUp",
         entry: {
@@ -147,7 +148,7 @@ async function releaseFaultedTriggers(rt: Runtime, ticketId: string): Promise<vo
 // `TicketThreadsDoc.pending` key together) can itself be interrupted by a crash, between that commit and `deliver` ever
 // running. The messenger cursor has already moved (receive.ts's `upsertCursor`), so catch-up never resends the Trigger,
 // and the Ticket's own ledger never received it either, so nothing the open period does on its own will drive it. This
-// walks every Ticket's `pending` index at boot, before any plugin can hand it a live Trigger, and finishes what the
+// walks every Ticket's `pending` index at boot, before any extension can hand it a live Trigger, and finishes what the
 // crash interrupted: delivered through the ordinary `deliver` path if the Ticket is still open (the crash left nothing
 // for `deliver` to find "already recorded", so it runs in full, exactly like the replayed `receive` F1-crash already
 // covers), released to Main like any other stranded Trigger if the Ticket had already ended by the time this runs.
@@ -200,7 +201,7 @@ async function releaseStuckHandover(rt: Runtime, ticketId: string, key: string, 
     if (!out) return undefined;
     await rt.root.submit(tx, {
       type: "input",
-      content: relayText(out.trigger, out.candidates, out.canAttach, out.hasMessenger, executorsCard(rt)),
+      content: relayText(out.trigger, out.candidates, out.canAttach, out.hasMessenger, executorsCard(rt), rt.options.replyGuard === true),
       requestId: `fanout-stuck:${ticketId}:${key}`,
       whenBusy: "followUp",
       entry: {
@@ -230,7 +231,7 @@ export async function noticeFaulted(rt: Runtime): Promise<void> {
       if (await tx.submissionByRequest(rt.root.id, requestId)) return;
       await rt.root.submit(tx, {
         type: "input",
-        content: faultText(input.ticketId, input.startThread, titleOf(input.brief), rt.messenger(input.source.plugin) !== undefined),
+        content: faultText(displayIdOf(input.ticketId, slugOfTicket(input)), input.startThread, titleOf(input.brief), rt.messenger(input.source.extension) !== undefined),
         requestId,
         whenBusy: "followUp",
         entry: { kind: "pivot.fault", data: { ticketId: input.ticketId, startThread: input.startThread } },
@@ -258,7 +259,7 @@ export async function sweepOutbox(rt: Runtime, options: { readonly afterOpen?: b
       continue;
     }
     const thread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(receipt.threadKey), CTX);
-    if (!thread || !rt.messenger(thread.plugin)) continue;
+    if (!thread || !rt.messenger(thread.extension)) continue;
     if (receipt.attempts >= OUTBOX_MAX_ATTEMPTS) {
       stuck += 1;
       continue;

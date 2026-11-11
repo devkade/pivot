@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { InMemoryTelemetryContext } from "@earendil-works/pi-telemetry";
-import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
-import { createFakeExecutor, createFakeMessenger } from "@pivot/plugin-sdk/testing";
+import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
+import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
 import { startPivotHost } from "../src/assemble.ts";
 import { call, deferred, fauxModels, parseTrigger, say, scripted, withTimeout } from "./kit.ts";
 
@@ -23,18 +23,18 @@ function setup(telemetry?: InMemoryTelemetryContext) {
     ...fauxModels(main),
     openStorage: async () => storage,
     ...(telemetry ? { telemetry } : {}),
-    plugins: [
-      { name: "@pivot/test-messenger", facet: definePivotPluginFacet(messenger) },
-      { name: "@pivot/test-executor", facet: definePivotPluginFacet(executor) },
+    extensions: [
+      { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger) },
+      { name: "@pivot/test-executor", facet: definePivotExtensionFacet(executor) },
     ],
-    executors: { test: { plugin: executor.name } },
+    executors: { test: { extension: executor.name } },
     defaultExecutor: "test",
     messengers: [messenger.name],
   };
   return { config, messenger, executor, ticketCreated };
 }
 
-test("the Chord host wires the plugins: one Trigger becomes a Ticket, then shutdown stops everything", { timeout: 30_000 }, async () => {
+test("the Chord host wires the extensions: one Trigger becomes a Ticket, then shutdown stops everything", { timeout: 30_000 }, async () => {
   const { config, messenger, executor, ticketCreated } = setup();
   const host = await startPivotHost(config);
   const running = host.current();
@@ -69,4 +69,26 @@ test("one telemetry context is shared by the core and the Harness", { timeout: 3
   const names = new Set(telemetry.getSpans().map((span) => span.name));
   assert.ok(names.has("pivot.receive"), "core spans recorded");
   assert.ok([...names].some((name) => !name.startsWith("pivot.")), `Harness spans recorded in the same context: ${[...names].join(", ")}`);
+});
+
+test("the host hands replyGuard to the core: a text answer to an addressed message is nudged, then sent", { timeout: 30_000 }, async () => {
+  const nudged = deferred();
+  const main = scripted((last) => {
+    if (last.text.startsWith("[no reply sent for trigger ")) {
+      nudged.resolve();
+      return say("still two");
+    }
+    return parseTrigger(last.text) ? say("two") : say("");
+  });
+  const { config, messenger } = setup();
+  const host = await startPivotHost({ ...config, ...fauxModels(main), replyGuard: true });
+  try {
+    await messenger.emit({ text: "how many?" });
+    await withTimeout(nudged.promise, "the nudge to reach Main");
+    assert.match(main.calls[0]!.text, /\(call the reply tool; text you write here is not delivered\)/, "the card carries the guard's line");
+    for (let i = 0; i < 100 && messenger.posts(messenger.channel).length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(messenger.posts(messenger.channel).map((post) => post.text), ["still two"]);
+  } finally {
+    await host.close();
+  }
 });

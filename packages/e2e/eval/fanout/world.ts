@@ -7,9 +7,9 @@
 // fixed "report progress" ack: this keeps the Ticket reliably open before the follow-up is posted, at the cost of
 // zero model calls, and is the one place `setting === "on"`'s Executor is not the real model (see run.ts's header).
 import type { AssistantMessage, Message, Model, Models, ModelThinkingLevel, SimpleStreamOptions, TranscriptContext } from "@earendil-works/pi-ai";
-import { builtinExecutorInstructions } from "@pivot/core";
-import type { Assignment, ExecutorAgentProfile, ExecutorPlugin } from "@pivot/plugin-sdk";
-import { threadKey } from "@pivot/plugin-sdk";
+import { builtinExecutorPrompt } from "@pivot/core";
+import { profilePrompt, type Assignment, type ExecutorAgentProfile, type ExecutorExtension } from "@pivot/extension-api";
+import { threadKey } from "@pivot/extension-api";
 import { deferred, lastOf, say, SOURCE, startPivot, withTimeout, type Last, type Scripted, type Started } from "../../../core/test/kit.ts";
 import { profileExecutor } from "../../../core/test/recovery-kit.ts";
 import type { Scene } from "./scenes.ts";
@@ -17,18 +17,18 @@ import type { Scene } from "./scenes.ts";
 // Wording-only variants for the ab-real-wording.md experiment (.re0/iteration/v3-superagent-fanout/). Neither
 // touches packages/core/src: the handback description is patched into the real model's request context, right
 // where it is already carried as the `handback` entry of the leading system message's `toolsAdded` (normalizeContext,
-// pi-ai/utils/transcript.ts); the Executor instructions sentence is appended through the test fixture's own
+// pi-ai/utils/transcript.ts); the Executor prompt sentence is appended through the test fixture's own
 // `agentProfile`, the same seam `profileExecutor` (recovery-kit.ts) already exposes. `core`'s `handbackTool`
-// description (tools.ts:294) and `profileExecutor`'s `instructions` (recovery-kit.ts) are untouched; what ships, if
+// description (tools.ts:294) and `profileExecutor`'s `prompt` (recovery-kit.ts) are untouched; what ships, if
 // anything, is a product change to those two lines, made after this measurement, not by it.
 // "product"/"product-baseline" (ab-real-wording.md's F5c addendum): the wording variants above (V1-V3) run on
-// `profileExecutor`'s fixture, whose own instructions are one fixed line ("Do the work, check it, report ready.");
-// shipping V2's sentence is a change to the production built-in Executor's own `INSTRUCTIONS`
+// `profileExecutor`'s fixture, whose own prompt is one fixed line ("Do the work, check it, report ready.");
+// shipping V2's sentence is a change to the production built-in Executor's own `PROMPT`
 // (packages/core/src/builtin-executor.ts), which this fixture does not measure. These two variants replace the
-// fixture's instructions outright with the real product text, `builtinExecutorInstructions` (exported by
+// fixture's prompt outright with the real product text, `builtinExecutorPrompt` (exported by
 // @pivot/core, imported here, never copied), built with `routing.fanout` on either way (the switch this eval
 // already runs with): "product" is what ships (the sentence included), "product-baseline" is the same real text
-// without it, the counterfactual the fixture-only baseline could not give (it never ran the product instructions).
+// without it, the counterfactual the fixture-only baseline could not give (it never ran the product prompt).
 // Neither touches packages/core/src; both read the same exported function the shipped code calls.
 export type VariantId = "v1-handback" | "v2-instructions" | "v3-both" | "product" | "product-baseline";
 
@@ -36,32 +36,32 @@ export interface Variant {
   readonly id: VariantId;
   readonly label: string;
   readonly handbackDescription?: string;
-  readonly execInstructionsSuffix?: string;
-  // Replaces the Executor's instructions outright instead of appending to the fixture's one-liner. Takes priority
-  // over execInstructionsSuffix when both are set (no variant here sets both).
-  readonly execInstructionsOverride?: string;
+  readonly execPromptSuffix?: string;
+  // Replaces the Executor's prompt outright instead of appending to the fixture's one-liner. Takes priority
+  // over execPromptSuffix when both are set (no variant here sets both).
+  readonly execPromptOverride?: string;
 }
 
 const V1_HANDBACK_DESCRIPTION =
   "Hand back anything this ticket's Executor cannot act on with its own tools (report or handback): a cancel or stop request, a thanks or a status question, or a request for different work. Give one sentence saying why. The core gives it back to the Main Session as a candidate; never drop an unrelated message silently.";
 
-const V2_EXEC_INSTRUCTIONS_SUFFIX =
+const V2_EXEC_PROMPT_SUFFIX =
   "Stop, cancel, thanks and status questions belong to the Main Session: hand them back with handback, never answer them yourself.";
 
 export const VARIANTS: Readonly<Record<VariantId, Variant>> = {
   "v1-handback": { id: "v1-handback", label: "V1 handback description only", handbackDescription: V1_HANDBACK_DESCRIPTION },
-  "v2-instructions": { id: "v2-instructions", label: "V2 Executor instructions only", execInstructionsSuffix: V2_EXEC_INSTRUCTIONS_SUFFIX },
+  "v2-instructions": { id: "v2-instructions", label: "V2 Executor prompt only", execPromptSuffix: V2_EXEC_PROMPT_SUFFIX },
   "v3-both": {
     id: "v3-both",
     label: "V3 both",
     handbackDescription: V1_HANDBACK_DESCRIPTION,
-    execInstructionsSuffix: V2_EXEC_INSTRUCTIONS_SUFFIX,
+    execPromptSuffix: V2_EXEC_PROMPT_SUFFIX,
   },
-  product: { id: "product", label: "product instructions, what ships", execInstructionsOverride: builtinExecutorInstructions(true) },
+  product: { id: "product", label: "product prompt, what ships", execPromptOverride: builtinExecutorPrompt(true) },
   "product-baseline": {
     id: "product-baseline",
-    label: "product instructions, without the fan-out sentence",
-    execInstructionsOverride: builtinExecutorInstructions(false),
+    label: "product prompt, without the fan-out sentence",
+    execPromptOverride: builtinExecutorPrompt(false),
   },
 };
 
@@ -172,29 +172,29 @@ export function patchHandbackDescription(context: TranscriptContext, description
   return { ...context, messages };
 }
 
-// V2/V3: the one added sentence goes on the Executor's own agentProfile.instructions, the same seam a real Executor
-// plugin exposes (ExecutorAgentProfile.instructions, plugin-sdk's plugin.ts); `profileExecutor` itself (recovery-kit.ts)
+// V2/V3: the one added sentence goes on the Executor's own agentProfile.prompt, the same seam a real Executor
+// extension exposes (ExecutorAgentProfile.prompt, extension-api's executor.ts); `profileExecutor` itself (recovery-kit.ts)
 // is never edited, only wrapped.
-function withExecInstructionsSuffix(plugin: ExecutorPlugin, suffix: string): ExecutorPlugin {
-  if (!plugin.agentProfile) return plugin;
-  const agentProfile = plugin.agentProfile;
+function withExecPromptSuffix(extension: ExecutorExtension, suffix: string): ExecutorExtension {
+  if (!extension.agentProfile) return extension;
+  const agentProfile = extension.agentProfile;
   return {
-    ...plugin,
+    ...extension,
     agentProfile: (assignment: Assignment): ExecutorAgentProfile => {
       const profile = agentProfile(assignment);
-      return { ...profile, instructions: `${profile.instructions} ${suffix}` };
+      return { ...profile, prompt: `${profilePrompt(profile)} ${suffix}` };
     },
   };
 }
 
-// "product"/"product-baseline": replaces the fixture's instructions outright with the real product text, so the
-// sentence (when present) competes with the real instructions' own length, not with the fixture's one line.
-function withExecInstructionsOverride(plugin: ExecutorPlugin, instructions: string): ExecutorPlugin {
-  if (!plugin.agentProfile) return plugin;
-  const agentProfile = plugin.agentProfile;
+// "product"/"product-baseline": replaces the fixture's prompt outright with the real product text, so the
+// sentence (when present) competes with the real prompt's own length, not with the fixture's one line.
+function withExecPromptOverride(extension: ExecutorExtension, prompt: string): ExecutorExtension {
+  if (!extension.agentProfile) return extension;
+  const agentProfile = extension.agentProfile;
   return {
-    ...plugin,
-    agentProfile: (assignment: Assignment): ExecutorAgentProfile => ({ ...agentProfile(assignment), instructions }),
+    ...extension,
+    agentProfile: (assignment: Assignment): ExecutorAgentProfile => ({ ...agentProfile(assignment), prompt }),
   };
 }
 
@@ -251,7 +251,7 @@ function ackExecScripted(): Scripted {
 // On's Executor: the same no-report ack for the assignment's own setup turn, then the real model from the moment a
 // delivery (the follow-up, marked by FOLLOWUP_MARKER) is the thing being answered, for every turn after that,
 // including the tool-result continuation of whatever it calls. A category B scene can make Main call create_ticket
-// after the handback, which starts a second, brand-new Executor conversation on this same shared plugin; its own
+// after the handback, which starts a second, brand-new Executor conversation on this same shared extension; its own
 // first message is always the fresh assignment brief, never containing FOLLOWUP_MARKER, so keying "real" by each
 // conversation's own first message (stable for that conversation's whole life) keeps the second ticket's setup
 // scripted, instead of inheriting "real" from the first ticket's follow-up.
@@ -264,7 +264,7 @@ function execScripted(driver: RawDriver): Scripted {
       const last = lastOf(context.messages);
       w.push(last);
       // The conversation's own first non-system message, stable for its whole life: every ticket on this shared
-      // plugin gets the fixed system instructions (agentProfile's text, identical for all of them), so `messages[0]`
+      // extension gets the fixed system prompt (agentProfile's text, identical for all of them), so `messages[0]`
       // alone cannot tell two tickets apart; their assignment briefs can.
       const first = context.messages.find((message) => (message.role as string) !== "system");
       const key = first ? textOf(first) : "";
@@ -287,11 +287,11 @@ export async function runScene(scene: Scene, setting: Setting, real: RealModels,
 
   const main = mainScripted(cappedRealDriver(real.mainModel, real.models, real.thinkingLevel, mainOutputs, mainTokens, MAX_MAIN_TURNS, mainCapped, () => {}));
   const executor = profileExecutor({ submit: true });
-  const execPlugin = variant?.execInstructionsOverride
-    ? withExecInstructionsOverride(executor.plugin, variant.execInstructionsOverride)
-    : variant?.execInstructionsSuffix
-      ? withExecInstructionsSuffix(executor.plugin, variant.execInstructionsSuffix)
-      : executor.plugin;
+  const execExtension = variant?.execPromptOverride
+    ? withExecPromptOverride(executor.extension, variant.execPromptOverride)
+    : variant?.execPromptSuffix
+      ? withExecPromptSuffix(executor.extension, variant.execPromptSuffix)
+      : executor.extension;
   const exec =
     setting === "on"
       ? execScripted(
@@ -301,12 +301,12 @@ export async function runScene(scene: Scene, setting: Setting, real: RealModels,
         )
       : ackExecScripted();
 
-  const pivot: Started = await startPivot({ main, exec, executor: execPlugin, routing: { fanout: setting === "on" } });
+  const pivot: Started = await startPivot({ main, exec, executor: execExtension, routing: { fanout: setting === "on" } });
   try {
     const started = await pivot.messenger.emit({ text: `start ${scene.ticketBrief}`, addressed: false });
     const created = await pivot.core.createTicket({ source: SOURCE, triggerId: started.triggerId, brief: scene.ticketBrief });
     await executor.whenStarted(1);
-    // The known F5 lesson (ab.md): `whenStarted` only waits for `plugin.start` to begin, not for the Executor's own
+    // The known F5 lesson (ab.md): `whenStarted` only waits for `extension.start` to begin, not for the Executor's own
     // first turn (the assignment ack) to land. Waiting on the exec script's own call count avoids posting the
     // follow-up into a Ticket whose "open" bookkeeping has not caught up yet. One call, because the ack itself makes
     // no tool call and so needs no tool-result continuation.

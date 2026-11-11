@@ -4,7 +4,7 @@ import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/pro
 import { join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { MIGRATE_COMMAND, legacyFilesOf } from "./home-layout.ts";
-import { executorInstructionsPathOf, executorSkillsDirOf, pivotPaths, stateDirOf, ticketWorkRoot } from "./paths.ts";
+import { executorPromptFileOf, executorSkillsDirOf, pivotPaths, stateDirOf, ticketWorkRoot } from "./paths.ts";
 
 // Moves a home from the flat layout to the role split, in one command. There is no period in which both
 // layouts work (Q1 of .scratch/layout/decisions.md), so the old files are gone when this returns:
@@ -21,6 +21,10 @@ export interface MigrateDeps {
   readonly isHostRunning?: (socketPath: string) => Promise<boolean>;
   // The backup directory's name; injected so a test does not depend on the clock.
   readonly stamp?: string;
+  // Rewrite the settings keys that moved and stop there. Nothing under the home is read or moved, so this is the one
+  // mode that is safe while a host runs on it: scripts/deploy.sh uses it between `npm ci` and check-config, with the
+  // service still up.
+  readonly settingsOnly?: boolean;
   readonly log: (line: string) => void;
   readonly error: (line: string) => void;
 }
@@ -99,7 +103,7 @@ function sameCounts(a: Readonly<Record<string, number>>, b: Readonly<Record<stri
 }
 
 // The old files' text under a heading that names each one, so the operator sees where every paragraph came from.
-function mergeInstructionFiles(files: readonly { readonly path: string; readonly name: string; readonly text: string }[]): string {
+function mergePromptFiles(files: readonly { readonly path: string; readonly name: string; readonly text: string }[]): string {
   return files.map(({ name, text }) => `# From ${name}\n\n${text.trim()}\n`).join("\n");
 }
 
@@ -130,13 +134,14 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
   }
 
   const socketPath = join(botDir, "operator.sock");
-  if (await (deps.isHostRunning ?? probeOperatorSocket)(socketPath)) {
+  if (!deps.settingsOnly && (await (deps.isHostRunning ?? probeOperatorSocket)(socketPath))) {
     deps.error(`refusing: a Pivot host is running on ${paths.homeDir} (its operator socket answers at ${socketPath}); stop it first`);
     return 1;
   }
 
-  // `executors.maxTurns` moved under `executors.builtin` (builtin-executor issue 04). The rewrite is independent of the
-  // layout, so it runs even on an already-migrated home: a home that only has the old key still needs this command.
+  // Settings keys that moved: `executors.maxTurns` under `executors.builtin` (builtin-executor issue 04), and `plugins`
+  // to `extensions`. Both rewrites are independent of the layout, so they run even on an already-migrated home: a home
+  // that only has an old key still needs this command. Writing once keeps the file's shape when both apply.
   const configPath = join(botDir, "config.json");
   let undoConfig: string | undefined;
   if (await exists(configPath)) {
@@ -147,19 +152,52 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     } catch {
       deps.error(`${configPath} is not valid JSON; the settings key was left as it is`);
     }
-    const executors = (root?.executors ?? undefined) as Record<string, unknown> | undefined;
-    if (executors !== undefined && executors.maxTurns !== undefined) {
+    if (root?.plugins !== undefined && root.extensions !== undefined) {
+      deps.error(`refusing: ${configPath} has both "plugins" and "extensions"; merge them into "extensions" by hand, then run the migration again`);
+      return 1;
+    }
+    let next = root;
+    const moved: string[] = [];
+    const executors = (next?.executors ?? undefined) as Record<string, unknown> | undefined;
+    if (next !== undefined && executors !== undefined && executors.maxTurns !== undefined) {
       const builtin = (executors.builtin ?? {}) as Record<string, unknown>;
-      const next = {
-        ...root!,
-        executors: { ...executors, builtin: { maxTurns: executors.maxTurns, ...builtin } },
-      };
+      next = { ...next, executors: { ...executors, builtin: { maxTurns: executors.maxTurns, ...builtin } } };
       delete (next.executors as Record<string, unknown>).maxTurns;
+      moved.push("moved executors.maxTurns to executors.builtin.maxTurns");
+      undoConfig = `restore ${configPath} (executors.builtin.maxTurns moved back to executors.maxTurns)`;
+    }
+    if (next?.plugins !== undefined) {
+      // Renamed in place, so the entries keep the order the operator wrote them in.
+      next = Object.fromEntries(Object.entries(next).map(([key, value]) => (key === "plugins" ? ["extensions", value] : [key, value])));
+      moved.push('renamed "plugins" to "extensions"');
+      undoConfig = `restore ${configPath} (the settings keys this command moved)`;
+    }
+    // Pivot's own extension packages were renamed with the word. An entry outside the @pivot scope is someone else's
+    // package name and is never touched.
+    const entries = (next?.extensions ?? undefined) as Record<string, { package?: unknown }> | undefined;
+    const renamedPackages: string[] = [];
+    if (entries !== undefined) {
+      for (const entry of Object.values(entries)) {
+        if (typeof entry?.package !== "string" || !entry.package.startsWith("@pivot/plugin-")) continue;
+        const renamed = entry.package.replace("@pivot/plugin-", "@pivot/extension-");
+        renamedPackages.push(`${entry.package} -> ${renamed}`);
+        entry.package = renamed;
+      }
+    }
+    if (renamedPackages.length > 0) {
+      moved.push(`renamed ${renamedPackages.join(", ")}`);
+      undoConfig = `restore ${configPath} (the settings keys this command moved)`;
+    }
+    if (moved.length > 0) {
       await writeFile(configPath, `${JSON.stringify(next, null, 2)}
 `);
-      undoConfig = `restore ${configPath} (executors.builtin.maxTurns moved back to executors.maxTurns)`;
-      log("step 0  moved executors.maxTurns to executors.builtin.maxTurns in bot/config.json");
+      log(`step 0  ${moved.join(" and ")} in bot/config.json`);
     }
+  }
+
+  if (deps.settingsOnly) {
+    log(undoConfig === undefined ? `${configPath}: the settings keys are already current; nothing to change` : "done  1 step");
+    return 0;
   }
 
   const legacy = await legacyFilesOf(botDir);
@@ -171,7 +209,7 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
   // Pre-flight, before anything moves. A target that already exists is the operator's own text and is never appended to
   // behind their back; a state file that is both old and new leaves no way to tell which one holds the work.
   const mainTarget = join(botDir, "AGENTS.md");
-  const executorTarget = executorInstructionsPathOf(agentDir);
+  const executorTarget = executorPromptFileOf(agentDir);
   const mainSources = [
     { path: join(botDir, "SOUL.md"), name: "SOUL.md" },
     { path: join(botDir, "MAIN.md"), name: "MAIN.md" },
@@ -277,7 +315,7 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     const loaded: { path: string; name: string; text: string }[] = [];
     for (const source of sources) if (await exists(source.path)) loaded.push({ ...source, text: await readFile(source.path, "utf8") });
     if (loaded.length === 0) continue;
-    await writeFile(target, mergeInstructionFiles(loaded), { mode: 0o600 });
+    await writeFile(target, mergePromptFiles(loaded), { mode: 0o600 });
     for (const { path } of loaded) await rm(path, { force: true });
     const restore = loaded.map(({ name }) => `cp ${join(instructionBackup, name)} ${join(target, "..", name)}`).join(" && ");
     did(`wrote ${target} from ${loaded.map((l) => l.name).join(" and ")}`, `${restore} && rm ${target}`);

@@ -57,7 +57,7 @@ export function assertMixed(ctx: Loaded, done: AskSpec, stopped: AskSpec): void 
   assert.equal(b.ticket.outcome, null, "no result invented for the stopped Ticket");
   assert.equal(b.ticket.ack, "sent");
 
-  const starts = events.filter((e) => e.t === "plugin.start");
+  const starts = events.filter((e) => e.t === "extension.start");
   assert.equal(starts.filter((e) => e.ticketId === b.ticket.ticketId && isRecoverTag(e.tag)).length, 0, "the stopped Ticket is never started in a recover (I5)");
   assert.equal(starts.filter((e) => e.ticketId === b.ticket.ticketId && e.tag === "run").length, 1, "the stopped Ticket was started once before the abort");
   for (const e of events) {

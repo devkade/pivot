@@ -50,16 +50,16 @@ const codeLines = (text: string): number => text.split("\n").filter((line) => li
 // An area is where a file sits and what it is for; a file belongs to the first pattern it matches.
 const AREAS: readonly (readonly [string, RegExp])[] = [
   ["core src", /^packages\/core\/src\/.*\.ts$/],
-  ["core instructions (model-facing prose)", /^packages\/core\/instructions\/.*\.md$/],
+  ["core prompts (model-facing prose)", /^packages\/core\/prompts\/.*\.md$/],
   ["core test", /^packages\/core\/test\/.*\.ts$/],
   ["host src", /^packages\/host\/src\/.*\.ts$/],
   ["host test", /^packages\/host\/test\/.*\.ts$/],
-  ["plugin-sdk src", /^packages\/plugin-sdk\/src\/.*\.ts$/],
-  ["plugin-sdk test", /^packages\/plugin-sdk\/test\/.*\.ts$/],
-  ["messenger src", /^plugins\/messenger\/src\/.*\.ts$/],
-  ["messenger test", /^plugins\/messenger\/test\/.*\.ts$/],
-  ["watchdog src", /^plugins\/watchdog\/src\/.*\.ts$/],
-  ["watchdog test", /^plugins\/watchdog\/test\/.*\.ts$/],
+  ["extension-api src", /^packages\/extension-api\/src\/.*\.ts$/],
+  ["extension-api test", /^packages\/extension-api\/test\/.*\.ts$/],
+  ["messenger src", /^extensions\/messenger\/src\/.*\.ts$/],
+  ["messenger test", /^extensions\/messenger\/test\/.*\.ts$/],
+  ["watchdog src", /^extensions\/watchdog\/src\/.*\.ts$/],
+  ["watchdog test", /^extensions\/watchdog\/test\/.*\.ts$/],
   ["e2e test", /^packages\/e2e\/test\/.*\.ts$/],
   ["e2e eval", /^packages\/e2e\/(eval|live)\/.*\.ts$/],
   ["repo scripts", /^scripts\/.*\.(ts|sh)$/],
@@ -76,7 +76,7 @@ for (const path of files) {
   const lines = codeLines(read(path));
   areas[index]!.files += 1;
   areas[index]!.lines += lines;
-  if (/^(packages|plugins)\/[^/]+\/src\/.*\.ts$/.test(path)) srcFiles.push({ path, lines });
+  if (/^(packages|extensions)\/[^/]+\/src\/.*\.ts$/.test(path)) srcFiles.push({ path, lines });
 }
 const sum = (pick: (a: Area) => boolean): number => areas.filter(pick).reduce((n, a) => n + a.lines, 0);
 const srcLines = sum((a) => a.name.endsWith(" src"));
@@ -87,7 +87,7 @@ const testLines = sum((a) => a.name.endsWith(" test"));
 // site is `name(` in another src file, not `x.name(` (a spread `...name(` counts). Good enough to rank; a dynamic or aliased call is missed.
 const srcSet = new Set(srcFiles.map((f) => f.path));
 const packageEntry = new Map<string, string>();
-for (const dir of ["packages", "plugins"]) {
+for (const dir of ["packages", "extensions"]) {
   for (const path of srcSet) {
     const match = new RegExp(`^${dir}/([^/]+)/src/index\\.ts$`).exec(path);
     if (!match) continue;
@@ -163,7 +163,7 @@ const typeOnlyCycles = cyclesOf(edges).filter((c) => !cycles.some((v) => c.every
 // Exported functions and their call sites in other src files (tests excluded, so "0" means only tests or nothing call it).
 const EXPORTED_FN = /^export\s+(?:async\s+)?function\s+([A-Za-z_$][\w$]*)|^export\s+const\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?\(/gm;
 const srcText = new Map([...srcSet].map((p) => [p, read(p)]));
-const testText = files.filter((p) => /^(packages|plugins)\/[^/]+\/(test|eval|live)\/.*\.ts$/.test(p) && existsSync(p)).map(read).join("\n");
+const testText = files.filter((p) => /^(packages|extensions)\/[^/]+\/(test|eval|live)\/.*\.ts$/.test(p) && existsSync(p)).map(read).join("\n");
 const functions: { name: string; file: string; callers: number; sites: number; ownSites: number; inTests: boolean }[] = [];
 for (const [file, text] of srcText) {
   for (const match of text.matchAll(EXPORTED_FN)) {
@@ -201,11 +201,11 @@ const branches: Branch[] = [
   { id: "typecheck", command: "npm run typecheck", touches: "types only", inCi: "every PR", run: { mode: "fast", argv: ["npm", "run", "-s", "typecheck"] } },
   { id: "check:deps", command: "npm run check:deps", touches: "source text (boundary rules B1-B10)", inCi: "every PR", run: { mode: "fast", argv: ["npm", "run", "-s", "check:deps"] } },
   { id: "check:stale-paths", command: "npm run check:stale-paths", touches: "source and doc text (S1-S4)", inCi: "every PR", run: { mode: "fast", argv: ["npm", "run", "-s", "check:stale-paths"] } },
-  { id: "unit:core", command: "node --test 'packages/core/test/**/*.test.ts'", touches: "in-process core on MemoryStorage, fake plugins, faux models", inCi: "every PR", run: { mode: "fast", argv: unit("packages/core/test/**/*.test.ts") } },
-  { id: "unit:host", command: "node --test 'packages/host/test/**/*.test.ts'", touches: "host assembly, real SQLite files, fake plugins", inCi: "every PR", run: { mode: "fast", argv: unit("packages/host/test/**/*.test.ts") } },
-  { id: "unit:plugin-sdk", command: "node --test 'packages/plugin-sdk/test/**/*.test.ts'", touches: "contracts against the SDK's own fakes", inCi: "every PR", run: { mode: "fast", argv: unit("packages/plugin-sdk/test/**/*.test.ts") } },
-  { id: "unit:messenger", command: "node --test 'plugins/messenger/test/**/*.test.ts'", touches: "messenger against a fake Discord transport", inCi: "every PR", run: { mode: "fast", argv: unit("plugins/messenger/test/**/*.test.ts") } },
-  { id: "unit:watchdog", command: "node --test 'plugins/watchdog/test/**/*.test.ts'", touches: "Watchdog against fake reads", inCi: "every PR", run: { mode: "fast", argv: unit("plugins/watchdog/test/**/*.test.ts") } },
+  { id: "unit:core", command: "node --test 'packages/core/test/**/*.test.ts'", touches: "in-process core on MemoryStorage, fake extensions, faux models", inCi: "every PR", run: { mode: "fast", argv: unit("packages/core/test/**/*.test.ts") } },
+  { id: "unit:host", command: "node --test 'packages/host/test/**/*.test.ts'", touches: "host assembly, real SQLite files, fake extensions", inCi: "every PR", run: { mode: "fast", argv: unit("packages/host/test/**/*.test.ts") } },
+  { id: "unit:extension-api", command: "node --test 'packages/extension-api/test/**/*.test.ts'", touches: "contracts against the SDK's own fakes", inCi: "every PR", run: { mode: "fast", argv: unit("packages/extension-api/test/**/*.test.ts") } },
+  { id: "unit:messenger", command: "node --test 'extensions/messenger/test/**/*.test.ts'", touches: "messenger against a fake Discord transport", inCi: "every PR", run: { mode: "fast", argv: unit("extensions/messenger/test/**/*.test.ts") } },
+  { id: "unit:watchdog", command: "node --test 'extensions/watchdog/test/**/*.test.ts'", touches: "Watchdog against fake reads", inCi: "every PR", run: { mode: "fast", argv: unit("extensions/watchdog/test/**/*.test.ts") } },
   { id: "unit:scripts", command: "node --test 'scripts/**/*.test.ts'", touches: "the repo's own check scripts", inCi: "every PR", run: { mode: "fast", argv: unit("scripts/**/*.test.ts") } },
   {
     id: "e2e",
@@ -254,9 +254,9 @@ const caseCount = (prefix: RegExp): number =>
 const declaredCases = {
   core: caseCount(/^packages\/core\/test\//),
   host: caseCount(/^packages\/host\/test\//),
-  "plugin-sdk": caseCount(/^packages\/plugin-sdk\/test\//),
-  messenger: caseCount(/^plugins\/messenger\/test\//),
-  watchdog: caseCount(/^plugins\/watchdog\/test\//),
+  "extension-api": caseCount(/^packages\/extension-api\/test\//),
+  messenger: caseCount(/^extensions\/messenger\/test\//),
+  watchdog: caseCount(/^extensions\/watchdog\/test\//),
   e2e: caseCount(/^packages\/e2e\/test\//),
   scripts: caseCount(/^scripts\//),
 };

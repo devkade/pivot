@@ -229,14 +229,14 @@ test("SA8: stop while the start phase is held before its commit: no conversation
     await withTimeout(start.reached, "the start phase");
 
     const stopping = pivot.core.stop({ ticketId });
-    await withTimeout(laneAborted.reached, "the stop's plugin and lane steps");
+    await withTimeout(laneAborted.reached, "the stop's extension and lane steps");
     start.release();
     laneAborted.release();
     assert.deepEqual(await stopping, { result: "stopped", ticketId });
     assert.deepEqual((await pivot.probe.periods(ticketId)).map((period) => period.status), ["stopped"]);
     assert.equal(await conversationCount(pivot.storage), before, "no Executor conversation was created");
     assert.equal(executor.conversations.length, 0);
-    assert.equal(executor.starts.length, 0, "plugin.start was never called");
+    assert.equal(executor.starts.length, 0, "extension.start was never called");
     assert.equal(modelCalls(exec), 0);
     assert.deepEqual(executor.stops, [ticketId]);
   });

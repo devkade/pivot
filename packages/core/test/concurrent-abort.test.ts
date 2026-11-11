@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ThreadKey } from "@pivot/plugin-sdk";
+import type { ThreadKey } from "@pivot/extension-api";
 import {
   askFor,
   assertAllCompleted,
@@ -16,12 +16,12 @@ import {
   type World,
   type Cluster,
 } from "./concurrent-kit.ts";
-import { deferred, SOURCE, withTimeout } from "./kit.ts";
+import { deferred, relayNames, SOURCE, withTimeout } from "./kit.ts";
 
 type Open = World & { readonly cluster: Cluster };
 type Asked = Ask & { readonly thread: ThreadKey };
 
-const reportedFor = (cluster: Cluster, ask: Ask): boolean => cluster.main.calls.some((last) => last.text.startsWith(`[report ticket ${ask.ticketId}]`));
+const reportedFor = (cluster: Cluster, ask: Ask): boolean => cluster.main.calls.some((last) => relayNames(last.text, ask.ticketId));
 
 async function abortAndWait({ pivot, telemetry }: Open, ask: Ask): Promise<void> {
   await pivot.probe.abortTicket(ask.ticketId);

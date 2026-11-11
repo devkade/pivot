@@ -75,7 +75,7 @@ async function withOperator(
     ...fauxModels(main, exec, options),
     openStorage: async () => storage,
     telemetry,
-    plugins: [],
+    extensions: [],
     messengers: [],
     builtinExecutor: { workRoot: join(dir, "work"), agentHome: join(dir, "home") },
     operator: { socketPath: join(dir, "operator.sock"), instance: "test-instance" },

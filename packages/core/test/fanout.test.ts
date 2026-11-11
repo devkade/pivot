@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import type { Trigger } from "@pivot/plugin-sdk";
-import { threadKey } from "@pivot/plugin-sdk";
-import { createFakeMessenger } from "@pivot/plugin-sdk/testing";
+import type { Trigger } from "@pivot/extension-api";
+import { threadKey } from "@pivot/extension-api";
+import { createFakeMessenger } from "@pivot/extension-api/testing";
 import { CoreError } from "../src/errors.ts";
 import { call, deferred, observedTelemetry, say, scripted, SOURCE, startPivot, withTimeout } from "./kit.ts";
 import { deliverInput, execForFollowUps, FOLLOW_TEXT, mainForFollowUps, newTicket, periodsSettled, post, withFollow } from "./follow-kit.ts";
 import { parseCandidates } from "./follow-format.ts";
 import { profileExecutor, shield, TEST_OPTIONS } from "./recovery-kit.ts";
 import { gatedExec, holdAt, hooksOf } from "./stop-kit.ts";
+import { shownAs } from "./kit.ts";
 
 // F1: with `routing.fanout` on, a follow-up in a Thread exactly one live Ticket subscribes goes straight to that
 // Ticket's Executor, with no Main Session turn; off (the default), today's behaviour is unchanged byte for byte.
@@ -132,7 +133,7 @@ const HANDBACK_REASON = "this follow-up is unrelated work, not this ticket's";
 // from the brief that started the ticket, so the first turn never reports and the ticket stays open for the follow-up.
 const FOLLOW_MARKER = "wrote in thread";
 
-// Reads the triggerRef out of deliver.ts's deliveryText format: "... (message plugin:instance:triggerId): ...".
+// Reads the triggerRef out of deliver.ts's deliveryText format: "... (message extension:instance:triggerId): ...".
 const refOf = (text: string): string => /\(message (\S+)\):/.exec(text)?.[1] ?? "";
 
 test("F2-handback: an Executor hands a follow-up back with a reason; Main gets it as a candidate, a second handback is refused, and deliver to that ticket replays the record it already kept", TEST_OPTIONS, async () => {
@@ -144,7 +145,7 @@ test("F2-handback: an Executor hands a follow-up back with a reason; Main gets i
   });
   const executor = profileExecutor({ submit: true });
   const telemetry = observedTelemetry();
-  const pivot = await startPivot({ main, exec, executor: executor.plugin, telemetry, routing: { fanout: true } });
+  const pivot = await startPivot({ main, exec, executor: executor.extension, telemetry, routing: { fanout: true } });
   try {
     const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
     const callsBefore = main.calls.length;
@@ -155,7 +156,7 @@ test("F2-handback: an Executor hands a follow-up back with a reason; Main gets i
     await withTimeout(main.whenCalls(callsBefore + 1), "the handback to reach Main as a candidate");
 
     const relay = main.calls[callsBefore]!.text;
-    assert.ok(relay.includes(`handed back by ticket ${ticketId}: ${HANDBACK_REASON}`), "the reason is on the relay Main reads");
+    assert.ok(relay.includes(`handed back by ticket ${shownAs(ticketId, "work")}: ${HANDBACK_REASON}`), "the reason is on the relay Main reads, named by the id a person sees");
     const cards = parseCandidates(relay).cards;
     assert.ok(cards.some((card) => card.ticketId === ticketId), "the handed-back ticket is a Main Session candidate again");
 
@@ -216,7 +217,7 @@ test("F2-lock: a handback racing a deliver's drive cannot leave the Trigger held
 });
 
 // Gap 2 (review of 093062a): the delivery ledger entry a handback cancels survived it, and `rt.driven` is empty after a
-// reopen, so Recovery handed the same text to that Executor again (only the plugin's own key dedupe hid it).
+// reopen, so Recovery handed the same text to that Executor again (only the extension's own key dedupe hid it).
 
 test("F2-recovery: a reopen never redrives a Trigger its Ticket already handed back", TEST_OPTIONS, async () => {
   const hold = deferred();
@@ -226,7 +227,7 @@ test("F2-recovery: a reopen never redrives a Trigger its Ticket already handed b
   const base = new MemoryStorage();
   const messenger = createFakeMessenger();
   const firstTelemetry = observedTelemetry();
-  const first = await startPivot({ main, exec, executor: executor.plugin, messenger, storage: shield(base), telemetry: firstTelemetry, routing: { fanout: true } });
+  const first = await startPivot({ main, exec, executor: executor.extension, messenger, storage: shield(base), telemetry: firstTelemetry, routing: { fanout: true } });
   const { ticketId, startThread } = await newTicket(first, () => executor.whenStarted(1));
   const trigger = await post(first, startThread, FOLLOW_TEXT);
   await withTimeout(executor.whenDelivered(1), "the follow-up to reach the Executor");
@@ -240,7 +241,7 @@ test("F2-recovery: a reopen never redrives a Trigger its Ticket already handed b
   const second = await startPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     messenger: messenger.restart(),
     storage: shield(base),
     telemetry: secondTelemetry,
@@ -284,7 +285,7 @@ test("F2-resume-recovery: a resumed period never re-hands a Trigger its Ticket a
   const first = await startPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     messenger,
     storage: shield(base),
     telemetry: firstTelemetry,
@@ -330,7 +331,7 @@ test("F2-resume-recovery: a resumed period never re-hands a Trigger its Ticket a
   const second = await startPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     messenger: messenger.restart(),
     storage: shield(base),
     telemetry: secondTelemetry,
@@ -362,7 +363,7 @@ test("F2-replay: a repeated handback with the same reason returns the recorded r
   });
   const executor = profileExecutor({ submit: true });
   const telemetry = observedTelemetry();
-  const pivot = await startPivot({ main, exec, executor: executor.plugin, telemetry, routing: { fanout: true } });
+  const pivot = await startPivot({ main, exec, executor: executor.extension, telemetry, routing: { fanout: true } });
   try {
     const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
     const callsBefore = main.calls.length;
@@ -642,7 +643,7 @@ test("F3-reported-stays-put: a dropped Report also accounts for the Trigger it d
   });
   const executor = profileExecutor({ submit: true });
   const telemetry = observedTelemetry();
-  const pivot = await startPivot({ main, exec, executor: executor.plugin, telemetry, routing: { fanout: true } });
+  const pivot = await startPivot({ main, exec, executor: executor.extension, telemetry, routing: { fanout: true } });
   try {
     const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
 
@@ -687,7 +688,7 @@ test("F4-handback: a crash right after handback's commit lands still gets Main t
   const first = await startPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     messenger,
     storage: shield(base),
     telemetry: firstTelemetry,
@@ -710,7 +711,7 @@ test("F4-handback: a crash right after handback's commit lands still gets Main t
   const second = await startPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     messenger: messenger.restart(),
     storage: shield(base),
     telemetry: secondTelemetry,
@@ -721,7 +722,7 @@ test("F4-handback: a crash right after handback's commit lands still gets Main t
     // other durable input, with no release step of handback's own needed.
     await withTimeout(main.whenCalls(1), "the handback's relay to reach Main after reopen");
     assert.equal(main.calls.length, 1, "the relay the crashed commit already queued landed exactly once, not lost or doubled");
-    assert.ok(main.calls[0]!.text.includes(`handed back by ticket ${ticketId}: ${HANDBACK_REASON}`), "the reason the crashed call recorded is on the relay");
+    assert.ok(main.calls[0]!.text.includes(`handed back by ticket ${shownAs(ticketId, "work")}: ${HANDBACK_REASON}`), "the reason the crashed call recorded is on the relay");
 
     const disposition = await second.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
     assert.equal(disposition?.kind, "main-session", "the Trigger is Main's candidate again, not stuck on the dead commit's ticket");
@@ -753,7 +754,7 @@ test("F4-release: a crash right after stop's intent commit still releases the he
   const first = await startPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     messenger,
     storage: shield(base),
     telemetry: firstTelemetry,
@@ -774,7 +775,7 @@ test("F4-release: a crash right after stop's intent commit still releases the he
   const second = await startPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     messenger: messenger.restart(),
     storage: shield(base),
     telemetry: secondTelemetry,
@@ -827,7 +828,7 @@ test("F4b-handover: a crash right after the fan-out commit, with no replayed rec
   const first = await startPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     messenger,
     storage: shield(base),
     telemetry: firstTelemetry,
@@ -855,7 +856,7 @@ test("F4b-handover: a crash right after the fan-out commit, with no replayed rec
   const second = await startPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     messenger: messenger.restart(),
     storage: shield(base),
     telemetry: secondTelemetry,
@@ -895,7 +896,7 @@ test("F4b-handover-gone: the same crash, but the ticket ends (stopped) before re
   const first = await startPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     messenger,
     storage: shield(base),
     telemetry: firstTelemetry,
@@ -928,7 +929,7 @@ test("F4b-handover-gone: the same crash, but the ticket ends (stopped) before re
   const second = await startPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     messenger: messenger.restart(),
     storage: shield(base),
     telemetry: secondTelemetry,
@@ -973,7 +974,7 @@ test("F4c-handover-commit-then-fail: an Executor failure after deliver's own com
   const first = await startPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     messenger,
     storage: shield(base),
     telemetry: firstTelemetry,
@@ -1003,7 +1004,7 @@ test("F4c-handover-commit-then-fail: an Executor failure after deliver's own com
   const second = await startPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     messenger: messenger.restart(),
     storage: shield(base),
     telemetry: secondTelemetry,
@@ -1026,7 +1027,7 @@ test("F4c-handover-commit-then-fail: an Executor failure after deliver's own com
   const third = await startPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     messenger: messenger.restart(),
     storage: shield(base),
     telemetry: thirdTelemetry,
@@ -1055,7 +1056,7 @@ test("F4d-live-handover-commit-then-fail: an Executor failure after deliver's ow
   const main = mainForFollowUps();
   const exec = gatedExec({ from: { index: 0, until: hold.promise } });
   const executor = profileExecutor({ submit: true });
-  const first = await startPivot({ main, exec, executor: executor.plugin, routing: { fanout: true } });
+  const first = await startPivot({ main, exec, executor: executor.extension, routing: { fanout: true } });
   try {
     const { ticketId, startThread } = await newTicket(first, () => executor.whenStarted(1));
 

@@ -27,8 +27,8 @@ describe("SIGKILL terminal states at restart", { concurrency: 2 }, () => {
           expectKilled(await runChild({ dir, phase: "run", scenario: "gated", killAt: "after-abort" }), "after-abort");
           await recoverTwice(dir, { scenario: "gated" });
           const ctx = loadContext(dir);
-          const starts = ctx.events.filter((e) => e.t === "plugin.start");
-          assert.equal(starts.filter((e) => isRecoverTag(e.tag)).length, 0, "plugin.start was not called for an aborted Ticket (I5)");
+          const starts = ctx.events.filter((e) => e.t === "extension.start");
+          assert.equal(starts.filter((e) => isRecoverTag(e.tag)).length, 0, "extension.start was not called for an aborted Ticket (I5)");
           assert.equal(starts.filter((e) => e.tag === "run").length, 1, "the Assignment was started once before the abort");
 
           const ask = ctx.discord.channels[CHANNEL_ID]!.messages.find((m) => m.author.id === PERSON_ID)!;

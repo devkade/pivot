@@ -1,9 +1,10 @@
 import type { TaskId, Tx } from "@earendil-works/pi-durable";
-import type { MessengerPlugin, Trigger } from "@pivot/plugin-sdk";
+import type { MessengerExtension, Trigger } from "@pivot/extension-api";
 import type { QuestionView, TicketStatus } from "./api.ts";
 import { questionViews, statusOf } from "./attention.ts";
 import { TicketStateDoc } from "./docs.ts";
 import { CARD_TEXT_MAX, MAX_CANDIDATE_CARDS, titleOf } from "./messages.ts";
+import { displayIdOf, slugOfTicket } from "./slug.ts";
 import { endedOf, inputOf, resultOf, scanTickets, stageOf, type TicketRecord } from "./ticket-lookup.ts";
 
 type Via = "start-thread" | "attached-thread" | "reference";
@@ -12,6 +13,8 @@ type DeliveryHint = "continue" | "resume" | "refused";
 
 export interface Candidate {
   readonly ticketId: string;
+  // What Main and the person read: `<slug>-<ticketId>` (slug.ts). The card's id is passed straight back to `deliver`.
+  readonly displayId: string;
   readonly vias: readonly Via[];
   readonly stage: CandidateStage;
   readonly title: string;
@@ -35,8 +38,8 @@ const oneLine = (text: string): string => {
   return flat.length > CARD_TEXT_MAX ? `${flat.slice(0, CARD_TEXT_MAX - 3)}...` : flat;
 };
 
-// A throwing plugin means "no references": the Trigger must still be delivered.
-export function referencesOf(messenger: MessengerPlugin | undefined, trigger: Trigger): string[] {
+// A throwing extension means "no references": the Trigger must still be delivered.
+export function referencesOf(messenger: MessengerExtension | undefined, trigger: Trigger): string[] {
   try {
     const own = new Set<string>(trigger.threadKeys);
     const found = (messenger?.extractReferences?.(trigger) ?? []).filter((key) => typeof key === "string" && key !== "" && !own.has(key));
@@ -46,8 +49,8 @@ export function referencesOf(messenger: MessengerPlugin | undefined, trigger: Tr
   }
 }
 
-// A plugin without the hook says every Thread is a conversation; one that throws cannot vouch for it.
-export function attachableOf(messenger: MessengerPlugin | undefined, key: string): boolean {
+// An extension without the hook says every Thread is a conversation; one that throws cannot vouch for it.
+export function attachableOf(messenger: MessengerExtension | undefined, key: string): boolean {
   try {
     return messenger?.attachable?.(key as never) !== false;
   } catch {
@@ -57,7 +60,7 @@ export function attachableOf(messenger: MessengerPlugin | undefined, key: string
 
 async function cardOf(tx: Tx, record: TicketRecord, linked: { vias: Via[]; at: number }): Promise<Candidate> {
   const input = inputOf(record);
-  const card = { ticketId: input.ticketId, vias: linked.vias, title: titleOf(input.brief), at: linked.at };
+  const card = { ticketId: input.ticketId, displayId: displayIdOf(input.ticketId, slugOfTicket(input)), vias: linked.vias, title: titleOf(input.brief), at: linked.at };
   const ended = endedOf(record);
   if (ended === undefined) {
     const state = await tx.doc(TicketStateDoc, record.id as TaskId);
@@ -112,7 +115,7 @@ export function candidateLines(candidates: readonly Candidate[], options: { read
   const ordered = [...candidates].sort((a, b) => Number(b.stage === "open") - Number(a.stage === "open") || b.at - a.at);
   const lines = ["candidate tickets (found by the router; nothing is connected automatically):"];
   for (const card of ordered.slice(0, MAX_CANDIDATE_CARDS)) {
-    lines.push(`- ticket ${card.ticketId} (${card.stage}) "${card.title}"`, `  via: ${card.vias.join(", ")}`);
+    lines.push(`- ticket ${card.displayId} (${card.stage}) "${card.title}"`, `  via: ${card.vias.join(", ")}`);
     if (card.latest !== undefined) lines.push(`  latest: ${card.latest}`);
     lines.push(`  delivery: ${card.delivery}`);
     if (card.vias.includes("reference")) lines.push(`  attach: ${options.canAttach ? "possible" : "not-possible"}`);
@@ -124,6 +127,6 @@ export function candidateLines(candidates: readonly Candidate[], options: { read
     }
   }
   const rest = ordered.slice(MAX_CANDIDATE_CARDS);
-  if (rest.length > 0) lines.push(`+${rest.length} more candidate tickets: ${rest.map((card) => card.ticketId).join(", ")}`);
+  if (rest.length > 0) lines.push(`+${rest.length} more candidate tickets: ${rest.map((card) => card.displayId).join(", ")}`);
   return lines;
 }

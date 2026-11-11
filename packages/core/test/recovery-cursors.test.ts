@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { threadKey, type SourceContext } from "@pivot/plugin-sdk";
-import { createFakeExecutor, createFakeMessenger, type FakeMessenger } from "@pivot/plugin-sdk/testing";
+import { threadKey, type SourceContext } from "@pivot/extension-api";
+import { createFakeExecutor, createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import { say, scripted, SOURCE, startPivot, withPivot } from "./kit.ts";
 import { crashAt, fell, shield, TEST_OPTIONS } from "./recovery-kit.ts";
 

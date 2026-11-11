@@ -11,7 +11,7 @@ after(() => rm(dir, { recursive: true, force: true }));
 
 let counter = 0;
 
-// A deployment as the old layout left it: state in bot/ itself, one instruction file per layer, work under agent/work.
+// A deployment as the old layout left it: state in bot/ itself, one prompt file per layer, work under agent/work.
 async function oldHome(options: { readonly databases?: boolean } = {}): Promise<string> {
   const homeDir = join(dir, `home-${counter++}`);
   await mkdir(join(homeDir, "bot", "logs"), { recursive: true });
@@ -165,6 +165,67 @@ test("migrate: a home that is already current but still has the old settings key
   const next = JSON.parse(await readFile(configPath, "utf8")) as { executors: Record<string, unknown> };
   assert.deepEqual(next.executors, { builtin: { maxTurns: 7 } });
   assert.equal(await readFile(join(homeDir, "bot", "AGENTS.md"), "utf8"), "the operator's text\n", "the operator's file is untouched");
+});
+
+test("migrate: the plugins key becomes extensions, keeping the entries and their order, and a second run changes nothing", async () => {
+  const homeDir = join(dir, `settings-key-${counter++}`);
+  await mkdir(join(homeDir, "bot", "state"), { recursive: true });
+  const configPath = join(homeDir, "bot", "config.json");
+  const file = {
+    version: 1,
+    instance: "t",
+    plugins: { chat: { package: "@pivot/plugin-messenger", settings: { botId: "1" } }, watch: { package: "other-plugin-pack", settings: {} } },
+    timeZone: "Asia/Seoul",
+  };
+  await writeFile(configPath, `${JSON.stringify(file, null, 2)}\n`);
+
+  const first = await migrate(homeDir);
+  assert.equal(first.code, 0, first.out);
+  assert.match(first.out, /renamed "plugins" to "extensions"/);
+  const next = JSON.parse(await readFile(configPath, "utf8")) as Record<string, unknown>;
+  assert.deepEqual(Object.keys(next), ["version", "instance", "extensions", "timeZone"], "the key is renamed in place");
+  assert.deepEqual(next.extensions, {
+    chat: { package: "@pivot/extension-messenger", settings: { botId: "1" } },
+    watch: { package: "other-plugin-pack", settings: {} },
+  });
+  assert.match(first.out, /@pivot\/plugin-messenger -> @pivot\/extension-messenger/);
+
+  const written = await readFile(configPath, "utf8");
+  const second = await migrate(homeDir);
+  assert.equal(second.code, 0, second.out);
+  assert.equal(await readFile(configPath, "utf8"), written, "the second run changes nothing");
+});
+
+test("migrate --settings-only: rewrites the key while a host runs, and leaves the old layout where it is", async () => {
+  const homeDir = await oldHome();
+  const configPath = join(homeDir, "bot", "config.json");
+  await writeFile(configPath, `${JSON.stringify({ version: 1, instance: "t", plugins: { chat: { package: "p", settings: {} } } }, null, 2)}\n`);
+  const lines: string[] = [];
+  const code = await runMigrate({
+    env: { PIVOT_HOME: homeDir },
+    home: homeDir,
+    settingsOnly: true,
+    isHostRunning: async () => true,
+    log: (line) => lines.push(line),
+    error: (line) => lines.push(line),
+  });
+  assert.equal(code, 0, lines.join("\n"));
+  const next = JSON.parse(await readFile(configPath, "utf8")) as Record<string, unknown>;
+  assert.ok(next.extensions, "the key was rewritten with the host up");
+  await stat(join(homeDir, "bot", "pivot.sqlite"));
+  await stat(join(homeDir, "bot", "SOUL.md"));
+});
+
+test("migrate: a settings file with both keys is refused, naming both, and nothing is written", async () => {
+  const homeDir = join(dir, `both-keys-${counter++}`);
+  await mkdir(join(homeDir, "bot", "state"), { recursive: true });
+  const configPath = join(homeDir, "bot", "config.json");
+  const file = { version: 1, instance: "t", plugins: { a: { package: "p", settings: {} } }, extensions: { b: { package: "p", settings: {} } } };
+  await writeFile(configPath, `${JSON.stringify(file, null, 2)}\n`);
+  const { code, out } = await migrate(homeDir);
+  assert.equal(code, 1);
+  assert.match(out, /both "plugins" and "extensions"/);
+  assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")), file);
 });
 
 test("migrate: a home with no bot/ is nothing to migrate", async () => {

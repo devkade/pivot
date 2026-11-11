@@ -1,4 +1,4 @@
-import type { Report } from "@pivot/plugin-sdk";
+import type { Report } from "@pivot/extension-api";
 import type { QuestionView, TicketStatus } from "./api.ts";
 import type { AttentionState, QuestionState, StoredReport, TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";

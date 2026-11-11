@@ -4,7 +4,7 @@ import type { CompactionSettings, HarnessOptions, ModelRef, Storage } from "@ear
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import { createPivotCore, type BuiltinExecutorOptions, type ExecutorEntryOptions, type LiveSettings, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
-import type { WatchdogFactory } from "@pivot/plugin-sdk";
+import type { WatchdogFactory } from "@pivot/extension-api";
 import { startOperatorServer, type OperatorServer } from "./operator/server.ts";
 import { runPivot, type RunPivotOptions } from "./open-loop.ts";
 import { loadPivotRegistry, type NamedFacet } from "./registry.ts";
@@ -25,16 +25,16 @@ export interface HostConfig {
   readonly thinkingLevel?: ModelThinkingLevel;
   // The one shared context: the core passes it to the Harness, so both record into it.
   readonly telemetry?: TelemetryContext;
-  readonly plugins: readonly NamedFacet[];
+  readonly extensions: readonly NamedFacet[];
   // The Executor entries by id, and the id new Tickets run on. Absent: the built-in Executor, which needs `builtinExecutor`.
   readonly executors?: Readonly<Record<string, ExecutorEntryOptions>>;
   readonly defaultExecutor?: string;
   readonly builtinExecutor?: BuiltinExecutorOptions;
   readonly messengers: readonly string[];
   readonly env?: HarnessOptions["env"];
-  // Instruction layers, composed by the host and appended after the core's own text. Absent or empty: unchanged.
-  readonly mainInstructionsSuffix?: string;
-  readonly executorInstructionsSuffix?: string;
+  // Prompt layers, composed by the host and appended after the core's own text. Absent or empty: unchanged.
+  readonly mainPromptSuffix?: string;
+  readonly executorPromptSuffix?: string;
   readonly loop?: RunPivotOptions;
   // The operator socket server, started once Pivot is open and closed before it. Absent: none.
   readonly operator?: { readonly socketPath: string; readonly instance: string };
@@ -53,6 +53,8 @@ export interface HostConfig {
   // codemode in the Main Session (`.scratch/codemode/issues/02`). Absent: off.
   readonly mainCodemode?: boolean;
   readonly mainCodemodeInlineBudget?: number;
+  // The core's reply guard (packages/core/src/reply-guard.ts). Absent: off; the host's main.ts turns it on from config.
+  readonly replyGuard?: boolean;
   // The zone the read tools render times in (`config.json` `timeZone`). Absent or "UTC": ISO 8601 UTC, as before.
   readonly timeZone?: string;
 }
@@ -64,8 +66,38 @@ export interface PivotHost {
   current(): RunningPivot | undefined;
   // Applies live settings to the running core (models, thinking level, the built-in Executor's turn limit).
   reconfigure(live: LiveSettings): Promise<void>;
-  // Graceful shutdown: closes the core (stops plugins, closes the Harness), then the Chord host.
+  // Hot reload of the extension code: swaps the facets, then restarts the messengers and Watchdogs on the new objects.
+  // Main, the Harness and running Tickets keep going. Throws ReloadNeedsRestart when the reload would change what the
+  // core was built with (a messenger or Executor extension added, removed or renamed): only a restart applies that. Any
+  // other failure puts the previous extensions back and rethrows.
+  reloadExtensions(next: ExtensionSet): Promise<void>;
+  // Graceful shutdown: closes the core (stops extensions, closes the Harness), then the Chord host.
   close(): Promise<void>;
+}
+
+// What an extension reload installs; the same fields as HostConfig's.
+export interface ExtensionSet {
+  readonly extensions: readonly NamedFacet[];
+  readonly messengers: readonly string[];
+  readonly executors?: Readonly<Record<string, ExecutorEntryOptions>>;
+  readonly watchdogs?: readonly WatchdogFactory[];
+}
+
+// An extension reload this process cannot apply: a new process can. Its message names no settings value.
+export class ReloadNeedsRestart extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ReloadNeedsRestart";
+  }
+}
+
+function shapeChange(from: ExtensionSet, to: ExtensionSet): string | undefined {
+  const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+  if (!same(from.extensions.map((p) => p.name), to.extensions.map((p) => p.name))) return "the extension packages";
+  if (!same(from.messengers, to.messengers)) return "the messengers";
+  if (!same(from.executors ?? {}, to.executors ?? {})) return "the executor entries";
+  if ((from.watchdogs ?? []).length !== (to.watchdogs ?? []).length) return "the Watchdogs";
+  return undefined;
 }
 
 const reportWatchdogError = (error: unknown): void =>
@@ -85,8 +117,8 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
     watchdogs: config.watchdogs ?? [],
     onWatchdogError: config.onWatchdogError ?? reportWatchdogError,
     env: config.env ?? workDirEnv,
-    ...(config.mainInstructionsSuffix ? { mainInstructionsSuffix: config.mainInstructionsSuffix } : {}),
-    ...(config.executorInstructionsSuffix ? { executorInstructionsSuffix: config.executorInstructionsSuffix } : {}),
+    ...(config.mainPromptSuffix ? { mainPromptSuffix: config.mainPromptSuffix } : {}),
+    ...(config.executorPromptSuffix ? { executorPromptSuffix: config.executorPromptSuffix } : {}),
     ...(config.testHooks ? { testHooks: config.testHooks } : {}),
     ...(config.restartLimit !== undefined ? { restartLimit: config.restartLimit } : {}),
     ...(config.compaction ? { compaction: config.compaction } : {}),
@@ -94,9 +126,10 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
     ...(config.routing ? { routing: config.routing } : {}),
     ...(config.mainCodemode === true ? { mainCodemode: true } : {}),
     ...(config.mainCodemodeInlineBudget === undefined ? {} : { mainCodemodeInlineBudget: config.mainCodemodeInlineBudget }),
+    ...(config.replyGuard === true ? { replyGuard: true } : {}),
     ...(config.timeZone === undefined ? {} : { timeZone: config.timeZone }),
   });
-  const loaded = await loadPivotRegistry({ core: core.facet, plugins: config.plugins });
+  const loaded = await loadPivotRegistry({ core: core.facet, extensions: config.extensions });
   let current: RunningPivot | undefined;
   let closing = false;
   let markOpen!: () => void;
@@ -142,10 +175,33 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
     }
   }
   let closed: Promise<void> | undefined;
+  let installed: ExtensionSet = config;
+  let reloading: Promise<void> = Promise.resolve();
+  const reloadExtensions = (next: ExtensionSet): Promise<void> => {
+    const run = reloading.then(async () => {
+      const change = shapeChange(installed, next);
+      if (change !== undefined) throw new ReloadNeedsRestart(`the extension reload changes ${change}; only a restart applies it`);
+      const running = current;
+      if (closing || running === undefined) throw new ReloadNeedsRestart("Pivot is not open");
+      const previous = installed;
+      try {
+        await loaded.reload(next.extensions);
+        await running.restartSources({ watchdogs: next.watchdogs ?? [] });
+        installed = next;
+      } catch (error) {
+        await loaded.reload(previous.extensions).catch(() => undefined);
+        await running.restartSources({ watchdogs: previous.watchdogs ?? [] }).catch(() => undefined);
+        throw error;
+      }
+    });
+    reloading = run.catch(() => undefined);
+    return run;
+  };
   return {
     done,
     current: () => current,
     reconfigure: (live) => core.reconfigure(live),
+    reloadExtensions,
     close() {
       closed ??= (async () => {
         closing = true;

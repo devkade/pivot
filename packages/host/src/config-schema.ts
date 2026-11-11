@@ -4,7 +4,7 @@ import {
   CONFIG_VERSION,
   consoleSchema,
   executorsSchema,
-  instructionsSchema,
+  promptsSchema,
   modelChoice,
   modelsSchema,
   operatorSchema,
@@ -23,7 +23,7 @@ const entryShape = (packageSchema: object, settingsSchema: object): object => ({
   additionalProperties: false,
 });
 
-// The editor schema of the settings file: the root shape, plus each installed plugin's own settings schema under its entry.
+// The editor schema of the settings file: the root shape, plus each installed extension's own settings schema under its entry.
 export function configJsonSchema(entries: readonly LoadedEntry[]): object {
   return {
     $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -38,9 +38,11 @@ export function configJsonSchema(entries: readonly LoadedEntry[]): object {
       console: consoleSchema,
       routing: routingSchema,
       runtime: runtimeSchema,
-      instructions: instructionsSchema,
+      prompts: promptsSchema,
+      // The deprecated name: still in the editor schema so an older settings file validates, gone in the next release.
+      instructions: promptsSchema,
       timeZone: timeZoneSchema,
-      plugins: {
+      extensions: {
         type: "object",
         properties: Object.fromEntries(
           entries.map((entry) => [entry.entryId, entryShape({ const: entry.packageName }, entry.definition.settingsSchema)]),
@@ -48,7 +50,7 @@ export function configJsonSchema(entries: readonly LoadedEntry[]): object {
         additionalProperties: entryShape({ type: "string", minLength: 1 }, { type: "object" }),
       },
     },
-    required: ["version", "instance", "models", "plugins"],
+    required: ["version", "instance", "models", "extensions"],
     additionalProperties: false,
   };
 }

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Drive scripts/deploy.sh against a throwaway fixture, never the real prod:
 #   a temp HOME, a local bare git remote with tags, a tiny project, and a fake `launchctl` on PATH.
-# usage: deploy-sandbox.sh [all|success|check-fails|host-fails|refusals|console]
+# usage: deploy-sandbox.sh [all|success|check-fails|host-fails|refusals|console|settings]
 # Evidence goes to <run>/evidence/deploy-<scenario>.txt; the fixture is deleted on exit.
 source "$(dirname "$0")/env.sh"
 want="${1:-all}"
-case "$want" in all|success|check-fails|host-fails|refusals|console) ;; *) echo "usage: deploy-sandbox.sh [all|success|check-fails|host-fails|refusals|console]" >&2; exit 2;; esac
+case "$want" in all|success|check-fails|host-fails|refusals|console|settings) ;; *) echo "usage: deploy-sandbox.sh [all|success|check-fails|host-fails|refusals|console|settings]" >&2; exit 2;; esac
 command -v sqlite3 >/dev/null || { echo "sqlite3 is required" >&2; exit 1; }
 
 RUN="${PIVOT_ENVCHK_RUN:-$ENVCHK_ROOT/deploy-$(date +%Y%m%d-%H%M%S)}"
@@ -28,8 +28,10 @@ build_fixture() {
 {"name":"fx","private":true,"workspaces":["packages/*"],"scripts":{"check":"node check.js"}}
 JSON
   echo 'if (require("fs").existsSync("BAD")) { console.error("check failed: BAD present"); process.exit(1); }' > "$S/seed/check.js"
-  cat > "$S/seed/packages/host/package.json" <<'JSON'
-{"name":"@pivot/host","version":"0.0.0","private":true,"scripts":{"check-config":"node -e \"process.exit(0)\"","status":"node -e \"console.log('status ok')\""}}
+  # migrate is the repository's real migrate CLI against the fixture home: the key rewrite a deploy depends on is the
+  # one the host ships, not a stand-in. check-config and status stay trivial, as the skill's gotchas say.
+  cat > "$S/seed/packages/host/package.json" <<JSON
+{"name":"@pivot/host","version":"0.0.0","private":true,"scripts":{"check-config":"node -e \\"process.exit(0)\\"","status":"node -e \\"console.log('status ok')\\"","migrate":"PIVOT_HOME=\$HOME/.pivot node $REPO/packages/host/src/migrate-cli.ts"}}
 JSON
   echo node_modules > "$S/seed/.gitignore"
   ( cd "$S/seed" && git init -q && HOME="$S/home" npm install --package-lock-only --silent >/dev/null 2>&1 \
@@ -56,6 +58,8 @@ if [[ "$1" == "kickstart" && "$*" == *ai.pivot.console ]]; then
   exit 0
 fi
 if [[ "$1" == "kickstart" ]]; then
+  # Whether deploy.sh still held the supervisor's pause marker when it restarted the service.
+  [[ -f "$HOME/.pivot/bot/state/supervisor.paused" ]] && echo "pause-marker present at kickstart" >> "$FAKE_LAUNCHCTL_LOG"
   log="$HOME/.pivot/bot/state/logs/pivot.out.log"; mkdir -p "$(dirname "$log")"
   if [[ -f "$FAKE_PROD_REPO/OPEN_FAILS" ]]; then
     sqlite3 "$HOME/.pivot/bot/state/pivot.sqlite" "insert into t values('poison')"; echo "pivot: session failed" >> "$log"
@@ -75,6 +79,7 @@ deploy() { # deploy <tag> [extra env...]; output in $S/out.txt, exit code in $RC
 head_tag() { git -C "$S/prod" describe --tags --exact-match HEAD 2>/dev/null || git -C "$S/prod" rev-parse --short HEAD; }
 db_has() { [[ "$(sqlite3 "$S/home/.pivot/bot/state/pivot.sqlite" "select count(*) from t where v='$1'" 2>/dev/null || echo 0)" == "1" ]]; }
 ctl_has() { grep -q "^$1" "$FAKE_LAUNCHCTL_LOG"; }
+no_pause() { [[ ! -e "$S/home/.pivot/bot/state/supervisor.paused" ]]; }
 backup_db() { ls "$S/home/.pivot/bot/state/backups/"*/pivot.sqlite 2>/dev/null | head -1; }
 backup_has() { [[ "$(sqlite3 "$(backup_db)" "select count(*) from t where v='$1'" 2>/dev/null || echo 0)" == "1" ]]; }
 
@@ -99,6 +104,8 @@ scenario_success() {
   assert "the live database kept the pre-deploy row" db_has before
   assert "the restarted service's own write is in the live database" db_has new-service-write
   assert "status ran at the end" grep -q "status ok" "$S/out.txt"
+  assert "the supervisor was paused while the checkout switched (marker present at the restart)" ctl_has "pause-marker present at kickstart"
+  assert "the pause marker is gone after the deploy" no_pause
 }
 scenario_check_fails() {
   echo "== check-fails: deploy a tag whose npm run check fails"; build_fixture; deploy vbad-check; finish check-fails
@@ -106,9 +113,10 @@ scenario_check_fails() {
   assert "prod checkout is back at v1" test "$(head_tag)" = v1
   assert "the service was never restarted" bash -c "! grep -q . '$FAKE_LAUNCHCTL_LOG'"
   assert "no database backup was taken" test -z "$(backup_db)"
-  assert "no backup directory was created at all" test -z "$(ls -d "$S/home/.pivot/bot/state/backups" 2>/dev/null)"
+  assert "the only backup is the settings file, taken before the migration" bash -c "[[ -z \"\$(ls \"$S/home/.pivot/bot/state/backups/\"*/pivot.sqlite 2>/dev/null)\" ]]"
   assert "the database is untouched" db_has before
   assert "the output says it rolled back" grep -q "rolling back" "$S/out.txt"
+  assert "the pause marker is gone after the rollback" no_pause
 }
 scenario_host_fails() {
   echo "== host-fails: deploy a tag whose host never logs 'pivot: open'"; build_fixture; deploy vopen-fails; finish host-fails
@@ -119,6 +127,7 @@ scenario_host_fails() {
   assert "the failed release's database write is gone" bash -c "$(declare -f db_has); S='$S'; ! db_has poison"
   assert "the pre-deploy row is back" db_has before
   assert "the backup survives for inspection" test -n "$(backup_db)"
+  assert "the pause marker is gone after the rollback" no_pause
 }
 scenario_refusals() {
   echo "== refusals: dirty tree, PIVOT_HOME, missing tag, missing plist"; build_fixture
@@ -161,10 +170,32 @@ scenario_console() {
   assert "a failed console restart: the warning is reported" grep -q "failed to restart ai.pivot.console" <<< "$out_fail"
 }
 
+# A settings file as the release before the rename left it, and what the key is now.
+write_old_config() { printf '{\n  "version": 1,\n  "instance": "fx",\n  "extensions": {\n    "chat": {\n      "package": "@pivot/extension-messenger",\n      "settings": {}\n    }\n  }\n}\n' > "$S/home/.pivot/bot/config.json"; }
+config_key() { node -e 'const c=require(process.argv[1]);console.log(c.extensions?"extensions":c.extensions?"extensions":"neither")' "$S/home/.pivot/bot/config.json"; }
+backup_config() { ls "$S/home/.pivot/bot/state/backups/"*/config.json 2>/dev/null | head -1; }
+
+scenario_settings() {
+  echo "== settings: an old config.json is migrated by the deploy, and a rollback puts the old one back"
+  build_fixture; write_old_config; deploy v2; finish settings-migrated
+  assert "exit 0" test "$RC" -eq 0
+  assert "the deployed settings file uses the new key" test "$(config_key)" = extensions
+  assert "the migration ran before check-config" grep -q 'renamed "extensions" to "extensions"' "$S/out.txt"
+  assert "the settings file was backed up before the migration, with the old key" bash -c "$(declare -f backup_config); S='$S'; grep -q '\"extensions\"' \"\$(backup_config)\""
+  assert "the service was restarted on the migrated file" ctl_has "kickstart -k"
+
+  echo "== settings: the same deploy, but the gate fails after the migration"
+  build_fixture; write_old_config; deploy vbad-check; finish settings-rollback
+  assert "exit non-zero" test "$RC" -ne 0
+  assert "prod checkout is back at v1" test "$(head_tag)" = v1
+  assert "the operator's settings file is back on the old key, which the rolled-back release reads" test "$(config_key)" = extensions
+  assert "the service was never restarted" bash -c "! grep -q . '$FAKE_LAUNCHCTL_LOG'"
+}
+
 run_one() { "scenario_$1"; }
 {
   case "$want" in
-    all) run_one success; run_one check_fails; run_one host_fails; run_one refusals; run_one console;;
+    all) run_one success; run_one check_fails; run_one host_fails; run_one refusals; run_one console; run_one settings;;
     check-fails) run_one check_fails;; host-fails) run_one host_fails;; *) run_one "$want";;
   esac
   echo "RESULT  $PASS passed, $FAIL failed"

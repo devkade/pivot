@@ -5,9 +5,9 @@ import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { registryReader } from "@earendil-works/pi-durable";
 import type { Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import type { Assignment, ExecutorContext, ExecutorPlugin, ExecutorRun } from "@pivot/plugin-sdk";
-import { DurableExtensions, definePivotPluginFacet, PivotPlugins } from "@pivot/plugin-sdk/chord";
-import { createFakeMessenger, type FakeMessenger } from "@pivot/plugin-sdk/testing";
+import type { Assignment, ExecutorContext, ExecutorExtension, ExecutorRun } from "@pivot/extension-api";
+import { DurableExtensions, definePivotExtensionFacet, PivotExtensions } from "@pivot/extension-api/chord";
+import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import { createPivotCore } from "../src/index.ts";
 import type { FailpointName, PivotProbe, PivotTestHooks, RunningPivot } from "../src/index.ts";
 import { rep, type ReportArgs } from "./attention-kit.ts";
@@ -178,26 +178,26 @@ export function stopExecutor(): StopExecutor {
       },
     };
   };
-  const plugin: ExecutorPlugin = {
-    ...base.plugin,
+  const extension: ExecutorExtension = {
+    ...base.extension,
     async start(assignment, context) {
       const failure = failures.shift();
       if (failure) throw failure;
       for (const waiter of waiters) if (waiter.predicate(assignment)) waiter.resolve(assignment);
-      await base.plugin.start(assignment, tracked(context));
+      await base.extension.start(assignment, tracked(context));
     },
     async deliver(ticketId, input, context, delivery) {
-      await base.plugin.deliver(ticketId, input, tracked(context), delivery);
+      await base.extension.deliver(ticketId, input, tracked(context), delivery);
     },
     async stop(ticketId, context) {
       stops.push(ticketId);
       base.order.push("stop");
-      await base.plugin.stop(ticketId, context);
+      await base.extension.stop(ticketId, context);
     },
   };
   return {
     ...base,
-    plugin,
+    extension,
     stops,
     runs,
     submissions,
@@ -215,7 +215,7 @@ export function stopExecutor(): StopExecutor {
 export interface StopStart {
   readonly main: Scripted;
   readonly exec: Scripted;
-  readonly executor: ExecutorPlugin;
+  readonly executor: ExecutorExtension;
   readonly messenger?: FakeMessenger;
   readonly storage?: Storage;
   readonly telemetry?: ObservedTelemetry;
@@ -244,7 +244,7 @@ export async function startStopPivot(config: StopStart): Promise<Started> {
     models,
     mainModel: { provider: "faux-main", modelId: "main-1" },
     executorModel: { provider: "faux-exec", modelId: "exec-1" },
-    executors: { test: { plugin: config.executor.name } },
+    executors: { test: { extension: config.executor.name } },
     defaultExecutor: "test",
     messengers: [messenger.name],
     ...(config.telemetry ? { telemetry: config.telemetry } : {}),
@@ -260,13 +260,13 @@ export async function startStopPivot(config: StopStart): Promise<Started> {
   const report = await host.load(
     [
       { name: "@pivot/core", facet: core.facet },
-      { name: "@pivot/test-messenger", facet: definePivotPluginFacet(messenger as never) },
-      { name: "@pivot/test-executor", facet: definePivotPluginFacet(config.executor) },
+      { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger as never) },
+      { name: "@pivot/test-executor", facet: definePivotExtensionFacet(config.executor) },
     ],
     ctx,
   );
   if (report.failed.length > 0) throw new Error(`facets failed to load: ${JSON.stringify(report.failed)}`);
-  await host.registry(PivotPlugins, ctx);
+  await host.registry(PivotExtensions, ctx);
   const registry = registryReader(await host.registry(DurableExtensions, ctx), ctx);
   const storage = config.storage ?? new MemoryStorage();
   const running: RunningPivot = await core.open({ storage, registry });
@@ -312,7 +312,7 @@ export async function withStop(options: WorldOptions, body: (world: StopWorld) =
   const pivot = await startStopPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     telemetry,
     ...(options.holds ? { testHooks: hooksOf(...options.holds) } : {}),
     ...(options.stopWaitMs === undefined ? {} : { stopWaitMs: options.stopWaitMs }),
@@ -434,7 +434,7 @@ export async function faultedTicket(options: { readonly retried?: boolean; reado
   const first = await startStopPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     messenger,
     storage: crash.wrap(base),
     testHooks: crash.hooks,
@@ -463,7 +463,7 @@ export async function faultedTicket(options: { readonly retried?: boolean; reado
       const pivot = await startStopPivot({
         main,
         exec,
-        executor: executor.plugin,
+        executor: executor.extension,
         messenger,
         storage: next ? next.wrap(base) : shield(base),
         ...(next ? { testHooks: next.hooks } : {}),
@@ -512,7 +512,7 @@ export async function playCrash(play: CrashPlay): Promise<Crashed> {
     base = new MemoryStorage();
     platform = createFakeMessenger();
     const telemetry = observedTelemetry();
-    first = await startStopPivot({ main, exec, executor: executor.plugin, messenger: platform, storage: crash.wrap(base), testHooks: crash.hooks, telemetry });
+    first = await startStopPivot({ main, exec, executor: executor.extension, messenger: platform, storage: crash.wrap(base), testHooks: crash.hooks, telemetry });
     const world: StopWorld = { pivot: first, main, exec, executor, telemetry };
     if (play.variant === "resume") ({ ticketId, startThread } = await resumedTicket(world));
     else {
@@ -543,7 +543,7 @@ export async function playCrash(play: CrashPlay): Promise<Crashed> {
     const pivot = await startStopPivot({
       main,
       exec,
-      executor: executor.plugin,
+      executor: executor.extension,
       messenger: next,
       storage: again ? again.wrap(base) : shield(base),
       ...(again ? { testHooks: again.hooks } : {}),

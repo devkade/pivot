@@ -14,7 +14,7 @@ echo "info  checkout: $(git -C "$REPO" rev-parse --short HEAD) on $(git -C "$REP
 
 plist="$REAL_HOME/Library/LaunchAgents/ai.pivot.bot.plist"
 if [[ -f "$plist" ]]; then
-  prog="$(grep -A3 ProgramArguments "$plist" | grep -o '/[^<]*main.ts' | head -1)"
+  prog="$(grep -A3 ProgramArguments "$plist" | grep -oE '/[^<]*(supervisor-cli|main)\.ts' | head -1)"
   info="prod LaunchAgent runs $prog"
   case "$prog" in "$REPO"/*) warn "$info (this checkout; prod is not separated from it yet)";; *) ok "$info";; esac
 else

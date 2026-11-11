@@ -1,11 +1,11 @@
-import type { Trigger } from "@pivot/plugin-sdk";
+import type { Trigger } from "@pivot/extension-api";
 import { triggerRefOf } from "./ids.ts";
-import { readInstruction, readSections } from "./instruction-files.ts";
+import { readPrompt, readSections } from "./prompt-files.ts";
 
 export const MAX_CANDIDATE_CARDS = 8;
 export const CARD_TEXT_MAX = 160;
 
-export const MAIN_INSTRUCTIONS = readInstruction("main.md");
+export const MAIN_PROMPT = readPrompt("main.md");
 
 // The fixed directive sentences of the cards and notices Main and Executors read; the values that vary stay in code.
 const CARDS = readSections("cards.md");
@@ -15,26 +15,39 @@ const card = (key: string): string => {
   return text;
 };
 
-// Appended after a role's core instructions: the core text is never replaced, only extended.
-export function appendInstructions(base: string, suffix: string | undefined): string {
+// Appended after a role's core prompt: the core text is never replaced, only extended.
+export function appendPrompt(base: string, suffix: string | undefined): string {
   return suffix === undefined || suffix.length === 0 ? base : `${base}\n\n${suffix}`;
 }
 
 
 // How Main answers a person: the reply tool in the thread when the source has a messenger, plain text otherwise.
-const PLAIN_ANSWER = "answer in plain text in this conversation";
-
 export function answerHow(threadKey: string, hasMessenger: boolean): string {
-  return hasMessenger ? `reply in thread ${threadKey}` : PLAIN_ANSWER;
+  return hasMessenger ? `reply in thread ${threadKey}` : card("plain-answer");
 }
 
-export function ackText(ticketId: string, title: string): string {
-  return `On it: ${title} (ticket ${ticketId})`;
+// The answer line of a card Main reads for a person's message. With a messenger it also says the reply tool is the only
+// way out: measured on pivot-dev's flash model, a rule here, next to the message, held where the same rule in main.md did not.
+// Without the reply guard the line is exactly what it was.
+export function answerLine(threadKey: string, hasMessenger: boolean, replyGuard: boolean): string {
+  const line = `answer: ${answerHow(threadKey, hasMessenger)}`;
+  return hasMessenger && replyGuard ? `${line} (${card("reply-channel")})` : line;
 }
 
-export function faultText(ticketId: string, thread: string, title: string, hasMessenger = true): string {
+// The one message the reply guard adds when a Main run ended in text that reached no one (reply-guard.ts). The first line
+// names the trigger and thread the way a card does, so the model knows where the answer goes.
+export function replyNudgeText(triggerRef: string, threadKey: string): string {
+  return `[no reply sent for trigger ${triggerRef}] answer: reply in thread ${threadKey}\n${card("reply-nudge")}`;
+}
+
+// `displayId`: `<slug>-<ticketId>`, or the bare id for a Ticket whose title left no slug (slug.ts).
+export function ackText(displayId: string, title: string): string {
+  return `On it: ${title} (ticket ${displayId})`;
+}
+
+export function faultText(displayId: string, thread: string, title: string, hasMessenger = true): string {
   return [
-    `[fault ticket ${ticketId}] ${answerHow(thread, hasMessenger)}`,
+    `[fault ticket ${displayId}] ${answerHow(thread, hasMessenger)}`,
     card("fault"),
     `title: ${title}`,
   ].join("\n");

@@ -1,17 +1,17 @@
 import {
   threadKey,
-  type PluginHandle,
+  type ExtensionHandle,
   type Receive,
   type ReceiptSnapshot,
   type SourceContext,
   type TicketSnapshot,
   type WatchdogFactory,
-  type WatchdogPlugin,
+  type WatchdogExtension,
   type WatchdogReader,
-} from "@pivot/plugin-sdk";
+} from "@pivot/extension-api";
 import type { Receipt, S4Core, TicketView } from "./api.ts";
 
-// A Watchdog's scoped read of the core API: four reads, narrowed to the snapshots the plugin-sdk names. It holds no
+// A Watchdog's scoped read of the core API: four reads, narrowed to the snapshots the extension-api names. It holds no
 // write path and no full TicketView.
 export function watchdogReaderOf(core: Pick<S4Core, "read">): WatchdogReader {
   return {
@@ -35,6 +35,7 @@ function ticketSnapshot(ticket: TicketView): TicketSnapshot {
   const report = ticket.latestReport;
   return {
     ticketId: ticket.ticketId,
+    displayId: ticket.displayId,
     stage: ticket.stage,
     startThread: ticket.startThread,
     brief: ticket.brief,
@@ -76,36 +77,47 @@ export interface WatchdogHost {
   readonly onError: (error: unknown) => void;
 }
 
+export interface RunningWatchdogs {
+  // Stops every Watchdog this start built, once; the session's close calls it too. Resolves after each start settled.
+  stop(): Promise<void>;
+}
+
 // Builds and starts each Watchdog for one open. A factory that throws, a start that rejects, or a stop that rejects
 // reaches onError and never keeps the others from running.
-export function startWatchdogs(host: WatchdogHost): void {
+export function startWatchdogs(host: WatchdogHost): RunningWatchdogs {
+  const starts: Promise<ExtensionHandle | undefined>[] = [];
   for (const factory of host.factories) {
-    let plugin: WatchdogPlugin;
+    let extension: WatchdogExtension;
     try {
-      plugin = factory(watchdogReaderOf(host.core));
+      extension = factory(watchdogReaderOf(host.core));
     } catch (error) {
       host.onError(error);
       continue;
     }
-    void startWatchdog(plugin, host);
+    starts.push(startWatchdog(extension, host));
   }
+  let stopped: Promise<void> | undefined;
+  const stop = (): Promise<void> => {
+    stopped ??= (async () => {
+      for (const handle of await Promise.all(starts)) {
+        if (handle) await Promise.resolve().then(() => handle.stop()).catch(host.onError);
+      }
+    })();
+    return stopped;
+  };
+  void host.closed.then(stop);
+  return { stop };
 }
 
-async function startWatchdog(plugin: WatchdogPlugin, host: WatchdogHost): Promise<void> {
+async function startWatchdog(extension: WatchdogExtension, host: WatchdogHost): Promise<ExtensionHandle | undefined> {
   const receive: Receive = async (trigger) => {
     await host.core.receive(trigger);
   };
-  const handle = await Promise.resolve()
-    .then(() => plugin.start(receive, readOnlySourceContext()))
-    .then((result): PluginHandle | undefined => result || undefined)
+  return Promise.resolve()
+    .then(() => extension.start(receive, readOnlySourceContext()))
+    .then((result): ExtensionHandle | undefined => result || undefined)
     .catch((error: unknown) => {
       host.onError(error);
       return undefined;
     });
-  if (!handle) return;
-  void host.closed.then(() =>
-    Promise.resolve()
-      .then(() => handle.stop())
-      .catch(host.onError),
-  );
 }

@@ -55,7 +55,7 @@ What this means for Pivot:
 - Pots gets AGENTS.md and skills "for free" from pi's walk-up because the bot folder is the workspace's parent. ADR 0013 rejects upward search for Pivot's work directories (they start empty), so Pivot would have to name those inputs explicitly, as `instructions.projects` already does.
 - The spill file (`call-results/`) is a pattern for oversized tool output; Pivot has not been checked for tool output that needs it.
 - Routine commands run in the workspace, which ties this issue to the cron issue: a scheduled command needs a cwd that is not a Ticket's work directory.
-- The retention test (an old file in the workspace survives, an old file in `files/tmp` does not) is a ready pattern for Pivot's retention plugin.
+- The retention test (an old file in the workspace survives, an old file in `files/tmp` does not) is a ready pattern for Pivot's retention extension.
 
 ## What exists in the other two (code read this session, not run)
 
@@ -100,7 +100,7 @@ What this adds:
 - A Ticket still needs its own directory to keep Tickets from writing each other's files. The workspace is a second place, not a replacement.
 - Shared mutable state: two Executors in the workspace can overwrite each other. Separate before serializing: workspace read-mostly for scripts, per-Ticket directory for working files, unless a reason says otherwise.
 - ADR 0012: the folder lives under `PIVOT_HOME`, so prod, dev and lab never share it.
-- The workspace holds whatever an Executor leaves there, including secrets it printed. Say whether the retention policy plugin kind covers it.
+- The workspace holds whatever an Executor leaves there, including secrets it printed. Say whether the retention policy extension kind covers it.
 
 ## If the layout issue is accepted
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createFakeExecutor } from "@pivot/plugin-sdk/testing";
+import { createFakeExecutor } from "@pivot/extension-api/testing";
 import type { PivotEvent } from "../src/index.ts";
 import { call, observedTelemetry, parseReport, parseTrigger, say, scripted, SOURCE, withPivot } from "./kit.ts";
 

@@ -1,4 +1,4 @@
-export { startPivotHost, workDirEnv, type HostConfig, type PivotHost } from "./assemble.ts";
+export { ReloadNeedsRestart, startPivotHost, workDirEnv, type HostConfig, type PivotHost, type ExtensionSet } from "./assemble.ts";
 export { CONFIG_SCHEMA_FILE, configJsonSchema, writeConfigSchema } from "./config-schema.ts";
 export { checkConfig, type CheckConfigOptions, type CheckLine } from "./check-config.ts";
 export { composeFromConfig, type Composed, type ComposeInput } from "./compose.ts";
@@ -15,7 +15,7 @@ export {
   DEFAULT_CONSOLE_PORT,
   loadConsoleConfig,
   loadPivotConfig,
-  loadPluginEntries,
+  loadExtensionEntries,
   modelsSchema,
   type ConfigErrorCode,
   type ConsoleConfig,
@@ -32,4 +32,4 @@ export { loadPivotRegistry, type NamedFacet, type PivotRegistry } from "./regist
 export { openTelemetry, TELEMETRY_RETENTION_MS, type HostTelemetry } from "./telemetry.ts";
 export { FAILPOINTS, type FailpointName, type PivotProbe, type PivotTestHooks } from "@pivot/core";
 export { launchdVars, renderPlist, runLaunchdCommand, type LaunchctlResult, type LaunchdDeps } from "./launchd.ts";
-export type { WatchdogFactory } from "@pivot/plugin-sdk";
+export type { WatchdogFactory } from "@pivot/extension-api";

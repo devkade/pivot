@@ -2,19 +2,19 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { obj, str } from "@earendil-works/pi-schema";
 import {
-  definePivotPlugin,
-  definePivotPluginDefinition,
+  definePivotExtension,
+  definePivotExtensionDefinition,
   type HostServices,
-  type MessengerPlugin,
+  type MessengerExtension,
   type ThreadKey,
-  type WatchdogPlugin,
-} from "@pivot/plugin-sdk";
-import { createFakeMessenger } from "@pivot/plugin-sdk/testing";
+  type WatchdogExtension,
+} from "@pivot/extension-api";
+import { createFakeMessenger } from "@pivot/extension-api/testing";
 import { composeFromConfig } from "../src/compose.ts";
 import { ConfigError, type LoadedConfig, type LoadedEntry } from "../src/config.ts";
 
 const emptySchema = obj({});
-const watchdogPlugin: WatchdogPlugin = definePivotPlugin({ kind: "watchdog", name: "wd", start: async () => {} });
+const watchdogExtension: WatchdogExtension = definePivotExtension({ kind: "watchdog", name: "wd", start: async () => {} });
 
 interface Seen {
   services: HostServices[];
@@ -24,33 +24,33 @@ interface Seen {
 
 function rig() {
   const seen: Seen = { services: [], settings: [], homeThreads: [] };
-  const chat = createFakeMessenger({ name: "chat-plugin" });
-  const executorDefinition = definePivotPluginDefinition({
+  const chat = createFakeMessenger({ name: "chat-extension" });
+  const executorDefinition = definePivotExtensionDefinition({
     kind: "executor",
     settingsSchema: emptySchema,
     create: (settings, services) => {
       seen.services.push(services);
       seen.settings.push(settings);
-      return { plugin: definePivotPlugin({ kind: "executor", name: "exec-plugin", description: "A test executor.", start: async () => {}, deliver: async () => {}, stop: async () => {} }) };
+      return { extension: definePivotExtension({ kind: "executor", name: "exec-extension", description: "A test executor.", start: async () => {}, deliver: async () => {}, stop: async () => {} }) };
     },
   });
-  const messengerDefinition = definePivotPluginDefinition({
+  const messengerDefinition = definePivotExtensionDefinition({
     kind: "messenger",
     settingsSchema: obj({ room: str() }),
     create: (settings, services) => {
       seen.services.push(services);
       seen.settings.push(settings);
-      return chat as MessengerPlugin;
+      return chat as MessengerExtension;
     },
   });
-  const watchdogDefinition = definePivotPluginDefinition({
+  const watchdogDefinition = definePivotExtensionDefinition({
     kind: "watchdog",
     settingsSchema: obj({ notify: str() }),
     create: (settings, services) => {
       seen.services.push(services);
       seen.settings.push(settings);
       seen.homeThreads.push(services.messenger(settings.notify).homeThread());
-      return () => watchdogPlugin;
+      return () => watchdogExtension;
     },
   });
   const entry = (entryId: string, packageName: string, definition: LoadedEntry["definition"], settings: unknown): LoadedEntry => ({
@@ -72,11 +72,11 @@ describe("composeFromConfig", () => {
   it("maps the kinds: the executors by entry id, the messengers, and the Watchdog factories", () => {
     const { entries, config } = rig();
     const composed = composeFromConfig({ config: config([entries.watchdog, entries.chat, entries.executor]), agentDir: "/agent" });
-    assert.deepEqual(composed.executors, { exec: { plugin: "exec-plugin" } });
+    assert.deepEqual(composed.executors, { exec: { extension: "exec-extension" } });
     assert.equal(composed.defaultExecutor, undefined, "no default named: the built-in Executor is the default");
-    assert.deepEqual(composed.messengers, ["chat-plugin"]);
+    assert.deepEqual(composed.messengers, ["chat-extension"]);
     assert.equal(composed.watchdogs.length, 1);
-    assert.deepEqual(composed.plugins.map((p) => p.name).sort(), ["pkg-chat", "pkg-exec"]);
+    assert.deepEqual(composed.extensions.map((p) => p.name).sort(), ["pkg-chat", "pkg-exec"]);
   });
 
   it("allows several executors, each under its entry id with its own description and model; a messenger is optional", () => {
@@ -84,15 +84,15 @@ describe("composeFromConfig", () => {
     const second = { ...entries.executor, entryId: "exec2", packageName: "pkg-exec2", description: "Second.", model: { provider: "prov", model: "mod" } };
     const several = composeFromConfig({ config: { ...config([entries.chat, entries.executor, second]), defaultExecutor: "exec2" }, agentDir: "/agent" });
     assert.deepEqual(several.executors, {
-      exec: { plugin: "exec-plugin" },
-      exec2: { plugin: "exec-plugin", description: "Second.", model: { provider: "prov", modelId: "mod" } },
+      exec: { extension: "exec-extension" },
+      exec2: { extension: "exec-extension", description: "Second.", model: { provider: "prov", modelId: "mod" } },
     });
     assert.equal(several.defaultExecutor, "exec2");
     const noMessenger = composeFromConfig({ config: config([entries.executor]), agentDir: "/agent" });
     assert.deepEqual(noMessenger.messengers, []);
     const noExecutor = composeFromConfig({ config: config([entries.chat]), agentDir: "/agent" });
     assert.deepEqual(noExecutor.executors, {});
-    assert.deepEqual(noExecutor.plugins.map((p) => p.name), ["pkg-chat"]);
+    assert.deepEqual(noExecutor.extensions.map((p) => p.name), ["pkg-chat"]);
   });
 
   it("hands codemode on with a section budget of 0 by default, and off only when asked", () => {
@@ -124,12 +124,12 @@ describe("composeFromConfig", () => {
       const watchdog = { ...entries.watchdog, settings: { notify } };
       assert.throws(
         () => composeFromConfig({ config: config([entries.executor, entries.chat, watchdog]), agentDir: "/agent" }),
-        (error: Error) => error instanceof ConfigError && error.code === "plugin" && error.message.startsWith("plugins.dog: ") && error.message.includes(`"${notify}"`),
+        (error: Error) => error instanceof ConfigError && error.code === "extension" && error.message.startsWith("extensions.dog: ") && error.message.includes(`"${notify}"`),
       );
     }
   });
 
-  it("gives each plugin its own settings slice and a services object with no config tree", () => {
+  it("gives each extension its own settings slice and a services object with no config tree", () => {
     const { seen, entries, config } = rig();
     composeFromConfig({ config: config([entries.executor, entries.chat, entries.watchdog]), agentDir: "/agent-dir" });
     assert.deepEqual(seen.settings.slice(0, 1), [{}]);
@@ -146,12 +146,12 @@ describe("composeFromConfig", () => {
 
   it("lets a script wrap a messenger before it is registered", () => {
     const { entries, config } = rig();
-    const wrapped: MessengerPlugin = { ...createFakeMessenger({ name: "wrapped-plugin" }) };
+    const wrapped: MessengerExtension = { ...createFakeMessenger({ name: "wrapped-extension" }) };
     const composed = composeFromConfig({
       config: config([entries.executor, entries.chat]),
       agentDir: "/agent",
       wrapMessenger: () => wrapped,
     });
-    assert.deepEqual(composed.messengers, ["wrapped-plugin"]);
+    assert.deepEqual(composed.messengers, ["wrapped-extension"]);
   });
 });
