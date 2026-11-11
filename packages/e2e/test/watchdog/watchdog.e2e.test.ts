@@ -10,7 +10,7 @@ import { test } from "node:test";
 import type { Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { watchdogReaderOf } from "@pivot/core";
+import { ticketIdFrom, watchdogReaderOf } from "@pivot/core";
 import { startPivotHost, type PivotProbe } from "@pivot/host";
 import { threadKey, type Clock, type ExecutorContext, type ExecutorPlugin, type SourceContext } from "@pivot/plugin-sdk";
 import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
@@ -264,7 +264,7 @@ test("E-STALL: a Ticket with no Report is noticed once and the notice reaches Ma
 
     assert.equal(s.notices.length, 1, "Main saw one notice");
     assert.ok(s.notices[0]!.ref.startsWith(`${WATCH_SOURCE.plugin}:${WATCH_SOURCE.instance}:`), "the relay names the watchdog source");
-    assert.equal(s.notices[0]!.fields.ticket, ticketId);
+    assert.equal(ticketIdFrom(s.notices[0]!.fields.ticket!), ticketId, "the notice names the stalled Ticket");
     assert.equal(s.notices[0]!.fields.kind, "stalled-ticket");
     assert.deepEqual(s.markers(thread).map((p) => p.text), [markerFor(s.notices[0]!.fields)], "Main replied once, in the Ticket thread");
     const disposition = await s.core().read({ kind: "disposition", source: WATCH_SOURCE, triggerId: id });
