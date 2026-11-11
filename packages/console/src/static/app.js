@@ -351,10 +351,11 @@ function currentCatalogueModel() {
   return catalogue?.items.find((item) => item.provider === settings?.model?.provider && item.model === settings?.model?.model);
 }
 
-// Grouped by provider, each row showing the window and the price per million tokens; the conversation's own model is
-// marked current wherever it appears, even one the catalogue no longer lists (its provider lost its credential since
-// the conversation picked it). No search box: the catalogue already lists only models Pi holds a credential for, so
-// there is nothing to search past. No login dialog either: Pi owns logins, this picker only reads its catalogue.
+// Grouped by provider, each row showing the window and the price per million tokens, the conversation's own model
+// marked current. No search box: the catalogue already lists only models Pi holds a credential for, so there is
+// nothing to search past. No login dialog either: Pi owns logins, this picker only reads its catalogue. A model the
+// catalogue stopped listing cannot be marked here; the closed control still names it, from the conversation's own
+// settings.
 function renderModelPicker() {
   const { settings, catalogue } = state.agent ?? {};
   els.agentModels.replaceChildren();

@@ -89,10 +89,12 @@ type FollowEntry = { kind: string; text: string };
 class FollowReader {
   readonly #reader: ReadableStreamDefaultReader<Uint8Array>;
   readonly #decoder = new TextDecoder();
+  readonly #what: string;
   #buffer = "";
 
   constructor(res: Response) {
     this.#reader = res.body!.getReader();
+    this.#what = `${res.status} ${res.headers.get("content-type") ?? "no content type"}`;
   }
 
   until(predicate: (entry: FollowEntry) => boolean, timeoutMs = 15_000): Promise<FollowEntry> {
@@ -109,7 +111,9 @@ class FollowReader {
             if (found) return found;
           }
           const { value, done } = await this.#reader.read();
-          if (done) throw new Error("the follow stream ended");
+          // The server answers a follow of a conversation that does not exist yet with 503 JSON, and a closed one with a
+          // final empty frame; naming the response tells the two apart the next time this flakes.
+          if (done) throw new Error(`the follow stream ended (${this.#what}, ${this.#buffer.length} bytes buffered)`);
           this.#buffer += this.#decoder.decode(value, { stream: true });
         }
       })(),
