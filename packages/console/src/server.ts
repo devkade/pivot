@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_CONSOLE_PORT, OperatorCallError, type ChatSayResult } from "@pivot/host";
+import { DEFAULT_CONSOLE_PORT, OperatorCallError, type AgentCatalogueResult, type AgentConfigureResult, type AgentSettingsResult, type ChatDeliverResult, type ChatSayResult } from "@pivot/host";
 import { Hub, type ConversationRef } from "./hub.ts";
 import type { ConsoleIdentity } from "./identity.ts";
 import { admitRemote, proxied, startTailnet, type TailnetAuthority, type TailnetStatus } from "./tailnet.ts";
@@ -17,6 +17,7 @@ const ID_MAX = 200;
 const HISTORY_LIMIT_MAX = 50;
 const TICKETS_LIMIT_MAX = 25;
 const SAY_BODY_MAX = TEXT_MAX + 4096;
+const AGENT_BODY_MAX = 4096;
 const HEARTBEAT_MS = 15_000;
 
 export interface ConsoleServerOptions {
@@ -80,6 +81,27 @@ function limitOf(raw: string | null, max: number): number | undefined {
 function conversationOf(raw: string | null): ConversationRef | undefined {
   if (raw === null || raw.length === 0 || raw.length > ID_MAX) return undefined;
   return raw === "main" ? "main" : { ticketId: raw };
+}
+
+// `{ value: undefined }`: absent, changes nothing. `{ value: null }`: clears it. `"invalid"`: malformed, so the
+// route can 400 before a call ever carries a bad shape.
+type FieldResult<T> = { readonly value: T | null | undefined } | "invalid";
+
+function agentModelOf(record: Record<string, unknown>): FieldResult<{ provider: string; model: string }> {
+  if (!("model" in record) || record.model === undefined) return { value: undefined };
+  if (record.model === null) return { value: null };
+  if (typeof record.model !== "object" || Array.isArray(record.model)) return "invalid";
+  const raw = record.model as Record<string, unknown>;
+  const provider = textOf(raw.provider, ID_MAX);
+  const model = textOf(raw.model, ID_MAX);
+  return provider === undefined || model === undefined ? "invalid" : { value: { provider, model } };
+}
+
+function agentLevelOf(record: Record<string, unknown>): FieldResult<string> {
+  if (!("thinkingLevel" in record) || record.thinkingLevel === undefined) return { value: undefined };
+  if (record.thinkingLevel === null) return { value: null };
+  const level = textOf(record.thinkingLevel, 20);
+  return level === undefined ? "invalid" : { value: level };
 }
 
 // A local request must name the loopback authority it was sent to. A page on another domain that resolves to
@@ -209,6 +231,60 @@ export async function startConsoleServer(options: ConsoleServerOptions): Promise
         leave?.();
       };
       req.on("close", cleanup);
+      return;
+    }
+    if (method === "GET" && path === "/api/agents") {
+      const conversation = conversationOf(url.searchParams.get("conversation"));
+      if (conversation === undefined) return void sendJson(res, 400, { error: "invalid_input", message: "conversation must be main or a Ticket id" });
+      const [settings, catalogue] = await Promise.all([
+        hub.call<AgentSettingsResult>("agent", "settings", { conversation }),
+        hub.call<AgentCatalogueResult>("agent", "catalogue", {}),
+      ]);
+      sendJson(res, 200, { settings, catalogue });
+      return;
+    }
+    if (method === "POST" && path === "/api/agent") {
+      if (!originOk(req, portOf(), remote, authority)) return void sendJson(res, 403, { error: "forbidden", message: "bad or missing Origin" });
+      let body: unknown;
+      try {
+        body = await readJsonBody(req, AGENT_BODY_MAX);
+      } catch {
+        return void sendJson(res, 400, { error: "invalid_input", message: "invalid JSON body" });
+      }
+      const record = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
+      const conversation = typeof record.conversation === "string" ? conversationOf(record.conversation) : undefined;
+      const model = agentModelOf(record);
+      const level = agentLevelOf(record);
+      if (conversation === undefined || model === "invalid" || level === "invalid") {
+        return void sendJson(res, 400, { error: "invalid_input", message: "conversation is required; model and thinkingLevel must be well-formed" });
+      }
+      sendJson(
+        res,
+        200,
+        await hub.call<AgentConfigureResult>("agent", "configure", {
+          conversation,
+          ...(model.value === undefined ? {} : { model: model.value }),
+          ...(level.value === undefined ? {} : { thinkingLevel: level.value }),
+        }),
+      );
+      return;
+    }
+    if (method === "POST" && path === "/api/deliver") {
+      if (!originOk(req, portOf(), remote, authority)) return void sendJson(res, 403, { error: "forbidden", message: "bad or missing Origin" });
+      let body: unknown;
+      try {
+        body = await readJsonBody(req, SAY_BODY_MAX);
+      } catch {
+        return void sendJson(res, 400, { error: "invalid_input", message: "invalid JSON body" });
+      }
+      const record = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
+      const ticketId = textOf(record.ticketId, ID_MAX);
+      const text = textOf(record.text, TEXT_MAX);
+      const clientMessageId = textOf(record.clientMessageId, ID_MAX);
+      if (ticketId === undefined || text === undefined || clientMessageId === undefined) {
+        return void sendJson(res, 400, { error: "invalid_input", message: "ticketId, text and clientMessageId are required" });
+      }
+      sendJson(res, 200, await hub.call<ChatDeliverResult>("chat", "deliver", { ticketId, text, clientMessageId }));
       return;
     }
     if (method === "POST" && path === "/api/say") {

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { chmod, lstat, rm } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
-import { CoreError, type S9Core } from "@pivot/core";
+import type { Models } from "@earendil-works/pi-ai";
+import { CoreError, type ConsoleCore } from "@pivot/core";
 import { encodeFrame, FrameDecoder, FrameTooLargeError } from "./frames.ts";
 import {
   OPERATOR_HELLO_TIMEOUT_MS,
@@ -15,7 +16,9 @@ import { createServices, ServiceError, type Opened, type ServiceTable } from "./
 
 export interface OperatorServerOptions {
   readonly socketPath: string;
-  readonly core: () => S9Core | undefined;
+  readonly core: () => ConsoleCore | undefined;
+  // Pi's model registry, for the calls that offer or clamp a model choice.
+  readonly models: () => Models;
   readonly instance: string;
   readonly serverId?: string;
   readonly helloTimeoutMs?: number;
@@ -249,7 +252,7 @@ async function removeStale(path: string): Promise<void> {
 }
 
 export async function startOperatorServer(options: OperatorServerOptions): Promise<OperatorServer> {
-  const services = options.services ?? createServices({ core: options.core, instance: options.instance });
+  const services = options.services ?? createServices({ core: options.core, instance: options.instance, models: options.models });
   const serverId = options.serverId ?? randomUUID();
   const max = options.maxFrameBytes ?? OPERATOR_MAX_FRAME_BYTES;
   const helloTimeoutMs = options.helloTimeoutMs ?? OPERATOR_HELLO_TIMEOUT_MS;

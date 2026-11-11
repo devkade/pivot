@@ -5,6 +5,7 @@ import type { RunOutcome } from "@pivot/extension-api";
 export const FAILPOINTS = [
   "receive.before-commit",
   "receive.after-commit",
+  "receive.after-handover-commit",
   "create.after-open-thread",
   "create.after-commit",
   "deliver.before-commit",

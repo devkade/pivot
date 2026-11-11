@@ -122,6 +122,9 @@ body.non-default-home #identity { border-bottom-color: var(--warning); }
 .nav-item .state.attention { color: var(--brand); }
 .nav-item .state.muted { color: var(--muted-fg); }
 .nav-section { margin: 12px 14px 4px; font-family: var(--mono); font-size: 11px; color: color-mix(in srgb, var(--muted-fg) 80%, transparent); text-transform: lowercase; }
+.nav-section-toggle { display: flex; align-items: center; gap: 4px; background: none; border: none; padding: 0; font: inherit; color: inherit; cursor: pointer; width: 100%; text-align: left; }
+.nav-section-toggle .chevron { font-size: 11px; }
+.nav-section-toggle .chevron.open { transform: rotate(90deg); }
 
 /* Main column */
 #main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
@@ -269,6 +272,26 @@ details.tool { border: 1px solid color-mix(in srgb, var(--border) 80%, transpare
 .code { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: var(--mono); font-size: 12px; line-height: 1.55; background: var(--terminal); border-radius: var(--radius-sm); padding: 8px 10px; max-height: 20rem; overflow: auto; }
 .note { margin-top: 4px; font-size: 10.5px; color: var(--warning); }
 
+/* Agent bar: the toolbar above the composer, a model control and a thinking control, each its own anchor for its popover */
+#agentBar { display: flex; gap: 6px; max-width: 46rem; margin: 0 auto; padding: 4px 12px 0; }
+.agent-control { position: relative; }
+#modelToggle, #thinkingToggle { background: var(--muted); color: var(--muted-fg); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 3px 10px; font-family: var(--mono); font-size: 11px; cursor: pointer; }
+#modelToggle:hover, #thinkingToggle:hover { color: var(--fg); }
+.agent-popover { position: absolute; bottom: calc(100% + 4px); left: 0; z-index: 10; background: var(--popover); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.5); padding: 8px; min-width: 220px; max-height: 320px; overflow-y: auto; }
+.agent-group { font-family: var(--mono); font-size: 10px; color: var(--muted-fg); text-transform: lowercase; margin: 8px 0 2px; }
+.agent-group:first-child { margin-top: 0; }
+.agent-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; background: none; border: none; border-radius: var(--radius-sm); padding: 4px 6px; font: inherit; font-size: 12px; color: var(--fg); cursor: pointer; text-align: left; }
+.agent-row:hover { background: var(--accent); }
+.agent-row.current { color: var(--brand); }
+.agent-row-meta { display: flex; gap: 8px; font-family: var(--mono); font-size: 10px; color: var(--muted-fg); }
+#thinkingPicker { min-width: 0; display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; }
+#thinkingPicker .agent-row { width: auto; padding: 3px 8px; border: 1px solid var(--border); }
+
+/* Status line: under the composer */
+#status { display: flex; gap: 10px; flex-wrap: wrap; max-width: 46rem; margin: 0 auto; padding: 2px 12px calc(4px + env(safe-area-inset-bottom)); font-family: var(--mono); font-size: 11px; color: var(--muted-fg); }
+#status .warn { color: var(--warning); }
+#status .err { color: var(--error); }
+
 /* Composer */
 #composer { padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: var(--bg); }
 #composer > * { max-width: 46rem; margin: 0 auto; }
@@ -279,6 +302,8 @@ details.tool { border: 1px solid color-mix(in srgb, var(--border) 80%, transpare
 #input:focus { outline: none; }
 #composerFoot { display: flex; align-items: center; gap: 8px; padding: 2px 8px 6px; }
 #hints { font-family: var(--mono); font-size: 11px; color: color-mix(in srgb, var(--muted-fg) 70%, transparent); }
+#targetChip { background: var(--muted); color: var(--muted-fg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 1px 8px; font-family: var(--mono); font-size: 10.5px; cursor: pointer; }
+#targetChip:hover { color: var(--fg); }
 #error { font-family: var(--mono); font-size: 11px; color: var(--error); flex: 1; overflow: hidden; text-overflow: ellipsis; }
 #send { margin-left: auto; width: 28px; height: 28px; border-radius: var(--radius-lg); border: none; background: var(--brand); color: var(--bg); font-size: 14px; cursor: pointer; }
 #send:disabled { opacity: 0.6; cursor: default; }

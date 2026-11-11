@@ -5,7 +5,11 @@ const CHECKPOINT_AFTER_DELTAS = 8;
 const checkpointWhen = (_value: unknown, _ops: unknown, info: { readonly deltasSinceBase: number }): boolean =>
   info.deltasSinceBase >= CHECKPOINT_AFTER_DELTAS;
 
-export type DispositionState = { kind: "filtered" } | { kind: "main-session"; candidates: string[]; started: string[]; delivered: string[] };
+export type DispositionState =
+  | { kind: "filtered" }
+  | { kind: "main-session"; candidates: string[]; started: string[]; delivered: string[] }
+  // The user typed into this Ticket's Executor (`receive`'s `deliverTo`); Main never saw the Trigger as a message to route.
+  | { kind: "ticket"; ticketId: string };
 
 export type TriggerState = {
   received: boolean;

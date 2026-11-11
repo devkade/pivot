@@ -9,7 +9,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { CoreError, type ConversationEntry } from "../src/index.ts";
 import { ENTRY_ARGS_MAX } from "../src/entries.ts";
 import { ticketIdOf } from "../src/ids.ts";
-import { call, CONSOLE_SOURCE, consoleTrigger, deferred, mainThatAnswersInText, observedTelemetry, say, scripted, withPivot, withTimeout, workDirEnv } from "./kit.ts";
+import { call, CONSOLE_SOURCE, consoleTrigger, deferred, mainThatAnswersInText, observedTelemetry, parseTrigger, say, scripted, withPivot, withTimeout, workDirEnv } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
 const LONG = "x".repeat(1000);
@@ -207,4 +207,44 @@ test("a watch ends when Pivot closes", OPTIONS, async () => {
     closed = (await core.watchEntries({ conversation: "main" }, () => {})).closed;
   });
   await withTimeout(closed!, "the watch to end with Pivot");
+});
+
+test("an assistant entry names the model, the thinking level and the tokens it used; a thinking part names its model", OPTIONS, async () => {
+  const RESULT = "hello.txt written";
+  const main = scripted((last) => {
+    if (last.role === "toolResult") return say("started");
+    const trigger = parseTrigger(last.text);
+    const content = trigger
+      ? { content: [fauxThinking("weighing it"), fauxToolCall("create_ticket", { triggerRef: trigger.ref, brief: "write hello.txt containing hi" })], options: { stopReason: "toolUse" as const } }
+      : { content: [fauxText(`The result: ${RESULT}`)], options: {} };
+    return fauxAssistantMessage(content.content, content.options);
+  });
+  await inTempDir(async (dir) => {
+    const telemetry = observedTelemetry();
+    const ticketId = ticketIdOf(CONSOLE_SOURCE, "m1", 0);
+    await withPivot({ main, exec: builtinExec(), builtin: { workRoot: join(dir, "work"), agentHome: join(dir, "home") }, env: workDirEnv, telemetry, messengerless: true }, async ({ core, probe }) => {
+      await core.receive(consoleTrigger("m1", "please write hello.txt"));
+      await telemetry.waitEnded("pivot.ticket");
+      await probe.mainIdle();
+
+      const items = (await core.entries({ conversation: "main", limit: 200 })).items;
+      const answer = items.find((entry) => entry.kind === "assistant" && entry.text === `The result: ${RESULT}`)!;
+      assert.equal(answer.model, "faux-main/main-1");
+      assert.equal(answer.thinkingLevel, "medium");
+      const usage = answer.usage!;
+      assert.deepEqual(Object.keys(usage).sort(), ["cacheRead", "cacheWrite", "cost", "input", "output", "totalTokens"]);
+      assert.equal(usage.totalTokens, usage.input + usage.output + usage.cacheRead + usage.cacheWrite, "the turn's own token counts");
+      assert.ok(Number.isFinite(usage.cost) && usage.cost >= 0, "and what they cost");
+      const thinking = items.find((entry) => entry.kind === "thinking" && entry.text === "weighing it")!;
+      assert.equal(thinking.model, "faux-main/main-1", "a thinking block names the model that produced it");
+      assert.equal(thinking.usage, undefined, "only the model, no tokens of its own");
+      assert.equal(items.find((entry) => entry.kind === "tool_call" && entry.tool === "create_ticket")!.usage, undefined, "a tool call carries no usage either");
+
+      const executor = await core.entries({ conversation: { ticketId }, limit: 200 });
+      const said = executor.items.find((entry) => entry.kind === "assistant" && entry.text === "finished")!;
+      assert.equal(said.model, "faux-exec/exec-1", "the Executor's own conversation names its model");
+      assert.equal(said.thinkingLevel, "medium");
+      assert.equal(typeof said.usage?.totalTokens, "number", "and reports its own tokens");
+    });
+  });
 });

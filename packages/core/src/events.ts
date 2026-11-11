@@ -14,7 +14,7 @@ export type PivotEvent =
       readonly kind: "disposition";
       readonly source: SourceInstance;
       readonly triggerId: string;
-      readonly outcome: "filtered" | "main-session" | "started" | "delivered" | "resumed";
+      readonly outcome: "filtered" | "main-session" | "ticket" | "started" | "delivered" | "resumed";
       readonly ticketIds: readonly string[];
     }
   /** A Ticket was created, in the Thread the messenger opened for it (or the Trigger's own). */

@@ -1,4 +1,8 @@
 export type {
+  AgentChangeInput,
+  AgentSettings,
+  ConsoleCore,
+  ConsoleEntryPoint,
   ConversationEntry,
   ConversationRef,
   Core,

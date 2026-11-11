@@ -1,6 +1,6 @@
 // No build step: plain ES modules, loaded by index.html. One `state` object; every render reads it fresh.
 
-import { buildRows } from "./model.js";
+import { buildRows, cacheHitRate, contextTone, contextUsePercent, formatContext, formatCost, formatPrice, formatUsage, nextLevel, shortModel, TICKET_SECTION } from "./model.js";
 import { el, renderRows } from "./transcript.js";
 
 const els = {
@@ -16,9 +16,18 @@ const els = {
   rows: document.getElementById("rows"),
   loadOlder: document.getElementById("loadOlder"),
   hints: document.getElementById("hints"),
+  targetChip: document.getElementById("targetChip"),
   working: document.getElementById("working"),
   workingText: document.getElementById("workingText"),
   toBottom: document.getElementById("toBottom"),
+  agentBar: document.getElementById("agentBar"),
+  modelToggle: document.getElementById("modelToggle"),
+  modelPicker: document.getElementById("modelPicker"),
+  thinkingToggle: document.getElementById("thinkingToggle"),
+  thinkingPicker: document.getElementById("thinkingPicker"),
+  agentModels: document.getElementById("agentModels"),
+  agentLevels: document.getElementById("agentLevels"),
+  status: document.getElementById("status"),
   composer: document.getElementById("composer"),
   input: document.getElementById("input"),
   send: document.getElementById("send"),
@@ -34,6 +43,13 @@ const state = {
   expanded: new Set(),
   connected: true,
   sending: false,
+  // "ticket": the composer reaches the shown Ticket's Executor through /api/deliver. "main": it reaches Main,
+  // through /api/say, prefixed when the view is a Ticket. Only a Ticket view offers the choice.
+  target: "main",
+  // { settings, catalogue } for the shown conversation, from GET /api/agents; undefined on the All view.
+  agent: undefined,
+  // "model" | "thinking" | undefined: at most one popover open at a time, each anchored to its own toggle button.
+  openPicker: undefined,
 };
 
 const viewKey = (view) => (view.kind === "ticket" ? `ticket:${view.id}` : view.kind);
@@ -66,7 +82,10 @@ function conversationOf(view) {
 function addEntries(view, entries, tag) {
   const conversation = conversationOf(view);
   for (const entry of entries) conversation.entries.set(entry.id, tag ? { ...entry, tag } : entry);
-  if (viewKey(state.view) === viewKey(view) || state.view.kind === "all") renderTranscript();
+  if (viewKey(state.view) === viewKey(view) || state.view.kind === "all") {
+    renderTranscript();
+    if (viewKey(state.view) === viewKey(view)) renderStatus();
+  }
 }
 
 function sortedEntries(conversation) {
@@ -104,12 +123,37 @@ function navItem(item) {
   return button;
 }
 
+const FINISHED_OPEN_KEY = "pivot.sidebar.finishedOpen";
+const finishedOpen = () => localStorage.getItem(FINISHED_OPEN_KEY) === "1";
+
+function ticketNavItem(ticket) {
+  return navItem({ kind: "ticket", id: ticket.ticketId, label: ticket.title || ticket.ticketId, status: ticket.status, age: ago(ticket.updatedAt) });
+}
+
+function finishedHeader(count, open) {
+  const button = el("button", "nav-section nav-section-toggle");
+  button.type = "button";
+  button.append(el("span", `chevron${open ? " open" : ""}`, "\u203a"), el("span", undefined, `finished (${count})`));
+  button.addEventListener("click", () => {
+    localStorage.setItem(FINISHED_OPEN_KEY, open ? "0" : "1");
+    renderSidebar();
+  });
+  return button;
+}
+
 function renderSidebar() {
   const frag = document.createDocumentFragment();
   frag.append(navItem({ kind: "main", label: "Main" }), navItem({ kind: "all", label: "All" }));
-  if (state.tickets.length > 0) frag.append(el("div", "nav-section", "tickets"));
-  for (const ticket of state.tickets) {
-    frag.append(navItem({ kind: "ticket", id: ticket.ticketId, label: ticket.title || ticket.ticketId, status: ticket.status, age: ago(ticket.updatedAt) }));
+  const inFlight = state.tickets.filter((ticket) => (TICKET_SECTION[ticket.status] ?? "inFlight") === "inFlight");
+  const finished = state.tickets.filter((ticket) => TICKET_SECTION[ticket.status] === "finished");
+  if (inFlight.length > 0) {
+    frag.append(el("div", "nav-section", "in flight"));
+    for (const ticket of inFlight) frag.append(ticketNavItem(ticket));
+  }
+  if (finished.length > 0) {
+    const open = finishedOpen();
+    frag.append(finishedHeader(finished.length, open));
+    if (open) for (const ticket of finished) frag.append(ticketNavItem(ticket));
   }
   els.nav.replaceChildren(frag);
   const selected = state.view.kind === "ticket" ? state.tickets.find((ticket) => ticket.ticketId === state.view.id) : undefined;
@@ -136,6 +180,40 @@ function renderTranscript() {
   els.loadOlder.hidden = state.view.kind === "all" || conversationOf(state.view).exhausted;
   if (atBottom) scrollToBottom();
   updateToBottom();
+}
+
+function newestAssistant(view) {
+  return [...sortedEntries(conversationOf(view))].reverse().find((entry) => entry.kind === "assistant");
+}
+
+// The newest assistant response's tokens, cache rate, cost and context use, for the conversation now shown. Hidden
+// on the All view: there is no one conversation to read it from.
+function renderStatus() {
+  const box = els.status;
+  if (state.view.kind === "all") {
+    box.hidden = true;
+    return;
+  }
+  const entry = newestAssistant(state.view);
+  if (!entry?.usage) {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  box.replaceChildren();
+  const { usage } = entry;
+  const hit = cacheHitRate(usage);
+  const contextWindow = state.agent?.catalogue.items.find((item) => `${item.provider}/${item.model}` === entry.model)?.contextWindow;
+  const ctx = contextUsePercent(usage, contextWindow);
+  const parts = [el("span", undefined, formatUsage(usage)), el("span", undefined, `${hit.toFixed(1)}% hit`), el("span", undefined, formatCost(usage.cost))];
+  if (ctx !== undefined) parts.push(el("span", contextTone(ctx), formatContext(ctx, contextWindow)));
+  box.append(...parts);
+  box.title = [
+    `${shortModel(entry.model)} \u00b7 thinking ${entry.thinkingLevel ?? "off"}`,
+    `input ${usage.input} \u00b7 output ${usage.output} \u00b7 cache read ${usage.cacheRead} \u00b7 cache write ${usage.cacheWrite}`,
+    `${hit.toFixed(1)}% cache hit \u00b7 cost $${usage.cost.toFixed(4)}`,
+    ...(ctx === undefined ? [] : [`${ctx.toFixed(1)}% of ${contextWindow.toLocaleString()} tokens`]),
+  ].join("\n");
 }
 
 function toggleSteps(id) {
@@ -265,6 +343,147 @@ async function refreshAccess() {
   els.tailnet.append(el("span", undefined, access.url), copy);
 }
 
+// The model this conversation runs now, read from the catalogue by (provider, model) rather than carried as its own
+// object: a conversation's settings can name a model its provider has since dropped, and the catalogue is the one
+// place that still knows a kept model's window, price and levels.
+function currentCatalogueModel() {
+  const { settings, catalogue } = state.agent ?? {};
+  return catalogue?.items.find((item) => item.provider === settings?.model?.provider && item.model === settings?.model?.model);
+}
+
+// Grouped by provider, each row showing the window and the price per million tokens, the conversation's own model
+// marked current. No search box: the catalogue already lists only models Pi holds a credential for, so there is
+// nothing to search past. No login dialog either: Pi owns logins, this picker only reads its catalogue. A model the
+// catalogue stopped listing cannot be marked here; the closed control still names it, from the conversation's own
+// settings.
+function renderModelPicker() {
+  const { settings, catalogue } = state.agent ?? {};
+  els.agentModels.replaceChildren();
+  if (!catalogue) return;
+  const byProvider = new Map();
+  for (const item of catalogue.items) byProvider.set(item.provider, [...(byProvider.get(item.provider) ?? []), item]);
+  for (const [provider, items] of byProvider) {
+    els.agentModels.append(el("div", "agent-group", provider));
+    for (const item of items) {
+      const current = settings?.model?.provider === item.provider && settings?.model?.model === item.model;
+      const row = el("button", `agent-row${current ? " current" : ""}`);
+      row.type = "button";
+      const meta = el("span", "agent-row-meta", "");
+      meta.append(el("span", undefined, `${item.contextWindow.toLocaleString()} ctx`), el("span", undefined, formatPrice(item.cost)));
+      row.append(el("span", undefined, item.model), meta);
+      row.addEventListener("click", () => void applyAgentChange({ model: { provider: item.provider, model: item.model } }));
+      els.agentModels.append(row);
+    }
+  }
+}
+
+// The current model's own levels, nothing more: a model with no levels beyond "off" offers an empty list and the
+// thinking control stays a plain readout.
+function renderThinkingPicker() {
+  const { settings } = state.agent ?? {};
+  els.agentLevels.replaceChildren();
+  for (const level of currentCatalogueModel()?.thinkingLevels ?? []) {
+    const button = el("button", `agent-row${settings?.thinkingLevel === level ? " current" : ""}`, level);
+    button.type = "button";
+    button.addEventListener("click", () => void applyAgentChange({ thinkingLevel: level }));
+    els.agentLevels.append(button);
+  }
+}
+
+function renderAgentBar() {
+  if (state.view.kind === "all" || !state.agent) {
+    els.agentBar.hidden = true;
+    return;
+  }
+  els.agentBar.hidden = false;
+  const { settings } = state.agent;
+  els.modelToggle.textContent = settings?.model ? `(${settings.model.provider}) ${settings.model.model}` : "default model";
+  els.thinkingToggle.textContent = settings?.thinkingLevel ?? "off";
+  els.modelPicker.hidden = state.openPicker !== "model";
+  els.thinkingPicker.hidden = state.openPicker !== "thinking";
+}
+
+// A click outside either control closes whichever is open. One listener for both, attached only while something is
+// open and removed the moment nothing is, so it never piles up or outlives a view switch.
+function onOutsidePointerdown(event) {
+  if (els.agentBar.contains(event.target)) return;
+  setOpenPicker(undefined);
+}
+
+function setOpenPicker(which) {
+  const was = state.openPicker !== undefined;
+  state.openPicker = which;
+  const is = which !== undefined;
+  if (is && !was) document.addEventListener("pointerdown", onOutsidePointerdown);
+  if (!is && was) document.removeEventListener("pointerdown", onOutsidePointerdown);
+  renderAgentBar();
+}
+
+// Refreshed from the host's answer, never assumed: a level the model does not support comes back clamped.
+async function applyAgentChange(change) {
+  try {
+    const settings = await api("/api/agent", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ conversation: conversationParam(state.view), ...change }),
+    });
+    state.agent = { ...state.agent, settings };
+  } catch (error) {
+    els.error.textContent = error.message ?? String(error);
+  }
+  setOpenPicker(undefined);
+  renderModelPicker();
+  renderThinkingPicker();
+  renderStatus();
+}
+
+async function refreshAgent() {
+  if (state.view.kind === "all") {
+    state.agent = undefined;
+    renderAgentBar();
+    renderModelPicker();
+    renderThinkingPicker();
+    return;
+  }
+  try {
+    state.agent = await api(`/api/agents?conversation=${encodeURIComponent(conversationParam(state.view))}`);
+  } catch (error) {
+    state.agent = undefined;
+    setConnected(false, error.message ?? String(error));
+  }
+  renderAgentBar();
+  renderModelPicker();
+  renderThinkingPicker();
+  renderStatus();
+}
+
+// Escape closes whichever popover is open, same as a click outside it. Shift+Tab cycles the shown conversation's
+// thinking level, like Pi; the browser's own focus shift is prevented only when there is a level to cycle to.
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    if (state.openPicker === undefined) return;
+    event.preventDefault();
+    setOpenPicker(undefined);
+    return;
+  }
+  if (event.key !== "Tab" || !event.shiftKey || state.view.kind === "all" || !state.agent) return;
+  const next = nextLevel(currentCatalogueModel()?.thinkingLevels, state.agent.settings?.thinkingLevel ?? "off");
+  if (next === undefined) return;
+  event.preventDefault();
+  void applyAgentChange({ thinkingLevel: next });
+});
+
+// The one control that can put text in the wrong place: the chip and the hint both name where it goes.
+function renderComposerMeta() {
+  const ticket = state.view.kind === "ticket";
+  els.targetChip.hidden = !ticket;
+  if (ticket) els.targetChip.textContent = state.target === "ticket" ? "\u2192 Main" : "\u2192 this ticket";
+  const destination = !ticket ? "to Main" : state.target === "ticket" ? "to this ticket" : "to Main";
+  const thinkingHint = state.view.kind === "all" ? "" : " \u00b7 \u21e7\u21e5 thinking";
+  els.hints.textContent = `\u21b5 send \u00b7 \u21e7\u21b5 newline \u00b7 ${destination}${thinkingHint}`;
+  els.input.placeholder = !ticket ? "Message Main" : state.target === "ticket" ? "Message this ticket's Executor" : "Message Main about this ticket";
+}
+
 const draftKey = (view) => `pivot.draft.${viewKey(view)}`;
 
 function loadDraft() {
@@ -279,14 +498,19 @@ function autosize() {
 
 async function selectView(view) {
   state.view = view;
+  // A Ticket view defaults to its own Executor: that is the new, more direct route, and today's prefixed-to-Main
+  // route stays one click away through the target chip.
+  state.target = view.kind === "ticket" ? "ticket" : "main";
+  setOpenPicker(undefined);
   closeSources();
   state.expanded.clear();
+  els.error.textContent = "";
   renderSidebar();
   renderTranscript();
+  renderStatus();
   loadDraft();
-  els.input.placeholder = view.kind === "ticket" ? `Message Main about this ticket` : "Message Main";
-  // A message sent from a Ticket view still goes to Main, prefixed; say so instead of letting the operator guess.
-  els.hints.textContent = view.kind === "ticket" ? `\u21b5 send \u00b7 \u21e7\u21b5 newline \u00b7 as [re: ticket ${view.id}]` : "\u21b5 send \u00b7 \u21e7\u21b5 newline";
+  renderComposerMeta();
+  void refreshAgent();
   const views = view.kind === "all" ? [{ kind: "main" }, ...openTickets().map((ticket) => ({ kind: "ticket", id: ticket.ticketId }))] : [view];
   for (const each of views) followConversation(each, view.kind === "all" ? (each.kind === "main" ? "main" : `T-${each.id}`) : undefined);
   scrollToBottom();
@@ -299,6 +523,12 @@ els.input.addEventListener("input", () => {
   autosize();
   localStorage.setItem(draftKey(state.view), els.input.value);
 });
+els.targetChip.addEventListener("click", () => {
+  state.target = state.target === "ticket" ? "main" : "ticket";
+  renderComposerMeta();
+});
+els.modelToggle.addEventListener("click", () => setOpenPicker(state.openPicker === "model" ? undefined : "model"));
+els.thinkingToggle.addEventListener("click", () => setOpenPicker(state.openPicker === "thinking" ? undefined : "thinking"));
 
 // The copy button of a code block lives in rendered markdown, so one delegated listener serves every block.
 els.rows.addEventListener("click", (event) => {
@@ -321,9 +551,17 @@ els.composer.addEventListener("submit", async (event) => {
   els.input.readOnly = true;
   els.error.textContent = "";
   try {
-    const body = { text, clientMessageId: crypto.randomUUID() };
-    if (state.view.kind === "ticket") body.ticketId = state.view.id;
-    await api("/api/say", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
+    if (state.view.kind === "ticket" && state.target === "ticket") {
+      await api("/api/deliver", {
+        method: "POST",
+        body: JSON.stringify({ ticketId: state.view.id, text, clientMessageId: crypto.randomUUID() }),
+        headers: { "content-type": "application/json" },
+      });
+    } else {
+      const body = { text, clientMessageId: crypto.randomUUID() };
+      if (state.view.kind === "ticket") body.ticketId = state.view.id;
+      await api("/api/say", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
+    }
     els.input.value = "";
     localStorage.removeItem(draftKey(state.view));
     autosize();

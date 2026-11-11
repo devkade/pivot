@@ -155,7 +155,11 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
   let operator: OperatorServer | undefined;
   if (config.operator) {
     try {
-      operator = await startOperatorServer({ ...config.operator, core: () => current?.core });
+      operator = await startOperatorServer({
+        ...config.operator,
+        core: () => current?.core,
+        models: () => (typeof config.models === "function" ? config.models() : config.models),
+      });
     } catch (error) {
       closing = true;
       await current?.close();

@@ -1,14 +1,16 @@
-import type { JsonObject } from "@earendil-works/pi-durable";
-import type { Disposition, ReceiveResult } from "./api.ts";
+import type { JsonObject, TaskId, Tx } from "@earendil-works/pi-durable";
+import type { Disposition, ReceiveOptions, ReceiveResult } from "./api.ts";
 import type { Trigger } from "@pivot/extension-api";
 import { attachableOf, candidateLines, candidatesIn, referencesOf, type Candidate, type Found } from "./candidates.ts";
 import { CTX } from "./ctx.ts";
-import { type DispositionState, ThreadDoc, TriggerDoc } from "./docs.ts";
+import { deliver, deliverLanded } from "./deliver.ts";
+import { type DispositionState, ThreadDoc, TicketStateDoc, TriggerDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
-import { answerLine, executorsLine } from "./messages.ts";
+import { answerLine, executorsLine, handoverNoticeText } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { upsertCursor } from "./source-cursors.ts";
+import { endedOf, periodsIn } from "./ticket-lookup.ts";
 
 const nonEmpty = (value: unknown): value is string => typeof value === "string" && value !== "";
 
@@ -31,6 +33,7 @@ function validate(trigger: Trigger): void {
 
 export function toDisposition(state: DispositionState): Disposition {
   if (state.kind === "filtered") return { kind: "filtered", reason: "unaddressed" };
+  if (state.kind === "ticket") return { kind: "ticket", ticketId: state.ticketId };
   return {
     kind: "main-session",
     candidates: [...state.candidates],
@@ -59,8 +62,43 @@ export function relayText(trigger: Trigger, candidates: readonly Candidate[], ca
   return lines.join("\n");
 }
 
-export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
+// The user typed straight into a Ticket's Executor: Main reads one notice saying which Ticket holds the Trigger and that only a
+// stop can still act on it. The wording was fan-out's, which said the same thing; fan-out itself is gone.
+const HANDOVER_REASON = "the operator typed straight into its Executor";
+
+// Outside the commit that recorded the hand-over, and outside the catch around `deliver`: the hand-over already landed, so a
+// problem writing this notice must never read as the Ticket refusing it. A `type: "write"` entry settles without a run
+// (F2b), so Main is told who holds the Trigger without ever costing it a turn, and the requestId dedupes a notice a repeat
+// of the same Trigger would otherwise send twice. Its own entry kind, because the person did not say this to Main.
+async function submitNotice(rt: Runtime, trigger: Trigger, key: string, ticketId: string): Promise<void> {
+  await rt.root.submit(
+    {
+      type: "write",
+      requestId: `operator-notice:${key}`,
+      entry: {
+        kind: "pivot.operator-input",
+        data: { triggerRef: triggerRefOf(trigger.source, trigger.triggerId), threadKey: trigger.threadKeys[0], text: trigger.text },
+        model: [{ role: "user", content: handoverNoticeText(trigger, ticketId, HANDOVER_REASON), timestamp: rt.now() }],
+      },
+    },
+    CTX,
+  );
+}
+
+// Refuses a `deliverTo` hand-over this Ticket cannot take, inside the commit that would otherwise record it, before that
+// commit's first write: a Stopped Ticket never resumes, so recording a Disposition that names it would point at nobody.
+async function assertHandoverTarget(tx: Tx, ticketId: string): Promise<void> {
+  const latest = (await periodsIn(tx, ticketId)).at(-1);
+  if (!latest) throw new CoreError("unknown_ticket", `receive: no Ticket ${ticketId}`);
+  const ended = endedOf(latest);
+  if (ended === "stopped") throw new CoreError("ticket_stopped", `receive: Ticket ${ticketId} was stopped and never resumes`);
+  const state = ended === undefined ? await tx.doc(TicketStateDoc, latest.id as TaskId) : undefined;
+  if (state?.stopping === true) throw new CoreError("ticket_stopped", `receive: Ticket ${ticketId} was stopped and never resumes`);
+}
+
+export function receive(rt: Runtime, trigger: Trigger, options: ReceiveOptions = {}): Promise<ReceiveResult> {
   validate(trigger);
+  const deliverTo = options.deliverTo;
   return rt.telemetry.startSpan(
     { name: "pivot.receive", attributes: { extension: trigger.source.extension, instance: trigger.source.instance } },
     async (span) => {
@@ -79,7 +117,8 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
         const doc = await tx.doc(TriggerDoc, key, null);
         if (doc.received) {
           const stored = doc.disposition ?? { kind: "filtered" as const };
-          return { result: "duplicate", disposition: toDisposition(stored as DispositionState) };
+          const recorded = deliverTo === undefined ? undefined : (doc.delivered ?? []).find((entry) => entry.ticketId === deliverTo)?.result;
+          return { result: "duplicate", disposition: toDisposition(stored as DispositionState), ...(recorded === undefined ? {} : { delivery: recorded }) };
         }
 
         return rt.telemetry.startSpan({ name: "pivot.route", attributes: { addressed: trigger.addressed } }, async (route) => {
@@ -89,10 +128,12 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
           const referenceThreads = [];
           for (const referenceKey of referenced) referenceThreads.push(await tx.doc(ThreadDoc, threadDocKeyOf(referenceKey), null));
 
+          if (deliverTo !== undefined) await assertHandoverTarget(tx, deliverTo);
+
           const primaryHasSubscriptions = (threads[0]?.subscriptions.length ?? 0) > 0;
-          const filtered = !trigger.addressed && !primaryHasSubscriptions;
+          const filtered = deliverTo === undefined && !trigger.addressed && !primaryHasSubscriptions;
           let candidates: Candidate[] = [];
-          if (!filtered) {
+          if (deliverTo === undefined && !filtered) {
             const found: Found[] = [];
             for (const thread of threads) {
               for (const { ticketId, kind, at } of thread.subscriptions) {
@@ -132,6 +173,14 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
             return { result: "accepted", disposition: { kind: "filtered", reason: "unaddressed" } };
           }
 
+          if (deliverTo !== undefined) {
+            // `deliver` runs after this commit returns. A crash in between leaves this Disposition with no delivery; the
+            // caller's retry with the same triggerId is a duplicate, and the duplicate path below runs `deliver` again.
+            doc.disposition = { kind: "ticket", ticketId: deliverTo };
+            route.setAttributes({ disposition: "ticket", candidates: 0 });
+            return { result: "accepted", disposition: { kind: "ticket", ticketId: deliverTo } };
+          }
+
           const candidateIds = candidates.map((candidate) => candidate.ticketId);
           doc.disposition = { kind: "main-session", candidates: candidateIds, started: [], delivered: [] };
           route.setAttributes({ disposition: "main-session", candidates: candidates.length });
@@ -153,21 +202,43 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
         });
       }, CTX);
 
-      span.setAttributes({ result: result.result, disposition: result.disposition.kind });
+      let finalResult = result;
+      const handoverTicketId = result.disposition.kind === "ticket" ? result.disposition.ticketId : undefined;
+      // Only the Ticket `deliverTo` named: a repeat whose recorded Disposition names another Ticket is a plain duplicate.
+      if (handoverTicketId !== undefined && deliverTo === handoverTicketId) {
+        await rt.failpoint("receive.after-handover-commit");
+        try {
+          // Also on a duplicate: the Disposition is stored by one commit and the hand-over runs after it, so a crash in
+          // between leaves a Trigger with a Ticket's Disposition and no delivery. `deliver` records what it handed to
+          // which Ticket, so this call completes a missing hand-over and leaves a completed one alone.
+          const handed = await deliver(rt, { ticketId: handoverTicketId, source: trigger.source, triggerId: trigger.triggerId });
+          finalResult = { ...finalResult, delivery: handed.result };
+        } catch (error) {
+          if (!(error instanceof CoreError)) throw error;
+          // F4c/F4d: `deliver` commits the ledger entry before it ever hands the text to the Executor, so a CoreError
+          // here can land on either side of that commit. `deliverLanded` (deliver.ts) tells them apart.
+          const landed = await deliverLanded(rt, key, handoverTicketId);
+          if (landed === undefined) throw error;
+          finalResult = { ...finalResult, delivery: landed };
+        }
+        await submitNotice(rt, trigger, key, handoverTicketId);
+      }
+
+      span.setAttributes({ result: finalResult.result, disposition: finalResult.disposition.kind });
       const source = { extension: trigger.source.extension, instance: trigger.source.instance };
-      rt.emit({ kind: "trigger-received", source, triggerId: trigger.triggerId, addressed: trigger.addressed, duplicate: result.result === "duplicate" });
-      if (result.result === "accepted") {
-        const { disposition } = result;
+      rt.emit({ kind: "trigger-received", source, triggerId: trigger.triggerId, addressed: trigger.addressed, duplicate: finalResult.result === "duplicate" });
+      if (finalResult.result === "accepted") {
+        const { disposition } = finalResult;
         rt.emit({
           kind: "disposition",
           source,
           triggerId: trigger.triggerId,
-          outcome: disposition.kind,
-          ticketIds: disposition.kind === "main-session" ? disposition.candidates : [],
+          outcome: disposition.kind === "filtered" ? "filtered" : disposition.kind === "ticket" ? "ticket" : "main-session",
+          ticketIds: disposition.kind === "main-session" ? disposition.candidates : disposition.kind === "ticket" ? [disposition.ticketId] : [],
         });
         await rt.failpoint("receive.after-commit");
       }
-      return result;
+      return finalResult;
     },
   );
 }

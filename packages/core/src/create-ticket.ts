@@ -142,6 +142,11 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
     if (!stored || !stored.received) {
       throw new CoreError("unknown_trigger", "createTicket: the Trigger was never received; deliver it through receive first");
     }
+    // A Disposition of kind "ticket" means the user typed this Trigger straight into that Ticket (`receive`'s `deliverTo`),
+    // so Main taking it as a new Ticket would split one message between two; it may only stop the holder.
+    if (stored.disposition !== null && stored.disposition.kind === "ticket") {
+      throw new CoreError("trigger_owned", `createTicket: ticket ${stored.disposition.ticketId} already holds this Trigger; only stop_ticket can act on it`);
+    }
     const trigger = triggerFromState(stored);
     const title = input.title?.trim() || titleOf(input.brief);
     // Worked out once, here, from the title this Ticket is created with (an explicit `title` included, which nothing else

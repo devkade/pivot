@@ -62,6 +62,18 @@ export function progressText(
   return `${parts.join(" — ")}${elapsedMs >= 60_000 ? ` (for ${Math.floor(elapsedMs / 60_000)}m)` : ""}`;
 }
 
+// The notice Main gets when the user types straight into a Ticket's Executor (`receive`'s `deliverTo`). Not a decision card
+// like the ordinary relay: Main may only stop the ticket (create_ticket and deliver refuse it), so there is no candidate
+// block. The wording and its card were fan-out's, which said the same thing; no model-facing sentence changed.
+export function handoverNoticeText(trigger: Trigger, ticketId: string, reason: string): string {
+  const ref = triggerRefOf(trigger.source, trigger.triggerId);
+  return [
+    `[trigger ${ref}] from ${trigger.author.name ?? trigger.author.id} in thread ${trigger.threadKeys[0]}`,
+    `ticket ${ticketId} took it: ${reason}`,
+    card("handover-action"),
+  ].join("\n");
+}
+
 export function deliveryText(trigger: Trigger): string {
   const author = trigger.author.name ?? trigger.author.id;
   return `The person (${author}) wrote in thread ${trigger.threadKeys[0]} (message ${triggerRefOf(trigger.source, trigger.triggerId)}): ${trigger.text}`;

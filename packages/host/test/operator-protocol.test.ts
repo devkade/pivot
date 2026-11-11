@@ -5,12 +5,16 @@ import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { createModels } from "@earendil-works/pi-ai/models";
 import { connectOperator } from "../src/operator/client.ts";
 import { encodeFrame, FrameDecoder, FrameTooLargeError } from "../src/operator/frames.ts";
 import { OPERATOR_MAX_FRAME_BYTES } from "../src/operator/protocol.ts";
 import { startOperatorServer, type OperatorServer } from "../src/operator/server.ts";
 import type { Member, Sink } from "../src/operator/services.ts";
 import { deferred, withTimeout } from "./kit.ts";
+
+// These frames carry fixture services, so the registry those services would read is empty and never asked.
+const noModels = (): ReturnType<typeof createModels> => createModels();
 
 const OPTIONS = { timeout: 30_000 };
 
@@ -49,7 +53,7 @@ function fixture() {
 
 async function serve(dir: string, options: { readonly helloTimeoutMs?: number; readonly maxFrameBytes?: number } = {}) {
   const parts = fixture();
-  const server = await startOperatorServer({ socketPath: join(dir, "operator.sock"), core: () => undefined, instance: "test", services: parts.services, ...options });
+  const server = await startOperatorServer({ socketPath: join(dir, "operator.sock"), core: () => undefined, models: noModels, instance: "test", services: parts.services, ...options });
   return { ...parts, server };
 }
 
@@ -292,7 +296,7 @@ test("the socket is owner-only, a stale socket file from a killed process is rep
     await withTimeout(exited, "the child to die");
     assert.ok(lstatSync(path).isSocket(), "the killed process left its socket file");
 
-    const server: OperatorServer = await startOperatorServer({ socketPath: path, core: () => undefined, instance: "test", services: fixture().services });
+    const server: OperatorServer = await startOperatorServer({ socketPath: path, core: () => undefined, models: noModels, instance: "test", services: fixture().services });
     assert.equal(statSync(path).mode & 0o777, 0o600);
     const client = await connectOperator(path);
     assert.deepEqual(await client.call("echo", "say", 1), 1, "the new server answers on the replaced path");
@@ -308,7 +312,7 @@ test("a file that is not a socket at the path is left alone and the start fails"
   await inTempDir(async (dir) => {
     const path = join(dir, "operator.sock");
     writeFileSync(path, "precious");
-    await assert.rejects(startOperatorServer({ socketPath: path, core: () => undefined, instance: "test", services: fixture().services }), /not a socket/);
+    await assert.rejects(startOperatorServer({ socketPath: path, core: () => undefined, models: noModels, instance: "test", services: fixture().services }), /not a socket/);
     assert.equal(lstatSync(path).isFile(), true);
   });
 });
