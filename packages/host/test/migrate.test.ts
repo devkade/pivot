@@ -174,7 +174,7 @@ test("migrate: the plugins key becomes extensions, keeping the entries and their
   const file = {
     version: 1,
     instance: "t",
-    plugins: { chat: { package: "@pivot/extension-messenger", settings: { botId: "1" } }, watch: { package: "@pivot/extension-watchdog", settings: {} } },
+    plugins: { chat: { package: "@pivot/plugin-messenger", settings: { botId: "1" } }, watch: { package: "other-plugin-pack", settings: {} } },
     timeZone: "Asia/Seoul",
   };
   await writeFile(configPath, `${JSON.stringify(file, null, 2)}\n`);
@@ -184,7 +184,11 @@ test("migrate: the plugins key becomes extensions, keeping the entries and their
   assert.match(first.out, /renamed "plugins" to "extensions"/);
   const next = JSON.parse(await readFile(configPath, "utf8")) as Record<string, unknown>;
   assert.deepEqual(Object.keys(next), ["version", "instance", "extensions", "timeZone"], "the key is renamed in place");
-  assert.deepEqual(next.extensions, file.plugins);
+  assert.deepEqual(next.extensions, {
+    chat: { package: "@pivot/extension-messenger", settings: { botId: "1" } },
+    watch: { package: "other-plugin-pack", settings: {} },
+  });
+  assert.match(first.out, /@pivot\/plugin-messenger -> @pivot\/extension-messenger/);
 
   const written = await readFile(configPath, "utf8");
   const second = await migrate(homeDir);

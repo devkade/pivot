@@ -172,6 +172,22 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
       moved.push('renamed "plugins" to "extensions"');
       undoConfig = `restore ${configPath} (the settings keys this command moved)`;
     }
+    // Pivot's own extension packages were renamed with the word. An entry outside the @pivot scope is someone else's
+    // package name and is never touched.
+    const entries = (next?.extensions ?? undefined) as Record<string, { package?: unknown }> | undefined;
+    const renamedPackages: string[] = [];
+    if (entries !== undefined) {
+      for (const entry of Object.values(entries)) {
+        if (typeof entry?.package !== "string" || !entry.package.startsWith("@pivot/plugin-")) continue;
+        const renamed = entry.package.replace("@pivot/plugin-", "@pivot/extension-");
+        renamedPackages.push(`${entry.package} -> ${renamed}`);
+        entry.package = renamed;
+      }
+    }
+    if (renamedPackages.length > 0) {
+      moved.push(`renamed ${renamedPackages.join(", ")}`);
+      undoConfig = `restore ${configPath} (the settings keys this command moved)`;
+    }
     if (moved.length > 0) {
       await writeFile(configPath, `${JSON.stringify(next, null, 2)}
 `);
