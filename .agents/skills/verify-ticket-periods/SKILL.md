@@ -88,7 +88,7 @@ The model flags (`Constant=TRUE` in `base.cfg`) are guards that exist in the cod
 
 ## Sync record
 
-Sync commit: `9f2bf80` (fan-out routing and handback left `main`. Every hunk in the covered files since `6e0fed8` deletes a branch that only ran with `routing.fanout` on: the release sweeps of `stop.ts`, `retry.ts` and `recovery.ts`, `markReported` in `report.ts`, the pending-index prune in `ticket-task.ts`, `suppressResume` in `assignment.ts`, and `completeFanoutHandovers`'s call in `runtime.ts`. The model never represented fan-out, so its actions are unchanged; `run.sh` and `sync-check.sh` both pass on this commit).
+Sync commit: `1501745`. Since `6e0fed8` the covered files changed twice, and `run.sh` and `sync-check.sh` pass on both. `9f2bf80` deleted every branch that only ran with `routing.fanout` on (the release sweeps in `stop.ts`, `retry.ts` and `recovery.ts`, `markReported` in `report.ts`, the pending-index prune in `ticket-task.ts`, `suppressResume` in `assignment.ts`, `completeFanoutHandovers`'s call in `runtime.ts`); fan-out was never in the model, so no action changed. `1501745` touched one covered file, `runtime.ts`'s hook list, which is outside the model's tracked state.
 
 Covered files: `packages/core/src/ticket-task.ts`, `report.ts`, `deliver.ts`, `stop.ts`, `recovery.ts`, `assignment.ts`, `ticket-lookup.ts`, `runtime.ts` (the `lock` function only).
 
