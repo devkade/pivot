@@ -286,6 +286,11 @@ details.tool { border: 1px solid color-mix(in srgb, var(--border) 80%, transpare
 #agentLevels { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 #agentLevels .agent-row { width: auto; padding: 3px 8px; border: 1px solid var(--border); }
 
+/* Status line: under the composer */
+#status { display: flex; gap: 10px; flex-wrap: wrap; max-width: 46rem; margin: 0 auto; padding: 2px 12px calc(4px + env(safe-area-inset-bottom)); font-family: var(--mono); font-size: 11px; color: var(--muted-fg); }
+#status .warn { color: var(--warning); }
+#status .err { color: var(--error); }
+
 /* Composer */
 #composer { padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: var(--bg); }
 #composer > * { max-width: 46rem; margin: 0 auto; }

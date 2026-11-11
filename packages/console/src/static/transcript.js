@@ -1,6 +1,7 @@
 // Draws the rows the model built. Only assistant prose goes through innerHTML, and only via renderMarkdown.
 
 import { renderMarkdown } from "./markdown.js";
+import { formatUsage, shortModel } from "./model.js";
 import { prettyArgs } from "./tools.js";
 
 const COLLAPSED_STEPS = 8;
@@ -92,6 +93,17 @@ function tagged(node, row) {
   return node;
 }
 
+// Reuses the timestamp's own muted mono style (`.ts`) so this line fades in with it on hover, instead of a second
+// opacity rule to keep in step.
+function assistantMeta(row) {
+  if (!row.model && !row.thinkingLevel && !row.usage) return undefined;
+  const parts = [];
+  if (row.model) parts.push(shortModel(row.model));
+  if (row.thinkingLevel) parts.push(`thinking ${row.thinkingLevel}`);
+  if (row.usage) parts.push(formatUsage(row.usage), `$${row.usage.cost.toFixed(4)}`);
+  return parts.join(" \u00b7 ");
+}
+
 function renderRow(row, expanded, onToggle) {
   if (row.kind === "steps") return stepsRow(row, expanded.has(row.id), onToggle);
   if (row.kind === "thinking") return thinkingRow(row);
@@ -107,6 +119,8 @@ function renderRow(row, expanded, onToggle) {
     const prose = el("div", "prose");
     prose.innerHTML = renderMarkdown(row.text);
     box.append(prose, stamp(row.at));
+    const meta = assistantMeta(row);
+    if (meta) box.append(el("span", "ts meta", meta));
     return tagged(box, row);
   }
   const box = el("div", `row quiet ${row.kind}`);

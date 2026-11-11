@@ -1,6 +1,6 @@
 // No build step: plain ES modules, loaded by index.html. One `state` object; every render reads it fresh.
 
-import { buildRows, shortModel, TICKET_SECTION } from "./model.js";
+import { buildRows, cacheHitRate, contextTone, contextUsePercent, formatUsage, shortModel, TICKET_SECTION } from "./model.js";
 import { el, renderRows } from "./transcript.js";
 
 const els = {
@@ -25,6 +25,7 @@ const els = {
   agentPicker: document.getElementById("agentPicker"),
   agentModels: document.getElementById("agentModels"),
   agentLevels: document.getElementById("agentLevels"),
+  status: document.getElementById("status"),
   composer: document.getElementById("composer"),
   input: document.getElementById("input"),
   send: document.getElementById("send"),
@@ -78,7 +79,10 @@ function conversationOf(view) {
 function addEntries(view, entries, tag) {
   const conversation = conversationOf(view);
   for (const entry of entries) conversation.entries.set(entry.id, tag ? { ...entry, tag } : entry);
-  if (viewKey(state.view) === viewKey(view) || state.view.kind === "all") renderTranscript();
+  if (viewKey(state.view) === viewKey(view) || state.view.kind === "all") {
+    renderTranscript();
+    if (viewKey(state.view) === viewKey(view)) renderStatus();
+  }
 }
 
 function sortedEntries(conversation) {
@@ -173,6 +177,40 @@ function renderTranscript() {
   els.loadOlder.hidden = state.view.kind === "all" || conversationOf(state.view).exhausted;
   if (atBottom) scrollToBottom();
   updateToBottom();
+}
+
+function newestAssistant(view) {
+  return [...sortedEntries(conversationOf(view))].reverse().find((entry) => entry.kind === "assistant");
+}
+
+// The newest assistant response's tokens, cache rate, cost and context use, for the conversation now shown. Hidden
+// on the All view: there is no one conversation to read it from.
+function renderStatus() {
+  const box = els.status;
+  if (state.view.kind === "all") {
+    box.hidden = true;
+    return;
+  }
+  const entry = newestAssistant(state.view);
+  if (!entry?.usage) {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  box.replaceChildren();
+  const { usage } = entry;
+  const hit = cacheHitRate(usage);
+  const contextWindow = state.agent?.catalogue.items.find((item) => `${item.provider}/${item.model}` === entry.model)?.contextWindow;
+  const ctx = contextUsePercent(usage, contextWindow);
+  const parts = [el("span", undefined, formatUsage(usage)), el("span", undefined, `${hit.toFixed(0)}% hit`), el("span", undefined, `$${usage.cost.toFixed(4)}`)];
+  if (ctx !== undefined) parts.push(el("span", contextTone(ctx), `${ctx.toFixed(0)}% ctx`));
+  box.append(...parts);
+  box.title = [
+    `${shortModel(entry.model)} \u00b7 thinking ${entry.thinkingLevel ?? "off"}`,
+    `input ${usage.input} \u00b7 output ${usage.output} \u00b7 cache read ${usage.cacheRead} \u00b7 cache write ${usage.cacheWrite}`,
+    `${hit.toFixed(1)}% cache hit \u00b7 cost $${usage.cost.toFixed(4)}`,
+    ...(ctx === undefined ? [] : [`${ctx.toFixed(1)}% of context`]),
+  ].join("\n");
 }
 
 function toggleSteps(id) {
@@ -359,6 +397,7 @@ async function applyAgentChange(change) {
   }
   renderAgentBar();
   renderAgentPicker();
+  renderStatus();
 }
 
 async function refreshAgent() {
@@ -376,6 +415,7 @@ async function refreshAgent() {
   }
   renderAgentBar();
   renderAgentPicker();
+  renderStatus();
 }
 
 // The one control that can put text in the wrong place: the chip and the hint both name where it goes.
@@ -411,6 +451,7 @@ async function selectView(view) {
   els.error.textContent = "";
   renderSidebar();
   renderTranscript();
+  renderStatus();
   loadDraft();
   renderComposerMeta();
   void refreshAgent();
