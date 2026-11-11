@@ -56,7 +56,7 @@ function summaryBlock(item: TicketSummary, timeZone: string): string {
   return lines.join("\n");
 }
 
-/** The text of `list_tickets` and `find_tickets`: header, counts, whole blocks while they fit, then `next:` when anything is left. */
+/** The text of `find_tickets`: header, counts, whole blocks while they fit, then `next:` when anything is left. */
 export function formatPage(page: TicketPage, timeZone: string = DEFAULT_TIME_ZONE): string {
   const counts = `counts: ${Object.entries(page.counts)
     .map(([status, count]) => `${status} ${count}`)

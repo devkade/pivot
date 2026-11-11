@@ -8,7 +8,7 @@ test("the slug is lowercase ASCII kebab-case: punctuation becomes a dash, dashes
   assert.equal(slugOf("Ideate operations watchdog"), "ideate-operations");
   assert.equal(slugOf("NEW: Draft the annual plan"), "new-draft");
   assert.equal(slugOf("Fix  the --  double   spaces"), "fix-the");
-  assert.equal(slugOf("read_ticket / list_tickets"), "read-ticket");
+  assert.equal(slugOf("read_ticket / find_tickets"), "read-ticket");
   assert.equal(slugOf("  padded  "), "padded");
   assert.equal(slugOf("Phase 2: ship it (v1.2)"), "phase-2");
 });

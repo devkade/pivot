@@ -168,27 +168,6 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
   const limitSchema = opt(int({ minimum: 1, maximum: LIST_MAX_LIMIT, description: `How many tickets to list, 1 to ${LIST_MAX_LIMIT}; default 10` }));
   const cursorSchema = opt(str({ description: "The cursor after next: of the previous answer, to continue the list" }));
 
-  const listTicketsTool = defineTool({
-    name: "list_tickets",
-    description: readPrompt("tools/list_tickets.md"),
-    parameters: obj({ limit: limitSchema, cursor: cursorSchema }),
-    replay: "safe",
-    async execute(args) {
-      try {
-        const runtime = runtimeOf();
-        const page = await runtime.api.read({
-          kind: "tickets",
-          where: { status: LIVE_STATUSES },
-          ...(args.limit === undefined ? {} : { limit: args.limit }),
-          ...(args.cursor === undefined ? {} : { cursor: args.cursor }),
-        });
-        return text(formatPage(page, runtime.timeZone));
-      } catch (error) {
-        return failure(error);
-      }
-    },
-  });
-
   const readTicketTool = defineTool({
     name: "read_ticket",
     description: readPrompt("tools/read_ticket.md"),
@@ -220,14 +199,16 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     async execute(args) {
       const words = args.text?.trim() ?? "";
       const statuses = args.status ?? [];
-      if (words === "" && args.threadKey === undefined && statuses.length === 0) {
-        return text("invalid_input: give text, threadKey or status; list_tickets lists the unfinished tickets", true);
-      }
+      // No filter at all is the question "what is going on": the unfinished Tickets, the listing this tool absorbed
+      // when list_tickets was removed. Any filter searches every Ticket, finished ones included.
+      const unfiltered = words === "" && args.threadKey === undefined && statuses.length === 0;
       try {
         const runtime = runtimeOf();
         const page = await runtime.api.read({
           kind: "tickets",
-          where: {
+          where: unfiltered
+            ? { status: LIVE_STATUSES }
+            : {
             ...(words === "" ? {} : { text: words }),
             ...(args.threadKey === undefined ? {} : { threadKey: threadKey(args.threadKey) }),
             ...(statuses.length === 0 ? {} : { status: statuses }),
@@ -331,7 +312,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
   });
 
   return {
-    main: defineExtension({ name: "pivot.core", tools: [createTicketTool, deliverTool, replyTool, stopTool, retryTool, listTicketsTool, readTicketTool, findTicketsTool, readHealthTool], tasks: [tasks.Ticket, tasks.Latch] }),
+    main: defineExtension({ name: "pivot.core", tools: [createTicketTool, deliverTool, replyTool, stopTool, retryTool, readTicketTool, findTicketsTool, readHealthTool], tasks: [tasks.Ticket, tasks.Latch] }),
     executor: defineExtension({ name: "pivot.core.executor", tools: [reportTool, progressTool] }),
   };
 }

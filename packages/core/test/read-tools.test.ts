@@ -20,7 +20,7 @@ async function viewOf(world: ReadWorld, ticketId: string) {
   return view;
 }
 
-test("TL1: STATUS? makes Main call list_tickets: the reply carries exactly the live ids; header, counts and the blocked question parse", TEST_OPTIONS, async () => {
+test("TL1: STATUS? makes Main call find_tickets with no filter: the reply carries exactly the live ids; header, counts and the blocked question parse", TEST_OPTIONS, async () => {
   await withReads({}, async (world) => {
     const { pivot, main } = world;
     const live = [
@@ -33,7 +33,7 @@ test("TL1: STATUS? makes Main call list_tickets: the reply carries exactly the l
 
     const before = main.readResults.length;
     await pivot.messenger.emit({ text: "STATUS?", addressed: true });
-    await withTimeout(main.whenReadResults(before + 1), "the list_tickets result");
+    await withTimeout(main.whenReadResults(before + 1), "the find_tickets result");
     await withTimeout(pivot.probe.mainIdle(), "Main to reply");
 
     const reply = postedTexts(pivot, pivot.messenger.channel).find((text) => text.startsWith("ids: "));
@@ -119,14 +119,16 @@ test("TL3: find_tickets by text, thread and status; a limit follows next: throug
   });
 });
 
-test("TL4: find_tickets without any filter is invalid_input and nothing else", TEST_OPTIONS, async () => {
+test("TL4: find_tickets without a filter lists exactly the unfinished tickets, whichever empty form it is called with", TEST_OPTIONS, async () => {
   await withReads({}, async (world) => {
-    await world.ticket("some work", "completed");
+    const live = [(await world.ticket("tl4 working", "working")).ticketId, (await world.ticket("tl4 blocked", "blocked")).ticketId];
+    await world.ticket("tl4 finished", "completed");
     for (const args of [{}, { text: "   " }, { status: [] }]) {
-      const text = await world.call("find_tickets", args);
-      assert.ok(text.startsWith("invalid_input:"), text);
-      assert.equal(text.includes("tickets: showing"), false);
+      const page = parseTicketList(await world.call("find_tickets", args));
+      assert.deepEqual(sorted(page.items.map((item) => item.ticketId)), sorted(live), JSON.stringify(args));
+      assert.equal(page.counts.completed, 1, "the counts cover every status, the finished ones included");
     }
+    world.release();
   });
 });
 
@@ -141,7 +143,7 @@ test("TL5: a list over the cap ends with truncated: and next:, the last block is
     const all = (await ticketsOf(pivot, { where: { status: LIVE_STATUSES }, limit: 25 })).items;
     assert.equal(all.length, TICKETS);
 
-    const text = await world.call("list_tickets", { limit: 25 });
+    const text = await world.call("find_tickets", { limit: 25 });
     assert.ok(text.length <= TOOL_OUTPUT_MAX, `${text.length} characters`);
     const page = parseTicketList(text);
     assert.ok(page.truncated, "truncated:");
@@ -159,7 +161,7 @@ test("TL5: a list over the cap ends with truncated: and next:, the last block is
       assert.ok(item.title.length <= 80);
     }
 
-    const rest = parseTicketList(await world.call("list_tickets", { limit: 25, cursor: page.next }));
+    const rest = parseTicketList(await world.call("find_tickets", { limit: 25, cursor: page.next }));
     assert.equal(rest.items[0]?.ticketId, all[page.items.length]?.ticketId, "continues exactly after the last shown block");
     world.release();
   });
@@ -198,7 +200,7 @@ test("TL7: the same read call twice gives the same text and changes nothing (rep
     const { pivot } = world;
     const { ticketId } = await world.ticket("replayed", "attention");
     const state = await ticketsOf(pivot);
-    for (const [tool, args] of [["list_tickets", {}], ["read_ticket", { ticketId }], ["find_tickets", { text: "replayed" }], ["read_health", {}]] as const) {
+    for (const [tool, args] of [["find_tickets", {}], ["read_ticket", { ticketId }], ["find_tickets", { text: "replayed" }], ["read_health", {}]] as const) {
       const first = await world.call(tool, args);
       const second = await world.call(tool, args);
       assert.equal(second, first, tool);

@@ -500,7 +500,7 @@ export function compactMainRouter(messages: readonly Msg[]): AssistantMessage {
   const shown = last.role === "user" ? parseTrigger(last.text) : undefined;
   const filler = shown?.body.split("\n").find((line) => line.startsWith("FILLER:"));
   if (shown && filler) return call("reply", { threadKey: shown.thread, text: fillerReplyFor(filler) });
-  if (shown?.body.split("\n").includes(STATUS_TEXT)) return call("list_tickets", {});
+  if (shown?.body.split("\n").includes(STATUS_TEXT)) return call("find_tickets", {});
   if (shown?.body.split("\n").includes(OLD_TEXT)) return call("find_tickets", { text: "invoice" });
   return mainRouter(messages);
 }

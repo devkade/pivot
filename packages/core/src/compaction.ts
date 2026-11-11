@@ -19,7 +19,7 @@ export const DIGEST_TEXT_MAX = 100;
 const ENDED_STATUSES: readonly TicketStatus[] = ["completed", "dropped", "stopped"];
 const QUESTION_TRIM = 80;
 const DIGEST_LINE_MAX = 240;
-const NOTE = "note: a snapshot taken at compaction; list_tickets, read_ticket, find_tickets and read_health show the current truth.";
+const NOTE = "note: a snapshot taken at compaction; find_tickets, read_ticket and read_health show the current truth.";
 
 export interface SummaryInput {
   readonly asOf: number;
@@ -54,7 +54,7 @@ function render(input: SummaryInput, detail: Detail): string {
       lines.push(`  question: ${question.id} (${question.blocking ? "blocking" : "non-blocking"}): ${clip(question.text, detail.questionMax)}`);
     }
   }
-  if (openTotal > open.length) lines.push(`open-overflow: ${openTotal - open.length} more open tickets; call list_tickets`);
+  if (openTotal > open.length) lines.push(`open-overflow: ${openTotal - open.length} more open tickets; call find_tickets`);
   lines.push(`ended-tickets: ${endedTotal} (newest ${ended.length} shown)`);
   for (const item of ended) {
     lines.push(`ticket ${item.displayId} (${item.status}) "${item.title}" updated=${isoOf(item.updatedAt)}`);

@@ -63,7 +63,7 @@ test("a tool summary says what each Pivot tool did, and falls back to key=value"
   assert.equal(summary("progress", { step: "reading the code" }), "reading the code");
   for (const tool of ["stop_ticket", "retry_ticket", "read_ticket"]) assert.equal(summary(tool, { ticketId: "tk-9" }), "ticket tk-9");
   assert.equal(summary("find_tickets", { text: "deploy", status: ["working"] }), 'text=deploy status=["working"]');
-  assert.equal(summary("list_tickets", { limit: 5 }), "limit=5");
+  assert.equal(summary("find_tickets", { limit: 5 }), "limit=5");
   assert.equal(summary("unknown_tool", { a: 1, b: "two words" }), "a=1 b=two words");
   assert.equal(toolSummary("bash", '{"command":"ls -la","timeout":5...'), "$ ls -la", "a call whose arguments the core cut still gets its line");
   assert.equal(toolSummary("report", '{"state":"ready","text":"Fixed: times are local now and the rest of t...'), "ready: Fixed: times are local now and the rest of t...");

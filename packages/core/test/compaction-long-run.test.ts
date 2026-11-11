@@ -56,7 +56,7 @@ test("LR1: after two compactions an answer, a status question and an old-work re
 
     const reads = main.readResults.length;
     await world.post("STATUS?");
-    assert.equal(main.readResults.length, reads + 1, "Main called list_tickets");
+    assert.equal(main.readResults.length, reads + 1, "Main called find_tickets");
     const listed = parseTicketList(main.readResults.at(-1)!);
     assert.deepEqual(idsOf(main.readResults.at(-1)!), [a.ticketId, b.ticketId].sort(), "A and B, not the completed C");
     assert.deepEqual(Object.fromEntries(listed.items.map((entry) => [entry.ticketId, entry.status])), { [a.ticketId]: "working", [b.ticketId]: "working" });

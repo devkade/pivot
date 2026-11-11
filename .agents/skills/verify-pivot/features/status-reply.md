@@ -1,10 +1,10 @@
 # Ask what is going on
 
-A person asks Pivot about the state of the work. The Main Session answers: `list_tickets` covers the **live** Tickets (working, attention, blocked, idle, faulted) by title and open questions; a finished Ticket is named with `find_tickets`, and `list_tickets` alone only gives a count of finished work. No Ticket is created and no Executor runs.
+A person asks Pivot about the state of the work. The Main Session answers: `find_tickets` with no arguments covers the **live** Tickets (working, attention, blocked, idle, faulted) by title and open questions; a finished Ticket is named by searching with `find_tickets`, and the unfiltered listing alone only gives a count of finished work. No Ticket is created and no Executor runs.
 
 ## Sub-features
 
-- `status-list` answers about live Tickets from `list_tickets` and names finished work through `find_tickets` (a `list_tickets` count is not a name).
+- `status-list` answers about live Tickets from an unfiltered `find_tickets` and names finished work through a `find_tickets` search (a count is not a name).
 - `status-no-ticket` creates no Ticket, ack or thread for a question.
 
 ## How to get to it (user POV)

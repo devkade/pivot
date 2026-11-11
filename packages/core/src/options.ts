@@ -97,7 +97,7 @@ export interface PivotCoreOptions {
   // that ends in text with no answer gets one nudge, and if that run ends in text too Pivot sends the text. Absent or
   // false: cards and behaviour are what they were. The host turns it on unless the settings file turns it off.
   readonly replyGuard?: boolean;
-  // The zone the read tools render times in (`read_health`, `list_tickets`, `read_ticket`, `find_tickets`). Absent or
+  // The zone the read tools render times in (`read_health`, `read_ticket`, `find_tickets`). Absent or
   // "UTC": ISO 8601 UTC exactly as before. The compaction snapshot stays UTC either way.
   readonly timeZone?: string;
 }

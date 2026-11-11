@@ -14,7 +14,7 @@ const sha = (text: string): string => createHash("sha256").update(text).digest("
 // The core's wording was measured. A change to prompts/*.md must change these hashes in the same
 // commit, so a wording change is always a visible, intended edit. Recompute with `node -e` over the exported constants.
 const PINNED = {
-  main: "f8fe2e382243629474cdd5591c925955967b4d3f8c89769e6dca4e7810d31d80",
+  main: "c34069fac3718af72d02c23a5eca790eaf05673288d1eaa3e1b496e17eae7f9d",
   executor: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
@@ -27,9 +27,8 @@ const TOOL_PINS: Record<string, string> = {
   reply: "74a4a5ea4fa24464207171ca5457a23767ff5e494f2f4c7422ccb5b6b2338f40",
   stop_ticket: "32512efcbad7fb4a1c6afe26193254aee7f03af95605082e4e67e17ede33f010",
   retry_ticket: "abf07ed3ca235575075b71d83e5ff9582aed628deab5f0783e78cc81ac74d8e4",
-  list_tickets: "5109541ab50d6aba17754d5c99cd111d4f90166c9bed761b1ef897610f2017e5",
   read_ticket: "70e575420eba98f6a7899caa542af403823564be63d1672b5097f224130b4b5e",
-  find_tickets: "9cf1b73d97637aa216b06f1c4a894c64091b6bfa610d882a1a0df75bf44b0cf9",
+  find_tickets: "a45e7779d8aa1b9a100c33c28e0490400c4c2192450e90127ddc31060783bb32",
   read_health: "067ea58c111b651ebf38dfedce63951da03681a823084bf75abcc93eb9e03950",
   report: "fe676965943f7484a88a1d57b99522071cfe83a69f126ad6cd20f58a3134ae2e",
   progress: "2d5548bbbdb5de1662b1343be86a0300fc344658ca91435a198e78dee9bfe6e9",

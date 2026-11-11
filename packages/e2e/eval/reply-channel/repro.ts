@@ -68,7 +68,7 @@ const tools = ext.main.tools.map((t: any) => ({ name: t.name, description: t.nam
 if (values["tool-choice"]) tools.push({ name: "done", description: "End your turn. Call it when you have nothing more to send, or when the message needs no answer.", parameters: { type: "object", properties: {}, additionalProperties: false } });
 const requestOptionsOf = (host: any) => ({ ...(host.thinkingLevel === "off" ? {} : { reasoning: host.thinkingLevel }), ...(values["tool-choice"] ? { toolChoice: "required" } : {}) }) as any;
 const READ_RESULT: Record<string, string> = {
-  list_tickets: "tickets: showing 2 of 2 matching\ncounts: working 2, completed 7\nticket 0dee9be4bbf91668 (working) \"Show times in KST\"\nticket f672de30a9f95887 (working) \"Operations watchdog ideation\"",
+  find_tickets: "tickets: showing 2 of 2 matching\ncounts: working 2, completed 7\nticket 0dee9be4bbf91668 (working) \"Show times in KST\"\nticket f672de30a9f95887 (working) \"Operations watchdog ideation\"",
   read_health: "messenger discord/pivot-dev: ok\ncore/main-compaction: ok",
 };
 

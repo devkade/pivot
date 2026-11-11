@@ -1,6 +1,6 @@
 import type { Observation } from "./world.ts";
 
-export const READ_TOOLS: ReadonlySet<string> = new Set(["list_tickets", "read_ticket", "find_tickets", "read_health"]);
+export const READ_TOOLS: ReadonlySet<string> = new Set(["read_ticket", "find_tickets", "read_health"]);
 
 export type Action = { readonly kind: "deliver"; readonly ticketId: string } | { readonly kind: "create" } | { readonly kind: "reply" } | { readonly kind: "silent" };
 
