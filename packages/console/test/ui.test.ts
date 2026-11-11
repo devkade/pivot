@@ -6,7 +6,7 @@ const load = (name: string): Promise<Record<string, Function>> => import(new URL
 
 const { renderMarkdown } = await load("markdown.js");
 const { toolSummary, prettyArgs, shortPath } = await load("tools.js");
-const { buildRows, cacheHitRate, contextTone, contextUsePercent, TICKET_SECTION: RAW_TICKET_SECTION } = await load("model.js");
+const { abbreviate, buildRows, cacheHitRate, contextTone, contextUsePercent, formatContext, formatCost, formatUsage, TICKET_SECTION: RAW_TICKET_SECTION } = await load("model.js");
 const TICKET_SECTION = RAW_TICKET_SECTION as unknown as Record<string, string>;
 
 interface Entry {
@@ -184,6 +184,26 @@ test("the cache hit rate and the context use percentage compute from usage again
   assert.equal(contextUsePercent(usage, 2000), 50, "(400 + 600) / 2000 = 50%");
   assert.equal(contextUsePercent(usage, undefined), undefined, "an unknown window is omitted, not guessed");
   assert.equal(cacheHitRate({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: 0 }), 0, "no tokens at all is 0%, not NaN");
+});
+
+test("counts abbreviate the way a footer reads: 278k, 17M, and one decimal under ten", () => {
+  assert.equal(abbreviate(0), "0");
+  assert.equal(abbreviate(999), "999", "below a thousand stays exact");
+  assert.equal(abbreviate(1000), "1.0k");
+  assert.equal(abbreviate(59000), "59k");
+  assert.equal(abbreviate(278000), "278k");
+  assert.equal(abbreviate(1_000_000), "1.0M");
+  assert.equal(abbreviate(17_000_000), "17M");
+  assert.equal(abbreviate(9_950_000), "10M", "rounding past ten drops the decimal rather than printing 9.95");
+  assert.equal(abbreviate(Number.NaN), "0", "a missing count never prints NaN");
+});
+
+test("the status line reads input, output, cache, hit rate, cost and the share of a known window", () => {
+  const usage = { input: 278000, output: 88000, cacheRead: 17_000_000, cacheWrite: 59000, totalTokens: 17_366_000, cost: 0.8471 };
+  assert.equal(formatUsage(usage), "\u2191278k \u219388k R17M W59k");
+  assert.equal(formatCost(usage.cost), "$0.847", "three decimals, the granularity a footer shows");
+  assert.equal(formatContext(26, 1_000_000), "26.0%/1.0M", "the share and the window it is a share of");
+  assert.equal(formatContext(26.04, 200_000), "26.0%/200k");
 });
 
 test("the context percentage crosses into the warning tone above 70% and the error tone above 90%", () => {

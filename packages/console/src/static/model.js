@@ -28,8 +28,32 @@ export function shortModel(model) {
   return at === -1 ? model : model.slice(at + 1);
 }
 
+/** `278000` as `278k`, `17000000` as `17M`, one decimal under ten (`1.0M`); below a thousand as it is. */
+export function abbreviate(count) {
+  if (!Number.isFinite(count)) return "0";
+  const abs = Math.abs(count);
+  // Rounded first, so 9.95M reads 10M rather than a decimal that the rounding then contradicts.
+  const unit = (per, suffix) => {
+    const rounded = Math.round((abs / per) * 10) / 10;
+    return `${rounded >= 10 ? Math.round(rounded) : rounded.toFixed(1)}${suffix}`;
+  };
+  if (abs >= 1_000_000) return unit(1_000_000, "M");
+  if (abs >= 1_000) return unit(1_000, "k");
+  return String(Math.round(count));
+}
+
 export function formatUsage(usage) {
-  return `\u2191${usage.input} \u2193${usage.output} R${usage.cacheRead} W${usage.cacheWrite}`;
+  return `\u2191${abbreviate(usage.input)} \u2193${abbreviate(usage.output)} R${abbreviate(usage.cacheRead)} W${abbreviate(usage.cacheWrite)}`;
+}
+
+/** `26.0%/1.0M`: the share and the window it is a share of, one decimal each. */
+export function formatContext(percent, contextWindow) {
+  return `${percent.toFixed(1)}%/${abbreviate(contextWindow)}`;
+}
+
+/** `$0.847`: three decimals, the granularity a footer can show. */
+export function formatCost(cost) {
+  return `$${cost.toFixed(3)}`;
 }
 
 /** `cacheRead / (input + cacheRead)` in percent; 0 with no tokens at all, never NaN. */

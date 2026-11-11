@@ -1,6 +1,6 @@
 // No build step: plain ES modules, loaded by index.html. One `state` object; every render reads it fresh.
 
-import { buildRows, cacheHitRate, contextTone, contextUsePercent, formatUsage, shortModel, TICKET_SECTION } from "./model.js";
+import { buildRows, cacheHitRate, contextTone, contextUsePercent, formatContext, formatCost, formatUsage, shortModel, TICKET_SECTION } from "./model.js";
 import { el, renderRows } from "./transcript.js";
 
 const els = {
@@ -202,14 +202,14 @@ function renderStatus() {
   const hit = cacheHitRate(usage);
   const contextWindow = state.agent?.catalogue.items.find((item) => `${item.provider}/${item.model}` === entry.model)?.contextWindow;
   const ctx = contextUsePercent(usage, contextWindow);
-  const parts = [el("span", undefined, formatUsage(usage)), el("span", undefined, `${hit.toFixed(0)}% hit`), el("span", undefined, `$${usage.cost.toFixed(4)}`)];
-  if (ctx !== undefined) parts.push(el("span", contextTone(ctx), `${ctx.toFixed(0)}% ctx`));
+  const parts = [el("span", undefined, formatUsage(usage)), el("span", undefined, `${hit.toFixed(1)}% hit`), el("span", undefined, formatCost(usage.cost))];
+  if (ctx !== undefined) parts.push(el("span", contextTone(ctx), formatContext(ctx, contextWindow)));
   box.append(...parts);
   box.title = [
     `${shortModel(entry.model)} \u00b7 thinking ${entry.thinkingLevel ?? "off"}`,
     `input ${usage.input} \u00b7 output ${usage.output} \u00b7 cache read ${usage.cacheRead} \u00b7 cache write ${usage.cacheWrite}`,
     `${hit.toFixed(1)}% cache hit \u00b7 cost $${usage.cost.toFixed(4)}`,
-    ...(ctx === undefined ? [] : [`${ctx.toFixed(1)}% of context`]),
+    ...(ctx === undefined ? [] : [`${ctx.toFixed(1)}% of ${contextWindow.toLocaleString()} tokens`]),
   ].join("\n");
 }
 
@@ -377,8 +377,7 @@ function renderAgentBar() {
   }
   els.agentBar.hidden = false;
   const { settings } = state.agent;
-  const model = settings?.model ? shortModel(`${settings.model.provider}/${settings.model.model}`) : "default model";
-  els.agentToggle.textContent = `${model} \u00b7 ${settings?.thinkingLevel ?? "off"}`;
+  els.agentToggle.textContent = settings?.model ? `(${settings.model.provider}) ${settings.model.model}:${settings.thinkingLevel ?? "off"}` : "default model";
   els.agentPicker.hidden = !state.agentPickerOpen;
 }
 
