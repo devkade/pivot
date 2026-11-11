@@ -21,6 +21,13 @@ export const TICKET_SECTION = {
   stopped: "finished",
 };
 
+/** `"<provider>/<model>"` to the model id alone, for the toolbar, the picker and the transcript. */
+export function shortModel(model) {
+  if (!model) return "";
+  const at = model.indexOf("/");
+  return at === -1 ? model : model.slice(at + 1);
+}
+
 function toolItem(entry) {
   return {
     kind: "tool",

@@ -1,6 +1,6 @@
 // No build step: plain ES modules, loaded by index.html. One `state` object; every render reads it fresh.
 
-import { buildRows, TICKET_SECTION } from "./model.js";
+import { buildRows, shortModel, TICKET_SECTION } from "./model.js";
 import { el, renderRows } from "./transcript.js";
 
 const els = {
@@ -16,9 +16,15 @@ const els = {
   rows: document.getElementById("rows"),
   loadOlder: document.getElementById("loadOlder"),
   hints: document.getElementById("hints"),
+  targetChip: document.getElementById("targetChip"),
   working: document.getElementById("working"),
   workingText: document.getElementById("workingText"),
   toBottom: document.getElementById("toBottom"),
+  agentBar: document.getElementById("agentBar"),
+  agentToggle: document.getElementById("agentToggle"),
+  agentPicker: document.getElementById("agentPicker"),
+  agentModels: document.getElementById("agentModels"),
+  agentLevels: document.getElementById("agentLevels"),
   composer: document.getElementById("composer"),
   input: document.getElementById("input"),
   send: document.getElementById("send"),
@@ -34,6 +40,12 @@ const state = {
   expanded: new Set(),
   connected: true,
   sending: false,
+  // "ticket": the composer reaches the shown Ticket's Executor through /api/deliver. "main": it reaches Main,
+  // through /api/say, prefixed when the view is a Ticket. Only a Ticket view offers the choice.
+  target: "main",
+  // { settings, catalogue } for the shown conversation, from GET /api/agents; undefined on the All view.
+  agent: undefined,
+  agentPickerOpen: false,
 };
 
 const viewKey = (view) => (view.kind === "ticket" ? `ticket:${view.id}` : view.kind);
@@ -290,6 +302,92 @@ async function refreshAccess() {
   els.tailnet.append(el("span", undefined, access.url), copy);
 }
 
+// Groups the catalogue by provider, each row showing its context window and the levels it takes; the conversation's
+// own model and level are marked current wherever they appear, even a model the catalogue no longer lists (its
+// provider lost its credential since the conversation picked it).
+function renderAgentPicker() {
+  const { settings, catalogue } = state.agent ?? {};
+  els.agentModels.replaceChildren();
+  els.agentLevels.replaceChildren();
+  if (!catalogue) return;
+  const byProvider = new Map();
+  for (const item of catalogue.items) byProvider.set(item.provider, [...(byProvider.get(item.provider) ?? []), item]);
+  for (const [provider, items] of byProvider) {
+    els.agentModels.append(el("div", "agent-group", provider));
+    for (const item of items) {
+      const current = settings?.model?.provider === item.provider && settings?.model?.model === item.model;
+      const row = el("button", `agent-row${current ? " current" : ""}`);
+      row.type = "button";
+      row.append(el("span", undefined, item.model), el("span", "agent-row-ctx", `${item.contextWindow.toLocaleString()} ctx`));
+      row.addEventListener("click", () => void applyAgentChange({ model: { provider: item.provider, model: item.model } }));
+      els.agentModels.append(row);
+    }
+  }
+  const currentModel = catalogue.items.find((item) => item.provider === settings?.model?.provider && item.model === settings?.model?.model);
+  for (const level of currentModel?.thinkingLevels ?? []) {
+    const button = el("button", `agent-row${settings?.thinkingLevel === level ? " current" : ""}`, level);
+    button.type = "button";
+    button.addEventListener("click", () => void applyAgentChange({ thinkingLevel: level }));
+    els.agentLevels.append(button);
+  }
+}
+
+function renderAgentBar() {
+  if (state.view.kind === "all" || !state.agent) {
+    els.agentBar.hidden = true;
+    return;
+  }
+  els.agentBar.hidden = false;
+  const { settings } = state.agent;
+  const model = settings?.model ? shortModel(`${settings.model.provider}/${settings.model.model}`) : "default model";
+  els.agentToggle.textContent = `${model} \u00b7 ${settings?.thinkingLevel ?? "off"}`;
+  els.agentPicker.hidden = !state.agentPickerOpen;
+}
+
+// Refreshed from the host's answer, never assumed: a level the model does not support comes back clamped.
+async function applyAgentChange(change) {
+  try {
+    const settings = await api("/api/agent", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ conversation: conversationParam(state.view), ...change }),
+    });
+    state.agent = { ...state.agent, settings };
+    state.agentPickerOpen = false;
+  } catch (error) {
+    els.error.textContent = error.message ?? String(error);
+  }
+  renderAgentBar();
+  renderAgentPicker();
+}
+
+async function refreshAgent() {
+  if (state.view.kind === "all") {
+    state.agent = undefined;
+    renderAgentBar();
+    renderAgentPicker();
+    return;
+  }
+  try {
+    state.agent = await api(`/api/agents?conversation=${encodeURIComponent(conversationParam(state.view))}`);
+  } catch (error) {
+    state.agent = undefined;
+    setConnected(false, error.message ?? String(error));
+  }
+  renderAgentBar();
+  renderAgentPicker();
+}
+
+// The one control that can put text in the wrong place: the chip and the hint both name where it goes.
+function renderComposerMeta() {
+  const ticket = state.view.kind === "ticket";
+  els.targetChip.hidden = !ticket;
+  if (ticket) els.targetChip.textContent = state.target === "ticket" ? "\u2192 Main" : "\u2192 this ticket";
+  const destination = !ticket ? "to Main" : state.target === "ticket" ? "to this ticket" : "to Main";
+  els.hints.textContent = `\u21b5 send \u00b7 \u21e7\u21b5 newline \u00b7 ${destination}`;
+  els.input.placeholder = !ticket ? "Message Main" : state.target === "ticket" ? "Message this ticket's Executor" : "Message Main about this ticket";
+}
+
 const draftKey = (view) => `pivot.draft.${viewKey(view)}`;
 
 function loadDraft() {
@@ -304,14 +402,18 @@ function autosize() {
 
 async function selectView(view) {
   state.view = view;
+  // A Ticket view defaults to its own Executor: that is the new, more direct route, and today's prefixed-to-Main
+  // route stays one click away through the target chip.
+  state.target = view.kind === "ticket" ? "ticket" : "main";
+  state.agentPickerOpen = false;
   closeSources();
   state.expanded.clear();
+  els.error.textContent = "";
   renderSidebar();
   renderTranscript();
   loadDraft();
-  els.input.placeholder = view.kind === "ticket" ? `Message Main about this ticket` : "Message Main";
-  // A message sent from a Ticket view still goes to Main, prefixed; say so instead of letting the operator guess.
-  els.hints.textContent = view.kind === "ticket" ? `\u21b5 send \u00b7 \u21e7\u21b5 newline \u00b7 as [re: ticket ${view.id}]` : "\u21b5 send \u00b7 \u21e7\u21b5 newline";
+  renderComposerMeta();
+  void refreshAgent();
   const views = view.kind === "all" ? [{ kind: "main" }, ...openTickets().map((ticket) => ({ kind: "ticket", id: ticket.ticketId }))] : [view];
   for (const each of views) followConversation(each, view.kind === "all" ? (each.kind === "main" ? "main" : `T-${each.id}`) : undefined);
   scrollToBottom();
@@ -323,6 +425,14 @@ els.scroller.addEventListener("scroll", updateToBottom);
 els.input.addEventListener("input", () => {
   autosize();
   localStorage.setItem(draftKey(state.view), els.input.value);
+});
+els.targetChip.addEventListener("click", () => {
+  state.target = state.target === "ticket" ? "main" : "ticket";
+  renderComposerMeta();
+});
+els.agentToggle.addEventListener("click", () => {
+  state.agentPickerOpen = !state.agentPickerOpen;
+  els.agentPicker.hidden = !state.agentPickerOpen;
 });
 
 // The copy button of a code block lives in rendered markdown, so one delegated listener serves every block.
@@ -346,9 +456,17 @@ els.composer.addEventListener("submit", async (event) => {
   els.input.readOnly = true;
   els.error.textContent = "";
   try {
-    const body = { text, clientMessageId: crypto.randomUUID() };
-    if (state.view.kind === "ticket") body.ticketId = state.view.id;
-    await api("/api/say", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
+    if (state.view.kind === "ticket" && state.target === "ticket") {
+      await api("/api/deliver", {
+        method: "POST",
+        body: JSON.stringify({ ticketId: state.view.id, text, clientMessageId: crypto.randomUUID() }),
+        headers: { "content-type": "application/json" },
+      });
+    } else {
+      const body = { text, clientMessageId: crypto.randomUUID() };
+      if (state.view.kind === "ticket") body.ticketId = state.view.id;
+      await api("/api/say", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
+    }
     els.input.value = "";
     localStorage.removeItem(draftKey(state.view));
     autosize();
