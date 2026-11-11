@@ -1,0 +1,16 @@
+# One HTTP server with the push slot and an exhaustive auth map
+
+Status: ready-for-agent
+Type: task
+Blocked by: 02
+
+`packages/host/src/server/{request,admit,hooks,handle,stream,assets}.ts`, with `Request` parsed in one place, `WRITES` and
+`AUTH` as Records over its kinds, `Door` of `loopback | tailnet | funnel` (Funnel admits push only), and hook routes
+mounted at `/hooks/<entryId><path>` from the composed table before the port opens. `HOOK_BODY_BYTES` (1 MiB) and
+`HOOK_MAX_HEADERS` (64) bound a hook. The extension authenticates its sender; a `public` route cannot answer 2xx without a
+`VerifiedSender`.
+
+## Done when
+
+Admission-table unit tests pass; an e2e posts a signed hook that becomes a Trigger and a Ticket; a Funnel door refuses a
+person route; the console's routes work as a client of the same server.

@@ -1,0 +1,16 @@
+# One executor contract a conversation and a pane driver both satisfy
+
+Status: ready-for-agent
+Type: task
+Blocked by: 02
+
+`ExecutorContext.workDir` for every Executor, named only through `TicketPath`; `Evidence` required where a Report enters;
+`lastProgressAt` moved by accepted progress reports; `maxSessions` as a count whose refusal is a `failed` Report;
+`claim.json` as the only durable memory an external Executor gets; `reconcile(openTickets, workDirOf)` so a killed
+generation that never ran `stop` still leaves the pane dead. `stop`'s proof stays in the contract test (the core's
+best-effort swallow is named, not changed).
+
+## Done when
+
+The executor contract suite covers the new members; a fake pane driver proves re-attach after a restart, no injection into
+a busy pane, a claim that carries evidence, and a proven dead pane after `stop`.

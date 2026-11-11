@@ -122,6 +122,12 @@ arguments as the check.
 - Risk: the migration rewrites hashed row keys, so a reader deriving them outside `ids.ts` breaks; the guard is grep, not
   the compiler.
 
+## The plan in this repo's tracker
+
+The move order above is filed as `.scratch/structure/issues/01` to `12`, so `npm run issues` and `npm run issues:frontier`
+show what can start. 01 is the owner's four decisions; 02 unblocks the four parallel tracks (03 migration, 04 the
+capability split, 06 the server, 07 the executor contract); 10 and 11 close them out; 12 retires the name.
+
 ## Next implementation step
 
 Introduce `EntryId` and the per-entry tables in `packages/extension-api` and `compose.ts`, with the facet name carrying the
