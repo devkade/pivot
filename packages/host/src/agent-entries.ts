@@ -1,0 +1,73 @@
+// What the host does with the `agent` attach point: it reads the composed entries, refuses a name two entries both
+// contribute, and hands the core the Durable extension names of each bundle (issue 08).
+//
+// Today's tools stay on with no line in the settings file because the host supplies these entries itself when the file
+// names no entry with that id. The file wins whenever it does: `"tool-bash": {"package": "@pivot/tool-bash", "enabled":
+// false}` is how one tool is switched off, and nothing else in the deployment changes.
+import type { AgentAPI } from "@pivot/extension-api";
+import { ConfigError } from "./config.ts";
+
+export interface DefaultAgentEntry {
+  readonly package: string;
+  readonly settings: unknown;
+}
+
+// The entries a deployment has unless its settings file says otherwise. Each is a package the host imports by its
+// specifier, exactly as it imports a configured one; the host never imports an extension package by name.
+export const DEFAULT_AGENT_ENTRIES: Readonly<Record<string, DefaultAgentEntry>> = {
+  "tool-bash": { package: "@pivot/tool-bash", settings: {} },
+};
+
+type ConfiguredEntries = Readonly<Record<string, { readonly package: string; readonly settings: unknown }>>;
+
+// Settings entries as the loader will read them: the file's own, then every default entry the file did not name.
+export function withDefaultAgentEntries<T extends ConfiguredEntries>(extensions: T): T {
+  const merged: Record<string, { readonly package: string; readonly settings: unknown }> = { ...extensions };
+  for (const [entryId, entry] of Object.entries(DEFAULT_AGENT_ENTRIES)) {
+    if (merged[entryId] === undefined) merged[entryId] = entry;
+  }
+  return merged as T;
+}
+
+// True for an entry the host supplied itself. Its package specifier is host code, not a value from the settings file, so
+// the loader imports it directly instead of through the caller's `importPackage` seam (which exists to keep file data
+// from reaching `import` unchecked).
+export function isDefaultAgentEntry(entryId: string, packageName: string): boolean {
+  return DEFAULT_AGENT_ENTRIES[entryId]?.package === packageName;
+}
+
+export interface AgentBundles {
+  // Durable extension names, in settings order, for Main's session and for the built-in Executor's conversations.
+  readonly main: readonly string[];
+  readonly executor: readonly string[];
+}
+
+// Every name one entry contributes to its bundle: a tool, a task, a prompt section. Two entries contributing one name
+// is a settings error naming both, not a silent last-one-wins in the registry.
+function contributedNames(agent: AgentAPI): readonly { readonly what: string; readonly name: string }[] {
+  const { durable } = agent;
+  return [
+    ...(durable.tools ?? []).map((tool) => ({ what: "tool", name: tool.name })),
+    ...(durable.tasks ?? []).map((task) => ({ what: "task", name: task.definition.name })),
+    ...(durable.sections ?? []).map((section) => ({ what: "prompt section", name: section.key })),
+    { what: "extension", name: durable.name },
+  ];
+}
+
+export function agentBundles(agents: ReadonlyMap<string, AgentAPI>): AgentBundles {
+  const main: string[] = [];
+  const executor: string[] = [];
+  const owners = new Map<string, string>();
+  for (const [entryId, agent] of agents) {
+    for (const { what, name } of contributedNames(agent)) {
+      const key = `${what} ${name}`;
+      const owner = owners.get(key);
+      if (owner !== undefined) {
+        throw new ConfigError("invalid", `extensions.${entryId}: the ${what} "${name}" is already contributed by extensions.${owner}`);
+      }
+      owners.set(key, entryId);
+    }
+    (agent.scope === "main" ? main : executor).push(agent.durable.name);
+  }
+  return { main, executor };
+}

@@ -12,6 +12,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { startPivotHost, type PivotHost, type RunPivotOptions } from "@pivot/host";
 import { createDiscordMessenger, discordSurfaceOf, DISCORD_EXTENSION_NAME } from "@pivot/extension-messenger";
 import { builtinExecutorExtension, createBuiltinExecutor } from "@pivot/core";
+import { bashEntry } from "./bash-tool.ts";
 import { entryId, threadKey, type ExecutorConversation, type ExecutorExtension } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { CHANNEL_ID, createFakeDiscord, withTimeout, type FakeDiscord } from "./discord-fake.ts";
@@ -93,7 +94,8 @@ async function startE2E(setup: Setup) {
   const { execFaux, config: models } = fauxModels(main, exec);
   const discord = createFakeDiscord();
   const telemetry = observedTelemetry();
-  const executorConfig = { workRoot: join(work, "work"), agentHome: join(work, "home") };
+  const bash = bashEntry(join(work, "home"));
+  const executorConfig = { workRoot: join(work, "work"), agentHome: join(work, "home"), agentExtensions: bash.agentExtensions };
   const builtin = createBuiltinExecutor(executorConfig);
   // The real extension, observed: the test keeps each Ticket's conversation handle to prove the seal (step 5).
   const conversations = new Map<string, ExecutorConversation>();
@@ -115,6 +117,7 @@ async function startE2E(setup: Setup) {
     extensions: [
       { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(discordSurfaceOf(messenger), { entryId: messenger.name }) },
       { name: "test-executor", facet: definePivotExtensionFacet(executor, { entryId: executor.name, durable: builtinExecutorExtension(executorConfig) }) },
+      bash.facet,
     ],
     executors: { test: { extension: builtin.name } },
     defaultExecutor: "test",

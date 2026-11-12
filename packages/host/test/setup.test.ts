@@ -77,7 +77,10 @@ describe("host setup", () => {
     const loaded = await loadPivotConfig({ path: p.configPath, importPackage });
     assert.equal(loaded.instance, "inst-1");
     assert.deepEqual(loaded.models, { main: choice, executor: choice }, "setup keeps the models section");
-    assert.deepEqual(loaded.entries.map((e) => [e.entryId, e.packageName, e.settings]), [["chat", "pkg-chat", { room: "r1" }]]);
+    assert.deepEqual(loaded.entries.map((e) => [e.entryId, e.packageName, e.settings]), [
+      ["chat", "pkg-chat", { room: "r1" }],
+      ["tool-bash", "@pivot/tool-bash", {}],
+    ]);
     const written = JSON.parse(await readFile(p.configPath, "utf8"));
     assert.equal(written.$schema, "./config.schema.json");
     const schemaFile = JSON.parse(await readFile(join(p.dir, "bot", "config.schema.json"), "utf8"));

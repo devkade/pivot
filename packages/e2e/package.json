@@ -25,6 +25,7 @@
     "@pivot/host": "0.0.0",
     "@pivot/extension-api": "0.0.0",
     "@pivot/extension-messenger": "0.0.0",
-    "@pivot/extension-watchdog": "0.0.0"
+    "@pivot/extension-watchdog": "0.0.0",
+    "@pivot/tool-bash": "0.0.0"
   }
 }

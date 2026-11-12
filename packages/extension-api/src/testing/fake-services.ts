@@ -7,6 +7,7 @@ export interface FakeHostServicesOptions {
   readonly timeZone?: string;
   readonly entryId?: string;
   readonly agentDir?: string;
+  readonly agentHome?: string;
   // Entry id -> messenger. An unlisted id throws, as the host does for an entry that is not a messenger.
   readonly messengers?: Readonly<Record<string, MessengerRef>>;
   readonly clock?: HostServices["clock"];
@@ -19,6 +20,7 @@ export function createFakeHostServices(options: FakeHostServicesOptions = {}): H
     timeZone: options.timeZone ?? "UTC",
     entryId: makeEntryId(options.entryId ?? "entry"),
     agentDir: options.agentDir ?? "/tmp/pivot-test-agent",
+    agentHome: options.agentHome ?? `${options.agentDir ?? "/tmp/pivot-test-agent"}/home`,
     clock: options.clock ?? systemClock,
     messenger(entryId) {
       const messenger = messengers[entryId];

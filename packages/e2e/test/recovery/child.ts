@@ -17,6 +17,7 @@ import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import { startPivotHost, type PivotProbe, type PivotTestHooks } from "@pivot/host";
 import { createDiscordMessenger, discordSurfaceOf, DISCORD_EXTENSION_NAME } from "@pivot/extension-messenger";
 import { builtinExecutorExtension, createBuiltinExecutor } from "@pivot/core";
+import { bashEntry } from "../bash-tool.ts";
 import { threadKey, type ExecutorContext, type ExecutorExtension } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { appendAttentionEvent, readAttentionEvents, type AttentionResult } from "../attention/events.ts";
@@ -347,7 +348,8 @@ function tracked(context: ExecutorContext): ExecutorContext {
   };
 }
 
-const executorConfig = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
+const bash = bashEntry(join(dir, "home"));
+const executorConfig = { workRoot: join(dir, "work"), agentHome: join(dir, "home"), agentExtensions: bash.agentExtensions };
 const builtin = createBuiltinExecutor(executorConfig);
 const executor: ExecutorExtension = {
   ...builtin,
@@ -399,6 +401,7 @@ const host = await startPivotHost({
   extensions: [
     { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(discordSurfaceOf(messenger), { entryId: messenger.name }) },
     { name: "test-executor", facet: definePivotExtensionFacet(executor, { entryId: executor.name, durable: builtinExecutorExtension(executorConfig) }) },
+    bash.facet,
   ],
   executors: { test: { extension: builtin.name } },
   defaultExecutor: "test",

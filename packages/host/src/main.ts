@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { ReloadNeedsRestart, startPivotHost } from "./assemble.ts";
+import { agentBundles, type AgentBundles } from "./agent-entries.ts";
 import { composeFromConfig, type Composed } from "./compose.ts";
 import { CONFIG_EXIT_CODE, ConfigError, loadPivotConfig, readConfigRoot, type LoadedConfig } from "./config.ts";
 import { buildModels, openPiModels, type HostModels } from "./models.ts";
@@ -68,8 +69,11 @@ const skills = async (): Promise<string | undefined> =>
   formatSkillsForPrompt((await loadSkills({ agentSkillsDir: SKILLS_DIR, ...(config.builtin?.skills === undefined ? {} : { config: config.builtin.skills }) })).skills);
 const compose = (from: LoadedConfig): Composed => composeFromConfig({ config: from, agentDir: AGENT_DIR, skills, ...(images === undefined ? {} : { images }) });
 let composed: Composed;
+let bundles: AgentBundles;
 try {
   composed = compose(config);
+  // Refuses a tool, task or prompt-section name two entries both contribute, before anything opens.
+  bundles = agentBundles(composed.agents);
 } catch (error) {
   exitOnConfigError(error);
 }
@@ -97,8 +101,9 @@ const host = await startPivotHost({
   extensions: composed.extensions,
   executors: composed.executors,
   ...(composed.defaultExecutor ? { defaultExecutor: composed.defaultExecutor } : {}),
-  builtinExecutor: composed.builtinExecutor,
+  builtinExecutor: { ...composed.builtinExecutor, ...(bundles.executor.length === 0 ? {} : { agentExtensions: bundles.executor }) },
   messengers: composed.messengers,
+  ...(bundles.main.length === 0 ? {} : { mainExtensions: bundles.main }),
   watchdogs: composed.watchdogs,
   migrateIdentity: composed.identity,
   ...(prompts.main ? { mainPromptSuffix: prompts.main } : {}),

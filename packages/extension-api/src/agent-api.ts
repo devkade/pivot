@@ -1,5 +1,24 @@
-// Placeholder: no implementation and no provider yet. Issue 08 defines the Durable bundle, the scope and the
-// subagents here.
+import type { Extension } from "@earendil-works/pi-durable";
+
+// A subagent one Executor conversation may run, one level deep (P8). Declared on the Executor's profile, never nested.
+export interface SubagentSpec {
+  readonly name: string;
+  readonly description: string;
+  // Tool names the child may call; every one must be contributed to the same scope.
+  readonly tools: readonly string[];
+  // Tool rounds one child run may take. A count, never a duration.
+  readonly maxTurns: number;
+}
+
+// One agent capability: tools, prompt sections and subagent declarations joining Main's bundle or an Executor's
+// conversation. The core's own period tools stay in its reserved bundles, so a Pivot whose settings name no agent
+// entry is unchanged (issue 13's answer, B13).
 export interface AgentAPI {
   readonly kind: "agent";
+  // Which bundle the contribution joins: Main's session, or the built-in Executor's Ticket conversation.
+  readonly scope: "main" | "executor";
+  // A Durable extension: tools, prompt sections, hooks. pi-durable validates it; Pivot adds no shape (chord.ts).
+  readonly durable: Extension;
+  // `scope: "executor"` only: a subagent lives inside an Executor.
+  readonly subagents?: readonly SubagentSpec[];
 }

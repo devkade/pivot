@@ -15,8 +15,6 @@ export interface BuiltinExecutorOptions {
   readonly workRoot: string;
   // HOME of every Executor shell.
   readonly agentHome: string;
-  // Process environment keys passed to shells beyond PATH, HOME, LANG, TMPDIR.
-  readonly extraEnv?: readonly string[];
   readonly maxTurns?: number;
   // Overrides `executorModel` for Tickets on the built-in Executor (`executors.builtin.model`). A Ticket's stored model
   // is what a Resume configures, so this is the only place the choice is made.
@@ -31,6 +29,9 @@ export interface BuiltinExecutorOptions {
   readonly skills?: () => Promise<string | undefined>;
   // Durable extensions to add to the built-in Executor's profile, after its own (`executors.builtin.extensions`).
   readonly extensions?: readonly string[];
+  // The Durable extensions of the agent entries scoped to the Executor, named in settings order; they come before the
+  // core's own bundle in the profile. The host composes them (compose.ts); the core only names them.
+  readonly agentExtensions?: readonly string[];
   // The codemode experiment (`executors.builtin.codemode`): off is unchanged, byte for byte.
   readonly codemode?: boolean;
   // Estimated tokens (characters / 4) the codemode section may spend re-declaring tools for scripts. 0 lists none and
@@ -65,6 +66,9 @@ export interface PivotCoreOptions {
   // The built-in Executor, always available under BUILTIN_EXECUTOR_ID when this is given. The host derives every value.
   builtinExecutor?: BuiltinExecutorOptions;
   messengers: readonly string[];
+  // The Durable extensions of the agent entries scoped to Main, named in settings order and resolved in the registry at
+  // open. Empty or absent: Main's bundle is the core's own, byte for byte as before.
+  mainExtensions?: readonly string[];
   // Built and started per open with a scoped read of the core API and a read-only SourceContext.
   watchdogs?: readonly WatchdogFactory[];
   // Receives a Watchdog that failed to build, start or stop. Absent: reported through `onReport` as an extension error.

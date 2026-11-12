@@ -163,6 +163,17 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     if (!input.registry.snapshot().extension(mainExtension.name)) {
       throw new Error("The registry lacks the pivot.core extension: load the core facet into the Chord host");
     }
+    // Main's bundle: the core's own, the codemode experiment when it is on, then the agent entries scoped to Main, in
+    // settings order. With no such entry the array is what it has always been.
+    const mainBundle = [
+      mainExtension,
+      ...(mainCodemode === undefined ? [] : [mainCodemode]),
+      ...(options.mainExtensions ?? []).map((name) => {
+        const extension = input.registry.snapshot().extension(name);
+        if (!extension) throw new Error(`The agent extension "${name}" is not loaded`);
+        return extension;
+      }),
+    ];
 
     await migrateIdentity(input.storage, options.migrateIdentity ?? {});
     const now = options.now ?? Date.now;
@@ -192,13 +203,20 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       agent: {
         model: options.mainModel,
         thinkingLevel: options.thinkingLevel ?? "medium",
-        extensions: mainCodemode === undefined ? [mainExtension] : [mainExtension, mainCodemode],
+        extensions: mainBundle,
         instructions: mainPrompt,
       },
     });
     // root() applies `agent` only when it creates the conversation, so a reopened root keeps the text it was made with.
     // Re-apply the prompt on every open, but only when they differ, so a restart that changes nothing writes nothing.
     if ((await root.agent(CTX)).instructions !== mainPrompt) await root.configure({ instructions: mainPrompt }, CTX);
+    // Durable applies `agent` only when it creates the conversation, so an agent entry added or removed after the root
+    // exists reaches Main only here. Written only when the selection actually differs.
+    const storedExtensions = (await root.agent(CTX)).extensions;
+    const bundleNames = mainBundle.map((extension) => extension.name);
+    if (Array.isArray(storedExtensions) && storedExtensions.join("\u0000") !== bundleNames.join("\u0000")) {
+      await root.configure({ extensions: mainBundle }, CTX);
+    }
     // The model and thinking level are stored the same way, so a reopened root would keep the ones it was made with: apply the settings.
     await applyMainSettings(root);
 

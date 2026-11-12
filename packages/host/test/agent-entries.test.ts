@@ -1,0 +1,130 @@
+import assert from "node:assert/strict";
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { test } from "node:test";
+import { defineExtension, defineTool as defineDurableTool, createRegistry, section } from "@earendil-works/pi-durable";
+import { obj } from "@earendil-works/pi-schema";
+import type { AgentAPI } from "@pivot/extension-api";
+import { builtinExecutorExtension, builtinExecutorPrompt, createBuiltinExecutor } from "@pivot/core";
+import { agentBundles, DEFAULT_AGENT_ENTRIES, withDefaultAgentEntries } from "../src/agent-entries.ts";
+import { composeFromConfig } from "../src/compose.ts";
+import { loadPivotConfig } from "../src/config.ts";
+
+// The Executor's bundle as it stood before tools became entries, measured on commit 28a45a8 with the host's defaults
+// (codemode on). `codemode` is the experiment's own extension, built inside the core and named last in the profile; its
+// tool and section are pinned by packages/core/test/builtin-resources.test.ts, so only the profile line is checked here.
+const BEFORE = {
+  profile: ["pivot.core.builtin-executor", "codemode"],
+  tools: ["bash", "read", "write", "edit"],
+  sections: ["pivot-self-check"],
+  promptSha256: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
+};
+
+const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
+
+const toolNamed = (name: string) =>
+  defineDurableTool({ name, description: "d", parameters: obj({}), execute: async () => ({ output: [{ type: "text" as const, text: "" }] }) });
+
+function agentOf(options: { readonly extension: string; readonly scope?: AgentAPI["scope"]; readonly tools?: readonly string[]; readonly sections?: readonly string[] }): AgentAPI {
+  return {
+    kind: "agent",
+    scope: options.scope ?? "executor",
+    durable: defineExtension({
+      name: options.extension,
+      tools: (options.tools ?? []).map(toolNamed),
+      sections: (options.sections ?? []).map((key) => section(key, () => "")),
+    }),
+  };
+}
+
+test("an entry's Durable extension joins the bundle its scope names, in settings order", () => {
+  const bundles = agentBundles(
+    new Map([
+      ["tool-bash", agentOf({ extension: "pivot.tool.bash", tools: ["bash"] })],
+      ["main-notes", agentOf({ extension: "pivot.main.notes", scope: "main", sections: ["notes"] })],
+      ["tool-grep", agentOf({ extension: "pivot.tool.grep", tools: ["grep"] })],
+    ]),
+  );
+  assert.deepEqual(bundles, { main: ["pivot.main.notes"], executor: ["pivot.tool.bash", "pivot.tool.grep"] });
+});
+
+test("a tool name contributed twice is refused, naming both entries", () => {
+  const agents = new Map([
+    ["tool-bash", agentOf({ extension: "pivot.tool.bash", tools: ["bash"] })],
+    ["shell", agentOf({ extension: "pivot.tool.shell", tools: ["bash"] })],
+  ]);
+  assert.throws(() => agentBundles(agents), {
+    code: "invalid",
+    message: 'extensions.shell: the tool "bash" is already contributed by extensions.tool-bash',
+  });
+});
+
+test("a prompt section contributed twice is refused too, and one entry may hold both a tool and a section", () => {
+  const ok = new Map([["tool-read", agentOf({ extension: "pivot.tool.read", tools: ["read"], sections: ["images"] })]]);
+  assert.deepEqual(agentBundles(ok).executor, ["pivot.tool.read"]);
+  const clash = new Map([
+    ["tool-read", agentOf({ extension: "pivot.tool.read", tools: ["read"], sections: ["images"] })],
+    ["executor-images", agentOf({ extension: "pivot.images", sections: ["images"] })],
+  ]);
+  assert.throws(() => agentBundles(clash), {
+    code: "invalid",
+    message: 'extensions.executor-images: the prompt section "images" is already contributed by extensions.tool-read',
+  });
+});
+
+test("the host's default agent entries fill in only what the settings file left unnamed", () => {
+  const empty = withDefaultAgentEntries({});
+  assert.deepEqual(Object.keys(empty), Object.keys(DEFAULT_AGENT_ENTRIES));
+  const off = withDefaultAgentEntries({ "tool-bash": { package: "@pivot/tool-bash", settings: {}, enabled: false } });
+  assert.deepEqual(off["tool-bash"], { package: "@pivot/tool-bash", settings: {}, enabled: false }, "the file's own entry wins over the default");
+});
+
+async function deployment(extensions: Record<string, unknown> = {}): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-agent-off-"));
+  const path = join(dir, "config.json");
+  const choice = { provider: "prov", model: "mod" };
+  await writeFile(path, JSON.stringify({ version: 1, instance: "inst", models: { main: choice, executor: choice }, extensions }));
+  return path;
+}
+
+async function executorBundle(path: string): Promise<{ profile: readonly string[]; tools: string[]; sections: string[]; main: readonly string[] }> {
+  const config = await loadPivotConfig({ path });
+  const composed = composeFromConfig({ config, agentDir: "/agent" });
+  const bundles = agentBundles(composed.agents);
+  const options = { ...composed.builtinExecutor, ...(bundles.executor.length === 0 ? {} : { agentExtensions: bundles.executor }) };
+  const registry = createRegistry();
+  for (const agent of composed.agents.values()) registry.install(agent.durable);
+  registry.install(builtinExecutorExtension(options));
+  const profile = createBuiltinExecutor(options).agentProfile!({ ticketId: "t", brief: "b" } as never);
+  const selected = new Set(profile.extensions);
+  const snapshot = registry.snapshot();
+  return {
+    profile: profile.extensions,
+    tools: snapshot.tools().filter((t) => selected.has(t.extension.name)).map((t) => t.tool.name),
+    sections: snapshot.sections().filter((s) => selected.has(s.extension.name)).map((s) => s.section.key),
+    main: bundles.main,
+  };
+}
+
+test("off state: a settings file naming no agent entry gets the tools, sections and prompt it got before entries existed", async () => {
+  const bundle = await executorBundle(await deployment());
+  assert.deepEqual(bundle.tools, BEFORE.tools, "the same tools, in the same order");
+  assert.deepEqual(bundle.sections, BEFORE.sections, "the same prompt sections, in the same order");
+  assert.deepEqual(bundle.main, [], "Main's bundle stays the core's own");
+  assert.equal(sha256(builtinExecutorPrompt()), BEFORE.promptSha256, "the Executor prompt is unchanged");
+  assert.deepEqual(
+    bundle.profile.filter((name) => !name.startsWith("pivot.tool.")),
+    BEFORE.profile,
+    "the profile gained only the tool entries",
+  );
+  assert.deepEqual(bundle.profile, ["pivot.tool.bash", ...BEFORE.profile]);
+});
+
+test("enabled: false on one tool entry drops that tool alone", async () => {
+  const bundle = await executorBundle(await deployment({ "tool-bash": { package: "@pivot/tool-bash", settings: {}, enabled: false } }));
+  assert.deepEqual(bundle.tools, BEFORE.tools.filter((name) => name !== "bash"));
+  assert.deepEqual(bundle.sections, BEFORE.sections, "no prompt section moves with it");
+  assert.deepEqual(bundle.profile, BEFORE.profile);
+});

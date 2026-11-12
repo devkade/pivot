@@ -52,7 +52,7 @@ The **operator server** is a host feature, not a plugin: a Unix socket at `~/.pi
 The **operator server** is a host feature, not an extension: a Unix socket at `~/.pivot/bot/state/operator.sock` (mode 0600; for another machine, forward it with `ssh -L`). It speaks length-prefixed JSON frames with a `hello` version check and offers `chat.say`, `chat.history`, `chat.follow`, `tickets.list`, `tickets.get`, `tasks.inspect` and `health.read`. `chat.say` is its only write: it becomes a Trigger from the `operator` source, which has no messenger, so Main answers in its own conversation and the client reads it through `chat.follow`. It is on unless `config.json` says `"operator": {"enabled": false}`.
 >>>>>>> main
 
-`npm run check:deps` enforces the boundaries (rules B1-B10 in `scripts/check-deps.ts`): the core and the extension API name no extension; the host imports no extension statically and only the core's public entry; extensions import only the extension API and host packages; no deployment ids or platform words outside their extension; and nothing outside the core defines or writes Pivot's documents.
+`npm run check:deps` enforces the boundaries (rules B1-B10 and B15 in `scripts/check-deps.ts`): the core and the extension API name no extension; the host imports no extension statically and only the core's public entry; extensions import only the extension API and host packages; no deployment ids or platform words outside their extension; and nothing outside the core defines or writes Pivot's documents; a tool package defines the tool its name promises.
 
 ## Flows
 
@@ -111,6 +111,8 @@ Disposition is the business record of where each Trigger went; the Health board 
 An extension is a replaceable unit that fills one or more attach points: inbound (outside input becomes Triggers), outbound (Pivot's text goes out) and agent (Main's or an Executor's behaviour); one extension may fill several, as the Discord messenger fills inbound and outbound ([GLOSSARY.md](../../GLOSSARY.md)). Extensions are Chord facets in separate packages in this repository, importing only `packages/extension-api`; a change to their code reloads them inside the running process (the supervisor, [environments](../environments.md#changes-apply-while-it-runs)), and they will move to their own repositories once the interface settles.
 
 The host composes the extensions from the settings file: each entry names a package, the host imports it, finds its `pivotExtension` definition, validates the entry's `settings` against the schema the extension supplies, and calls `create(settings, services)`. The core, the extension API, and the host name no extension and no platform field.
+
+An entry that fills the agent attach point carries one capability into Main's bundle or an Executor's conversation: one tool per package (`@pivot/tool-<name>` provides the tool `<name>`, checked by `check:deps` rule B15), written with `defineTool` from `@pivot/agent-kit`. A tool, task or prompt-section name two entries both contribute is refused at load, naming both. Period tools (`create_ticket`, `report`, the rest) stay in the core's own bundles, since only the core writes Pivot's documents. The host supplies the standard tool entries itself when the settings file names no entry with that id, so a deployment keeps today's tools without a line of configuration; `"tool-bash": {"package": "@pivot/tool-bash", "enabled": false}` is how one tool is switched off.
 
 ## Operations
 

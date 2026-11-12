@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-export type Rule = "B1" | "B2" | "B3" | "B4" | "B5" | "B6" | "B7" | "B9" | "B10";
+export type Rule = "B1" | "B2" | "B3" | "B4" | "B5" | "B6" | "B7" | "B9" | "B10" | "B15";
 export interface Offender {
   readonly file: string;
   readonly line: number;
@@ -17,7 +17,7 @@ export interface CheckResult {
   readonly scanned: number;
 }
 
-const ALLOWED_BARE: RegExp[] = [/^@pivot\/extension-api(\/|$)/, /^@earendil-works\//, /^node:/];
+const ALLOWED_BARE: RegExp[] = [/^@pivot\/extension-api(\/|$)/, /^@pivot\/agent-kit(\/|$)/, /^@earendil-works\//, /^node:/];
 
 // agent-messenger is pinned by the Discord messenger extension alone (contract S1a section 7, point 2).
 const MESSENGER_ONLY: RegExp[] = [/^agent-messenger(\/|$)/];
@@ -35,6 +35,11 @@ const INSTANCE_LITERAL_RE = /\binstance\s*:\s*(["'`])(?!\1)/;
 const CREDENTIAL_KEY_LITERAL_RE =
   /(?:\b\w*(?:cred|store|auth)\w*\s*\.\s*(?:read|modify|delete)|\.\s*(?:getAuth|getProvider|getModel|checkAuth|getAvailable))\s*\(\s*["'`]/i;
 const PROVIDER_ID_LITERAL_RE = /(?:\bprovider(?:Id)?\s*:|\bcreateProvider\s*(?:<[^>]*>)?\s*\(\s*\{\s*id\s*:)\s*["'`](?!["'`])/;
+
+// B15: a tool package's name promises its tool's name (issue 13's answer): `@pivot/tool-<name>` defines the tool `<name>`
+// and nothing else. The name the kit reads is the first `name:` of the `defineTool({...})` call in its entry file.
+const TOOL_PACKAGE_RE = /^@pivot\/tool-(.+)$/;
+const DEFINE_TOOL_NAME_RE = /defineTool\s*(?:<[^>]*>)?\s*\(\s*\{[\s\S]*?name:\s*"([^"]+)"/;
 
 // B9: outside packages/core/src, Pivot state is reached only through the core API: no document family, no transaction doc, no Harness commit, no import of the core's document module.
 const PIVOT_STATE_WRITE_RE = /\bdefineDoc(?:Family)?\b|\btx\s*\.\s*doc\s*\(|\bharness\s*\.\s*commit\s*\(/g;
@@ -211,6 +216,36 @@ export async function checkTree(root: string): Promise<CheckResult> {
         const reason = importViolation(file, pkgDir, spec, messengerDir, consoleSrcDir);
         if (reason) add(file, code, m.index ?? 0, "B3", reason, spec);
       }
+    }
+  }
+
+  // B15: every @pivot/tool-* package defines the tool its name promises.
+  for (const pkgDir of await subdirs(join(root, "extensions"))) {
+    let manifest: { name?: string };
+    try {
+      manifest = JSON.parse(await readFile(join(pkgDir, "package.json"), "utf8")) as { name?: string };
+    } catch {
+      continue;
+    }
+    const promised = TOOL_PACKAGE_RE.exec(manifest.name ?? "")?.[1];
+    if (promised === undefined) continue;
+    const entry = join(pkgDir, "src", "index.ts");
+    let source: string;
+    try {
+      source = (await readFile(entry, "utf8")).toString();
+    } catch {
+      offenders.push({ file: relative(root, entry), line: 1, rule: "B15", reason: `${manifest.name} has no src/index.ts to define the tool "${promised}"` });
+      continue;
+    }
+    const { code } = lex(source);
+    const defined = DEFINE_TOOL_NAME_RE.exec(code)?.[1];
+    if (defined !== promised) {
+      offenders.push({
+        file: relative(root, entry),
+        line: 1,
+        rule: "B15",
+        reason: `${manifest.name} must defineTool the tool "${promised}", not ${defined === undefined ? "none" : `"${defined}"`}`,
+      });
     }
   }
 

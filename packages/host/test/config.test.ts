@@ -81,7 +81,7 @@ test("loads from PIVOT_CONFIG and returns each entry with its validated settings
   const loaded = await loadPivotConfig({ env: { PIVOT_CONFIG: path }, importPackage });
   assert.equal(loaded.path, path);
   assert.equal(loaded.instance, "inst");
-  assert.equal(loaded.entries.length, 1);
+  assert.deepEqual(loaded.entries.map((e) => e.entryId), ["room", "tool-bash"], "the file's entry, then the host's own default agent entries");
   const [entry] = loaded.entries;
   assert.equal(entry?.entryId, "room");
   assert.equal(entry?.packageName, "pkg-chat");

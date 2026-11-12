@@ -4,7 +4,7 @@ import { DEFAULT_TIME_ZONE, entryId, OperatorError, systemClock, type HostServic
 import { ConfigError, configPath, loadPivotConfig, type LoadedConfig, type LoadedEntry } from "./config.ts";
 import { loadPromptsFromConfig } from "./prompts.ts";
 import { buildModels, openPiModels, type PiModelPaths } from "./models.ts";
-import { AGENT_DIR, BOT_DIR } from "./paths.ts";
+import { agentHomeOf, AGENT_DIR, BOT_DIR } from "./paths.ts";
 
 export interface CheckLine {
   readonly ok: boolean;
@@ -34,6 +34,7 @@ function servicesFor(config: LoadedConfig, entry: LoadedEntry, agentDir: string)
     timeZone: config.timeZone ?? DEFAULT_TIME_ZONE,
     entryId: entryId(entry.entryId),
     agentDir,
+    agentHome: agentHomeOf(agentDir),
     clock: systemClock,
     messenger() {
       throw new Error("no extension is built during an offline check");

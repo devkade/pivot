@@ -9,8 +9,16 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
-import { shellEnv } from "../src/builtin-env.ts";
-import { builtinExecutorExtension } from "../src/builtin-executor.ts";
+import { createFakeHostServices } from "@pivot/extension-api/testing";
+import { pivotExtension, shellEnv } from "../src/index.ts";
+
+function bashExtension(options: { readonly agentHome: string; readonly extraEnv?: readonly string[] }) {
+  const apis = pivotExtension.create(
+    { ...(options.extraEnv === undefined ? {} : { extraEnv: [...options.extraEnv] }) },
+    createFakeHostServices({ agentHome: options.agentHome }),
+  );
+  return apis.agent!.durable;
+}
 
 const SECRET = "planted-secret-value-7f3a";
 
@@ -40,7 +48,7 @@ test("a faux session's bash call runs env without the planted secret", async () 
       return fauxAssistantMessage([fauxText("done")]);
     },
   ]);
-  const extension = builtinExecutorExtension({ workRoot: work, agentHome: work });
+  const extension = bashExtension({ agentHome: work });
   const registry = createRegistry();
   registry.install(extension);
   const harness = await Harness.open(
@@ -61,4 +69,11 @@ test("a faux session's bash call runs env without the planted secret", async () 
     delete process.env.PIVOT_TEST_SECRET;
     await harness.close(ctx);
   }
+});
+
+test("the package is one tool named after it, on the Executor's bundle", () => {
+  const apis = pivotExtension.create({}, createFakeHostServices({ agentHome: "/agent/home" }));
+  assert.equal(apis.agent?.scope, "executor");
+  assert.equal(apis.agent?.durable.name, "pivot.tool.bash");
+  assert.deepEqual((apis.agent?.durable.tools ?? []).map((tool) => tool.name), ["bash"]);
 });

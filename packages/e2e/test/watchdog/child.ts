@@ -16,6 +16,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { startPivotHost, type PivotProbe, type PivotTestHooks } from "@pivot/host";
 import { createDiscordMessenger, discordSurfaceOf, DISCORD_EXTENSION_NAME } from "@pivot/extension-messenger";
 import { builtinExecutorExtension, createBuiltinExecutor } from "@pivot/core";
+import { bashEntry } from "../bash-tool.ts";
 import type { Clock, Trigger } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { ACK_MESSAGE_PREFIX, createWatchdog, DEFAULT_WATCHDOG_CONFIG, type TickSummary, type Watchdog } from "@pivot/extension-watchdog";
@@ -170,7 +171,8 @@ const testHooks: PivotTestHooks = {
   },
 };
 
-const executorConfig = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
+const bash = bashEntry(join(dir, "home"));
+const executorConfig = { workRoot: join(dir, "work"), agentHome: join(dir, "home"), agentExtensions: bash.agentExtensions };
 const builtin = createBuiltinExecutor(executorConfig);
 const messenger = createDiscordMessenger(
   {
@@ -202,6 +204,7 @@ const host = await startPivotHost({
   extensions: [
     { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(discordSurfaceOf(messenger), { entryId: messenger.name }) },
     { name: "test-executor", facet: definePivotExtensionFacet(builtin, { entryId: builtin.name, durable: builtinExecutorExtension(executorConfig) }) },
+    bash.facet,
   ],
   executors: { test: { extension: builtin.name } },
   defaultExecutor: "test",
