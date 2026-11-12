@@ -31,9 +31,22 @@ PIVOT_BOT="${PIVOT_VERIFY_PIVOT_BOT:-1503647432913846372}"
 # A deployment that has not been upgraded yet still holds its entries under the old `extensions` key, so an entry is read
 # from whichever of the two the file has. A run's own copy is migrated by launch.sh and always has `extensions`.
 entry_get() { json_get "$1" "extensions.$2" 2>/dev/null || json_get "$1" "extensions.$2"; }
-LIVE_BOT="$(entry_get "$LIVE_CONFIG" discord.settings.botId)"
-LIVE_CHANNEL="$(entry_get "$LIVE_CONFIG" discord.settings.channelId)"
-DEV_CHANNEL="$(entry_get "$DEV_CONFIG" discord.settings.channelId)"
+# The entry id naming the messenger extension is a deployment's own choice (issue 02 made it configurable), so
+# find it by the package it loads, not the fixed id `discord`; fail loudly when no entry runs the messenger.
+messenger_entry_id() {
+  node -e '
+    const cfg = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+    const extensions = cfg.extensions ?? cfg.plugins ?? {};
+    const id = Object.keys(extensions).find((k) => extensions[k]?.package === "@pivot/extension-messenger");
+    if (!id) { console.error("no @pivot/extension-messenger entry in " + process.argv[1]); process.exit(1); }
+    console.log(id);
+  ' "$1"
+}
+LIVE_MESSENGER="$(messenger_entry_id "$LIVE_CONFIG")"
+DEV_MESSENGER="$(messenger_entry_id "$DEV_CONFIG")"
+LIVE_BOT="$(entry_get "$LIVE_CONFIG" "$LIVE_MESSENGER.settings.botId")"
+LIVE_CHANNEL="$(entry_get "$LIVE_CONFIG" "$LIVE_MESSENGER.settings.channelId")"
+DEV_CHANNEL="$(entry_get "$DEV_CONFIG" "$DEV_MESSENGER.settings.channelId")"
 
 # The run to act on: $PIVOT_VERIFY_RUN, else the newest run (the `current` link).
 resolve_run() {

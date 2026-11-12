@@ -12,7 +12,7 @@
 //
 // Exit 0: report written and every branch it ran passed. 1: a branch it ran failed (the report still says which). 2: bad use.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus, homedir, loadavg, tmpdir } from "node:os";
 import { dirname, join, normalize, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -48,18 +48,27 @@ const codeLines = (text: string): number => text.split("\n").filter((line) => li
 
 // ---- 1. Size by area -------------------------------------------------------------------------------------------
 // An area is where a file sits and what it is for; a file belongs to the first pattern it matches.
+// Per-package areas come from the workspace directories themselves (packages/*, extensions/*), not a hand-kept
+// list, so a new package shows up here the day it exists, the same way issue 01 reads the workspaces for tests.
+// e2e has no src/ of its own (test/, eval/, live/ instead) and keeps its own static entries below.
+function packageAreas(baseDir: "packages" | "extensions"): (readonly [string, RegExp])[] {
+  return readdirSync(baseDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort()
+    .filter((pkg) => !(baseDir === "packages" && pkg === "e2e"))
+    .flatMap((pkg) => {
+      const dir = `${baseDir}/${pkg}`;
+      const entries: (readonly [string, RegExp])[] = [];
+      if (existsSync(`${dir}/src`)) entries.push([`${pkg} src`, new RegExp(`^${dir}/src/.*\\.ts$`)]);
+      if (existsSync(`${dir}/prompts`)) entries.push([`${pkg} prompts (model-facing prose)`, new RegExp(`^${dir}/prompts/.*\\.md$`)]);
+      if (existsSync(`${dir}/test`)) entries.push([`${pkg} test`, new RegExp(`^${dir}/test/.*\\.ts$`)]);
+      return entries;
+    });
+}
 const AREAS: readonly (readonly [string, RegExp])[] = [
-  ["core src", /^packages\/core\/src\/.*\.ts$/],
-  ["core prompts (model-facing prose)", /^packages\/core\/prompts\/.*\.md$/],
-  ["core test", /^packages\/core\/test\/.*\.ts$/],
-  ["host src", /^packages\/host\/src\/.*\.ts$/],
-  ["host test", /^packages\/host\/test\/.*\.ts$/],
-  ["extension-api src", /^packages\/extension-api\/src\/.*\.ts$/],
-  ["extension-api test", /^packages\/extension-api\/test\/.*\.ts$/],
-  ["messenger src", /^extensions\/messenger\/src\/.*\.ts$/],
-  ["messenger test", /^extensions\/messenger\/test\/.*\.ts$/],
-  ["watchdog src", /^extensions\/watchdog\/src\/.*\.ts$/],
-  ["watchdog test", /^extensions\/watchdog\/test\/.*\.ts$/],
+  ...packageAreas("packages"),
+  ...packageAreas("extensions"),
   ["e2e test", /^packages\/e2e\/test\/.*\.ts$/],
   ["e2e eval", /^packages\/e2e\/(eval|live)\/.*\.ts$/],
   ["repo scripts", /^scripts\/.*\.(ts|sh)$/],

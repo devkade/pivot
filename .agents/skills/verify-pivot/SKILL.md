@@ -68,8 +68,8 @@ The person's path is: post in the channel with a mention → Pivot reacts 👀, 
 
 ```bash
 MID=$($S/say.sh "Write hello.txt containing hi and tell me when done.")
-ACK=$($S/wait-for.sh "$MID" '^On it: .+ \(ticket [0-9a-f]{16}\)$' --timeout 180)
-TICKET=$(echo "$ACK" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).content.match(/ticket ([0-9a-f]+)/)[1]')
+ACK=$($S/wait-for.sh "$MID" '^On it: .+ \(ticket (?:[a-z0-9-]+-)?[0-9a-f]{16}\)$' --timeout 180)
+TICKET=$(echo "$ACK" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).content.match(/\(ticket (?:[a-z0-9-]+-)?([0-9a-f]{16})\)/)[1]')
 ACK_ID=$(echo "$ACK" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).id')
 $S/wait-ticket.sh "$MID" "$TICKET" "$ACK_ID" --timeout 1800 # the result, with the stage printed while it takes minutes
 # wait-for.sh "$MID" . --after "$ACK_ID" --timeout 600 works too, but says nothing until it times out.

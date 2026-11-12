@@ -135,15 +135,6 @@ export function optionalTextField(args: Args, name: string, max: number): string
   return args[name] === undefined ? undefined : textField(args, name, max);
 }
 
-export function limitField(args: Args, fallback: number, max: number): number {
-  const value = args.limit;
-  if (value === undefined) return fallback;
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > max) {
-    throw new RequestError("invalid_input", `limit must be an integer from 1 to ${max}`);
-  }
-  return value;
-}
-
 // The query string's shape: "main" or a Ticket id.
 export function conversationOfString(raw: string | null | undefined): ConversationRef {
   if (typeof raw !== "string" || raw.length === 0 || raw.length > BOUNDS.id) {

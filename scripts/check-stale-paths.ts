@@ -19,8 +19,10 @@ export interface StaleRule {
 export const RULES: readonly StaleRule[] = [
   {
     name: "S1",
-    pattern: /\bbot\/(?:pivot\.sqlite|telemetry\.sqlite|operator\.sock|logs)\b/,
-    reason: "machine-written state lives in bot/state since the role split",
+    // operator.sock never existed under bot/state: the host opened no socket since issue 11, so the name is stale
+    // at any depth under bot/, not only the flat pre-split path the other three names are.
+    pattern: /\bbot\/(?:pivot\.sqlite|telemetry\.sqlite|logs)\b|\bbot\/(?:state\/)?operator\.sock\b/,
+    reason: "machine-written state lives in bot/state since the role split; operator.sock does not exist at any path",
   },
   {
     name: "S2",

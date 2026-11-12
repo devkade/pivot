@@ -19,7 +19,7 @@ chmod 700 "$RUN" "$RUN/pivot" "$RUN/pivot/bot" "$RUN/pi"
 cat > "$RUN/pivot/bot/config.json" <<JSON
 {"version":1,"instance":"envchk-sandbox",
  "models":{"main":{"provider":"fake","model":"m"},"executor":{"provider":"fake","model":"m"}},
- "extensions":{},"operator":{"enabled":true}}
+ "extensions":{}}
 JSON
 # A sandbox Pi: its own models.json and auth.json, so the run never reads or writes the person's ~/.pi/agent.
 cat > "$RUN/pi/models.json" <<JSON

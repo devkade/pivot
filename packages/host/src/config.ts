@@ -433,16 +433,6 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
   };
 }
 
-// The zone alone, checked against the root schema without importing an extension: enough for `status`, whose whole job is to
-// print times, and for anything else that only needs the display zone.
-export async function loadTimeZone(path: string = configPath()): Promise<string> {
-  const root = await readRoot(path);
-  if (!validateRoot.check(root)) {
-    throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${issues(validateRoot.errors(root), "")}`);
-  }
-  return timeZoneOf(root, path);
-}
-
 // What a reload reads: the whole file checked against the root schema, without importing an extension or building anything.
 // `restartKeys` lists the top-level keys whose value differs from `previous`'s and that only a restart applies.
 export interface LiveConfig {
