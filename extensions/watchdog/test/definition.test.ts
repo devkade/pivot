@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { compile } from "@earendil-works/pi-schema";
 import { threadKey, type ExtensionHandle } from "@pivot/extension-api";
 import { createFakeHostServices } from "@pivot/extension-api/testing";
-import { DEFAULT_WATCHDOG_CONFIG, pivotExtension, watchdogEventLogger, watchdogFromSettings, watchdogSettings, type Watchdog } from "../src/index.ts";
+import { DEFAULT_WATCHDOG_CONFIG, watchdogEventLogger, watchdogFromSettings, watchdogSettings, type Watchdog } from "../src/index.ts";
 import { createDedupingReceive, createFakeReader, createManualClock } from "../src/testing.ts";
 import { readOnlyContext } from "./helpers.ts";
 
@@ -16,8 +16,7 @@ function rigged() {
 }
 
 describe("watchdog extension definition", () => {
-  it("is a watchdog definition: notify is required, the tunables are optional, unknown keys fail", () => {
-    assert.equal(pivotExtension.kind, "watchdog");
+  it("is an extension definition: notify is required, the tunables are optional, unknown keys fail", () => {
     const validate = compile(watchdogSettings);
     assert.equal(validate.check({ notify: "chat" }), true);
     assert.equal(validate.check({ notify: "chat", tickMs: 1000, watchStages: ["open"] }), true);

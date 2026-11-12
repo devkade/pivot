@@ -2,8 +2,8 @@ import { readFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute } from "node:path";
 import { arr, bool, compile, int, lit, map, obj, oneOf, opt, str, unknown, type Static, type ValidationError } from "@earendil-works/pi-schema";
 import { BUILTIN_EXECUTOR_ID } from "@pivot/core";
-import { DEFAULT_TIME_ZONE, isEntryId, isTimeZone } from "@pivot/extension-api";
-import { definePivotExtensionDefinition, type PivotExtensionDefinition } from "@pivot/extension-api";
+import { ATTACH_POINTS, DEFAULT_TIME_ZONE, isEntryId, isTimeZone } from "@pivot/extension-api";
+import { definePivotExtensionDefinition, type AttachPoint, type PivotExtensionDefinition } from "@pivot/extension-api";
 import { MIGRATE_COMMAND } from "./home-layout.ts";
 import { CONFIG_PATH } from "./paths.ts";
 
@@ -32,6 +32,9 @@ export interface LoadedEntry {
   readonly entryId: string;
   readonly packageName: string;
   readonly definition: PivotExtensionDefinition;
+  // `extensions.<entryId>.provides`. Absent: compose.ts takes every attach point `create` returned. Present:
+  // only these; naming one `create` did not return is a ConfigError at compose time (structure 01 answer 10).
+  readonly provides?: readonly AttachPoint[];
   // Validated against the definition's settingsSchema; this entry's slice only.
   readonly settings: unknown;
   // `extensions.<entryId>.enabled`. Absent or true: this entry composes as before (P11). false: it composes nothing;
@@ -200,6 +203,9 @@ const extensionEntrySchema = obj({
   description: opt(str({ minLength: 1 })),
   model: opt(modelChoice),
   enabled: opt(bool({ description: "Whether this entry composes. Default true." })),
+  provides: opt(
+    arr(oneOf(ATTACH_POINTS), { minItems: 1, description: "Which of the package's attach points this entry binds. Default: every one `create` returns." }),
+  ),
 });
 
 const rootSchema = obj({
@@ -356,8 +362,10 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
       `Settings file ${path} is invalid:\nexecutors.maxTurns: moved under executors.builtin in the role-split layout; run \`npm run migrate -w @pivot/host\` to rewrite it`,
     );
   }
+  // `defaultExecutor` naming no executor entry is caught at compose time now (compose.ts knows the attach points
+  // `create` actually returned); only a name absent from "extensions" entirely is caught here.
   const defaultExecutor = root.executors?.default;
-  if (defaultExecutor !== undefined && defaultExecutor !== BUILTIN_EXECUTOR_ID && !entries.some((entry) => entry.entryId === defaultExecutor && entry.definition.kind === "executor")) {
+  if (defaultExecutor !== undefined && defaultExecutor !== BUILTIN_EXECUTOR_ID && !entries.some((entry) => entry.entryId === defaultExecutor)) {
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\nexecutors.default: names no executor entry in "extensions"`);
   }
   const builtin = builtinConfigOf(root.executors?.builtin);
@@ -463,7 +471,10 @@ export async function readConfigRoot(path: string): Promise<Record<string, unkno
 // Imports each entry's package and validates its settings slice against the schema the package supplies.
 export async function loadExtensionEntries(
   extensions: Readonly<
-    Record<string, { readonly package: string; readonly settings: unknown; readonly description?: string; readonly model?: ModelChoice; readonly enabled?: boolean }>
+    Record<
+      string,
+      { readonly package: string; readonly settings: unknown; readonly description?: string; readonly model?: ModelChoice; readonly enabled?: boolean; readonly provides?: readonly AttachPoint[] }
+    >
   >,
   path: string,
   importPackage: (specifier: string) => Promise<unknown>,
@@ -497,9 +508,6 @@ export async function loadExtensionEntries(
     } catch (error) {
       throw new ConfigError("definition", `${where}.package: ${error instanceof Error ? error.message : "invalid extension definition"}`);
     }
-    if (definition.kind !== "executor" && (entry.description !== undefined || entry.model !== undefined)) {
-      throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${where}: only an executor entry takes a description or a model`);
-    }
     const secret = secretProperty(definition.settingsSchema);
     if (secret !== undefined) {
       throw new ConfigError(
@@ -524,6 +532,7 @@ export async function loadExtensionEntries(
       ...(entry.enabled === undefined ? {} : { enabled: entry.enabled }),
       ...(entry.description === undefined ? {} : { description: entry.description }),
       ...(entry.model === undefined ? {} : { model: entry.model }),
+      ...(entry.provides === undefined ? {} : { provides: entry.provides }),
     });
   }
   return entries;

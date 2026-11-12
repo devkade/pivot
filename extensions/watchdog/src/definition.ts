@@ -38,7 +38,8 @@ export function watchdogFromSettings(settings: WatchdogSettings, services: Pick<
 }
 
 export const pivotExtension = definePivotExtensionDefinition({
-  kind: "watchdog",
   settingsSchema: watchdogSettings,
-  create: (settings, services) => watchdogFromSettings(settings, services),
+  // Transitional key (structure 01 answer 6): carries today's Watchdog unchanged until issue 14 deletes this
+  // package and moves its detection rules into the outside Watchdog (.scratch/watchdog/spec.md).
+  create: (settings, services) => ({ watchdog: watchdogFromSettings(settings, services) }),
 });

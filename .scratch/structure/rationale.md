@@ -38,7 +38,7 @@ all. Stored rows are re-keyed while the host is stopped, in one idempotent trans
 answer. This is what makes the owner's central case structural instead of incidental: a GitHub event can open a Ticket
 whose result is answered in Discord. Nothing else in the three candidates carries that fact.
 
-**Capabilities, not one fat object.** `CAPABILITIES = ["trigger", "channel", "webhook", "executor", "agent"]`; a package
+**Attach points, not one fat object.** `ATTACH_POINTS = ["trigger", "channel", "webhook", "executor", "agent"]`; a package
 declares one settings schema and may return several, and the settings file binds them per entry with `provides`. The core
 never asks "is this a messenger"; it asks the table for the entry's channel. A webhook route carries `trust: "door" | "public"`,
 and a `public` reply is `{ status: 2xx, verified: VerifiedSender }` where `VerifiedSender` can only be minted by

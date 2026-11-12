@@ -33,7 +33,7 @@
 // ── Call site 1 — packages/host/src/compose.ts: one package, six tables, every one keyed by entry id ────
 //
 //   const c = composeFromConfig({ config, agentDir, clock, ticketWorkRoot: ticketWorkRoot(agentDir) })
-//   c.triggers  // ReadonlyMap<EntryId, TriggerApi>              c.channels  // ReadonlyMap<EntryId, ChannelApi>
+//   c.triggers  // ReadonlyMap<EntryId, TriggerAPI>              c.channels  // ReadonlyMap<EntryId, ChannelAPI>
 //   c.webhooks     // ReadonlyMap<EntryId, readonly WebhookRoute[]>     c.executors, c.agents, c.judges
 //   // Facet name `${packageName}__${entryId}`: Chord refuses a name twice, so this is what lets two entries of one
 //   // package boot; the table key is the entry id (compose.ts:107 keys by the package name today).
@@ -68,12 +68,12 @@
 //   } }
 //
 // ── Module map (the repo path each part belongs at) ───────────────────────────────
-//  packages/extension-api/src/{entry,surface}.ts   NEW  EntryId, CapabilityKind, SourceInstance, defineSurface,
-//                                                Capabilities, TriggerApi, ChannelApi
-//  packages/extension-api/src/{webhook,agent,judges}.ts NEW  WebhookRoute, WebhookRequest, VerifiedSender, verifyHmac, AgentApi,
+//  packages/extension-api/src/{entry,surface}.ts   NEW  EntryId, AttachPoint, SourceInstance, defineSurface,
+//                                                ExtensionAPIs, TriggerAPI, ChannelAPI
+//  packages/extension-api/src/{webhook,agent,judges}.ts NEW  WebhookRoute, WebhookRequest, VerifiedSender, verifyHmac, AgentAPI,
 //                                                SubagentSpec, StartJudge, CompletionJudge, StallJudge (types only)
 //  packages/extension-api/src/executor.ts   +    Evidence, TicketPath, Claim, ClaimStore, progress, maxSessions
-//  packages/extension-api/src/{definition,context}.ts  +  create() -> Capabilities; HostServices gains ticketWorkRoot,
+//  packages/extension-api/src/{definition,context}.ts  +  create() -> ExtensionAPIs; HostServices gains ticketWorkRoot,
 //                                                homeChannel, webhookUrl; ExecutorContext gains workDir, claim, progress
 //  packages/extension-api/src/testing/      +    trigger-, channel-, webhook-, agent-contract (messenger-contract.ts,
 //                                                452 lines / 22 cases, splits along these seams)
@@ -93,10 +93,12 @@
 import type { Extension } from "@earendil-works/pi-durable";
 import type { Schema } from "@earendil-works/pi-schema";
 import type {
-  Assignment, CheckResult, Clock, Delivery, ExecutorAgentProfile, ExecutorConversation, ExecutorInstance,
+  Assignment, CheckResult, Clock, Delivery, ExecutorAgentProfile, ExecutorConversation,
   Receive, Report, SendAttempt, SourceContext, StartResult, ThreadKey, TicketSnapshot, Trigger,
 } from "@pivot/extension-api";
 import type { ConsoleCore, ReadQuery, ReadResult } from "@pivot/core";
+/** An executor entry: its API and, when it has one, its Durable extension. Sketch-only. */
+interface ExecutorInstance { readonly extension: ExecutorAPI; readonly durable?: Extension }
 
 /** What the server calls on the core: S10's entry points plus `setAgent` (e7d78c7). */
 type ServerCore = ConsoleCore;
@@ -129,8 +131,8 @@ export function entryId(value: string): EntryId {
   return value as EntryId;
 }
 /** One list: the settings schema, the composer's tables and the contract tests derive from it. */
-export const CAPABILITIES = ["trigger", "channel", "webhook", "executor", "agent"] as const;
-export type CapabilityKind = (typeof CAPABILITIES)[number];
+export const ATTACH_POINTS = ["trigger", "channel", "webhook", "executor", "agent"] as const;
+export type AttachPoint = (typeof ATTACH_POINTS)[number];
 /** Ticket ids derive from it, so a Trigger's source is stable across restarts. A deployment instance is settings, not identity. */
 export interface SourceInstance {
   readonly entry: EntryId;
@@ -139,7 +141,7 @@ export interface SourceInstance {
 // ── packages/extension-api/src/surface.ts ─────────────────────────────────────────
 
 /** Inbound. Resolves once listening; the same Trigger twice is harmless (the core dedupes by entry + triggerId). */
-export interface TriggerApi {
+export interface TriggerAPI {
   readonly kind: "trigger";
   start(receive: Receive, context: SourceContext): Promise<StartResult>;
   /** Pure, synchronous, no I/O: the Threads the Trigger's text points at, first occurrence order. */
@@ -148,7 +150,7 @@ export interface TriggerApi {
   context?(threadKey: ThreadKey, options?: { readonly limit?: number }): Promise<readonly Trigger[]>;
 }
 /** Outbound. A surface with a trigger and no channel answers in the request itself. */
-export interface ChannelApi {
+export interface ChannelAPI {
   readonly kind: "channel";
   send(threadKey: ThreadKey, text: string, messageId: string, attempt?: SendAttempt): Promise<"sent" | "gone">;
   openThread?(trigger: Trigger, title: string): Promise<ThreadKey>;
@@ -157,17 +159,17 @@ export interface ChannelApi {
   attachable?(threadKey: ThreadKey): boolean;
 }
 /** What `create` returns: only what the package implements. The entry's `provides` selects among them. */
-export interface Capabilities {
-  readonly trigger?: TriggerApi;
-  readonly channel?: ChannelApi;
+export interface ExtensionAPIs {
+  readonly trigger?: TriggerAPI;
+  readonly channel?: ChannelAPI;
   readonly webhook?: readonly WebhookRoute[];
-  readonly executor?: ExecutorApi;
-  readonly agent?: AgentApi;
+  readonly executor?: ExecutorAPI;
+  readonly agent?: AgentAPI;
 }
 export interface SurfaceDefinition<S> {
-  /** One schema per package: a token, a workspace or a base URL is shared by every capability the entry binds. */
+  /** One schema per package: a token, a workspace or a base URL is shared by every attach point the entry binds. */
   readonly settingsSchema: Schema<S>;
-  create(settings: S, services: HostServices): Capabilities;
+  create(settings: S, services: HostServices): ExtensionAPIs;
   check?(settings: S, services: HostServices): Promise<readonly CheckResult[]>;
 }
 export function defineSurface<S>(definition: SurfaceDefinition<S>): SurfaceDefinition<S> {
@@ -250,7 +252,7 @@ export interface ExecutorContext {
   /** Present only with `agentProfile`: the core runs the conversation and this is the way to drive it. */
   readonly conversation?: ExecutorConversation;
 }
-export interface ExecutorApi {
+export interface ExecutorAPI {
   readonly kind: "executor";
   /** What it is good at, in a sentence. Main reads it to choose. An entry may override it. */
   readonly description: string;
@@ -278,7 +280,7 @@ export interface SubagentSpec {
   /** Tool rounds one child run may take. A count, never a duration. */
   readonly maxTurns: number;
 }
-export interface AgentApi {
+export interface AgentAPI {
   readonly kind: "agent";
   /** Which Harness the contribution joins: Main's session, or an Executor's Ticket conversation. */
   readonly scope: "main" | "executor";
@@ -341,12 +343,12 @@ export interface HostServices {
 export type PivotExtensionDefinition<S = unknown> = SurfaceDefinition<S> | ExecutorDefinition<S> | AgentDefinition<S>;
 export interface ExecutorDefinition<S> {
   readonly settingsSchema: Schema<S>;
-  create(settings: S, services: HostServices): { readonly extension: ExecutorApi; readonly durable?: Extension };
+  create(settings: S, services: HostServices): { readonly extension: ExecutorAPI; readonly durable?: Extension };
   check?(settings: S, services: HostServices): Promise<readonly CheckResult[]>;
 }
 export interface AgentDefinition<S> {
   readonly settingsSchema: Schema<S>;
-  create(settings: S, services: HostServices): AgentApi;
+  create(settings: S, services: HostServices): AgentAPI;
 }
 
 // ── packages/host/src/config.ts, compose.ts ───────────────────────────────────────
@@ -354,17 +356,17 @@ export interface AgentDefinition<S> {
 export interface LoadedEntry {
   readonly entryId: EntryId;
   readonly packageName: string;
-  /** Which of the package's capabilities this entry binds. Naming one `create` did not return is exit 78. */
-  readonly provides: readonly CapabilityKind[];
+  /** Which of the package's attach points this entry binds. Naming one `create` did not return is exit 78. */
+  readonly provides: readonly AttachPoint[];
   readonly settings: unknown;
   readonly description?: string;
 }
 export interface Composed {
-  readonly triggers: ReadonlyMap<EntryId, TriggerApi>;
-  readonly channels: ReadonlyMap<EntryId, ChannelApi>;
+  readonly triggers: ReadonlyMap<EntryId, TriggerAPI>;
+  readonly channels: ReadonlyMap<EntryId, ChannelAPI>;
   readonly webhooks: ReadonlyMap<EntryId, readonly WebhookRoute[]>;
   readonly executors: ReadonlyMap<EntryId, ExecutorInstance>;
-  readonly agents: ReadonlyMap<EntryId, AgentApi>;
+  readonly agents: ReadonlyMap<EntryId, AgentAPI>;
   readonly judges: { readonly start?: StartJudge; readonly completion?: CompletionJudge; readonly stall?: StallJudge };
   readonly homeChannel: EntryId | undefined;
 }
@@ -385,8 +387,8 @@ export function composeFromConfig(input: {
 
 /** Replaces `rt.messenger(name)` (9 sites) and `options.messengers: readonly string[]` (one name doing two jobs). */
 export interface Runtime {
-  channel(entry: EntryId): ChannelApi | undefined; // the answer to "who sends into this Thread"
-  trigger(entry: EntryId): TriggerApi | undefined;
+  channel(entry: EntryId): ChannelAPI | undefined; // the answer to "who sends into this Thread"
+  trigger(entry: EntryId): TriggerAPI | undefined;
 }
 /** P7's count limit, counted where the count lives: the open Tickets of one Executor entry. Over it the start phase leaves
  *  the Ticket open and retries on its next tick: no new period step, no failure. */

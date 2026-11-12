@@ -22,8 +22,8 @@ const never = () => {
 
 function packages(chatCheck: (settings: { room: string }) => Promise<readonly CheckResult[]>): Record<string, unknown> {
   return {
-    "pkg-chat": { pivotExtension: definePivotExtensionDefinition({ kind: "messenger", settingsSchema: obj({ room: str() }), create: never, check: chatCheck }) },
-    "pkg-exec": { pivotExtension: definePivotExtensionDefinition({ kind: "executor", settingsSchema: obj({}), create: never }) },
+    "pkg-chat": { pivotExtension: definePivotExtensionDefinition({ settingsSchema: obj({ room: str() }), create: never, check: chatCheck }) },
+    "pkg-exec": { pivotExtension: definePivotExtensionDefinition({ settingsSchema: obj({}), create: never }) },
   };
 }
 const importFrom = (table: Record<string, unknown>) => async (specifier: string) => {
@@ -39,7 +39,9 @@ const validConfig = (patch: object = {}) => ({
   version: 1,
   instance: "inst",
   models: { main: choice, executor: choice },
-  extensions: { chat: { package: "pkg-chat", settings: { room: "r1" } }, exec: { package: "pkg-exec", settings: {} } },
+  // `provides` is declared here so check-config can count executor entries without building anything (the offline
+  // check never calls `create`; `provides` is plain settings data, independent of it).
+  extensions: { chat: { package: "pkg-chat", settings: { room: "r1" } }, exec: { package: "pkg-exec", settings: {}, provides: ["executor"] } },
   ...patch,
 });
 
@@ -204,7 +206,7 @@ test("check-config: the command, with the real messenger package, checks the bot
 
 test("check-config: an executor entry's own model is checked like the models section", async () => {
   const stray = await deployment({
-    config: validConfig({ extensions: { exec: { package: "pkg-exec", settings: {}, model: { provider: "nope", model: "m" } } }, executors: { default: "exec" } }),
+    config: validConfig({ extensions: { exec: { package: "pkg-exec", settings: {}, model: { provider: "nope", model: "m" }, provides: ["executor"] } }, executors: { default: "exec" } }),
   });
   const lines = await checkConfig({ ...stray, importPackage: importFrom(packages(passing)) });
   assert.deepEqual(failed(lines), ["extensions.exec.model.provider: Pi knows no provider with this id (pi-ai's built-in providers and Pi's models.json)"]);

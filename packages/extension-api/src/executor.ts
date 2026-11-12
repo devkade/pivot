@@ -1,3 +1,5 @@
+import type { ExecutorExtension } from "./extension.ts";
+
 // What the core lends an Executor extension whose work runs in the core's Harness (the Durable Executor). The core creates and
 // owns the conversation (owned by the Ticket's task, sealed after the Ticket ends, only the core submits to it),
 // so the extension never sees Durable's Conversation, task ids, or storage.
@@ -79,3 +81,7 @@ export interface Evidence {
   readonly artifacts?: readonly TicketPath[];
   readonly command?: { readonly run: string; readonly result: string };
 }
+
+// Today's Executor instance shape, reused as this attach point's own interface. Issue 07 extends it (maxSessions,
+// ticketPath/ClaimStore, reconcile) and drops `name`/`health` once identity is the entry id alone.
+export type ExecutorAPI = ExecutorExtension;

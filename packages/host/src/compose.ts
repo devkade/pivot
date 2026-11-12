@@ -1,6 +1,23 @@
 import { join } from "node:path";
-import type { BuiltinExecutorOptions, ExecutorEntryOptions, IdentityResolution } from "@pivot/core";
-import { DEFAULT_TIME_ZONE, entryId, systemClock, type Clock, type HostServices, type MessengerExtension, type WatchdogFactory } from "@pivot/extension-api";
+import { BUILTIN_EXECUTOR_ID, type BuiltinExecutorOptions, type ExecutorEntryOptions, type IdentityResolution } from "@pivot/core";
+import {
+  ATTACH_POINTS,
+  DEFAULT_TIME_ZONE,
+  entryId,
+  systemClock,
+  type AgentAPI,
+  type AttachPoint,
+  type ChannelAPI,
+  type Clock,
+  type CompletionJudge,
+  type ExecutorAPI,
+  type HostServices,
+  type MessengerExtension,
+  type StartJudge,
+  type TriggerAPI,
+  type WatchdogFactory,
+  type WebhookAPI,
+} from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { ConfigError, type LoadedConfig, type LoadedEntry } from "./config.ts";
 import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
@@ -41,6 +58,15 @@ export interface Composed {
   // row ever actually names it (a real two-entries-of-one-package deployment always shares its fixed `name` and
   // composes fine here; nothing about booting it is ambiguous until stored data asks to resolve that name).
   readonly identity: Readonly<Record<string, IdentityResolution>>;
+  // This pass's frame (P0): the five attach-point tables plus the two judge slots, keyed by entry id. `messengers`
+  // and `executors` above are derived from `triggers`/`channels` and `executorApis` so packages/core stays
+  // unchanged; a later issue reads these tables directly instead.
+  readonly triggers: ReadonlyMap<string, TriggerAPI>;
+  readonly channels: ReadonlyMap<string, ChannelAPI>;
+  readonly webhooks: ReadonlyMap<string, WebhookAPI>;
+  readonly executorApis: ReadonlyMap<string, ExecutorAPI>;
+  readonly agents: ReadonlyMap<string, AgentAPI>;
+  readonly judges: { readonly start?: StartJudge; readonly completion?: CompletionJudge };
 }
 
 function identityMapOf(allEntries: readonly LoadedEntry[], messengerNames: readonly { readonly entryId: string; readonly name: string }[]): Readonly<Record<string, IdentityResolution>> {
@@ -84,16 +110,17 @@ function created<T>(entry: LoadedEntry, build: () => T): T {
 
 // Maps each entry to what the core takes: any number of Executors, messengers and Watchdogs. None is required: the core has a
 // built-in Executor, and a Pivot without a messenger answers in the Main conversation.
-// Executors are built first, then messengers, then Watchdogs, so a Watchdog can ask for a messenger's home thread.
+//
+// Entries build once each, in settings order (sketch.ts's call site 1): an entry's `create` may ask `services.messenger`
+// only for an entry declared earlier in the file (B12's Watchdog is the one caller today, and it is transitional).
 export function composeFromConfig(input: ComposeInput): Composed {
   const { config } = input;
   // An entry with `enabled: false` (P11) composes nothing: it is filtered out before any table is built, so it is as
   // absent to every lookup below as a file that never named it.
   const entries = config.entries.filter((entry) => entry.enabled !== false);
-  const ofKind = (kind: LoadedEntry["definition"]["kind"]) => entries.filter((entry) => entry.definition.kind === kind);
-  const executors = ofKind("executor");
-  const kinds = new Map(entries.map((entry) => [entry.entryId, entry.definition.kind]));
+  const allEntryIds = new Set(entries.map((entry) => entry.entryId));
   const messengers = new Map<string, MessengerExtension>();
+  const builtEntryIds = new Set<string>();
 
   const servicesFor = (entry: LoadedEntry): HostServices => ({
     instance: config.instance,
@@ -102,12 +129,11 @@ export function composeFromConfig(input: ComposeInput): Composed {
     agentDir: input.agentDir,
     clock: input.clock ?? systemClock,
     messenger(entryId) {
-      const kind = kinds.get(entryId);
-      if (kind === undefined) throw new HostServiceError(`extension entry "${entryId}" does not exist`);
-      if (kind !== "messenger") throw new HostServiceError(`extension entry "${entryId}" is not a messenger`);
+      if (!allEntryIds.has(entryId)) throw new HostServiceError(`extension entry "${entryId}" does not exist`);
       const built = messengers.get(entryId);
-      if (built === undefined) throw new HostServiceError(`messenger entry "${entryId}" is not built yet`);
-      return built;
+      if (built !== undefined) return built;
+      if (builtEntryIds.has(entryId)) throw new HostServiceError(`extension entry "${entryId}" is not a messenger`);
+      throw new HostServiceError(`messenger entry "${entryId}" is not built yet`);
     },
   });
 
@@ -116,40 +142,86 @@ export function composeFromConfig(input: ComposeInput): Composed {
   const executorEntries: Record<string, ExecutorEntryOptions> = {};
   const messengerNames: string[] = [];
   const messengerIdentities: { entryId: string; name: string }[] = [];
+  const triggers = new Map<string, TriggerAPI>();
+  const channels = new Map<string, ChannelAPI>();
+  const webhooks = new Map<string, WebhookAPI>();
+  const executorApis = new Map<string, ExecutorAPI>();
+  const agents = new Map<string, AgentAPI>();
+  let startJudge: { readonly entryId: string; readonly judge: StartJudge } | undefined;
+  let completionJudge: { readonly entryId: string; readonly judge: CompletionJudge } | undefined;
 
-  for (const entry of executors) {
+  for (const entry of entries) {
     const { definition } = entry;
-    if (definition.kind !== "executor") continue;
-    const instance = created(entry, () => definition.create(entry.settings, servicesFor(entry)));
-    // Keyed by this entry's own id, never the extension's declared `name`: two entries of one package would otherwise
-    // contribute under the same key and the second would silently win (02).
-    executorEntries[entry.entryId] = {
-      extension: entry.entryId,
-      ...(entry.description === undefined ? {} : { description: entry.description }),
-      ...(entry.model === undefined ? {} : { model: { provider: entry.model.provider, modelId: entry.model.model } }),
-    };
-    // The Chord facet name carries the entry id too: Chord refuses a name twice, so without it a second entry of the
-    // same package could not load at all.
-    extensions.push({
-      name: facetName(entry),
-      facet: definePivotExtensionFacet(instance.extension, { entryId: entry.entryId, ...(instance.durable ? { durable: instance.durable } : {}) }),
-    });
+    const apis = created(entry, () => definition.create(entry.settings, servicesFor(entry)));
+    builtEntryIds.add(entry.entryId);
+
+    for (const point of entry.provides ?? []) {
+      if (apis[point] === undefined) {
+        throw new ConfigError("invalid", `extensions.${entry.entryId}.provides: "${point}" was not returned by ${entry.packageName}`);
+      }
+    }
+    const provided = new Set<AttachPoint>(entry.provides ?? ATTACH_POINTS.filter((point) => apis[point] !== undefined));
+
+    if ((entry.description !== undefined || entry.model !== undefined) && !provided.has("executor")) {
+      throw new ConfigError("invalid", `extensions.${entry.entryId}: only an executor entry takes a description or a model`);
+    }
+
+    const trigger = provided.has("trigger") ? apis.trigger : undefined;
+    const channel = provided.has("channel") ? apis.channel : undefined;
+    const webhook = provided.has("webhook") ? apis.webhook : undefined;
+    const executor = provided.has("executor") ? apis.executor : undefined;
+    const agent = provided.has("agent") ? apis.agent : undefined;
+    if (trigger !== undefined) triggers.set(entry.entryId, trigger);
+    if (channel !== undefined) channels.set(entry.entryId, channel);
+    if (webhook !== undefined) webhooks.set(entry.entryId, webhook);
+    if (executor !== undefined) executorApis.set(entry.entryId, executor);
+    if (agent !== undefined) agents.set(entry.entryId, agent);
+
+    // Judges are never gated by `provides` (ATTACH_POINTS has no "start"/"completion"): one decider each, never a race.
+    if (apis.start !== undefined) {
+      if (startJudge !== undefined) {
+        throw new ConfigError("invalid", `extensions.${entry.entryId}: a second entry provides the start judge (already extensions.${startJudge.entryId})`);
+      }
+      startJudge = { entryId: entry.entryId, judge: apis.start };
+    }
+    if (apis.completion !== undefined) {
+      if (completionJudge !== undefined) {
+        throw new ConfigError("invalid", `extensions.${entry.entryId}: a second entry provides the completion judge (already extensions.${completionJudge.entryId})`);
+      }
+      completionJudge = { entryId: entry.entryId, judge: apis.completion };
+    }
+
+    // TriggerAPI and ChannelAPI are both today's MessengerExtension, fused (structure 01 answer 10; issue 04
+    // splits them): the same object serves either or both keys, so either is the whole messenger.
+    const messenger = trigger ?? channel;
+    if (messenger !== undefined) {
+      const wrapped = input.wrapMessenger?.(entry.entryId, messenger) ?? messenger;
+      messengers.set(entry.entryId, wrapped);
+      messengerNames.push(entry.entryId);
+      messengerIdentities.push({ entryId: entry.entryId, name: messenger.name });
+      extensions.push({ name: facetName(entry), facet: definePivotExtensionFacet(wrapped, { entryId: entry.entryId }) });
+    }
+
+    if (executor !== undefined) {
+      // Keyed by this entry's own id, never the extension's declared `name`: two entries of one package would
+      // otherwise contribute under the same key and the second would silently win (02).
+      executorEntries[entry.entryId] = {
+        extension: entry.entryId,
+        ...(entry.description === undefined ? {} : { description: entry.description }),
+        ...(entry.model === undefined ? {} : { model: { provider: entry.model.provider, modelId: entry.model.model } }),
+      };
+      extensions.push({ name: facetName(entry), facet: definePivotExtensionFacet(executor, { entryId: entry.entryId }) });
+    }
+
+    // Transitional (structure 01 answer 6): unconditioned by `provides`, carried as-is until issue 14 deletes
+    // `extensions/watchdog`.
+    if (apis.watchdog !== undefined) watchdogs.push(apis.watchdog);
   }
-  for (const entry of ofKind("messenger")) {
-    const { definition } = entry;
-    if (definition.kind !== "messenger") continue;
-    const built = created(entry, () => definition.create(entry.settings, servicesFor(entry)));
-    const extension = input.wrapMessenger?.(entry.entryId, built) ?? built;
-    messengers.set(entry.entryId, extension);
-    messengerNames.push(entry.entryId);
-    messengerIdentities.push({ entryId: entry.entryId, name: built.name });
-    extensions.push({ name: facetName(entry), facet: definePivotExtensionFacet(extension, { entryId: entry.entryId }) });
+
+  if (config.defaultExecutor !== undefined && config.defaultExecutor !== BUILTIN_EXECUTOR_ID && executorApis.get(config.defaultExecutor) === undefined) {
+    throw new ConfigError("invalid", `executors.default: names no executor entry`);
   }
-  for (const entry of ofKind("watchdog")) {
-    const { definition } = entry;
-    if (definition.kind !== "watchdog") continue;
-    watchdogs.push(created(entry, () => definition.create(entry.settings, servicesFor(entry))));
-  }
+
   return {
     extensions,
     executors: executorEntries,
@@ -170,5 +242,14 @@ export function composeFromConfig(input: ComposeInput): Composed {
     messengers: messengerNames,
     watchdogs,
     identity: identityMapOf(config.entries, messengerIdentities),
+    triggers,
+    channels,
+    webhooks,
+    executorApis,
+    agents,
+    judges: {
+      ...(startJudge === undefined ? {} : { start: startJudge.judge }),
+      ...(completionJudge === undefined ? {} : { completion: completionJudge.judge }),
+    },
   };
 }

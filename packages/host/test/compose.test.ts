@@ -6,6 +6,7 @@ import {
   definePivotExtensionDefinition,
   type HostServices,
   type MessengerExtension,
+  type StartJudge,
   type ThreadKey,
   type WatchdogExtension,
 } from "@pivot/extension-api";
@@ -17,6 +18,7 @@ import { ConfigError, type LoadedConfig, type LoadedEntry } from "../src/config.
 
 const emptySchema = obj({});
 const watchdogExtension: WatchdogExtension = definePivotExtension({ kind: "watchdog", name: "wd", start: async () => {} });
+const executorExtension = definePivotExtension({ kind: "executor", name: "exec-extension", description: "A test executor.", start: async () => {}, deliver: async () => {}, stop: async () => {} });
 
 interface Seen {
   services: HostServices[];
@@ -28,31 +30,28 @@ function rig() {
   const seen: Seen = { services: [], settings: [], homeThreads: [] };
   const chat = createFakeMessenger({ name: "chat-extension" });
   const executorDefinition = definePivotExtensionDefinition({
-    kind: "executor",
     settingsSchema: emptySchema,
     create: (settings, services) => {
       seen.services.push(services);
       seen.settings.push(settings);
-      return { extension: definePivotExtension({ kind: "executor", name: "exec-extension", description: "A test executor.", start: async () => {}, deliver: async () => {}, stop: async () => {} }) };
+      return { executor: executorExtension };
     },
   });
   const messengerDefinition = definePivotExtensionDefinition({
-    kind: "messenger",
     settingsSchema: obj({ room: str() }),
     create: (settings, services) => {
       seen.services.push(services);
       seen.settings.push(settings);
-      return chat as MessengerExtension;
+      return { trigger: chat as MessengerExtension, channel: chat as MessengerExtension };
     },
   });
   const watchdogDefinition = definePivotExtensionDefinition({
-    kind: "watchdog",
     settingsSchema: obj({ notify: str() }),
     create: (settings, services) => {
       seen.services.push(services);
       seen.settings.push(settings);
       seen.homeThreads.push(services.messenger(settings.notify).homeThread());
-      return () => watchdogExtension;
+      return { watchdog: () => watchdogExtension };
     },
   });
   const entry = (entryId: string, packageName: string, definition: LoadedEntry["definition"], settings: unknown): LoadedEntry => ({
@@ -73,7 +72,9 @@ function rig() {
 describe("composeFromConfig", () => {
   it("maps the kinds: the executors by entry id, the messengers, and the Watchdog factories", () => {
     const { entries, config } = rig();
-    const composed = composeFromConfig({ config: config([entries.watchdog, entries.chat, entries.executor]), agentDir: "/agent" });
+    // Entries build once each, in settings order (sketch.ts's call site 1): the Watchdog's `notify` entry must come
+    // first, since nothing classifies an entry as "a messenger" ahead of calling its own `create`.
+    const composed = composeFromConfig({ config: config([entries.executor, entries.chat, entries.watchdog]), agentDir: "/agent" });
     assert.deepEqual(composed.executors, { exec: { extension: "exec" } });
     assert.equal(composed.defaultExecutor, undefined, "no default named: the built-in Executor is the default");
     assert.deepEqual(composed.messengers, ["chat"]);
@@ -114,10 +115,18 @@ describe("composeFromConfig", () => {
     assert.deepEqual(composed.builtinExecutor, { workRoot: "/agent/tickets", agentHome: "/agent/home", codemode: true, codemodeInlineBudget: 0 });
   });
 
-  it("builds Watchdogs after messengers, so the notice thread is the messenger's homeThread", () => {
+  it("builds a Watchdog after the messenger it notifies, so the notice thread is the messenger's homeThread", () => {
     const { seen, chat, entries, config } = rig();
-    composeFromConfig({ config: config([entries.watchdog, entries.chat, entries.executor]), agentDir: "/agent" });
+    composeFromConfig({ config: config([entries.chat, entries.executor, entries.watchdog]), agentDir: "/agent" });
     assert.deepEqual(seen.homeThreads, [chat.homeThread()]);
+  });
+
+  it("an entry that asks for another declared later in the file is refused as not built yet", () => {
+    const { entries, config } = rig();
+    assert.throws(
+      () => composeFromConfig({ config: config([entries.watchdog, entries.chat]), agentDir: "/agent" }),
+      (error: Error) => error instanceof ConfigError && error.message.includes("not built yet"),
+    );
   });
 
   it("a Watchdog that notifies a missing or non-messenger entry fails with its path", () => {
@@ -215,6 +224,65 @@ describe("composeFromConfig", () => {
     assert.deepEqual(
       withKey.extensions.map((p) => p.name),
       withoutKey.extensions.map((p) => p.name),
+    );
+  });
+
+  it("provides restricts an entry to the attach points it names: trigger only drops the channel", () => {
+    const { entries, config } = rig();
+    const triggerOnly = { ...entries.chat, provides: ["trigger"] as const };
+    const composed = composeFromConfig({ config: config([triggerOnly]), agentDir: "/agent" });
+    assert.equal(composed.triggers.has("chat"), true);
+    assert.equal(composed.channels.has("chat"), false);
+    // The same object still carries the whole MessengerExtension for the core (issue 04 splits this): the entry is
+    // still "a messenger" to packages/core even though `channels` does not carry it.
+    assert.deepEqual(composed.messengers, ["chat"]);
+  });
+
+  it("naming an attach point create did not return is refused, never printing a value", () => {
+    const { entries, config } = rig();
+    const bad = { ...entries.executor, provides: ["webhook"] as const };
+    assert.throws(
+      () => composeFromConfig({ config: config([bad]), agentDir: "/agent" }),
+      (error: Error) => error instanceof ConfigError && error.code === "invalid" && error.message === 'extensions.exec.provides: "webhook" was not returned by pkg-exec',
+    );
+  });
+
+  it("a settings file without provides composes exactly what it did before (byte for byte)", () => {
+    const { entries, config } = rig();
+    const explicit = composeFromConfig({ config: config([{ ...entries.chat, provides: ["trigger", "channel"] as const }, entries.executor]), agentDir: "/agent" });
+    const implicit = composeFromConfig({ config: config([entries.chat, entries.executor]), agentDir: "/agent" });
+    assert.deepEqual(implicit.messengers, explicit.messengers);
+    assert.deepEqual(implicit.executors, explicit.executors);
+    assert.deepEqual([...implicit.triggers.keys()], [...explicit.triggers.keys()]);
+    assert.deepEqual([...implicit.channels.keys()], [...explicit.channels.keys()]);
+  });
+
+  it("two entries providing the same judge are refused, naming both", () => {
+    const { entries, config } = rig();
+    const judge: StartJudge = { kind: "start", admit: () => "no", judge: async () => "drop" };
+    const judgeDefinition = definePivotExtensionDefinition({ settingsSchema: emptySchema, create: () => ({ start: judge }) });
+    const a = { ...entries.executor, entryId: "judge-a", definition: judgeDefinition };
+    const b = { ...entries.executor, entryId: "judge-b", definition: judgeDefinition };
+    assert.throws(
+      () => composeFromConfig({ config: config([a, b]), agentDir: "/agent" }),
+      (error: Error) => error instanceof ConfigError && error.message.includes("judge-a") && error.message.includes("judge-b"),
+    );
+  });
+
+  it("only an executor entry takes a description or a model (moved from config.test.ts: needs what create() returned)", () => {
+    const { entries, config } = rig();
+    const described = { ...entries.chat, description: "x" };
+    assert.throws(
+      () => composeFromConfig({ config: config([described]), agentDir: "/agent" }),
+      (error: Error) => error instanceof ConfigError && error.message === "extensions.chat: only an executor entry takes a description or a model",
+    );
+  });
+
+  it("executors.default naming an entry that is not an executor is refused once what it provides is known", () => {
+    const { entries, config } = rig();
+    assert.throws(
+      () => composeFromConfig({ config: { ...config([entries.chat]), defaultExecutor: "chat" }, agentDir: "/agent" }),
+      (error: Error) => error instanceof ConfigError && error.message === "executors.default: names no executor entry",
     );
   });
 });

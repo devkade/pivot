@@ -14,9 +14,9 @@ const validate = compile(configJsonSchema(loaded.entries));
 
 describe("the sample settings file", () => {
   it("passes the strict loader with the real extension packages", () => {
-    assert.deepEqual(loaded.entries.map((e) => [e.entryId, e.packageName, e.definition.kind]), [
-      ["discord", "@pivot/extension-messenger", "messenger"],
-      ["watchdog", "@pivot/extension-watchdog", "watchdog"],
+    assert.deepEqual(loaded.entries.map((e) => [e.entryId, e.packageName]), [
+      ["discord", "@pivot/extension-messenger"],
+      ["watchdog", "@pivot/extension-watchdog"],
     ]);
   });
 

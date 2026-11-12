@@ -101,7 +101,9 @@ export async function checkConfig(options: CheckConfigOptions = {}): Promise<rea
     }
   }
 
-  const executorCount = config.entries.filter((entry) => entry.definition.kind === "executor").length;
+  // Counted from the entry's own declared `provides` only: the offline check never calls `create`, so an entry
+  // that does not declare `provides: ["executor", ...]` is not counted here even when it would compose as one.
+  const executorCount = config.entries.filter((entry) => entry.provides?.includes("executor")).length;
   pass(`executors: ${executorCount} executor ${executorCount === 1 ? "entry" : "entries"}; new Tickets run on ${config.defaultExecutor === undefined ? "the built-in Executor" : `extensions.${config.defaultExecutor}`}`);
 
   for (const entry of config.entries) {

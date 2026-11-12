@@ -1,5 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { ATTACH_POINTS } from "@pivot/extension-api";
 import {
   CONFIG_VERSION,
   consoleSchema,
@@ -17,7 +18,14 @@ export const CONFIG_SCHEMA_FILE = "config.schema.json";
 
 const entryShape = (packageSchema: object, settingsSchema: object): object => ({
   type: "object",
-  properties: { package: packageSchema, settings: settingsSchema, description: { type: "string", minLength: 1 }, model: modelChoice, enabled: { type: "boolean" } },
+  properties: {
+    package: packageSchema,
+    settings: settingsSchema,
+    description: { type: "string", minLength: 1 },
+    model: modelChoice,
+    enabled: { type: "boolean" },
+    provides: { type: "array", items: { enum: [...ATTACH_POINTS] }, minItems: 1 },
+  },
   required: ["package", "settings"],
   additionalProperties: false,
 });

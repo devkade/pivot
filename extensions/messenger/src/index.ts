@@ -539,8 +539,12 @@ export async function checkMessengerSettings(settings: MessengerSettings, tokenS
 }
 
 export const pivotExtension = definePivotExtensionDefinition({
-  kind: "messenger",
   settingsSchema: messengerSettings,
-  create: (settings, services) => messengerFromSettings(settings, services),
+  // Fused: TriggerAPI and ChannelAPI are both today's MessengerExtension (structure 01 answer 10; issue 04 splits
+  // them). The same object serves both keys.
+  create: (settings, services) => {
+    const messenger = messengerFromSettings(settings, services);
+    return { trigger: messenger, channel: messenger };
+  },
   check: (settings) => checkMessengerSettings(settings),
 });

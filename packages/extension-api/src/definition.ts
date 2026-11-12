@@ -1,10 +1,9 @@
 import type { Schema } from "@earendil-works/pi-schema";
-import type { Extension } from "@earendil-works/pi-durable";
 import type { Clock } from "./clock.ts";
 import type { EntryId } from "./entry.ts";
-import type { ExecutorExtension, MessengerExtension, PivotExtensionKind } from "./extension.ts";
+import type { ExecutorAPI } from "./executor.ts";
+import type { ExtensionAPIs } from "./attach-points.ts";
 import type { ThreadKey } from "./thread.ts";
-import type { WatchdogFactory } from "./watchdog-reader.ts";
 
 // What one extension entry may ask of another entry's messenger. Only SDK-typed members, never the extension's own settings.
 export interface MessengerRef {
@@ -26,15 +25,9 @@ export interface HostServices {
   // Directory under which Executors keep their work and shell home. The host owns file locations.
   readonly agentDir: string;
   // The messenger built for config entry `entryId`; throws when the entry does not exist, is not a messenger, or is
-  // not built yet (the host builds executors, then messengers, then watchdogs).
+  // not built yet (entries build in settings order; an entry may only ask for one declared earlier in the file).
   messenger(entryId: string): MessengerRef;
   readonly clock: Clock;
-}
-
-// An Executor is an extension plus, when it declares agentProfile, the Durable extension its conversation selects by name.
-export interface ExecutorInstance {
-  readonly extension: ExecutorExtension;
-  readonly durable?: Extension;
 }
 
 // One line of the operator's offline configuration check.
@@ -45,34 +38,23 @@ export interface CheckResult {
   readonly message: string;
 }
 
-interface DefinitionOf<K extends PivotExtensionKind, S, I> {
-  readonly kind: K;
+// What an extension package exports as `pivotExtension`. One settings schema; `create` returns only the attach
+// points this package implements (ExtensionAPIs), and the entry's own `provides` (config.ts) selects among them.
+// Replaces the old per-kind definition: a single package may fuse several attach points (a messenger is both a
+// trigger and a channel), so one static `kind` no longer fits.
+export interface PivotExtensionDefinition<S = unknown> {
   // A pi-schema schema. The host validates `extensions.<entryId>.settings` against it; the extension owns it.
   readonly settingsSchema: Schema<S>;
-  create(settings: S, services: HostServices): I;
+  create(settings: S, services: HostServices): ExtensionAPIs;
   // Optional offline check of the entry's settings against the machine (no network, no connection, nothing started). It runs
   // after the settings passed the schema; `services.messenger` is not available.
   check?(settings: S, services: HostServices): Promise<readonly CheckResult[]>;
 }
 
-// What an extension package exports as `pivotExtension`. The instance depends on the kind: a messenger extension, an Executor
-// instance, or (for a Watchdog) a factory the host calls with a reader on every open.
-export type PivotExtensionDefinition<S = unknown> =
-  | DefinitionOf<"messenger", S, MessengerExtension>
-  | DefinitionOf<"executor", S, ExecutorInstance>
-  | DefinitionOf<"watchdog", S, WatchdogFactory>;
-
-export type ExtensionInstance = MessengerExtension | ExecutorInstance | WatchdogFactory;
-
-const KINDS: ReadonlySet<string> = new Set<PivotExtensionKind>(["messenger", "executor", "watchdog"]);
-
 export function definePivotExtensionDefinition<S>(definition: PivotExtensionDefinition<S>): PivotExtensionDefinition<S> {
-  const candidate = definition as { kind?: unknown; settingsSchema?: unknown; create?: unknown; check?: unknown } | null;
+  const candidate = definition as { settingsSchema?: unknown; create?: unknown; check?: unknown } | null;
   if (typeof candidate !== "object" || candidate === null) {
     throw new TypeError("Pivot extension definition must be an object");
-  }
-  if (typeof candidate.kind !== "string" || !KINDS.has(candidate.kind)) {
-    throw new TypeError(`Pivot extension definition kind must be one of ${[...KINDS].join(", ")}`);
   }
   if (typeof candidate.settingsSchema !== "object" || candidate.settingsSchema === null) {
     throw new TypeError("Pivot extension definition settingsSchema must be a schema object");

@@ -14,22 +14,20 @@ after(() => rm(dir, { recursive: true, force: true }));
 
 const noop = definePivotExtension({ kind: "watchdog", name: "noop", start: async () => {} });
 const chat = definePivotExtensionDefinition({
-  kind: "watchdog",
   settingsSchema: obj({ room: str(), limit: opt(int()) }),
-  create: () => () => noop,
+  create: () => ({ watchdog: () => noop }),
 });
 
 const packages: Record<string, unknown> = {
   "pkg-chat": { pivotExtension: chat },
   "pkg-no-export": { somethingElse: 1 },
   "pkg-secret": {
-    pivotExtension: definePivotExtensionDefinition({ kind: "watchdog", settingsSchema: obj({ Api_Key: str() }), create: () => () => noop }),
+    pivotExtension: definePivotExtensionDefinition({ settingsSchema: obj({ Api_Key: str() }), create: () => ({ watchdog: () => noop }) }),
   },
   "pkg-nested-secret": {
     pivotExtension: definePivotExtensionDefinition({
-      kind: "watchdog",
       settingsSchema: obj({ auth: obj({ PASSWORD: str() }) }),
-      create: () => () => noop,
+      create: () => ({ watchdog: () => noop }),
     }),
   },
   "pkg-bad-definition": { pivotExtension: { kind: "storage" } },
@@ -207,7 +205,7 @@ test("the default importer resolves a real module and reports one that does not 
   assert.equal(error.code, "package");
 });
 
-const executorDefinition = definePivotExtensionDefinition({ kind: "executor", settingsSchema: obj({}), create: () => { throw new Error("not built in a load test"); } });
+const executorDefinition = definePivotExtensionDefinition({ settingsSchema: obj({}), create: () => { throw new Error("not built in a load test"); } });
 packages["pkg-exec-a"] = { pivotExtension: executorDefinition };
 packages["pkg-exec-b"] = { pivotExtension: executorDefinition };
 
@@ -293,23 +291,18 @@ test("executors.default must name an executor entry or the built-in Executor", a
   const extensions = { room: { package: "pkg-chat", settings: { room: "r1" } }, coder: { package: "pkg-exec-a", settings: {} } };
   const builtin = await write(valid({ executors: { default: "builtin" }, extensions }));
   assert.equal((await loadPivotConfig({ env: { PIVOT_CONFIG: builtin }, importPackage })).defaultExecutor, "builtin");
-  for (const name of ["nobody", "room"]) {
-    const error = await rejection(loadPivotConfig({ env: { PIVOT_CONFIG: await write(valid({ executors: { default: name }, extensions })) }, importPackage }));
-    assert.equal(error.code, "invalid");
-    assert.match(error.message, /executors\.default: names no executor entry/);
-  }
+  // "room" (a messenger entry) names no executor entry too, but that can only be told once the package is built,
+  // so it moved to compose.test.ts ("only an executor entry takes a description or a model" lives there now as well).
+  const error = await rejection(loadPivotConfig({ env: { PIVOT_CONFIG: await write(valid({ executors: { default: "nobody" }, extensions })) }, importPackage }));
+  assert.equal(error.code, "invalid");
+  assert.match(error.message, /executors\.default: names no executor entry/);
 });
 
-test("an entry cannot take the id of the built-in Executor, and only an executor entry takes a description or a model", async () => {
+test("an entry cannot take the id of the built-in Executor", async () => {
   const reserved = await rejection(
     loadPivotConfig({ env: { PIVOT_CONFIG: await write(valid({ extensions: { builtin: { package: "pkg-exec-a", settings: {} } } })) }, importPackage }),
   );
   assert.match(reserved.message, /extensions\.builtin: the id "builtin" is reserved for the built-in Executor/);
-
-  const described = await rejection(
-    loadPivotConfig({ env: { PIVOT_CONFIG: await write(valid({ extensions: { room: { package: "pkg-chat", settings: { room: "r1" }, description: "x" } } })) }, importPackage }),
-  );
-  assert.match(described.message, /extensions\.room: only an executor entry takes a description or a model/);
 });
 
 test("the operator server is on unless the file turns it off, and enabled must be a boolean", async () => {

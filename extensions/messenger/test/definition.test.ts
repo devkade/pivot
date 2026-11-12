@@ -12,8 +12,7 @@ const services = () => createFakeHostServices({ instance: "inst-1" });
 const sourceContext = () => ({ core: { report: async () => {} }, cursors: createMemoryCursors() });
 
 describe("messenger extension definition", () => {
-  it("is a messenger definition whose schema takes exactly the deployment settings", () => {
-    assert.equal(pivotExtension.kind, "messenger");
+  it("is an extension definition whose schema takes exactly the deployment settings", () => {
     const validate = compile(messengerSettings);
     assert.equal(validate.check(settings), true);
     assert.equal(validate.check({ ...settings, extra: "x" }), false);
@@ -22,9 +21,10 @@ describe("messenger extension definition", () => {
     assert.deepEqual(Object.keys(messengerSettings.properties as object).sort(), ["botId", "catchUpMaxPerThread", "channelId", "extraChannelIds", "freeResponseChannelIds", "guildId", "ignoreNoMention", "requireMention"]);
   });
 
-  it("homeThread is the watched channel's Thread key, built by the extension", () => {
-    const extension = pivotExtension.create(settings, services());
-    assert.equal((extension as { homeThread(): string }).homeThread(), discordThreadKey(CHANNEL_ID));
+  it("homeThread is the watched channel's Thread key, built by the extension, fused under both trigger and channel", () => {
+    const apis = pivotExtension.create(settings, services());
+    assert.equal(apis.trigger, apis.channel, "one object serves both keys (structure 01 answer 10; issue 04 splits them)");
+    assert.equal(apis.channel?.homeThread(), discordThreadKey(CHANNEL_ID));
     assert.equal(discordThreadKey(CHANNEL_ID), `discord:${CHANNEL_ID}`);
   });
 

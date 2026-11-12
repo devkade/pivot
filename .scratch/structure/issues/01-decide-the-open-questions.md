@@ -59,9 +59,16 @@ thresholds that dies with Pivot. Decided:
 
 9. **Judges**: the judgement seams are `StartJudge` and `CompletionJudge` (were `IntakeKind`, `CompletionKind`), in
    `extension-api/src/judges.ts`. The stall slot is not built; it is open in `.scratch/watchdog/spec.md`.
-10. **Attach point interfaces** end in `Api` (`TriggerApi`, `ChannelApi`, `WebhookApi`, `ExecutorApi`, `AgentApi`): in
-    this repository "X api" is the interface X offers its caller (`core/src/api.ts`, `extension-api`). `Kind` stays only
-    for discriminants (`CapabilityKind`, `kind: "trigger"`). What Pivot hands an extension (`Receive`, `*Context`,
-    `HostServices`) keeps its names. Issues 04, 06, 07 and 08 apply the names when they build each interface.
-11. **`hook` becomes `webhook`** for the capability (`provides: ["webhook"]`, `/webhooks/<entryId><path>`,
+10. **Attach point interfaces** end in `API` (`TriggerAPI`, `ChannelAPI`, `WebhookAPI`, `ExecutorAPI`, `AgentAPI`): in
+    this repository "X API" is the interface X offers its caller (`core/src/api.ts`, `extension-api`), and the acronym
+    is spelled in full caps. `Kind` stays only for discriminants (`AttachPoint`, `kind: "trigger"`). What Pivot hands an
+    extension (`Receive`, `*Context`, `HostServices`) keeps its names. Issues 04, 06, 07 and 08 apply the names when
+    they build each interface.
+11. **`hook` becomes `webhook`** for the attach point (`provides: ["webhook"]`, `/webhooks/<entryId><path>`,
     `WEBHOOK_BODY_BYTES`). "Hook" keeps one meaning, pi-durable's run hooks (`HookApi`, `afterRun`, `main-compaction`).
+12. **Attach point vs. Capability vs. `ExtensionAPIs`**: an attach point is the slot (`ATTACH_POINTS`/`AttachPoint`,
+    `provides`); a `*API` is the interface an extension implements at one; `ExtensionAPIs` is what an entry's `create`
+    returns (one or more of the five, plus the judges, plus the transitional Watchdog key). GLOSSARY's "Capability"
+    stays the domain word for what an entry can do once it fills an attach point; it names no code type. P0's first
+    pass used `CAPABILITIES`/`CapabilityKind`/`Capabilities`; the owner renamed them to the three above the same day,
+    so no code identifier, file or test name carries "capability".

@@ -4,17 +4,16 @@ export { systemClock } from "./clock.ts";
 export type { Clock } from "./clock.ts";
 export { entryId, isEntryId } from "./entry.ts";
 export type { EntryId } from "./entry.ts";
+export { ATTACH_POINTS } from "./attach-points.ts";
+export type { AttachPoint, ExtensionAPIs } from "./attach-points.ts";
+export type { TriggerAPI } from "./trigger-api.ts";
+export type { ChannelAPI } from "./channel-api.ts";
+export type { WebhookAPI } from "./webhook-api.ts";
+export type { AgentAPI } from "./agent-api.ts";
 export type { Binding, CompletionJudge, CompletionVerdict, StartJudge } from "./judges.ts";
 export { DEFAULT_TIME_ZONE, formatTime, isTimeZone } from "./time.ts";
 export { definePivotExtensionDefinition } from "./definition.ts";
-export type {
-  CheckResult,
-  ExecutorInstance,
-  HostServices,
-  MessengerRef,
-  PivotExtensionDefinition,
-  ExtensionInstance,
-} from "./definition.ts";
+export type { CheckResult, HostServices, MessengerRef, PivotExtensionDefinition } from "./definition.ts";
 export type {
   ExecutorContext,
   ExtensionContext,
@@ -26,6 +25,7 @@ export type {
 export { profilePrompt } from "./executor.ts";
 export type {
   Evidence,
+  ExecutorAPI,
   ExecutorAgentProfile,
   ExecutorConversation,
   ExecutorRun,

@@ -15,9 +15,8 @@ after(() => rm(root, { recursive: true, force: true }));
 
 const noop = definePivotExtension({ kind: "watchdog", name: "noop", start: async () => {} });
 const definition = definePivotExtensionDefinition({
-  kind: "watchdog",
   settingsSchema: obj({ room: str() }),
-  create: () => () => noop,
+  create: () => ({ watchdog: () => noop }),
 });
 
 let contexts: SetupContext[] = [];
