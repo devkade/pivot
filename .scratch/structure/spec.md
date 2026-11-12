@@ -1,6 +1,6 @@
 # The whole structure: a small core, surfaces, executors, and reserved judgment seams
 
-Status: needs-triage
+Status: ready-for-agent
 
 The owner described the structure he wants over several rounds on 2026-11-11 and 2026-11-12, in Korean. This file is the
 one input for the design pass (`architect`) that follows. It separates what the owner decided from what was only proposed
@@ -95,11 +95,9 @@ Each is a judgement, so by the rule above it is an extension's work; the contrac
 
 ## Open
 
-- The read surface (`tickets.list`, `chat.follow`, `health.read`) is neither inbound nor outbound. Under decision 2 it is
-  core plumbing served by the server; whether a desktop app or a second web UI reads through that same server or through
-  a contract of its own is not answered.
-- Whether `retry_ticket` stays (`.scratch/slim-core/review.md`).
-- The four open questions of `.scratch/one-server/rationale.md`.
+The read surface, `retry_ticket`, the four one-server questions and the Watchdog's place were answered in
+`issues/01-decide-the-open-questions.md` (2026-11-12). The outside Watchdog continues in `.scratch/watchdog/spec.md`.
+
 - Follow-ups a person sends to a Ticket's thread still go through the Main Session. The super-agent prototype sends them
   straight to the worker, at the cost of an ownership protocol whose eight guards each carry a promise
   (`synthesis.md` 10.1). Nothing here reopens that.

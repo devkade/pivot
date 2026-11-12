@@ -2,10 +2,10 @@
 
 Status: ready-for-agent
 Type: task
-Blocked by: 01,11
+Blocked by: 01,03,11
 
 The built-in `person` entry replaces the `operator` pseudo-extension; the home thread becomes `user:home`; the stored id
-follows the answer to question 3 of ticket 01. Nothing in code, settings or docs says "operator" except the one file B11
+was already rewritten by ticket 03 (01, answer 3), so no alias is added. Nothing in code, settings or docs says "operator" except the one file B11
 allows.
 
 ## Done when

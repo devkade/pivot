@@ -10,7 +10,10 @@ mounted at `/hooks/<entryId><path>` from the composed table before the port open
 `HOOK_MAX_HEADERS` (64) bound a hook. The extension authenticates its sender; a `public` route cannot answer 2xx without a
 `VerifiedSender`.
 
+`server.enabled: false` means the supervisor does not bind the port at all (01, answer 4b); `npm run status` reports
+the server off. No `stop` or `retry` request kind is added for the Watchdog (01, answer 8).
+
 ## Done when
 
 Admission-table unit tests pass; an e2e posts a signed hook that becomes a Trigger and a Ticket; a Funnel door refuses a
-person route; the console's routes work as a client of the same server.
+person route; the console's routes work as a client of the same server; with `server.enabled: false` nothing listens on the port.

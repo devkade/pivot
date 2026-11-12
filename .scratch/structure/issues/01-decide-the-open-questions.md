@@ -1,6 +1,6 @@
 # Decide what the design left open
 
-Status: ready-for-human
+Status: resolved
 Type: grilling
 
 The design (`.scratch/structure/{spec.md,rationale.md,sketch.ts}`) is signed off except for four questions. Each answer
@@ -20,3 +20,37 @@ changes a ticket below, so this one comes first.
 ## Done when
 
 Each answer is one line here, and tickets 10 and 12 (and 6, if the answer changes admission) carry it.
+
+## Answer
+
+The owner, 2026-11-12, in Korean.
+
+1. **Read surface**: every reader is an HTTP client of the host (`readOf`) for good. A `read` attach point opens only
+   when a real reader cannot be an HTTP client; none exists today.
+2. **`retry_ticket`**: the Main tool is deleted; the core's retry path (`retry.ts`, its TLA+ model) stays, kept for the
+   `StallKind` slot. If an Executor switch is wanted again, `deliver` gains `executor?` rather than the tool coming back.
+   The deletion is in ticket 11; the prompt pin moves in that commit.
+3. **Stored `"operator"` id**: rewritten once, by the core, in ticket 03's migration (`"operator"` to `"user"`,
+   `operator:home` to `user:home`). No alias read; B9 holds because the core writes it.
+4. **One-server pass**: (a) the accepted proof replacing the console's SIGKILL journey (`d43c2c3`) is an e2e that
+   SIGKILLs the child under open SSE streams and sees the held request answered and the page recover after one
+   reconnect (ticket 10); (b) `server.enabled: false` means the supervisor does not bind the port at all, and
+   `npm run status` says the server is off (ticket 06); (c) no automatic rollback of its own: the overlap swap (ticket 10)
+   catches a compose or bind failure while the old generation serves, and `deploy.sh`'s gate and rollback cover the rest.
+
+### The Watchdog, found misbuilt while answering 4(c)
+
+The owner meant the Watchdog as the research defines it (`.re0/research/agent-systems/deepseek-super-agent/structure-analysis.md:115`):
+an agent session **outside** Pivot that judges with a model. `extensions/watchdog` is an in-process timer with fixed
+thresholds that dies with Pivot. Decided:
+
+5. **Watchdog** is a separate agent session under its own LaunchAgent, outside Pivot's process. It watches resources,
+   telemetry and Pivot's behaviour, files issues, recovers infrastructure and tells the person. The supervisor keeps only
+   mechanical restarts (B12, no judgment); judgment after the supervisor gives up is the Watchdog's.
+6. **`extensions/watchdog`** is deleted once the outside Watchdog has taken over its notices, and its detection rules
+   (`detect.ts`) move into the Watchdog (ticket 14). First answered as a sensor kept inside (`health-sensor`), then
+   reversed the same day: with its notices gone, the sensor's findings had one reader, the Watchdog, so keeping it
+   inside protected nothing while the Watchdog was down and left two watchers.
+7. The outside Watchdog is its own feature: `.scratch/watchdog/spec.md`. Only the boundary is recorded here.
+8. If the Watchdog ever acts on a Ticket, it does so through a server request like any client. Whether it acts on Tickets
+   at all is open in the watchdog spec, so ticket 06 adds no `stop` or `retry` request kind now.

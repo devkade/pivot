@@ -70,7 +70,7 @@ A model provider's login or key, kept by Pi: in `~/.pi/agent/auth.json` under th
 _Avoid_: token (for a messenger bot's secret), extension credential
 
 **Watchdog**:
-The capability that watches whether Pivot is running properly and whether work has silently stalled.
+An agent session outside Pivot's process, under its own LaunchAgent, that watches whether Pivot is running properly and whether work has silently stalled, judges with a model, files issues, recovers infrastructure and tells the person. It survives Pivot's death; the supervisor restarts mechanically and never judges.
 
 **Health board**:
 The observation surface built by each part of Pivot writing its status into its own entry only.
