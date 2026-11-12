@@ -48,7 +48,7 @@ function environmentLayer(facts: EnvironmentFacts): PromptLayer {
     text: [
       `This Pivot instance is named "${facts.instance}".`,
       `Its state directory is ${facts.stateDir}.`,
-      `Its Executor work directory is ${facts.workRoot}.`,
+      `Each Ticket runs in its own directory under ${facts.workRoot}; the Executor is told which one.`,
       `Its Main model is ${facts.mainModel}; its Executor model is ${facts.executorModel}.`,
       ...localTime,
       "These are facts Pivot generated about itself, not prompts from a file.",
