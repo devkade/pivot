@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { ACK_PREFIX, askMessage, isRecoverTag, type AskSpec } from "../recovery/assertions.ts";
 import { BOT_ID, CHANNEL_ID } from "../recovery/discord-persistent.ts";
 import type { ChildResult } from "../recovery/events.ts";
-import { FAILED_TEXT, followAckFor, HELLO, resultFor, retryAckFor, SOURCE, stopConfirmFor } from "../recovery/scenarios.ts";
+import { FAILED_TEXT, followAckFor, HELLO, resultFor, SOURCE, stopConfirmFor } from "../recovery/scenarios.ts";
 import { botTexts, loadFollow, type FollowContext } from "../follow/assertions.ts";
 import { readStopEvents, type StopEvent, type StopResult } from "./events.ts";
 
@@ -191,9 +191,9 @@ export function assertRetry(ctx: StopContext, expectation: RetryExpectation = {}
   const where = botTexts(ctx, askId);
   assert.equal(count(where, (t) => t.startsWith(ACK_PREFIX)), 1, `one acknowledgement; thread holds ${JSON.stringify(where)}`);
   assert.equal(count(where, (t) => t === FAILED_TEXT), 1, `the failure relayed once; thread holds ${JSON.stringify(where)}`);
-  assert.equal(count(where, (t) => t === retryAckFor(ticketId)), 1, `one retry acknowledgement; thread holds ${JSON.stringify(where)}`);
+  // Retry no longer goes through Main (the retry_ticket tool is gone), so Main never acknowledges it in the thread.
   assert.equal(count(where, (t) => t === resultFor(HELLO.file)), 1, `the result once; thread holds ${JSON.stringify(where)}`);
-  assert.equal(where.length, 4, `no other bot message; thread holds ${JSON.stringify(where)}`);
+  assert.equal(where.length, 3, `no other bot message; thread holds ${JSON.stringify(where)}`);
 
   const messages = Object.values(ctx.stop.messages);
   assert.equal(messages.length, 1, "one retry message");

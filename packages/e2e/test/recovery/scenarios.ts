@@ -403,25 +403,23 @@ export const FAILED_TEXT = "could not finish the file";
 export const isStopMessage = (content: string): boolean => content.startsWith("STOP:");
 export const isRetryMessage = (content: string): boolean => content.startsWith("RETRY:");
 export const stopConfirmFor = (ticketId: string): string => `ticket ${ticketId} is stopped and will not resume`;
-export const retryAckFor = (ticketId: string): string => `retrying ${ticketId}`;
-
-// The Main Session of the S6 scenarios: calls stop_ticket or retry_ticket for the Ticket on the candidate card when the
-// person asks, confirms once in the thread the person wrote in, and otherwise behaves as S4's Main.
+// The Main Session of the S6 stop scenarios: calls stop_ticket for the Ticket on the candidate card when the person
+// asks to stop, confirms once in the thread the person wrote in, and otherwise behaves as S4's Main. Retry no longer
+// goes through Main (the tool was deleted); the core's retry path is driven directly, reserved for a future stall
+// decider (.scratch/structure/issues/01-decide-the-open-questions.md, answer 2).
 export function stopMainRouter(messages: readonly Msg[]): AssistantMessage {
   const last = messages.at(-1)!;
   if (last.role === "toolResult") {
     const stopped = /^ticket (\S+) (?:stopped|already stopped|already ended as )/.exec(last.text);
-    const retried = /^ticket (\S+) retried as assignment/.exec(last.text);
-    const trigger = stopped || retried ? lastTrigger(messages) : undefined;
+    const trigger = stopped ? lastTrigger(messages) : undefined;
     if (trigger && stopped) return call("reply", { threadKey: trigger.thread, text: stopConfirmFor(ticketIdFrom(stopped[1]!)) });
-    if (trigger && retried) return call("reply", { threadKey: trigger.thread, text: retryAckFor(ticketIdFrom(retried[1]!)) });
   }
   const trigger = last.role === "user" ? parseTrigger(last.text) : undefined;
-  const line = trigger?.body.split("\n").find((l) => isStopMessage(l) || isRetryMessage(l));
+  const line = trigger?.body.split("\n").find(isStopMessage);
   if (trigger && line) {
     const card = parseCards(trigger.body).find((c) => c.via.includes("thread")) ?? parseCards(trigger.body)[0];
     if (!card) return say("");
-    return call(isStopMessage(line) ? "stop_ticket" : "retry_ticket", { ticketId: card.ticketId });
+    return call("stop_ticket", { ticketId: card.ticketId });
   }
   return followMainRouter(messages);
 }

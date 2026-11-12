@@ -68,7 +68,6 @@ import {
   FAILED_TEXT,
   isRetryMessage,
   isStopMessage,
-  retryAckFor,
   retryExecRouter,
   RETRY_TEXT,
   stopConfirmFor,
@@ -631,7 +630,8 @@ async function stoppedDone(): Promise<boolean> {
   return sealedTickets() >= completed && (await theProbe().pendingReceipts()).length === 0;
 }
 
-// S6: the first run failed, the person asked for a retry, Main acknowledged it, and the second run's result is in the thread.
+// S6: the first run failed, the person asked for a retry (the core's retry path is called directly, not through
+// Main; the retry_ticket tool is gone), and the second run's result is in the thread.
 async function retriedDone(): Promise<boolean> {
   const [ask] = writeAsks();
   const retries = retryMessages();
@@ -640,7 +640,7 @@ async function retriedDone(): Promise<boolean> {
   if (ticketId === undefined) return false;
   const texts = threadBotTexts(ask.id) ?? [];
   const file = WRITE_ASK.exec(ask.content)![1]!;
-  if (!texts.includes(FAILED_TEXT) || !texts.includes(retryAckFor(ticketId)) || !texts.includes(resultFor(file))) return false;
+  if (!texts.includes(FAILED_TEXT) || !texts.includes(resultFor(file))) return false;
   if ((await core().read({ kind: "ticket", ticketId }))?.stage !== "completed") return false;
   if ((await core().read({ kind: "receipt", messageId: `ack:${ticketId}` }))?.status !== "sent") return false;
   for (const retry of retries) {
@@ -649,6 +649,20 @@ async function retriedDone(): Promise<boolean> {
   }
   if ((await theProbe().periods(ticketId)).some((period) => period.status === "open")) return false;
   return sealedTickets() >= 1 && (await theProbe().sealed(ticketId)) && (await theProbe().pendingReceipts()).length === 0;
+}
+
+// S6: the person's RETRY_TEXT still arrives as a Trigger (Main does nothing with it, the tool is gone), and this
+// drives core.retry directly for the Ticket on the candidate card, the call a future stall decider would make. Runs
+// once per process (the run, after the ask, and every recover): core.retry is idempotent, so a repeat after a kill or
+// after the retry already finished is a no-op.
+async function retryIfNeeded(): Promise<void> {
+  if (!scenario.retry || retryMessages().length === 0) return;
+  const [ask] = writeAsks();
+  const ticketId = ask ? await startedTicket(ask.id) : undefined;
+  if (ticketId === undefined) return;
+  const stage = (await core().read({ kind: "ticket", ticketId }))?.stage;
+  if (stage === "completed" || stage === "stopped" || stage === "dropped") return;
+  await core().retry({ ticketId });
 }
 
 const QUIESCENCE: Record<Scenario["quiescence"], () => Promise<boolean>> = {
@@ -975,6 +989,7 @@ async function finish(code: number): Promise<never> {
 try {
   if (scenario.compact) appendCompactionEvent(dir, tag, { t: "health", at: "open", ...(await compactionHealth()) });
   if (phase === "run" || scenario.attention || scenario.compact) await play();
+  await retryIfNeeded();
   await quiescent();
   await recordStatus("quiescent");
   if (scenario.compact) appendCompactionEvent(dir, tag, { t: "health", at: "quiescent", ...(await compactionHealth()) });
