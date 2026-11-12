@@ -1,10 +1,20 @@
 // The IPC messages between the supervisor (supervisor.ts) and the Pivot process it runs (main.ts). Without a supervisor
-// main.ts has no IPC channel and sends nothing.
+// main.ts has no IPC channel, sends nothing and starts straight away.
+//
+// A swap overlaps, so a generation reports two facts rather than one: `prepared` (its settings loaded, its extensions
+// composed, its webhook routes mounted and its port bound, with no database touched) and `ready` (the database open).
+// Between them the supervisor asks the old generation to `release` and waits for `released`, so exactly one generation
+// ever holds pivot.sqlite.
 
 // Child to supervisor.
 export type ChildMessage =
-  // Pivot opened (the first open of this process); the supervisor counts the swap or the crash restart as done.
-  | { readonly type: "ready" }
+  // Everything this generation can fail at without the database is done. `listenPort` is the loopback port it bound,
+  // or null when it serves nothing (`server.enabled: false`).
+  | { readonly type: "prepared"; readonly listenPort: number | null }
+  // Pivot opened. Re-sent on a reopen after a failed session, so it states a fact rather than an event.
+  | { readonly type: "ready"; readonly listenPort: number | null }
+  // The database is closed; this generation holds nothing. The process exits right after.
+  | { readonly type: "released" }
   | ReloadResult;
 
 // The answer to a reload request. `restart`: the change needs a new process (assemble.ts ReloadNeedsRestart). `failed`:
@@ -16,18 +26,27 @@ export interface ReloadResult {
   readonly detail?: string;
 }
 
-// Supervisor to child: load the extension packages' code again and restart the messengers and Watchdogs on it.
-export type SupervisorMessage = { readonly type: "reload-extensions"; readonly id: number };
+// Supervisor to child.
+export type SupervisorMessage =
+  // Load the extension packages' code again and restart the messengers and Watchdogs on it.
+  | { readonly type: "reload-extensions"; readonly id: number }
+  // Open the database and serve: sent only once the previous generation has released it.
+  | { readonly type: "go" }
+  // Close the database for the next generation, answer `released` and exit.
+  | { readonly type: "release" };
 
 export function isSupervisorMessage(value: unknown): value is SupervisorMessage {
   const message = value as { type?: unknown; id?: unknown } | null;
-  return typeof message === "object" && message !== null && message.type === "reload-extensions" && typeof message.id === "number";
+  if (typeof message !== "object" || message === null) return false;
+  if (message.type === "go" || message.type === "release") return true;
+  return message.type === "reload-extensions" && typeof message.id === "number";
 }
 
 export function isChildMessage(value: unknown): value is ChildMessage {
-  const message = value as { type?: unknown; id?: unknown; outcome?: unknown } | null;
+  const message = value as { type?: unknown; id?: unknown; outcome?: unknown; listenPort?: unknown } | null;
   if (typeof message !== "object" || message === null) return false;
-  if (message.type === "ready") return true;
+  if (message.type === "prepared" || message.type === "ready") return typeof message.listenPort === "number" || message.listenPort === null;
+  if (message.type === "released") return true;
   return (
     message.type === "reload-result" &&
     typeof message.id === "number" &&

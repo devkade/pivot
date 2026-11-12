@@ -7,6 +7,7 @@ import { definePivotExtensionDefinition, type AttachPoint, type PivotExtensionDe
 import { isDefaultAgentEntry, withDefaultAgentEntries } from "./agent-entries.ts";
 import { MIGRATE_COMMAND } from "./home-layout.ts";
 import { CONFIG_PATH } from "./paths.ts";
+import { DEFAULT_MAX_PENDING as DEFAULT_SERVER_MAX_PENDING } from "./proxy.ts";
 
 export const CONFIG_VERSION = 1;
 // sysexits EX_CONFIG: the process manager sees a configuration failure, not a crash.
@@ -146,19 +147,26 @@ export const operatorSchema = obj({ enabled: opt(bool()) });
 
 export const DEFAULT_SERVER_MAX_STREAMS = 32;
 
-// `server`: the one HTTP server the host runs (structure 06). `port` is absent by default while the console process
-// still owns 4780 (issue 11 deletes it and the supervisor takes the public port); absent means an ephemeral port, so
-// two Pivots on one machine never collide.
+// `server`: the one HTTP server the host runs (structure 06). `port` is the public port, bound by the supervisor's
+// proxy (structure 10), and absent by default while the console process still owns 4780; absent means an ephemeral
+// port, so two Pivots on one machine never collide.
 export const serverSchema = obj({
   enabled: opt(bool({ description: "Serve the HTTP API and the webhook routes. Default true. False: nothing listens on the port." })),
   port: opt(int({ minimum: 1, maximum: 65535, description: "Local port the server listens on. Default: an ephemeral port chosen at startup." })),
   maxStreams: opt(int({ minimum: 1, description: `Live follow streams at once; over it a follow answers 429. Default ${DEFAULT_SERVER_MAX_STREAMS}.` })),
+  maxPending: opt(
+    int({
+      minimum: 1,
+      description: `Connections the supervisor holds on the public port while a generation is swapping or restarting; past it the oldest is answered 503. Default ${DEFAULT_SERVER_MAX_PENDING}.`,
+    }),
+  ),
 });
 
 export interface ServerConfig {
   readonly enabled: boolean;
   readonly port?: number;
   readonly maxStreams?: number;
+  readonly maxPending?: number;
 }
 
 export const DEFAULT_CONSOLE_PORT = 4780;
@@ -408,6 +416,7 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
       enabled: root.server?.enabled ?? true,
       ...(root.server?.port === undefined ? {} : { port: root.server.port }),
       ...(root.server?.maxStreams === undefined ? {} : { maxStreams: root.server.maxStreams }),
+      ...(root.server?.maxPending === undefined ? {} : { maxPending: root.server.maxPending }),
     },
     runtime: root.runtime ?? {},
     prompts: { projects },

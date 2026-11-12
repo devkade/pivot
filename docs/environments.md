@@ -95,6 +95,7 @@ Optional keys in `config.json`. Leave one out and the default stays. A restart a
 | `server.enabled` | Serve the HTTP API and the webhook routes from the host itself. False: nothing binds a port | true | restart |
 | `server.port` | Local port the host's server listens on | an ephemeral port chosen at startup | restart |
 | `server.maxStreams` | Live follow streams at once; over it a follow answers 429 | 32 | restart |
+| `server.maxPending` | Connections the supervisor holds on the public port while a generation swaps or restarts; past it the oldest is answered 503 | 64 | supervisor restart |
 | `console.port` | Local port the console listens on | 4780 | console restart |
 | `console.tailscale.enabled` | Publish the console on the operator's Tailscale tailnet over HTTPS | false | console restart |
 | `console.tailscale.allow` | Tailscale logins allowed to reach the console remotely | the machine owner's own login | console restart |
@@ -111,7 +112,15 @@ webhook body is bounded at 1 MiB and 64 headers (`WEBHOOK_BODY_BYTES`, `WEBHOOK_
 
 Until the console process is deleted, the host's server takes an ephemeral port by default so the console keeps
 4780; set `server.port` to pin it. `server.enabled: false` means no server object is built at all, so nothing
-listens, and `npm run status` prints `server: off`.
+listens, the supervisor binds no port either, and `npm run status` prints `server: off`.
+
+Under the supervisor the public port belongs to the supervisor, not to a Pivot generation (`packages/host/src/proxy.ts`).
+It copies bytes to whichever generation holds the database and holds connections while none does, so a swap costs a
+request its latency instead of its connection, and `server.port` changes only take effect on a supervisor restart.
+A swap overlaps: the next generation loads its settings, composes its extensions, mounts its webhook routes and binds
+its own loopback port before the old one is asked to release the database, so a settings, compose or bind failure is
+caught while the old generation still serves. Beyond that overlap nothing rolls back by itself; `scripts/deploy.sh`'s
+gate and rollback cover a change that opens and then misbehaves.
 
 ## Remote access (the console)
 

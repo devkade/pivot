@@ -64,9 +64,22 @@
         "packages/host/src/server/**"
       ],
       "suites": [
-        "webhook"
+        "webhook",
+        "swap"
       ],
-      "reason": "the suite that drives the host's HTTP server and its webhook routes"
+      "reason": "the suites that drive the host's HTTP server: its webhook routes, and its handover between generations"
+    },
+    {
+      "paths": [
+        "packages/host/src/proxy.ts",
+        "packages/host/src/supervisor.ts",
+        "packages/host/src/supervisor-protocol.ts",
+        "packages/host/src/assemble.ts"
+      ],
+      "suites": [
+        "swap"
+      ],
+      "reason": "the suite that forks real generations through the real supervisor and the public port"
     },
     {
       "paths": [

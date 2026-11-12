@@ -1,4 +1,7 @@
-export { ReloadNeedsRestart, startPivotHost, workDirEnv, type HostConfig, type PivotHost, type ExtensionSet } from "./assemble.ts";
+export { preparePivotHost, ReloadNeedsRestart, startPivotHost, workDirEnv, type HostConfig, type PivotHost, type PreparedHost, type ExtensionSet } from "./assemble.ts";
+export { createPortProxy, DEFAULT_MAX_PENDING, type PortProxy, type PortProxyOptions, type Stall } from "./proxy.ts";
+export { classifyChange, createSupervisor, type ChildProcess, type ProxyControl, type Supervisor, type SupervisorDeps } from "./supervisor.ts";
+export { isChildMessage, isSupervisorMessage, type ChildMessage, type ReloadResult, type SupervisorMessage } from "./supervisor-protocol.ts";
 export { CONFIG_SCHEMA_FILE, configJsonSchema, writeConfigSchema } from "./config-schema.ts";
 export { checkConfig, type CheckConfigOptions, type CheckLine } from "./check-config.ts";
 export { composeFromConfig, type Composed, type ComposeInput } from "./compose.ts";

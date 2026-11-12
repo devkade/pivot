@@ -1,12 +1,18 @@
+import type { Stall } from "./proxy.ts";
 import type { ChildMessage, SupervisorMessage } from "./supervisor-protocol.ts";
 
 // The supervisor keeps one Pivot process (main.ts) running and applies a change to the checkout while it runs:
 // - a change to an extension package's code reloads the extensions inside the running process (main.ts reloadExtensions);
-// - any other change to what the host runs (the core, the host, the extension API, the dependencies) swaps the process: the old one
-//   closes its database, a new one opens it, and Durable's Recovery continues the work it had.
+// - any other change to what the host runs (the core, the host, the extension API, the dependencies) swaps the process:
+//   the next one is prepared while the old one still serves, and only then does the old one release the database.
 // Both wait for the gate (type check and check-config) first; a change that fails it leaves the running process as it is.
 // It also restarts a process that dies, with a doubling delay, and waits for the next change after three boots in a row
 // that never opened, or after a settings error (exit 78), instead of spinning.
+//
+// The swap, in order: prepare the next generation (settings, extensions, webhook routes, its port; no database), hold
+// the public port, tell the old generation to release the database, wait for `released`, tell the next one to `go`,
+// and route the held connections to it when it says `ready`. A generation that fails to prepare never reaches the
+// database, so the old one keeps serving and the port never moves.
 
 export type ChangeKind = "extension" | "core";
 
@@ -32,8 +38,17 @@ export interface ChildProcess {
   onMessage(listener: (message: ChildMessage) => void): void;
 }
 
+// What the supervisor needs of the public port (proxy.ts). Absent: `server.enabled: false`, so nothing is bound at
+// all and no connection exists to hold (structure 01, answer 4b).
+export interface ProxyControl {
+  activate(upstreamPort: number): void;
+  hold(): void;
+  stall(why: Stall): void;
+}
+
 export interface SupervisorDeps {
   spawn(): ChildProcess;
+  readonly proxy?: ProxyControl;
   // Type check and offline settings check. `output` is shown when it fails.
   gate(): Promise<{ readonly ok: boolean; readonly output: string }>;
   // True while scripts/deploy.sh is switching the checkout: changes are seen but not applied.
@@ -48,6 +63,8 @@ export interface SupervisorDeps {
 export const SETTLE_MS = 300;
 export const STOP_GRACE_MS = 25_000;
 export const RELOAD_WAIT_MS = 60_000;
+// How long the next generation may take to load its settings, compose its extensions and bind its port.
+export const PREPARE_WAIT_MS = 60_000;
 const RESTART_DELAYS_MS = [1_000, 2_000, 4_000];
 const FAILED_BOOTS_BEFORE_WAITING = 3;
 const CONFIG_EXIT_CODE = 78;
@@ -56,8 +73,25 @@ interface Running {
   readonly child: ChildProcess;
   readonly generation: number;
   ready: boolean;
+  // The loopback port it serves on, null when it serves nothing; undefined until it says `prepared`.
+  listenPort?: number | null;
   // True once the supervisor itself asked it to stop: its exit is not a crash.
   stopping: boolean;
+  // Settles true when the generation says `prepared`, false when it exits first.
+  readonly prepared: Promise<boolean>;
+  // Settles once the generation no longer holds the database: it said `released`, or it is gone.
+  readonly released: Promise<void>;
+}
+
+interface Signal<T> {
+  readonly promise: Promise<T>;
+  resolve(value: T): void;
+}
+
+function signal<T>(): Signal<T> {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((settle) => (resolve = settle));
+  return { promise, resolve };
 }
 
 export interface Supervisor {
@@ -72,7 +106,10 @@ export interface Supervisor {
 }
 
 export function createSupervisor(deps: SupervisorDeps): Supervisor {
+  // The generation the proxy may route to: the only one that may hold the database.
   let running: Running | undefined;
+  // A generation being prepared for a swap, while `running` still serves.
+  let next: Running | undefined;
   let generation = 0;
   let failedBoots = 0;
   let stopped = false;
@@ -88,50 +125,116 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     return work;
   };
 
-  function launch(): Running {
+  // Where the proxy sends traffic for a generation that is open: its port, or the constant "disabled" answer when it
+  // bound none.
+  function route(entry: Running): void {
+    if (typeof entry.listenPort === "number") deps.proxy?.activate(entry.listenPort);
+    else deps.proxy?.stall({ kind: "disabled" });
+  }
+
+  function launch(role: "live" | "next"): Running {
     generation += 1;
     const child = deps.spawn();
-    const entry: Running = { child, generation, ready: false, stopping: false };
-    running = entry;
-    deps.log(`pivot-supervisor: started process ${entry.generation}`);
+    const prepared = signal<boolean>();
+    const released = signal<void>();
+    const entry: Running = { child, generation, ready: false, stopping: false, prepared: prepared.promise, released: released.promise };
+    if (role === "live") running = entry;
+    else next = entry;
+    deps.log(`pivot-supervisor: started process ${entry.generation}${role === "next" ? " to take over" : ""}`);
     child.onMessage((message) => {
+      if (message.type === "prepared") {
+        entry.listenPort = message.listenPort;
+        prepared.resolve(true);
+        // Nothing to overlap with (a first start or a crash restart): it may open the database at once.
+        if (running === entry) child.send({ type: "go" });
+        return;
+      }
       if (message.type === "ready") {
+        entry.listenPort = message.listenPort;
+        prepared.resolve(true);
         if (!entry.ready) deps.log(`pivot-supervisor: process ${entry.generation} is open`);
         entry.ready = true;
         failedBoots = 0;
-      } else {
-        reloads.get(message.id)?.(message);
+        if (running === entry) route(entry);
+        return;
       }
+      if (message.type === "released") {
+        deps.log(`pivot-supervisor: process ${entry.generation} released the database`);
+        released.resolve();
+        return;
+      }
+      reloads.get(message.id)?.(message);
     });
-    void child.exited.then((exit) => exited(entry, exit));
+    void child.exited.then((exit) => {
+      prepared.resolve(false);
+      released.resolve();
+      exited(entry, exit);
+    });
     return entry;
   }
 
   function exited(entry: Running, exit: { code: number | null; signal: NodeJS.Signals | null }): void {
+    const how = exit.signal ? `signal ${exit.signal}` : `exit ${exit.code}`;
+    // A generation that died while being prepared never held anything: the one that serves keeps serving, and `swap`
+    // says so. Its exit is not a crash of Pivot.
+    if (next === entry) {
+      next = undefined;
+      return;
+    }
     if (running === entry) running = undefined;
     for (const [id, resolve] of reloads) {
       reloads.delete(id);
       resolve({ type: "reload-result", id, outcome: "restart", detail: "the process exited" });
     }
     if (entry.stopping || stopped) return;
-    const how = exit.signal ? `signal ${exit.signal}` : `exit ${exit.code}`;
     if (exit.code === CONFIG_EXIT_CODE) {
       waitingForChange = true;
-      deps.logError(`pivot-supervisor: process ${entry.generation} stopped on its settings (${how}); waiting for a change`);
+      const line = `pivot-supervisor: process ${entry.generation} stopped on its settings (${how}); waiting for a change`;
+      deps.logError(line);
+      deps.proxy?.stall({ kind: "failed", diagnostics: line });
       return;
     }
     if (!entry.ready) failedBoots += 1;
     if (failedBoots >= FAILED_BOOTS_BEFORE_WAITING) {
       waitingForChange = true;
-      deps.logError(`pivot-supervisor: process ${entry.generation} ended (${how}); ${failedBoots} starts in a row never opened, waiting for a change`);
+      const line = `pivot-supervisor: process ${entry.generation} ended (${how}); ${failedBoots} starts in a row never opened, waiting for a change`;
+      deps.logError(line);
+      deps.proxy?.stall({ kind: "failed", diagnostics: line });
       return;
     }
     const wait = RESTART_DELAYS_MS[Math.min(failedBoots, RESTART_DELAYS_MS.length - 1)]!;
     deps.logError(`pivot-supervisor: process ${entry.generation} ended (${how}); restarting in ${wait} ms`);
+    // The hold queue rides through the restart delays: a request that arrives meanwhile waits instead of being refused.
+    deps.proxy?.hold();
     void queue(async () => {
       await deps.delay(wait);
-      if (!stopped && running === undefined && !waitingForChange) launch();
+      if (!stopped && running === undefined && !waitingForChange) launch("live");
     });
+  }
+
+  // The old generation gives up the database while the next one waits: it closes the core, answers `released` and
+  // exits on its own. A generation that does not answer in the grace period is killed, because the next one cannot
+  // open a database a dead-but-present process may still hold.
+  async function release(entry: Running): Promise<void> {
+    entry.stopping = true;
+    entry.child.send({ type: "release" });
+    const freed = await Promise.race([entry.released.then(() => true), deps.delay(STOP_GRACE_MS).then(() => false)]);
+    if (!freed) {
+      deps.logError(`pivot-supervisor: process ${entry.generation} did not release the database in ${STOP_GRACE_MS} ms; killing it`);
+      entry.child.kill("SIGKILL");
+      await entry.child.exited;
+      return;
+    }
+    void ensureGone(entry);
+  }
+
+  // A released generation still has its own teardown to finish (telemetry, extensions). It holds nothing the next one
+  // needs, so the swap does not wait for it; it is only killed if it never leaves.
+  async function ensureGone(entry: Running): Promise<void> {
+    const gone = await Promise.race([entry.child.exited.then(() => true), deps.delay(STOP_GRACE_MS).then(() => false)]);
+    if (gone) return;
+    deps.logError(`pivot-supervisor: process ${entry.generation} released the database but did not exit in ${STOP_GRACE_MS} ms; killing it`);
+    entry.child.kill("SIGKILL");
   }
 
   async function stopChild(): Promise<void> {
@@ -149,11 +252,39 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
 
   async function swap(reason: string): Promise<void> {
     deps.log(`pivot-supervisor: ${reason}; swapping the process`);
-    await stopChild();
-    if (stopped) return;
+    const old = running;
+    // Nothing is serving, so there is nothing to overlap with: start one and hold the port until it opens.
+    if (old === undefined || !old.ready) {
+      deps.proxy?.hold();
+      await stopChild();
+      if (stopped) return;
+      waitingForChange = false;
+      failedBoots = 0;
+      launch("live");
+      return;
+    }
+    const candidate = launch("next");
+    const prepared = await Promise.race([candidate.prepared, deps.delay(PREPARE_WAIT_MS).then(() => false)]);
+    if (!prepared || stopped) {
+      next = undefined;
+      candidate.stopping = true;
+      candidate.child.kill("SIGKILL");
+      if (!stopped) deps.logError(`pivot-supervisor: process ${candidate.generation} never prepared; process ${old.generation} keeps serving`);
+      return;
+    }
+    // Past here the change has loaded, composed and bound. Only the database is left to hand over.
+    deps.proxy?.hold();
+    await release(old);
+    next = undefined;
+    if (stopped) {
+      candidate.stopping = true;
+      candidate.child.kill("SIGTERM");
+      return;
+    }
+    running = candidate;
     waitingForChange = false;
     failedBoots = 0;
-    launch();
+    candidate.child.send({ type: "go" });
   }
 
   async function reload(entry: Running): Promise<ChildMessage> {
@@ -193,7 +324,8 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
 
   return {
     start() {
-      launch();
+      deps.proxy?.hold();
+      launch("live");
     },
     changed(path) {
       const kind = classifyChange(path);
@@ -207,6 +339,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     },
     async stop() {
       stopped = true;
+      deps.proxy?.hold();
       await stopChild();
     },
     signal(signal) {

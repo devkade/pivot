@@ -1,8 +1,9 @@
 import { execFile, fork } from "node:child_process";
-import { existsSync, watch } from "node:fs";
+import { existsSync, readFileSync, watch } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SUPERVISOR_PAUSE_PATH } from "./paths.ts";
+import { CONFIG_PATH, SUPERVISOR_PAUSE_PATH } from "./paths.ts";
+import { createPortProxy, type PortProxy } from "./proxy.ts";
 import { createSupervisor, type ChildProcess } from "./supervisor.ts";
 import { isChildMessage } from "./supervisor-protocol.ts";
 
@@ -20,8 +21,45 @@ function run(command: string, args: readonly string[]): Promise<{ ok: boolean; o
   });
 }
 
+// The three `server.*` keys the supervisor itself needs, read as plain JSON: config.ts validates the file for the
+// process that uses it, and the supervisor imports nothing that changes with the API (check-deps B12). A file it
+// cannot read leaves the defaults, and the child exits 78 on it a moment later with the real message.
+function serverSettings(path: string): { enabled: boolean; port: number; maxPending?: number } {
+  try {
+    const server = (JSON.parse(readFileSync(path, "utf8")) as { server?: Record<string, unknown> }).server ?? {};
+    return {
+      enabled: server.enabled !== false,
+      port: typeof server.port === "number" ? server.port : 0,
+      ...(typeof server.maxPending === "number" ? { maxPending: server.maxPending } : {}),
+    };
+  } catch {
+    return { enabled: true, port: 0 };
+  }
+}
+
+const settings = serverSettings(process.env.PIVOT_CONFIG || CONFIG_PATH);
+let proxy: PortProxy | undefined;
+if (settings.enabled) {
+  try {
+    proxy = await createPortProxy({
+      port: settings.port,
+      ...(settings.maxPending === undefined ? {} : { maxPending: settings.maxPending }),
+      log: (line) => console.log(stamp(line)),
+      logError: (line) => console.error(stamp(line)),
+    });
+  } catch (error) {
+    console.error(stamp(`pivot-supervisor: the public port could not be bound: ${error instanceof Error ? error.message : String(error)}`));
+    process.exit(78);
+  }
+}
+
 function spawnMain(): ChildProcess {
-  const child = fork(MAIN, [], { cwd: REPO, stdio: ["ignore", "inherit", "inherit", "ipc"] });
+  // The public port is the supervisor's; a generation binds a loopback port of its own that only the proxy connects to.
+  const child = fork(MAIN, [], {
+    cwd: REPO,
+    stdio: ["ignore", "inherit", "inherit", "ipc"],
+    ...(proxy === undefined ? {} : { env: { ...process.env, PIVOT_PUBLIC_PORT: String(proxy.port) } }),
+  });
   const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) =>
     child.once("exit", (code, signal) => resolve({ code, signal })),
   );
@@ -39,6 +77,7 @@ function spawnMain(): ChildProcess {
 
 const supervisor = createSupervisor({
   spawn: spawnMain,
+  ...(proxy === undefined ? {} : { proxy }),
   async gate() {
     const types = await run(process.execPath, [join(REPO, "node_modules/typescript/bin/tsc"), "-p", "tsconfig.json"]);
     if (!types.ok) return { ok: false, output: `type check failed:\n${types.output}` };
@@ -63,6 +102,7 @@ async function shutdown(signal: string): Promise<void> {
   console.log(stamp(`pivot-supervisor: ${signal}, closing`));
   watcher.close();
   await supervisor.stop();
+  await proxy?.close();
   process.exit(0);
 }
 process.once("SIGTERM", () => void shutdown("SIGTERM"));
