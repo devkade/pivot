@@ -15,7 +15,7 @@ const APPLIED = {
 /**
  * Renders the view into `box` and returns a refresh function. `api(path, init)` is the page's own fetch helper.
  */
-export function mountExtensions(box, api, shown) {
+export function mountExtensions(box, api) {
   let items = [];
   let note = "";
   let error = "";
@@ -77,10 +77,9 @@ export function mountExtensions(box, api, shown) {
   }
 
   function render() {
-    // A request that settles after the person left the view must not draw over the conversation now in the column.
-    if (!shown()) return;
     const frag = document.createDocumentFragment();
-    frag.append(el("p", "ext-lead", "Each change is written to the settings file, after the same check a start runs, and applies in a new process: Main and the Executor see it once that process opens."));
+    frag.append(el("h2", "panel-heading", "Extensions"));
+    frag.append(el("p", "ext-lead", "Saved to the settings file after a start's own check; Main and the Executor pick it up when the new process opens."));
     if (note) frag.append(el("p", "ext-note", note));
     if (error) frag.append(el("p", "ext-error", error));
     for (const item of items) frag.append(row(item));

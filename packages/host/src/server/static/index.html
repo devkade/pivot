@@ -20,6 +20,7 @@
     <span id="health"></span>
     <span id="tailnet"></span>
     <span id="conn"><span class="dot"></span><span id="connText">live</span></span>
+    <button id="panelToggle" type="button" title="Settings and panels (&#8984;. / Ctrl+.)" aria-expanded="false" aria-controls="panel">&#9776;</button>
   </header>
   <div id="scroller">
     <div id="column">
@@ -56,6 +57,13 @@
   </form>
   <div id="status" hidden></div>
 </main>
+<aside id="panel" hidden aria-label="Panels">
+  <header id="panelHead">
+    <span id="panelTitle">Panels</span>
+    <button id="panelClose" type="button" title="Close (Esc)">&#215;</button>
+  </header>
+  <div id="panelBody"></div>
+</aside>
 <script type="module" src="/app.js"></script>
 </body>
 </html>

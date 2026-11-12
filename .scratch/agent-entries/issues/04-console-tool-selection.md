@@ -55,7 +55,8 @@ list no longer holds codemode while the Executor's still does. Closing that need
 
 - `packages/host/src/entries-panel.ts`, routes `GET /api/entries` and `POST /api/entries/<id>` (`request.ts`,
   `handle.ts`), wired in `main.ts`; `swap-requested` in `supervisor-protocol.ts` and `supervisor.ts`; the page's
-  Extensions view (`static/extensions.js`).
+  right-hand panel (`static/extensions.js`; the left sidebar keeps the sessions, the right panel holds settings and
+  visualization, Ultimate's `panels` region).
 - Tests: `entries-panel.test.ts` (list and scopes, write with backup and mode, on/off, unchanged writes nothing, refused
   changes leave the file), `server-request.test.ts` and `server-http.test.ts` (parsing, Origin, 404, 503 without a
   panel), `supervisor.test.ts` (a requested swap after the gate, only from the serving generation, refused by a failing

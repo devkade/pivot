@@ -29,11 +29,18 @@ const els = {
   agentModels: document.getElementById("agentModels"),
   agentLevels: document.getElementById("agentLevels"),
   status: document.getElementById("status"),
+  panel: document.getElementById("panel"),
+  panelBody: document.getElementById("panelBody"),
+  panelToggle: document.getElementById("panelToggle"),
+  panelClose: document.getElementById("panelClose"),
   composer: document.getElementById("composer"),
   input: document.getElementById("input"),
   send: document.getElementById("send"),
   error: document.getElementById("error"),
 };
+
+// Where the right panel's open state lives between visits.
+const PANEL_OPEN_KEY = "pivot.panel.open";
 
 const state = {
   view: { kind: "main" },
@@ -52,6 +59,9 @@ const state = {
   agent: undefined,
   // "model" | "thinking" | undefined: at most one popover open at a time, each anchored to its own toggle button.
   openPicker: undefined,
+  // The right panel (settings and visualization; Ultimate's `panels` region). Its open state is the person's, kept
+  // between visits; the left sidebar holds the sessions and nothing else.
+  panelOpen: localStorage.getItem(PANEL_OPEN_KEY) === "1",
 };
 
 const viewKey = (view) => (view.kind === "ticket" ? `ticket:${view.id}` : view.kind);
@@ -145,7 +155,7 @@ function finishedHeader(count, open) {
 
 function renderSidebar() {
   const frag = document.createDocumentFragment();
-  frag.append(navItem({ kind: "main", label: "Main" }), navItem({ kind: "all", label: "All" }), navItem({ kind: "extensions", label: "Extensions" }));
+  frag.append(navItem({ kind: "main", label: "Main" }), navItem({ kind: "all", label: "All" }));
   const inFlight = state.tickets.filter((ticket) => (TICKET_SECTION[ticket.status] ?? "inFlight") === "inFlight");
   const finished = state.tickets.filter((ticket) => TICKET_SECTION[ticket.status] === "finished");
   if (inFlight.length > 0) {
@@ -159,8 +169,7 @@ function renderSidebar() {
   }
   els.nav.replaceChildren(frag);
   const selected = state.view.kind === "ticket" ? state.tickets.find((ticket) => ticket.ticketId === state.view.id) : undefined;
-  const titles = { main: "Main", all: "All", extensions: "Extensions" };
-  els.title.textContent = titles[state.view.kind] ?? (selected?.title || state.view.id);
+  els.title.textContent = state.view.kind === "main" ? "Main" : state.view.kind === "all" ? "All" : (selected?.title || state.view.id);
 }
 
 function entriesOfView() {
@@ -173,7 +182,6 @@ function entriesOfView() {
 }
 
 function renderTranscript() {
-  if (state.view.kind === "extensions") return;
   const box = els.scroller;
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   const { rows, working } = buildRows(entriesOfView());
@@ -194,7 +202,7 @@ function newestAssistant(view) {
 // on the All view: there is no one conversation to read it from.
 function renderStatus() {
   const box = els.status;
-  if (state.view.kind === "all" || state.view.kind === "extensions") {
+  if (state.view.kind === "all") {
     box.hidden = true;
     return;
   }
@@ -395,7 +403,7 @@ function renderThinkingPicker() {
 }
 
 function renderAgentBar() {
-  if (state.view.kind === "all" || state.view.kind === "extensions" || !state.agent) {
+  if (state.view.kind === "all" || !state.agent) {
     els.agentBar.hidden = true;
     return;
   }
@@ -442,7 +450,7 @@ async function applyAgentChange(change) {
 }
 
 async function refreshAgent() {
-  if (state.view.kind === "all" || state.view.kind === "extensions") {
+  if (state.view.kind === "all") {
     state.agent = undefined;
     renderAgentBar();
     renderModelPicker();
@@ -465,9 +473,21 @@ async function refreshAgent() {
 // thinking level, like Pi; the browser's own focus shift is prevented only when there is a level to cycle to.
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
-    if (state.openPicker === undefined) return;
+    if (state.openPicker !== undefined) {
+      event.preventDefault();
+      setOpenPicker(undefined);
+      return;
+    }
+    if (state.panelOpen && event.target === document.body) {
+      event.preventDefault();
+      setPanelOpen(false);
+    }
+    return;
+  }
+  // ⌘. / Ctrl+. toggles the panel, the key Ultimate uses for its right-hand region.
+  if (event.key === "." && (event.metaKey || event.ctrlKey)) {
     event.preventDefault();
-    setOpenPicker(undefined);
+    setPanelOpen(!state.panelOpen);
     return;
   }
   if (event.key !== "Tab" || !event.shiftKey || state.view.kind === "all" || !state.agent) return;
@@ -500,32 +520,38 @@ function autosize() {
   els.input.style.height = `${Math.min(els.input.scrollHeight, 320)}px`;
 }
 
-const refreshExtensions = mountExtensions(els.rows, api, () => state.view.kind === "extensions");
+// The right panel's sections. Each owns its own markup inside #panelBody and returns a refresh; the shell only shows,
+// hides and keeps them current, so a visualization can sit beside the settings without touching this file.
+const PANEL_SECTIONS = [{ id: "extensions", mount: (box) => mountExtensions(box, api) }];
+const panelSections = PANEL_SECTIONS.map((section) => {
+  const box = document.createElement("section");
+  box.className = "panel-section";
+  box.id = `panel-${section.id}`;
+  els.panelBody.append(box);
+  return { id: section.id, refresh: section.mount(box) };
+});
 
-// The Extensions view has no conversation: no stream, no composer, no agent bar. It draws into the same column.
-function showConversationChrome(shown) {
-  els.composer.hidden = !shown;
-  els.loadOlder.hidden = !shown;
-  if (!shown) {
-    els.working.hidden = true;
-    els.toBottom.hidden = true;
-    els.error.textContent = "";
-  }
+// What the person sees for `state.panelOpen`, with nothing fetched.
+function applyPanelState() {
+  els.panel.hidden = !state.panelOpen;
+  els.panelToggle.setAttribute("aria-expanded", String(state.panelOpen));
+  els.panelToggle.classList.toggle("active", state.panelOpen);
+}
+
+const setPanelOpen = (open) => {
+  state.panelOpen = open;
+  localStorage.setItem(PANEL_OPEN_KEY, open ? "1" : "0");
+  applyPanelState();
+  if (open) void refreshPanel();
+};
+
+async function refreshPanel() {
+  if (!state.panelOpen) return;
+  for (const section of panelSections) await section.refresh();
 }
 
 async function selectView(view) {
   state.view = view;
-  if (view.kind === "extensions") {
-    setOpenPicker(undefined);
-    closeSources();
-    renderSidebar();
-    showConversationChrome(false);
-    renderStatus();
-    void refreshAgent();
-    await refreshExtensions();
-    return;
-  }
-  showConversationChrome(true);
   // A Ticket view defaults to its own Executor: the route straight to Main stays one click away through the target chip.
   state.target = view.kind === "ticket" ? "ticket" : "main";
   setOpenPicker(undefined);
@@ -554,6 +580,8 @@ els.targetChip.addEventListener("click", () => {
   state.target = state.target === "ticket" ? "main" : "ticket";
   renderComposerMeta();
 });
+els.panelToggle.addEventListener("click", () => setPanelOpen(!state.panelOpen));
+els.panelClose.addEventListener("click", () => setPanelOpen(false));
 els.modelToggle.addEventListener("click", () => setOpenPicker(state.openPicker === "model" ? undefined : "model"));
 els.thinkingToggle.addEventListener("click", () => setOpenPicker(state.openPicker === "thinking" ? undefined : "thinking"));
 
@@ -613,9 +641,11 @@ els.input.addEventListener("keydown", (event) => {
 
 window.addEventListener("focus", () => void refreshTickets());
 
+applyPanelState();
 await refreshTickets();
 await refreshHealth();
 await refreshAccess();
 setInterval(() => void refreshHealth(), 30_000);
 setInterval(() => renderSidebar(), 30_000);
 await selectView({ kind: "main" });
+if (state.panelOpen) await refreshPanel();
