@@ -1,6 +1,6 @@
 # The hook, check:dev and CI run the selection; the full run moves to push, nightly and deploy
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 Blocked by: 02
 
@@ -16,3 +16,11 @@ deployed branch, everything, as today. `soak.yml` and `deploy.sh`'s `npm run che
 
 A commit that touches only `extensions/messenger/src` passes the hook in under 3 s (measured); a commit that touches
 `.scratch/` only runs the 0.8 s checks; `deploy.sh` still runs everything (a test or a dry run says so).
+
+## Done
+
+`check:changed` = typecheck + check:deps + check:stale-paths + the unit selection; the pre-commit hook runs it.
+`check:dev` = the same plus the e2e selection. `.github/workflows/check.yml`: a pull request runs `scripts/affected.ts`
+(with `--list` first) against `origin/<base>`, a push runs `npm run test:unit`, which is every unit test. `deploy.sh`'s
+`npm run check` and `soak.yml` are untouched and still run everything. AGENTS.md's paragraph now says which run is for
+which moment. Measured: a messenger-only commit's hook selection is 39 files instead of 142.

@@ -1,6 +1,6 @@
 # One selector picks the unit and contract tests a change reaches
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 Blocked by: 01
 
@@ -19,3 +19,13 @@ The worked examples of `evidence-layers.md` section 4 give: a change to `extensi
 only messenger's 12 files (~0.5 s, from ~15 s); `packages/core/src/slug.ts` selects core and host; `extension-api`
 selects everything. A test per package injects a failing assertion into one of its test files and checks a change to
 that package's source selects it (the selector's own miss check).
+
+## Done
+
+`scripts/affected.ts` (with `scripts/affected.test.ts`): the workspace graph from each `package.json`'s `@pivot/*`
+dependencies; a changed path selects its package and every dependent, transitively; docs, `.scratch`, `.re0`,
+`.agents`, `.github`, `.githooks` and `*.md` select nothing; `scripts/` is its own area; a path no package owns, or an
+empty change set, selects everything and says why. `--list` prints a line per path.
+
+Measured against the 142 unit files: messenger source 39, core leaf (`slug.ts`) 105, `runtime.ts` 105, extension-api 133,
+a doc-only change 0. A package with no test area would be reported by the test that walks every reachable package.
