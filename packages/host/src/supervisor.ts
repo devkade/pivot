@@ -163,6 +163,11 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
         released.resolve();
         return;
       }
+      if (message.type === "swap-requested") {
+        // Only the generation that serves may ask; one being prepared has nothing to replace.
+        if (running === entry && !stopped) void queue(() => requestedSwap(message.reason));
+        return;
+      }
       reloads.get(message.id)?.(message);
     });
     void child.exited.then((exit) => {
@@ -285,6 +290,23 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     waitingForChange = false;
     failedBoots = 0;
     candidate.child.send({ type: "go" });
+  }
+
+  // The same checks a code change passes: the new process loads whatever code is on disk now, so a change that failed
+  // the gate must not ride in on a settings click. The settings file is already written either way, and the next swap
+  // that passes applies it.
+  async function requestedSwap(reason: string): Promise<void> {
+    if (stopped) return;
+    if (deps.paused()) {
+      deps.log(`pivot-supervisor: ${reason} while deploy holds the pause marker; not applying it`);
+      return;
+    }
+    const gate = await deps.gate();
+    if (!gate.ok) {
+      deps.logError(`pivot-supervisor: ${reason}, but the code on disk fails the gate; the running process stays as it is\n${gate.output.trim()}`);
+      return;
+    }
+    await swap(reason);
   }
 
   async function reload(entry: Running): Promise<ChildMessage> {

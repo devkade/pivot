@@ -2,6 +2,7 @@ import type { ConversationRef, CoreErrorCode, TicketStatus } from "@pivot/core";
 import type { EntryId, WebhookRoute } from "@pivot/extension-api";
 import { THINKING_LEVELS } from "../config.ts";
 import type { ModelChoice } from "../config.ts";
+import { SCOPES, type Scope } from "../entries-panel.ts";
 
 // The one place a raw request becomes a value the rest of the server trusts (boundary discipline). Two Records over
 // the union's kinds say what each request is allowed to do, so a new kind that forgets either does not compile.
@@ -10,6 +11,8 @@ export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 
 export type Request =
   | { readonly kind: "asset"; readonly name: string }
+  | { readonly kind: "entries" }
+  | { readonly kind: "entry"; readonly id: string; readonly enabled?: boolean; readonly scope?: Scope }
   | { readonly kind: "access" }
   | { readonly kind: "health" }
   | { readonly kind: "tickets"; readonly status?: readonly TicketStatus[]; readonly cursor?: string; readonly limit?: number }
@@ -44,6 +47,8 @@ export type RequestKind = Request["kind"];
 // Origin by nature and is authenticated by the extension instead.
 export const WRITES: { readonly [K in RequestKind]: boolean } = {
   asset: false,
+  entries: false,
+  entry: true,
   access: false,
   health: false,
   tickets: false,
@@ -63,6 +68,8 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
 // tailnet allowlist); "push" is an outside system whose sender the extension proves. A Funnel door admits push only.
 export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   asset: "person",
+  entries: "person",
+  entry: "person",
   access: "person",
   health: "person",
   tickets: "person",
@@ -226,10 +233,22 @@ export function parseRequest(raw: RawRequest): Parsed {
       if (value.length === 0 || value.length > BOUNDS.id) throw new RequestError("invalid_input", `${name} must be at most ${BOUNDS.id} characters`);
       return value;
     };
+    const entry = /^\/api\/entries\/([^/]+)$/.exec(path);
+    if (method === "POST" && entry) {
+      const id = decodeURIComponent(entry[1]!);
+      if (id.length > BOUNDS.id) throw new RequestError("invalid_input", `the entry id must be at most ${BOUNDS.id} characters`);
+      const enabled = body.enabled;
+      if (enabled !== undefined && typeof enabled !== "boolean") throw new RequestError("invalid_input", "enabled must be true or false");
+      const scope = body.scope;
+      if (scope !== undefined && !(SCOPES as readonly unknown[]).includes(scope)) throw new RequestError("invalid_input", `scope must be one of ${SCOPES.join(", ")}`);
+      if (enabled === undefined && scope === undefined) throw new RequestError("invalid_input", "say enabled, scope or both");
+      return { kind: "entry", id, ...(enabled === undefined ? {} : { enabled }), ...(scope === undefined ? {} : { scope: scope as Scope }) };
+    }
     const ticket = /^\/api\/tickets\/([^/]+)$/.exec(path);
     if (method === "GET" && ticket) return { kind: "ticket", ticketId: decodeURIComponent(ticket[1]!) };
     if (method === "GET") {
       if (path === "/api/access") return { kind: "access" };
+      if (path === "/api/entries") return { kind: "entries" };
       if (path === "/api/health") return { kind: "health" };
       if (path === "/api/tasks") return { kind: "tasks" };
       if (path === "/api/tickets") {

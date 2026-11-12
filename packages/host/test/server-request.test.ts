@@ -86,3 +86,18 @@ test("status says what the settings ask of the tailnet, and whose it is to publi
     "a caller that read no settings prints no tailnet line",
   );
 });
+
+test("parseRequest: the Extensions panel reads every entry and changes one entry's enabled and scope, nothing else", () => {
+  assert.deepEqual(get("/api/entries"), { ok: true, request: { kind: "entries" } });
+  assert.deepEqual(post("/api/entries/tool-codemode", { scope: "executor" }), { ok: true, request: { kind: "entry", id: "tool-codemode", scope: "executor" } });
+  assert.deepEqual(post("/api/entries/room", { enabled: false }), { ok: true, request: { kind: "entry", id: "room", enabled: false } });
+  const refused = (body: unknown) => {
+    const parsed = post("/api/entries/room", body);
+    return parsed.ok === false ? parsed.error.code : "accepted";
+  };
+  assert.equal(refused({}), "invalid_input", "a change that says nothing");
+  assert.equal(refused({ enabled: "no" }), "invalid_input");
+  assert.equal(refused({ scope: "everyone" }), "invalid_input");
+  assert.equal(refused({ settings: { room: "r2" } }), "invalid_input", "any other setting is not the panel's to change");
+  assert.equal(get("/api/entries/room").ok, false, "one entry is read from the list, not its own route");
+});

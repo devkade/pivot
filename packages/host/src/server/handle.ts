@@ -1,6 +1,7 @@
 import { clampThinkingLevel, getSupportedThinkingLevels, type Models } from "@earendil-works/pi-ai";
 import type { ConsoleCore, ConversationRef } from "@pivot/core";
 import { entryId, threadKey, type EntryId, type PublicReply, type WebhookRequest, type WebhookTrigger } from "@pivot/extension-api";
+import { EntryChangeError, type EntriesPanel } from "../entries-panel.ts";
 import { SOURCE_EXTENSION, SOURCE_HOME_THREAD } from "./source.ts";
 import { BOUNDS, OPEN_STATUSES, RequestError, type Request } from "./request.ts";
 
@@ -28,6 +29,8 @@ export interface HandleDeps {
   // Delivers a webhook route's Trigger under the entry the route is mounted on. Absent: that entry bound no trigger.
   readonly emit?: (entry: EntryId, trigger: WebhookTrigger) => Promise<void>;
   readonly now?: () => number;
+  // The Extensions panel over the settings file. Absent: the routes answer `unavailable` (a test server, no file).
+  readonly entries?: EntriesPanel;
 }
 
 const json = (body: unknown, status = 200): Reply => ({ kind: "json", status, body });
@@ -56,6 +59,21 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
   switch (request.kind) {
     case "asset":
       return { kind: "asset", name: request.name };
+
+    case "entries": {
+      if (deps.entries === undefined) throw new RequestError("unavailable", "this server has no settings file to show");
+      return json({ items: await deps.entries.list() });
+    }
+
+    case "entry": {
+      if (deps.entries === undefined) throw new RequestError("unavailable", "this server has no settings file to change");
+      try {
+        return json(await deps.entries.set(request.id, { ...(request.enabled === undefined ? {} : { enabled: request.enabled }), ...(request.scope === undefined ? {} : { scope: request.scope }) }));
+      } catch (error) {
+        if (error instanceof EntryChangeError) throw new RequestError(error.code, error.message);
+        throw error;
+      }
+    }
 
     case "access":
       return json({ ...(deps.access() as object), identity: deps.identity });

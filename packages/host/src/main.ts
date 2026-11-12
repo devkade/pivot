@@ -1,4 +1,5 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import { preparePivotHost, ReloadNeedsRestart, type PivotHost } from "./assemble.ts";
@@ -10,6 +11,7 @@ import { loadPromptsFromConfig, type LoadedPrompts } from "./prompts.ts";
 import { assertLayoutCurrent } from "./home-layout.ts";
 import { lifecycleLine } from "./lifecycle-log.ts";
 import { describeFailure } from "./open-loop.ts";
+import { createEntriesPanel } from "./entries-panel.ts";
 import { AGENT_DIR, BOT_DIR, PID_PATH, paths, SKILLS_DIR, STATE_DIR, STORAGE_PATH } from "./paths.ts";
 import { openSqliteStorage } from "./storage.ts";
 import { serverIdentityOf } from "./server/identity.ts";
@@ -129,6 +131,20 @@ const prepared = await preparePivotHost({
           access: () => (authority === undefined ? { state: "off" } : { state: "ready", url: `https://${authority.dns}:${authority.port}`, allow: authority.allow }),
           webhooks: composed.webhooks,
           staticDir: STATIC_DIR,
+          // The page's Extensions panel edits this settings file. A change is checked the way this boot checked the
+          // file (load, compose, the agent bundles) and applies through a new process: the supervisor's swap, or the
+          // next start when no supervisor runs this one.
+          entries: createEntriesPanel({
+            path: config.path,
+            backupDir: join(STATE_DIR, "backups"),
+            validate: async (path) => void agentBundles(compose(await loadPivotConfig({ path })).agents),
+            apply: (reason) => {
+              if (!supervised) return "restart";
+              log(`pivot: ${reason}; asking the supervisor for a new process`);
+              send({ type: "swap-requested", reason });
+              return "swapping";
+            },
+          }),
           ...(supervised || config.server.port === undefined ? {} : { port: config.server.port }),
           ...(config.server.maxStreams === undefined ? {} : { maxStreams: config.server.maxStreams }),
           log,

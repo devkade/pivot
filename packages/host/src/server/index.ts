@@ -8,6 +8,7 @@ import { WEBHOOK_BODY_BYTES, WEBHOOK_MAX_HEADERS, type EntryId, type WebhookAPI,
 import { admit, allowed, type Door, type Headers } from "./admit.ts";
 import { assetOf } from "./assets.ts";
 import { handle, type HandleDeps, type ServerIdentity } from "./handle.ts";
+import type { EntriesPanel } from "../entries-panel.ts";
 import { BOUNDS, parseRequest, statusOf, webhookRequest, type ApiError, type Request } from "./request.ts";
 import { openStream } from "./stream.ts";
 import { mountWebhooks } from "./webhooks.ts";
@@ -39,6 +40,8 @@ export interface HostServerOptions {
   readonly staticDir?: string;
   // What GET /api/access reports beside the identity (the tailnet's state). Absent: off.
   readonly access?: () => unknown;
+  // The Extensions panel (entries-panel.ts). Absent: GET/POST /api/entries answer `unavailable`.
+  readonly entries?: EntriesPanel;
   readonly log?: (line: string) => void;
 }
 
@@ -101,6 +104,7 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
     identity: options.identity,
     access: options.access ?? ((): unknown => ({ state: "off" })),
     ...(options.emit === undefined ? {} : { emit: options.emit }),
+    ...(options.entries === undefined ? {} : { entries: options.entries }),
   };
   let streams = 0;
 
