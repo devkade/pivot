@@ -1,11 +1,29 @@
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
-import type { ExecutorContext, ExecutorRun, Report, RunOutcome } from "@pivot/extension-api";
+import type { AssignmentProgress, ExecutorContext, ExecutorRun, ProgressOutcome, Report, RunOutcome } from "@pivot/extension-api";
+import type { ProgressResult } from "./api.ts";
+import { createFileClaimStore } from "./claim-store.ts";
 import { CTX } from "./ctx.ts";
 import { TicketStateDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { endedOf, findTicketIn, isEnded } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
+
+// The one shared root every Executor's Tickets work under (P7), the same one the built-in Executor's agentProfile
+// already names (builtin-executor.ts). A core without a configured built-in Executor (only external entries) still
+// needs somewhere real: a directory under the OS temp root, so every Executor still gets one.
+export function workRootOf(rt: Runtime): string {
+  return rt.options.builtinExecutor?.workRoot ?? join(tmpdir(), "pivot-tickets");
+}
+
+function progressOutcome(result: ProgressResult): ProgressOutcome {
+  if (result.result === "relayed") return "relayed";
+  if (result.result === "skipped") return "throttled";
+  return "ignored";
+}
 
 function assistantText(model: readonly { readonly role: string; readonly content?: unknown }[] | undefined): string | undefined {
   const parts: string[] = [];
@@ -89,12 +107,28 @@ export async function submitToExecutor(
   return { outcome: outcomeOf(rt, ticketId, key, openAtSubmit, () => submission.wait(CTX)) };
 }
 
-export function executorContextFor(rt: Runtime, ticket: TicketInput, lane: ConversationId | undefined): ExecutorContext {
+// P7's one work directory per Ticket, created before `start` for every Executor, profile or not (the structural fix for
+// verify-pivot run 20261112-130715: a profile-less Executor got no `workDir` at all, so nothing in the contract said
+// where its writes belonged). `ticketPath` is still the only way an Executor should name a file inside it; this
+// directory is what it is safe relative to.
+export async function executorContextFor(rt: Runtime, ticket: TicketInput, lane: ConversationId | undefined): Promise<ExecutorContext> {
+  const workDir = join(workRootOf(rt), ticket.ticketId);
+  await mkdir(workDir, { recursive: true });
   const core = {
     report: async (report: Report): Promise<void> => {
       await rt.api.report(report);
     },
+    progress: async (signal: AssignmentProgress): Promise<ProgressOutcome> =>
+      progressOutcome(
+        await rt.api.progress({
+          ticketId: ticket.ticketId,
+          step: signal.step,
+          ...(signal.detail === undefined ? {} : { detail: signal.detail }),
+          ...(signal.blocker === undefined ? {} : { blocker: signal.blocker }),
+        }),
+      ),
   };
-  if (lane === undefined) return { core };
-  return { core, conversation: { submit: (input, key, options) => submitToExecutor(rt, ticket.ticketId, lane, input, key, options) } };
+  const base = { core, workDir, ticketId: ticket.ticketId, claim: createFileClaimStore(workDir) };
+  if (lane === undefined) return base;
+  return { ...base, conversation: { submit: (input, key, options) => submitToExecutor(rt, ticket.ticketId, lane, input, key, options) } };
 }

@@ -1,4 +1,4 @@
-import type { ExecutorConversation } from "./executor.ts";
+import type { AssignmentProgress, ClaimStore, ExecutorConversation, ProgressOutcome } from "./executor.ts";
 import type { Report } from "./report.ts";
 import type { ThreadKey } from "./thread.ts";
 import type { SourceInstance } from "./trigger.ts";
@@ -31,8 +31,21 @@ export interface SourceContext extends ExtensionContext {
   readonly cursors: SourceCursors;
 }
 
+// `ExtensionCore.report` plus 07's progress signal: an Executor heartbeats what it is doing now, distinct from "time
+// since the last Report", so a stall judge never mistakes silence for a hung session mid-step.
+export interface ExecutorCore extends ExtensionCore {
+  progress(signal: AssignmentProgress): Promise<ProgressOutcome>;
+}
+
 // Passed to an Executor extension on every call. `conversation` exists when the extension declares `agentProfile`: the core then
 // runs the Assignment in a conversation of its own Harness and this is the extension's only way to drive it.
 export interface ExecutorContext extends ExtensionContext {
+  readonly core: ExecutorCore;
+  // 07's one work directory per Ticket: `<agentDir>/tickets/<ticketId>`, created before `start` for every Executor,
+  // profile or not. The only directory an Executor may write in; `ticketPath` is the only way to name a file in it.
+  readonly workDir: string;
+  readonly ticketId: string;
+  // 07's claim file: the only durable memory an external Executor gets.
+  readonly claim: ClaimStore;
   readonly conversation?: ExecutorConversation;
 }

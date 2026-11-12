@@ -1,6 +1,10 @@
-import { createFakeExecutorConversation, type ReportDraft, type ScriptOptions } from "@pivot/extension-api/testing";
-import type { ExecutorContext, ExecutorExtension, ExtensionCore, RunOutcome } from "@pivot/extension-api";
+import { createFakeExecutorConversation, createMemoryClaimStore, type ReportDraft, type ScriptOptions } from "@pivot/extension-api/testing";
+import type { ExecutorAPI, ExecutorContext, ExecutorCore, RunOutcome } from "@pivot/extension-api";
 import { createBuiltinExecutor, type BuiltinExecutor } from "../src/builtin-executor.ts";
+
+function fakeContext(core: ExecutorCore, ticketId: string, conversation?: ExecutorContext["conversation"]): ExecutorContext {
+  return { core, workDir: `/tmp/pivot-work/${ticketId}`, ticketId, claim: createMemoryClaimStore(), ...(conversation === undefined ? {} : { conversation }) };
+}
 
 interface Script {
   readonly reports: readonly ReportDraft[];
@@ -18,7 +22,7 @@ export function makeBuiltinAdapter() {
   const aborted = new Set<string>();
   const running = new Set<Promise<RunOutcome>>();
   const conversations = new Map<string, ReturnType<typeof createFakeExecutorConversation>>();
-  let core: ExtensionCore | undefined;
+  let core: ExecutorCore | undefined;
 
   function conversationFor(ticketId: string) {
     let conversation = conversations.get(ticketId);
@@ -48,11 +52,12 @@ export function makeBuiltinAdapter() {
     return conversations.get(ticketId)!;
   }
 
-  const contextFor = (ticketId: string, base: ExecutorContext): ExecutorContext => ({ core: base.core, conversation: conversationFor(ticketId) });
-  const wrap = (executor: BuiltinExecutor): ExecutorExtension => ({
+  const contextFor = (ticketId: string, base: ExecutorContext): ExecutorContext => fakeContext(base.core, ticketId, conversationFor(ticketId));
+  const wrap = (executor: BuiltinExecutor): ExecutorAPI => ({
     kind: "executor",
     name: executor.name,
     description: executor.description,
+    maxSessions: executor.maxSessions,
     agentProfile: (assignment) => executor.agentProfile!(assignment),
     start: (assignment, context) => executor.start(assignment, contextFor(assignment.ticketId, context)),
     deliver: (ticketId, input, context, delivery) => executor.deliver(ticketId, input, contextFor(ticketId, context), delivery),
@@ -66,15 +71,15 @@ export function makeBuiltinAdapter() {
     extension,
     executor,
     // A new extension object over the same conversations, as after a crash: its memory is empty.
-    async restart(): Promise<ExecutorExtension> {
+    async restart(): Promise<ExecutorAPI> {
       const next = newExecutor();
       executors.push(next);
       return wrap(next);
     },
     conversationFor,
-    contextFor: (c: ExtensionCore): ExecutorContext => {
+    contextFor: (c: ExecutorCore, ticketId = "t1"): ExecutorContext => {
       core = c;
-      return { core: c };
+      return fakeContext(c, ticketId);
     },
     driver: {
       script(ticketId: string, reports: readonly ReportDraft[], options?: ScriptOptions) {

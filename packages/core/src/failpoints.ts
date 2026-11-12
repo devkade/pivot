@@ -61,6 +61,8 @@ export interface PivotProbe {
   sealed(ticketId: string): Promise<boolean>;
   // Every period of the Ticket, oldest first.
   periods(ticketId: string): Promise<readonly PeriodView[]>;
+  // P7's progress latch: when an accepted progress Report last arrived for the Ticket's open period, if any.
+  lastProgressAt(ticketId: string): Promise<number | undefined>;
   // The Main Session has no queued or running turn.
   mainIdle(): Promise<void>;
   // Compacts the Main Session now (reason "manual") and waits for the compaction task to settle. @slice S8

@@ -58,7 +58,9 @@ test("deliver and stop reach the Executor the Ticket is on, not the default", OP
   const alpha = observed("alpha");
   const beta = observed("beta");
   const telemetry = observedTelemetry();
-  await withPivot({ main: mainThatAnswersInText(), telemetry, executors: { alpha: alpha.executor, beta: beta.executor }, defaultExecutor: "alpha", messengerless: true }, async ({ core }) => {
+  // A Main that answers in text only: this test drives createTicket itself, and a Main that opened a Ticket of its own
+  // on the default Executor would race the assertions below (it did, once the merge changed the timing).
+  await withPivot({ main: scripted(() => say("ok")), telemetry, executors: { alpha: alpha.executor, beta: beta.executor }, defaultExecutor: "alpha", messengerless: true }, async ({ core }) => {
     await core.receive(triggerOf("m1", "work"));
     await core.createTicket({ source: SOURCE, triggerId: "m1", brief: "on beta", executor: "beta" });
     await beta.firstStart();

@@ -9,7 +9,7 @@ import { makeBuiltinAdapter } from "./builtin-adapter.ts";
 function harness() {
   const adapter = makeBuiltinAdapter();
   const reports: Report[] = [];
-  const base = adapter.contextFor({ async report(r) { reports.push(r); } });
+  const base = adapter.contextFor({ async report(r) { reports.push(r); }, async progress() { return "relayed" as const; } });
   return { adapter, reports, base };
 }
 
@@ -58,7 +58,9 @@ test("agentProfile names the extension, the Ticket's work directory and maxTurns
 
 test("start without a conversation handle rejects", async () => {
   const executor = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" });
-  await assert.rejects(executor.start(makeAssignment(), { core: { async report() {} } }));
+  await assert.rejects(
+    executor.start(makeAssignment(), { core: { async report() {}, async progress() { return "relayed" as const; } }, workDir: "/w/t1", ticketId: "t1", claim: { read: async () => undefined, put: async () => {} } }),
+  );
 });
 
 // Durable's side of a Ticket's conversation: one run per submission key whatever handle submits (the fixed request id).
@@ -84,6 +86,10 @@ function durableBacking(play: (key: string) => Promise<RunOutcome>) {
   };
 }
 
+function execCtx(core: { report(r: Report): Promise<void>; progress(): Promise<"relayed"> }, conversation: ExecutorConversation) {
+  return { core, workDir: "/w/t1", ticketId: "t1", claim: { read: async () => undefined, put: async () => {} }, conversation };
+}
+
 function gate() {
   let open!: () => void;
   const promise = new Promise<void>((r) => (open = r));
@@ -92,7 +98,7 @@ function gate() {
 
 test("after a crash a new extension object re-walks the fixed keys and continues where the loop was", async () => {
   const reports: Report[] = [];
-  const core = { async report(r: Report) { reports.push(r); } };
+  const core = { async report(r: Report) { reports.push(r); }, async progress() { return "relayed" as const; } };
   const nudge1 = gate();
   const backing = durableBacking(async (key) => {
     if (key === "assign:1") return { status: "answered", reported: false };
@@ -103,11 +109,11 @@ test("after a crash a new extension object re-walks the fixed keys and continues
     throw new Error(`unexpected ${key}`);
   });
   const before = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" });
-  await before.start(makeAssignment({ ticketId: "t1" }), { core, conversation: backing.handle() });
+  await before.start(makeAssignment({ ticketId: "t1" }), execCtx(core, backing.handle()));
   // The old process dies here: its loop waits on nudge:1 and is never heard from again.
   void before;
   const after = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" });
-  await after.start(makeAssignment({ ticketId: "t1" }), { core, conversation: backing.handle() });
+  await after.start(makeAssignment({ ticketId: "t1" }), execCtx(core, backing.handle()));
   nudge1.open();
   await after.whenIdle();
   await before.whenIdle();
@@ -117,7 +123,7 @@ test("after a crash a new extension object re-walks the fixed keys and continues
 
 test("an in-process reopen hands a new conversation handle: the old loop is cancelled, the new one carries on", async () => {
   const reports: Report[] = [];
-  const core = { async report(r: Report) { reports.push(r); } };
+  const core = { async report(r: Report) { reports.push(r); }, async progress() { return "relayed" as const; } };
   const first = gate();
   const backing = durableBacking(async (key) => {
     if (key === "assign:1") await first.promise;
@@ -125,8 +131,8 @@ test("an in-process reopen hands a new conversation handle: the old loop is canc
   });
   const executor = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" });
   const assignment = makeAssignment({ ticketId: "t1" });
-  await executor.start(assignment, { core, conversation: backing.handle() });
-  await executor.start(assignment, { core, conversation: backing.handle() });
+  await executor.start(assignment, execCtx(core, backing.handle()));
+  await executor.start(assignment, execCtx(core, backing.handle()));
   first.open();
   await executor.whenIdle();
   assert.deepEqual(backing.keys, ["assign:1", "nudge:1:1", "nudge:1:2"]);
@@ -136,23 +142,23 @@ test("an in-process reopen hands a new conversation handle: the old loop is canc
 
 test("the same conversation handle twice starts one loop", async () => {
   const reports: Report[] = [];
-  const core = { async report(r: Report) { reports.push(r); } };
+  const core = { async report(r: Report) { reports.push(r); }, async progress() { return "relayed" as const; } };
   const backing = durableBacking(async () => ({ status: "answered", reported: false }));
   const executor = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" });
   const conversation = backing.handle();
   const assignment = makeAssignment({ ticketId: "t1" });
-  await executor.start(assignment, { core, conversation });
-  await executor.start(assignment, { core, conversation });
+  await executor.start(assignment, execCtx(core, conversation));
+  await executor.start(assignment, execCtx(core, conversation));
   await executor.whenIdle();
   assert.equal(reports.length, 1);
 });
 
 test("an unanswered run (a fault) counts as a nudge and ends in a failed Report instead of hanging", async () => {
   const reports: Report[] = [];
-  const core = { async report(r: Report) { reports.push(r); } };
+  const core = { async report(r: Report) { reports.push(r); }, async progress() { return "relayed" as const; } };
   const backing = durableBacking(async () => ({ status: "unanswered", reported: false }));
   const executor = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" });
-  await executor.start(makeAssignment({ ticketId: "t1" }), { core, conversation: backing.handle() });
+  await executor.start(makeAssignment({ ticketId: "t1" }), execCtx(core, backing.handle()));
   await executor.whenIdle();
   assert.deepEqual(backing.keys, ["assign:1", "nudge:1:1", "nudge:1:2"]);
   assert.deepEqual(reports.map((r) => [r.ticketId, r.state]), [["t1", "failed"]]);
@@ -160,10 +166,10 @@ test("an unanswered run (a fault) counts as a nudge and ends in a failed Report 
 
 test("a run that ended after a blocked or question Report is not nudged", async () => {
   const reports: Report[] = [];
-  const core = { async report(r: Report) { reports.push(r); } };
+  const core = { async report(r: Report) { reports.push(r); }, async progress() { return "relayed" as const; } };
   const backing = durableBacking(async () => ({ status: "answered", reported: true }));
   const executor = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" });
-  await executor.start(makeAssignment({ ticketId: "t1" }), { core, conversation: backing.handle() });
+  await executor.start(makeAssignment({ ticketId: "t1" }), execCtx(core, backing.handle()));
   await executor.whenIdle();
   assert.deepEqual(backing.keys, ["assign:1"]);
   assert.deepEqual(reports, []);
@@ -171,10 +177,10 @@ test("a run that ended after a blocked or question Report is not nudged", async 
 
 test("an aborted run ends the loop with no nudge", async () => {
   const reports: Report[] = [];
-  const core = { async report(r: Report) { reports.push(r); } };
+  const core = { async report(r: Report) { reports.push(r); }, async progress() { return "relayed" as const; } };
   const backing = durableBacking(async () => ({ status: "aborted", reported: false }));
   const executor = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" });
-  await executor.start(makeAssignment({ ticketId: "t1" }), { core, conversation: backing.handle() });
+  await executor.start(makeAssignment({ ticketId: "t1" }), execCtx(core, backing.handle()));
   await executor.whenIdle();
   assert.deepEqual(backing.keys, ["assign:1"]);
   assert.deepEqual(reports, []);

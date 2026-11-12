@@ -15,7 +15,7 @@ test("definePivotExtensionDefinition returns the same object whatever attach poi
   const messenger = { settingsSchema, create: () => ({ trigger: createFakeMessenger(), channel: createFakeMessenger() }) } as const;
   const executor = {
     settingsSchema,
-    create: () => ({ executor: definePivotExtension({ kind: "executor", name: "e", description: "A test executor.", start: async () => {}, deliver: async () => {}, stop: async () => {} }) }),
+    create: () => ({ executor: definePivotExtension({ kind: "executor", name: "e", description: "A test executor.", maxSessions: 4, start: async () => {}, deliver: async () => {}, stop: async () => {} }) }),
   } as const;
   assert.equal(definePivotExtensionDefinition(messenger), messenger);
   assert.equal(definePivotExtensionDefinition(executor), executor);

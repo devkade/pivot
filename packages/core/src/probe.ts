@@ -3,7 +3,7 @@ import { AgentDoc, CompactionEntry } from "@earendil-works/pi-durable";
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import type { PivotProbe } from "./failpoints.ts";
 import { CTX } from "./ctx.ts";
-import { OutboxDoc } from "./docs.ts";
+import { OutboxDoc, TicketStateDoc } from "./docs.ts";
 import { submitToExecutor } from "./executor-context.ts";
 import { sweepOutbox } from "./recovery.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -58,6 +58,10 @@ export function createProbe(rt: Runtime): PivotProbe {
         hasPrev: inputOf(record).prev !== null,
         status: endedOf(record) ?? ("open" as const),
       }));
+    },
+    async lastProgressAt(ticketId) {
+      const record = await taskOf(ticketId);
+      return (await rt.harness.snapshot(TicketStateDoc, record.id, CTX))?.lastProgressAt;
     },
     async mainIdle() {
       await rt.root.waitForIdle(CTX);

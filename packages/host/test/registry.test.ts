@@ -46,6 +46,13 @@ test("the Chord host wires the extensions: one Trigger becomes a Ticket, then sh
   assert.equal(open.length, 1, "one open Ticket");
   assert.equal(messenger.openedThreads.length, 1, "one thread opened");
   assert.equal(messenger.posts(messenger.openedThreads[0]!.threadKey).length, 1, "one ack");
+  // The start follows create_ticket asynchronously, so wait for it instead of asserting the moment the tool returns.
+  await withTimeout(
+    (async () => {
+      while (executor.started.length === 0) await new Promise((done) => setTimeout(done, 5));
+    })(),
+    "the executor to receive the Assignment",
+  );
   assert.equal(executor.started.length, 1, "the executor got the Assignment");
 
   await host.close();

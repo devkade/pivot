@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { threadKey, type Report, type SourceContext } from "../src/index.ts";
+import { sep } from "node:path";
+import { threadKey, ticketPath, type ExecutorContext, type Report, type SourceContext } from "../src/index.ts";
 import {
   channelContractCases,
   createFakeExecutor,
@@ -9,6 +10,9 @@ import {
   createFakeExecutorConversation,
   createFakeMessenger,
   createFakeMessengerAdapter,
+  createFakePaneDriver,
+  createFakePaneDriverAdapter,
+  createMemoryClaimStore,
   createMemoryCursors,
   executorContractCases,
   makeAssignment,
@@ -20,6 +24,15 @@ import {
   type SurfaceContractAdapter,
   type SurfaceContractExtension,
 } from "@pivot/extension-api/testing";
+
+function makeExecutorContext(ticketId: string, reports: Report[]): ExecutorContext {
+  return {
+    core: { report: async (r: Report) => void reports.push(r), progress: async () => "relayed" },
+    workDir: `/fake/agent/tickets/${ticketId}`,
+    ticketId,
+    claim: createMemoryClaimStore(),
+  };
+}
 
 runTriggerContract(() => createFakeMessengerAdapter(), "fake messenger passes the trigger contract");
 runTriggerContract(
@@ -86,7 +99,7 @@ test("fake messenger registers as one surface facet, carrying the same fake unde
 test("fake executor plays scripted Reports for start and deliver and records the calls", async () => {
   const fake = createFakeExecutor();
   const reports: Report[] = [];
-  const context = { core: { report: async (r: Report) => void reports.push(r) } };
+  const context = makeExecutorContext("t1", reports);
   fake.script("t1", [{ state: "progress", text: "p" }, { state: "ready", text: "r" }]);
   const assignment = makeAssignment({ ticketId: "t1" });
   await fake.start(assignment, context);
@@ -103,7 +116,7 @@ test("fake executor plays scripted Reports for start and deliver and records the
 test("fake executor passes a draft's question, blocking and withdraw to the core unchanged", async () => {
   const fake = createFakeExecutor();
   const reports: Report[] = [];
-  const context = { core: { report: async (r: Report) => void reports.push(r) } };
+  const context = makeExecutorContext("t2", reports);
   fake.script("t2", [{ state: "progress", text: "p", question: "Which branch?", blocking: true, withdraw: ["q1"] }]);
   await fake.start(makeAssignment({ ticketId: "t2" }), context);
   await fake.settle();
@@ -244,4 +257,79 @@ test("fake messenger's references extracts {thread:<key>} references in order, o
   assert.deepEqual(fake.references!(trigger), [threadKey("fake:thread:a"), threadKey("fake:b")]);
   assert.equal(fake.attachable!(fake.channel), false);
   assert.equal(fake.attachable!(threadKey("fake:thread:a")), true);
+});
+
+runExecutorContract(() => createFakePaneDriverAdapter(), "fake pane driver passes the executor contract");
+
+// The pane driver is the external shape P6 describes; these four are the properties an external Executor must show and
+// a plain fake cannot express, because they are about state that outlives the extension object.
+test("a pane driver re-attaches after a restart instead of spawning a second pane", async () => {
+  const driver = createFakePaneDriver();
+  const context = makeExecutorContext("t1", []);
+  const assignment = makeAssignment({ ticketId: "t1" });
+  await driver.start(assignment, context);
+  const reopened = driver.restart();
+  await reopened.start(assignment, context);
+  assert.deepEqual(reopened.started, [assignment], "the pane is found, not spawned again");
+  assert.equal(reopened.isPaneAlive("t1"), true);
+});
+
+test("a pane driver reports failed when its pane is gone instead of pretending to run", async () => {
+  const driver = createFakePaneDriver();
+  const reports: Report[] = [];
+  const assignment = makeAssignment({ ticketId: "t1" });
+  await driver.start(assignment, makeExecutorContext("t1", reports));
+  await driver.stop("t1", makeExecutorContext("t1", reports));
+  const reopened = driver.restart();
+  await reopened.start(assignment, makeExecutorContext("t1", reports));
+  assert.deepEqual(reports.map((r) => r.state), ["failed"]);
+});
+
+test("a pane driver writes a claim that carries evidence, and the next run reads it", async () => {
+  const driver = createFakePaneDriver();
+  const context = makeExecutorContext("t1", []);
+  driver.script("t1", [{ state: "ready", text: "done", evidence: "npm test: 412 passing" }]);
+  await driver.start(makeAssignment({ ticketId: "t1" }), context);
+  await driver.settle();
+  const claim = await context.claim.read(1);
+  assert.equal(claim?.evidence.summary, "npm test: 412 passing");
+  assert.ok(claim?.evidence.command !== undefined, "a claim that carries evidence says what was run");
+});
+
+test("stop proves the pane dead, and reconcile kills a pane whose Ticket is no longer open", async () => {
+  const driver = createFakePaneDriver();
+  const context = makeExecutorContext("t1", []);
+  await driver.start(makeAssignment({ ticketId: "t1" }), context);
+  await driver.stop("t1", context);
+  assert.equal(driver.isPaneAlive("t1"), false);
+
+  const other = createFakePaneDriver();
+  await other.start(makeAssignment({ ticketId: "t2" }), makeExecutorContext("t2", []));
+  await other.reconcile({ openTickets: [], workDirOf: (ticketId) => `/fake/agent/tickets/${ticketId}` });
+  assert.equal(other.isPaneAlive("t2"), false);
+  assert.deepEqual(other.reconciledAway, ["t2"]);
+});
+
+test("the executor contract fails an adapter that injects into a busy pane", async () => {
+  const adapter = createFakePaneDriverAdapter();
+  const real = adapter.extension;
+  // A driver that hands the delivery to the pane at once instead of waiting for the run in flight to end.
+  const broken = {
+    ...adapter,
+    extension: {
+      ...real,
+      async deliver(ticketId: string, _input: string, context: ExecutorContext) {
+        await context.core.report({ ticketId, state: "ready", text: "second" });
+      },
+    },
+  };
+  const busyCase = executorContractCases(() => broken).find((c) => c.name.includes("never injects into a run"))!;
+  await assert.rejects(busyCase.run());
+});
+
+test("ticketPath refuses an absolute path and one that escapes the Ticket's directory", () => {
+  assert.equal(ticketPath("t1", "notes/today.md"), `notes${sep}today.md`);
+  for (const bad of ["", "/etc/passwd", "..", "../other/hello.txt", "a/../.."]) {
+    assert.throws(() => ticketPath("t1", bad), bad === "" ? /non-empty relative/ : /escapes|non-empty relative/);
+  }
 });

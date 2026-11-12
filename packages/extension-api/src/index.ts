@@ -17,19 +17,24 @@ export { definePivotExtensionDefinition } from "./definition.ts";
 export type { CheckResult, HostServices, MessengerRef, PivotExtensionDefinition } from "./definition.ts";
 export type {
   ExecutorContext,
+  ExecutorCore,
   ExtensionContext,
   ExtensionCore,
   SourceContext,
   SourceCursors,
   ThreadCursor,
 } from "./context.ts";
-export { profilePrompt } from "./executor.ts";
+export { checkEvidence, profilePrompt, ticketPath } from "./executor.ts";
 export type {
+  AssignmentProgress,
+  Claim,
+  ClaimStore,
   Evidence,
   ExecutorAPI,
   ExecutorAgentProfile,
   ExecutorConversation,
   ExecutorRun,
+  ProgressOutcome,
   RunOutcome,
   RunStatus,
   ThinkingLevel,

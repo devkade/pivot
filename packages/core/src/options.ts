@@ -38,6 +38,9 @@ export interface BuiltinExecutorOptions {
   // leaves scripts to `searchTools()`/`ALL_TOOLS`; Durable's own default is 3000. Pivot's flat six-tool set fits in 1 000,
   // so listing them twice is what costs ~680 tokens a request.
   readonly codemodeInlineBudget?: number;
+  // The built-in Executor runs in-process conversations, not OS panes, so it has no natural ceiling of its own; absent,
+  // it accepts any number of concurrent Tickets (`executors.builtin.maxSessions`).
+  readonly maxSessions?: number;
 }
 
 // One configured Executor extension, addressed by an id the host chooses (the entry id in the settings file). The id is what a
@@ -49,6 +52,9 @@ export interface ExecutorEntryOptions {
   readonly description?: string;
   // Overrides `executorModel` for Tickets on this Executor.
   readonly model?: ModelRef;
+  // P7's count limit, read off the extension's own `ExecutorAPI.maxSessions` at compose time (host/compose.ts); counted by
+  // the core, never enforced here. Carried for a later ticket's `mayStart` to read.
+  readonly maxSessions?: number;
 }
 
 export interface PivotCoreOptions {
