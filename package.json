@@ -23,11 +23,12 @@
     "check": "npm run typecheck && npm run check:deps && npm run check:stale-paths && PIVOT_KILL_REPEATS=${PIVOT_KILL_REPEATS:-1} NODE_COMPILE_CACHE=${NODE_COMPILE_CACHE:-${TMPDIR:-/tmp}/pivot-node-compile-cache} npm test",
     "check:soak": "PIVOT_KILL_REPEATS=5 npm run check",
     "check:fast": "npm run typecheck && npm run check:deps && npm run check:stale-paths && npm run test:unit",
-    "check:dev": "npm run check:fast && npm run test:e2e:affected",
+    "check:dev": "npm run typecheck && npm run check:deps && npm run check:stale-paths && node scripts/affected.ts --dev",
     "check:stale-paths": "node scripts/check-stale-paths.ts",
     "issues": "node scripts/issues.ts",
     "issues:frontier": "node scripts/issues.ts --frontier",
-    "issues:blockers": "node scripts/issues.ts --blockers"
+    "issues:blockers": "node scripts/issues.ts --blockers",
+    "check:changed": "npm run typecheck && npm run check:deps && npm run check:stale-paths && node scripts/affected.ts"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

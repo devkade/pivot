@@ -1,6 +1,6 @@
 # Remove what the structure work left behind
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 
 ## What

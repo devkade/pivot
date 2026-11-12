@@ -38,7 +38,13 @@ jobs:
       - run: npm run typecheck
       - run: npm run check:deps
       - run: npm run check:stale-paths
-      - run: node scripts/test-unit.ts -- --test-shard=${{ matrix.shard }}/2
+      # A pull request runs the unit tests its change reaches; a push runs all of them, as deploy.sh does.
+      - if: github.event_name == 'pull_request'
+        run: node scripts/affected.ts --list --base origin/${{ github.base_ref }}
+      - if: github.event_name == 'pull_request'
+        run: node scripts/affected.ts --base origin/${{ github.base_ref }}
+      - if: github.event_name != 'pull_request'
+        run: npm run test:unit
 
   e2e:
     runs-on: ubuntu-latest

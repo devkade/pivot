@@ -1,6 +1,6 @@
 # A new package is scaffolded with its tests in the right layers, and an extension cannot skip its contract
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 
 ## What
