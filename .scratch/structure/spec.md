@@ -59,8 +59,9 @@ host's HTTP server, a local socket, a webhook) is a separate axis; today both ar
 | 9b | A swap overlaps the way Ultimate's does: prepare the next generation before releasing the old one (P9); applying a change stays the watcher's job (P10) | decided 2026-11-12 |
 | 9 | The three judgement seams below get a place in the contracts now and no implementation | this file |
 | 10 | **The whole structure is approved** (2026-11-12): capabilities per entry, a Thread's answerer apart from its
-  source, one server with the push slot, one executor contract. The unit of an *agent* function is not settled yet |
-  `.scratch/structure/issues/13`; everything else stands |
+  source, one server with the push slot, one executor contract | `.scratch/structure/{spec,rationale,sketch}` |
+| 11 | **One tool, one package**, with period tools staying in the core's reserved bundles; a non-tool capability (a hook,
+  a prompt section, a subagent) is one entry per package; a package name maps to its tool name | `.scratch/structure/issues/13` |
 
 ## Reserved seams (a place in the contract, nothing built)
 
@@ -98,7 +99,6 @@ Each is a judgement, so by the rule above it is an extension's work; the contrac
   core plumbing served by the server; whether a desktop app or a second web UI reads through that same server or through
   a contract of its own is not answered.
 - Whether `retry_ticket` stays (`.scratch/slim-core/review.md`).
-- The unit of an agent function: one package per tool, per tool group, or per capability bundle (issue 13).
 - The four open questions of `.scratch/one-server/rationale.md`.
 - Follow-ups a person sends to a Ticket's thread still go through the Main Session. The super-agent prototype sends them
   straight to the worker, at the cost of an ownership protocol whose eight guards each carry a promise
