@@ -22,7 +22,7 @@ const toolNames = (extension: { readonly tools?: readonly { readonly name: strin
 test("with codemode off, the built-in Executor's own bundle holds the tools no entry owns, and agent entries come first", () => {
   const extensions = builtinExecutorExtensions({ workRoot: "/w", agentHome: "/h" });
   assert.equal(extensions.length, 1, "only its own extension is installed");
-  assert.deepEqual(toolNames(extensions[0]!), ["read", "write", "edit"], "bash is @pivot/tool-bash's, not the core's");
+  assert.deepEqual(toolNames(extensions[0]!), ["read", "write", "edit"], "bash is @pivot/coding-tools's, not the core's");
   const profile = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" }).agentProfile?.({ ticketId: "t", brief: "b" } as never);
   assert.deepEqual(profile?.extensions, ["pivot.core.builtin-executor"], "with no agent entry the profile names only its own extension");
   const withEntry = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h", agentExtensions: ["pivot.tool.bash"] }).agentProfile?.({ ticketId: "t", brief: "b" } as never);

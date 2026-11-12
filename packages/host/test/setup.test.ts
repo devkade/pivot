@@ -79,7 +79,7 @@ describe("host setup", () => {
     assert.deepEqual(loaded.models, { main: choice, executor: choice }, "setup keeps the models section");
     assert.deepEqual(loaded.entries.map((e) => [e.entryId, e.packageName, e.settings]), [
       ["chat", "pkg-chat", { room: "r1" }],
-      ["tool-bash", "@pivot/tool-bash", {}],
+      ["tool-bash", "@pivot/coding-tools", {}],
       ["skills", "@pivot/agent-skills", {}],
     ]);
     const written = JSON.parse(await readFile(p.configPath, "utf8"));

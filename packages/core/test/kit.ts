@@ -21,7 +21,7 @@ import { entryId, threadKey } from "@pivot/extension-api";
 import type { ExecutorExtension, Trigger, WatchdogFactory } from "@pivot/extension-api";
 import { defineAgentFacet, DurableExtensions, definePivotExtensionFacet, PivotExtensions } from "@pivot/extension-api/chord";
 import { createFakeHostServices, createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
-import { pivotExtension as bashTool } from "@pivot/tool-bash";
+import { pivotExtension as codingTools } from "@pivot/coding-tools";
 import { createPivotCore, type IdentityResolution } from "../src/index.ts";
 import { displayIdOf, slugOf, ticketIdFrom } from "../src/slug.ts";
 import { titleOf } from "../src/messages.ts";
@@ -271,7 +271,7 @@ export async function startPivot(config: StartConfig) {
   mainFaux.setResponses(repeat(config.main.factory));
   execFaux.setResponses(repeat((config.exec ?? failingExecutorScript()).factory));
 
-  const bashExtension = bashTool.create({}, createFakeHostServices({ agentHome: config.builtin?.agentHome ?? "/tmp/pivot-test-home" })).agent!.durable;
+  const bashExtension = codingTools.create({ tool: "bash", scope: "executor" }, createFakeHostServices({ agentHome: config.builtin?.agentHome ?? "/tmp/pivot-test-home" })).agent!.durable;
   const entries: Record<string, ExecutorExtension> = { ...(config.executor ? { [TEST_EXECUTOR_ID]: config.executor } : {}), ...config.executors };
   const core = createPivotCore({
     models,
@@ -310,7 +310,7 @@ export async function startPivot(config: StartConfig) {
   const report = await host.load(
     [
       { name: "@pivot/core", facet: core.facet },
-      ...(config.builtin ? [{ name: "@pivot/tool-bash__agent", facet: defineAgentFacet(bashExtension) }] : []),
+      ...(config.builtin ? [{ name: "@pivot/coding-tools__tool-bash", facet: defineAgentFacet(bashExtension) }] : []),
       ...(config.mainAgent === undefined ? [] : [{ name: `@pivot/test-main-agent__agent`, facet: defineAgentFacet(config.mainAgent) }]),
       ...(config.messengerless ? [] : [{ name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) }]),
       ...Object.entries(entries).map(([id, extension]) => ({ name: `@pivot/test-executor-${id}`, facet: definePivotExtensionFacet(extension, { entryId: extension.name }) })),

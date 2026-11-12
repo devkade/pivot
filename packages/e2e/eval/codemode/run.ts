@@ -160,7 +160,7 @@ console.log(`codemode A/B (${setName} set): ${tickets.map((t) => t.id).join(", "
 // provider sends (description + JSON schema) and the prompt section that re-declares every callable tool for scripts.
 if (args.values.explain) {
   const { builtinExecutorExtensions } = await import("../../../core/src/builtin-executor.ts");
-  const { pivotExtension: bashPackage } = await import("@pivot/tool-bash");
+  const { pivotExtension: bashPackage } = await import("@pivot/coding-tools");
   const { createFakeHostServices } = await import("@pivot/extension-api/testing");
   // `bash` is its own entry now, so the Executor's callable set is the entry's tool plus the core's own bundle.
   const bash = bashPackage.create({}, createFakeHostServices({ agentHome: "/h" })).agent!.durable;

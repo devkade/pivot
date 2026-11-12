@@ -77,8 +77,8 @@ test("a prompt section contributed twice is refused too, and one entry may hold 
 test("the host's default agent entries fill in only what the settings file left unnamed", () => {
   const empty = withDefaultAgentEntries({});
   assert.deepEqual(Object.keys(empty), Object.keys(DEFAULT_AGENT_ENTRIES));
-  const off = withDefaultAgentEntries({ "tool-bash": { package: "@pivot/tool-bash", settings: {}, enabled: false } });
-  assert.deepEqual(off["tool-bash"], { package: "@pivot/tool-bash", settings: {}, enabled: false }, "the file's own entry wins over the default");
+  const off = withDefaultAgentEntries({ "tool-bash": { package: "@pivot/coding-tools", settings: {}, enabled: false } });
+  assert.deepEqual(off["tool-bash"], { package: "@pivot/coding-tools", settings: {}, enabled: false }, "the file's own entry wins over the default");
 });
 
 async function deployment(extensions: Record<string, unknown> = {}): Promise<string> {
@@ -123,7 +123,7 @@ test("off state: a settings file naming no agent entry gets the tools, sections 
 });
 
 test("enabled: false on one tool entry drops that tool alone", async () => {
-  const bundle = await executorBundle(await deployment({ "tool-bash": { package: "@pivot/tool-bash", settings: {}, enabled: false } }));
+  const bundle = await executorBundle(await deployment({ "tool-bash": { package: "@pivot/coding-tools", settings: {}, enabled: false } }));
   assert.deepEqual(bundle.tools, BEFORE.tools.filter((name) => name !== "bash"));
   assert.deepEqual(bundle.sections, BEFORE.sections, "no prompt section moves with it");
   assert.deepEqual(bundle.profile, ["pivot.skills", ...BEFORE.profile], "the skills entry stays; only bash went");

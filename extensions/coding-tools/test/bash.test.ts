@@ -14,7 +14,7 @@ import { pivotExtension, shellEnv } from "../src/index.ts";
 
 function bashExtension(options: { readonly agentHome: string; readonly extraEnv?: readonly string[] }) {
   const apis = pivotExtension.create(
-    { ...(options.extraEnv === undefined ? {} : { extraEnv: [...options.extraEnv] }) },
+    { tool: "bash", scope: "executor", ...(options.extraEnv === undefined ? {} : { extraEnv: [...options.extraEnv] }) },
     createFakeHostServices({ agentHome: options.agentHome }),
   );
   return apis.agent!.durable;
@@ -72,8 +72,8 @@ test("a faux session's bash call runs env without the planted secret", async () 
 });
 
 test("the package is one tool named after it, on the Executor's bundle", () => {
-  const apis = pivotExtension.create({}, createFakeHostServices({ agentHome: "/agent/home" }));
-  assert.equal(apis.agent?.scope, "executor");
+  const apis = pivotExtension.create({ tool: "bash" }, createFakeHostServices({ agentHome: "/agent/home" }));
+  assert.equal(apis.agent?.scope, "both");
   assert.equal(apis.agent?.durable.name, "pivot.tool.bash");
   assert.deepEqual((apis.agent?.durable.tools ?? []).map((tool) => tool.name), ["bash"]);
 });

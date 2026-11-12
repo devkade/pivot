@@ -76,7 +76,7 @@ test("check-config: a valid deployment passes every check, builds no extension a
       "extensions.chat.settings: valid for pkg-chat",
       "extensions.chat.settings.room: 2 characters, as expected",
       "extensions.exec.settings: valid for pkg-exec",
-      "extensions.tool-bash.settings: valid for @pivot/tool-bash",
+      "extensions.tool-bash.settings: valid for @pivot/coding-tools",
       "extensions.skills.settings: valid for @pivot/agent-skills",
     ],
   );

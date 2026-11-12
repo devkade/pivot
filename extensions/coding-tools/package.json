@@ -1,5 +1,5 @@
 {
-  "name": "@pivot/tool-bash",
+  "name": "@pivot/coding-tools",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -7,7 +7,6 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@pivot/agent-kit": "0.0.0",
     "@pivot/extension-api": "0.0.0"
   },
   "peerDependencies": {

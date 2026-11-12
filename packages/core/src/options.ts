@@ -68,6 +68,10 @@ export interface PivotCoreOptions {
   defaultExecutor?: string;
   // The built-in Executor, always available under BUILTIN_EXECUTOR_ID when this is given. The host derives every value.
   builtinExecutor?: BuiltinExecutorOptions;
+  // The Main Session's working directory. Main now holds coding tools (`@pivot/agent-entries` 02), and a conversation's
+  // cwd is what a write is confined to; the host passes the agent home. Absent: Main has no environment and a path tool
+  // refuses everything.
+  mainWorkDir?: string;
   messengers: readonly string[];
   // `composed.homeChannel` (issue 05): the entry a new Thread answers through when its own source has none. Absent:
   // such a Thread keeps answering in plain text in Main, exactly as today.

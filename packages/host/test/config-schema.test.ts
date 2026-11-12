@@ -17,7 +17,7 @@ describe("the sample settings file", () => {
     assert.deepEqual(loaded.entries.map((e) => [e.entryId, e.packageName]), [
       ["discord", "@pivot/extension-messenger"],
       ["watchdog", "@pivot/extension-watchdog"],
-      ["tool-bash", "@pivot/tool-bash"],
+      ["tool-bash", "@pivot/coding-tools"],
       ["skills", "@pivot/agent-skills"],
     ]);
   });

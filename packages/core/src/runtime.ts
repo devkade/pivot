@@ -42,7 +42,7 @@ import { stop } from "./stop.ts";
 import { createTicketSpans } from "./telemetry.ts";
 import { createTicketTasks } from "./ticket-task.ts";
 import { startWatchdogs } from "./watchdogs.ts";
-import { builtinCodemodeExtension, builtinExecutorExtensions, createBuiltinExecutor } from "./builtin-executor.ts";
+import { builtinExecutorExtensions, createBuiltinExecutor } from "./builtin-executor.ts";
 import { checkExecutorOptions, createExecutorSet } from "./executors.ts";
 import type { TicketInput } from "./ticket-types.ts";
 import { createCoreExtensions } from "./tools.ts";
@@ -92,11 +92,9 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       createMainAnswerHook(currentRuntime),
     ],
   });
-  // The Main Session's codemode extension, when the experiment is on. Its sandbox and memory limit are the Executor's.
-  const mainCodemode =
-    options.mainCodemode === true
-      ? builtinCodemodeExtension({ ...(options.mainCodemodeInlineBudget === undefined ? {} : { inlineBudget: options.mainCodemodeInlineBudget }) })
-      : undefined;
+  // Main's codemode is an agent entry of `@pivot/coding-tools` now (`.scratch/agent-entries/issues/02`); the core's
+  // Main bundle carries no tool of its own.
+  const mainCodemode = undefined;
 
   const facet: Facet<Principal> = defineFacet((host) => {
     host.serve(PivotExtensions, {
@@ -206,11 +204,16 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         thinkingLevel: options.thinkingLevel ?? "medium",
         extensions: mainBundle,
         instructions: mainPrompt,
+        ...(options.mainWorkDir === undefined ? {} : { cwd: options.mainWorkDir }),
       },
     });
     // root() applies `agent` only when it creates the conversation, so a reopened root keeps the text it was made with.
     // Re-apply the prompt on every open, but only when they differ, so a restart that changes nothing writes nothing.
     if ((await root.agent(CTX)).instructions !== mainPrompt) await root.configure({ instructions: mainPrompt }, CTX);
+    // Durable applies `cwd` only when it creates the conversation; a home that existed before Main had tools keeps none.
+    if (options.mainWorkDir !== undefined && (await root.agent(CTX)).cwd !== options.mainWorkDir) {
+      await root.configure({ cwd: options.mainWorkDir }, CTX);
+    }
     // Durable applies `agent` only when it creates the conversation, so an agent entry added or removed after the root
     // exists reaches Main only here. Written only when the selection actually differs.
     const storedExtensions = (await root.agent(CTX)).extensions;

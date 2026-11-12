@@ -2,7 +2,7 @@
 // contribute, and hands the core the Durable extension names of each bundle (issue 08).
 //
 // Today's tools stay on with no line in the settings file because the host supplies these entries itself when the file
-// names no entry with that id. The file wins whenever it does: `"tool-bash": {"package": "@pivot/tool-bash", "enabled":
+// names no entry with that id. The file wins whenever it does: `"tool-bash": {"package": "@pivot/coding-tools", "enabled":
 // false}` is how one tool is switched off, and nothing else in the deployment changes.
 import type { AgentAPI } from "@pivot/extension-api";
 import { ConfigError } from "./config.ts";
@@ -15,7 +15,7 @@ export interface DefaultAgentEntry {
 // The entries a deployment has unless its settings file says otherwise. Each is a package the host imports by its
 // specifier, exactly as it imports a configured one; the host never imports an extension package by name.
 export const DEFAULT_AGENT_ENTRIES: Readonly<Record<string, DefaultAgentEntry>> = {
-  "tool-bash": { package: "@pivot/tool-bash", settings: {} },
+  "tool-bash": { package: "@pivot/coding-tools", settings: {} },
   skills: { package: "@pivot/agent-skills", settings: {} },
 };
 
