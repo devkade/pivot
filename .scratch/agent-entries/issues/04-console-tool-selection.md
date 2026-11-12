@@ -1,0 +1,35 @@
+# The page lists the agent entries and switches them, as Ultimate's Extensions panel does
+
+Status: needs-triage
+Type: task
+
+## What
+
+The owner wants the coding tools chosen from Pivot's own page, the way Ultimate's Extensions panel switches extensions on
+and off (`extensions.enable` / `extensions.disable` in its settings, edited from the UI). For Pivot the source of truth is
+the settings file's `extensions` entries, which already carry `enabled` and each package's own settings — the coding tools
+add `tool` and `scope`.
+
+Two person routes on the existing server (loopback and the tailnet allowlist, Origin checked as every other person route):
+
+- `GET /api/entries` → for each entry: id, package, the attach points it provides, `enabled`, and the settings each
+  package's schema declares safe to show (never a secret: the schema already refuses secret-shaped properties).
+- `POST /api/entries/<id>` with `{ enabled?, settings? }` → validates against the same loader the boot uses, writes
+  `config.json` atomically after copying it to the backups directory, and reports the reload the supervisor will do.
+
+A main-scope tool the person switches on appears in Main only after the swap; the page says so rather than pretending the
+change is instant.
+
+## Open
+
+- Whether the panel edits only `enabled`/`scope`/`tool` (a closed set per package) or any settings field. Any field is
+  the honest version, but a typo becomes an outage the page caused.
+- What happens when a write makes the file invalid: refuse before writing (validate first) and never leave a broken file.
+- Whether Main needs a visible list of the tools it holds (the panel doubles as that list, which is Ultimate's use).
+
+## Done when
+
+A person switches `tool-codemode` off for Main only, the page shows the change, the supervisor swaps, and Main's tool
+list no longer holds codemode while the Executor's still does. Closing that needs `scope` to be per role rather than
+`both`: one entry cannot be on for one role and off for the other, so the panel must offer two switches per tool
+(`main`, `executor`) and write two entries.
