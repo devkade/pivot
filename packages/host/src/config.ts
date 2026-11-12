@@ -14,9 +14,9 @@ export const CONFIG_EXIT_CODE = 78;
 export type ConfigErrorCode = "missing" | "unreadable" | "malformed" | "invalid" | "package" | "definition" | "secret_property" | "extension" | "prompts" | "layout";
 
 // Identity is the entry id (02): reserved so a settings entry can never collide with a synthetic source the core itself
-// emits for its own Triggers (the operator socket's). `BUILTIN_EXECUTOR_ID` is reserved too, checked separately above
-// so its refusal keeps naming the built-in Executor.
-const RESERVED_ENTRY_IDS: ReadonlySet<string> = new Set(["operator"]);
+// emits for its own Triggers (the operator socket's, "user" since 03). `BUILTIN_EXECUTOR_ID` is reserved too, checked
+// separately above so its refusal keeps naming the built-in Executor.
+const RESERVED_ENTRY_IDS: ReadonlySet<string> = new Set(["user"]);
 
 // Messages name the file or the JSON path and the problem, never a value from the file.
 export class ConfigError extends Error {

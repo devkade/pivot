@@ -60,6 +60,8 @@ export type { BuiltinExecutor } from "./builtin-executor.ts";
 export { createPivotCore } from "./runtime.ts";
 // The readable half of a Ticket id (`<slug>-<ticketId>`): the slug rules, and the parse back to the bare key.
 export { displayIdOf, SLUG_MAX, SLUG_WORDS_MAX, slugOf, slugOfTicket, ticketIdFrom } from "./slug.ts";
+export { IdentityMigrationError } from "./migrate-identity.ts";
+export type { IdentityResolution } from "./migrate-identity.ts";
 export { readStatus } from "./status.ts";
 export { watchdogReaderOf } from "./watchdogs.ts";
 export type { PendingReceipt, PivotStatus, StatusOptions, ThreadLastTrigger } from "./status.ts";

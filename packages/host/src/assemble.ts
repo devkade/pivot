@@ -3,7 +3,7 @@ import type { ModelThinkingLevel, Models } from "@earendil-works/pi-ai";
 import type { CompactionSettings, HarnessOptions, ModelRef, Storage } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
-import { createPivotCore, type BuiltinExecutorOptions, type ExecutorEntryOptions, type LiveSettings, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
+import { createPivotCore, type BuiltinExecutorOptions, type ExecutorEntryOptions, type IdentityResolution, type LiveSettings, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
 import type { WatchdogFactory } from "@pivot/extension-api";
 import { startOperatorServer, type OperatorServer } from "./operator/server.ts";
 import { runPivot, type RunPivotOptions } from "./open-loop.ts";
@@ -53,6 +53,9 @@ export interface HostConfig {
   readonly mainCodemodeInlineBudget?: number;
   // The zone the read tools render times in (`config.json` `timeZone`). Absent or "UTC": ISO 8601 UTC, as before.
   readonly timeZone?: string;
+  // The resolved map a stored package name now reads as (compose.ts's `identity`), for the core's one-time migration
+  // of stored identity (03). Absent: `{}`, so only the operator's own rename to `user` still applies.
+  readonly migrateIdentity?: Readonly<Record<string, IdentityResolution>>;
 }
 
 export interface PivotHost {
@@ -122,6 +125,7 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
     ...(config.mainCodemode === true ? { mainCodemode: true } : {}),
     ...(config.mainCodemodeInlineBudget === undefined ? {} : { mainCodemodeInlineBudget: config.mainCodemodeInlineBudget }),
     ...(config.timeZone === undefined ? {} : { timeZone: config.timeZone }),
+    ...(config.migrateIdentity === undefined ? {} : { migrateIdentity: config.migrateIdentity }),
   });
   const loaded = await loadPivotRegistry({ core: core.facet, extensions: config.extensions });
   let current: RunningPivot | undefined;

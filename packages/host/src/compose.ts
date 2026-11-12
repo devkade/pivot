@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { BuiltinExecutorOptions, ExecutorEntryOptions } from "@pivot/core";
+import type { BuiltinExecutorOptions, ExecutorEntryOptions, IdentityResolution } from "@pivot/core";
 import { DEFAULT_TIME_ZONE, entryId, systemClock, type Clock, type HostServices, type MessengerExtension, type WatchdogFactory } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { ConfigError, type LoadedConfig, type LoadedEntry } from "./config.ts";
@@ -35,6 +35,28 @@ export interface Composed {
   readonly builtinExecutor: BuiltinExecutorOptions;
   readonly messengers: readonly string[];
   readonly watchdogs: readonly WatchdogFactory[];
+  // A stored package name (a messenger's own declared `name`) resolved to the entry id it is now (03's migration):
+  // the settings entry whose id already equals it, else the single entry whose messenger declares that name, else
+  // (two or more do, and neither is named that) the candidates, left for the migration itself to refuse if a stored
+  // row ever actually names it (a real two-entries-of-one-package deployment always shares its fixed `name` and
+  // composes fine here; nothing about booting it is ambiguous until stored data asks to resolve that name).
+  readonly identity: Readonly<Record<string, IdentityResolution>>;
+}
+
+function identityMapOf(allEntries: readonly LoadedEntry[], messengerNames: readonly { readonly entryId: string; readonly name: string }[]): Readonly<Record<string, IdentityResolution>> {
+  const map: Record<string, IdentityResolution> = {};
+  for (const entry of allEntries) map[entry.entryId] = entry.entryId;
+  const byName = new Map<string, string[]>();
+  for (const { entryId, name } of messengerNames) {
+    const ids = byName.get(name) ?? [];
+    ids.push(entryId);
+    byName.set(name, ids);
+  }
+  for (const [name, ids] of byName) {
+    if (map[name] !== undefined) continue; // an entry already names itself `name`: the exact match wins
+    map[name] = ids.length === 1 ? ids[0]! : { ambiguous: ids };
+  }
+  return map;
 }
 
 // Chord refuses a facet name twice, so the entry id is what lets two entries of one package load. Chord also refuses `#`
@@ -93,6 +115,7 @@ export function composeFromConfig(input: ComposeInput): Composed {
   const watchdogs: WatchdogFactory[] = [];
   const executorEntries: Record<string, ExecutorEntryOptions> = {};
   const messengerNames: string[] = [];
+  const messengerIdentities: { entryId: string; name: string }[] = [];
 
   for (const entry of executors) {
     const { definition } = entry;
@@ -119,6 +142,7 @@ export function composeFromConfig(input: ComposeInput): Composed {
     const extension = input.wrapMessenger?.(entry.entryId, built) ?? built;
     messengers.set(entry.entryId, extension);
     messengerNames.push(entry.entryId);
+    messengerIdentities.push({ entryId: entry.entryId, name: built.name });
     extensions.push({ name: facetName(entry), facet: definePivotExtensionFacet(extension, { entryId: entry.entryId }) });
   }
   for (const entry of ofKind("watchdog")) {
@@ -145,5 +169,6 @@ export function composeFromConfig(input: ComposeInput): Composed {
     },
     messengers: messengerNames,
     watchdogs,
+    identity: identityMapOf(config.entries, messengerIdentities),
   };
 }

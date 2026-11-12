@@ -7,6 +7,7 @@ import type { WatchdogFactory } from "@pivot/extension-api";
 import type { ConsoleCore } from "./api.ts";
 import type { PivotEvent } from "./events.ts";
 import type { PivotTestHooks } from "./failpoints.ts";
+import type { IdentityResolution } from "./migrate-identity.ts";
 
 // What the built-in Executor needs; the host derives every value. Nothing here is a default of the core.
 export interface BuiltinExecutorOptions {
@@ -95,6 +96,11 @@ export interface PivotCoreOptions {
   // The zone the read tools render times in (`read_health`, `read_ticket`, `find_tickets`). Absent or
   // "UTC": ISO 8601 UTC exactly as before. The compaction snapshot stays UTC either way.
   readonly timeZone?: string;
+  // The host's resolved map from a stored package name to the entry id it is now (compose.ts), read and validated at
+  // that boundary. `open()` runs the one-time identity migration (migrate-identity.ts) against it before every open;
+  // `parseTriggerRef` reads the same map to accept a legacy `extension:instance:triggerId` the model may still quote
+  // from before the migration (03). Absent: treated as `{}`, so only the operator's own rename still applies.
+  readonly migrateIdentity?: Readonly<Record<string, IdentityResolution>>;
 }
 
 // The settings a running core can change without a restart: the models, the thinking level and the built-in Executor's turn

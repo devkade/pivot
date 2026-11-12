@@ -99,6 +99,7 @@ const host = await startPivotHost({
   builtinExecutor: composed.builtinExecutor,
   messengers: composed.messengers,
   watchdogs: composed.watchdogs,
+  migrateIdentity: composed.identity,
   ...(prompts.main ? { mainPromptSuffix: prompts.main } : {}),
   ...(prompts.executor ? { executorPromptSuffix: prompts.executor } : {}),
   ...(config.operator.enabled ? { operator: { socketPath: OPERATOR_SOCKET_PATH, instance: config.instance } } : {}),

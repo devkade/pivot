@@ -35,6 +35,7 @@ import { progress } from "./progress.ts";
 import { report } from "./report.ts";
 import { retry } from "./retry.ts";
 import type { Runtime } from "./runtime-context.ts";
+import { migrateIdentity } from "./migrate-identity.ts";
 import { listCursors, seedCursor } from "./source-cursors.ts";
 import { stop } from "./stop.ts";
 import { createTicketSpans } from "./telemetry.ts";
@@ -162,6 +163,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       throw new Error("The registry lacks the pivot.core extension: load the core facet into the Chord host");
     }
 
+    await migrateIdentity(input.storage, options.migrateIdentity ?? {});
     const now = options.now ?? Date.now;
     const telemetry = options.telemetry ?? NOOP_TELEMETRY_CONTEXT;
     const settings =

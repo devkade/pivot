@@ -169,6 +169,33 @@ describe("composeFromConfig", () => {
     const report = await host.load([...composed.extensions], BACKGROUND_CONTEXT);
     await host.close(BACKGROUND_CONTEXT);
     assert.deepEqual(report.failed, []);
+    // Both entries share the package's fixed `name` ("chat-extension"): composing two of them never refuses by
+    // itself (03). Only a stored row that actually asks to resolve that name would find it ambiguous.
+    const ambiguous = composed.identity["chat-extension"];
+    assert.deepEqual(ambiguous, { ambiguous: ["chat", "chat2"] });
+  });
+
+  it("resolves a stored package name to its entry (03): the entry id first, else the single messenger declaring it", () => {
+    const { entries, config } = rig();
+    const composed = composeFromConfig({ config: config([entries.chat, entries.executor]), agentDir: "/agent" });
+    assert.equal(composed.identity.chat, "chat", "every configured entry resolves to itself");
+    assert.equal(composed.identity["chat-extension"], "chat", "the single messenger named \"chat-extension\" resolves to it");
+    assert.equal(composed.identity.nope, undefined, "a name nothing declares resolves to nothing");
+  });
+
+  it("an entry id that already equals the ambiguous name wins over the ambiguity", () => {
+    const { entries, config } = rig();
+    const scoped = { ...entries.chat, packageName: "@pivot/extension-chat", entryId: "chat-extension" };
+    const second = { ...scoped, entryId: "chat2", settings: { room: "r2" } };
+    const composed = composeFromConfig({ config: config([scoped, second]), agentDir: "/agent" });
+    assert.equal(composed.identity["chat-extension"], "chat-extension", "the exact entry id match short-circuits the name search");
+  });
+
+  it("a disabled entry still resolves by its own id (the exact match does not need the entry to compose)", () => {
+    const { entries, config } = rig();
+    const off = { ...entries.executor, enabled: false };
+    const composed = composeFromConfig({ config: config([off, entries.chat]), agentDir: "/agent" });
+    assert.equal(composed.identity.exec, "exec");
   });
 
   it("enabled: false composes nothing for that entry, and leaves the rest serving", () => {

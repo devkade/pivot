@@ -21,7 +21,7 @@ import { entryId, threadKey } from "@pivot/extension-api";
 import type { ExecutorExtension, MessengerExtension, Trigger, WatchdogFactory } from "@pivot/extension-api";
 import { DurableExtensions, definePivotExtensionFacet, PivotExtensions } from "@pivot/extension-api/chord";
 import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
-import { createPivotCore } from "../src/index.ts";
+import { createPivotCore, type IdentityResolution } from "../src/index.ts";
 import { displayIdOf, slugOf, ticketIdFrom } from "../src/slug.ts";
 import { titleOf } from "../src/messages.ts";
 import type { BuiltinExecutorOptions, FailpointName, PivotEvent, PivotProbe, PivotTestHooks, RunningPivot } from "../src/index.ts";
@@ -249,6 +249,8 @@ export interface StartConfig {
   readonly executorPromptSuffix?: string;
   readonly mainModel?: { readonly provider: string; readonly modelId: string };
   readonly thinkingLevel?: "low" | "medium" | "high";
+  // The host's resolved map a stored package name now reads as (03's identity migration, migrate-identity.ts).
+  readonly migrateIdentity?: Readonly<Record<string, IdentityResolution>>;
 }
 
 const repeat = <T>(item: T, count = 200): T[] => Array.from({ length: count }, () => item);
@@ -288,6 +290,7 @@ export async function startPivot(config: StartConfig) {
     ...(config.mainCodemodeInlineBudget === undefined ? {} : { mainCodemodeInlineBudget: config.mainCodemodeInlineBudget }),
     ...(config.mainPromptSuffix === undefined ? {} : { mainPromptSuffix: config.mainPromptSuffix }),
     ...(config.executorPromptSuffix === undefined ? {} : { executorPromptSuffix: config.executorPromptSuffix }),
+    ...(config.migrateIdentity === undefined ? {} : { migrateIdentity: config.migrateIdentity }),
     testHooks: { ...config.testHooks, onOpen: (probe) => void probes.push(probe) },
   });
   const probes: PivotProbe[] = [];

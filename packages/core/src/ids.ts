@@ -25,12 +25,27 @@ export function triggerRefOf(source: SourceInstance, triggerId: string): string 
   return `${source.entry}:${triggerId}`;
 }
 
-/** Splits at the first colon, so a triggerId may contain colons but an entry id may not (its charset refuses one). */
-export function parseTriggerRef(ref: string): { source: SourceInstance; triggerId: string } | undefined {
+/**
+ * Splits at the first colon, so a triggerId may contain colons but an entry id may not (its charset refuses one).
+ * `resolveLegacy`, when given, is tried first: a conversation entry written before 03's migration (messages.ts,
+ * tools.ts) may still hold the old three-part form (`extension:instance:triggerId`), which the migration does not
+ * rewrite (entries are immutable history). When the ref's first part names a legacy extension, and a second colon
+ * splits off an `instance` segment, the ref is read as that form and `instance` is dropped; otherwise it is the
+ * current one-colon form.
+ */
+export function parseTriggerRef(ref: string, resolveLegacy?: (name: string) => string | undefined): { source: SourceInstance; triggerId: string } | undefined {
   const first = ref.indexOf(":");
   if (first <= 0 || first === ref.length - 1) return undefined;
+  const firstPart = ref.slice(0, first);
+  const legacyEntry = resolveLegacy?.(firstPart);
+  if (legacyEntry !== undefined) {
+    const second = ref.indexOf(":", first + 1);
+    if (second > first + 1 && second < ref.length - 1) {
+      return { source: { entry: legacyEntry as SourceInstance["entry"] }, triggerId: ref.slice(second + 1) };
+    }
+  }
   return {
-    source: { entry: ref.slice(0, first) as SourceInstance["entry"] },
+    source: { entry: firstPart as SourceInstance["entry"] },
     triggerId: ref.slice(first + 1),
   };
 }

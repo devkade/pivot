@@ -17,9 +17,10 @@ import type {
 export const OPERATOR_PROTOCOL_VERSION = 1;
 export const OPERATOR_MAX_FRAME_BYTES = 1024 * 1024;
 export const OPERATOR_HELLO_TIMEOUT_MS = 5000;
-// The Source extension name of what the operator says; no messenger is registered for it.
-export const OPERATOR_EXTENSION = "operator";
-export const OPERATOR_HOME_THREAD = "operator:home";
+// The Source extension name of what the operator says; no messenger is registered for it. Was "operator" before
+// 03's migration (01, answer 3; the person is the user, ticket 12); the stored id is rewritten once, by the core.
+export const OPERATOR_EXTENSION = "user";
+export const OPERATOR_HOME_THREAD = "user:home";
 
 export type OperatorErrorCode =
   | CoreErrorCode

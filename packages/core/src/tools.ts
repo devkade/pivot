@@ -3,6 +3,7 @@ import { arr, bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema"
 import { threadKey } from "@pivot/extension-api";
 import { CoreError } from "./errors.ts";
 import { parseTriggerRef } from "./ids.ts";
+import { resolveLegacyExtension } from "./migrate-identity.ts";
 import { titleOf } from "./messages.ts";
 import { ticketIdFrom } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -44,10 +45,10 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     }),
     replay: "safe",
     async execute(args) {
-      const parsed = parseTriggerRef(args.triggerRef);
+      const runtime = runtimeOf();
+      const parsed = parseTriggerRef(args.triggerRef, (name) => resolveLegacyExtension(name, runtime.options.migrateIdentity ?? {}));
       if (!parsed) return text("invalid_input: triggerRef must look like entry:triggerId", true);
       try {
-        const runtime = runtimeOf();
         const result = await runtime.api.createTicket({
           source: parsed.source,
           triggerId: parsed.triggerId,
@@ -79,10 +80,10 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     }),
     replay: "safe",
     async execute(args) {
-      const parsed = parseTriggerRef(args.triggerRef);
+      const runtime = runtimeOf();
+      const parsed = parseTriggerRef(args.triggerRef, (name) => resolveLegacyExtension(name, runtime.options.migrateIdentity ?? {}));
       if (!parsed) return text("invalid_input: triggerRef must look like entry:triggerId", true);
       try {
-        const runtime = runtimeOf();
         const result = await runtime.api.deliver({
           ticketId: idOf(args.ticketId),
           source: parsed.source,
