@@ -1,6 +1,6 @@
 # The Watchdog: an agent session outside Pivot
 
-Status: needs-triage
+Status: ready-for-agent
 
 The owner decided the boundary on 2026-11-12 (`.scratch/structure/issues/01-decide-the-open-questions.md`, answers 5 to
 8). This file holds that boundary and the questions still open; it is the input for a grilling pass, not a design.
@@ -55,10 +55,19 @@ The ease of attaching chose what was attached. The in-process extension is delet
 - W6, the overlap: once the Watchdog has finished its first clean tick it says so, and the in-process extension is
   deleted when the person approves structure 14, not by itself.
 
-## Open
+- W2, recovery: L0 diagnose and tell the person, always. L1, Pivot up but sick: reload the extensions, then ask the
+  supervisor to restart Pivot; no approval, nothing changes code, settings or data. L2, the supervisor gave up: propose
+  a rollback to the previous deploy tag and run `deploy.sh` only after the person says yes in the thread (the database
+  backup drops activity since the deploy). L2', exit 78: name the key; if the error names `migrate`, propose it and run
+  it only on a yes. Never edit code or settings. A deliberate stop (pause marker, `enabled: false`) is left alone.
+- W3, reads: supervisor events over IPC; Pivot's state through the server's reads; `telemetry.sqlite` read-only
+  directly (it must be readable while Pivot is down; B3' covers `pivot.sqlite` only); the tails of `pivot.out.log` and
+  `pivot.err.log`; processes, free space on the home's volume, model providers' `/models`; `git` read-only (current
+  commit, last deploy tag, clean tree). Never `pivot.sqlite`, never Discord beyond its own thread.
+- W7, cadence: the tick and the thresholds are settings (`tickSeconds`, `stalledAfterMinutes`, ...), read through the
+  injected clock; AGENTS.md's tunable rule now names this exception.
 
-Still open, and to be asked on top of the Sidecar shape: **W2** (recovery authority) and **W3** (what it reads; the
-list below is agreed in kind, not yet in detail, and the supervisor's own events now arrive over IPC).
+## Questions as they were first asked
 
 1. **Does it act on Tickets?** (decided: B) Ticket decisions are Main's today (create, `deliver`, `stop`), and follow-ups go through
    Main on purpose (structure `spec.md`, "Open").
