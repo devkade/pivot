@@ -7,12 +7,12 @@ import type { Storage } from "@earendil-works/pi-durable";
 import { fauxAssistantMessage, fauxText, fauxThinking, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { CoreError, type ConversationEntry } from "../src/index.ts";
-import { ENTRY_ARGS_MAX } from "../src/entries.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import { call, CONSOLE_SOURCE, consoleTrigger, deferred, mainThatAnswersInText, observedTelemetry, parseTrigger, say, scripted, withPivot, withTimeout, workDirEnv } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
-const LONG = "x".repeat(1000);
+// Longer than the 8000 characters entries used to cut at (the 2026-11-13 bug): it must come back whole.
+const LONG = "x".repeat(9000);
 
 async function inTempDir(body: (dir: string) => Promise<void>): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "pivot-entries-"));
@@ -84,7 +84,9 @@ test("entries pages a conversation newest first and a Ticket's Executor conversa
       const executor = await core.entries({ conversation: { ticketId }, limit: 200 });
       const report = executor.items.find((entry) => entry.kind === "tool_call" && entry.tool === "report");
       assert.ok(report, "the Executor's report call is in its conversation");
-      assert.ok(report.args !== undefined && report.args.length <= ENTRY_ARGS_MAX && report.args.includes(LONG), "args hold a 1000-character report whole, within the cap");
+      assert.ok(report.args !== undefined && report.args.includes(LONG), "args hold a 9000-character report whole");
+      const mainReport = all.items.find((entry) => entry.kind === "report");
+      assert.ok(mainReport?.text.includes(LONG), "Main's report entry holds the 9000-character text whole, not cut at 8000");
       assert.ok(executor.items.some((entry) => entry.kind === "trigger" && entry.text.includes("write hello.txt")), "the brief is the Executor's first input");
       assert.ok(executor.items.some((entry) => entry.kind === "assistant" && entry.text === "finished"));
     });
@@ -196,7 +198,7 @@ test("an assistant turn renders its thinking, and a tool call pairs with its res
     assert.ok(toolCall.callId !== undefined && toolCall.callId.length > 0, "a call carries the model's call id");
     assert.equal(result.callId, toolCall.callId, "its result carries the same id");
     assert.equal(result.isError, true, "a create_ticket with a 6000-character brief fails, and the failure shows");
-    assert.ok(toolCall.args!.length <= ENTRY_ARGS_MAX && toolCall.args!.endsWith("..."), "args longer than the cap are still cut");
+    assert.ok(toolCall.args!.length > 6000 && !toolCall.args!.endsWith("..."), "a 6000-character brief's args come back whole");
     assert.equal(items.find((entry) => entry.kind === "assistant" && entry.text === "done")!.isError, undefined, "isError is absent unless the tool failed");
   });
 });

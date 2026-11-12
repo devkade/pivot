@@ -7,15 +7,11 @@ import { CTX } from "./ctx.ts";
 import { CoreError } from "./errors.ts";
 import type { Runtime } from "./runtime-context.ts";
 
-const ENTRY_TEXT_MAX = 8000;
-export const ENTRY_ARGS_MAX = 4000;
 const ENTRIES_LIMIT_DEFAULT = 50;
 const ENTRIES_LIMIT_MAX = 200;
 // The replay window of a watch: it holds the newest REPLAY_MIN entries at the start and grows to REPLAY_MAX before it drops old ones.
 const REPLAY_MIN = 100;
 const REPLAY_MAX = 1000;
-
-const cut = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 3)}...` : text);
 
 const textOf = (message: Message | undefined): string => {
   if (message === undefined) return "";
@@ -36,16 +32,16 @@ function renderEntry(entry: EntryRecord): ConversationEntry[] {
   const id = String(entry.id);
   if (entry.kind === "pivot.trigger") {
     const raw = (entry.data as { text?: unknown } | undefined)?.text;
-    return [{ id, at, kind: "trigger", text: cut(typeof raw === "string" ? raw : textOf(message), ENTRY_TEXT_MAX) }];
+    return [{ id, at, kind: "trigger", text: typeof raw === "string" ? raw : textOf(message) }];
   }
   // The user's message went straight to a Ticket's Executor, not to Main: Main's own conversation holds only the notice, so it
   // reads as a note rather than as something a person said in a thread (pivot.trigger, above).
-  if (entry.kind === "pivot.user-input") return [{ id, at, kind: "system", text: cut(textOf(message), ENTRY_TEXT_MAX) }];
-  if (entry.kind === "pivot.report") return [{ id, at, kind: "report", text: cut(textOf(message), ENTRY_TEXT_MAX) }];
-  if (entry.kind === "pivot.ticket-created" || entry.kind === "pivot.fault") return [{ id, at, kind: "system", text: cut(textOf(message), ENTRY_TEXT_MAX) }];
+  if (entry.kind === "pivot.user-input") return [{ id, at, kind: "system", text: textOf(message) }];
+  if (entry.kind === "pivot.report") return [{ id, at, kind: "report", text: textOf(message) }];
+  if (entry.kind === "pivot.ticket-created" || entry.kind === "pivot.fault") return [{ id, at, kind: "system", text: textOf(message) }];
   if (UserEntry.is(entry)) {
     const text = textOf(message);
-    return [{ id, at, kind: userKind(text), text: cut(text, ENTRY_TEXT_MAX) }];
+    return [{ id, at, kind: userKind(text), text }];
   }
   if (AssistantEntry.is(entry)) {
     if (message?.role !== "assistant") return [];
@@ -64,12 +60,12 @@ function renderEntry(entry: EntryRecord): ConversationEntry[] {
     const lines: ConversationEntry[] = [];
     message.content.forEach((part, index) => {
       if (part.type === "text") {
-        if (part.text.length > 0) lines.push({ id: `${id}.${index}`, at, kind: "assistant", text: cut(part.text, ENTRY_TEXT_MAX), ...turn });
+        if (part.text.length > 0) lines.push({ id: `${id}.${index}`, at, kind: "assistant", text: part.text, ...turn });
       } else if (part.type === "thinking") {
         const text = part.redacted === true ? "(redacted)" : part.thinking;
-        if (text.length > 0) lines.push({ id: `${id}.${index}`, at, kind: "thinking", text: cut(text, ENTRY_TEXT_MAX), model });
+        if (text.length > 0) lines.push({ id: `${id}.${index}`, at, kind: "thinking", text, model });
       } else if (part.type === "toolCall") {
-        lines.push({ id: `${id}.${index}`, at, kind: "tool_call", text: "", tool: part.name, callId: part.id, args: cut(JSON.stringify(part.arguments), ENTRY_ARGS_MAX) });
+        lines.push({ id: `${id}.${index}`, at, kind: "tool_call", text: "", tool: part.name, callId: part.id, args: JSON.stringify(part.arguments) });
       }
     });
     return lines;
@@ -81,18 +77,18 @@ function renderEntry(entry: EntryRecord): ConversationEntry[] {
         id,
         at,
         kind: "tool_result",
-        text: cut(textOf(message), ENTRY_TEXT_MAX),
+        text: textOf(message),
         ...(result === undefined ? {} : { tool: result.toolName, callId: result.toolCallId }),
         ...(result?.isError === true ? { isError: true } : {}),
       },
     ];
   }
-  if (CompactionEntry.is(entry)) return [{ id, at, kind: "system", text: cut(textOf(message), ENTRY_TEXT_MAX) }];
-  if (ResetEntry.is(entry)) return [{ id, at, kind: "system", text: cut(textOf(message) || "context reset", ENTRY_TEXT_MAX) }];
+  if (CompactionEntry.is(entry)) return [{ id, at, kind: "system", text: textOf(message) }];
+  if (ResetEntry.is(entry)) return [{ id, at, kind: "system", text: textOf(message) || "context reset" }];
   if (SystemEntry.is(entry)) return [{ id, at, kind: "system", text: "prompt or tools changed" }];
   if (message?.role === "user") {
     const text = textOf(message);
-    return [{ id, at, kind: userKind(text), text: cut(text, ENTRY_TEXT_MAX) }];
+    return [{ id, at, kind: userKind(text), text }];
   }
   return [];
 }

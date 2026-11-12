@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { HealthEntry } from "@pivot/extension-api";
 import { LIVE_STATUSES } from "../src/search.ts";
-import { TOOL_OUTPUT_MAX } from "../src/view-text.ts";
+import { formatTicket, TOOL_OUTPUT_MAX } from "../src/view-text.ts";
 import { BLOCKING_QUESTION, QUESTION } from "./attention-kit.ts";
 import { parseCandidates } from "./follow-format.ts";
 import { postedTexts } from "./follow-kit.ts";
@@ -224,4 +224,25 @@ test("TL8: a Main that never calls a read tool gets the same candidate cards as 
     );
     world.release();
   });
+});
+
+test("TL9: read_ticket shows the Ticket's own texts whole: a report, evidence and outcome past the old 800/400/1200 cuts", () => {
+  const long = (mark: string) => `${mark}\n${"y".repeat(9000)} end-of-${mark}`;
+  const text = formatTicket({
+    displayId: "t-1",
+    status: "completed",
+    title: "long",
+    stage: "completed",
+    startThread: undefined,
+    threads: [],
+    startedAt: T0,
+    updatedAt: T0,
+    assignments: 1,
+    brief: long("brief"),
+    latestReport: { state: "done", receivedAt: T0, text: long("report"), evidence: long("evidence") },
+    outcome: { state: "done", endedAt: T0, text: long("outcome") },
+    questions: [{ id: "q1", blocking: false, askedAt: T0, text: long("question") }],
+  } as never);
+  for (const mark of ["brief", "report", "evidence", "outcome", "question"]) assert.ok(text.includes(`end-of-${mark}`), `${mark} reaches Main whole`);
+  assert.equal(text.split("\n").length, 9, "each field keeps its own line: a newline inside a text does not start a new one");
 });

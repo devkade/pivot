@@ -423,7 +423,7 @@ export interface ConversationEntry {
   readonly text: string;
   /** `tool_call` and `tool_result` only: the tool's name. */
   readonly tool?: string;
-  /** `tool_call` only: the arguments as JSON, cut to a fixed length. */
+  /** `tool_call` only: the arguments as JSON, whole. */
   readonly args?: string;
   /** `tool_call` and `tool_result` only: the model's id for the call, so a reader pairs a call with its result. */
   readonly callId?: string;
