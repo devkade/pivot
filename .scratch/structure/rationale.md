@@ -1,6 +1,7 @@
 # Structure: surfaces, executors and the server
 
-Status: needs-triage (architect Phase C checkpoint: the owner signs off before any code)
+Status: needs-triage (architect Phase C: the owner approved the structure on 2026-11-12; the unit of an agent function
+is open in `issues/13`, and the four questions of `issues/01` stand)
 
 Sketch: `sketch.ts` beside this file; it type-checks against the checkout (`npx tsc -p .scratch/structure/tsconfig.json`).
 Base: candidate 2 (per-attach-point capabilities bound by an entry's `provides`), with grafts from candidates 1 and 3.

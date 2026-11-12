@@ -58,6 +58,9 @@ host's HTTP server, a local socket, a webhook) is a separate axis; today both ar
 | 8 | Both Executor structures stay open in the design: built-in only, or a terminal multiplexer running outside coding agents | not started |
 | 9b | A swap overlaps the way Ultimate's does: prepare the next generation before releasing the old one (P9); applying a change stays the watcher's job (P10) | decided 2026-11-12 |
 | 9 | The three judgement seams below get a place in the contracts now and no implementation | this file |
+| 10 | **The whole structure is approved** (2026-11-12): capabilities per entry, a Thread's answerer apart from its
+  source, one server with the push slot, one executor contract. The unit of an *agent* function is not settled yet |
+  `.scratch/structure/issues/13`; everything else stands |
 
 ## Reserved seams (a place in the contract, nothing built)
 
@@ -82,6 +85,11 @@ Each is a judgement, so by the rule above it is an extension's work; the contrac
 | P7 | Four properties hold for either Executor and so belong in the executor contract: a progress signal (a stall is not "time since the last Report"), evidence with a minimum form, a count limit per Executor, one work directory per Ticket | `limits-pivot.md` P2 and P5; verify-pivot run `20261112-012254` found an Executor writing outside its Ticket directory |
 | P8 | A subagent lives inside an Executor, as the glossary defines it | `.scratch/builtin-executor/issues/05-decide-subagents.md` is open |
 | P9 | A generation swap overlaps like Ultimate's: the next child loads its config, composes the extensions and binds its port (not the database), reports `prepared`, and only after the old child answers `released` does the next one open the database and become `ready`. While the old child exits the supervisor holds connections | storage is opened lazily inside `core.open` (`assemble.ts:136`), so preparing touches no database and the single-writer rule holds; a compose or bind failure is then caught while the old generation still serves, which today's gate cannot do |
+| P11 | An entry may be switched off without being deleted: `extensions.<entryId>.enabled: false` composes nothing
+  for it, and the off state keeps today's behaviour byte for byte, with a test per capability. Turning it back on is
+  the same line, so a feature is managed by a flag rather than by editing an entry out of the file | the owner asked
+  for on/off management; deleting an entry loses its settings, and an absent capability is already the contract's
+  off state |
 | P10 | Watching the checkout stays the only trigger for applying a change. A manual restart, if one is wanted, is a person's (`POST /api/restart` sets a flag the supervisor reads), never an agent tool | Pivot's watcher applies extension and core changes both, behind a gate, so it is a superset of Ultimate's `restart` tool; adding the tool would give one task two ways |
 
 ## Open
@@ -90,6 +98,7 @@ Each is a judgement, so by the rule above it is an extension's work; the contrac
   core plumbing served by the server; whether a desktop app or a second web UI reads through that same server or through
   a contract of its own is not answered.
 - Whether `retry_ticket` stays (`.scratch/slim-core/review.md`).
+- The unit of an agent function: one package per tool, per tool group, or per capability bundle (issue 13).
 - The four open questions of `.scratch/one-server/rationale.md`.
 - Follow-ups a person sends to a Ticket's thread still go through the Main Session. The super-agent prototype sends them
   straight to the worker, at the cost of an ownership protocol whose eight guards each carry a promise
