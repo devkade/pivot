@@ -9,7 +9,7 @@ SKILL=.agents/skills/verify-ticket-periods/SKILL.md
 SYNC="$(sed -n 's/^Sync commit: `\([0-9a-f]\{7,40\}\)`.*/\1/p' "$SKILL" | head -1)"
 [ -n "$SYNC" ] || { echo "no 'Sync commit:' line in $SKILL" >&2; exit 2; }
 
-COVERED="packages/core/src/ticket-task.ts packages/core/src/report.ts packages/core/src/deliver.ts packages/core/src/stop.ts packages/core/src/recovery.ts packages/core/src/assignment.ts packages/core/src/ticket-lookup.ts packages/core/src/runtime.ts"
+COVERED="packages/core/src/ticket-task.ts packages/core/src/report.ts packages/core/src/deliver.ts packages/core/src/stop.ts packages/core/src/recovery.ts packages/core/src/assignment.ts packages/core/src/executor-sessions.ts packages/core/src/ticket-lookup.ts packages/core/src/runtime.ts"
 STATUS=0
 
 # anchor FLAG FILE COUNT 'fixed text'   the text must occur at least COUNT times in FILE
@@ -35,6 +35,10 @@ anchor StopSealsLaneAtIntent          packages/core/src/stop.ts        1 'if (la
 anchor StopConverges                  packages/core/src/stop.ts        1 'await converge(rt, target);'
 anchor RecoveryAbortsLatch            packages/core/src/recovery.ts    1 'await rt.harness.abortTask(checkpoint.latch as TaskId, CTX);'
 anchor "start phase has no rt.lock"   packages/core/src/ticket-task.ts 1 'await startAssignment(runtime, input, made.lane,'
+
+echo
+echo "The shape the model's StartCheckAndCallOneStep = FALSE describes (finding F2, open):"
+anchor "await between check and start" packages/core/src/assignment.ts  2 'if (await refuseOverLimit(runtime, input, executor)) return;'
 
 echo
 echo "Covered files changed since the sync commit $SYNC:"
