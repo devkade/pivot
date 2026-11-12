@@ -10,7 +10,7 @@ import type { Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { startPivotHost, type PivotHost, type RunPivotOptions } from "@pivot/host";
-import { createDiscordMessenger, DISCORD_EXTENSION_NAME } from "@pivot/extension-messenger";
+import { createDiscordMessenger, discordSurfaceOf, DISCORD_EXTENSION_NAME } from "@pivot/extension-messenger";
 import { builtinExecutorExtension, createBuiltinExecutor } from "@pivot/core";
 import { entryId, threadKey, type ExecutorConversation, type ExecutorExtension } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
@@ -113,7 +113,7 @@ async function startE2E(setup: Setup) {
     openStorage: setup.openStorage,
     telemetry,
     extensions: [
-      { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) },
+      { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(discordSurfaceOf(messenger), { entryId: messenger.name }) },
       { name: "test-executor", facet: definePivotExtensionFacet(executor, { entryId: executor.name, durable: builtinExecutorExtension(executorConfig) }) },
     ],
     executors: { test: { extension: builtin.name } },

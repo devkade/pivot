@@ -1,5 +1,5 @@
 import type { ThreadKey } from "@pivot/extension-api";
-import type { MessengerContractAdapter } from "@pivot/extension-api/testing";
+import type { SurfaceContractAdapter } from "@pivot/extension-api/testing";
 import { createDiscordMessenger, discordThreadKey, type DiscordMessenger, type DiscordMessengerConfig } from "../src/index.ts";
 import { DISCORD_EPOCH_MS } from "../src/rest.ts";
 import {
@@ -225,7 +225,7 @@ export function testConfig(overrides: Partial<DiscordMessengerConfig> = {}): Dis
   return { ...TEST_CONFIG, catchUp: { schedule: immediateSchedule }, ...overrides };
 }
 
-export function adapterOnFakeTransport(): MessengerContractAdapter & { transport: FakeTransport } {
+export function adapterOnFakeTransport(): SurfaceContractAdapter & { transport: FakeTransport } {
   const transport = createFakeTransport();
   let extension: DiscordMessenger = createDiscordMessenger(testConfig(), transport);
   return {

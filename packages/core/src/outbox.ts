@@ -30,8 +30,8 @@ export function deliverReceipt(rt: Runtime, messageId: string): Promise<Receipt>
       if (receipt.status !== "pending") return toReceipt(messageId, receipt);
 
       const thread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(receipt.threadKey), CTX);
-      const messenger = thread ? rt.messenger(thread.entry) : undefined;
-      if (!messenger) {
+      const channel = thread ? rt.channel(thread.entry) : undefined;
+      if (!channel) {
         span.setStatus({ status: "error", error: { name: "NoMessenger", message: "no messenger extension for the thread" } });
         return toReceipt(messageId, receipt);
       }
@@ -51,7 +51,7 @@ export function deliverReceipt(rt: Runtime, messageId: string): Promise<Receipt>
 
       let answer: "sent" | "gone" | "failed" = "failed";
       try {
-        answer = await messenger.send(
+        answer = await channel.send(
           makeThreadKey(receipt.threadKey),
           receipt.text,
           messageId,

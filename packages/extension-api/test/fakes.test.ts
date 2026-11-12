@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { threadKey, type MessengerExtension, type Report, type SourceContext } from "../src/index.ts";
+import { threadKey, type Report, type SourceContext } from "../src/index.ts";
 import {
+  channelContractCases,
   createFakeExecutor,
   createFakeExecutorAdapter,
   createFakeExecutorConversation,
@@ -12,15 +13,23 @@ import {
   executorContractCases,
   makeAssignment,
   makeTrigger,
-  messengerContractCases,
+  runChannelContract,
   runExecutorContract,
-  runMessengerContract,
+  runTriggerContract,
+  triggerContractCases,
+  type SurfaceContractAdapter,
+  type SurfaceContractExtension,
 } from "@pivot/extension-api/testing";
 
-runMessengerContract(() => createFakeMessengerAdapter(), "fake messenger passes the messenger contract");
-runMessengerContract(
+runTriggerContract(() => createFakeMessengerAdapter(), "fake messenger passes the trigger contract");
+runTriggerContract(
   () => createFakeMessengerAdapter({ openThreads: false }),
-  "fake messenger without openThread passes the messenger contract",
+  "fake messenger without openThread passes the trigger contract",
+);
+runChannelContract(() => createFakeMessengerAdapter(), "fake messenger passes the channel contract");
+runChannelContract(
+  () => createFakeMessengerAdapter({ openThreads: false }),
+  "fake messenger without openThread passes the channel contract",
 );
 runExecutorContract(() => createFakeExecutorAdapter(), "fake executor passes the executor contract");
 
@@ -67,6 +76,13 @@ test("fake messenger can fail sends and drop a thread", async () => {
   assert.equal(await fake.send(other, "x", "m2"), "gone");
 });
 
+test("fake messenger registers as one surface facet, carrying the same fake under both triggerApi and channelApi", () => {
+  const fake = createFakeMessenger();
+  assert.equal(fake.kind, "surface");
+  assert.equal(fake.triggerApi, fake);
+  assert.equal(fake.channelApi, fake);
+});
+
 test("fake executor plays scripted Reports for start and deliver and records the calls", async () => {
   const fake = createFakeExecutor();
   const reports: Report[] = [];
@@ -107,11 +123,11 @@ test("fake executor conversation returns the original run for a repeated submiss
   assert.deepEqual(await first.outcome, { status: "answered", reported: true });
 });
 
-test("the messenger contract fails an adapter that posts a repeated messageId twice", async () => {
+test("the channel contract fails an adapter that posts a repeated messageId twice", async () => {
   const adapter = createFakeMessengerAdapter();
   const real = adapter.extension;
   const broken = { ...adapter, extension: { ...real, send: (k: Parameters<typeof real.send>[0], t: string) => real.send(k, t, randomUUID()) } };
-  const cases = messengerContractCases(() => broken);
+  const cases = channelContractCases(() => broken);
   const once = cases.find((c) => c.name.includes("repeated messageId"))!;
   await assert.rejects(once.run());
 });
@@ -123,58 +139,58 @@ test("the executor contract fails an adapter whose stop does not stop", async ()
   await assert.rejects(stopCase.run());
 });
 
-function messengerCase(cases: ReturnType<typeof messengerContractCases>, name: string) {
+function findCase(cases: readonly { readonly name: string; run(): Promise<void | { readonly skip: string }> }[], name: string) {
   const found = cases.find((c) => c.name === name);
   assert.ok(found, name);
-  return found;
+  return found!;
 }
 
-test("the messenger contract fails an adapter that ignores the cursors it is given", async () => {
+test("the trigger contract fails an adapter that ignores the cursors it is given", async () => {
   const adapter = createFakeMessengerAdapter();
-  const skipCursors = (extension: MessengerExtension): MessengerExtension => ({
+  const skipCursors = (extension: SurfaceContractExtension): SurfaceContractExtension => ({
     ...extension,
     start: (receive, context: SourceContext) => extension.start(receive, { core: context.core } as SourceContext),
   });
-  const broken = {
+  const broken: SurfaceContractAdapter = {
     get extension() {
       return skipCursors(adapter.extension);
     },
     driver: { ...adapter.driver, restart: async () => skipCursors(await adapter.driver.restart!()) },
   };
-  const cases = messengerContractCases(() => broken);
+  const cases = triggerContractCases(() => broken);
   await assert.rejects(
-    messengerCase(cases, "catches up on messages posted while it was stopped, from the cursors it is given").run(),
+    findCase(cases, "catches up on messages posted while it was stopped, from the cursors it is given").run(),
   );
 });
 
-test("the messenger contract fails an adapter that posts blind on earlierAttemptAt", async () => {
+test("the channel contract fails an adapter that posts blind on earlierAttemptAt", async () => {
   const make = () => {
     const adapter = createFakeMessengerAdapter();
-    const blind = (extension: MessengerExtension): MessengerExtension => ({
+    const blind = (extension: SurfaceContractExtension): SurfaceContractExtension => ({
       ...extension,
       send: (key, text, messageId) => extension.send(key, text, messageId),
     });
     return { ...adapter, driver: { ...adapter.driver, restart: async () => blind(await adapter.driver.restart!()) } };
   };
-  const cases = messengerContractCases(make);
+  const cases = channelContractCases(make);
   await assert.rejects(
-    messengerCase(cases, "send with earlierAttemptAt does not post again when the earlier attempt landed").run(),
+    findCase(cases, "send with earlierAttemptAt does not post again when the earlier attempt landed").run(),
   );
 });
 
-test("the messenger contract fails an adapter that delivers past a rejected message", async () => {
+test("the trigger contract fails an adapter that delivers past a rejected message", async () => {
   const make = () => {
     const adapter = createFakeMessengerAdapter();
     // No cursors: the fake falls back to delivering every live event as it comes, skipping the rejected one.
-    const extension: MessengerExtension = {
+    const extension: SurfaceContractExtension = {
       ...adapter.extension,
       start: (receive, context) => adapter.extension.start(receive, { core: context.core } as SourceContext),
     };
     return { ...adapter, extension };
   };
-  const cases = messengerContractCases(make);
+  const cases = triggerContractCases(make);
   await assert.rejects(
-    messengerCase(cases, "stops a thread at a message the core rejected and retries from it, never skipping ahead").run(),
+    findCase(cases, "stops a thread at a message the core rejected and retries from it, never skipping ahead").run(),
   );
 });
 
@@ -215,17 +231,17 @@ test("the executor contract fails an adapter that dedupes start by Ticket only",
   await assert.rejects(numberCase.run());
 });
 
-test("the messenger contract fails an adapter whose attachable is always true", async () => {
+test("the channel contract fails an adapter whose attachable is always true", async () => {
   const adapter = createFakeMessengerAdapter();
   const broken = { ...adapter, extension: { ...adapter.extension, attachable: () => true } };
-  const cases = messengerContractCases(() => broken);
-  await assert.rejects(messengerCase(cases, "attachable is false for the watched channel stream and true for a Ticket thread").run());
+  const cases = channelContractCases(() => broken);
+  await assert.rejects(findCase(cases, "attachable is false for the watched channel stream and true for a Ticket thread").run());
 });
 
-test("fake messenger extracts {thread:<key>} references in order, once each", () => {
+test("fake messenger's references extracts {thread:<key>} references in order, once each", () => {
   const fake = createFakeMessenger();
   const trigger = makeTrigger({ text: "see {thread:fake:thread:a} and {thread:fake:b} and {thread:fake:thread:a}" });
-  assert.deepEqual(fake.extractReferences!(trigger), [threadKey("fake:thread:a"), threadKey("fake:b")]);
+  assert.deepEqual(fake.references!(trigger), [threadKey("fake:thread:a"), threadKey("fake:b")]);
   assert.equal(fake.attachable!(fake.channel), false);
   assert.equal(fake.attachable!(threadKey("fake:thread:a")), true);
 });

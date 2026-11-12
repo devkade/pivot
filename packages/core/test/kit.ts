@@ -18,7 +18,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { InMemoryTelemetryContext } from "@earendil-works/pi-telemetry";
 import type { SpanOptions, TelemetryContext, TelemetrySpan } from "@earendil-works/pi-telemetry";
 import { entryId, threadKey } from "@pivot/extension-api";
-import type { ExecutorExtension, MessengerExtension, Trigger, WatchdogFactory } from "@pivot/extension-api";
+import type { ExecutorExtension, Trigger, WatchdogFactory } from "@pivot/extension-api";
 import { DurableExtensions, definePivotExtensionFacet, PivotExtensions } from "@pivot/extension-api/chord";
 import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import { createPivotCore, type IdentityResolution } from "../src/index.ts";
@@ -299,7 +299,7 @@ export async function startPivot(config: StartConfig) {
   const report = await host.load(
     [
       { name: "@pivot/core", facet: core.facet },
-      ...(config.messengerless ? [] : [{ name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger as MessengerExtension, { entryId: messenger.name }) }]),
+      ...(config.messengerless ? [] : [{ name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) }]),
       ...Object.entries(entries).map(([id, extension]) => ({ name: `@pivot/test-executor-${id}`, facet: definePivotExtensionFacet(extension, { entryId: extension.name }) })),
     ],
     ctx,

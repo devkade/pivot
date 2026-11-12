@@ -86,7 +86,7 @@ export async function noticeFaulted(rt: Runtime): Promise<void> {
       if (await tx.submissionByRequest(rt.root.id, requestId)) return;
       await rt.root.submit(tx, {
         type: "input",
-        content: faultText(displayIdOf(input.ticketId, slugOfTicket(input)), input.startThread, titleOf(input.brief), rt.messenger(input.source.entry) !== undefined),
+        content: faultText(displayIdOf(input.ticketId, slugOfTicket(input)), input.startThread, titleOf(input.brief), rt.channel(input.source.entry) !== undefined),
         requestId,
         whenBusy: "followUp",
         entry: { kind: "pivot.fault", data: { ticketId: input.ticketId, startThread: input.startThread } },
@@ -114,7 +114,7 @@ export async function sweepOutbox(rt: Runtime, options: { readonly afterOpen?: b
       continue;
     }
     const thread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(receipt.threadKey), CTX);
-    if (!thread || !rt.messenger(thread.entry)) continue;
+    if (!thread || !rt.channel(thread.entry)) continue;
     if (receipt.attempts >= OUTBOX_MAX_ATTEMPTS) {
       stuck += 1;
       continue;

@@ -41,15 +41,15 @@ const cases: readonly { readonly name: string; readonly text: string; readonly k
 ];
 
 for (const c of cases) {
-  test(`extractReferences: ${c.name}`, () => {
-    const found = messenger().extractReferences!(makeTrigger({ text: c.text }));
+  test(`references: ${c.name}`, () => {
+    const found = messenger().references!(makeTrigger({ text: c.text }));
     assert.deepEqual(found, c.keys.map(discordThreadKey));
   });
 }
 
-test("extractReferences returns at most MAX_REFERENCES Threads", () => {
+test("references returns at most MAX_REFERENCES Threads", () => {
   const ids = Array.from({ length: MAX_REFERENCES + 3 }, (_, i) => String(100000000000000000n + BigInt(i)));
-  const found = messenger().extractReferences!(makeTrigger({ text: ids.map((id) => `<#${id}>`).join(" ") }));
+  const found = messenger().references!(makeTrigger({ text: ids.map((id) => `<#${id}>`).join(" ") }));
   assert.deepEqual(found, ids.slice(0, MAX_REFERENCES).map(discordThreadKey));
 });
 

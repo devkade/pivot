@@ -15,7 +15,7 @@ import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import { startPivotHost, type PivotProbe, type PivotTestHooks } from "@pivot/host";
-import { createDiscordMessenger, DISCORD_EXTENSION_NAME } from "@pivot/extension-messenger";
+import { createDiscordMessenger, discordSurfaceOf, DISCORD_EXTENSION_NAME } from "@pivot/extension-messenger";
 import { builtinExecutorExtension, createBuiltinExecutor } from "@pivot/core";
 import { threadKey, type ExecutorContext, type ExecutorExtension } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
@@ -397,7 +397,7 @@ const host = await startPivotHost({
   openStorage: () => openNodeSqliteStorage(join(dir, "pivot.sqlite")),
   telemetry,
   extensions: [
-    { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) },
+    { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(discordSurfaceOf(messenger), { entryId: messenger.name }) },
     { name: "test-executor", facet: definePivotExtensionFacet(executor, { entryId: executor.name, durable: builtinExecutorExtension(executorConfig) }) },
   ],
   executors: { test: { extension: builtin.name } },

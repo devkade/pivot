@@ -10,7 +10,7 @@ import {
   StorageRequestError,
 } from "@earendil-works/pi-durable";
 import { NOOP_TELEMETRY_CONTEXT } from "@earendil-works/pi-telemetry";
-import type { MessengerExtension, ExtensionHandle, SourceContext, Trigger, WatchdogFactory } from "@pivot/extension-api";
+import type { ExtensionHandle, SourceContext, Trigger, WatchdogFactory } from "@pivot/extension-api";
 import { DEFAULT_TIME_ZONE, threadKey as makeThreadKey } from "@pivot/extension-api";
 import { DurableExtensions, PivotExtensions } from "@pivot/extension-api/chord";
 import type { PivotExtensionTable } from "@pivot/extension-api/chord";
@@ -157,7 +157,8 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       if (table.get(entry.extension)?.value.kind !== "executor") throw new Error(`The executor extension "${entry.extension}" of entry "${id}" is not loaded`);
     }
     for (const name of options.messengers) {
-      if (table.get(name)?.value.kind !== "messenger") throw new Error(`The messenger extension "${name}" is not loaded`);
+      const value = table.get(name)?.value;
+      if (value?.kind !== "surface" || value.triggerApi === undefined) throw new Error(`The messenger extension "${name}" is not loaded`);
     }
     if (!input.registry.snapshot().extension(mainExtension.name)) {
       throw new Error("The registry lacks the pivot.core extension: load the core facet into the Chord host");
@@ -235,9 +236,13 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         }
       },
       extensionTable: () => shared.table ?? table,
-      messenger(name) {
+      trigger(name) {
         const extension = this.extensionTable().get(name)?.value;
-        return extension?.kind === "messenger" ? (extension as MessengerExtension) : undefined;
+        return extension?.kind === "surface" ? extension.triggerApi : undefined;
+      },
+      channel(name) {
+        const extension = this.extensionTable().get(name)?.value;
+        return extension?.kind === "surface" ? extension.channelApi : undefined;
       },
       executors: createExecutorSet(options, builtin?.extension, () => shared.table ?? table),
       lock(key, body) {
@@ -352,9 +357,9 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     // Starts each configured messenger from the extension table as it is now: at open, and again after an extension reload.
     async function startMessengers(): Promise<void> {
       for (const name of options.messengers) {
-        const messenger = runtime.messenger(name);
-        if (!messenger) continue;
-        const handle = await messenger.start(async (trigger: Trigger) => {
+        const trigger = runtime.trigger(name);
+        if (!trigger) continue;
+        const handle = await trigger.start(async (trigger: Trigger) => {
           await api.receive(trigger);
         }, contextFor(name));
         if (handle) handles.push(handle);

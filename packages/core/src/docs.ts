@@ -23,7 +23,7 @@ export type TriggerState = {
   addressed: boolean;
   raw: JsonObject;
   disposition: DispositionState | null;
-  // Threads the text pointed at when it was received (the messenger's extractReferences), own Threads removed.
+  // Threads the text pointed at when it was received (the trigger's references), own Threads removed.
   references: string[];
   // Tickets this Trigger was delivered to. Records written before S4 lack the field, so readers default it to [].
   // `answers` (S5): the question ids that delivery closed; present only when the delivery named some.

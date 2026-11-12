@@ -1,17 +1,13 @@
+import type { ChannelAPI } from "./channel-api.ts";
 import type { ExecutorContext, SourceContext } from "./context.ts";
 import type { ExecutorAgentProfile } from "./executor.ts";
 import type { HealthEntry } from "./health.ts";
 import type { Assignment } from "./report.ts";
-import type { ThreadKey } from "./thread.ts";
-import type { Receive, Trigger } from "./trigger.ts";
+import type { TriggerAPI } from "./trigger-api.ts";
+import type { StartResult } from "./handle.ts";
+import type { Receive } from "./trigger.ts";
 
-// A hot reload swaps the facet but leaves what the old version started running, and a function captured before the
-// reload stays the old version (e6), so the core stops the old extension through this handle.
-export interface ExtensionHandle {
-  stop(): Promise<void>;
-}
-
-export type StartResult = void | ExtensionHandle;
+export type { ExtensionHandle, StartResult } from "./handle.ts";
 
 interface ExtensionBase {
   readonly name: string;
@@ -23,35 +19,15 @@ export interface SourceExtension extends ExtensionBase {
   start(receive: Receive, context: SourceContext): Promise<StartResult>;
 }
 
-export interface SendAttempt {
-  // Set when an earlier attempt to send this messageId may have reached the Channel (a crash or an error between the
-  // send and its confirmation). Milliseconds since the Unix epoch, taken from the core's clock.
-  readonly earlierAttemptAt?: number;
-}
-
-export interface MessengerExtension extends SourceExtension {
-  readonly kind: "messenger";
-  // `messageId` is stable per outgoing message so a retry after Recovery does not post twice. "gone": the Thread no longer exists.
-  // When `attempt.earlierAttemptAt` is set the extension must first establish whether that attempt landed and answer "sent"
-  // without posting if it did. If it cannot establish that, it throws; it never posts blind.
-  send(threadKey: ThreadKey, text: string, messageId: string, attempt?: SendAttempt): Promise<"sent" | "gone">;
-  // Takes the start Trigger, not a key: Discord opens the thread from the message id and Slack replies to the original
-  // ts, and both live in trigger.raw (e4). Idempotent per start Trigger: asking again returns the same key, because the
-  // core opens the thread before it commits the Ticket and a crash in between may repeat the call.
-  openThread?(trigger: Trigger, title: string): Promise<ThreadKey>;
-  // The newest `limit` messages, oldest first, in the Thread (bot messages included). Only a count limit: the pinned
-  // agent-messenger has no before/after cursor for Discord (e4). A Trigger in the result is never delivered through receive.
-  threadContext(threadKey: ThreadKey, options?: { readonly limit?: number }): Promise<readonly Trigger[]>;
-  // Pure and synchronous, no I/O. The Threads the Trigger's text points at explicitly (a link, a thread mention), in
-  // first-occurrence order, without duplicates. The Trigger's own Threads need not be removed: the core drops them.
-  extractReferences?(trigger: Trigger): readonly ThreadKey[];
-  // True when the messages in this Thread form one conversation; false for a channel stream. Default true. The core
-  // attaches only a conversation to a Ticket.
-  attachable?(threadKey: ThreadKey): boolean;
-  // The Thread where this messenger's notices go (Watchdog notices, for one). The messenger owns the key format; the
-  // same value every call.
-  homeThread(): ThreadKey;
-  health(): readonly HealthEntry[];
+// One entry's trigger and/or channel capability, as Chord's health board and hot-reload bookkeeping see it. A
+// settings entry contributes once to the Chord table (its own entry id), so this is the single object compose.ts
+// registers per entry even when the entry provides both a TriggerAPI and a ChannelAPI (issue 04: they are two
+// separate interfaces, no longer one fused MessengerExtension). `trigger-api.ts`/`channel-api.ts` define the clean
+// shapes an extension package implements; this wrapper only carries them to the generic extension table.
+export interface SurfaceExtension extends ExtensionBase {
+  readonly kind: "surface";
+  readonly triggerApi?: TriggerAPI;
+  readonly channelApi?: ChannelAPI;
 }
 
 export interface Delivery {
@@ -88,11 +64,11 @@ export interface WatchdogExtension extends SourceExtension {
   readonly kind: "watchdog";
 }
 
-export type PivotExtension = MessengerExtension | ExecutorExtension | WatchdogExtension;
+export type PivotExtension = SurfaceExtension | ExecutorExtension | WatchdogExtension;
 
 export type PivotExtensionKind = PivotExtension["kind"];
 
-const KINDS: ReadonlySet<string> = new Set<PivotExtensionKind>(["messenger", "executor", "watchdog"]);
+const KINDS: ReadonlySet<string> = new Set<PivotExtensionKind>(["surface", "executor", "watchdog"]);
 
 export function definePivotExtension<const P extends PivotExtension>(extension: P): P {
   const candidate = extension as { kind?: unknown; name?: unknown } | null;

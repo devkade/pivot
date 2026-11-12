@@ -1,5 +1,5 @@
 import type { TaskId, Tx } from "@earendil-works/pi-durable";
-import type { MessengerExtension, Trigger } from "@pivot/extension-api";
+import type { ChannelAPI, Trigger, TriggerAPI } from "@pivot/extension-api";
 import type { QuestionView, TicketStatus } from "./api.ts";
 import { questionViews, statusOf } from "./attention.ts";
 import { TicketStateDoc } from "./docs.ts";
@@ -39,10 +39,10 @@ const oneLine = (text: string): string => {
 };
 
 // A throwing extension means "no references": the Trigger must still be delivered.
-export function referencesOf(messenger: MessengerExtension | undefined, trigger: Trigger): string[] {
+export function referencesOf(trigger: TriggerAPI | undefined, incoming: Trigger): string[] {
   try {
-    const own = new Set<string>(trigger.threadKeys);
-    const found = (messenger?.extractReferences?.(trigger) ?? []).filter((key) => typeof key === "string" && key !== "" && !own.has(key));
+    const own = new Set<string>(incoming.threadKeys);
+    const found = (trigger?.references?.(incoming) ?? []).filter((key) => typeof key === "string" && key !== "" && !own.has(key));
     return [...new Set<string>(found)];
   } catch {
     return [];
@@ -50,9 +50,9 @@ export function referencesOf(messenger: MessengerExtension | undefined, trigger:
 }
 
 // An extension without the hook says every Thread is a conversation; one that throws cannot vouch for it.
-export function attachableOf(messenger: MessengerExtension | undefined, key: string): boolean {
+export function attachableOf(channel: ChannelAPI | undefined, key: string): boolean {
   try {
-    return messenger?.attachable?.(key as never) !== false;
+    return channel?.attachable?.(key as never) !== false;
   } catch {
     return false;
   }

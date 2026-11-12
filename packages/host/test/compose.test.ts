@@ -5,9 +5,9 @@ import {
   definePivotExtension,
   definePivotExtensionDefinition,
   type HostServices,
-  type MessengerExtension,
   type StartJudge,
   type ThreadKey,
+  type TriggerAPI,
   type WatchdogExtension,
 } from "@pivot/extension-api";
 import { createFakeMessenger } from "@pivot/extension-api/testing";
@@ -42,7 +42,7 @@ function rig() {
     create: (settings, services) => {
       seen.services.push(services);
       seen.settings.push(settings);
-      return { trigger: chat as MessengerExtension, channel: chat as MessengerExtension };
+      return { trigger: chat, channel: chat };
     },
   });
   const watchdogDefinition = definePivotExtensionDefinition({
@@ -155,13 +155,13 @@ describe("composeFromConfig", () => {
     assert.deepEqual(seen.services.map((s) => s.entryId), ["exec", "chat", "dog"]);
   });
 
-  it("lets a script wrap a messenger before it is registered", () => {
+  it("lets a script wrap a Trigger before it is registered", () => {
     const { entries, config } = rig();
-    const wrapped: MessengerExtension = { ...createFakeMessenger({ name: "wrapped-extension" }) };
+    const wrapped: TriggerAPI = { ...createFakeMessenger({ name: "wrapped-extension" }) };
     const composed = composeFromConfig({
       config: config([entries.executor, entries.chat]),
       agentDir: "/agent",
-      wrapMessenger: () => wrapped,
+      wrapTrigger: () => wrapped,
     });
     assert.deepEqual(composed.messengers, ["chat"]);
   });
@@ -233,8 +233,7 @@ describe("composeFromConfig", () => {
     const composed = composeFromConfig({ config: config([triggerOnly]), agentDir: "/agent" });
     assert.equal(composed.triggers.has("chat"), true);
     assert.equal(composed.channels.has("chat"), false);
-    // The same object still carries the whole MessengerExtension for the core (issue 04 splits this): the entry is
-    // still "a messenger" to packages/core even though `channels` does not carry it.
+    // The entry still has a trigger to start, even though `channels` does not carry it (issue 04 splits the two).
     assert.deepEqual(composed.messengers, ["chat"]);
   });
 

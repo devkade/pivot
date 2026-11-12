@@ -4,17 +4,18 @@ import {
   definePivotExtensionDefinition,
   entryId,
   threadKey,
+  type ChannelAPI,
   type CheckResult,
   type HealthEntry,
   type HostServices,
   type HealthStatus,
-  type MessengerExtension,
   type ExtensionHandle,
   type Receive,
   type SendAttempt,
   type SourceContext,
   type ThreadKey,
   type Trigger,
+  type TriggerAPI,
 } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { createAgentMessengerTransport } from "./agent-messenger-transport.ts";
@@ -77,7 +78,12 @@ export interface DiscordMessengerConfig {
   readonly nonceWindowMs?: number;
 }
 
-export interface DiscordMessenger extends MessengerExtension {
+// Both halves (issue 04 splits today's fused MessengerExtension): the Discord package returns one object under both
+// the `trigger` and `channel` keys of ExtensionAPIs, so it implements both interfaces at once.
+export interface DiscordMessenger extends TriggerAPI, ChannelAPI {
+  // Narrowed from TriggerAPI/ChannelAPI's optional `name?`/`health?`: this messenger always has both.
+  readonly name: string;
+  readonly health: () => readonly HealthEntry[];
   // Resolves when every live event, catch-up and scheduled retry so far has been processed. For tests.
   whenIdle(): Promise<void>;
 }
@@ -228,8 +234,7 @@ export function createDiscordMessenger(
     return undefined;
   }
 
-  const extension: DiscordMessenger = definePivotExtension({
-    kind: "messenger",
+  const extension: DiscordMessenger = {
     name: DISCORD_EXTENSION_NAME,
 
     async start(receive: Receive, context: SourceContext): Promise<ExtensionHandle> {
@@ -426,7 +431,7 @@ export function createDiscordMessenger(
 
     // Pure: reads only the text. A link to a message in the watched channel also points at the thread started from it
     // (a thread has its start message's id); a key the core does not know creates no candidate.
-    extractReferences(trigger) {
+    references(trigger) {
       const found: ThreadKey[] = [];
       const add = (id: string) => {
         const key = discordThreadKey(id);
@@ -452,7 +457,7 @@ export function createDiscordMessenger(
       return discordThreadKey(config.channelId);
     },
 
-    async threadContext(key, options) {
+    async context(key, options) {
       const limit = options?.limit ?? DEFAULT_CONTEXT_LIMIT;
       if (limit <= 0) return [];
       const newestFirst = await transport.getMessages(channelOf(key), limit);
@@ -486,12 +491,19 @@ export function createDiscordMessenger(
         else if (q === queue) return;
       }
     },
-  });
+  };
   return extension;
 }
 
+// The Chord-registrable wrapper around a built DiscordMessenger: one object implements both TriggerAPI and
+// ChannelAPI, so the surface facet carries both halves under the one entry id. Exported for the e2e harnesses that
+// build a DiscordMessenger directly (instead of through `pivotExtension.create`) and still need to load it as a facet.
+export function discordSurfaceOf(messenger: DiscordMessenger) {
+  return definePivotExtension({ kind: "surface", name: messenger.name, triggerApi: messenger, channelApi: messenger, health: () => messenger.health() });
+}
+
 export function discordMessengerFacet(config: DiscordMessengerConfig) {
-  return definePivotExtensionFacet(createDiscordMessenger(config), { entryId: config.entry });
+  return definePivotExtensionFacet(discordSurfaceOf(createDiscordMessenger(config)), { entryId: config.entry });
 }
 
 export default discordMessengerFacet;
@@ -540,8 +552,8 @@ export async function checkMessengerSettings(settings: MessengerSettings, tokenS
 
 export const pivotExtension = definePivotExtensionDefinition({
   settingsSchema: messengerSettings,
-  // Fused: TriggerAPI and ChannelAPI are both today's MessengerExtension (structure 01 answer 10; issue 04 splits
-  // them). The same object serves both keys.
+  // TriggerAPI and ChannelAPI are two separate interfaces (issue 04); one client serves both directions, so the
+  // same object satisfies both and is returned under both keys.
   create: (settings, services) => {
     const messenger = messengerFromSettings(settings, services);
     return { trigger: messenger, channel: messenger };

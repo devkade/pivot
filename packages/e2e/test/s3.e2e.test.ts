@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { startPivotHost, type PivotHost, type PivotProbe } from "@pivot/host";
-import { createDiscordMessenger, DISCORD_EXTENSION_NAME } from "@pivot/extension-messenger";
+import { createDiscordMessenger, discordSurfaceOf, DISCORD_EXTENSION_NAME } from "@pivot/extension-messenger";
 import { builtinExecutorExtension, createBuiltinExecutor } from "@pivot/core";
 import { entryId, type ExecutorConversation, type ExecutorExtension } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
@@ -104,7 +104,7 @@ async function startS3(contents: readonly string[]) {
     openStorage: async () => storage,
     telemetry,
     extensions: [
-      { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) },
+      { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(discordSurfaceOf(messenger), { entryId: messenger.name }) },
       { name: "test-executor", facet: definePivotExtensionFacet(executor, { entryId: executor.name, durable: builtinExecutorExtension(executorConfig) }) },
     ],
     executors: { test: { extension: builtin.name } },

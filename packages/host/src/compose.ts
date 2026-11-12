@@ -12,8 +12,8 @@ import {
   type CompletionJudge,
   type ExecutorAPI,
   type HostServices,
-  type MessengerExtension,
   type StartJudge,
+  type SurfaceExtension,
   type TriggerAPI,
   type WatchdogFactory,
   type WebhookAPI,
@@ -34,8 +34,8 @@ export interface ComposeInput {
   };
   readonly agentDir: string;
   readonly clock?: Clock;
-  // Lets a diagnostic script observe a messenger without the host knowing which platform it is.
-  readonly wrapMessenger?: (entryId: string, extension: MessengerExtension) => MessengerExtension;
+  // Lets a diagnostic script observe a Trigger before it reaches `receive`, without knowing which platform it is.
+  readonly wrapTrigger?: (entryId: string, trigger: TriggerAPI) => TriggerAPI;
   // Process-wide values the host builds once (main.ts) and the core only uses: the image processor for `read` and the
   // renderer of the Executor's skill section. Left out (a test, an eval): neither feature is on.
   readonly images?: ImageProcessor;
@@ -119,8 +119,10 @@ export function composeFromConfig(input: ComposeInput): Composed {
   // absent to every lookup below as a file that never named it.
   const entries = config.entries.filter((entry) => entry.enabled !== false);
   const allEntryIds = new Set(entries.map((entry) => entry.entryId));
-  const messengers = new Map<string, MessengerExtension>();
   const builtEntryIds = new Set<string>();
+  // Built incrementally below, in settings order. `services.messenger` (B12's Watchdog, transitional) only ever
+  // needs `homeThread()`, which ChannelAPI already carries: no separate map of fused messengers is needed.
+  const channels = new Map<string, ChannelAPI>();
 
   const servicesFor = (entry: LoadedEntry): HostServices => ({
     instance: config.instance,
@@ -130,9 +132,9 @@ export function composeFromConfig(input: ComposeInput): Composed {
     clock: input.clock ?? systemClock,
     messenger(entryId) {
       if (!allEntryIds.has(entryId)) throw new HostServiceError(`extension entry "${entryId}" does not exist`);
-      const built = messengers.get(entryId);
+      const built = channels.get(entryId);
       if (built !== undefined) return built;
-      if (builtEntryIds.has(entryId)) throw new HostServiceError(`extension entry "${entryId}" is not a messenger`);
+      if (builtEntryIds.has(entryId)) throw new HostServiceError(`extension entry "${entryId}" has no channel`);
       throw new HostServiceError(`messenger entry "${entryId}" is not built yet`);
     },
   });
@@ -143,7 +145,6 @@ export function composeFromConfig(input: ComposeInput): Composed {
   const messengerNames: string[] = [];
   const messengerIdentities: { entryId: string; name: string }[] = [];
   const triggers = new Map<string, TriggerAPI>();
-  const channels = new Map<string, ChannelAPI>();
   const webhooks = new Map<string, WebhookAPI>();
   const executorApis = new Map<string, ExecutorAPI>();
   const agents = new Map<string, AgentAPI>();
@@ -166,7 +167,10 @@ export function composeFromConfig(input: ComposeInput): Composed {
       throw new ConfigError("invalid", `extensions.${entry.entryId}: only an executor entry takes a description or a model`);
     }
 
-    const trigger = provided.has("trigger") ? apis.trigger : undefined;
+    const rawTrigger = provided.has("trigger") ? apis.trigger : undefined;
+    // Lets a diagnostic script observe a Trigger before it reaches `receive` (packages/e2e/live/discord-live.ts),
+    // without the host knowing which platform it is.
+    const trigger = rawTrigger === undefined ? undefined : (input.wrapTrigger?.(entry.entryId, rawTrigger) ?? rawTrigger);
     const channel = provided.has("channel") ? apis.channel : undefined;
     const webhook = provided.has("webhook") ? apis.webhook : undefined;
     const executor = provided.has("executor") ? apis.executor : undefined;
@@ -191,15 +195,22 @@ export function composeFromConfig(input: ComposeInput): Composed {
       completionJudge = { entryId: entry.entryId, judge: apis.completion };
     }
 
-    // TriggerAPI and ChannelAPI are both today's MessengerExtension, fused (structure 01 answer 10; issue 04
-    // splits them): the same object serves either or both keys, so either is the whole messenger.
-    const messenger = trigger ?? channel;
-    if (messenger !== undefined) {
-      const wrapped = input.wrapMessenger?.(entry.entryId, messenger) ?? messenger;
-      messengers.set(entry.entryId, wrapped);
-      messengerNames.push(entry.entryId);
-      messengerIdentities.push({ entryId: entry.entryId, name: messenger.name });
-      extensions.push({ name: facetName(entry), facet: definePivotExtensionFacet(wrapped, { entryId: entry.entryId }) });
+    // TriggerAPI and ChannelAPI are two separate interfaces (issue 04 splits today's fused MessengerExtension),
+    // but a settings entry still contributes once to the Chord extension table (02): wrap whichever half (or both)
+    // this entry provides into one SurfaceExtension, so the health board and hot-reload bookkeeping see one object
+    // and `rt.trigger`/`rt.channel` (packages/core/src/runtime.ts) read it back apart.
+    if (trigger !== undefined || channel !== undefined) {
+      const surfaceName = trigger?.name ?? channel?.name ?? entry.entryId;
+      const surface: SurfaceExtension = {
+        kind: "surface",
+        name: surfaceName,
+        ...(trigger === undefined ? {} : { triggerApi: trigger }),
+        ...(channel === undefined ? {} : { channelApi: channel }),
+        health: () => [...(trigger?.health?.() ?? []), ...(channel?.health?.() ?? [])],
+      };
+      if (trigger !== undefined) messengerNames.push(entry.entryId);
+      messengerIdentities.push({ entryId: entry.entryId, name: surfaceName });
+      extensions.push({ name: facetName(entry), facet: definePivotExtensionFacet(surface, { entryId: entry.entryId }) });
     }
 
     if (executor !== undefined) {

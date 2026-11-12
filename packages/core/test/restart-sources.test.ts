@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { MessengerExtension, ExtensionHandle, WatchdogFactory, WatchdogExtension } from "@pivot/extension-api";
+import type { ExtensionHandle, TriggerAPI, WatchdogFactory, WatchdogExtension } from "@pivot/extension-api";
 import { definePivotExtensionFacet, PivotExtensions } from "@pivot/extension-api/chord";
 import { createFakeExecutor, createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import type { PivotEvent } from "../src/index.ts";
@@ -10,7 +10,7 @@ const OPTIONS = { timeout: 30_000 };
 
 // The same fake, with each start and stop recorded under `label`.
 function tracked(fake: FakeMessenger, label: string, log: string[]): FakeMessenger {
-  const start: MessengerExtension["start"] = async (receive, context) => {
+  const start: TriggerAPI["start"] = async (receive, context) => {
     log.push(`${label} start`);
     const handle = (await fake.start(receive, context)) as ExtensionHandle;
     return {

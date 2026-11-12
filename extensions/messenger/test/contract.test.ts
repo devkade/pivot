@@ -1,4 +1,5 @@
-import { runMessengerContract } from "@pivot/extension-api/testing";
+import { runChannelContract, runTriggerContract } from "@pivot/extension-api/testing";
 import { adapterOnFakeTransport } from "./fake-transport.ts";
 
-runMessengerContract(() => adapterOnFakeTransport(), "discord messenger contract (fake transport)");
+runTriggerContract(() => adapterOnFakeTransport(), "discord trigger contract (fake transport)");
+runChannelContract(() => adapterOnFakeTransport(), "discord channel contract (fake transport)");

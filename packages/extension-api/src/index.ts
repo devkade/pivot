@@ -7,7 +7,7 @@ export type { EntryId } from "./entry.ts";
 export { ATTACH_POINTS } from "./attach-points.ts";
 export type { AttachPoint, ExtensionAPIs } from "./attach-points.ts";
 export type { TriggerAPI } from "./trigger-api.ts";
-export type { ChannelAPI } from "./channel-api.ts";
+export type { ChannelAPI, SendAttempt } from "./channel-api.ts";
 export type { WebhookAPI } from "./webhook-api.ts";
 export type { AgentAPI } from "./agent-api.ts";
 export type { Binding, CompletionJudge, CompletionVerdict, StartJudge } from "./judges.ts";
@@ -41,14 +41,13 @@ export { contributePivotExtension, definePivotExtension } from "./extension.ts";
 export type {
   Delivery,
   ExecutorExtension,
-  MessengerExtension,
   PivotExtension,
   PivotExtensionContribution,
   PivotExtensionKind,
   ExtensionHandle,
-  SendAttempt,
   SourceExtension,
   StartResult,
+  SurfaceExtension,
   WatchdogExtension,
 } from "./extension.ts";
 export type { Assignment, AssignmentReason, Report, ReportState } from "./report.ts";

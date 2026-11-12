@@ -42,10 +42,10 @@ const firstTrigger = new Promise<Trigger>((resolve) => {
 const composed = composeFromConfig({
   config,
   agentDir: scratch,
-  wrapMessenger: (_entryId, messenger) => ({
-    ...messenger,
+  wrapTrigger: (_entryId, trigger) => ({
+    ...trigger,
     start: (receive, context) =>
-      messenger.start(async (trigger) => {
+      trigger.start(async (trigger) => {
         await receive(trigger);
         if (trigger.addressed) resolveFirst(trigger);
       }, context),

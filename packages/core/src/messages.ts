@@ -21,16 +21,16 @@ export function appendPrompt(base: string, suffix: string | undefined): string {
 }
 
 
-// How Main answers a person: the reply tool in the thread when the source has a messenger, plain text otherwise.
-export function answerHow(threadKey: string, hasMessenger: boolean): string {
-  return hasMessenger ? `reply in thread ${threadKey}` : card("plain-answer");
+// How Main answers a person: the reply tool in the thread when the source has a channel, plain text otherwise.
+export function answerHow(threadKey: string, hasChannel: boolean): string {
+  return hasChannel ? `reply in thread ${threadKey}` : card("plain-answer");
 }
 
-// The answer line of a card Main reads for a person's message. With a messenger it says where the run's final text goes
+// The answer line of a card Main reads for a person's message. With a channel it says where the run's final text goes
 // (main-answer.ts): the rule sits next to the message, which is where a rule held on pivot-dev's flash model when the
-// same rule in main.md did not. Without a messenger the answer stays in Main's conversation, as before.
-export function answerLine(threadKey: string, hasMessenger: boolean): string {
-  return hasMessenger ? `answer: in thread ${threadKey} (${card("answer-channel")})` : `answer: ${card("plain-answer")}`;
+// same rule in main.md did not. Without a channel the answer stays in Main's conversation, as before.
+export function answerLine(threadKey: string, hasChannel: boolean): string {
+  return hasChannel ? `answer: in thread ${threadKey} (${card("answer-channel")})` : `answer: ${card("plain-answer")}`;
 }
 
 // `displayId`: `<slug>-<ticketId>`, or the bare id for a Ticket whose title left no slug (slug.ts).
@@ -38,9 +38,9 @@ export function ackText(displayId: string, title: string): string {
   return `On it: ${title} (ticket ${displayId})`;
 }
 
-export function faultText(displayId: string, thread: string, title: string, hasMessenger = true): string {
+export function faultText(displayId: string, thread: string, title: string, hasChannel = true): string {
   return [
-    `[fault ticket ${displayId}] ${answerHow(thread, hasMessenger)}`,
+    `[fault ticket ${displayId}] ${answerHow(thread, hasChannel)}`,
     card("fault"),
     `title: ${title}`,
   ].join("\n");

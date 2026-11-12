@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import type { MessengerExtension } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { createFakeExecutor, createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import { ReloadNeedsRestart, startPivotHost, type HostConfig } from "../src/assemble.ts";
@@ -44,7 +43,7 @@ function setup() {
   return { config, messenger, executor, created, tickets };
 }
 
-const set = (config: HostConfig, messenger: MessengerExtension) => ({
+const set = (config: HostConfig, messenger: FakeMessenger) => ({
   extensions: [{ name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) }, config.extensions[1]!],
   messengers: config.messengers,
   ...(config.executors ? { executors: config.executors } : {}),

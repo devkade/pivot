@@ -1,6 +1,6 @@
 import type { Conversation, Harness, Task } from "@earendil-works/pi-durable";
 import type { ConversationId } from "@earendil-works/pi-durable";
-import type { MessengerExtension } from "@pivot/extension-api";
+import type { ChannelAPI, TriggerAPI } from "@pivot/extension-api";
 import type { PivotExtensionTable } from "@pivot/extension-api/chord";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import type { ConsoleCore } from "./api.ts";
@@ -37,7 +37,10 @@ export interface Runtime {
   reportExtension(error: unknown): void;
   emit(event: PivotEvent): void;
   extensionTable(): PivotExtensionTable;
-  messenger(name: string): MessengerExtension | undefined;
+  // Replaces `rt.messenger(name)` (issue 04): a Trigger and a Channel are two separate interfaces now, so the core
+  // reaches each apart instead of through one fused messenger.
+  trigger(name: string): TriggerAPI | undefined;
+  channel(name: string): ChannelAPI | undefined;
   readonly executors: ExecutorSet;
   lock<T>(key: string, body: () => Promise<T>): Promise<T>;
   ticketOfConversation(id: ConversationId): Promise<string | undefined>;

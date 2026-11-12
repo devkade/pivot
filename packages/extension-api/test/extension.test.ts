@@ -5,17 +5,15 @@ import {
   definePivotExtension,
   threadKey,
   type ExecutorExtension,
-  type MessengerExtension,
+  type SurfaceExtension,
   type WatchdogExtension,
 } from "../src/index.ts";
 
-const messenger: MessengerExtension = {
-  kind: "messenger",
+const messenger: SurfaceExtension = {
+  kind: "surface",
   name: "fake-messenger",
-  start: async () => {},
-  send: async () => "sent",
-  threadContext: async () => [],
-  homeThread: () => threadKey("fake:home"),
+  triggerApi: { start: async () => {} },
+  channelApi: { send: async () => "sent", homeThread: () => threadKey("fake:home") },
   health: () => [],
 };
 

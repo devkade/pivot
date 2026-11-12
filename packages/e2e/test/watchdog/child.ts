@@ -14,7 +14,7 @@ import { parseArgs } from "node:util";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { startPivotHost, type PivotProbe, type PivotTestHooks } from "@pivot/host";
-import { createDiscordMessenger, DISCORD_EXTENSION_NAME } from "@pivot/extension-messenger";
+import { createDiscordMessenger, discordSurfaceOf, DISCORD_EXTENSION_NAME } from "@pivot/extension-messenger";
 import { builtinExecutorExtension, createBuiltinExecutor } from "@pivot/core";
 import type { Clock, Trigger } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
@@ -200,7 +200,7 @@ const host = await startPivotHost({
   ...models,
   openStorage: () => openNodeSqliteStorage(join(dir, "pivot.sqlite")),
   extensions: [
-    { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) },
+    { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(discordSurfaceOf(messenger), { entryId: messenger.name }) },
     { name: "test-executor", facet: definePivotExtensionFacet(builtin, { entryId: builtin.name, durable: builtinExecutorExtension(executorConfig) }) },
   ],
   executors: { test: { extension: builtin.name } },

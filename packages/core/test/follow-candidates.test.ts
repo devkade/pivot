@@ -241,14 +241,14 @@ test("CD5: a post that links a Ticket's Thread makes it a reference candidate, a
   });
 });
 
-test("CD5: a messenger without extractReferences gives no reference candidates, and one that throws still delivers", TEST_OPTIONS, async () => {
+test("CD5: a messenger without references gives no reference candidates, and one that throws still delivers", TEST_OPTIONS, async () => {
   for (const kind of ["missing", "throws"] as const) {
     const { main, relayOf } = watchedMain();
     const tracked = trackedExecutor();
     const messenger = createFakeMessenger();
-    if (kind === "missing") delete (messenger as { extractReferences?: unknown }).extractReferences;
-    else (messenger as { extractReferences: unknown }).extractReferences = () => {
-      throw new Error("extractReferences failed");
+    if (kind === "missing") delete (messenger as { references?: unknown }).references;
+    else (messenger as { references: unknown }).references = () => {
+      throw new Error("references failed");
     };
     await withPivot({ main, executor: tracked.executor, messenger }, async (pivot) => {
       const { startThread } = await newTicket(pivot, tracked);

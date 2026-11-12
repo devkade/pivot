@@ -130,7 +130,7 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
           break;
         }
       }
-      attachable = attachableOf(rt.messenger(stored.source.entry), primary);
+      attachable = attachableOf(rt.channel(stored.source.entry), primary);
     }
 
     const result = await rt.lock(ticketId, async () => {

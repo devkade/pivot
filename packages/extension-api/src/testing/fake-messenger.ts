@@ -1,10 +1,12 @@
 import { entryId } from "../entry.ts";
+import type { ChannelAPI } from "../channel-api.ts";
 import type { HealthEntry } from "../health.ts";
 import type { SourceCursors } from "../context.ts";
-import type { MessengerExtension, ExtensionHandle } from "../extension.ts";
+import type { ExtensionHandle } from "../handle.ts";
+import type { TriggerAPI } from "../trigger-api.ts";
 import { threadKey, type ThreadKey } from "../thread.ts";
 import type { Author, Receive, Trigger } from "../trigger.ts";
-import type { MessengerContractAdapter } from "./messenger-contract.ts";
+import type { SurfaceContractAdapter } from "./surface-driver.ts";
 
 export interface FakeMessengerOptions {
   readonly name?: string;
@@ -29,7 +31,18 @@ export interface FakePost {
   readonly author?: Author;
 }
 
-export interface FakeMessenger extends MessengerExtension {
+// Provides both TriggerAPI and ChannelAPI from one fake (issue 04: "fake-messenger.ts splits with it or provides
+// both from one fake"), the way the Discord package provides both for one entry. `triggerApi`/`channelApi` let a
+// test register it as a single Chord facet (a settings entry contributes once to the extension table); the flat
+// methods below are what the contract suites and direct test manipulation use.
+export interface FakeMessenger extends TriggerAPI, ChannelAPI {
+  readonly kind: "surface";
+  // Narrowed from TriggerAPI/ChannelAPI's optional `name?`: a settings-entry-registered fake always has one, so it
+  // satisfies SurfaceExtension's required `name` (contributePivotExtension/definePivotExtensionFacet take it directly).
+  readonly name: string;
+  readonly triggerApi: TriggerAPI;
+  readonly channelApi: ChannelAPI;
+  readonly health: () => readonly HealthEntry[];
   // The watched channel as a Thread: the primary Thread of top-level posts.
   readonly channel: ThreadKey;
   // Every message the core sent, in order; a repeated messageId is recorded once.
@@ -227,9 +240,17 @@ function build(platform: Platform): FakeMessenger {
   };
 
   const fake: FakeMessenger = {
-    kind: "messenger",
+    kind: "surface",
     name,
     channel,
+    // `this`, not the closed-over `fake` variable: a prototype wrapper (`Object.create(fake)` with its own
+    // `start` override, as a hot-reload test uses to track calls) must resolve back to itself, not the original.
+    get triggerApi(): TriggerAPI {
+      return this;
+    },
+    get channelApi(): ChannelAPI {
+      return this;
+    },
     homeThread: () => channel,
     get sent() {
       return platform.sent;
@@ -298,7 +319,7 @@ function build(platform: Platform): FakeMessenger {
       return key;
     },
 
-    async threadContext(thread, contextOptions) {
+    async context(thread, contextOptions) {
       const all = (platform.history.get(thread) ?? []).map((e) => e.trigger);
       const limit = contextOptions?.limit;
       if (limit === undefined) return all;
@@ -306,7 +327,7 @@ function build(platform: Platform): FakeMessenger {
     },
 
     // `{thread:<key>}` in the text points at that Thread.
-    extractReferences(trigger) {
+    references(trigger) {
       const found: ThreadKey[] = [];
       for (const match of trigger.text.matchAll(/\{thread:([^}\s]+)\}/g)) {
         const key = threadKey(match[1]!);
@@ -398,7 +419,7 @@ function build(platform: Platform): FakeMessenger {
   return fake;
 }
 
-export function createFakeMessengerAdapter(options: FakeMessengerOptions = {}): MessengerContractAdapter {
+export function createFakeMessengerAdapter(options: FakeMessengerOptions = {}): SurfaceContractAdapter {
   let fake = createFakeMessenger(options);
   return {
     get extension() {

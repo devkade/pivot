@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { compile, obj, str } from "@earendil-works/pi-schema";
-import { definePivotExtension, definePivotExtensionDefinition, threadKey, type MessengerExtension } from "../src/index.ts";
+import { definePivotExtension, definePivotExtensionDefinition, threadKey, type ChannelAPI } from "../src/index.ts";
 import { createFakeHostServices, createFakeMessenger } from "../src/testing/index.ts";
 
 const settingsSchema = obj({ name: str() });
@@ -39,7 +39,7 @@ test("a settings schema built with pi-schema compiles and validates the settings
 
 test("fake host services serve messengers by name and expose no config tree and no credential accessor", () => {
   const home = threadKey("fake:home");
-  const messenger: Pick<MessengerExtension, "homeThread"> = { homeThread: () => home };
+  const messenger: Pick<ChannelAPI, "homeThread"> = { homeThread: () => home };
   const services = createFakeHostServices({ messengers: { chat: messenger } });
   assert.equal(services.messenger("chat").homeThread(), home);
   assert.throws(() => services.messenger("nope"), /nope/);

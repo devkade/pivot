@@ -121,7 +121,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
     throw new CoreError("invalid_input", "createTicket: source, triggerId, a non-empty brief and a non-negative index are required");
   }
   const ticketId = ticketIdOf(input.source, input.triggerId, index);
-  const messenger = rt.messenger(input.source.entry);
+  const channel = rt.channel(input.source.entry);
 
   return rt.lock(ticketId, async () => {
     const existing = await rt.harness.commit(async (tx) => {
@@ -129,7 +129,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
       return record ? inputOf(record).startThread : undefined;
     }, CTX);
     if (existing !== undefined) {
-      if (messenger) await deliverReceipt(rt, ackMessageId(ticketId));
+      if (channel) await deliverReceipt(rt, ackMessageId(ticketId));
       return { ticketId, created: false, startThread: makeThreadKey(existing) };
     }
 
@@ -150,11 +150,11 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
     // stores), and carried by every later period through `...previous` in deliver and retry.
     const slug = slugOf(title);
 
-    // A source without a messenger cannot open a thread: the core makes the Ticket's thread key itself.
-    let startThread: string = messenger ? trigger.threadKeys[0] : `${trigger.source.entry}:t-${ticketId}`;
-    if (messenger?.openThread) {
+    // A source without a channel cannot open a thread: the core makes the Ticket's thread key itself.
+    let startThread: string = channel ? trigger.threadKeys[0] : `${trigger.source.entry}:t-${ticketId}`;
+    if (channel?.openThread) {
       try {
-        startThread = await messenger.openThread(trigger, title);
+        startThread = await channel.openThread(trigger, title);
       } catch (error) {
         throw new CoreError("unavailable", `createTicket: the messenger could not open a thread: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
       }
@@ -182,7 +182,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
             resume: null,
           },
           title,
-          messenger !== undefined,
+          channel !== undefined,
         ),
       CTX,
     );
@@ -192,7 +192,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
       rt.emit({ kind: "ticket-opened", ticketId, startThread: makeThreadKey(created.startThread) });
       await rt.failpoint("create.after-commit");
     }
-    if (messenger) await deliverReceipt(rt, ackMessageId(ticketId));
+    if (channel) await deliverReceipt(rt, ackMessageId(ticketId));
     return { ticketId, created: created.created, startThread: makeThreadKey(created.startThread) };
   });
 }
