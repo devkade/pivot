@@ -11,7 +11,7 @@ import {
   type FauxResponseFactory,
 } from "@earendil-works/pi-ai/providers/faux";
 import { registryReader } from "@earendil-works/pi-durable";
-import type { HarnessOptions } from "@earendil-works/pi-durable";
+import type { Extension, HarnessOptions } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { CompactionSettings, Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
@@ -19,8 +19,9 @@ import { InMemoryTelemetryContext } from "@earendil-works/pi-telemetry";
 import type { SpanOptions, TelemetryContext, TelemetrySpan } from "@earendil-works/pi-telemetry";
 import { entryId, threadKey } from "@pivot/extension-api";
 import type { ExecutorExtension, MessengerExtension, Trigger, WatchdogFactory } from "@pivot/extension-api";
-import { DurableExtensions, definePivotExtensionFacet, PivotExtensions } from "@pivot/extension-api/chord";
-import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
+import { defineAgentFacet, DurableExtensions, definePivotExtensionFacet, PivotExtensions } from "@pivot/extension-api/chord";
+import { createFakeHostServices, createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
+import { pivotExtension as bashTool } from "@pivot/tool-bash";
 import { createPivotCore, type IdentityResolution } from "../src/index.ts";
 import { displayIdOf, slugOf, ticketIdFrom } from "../src/slug.ts";
 import { titleOf } from "../src/messages.ts";
@@ -228,6 +229,9 @@ export interface StartConfig {
   // No messenger is loaded: the fake one is only an object the test may ignore. Triggers come from `core.receive`.
   readonly messengerless?: boolean;
   readonly storage?: Storage;
+  // A Durable extension contributed by a main-scoped agent entry: it is loaded as an entry's facet and named in
+  // `mainExtensions`, exactly as compose.ts and main.ts do it.
+  readonly mainAgent?: Extension;
   readonly telemetry?: TelemetryContext;
   readonly testHooks?: Omit<PivotTestHooks, "onOpen">;
   readonly restartLimit?: number;
@@ -265,6 +269,7 @@ export async function startPivot(config: StartConfig) {
   mainFaux.setResponses(repeat(config.main.factory));
   execFaux.setResponses(repeat((config.exec ?? failingExecutorScript()).factory));
 
+  const bashExtension = bashTool.create({}, createFakeHostServices({ agentHome: config.builtin?.agentHome ?? "/tmp/pivot-test-home" })).agent!.durable;
   const entries: Record<string, ExecutorExtension> = { ...(config.executor ? { [TEST_EXECUTOR_ID]: config.executor } : {}), ...config.executors };
   const core = createPivotCore({
     models,
@@ -273,9 +278,12 @@ export async function startPivot(config: StartConfig) {
     ...(config.thinkingLevel ? { thinkingLevel: config.thinkingLevel } : {}),
     ...(Object.keys(entries).length === 0 ? {} : { executors: Object.fromEntries(Object.entries(entries).map(([id, extension]) => [id, { extension: extension.name }])) }),
     ...(config.defaultExecutor !== undefined ? { defaultExecutor: config.defaultExecutor } : config.executor ? { defaultExecutor: TEST_EXECUTOR_ID } : {}),
-    ...(config.builtin ? { builtinExecutor: config.builtin } : {}),
+    // The `bash` tool is an agent entry now, so the kit wires it exactly as a deployment does: the host hands the
+    // built-in Executor the entry's extension name and loads its facet below.
+    ...(config.builtin ? { builtinExecutor: { ...config.builtin, agentExtensions: [bashExtension.name] } } : {}),
     ...(config.env ? { env: config.env } : {}),
     messengers: config.messengerless ? [] : [messenger.name],
+    ...(config.mainAgent === undefined ? {} : { mainExtensions: [config.mainAgent.name] }),
     ...(config.telemetry ? { telemetry: config.telemetry } : {}),
     ...(config.restartLimit === undefined ? {} : { restartLimit: config.restartLimit }),
     ...(config.watchdogs ? { watchdogs: config.watchdogs } : {}),
@@ -299,6 +307,8 @@ export async function startPivot(config: StartConfig) {
   const report = await host.load(
     [
       { name: "@pivot/core", facet: core.facet },
+      ...(config.builtin ? [{ name: "@pivot/tool-bash__agent", facet: defineAgentFacet(bashExtension) }] : []),
+      ...(config.mainAgent === undefined ? [] : [{ name: `@pivot/test-main-agent__agent`, facet: defineAgentFacet(config.mainAgent) }]),
       ...(config.messengerless ? [] : [{ name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger as MessengerExtension, { entryId: messenger.name }) }]),
       ...Object.entries(entries).map(([id, extension]) => ({ name: `@pivot/test-executor-${id}`, facet: definePivotExtensionFacet(extension, { entryId: extension.name }) })),
     ],

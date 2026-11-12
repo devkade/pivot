@@ -9,7 +9,7 @@ export type { AttachPoint, ExtensionAPIs } from "./attach-points.ts";
 export type { TriggerAPI } from "./trigger-api.ts";
 export type { ChannelAPI } from "./channel-api.ts";
 export type { WebhookAPI } from "./webhook-api.ts";
-export type { AgentAPI } from "./agent-api.ts";
+export type { AgentAPI, SubagentSpec } from "./agent-api.ts";
 export type { Binding, CompletionJudge, CompletionVerdict, StartJudge } from "./judges.ts";
 export { DEFAULT_TIME_ZONE, formatTime, isTimeZone } from "./time.ts";
 export { definePivotExtensionDefinition } from "./definition.ts";

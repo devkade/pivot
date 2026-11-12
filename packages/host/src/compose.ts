@@ -18,7 +18,7 @@ import {
   type WatchdogFactory,
   type WebhookAPI,
 } from "@pivot/extension-api";
-import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
+import { defineAgentFacet, definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { ConfigError, type LoadedConfig, type LoadedEntry } from "./config.ts";
 import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import type { BuiltinExecutorConfig } from "./config.ts";
@@ -127,6 +127,7 @@ export function composeFromConfig(input: ComposeInput): Composed {
     timeZone: config.timeZone ?? DEFAULT_TIME_ZONE,
     entryId: entryId(entry.entryId),
     agentDir: input.agentDir,
+    agentHome: agentHomeOf(input.agentDir),
     clock: input.clock ?? systemClock,
     messenger(entryId) {
       if (!allEntryIds.has(entryId)) throw new HostServiceError(`extension entry "${entryId}" does not exist`);
@@ -175,7 +176,10 @@ export function composeFromConfig(input: ComposeInput): Composed {
     if (channel !== undefined) channels.set(entry.entryId, channel);
     if (webhook !== undefined) webhooks.set(entry.entryId, webhook);
     if (executor !== undefined) executorApis.set(entry.entryId, executor);
-    if (agent !== undefined) agents.set(entry.entryId, agent);
+    if (agent !== undefined) {
+      agents.set(entry.entryId, agent);
+      extensions.push({ name: `${facetName(entry)}__agent`, facet: defineAgentFacet(agent.durable) });
+    }
 
     // Judges are never gated by `provides` (ATTACH_POINTS has no "start"/"completion"): one decider each, never a race.
     if (apis.start !== undefined) {

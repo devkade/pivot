@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { compile } from "@earendil-works/pi-schema";
 import type { PivotExtensionDefinition, ExtensionSetup, SetupChoice } from "@pivot/extension-api";
 import { CONFIG_SCHEMA_FILE, writeConfigSchema } from "./config-schema.ts";
+import { withDefaultAgentEntries } from "./agent-entries.ts";
 import { CONFIG_VERSION, loadExtensionEntries } from "./config.ts";
 
 // Messages name files, flags and entries, never a value from them.
@@ -103,7 +104,7 @@ export async function runSetup(deps: SetupDeps): Promise<void> {
   await mkdir(dirname(deps.configPath), { recursive: true });
   await writeFile(deps.configPath, `${JSON.stringify(next, null, 2)}\n`);
   try {
-    await writeConfigSchema(deps.configPath, await loadExtensionEntries(next.extensions as never, deps.configPath, importPackage));
+    await writeConfigSchema(deps.configPath, await loadExtensionEntries(withDefaultAgentEntries(next.extensions as never), deps.configPath, importPackage));
   } catch (error) {
     deps.log(`setup: the editor schema ${CONFIG_SCHEMA_FILE} was not refreshed (${error instanceof Error ? error.name : "error"})`);
   }

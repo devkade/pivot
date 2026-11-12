@@ -31,6 +31,9 @@ export interface HostConfig {
   readonly defaultExecutor?: string;
   readonly builtinExecutor?: BuiltinExecutorOptions;
   readonly messengers: readonly string[];
+  // The Durable extensions of the agent entries scoped to Main (agent-entries.ts). Absent or empty: Main's bundle is
+  // the core's own, unchanged.
+  readonly mainExtensions?: readonly string[];
   readonly env?: HarnessOptions["env"];
   // Prompt layers, composed by the host and appended after the core's own text. Absent or empty: unchanged.
   readonly mainPromptSuffix?: string;
@@ -113,6 +116,7 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
     ...(config.defaultExecutor ? { defaultExecutor: config.defaultExecutor } : {}),
     ...(config.builtinExecutor ? { builtinExecutor: config.builtinExecutor } : {}),
     messengers: config.messengers,
+    ...(config.mainExtensions === undefined || config.mainExtensions.length === 0 ? {} : { mainExtensions: config.mainExtensions }),
     watchdogs: config.watchdogs ?? [],
     onWatchdogError: config.onWatchdogError ?? reportWatchdogError,
     env: config.env ?? workDirEnv,

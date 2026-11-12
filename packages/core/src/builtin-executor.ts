@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { defineExtension, section, type Extension } from "@earendil-works/pi-durable";
 import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
-import { createBashTool, createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
+import { createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import {
   type Assignment,
@@ -10,7 +10,6 @@ import {
   type ExecutorConversation,
   type ExecutorExtension,
 } from "@pivot/extension-api";
-import { shellEnv } from "./builtin-env.ts";
 import { readPrompt } from "./prompt-files.ts";
 import { runSelfCheck, SELF_CHECK_SECTION_KEY, SELF_CHECK_TEXT } from "./builtin-self-check.ts";
 import type { BuiltinExecutorOptions } from "./options.ts";
@@ -50,12 +49,6 @@ export function builtinExecutorExtension(options: BuiltinExecutorOptions): Exten
   return defineExtension({
     name: BUILTIN_EXTENSION_NAME,
     tools: [
-      createBashTool({
-        prepare(execution) {
-          execution.inheritEnv = false;
-          execution.env = shellEnv(process.env, options);
-        },
-      }),
       // With the host's image processor, a large screenshot reaches the model at a size it accepts (issue 02).
       createReadTool(options.images === undefined ? undefined : { images: options.images }),
       createWriteTool(),
@@ -125,8 +118,10 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinE
 
     agentProfile(assignment): ExecutorAgentProfile {
       return {
-        // The built-in one first, then whatever the operator named, then the experiment's.
+        // The agent entries first, so their tools keep the order the settings file declares them in and the core's own
+        // bundle follows, as it did when it held them all; then whatever the operator named, then the experiment's.
         extensions: [
+          ...(options.agentExtensions ?? []),
           BUILTIN_EXTENSION_NAME,
           ...(options.extensions ?? []),
           ...(options.codemode === true ? [BUILTIN_CODEMODE_EXTENSION_NAME] : []),

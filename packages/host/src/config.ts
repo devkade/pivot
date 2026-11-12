@@ -4,6 +4,7 @@ import { arr, bool, compile, int, lit, map, obj, oneOf, opt, str, unknown, type 
 import { BUILTIN_EXECUTOR_ID } from "@pivot/core";
 import { ATTACH_POINTS, DEFAULT_TIME_ZONE, isEntryId, isTimeZone } from "@pivot/extension-api";
 import { definePivotExtensionDefinition, type AttachPoint, type PivotExtensionDefinition } from "@pivot/extension-api";
+import { isDefaultAgentEntry, withDefaultAgentEntries } from "./agent-entries.ts";
 import { MIGRATE_COMMAND } from "./home-layout.ts";
 import { CONFIG_PATH } from "./paths.ts";
 
@@ -348,7 +349,9 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
     }
   }
   const timeZone = timeZoneOf(root, path);
-  const entries = await loadExtensionEntries(root.extensions, path, importPackage);
+  // The host's own agent entries join the file's before anything is imported, so a settings file that names none still
+  // gets today's tools and `enabled: false` on one of them is the way to drop one (agent-entries.ts).
+  const entries = await loadExtensionEntries(withDefaultAgentEntries(root.extensions), path, importPackage);
   if (root.main?.replyGuard !== undefined) {
     throw new ConfigError(
       "invalid",
@@ -493,7 +496,7 @@ export async function loadExtensionEntries(
     }
     let loaded: unknown;
     try {
-      loaded = await importPackage(entry.package);
+      loaded = await (isDefaultAgentEntry(entryId, entry.package) ? import(entry.package) : importPackage(entry.package));
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       throw new ConfigError("package", `${where}.package: cannot import "${entry.package}"${typeof code === "string" ? ` (${code})` : ""}`);

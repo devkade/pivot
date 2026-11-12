@@ -13,6 +13,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { startPivotHost, type PivotProbe, type PivotTestHooks } from "@pivot/host";
 import { threadKey } from "@pivot/extension-api";
 import { call, fauxModels, parseTrigger, say, scripted } from "../kit.ts";
+import { bashEntry } from "../bash-tool.ts";
 import { appendEvent, resultPath, type EventInput } from "../recovery/events.ts";
 import { RESULT_TEXT, SCRIPT, SOURCE, TRIGGER_ID } from "./shared.ts";
 
@@ -106,13 +107,14 @@ const testHooks: PivotTestHooks = {
 const theProbe = (): PivotProbe => probe ?? fail("no probe: onOpen did not run");
 
 const workRoot = join(dir, "work");
+const bash = bashEntry(join(dir, "home"));
 const storagePath = join(dir, "pivot.sqlite");
 const host = await startPivotHost({
   ...fauxModels(main, exec).config,
   openStorage: () => openNodeSqliteStorage(storagePath),
-  extensions: [],
+  extensions: [bash.facet],
   messengers: [],
-  builtinExecutor: { workRoot, agentHome: join(dir, "home"), codemode: true },
+  builtinExecutor: { workRoot, agentHome: join(dir, "home"), codemode: true, agentExtensions: bash.agentExtensions },
   testHooks,
   loop: { onFailure: (error, attempt) => console.error(`child: session failed on attempt ${attempt}`, error instanceof Error ? error.message : error) },
 });

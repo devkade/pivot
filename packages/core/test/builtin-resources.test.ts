@@ -24,12 +24,14 @@ function inTempDir(body: (dir: string) => Promise<void>): Promise<void> {
 
 const toolNames = (extension: { readonly tools?: readonly { readonly name: string }[] }): string[] => (extension.tools ?? []).map((tool) => tool.name);
 
-test("with codemode off, the built-in Executor has exactly the four coding tools and no extra extension", () => {
+test("with codemode off, the built-in Executor's own bundle holds the tools no entry owns, and agent entries come first", () => {
   const extensions = builtinExecutorExtensions({ workRoot: "/w", agentHome: "/h" });
   assert.equal(extensions.length, 1, "only its own extension is installed");
-  assert.deepEqual(toolNames(extensions[0]!), ["bash", "read", "write", "edit"]);
+  assert.deepEqual(toolNames(extensions[0]!), ["read", "write", "edit"], "bash is @pivot/tool-bash's, not the core's");
   const profile = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" }).agentProfile?.({ ticketId: "t", brief: "b" } as never);
-  assert.deepEqual(profile?.extensions, ["pivot.core.builtin-executor"], "the profile names only its own extension");
+  assert.deepEqual(profile?.extensions, ["pivot.core.builtin-executor"], "with no agent entry the profile names only its own extension");
+  const withEntry = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h", agentExtensions: ["pivot.tool.bash"] }).agentProfile?.({ ticketId: "t", brief: "b" } as never);
+  assert.deepEqual(withEntry?.extensions, ["pivot.tool.bash", "pivot.core.builtin-executor"], "an entry's tools keep the order they are declared in");
 });
 
 test("the codemode section's inline budget reaches the extension: 0 lists no declarations, 3000 lists them all", async () => {

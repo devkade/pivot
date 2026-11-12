@@ -10,6 +10,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { startPivotHost, type PivotHost, type PivotProbe } from "@pivot/host";
 import { createDiscordMessenger, DISCORD_EXTENSION_NAME } from "@pivot/extension-messenger";
 import { builtinExecutorExtension, createBuiltinExecutor } from "@pivot/core";
+import { bashEntry } from "./bash-tool.ts";
 import { entryId, type ExecutorConversation, type ExecutorExtension } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { CHANNEL_ID, createFakeDiscord, withTimeout, type FakeDiscord } from "./discord-fake.ts";
@@ -71,7 +72,8 @@ async function startS3(contents: readonly string[]) {
   const { execFaux, config: models } = fauxModels(main(), executors.exec);
   const discord = createFakeDiscord();
   const telemetry = observedTelemetry();
-  const executorConfig = { workRoot: join(work, "work"), agentHome: join(work, "home") };
+  const bash = bashEntry(join(work, "home"));
+  const executorConfig = { workRoot: join(work, "work"), agentHome: join(work, "home"), agentExtensions: bash.agentExtensions };
   const builtin = createBuiltinExecutor(executorConfig);
   // The real extension, observed: every submission key per Ticket, and the conversation handle for the seal probe.
   const conversations = new Map<string, ExecutorConversation>();
@@ -106,6 +108,7 @@ async function startS3(contents: readonly string[]) {
     extensions: [
       { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) },
       { name: "test-executor", facet: definePivotExtensionFacet(executor, { entryId: executor.name, durable: builtinExecutorExtension(executorConfig) }) },
+      bash.facet,
     ],
     executors: { test: { extension: builtin.name } },
     defaultExecutor: "test",
