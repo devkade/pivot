@@ -144,16 +144,6 @@ export function limitField(args: Args, fallback: number, max: number): number {
   return value;
 }
 
-// The socket's shape: "main" or {ticketId}.
-export function conversationField(args: Args): ConversationRef {
-  const value = args.conversation;
-  if (value === "main") return "main";
-  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-    return { ticketId: textField(value as Args, "ticketId", BOUNDS.id) };
-  }
-  throw new RequestError("invalid_input", 'conversation must be "main" or {ticketId}');
-}
-
 // The query string's shape: "main" or a Ticket id.
 export function conversationOfString(raw: string | null | undefined): ConversationRef {
   if (typeof raw !== "string" || raw.length === 0 || raw.length > BOUNDS.id) {
@@ -308,50 +298,5 @@ export function parseRequest(raw: RawRequest): Parsed {
       }
     }
     throw new RequestError("not_found", "no such route");
-  });
-}
-
-/** The socket's args, as the same Request union: one validator, two wires, until the socket goes (issue 11). */
-export function parseCall(member: string, rawArgs: unknown): Parsed {
-  return parsed((): Request => {
-    const args = argsOf(rawArgs);
-    switch (member) {
-      case "chat.say": {
-        const ticketId = optionalTextField(args, "ticketId", BOUNDS.id);
-        return { kind: "say", text: textField(args, "text", BOUNDS.text), clientMessageId: textField(args, "clientMessageId", BOUNDS.id), ...(ticketId === undefined ? {} : { ticketId }) };
-      }
-      case "chat.deliver":
-        return { kind: "deliver", ticketId: textField(args, "ticketId", BOUNDS.id), text: textField(args, "text", BOUNDS.text), clientMessageId: textField(args, "clientMessageId", BOUNDS.id) };
-      case "chat.history": {
-        const before = optionalTextField(args, "before", BOUNDS.id);
-        return { kind: "history", conversation: conversationField(args), ...(before === undefined ? {} : { before }), limit: limitField(args, HISTORY_LIMIT_DEFAULT, BOUNDS.history) };
-      }
-      case "chat.follow": {
-        const after = optionalTextField(args, "after", BOUNDS.id);
-        return { kind: "follow", conversation: conversationField(args), ...(after === undefined ? {} : { after }) };
-      }
-      case "agent.configure": {
-        const model = modelField(args);
-        const thinkingLevel = levelField(args);
-        return { kind: "configure", conversation: conversationField(args), ...(model === undefined ? {} : { model }), ...(thinkingLevel === undefined ? {} : { thinkingLevel }) };
-      }
-      case "agent.settings":
-        return { kind: "agent", conversation: conversationField(args) };
-      case "agent.catalogue":
-        return { kind: "agents" };
-      case "tickets.list": {
-        const statuses = statusesOf(args.status);
-        const cursor = optionalTextField(args, "cursor", BOUNDS.id);
-        return { kind: "tickets", ...(statuses === undefined ? {} : { status: statuses }), ...(cursor === undefined ? {} : { cursor }), limit: limitField(args, TICKETS_LIMIT_DEFAULT, BOUNDS.tickets) };
-      }
-      case "tickets.get":
-        return { kind: "ticket", ticketId: textField(args, "ticketId", BOUNDS.id) };
-      case "tasks.inspect":
-        return { kind: "tasks" };
-      case "health.read":
-        return { kind: "health" };
-      default:
-        throw new RequestError("not_found", `unknown member ${member}`);
-    }
   });
 }

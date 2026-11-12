@@ -14,7 +14,8 @@ const sha = (text: string): string => createHash("sha256").update(text).digest("
 // The core's wording was measured. A change to prompts/*.md must change these hashes in the same
 // commit, so a wording change is always a visible, intended edit. Recompute with `node -e` over the exported constants.
 const PINNED = {
-  main: "42d05e18bdb440bc8c379ee6bb0ea11e4d5ce43de5177e8c0e62f456752654e2",
+  // 11: the retry_ticket tool is gone; the failed-Report bullet now points at deliver like any completed ticket.
+  main: "ae068fd5fb262390309d3840a8b4537cc8854e3ea77c7c68961ecfd17056e42b",
   executor: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
@@ -26,7 +27,6 @@ const TOOL_PINS: Record<string, string> = {
   deliver: "01d6c8408b294b35a151dc627005bf5a749a298a55970ba03f6d0f388f7a0b51",
   reply: "73e7e26cb9afa9913cda531626a95d919df38705835a676d982d7693cf4e7252",
   stop_ticket: "32512efcbad7fb4a1c6afe26193254aee7f03af95605082e4e67e17ede33f010",
-  retry_ticket: "abf07ed3ca235575075b71d83e5ff9582aed628deab5f0783e78cc81ac74d8e4",
   read_ticket: "70e575420eba98f6a7899caa542af403823564be63d1672b5097f224130b4b5e",
   find_tickets: "a45e7779d8aa1b9a100c33c28e0490400c4c2192450e90127ddc31060783bb32",
   read_health: "067ea58c111b651ebf38dfedce63951da03681a823084bf75abcc93eb9e03950",
@@ -87,7 +87,8 @@ const CARD_PINS: Record<string, string> = {
   retryFault: "cabe350a092363a5f69e100390713a29ac796a0f4d5ed89d9e472f10a09a2672",
   retrySwitch: "bbb718665251c1772bd78d885d455b1cb08f62fb508ac9291b5ad1a333457712",
   retrySwitchNone: "0faa2f57b91cc453fb6d57893042662ded25383648b699de275ecfedc007d52a",
-  executorsLine: "0c5fb78b677adb52c0e39970b7bd15136e7ad86600155629f752a9b857d60909",
+  // 11: executors-choice no longer mentions retry_ticket.
+  executorsLine: "a153deba4a6425015e0894a82aeb31b5b6d6cb2876dba433d05b88c3f7ac3647",
   openQuestions: "94d263ab939f8d3351d38e17d5b7b35e5dc29ffdd7ada0aa2cbf3853eeac4a3b",
   // 02: `deliveryText`'s embedded triggerRef shed the deployment instance (`entry:triggerId`), so every pin that
   // renders it through `resumeText` or `answerText` moved with it.

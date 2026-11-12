@@ -1,11 +1,10 @@
 import { clampThinkingLevel, getSupportedThinkingLevels, type Models } from "@earendil-works/pi-ai";
 import type { ConsoleCore, ConversationRef } from "@pivot/core";
 import { entryId, threadKey, type EntryId, type PublicReply, type WebhookRequest, type WebhookTrigger } from "@pivot/extension-api";
-import { OPERATOR_EXTENSION, OPERATOR_HOME_THREAD } from "../operator/protocol.ts";
+import { SOURCE_EXTENSION, SOURCE_HOME_THREAD } from "./source.ts";
 import { BOUNDS, OPEN_STATUSES, RequestError, type Request } from "./request.ts";
 
-// The operations, straight onto the core API: one function, one switch over Request. The socket and the HTTP server
-// both serve through it, so neither can grow an operation the other lacks.
+// The operations, straight onto the core API: one function, one switch over Request.
 
 export type Reply =
   | { readonly kind: "json"; readonly status: number; readonly body: unknown }
@@ -139,19 +138,19 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
 
     case "say": {
       const core = need();
-      let thread: string = OPERATOR_HOME_THREAD;
+      let thread: string = SOURCE_HOME_THREAD;
       if (request.ticketId !== undefined) {
         const view = await core.read({ kind: "ticket", ticketId: request.ticketId });
         if (view === undefined) throw new RequestError("unknown_ticket", `no Ticket ${request.ticketId}`);
-        if (view.start.source.entry !== OPERATOR_EXTENSION) throw new RequestError("invalid_input", `Ticket ${request.ticketId} was not started by the user`);
+        if (view.start.source.entry !== SOURCE_EXTENSION) throw new RequestError("invalid_input", `Ticket ${request.ticketId} was not started by the user`);
         thread = view.startThread;
       }
       return json(
         await core.receive({
-          source: { entry: entryId(OPERATOR_EXTENSION) },
+          source: { entry: entryId(SOURCE_EXTENSION) },
           triggerId: request.clientMessageId,
           threadKeys: [threadKey(thread)],
-          author: { id: OPERATOR_EXTENSION },
+          author: { id: SOURCE_EXTENSION },
           text: request.text,
           addressed: true,
           receivedAt: now(),
@@ -168,10 +167,10 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
       if (before === undefined) throw new RequestError("unknown_ticket", `no Ticket ${request.ticketId}`);
       const received = await core.receive(
         {
-          source: { entry: entryId(OPERATOR_EXTENSION) },
+          source: { entry: entryId(SOURCE_EXTENSION) },
           triggerId: request.clientMessageId,
           threadKeys: [threadKey(before.startThread)],
-          author: { id: OPERATOR_EXTENSION },
+          author: { id: SOURCE_EXTENSION },
           text: request.text,
           addressed: true,
           receivedAt: now(),

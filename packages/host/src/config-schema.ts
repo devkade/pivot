@@ -3,12 +3,10 @@ import { dirname, join } from "node:path";
 import { ATTACH_POINTS } from "@pivot/extension-api";
 import {
   CONFIG_VERSION,
-  consoleSchema,
   executorsSchema,
   promptsSchema,
   modelChoice,
   modelsSchema,
-  operatorSchema,
   serverSchema,
   runtimeSchema,
   timeZoneSchema,
@@ -42,9 +40,7 @@ export function configJsonSchema(entries: readonly LoadedEntry[]): object {
       instance: { type: "string", minLength: 1 },
       models: modelsSchema,
       executors: executorsSchema,
-      operator: operatorSchema,
       server: serverSchema,
-      console: consoleSchema,
       runtime: runtimeSchema,
       prompts: promptsSchema,
       // The deprecated name: still in the editor schema so an older settings file validates, gone in the next release.

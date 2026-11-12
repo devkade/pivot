@@ -75,7 +75,6 @@ test("classifyChange: extension code reloads, the rest of what the host runs swa
     "packages/core/prompts/main.md": "core",
     "packages/host/src/main.ts": "core",
     "packages/extension-api/src/extension.ts": "core",
-    "packages/console/src/main.ts": undefined,
     "packages/e2e/src/world.ts": undefined,
     "packages/core/test/kit.ts": undefined,
     // The reload area moved with the directory: a leftover plugins/ path in a stale checkout is nothing the host runs.

@@ -1,10 +1,9 @@
 import { homedir } from "node:os";
-import { connect } from "node:net";
 import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { backup, DatabaseSync } from "node:sqlite";
 import { MIGRATE_COMMAND, legacyFilesOf } from "./home-layout.ts";
-import { executorPromptFileOf, executorSkillsDirOf, pivotPaths, stateDirOf, ticketWorkRoot } from "./paths.ts";
+import { executorPromptFileOf, executorSkillsDirOf, pidFileOf, pivotPaths, stateDirOf, ticketWorkRoot } from "./paths.ts";
+import { backupDatabase, checkpointDatabase, databaseCounts } from "./storage.ts";
 
 // Moves a home from the flat layout to the role split, in one command. There is no period in which both
 // layouts work (Q1 of .scratch/layout/decisions.md), so the old files are gone when this returns:
@@ -13,12 +12,14 @@ import { executorPromptFileOf, executorSkillsDirOf, pivotPaths, stateDirOf, tick
 //   bot/EXECUTOR.md                                           ->  agent/AGENTS.md
 //   agent/                                                    ->  mode 0700, with agent/.agents/skills/ created empty
 // agent/work/<id> stays where it is: an existing Ticket holds its own stored cwd and keeps using it.
+// `operator.sock` named below is the old flat layout's path, from a pre-split install; the host does not open a
+// socket at all any more (structure 11), so a live host's own liveness check reads its PID file instead (isHostRunning).
 
 export interface MigrateDeps {
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly home?: string;
-  // A host on this home would write while we move its database, so a live operator socket refuses the migration.
-  readonly isHostRunning?: (socketPath: string) => Promise<boolean>;
+  // A host on this home would write while we move its database, so a live host refuses the migration.
+  readonly isHostRunning?: (pidPath: string) => Promise<boolean>;
   // The backup directory's name; injected so a test does not depend on the clock.
   readonly stamp?: string;
   // Rewrite the settings keys that moved and stop there. Nothing under the home is read or moved, so this is the one
@@ -49,47 +50,7 @@ async function movePath(from: string, to: string): Promise<void> {
   }
 }
 
-// A database still in WAL mode keeps its schema and rows in <name>-wal until a checkpoint: opening it read-only sees an
-// empty main file, so every count would be vacuous and every copy incomplete. No host runs here (runMigrate refused
-// otherwise), so the checkpoint can be taken with a writable handle and the file is complete before anything moves.
-async function checkpointDatabase(path: string): Promise<void> {
-  const db = new DatabaseSync(path);
-  try {
-    db.exec("pragma wal_checkpoint(truncate)");
-  } finally {
-    db.close();
-  }
-}
-
-// The online backup API, not a file copy: the source may still have a WAL beside it, and a copy of the main file alone
-// would lose what the WAL holds (status.ts snapshots for the same reason).
-async function backupDatabase(source: string, destination: string): Promise<void> {
-  const db = new DatabaseSync(source, { readOnly: true });
-  try {
-    await backup(db, destination);
-  } finally {
-    db.close();
-  }
-}
-
-// A backup is worth nothing until it is shown to be a complete copy: integrity first, then every table's row count.
-export function databaseCounts(path: string): Record<string, number> {
-  const db = new DatabaseSync(path, { readOnly: true });
-  try {
-    const integrity = db.prepare("pragma integrity_check").get() as Record<string, unknown>;
-    const verdict = Object.values(integrity)[0];
-    if (verdict !== "ok") throw new Error(`${path}: integrity_check said ${String(verdict)}`);
-    const tables = db.prepare("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' order by name").all() as { name: string }[];
-    const counts: Record<string, number> = {};
-    for (const { name } of tables) {
-      const row = db.prepare(`select count(*) as n from "${name.replace(/"/g, '""')}"`).get() as { n: number };
-      counts[name] = Number(row.n);
-    }
-    return counts;
-  } finally {
-    db.close();
-  }
-}
+export { databaseCounts } from "./storage.ts";
 
 function describeCounts(counts: Readonly<Record<string, number>>): string {
   const parts = Object.entries(counts).map(([table, n]) => `${table} ${n}`);
@@ -107,18 +68,24 @@ function mergePromptFiles(files: readonly { readonly path: string; readonly name
   return files.map(({ name, text }) => `# From ${name}\n\n${text.trim()}\n`).join("\n");
 }
 
-function probeOperatorSocket(socketPath: string, timeoutMs = 1_000): Promise<boolean> {
-  return new Promise((done) => {
-    const socket = connect(socketPath);
-    const finish = (running: boolean): void => {
-      socket.destroy();
-      done(running);
-    };
-    socket.setTimeout(timeoutMs);
-    socket.once("connect", () => finish(true));
-    socket.once("timeout", () => finish(false));
-    socket.once("error", () => finish(false));
-  });
+// A host writes its PID to this file on open and removes it on a clean close (main.ts). A file naming a pid no
+// process holds is a crash's leftover, not a live host, so it is checked against the process table, not just read.
+async function probePidFile(pidPath: string): Promise<boolean> {
+  let text: string;
+  try {
+    text = await readFile(pidPath, "utf8");
+  } catch {
+    return false;
+  }
+  const pid = Number(text.trim());
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // ESRCH: no such process, a crash's leftover file. EPERM: a process exists, owned by someone else; treat it as live.
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
 }
 
 export async function runMigrate(deps: MigrateDeps): Promise<number> {
@@ -133,9 +100,9 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     return 0;
   }
 
-  const socketPath = join(botDir, "operator.sock");
-  if (!deps.settingsOnly && (await (deps.isHostRunning ?? probeOperatorSocket)(socketPath))) {
-    deps.error(`refusing: a Pivot host is running on ${paths.homeDir} (its operator socket answers at ${socketPath}); stop it first`);
+  const pidPath = pidFileOf(stateDir);
+  if (!deps.settingsOnly && (await (deps.isHostRunning ?? probePidFile)(pidPath))) {
+    deps.error(`refusing: a Pivot host is running on ${paths.homeDir} (its PID file says so at ${pidPath}); stop it first`);
     return 1;
   }
 
@@ -194,6 +161,18 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
       if (Object.keys(rest).length === 0) delete withMain.main;
       next = withMain;
       moved.push("deleted main.replyGuard");
+    }
+    // The deleted socket's own toggle and the deleted console process's settings are unknown root keys now (structure 11).
+    const asRecord = next as Record<string, unknown> | undefined;
+    const hadOperatorKey = asRecord?.operator !== undefined;
+    const hadConsoleKey = asRecord?.console !== undefined;
+    if (hadOperatorKey || hadConsoleKey) {
+      const rest = { ...asRecord };
+      delete rest.operator;
+      delete rest.console;
+      next = rest;
+      const names = [...(hadOperatorKey ? ["the deleted socket's settings"] : []), ...(hadConsoleKey ? ["the deleted console's settings"] : [])];
+      moved.push(`dropped ${names.join(" and ")}`);
     }
     if (moved.length > 0) {
       await writeFile(configPath, `${JSON.stringify(next, null, 2)}\n`);
@@ -307,11 +286,11 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
   for (const name of databases) {
     did(`checked bot/state/${name} (${describeCounts(databaseCounts(join(stateDir, name)))})`);
   }
-  // The socket is not moved: a host recreates it where the new layout expects it.
+  // A leftover from a pre-structure-11 install: the host no longer opens a socket at all, so this file is never moved.
   const staleSocket = join(botDir, "operator.sock");
   if (await exists(staleSocket)) {
     await rm(staleSocket, { force: true });
-    did("removed the stale bot/operator.sock (a host recreates it in bot/state when it starts)");
+    did("removed the stale bot/operator.sock (today's host opens no socket)");
   }
 
   // 3. One instruction file per role, each paragraph under a heading that names the file it came from.

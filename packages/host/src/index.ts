@@ -2,9 +2,6 @@ export { ReloadNeedsRestart, startPivotHost, workDirEnv, type HostConfig, type P
 export { CONFIG_SCHEMA_FILE, configJsonSchema, writeConfigSchema } from "./config-schema.ts";
 export { checkConfig, type CheckConfigOptions, type CheckLine } from "./check-config.ts";
 export { composeFromConfig, type Composed, type ComposeInput } from "./compose.ts";
-export { connectOperator, OperatorCallError, type OperatorClient, type OperatorSubscription } from "./operator/client.ts";
-export * from "./operator/protocol.ts";
-export { startOperatorServer, type OperatorServer, type OperatorServerOptions } from "./operator/server.ts";
 export { startHostServer, type HostServer, type HostServerOptions } from "./server/index.ts";
 export { admit, allowed, type Admission, type Door } from "./server/admit.ts";
 export { mountWebhooks, webhookUrlOf, type MountedWebhooks } from "./server/webhooks.ts";
@@ -18,13 +15,10 @@ export {
   CONFIG_VERSION,
   ConfigError,
   configPath,
-  DEFAULT_CONSOLE_PORT,
-  loadConsoleConfig,
   loadPivotConfig,
   loadExtensionEntries,
   modelsSchema,
   type ConfigErrorCode,
-  type ConsoleConfig,
   type LoadConfigOptions,
   type LoadedConfig,
   type LoadedEntry,

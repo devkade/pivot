@@ -44,7 +44,8 @@ const state = {
   connected: true,
   sending: false,
   // "ticket": the composer reaches the shown Ticket's Executor through /api/deliver. "main": it reaches Main,
-  // through /api/say, prefixed when the view is a Ticket. Only a Ticket view offers the choice.
+  // through /api/say (with ticketId when the view is a Ticket, so Main answers in that Ticket's own thread). Only a
+  // Ticket view offers the choice.
   target: "main",
   // { settings, catalogue } for the shown conversation, from GET /api/agents; undefined on the All view.
   agent: undefined,
@@ -498,8 +499,7 @@ function autosize() {
 
 async function selectView(view) {
   state.view = view;
-  // A Ticket view defaults to its own Executor: that is the new, more direct route, and today's prefixed-to-Main
-  // route stays one click away through the target chip.
+  // A Ticket view defaults to its own Executor: the route straight to Main stays one click away through the target chip.
   state.target = view.kind === "ticket" ? "ticket" : "main";
   setOpenPicker(undefined);
   closeSources();

@@ -49,24 +49,14 @@
     },
     {
       "paths": [
-        "packages/host/src/operator/**"
+        "packages/host/src/server/**",
+        "packages/host/src/storage.ts"
       ],
       "suites": [
-        "operator",
-        "codemode",
-        "executors",
-        "recovery"
+        "webhook",
+        "operator"
       ],
-      "reason": "the suites that open the operator socket"
-    },
-    {
-      "paths": [
-        "packages/host/src/server/**"
-      ],
-      "suites": [
-        "webhook"
-      ],
-      "reason": "the suite that drives the host's HTTP server and its webhook routes"
+      "reason": "the suites that drive the host's HTTP server, its webhook routes and a person's say/history over it"
     },
     {
       "paths": [
@@ -78,13 +68,12 @@
         ".github/**",
         ".githooks/**",
         "scripts/**",
-        "packages/console/**",
         "packages/e2e/live/**",
         "*.md",
         "packages/e2e/eval/**"
       ],
       "suites": [],
-      "reason": "no e2e child loads it: docs, issues, skills, CI files, repo scripts, the console, unit tests and the root docs"
+      "reason": "no e2e child loads it: docs, issues, skills, CI files, repo scripts, unit tests and the root docs"
     }
   ]
 }

@@ -1,6 +1,6 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
-import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { ReloadNeedsRestart, startPivotHost } from "./assemble.ts";
 import { agentBundles, type AgentBundles } from "./agent-entries.ts";
 import { composeFromConfig, type Composed } from "./compose.ts";
@@ -10,13 +10,17 @@ import { loadPromptsFromConfig, type LoadedPrompts } from "./prompts.ts";
 import { assertLayoutCurrent } from "./home-layout.ts";
 import { lifecycleLine } from "./lifecycle-log.ts";
 import { describeFailure } from "./open-loop.ts";
-import { AGENT_DIR, BOT_DIR, OPERATOR_SOCKET_PATH, paths, SKILLS_DIR, STATE_DIR, STORAGE_PATH } from "./paths.ts";
+import { AGENT_DIR, BOT_DIR, PID_PATH, paths, SKILLS_DIR, STATE_DIR, STORAGE_PATH } from "./paths.ts";
 import { serverIdentityOf } from "./server/identity.ts";
 import { formatSkillsForPrompt, loadSkills } from "./skills.ts";
 import { extensionModules } from "./extension-modules.ts";
 import { reloadLive } from "./reload.ts";
+import { openSqliteStorage } from "./storage.ts";
 import { isSupervisorMessage, type ChildMessage, type ReloadResult } from "./supervisor-protocol.ts";
 import { openTelemetry } from "./telemetry.ts";
+
+// The page structure 11 moved from the deleted console package, served by this server like every other static allowlist.
+const STATIC_DIR = fileURLToPath(new URL("./server/static/", import.meta.url));
 
 const log = (line: string): void => console.log(`${new Date().toISOString()} ${line}`);
 const logError = (line: string): void => console.error(`${new Date().toISOString()} ${line}`);
@@ -45,6 +49,8 @@ try {
 
 await mkdir(BOT_DIR, { recursive: true, mode: 0o700 });
 await mkdir(STATE_DIR, { recursive: true, mode: 0o700 });
+// migrate.ts reads this to tell whether a host already holds this home open, now that there is no socket to probe.
+await writeFile(PID_PATH, String(process.pid));
 // A home of the old layout stops here, before anything opens a database: exit 78 and the migration command.
 try {
   await assertLayoutCurrent(BOT_DIR);
@@ -95,7 +101,7 @@ const modules = extensionModules();
 for (const entry of config.entries) modules.mark(entry.packageName);
 
 const host = await startPivotHost({
-  openStorage: () => openNodeSqliteStorage(STORAGE_PATH),
+  openStorage: () => openSqliteStorage(STORAGE_PATH),
   ...models,
   telemetry: telemetry.context,
   extensions: composed.extensions,
@@ -109,7 +115,6 @@ const host = await startPivotHost({
   migrateIdentity: composed.identity,
   ...(prompts.main ? { mainPromptSuffix: prompts.main } : {}),
   ...(prompts.executor ? { executorPromptSuffix: prompts.executor } : {}),
-  ...(config.operator.enabled ? { operator: { socketPath: OPERATOR_SOCKET_PATH, instance: config.instance } } : {}),
   // `server.enabled: false`: no server object, so nothing binds a port at all (structure 01, answer 4b).
   ...(config.server.enabled
     ? {
@@ -117,6 +122,7 @@ const host = await startPivotHost({
           identity: serverIdentityOf(paths, config.instance),
           door: { kind: "loopback" as const, port: config.server.port ?? 0 },
           webhooks: composed.webhooks,
+          staticDir: STATIC_DIR,
           ...(config.server.port === undefined ? {} : { port: config.server.port }),
           ...(config.server.maxStreams === undefined ? {} : { maxStreams: config.server.maxStreams }),
           log,
@@ -147,6 +153,7 @@ async function shutdown(signal: string): Promise<void> {
     await host.close();
   } finally {
     await telemetry.close();
+    await rm(PID_PATH, { force: true });
   }
 }
 // SIGHUP re-reads the settings file and applies the live part: models, thinking level, executors.maxTurns.

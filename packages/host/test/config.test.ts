@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { obj, opt, str, int } from "@earendil-works/pi-schema";
 import { definePivotExtension, definePivotExtensionDefinition } from "@pivot/extension-api";
-import { CONFIG_EXIT_CODE, ConfigError, configPath, loadConsoleConfig, loadLiveConfig, loadPivotConfig } from "../src/config.ts";
+import { CONFIG_EXIT_CODE, ConfigError, configPath, loadLiveConfig, loadPivotConfig } from "../src/config.ts";
 import { CONFIG_PATH } from "../src/paths.ts";
 
 const SECRET = "value-that-must-never-be-echoed-0123456789";
@@ -305,14 +305,14 @@ test("an entry cannot take the id of the built-in Executor", async () => {
   assert.match(reserved.message, /extensions\.builtin: the id "builtin" is reserved for the built-in Executor/);
 });
 
-test("the operator server is on unless the file turns it off, and enabled must be a boolean", async () => {
+test("operator and console are unknown keys: the socket and the console process are gone (structure 11)", async () => {
   const env = async (patch: object) => ({ PIVOT_CONFIG: await write(valid(patch)) });
-  assert.deepEqual((await loadPivotConfig({ env: await env({}), importPackage })).operator, { enabled: true });
-  assert.deepEqual((await loadPivotConfig({ env: await env({ operator: {} }), importPackage })).operator, { enabled: true });
-  assert.deepEqual((await loadPivotConfig({ env: await env({ operator: { enabled: false } }), importPackage })).operator, { enabled: false });
-  const error = await rejection(loadPivotConfig({ env: await env({ operator: { enabled: "yes" } }), importPackage }));
-  assert.equal(error.code, "invalid");
-  assert.match(error.message, /operator\.enabled/);
+  assert.equal("operator" in (await loadPivotConfig({ env: await env({}), importPackage })), false);
+  for (const patch of [{ operator: { enabled: false } }, { console: { port: 5050 } }]) {
+    const error = await rejection(loadPivotConfig({ env: await env(patch), importPackage }));
+    assert.equal(error.code, "invalid");
+    assert.match(error.message, /unknown field/);
+  }
 });
 
 test("main.replyGuard is refused, naming the migration command, and a file without it loads", async () => {
@@ -386,36 +386,3 @@ test("runtime defaults to empty, accepts restartLimit and a partial compaction p
   }
 });
 
-test("without a console block, loadPivotConfig's result is unchanged and loadConsoleConfig returns the defaults", async () => {
-  const path = await write(valid());
-  const loaded = await loadPivotConfig({ path, importPackage });
-  assert.equal("console" in loaded, false);
-  assert.deepEqual(await loadConsoleConfig(path), { port: 4780, instance: "inst", tailscale: { enabled: false } });
-});
-
-test("a console block is read, with tailscale.allow carried through", async () => {
-  const path = await write(valid({ console: { port: 5050, tailscale: { enabled: true, allow: ["alice@github"] } } }));
-  assert.deepEqual(await loadConsoleConfig(path), { port: 5050, instance: "inst", tailscale: { enabled: true, allow: ["alice@github"] } });
-});
-
-test("loadConsoleConfig defaults to the console port when the file has no settings yet, naming the PIVOT_HOME directory as the instance", async () => {
-  // config.json sits at <home>/bot/config.json; the fallback instance is <home>'s own basename.
-  const path = join(dir, "no-such-home", "bot", "config.json");
-  assert.deepEqual(await loadConsoleConfig(path), { port: 4780, instance: "no-such-home", tailscale: { enabled: false } });
-});
-
-test("bad console values fail naming the path, and an invalid file still fails loadPivotConfig too", async () => {
-  for (const [patch, pattern] of [
-    [{ console: { port: 0 } }, /console\.port: /],
-    [{ console: { port: 70000 } }, /console\.port: /],
-    [{ console: { tailscale: { allow: [] } } }, /console\.tailscale\.allow: /],
-    [{ console: { unknown: 1 } }, /console\.unknown: unknown field/],
-  ] as const) {
-    const path = await write(valid(patch));
-    const consoleError = await rejection(loadConsoleConfig(path));
-    assert.equal(consoleError.code, "invalid");
-    assert.match(consoleError.message, pattern);
-    assert.match(consoleError.message, new RegExp(path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-    assert.equal((await rejection(loadPivotConfig({ path, importPackage }))).code, "invalid");
-  }
-});

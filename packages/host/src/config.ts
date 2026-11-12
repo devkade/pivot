@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { basename, dirname, isAbsolute } from "node:path";
+import { isAbsolute } from "node:path";
 import { arr, bool, compile, int, lit, map, obj, oneOf, opt, str, unknown, type Static, type ValidationError } from "@earendil-works/pi-schema";
 import { BUILTIN_EXECUTOR_ID } from "@pivot/core";
 import { ATTACH_POINTS, DEFAULT_TIME_ZONE, isEntryId, isTimeZone } from "@pivot/extension-api";
@@ -15,7 +15,7 @@ export const CONFIG_EXIT_CODE = 78;
 export type ConfigErrorCode = "missing" | "unreadable" | "malformed" | "invalid" | "package" | "definition" | "secret_property" | "extension" | "prompts" | "layout";
 
 // Identity is the entry id (02): reserved so a settings entry can never collide with a synthetic source the core itself
-// emits for its own Triggers (the operator socket's, "user" since 03). `BUILTIN_EXECUTOR_ID` is reserved too, checked
+// emits for its own Triggers (the server's own "user", since 03). `BUILTIN_EXECUTOR_ID` is reserved too, checked
 // separately above so its refusal keeps naming the built-in Executor.
 const RESERVED_ENTRY_IDS: ReadonlySet<string> = new Set(["user"]);
 
@@ -58,9 +58,7 @@ export interface LoadedConfig {
   // `main.codemode`: codemode in the Main Session (the experiment of .scratch/codemode/issues/02). Default off.
   readonly main: { readonly codemode: boolean; readonly codemodeInlineBudget?: number };
   readonly models: ModelsConfig;
-  // The operator socket server. On unless the file says `"operator": {"enabled": false}`.
-  readonly operator: { readonly enabled: boolean };
-  // The host's own HTTP server: the API, the push slot and (once issue 11 moves the page) the console's routes.
+  // The host's own HTTP server: the API, the push slot and the person's page.
   readonly server: ServerConfig;
   // `home.channel`: validated against the composed attach points at compose time (compose.ts), the way `executors.default` is.
   readonly home?: { readonly channel?: string };
@@ -150,13 +148,10 @@ export const homeSchema = obj({
   channel: opt(str({ minLength: 1, description: "The entry that answers when a Trigger's own source has no channel. Default: the single channel entry, else none." })),
 });
 
-export const operatorSchema = obj({ enabled: opt(bool()) });
-
 export const DEFAULT_SERVER_MAX_STREAMS = 32;
 
-// `server`: the one HTTP server the host runs (structure 06). `port` is absent by default while the console process
-// still owns 4780 (issue 11 deletes it and the supervisor takes the public port); absent means an ephemeral port, so
-// two Pivots on one machine never collide.
+// `server`: the one HTTP server the host runs. Absent `port` means an ephemeral port, so two Pivots on one machine
+// never collide; pin it with `server.port` to reach the same port every restart.
 export const serverSchema = obj({
   enabled: opt(bool({ description: "Serve the HTTP API and the webhook routes. Default true. False: nothing listens on the port." })),
   port: opt(int({ minimum: 1, maximum: 65535, description: "Local port the server listens on. Default: an ephemeral port chosen at startup." })),
@@ -167,29 +162,6 @@ export interface ServerConfig {
   readonly enabled: boolean;
   readonly port?: number;
   readonly maxStreams?: number;
-}
-
-export const DEFAULT_CONSOLE_PORT = 4780;
-
-// `console`: the operator's web console. The host itself never starts it; this is read by `loadConsoleConfig` for
-// packages/console/src/main.ts, so a saved URL keeps working under launchd. `tailscale.allow` default is the
-// machine owner's Tailscale login, resolved at startup (see tailnet.ts), not here.
-export const consoleSchema = obj({
-  port: opt(int({ minimum: 1, maximum: 65535, description: `Local port the console listens on. Default ${DEFAULT_CONSOLE_PORT}.` })),
-  tailscale: opt(
-    obj({
-      enabled: opt(bool({ description: "Publish the console on the operator's Tailscale tailnet over HTTPS. Default false." })),
-      allow: opt(arr(str({ minLength: 1 }), { minItems: 1, description: "Tailscale logins allowed to reach the console remotely. Default: the machine owner's own login." })),
-    }),
-  ),
-});
-
-export interface ConsoleConfig {
-  readonly port: number;
-  // The settings file's `instance`; a settings file is optional (a dev console may run before one is written), so a
-  // missing file falls back to the PIVOT_HOME directory's own name instead of failing the console's startup.
-  readonly instance: string;
-  readonly tailscale: { readonly enabled: boolean; readonly allow?: readonly string[] };
 }
 
 // The Main Session's own settings. `codemode` is the experiment of .scratch/codemode/issues/02, off by default.
@@ -243,10 +215,8 @@ const rootSchema = obj({
   models: modelsSchema,
   executors: opt(executorsSchema),
   main: opt(mainSchema),
-  operator: opt(operatorSchema),
   server: opt(serverSchema),
   home: opt(homeSchema),
-  console: opt(consoleSchema),
   runtime: opt(runtimeSchema),
   prompts: opt(promptsSchema),
   // The name `prompts` replaced. Still accepted so a settings file written before the rename starts unchanged; `prompts` and
@@ -412,7 +382,6 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
       ...(root.main?.codemode?.inlineBudget === undefined ? {} : { codemodeInlineBudget: root.main.codemode.inlineBudget }),
     },
     models: root.models,
-    operator: { enabled: root.operator?.enabled ?? true },
     server: {
       enabled: root.server?.enabled ?? true,
       ...(root.server?.port === undefined ? {} : { port: root.server.port }),
@@ -435,34 +404,6 @@ export async function loadTimeZone(path: string = configPath()): Promise<string>
   return timeZoneOf(root, path);
 }
 
-// The console block alone, checked against the root schema without importing an extension, like loadTimeZone: a missing
-// settings file is not an error here (console main.ts must still start for a dev with no settings yet), but an
-// invalid one is, so the console can exit 78 naming the path the same way the host does.
-export async function loadConsoleConfig(path: string = configPath()): Promise<ConsoleConfig> {
-  let root: unknown;
-  try {
-    root = await readRoot(path);
-  } catch (error) {
-    if (error instanceof ConfigError && error.code === "missing") {
-      // path is CONFIG_PATH-shaped (<home>/bot/config.json); its grandparent is the PIVOT_HOME directory itself.
-      return { port: DEFAULT_CONSOLE_PORT, instance: basename(dirname(dirname(path))), tailscale: { enabled: false } };
-    }
-    throw error;
-  }
-  if (!validateRoot.check(root)) {
-    throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${issues(validateRoot.errors(root), "")}`);
-  }
-  const console_ = root.console;
-  return {
-    port: console_?.port ?? DEFAULT_CONSOLE_PORT,
-    instance: root.instance,
-    tailscale: {
-      enabled: console_?.tailscale?.enabled ?? false,
-      ...(console_?.tailscale?.allow === undefined ? {} : { allow: console_.tailscale.allow }),
-    },
-  };
-}
-
 // What a reload reads: the whole file checked against the root schema, without importing an extension or building anything.
 // `restartKeys` lists the top-level keys whose value differs from `previous`'s and that only a restart applies.
 export interface LiveConfig {
@@ -472,8 +413,6 @@ export interface LiveConfig {
 }
 
 const LIVE_KEYS = new Set(["models", "$schema"]);
-// Read by the console process, never by the host: changing them needs a console restart, not a Pivot restart.
-const NOT_HOST_KEYS = new Set(["console"]);
 
 export async function loadLiveConfig(path: string, previousRoot: Readonly<Record<string, unknown>>): Promise<LiveConfig> {
   const root = await readRoot(path);
@@ -483,7 +422,7 @@ export async function loadLiveConfig(path: string, previousRoot: Readonly<Record
   const next = root as unknown as Record<string, unknown>;
   const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   const restartKeys = [...new Set([...Object.keys(next), ...Object.keys(previousRoot)])]
-    .filter((key) => !LIVE_KEYS.has(key) && !NOT_HOST_KEYS.has(key))
+    .filter((key) => !LIVE_KEYS.has(key))
     .filter((key) => {
       if (key !== "executors") return !same(next[key], previousRoot[key]);
       // `executors.builtin.maxTurns` is live; the rest of the block is not.
