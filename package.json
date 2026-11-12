@@ -12,8 +12,8 @@
   ],
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --test 'packages/*/test/**/*.test.ts' 'extensions/*/test/**/*.test.ts' 'scripts/**/*.test.ts'",
-    "test:unit": "node --test 'packages/{core,host,extension-api}/test/**/*.test.ts' 'extensions/*/test/**/*.test.ts' 'scripts/**/*.test.ts'",
+    "test": "node scripts/test-unit.ts && npm run test:e2e",
+    "test:unit": "node scripts/test-unit.ts",
     "test:e2e": "NODE_COMPILE_CACHE=${NODE_COMPILE_CACHE:-${TMPDIR:-/tmp}/pivot-node-compile-cache} node --test 'packages/e2e/test/**/*.test.ts'",
     "test:e2e:affected": "node scripts/e2e-affected.ts",
     "check:deps": "node scripts/check-deps.ts",

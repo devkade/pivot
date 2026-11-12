@@ -15,7 +15,8 @@
     "check-config": "node src/check-config-cli.ts",
     "prompts": "node src/prompts-cli.ts",
     "instructions": "node src/prompts-cli.ts",
-    "migrate": "node src/migrate-cli.ts"
+    "migrate": "node src/migrate-cli.ts",
+    "test": "node --test 'test/**/*.test.ts'"
   },
   "dependencies": {
     "@earendil-works/chord": "1.5.0",
