@@ -19,12 +19,12 @@ CONSTANTS
     MaxStops,        \* most stop intents in one run
     UseLock,         \* rt.lock(ticketId) exists (runtime.ts lock)
     LateReports,     \* an Executor may call core.report outside a started Assignment
-    StartCheckAndCallOneStep, \* FALSE: the code since 314afe4 (refuseOverLimit awaits between isStopping and
-                              \* executor.start).  TRUE: the shape before it, or a fix that joins them again.
+    StartRechecksStop,       \* assignment.ts: `isStopping()` again with no await before executor.start (finding F2's fix)
+    OverLimit,               \* an external Executor already runs maxSessions other Tickets (assignment.ts refuseOverLimit)
     \* Each flag below is TRUE in the real code.  Setting it FALSE removes that guard (a mutation).
     ReportNeedsStartCommit,  \* report.ts: `checkpoint?.phase !== "settle"` => ignored (the F1 fix)
     StartCommitChecksStop,   \* ticket-task.ts start phase: `stopping === true` => refuse, create nothing
-    StartAssignChecksStop,   \* assignment.ts isStopping() before executor.start
+    StartAssignChecksStop,   \* assignment.ts isStopping() before the limit check, and the same guard on the retry path
     ReportChecksStopping,    \* report.ts: `state.stopping === true` => ignored
     DeliverChecksStopping,   \* deliver.ts: `state.stopping === true` => ticket_stopped
     DriveChecksStop,         \* deliver.ts driveDeliveries: `state?.stopping === true` => return
@@ -33,7 +33,7 @@ CONSTANTS
     RecoveryAbortsLatch      \* recovery.ts: result recorded => abortTask(latch)
 
 P == 1..MaxP
-Ended == {"completed", "dropped", "stopped"}
+Ended == {"completed", "dropped", "stopped", "failed"}
 Open == {"start", "settle"}
 
 VARIABLES
@@ -118,35 +118,60 @@ PhStart(p) ==
 
 \* Code: ticket-task.ts after the start commit: startAssignment() (assignment.ts), then runtime.started.add(task.id).
 \* startAssignment awaits isStopping() (one commit), then refuseOverLimit() (overLimit's scan commit when the Executor
-\* has a session limit, and two awaits even when it has none), then calls executor.start.  Since 314afe4 the check and
-\* the call are two steps, and other actions run between them.  Neither takes rt.lock.
-\* The over-limit branch (a failed Report instead of a start) is not modelled: the model has no session count.
+\* has a session limit, and two awaits even when it has none), re-reads isStopping(), then calls executor.start.  Other
+\* actions run between StartCheck and StartCall; nothing awaits between StartCall's re-check and the call.  Neither
+\* takes rt.lock.
 StartCheck(p) ==
     /\ cont[p] /\ pst[p] \in {"settle", "stopped"}
     /\ cont' = [cont EXCEPT ![p] = FALSE]
     /\ IF StartAssignChecksStop /\ stopping[p]
          THEN /\ started' = [started EXCEPT ![p] = TRUE]
-              /\ UNCHANGED <<chk, execRunning, execAfterStop>>
-       ELSE IF StartCheckAndCallOneStep
-         THEN /\ started' = [started EXCEPT ![p] = TRUE]
-              /\ execRunning' = TRUE
-              /\ execAfterStop' = (execAfterStop \/ stopping[p])
               /\ UNCHANGED chk
          ELSE /\ chk' = [chk EXCEPT ![p] = TRUE]
-              /\ UNCHANGED <<started, execRunning, execAfterStop>>
+              /\ UNCHANGED started
     /\ UNCHANGED <<abortInFlight, np, pst, stopping, result, latch, abortPending, ledger, driven, laneExists, laneSealed,
-                   lk, stopPc, drv, delPending, needRecovery, crashes, stops,
+                   execRunning, lk, stopPc, drv, delPending, needRecovery, crashes, stops, execAfterStop,
                    relayAfterStop, resultRelays, stopReturned>>
 
-\* Code: assignment.ts `await executor.extension.start(...)`, then ticket-task.ts runtime.started.add(task.id).
+\* Code: assignment.ts `await executor.extension.start(...)`, then ticket-task.ts runtime.started.add(task.id).  The
+\* re-check of the stop flag is part of this step: nothing awaits between it and the call (F2's fix).
 StartCall(p) ==
     /\ chk[p]
+    /\ ~(StartRechecksStop /\ stopping[p])
     /\ chk' = [chk EXCEPT ![p] = FALSE]
     /\ started' = [started EXCEPT ![p] = TRUE]
     /\ execRunning' = TRUE
     /\ execAfterStop' = (execAfterStop \/ stopping[p])
     /\ UNCHANGED <<abortInFlight, np, pst, stopping, result, latch, abortPending, ledger, driven, cont, laneExists,
                    laneSealed, lk, stopPc, drv, delPending, needRecovery, crashes, stops, relayAfterStop,
+                   resultRelays, stopReturned>>
+
+\* Code: assignment.ts refuseOverLimit, on the start path after the first stop check: an Executor already running its
+\* limit of other Tickets gets a failed Report for this one and no start.  The failed Report ends the period (report.ts
+\* ticket-finished outcome failed), so trips below must accept "failed" as an end.
+\* The other Tickets are not modelled: OverLimit is an unconstrained flag for the situation.
+StartRefuse(p) ==
+    /\ chk[p] /\ OverLimit
+    /\ result[p] = "none"   \* report.ts records one result per period, so a second Report is ignored
+    /\ ~(ReportChecksStopping /\ stopping[p])
+    /\ result' = [result EXCEPT ![p] = "failed"]
+    /\ resultRelays' = [resultRelays EXCEPT ![p] = @ + 1]
+    /\ relayAfterStop' = (relayAfterStop \/ stopping[p])
+    /\ abortPending' = [abortPending EXCEPT ![p] = (latch[p] # "none")]
+    /\ chk' = [chk EXCEPT ![p] = FALSE]
+    /\ UNCHANGED <<abortInFlight, np, pst, stopping, latch, ledger, driven, started, cont, laneExists, laneSealed,
+                   execRunning, lk, stopPc, drv, delPending, needRecovery, crashes, stops,
+                   execAfterStop, stopReturned>>
+
+\* Code: assignment.ts startRetry, whose stop check and executor.start are one step for the same reason as StartCall.
+\* A retry starts inside an open period; the period and its result are unchanged.
+RetryStart(p) ==
+    /\ np > 0 /\ p = np /\ pst[p] = "settle" /\ ~needRecovery
+    /\ ~(StartAssignChecksStop /\ stopping[p])
+    /\ execRunning' = TRUE
+    /\ execAfterStop' = (execAfterStop \/ stopping[p])
+    /\ UNCHANGED <<abortInFlight, np, pst, stopping, result, latch, abortPending, ledger, driven, started, cont, chk,
+                   laneExists, laneSealed, lk, stopPc, drv, delPending, needRecovery, crashes, stops, relayAfterStop,
                    resultRelays, stopReturned>>
 
 \* ---------------------------------------------------------------- Report
@@ -181,7 +206,10 @@ AbortLatch(p) ==
 \* Code: ticket-task.ts phases.settle commit: seal the lane, end the task with the recorded result.
 Settle(p) ==
     /\ pst[p] = "settle" /\ latch[p] = "aborted" /\ result[p] # "none"
-    /\ pst' = [pst EXCEPT ![p] = IF result[p] = "dropped" THEN "dropped" ELSE "completed"]
+    \* The Ticket task is sequential: its settle phase runs after its start phase returned, so a period cannot end
+    \* while the start continuation is still pending (StartCheck before StartCall, or a check that has not run yet).
+    /\ ~cont[p] /\ ~chk[p]
+    /\ pst' = [pst EXCEPT ![p] = IF result[p] = "dropped" THEN "dropped" ELSE IF result[p] = "failed" THEN "failed" ELSE "completed"]
     /\ laneSealed' = TRUE
     /\ execRunning' = FALSE
     /\ UNCHANGED <<abortInFlight, np, stopping, result, latch, abortPending, ledger, driven, started, cont, chk, laneExists,
@@ -192,7 +220,7 @@ Settle(p) ==
 \* Code: deliver.ts, under rt.lock.  Resume: the newest period ended (not stopped) => a new period.
 DeliverResume ==
     /\ ~needRecovery /\ np > 0 /\ Free /\ ~delPending
-    /\ pst[np] \in {"completed", "dropped"} /\ np < MaxP
+    /\ pst[np] \in {"completed", "dropped", "failed"} /\ np < MaxP
     /\ np' = np + 1
     /\ pst' = [pst EXCEPT ![np + 1] = "start"]
     /\ UNCHANGED <<abortInFlight, stopping, result, latch, abortPending, ledger, driven, started, cont, chk, laneExists,
@@ -358,7 +386,7 @@ Recover ==
 
 Next ==
     \/ Create \/ Crash \/ Recover
-    \/ \E p \in P : PhStart(p) \/ StartCheck(p) \/ StartCall(p) \/ AbortLatch(p) \/ Settle(p)
+    \/ \E p \in P : PhStart(p) \/ StartCheck(p) \/ StartCall(p) \/ StartRefuse(p) \/ RetryStart(p) \/ AbortLatch(p) \/ Settle(p)
     \/ \E p \in P, s \in {"ready", "dropped"} : ReportCommit(p, s)
     \/ DeliverResume \/ DeliverLive \/ DriveCheck \/ DriveCall \/ DeliverRelease
     \/ StopIntent \/ StopExtension \/ StopTaskLands \/ StopTimesOut \/ AbortLandsLate \/ StopConverge
@@ -368,7 +396,7 @@ Spec == Init /\ [][Next]_vars
 \* ---------------------------------------------------------------- Properties
 TypeOK ==
     /\ np \in 0..MaxP
-    /\ \A p \in P : pst[p] \in {"none", "start", "settle", "completed", "dropped", "stopped"}
+    /\ \A p \in P : pst[p] \in {"none", "start", "settle", "completed", "dropped", "stopped", "failed"}
     /\ lk \in {"none", "stop", "deliver", "drive"}
     /\ stopPc \in {"idle", "extension", "task", "converge"}
     /\ abortInFlight \in BOOLEAN
@@ -397,7 +425,7 @@ StopSealsLane == \A p \in P : (stopping[p] /\ laneExists) => laneSealed
 ResultRelayedOnce == \A p \in P : resultRelays[p] <= 1
 
 \* P6. At most one period is open, and it is the newest; every earlier period ended Completed or Dropped.
-OnePeriodOpen == \A p \in P : p < np => pst[p] \in {"completed", "dropped"}
+OnePeriodOpen == \A p \in P : p < np => pst[p] \in {"completed", "dropped", "failed"}
 
 \* P7. A newest period that ended has its lane sealed.
 EndedLaneSealed == np > 0 /\ pst[np] \in Ended => (laneExists => laneSealed)
@@ -420,6 +448,8 @@ ProbeRecoveryAbortsLatch   == ~(needRecovery /\ np > 0 /\ pst[np] = "settle" /\ 
 ProbeStopWhileStartPending == ~(np > 0 /\ stopping[np] /\ pst[np] = "start")
 ProbeDeliverLockedOutByStop == ~(np > 0 /\ lk = "stop" /\ ledger[np])
 ProbeStopBetweenStartCheckAndCall == ~(\E p \in P : chk[p] /\ stopping[p])
+ProbeLimitedStartRefused  == ~(\E p \in P : result[p] = "failed")
+ProbeRetryStart           == ~(pst[1] = "settle" /\ execRunning)
 ProbeStopTimedOutThenDelivered == ~(np > 0 /\ stopping[np] /\ pst[np] \in Open /\ lk = "none" /\ ~needRecovery /\ abortInFlight /\ ledger[np])
 
 =============================================================================

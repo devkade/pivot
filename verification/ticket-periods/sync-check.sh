@@ -22,7 +22,7 @@ anchor() {
 
 echo "Guards the model copied from the code (flag = the constant that removes it):"
 anchor StartCommitChecksStop          packages/core/src/ticket-task.ts 1 'if (state.stopping === true) {'
-anchor StartAssignChecksStop          packages/core/src/assignment.ts  2 'if (await isStopping(runtime, input.ticketId)) return;'
+anchor StartAssignChecksStop          packages/core/src/assignment.ts  4 'if (await isStopping(runtime, input.ticketId)) return;'
 anchor ReportChecksStopping           packages/core/src/report.ts      1 'if (state.stopping === true) return { kind: "ignored", stage: "stopped" };'
 anchor ReportNeedsStartCommit         packages/core/src/report.ts      1 'if (checkpoint?.phase !== "settle") return { kind: "ignored", stage: "open" };'
 anchor DeliverChecksStopping          packages/core/src/deliver.ts     1 'if (state?.stopping === true) throw new CoreError("ticket_stopped"'
@@ -37,8 +37,8 @@ anchor RecoveryAbortsLatch            packages/core/src/recovery.ts    1 'await 
 anchor "start phase has no rt.lock"   packages/core/src/ticket-task.ts 1 'await startAssignment(runtime, input, made.lane,'
 
 echo
-echo "The shape the model's StartCheckAndCallOneStep = FALSE describes (finding F2, open):"
-anchor "await between check and start" packages/core/src/assignment.ts  2 'if (await refuseOverLimit(runtime, input, executor)) return;'
+echo "Finding F2 fixed (1bc5aee): the stop flag is read again, with no await between it and executor.start"
+anchor StartRechecksStop               packages/core/src/assignment.ts  1 'no await between it and `executor.start`'
 
 echo
 echo "Covered files changed since the sync commit $SYNC:"
