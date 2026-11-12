@@ -15,6 +15,9 @@ export type ChildMessage =
   | { readonly type: "ready"; readonly listenPort: number | null }
   // The database is closed; this generation holds nothing. The process exits right after.
   | { readonly type: "released" }
+  // The settings this generation composed from were changed on purpose (the page's Extensions panel): start a new
+  // generation the way a core change does. `reason` is safe to log: it names an entry id and what changed, no value.
+  | { readonly type: "swap-requested"; readonly reason: string }
   | ReloadResult;
 
 // The answer to a reload request. `restart`: the change needs a new process (assemble.ts ReloadNeedsRestart). `failed`:
@@ -47,6 +50,7 @@ export function isChildMessage(value: unknown): value is ChildMessage {
   if (typeof message !== "object" || message === null) return false;
   if (message.type === "prepared" || message.type === "ready") return typeof message.listenPort === "number" || message.listenPort === null;
   if (message.type === "released") return true;
+  if (message.type === "swap-requested") return typeof (message as { reason?: unknown }).reason === "string";
   return (
     message.type === "reload-result" &&
     typeof message.id === "number" &&

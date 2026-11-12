@@ -339,3 +339,37 @@ test("stop closes the process and nothing restarts after it", async () => {
   await h.supervisor.idle();
   assert.equal(h.children.length, 1);
 });
+
+test("a generation that asks for a swap (the page changed its settings) gets one after the gate; the gate and the pause can refuse it", async () => {
+  const h = harness();
+  h.supervisor.start();
+  h.children[0]!.open(5001);
+  h.children[0]!.emit({ type: "swap-requested", reason: "the page changed extension entry tool-read (scope main)" });
+  await h.flush();
+  assert.equal(h.children.length, 2, "the next generation starts");
+  assert.equal(h.gates(), 1, "the new process loads the code on disk, so the code passes the gate first");
+  assert.ok(h.lines.some((line) => line.includes("the page changed extension entry tool-read (scope main); swapping the process")));
+  // Only the serving generation may ask: the one being prepared has nothing to replace yet.
+  h.children[1]!.emit({ type: "swap-requested", reason: "early" });
+  h.children[1]!.prepare(5002);
+  await h.flush();
+  assert.deepEqual(h.children[0]!.sent, [{ type: "release" }], "the same overlap as a core change");
+  h.children[1]!.open(5002);
+  await h.supervisor.idle();
+  assert.equal(h.children.length, 2, "the early ask started nothing");
+
+  const paused = harness({ paused: true });
+  paused.supervisor.start();
+  paused.children[0]!.open(5001);
+  paused.children[0]!.emit({ type: "swap-requested", reason: "the page changed extension entry room (off)" });
+  await paused.supervisor.idle();
+  assert.equal(paused.children.length, 1, "deploy's pause marker holds a requested swap too");
+
+  const failing = harness({ gate: false });
+  failing.supervisor.start();
+  failing.children[0]!.open(5001);
+  failing.children[0]!.emit({ type: "swap-requested", reason: "the page changed extension entry room (off)" });
+  await failing.supervisor.idle();
+  assert.equal(failing.children.length, 1, "code that fails the gate does not ride in on a settings change");
+  assert.ok(failing.lines.some((line) => line.startsWith("ERR") && line.includes("fails the gate")));
+});

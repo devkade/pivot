@@ -131,6 +131,16 @@ test("enabled: false on one tool entry drops that tool alone", async () => {
   assert.deepEqual(bundle.profile, ["pivot.tool.read", "pivot.tool.write", "pivot.tool.edit", "codemode", "pivot.skills", ...BEFORE.profile], "only bash went");
 });
 
+// Issue 04's "done when", at the boundary the panel writes to: the scope the page sets is what each role gets after the
+// new process composes the file (the panel and the swap are entries-panel.test.ts and supervisor.test.ts).
+test("scope executor on the codemode entry: Main no longer holds codemode, the Executor still does", async () => {
+  const bundle = await executorBundle(await deployment({ "tool-codemode": { package: "@pivot/coding-tools", settings: { scope: "executor" } } }));
+  assert.ok(!bundle.main.includes("codemode"), `Main's bundle is ${bundle.main.join(", ")}`);
+  assert.ok(bundle.tools.includes("codemode"), "the Executor keeps the tool");
+  const mainOnly = await executorBundle(await deployment({ "tool-bash": { package: "@pivot/coding-tools", settings: { scope: "main" } } }));
+  assert.ok(mainOnly.main.includes("pivot.tool.bash") && !mainOnly.tools.includes("bash"), "and main keeps a tool to Main alone");
+});
+
 test("a coding tool's entry id names its tool, and the scope it differs in is the only setting the default carries", () => {
   // `@pivot/coding-tools` is the one package serving several tools (agent-entries 02); its promise replaces the per-package
   // one B15 states for `@pivot/tool-<name>`, and this is where it is kept.

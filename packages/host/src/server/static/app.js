@@ -2,6 +2,7 @@
 
 import { buildRows, cacheHitRate, contextTone, contextUsePercent, formatContext, formatCost, formatPrice, formatUsage, nextLevel, shortModel, TICKET_SECTION } from "./model.js";
 import { el, renderRows } from "./transcript.js";
+import { mountExtensions } from "./extensions.js";
 
 const els = {
   nav: document.getElementById("navItems"),
@@ -144,7 +145,7 @@ function finishedHeader(count, open) {
 
 function renderSidebar() {
   const frag = document.createDocumentFragment();
-  frag.append(navItem({ kind: "main", label: "Main" }), navItem({ kind: "all", label: "All" }));
+  frag.append(navItem({ kind: "main", label: "Main" }), navItem({ kind: "all", label: "All" }), navItem({ kind: "extensions", label: "Extensions" }));
   const inFlight = state.tickets.filter((ticket) => (TICKET_SECTION[ticket.status] ?? "inFlight") === "inFlight");
   const finished = state.tickets.filter((ticket) => TICKET_SECTION[ticket.status] === "finished");
   if (inFlight.length > 0) {
@@ -158,7 +159,8 @@ function renderSidebar() {
   }
   els.nav.replaceChildren(frag);
   const selected = state.view.kind === "ticket" ? state.tickets.find((ticket) => ticket.ticketId === state.view.id) : undefined;
-  els.title.textContent = state.view.kind === "main" ? "Main" : state.view.kind === "all" ? "All" : (selected?.title || state.view.id);
+  const titles = { main: "Main", all: "All", extensions: "Extensions" };
+  els.title.textContent = titles[state.view.kind] ?? (selected?.title || state.view.id);
 }
 
 function entriesOfView() {
@@ -171,6 +173,7 @@ function entriesOfView() {
 }
 
 function renderTranscript() {
+  if (state.view.kind === "extensions") return;
   const box = els.scroller;
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   const { rows, working } = buildRows(entriesOfView());
@@ -191,7 +194,7 @@ function newestAssistant(view) {
 // on the All view: there is no one conversation to read it from.
 function renderStatus() {
   const box = els.status;
-  if (state.view.kind === "all") {
+  if (state.view.kind === "all" || state.view.kind === "extensions") {
     box.hidden = true;
     return;
   }
@@ -392,7 +395,7 @@ function renderThinkingPicker() {
 }
 
 function renderAgentBar() {
-  if (state.view.kind === "all" || !state.agent) {
+  if (state.view.kind === "all" || state.view.kind === "extensions" || !state.agent) {
     els.agentBar.hidden = true;
     return;
   }
@@ -439,7 +442,7 @@ async function applyAgentChange(change) {
 }
 
 async function refreshAgent() {
-  if (state.view.kind === "all") {
+  if (state.view.kind === "all" || state.view.kind === "extensions") {
     state.agent = undefined;
     renderAgentBar();
     renderModelPicker();
@@ -497,8 +500,32 @@ function autosize() {
   els.input.style.height = `${Math.min(els.input.scrollHeight, 320)}px`;
 }
 
+const refreshExtensions = mountExtensions(els.rows, api, () => state.view.kind === "extensions");
+
+// The Extensions view has no conversation: no stream, no composer, no agent bar. It draws into the same column.
+function showConversationChrome(shown) {
+  els.composer.hidden = !shown;
+  els.loadOlder.hidden = !shown;
+  if (!shown) {
+    els.working.hidden = true;
+    els.toBottom.hidden = true;
+    els.error.textContent = "";
+  }
+}
+
 async function selectView(view) {
   state.view = view;
+  if (view.kind === "extensions") {
+    setOpenPicker(undefined);
+    closeSources();
+    renderSidebar();
+    showConversationChrome(false);
+    renderStatus();
+    void refreshAgent();
+    await refreshExtensions();
+    return;
+  }
+  showConversationChrome(true);
   // A Ticket view defaults to its own Executor: the route straight to Main stays one click away through the target chip.
   state.target = view.kind === "ticket" ? "ticket" : "main";
   setOpenPicker(undefined);

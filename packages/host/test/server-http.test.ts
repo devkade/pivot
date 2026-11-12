@@ -11,6 +11,7 @@ import { entryId, threadKey, verifyHmac, type WebhookAPI, type WebhookTrigger } 
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { startPivotHost } from "../src/assemble.ts";
 import { startHostServer, type HostServer, type HostServerOptions } from "../src/server/index.ts";
+import { EntryChangeError } from "../src/entries-panel.ts";
 import { fauxModels, say, scripted } from "./kit.ts";
 
 const SECRET = "webhook-secret-for-the-test";
@@ -282,4 +283,34 @@ test("a host assembled with no server config listens nowhere: that is what serve
   } finally {
     await host.close();
   }
+});
+
+test("the Extensions routes reach the panel, a change needs an Origin, and a refused change is a 400 with the reason", async () => {
+  const calls: unknown[] = [];
+  const entries = {
+    list: async () => [{ id: "tool-read", package: "@pivot/coding-tools", enabled: true, scope: "both" as const, scopes: ["both", "main", "executor"] as const, builtin: true }],
+    set: async (id: string, change: unknown) => {
+      calls.push([id, change]);
+      if (id === "nope") throw new EntryChangeError("not_found", "no extension entry nope");
+      return { entry: { id, package: "@pivot/coding-tools", enabled: true, scope: "main" as const, scopes: ["both", "main", "executor"] as const, builtin: false }, applied: "swapping" as const };
+    },
+  };
+  await withServer({ entries }, async (server) => {
+    const list = await send(server.port, "/api/entries", { headers: loopback(server) });
+    assert.equal(list.status, 200);
+    assert.equal((list.json() as { items: { id: string }[] }).items[0]?.id, "tool-read");
+    const body = JSON.stringify({ scope: "main" });
+    const noOrigin = await send(server.port, "/api/entries/tool-read", { method: "POST", headers: loopback(server, { "content-type": "application/json" }), body });
+    assert.equal(noOrigin.status, 403, "changing the settings file is a write: no Origin, no change");
+    const origin = { "content-type": "application/json", origin: `http://127.0.0.1:${server.port}` };
+    const changed = await send(server.port, "/api/entries/tool-read", { method: "POST", headers: loopback(server, origin), body });
+    assert.equal(changed.status, 200);
+    assert.equal((changed.json() as { applied: string }).applied, "swapping");
+    const missing = await send(server.port, "/api/entries/nope", { method: "POST", headers: loopback(server, origin), body });
+    assert.equal(missing.status, 404);
+    assert.deepEqual(calls, [["tool-read", { scope: "main" }], ["nope", { scope: "main" }]]);
+  });
+  await withServer({}, async (server) => {
+    assert.equal((await send(server.port, "/api/entries", { headers: loopback(server) })).status, 503, "a server with no settings file has no panel");
+  });
 });

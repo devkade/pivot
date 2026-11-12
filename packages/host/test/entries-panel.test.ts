@@ -1,0 +1,158 @@
+import assert from "node:assert/strict";
+import { lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { obj, str } from "@earendil-works/pi-schema";
+import { definePivotExtension, definePivotExtensionDefinition } from "@pivot/extension-api";
+import { agentBundles } from "../src/agent-entries.ts";
+import { composeFromConfig } from "../src/compose.ts";
+import { loadPivotConfig } from "../src/config.ts";
+import { createEntriesPanel, EntryChangeError, type Applied } from "../src/entries-panel.ts";
+
+const root = await mkdtemp(join(tmpdir(), "pivot-entries-panel-"));
+after(() => rm(root, { recursive: true, force: true }));
+
+const noop = definePivotExtension({ kind: "watchdog", name: "noop", start: async () => {} });
+const packages: Record<string, unknown> = {
+  "pkg-chat": { pivotExtension: definePivotExtensionDefinition({ settingsSchema: obj({ room: str() }), create: () => ({ watchdog: () => noop }) }) },
+};
+const importPackage = async (specifier: string): Promise<unknown> => {
+  if (!(specifier in packages)) throw Object.assign(new Error(`no ${specifier}`), { code: "ERR_MODULE_NOT_FOUND" });
+  return packages[specifier];
+};
+
+const choice = { provider: "prov", model: "mod" };
+const FILE = {
+  version: 1,
+  instance: "inst",
+  models: { main: choice, executor: choice },
+  // Hand-written, not the panel's two-space JSON: an untouched file keeps every byte.
+  extensions: { room: { package: "pkg-chat", settings: { room: "r1" } } },
+};
+
+let counter = 0;
+async function setup(content: string = JSON.stringify(FILE)) {
+  const dir = join(root, `d${counter++}`);
+  await mkdir(dir, { recursive: true });
+  const path = join(dir, "config.json");
+  await writeFile(path, content, { mode: 0o600 });
+  const reasons: string[] = [];
+  const panel = createEntriesPanel({
+    path,
+    backupDir: join(dir, "backups"),
+    importPackage,
+    // The boot's own check, as main.ts wires it.
+    validate: async (candidate) =>
+      void agentBundles(composeFromConfig({ config: await loadPivotConfig({ path: candidate, importPackage }), agentDir: join(dir, "agent") }).agents),
+    apply: (reason): Exclude<Applied, "unchanged"> => {
+      reasons.push(reason);
+      return "swapping";
+    },
+    now: () => new Date("2026-11-13T01:02:03.000Z"),
+  });
+  return { dir, path, panel, reasons };
+}
+
+test("the panel lists every entry, the host's own included, with the scopes its package accepts", async () => {
+  const { panel } = await setup();
+  const rows = await panel.list();
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  assert.deepEqual(
+    rows.map((row) => row.id),
+    ["room", "tool-bash", "tool-read", "tool-write", "tool-edit", "tool-codemode", "skills"],
+  );
+  assert.deepEqual(byId.get("tool-codemode"), { id: "tool-codemode", package: "@pivot/coding-tools", enabled: true, scope: "both", scopes: ["both", "main", "executor"], builtin: true });
+  assert.deepEqual(byId.get("room")?.scopes, [], "a package with no scope setting offers no scope");
+  assert.deepEqual(byId.get("skills")?.scopes, [], "skills has no scope setting: it is on or off");
+  assert.equal(byId.get("room")?.builtin, false);
+});
+
+test("a scope change writes the entry into the file, backs the old file up first and asks for a new process", async () => {
+  const { dir, path, panel, reasons } = await setup();
+  const before = await readFile(path, "utf8");
+  const result = await panel.set("tool-codemode", { scope: "executor" });
+  assert.equal(result.applied, "swapping");
+  assert.equal(result.entry.scope, "executor");
+  const written = JSON.parse(await readFile(path, "utf8"));
+  assert.deepEqual(written.extensions["tool-codemode"], { package: "@pivot/coding-tools", settings: { scope: "executor" } });
+  assert.deepEqual(written.extensions.room, FILE.extensions.room, "the other entries are as they were");
+  assert.equal(written.instance, "inst");
+  const backups = await readdir(join(dir, "backups"));
+  assert.deepEqual(backups, ["config-2026-11-13T01-02-03.000Z.json"]);
+  assert.equal(await readFile(join(dir, "backups", backups[0]!), "utf8"), before, "the backup is the file before the change, byte for byte");
+  assert.equal((await stat(path)).mode & 0o777, 0o600, "the file keeps its mode");
+  assert.deepEqual(reasons, ["the page changed extension entry tool-codemode (scope executor)"]);
+  assert.deepEqual((await readdir(dir)).sort(), ["backups", "config.json"], "no candidate file is left behind");
+});
+
+test("switching an entry off and on again: off is written as enabled false, on drops the key", async () => {
+  const { path, panel } = await setup();
+  assert.equal((await panel.set("room", { enabled: false })).entry.enabled, false);
+  assert.equal(JSON.parse(await readFile(path, "utf8")).extensions.room.enabled, false);
+  assert.equal((await panel.set("room", { enabled: true })).entry.enabled, true);
+  assert.deepEqual(JSON.parse(await readFile(path, "utf8")).extensions.room, FILE.extensions.room);
+});
+
+test("a change that asks for what is already there touches nothing: same bytes, no backup, no new process", async () => {
+  const text = `{"version":1,"instance":"inst","models":{"main":{"provider":"prov","model":"mod"},"executor":{"provider":"prov","model":"mod"}},"extensions":{"room":{"package":"pkg-chat","settings":{"room":"r1"}}}}`;
+  const { dir, path, panel, reasons } = await setup(text);
+  assert.equal((await panel.set("tool-bash", { enabled: true, scope: "both" })).applied, "unchanged");
+  assert.equal((await panel.set("room", { enabled: true })).applied, "unchanged");
+  assert.equal(await readFile(path, "utf8"), text);
+  assert.deepEqual(await readdir(dir), ["config.json"]);
+  assert.deepEqual(reasons, []);
+});
+
+test("a change the boot would refuse is not written: the file, the backups and the process stay as they were", async () => {
+  // Off for both roles is fine; what a boot refuses is a scope the package does not take, caught before any write.
+  const { dir, path, panel, reasons } = await setup();
+  const before = await readFile(path, "utf8");
+  await assert.rejects(panel.set("room", { scope: "main" }), (error: unknown) => error instanceof EntryChangeError && error.code === "invalid_input" && /no scope setting/.test(error.message));
+  await assert.rejects(panel.set("nope", { enabled: false }), (error: unknown) => error instanceof EntryChangeError && error.code === "not_found");
+  assert.equal(await readFile(path, "utf8"), before);
+  assert.deepEqual(await readdir(dir), ["config.json"]);
+  assert.deepEqual(reasons, []);
+});
+
+test("when the boot's check fails on the candidate, its message names the real file and nothing is written", async () => {
+  const { dir, path } = await setup();
+  const before = await readFile(path, "utf8");
+  const panel = createEntriesPanel({
+    path,
+    backupDir: join(dir, "backups"),
+    importPackage,
+    validate: async (candidate) => {
+      throw new Error(`Settings file ${candidate} is invalid: two entries contribute the tool "read"`);
+    },
+    apply: () => assert.fail("nothing to apply"),
+  });
+  await assert.rejects(panel.set("tool-read", { scope: "main" }), (error: unknown) => {
+    assert.ok(error instanceof EntryChangeError && error.code === "invalid_input");
+    assert.match(error.message, /^the change was not written: Settings file .*config\.json is invalid/);
+    assert.ok(!error.message.includes(".tmp"), "the candidate's path never reaches the page");
+    return true;
+  });
+  assert.equal(await readFile(path, "utf8"), before);
+  assert.deepEqual(await readdir(dir), ["config.json"]);
+});
+
+test("a failure after the check (the backup cannot be made) leaves the file as it was and no candidate behind", async () => {
+  const { dir, path } = await setup();
+  const before = await readFile(path, "utf8");
+  await writeFile(join(dir, "not-a-dir"), "");
+  const panel = createEntriesPanel({ path, backupDir: join(dir, "not-a-dir", "backups"), importPackage, validate: async () => undefined, apply: () => assert.fail("nothing to apply") });
+  await assert.rejects(panel.set("room", { enabled: false }));
+  assert.equal(await readFile(path, "utf8"), before);
+  assert.deepEqual((await readdir(dir)).sort(), ["config.json", "not-a-dir"]);
+});
+
+test("a settings path that is a link: the file it names is changed, and the link stays a link", async () => {
+  const { dir, path } = await setup();
+  const link = join(dir, "linked.json");
+  await symlink(path, link);
+  const panel = createEntriesPanel({ path: link, backupDir: join(dir, "backups"), importPackage, validate: async () => undefined, apply: () => "swapping" });
+  await panel.set("room", { enabled: false });
+  assert.ok((await lstat(link)).isSymbolicLink());
+  assert.equal(JSON.parse(await readFile(path, "utf8")).extensions.room.enabled, false);
+});
