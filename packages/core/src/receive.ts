@@ -63,7 +63,7 @@ export function relayText(trigger: Trigger, candidates: readonly Candidate[], ca
 
 // The user typed straight into a Ticket's Executor: Main reads one notice saying which Ticket holds the Trigger and that only a
 // stop can still act on it. The wording was fan-out's, which said the same thing; fan-out itself is gone.
-const HANDOVER_REASON = "the operator typed straight into its Executor";
+const HANDOVER_REASON = "the user typed straight into its Executor";
 
 // Outside the commit that recorded the hand-over, and outside the catch around `deliver`: the hand-over already landed, so a
 // problem writing this notice must never read as the Ticket refusing it. A `type: "write"` entry settles without a run
@@ -73,9 +73,9 @@ async function submitNotice(rt: Runtime, trigger: Trigger, key: string, ticketId
   await rt.root.submit(
     {
       type: "write",
-      requestId: `operator-notice:${key}`,
+      requestId: `user-notice:${key}`,
       entry: {
-        kind: "pivot.operator-input",
+        kind: "pivot.user-input",
         data: { triggerRef: triggerRefOf(trigger.source, trigger.triggerId), threadKey: trigger.threadKeys[0], text: trigger.text },
         model: [{ role: "user", content: handoverNoticeText(trigger, ticketId, HANDOVER_REASON), timestamp: rt.now() }],
       },

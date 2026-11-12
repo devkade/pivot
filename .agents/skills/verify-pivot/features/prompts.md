@@ -1,6 +1,6 @@
 # Prompt layers
 
-The operator sets what Main and the Executor start with through one `AGENTS.md` per role and the generated environment section: Main reads `bot/AGENTS.md`, an Executor reads `agent/AGENTS.md`. A person sees it as Pivot knowing which instance it is and following the operator's rules.
+The person sets what Main and the Executor start with through one `AGENTS.md` per role and the generated environment section: Main reads `bot/AGENTS.md`, an Executor reads `agent/AGENTS.md`. A person sees it as Pivot knowing which instance it is and following the person's rules.
 
 ## Sub-features
 

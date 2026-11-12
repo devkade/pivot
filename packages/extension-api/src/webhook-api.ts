@@ -6,7 +6,7 @@ import type { Trigger } from "./trigger.ts";
 // `/webhooks/<entryId><path>`. The host only admits the request and bounds it; the extension authenticates its own
 // sender, because only the extension knows what the sender signs with.
 
-// The raw body a webhook may carry. A size, not a duration; 1 MiB, the operator socket's old frame cap (AGENTS.md).
+// The raw body a webhook may carry. A size, not a duration; 1 MiB, the deleted socket's old frame cap (AGENTS.md).
 export const WEBHOOK_BODY_BYTES = 1_048_576;
 // Headers a webhook may carry. A count.
 export const WEBHOOK_MAX_HEADERS = 64;

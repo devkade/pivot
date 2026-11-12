@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { entryId } from "@pivot/extension-api";
 import { lifecycleLine } from "../src/lifecycle-log.ts";
-import { ASK, CHATTER, populate, RESULT } from "./operator-kit.ts";
+import { ASK, CHATTER, populate, RESULT } from "./person-kit.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "pivot-lifecycle-"));
 after(() => rm(dir, { recursive: true, force: true }));

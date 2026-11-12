@@ -152,7 +152,7 @@ test("migrate: the default liveness probe reads bot/state/pivot.pid, and ignores
 
 test("migrate: refuses when a target AGENTS.md already exists beside the old files, before moving anything", async () => {
   const homeDir = await oldHome();
-  await writeFile(join(homeDir, "bot", "AGENTS.md"), "the operator's own text\n");
+  await writeFile(join(homeDir, "bot", "AGENTS.md"), "the person's own text\n");
   const { code, out } = await migrate(homeDir);
   assert.equal(code, 1);
   assert.match(out, /refusing: .*AGENTS\.md already exists beside/);
@@ -217,7 +217,7 @@ test("migrate --settings-only: the console's tailnet and port become server.tail
   const keptLines: string[] = [];
   assert.equal(await runMigrate({ env: { PIVOT_HOME: kept }, home: kept, settingsOnly: true, isHostRunning: async () => false, log: (line) => keptLines.push(line), error: (line) => keptLines.push(line) }), 0, keptLines.join("\n"));
   const keptNext = JSON.parse(await readFile(keptPath, "utf8")) as { server?: unknown };
-  assert.deepEqual(keptNext.server, { port: 5000, tailscale: { enabled: true, allow: ["alice@example.com"] } }, "the operator's own port stays");
+  assert.deepEqual(keptNext.server, { port: 5000, tailscale: { enabled: true, allow: ["alice@example.com"] } }, "the person's own port stays");
 });
 
 test("migrate: a main block that held only replyGuard is removed with it", async () => {
@@ -233,7 +233,7 @@ test("migrate: a main block that held only replyGuard is removed with it", async
 test("migrate: a home that is already current but still has the old settings key is fixed without touching its layout", async () => {
   const homeDir = join(dir, `settings-only-${counter++}`);
   await mkdir(join(homeDir, "bot", "state"), { recursive: true });
-  await writeFile(join(homeDir, "bot", "AGENTS.md"), "the operator's text\n");
+  await writeFile(join(homeDir, "bot", "AGENTS.md"), "the person's text\n");
   const configPath = join(homeDir, "bot", "config.json");
   await writeFile(configPath, JSON.stringify({ version: 1, instance: "t", executors: { maxTurns: 7 } }));
   const { code, out } = await migrate(homeDir);
@@ -241,7 +241,7 @@ test("migrate: a home that is already current but still has the old settings key
   assert.match(out, /only the settings keys were rewritten/);
   const next = JSON.parse(await readFile(configPath, "utf8")) as { executors: Record<string, unknown> };
   assert.deepEqual(next.executors, { builtin: { maxTurns: 7 } });
-  assert.equal(await readFile(join(homeDir, "bot", "AGENTS.md"), "utf8"), "the operator's text\n", "the operator's file is untouched");
+  assert.equal(await readFile(join(homeDir, "bot", "AGENTS.md"), "utf8"), "the person's text\n", "the person's file is untouched");
 });
 
 test("migrate: the plugins key becomes extensions, keeping the entries and their order, and a second run changes nothing", async () => {
@@ -313,7 +313,7 @@ test("migrate: a home with no bot/ is nothing to migrate", async () => {
   assert.match(out, /nothing to migrate/);
 });
 
-test("migrate: on the default home it tells the operator to reinstall the LaunchAgent", async () => {
+test("migrate: on the default home it tells the person to reinstall the LaunchAgent", async () => {
   const home = join(dir, `prod-${counter++}`);
   const homeDir = join(home, ".pivot");
   await mkdir(join(homeDir, "bot"), { recursive: true });

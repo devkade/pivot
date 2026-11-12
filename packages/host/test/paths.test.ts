@@ -17,8 +17,8 @@ test("a relative PIVOT_HOME is rejected", () => {
   assert.throws(() => pivotPaths({ PIVOT_HOME: "dev" }, "/h"), /absolute/);
 });
 
-// the operator's hand-written files stay in bot/, everything the machine writes goes one level down.
-test("machine-written state sits under bot/state, so a listing of bot/ is the operator's own files", () => {
+// the person's hand-written files stay in bot/, everything the machine writes goes one level down.
+test("machine-written state sits under bot/state, so a listing of bot/ is the person's own files", () => {
   assert.equal(stateDirOf("/h/.pivot/bot"), "/h/.pivot/bot/state");
   assert.equal(mainPromptFileOf("/h/.pivot/bot"), "/h/.pivot/bot/AGENTS.md");
 });

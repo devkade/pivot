@@ -1,4 +1,4 @@
-// Publishes the one host server on the operator's tailnet via Tailscale Serve, and names the authority the resulting
+// Publishes the one host server on the person's tailnet via Tailscale Serve, and names the authority the resulting
 // remote requests must carry (`server/admit.ts`'s tailnet Door). Off by default; `startTailnet` runs one attempt when
 // the supervisor's proxy has bound the public port, never polls or retries. Mirrors Ultimate's extensions/tailscale
 // (server.ts) and the deleted console's tailnet.ts: HTTPS on the tailnet only, never Funnel, and a mapping this

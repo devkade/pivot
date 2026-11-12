@@ -14,7 +14,7 @@ const LATCH_SLEEP_MS = 7 * 24 * 3600_000;
 const EXECUTOR_RECHECK_MS = 30_000;
 
 function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: ExecutorAgentProfile, model: ModelRef): AgentChange {
-  // A name the operator wrote in config but nothing registered (a disabled extension, a typo) is skipped with a warning:
+  // A name the person wrote in config but nothing registered (a disabled extension, a typo) is skipped with a warning:
   // refusing here would take down every Ticket, and the missing capability is a state the Health board can show (B2).
   const extensions = ["pivot.core.executor", ...profile.extensions].flatMap((name) => {
     const extension = registry.extension(name);

@@ -16,7 +16,7 @@ import type { Runtime } from "./runtime-context.ts";
 // ack). An `idle` or `progress` Report still asks for nothing.
 //
 // An empty final text is a choice to stay silent. An unaddressed message and a source without a messenger (the
-// operator's console) are not answered this way: their text stays in Main's conversation, as before.
+// user entry's HTTP requests) are not answered this way: their text stays in Main's conversation, as before.
 //
 // It runs after the answer is committed (`afterRun`), never before: work in `onYield` holds the answer's commit back,
 // and a stop in that window makes the next process ask the model again. The idempotency key is the trigger's, so a

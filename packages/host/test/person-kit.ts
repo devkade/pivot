@@ -19,9 +19,9 @@ export function runScript(script: string, env: Record<string, string>) {
   });
 }
 
-export const ASK = "operator-test request text that must never reach a log line";
-export const RESULT = "operator-test result text that must never reach a log line";
-export const CHATTER = "operator-test chatter that must never reach a log line";
+export const ASK = "person-test request text that must never reach a log line";
+export const RESULT = "person-test result text that must never reach a log line";
+export const CHATTER = "person-test chatter that must never reach a log line";
 
 export interface EventLog {
   readonly events: PivotEvent[];

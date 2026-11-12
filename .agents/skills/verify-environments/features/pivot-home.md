@@ -4,7 +4,7 @@
 
 ## Sub-features
 
-- `home-state` the host writes `pivot.sqlite`, `telemetry.sqlite`, `operator.sock`, `logs/` and `backups/` under `<PIVOT_HOME>/bot/state`; the operator's `config.json` and `AGENTS.md` stay in `bot/`, and Executors work under `agent/`.
+- `home-state` the host writes `pivot.sqlite`, `telemetry.sqlite`, `logs/` and `backups/` under `<PIVOT_HOME>/bot/state` (the deleted socket's old `operator.sock` is gone, structure 11); the person's `config.json` and `AGENTS.md` stay in `bot/`, and Executors work under `agent/`.
 - `home-prod-untouched` prod's `~/.pivot/bot` and `~/.pivot/agent` gain and lose no names.
 - `home-outside-prod` the run root lives under the dev home (`~/.pivot-dev/verify-env`), so prod's `~/.pivot` gains no `verify/` or `verify-env/`; `launch.sh` refuses a root inside `~/.pivot`.
 - `home-clis` `check-config` and `status` read the sandbox's files.
@@ -40,4 +40,4 @@ Preconditions: `doctor.sh` has no `BAD`; `PIVOT_HOME` unset in the shell.
 - The host has no agent directory until an Executor runs one, so `<run>/pivot/agent` is absent; that is not a failure.
 - Do not edit `paths.ts` to test a failure while a sandbox is launched: a broken `PIVOT_HOME` would write into the real `~/.pivot`. Test a broken assertion by editing the assertion in `check-isolation.sh`.
 - A false `prod-after` diff means prod created a new file during the run; rerun.
-- Run directories are evidence, not instance state: they belong under the dev home, never inside prod's `~/.pivot`. An older version left runs in `~/.pivot/verify-env/`; they stay until the operator deletes them, and the scripts never do.
+- Run directories are evidence, not instance state: they belong under the dev home, never inside prod's `~/.pivot`. An older version left runs in `~/.pivot/verify-env/`; they stay until the person deletes them, and the scripts never do.

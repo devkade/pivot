@@ -17,7 +17,7 @@ test("appendPrompt leaves the base string byte for byte when the suffix is absen
 });
 
 test("appendPrompt appends the suffix after the base text, separated by a blank line", () => {
-  const suffix = "Operator-written text from a file.";
+  const suffix = "Person-written text from a file.";
   assert.equal(appendPrompt(MAIN_PROMPT, suffix), `${MAIN_PROMPT}\n\n${suffix}`);
 });
 
@@ -47,8 +47,8 @@ test("mainPromptSuffix and executorPromptSuffix are appended after the core text
   await inTempDir(async (dir) => {
     const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
     const ticketId = ticketIdOf(CONSOLE_SOURCE, "m1", 0);
-    const mainSuffix = "The operator's SOUL.md and MAIN.md, composed by the host.";
-    const executorSuffix = "The operator's SOUL.md and EXECUTOR.md, composed by the host.";
+    const mainSuffix = "The person's SOUL.md and MAIN.md, composed by the host.";
+    const executorSuffix = "The person's SOUL.md and EXECUTOR.md, composed by the host.";
     await withPivot(
       { main: mainThatAnswersInText(), builtin, env: workDirEnv, messengerless: true, mainPromptSuffix: mainSuffix, executorPromptSuffix: executorSuffix },
       async ({ core, probe }) => {

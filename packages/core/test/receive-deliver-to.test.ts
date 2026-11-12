@@ -35,7 +35,7 @@ test("deliverTo hands a Trigger to the Ticket's Executor: one delivery, one note
     assert.equal(result.delivery, "delivered");
     assert.deepEqual(await pivot.core.read({ kind: "disposition", source: CONSOLE_SOURCE, triggerId: "op1" }), { kind: "ticket", ticketId });
 
-    await withTimeout(executor.whenDelivered(1), "plugin.deliver for the operator's message");
+    await withTimeout(executor.whenDelivered(1), "plugin.deliver for the person's message");
     assert.deepEqual(
       executor.deliveries.map((delivery) => [delivery.ticketId, delivery.key]),
       [[ticketId, `trigger:${triggerKeyOf(CONSOLE_SOURCE, "op1")}`]],

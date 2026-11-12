@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { before, after, test } from "node:test";
 import { formatStatus, readStatusOf, StatusError } from "../src/status.ts";
 import { withTimeout } from "./kit.ts";
-import { populate, runScript, type Populated } from "./operator-kit.ts";
+import { populate, runScript, type Populated } from "./person-kit.ts";
 
 const OPTIONS = { timeout: 60_000 };
 const dir = await mkdtemp(join(tmpdir(), "pivot-status-test-"));

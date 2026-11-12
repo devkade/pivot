@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 // The core's own prompt text lives in ../prompts/*.md so it can be read, diffed and tuned as prose.
-// The files are the core's own assets, not operator files. One trailing newline is the file's, not the text's.
+// The files are the core's own assets, not the person's Prompt layer files. One trailing newline is the file's, not the text's.
 export function readPrompt(name: string): string {
   const text = readFileSync(new URL(`../prompts/${name}`, import.meta.url), "utf8");
   return text.endsWith("\n") ? text.slice(0, -1) : text;

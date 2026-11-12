@@ -32,7 +32,7 @@ async function put(dir: string, name: string, text: string): Promise<string> {
 test("skills: the agent directory is always available; a shared skill needs its name in include", async () => {
   const { home: base, shared, agent } = await home();
   const own = await put(agent, "own-skill", skill("own-skill", "Pivot's own"));
-  const listed = await put(shared, "listed", skill("listed", "The operator allowed this one"));
+  const listed = await put(shared, "listed", skill("listed", "The person allowed this one"));
   await put(shared, "unlisted", skill("unlisted", "Nobody allowed this"));
 
   const loaded = await loadSkills({ agentSkillsDir: agent, home: base, config: { include: ["listed"] } });
@@ -82,11 +82,11 @@ test("skills: the file's own name and description win; without a frontmatter blo
 test("skills: the prompt text carries name, description and path, one line per skill, and nothing when there is none", async () => {
   const { home: base, shared, agent } = await home();
   assert.equal(formatSkillsForPrompt([]), undefined);
-  const listed = await put(shared, "listed", skill("listed", "The operator allowed this one"));
+  const listed = await put(shared, "listed", skill("listed", "The person allowed this one"));
   const own = await put(agent, "own", skill("own", "Pivot's own"));
   const loaded = await loadSkills({ agentSkillsDir: agent, home: base, config: { include: ["listed"] } });
   const text = formatSkillsForPrompt(loaded.skills)!;
-  assert.ok(text.includes(`- listed: The operator allowed this one (${listed})`));
+  assert.ok(text.includes(`- listed: The person allowed this one (${listed})`));
   assert.ok(text.includes(`- own: Pivot's own (${own})`));
   assert.equal(text.split("\n").length, 3, "a lead line and one line per skill");
   assert.ok(text.length < 1_000, `the default section stays small: ${text.length} characters`);

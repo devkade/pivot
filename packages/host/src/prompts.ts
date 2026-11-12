@@ -105,7 +105,7 @@ export function executorLayers(input: ExecutorLayersInput): PromptLayer[] {
 // Per-file cap: a file over it stops startup instead of being cut silently.
 export const PROMPT_FILE_CAP = 16_000;
 
-// A whitespace-only file is skipped before the cap check: a file of blanks is not the operator's intent to exceed it.
+// A whitespace-only file is skipped before the cap check: a file of blanks is not the person's intent to exceed it.
 async function readOptionalFile(path: string): Promise<LoadedFile | undefined> {
   let raw: string;
   try {

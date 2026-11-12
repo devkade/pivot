@@ -1,4 +1,4 @@
-import { OperatorError } from "@pivot/extension-api";
+import { PersonError } from "@pivot/extension-api";
 import { DiscordBotCredentialManager } from "agent-messenger/discordbot";
 
 export type BotTokenSource = (botId: string) => Promise<string>;
@@ -14,7 +14,7 @@ export function agentMessengerTokenSource(configDir?: string): BotTokenSource {
       // The reader's message can quote the store's content, so it is dropped.
     }
     if (token === undefined || token === "") {
-      throw new OperatorError(`discord messenger: bot ${botId} is not registered with agent-messenger; register it with: agent-discordbot auth set <token>`);
+      throw new PersonError(`discord messenger: bot ${botId} is not registered with agent-messenger; register it with: agent-discordbot auth set <token>`);
     }
     return token;
   };

@@ -1,6 +1,6 @@
 import type { SourceInstance, ThreadKey } from "@pivot/extension-api";
 
-// What the core tells its host about a run, for the operator's log. Facts only: ids, thread keys and counts, never message
+// What the core tells its host about a run, for the person's log. Facts only: ids, thread keys and counts, never message
 // text, settings or credentials. The host decides how to print them (PivotCoreOptions.onEvent).
 export type PivotEvent =
   /** A Trigger reached `receive`. `duplicate`: this Source instance delivered it before; nothing was recorded again. */

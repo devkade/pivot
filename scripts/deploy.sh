@@ -35,7 +35,7 @@ rollback() {
   echo "deploy failed; rolling back to ${previous:0:12}" >&2
   git checkout --quiet "$previous"
   npm ci --silent
-  # The settings file is the operator's own: the previous release reads the keys it had before the migration.
+  # The settings file is the person's own: the previous release reads the keys it had before the migration.
   if [[ -f "$backup/config.json" ]]; then cp -p "$backup/config.json" "$config"; fi
   if [[ $restarted == 1 ]]; then
     launchctl bootout "$domain/$label" 2>/dev/null || true

@@ -128,7 +128,7 @@ function renderRow(row, expanded, onToggle) {
   return tagged(box, row);
 }
 
-/** Replaces the transcript's rows. `expanded` is the set of steps-row ids the operator opened. */
+/** Replaces the transcript's rows. `expanded` is the set of steps-row ids the person opened. */
 export function renderRows(rows, expanded, onToggle) {
   const frag = document.createDocumentFragment();
   for (const row of rows) frag.append(renderRow(row, expanded, onToggle));

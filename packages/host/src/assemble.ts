@@ -58,7 +58,7 @@ export interface HostConfig {
   // The zone the read tools render times in (`config.json` `timeZone`). Absent or "UTC": ISO 8601 UTC, as before.
   readonly timeZone?: string;
   // The resolved map a stored package name now reads as (compose.ts's `identity`), for the core's one-time migration
-  // of stored identity (03). Absent: `{}`, so only the operator's own rename to `user` still applies.
+  // of stored identity (03). Absent: `{}`, so only the person's own rename to `user` still applies.
   readonly migrateIdentity?: Readonly<Record<string, IdentityResolution>>;
 }
 

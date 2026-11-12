@@ -33,7 +33,7 @@ export interface HostServices {
   readonly clock: Clock;
 }
 
-// One line of the operator's offline configuration check.
+// One line of the person's offline configuration check.
 export interface CheckResult {
   readonly ok: boolean;
   // Starts with the settings path it concerns, relative to the entry (`settings.botId: ...`); the host prefixes

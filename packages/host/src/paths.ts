@@ -16,8 +16,8 @@ export function pivotPaths(env: Readonly<Record<string, string | undefined>>, ho
   return { homeDir, botDir: join(homeDir, "bot"), agentDir: join(homeDir, "agent") };
 }
 
-// The role split: bot/ is Main's side and holds what the operator wrote by hand, agent/ is the Executors'
-// side. Machine-written files sit under bot/state, so a listing of bot/ shows only the operator's own files.
+// The role split: bot/ is Main's side and holds what the person wrote by hand, agent/ is the Executors'
+// side. Machine-written files sit under bot/state, so a listing of bot/ shows only the person's own files.
 export function stateDirOf(botDir: string): string {
   return join(botDir, "state");
 }
@@ -39,7 +39,7 @@ export function executorSkillsDirOf(agentDir: string): string {
 }
 
 // Written while a host holds this state directory open (main.ts) and removed on a clean close; migrate.ts reads it
-// instead of probing the operator socket, which the host no longer opens (structure 11).
+// instead of probing the deleted socket, which the host no longer opens (structure 11).
 export function pidFileOf(stateDir: string): string {
   return join(stateDir, "pivot.pid");
 }

@@ -2,7 +2,7 @@
 # Drive PIVOT_HOME against the running sandbox host (launch.sh first). Writes evidence/isolation.txt; exit 1 on any FAIL.
 source "$(dirname "$0")/env.sh"
 RUN="$(resolve_run)"
-# Every command below reads the sandbox Pi that launch.sh wrote, never the operator's ~/.pi/agent.
+# Every command below reads the sandbox Pi that launch.sh wrote, never the person's ~/.pi/agent.
 export PI_CODING_AGENT_DIR="$RUN/pi"
 EV="$RUN/evidence"
 pid="$(run_pid "$RUN")"

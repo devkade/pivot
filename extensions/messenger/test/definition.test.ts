@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { compile } from "@earendil-works/pi-schema";
-import { OperatorError, type ExtensionHandle, type Trigger } from "@pivot/extension-api";
+import { PersonError, type ExtensionHandle, type Trigger } from "@pivot/extension-api";
 import { createFakeHostServices, createMemoryCursors } from "@pivot/extension-api/testing";
 import { discordThreadKey, messengerFromSettings, messengerSettings, pivotExtension, type MessengerSettings } from "../src/index.ts";
 import { BOT_ID, CHANNEL_ID, createFakeTransport } from "./fake-transport.ts";
@@ -63,10 +63,10 @@ describe("messenger extension definition", () => {
     await handle.stop();
   });
 
-  it("an unregistered bot fails the open with an operator message naming the agent-messenger command", async () => {
+  it("an unregistered bot fails the open with a person-facing message naming the agent-messenger command", async () => {
     const extension = messengerFromSettings(settings, services(), {
       tokenSource: async () => {
-        throw new OperatorError("not registered");
+        throw new PersonError("not registered");
       },
       makeTransport: (getToken) => ({
         async connect() {
@@ -75,7 +75,7 @@ describe("messenger extension definition", () => {
         },
       }) as never,
     });
-    await assert.rejects(extension.start(async () => {}, sourceContext()), (error: Error) => error instanceof OperatorError);
+    await assert.rejects(extension.start(async () => {}, sourceContext()), (error: Error) => error instanceof PersonError);
   });
 });
 

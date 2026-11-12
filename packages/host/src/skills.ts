@@ -3,11 +3,11 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 // Executors' skills (`.scratch/builtin-executor/issues/01`, decisions S1-S3 in `.scratch/layout/decisions.md`): the host
-// finds `SKILL.md` files, keeps the ones the operator allows, and renders name, description and path into a section the
+// finds `SKILL.md` files, keeps the ones the person allows, and renders name, description and path into a section the
 // core adds to the Executor's prompt. Skills are read by the Executor itself, with `read`; nothing is loaded or run here.
 // - Everything under the Executors' own `.agents/skills/` is available: it is inside the home an Executor may write.
 // - A skill from any other path (the user's `~/.agents/skills`) needs its name in `include`: those directories are shared
-//   with the user's other agents, and a skill the operator did not choose must not reach a Ticket.
+//   with the user's other agents, and a skill the person did not choose must not reach a Ticket.
 // - A later path wins a name clash, and the Executors' own directory comes last, so a Pivot-specific copy wins.
 
 export interface SkillsConfig {
@@ -68,7 +68,7 @@ export function parseSkillFile(text: string, fallbackName: string): { readonly n
 async function skillsIn(dir: string, agentSkillsDir: string, include: readonly string[], warnings: string[]): Promise<LoadedSkill[]> {
   const shared = dir !== agentSkillsDir;
   // The default config allows none of the shared skills, so their files are not even read: an Executor turn must not pay
-  // for a directory the operator never opted into.
+  // for a directory the person never opted into.
   if (shared && include.length === 0) return [];
   let entries: string[];
   try {

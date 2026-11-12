@@ -38,9 +38,9 @@ function renderEntry(entry: EntryRecord): ConversationEntry[] {
     const raw = (entry.data as { text?: unknown } | undefined)?.text;
     return [{ id, at, kind: "trigger", text: cut(typeof raw === "string" ? raw : textOf(message), ENTRY_TEXT_MAX) }];
   }
-  // An operator's message went to a Ticket's Executor, not to Main: Main's own conversation holds only the notice, so it
+  // The user's message went straight to a Ticket's Executor, not to Main: Main's own conversation holds only the notice, so it
   // reads as a note rather than as something a person said in a thread (pivot.trigger, above).
-  if (entry.kind === "pivot.operator-input") return [{ id, at, kind: "system", text: cut(textOf(message), ENTRY_TEXT_MAX) }];
+  if (entry.kind === "pivot.user-input") return [{ id, at, kind: "system", text: cut(textOf(message), ENTRY_TEXT_MAX) }];
   if (entry.kind === "pivot.report") return [{ id, at, kind: "report", text: cut(textOf(message), ENTRY_TEXT_MAX) }];
   if (entry.kind === "pivot.ticket-created" || entry.kind === "pivot.fault") return [{ id, at, kind: "system", text: cut(textOf(message), ENTRY_TEXT_MAX) }];
   if (UserEntry.is(entry)) {

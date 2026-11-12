@@ -188,7 +188,7 @@ scenario_settings() {
   build_fixture; write_old_config; deploy vbad-check; finish settings-rollback
   assert "exit non-zero" test "$RC" -ne 0
   assert "prod checkout is back at v1" test "$(head_tag)" = v1
-  assert "the operator's settings file is back on the old key, which the rolled-back release reads" test "$(config_key)" = extensions
+  assert "the person's settings file is back on the old key, which the rolled-back release reads" test "$(config_key)" = extensions
   assert "the service was never restarted" bash -c "! grep -q . '$FAKE_LAUNCHCTL_LOG'"
 }
 

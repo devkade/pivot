@@ -3,7 +3,7 @@ import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
-import { OperatorError } from "@pivot/extension-api";
+import { PersonError } from "@pivot/extension-api";
 import { agentMessengerTokenSource } from "../src/index.ts";
 
 const TOKEN_ONE = "token-one-must-never-appear-in-an-error";
@@ -39,7 +39,7 @@ describe("agent-messenger token source", () => {
     await store({ ...registered, bots: { B1: { bot_id: "B1", bot_name: "one", token: TOKEN_TWO } } });
     assert.equal(await source("B1"), TOKEN_TWO);
     await store({ ...registered, bots: {} });
-    await assert.rejects(source("B1"), OperatorError);
+    await assert.rejects(source("B1"), PersonError);
   });
 
   it("an unregistered bot, a missing store or a damaged store fails with the register command and no token", async () => {
@@ -47,7 +47,7 @@ describe("agent-messenger token source", () => {
     try {
       for (const configDir of [await store(registered), empty, await store(`{ "bots": "${TOKEN_ONE}`)]) {
         await assert.rejects(agentMessengerTokenSource(configDir)("NOPE"), (error: Error) => {
-          assert.ok(error instanceof OperatorError);
+          assert.ok(error instanceof PersonError);
           assert.match(error.message, /bot NOPE is not registered with agent-messenger/);
           assert.match(error.message, /agent-discordbot auth set <token>/);
           assert.ok(!error.message.includes(TOKEN_ONE) && !error.message.includes(TOKEN_TWO) && error.cause === undefined);

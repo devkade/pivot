@@ -1,6 +1,6 @@
 import { access } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
-import { DEFAULT_TIME_ZONE, entryId, OperatorError, systemClock, type HostServices } from "@pivot/extension-api";
+import { DEFAULT_TIME_ZONE, entryId, PersonError, systemClock, type HostServices } from "@pivot/extension-api";
 import { ConfigError, configPath, loadPivotConfig, type LoadedConfig, type LoadedEntry } from "./config.ts";
 import { loadPromptsFromConfig } from "./prompts.ts";
 import { buildModels, openPiModels, type PiModelPaths } from "./models.ts";
@@ -116,7 +116,7 @@ export async function checkConfig(options: CheckConfigOptions = {}): Promise<rea
         (result.ok ? pass : fail)(`${where}.${result.message}`);
       }
     } catch (error) {
-      fail(`${where}: the extension's check failed (${error instanceof OperatorError ? error.message : error instanceof Error ? error.name : "error"})`);
+      fail(`${where}: the extension's check failed (${error instanceof PersonError ? error.message : error instanceof Error ? error.name : "error"})`);
     }
   }
   return lines;

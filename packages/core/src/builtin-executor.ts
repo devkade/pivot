@@ -168,7 +168,7 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinE
     agentProfile(assignment): ExecutorAgentProfile {
       return {
         // The agent entries first, so their tools keep the order the settings file declares them in and the core's own
-        // bundle follows, as it did when it held them all; then whatever the operator named, then the experiment's.
+        // bundle follows, as it did when it held them all; then whatever the person named, then the experiment's.
         extensions: [
           ...(options.agentExtensions ?? []),
           BUILTIN_EXTENSION_NAME,

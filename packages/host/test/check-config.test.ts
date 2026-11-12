@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, test } from "node:test";
 import { obj, str } from "@earendil-works/pi-schema";
-import { definePivotExtensionDefinition, OperatorError, type CheckResult } from "@pivot/extension-api";
+import { definePivotExtensionDefinition, PersonError, type CheckResult } from "@pivot/extension-api";
 import { checkConfig } from "../src/check-config.ts";
 import { CONFIG_EXIT_CODE } from "../src/config.ts";
-import { runScript } from "./operator-kit.ts";
+import { runScript } from "./person-kit.ts";
 
 const SECRET = "check-config-secret-that-must-never-be-printed";
 const dir = await mkdtemp(join(tmpdir(), "pivot-check-config-"));
@@ -102,7 +102,7 @@ test("check-config: a prompt file over the character cap fails, naming the file 
   assert.match(failed(lines)[0]!, /AGENTS\.md is 16001 characters, over the 16000 character cap/);
 });
 
-// Layout issue 02: an offline check is the first place an operator sees the old layout.
+// Layout issue 02: an offline check is the first place a person sees the old layout.
 test("check-config: a home of the old layout fails one line naming the migration command", async () => {
   const paths = await deployment();
   await writeFile(join(paths.botDir, "SOUL.md"), "be kind");
@@ -113,7 +113,7 @@ test("check-config: a home of the old layout fails one line naming the migration
   assert.ok(!JSON.stringify(lines).includes("be kind"), "the file's content never appears");
 });
 
-test("check-config: an extension's failing check, a throwing check and an operator error each fail one named line", async () => {
+test("check-config: an extension's failing check, a throwing check and a person error each fail one named line", async () => {
   const paths = await deployment();
   const failing = await checkConfig({ ...paths, importPackage: importFrom(packages(async () => [{ ok: false, message: "settings.room: not what the machine has" }])) });
   assert.deepEqual(failed(failing), ["extensions.chat.settings.room: not what the machine has"]);
@@ -121,9 +121,9 @@ test("check-config: an extension's failing check, a throwing check and an operat
   const throwing = await checkConfig({ ...paths, importPackage: importFrom(packages(async () => Promise.reject(new Error(`leaks ${SECRET}`)))) });
   assert.deepEqual(failed(throwing), ["extensions.chat: the extension's check failed (Error)"]);
 
-  const operator = await checkConfig({ ...paths, importPackage: importFrom(packages(async () => Promise.reject(new OperatorError("fix the store")))) });
-  assert.deepEqual(failed(operator), ["extensions.chat: the extension's check failed (fix the store)"]);
-  for (const lines of [failing, throwing, operator]) assert.ok(!JSON.stringify(lines).includes(SECRET));
+  const personFailure = await checkConfig({ ...paths, importPackage: importFrom(packages(async () => Promise.reject(new PersonError("fix the store")))) });
+  assert.deepEqual(failed(personFailure), ["extensions.chat: the extension's check failed (fix the store)"]);
+  for (const lines of [failing, throwing, personFailure]) assert.ok(!JSON.stringify(lines).includes(SECRET));
 });
 
 test("check-config: a models.json Pi cannot load fails one line without quoting it, and skips the model check", async () => {

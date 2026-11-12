@@ -14,7 +14,7 @@
     "test:compaction": "node --test 'test/compaction/*.kill.test.ts'",
     "test:codemode": "node --test 'test/codemode/*.kill.test.ts'",
     "test:executors": "node --test 'test/executors/*.kill.test.ts'",
-    "test:operator": "node --test 'test/operator/*.test.ts'",
+    "test:user": "node --test 'test/user/*.test.ts'",
     "test:webhook": "node --test 'test/webhook/*.test.ts'",
     "test:swap": "node --test 'test/swap/*.e2e.test.ts'"
   },

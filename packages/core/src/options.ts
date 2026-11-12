@@ -112,7 +112,7 @@ export interface PivotCoreOptions {
   // The host's resolved map from a stored package name to the entry id it is now (compose.ts), read and validated at
   // that boundary. `open()` runs the one-time identity migration (migrate-identity.ts) against it before every open;
   // `parseTriggerRef` reads the same map to accept a legacy `extension:instance:triggerId` the model may still quote
-  // from before the migration (03). Absent: treated as `{}`, so only the operator's own rename still applies.
+  // from before the migration (03). Absent: treated as `{}`, so only the person's own rename still applies.
   readonly migrateIdentity?: Readonly<Record<string, IdentityResolution>>;
 }
 

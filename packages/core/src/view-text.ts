@@ -26,7 +26,7 @@ export function clip(text: string, max: number): string {
 /**
  * ISO 8601 of a time in milliseconds since the Unix epoch on `timeZone`'s wall clock (`2026-11-10T02:26:47.000Z` in UTC,
  * `2026-11-10T11:26:47.000+09:00` in Asia/Seoul). The default zone is UTC, so a caller that names none renders what it
- * always did; the text Main and the operator read passes the instance's zone, and the compaction snapshot keeps UTC.
+ * always did; the text Main and the person read passes the instance's zone, and the compaction snapshot keeps UTC.
  */
 export function isoOf(ms: number, timeZone: string = DEFAULT_TIME_ZONE): string {
   return formatTime(ms, timeZone);

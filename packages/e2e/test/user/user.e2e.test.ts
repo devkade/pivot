@@ -39,7 +39,7 @@ function request(port: number, method: string, path: string, body?: string): Pro
 }
 
 test("a person says a task over POST /api/say and reads Main's answer through GET /api/history", { timeout: 60_000 }, async () => {
-  const dir = await mkdtemp(join(tmpdir(), "pivot-operator-e2e-"));
+  const dir = await mkdtemp(join(tmpdir(), "pivot-user-e2e-"));
   const main = scripted((messages) => {
     const last = messages.at(-1)!;
     if (last.role === "toolResult") return say("started");

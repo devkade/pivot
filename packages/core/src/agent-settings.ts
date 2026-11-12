@@ -1,5 +1,5 @@
 // The model and thinking level of one conversation, as Durable resolves them for its next request, and the one call that
-// changes them. Read only by the operator socket; nothing here reaches a model prompt.
+// changes them. Read only by the host's HTTP server; nothing here reaches a model prompt.
 import { configure } from "@earendil-works/pi-durable";
 import type { AgentChange, Conversation } from "@earendil-works/pi-durable";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
@@ -14,7 +14,7 @@ const THINKING_LEVELS: readonly ModelThinkingLevel[] = ["off", "minimal", "low",
 
 const nonEmpty = (value: unknown): value is string => typeof value === "string" && value !== "";
 
-// The operator socket validates its own arguments; this guards the js caller that is not one.
+// The host's HTTP server validates its own arguments; this guards the js caller that is not one.
 function validate(input: AgentChangeInput): void {
   const valid = typeof input === "object" && input !== null;
   const model = valid ? input.model : undefined;

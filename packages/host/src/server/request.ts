@@ -59,7 +59,7 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   webhook: true,
 };
 
-// Who may call a request. "person" is the operator at a browser or a script on the machine (loopback Host, or the
+// Who may call a request. "person" is someone at a browser or a script on the machine (loopback Host, or the
 // tailnet allowlist); "push" is an outside system whose sender the extension proves. A Funnel door admits push only.
 export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   asset: "person",

@@ -41,7 +41,7 @@ export type {
   TicketPath,
 } from "./executor.ts";
 export type { HealthEntry, HealthStatus } from "./health.ts";
-export { OperatorError } from "./operator-error.ts";
+export { PersonError } from "./person-error.ts";
 export type { ExtensionSetup, SetupChoice, SetupContext, SetupResult } from "./setup.ts";
 export { contributePivotExtension, definePivotExtension } from "./extension.ts";
 export type {

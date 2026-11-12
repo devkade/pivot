@@ -1,9 +1,9 @@
 import type { RunningPivot } from "@pivot/core";
-import { OperatorError } from "@pivot/extension-api";
+import { PersonError } from "@pivot/extension-api";
 
-// What may be logged about a failure: the message of an OperatorError (written for the operator, free of secrets), else only the error's name.
+// What may be logged about a failure: the message of a PersonError (written for the person, free of secrets), else only the error's name.
 export function describeFailure(error: unknown): string {
-  if (error instanceof OperatorError) return error.message;
+  if (error instanceof PersonError) return error.message;
   return error instanceof Error ? error.name : "error";
 }
 

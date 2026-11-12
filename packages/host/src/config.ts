@@ -70,7 +70,7 @@ export interface LoadedConfig {
   // `prompts`; the older key `instructions` is still read as a deprecated alias.
   readonly prompts: { readonly projects: readonly string[] };
   // The zone every time in text a person or a model reads is rendered on (read tools, `status`, Watchdog notices).
-  // Machine-readable times (state documents, logs, the operator's JSON) stay UTC. Default: UTC, unchanged text.
+  // Machine-readable times (state documents, logs, the person's JSON) stay UTC. Default: UTC, unchanged text.
   readonly timeZone: string;
 }
 
@@ -88,7 +88,7 @@ export function configPath(env: Readonly<Record<string, string | undefined>> = p
 
 const SECRET_PROPERTY = /^(token|secret|password|apikey)$/;
 
-/** The thinking levels a settings file and an operator request may name, in Pi's own order. */
+/** The thinking levels a settings file and a person's request may name, in Pi's own order. */
 export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 // A model choice names a provider and a model of Pi's registry: pi-ai's built-in providers and Pi's models.json.
 export const modelChoice = obj({ provider: str({ minLength: 1 }), model: str({ minLength: 1 }) });
@@ -264,7 +264,7 @@ function timeZoneOf(root: Static<typeof rootSchema>, path: string): string {
 
 // `prompts` is the section's name; `instructions` is the alias it replaced, still read so a settings file written before
 // the rename starts unchanged. Both together are refused rather than one silently winning, and the old name is announced on
-// every load, so an operator knows to rename it.
+// every load, so a person knows to rename it.
 function promptsSectionOf(root: Static<typeof rootSchema>, path: string): "prompts" | "instructions" | undefined {
   if (root.prompts !== undefined && root.instructions !== undefined) {
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\nprompts: given together with the deprecated instructions; keep prompts and delete instructions`);

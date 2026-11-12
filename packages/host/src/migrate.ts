@@ -63,7 +63,7 @@ function sameCounts(a: Readonly<Record<string, number>>, b: Readonly<Record<stri
   return true;
 }
 
-// The old files' text under a heading that names each one, so the operator sees where every paragraph came from.
+// The old files' text under a heading that names each one, so the person sees where every paragraph came from.
 function mergePromptFiles(files: readonly { readonly path: string; readonly name: string; readonly text: string }[]): string {
   return files.map(({ name, text }) => `# From ${name}\n\n${text.trim()}\n`).join("\n");
 }
@@ -134,7 +134,7 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
       moved.push("moved executors.maxTurns to executors.builtin.maxTurns");
     }
     if (next?.plugins !== undefined) {
-      // Renamed in place, so the entries keep the order the operator wrote them in.
+      // Renamed in place, so the entries keep the order the person wrote them in.
       next = Object.fromEntries(Object.entries(next).map(([key, value]) => (key === "plugins" ? ["extensions", value] : [key, value])));
       moved.push('renamed "plugins" to "extensions"');
     }
@@ -164,7 +164,7 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     }
     // The deleted socket's own toggle and the deleted console process's settings are unknown root keys now (structure 11).
     // The console's two keys that the one server took over move rather than go: its Tailscale block and its port are
-    // now `server.tailscale` and `server.port`. A `server` key the operator already wrote wins over the console's.
+    // now `server.tailscale` and `server.port`. A `server` key the person already wrote wins over the console's.
     const asRecord = next as Record<string, unknown> | undefined;
     const hadOperatorKey = asRecord?.operator !== undefined;
     const consoleSettings = asRecord?.console as Record<string, unknown> | undefined;
@@ -205,7 +205,7 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     return 0;
   }
 
-  // Pre-flight, before anything moves. A target that already exists is the operator's own text and is never appended to
+  // Pre-flight, before anything moves. A target that already exists is the person's own text and is never appended to
   // behind their back; a state file that is both old and new leaves no way to tell which one holds the work.
   const mainTarget = join(botDir, "AGENTS.md");
   const executorTarget = executorPromptFileOf(agentDir);
@@ -333,7 +333,7 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     did(`created ${skillsDir} (empty; an Executor finds it by searching up from its Ticket directory)`, `rm -rf ${skillsDir}`);
   }
 
-  // 5. What the operator has to do by hand.
+  // 5. What the person has to do by hand.
   if (paths.homeDir === join(home, ".pivot")) {
     log("note  this is the default (prod) home: reinstall the LaunchAgent so its log paths follow, npm run launchd -w @pivot/host -- install --yes");
   }

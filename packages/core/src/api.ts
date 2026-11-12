@@ -62,7 +62,7 @@ export type Disposition =
   /** Handed straight to this Ticket because the user typed into its Executor (`ReceiveOptions.deliverTo`). */
   | { readonly kind: "ticket"; readonly ticketId: TicketId };
 
-/** How `receive` hands a Trigger on (S1a), plus the operator's direct route to one Ticket. */
+/** How `receive` hands a Trigger on (S1a), plus the person's direct route to one Ticket. */
 export interface ReceiveOptions {
   /**
    * Hands the Trigger to this Ticket instead of relaying it to the Main Session. An ended Ticket resumes, exactly like
@@ -656,7 +656,7 @@ export type S10EntryPoint = S9EntryPoint | "progress";
 
 export type S10Core = Pick<Core, S10EntryPoint>;
 
-/** What the operator socket uses: S10's entry points plus `setAgent`, which no slice before the console needed. */
+/** What the host's HTTP server uses: S10's entry points plus `setAgent`, which no slice before the console needed. */
 export type ConsoleEntryPoint = S10EntryPoint | "setAgent";
 
 export type ConsoleCore = Pick<Core, ConsoleEntryPoint>;
