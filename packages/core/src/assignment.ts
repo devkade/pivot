@@ -60,6 +60,9 @@ export async function startRetry(
   // that will happen, so a stopped Ticket never pays for it or touches a task that ended (verify-ticket-periods).
   if (await isStopping(runtime, input.ticketId)) return;
   if (await refuseOverLimit(runtime, input, executor)) return;
+  // Both guards await (a commit, and the limit's scan is one), so a stop intent can commit after them: only a check with
+  // no await between it and `executor.start` proves anything. The start path takes no rt.lock (verify-ticket-periods F2).
+  if (await isStopping(runtime, input.ticketId)) return;
   const context = executorContextFor(runtime, input, lane);
   try {
     await executor.extension.start(retryAssignmentOf(input.ticketId, entry), context);
@@ -84,6 +87,7 @@ export async function startAssignment(
   if (!executor) return;
   if (await isStopping(runtime, input.ticketId)) return;
   if (await refuseOverLimit(runtime, input, executor)) return;
+  if (await isStopping(runtime, input.ticketId)) return;
   const context = executorContextFor(runtime, input, lane);
   runtime.spans.open(input.ticketId, { ticketId: input.ticketId, startThread: input.startThread });
   try {
