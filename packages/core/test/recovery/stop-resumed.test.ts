@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { questionIds, waitStatus } from "./attention-kit.ts";
-import { CoreError } from "../src/errors.ts";
-import { deliverInput, periodsSettled, post, postedTexts } from "./follow-kit.ts";
-import { deferred, withTimeout } from "./kit.ts";
-import { TEST_OPTIONS } from "./recovery-kit.ts";
-import { holdAt, modelCalls, openTicket, periodIs, reportsPlan, resume, resumedTicket, withStop } from "./stop-kit.ts";
+import { questionIds, waitStatus } from "../attention-kit.ts";
+import { CoreError } from "../../src/errors.ts";
+import { deliverInput, periodsSettled, post, postedTexts } from "../follow-kit.ts";
+import { deferred, withTimeout } from "../kit.ts";
+import { TEST_OPTIONS } from "../recovery-kit.ts";
+import { holdAt, modelCalls, openTicket, periodIs, reportsPlan, resume, resumedTicket, withStop } from "../stop-kit.ts";
 
 const stoppedError = (error: unknown) => error instanceof CoreError && error.code === "ticket_stopped" && !error.retryable;
 

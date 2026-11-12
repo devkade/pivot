@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createFakeMessenger } from "@pivot/extension-api/testing";
-import { ticketIdOf } from "../src/ids.ts";
-import { call, observedTelemetry, parseReport, parseTrigger, say, scripted, SOURCE, startPivot } from "./kit.ts";
+import { ticketIdOf } from "../../src/ids.ts";
+import { call, observedTelemetry, parseReport, parseTrigger, say, scripted, SOURCE, startPivot } from "../kit.ts";
 import {
   assertRecovered,
   crashAt,
@@ -16,10 +16,10 @@ import {
   TEST_OPTIONS,
   TICKET_ID,
   ticketTerminal,
-} from "./recovery-kit.ts";
+} from "../recovery-kit.ts";
 import type { FakeMessenger } from "@pivot/extension-api/testing";
 import type { Storage } from "@earendil-works/pi-durable";
-import { ctx } from "./kit.ts";
+import { ctx } from "../kit.ts";
 
 test("an aborted Ticket is not started again after a reopen", TEST_OPTIONS, async () => {
   const main = scripted(() => say("ok"));

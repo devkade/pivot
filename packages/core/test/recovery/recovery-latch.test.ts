@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createFakeMessenger } from "@pivot/extension-api/testing";
-import { ctx, deferred, observedTelemetry, startPivot } from "./kit.ts";
+import { ctx, deferred, observedTelemetry, startPivot } from "../kit.ts";
 import {
   assertRecovered,
   execThatReports,
@@ -13,7 +13,7 @@ import {
   shield,
   TEST_OPTIONS,
   type Crash,
-} from "./recovery-kit.ts";
+} from "../recovery-kit.ts";
 
 // Lets the commit that settles the latch through and rejects every commit after it: the Ticket stays "waiting" on a latch
 // that is already terminal, which is the window section 6 point 1 of the S2 contract asks to prove.

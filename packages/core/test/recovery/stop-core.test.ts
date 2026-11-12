@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { QUESTION, statusOf, viewOf, waitStatus } from "./attention-kit.ts";
-import { CoreError } from "../src/errors.ts";
-import { deliverInput, postedTexts, post } from "./follow-kit.ts";
-import { deferred, SOURCE, withTimeout } from "./kit.ts";
-import { TEST_OPTIONS } from "./recovery-kit.ts";
+import { QUESTION, statusOf, viewOf, waitStatus } from "../attention-kit.ts";
+import { CoreError } from "../../src/errors.ts";
+import { deliverInput, postedTexts, post } from "../follow-kit.ts";
+import { deferred, SOURCE, withTimeout } from "../kit.ts";
+import { TEST_OPTIONS } from "../recovery-kit.ts";
 import {
   conversationCount,
   createOnly,
@@ -18,7 +18,7 @@ import {
   reportsPlan,
   resume,
   withStop,
-} from "./stop-kit.ts";
+} from "../stop-kit.ts";
 
 const code = (expected: string, retryable = false) => (error: unknown) => error instanceof CoreError && error.code === expected && error.retryable === retryable;
 

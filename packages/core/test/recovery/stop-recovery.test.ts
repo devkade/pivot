@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FAILPOINTS, type FailpointName } from "../src/index.ts";
-import { viewOf } from "./attention-kit.ts";
-import { postedTexts } from "./follow-kit.ts";
-import { assertRecovered, crashAndReopen, crashAt, TEST_OPTIONS } from "./recovery-kit.ts";
-import { periodIs, playCrash, RETRY_RESULT, type StopRecovered } from "./stop-kit.ts";
+import { FAILPOINTS, type FailpointName } from "../../src/index.ts";
+import { viewOf } from "../attention-kit.ts";
+import { postedTexts } from "../follow-kit.ts";
+import { assertRecovered, crashAndReopen, crashAt, TEST_OPTIONS } from "../recovery-kit.ts";
+import { periodIs, playCrash, RETRY_RESULT, type StopRecovered } from "../stop-kit.ts";
 
 const stoppedAndSealed = async (recovered: StopRecovered) => {
   await periodIs(recovered, recovered.ticketId, "stopped");

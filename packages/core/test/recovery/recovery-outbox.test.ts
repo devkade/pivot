@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SendAttempt } from "@pivot/extension-api";
 import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
-import { say, scripted, withPivot } from "./kit.ts";
-import { TEST_OPTIONS } from "./recovery-kit.ts";
+import { say, scripted, withPivot } from "../kit.ts";
+import { TEST_OPTIONS } from "../recovery-kit.ts";
 
 function spied() {
   const messenger = createFakeMessenger();

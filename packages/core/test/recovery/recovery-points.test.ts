@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createFakeMessenger } from "@pivot/extension-api/testing";
-import { FAILPOINTS, type FailpointName } from "../src/index.ts";
-import { observedTelemetry, startPivot } from "./kit.ts";
+import { FAILPOINTS, type FailpointName } from "../../src/index.ts";
+import { observedTelemetry, startPivot } from "../kit.ts";
 import {
   assertRecovered,
   crashAndReopen,
@@ -14,7 +14,7 @@ import {
   profileExecutor,
   shield,
   TEST_OPTIONS,
-} from "./recovery-kit.ts";
+} from "../recovery-kit.ts";
 
 // Every point of the closed list except two. recovery.after-assignments only exists once a pass has run (see the cascade).
 // receive.after-handover-commit only fires for `receive(trigger, { deliverTo })`, which this story does not use; the

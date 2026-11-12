@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { rep, viewOf, waitStatus } from "./attention-kit.ts";
-import { askFor, mainForAsks, resultOf, textsIn } from "./concurrent-kit.ts";
-import { CoreError } from "../src/errors.ts";
-import { parseCandidates } from "./follow-format.ts";
-import { countIn, deliverInput, periodsSettled, post } from "./follow-kit.ts";
-import { observedTelemetry, say, SOURCE, startPivot, withTimeout, type ObservedTelemetry, type Started } from "./kit.ts";
-import { TEST_OPTIONS } from "./recovery-kit.ts";
-import { latestReportIs, stopExecutor, type StopExecutor } from "./stop-kit.ts";
-import { mainForStops, perCallExec, type CallPlan, type MainStops, type PerCallExec } from "./stop-main-kit.ts";
-import { shownAs } from "./kit.ts";
+import { rep, viewOf, waitStatus } from "../attention-kit.ts";
+import { askFor, mainForAsks, resultOf, textsIn } from "../concurrent-kit.ts";
+import { CoreError } from "../../src/errors.ts";
+import { parseCandidates } from "../follow-format.ts";
+import { countIn, deliverInput, periodsSettled, post } from "../follow-kit.ts";
+import { observedTelemetry, say, SOURCE, startPivot, withTimeout, type ObservedTelemetry, type Started } from "../kit.ts";
+import { TEST_OPTIONS } from "../recovery-kit.ts";
+import { latestReportIs, stopExecutor, type StopExecutor } from "../stop-kit.ts";
+import { mainForStops, perCallExec, type CallPlan, type MainStops, type PerCallExec } from "../stop-main-kit.ts";
+import { shownAs } from "../kit.ts";
 
 interface Concurrent {
   readonly pivot: Started;

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { QUESTION, round, viewOf, waitStatus } from "./attention-kit.ts";
-import { CoreError } from "../src/errors.ts";
-import { deferred, withTimeout } from "./kit.ts";
-import { TEST_OPTIONS } from "./recovery-kit.ts";
+import { QUESTION, round, viewOf, waitStatus } from "../attention-kit.ts";
+import { CoreError } from "../../src/errors.ts";
+import { deferred, withTimeout } from "../kit.ts";
+import { TEST_OPTIONS } from "../recovery-kit.ts";
 import {
   conversationCount,
   createOnly,
@@ -19,7 +19,7 @@ import {
   withStop,
   type StopWorld,
   type WorldOptions,
-} from "./stop-kit.ts";
+} from "../stop-kit.ts";
 
 const code = (expected: string) => (error: unknown) => error instanceof CoreError && error.code === expected && !error.retryable;
 const retryStarts = (world: Pick<StopWorld, "executor">) => world.executor.starts.filter((assignment) => assignment.reason === "retry");

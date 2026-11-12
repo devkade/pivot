@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CoreError } from "../src/errors.ts";
-import { viewOf } from "./attention-kit.ts";
-import { deliverInput, post, postedTexts } from "./follow-kit.ts";
-import { deferred, SOURCE, withTimeout } from "./kit.ts";
-import { TEST_OPTIONS } from "./recovery-kit.ts";
-import { failThenReady, holdAt, latestReportIs, modelCalls, openTicket, periodIs, RESULT1, withStop } from "./stop-kit.ts";
+import { CoreError } from "../../src/errors.ts";
+import { viewOf } from "../attention-kit.ts";
+import { deliverInput, post, postedTexts } from "../follow-kit.ts";
+import { deferred, SOURCE, withTimeout } from "../kit.ts";
+import { TEST_OPTIONS } from "../recovery-kit.ts";
+import { failThenReady, holdAt, latestReportIs, modelCalls, openTicket, periodIs, RESULT1, withStop } from "../stop-kit.ts";
 
 const stoppedError = (error: unknown) => error instanceof CoreError && error.code === "ticket_stopped" && !error.retryable;
 const countOf = (texts: readonly string[], needle: string) => texts.filter((text) => text === needle).length;

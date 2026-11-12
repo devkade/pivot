@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { viewOf } from "./attention-kit.ts";
-import { countIn, OTHER_THREAD, post, postedTexts } from "./follow-kit.ts";
-import { deferred, shownAs, withTimeout } from "./kit.ts";
-import { TEST_OPTIONS } from "./recovery-kit.ts";
-import { lastPeriod, modelCalls, openTicket, periodIs, resumedTicket } from "./stop-kit.ts";
-import { replyTextFor, withMainStops, type MainStopWorld } from "./stop-main-kit.ts";
+import { viewOf } from "../attention-kit.ts";
+import { countIn, OTHER_THREAD, post, postedTexts } from "../follow-kit.ts";
+import { deferred, shownAs, withTimeout } from "../kit.ts";
+import { TEST_OPTIONS } from "../recovery-kit.ts";
+import { lastPeriod, modelCalls, openTicket, periodIs, resumedTicket } from "../stop-kit.ts";
+import { replyTextFor, withMainStops, type MainStopWorld } from "../stop-main-kit.ts";
 
 const STOPPED = (ticketId: string) => replyTextFor("stop_ticket", ticketId);
 // The id the tool shows: the Ticket's title slug, then its id (`openTicket` creates with the brief "work").

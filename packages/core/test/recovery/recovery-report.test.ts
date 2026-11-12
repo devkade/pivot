@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
-import { ticketIdOf } from "../src/ids.ts";
-import { observedTelemetry, say, scripted, SOURCE, startPivot } from "./kit.ts";
-import { crashAt, fell, shield, TEST_OPTIONS, ticketTerminal } from "./recovery-kit.ts";
+import { ticketIdOf } from "../../src/ids.ts";
+import { observedTelemetry, say, scripted, SOURCE, startPivot } from "../kit.ts";
+import { crashAt, fell, shield, TEST_OPTIONS, ticketTerminal } from "../recovery-kit.ts";
 
 test("a Report from an extension cut off before the latch was aborted: Recovery aborts the latch and the Ticket completes (CP-P2)", TEST_OPTIONS, async () => {
   const main = scripted(() => say("ok"));
@@ -19,7 +19,7 @@ test("a Report from an extension cut off before the latch was aborted: Recovery 
   executor.script(ticketId, [{ state: "ready", text: "done", evidence: "ran it" }]);
   void first.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" }).catch(() => undefined);
   await fell(first, crash);
-  assert.equal((await base.scanTasks({ kind: "pivot.ticket" }, 10, undefined, (await import("./kit.ts")).ctx)).items[0]?.state.status, "waiting", "the Ticket still waits on its latch at the crash");
+  assert.equal((await base.scanTasks({ kind: "pivot.ticket" }, 10, undefined, (await import("../kit.ts")).ctx)).items[0]?.state.status, "waiting", "the Ticket still waits on its latch at the crash");
 
   const telemetry = observedTelemetry();
   const second = await startPivot({ main, executor: executor.restart(), messenger: messenger.restart(), storage: shield(base), telemetry });

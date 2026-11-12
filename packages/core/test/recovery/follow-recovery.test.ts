@@ -3,8 +3,8 @@ import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { threadKey } from "@pivot/extension-api";
 import { createFakeMessenger } from "@pivot/extension-api/testing";
-import type { FailpointName } from "../src/index.ts";
-import { ticketIdOf } from "../src/ids.ts";
+import type { FailpointName } from "../../src/index.ts";
+import { ticketIdOf } from "../../src/ids.ts";
 import {
   ACK,
   countIn,
@@ -21,9 +21,9 @@ import {
   RESULT2,
   type FollowRecovered,
   type Variant,
-} from "./follow-kit.ts";
-import { crashAt, fell, profileExecutor, shield, TEST_OPTIONS } from "./recovery-kit.ts";
-import { observedTelemetry, startPivot, SOURCE } from "./kit.ts";
+} from "../follow-kit.ts";
+import { crashAt, fell, profileExecutor, shield, TEST_OPTIONS } from "../recovery-kit.ts";
+import { observedTelemetry, startPivot, SOURCE } from "../kit.ts";
 
 type Period = { reason: "start" | "resume"; hasPrev: boolean; status: string };
 const START_DONE: Period = { reason: "start", hasPrev: false, status: "completed" };

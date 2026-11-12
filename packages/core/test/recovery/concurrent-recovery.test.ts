@@ -17,9 +17,9 @@ import {
   type Ask,
   type Cluster,
   type World,
-} from "./concurrent-kit.ts";
-import { crashAt, fell } from "./recovery-kit.ts";
-import { ticketIdFrom } from "../src/slug.ts";
+} from "../concurrent-kit.ts";
+import { crashAt, fell } from "../recovery-kit.ts";
+import { ticketIdFrom } from "../../src/slug.ts";
 
 const recoverySpan = (world: World) => world.telemetry.inner.getSpans().find((span) => span.name === "pivot.recovery");
 const faultNotes = (cluster: Cluster, ask: Ask): number =>

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { threadKey } from "@pivot/extension-api";
-import type { FailpointName } from "../src/index.ts";
+import type { FailpointName } from "../../src/index.ts";
 import {
   compactionParts,
   COMPACTING,
@@ -12,10 +12,10 @@ import {
   withCompaction,
   type CompactionParts,
   type CompactionWorld,
-} from "./compaction-kit.ts";
-import { parseTicketList } from "./read-format.ts";
-import { crashAt, fell, TEST_OPTIONS } from "./recovery-kit.ts";
-import { withTimeout } from "./kit.ts";
+} from "../compaction-kit.ts";
+import { parseTicketList } from "../read-format.ts";
+import { crashAt, fell, TEST_OPTIONS } from "../recovery-kit.ts";
+import { withTimeout } from "../kit.ts";
 
 const ALPHA = "alpha blocked job";
 const BETA = "beta working job";

@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createFakeMessenger } from "@pivot/extension-api/testing";
-import { ticketIdOf } from "../src/ids.ts";
-import { call, observedTelemetry, say, scripted, SOURCE, startPivot } from "./kit.ts";
-import { profileExecutor, shield, TEST_OPTIONS, ticketTerminal } from "./recovery-kit.ts";
+import { ticketIdOf } from "../../src/ids.ts";
+import { call, observedTelemetry, say, scripted, SOURCE, startPivot } from "../kit.ts";
+import { profileExecutor, shield, TEST_OPTIONS, ticketTerminal } from "../recovery-kit.ts";
 
 const reportReady = () => call("report", { state: "ready", text: "done", evidence: "checked" });
 

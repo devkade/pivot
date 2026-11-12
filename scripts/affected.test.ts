@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ALL, explain, packageOf, reach, workspaces } from "./affected.ts";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { ALL, explain, packageOf, PERIOD_FILES, reach, unitFilesFor, workspaces } from "./affected.ts";
 
+const root = new URL("..", import.meta.url).pathname;
 const all = workspaces();
 
 test("a path belongs to the workspace whose directory it sits in, longest prefix first", () => {
@@ -44,4 +47,18 @@ test("every package a change can break has a test area, or the selector would si
       assert.ok(areas.has(dir), `${path} reaches ${dir}, which has no unit area`);
     }
   }
+});
+
+test("the crash and Recovery layer runs only when the Ticket period can have changed", () => {
+  const leaf = unitFilesFor(["packages/core/src/slug.ts"]);
+  assert.ok(leaf.some((file) => file.startsWith("packages/core/test/")), "core's own tests still run");
+  assert.ok(!leaf.some((file) => file.startsWith("packages/core/test/recovery/")), "a leaf change skips the crash layer");
+  for (const path of ["packages/core/src/report.ts", "packages/core/src/ticket-task.ts", "packages/extension-api/src/thread.ts", "packages/core/test/recovery/recovery-points.test.ts"]) {
+    const withCrash = unitFilesFor([path]);
+    assert.ok(withCrash.some((file) => file.startsWith("packages/core/test/recovery/")), `${path} must run the crash layer`);
+  }
+});
+
+test("every file the period list names exists", () => {
+  for (const path of PERIOD_FILES) assert.ok(existsSync(join(root, path)), path);
 });

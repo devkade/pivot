@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CoreError } from "../src/errors.ts";
-import { FAILPOINTS, type FailpointName } from "../src/index.ts";
+import { CoreError } from "../../src/errors.ts";
+import { FAILPOINTS, type FailpointName } from "../../src/index.ts";
 import {
   ACK,
   ANSWER_TEXT,
@@ -20,10 +20,10 @@ import {
   waitStatus,
   type AttentionRecovered,
   type AttentionVariant,
-} from "./attention-kit.ts";
-import { post, postedTexts } from "./follow-kit.ts";
-import { observedTelemetry, SOURCE, startPivot, withTimeout } from "./kit.ts";
-import { assertRecovered, crashAndReopen, shield, TEST_OPTIONS } from "./recovery-kit.ts";
+} from "../attention-kit.ts";
+import { post, postedTexts } from "../follow-kit.ts";
+import { observedTelemetry, SOURCE, startPivot, withTimeout } from "../kit.ts";
+import { assertRecovered, crashAndReopen, shield, TEST_OPTIONS } from "../recovery-kit.ts";
 
 const postsOf = (recovered: AttentionRecovered): string[] => postedTexts(recovered.pivot, recovered.startThread);
 const askedWith = (recovered: AttentionRecovered): number => recovered.main.relays().filter((relay) => relay.lines.questions.length > 0).length;

@@ -88,6 +88,43 @@ export function explain(paths: readonly string[], all = workspaces()): readonly 
   });
 }
 
+// The files `verify-ticket-periods` names: a change to one of them can break the Ticket period, so the crash tests run.
+// Kept here rather than read from the skill's prose; a test asserts each exists.
+export const PERIOD_FILES: readonly string[] = [
+  "packages/core/src/ticket-task.ts",
+  "packages/core/src/report.ts",
+  "packages/core/src/deliver.ts",
+  "packages/core/src/stop.ts",
+  "packages/core/src/recovery.ts",
+  "packages/core/src/assignment.ts",
+  "packages/core/src/ticket-lookup.ts",
+  "packages/core/src/runtime.ts",
+];
+
+// The crash and Recovery tests live in their own directory (`.scratch/ci/issues/04`). They take most of core's time, so
+// they run only when the period can have changed: one of PERIOD_FILES, the extension API they build on, the kits they
+// share, or the directory itself.
+export const RECOVERY_AREA = "packages/core/test/recovery/";
+const RECOVERY_KITS = ["packages/core/test/recovery-kit.ts", "packages/core/test/stop-kit.ts", "packages/core/test/stop-main-kit.ts"];
+
+export function recoveryReached(path: string): boolean {
+  if (PERIOD_FILES.includes(path) || RECOVERY_KITS.includes(path)) return true;
+  return path.startsWith("packages/extension-api/") || path.startsWith(RECOVERY_AREA);
+}
+
+// The unit files to run for a set of changed paths: the reached packages' tests, minus the crash and Recovery layer
+// unless the period can have changed.
+export function unitFilesFor(paths: readonly string[], all = workspaces(), areas = unitAreas()): readonly string[] {
+  const selected = paths.length === 0 ? ALL : paths.reduce<ReadonlySet<string> | typeof ALL>((acc, path) => {
+    const entry = explain([path], all)[0]!;
+    if (acc === ALL || entry.packages === ALL) return ALL;
+    return new Set([...acc, ...entry.packages]);
+  }, new Set<string>());
+  const crash = paths.some((path) => recoveryReached(path));
+  const files = selected === ALL ? areas.flatMap((area) => area.files) : areas.filter((area) => selected.has(area.dir)).flatMap((area) => area.files);
+  return files.filter((file) => crash || !file.startsWith(RECOVERY_AREA));
+}
+
 export function changedPaths(root: string, base: string | undefined): readonly string[] {
   const args = base === undefined ? ["diff", "--name-only", "HEAD"] : ["diff", "--name-only", `${base}...HEAD`];
   const result = spawnSync("git", args, { cwd: root, encoding: "utf8" });
@@ -113,17 +150,22 @@ if (process.argv[1] !== undefined && existsSync(process.argv[1]) && resolve(proc
     return new Set([...acc, ...entry.packages]);
   }, new Set<string>());
 
+  // The crash and Recovery tests are their own layer: they run when the Ticket period can have changed, not on every
+  // core edit (ci/04).
+  const crashChanged = paths.some((path) => recoveryReached(path));
+  const files = (selected === ALL ? areas.flatMap((area) => area.files) : areas.filter((area) => selected.has(area.dir)).flatMap((area) => area.files)).filter(
+    (file) => crashChanged || !file.startsWith(RECOVERY_AREA),
+  );
+
   if (args.includes("--list")) {
     for (const entry of perPath) {
       const what = entry.packages === ALL ? "all packages (a path no package owns)" : entry.packages.size === 0 ? "none (no test can see it)" : [...entry.packages].sort().join(" ");
       console.log(`${entry.path}: ${what}`);
     }
-    const files = selected === ALL ? areas.flatMap((area) => area.files) : areas.filter((area) => selected.has(area.dir)).flatMap((area) => area.files);
     console.log(`\n${selected === ALL ? "all" : [...selected].sort().join(" ")}: ${files.length} unit file(s)`);
+    if (!crashChanged) console.log(`crash and Recovery tests skipped: no change to ${PERIOD_FILES.length} period files, the extension API or their kits`);
     process.exit(0);
   }
-
-  const files = selected === ALL ? areas.flatMap((area) => area.files) : areas.filter((area) => selected.has(area.dir)).flatMap((area) => area.files);
   if (files.length > 0 && !args.includes("--dev")) {
     const result = spawnSync(process.execPath, ["--test", ...files], { stdio: "inherit", cwd: ROOT });
     if ((result.status ?? 1) !== 0) process.exit(result.status ?? 1);

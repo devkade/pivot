@@ -3,8 +3,8 @@ import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { threadKey, type SourceContext } from "@pivot/extension-api";
 import { createFakeExecutor, createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
-import { say, scripted, SOURCE, startPivot, withPivot } from "./kit.ts";
-import { crashAt, fell, shield, TEST_OPTIONS } from "./recovery-kit.ts";
+import { say, scripted, SOURCE, startPivot, withPivot } from "../kit.ts";
+import { crashAt, fell, shield, TEST_OPTIONS } from "../recovery-kit.ts";
 
 const DAY = 24 * 3600_000;
 
