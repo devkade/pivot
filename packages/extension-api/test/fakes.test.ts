@@ -4,12 +4,17 @@ import { randomUUID } from "node:crypto";
 import { sep } from "node:path";
 import { threadKey, ticketPath, type ExecutorContext, type Report, type SourceContext } from "../src/index.ts";
 import {
+  agentContractCases,
   channelContractCases,
+  createFakeAgent,
+  createFakeAgentAdapter,
   createFakeExecutor,
   createFakeExecutorAdapter,
   createFakeExecutorConversation,
   createFakeMessenger,
   createFakeMessengerAdapter,
+  createFakeWebhook,
+  createFakeWebhookAdapter,
   createFakePaneDriver,
   createFakePaneDriverAdapter,
   createMemoryClaimStore,
@@ -17,10 +22,13 @@ import {
   executorContractCases,
   makeAssignment,
   makeTrigger,
+  runAgentContract,
   runChannelContract,
   runExecutorContract,
   runTriggerContract,
+  runWebhookContract,
   triggerContractCases,
+  webhookContractCases,
   type SurfaceContractAdapter,
   type SurfaceContractExtension,
 } from "@pivot/extension-api/testing";
@@ -45,6 +53,8 @@ runChannelContract(
   "fake messenger without openThread passes the channel contract",
 );
 runExecutorContract(() => createFakeExecutorAdapter(), "fake executor passes the executor contract");
+runWebhookContract(() => createFakeWebhookAdapter(), "fake webhook passes the webhook contract");
+runAgentContract(() => createFakeAgentAdapter(), "fake agent passes the agent contract");
 
 test("fake messenger records sends once per messageId and keeps the thread history", async () => {
   const fake = createFakeMessenger();
@@ -332,4 +342,61 @@ test("ticketPath refuses an absolute path and one that escapes the Ticket's dire
   for (const bad of ["", "/etc/passwd", "..", "../other/hello.txt", "a/../.."]) {
     assert.throws(() => ticketPath("t1", bad), bad === "" ? /non-empty relative/ : /escapes|non-empty relative/);
   }
+});
+
+test("the webhook contract fails a public route that answers 2xx to an unauthenticated sender", async () => {
+  const adapter = createFakeWebhookAdapter();
+  const routes = adapter.extension.routes.map((route) =>
+    route.trust === "public" ? { ...route, handle: async () => ({ status: 202 as const, body: {} }) as never } : route,
+  );
+  const cases = webhookContractCases(() => ({ ...adapter, extension: { ...adapter.extension, routes } }));
+  await assert.rejects(findCase(cases, "a public route refuses a request that proves no sender").run());
+  await assert.rejects(findCase(cases, "a public route answers 2xx only with a verified sender").run());
+});
+
+test("the webhook contract fails a public route that takes a body signed for other bytes", async () => {
+  const fake = createFakeWebhook();
+  const body = new TextEncoder().encode(JSON.stringify({ text: "a push arrived" }));
+  const routes = fake.api.routes.map((route) =>
+    route.trust === "public"
+      ? { ...route, handle: async (request: Parameters<typeof route.handle>[0]) => route.handle({ ...request, raw: body } as never) }
+      : route,
+  );
+  const cases = webhookContractCases(() => ({
+    extension: { ...fake.api, routes },
+    driver: {
+      entryId: fake.entryId,
+      signed: (route) => ({ method: route.methods[0]!, path: route.path, query: {}, headers: fake.sign(body), raw: body }),
+      unsigned: (route) => ({ method: route.methods[0]!, path: route.path, query: {}, headers: {}, raw: body }),
+    },
+  }));
+  await assert.rejects(findCase(cases, "a public route refuses a body its sender did not sign").run());
+});
+
+test("the fake webhook raises one Trigger per accepted push and nothing for a refused one", async () => {
+  const fake = createFakeWebhook();
+  const body = new TextEncoder().encode(JSON.stringify({ text: "deploy finished" }));
+  const push = fake.api.routes.find((route) => route.path === "/push")!;
+  const raised: { text: string }[] = [];
+  const request = { method: "POST" as const, path: "/push" as const, query: {}, raw: body, emit: async (t: { text: string }) => void raised.push(t) };
+  assert.equal((await push.handle({ ...request, headers: {} } as never)).status, 401);
+  assert.equal((await push.handle({ ...request, headers: fake.sign(body) } as never)).status, 202);
+  assert.deepEqual(raised.map((t) => t.text), ["deploy finished"]);
+  assert.deepEqual(fake.accepted, ["deploy finished"]);
+});
+
+test("the agent contract fails a bundle whose tool is not the one its package name promises", async () => {
+  const adapter = createFakeAgentAdapter();
+  const renamed = createFakeAgent({ name: "shout" });
+  const cases = agentContractCases(() => ({ ...adapter, extension: { ...renamed, durable: { ...renamed.durable, name: adapter.extension.durable.name } } }));
+  await assert.rejects(findCase(cases, "a tool package builds the one tool its name promises").run());
+});
+
+test("the agent contract fails a bundle on no bundle, and one that names a tool twice", async () => {
+  const adapter = createFakeAgentAdapter();
+  const stray = agentContractCases(() => ({ ...adapter, extension: { ...adapter.extension, scope: "both" as never } }));
+  await assert.rejects(findCase(stray, "joins exactly one bundle, main or executor").run());
+  const tool = adapter.extension.durable.tools![0]!;
+  const twice = agentContractCases(() => ({ ...adapter, extension: { ...adapter.extension, durable: { ...adapter.extension.durable, tools: [tool, tool] } } }));
+  await assert.rejects(findCase(twice, "contributes every name once, so a collision can only come from another entry").run());
 });
