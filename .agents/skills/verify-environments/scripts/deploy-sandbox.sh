@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Drive scripts/deploy.sh against a throwaway fixture, never the real prod:
 #   a temp HOME, a local bare git remote with tags, a tiny project, and a fake `launchctl` on PATH.
-# usage: deploy-sandbox.sh [all|success|check-fails|host-fails|refusals|console|settings]
+# usage: deploy-sandbox.sh [all|success|check-fails|host-fails|refusals|settings]
 # Evidence goes to <run>/evidence/deploy-<scenario>.txt; the fixture is deleted on exit.
 source "$(dirname "$0")/env.sh"
 want="${1:-all}"
-case "$want" in all|success|check-fails|host-fails|refusals|console|settings) ;; *) echo "usage: deploy-sandbox.sh [all|success|check-fails|host-fails|refusals|console|settings]" >&2; exit 2;; esac
+case "$want" in all|success|check-fails|host-fails|refusals|settings) ;; *) echo "usage: deploy-sandbox.sh [all|success|check-fails|host-fails|refusals|settings]" >&2; exit 2;; esac
 command -v sqlite3 >/dev/null || { echo "sqlite3 is required" >&2; exit 1; }
 
 RUN="${PIVOT_ENVCHK_RUN:-$ENVCHK_ROOT/deploy-$(date +%Y%m%d-%H%M%S)}"
@@ -48,15 +48,10 @@ JSON
   sqlite3 "$S/home/.pivot/bot/state/pivot.sqlite" "create table t(v text); insert into t values('before');"
 
   # A launchctl that records calls and plays the service: opens, or (code tagged OPEN_FAILS) writes to the DB and never
-  # opens. Only a kickstart of ai.pivot.bot drives the Pivot log and database; a kickstart of ai.pivot.console (the
-  # deploy.sh console restart) is just recorded, and fails when FAKE_CONSOLE_KICKSTART_FAIL is set.
+  # opens.
   cat > "$S/bin/launchctl" <<'SH'
 #!/usr/bin/env bash
 echo "$*" >> "$FAKE_LAUNCHCTL_LOG"
-if [[ "$1" == "kickstart" && "$*" == *ai.pivot.console ]]; then
-  [[ -z "${FAKE_CONSOLE_KICKSTART_FAIL:-}" ]] || exit 1
-  exit 0
-fi
 if [[ "$1" == "kickstart" ]]; then
   # Whether deploy.sh still held the supervisor's pause marker when it restarted the service.
   [[ -f "$HOME/.pivot/bot/state/supervisor.paused" ]] && echo "pause-marker present at kickstart" >> "$FAKE_LAUNCHCTL_LOG"
@@ -146,33 +141,9 @@ scenario_refusals() {
   assert "none of them touched the service or the checkout" bash -c "! grep -q . '$FAKE_LAUNCHCTL_LOG'" && assert "the checkout is still v1" test "$(head_tag)" = v1
 }
 
-scenario_console() {
-  echo "== console: a present ai.pivot.console.plist is kickstarted after a successful deploy, an absent one changes nothing, and a failed console restart does not roll back Pivot"
-  build_fixture; deploy v2; local rc_absent=$RC
-  local calls_absent; calls_absent="$(cat "$FAKE_LAUNCHCTL_LOG")"
-  local out_absent; out_absent="$(cat "$S/out.txt")"
-
-  : > "$S/home/Library/LaunchAgents/ai.pivot.console.plist"
-  deploy v2; local rc_present=$RC
-  local calls_present; calls_present="$(cat "$FAKE_LAUNCHCTL_LOG")"
-  local out_present; out_present="$(cat "$S/out.txt")"
-
-  deploy v2 FAKE_CONSOLE_KICKSTART_FAIL=1; local rc_fail=$RC
-  local out_fail; out_fail="$(cat "$S/out.txt")"
-
-  RC="absent=$rc_absent present=$rc_present restart-fails=$rc_fail"; finish console
-  assert "a missing console plist: deploy exits 0" test "$rc_absent" -eq 0
-  assert "a missing console plist: no ai.pivot.console call at all" bash -c "! grep -q ai.pivot.console <<< '$calls_absent'"
-  assert "a present console plist: deploy still exits 0" test "$rc_present" -eq 0
-  assert "a present console plist: kickstart -k gui/\$(id -u)/ai.pivot.console was called" grep -q "kickstart -k gui/$(id -u)/ai.pivot.console" <<< "$calls_present"
-  assert "a present console plist: the output says it restarted the console" grep -q "restarted ai.pivot.console" <<< "$out_present"
-  assert "a failed console restart: deploy still exits 0, Pivot's own deploy is not rolled back" test "$rc_fail" -eq 0
-  assert "a failed console restart: the warning is reported" grep -q "failed to restart ai.pivot.console" <<< "$out_fail"
-}
-
 # A settings file as the release before the rename left it, and what the key is now.
-write_old_config() { printf '{\n  "version": 1,\n  "instance": "fx",\n  "extensions": {\n    "chat": {\n      "package": "@pivot/extension-messenger",\n      "settings": {}\n    }\n  }\n}\n' > "$S/home/.pivot/bot/config.json"; }
-config_key() { node -e 'const c=require(process.argv[1]);console.log(c.extensions?"extensions":c.extensions?"extensions":"neither")' "$S/home/.pivot/bot/config.json"; }
+write_old_config() { printf '{\n  "version": 1,\n  "instance": "fx",\n  "plugins": {\n    "chat": {\n      "package": "@pivot/plugin-messenger",\n      "settings": {}\n    }\n  }\n}\n' > "$S/home/.pivot/bot/config.json"; }
+config_key() { node -e 'const c=require(process.argv[1]);console.log(c.extensions?"extensions":c.plugins?"plugins":"neither")' "$S/home/.pivot/bot/config.json"; }
 backup_config() { ls "$S/home/.pivot/bot/state/backups/"*/config.json 2>/dev/null | head -1; }
 
 scenario_settings() {
@@ -180,22 +151,22 @@ scenario_settings() {
   build_fixture; write_old_config; deploy v2; finish settings-migrated
   assert "exit 0" test "$RC" -eq 0
   assert "the deployed settings file uses the new key" test "$(config_key)" = extensions
-  assert "the migration ran before check-config" grep -q 'renamed "extensions" to "extensions"' "$S/out.txt"
-  assert "the settings file was backed up before the migration, with the old key" bash -c "$(declare -f backup_config); S='$S'; grep -q '\"extensions\"' \"\$(backup_config)\""
+  assert "the migration ran before check-config" grep -q 'renamed "plugins" to "extensions"' "$S/out.txt"
+  assert "the settings file was backed up before the migration, with the old key" bash -c "$(declare -f backup_config); S='$S'; grep -q '\"plugins\"' \"\$(backup_config)\""
   assert "the service was restarted on the migrated file" ctl_has "kickstart -k"
 
   echo "== settings: the same deploy, but the gate fails after the migration"
   build_fixture; write_old_config; deploy vbad-check; finish settings-rollback
   assert "exit non-zero" test "$RC" -ne 0
   assert "prod checkout is back at v1" test "$(head_tag)" = v1
-  assert "the person's settings file is back on the old key, which the rolled-back release reads" test "$(config_key)" = extensions
+  assert "the person's settings file is back on the old key, which the rolled-back release reads" test "$(config_key)" = plugins
   assert "the service was never restarted" bash -c "! grep -q . '$FAKE_LAUNCHCTL_LOG'"
 }
 
 run_one() { "scenario_$1"; }
 {
   case "$want" in
-    all) run_one success; run_one check_fails; run_one host_fails; run_one refusals; run_one console; run_one settings;;
+    all) run_one success; run_one check_fails; run_one host_fails; run_one refusals; run_one settings;;
     check-fails) run_one check_fails;; host-fails) run_one host_fails;; *) run_one "$want";;
   esac
   echo "RESULT  $PASS passed, $FAIL failed"

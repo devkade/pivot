@@ -19,11 +19,12 @@ Preconditions:
 
 - Baseline from `README.md`. Run `new-ticket.md` up to **Result**, so `MID`, `TICKET` and `ACK_ID` are set and the Ticket is Completed.
 
-- **Resume.** Ask for more work on the same thing. Run `F1=$($S/say.sh --in "$MID" --plain "Also append a second line 'there' to hello.txt.")`. Then run `$S/wait-for.sh "$MID" . --after "$F1" --timeout 600`. Pivot posts the result in the same thread.
+- **Resume.** Ask for more work on the same thing. Run `F1=$($S/say.sh --in "$MID" --plain "Also append a second line 'there' to hello.txt.")`. Then run `NOTE=$($S/wait-for.sh "$MID" . --after "$F1" --timeout 600)`: that first post is Main's own note that it handed the work on ("Adding 'there' as a second line — I'll report back"), not the result. Then run `$S/wait-ticket.sh "$MID" "$TICKET" "$(echo "$NOTE" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).id')" --timeout 1800` for the result in the same thread.
 - **No new Ticket.** Run `node $S/messages.ts "$MID"`. There is no second `On it:` post. Run `node $S/messages.ts 1567571108138319872 5`. There is no new thread.
 - **Chat.** Thank Pivot. Run `F2=$($S/say.sh --in "$MID" --plain "thanks!")` and `$S/wait-for.sh "$MID" . --after "$F2" --timeout 180`. Pivot answers, or posts nothing; either is allowed. A new `On it:` is not allowed.
 - **Proof.** Run `$S/transcript.sh "$MID" follow-up` and `$S/spans.sh`, then `$S/stop.sh`.
-  - `spans.txt` has a `pivot.deliver` span for `<TICKET>` after F1, and a second `pivot.ticket` span for the same ticket id, `"outcome":"completed"`.
+  - `spans.txt` has a `pivot.deliver` span for `<TICKET>` after F1 with `"result":"resumed"`, and one more `pivot.ticket` span for the same ticket id, `"outcome":"completed"` (count them per ticket id, not by position). `host.log` has `disposition ... resumed tickets=<TICKET>`.
+  - F2 has no `pivot.deliver` span and no `resumed` line; Main answered it (`pivot.main-answer` with its `triggerRef`).
   - `evidence/work/<TICKET>/hello.txt` has two lines, `hi` and `there`. The same directory proves the same Ticket.
 
 ## Gotchas

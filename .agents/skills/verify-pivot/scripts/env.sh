@@ -28,9 +28,9 @@ VERIFY_ROOT="${PIVOT_VERIFY_ROOT:-$REAL_HOME/.pivot-dev/verify}"
 json_get() { node -e 'const v=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); const r=process.argv[2].split(".").reduce((o,k)=>o?.[k],v); if(r===undefined)process.exit(1); console.log(r)' "$1" "$2"; }
 # The verify host runs as the dev bot (pivot-dev), not the live bot, so two hosts never share a gateway session.
 PIVOT_BOT="${PIVOT_VERIFY_PIVOT_BOT:-1503647432913846372}"
-# A deployment that has not been upgraded yet still holds its entries under the old `extensions` key, so an entry is read
+# A deployment that has not been upgraded yet still holds its entries under the old `plugins` key, so an entry is read
 # from whichever of the two the file has. A run's own copy is migrated by launch.sh and always has `extensions`.
-entry_get() { json_get "$1" "extensions.$2" 2>/dev/null || json_get "$1" "extensions.$2"; }
+entry_get() { json_get "$1" "extensions.$2" 2>/dev/null || json_get "$1" "plugins.$2"; }
 # The entry id naming the messenger extension is a deployment's own choice (issue 02 made it configurable), so
 # find it by the package it loads, not the fixed id `discord`; fail loudly when no entry runs the messenger.
 messenger_entry_id() {
