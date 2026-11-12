@@ -2,30 +2,12 @@
   "rules": [
     {
       "paths": [
-        "packages/e2e/test/stop/**"
+        "packages/e2e/test/codemode/**"
       ],
       "suites": [
-        "stop"
+        "codemode"
       ],
-      "reason": "a change to the stop suite runs that suite"
-    },
-    {
-      "paths": [
-        "packages/e2e/test/follow/**"
-      ],
-      "suites": [
-        "follow"
-      ],
-      "reason": "a change to the follow suite runs that suite"
-    },
-    {
-      "paths": [
-        "packages/e2e/test/executors/**"
-      ],
-      "suites": [
-        "executors"
-      ],
-      "reason": "a change to the executors suite runs that suite"
+      "reason": "a change to the codemode suite runs that suite"
     },
     {
       "paths": [
@@ -38,12 +20,42 @@
     },
     {
       "paths": [
-        "packages/e2e/test/codemode/**"
+        "packages/e2e/test/executors/**"
       ],
       "suites": [
-        "codemode"
+        "executors"
       ],
-      "reason": "a change to the codemode suite runs that suite"
+      "reason": "a change to the executors suite runs that suite"
+    },
+    {
+      "paths": [
+        "packages/e2e/test/follow/**"
+      ],
+      "suites": [
+        "follow"
+      ],
+      "reason": "a change to the follow suite runs that suite"
+    },
+    {
+      "paths": [
+        "packages/e2e/test/stop/**"
+      ],
+      "suites": [
+        "stop"
+      ],
+      "reason": "a change to the stop suite runs that suite"
+    },
+    {
+      "paths": [
+        "extensions/messenger/src/**",
+        "extensions/messenger/prompts/**"
+      ],
+      "suites": [
+        "messenger",
+        "recovery",
+        "watchdog"
+      ],
+      "reason": "the suites that load the real messenger: its own, the two child-process kill suites that need a transport, and s3"
     },
     {
       "paths": [

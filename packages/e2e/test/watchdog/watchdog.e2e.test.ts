@@ -17,7 +17,7 @@ import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
 import { ACK_MESSAGE_PREFIX, createWatchdog, DEFAULT_WATCHDOG_CONFIG, type Watchdog, type WatchdogEvent } from "@pivot/extension-watchdog";
 import { createManualClock } from "@pivot/extension-watchdog/testing";
-import { withTimeout } from "../discord-fake.ts";
+import { withTimeout } from "../kit.ts";
 import { call, deferred, fauxModels, observedTelemetry, parseReport, parseTrigger, say, scripted } from "../kit.ts";
 
 const OPTIONS = { timeout: 60_000 };

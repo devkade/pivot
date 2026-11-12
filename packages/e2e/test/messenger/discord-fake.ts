@@ -1,5 +1,6 @@
 import type { DiscordMessageEvent, DiscordTransport, TransportHandlers } from "@pivot/extension-messenger";
 import { DiscordGoneError } from "@pivot/extension-messenger";
+import { withTimeout } from "../kit.ts";
 
 // A network-free Discord: channels, threads made from messages, nonce dedupe, and a connection the test can drop.
 export const BOT_ID = "bot-e2e";
@@ -15,14 +16,6 @@ export interface FakeDiscord extends DiscordTransport {
   setConnection(up: boolean): void;
   // Resolves once predicate holds; checked after every bot send.
   waitUntil(predicate: () => boolean, what: string): Promise<void>;
-}
-
-export function withTimeout<T>(promise: Promise<T>, what: string, ms = 20_000): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), ms);
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
 export function createFakeDiscord(): FakeDiscord {
