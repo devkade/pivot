@@ -1,6 +1,6 @@
 # The next generation is prepared before the old one is released
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 Blocked by: 06
 

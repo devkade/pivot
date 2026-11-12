@@ -1,6 +1,6 @@
 # One server, one process, one command's worth of deletion
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 Blocked by: 06,07
 
@@ -129,3 +129,14 @@ fake CLI), plus cases in `server-http.test.ts`, `server-admit.test.ts`, `server-
 `migrate.test.ts`. Every test drives a fake `tailscale` through `TAILSCALE_COMMAND`; no real Serve config was touched
 and nothing was proven against a real tailnet (the HTTPS hop, Serve's own header replacement, and a phone opening the
 page are untested here and need `verify-pivot` on a real machine).
+
+## Deployed (2026-11-12)
+
+`deploy-20261112-structure-p3` (ea315c2): `npm run check` 1094/1097 (3 pre-existing skips). The hand-started
+console (`packages/console/src/main.ts --tailscale`, pid 34511, two days old) held 127.0.0.1:4780 and the tailnet
+mapping; it was stopped with SIGTERM and its LaunchAgent `ai.pivot.console.pivot-dev` booted out. Prod settings gained
+`server.tailscale: {enabled: true}` (backup `config.json.bak-20261112-tailscale`); the supervisor logged `tailnet
+ready on https://kade-macmini.mara-sargas.ts.net:4780 for devkade@github`, and that URL answered `/` 200 (the page)
+and `/api/health` 200 from this machine. A phone has not opened it yet. Dev settings migrated with `migrate
+--settings-only` (`console` to `server.tailscale` and `server.port: 4781`). verify-pivot run `20261112-205313`: one
+ack, one result, `hello.txt` in `agent/tickets/625c2f9330818bfc/`.

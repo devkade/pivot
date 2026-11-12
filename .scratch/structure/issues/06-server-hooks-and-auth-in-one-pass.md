@@ -1,6 +1,6 @@
 # One HTTP server with the push slot and an exhaustive auth map
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 Blocked by: 02
 
