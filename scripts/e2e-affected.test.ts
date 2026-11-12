@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -18,6 +18,15 @@ test("every suite a rule names is a directory with at least one test file", () =
       assert.ok(suiteFiles(suite, root).length > 0, `suite ${suite} has no test file`);
     }
   }
+});
+
+test("every suite on disk is named by some rule, so nothing runs only by accident", () => {
+  const suites = readdirSync(join(root, "packages/e2e/test"), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name);
+  const named = new Set(rules.flatMap((rule) => (rule.suites === ALL ? [] : rule.suites)));
+  const unnamed = suites.filter((suite) => !named.has(suite));
+  assert.deepEqual(unnamed, [], `suites no rule names: ${unnamed.join(", ")}`);
 });
 
 test("a path no rule names runs every suite", () => {

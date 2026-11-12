@@ -39,3 +39,26 @@ writes the rest" for tools; none exists (`grep -ri scaffold` finds only those tw
 passes and whose contract test fails when the generated `send` is broken (checked once); the same for `tool demo`;
 `extensions/tool-bash` gains its agent contract test; the coverage test of item 3 fails on a fixture extension with no
 contract test and passes on the tree; the scaffold has tests of its own (generated tree matches a snapshot, refusals).
+
+## Done
+
+- **webhook and agent contract suites**: `packages/extension-api/src/testing/{webhook-contract,agent-contract}.ts` with
+  `fake-webhook.ts`, `fake-agent.ts`, 8 and 5 cases, wired into `fakes.test.ts` (a passing fake each, and broken
+  adapters that must fail: a public route answering 2xx unsigned, a route taking a body signed for other bytes, a tool
+  package whose tool is not its name, a bundle on no scope, a tool named twice).
+- **tool-bash** runs the agent contract (`extensions/tool-bash/test/contract.test.ts`).
+- **scaffold**: `scripts/new.ts`, `npm run new -- extension <name> --provides ...|tool <name>|e2e <suite>`, writing
+  `package.json` (with its `test` script), `src/index.ts`, `test/<name>.test.ts` and `test/contract.test.ts` per attach
+  point; an e2e suite plus its `e2e-affected.json` rule. `scripts/new.test.ts`: the generated trees, the refusals.
+- **the generated package works, proved by hand**: `new extension demo --provides trigger,channel` → `npm run test -w
+  @pivot/extension-demo` 23 pass; replacing the generated `send` with a stub → 4 fail in the channel contract. `new tool
+  demo` → 5 pass; breaking its execute → 3 fail. The generated `src` starts on the testing fakes and says so; the entry
+  is not to be enabled until they are replaced.
+- **coverage**: `scripts/contract-coverage.test.ts` loads each workspace extension, builds it with fake services, and
+  fails naming the package and the point when its `contract.test.ts` does not run `run<Point>Contract`; the watchdog is
+  skipped with its reason (it needs a messenger by name until structure 14). Its fixture test shows the two messages.
+- **e2e**: every suite on disk is now named by a rule (five had none: codemode, concurrent, executors, follow, stop);
+  `scripts/e2e-affected.test.ts` fails when a suite is unnamed.
+- The four adapters accept a `fake` so a caller's own object can be driven by its contract.
+
+Verified: typecheck, check:deps, and 194 tests across extension-api, tool-bash and scripts.

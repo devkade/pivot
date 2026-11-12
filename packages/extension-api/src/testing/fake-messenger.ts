@@ -13,6 +13,9 @@ export interface FakeMessengerOptions {
   // Set false to model a messenger without openThread.
   readonly openThreads?: boolean;
   readonly now?: () => number;
+  // Reuse a messenger a caller already built (a scaffolded package's own object) instead of a fresh one, so the driver
+  // and the extension under test act on the same instance.
+  readonly fake?: FakeMessenger;
 }
 
 // How far before `earlierAttemptAt` the in-doubt lookup reads the Thread, for clock skew between core and platform.
@@ -420,7 +423,7 @@ function build(platform: Platform): FakeMessenger {
 }
 
 export function createFakeMessengerAdapter(options: FakeMessengerOptions = {}): SurfaceContractAdapter {
-  let fake = createFakeMessenger(options);
+  let fake = options.fake ?? createFakeMessenger(options);
   return {
     get extension() {
       return fake;

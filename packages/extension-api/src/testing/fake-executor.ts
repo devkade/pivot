@@ -167,8 +167,8 @@ function buildExecutor(name: string, description: string, maxSessions: number, b
   };
 }
 
-export function createFakeExecutorAdapter(): ExecutorContractAdapter {
-  const fake = createFakeExecutor();
+export function createFakeExecutorAdapter(options: { readonly fake?: FakeExecutor } = {}): ExecutorContractAdapter {
+  const fake = options.fake ?? createFakeExecutor();
   return {
     extension: fake,
     async restart() {

@@ -2,6 +2,51 @@
   "rules": [
     {
       "paths": [
+        "packages/e2e/test/stop/**"
+      ],
+      "suites": [
+        "stop"
+      ],
+      "reason": "a change to the stop suite runs that suite"
+    },
+    {
+      "paths": [
+        "packages/e2e/test/follow/**"
+      ],
+      "suites": [
+        "follow"
+      ],
+      "reason": "a change to the follow suite runs that suite"
+    },
+    {
+      "paths": [
+        "packages/e2e/test/executors/**"
+      ],
+      "suites": [
+        "executors"
+      ],
+      "reason": "a change to the executors suite runs that suite"
+    },
+    {
+      "paths": [
+        "packages/e2e/test/concurrent/**"
+      ],
+      "suites": [
+        "concurrent"
+      ],
+      "reason": "a change to the concurrent suite runs that suite"
+    },
+    {
+      "paths": [
+        "packages/e2e/test/codemode/**"
+      ],
+      "suites": [
+        "codemode"
+      ],
+      "reason": "a change to the codemode suite runs that suite"
+    },
+    {
+      "paths": [
         "packages/*/test/**",
         "extensions/*/test/**"
       ],
