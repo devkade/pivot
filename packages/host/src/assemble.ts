@@ -39,8 +39,8 @@ export interface HostConfig {
   readonly mainPromptSuffix?: string;
   readonly executorPromptSuffix?: string;
   readonly loop?: RunPivotOptions;
-  // The host's HTTP server: the API, the page and the composed webhook routes. Absent (or `server.enabled: false`
-  // in the settings): nothing listens on the port.
+  // The host's HTTP server (structure 06): the API, the page and the composed webhook routes. Absent (or
+  // `server.enabled: false` in the settings): nothing listens on the port.
   readonly server?: HostServerConfig;
   // Fault injection for tests only; passed to the core, never set by main.ts.
   readonly testHooks?: PivotTestHooks;
@@ -84,6 +84,18 @@ export interface PivotHost {
   close(): Promise<void>;
 }
 
+// A host that has done everything it can do without the database: its extensions are composed, its registry is
+// loaded and its HTTP server is bound and answering `unavailable`. The supervisor prepares the next generation this
+// far while the old one still serves, so a settings, compose or bind failure costs no request (structure 10).
+export interface PreparedHost {
+  // The port the HTTP server listens on, or undefined when no server runs.
+  readonly serverPort?: number;
+  // Opens the database and starts the open loop. The one place storage opens.
+  go(): Promise<PivotHost>;
+  // Gives up before opening anything: closes the server and the registry.
+  close(): Promise<void>;
+}
+
 // What an extension reload installs; the same fields as HostConfig's.
 export interface ExtensionSet {
   readonly extensions: readonly NamedFacet[];
@@ -112,7 +124,12 @@ function shapeChange(from: ExtensionSet, to: ExtensionSet): string | undefined {
 const reportWatchdogError = (error: unknown): void =>
   console.error(`pivot: watchdog error (${error instanceof Error ? error.name : "non-Error value"})`);
 
+// Prepare and open in one call: what a test, a script and a directly run main.ts want.
 export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
+  return (await preparePivotHost(config)).go();
+}
+
+export async function preparePivotHost(config: HostConfig): Promise<PreparedHost> {
   const core = createPivotCore({
     models: config.models,
     mainModel: config.mainModel,
@@ -145,29 +162,9 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
   const firstOpen = new Promise<void>((resolve) => {
     markOpen = resolve;
   });
-  const done = runPivot(
-    async () => {
-      if (closing) throw new Error("Pivot host is closing");
-      return core.open({ storage: await config.openStorage(), registry: loaded.registry });
-    },
-    {
-      ...config.loop,
-      onOpen(running, attempt) {
-        current = running;
-        markOpen();
-        if (closing) void running.close();
-        config.loop?.onOpen?.(running, attempt);
-      },
-    },
-  );
-  // Start resolves once Pivot is open; it rejects only when opening keeps failing until the loop gives up.
-  try {
-    await Promise.race([firstOpen, done]);
-  } catch (error) {
-    await loaded.close();
-    throw error;
-  }
   const modelsOf = (): Models => (typeof config.models === "function" ? config.models() : config.models);
+  // Bound before the database is open: until it is, every request that needs the core answers `unavailable`, which is
+  // what the proxy's hold queue covers.
   let server: HostServer | undefined;
   try {
     if (config.server) {
@@ -184,54 +181,85 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
       });
     }
   } catch (error) {
-    closing = true;
-    await server?.close();
-    await current?.close();
-    await done.catch(() => undefined);
     await loaded.close();
     throw error;
   }
-  let closed: Promise<void> | undefined;
-  let installed: ExtensionSet = config;
-  let reloading: Promise<void> = Promise.resolve();
-  const reloadExtensions = (next: ExtensionSet): Promise<void> => {
-    const run = reloading.then(async () => {
-      const change = shapeChange(installed, next);
-      if (change !== undefined) throw new ReloadNeedsRestart(`the extension reload changes ${change}; only a restart applies it`);
-      const running = current;
-      if (closing || running === undefined) throw new ReloadNeedsRestart("Pivot is not open");
-      const previous = installed;
-      try {
-        await loaded.reload(next.extensions);
-        await running.restartSources({ watchdogs: next.watchdogs ?? [] });
-        installed = next;
-      } catch (error) {
-        await loaded.reload(previous.extensions).catch(() => undefined);
-        await running.restartSources({ watchdogs: previous.watchdogs ?? [] }).catch(() => undefined);
-        throw error;
-      }
-    });
-    reloading = run.catch(() => undefined);
-    return run;
-  };
   return {
-    done,
     ...(server === undefined ? {} : { serverPort: server.port }),
-    current: () => current,
-    reconfigure: (live) => core.reconfigure(live),
-    reloadExtensions,
-    close() {
-      closed ??= (async () => {
-        closing = true;
-        await server?.close();
-        await current?.close();
-        try {
-          await done;
-        } finally {
-          await loaded.close();
-        }
-      })();
-      return closed;
+    async close() {
+      closing = true;
+      await server?.close();
+      await loaded.close();
     },
+    go: () => open(),
   };
+
+  async function open(): Promise<PivotHost> {
+    const done = runPivot(
+      async () => {
+        if (closing) throw new Error("Pivot host is closing");
+        return core.open({ storage: await config.openStorage(), registry: loaded.registry });
+      },
+      {
+        ...config.loop,
+        onOpen(running, attempt) {
+          current = running;
+          markOpen();
+          if (closing) void running.close();
+          config.loop?.onOpen?.(running, attempt);
+        },
+      },
+    );
+    // Start resolves once Pivot is open; it rejects only when opening keeps failing until the loop gives up.
+    try {
+      await Promise.race([firstOpen, done]);
+    } catch (error) {
+      await server?.close();
+      await loaded.close();
+      throw error;
+    }
+    let closed: Promise<void> | undefined;
+    let installed: ExtensionSet = config;
+    let reloading: Promise<void> = Promise.resolve();
+    const reloadExtensions = (next: ExtensionSet): Promise<void> => {
+      const run = reloading.then(async () => {
+        const change = shapeChange(installed, next);
+        if (change !== undefined) throw new ReloadNeedsRestart(`the extension reload changes ${change}; only a restart applies it`);
+        const running = current;
+        if (closing || running === undefined) throw new ReloadNeedsRestart("Pivot is not open");
+        const previous = installed;
+        try {
+          await loaded.reload(next.extensions);
+          await running.restartSources({ watchdogs: next.watchdogs ?? [] });
+          installed = next;
+        } catch (error) {
+          await loaded.reload(previous.extensions).catch(() => undefined);
+          await running.restartSources({ watchdogs: previous.watchdogs ?? [] }).catch(() => undefined);
+          throw error;
+        }
+      });
+      reloading = run.catch(() => undefined);
+      return run;
+    };
+    return {
+      done,
+      ...(server === undefined ? {} : { serverPort: server.port }),
+      current: () => current,
+      reconfigure: (live) => core.reconfigure(live),
+      reloadExtensions,
+      close() {
+        closed ??= (async () => {
+          closing = true;
+          await server?.close();
+          await current?.close();
+          try {
+            await done;
+          } finally {
+            await loaded.close();
+          }
+        })();
+        return closed;
+      },
+    };
+  }
 }

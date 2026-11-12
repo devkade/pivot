@@ -1,7 +1,7 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
-import { ReloadNeedsRestart, startPivotHost } from "./assemble.ts";
+import { preparePivotHost, ReloadNeedsRestart, type PivotHost } from "./assemble.ts";
 import { agentBundles, type AgentBundles } from "./agent-entries.ts";
 import { composeFromConfig, type Composed } from "./compose.ts";
 import { CONFIG_EXIT_CODE, ConfigError, loadPivotConfig, readConfigRoot, type LoadedConfig } from "./config.ts";
@@ -11,17 +11,16 @@ import { assertLayoutCurrent } from "./home-layout.ts";
 import { lifecycleLine } from "./lifecycle-log.ts";
 import { describeFailure } from "./open-loop.ts";
 import { AGENT_DIR, BOT_DIR, PID_PATH, paths, SKILLS_DIR, STATE_DIR, STORAGE_PATH } from "./paths.ts";
+import { openSqliteStorage } from "./storage.ts";
 import { serverIdentityOf } from "./server/identity.ts";
 import { formatSkillsForPrompt, loadSkills } from "./skills.ts";
 import { extensionModules } from "./extension-modules.ts";
 import { reloadLive } from "./reload.ts";
-import { openSqliteStorage } from "./storage.ts";
 import { isSupervisorMessage, type ChildMessage, type ReloadResult } from "./supervisor-protocol.ts";
 import { openTelemetry } from "./telemetry.ts";
 
 // The page structure 11 moved from the deleted console package, served by this server like every other static allowlist.
 const STATIC_DIR = fileURLToPath(new URL("./server/static/", import.meta.url));
-
 const log = (line: string): void => console.log(`${new Date().toISOString()} ${line}`);
 const logError = (line: string): void => console.error(`${new Date().toISOString()} ${line}`);
 
@@ -49,8 +48,6 @@ try {
 
 await mkdir(BOT_DIR, { recursive: true, mode: 0o700 });
 await mkdir(STATE_DIR, { recursive: true, mode: 0o700 });
-// migrate.ts reads this to tell whether a host already holds this home open, now that there is no socket to probe.
-await writeFile(PID_PATH, String(process.pid));
 // A home of the old layout stops here, before anything opens a database: exit 78 and the migration command.
 try {
   await assertLayoutCurrent(BOT_DIR);
@@ -92,15 +89,18 @@ try {
 const startedRoot = await readConfigRoot(config.path);
 const telemetry = await openTelemetry();
 
-// Under the supervisor (supervisor.ts) this process has an IPC channel: it says when Pivot is open and reloads the
-// extension code on request. Run directly, there is no channel and nothing here does anything.
+// Under the supervisor (supervisor.ts) this process has an IPC channel: it reports what it has prepared and when
+// Pivot is open, opens the database when the supervisor says `go`, releases it on `release`, and reloads the
+// extension code on request. Run directly, there is no channel: nothing is sent and nothing is waited for.
+const supervised = process.send !== undefined;
 const send = (message: ChildMessage): void => {
   if (process.send && process.connected) process.send(message);
 };
 const modules = extensionModules();
 for (const entry of config.entries) modules.mark(entry.packageName);
+const publicPort = Number(process.env.PIVOT_PUBLIC_PORT) || undefined;
 
-const host = await startPivotHost({
+const prepared = await preparePivotHost({
   openStorage: () => openSqliteStorage(STORAGE_PATH),
   ...models,
   telemetry: telemetry.context,
@@ -109,7 +109,6 @@ const host = await startPivotHost({
   ...(composed.defaultExecutor ? { defaultExecutor: composed.defaultExecutor } : {}),
   builtinExecutor: { ...composed.builtinExecutor, ...(bundles.executor.length === 0 ? {} : { agentExtensions: bundles.executor }) },
   messengers: composed.messengers,
-  ...(composed.homeChannel === undefined ? {} : { homeChannel: composed.homeChannel }),
   ...(bundles.main.length === 0 ? {} : { mainExtensions: bundles.main }),
   watchdogs: composed.watchdogs,
   migrateIdentity: composed.identity,
@@ -120,10 +119,12 @@ const host = await startPivotHost({
     ? {
         server: {
           identity: serverIdentityOf(paths, config.instance),
-          door: { kind: "loopback" as const, port: config.server.port ?? 0 },
+          // What a person's Host header must name: the public port. Under the supervisor that port is the proxy's
+          // (PIVOT_PUBLIC_PORT) and this process binds a loopback port of its own that only the proxy connects to.
+          door: { kind: "loopback" as const, port: publicPort ?? config.server.port ?? 0 },
           webhooks: composed.webhooks,
           staticDir: STATIC_DIR,
-          ...(config.server.port === undefined ? {} : { port: config.server.port }),
+          ...(supervised || config.server.port === undefined ? {} : { port: config.server.port }),
           ...(config.server.maxStreams === undefined ? {} : { maxStreams: config.server.maxStreams }),
           log,
         },
@@ -137,30 +138,42 @@ const host = await startPivotHost({
   loop: {
     onOpen: (_running, attempt) => {
       log(`pivot: open (attempt ${attempt})`);
-      send({ type: "ready" });
+      send({ type: "ready", listenPort });
     },
     onFailure: (error, attempt, delayMs) =>
       logError(`pivot: session failed on attempt ${attempt} (${describeFailure(error)}); reopening in ${delayMs} ms`),
   },
 });
 
+const listenPort = prepared.serverPort ?? null;
+log(`pivot: prepared (${listenPort === null ? "no server" : `serving on 127.0.0.1:${listenPort}`})`);
+send({ type: "prepared", listenPort });
+
+let host: PivotHost | undefined;
 let stopping = false;
-async function shutdown(signal: string): Promise<void> {
+async function releasePidFile(): Promise<void> {
+  const holder = await readFile(PID_PATH, "utf8").catch(() => undefined);
+  if (holder === String(process.pid)) await rm(PID_PATH, { force: true });
+}
+// `released` goes out between closing the core and the rest of the teardown: the database is free from that moment,
+// which is the only thing the next generation waits for.
+async function shutdown(signal: string, onReleased?: () => void): Promise<void> {
   if (stopping) return;
   stopping = true;
   log(`pivot: ${signal}, closing`);
   try {
-    await host.close();
+    await (host === undefined ? prepared.close() : host.close());
   } finally {
+    onReleased?.();
+    await releasePidFile();
     await telemetry.close();
-    await rm(PID_PATH, { force: true });
   }
 }
 // SIGHUP re-reads the settings file and applies the live part: models, thinking level, executors.maxTurns.
 let reloading: Promise<unknown> = Promise.resolve();
 process.on("SIGHUP", () => {
   reloading = reloading.then(() =>
-    reloadLive({ path: config.path, startedRoot, models: models.models, apply: (live) => host.reconfigure(live), log }),
+    reloadLive({ path: config.path, startedRoot, models: models.models, apply: (live) => host?.reconfigure(live) ?? Promise.resolve(), log }),
   );
 });
 // The extension packages' code again, under the same settings file read anew: the facets swap and the messengers and
@@ -171,6 +184,7 @@ async function reloadExtensions(): Promise<Pick<ReloadResult, "outcome" | "detai
     const next = await loadPivotConfig();
     for (const entry of next.entries) modules.mark(entry.packageName);
     const set = compose(next);
+    if (host === undefined) throw new ReloadNeedsRestart("Pivot has not opened yet");
     await host.reloadExtensions({ extensions: set.extensions, messengers: set.messengers, executors: set.executors, watchdogs: set.watchdogs });
     log(`pivot: extensions reloaded (${set.extensions.map((extension) => extension.name).join(", ") || "none"})`);
     return { outcome: "reloaded" };
@@ -182,12 +196,28 @@ async function reloadExtensions(): Promise<Pick<ReloadResult, "outcome" | "detai
   }
 }
 let reloadingExtensions: Promise<unknown> = Promise.resolve();
+let go!: () => void;
+const told = new Promise<void>((resolve) => (go = resolve));
 process.on("message", (message: unknown) => {
   if (!isSupervisorMessage(message)) return;
+  if (message.type === "go") return go();
+  if (message.type === "release") {
+    void shutdown("releasing the database to the next generation", () => send({ type: "released" })).then(() => process.exit(0));
+    return;
+  }
   reloadingExtensions = reloadingExtensions.then(async () => send({ type: "reload-result", id: message.id, ...(await reloadExtensions()) }));
 });
 process.once("SIGINT", () => void shutdown("SIGINT").then(() => process.exit(0)));
 process.once("SIGTERM", () => void shutdown("SIGTERM").then(() => process.exit(0)));
+
+// The one place storage opens, and the supervisor holds it back until the previous generation has let go.
+if (supervised) await told;
+if (stopping) process.exit(0);
+host = await prepared.go();
+// migrate.ts reads this to tell whether a host holds this home's database. Written only once this generation holds it,
+// and removed only while it still names this process: during a swap the next generation writes its own before the
+// previous one has exited, so a blind remove would erase the live generation's.
+await writeFile(PID_PATH, String(process.pid));
 
 try {
   await host.done;

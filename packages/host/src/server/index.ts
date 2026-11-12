@@ -191,7 +191,19 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
     return parsed.request;
   };
 
+  // Requests still owed an answer. A generation closing for the next one (the overlap swap) answers them before it
+  // lets its sockets go; an SSE stream counts only until it is opened, because it never ends on its own.
+  let owed = 0;
+  let drained: (() => void) | undefined;
   const server: Server = createServer((req, res) => {
+    owed += 1;
+    let settled = false;
+    const answered = (): void => {
+      if (settled) return;
+      settled = true;
+      owed -= 1;
+      if (owed === 0) drained?.();
+    };
     void (async () => {
       try {
         const url = new URL(req.url ?? "/", "http://localhost");
@@ -203,12 +215,17 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
         if (refusal !== undefined) return void sendError(res, refusal);
         const reply = await handle(request, deps);
         if (reply.kind === "asset") return void (await serveAsset(res, reply.name));
-        if (reply.kind === "stream") return void (await serveStream(req, res, reply));
+        if (reply.kind === "stream") {
+          answered();
+          return void (await serveStream(req, res, reply));
+        }
         sendJson(res, reply.status, reply.body);
       } catch (error) {
         if (res.headersSent) return void res.end();
         if (error instanceof BodyTooLarge) return void sendError(res, { code: "invalid_input", message: "request body too large" });
         sendError(res, faultOf(error));
+      } finally {
+        answered();
       }
     })();
   });
@@ -227,12 +244,17 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
   return {
     port,
     webhookPaths: mounted.paths,
-    // A follow is a live SSE connection: `close` alone would wait forever for a browser to disconnect it.
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.close(() => resolve());
-        server.closeAllConnections();
-      }),
+    // Three steps, in this order: stop accepting; let go of the keep-alive sockets that owe nothing, so a client's
+    // next request reaches the supervisor's hold queue instead of a server on its way out; answer what is still
+    // owed. Only then are the rest destroyed, because a follow is a live SSE connection and `close` alone would wait
+    // forever for a browser to disconnect it.
+    close: async () => {
+      const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+      server.closeIdleConnections();
+      if (owed > 0) await new Promise<void>((resolve) => (drained = resolve));
+      server.closeAllConnections();
+      await closed;
+    },
   };
 }
 
