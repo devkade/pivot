@@ -30,7 +30,7 @@ test("a messenger change reaches the messenger, the host that assembles it, and 
 test("a path no package owns selects everything; docs and records select nothing", () => {
   assert.equal(reach(["package-lock.json"], all), ALL);
   const quiet = explain(["docs/roadmap.md", ".scratch/ci/spec.md", "AGENTS.md", "packages/core/test/stop.test.ts"], all);
-  assert.deepEqual(quiet.slice(0, 3).map((entry) => entry.packages.size), [0, 0, 0]);
+  assert.deepEqual(quiet.slice(0, 3).map((entry) => (entry.packages === ALL ? -1 : entry.packages.size)), [0, 0, 0]);
   assert.deepEqual([...(quiet[3]!.packages as ReadonlySet<string>)].sort(), ["packages/core", "packages/e2e", "packages/host"], "a core test still runs on a host change");
 });
 
