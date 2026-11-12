@@ -195,7 +195,29 @@ test("migrate --settings-only: drops operator and console, the deleted socket's 
   assert.equal("operator" in next, false);
   assert.equal("console" in next, false);
   assert.deepEqual(next.main, { codemode: { enabled: true } }, "an unrelated key is untouched");
+  assert.deepEqual(next.server, { port: 4780 }, "the console's port is the one server's port now");
   assert.match(lines.join("\n"), /dropped the deleted socket's settings and the deleted console's settings/);
+});
+
+test("migrate --settings-only: the console's tailnet and port become server.tailscale and server.port, and a server key already written wins", async () => {
+  const homeDir = await oldHome();
+  const configPath = join(homeDir, "bot", "config.json");
+  const console_ = { port: 4780, tailscale: { enabled: true, allow: ["alice@example.com"] }, launchd: { label: "gone" } };
+  await writeFile(configPath, `${JSON.stringify({ version: 1, instance: "t", console: console_ }, null, 2)}\n`);
+  const lines: string[] = [];
+  assert.equal(await runMigrate({ env: { PIVOT_HOME: homeDir }, home: homeDir, settingsOnly: true, isHostRunning: async () => false, log: (line) => lines.push(line), error: (line) => lines.push(line) }), 0, lines.join("\n"));
+  const next = JSON.parse(await readFile(configPath, "utf8")) as Record<string, unknown>;
+  assert.equal("console" in next, false);
+  assert.deepEqual(next.server, { tailscale: { enabled: true, allow: ["alice@example.com"] }, port: 4780 });
+  assert.match(lines.join("\n"), /moved console\.tailscale to server\.tailscale and console\.port to server\.port/);
+
+  const kept = await oldHome();
+  const keptPath = join(kept, "bot", "config.json");
+  await writeFile(keptPath, `${JSON.stringify({ version: 1, instance: "t", console: console_, server: { port: 5000 } }, null, 2)}\n`);
+  const keptLines: string[] = [];
+  assert.equal(await runMigrate({ env: { PIVOT_HOME: kept }, home: kept, settingsOnly: true, isHostRunning: async () => false, log: (line) => keptLines.push(line), error: (line) => keptLines.push(line) }), 0, keptLines.join("\n"));
+  const keptNext = JSON.parse(await readFile(keptPath, "utf8")) as { server?: unknown };
+  assert.deepEqual(keptNext.server, { port: 5000, tailscale: { enabled: true, allow: ["alice@example.com"] } }, "the operator's own port stays");
 });
 
 test("migrate: a main block that held only replyGuard is removed with it", async () => {

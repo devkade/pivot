@@ -8,6 +8,7 @@ import { isDefaultAgentEntry, withDefaultAgentEntries } from "./agent-entries.ts
 import { MIGRATE_COMMAND } from "./home-layout.ts";
 import { CONFIG_PATH } from "./paths.ts";
 import { DEFAULT_MAX_PENDING as DEFAULT_SERVER_MAX_PENDING } from "./proxy.ts";
+import { DEFAULT_TAILNET_PORT, publicPortOf } from "./tailnet.ts";
 
 export const CONFIG_VERSION = 1;
 // sysexits EX_CONFIG: the process manager sees a configuration failure, not a crash.
@@ -156,7 +157,21 @@ export const DEFAULT_SERVER_MAX_STREAMS = 32;
 // every restart.
 export const serverSchema = obj({
   enabled: opt(bool({ description: "Serve the HTTP API and the webhook routes. Default true. False: nothing listens on the port." })),
-  port: opt(int({ minimum: 1, maximum: 65535, description: "Local port the server listens on. Default: an ephemeral port chosen at startup." })),
+  port: opt(
+    int({
+      minimum: 1,
+      maximum: 65535,
+      description: `Local port the server listens on. Default: an ephemeral port chosen at startup, or ${DEFAULT_TAILNET_PORT} when server.tailscale.enabled is true.`,
+    }),
+  ),
+  tailscale: opt(
+    obj({
+      enabled: opt(bool({ description: "Publish the server on this machine's tailnet over Tailscale Serve (HTTPS, tailnet only, never Funnel). Default false." })),
+      allow: opt(
+        arr(str({ minLength: 1 }), { minItems: 1, description: "Tailscale logins that may reach Pivot from the tailnet. Default: the machine owner's login." }),
+      ),
+    }),
+  ),
   maxStreams: opt(int({ minimum: 1, description: `Live follow streams at once; over it a follow answers 429. Default ${DEFAULT_SERVER_MAX_STREAMS}.` })),
   maxPending: opt(
     int({
@@ -169,6 +184,9 @@ export const serverSchema = obj({
 export interface ServerConfig {
   readonly enabled: boolean;
   readonly port?: number;
+  // `server.tailscale`: off unless `enabled` is true. The supervisor creates the Serve mapping (supervisor-cli.ts);
+  // a generation only learns the authority it must check (main.ts).
+  readonly tailscale?: { readonly enabled: boolean; readonly allow?: readonly string[] };
   readonly maxStreams?: number;
   readonly maxPending?: number;
 }
@@ -380,6 +398,9 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\nexecutors.default: names no executor entry in "extensions"`);
   }
   const builtin = builtinConfigOf(root.executors?.builtin);
+  // The fixed default port with the tailnet on, so `https://<dns>:<port>` survives a restart; the supervisor reads
+  // the same rule off the raw JSON, because the port it binds is the one Serve names.
+  const serverPort = publicPortOf(root.server);
   return {
     path,
     instance: root.instance,
@@ -393,7 +414,15 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
     models: root.models,
     server: {
       enabled: root.server?.enabled ?? true,
-      ...(root.server?.port === undefined ? {} : { port: root.server.port }),
+      ...(serverPort === undefined ? {} : { port: serverPort }),
+      ...(root.server?.tailscale === undefined
+        ? {}
+        : {
+            tailscale: {
+              enabled: root.server.tailscale.enabled ?? false,
+              ...(root.server.tailscale.allow === undefined ? {} : { allow: root.server.tailscale.allow }),
+            },
+          }),
       ...(root.server?.maxStreams === undefined ? {} : { maxStreams: root.server.maxStreams }),
       ...(root.server?.maxPending === undefined ? {} : { maxPending: root.server.maxPending }),
     },

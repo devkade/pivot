@@ -85,7 +85,9 @@ Optional keys in `config.json`. Leave one out and the default stays. A restart a
 | `timeZone` | IANA zone the times in text a person or a model reads are shown in (read tools, `status`, Watchdog notices); state, logs and the operator's JSON stay UTC | `UTC` | restart |
 | `extensions.<messenger>.settings.catchUpMaxPerThread` | Messages one catch-up reads per channel or thread | 500 | restart |
 | `server.enabled` | Serve the HTTP API and the webhook routes from the host itself. False: nothing binds a port | true | restart |
-| `server.port` | Local port the host's server listens on | an ephemeral port chosen at startup | restart |
+| `server.port` | Local port the host's server listens on | an ephemeral port chosen at startup, or 4780 when `server.tailscale.enabled` is true | restart |
+| `server.tailscale.enabled` | Publish the server on this machine's tailnet over Tailscale Serve (HTTPS, tailnet only, never Funnel) | false | supervisor restart |
+| `server.tailscale.allow` | Tailscale logins that may reach Pivot from the tailnet | the machine owner's login | supervisor restart |
 | `server.maxStreams` | Live follow streams at once; over it a follow answers 429 | 32 | restart |
 | `server.maxPending` | Connections the supervisor holds on the public port while a generation swaps or restarts; past it the oldest is answered 503 | 64 | supervisor restart |
 
@@ -114,9 +116,25 @@ gate and rollback cover a change that opens and then misbehaves.
 ## Remote access
 
 The console process, its own LaunchAgent and the operator Unix socket it talked to are gone (structure 11): one
-process serves the page, the API and the webhook routes on one port. Reaching that port from off the machine
-(Tailscale) is not wired back up yet: the console's `tailnet.ts` moved out with it, and `server/tailnet.ts` and a
-tailnet `Door` for `main.ts` are open work (structure 10). Until then the server answers loopback only.
+process serves the page, the API and the webhook routes on one port. `server.tailscale.enabled: true` publishes that
+one port on this machine's tailnet, which is how a phone reaches Pivot.
+
+The supervisor owns the mapping (`packages/host/src/supervisor-cli.ts`, `tailnet.ts`), because its proxy holds the
+public port for the supervisor's whole life: once the proxy binds, `tailscale serve --bg --yes --https=<port>
+http://127.0.0.1:<port>` maps `https://<dns>:<port>` onto it, and the supervisor removes that mapping when it stops,
+only while Serve still points at us. A mapping it did not create (a foreign target, Funnel, a raw TCP port, more than
+one handler) is never replaced or removed; the start logs the conflict and Pivot keeps serving on loopback. So does
+every other failure (Tailscale not installed, not running, no HTTPS certificates, no operator rights): each logs its
+hint and nothing stops.
+
+The supervisor passes the authority it created to each generation (`PIVOT_TAILNET`), and the generation's server
+admits a request only when its `Host` is `<dns>:<port>`, its `Tailscale-User-Login` (set by Serve, never by a client)
+is on the allowlist, and an `Origin`, if present, is `https://<dns>:<port>` (`server/admit.ts`). A request carrying
+forwarding headers is never treated as local, whatever Host it claims. Funnel is never enabled, so the mapping is
+reachable from the tailnet alone. `start:direct` runs without a supervisor and so without a tailnet; it logs one line
+saying so. Tailscale must be installed, logged in, with HTTPS certificates enabled in the admin console and, if the
+CLI asks for it, `sudo tailscale set --operator=$USER`. `npm run status` prints what the settings ask for; the live
+state is in the supervisor's log.
 
 ## Release and deploy
 

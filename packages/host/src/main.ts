@@ -17,6 +17,7 @@ import { formatSkillsForPrompt, loadSkills } from "./skills.ts";
 import { extensionModules } from "./extension-modules.ts";
 import { reloadLive } from "./reload.ts";
 import { isSupervisorMessage, type ChildMessage, type ReloadResult } from "./supervisor-protocol.ts";
+import { authorityFromEnv } from "./tailnet.ts";
 import { openTelemetry } from "./telemetry.ts";
 
 // The page structure 11 moved from the deleted console package, served by this server like every other static allowlist.
@@ -99,6 +100,12 @@ const send = (message: ChildMessage): void => {
 const modules = extensionModules();
 for (const entry of config.entries) modules.mark(entry.packageName);
 const publicPort = Number(process.env.PIVOT_PUBLIC_PORT) || undefined;
+// The supervisor publishes the tailnet (supervisor-cli.ts) and hands this generation the authority it created. With
+// one, the door takes a remote request whose Host, login and Origin match it, and the same loopback requests as
+// before; without one, loopback alone. Running main.ts directly there is no supervisor and so no tailnet.
+const authority = authorityFromEnv();
+if (authority === undefined && config.server.tailscale?.enabled === true)
+  log("pivot: server.tailscale is on, but the tailnet is published by the supervisor; `npm start` serves it, start:direct does not");
 
 const prepared = await preparePivotHost({
   openStorage: () => openSqliteStorage(STORAGE_PATH),
@@ -121,7 +128,8 @@ const prepared = await preparePivotHost({
           identity: serverIdentityOf(paths, config.instance),
           // What a person's Host header must name: the public port. Under the supervisor that port is the proxy's
           // (PIVOT_PUBLIC_PORT) and this process binds a loopback port of its own that only the proxy connects to.
-          door: { kind: "loopback" as const, port: publicPort ?? config.server.port ?? 0 },
+          door: authority === undefined ? { kind: "loopback" as const, port: publicPort ?? config.server.port ?? 0 } : { kind: "tailnet" as const, ...authority },
+          access: () => (authority === undefined ? { state: "off" } : { state: "ready", url: `https://${authority.dns}:${authority.port}`, allow: authority.allow }),
           webhooks: composed.webhooks,
           staticDir: STATIC_DIR,
           ...(supervised || config.server.port === undefined ? {} : { port: config.server.port }),

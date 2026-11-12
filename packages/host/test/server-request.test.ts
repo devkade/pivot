@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { entryId, type WebhookAPI } from "@pivot/extension-api";
 import { BOUNDS, parseRequest, statusOf } from "../src/server/request.ts";
 import { mountWebhooks, WebhookMountError, webhookUrlOf } from "../src/server/webhooks.ts";
-import { formatStatus } from "../src/status.ts";
+import { formatStatus, type StatusServer } from "../src/status.ts";
 import type { PivotStatus } from "@pivot/core";
 
 const get = (path: string, query = ""): ReturnType<typeof parseRequest> => parseRequest({ method: "GET", path, query: new URLSearchParams(query) });
@@ -73,4 +73,16 @@ test("status says whether the server runs", () => {
   assert.match(line({ enabled: true })!, /^server: on, port chosen at startup/);
   assert.equal(line({ enabled: true, port: 4780 }), "server: on, http://127.0.0.1:4780/");
   assert.ok(!line(undefined)?.startsWith("server:"), "a caller that read no settings prints no server line");
+});
+
+test("status says what the settings ask of the tailnet, and whose it is to publish", () => {
+  const line = (server: StatusServer | undefined): string | undefined => formatStatus(emptyStatus(), "/tmp/pivot.sqlite", "UTC", server)[2];
+  assert.match(line({ enabled: true })!, /^tailnet: off/);
+  assert.match(line({ enabled: true, tailscale: { enabled: false } })!, /^tailnet: off/);
+  assert.match(line({ enabled: true, port: 4780, tailscale: { enabled: true } })!, /^tailnet: on for the machine owner's login on port 4780; the supervisor publishes it/);
+  assert.match(line({ enabled: true, port: 4780, tailscale: { enabled: true, allow: ["alice@example.com"] } })!, /tailnet: on for alice@example\.com on port 4780/);
+  assert.ok(
+    !formatStatus(emptyStatus(), "/tmp/pivot.sqlite", "UTC").some((text) => text.startsWith("tailnet:")),
+    "a caller that read no settings prints no tailnet line",
+  );
 });

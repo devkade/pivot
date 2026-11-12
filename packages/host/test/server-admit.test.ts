@@ -29,6 +29,11 @@ test("admit: a tailnet door needs the authority, an allowed login and a matching
   assert.equal(admit({ ...headers, "tailscale-user-login": undefined }, TAILNET).kind, "refused", "no login header at all");
   assert.equal(admit({ ...headers, host: "other.tail.ts.net:443" }, TAILNET).kind, "refused", "another authority");
   assert.deepEqual(admit({ host: "127.0.0.1:443" }, TAILNET), { kind: "local", originOk: false }, "the same door still serves loopback");
+  assert.equal(
+    admit({ ...headers, host: "127.0.0.1:443" }, TAILNET).kind,
+    "refused",
+    "a forwarded request claiming the loopback authority is never local",
+  );
 });
 
 test("admit: a Funnel door identifies nobody and takes only its own authority", () => {

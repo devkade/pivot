@@ -6,6 +6,7 @@ import { CONFIG_PATH, SUPERVISOR_PAUSE_PATH } from "./paths.ts";
 import { createPortProxy, type PortProxy } from "./proxy.ts";
 import { createSupervisor, type ChildProcess } from "./supervisor.ts";
 import { isChildMessage } from "./supervisor-protocol.ts";
+import { publicPortOf, startTailnet, TAILNET_ENV, tailnetSettingsOf, type TailnetHandle, type TailnetSettings } from "./tailnet.ts";
 
 // What launchd (and `npm start`) runs: the supervisor around main.ts. See supervisor.ts for what it does.
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
@@ -21,19 +22,22 @@ function run(command: string, args: readonly string[]): Promise<{ ok: boolean; o
   });
 }
 
-// The three `server.*` keys the supervisor itself needs, read as plain JSON: config.ts validates the file for the
+// The `server.*` keys the supervisor itself needs, read as plain JSON: config.ts validates the file for the
 // process that uses it, and the supervisor imports nothing that changes with the API (check-deps B12). A file it
 // cannot read leaves the defaults, and the child exits 78 on it a moment later with the real message.
-function serverSettings(path: string): { enabled: boolean; port: number; maxPending?: number } {
+// The port rule is tailnet.ts's, the one config.ts's loader asks too, so the port Serve names and the port the
+// settings mean can never disagree.
+function serverSettings(path: string): { enabled: boolean; port: number; maxPending?: number; tailscale: TailnetSettings } {
   try {
     const server = (JSON.parse(readFileSync(path, "utf8")) as { server?: Record<string, unknown> }).server ?? {};
     return {
       enabled: server.enabled !== false,
-      port: typeof server.port === "number" ? server.port : 0,
+      port: publicPortOf(server) ?? 0,
       ...(typeof server.maxPending === "number" ? { maxPending: server.maxPending } : {}),
+      tailscale: tailnetSettingsOf(server),
     };
   } catch {
-    return { enabled: true, port: 0 };
+    return { enabled: true, port: 0, tailscale: { enabled: false } };
   }
 }
 
@@ -53,12 +57,32 @@ if (settings.enabled) {
   }
 }
 
+// Published once the proxy holds the port, because Serve points at that port and the proxy outlives every generation.
+// A failure keeps its hint in the log and leaves Pivot serving on loopback; it never stops the start.
+const tailnet: TailnetHandle | undefined =
+  proxy === undefined
+    ? undefined
+    : await startTailnet({
+        enabled: settings.tailscale.enabled,
+        ...(settings.tailscale.allow === undefined ? {} : { allow: settings.tailscale.allow }),
+        port: proxy.port,
+        log: (line) => console.log(stamp(line)),
+      });
+
 function spawnMain(): ChildProcess {
   // The public port is the supervisor's; a generation binds a loopback port of its own that only the proxy connects to.
   const child = fork(MAIN, [], {
     cwd: REPO,
     stdio: ["ignore", "inherit", "inherit", "ipc"],
-    ...(proxy === undefined ? {} : { env: { ...process.env, PIVOT_PUBLIC_PORT: String(proxy.port) } }),
+    ...(proxy === undefined
+      ? {}
+      : {
+          env: {
+            ...process.env,
+            PIVOT_PUBLIC_PORT: String(proxy.port),
+            ...(tailnet?.authority === undefined ? {} : { [TAILNET_ENV]: JSON.stringify(tailnet.authority) }),
+          },
+        }),
   });
   const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) =>
     child.once("exit", (code, signal) => resolve({ code, signal })),
@@ -102,6 +126,7 @@ async function shutdown(signal: string): Promise<void> {
   console.log(stamp(`pivot-supervisor: ${signal}, closing`));
   watcher.close();
   await supervisor.stop();
+  await tailnet?.close();
   await proxy?.close();
   process.exit(0);
 }

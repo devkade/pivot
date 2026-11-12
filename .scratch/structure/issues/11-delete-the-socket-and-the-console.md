@@ -91,3 +91,41 @@ does, without this issue guessing its shape. `main.ts`'s PID-file write/close is
 0 failures, 3 pre-existing skips), `npm run test:operator -w @pivot/e2e` and `npm run test:webhook -w @pivot/e2e`
 (both green). The full e2e suite and `verify-pivot`/`verify-environments` were not run (three other issues share this
 machine; the brief asked only for the operator e2e suites rewritten against HTTP).
+
+## Tailnet
+
+The deletion took the only way to reach Pivot from a phone with it, so Tailscale is back on the one host server,
+the way Ultimate's `extensions/tailscale` does it: HTTPS over Tailscale Serve, tailnet only, Funnel never enabled,
+admitting only allowed Tailscale logins, off by default.
+
+**Settings.** `server.tailscale: { enabled?: boolean, allow?: string[] }`. `enabled` defaults to false; `allow`
+defaults to the machine owner's login (`Self.UserID` -> `User.LoginName` in `tailscale status --json`). With the
+tailnet on and no `server.port`, the public port is 4780, so `https://<dns>:4780` is the same after every restart.
+That port rule lives once, in `tailnet.ts` (`publicPortOf`), and both readers of the settings ask it: `config.ts`'s
+loader and the supervisor's own plain-JSON read.
+
+**The supervisor owns the mapping.** Since issue 10 its proxy holds the public port for the supervisor's whole life,
+so the mapping outlives every generation: `supervisor-cli.ts` calls `startTailnet` once the proxy has bound,
+`tailscale serve --bg --yes --https=<port> http://127.0.0.1:<port>`, and on SIGTERM removes it only while Serve still
+points at us. A mapping it did not create (foreign target, Funnel, raw TCP, extra handlers, another authority on the
+port) is never replaced or removed. Every failure (not installed, not running, no HTTPS certificates, no operator
+rights, port conflict) logs its hint, publishes no authority, and leaves Pivot serving on loopback; nothing stops the
+start. `packages/host/src/tailnet.ts` imports only `node:*` and is in check-deps B12's set.
+
+**The generation only checks.** The supervisor passes the authority it created in `PIVOT_TAILNET` (beside
+`PIVOT_PUBLIC_PORT`); `main.ts` turns it into the tailnet `Door` that `server/admit.ts` already had, which admits the
+same loopback requests as before plus a remote one whose `Host` is `<dns>:<port>`, whose `Tailscale-User-Login` is
+allowed, and whose `Origin`, if present, is `https://<dns>:<port>`. A forwarded request is never local, whatever Host
+it claims. `start:direct` has no supervisor and so no tailnet; it logs one line saying so when the setting is on.
+
+**Migration.** `migrate --settings-only` moves `console.tailscale` to `server.tailscale` and `console.port` to
+`server.port` (a `server` key the operator already wrote wins) and keeps dropping the rest of the console block.
+`npm run status` prints what the settings ask for and says the live state is the supervisor's.
+
+**Checks run:** `npm run typecheck`, `npm run check:deps`, `node --test packages/host/test/*.test.ts` (226 tests, 0
+failures), `node --test packages/e2e/test/webhook/*.test.ts packages/e2e/test/swap/*.test.ts` (3 tests). New tests:
+`packages/host/test/tailnet.test.ts` (10), `supervisor-tailnet.test.ts` (1, the real `supervisor-cli.ts` against a
+fake CLI), plus cases in `server-http.test.ts`, `server-admit.test.ts`, `server-request.test.ts`, `config.test.ts`,
+`migrate.test.ts`. Every test drives a fake `tailscale` through `TAILSCALE_COMMAND`; no real Serve config was touched
+and nothing was proven against a real tailnet (the HTTPS hop, Serve's own header replacement, and a phone opening the
+page are untested here and need `verify-pivot` on a real machine).

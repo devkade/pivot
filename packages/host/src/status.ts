@@ -32,6 +32,9 @@ export interface StatusServer {
   readonly enabled: boolean;
   // Absent with `enabled`: an ephemeral port chosen at startup, which a snapshot of the database cannot know.
   readonly port?: number;
+  // `server.tailscale`. What it says, not what Tailscale answers: the Serve mapping is the supervisor's, and asking
+  // the CLI about it is not something a status read of a database snapshot does.
+  readonly tailscale?: { readonly enabled: boolean; readonly allow?: readonly string[] };
 }
 
 function serverLine(server: StatusServer): string {
@@ -39,11 +42,18 @@ function serverLine(server: StatusServer): string {
   return server.port === undefined ? "server: on, port chosen at startup" : `server: on, http://127.0.0.1:${server.port}/`;
 }
 
+function tailnetLine(server: StatusServer): string {
+  if (server.tailscale?.enabled !== true) return "tailnet: off (server.tailscale.enabled is false; the server answers loopback only)";
+  const who = server.tailscale.allow === undefined ? "the machine owner's login" : server.tailscale.allow.join(", ");
+  const where = server.port === undefined ? "the public port" : `port ${server.port}`;
+  return `tailnet: on for ${who} on ${where}; the supervisor publishes it, so its state is in the supervisor's log`;
+}
+
 // `timeZone`: the instance's zone for every time printed; the default keeps ISO 8601 UTC, the text a status always had.
 export function formatStatus(status: PivotStatus, path: string, timeZone: string = DEFAULT_TIME_ZONE, server?: StatusServer): string[] {
   const at = (ms: number): string => iso(ms, timeZone);
   const lines = [`pivot status: snapshot of ${path} at ${at(status.asOf)}`];
-  if (server !== undefined) lines.push(serverLine(server));
+  if (server !== undefined) lines.push(serverLine(server), tailnetLine(server));
   const counts = Object.entries(status.counts).filter(([, count]) => count > 0);
   lines.push(`tickets: ${counts.length === 0 ? "none" : counts.map(([name, count]) => `${name} ${count}`).join(", ")}`);
 

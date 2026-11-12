@@ -203,6 +203,38 @@ test("a Funnel door serves a public webhook route and refuses every person route
   });
 });
 
+test("a tailnet door serves an allowed login over the published authority, and nothing else", async () => {
+  const dns = "fox.tailnet-abc.ts.net";
+  const port = 4780;
+  const allowed = "alice@example.com";
+  await withServer({ door: { kind: "tailnet", dns, port, allow: [allowed] }, access: () => ({ state: "ready", url: `https://${dns}:${port}`, allow: [allowed] }) }, async (server) => {
+    // Serve sets the forwarding and identity headers itself; a client cannot put them there through the tailnet.
+    const remote = { host: `${dns}:${port}`, "x-forwarded-for": "100.64.0.5", "x-forwarded-proto": "https" };
+
+    const admitted = await send(server.port, "/api/health", { headers: { ...remote, "tailscale-user-login": allowed } });
+    assert.equal(admitted.status, 200);
+    const access = await send(server.port, "/api/access", { headers: { ...remote, "tailscale-user-login": allowed } });
+    assert.deepEqual(access.json(), { state: "ready", url: `https://${dns}:${port}`, allow: [allowed], identity: { instance: "test", home: "~", defaultHome: true } });
+
+    assert.equal((await send(server.port, "/api/health", { headers: { ...remote, "tailscale-user-login": "mallory@example.com" } })).status, 403, "a login outside the allowlist");
+    assert.equal((await send(server.port, "/api/health", { headers: remote })).status, 403, "no login at all");
+    assert.equal((await send(server.port, "/api/health", { headers: { ...remote, host: `other.ts.net:${port}`, "tailscale-user-login": allowed } })).status, 403, "another authority");
+    assert.equal(
+      (await send(server.port, "/api/health", { headers: { ...remote, host: `127.0.0.1:${port}`, "tailscale-user-login": allowed } })).status,
+      403,
+      "a forwarded request claiming the loopback authority is not local",
+    );
+
+    const body = JSON.stringify({ text: "from the phone", clientMessageId: "m1" });
+    const write = { ...remote, "tailscale-user-login": allowed, "content-type": "application/json" };
+    assert.equal((await send(server.port, "/api/say", { method: "POST", headers: { ...write, origin: `http://127.0.0.1:${port}` }, body })).status, 403, "a loopback Origin on the tailnet authority");
+    assert.equal((await send(server.port, "/api/say", { method: "POST", headers: { ...write, origin: `https://${dns}:${port}` }, body })).status, 200);
+
+    const local = await send(server.port, "/api/health", { headers: { host: `127.0.0.1:${port}` } });
+    assert.equal(local.status, 200, "the same door still serves loopback, which is what the supervisor's proxy sends");
+  });
+});
+
 test("a public route that answers 2xx without verifying its sender is a server fault, not an answer", async () => {
   const webhook: WebhookAPI = {
     kind: "webhook",

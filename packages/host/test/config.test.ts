@@ -315,6 +315,28 @@ test("operator and console are unknown keys: the socket and the console process 
   }
 });
 
+test("server.tailscale is off by default, and with it on the public port defaults to 4780 so the tailnet URL is stable", async () => {
+  const env = async (patch: object) => ({ PIVOT_CONFIG: await write(valid(patch)) });
+  const off = (await loadPivotConfig({ env: await env({}), importPackage })).server;
+  assert.equal(off.tailscale, undefined);
+  assert.equal(off.port, undefined, "without the tailnet the port stays ephemeral");
+
+  const on = (await loadPivotConfig({ env: await env({ server: { tailscale: { enabled: true } } }), importPackage })).server;
+  assert.deepEqual(on.tailscale, { enabled: true });
+  assert.equal(on.port, 4780);
+
+  const pinned = (await loadPivotConfig({ env: await env({ server: { port: 5050, tailscale: { enabled: true, allow: ["alice@example.com"] } } }), importPackage })).server;
+  assert.equal(pinned.port, 5050, "a pinned port wins over the default");
+  assert.deepEqual(pinned.tailscale, { enabled: true, allow: ["alice@example.com"] });
+
+  const declaredOff = (await loadPivotConfig({ env: await env({ server: { tailscale: { enabled: false } } }), importPackage })).server;
+  assert.deepEqual(declaredOff.tailscale, { enabled: false });
+  assert.equal(declaredOff.port, undefined);
+
+  const unknown = await rejection(loadPivotConfig({ env: await env({ server: { tailscale: { allowed: [] } } }), importPackage }));
+  assert.match(unknown.message, /unknown field/);
+});
+
 test("main.replyGuard is refused, naming the migration command, and a file without it loads", async () => {
   const env = async (patch: object) => ({ PIVOT_CONFIG: await write(valid(patch)) });
   assert.deepEqual((await loadPivotConfig({ env: await env({}), importPackage })).main, { codemode: false });

@@ -163,16 +163,29 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
       moved.push("deleted main.replyGuard");
     }
     // The deleted socket's own toggle and the deleted console process's settings are unknown root keys now (structure 11).
+    // The console's two keys that the one server took over move rather than go: its Tailscale block and its port are
+    // now `server.tailscale` and `server.port`. A `server` key the operator already wrote wins over the console's.
     const asRecord = next as Record<string, unknown> | undefined;
     const hadOperatorKey = asRecord?.operator !== undefined;
-    const hadConsoleKey = asRecord?.console !== undefined;
-    if (hadOperatorKey || hadConsoleKey) {
+    const consoleSettings = asRecord?.console as Record<string, unknown> | undefined;
+    if (hadOperatorKey || consoleSettings !== undefined) {
       const rest = { ...asRecord };
       delete rest.operator;
       delete rest.console;
+      const server = { ...((rest.server ?? {}) as Record<string, unknown>) };
+      const carried: string[] = [];
+      for (const [from, to] of [
+        ["tailscale", "tailscale"],
+        ["port", "port"],
+      ] as const) {
+        if (consoleSettings?.[from] === undefined || server[to] !== undefined) continue;
+        server[to] = consoleSettings[from];
+        carried.push(`console.${from} to server.${to}`);
+      }
+      if (carried.length > 0) rest.server = server;
       next = rest;
-      const names = [...(hadOperatorKey ? ["the deleted socket's settings"] : []), ...(hadConsoleKey ? ["the deleted console's settings"] : [])];
-      moved.push(`dropped ${names.join(" and ")}`);
+      const names = [...(hadOperatorKey ? ["the deleted socket's settings"] : []), ...(consoleSettings === undefined ? [] : ["the deleted console's settings"])];
+      moved.push(`${carried.length === 0 ? "" : `moved ${carried.join(" and ")}; `}dropped ${names.join(" and ")}`);
     }
     if (moved.length > 0) {
       await writeFile(configPath, `${JSON.stringify(next, null, 2)}\n`);
