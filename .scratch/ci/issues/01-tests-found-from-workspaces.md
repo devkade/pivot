@@ -2,8 +2,11 @@
 
 Status: ready-for-agent
 Type: task
+Blocked by: 08
 
 ## What
+
+After 08: bring every existing package to the layout the scaffold writes, so old and new packages look the same.
 
 `test:unit` (`package.json:14`) and `.github/workflows/check.yml:41` name packages by hand
 (`packages/{core,host,extension-api}`); a new package's tests run only if someone edits both. Give every workspace

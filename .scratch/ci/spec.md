@@ -1,6 +1,6 @@
 # CI runs what a change can break: tests split by boundary, and the leftovers of the structure work removed
 
-Status: needs-triage
+Status: ready-for-agent
 
 The owner asked on 2026-11-12, after a day of waiting on checks, for two things: split the tests into small units along
 the boundaries the structure work drew (each extension, the core, the host, the contract between an extension and the
@@ -64,14 +64,14 @@ The selector reads the workspace graph (`package.json` `dependencies` between `@
 
 | # | Title | Blocked by |
 |---|---|---|
-| 01 | Tests are found from the workspaces, and each package runs its own | |
+| 01 | Tests are found from the workspaces, and each package runs its own | 08 |
 | 02 | One selector picks the unit and contract tests a change reaches | 01 |
 | 03 | e2e suites run on the fake channel; the messenger has its own suite | |
 | 04 | The core's crash-recovery tests are their own layer | 02 |
 | 05 | The hook, `check:dev` and CI run the selection; the full run moves to push, nightly and deploy | 02 |
 | 06 | Remove what the structure work left behind | |
 | 07 | Measure before and after, and prove the selector misses nothing | 03, 04, 05 |
-| 08 | A new package is scaffolded with its tests in the right layers, and an extension cannot skip its contract | 01 |
+| 08 | A new package is scaffolded with its tests in the right layers, and an extension cannot skip its contract | |
 
 ## Open
 

@@ -2,9 +2,12 @@
 
 Status: ready-for-agent
 Type: task
-Blocked by: 01
 
 ## What
+
+The owner moved this first (2026-11-12): the scaffold's template is the one definition of a package's test layout
+(`test` script, `test/`, `test/contract.test.ts`), and issue 01 then brings the existing packages to it.
+
 
 The owner asked (2026-11-12) that test scaffolding be part of this plan, so a new package starts with its tests in the
 layers of the spec instead of whatever the author copies. Structure 08 and 13 already promised "a scaffold command
