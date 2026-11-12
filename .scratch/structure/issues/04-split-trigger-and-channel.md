@@ -1,6 +1,6 @@
 # A surface declares a trigger, a channel, or both
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 Blocked by: 02
 

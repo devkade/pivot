@@ -1,6 +1,6 @@
 # Tools, prompt sections and subagents attach as entries
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 Blocked by: 02
 
