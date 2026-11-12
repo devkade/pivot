@@ -29,16 +29,38 @@ The ease of attaching chose what was attached. The in-process extension is delet
 
 ## Decided
 
-- The Watchdog is a separate agent session under its own LaunchAgent, outside Pivot's process.
-- Two layers: the supervisor restarts mechanically (B12, no judgment); the Watchdog watches and judges, outside. Its
+- The Watchdog is a **Sidecar** (GLOSSARY): an extension package like any other (settings entry, check-config,
+  `enabled`), run as the supervisor's second child beside Pivot's process, not inside it, with its own Durable store
+  (`bot/state/watchdog.sqlite`) for its conversation and earlier judgments. One LaunchAgent, one deploy, one log and the
+  same live reload as Pivot; launchd's keep-alive covers the supervisor itself. Decided 2026-11-12 (W0, option b over a
+  separate scheduled LaunchAgent and over a session inside Pivot, which is the original misbuild).
+- Names (N1, N2): "Sidecar" says where it runs, "Watchdog" what it does. The new package takes `@pivot/watchdog`
+  (`extensions/watchdog/`); the in-process extension it replaces is renamed `@pivot/health-notices` first (entry id
+  `health-notices`, moved by `migrate --settings-only`) and deleted by structure 14.
+- Two layers: the supervisor starts and restarts mechanically (B12, no judgment); the Watchdog watches and judges. Its
   fixed rules (`extensions/watchdog/src/detect.ts`: stalled Ticket, connection down, Receipt pending) move in and run
   every tick first; the model is called only when a rule fires. A keep-alive LaunchAgent restarts the Watchdog itself.
 - Whatever the Watchdog does to Pivot it does through the HTTP server, like any client (structure 01, answer 1). It
   never opens Pivot's database (B3').
 
+## Decided in the grilling (2026-11-12)
+
+- W1, Tickets: it tells Main, Main decides (B below). A notice is a Trigger through the server from a new source,
+  `watchdog`; Main answers in the same Thread. `StallJudge` stays unbuilt.
+- W4, issues: `.scratch/bugs/NN-<slug>.md`, `Status: needs-triage`, never committed, one line to the person; a cause
+  already filed gets appended to, not filed twice.
+- W5, where the person talks to it: one Watchdog thread in the production Discord channel; it posts through
+  agent-messenger itself, so it still speaks while Pivot is down. Its signals to Pivot come in as source `watchdog` over
+  loopback.
+- W6, the overlap: once the Watchdog has finished its first clean tick it says so, and the in-process extension is
+  deleted when the person approves structure 14, not by itself.
+
 ## Open
 
-1. **Does it act on Tickets?** Ticket decisions are Main's today (create, `deliver`, `stop`), and follow-ups go through
+Still open, and to be asked on top of the Sidecar shape: **W2** (recovery authority) and **W3** (what it reads; the
+list below is agreed in kind, not yet in detail, and the supervisor's own events now arrive over IPC).
+
+1. **Does it act on Tickets?** (decided: B) Ticket decisions are Main's today (create, `deliver`, `stop`), and follow-ups go through
    Main on purpose (structure `spec.md`, "Open").
 
    | | (A) Watchdog stops or retries directly | (B) Watchdog tells Main; Main decides | (C) (B), and (A) only when Main does not answer |

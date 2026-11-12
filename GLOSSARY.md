@@ -65,8 +65,12 @@ _Avoid_: instruction layer, prompt file, system prompt override
 A model provider's login or key, kept by Pi: in `~/.pi/agent/auth.json` under the provider's id, or as an `apiKey` in Pi's `models.json`. Pivot stores none; a messenger's token stays in agent-messenger.
 _Avoid_: token (for a messenger bot's secret), extension credential
 
+**Sidecar**:
+An Extension that runs as its own process beside Pivot instead of inside it: the supervisor starts it next to Pivot and restarts it, so it outlives a Pivot crash, and it reaches Pivot only through the server, like any other client. An extension that runs inside Pivot's process, at an Attach point, is the default and needs no word (where one is needed: attached). Sidecar names where an extension runs, never what it does: the Watchdog is a sidecar, and its name stays Watchdog.
+_Avoid_: package extension, function extension, tool extension (Tool and agent function already mean other things)
+
 **Watchdog**:
-An agent session outside Pivot's process, under its own LaunchAgent, that watches whether Pivot is running properly and whether work has silently stalled, judges with a model, files issues, recovers infrastructure and tells the person. It survives Pivot's death; the supervisor restarts mechanically and never judges.
+A Sidecar agent session, beside Pivot's process and started by its supervisor, that watches whether Pivot is running properly and whether work has silently stalled, judges with a model, files issues, recovers infrastructure and tells the person. It survives Pivot's death; the supervisor restarts mechanically and never judges.
 
 **Health board**:
 The observation surface built by each part of Pivot writing its status into its own entry only.
