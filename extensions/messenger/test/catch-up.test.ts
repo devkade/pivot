@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { ExtensionHandle, Receive, Trigger } from "@pivot/extension-api";
+import { entryId, type ExtensionHandle, type Receive, type Trigger } from "@pivot/extension-api";
 import { createMemoryCursors, type MemoryCursors } from "@pivot/extension-api/testing";
-import { createDiscordMessenger, DISCORD_EXTENSION_NAME, discordThreadKey } from "../src/index.ts";
-import { BOT_ID, CHANNEL_ID, createFakeTransport, testConfig, type FakeTransport } from "./fake-transport.ts";
+import { createDiscordMessenger, discordThreadKey } from "../src/index.ts";
+import { BOT_ID, CHANNEL_ID, createFakeTransport, TEST_CONFIG, testConfig, type FakeTransport } from "./fake-transport.ts";
 
-const SOURCE = { extension: DISCORD_EXTENSION_NAME, instance: "test" };
+// The messenger's own Trigger source is the entry id it is configured with (TEST_CONFIG.entry), not its package's name.
+const SOURCE = { entry: entryId(TEST_CONFIG.entry) };
 
 // Plays the core: a Trigger moves the cursor only once receive took it.
 async function startOn(transport: FakeTransport, cursors: MemoryCursors, receive: Receive, config = testConfig()) {

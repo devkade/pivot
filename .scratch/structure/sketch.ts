@@ -9,23 +9,23 @@
 //   kind      the core calls it when...                     port?  owns
 //   trigger   an outside event arrives                      no     cursor, receive
 //   channel   a person must be answered                     no     ThreadDoc.channel
-//   hook      an outside system POSTs to us                 yes    /hooks/<entryId><path>
+//   webhook      an outside system POSTs to us                 yes    /webhooks/<entryId><path>
 //   executor  a Ticket's Assignment runs                    no     workDir, claim, progress
 //   agent     a tool, a task, a prompt section, a subagent   no     Main's or an Executor's bundle
-//   intake / completion / stall                             no     reserved: a place, no implementation
+//   start / completion / stall (deferred)                             no     reserved: a place, no implementation
 // One package declares one settings schema and may return several capabilities; the settings file binds them per entry:
 //   "extensions": {
-//     "discord":      { "package": "@pivot/messenger",    "provides": ["trigger","channel","hook"], "settings": {…} },
+//     "discord":      { "package": "@pivot/messenger",    "provides": ["trigger","channel","webhook"], "settings": {…} },
 //     "discord-work": { "package": "@pivot/messenger",    "provides": ["trigger","channel"],        "settings": {…} },
-//     "github":       { "package": "@pivot/github",       "provides": ["hook","trigger","channel"] },
+//     "github":       { "package": "@pivot/github",       "provides": ["webhook","trigger","channel"] },
 //     "herdr":        { "package": "@pivot/executor-mux", "provides": ["executor"], "settings": { "maxSessions": 4 } }
 //   }
 // Identity is the entry id in every table, document and key: registry, ThreadDoc.channel, TriggerDoc.source, health
-// namespace, Executor record, hook path. The extension's own `name` stops being an identity; the package name never was
+// namespace, Executor record, webhook path. The extension's own `name` stops being an identity; the package name never was
 // one (it is the facet's name today, which is why a second entry of a package cannot boot at all).
 // How events arrive is a separate axis from where they attach: the entry owns its listener. The Discord gateway and the
 // agent-messenger SDK arrive in-process (the core calls `start`); a local socket is a listener the entry opens inside
-// `start`, its path in its own settings; a remote webhook is the host's port (`hook`); the page and a desktop app read
+// `start`, its path in its own settings; a remote webhook is the host's port (`webhook`); the page and a desktop app read
 // through the same HTTP surface as the API. `receive` is the only way in for all four.
 // The page and the API are one server: the supervisor holds the public port, the host child serves HTTP. A swap overlaps
 // prepare (load, compose, bind) with the old generation still serving and still the only writer; see "Swap".
@@ -33,9 +33,9 @@
 // ── Call site 1 — packages/host/src/compose.ts: one package, six tables, every one keyed by entry id ────
 //
 //   const c = composeFromConfig({ config, agentDir, clock, ticketWorkRoot: ticketWorkRoot(agentDir) })
-//   c.triggers  // ReadonlyMap<EntryId, TriggerKind>              c.channels  // ReadonlyMap<EntryId, ChannelKind>
-//   c.hooks     // ReadonlyMap<EntryId, readonly HookRoute[]>     c.executors, c.agents, c.seams
-//   // Facet name `${packageName}#${entryId}`: Chord refuses a name twice, so this is what lets two entries of one
+//   c.triggers  // ReadonlyMap<EntryId, TriggerApi>              c.channels  // ReadonlyMap<EntryId, ChannelApi>
+//   c.webhooks     // ReadonlyMap<EntryId, readonly WebhookRoute[]>     c.executors, c.agents, c.judges
+//   // Facet name `${packageName}__${entryId}`: Chord refuses a name twice, so this is what lets two entries of one
 //   // package boot; the table key is the entry id (compose.ts:107 keys by the package name today).
 //
 // ── Call site 2 — extensions/messenger/src/index.ts: one token, one listener, three capabilities ────
@@ -47,7 +47,7 @@
 //       return {
 //         trigger: { start: (receive) => subscribe(client, receive, services), context: readEarlier(client) },
 //         channel: { send, openThread, homeThread, attachable },
-//         hook:    [{ path: "/interactions", methods: ["POST"], trust: "public", handle: verifyDiscord(client) }],
+//         webhook:    [{ path: "/interactions", methods: ["POST"], trust: "public", handle: verifyDiscord(client) }],
 //       }
 //     },
 //   })
@@ -69,26 +69,26 @@
 //
 // ── Module map (the repo path each part belongs at) ───────────────────────────────
 //  packages/extension-api/src/{entry,surface}.ts   NEW  EntryId, CapabilityKind, SourceInstance, defineSurface,
-//                                                Capabilities, TriggerKind, ChannelKind
-//  packages/extension-api/src/{hook,agent,seams}.ts NEW  HookRoute, HookRequest, VerifiedSender, verifyHmac, AgentKind,
-//                                                SubagentSpec, IntakeKind, CompletionKind, StallKind (types only)
+//                                                Capabilities, TriggerApi, ChannelApi
+//  packages/extension-api/src/{webhook,agent,judges}.ts NEW  WebhookRoute, WebhookRequest, VerifiedSender, verifyHmac, AgentApi,
+//                                                SubagentSpec, StartJudge, CompletionJudge, StallJudge (types only)
 //  packages/extension-api/src/executor.ts   +    Evidence, TicketPath, Claim, ClaimStore, progress, maxSessions
 //  packages/extension-api/src/{definition,context}.ts  +  create() -> Capabilities; HostServices gains ticketWorkRoot,
-//                                                homeChannel, hookUrl; ExecutorContext gains workDir, claim, progress
-//  packages/extension-api/src/testing/      +    trigger-, channel-, hook-, agent-contract (messenger-contract.ts,
+//                                                homeChannel, webhookUrl; ExecutorContext gains workDir, claim, progress
+//  packages/extension-api/src/testing/      +    trigger-, channel-, webhook-, agent-contract (messenger-contract.ts,
 //                                                452 lines / 22 cases, splits along these seams)
 //  packages/host/src/config.ts              +    entry `provides`, entry-id charset, `home.channel`, executor limits
 //  packages/host/src/compose.ts             +    six tables by entry id; facet name carries the entry
-//  packages/host/src/server/{index,request,admit,handle,stream,assets,hooks,read,source}.ts   NEW (from one-server)
+//  packages/host/src/server/{index,request,admit,handle,stream,assets,webhooks,read,source}.ts   NEW (from one-server)
 //  packages/host/src/{proxy,supervisor,supervisor-cli,supervisor-protocol,migrate}.ts  +  prepare/go/release/reacquire,
 //                                                hold queue, 3 x 503, identity rekey of stored rows
 //  packages/core/src/{runtime,receive,reply,outbox,deliver,create-ticket,recovery,status,read,ids}.ts   +  entry-keyed
-//  packages/core/src/{executor-sessions,agent-functions,intake,binding,stall-decision}.ts   NEW
-//  Composer: a seam capability has one slot each, and two entries providing the same one is a settings error (exit 78),
+//  packages/core/src/{executor-sessions,agent-functions,start-judge,binding}.ts   NEW
+//  Composer: a judge has one slot each, and two entries providing the same one is a settings error (exit 78),
 //  so there is one decider per decision, never a race between two (grafted from candidate 1). Off means absent: none
-//  configured leaves today's behaviour byte for byte, with a test per seam that says so.
+//  configured leaves today's behaviour byte for byte, with a test per judge that says so.
 //  packages/core/src/{docs,progress,executor-context,report,tools,source-cursors}.ts  +  fields, ClaimStore, bundles
-//  scripts/check-deps.ts                    +    B3' one db opener, B11, B12, B13 period tools, B14 hook prefix
+//  scripts/check-deps.ts                    +    B3' one db opener, B11, B12, B13 period tools, B14 webhook prefix
 //
 import type { Extension } from "@earendil-works/pi-durable";
 import type { Schema } from "@earendil-works/pi-schema";
@@ -129,7 +129,7 @@ export function entryId(value: string): EntryId {
   return value as EntryId;
 }
 /** One list: the settings schema, the composer's tables and the contract tests derive from it. */
-export const CAPABILITIES = ["trigger", "channel", "hook", "executor", "agent"] as const;
+export const CAPABILITIES = ["trigger", "channel", "webhook", "executor", "agent"] as const;
 export type CapabilityKind = (typeof CAPABILITIES)[number];
 /** Ticket ids derive from it, so a Trigger's source is stable across restarts. A deployment instance is settings, not identity. */
 export interface SourceInstance {
@@ -139,7 +139,7 @@ export interface SourceInstance {
 // ── packages/extension-api/src/surface.ts ─────────────────────────────────────────
 
 /** Inbound. Resolves once listening; the same Trigger twice is harmless (the core dedupes by entry + triggerId). */
-export interface TriggerKind {
+export interface TriggerApi {
   readonly kind: "trigger";
   start(receive: Receive, context: SourceContext): Promise<StartResult>;
   /** Pure, synchronous, no I/O: the Threads the Trigger's text points at, first occurrence order. */
@@ -148,7 +148,7 @@ export interface TriggerKind {
   context?(threadKey: ThreadKey, options?: { readonly limit?: number }): Promise<readonly Trigger[]>;
 }
 /** Outbound. A surface with a trigger and no channel answers in the request itself. */
-export interface ChannelKind {
+export interface ChannelApi {
   readonly kind: "channel";
   send(threadKey: ThreadKey, text: string, messageId: string, attempt?: SendAttempt): Promise<"sent" | "gone">;
   openThread?(trigger: Trigger, title: string): Promise<ThreadKey>;
@@ -158,11 +158,11 @@ export interface ChannelKind {
 }
 /** What `create` returns: only what the package implements. The entry's `provides` selects among them. */
 export interface Capabilities {
-  readonly trigger?: TriggerKind;
-  readonly channel?: ChannelKind;
-  readonly hook?: readonly HookRoute[];
-  readonly executor?: ExecutorKind;
-  readonly agent?: AgentKind;
+  readonly trigger?: TriggerApi;
+  readonly channel?: ChannelApi;
+  readonly webhook?: readonly WebhookRoute[];
+  readonly executor?: ExecutorApi;
+  readonly agent?: AgentApi;
 }
 export interface SurfaceDefinition<S> {
   /** One schema per package: a token, a workspace or a base URL is shared by every capability the entry binds. */
@@ -174,12 +174,12 @@ export function defineSurface<S>(definition: SurfaceDefinition<S>): SurfaceDefin
   throw new Error("not implemented");
 }
 
-// ── packages/extension-api/src/hook.ts  (the push slot: the extension authenticates, the host only admits) ────
+// ── packages/extension-api/src/webhook.ts  (the push slot: the extension authenticates, the host only admits) ────
 
-/** The raw body a hook may carry. A size, not a duration; 1 MiB, the operator socket's old frame cap (AGENTS.md). */
-export const HOOK_BODY_BYTES = 1_048_576;
-/** Headers a hook may carry. A count. */
-export const HOOK_MAX_HEADERS = 64;
+/** The raw body a webhook may carry. A size, not a duration; 1 MiB, the operator socket's old frame cap (AGENTS.md). */
+export const WEBHOOK_BODY_BYTES = 1_048_576;
+/** Headers a webhook may carry. A count. */
+export const WEBHOOK_MAX_HEADERS = 64;
 
 declare const verifiedBrand: unique symbol;
 /** Proof a sender was authenticated. Only `verifyHmac` mints one, so a 2xx from a public route cannot be written without a
@@ -188,9 +188,9 @@ export type VerifiedSender = { readonly [verifiedBrand]: true; readonly scheme: 
 export function verifyHmac(raw: Uint8Array, header: string | undefined, secret: string): VerifiedSender | undefined {
   throw new Error("not implemented"); // constant-time compare over `raw`, never over a re-serialized body
 }
-export interface HookRequest {
+export interface WebhookRequest {
   readonly method: "POST" | "GET";
-  /** The path after the namespace, e.g. "/issue". The host mounts it at `/hooks/<entryId><path>`. */
+  /** The path after the namespace, e.g. "/issue". The host mounts it at `/webhooks/<entryId><path>`. */
   readonly path: string;
   readonly headers: Readonly<Record<string, string | undefined>>;
   /** The bytes the sender signed. Parsed after verification, never before. */
@@ -203,17 +203,17 @@ interface RouteBase { readonly path: `/${string}`; readonly methods: readonly ("
 /** Reachable only from the door: loopback, or the tailnet allowlist. */
 export interface DoorRoute extends RouteBase {
   readonly trust: "door";
-  handle(request: HookRequest): Promise<{ readonly status: number; readonly body?: unknown }>;
+  handle(request: WebhookRequest): Promise<{ readonly status: number; readonly body?: unknown }>;
 }
 /** Reachable wherever the door admits, Tailscale Funnel included (P5): the extension verifies its sender. */
 export interface PublicRoute extends RouteBase {
   readonly trust: "public";
-  handle(request: HookRequest): Promise<PublicReply>;
+  handle(request: WebhookRequest): Promise<PublicReply>;
 }
 export type PublicReply =
   | { readonly status: 200 | 201 | 202 | 204; readonly verified: VerifiedSender; readonly body?: unknown }
   | { readonly status: 400 | 401 | 403 | 404 | 409 | 413 | 429 | 500 | 503; readonly body?: unknown };
-export type HookRoute = DoorRoute | PublicRoute;
+export type WebhookRoute = DoorRoute | PublicRoute;
 
 // ── packages/extension-api/src/executor.ts  (both implementations satisfy exactly these) ────
 
@@ -250,7 +250,7 @@ export interface ExecutorContext {
   /** Present only with `agentProfile`: the core runs the conversation and this is the way to drive it. */
   readonly conversation?: ExecutorConversation;
 }
-export interface ExecutorKind {
+export interface ExecutorApi {
   readonly kind: "executor";
   /** What it is good at, in a sentence. Main reads it to choose. An entry may override it. */
   readonly description: string;
@@ -278,7 +278,7 @@ export interface SubagentSpec {
   /** Tool rounds one child run may take. A count, never a duration. */
   readonly maxTurns: number;
 }
-export interface AgentKind {
+export interface AgentApi {
   readonly kind: "agent";
   /** Which Harness the contribution joins: Main's session, or an Executor's Ticket conversation. */
   readonly scope: "main" | "executor";
@@ -290,10 +290,10 @@ export interface AgentKind {
 /** Ids the core fills itself, so a Pivot with no `agent` entry behaves byte for byte as today. */
 export const RESERVED_BUNDLES = { main: "main", executor: "executor" } as const;
 
-// ── packages/extension-api/src/seams.ts  (a place, no implementation; absent = today's behaviour, unchanged) ────
+// ── packages/extension-api/src/judges.ts  (a place, no implementation; absent = today's behaviour, unchanged) ────
 
-export interface IntakeKind {
-  readonly kind: "intake";
+export interface StartJudge {
+  readonly kind: "start";
   /** Deterministic and synchronous, on every unaddressed Trigger: "maybe" means ask `judge`. The cheap rule runs first. */
   admit(trigger: Trigger): "no" | "maybe";
   /** May call a model, only after `admit` said "maybe". `defer` leaves the Trigger unstarted, as a filtered one is today. */
@@ -302,7 +302,7 @@ export interface IntakeKind {
 /** An outside object a Ticket is tied to (the glossary's Followed Thread), stored on the Ticket, written once. */
 export interface Binding { readonly entry: EntryId; readonly ref: string; readonly since: number }
 /** Called only for a Ticket whose Thread carries a binding this entry made. It ends nothing: it answers. */
-export interface CompletionKind {
+export interface CompletionJudge {
   readonly kind: "completion";
   observe(binding: Binding): Promise<CompletionVerdict>; // the core asks; the stop path is the only thing that ends
 }
@@ -311,7 +311,8 @@ export type CompletionVerdict =
   | { readonly kind: "completed"; readonly evidence: Evidence }
   | { readonly kind: "unknown"; readonly why: string };
 /** Between `detect.ts` and what it does: today a notice only, now a decision. The core still performs it, in its period. */
-export interface StallKind {
+/** Deferred (structure 01, answer 6): its input moved to the outside Watchdog; open in .scratch/watchdog/spec.md. */
+export interface StallJudge {
   readonly kind: "stall";
   decide(snapshot: StallSnapshot): Promise<StallAction>; // the core performs it: notice, or the stop it already has
 }
@@ -334,18 +335,18 @@ export interface HostServices {
   /** The entry that answers for a new Thread when the starting surface has no channel (`home.channel`, else the only one). */
   homeChannel(): EntryId;
   readonly clock: Clock;
-  /** The public base URL a hook route lands on, for registering a webhook. Absent when the server is off. */
-  readonly hookUrl?: (entry: EntryId) => string;
+  /** The public base URL a webhook route lands on, for registering a webhook. Absent when the server is off. */
+  readonly webhookUrl?: (entry: EntryId) => string;
 }
 export type PivotExtensionDefinition<S = unknown> = SurfaceDefinition<S> | ExecutorDefinition<S> | AgentDefinition<S>;
 export interface ExecutorDefinition<S> {
   readonly settingsSchema: Schema<S>;
-  create(settings: S, services: HostServices): { readonly extension: ExecutorKind; readonly durable?: Extension };
+  create(settings: S, services: HostServices): { readonly extension: ExecutorApi; readonly durable?: Extension };
   check?(settings: S, services: HostServices): Promise<readonly CheckResult[]>;
 }
 export interface AgentDefinition<S> {
   readonly settingsSchema: Schema<S>;
-  create(settings: S, services: HostServices): AgentKind;
+  create(settings: S, services: HostServices): AgentApi;
 }
 
 // ── packages/host/src/config.ts, compose.ts ───────────────────────────────────────
@@ -359,12 +360,12 @@ export interface LoadedEntry {
   readonly description?: string;
 }
 export interface Composed {
-  readonly triggers: ReadonlyMap<EntryId, TriggerKind>;
-  readonly channels: ReadonlyMap<EntryId, ChannelKind>;
-  readonly hooks: ReadonlyMap<EntryId, readonly HookRoute[]>;
+  readonly triggers: ReadonlyMap<EntryId, TriggerApi>;
+  readonly channels: ReadonlyMap<EntryId, ChannelApi>;
+  readonly webhooks: ReadonlyMap<EntryId, readonly WebhookRoute[]>;
   readonly executors: ReadonlyMap<EntryId, ExecutorInstance>;
-  readonly agents: ReadonlyMap<EntryId, AgentKind>;
-  readonly seams: { readonly intake?: IntakeKind; readonly completion?: CompletionKind; readonly stall?: StallKind };
+  readonly agents: ReadonlyMap<EntryId, AgentApi>;
+  readonly judges: { readonly start?: StartJudge; readonly completion?: CompletionJudge; readonly stall?: StallJudge };
   readonly homeChannel: EntryId | undefined;
 }
 export function composeFromConfig(input: {
@@ -373,8 +374,8 @@ export function composeFromConfig(input: {
   readonly clock?: Clock;
 }): Composed {
   // TODO, in this order, because a reconcile and a Watchdog both read the result:
-  //   1. create every entry once, in settings order; facet name `${packageName}#${entryId}`
-  //   2. refuse a `provides` the instance lacks, and a `hook` route on an entry with no `trigger` (exit 78, no value printed)
+  //   1. create every entry once, in settings order; facet name `${packageName}__${entryId}`
+  //   2. refuse a `provides` the instance lacks, and a `webhook` route on an entry with no `trigger` (exit 78, no value printed)
   //   3. homeChannel: `config.home.channel`, else the single channel entry, else undefined (a report, not a failure: a Pivot
   //      with no channel answers in Main)
   throw new Error("not implemented");
@@ -384,8 +385,8 @@ export function composeFromConfig(input: {
 
 /** Replaces `rt.messenger(name)` (9 sites) and `options.messengers: readonly string[]` (one name doing two jobs). */
 export interface Runtime {
-  channel(entry: EntryId): ChannelKind | undefined; // the answer to "who sends into this Thread"
-  trigger(entry: EntryId): TriggerKind | undefined;
+  channel(entry: EntryId): ChannelApi | undefined; // the answer to "who sends into this Thread"
+  trigger(entry: EntryId): TriggerApi | undefined;
 }
 /** P7's count limit, counted where the count lives: the open Tickets of one Executor entry. Over it the start phase leaves
  *  the Ticket open and retries on its next tick: no new period step, no failure. */
@@ -417,11 +418,11 @@ export function resolveStoredIdentity(
   throw new Error("not implemented");
 }
 
-// ── packages/host/src/server/{index,request,admit,hooks,handle,read,assets,stream,source}.ts ────
+// ── packages/host/src/server/{index,request,admit,webhooks,handle,read,assets,stream,source}.ts ────
 //  Request is a tagged union parsed in one place (request.ts) from routes, methods and BOUNDS (text 100 000, id 200,
 //  history 50, tickets 25, body 104 096). Two Records over its kinds, so a new route cannot forget either: `WRITES` says
 //  whether it needs an Origin, and `AUTH` says who may call it -- "person" (loopback Host, or the tailnet allowlist) or
-//  "push" (a hook route, whose sender the extension proved). A Funnel door admits "push" only, so a person route is
+//  "push" (a webhook route, whose sender the extension proved). A Funnel door admits "push" only, so a person route is
 //  refused there by the table rather than by three checks that could drift apart (grafted from candidate 3).
 //  Reads are core plumbing, not a kind: the core never calls out to read, so a `read` capability would have no caller (the
 //  mistake `threadContext` already is). One implementation, ReadQuery -> ReadResult, served here. OPEN: who owns it.
@@ -431,8 +432,8 @@ export function resolveStoredIdentity(
 export interface HostServerOptions {
   /** Undefined from `prepared` until `go`: the port answers 503 unavailable and the page still renders. */
   readonly core: () => ServerCore | undefined;
-  /** Built from `Composed.hooks` before the port opens, so a hook path exists from the first accepted connection. */
-  readonly hooks: ReadonlyMap<EntryId, readonly HookRoute[]>;
+  /** Built from `Composed.webhooks` before the port opens, so a webhook path exists from the first accepted connection. */
+  readonly webhooks: ReadonlyMap<EntryId, readonly WebhookRoute[]>;
   readonly models: ModelCatalogue;
   readonly identity: ServerIdentity;
   readonly door: Door; // loopback | tailnet | funnel, one statement (admit.ts)
@@ -448,10 +449,10 @@ export interface HostServer {
 export function startHostServer(options: HostServerOptions): Promise<HostServer> {
   throw new Error("not implemented");
 }
-/** `/hooks/${entry}<route.path>`, refusing a duplicate path on one entry. The prefix is spelled here only (B14). */
-export declare function mountHooks(hooks: HostServerOptions["hooks"]): { routes(entry: EntryId): readonly HookRoute[] };
-/** Loopback Host on every route, Origin on writes, the tailnet allowlist except on a `public` hook, and Funnel (P5) only for
- *  `/hooks/<entryId>` whose route says `trust: "public"`. One function: one statement of the matrix. */
+/** `/webhooks/${entry}<route.path>`, refusing a duplicate path on one entry. The prefix is spelled here only (B14). */
+export declare function mountWebhooks(webhooks: HostServerOptions["webhooks"]): { routes(entry: EntryId): readonly WebhookRoute[] };
+/** Loopback Host on every route, Origin on writes, the tailnet allowlist except on a `public` webhook, and Funnel (P5) only for
+ *  `/webhooks/<entryId>` whose route says `trust: "public"`. One function: one statement of the matrix. */
 export type Admission =
   | { readonly kind: "refused"; readonly why: string }
   | { readonly kind: "local"; readonly originOk: boolean }
@@ -553,5 +554,5 @@ export function migrateIdentity(db: Storage, entries: readonly LoadedEntry[]): P
 //  B12  supervisor.ts, supervisor-cli.ts, supervisor-protocol.ts and proxy.ts import only node:* and each other.
 //  B13  the period tool names (create_ticket, report, progress, stop, retry, deliver) appear only under packages/core/src:
 //       an `agent` entry cannot move a period step into an extension.
-//  B14  the string "/hooks/" appears only in packages/host/src/server/hooks.ts.
+//  B14  the string "/webhooks/" appears only in packages/host/src/server/webhooks.ts.
 export type Rule = "B1" | "B2" | "B3'" | "B10" | "B11" | "B12" | "B13" | "B14";

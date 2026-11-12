@@ -1,4 +1,6 @@
-export const SOURCE = { extension: "console", instance: "operator" } as const;
+import { entryId } from "@pivot/extension-api";
+
+export const SOURCE = { entry: entryId("console") };
 export const TRIGGER_ID = "m1";
 export const RESULT_TEXT = "the script finished";
 

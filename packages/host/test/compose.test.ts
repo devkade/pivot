@@ -10,6 +10,8 @@ import {
   type WatchdogExtension,
 } from "@pivot/extension-api";
 import { createFakeMessenger } from "@pivot/extension-api/testing";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { createHost } from "@earendil-works/chord/next";
 import { composeFromConfig } from "../src/compose.ts";
 import { ConfigError, type LoadedConfig, type LoadedEntry } from "../src/config.ts";
 
@@ -72,11 +74,11 @@ describe("composeFromConfig", () => {
   it("maps the kinds: the executors by entry id, the messengers, and the Watchdog factories", () => {
     const { entries, config } = rig();
     const composed = composeFromConfig({ config: config([entries.watchdog, entries.chat, entries.executor]), agentDir: "/agent" });
-    assert.deepEqual(composed.executors, { exec: { extension: "exec-extension" } });
+    assert.deepEqual(composed.executors, { exec: { extension: "exec" } });
     assert.equal(composed.defaultExecutor, undefined, "no default named: the built-in Executor is the default");
-    assert.deepEqual(composed.messengers, ["chat-extension"]);
+    assert.deepEqual(composed.messengers, ["chat"]);
     assert.equal(composed.watchdogs.length, 1);
-    assert.deepEqual(composed.extensions.map((p) => p.name).sort(), ["pkg-chat", "pkg-exec"]);
+    assert.deepEqual(composed.extensions.map((p) => p.name).sort(), ["pkg-chat__chat", "pkg-exec__exec"]);
   });
 
   it("allows several executors, each under its entry id with its own description and model; a messenger is optional", () => {
@@ -84,15 +86,15 @@ describe("composeFromConfig", () => {
     const second = { ...entries.executor, entryId: "exec2", packageName: "pkg-exec2", description: "Second.", model: { provider: "prov", model: "mod" } };
     const several = composeFromConfig({ config: { ...config([entries.chat, entries.executor, second]), defaultExecutor: "exec2" }, agentDir: "/agent" });
     assert.deepEqual(several.executors, {
-      exec: { extension: "exec-extension" },
-      exec2: { extension: "exec-extension", description: "Second.", model: { provider: "prov", modelId: "mod" } },
+      exec: { extension: "exec" },
+      exec2: { extension: "exec2", description: "Second.", model: { provider: "prov", modelId: "mod" } },
     });
     assert.equal(several.defaultExecutor, "exec2");
     const noMessenger = composeFromConfig({ config: config([entries.executor]), agentDir: "/agent" });
     assert.deepEqual(noMessenger.messengers, []);
     const noExecutor = composeFromConfig({ config: config([entries.chat]), agentDir: "/agent" });
     assert.deepEqual(noExecutor.executors, {});
-    assert.deepEqual(noExecutor.extensions.map((p) => p.name), ["pkg-chat"]);
+    assert.deepEqual(noExecutor.extensions.map((p) => p.name), ["pkg-chat__chat"]);
   });
 
   it("hands codemode on with a section budget of 0 by default, and off only when asked", () => {
@@ -152,6 +154,40 @@ describe("composeFromConfig", () => {
       agentDir: "/agent",
       wrapMessenger: () => wrapped,
     });
-    assert.deepEqual(composed.messengers, ["wrapped-extension"]);
+    assert.deepEqual(composed.messengers, ["chat"]);
+  });
+
+  it("boots two entries of one package: both connect, each keyed by its own entry id (02)", async () => {
+    const { entries, config } = rig();
+    const scoped = { ...entries.chat, packageName: "@pivot/extension-chat" };
+    const second = { ...scoped, entryId: "chat2", settings: { room: "r2" } };
+    const composed = composeFromConfig({ config: config([scoped, second]), agentDir: "/agent" });
+    assert.deepEqual([...composed.messengers].sort(), ["chat", "chat2"]);
+    assert.deepEqual(composed.extensions.map((p) => p.name).sort(), ["@pivot/extension-chat__chat", "@pivot/extension-chat__chat2"]);
+    // Chord, not the composer, is what refuses a bad facet name: load the composed facets into a real host.
+    const host = createHost({ onError: () => {} });
+    const report = await host.load([...composed.extensions], BACKGROUND_CONTEXT);
+    await host.close(BACKGROUND_CONTEXT);
+    assert.deepEqual(report.failed, []);
+  });
+
+  it("enabled: false composes nothing for that entry, and leaves the rest serving", () => {
+    const { entries, config } = rig();
+    const off = { ...entries.executor, enabled: false };
+    const composed = composeFromConfig({ config: config([off, entries.chat]), agentDir: "/agent" });
+    assert.deepEqual(composed.executors, {});
+    assert.deepEqual(composed.messengers, ["chat"]);
+    assert.deepEqual(composed.extensions.map((p) => p.name), ["pkg-chat__chat"]);
+  });
+
+  it("a settings file with no enabled key behaves exactly as one that never named it", () => {
+    const { entries, config } = rig();
+    const withKey = composeFromConfig({ config: config([{ ...entries.chat, enabled: true }]), agentDir: "/agent" });
+    const withoutKey = composeFromConfig({ config: config([entries.chat]), agentDir: "/agent" });
+    assert.deepEqual(withKey.messengers, withoutKey.messengers);
+    assert.deepEqual(
+      withKey.extensions.map((p) => p.name),
+      withoutKey.extensions.map((p) => p.name),
+    );
   });
 });

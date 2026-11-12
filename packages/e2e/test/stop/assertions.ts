@@ -140,7 +140,7 @@ export function assertAskAfterStop(ctx: StopContext, newAsk: { readonly id: stri
   const stoppedId: string = stopped.ticketId;
   assert.equal(ctx.follow.sealed[stoppedId], true, "the stopped Ticket stays sealed");
 
-  const ref = `${SOURCE.extension}:${SOURCE.instance}:${newAsk.id}`;
+  const ref = `${SOURCE.entry}:${newAsk.id}`;
   const shown: CardsEvent[] = [];
   for (const e of ctx.stopEvents) if (e.t === "cards" && e.ref === ref) shown.push(e);
   assert.ok(shown.length > 0, "Main was shown the later ask");

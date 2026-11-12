@@ -24,8 +24,8 @@ function setup(telemetry?: InMemoryTelemetryContext) {
     openStorage: async () => storage,
     ...(telemetry ? { telemetry } : {}),
     extensions: [
-      { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger) },
-      { name: "@pivot/test-executor", facet: definePivotExtensionFacet(executor) },
+      { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) },
+      { name: "@pivot/test-executor", facet: definePivotExtensionFacet(executor, { entryId: executor.name }) },
     ],
     executors: { test: { extension: executor.name } },
     defaultExecutor: "test",

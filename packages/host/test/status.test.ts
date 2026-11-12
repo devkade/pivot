@@ -43,7 +43,7 @@ test("status: open and recent Tickets, pending Receipts and the last Trigger per
   assert.match(text, new RegExp(`${fixture.open}  open/working  "`));
   assert.match(text, new RegExp(`${fixture.completed}  completed/completed  "`));
   assert.match(text, new RegExp(`ack:${fixture.open}  thread \\S+; attempts 1;`));
-  assert.match(text, new RegExp(`trigger ${fixture.chatter} from \\S+:\\S+; \\S+; addressed no; filtered`));
+  assert.match(text, new RegExp(`trigger ${fixture.chatter} from \\S+; \\S+; addressed no; filtered`));
 });
 
 test("status: never writes the database file", OPTIONS, async () => {

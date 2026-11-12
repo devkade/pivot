@@ -1,10 +1,11 @@
+import { entryId } from "../entry.ts";
 import type { Assignment } from "../report.ts";
 import { threadKey } from "../thread.ts";
 import type { Trigger } from "../trigger.ts";
 
 export function makeTrigger(overrides: Partial<Trigger> = {}): Trigger {
   return {
-    source: { extension: "fake-messenger", instance: "test" },
+    source: { entry: entryId("fake-messenger") },
     triggerId: "msg-1",
     threadKeys: [threadKey("fake:channel")],
     author: { id: "person-1", name: "Person" },

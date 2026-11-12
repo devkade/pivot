@@ -102,7 +102,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     await rt.root.submit(tx, {
       type: "input",
       content: [
-        `[report ticket ${displayIdOf(input.ticketId, slugOfTicket(inputOf(record)))}] state: ${input.state}; ${answerHow(startThread, rt.messenger(inputOf(record).source.extension) !== undefined)}`,
+        `[report ticket ${displayIdOf(input.ticketId, slugOfTicket(inputOf(record)))}] state: ${input.state}; ${answerHow(startThread, rt.messenger(inputOf(record).source.entry) !== undefined)}`,
         input.text,
         ...(evidence === null ? [] : [`evidence: ${evidence}`]),
         ...questionLines,

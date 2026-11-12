@@ -64,8 +64,8 @@ test("H5: reopening the host stops the old Watchdog and starts a new one", { tim
       failingOnce(await openNodeSqliteStorage(path), (batches) => armed && JSON.stringify(batches).includes("second message")),
     ...fauxModels(main),
     extensions: [
-      { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger) },
-      { name: "@pivot/test-executor", facet: definePivotExtensionFacet(executor) },
+      { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) },
+      { name: "@pivot/test-executor", facet: definePivotExtensionFacet(executor, { entryId: executor.name }) },
     ],
     executors: { test: { extension: executor.name } },
     defaultExecutor: "test",

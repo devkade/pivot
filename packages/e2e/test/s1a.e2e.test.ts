@@ -12,12 +12,12 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { startPivotHost, type PivotHost, type RunPivotOptions } from "@pivot/host";
 import { createDiscordMessenger, DISCORD_EXTENSION_NAME } from "@pivot/extension-messenger";
 import { builtinExecutorExtension, createBuiltinExecutor } from "@pivot/core";
-import { threadKey, type ExecutorConversation, type ExecutorExtension } from "@pivot/extension-api";
+import { entryId, threadKey, type ExecutorConversation, type ExecutorExtension } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { CHANNEL_ID, createFakeDiscord, withTimeout, type FakeDiscord } from "./discord-fake.ts";
 import { call, deferred, fauxModels, observedTelemetry, parseReport, parseTrigger, say, scripted, type Msg, type ObservedTelemetry } from "./kit.ts";
 
-const SOURCE = { extension: DISCORD_EXTENSION_NAME, instance: "e2e" } as const;
+const SOURCE = { entry: entryId(DISCORD_EXTENSION_NAME) };
 const TOKEN_PLACEHOLDER = "discord-token-placeholder-e2e";
 const SECRET = "pivot-e2e-secret-value";
 const ASK = "Write hello.txt containing hi and tell me when done.";
@@ -105,7 +105,7 @@ async function startE2E(setup: Setup) {
     },
   };
   const messenger = createDiscordMessenger(
-    { instance: SOURCE.instance, guildId: "guild-e2e", channelId: CHANNEL_ID, getToken: async () => TOKEN_PLACEHOLDER },
+    { entry: SOURCE.entry, guildId: "guild-e2e", channelId: CHANNEL_ID, getToken: async () => TOKEN_PLACEHOLDER },
     discord,
   );
   const host = await startPivotHost({
@@ -113,8 +113,8 @@ async function startE2E(setup: Setup) {
     openStorage: setup.openStorage,
     telemetry,
     extensions: [
-      { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(messenger) },
-      { name: "test-executor", facet: definePivotExtensionFacet(executor, { durable: builtinExecutorExtension(executorConfig) }) },
+      { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) },
+      { name: "test-executor", facet: definePivotExtensionFacet(executor, { entryId: executor.name, durable: builtinExecutorExtension(executorConfig) }) },
     ],
     executors: { test: { extension: builtin.name } },
     defaultExecutor: "test",

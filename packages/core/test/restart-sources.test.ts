@@ -56,7 +56,7 @@ test("restartSources: after a Chord reload the new messenger takes the posts and
     const report = await pivot.chord.reload(
       [
         { name: "@pivot/core", facet: pivot.pivot.facet },
-        { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(second) },
+        { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(second, { entryId: second.name }) },
       ],
       ctx,
     );

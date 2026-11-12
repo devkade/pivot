@@ -1,6 +1,6 @@
 import type { PivotEvent } from "@pivot/core";
 
-const sourceOf = (source: { readonly extension: string; readonly instance: string }): string => `${source.extension}:${source.instance}`;
+const sourceOf = (source: { readonly entry: string }): string => source.entry;
 const idsOf = (ids: readonly string[]): string => (ids.length === 0 ? "none" : ids.join(","));
 
 // One `pivot:` line per lifecycle event. Ids, thread keys and counts only: no message text, settings or credentials.

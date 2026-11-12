@@ -1,5 +1,6 @@
 export interface WatchdogConfig {
-  readonly instance: string;
+  // The entry id this Watchdog's own Triggers carry as their source (02): identity, not a deployment name.
+  readonly entry: string;
   // The zone notices show `since:` in; the host supplies it (config root `timeZone`). "UTC" keeps the old ISO text.
   readonly timeZone: string;
   readonly tickMs: number;
@@ -13,8 +14,9 @@ export interface WatchdogConfig {
   readonly receiptPendingMs: number;
 }
 
-// Tunable policy only. `instance` and `timeZone` are deployment values and have no default there: the host supplies them.
-export const DEFAULT_WATCHDOG_CONFIG: Omit<WatchdogConfig, "instance" | "timeZone"> = Object.freeze({
+// Tunable policy only. `entry` and `timeZone` come from the host: the entry id and the deployment's time zone have no
+// default here.
+export const DEFAULT_WATCHDOG_CONFIG: Omit<WatchdogConfig, "entry" | "timeZone"> = Object.freeze({
   tickMs: 60_000,
   maxNoticesPerTick: 5,
   watchStages: Object.freeze(["open"]),
@@ -35,8 +37,8 @@ export function resolveConfig(partial: Partial<WatchdogConfig> = {}): WatchdogCo
       throw new TypeError(`watchdog config ${field} must be a positive finite number`);
     }
   }
-  if (typeof config.instance !== "string" || config.instance.length === 0 || config.instance.includes(":")) {
-    throw new TypeError("watchdog config instance must be a non-empty string without ':'");
+  if (typeof config.entry !== "string" || config.entry.length === 0) {
+    throw new TypeError("watchdog config entry must be a non-empty string");
   }
   if (config.notifyThread !== undefined && (typeof config.notifyThread !== "string" || config.notifyThread.length === 0)) {
     throw new TypeError("watchdog config notifyThread must be a non-empty string when set");

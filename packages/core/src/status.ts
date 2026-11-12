@@ -1,6 +1,7 @@
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import type { Models } from "@earendil-works/pi-ai";
 import type { Cursor, Storage } from "@earendil-works/pi-durable";
+import type { EntryId } from "@pivot/extension-api";
 import type { TicketStatus, TicketSummary } from "./api.ts";
 import { CTX } from "./ctx.ts";
 import { OutboxDoc, ReceiptDoc, SOURCE_DOC_KIND, SourceDoc, THREAD_DOC_KIND, ThreadDoc, TriggerDoc } from "./docs.ts";
@@ -27,7 +28,7 @@ export interface ThreadLastTrigger {
   readonly triggerId: string;
   // Absent when the Trigger's record cannot be found (its Source instance is unknown).
   readonly trigger?: {
-    readonly source: { readonly extension: string; readonly instance: string };
+    readonly source: { readonly entry: string };
     readonly receivedAt: number;
     readonly addressed: boolean;
     readonly disposition: "filtered" | "main-session" | "ticket" | "none";
@@ -85,10 +86,10 @@ async function pendingReceipts(rt: ReadRuntime): Promise<PendingReceipt[]> {
 }
 
 async function lastTriggers(rt: ReadRuntime, storage: Storage, limit: number): Promise<PivotStatus["threads"]> {
-  const sources: { extension: string; instance: string }[] = [];
+  const sources: { entry: string }[] = [];
   for await (const key of documentKeys(storage, SOURCE_DOC_KIND)) {
     const source = await rt.harness.snapshot(SourceDoc, key, CTX);
-    if (source && source.extension !== "") sources.push({ extension: source.extension, instance: source.instance });
+    if (source && source.entry !== "") sources.push({ entry: source.entry });
   }
 
   const found: ThreadLastTrigger[] = [];
@@ -96,8 +97,8 @@ async function lastTriggers(rt: ReadRuntime, storage: Storage, limit: number): P
     const thread = await rt.harness.snapshot(ThreadDoc, key, CTX);
     if (!thread || thread.threadKey === "" || thread.lastTriggerId === "") continue;
     let entry: ThreadLastTrigger = { threadKey: thread.threadKey, triggerId: thread.lastTriggerId };
-    for (const source of sources.filter((candidate) => candidate.extension === thread.extension)) {
-      const doc = await rt.harness.snapshot(TriggerDoc, triggerKeyOf(source, thread.lastTriggerId), CTX);
+    for (const source of sources.filter((candidate) => candidate.entry === thread.entry)) {
+      const doc = await rt.harness.snapshot(TriggerDoc, triggerKeyOf({ entry: source.entry as EntryId }, thread.lastTriggerId), CTX);
       if (!doc?.received) continue;
       const disposition = doc.disposition;
       entry = {

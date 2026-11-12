@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute } from "node:path";
 import { arr, bool, compile, int, lit, map, obj, oneOf, opt, str, unknown, type Static, type ValidationError } from "@earendil-works/pi-schema";
 import { BUILTIN_EXECUTOR_ID } from "@pivot/core";
-import { DEFAULT_TIME_ZONE, isTimeZone } from "@pivot/extension-api";
+import { DEFAULT_TIME_ZONE, isEntryId, isTimeZone } from "@pivot/extension-api";
 import { definePivotExtensionDefinition, type PivotExtensionDefinition } from "@pivot/extension-api";
 import { MIGRATE_COMMAND } from "./home-layout.ts";
 import { CONFIG_PATH } from "./paths.ts";
@@ -12,6 +12,11 @@ export const CONFIG_VERSION = 1;
 export const CONFIG_EXIT_CODE = 78;
 
 export type ConfigErrorCode = "missing" | "unreadable" | "malformed" | "invalid" | "package" | "definition" | "secret_property" | "extension" | "prompts" | "layout";
+
+// Identity is the entry id (02): reserved so a settings entry can never collide with a synthetic source the core itself
+// emits for its own Triggers (the operator socket's). `BUILTIN_EXECUTOR_ID` is reserved too, checked separately above
+// so its refusal keeps naming the built-in Executor.
+const RESERVED_ENTRY_IDS: ReadonlySet<string> = new Set(["operator"]);
 
 // Messages name the file or the JSON path and the problem, never a value from the file.
 export class ConfigError extends Error {
@@ -29,6 +34,9 @@ export interface LoadedEntry {
   readonly definition: PivotExtensionDefinition;
   // Validated against the definition's settingsSchema; this entry's slice only.
   readonly settings: unknown;
+  // `extensions.<entryId>.enabled`. Absent or true: this entry composes as before (P11). false: it composes nothing;
+  // compose.ts filters it out before building anything.
+  readonly enabled?: boolean;
   // Executor entries only: what Main reads to choose this Executor (default: the extension's own), and the model its Tickets use
   // (default: models.executor).
   readonly description?: string;
@@ -191,6 +199,7 @@ const extensionEntrySchema = obj({
   settings: unknown(),
   description: opt(str({ minLength: 1 })),
   model: opt(modelChoice),
+  enabled: opt(bool({ description: "Whether this entry composes. Default true." })),
 });
 
 const rootSchema = obj({
@@ -453,7 +462,9 @@ export async function readConfigRoot(path: string): Promise<Record<string, unkno
 
 // Imports each entry's package and validates its settings slice against the schema the package supplies.
 export async function loadExtensionEntries(
-  extensions: Readonly<Record<string, { readonly package: string; readonly settings: unknown; readonly description?: string; readonly model?: ModelChoice }>>,
+  extensions: Readonly<
+    Record<string, { readonly package: string; readonly settings: unknown; readonly description?: string; readonly model?: ModelChoice; readonly enabled?: boolean }>
+  >,
   path: string,
   importPackage: (specifier: string) => Promise<unknown>,
 ): Promise<LoadedEntry[]> {
@@ -462,6 +473,12 @@ export async function loadExtensionEntries(
     const where = `extensions.${entryId}`;
     if (entryId === BUILTIN_EXECUTOR_ID) {
       throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${where}: the id "${entryId}" is reserved for the built-in Executor`);
+    }
+    if (RESERVED_ENTRY_IDS.has(entryId)) {
+      throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${where}: the id "${entryId}" is reserved`);
+    }
+    if (!isEntryId(entryId)) {
+      throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${where}: entry ids are lowercase letters, digits and dashes`);
     }
     let loaded: unknown;
     try {
@@ -504,6 +521,7 @@ export async function loadExtensionEntries(
       packageName: entry.package,
       definition,
       settings: entry.settings,
+      ...(entry.enabled === undefined ? {} : { enabled: entry.enabled }),
       ...(entry.description === undefined ? {} : { description: entry.description }),
       ...(entry.model === undefined ? {} : { model: entry.model }),
     });

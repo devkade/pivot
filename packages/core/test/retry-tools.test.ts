@@ -58,13 +58,13 @@ test("TR2: retry_ticket on a working Ticket is not retried; on a Stopped one it 
 
 test("TR3: a Watchdog-style timer Trigger about a stalled Ticket never reaches stop_ticket or retry_ticket", TEST_OPTIONS, async () => {
   const relays = [
-    "[trigger fake-messenger:test:t1] from watchdog in thread fake:thread:1\n\nticket T-1 looks stalled; STOP:T-1",
+    "[trigger fake-messenger:t1] from watchdog in thread fake:thread:1\n\nticket T-1 looks stalled; STOP:T-1",
     "[report ticket T-1] state: failed; reply in thread fake:thread:1\nthe build broke",
     "[fault ticket T-1] reply in thread fake:thread:1",
-    "[trigger fake-messenger:test:t2] from Person in thread fake:thread:1\n\nplease have a look at T-1",
+    "[trigger fake-messenger:t2] from Person in thread fake:thread:1\n\nplease have a look at T-1",
   ];
   for (const relay of relays) assert.equal(decide(relay), undefined, relay);
-  assert.deepEqual(decide("[trigger fake-messenger:test:t3] from Person in thread fake:thread:1\n\nSTOP:T-1"), {
+  assert.deepEqual(decide("[trigger fake-messenger:t3] from Person in thread fake:thread:1\n\nSTOP:T-1"), {
     tool: "stop_ticket",
     ticketId: "T-1",
     thread: "fake:thread:1",

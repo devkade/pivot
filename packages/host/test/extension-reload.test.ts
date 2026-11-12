@@ -34,8 +34,8 @@ function setup() {
     ...fauxModels(main),
     openStorage: async () => new MemoryStorage(),
     extensions: [
-      { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger) },
-      { name: "@pivot/test-executor", facet: definePivotExtensionFacet(executor) },
+      { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) },
+      { name: "@pivot/test-executor", facet: definePivotExtensionFacet(executor, { entryId: executor.name }) },
     ],
     executors: { test: { extension: executor.name } },
     defaultExecutor: "test",
@@ -45,7 +45,7 @@ function setup() {
 }
 
 const set = (config: HostConfig, messenger: MessengerExtension) => ({
-  extensions: [{ name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger) }, config.extensions[1]!],
+  extensions: [{ name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) }, config.extensions[1]!],
   messengers: config.messengers,
   ...(config.executors ? { executors: config.executors } : {}),
 });

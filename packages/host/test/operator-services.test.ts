@@ -215,7 +215,7 @@ test("chat.deliver types into a Ticket's Executor: a resumed Ticket runs it, and
     const typed = await executor.until((entry) => entry.kind === "trigger" && entry.text.includes("and write bye.txt"), "the Executor's input");
     assert.ok(typed.text.includes("wrote in thread"), "it arrives as the core's own delivery, not as a brief");
     const note = await feed.until((entry) => entry.kind === "system" && entry.text.includes(`ticket ${ticketId} took it`), "Main's note");
-    assert.ok(note.text.startsWith("[trigger operator:test-instance:d1]"), "Main reads a system line naming the Trigger");
+    assert.ok(note.text.startsWith("[trigger operator:d1]"), "Main reads a system line naming the Trigger");
     assert.equal(mainCalls(), calls, "Main's conversation grew and it was still not asked to speak");
 
     const again = await client.call<{ result: string; delivery: string }>("chat", "deliver", { ticketId, text: "and write bye.txt", clientMessageId: "d1" });

@@ -3,7 +3,7 @@ export { DEFAULT_WATCHDOG_CONFIG, resolveConfig, type WatchdogConfig } from "./c
 export { pivotExtension, watchdogFromSettings, watchdogSettings, type WatchdogSettings } from "./definition.ts";
 export { watchdogEventLogger, type LogSink } from "./log.ts";
 export { detectConnection, detectPendingReceipts, detectStalled, type Finding, type FindingKind } from "./detect.ts";
-export { noticeText, triggerOf, WATCHDOG_SOURCE_EXTENSION } from "./notice.ts";
+export { noticeText, triggerOf } from "./notice.ts";
 export { ACK_MESSAGE_PREFIX } from "./reader.ts";
 export {
   createWatchdog,

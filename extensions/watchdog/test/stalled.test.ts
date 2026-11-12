@@ -15,7 +15,7 @@ describe("stalled-ticket", () => {
     await wd.tick();
     assert.equal(r.rx.accepted.length, 1);
     const t = r.rx.accepted[0]!;
-    assert.deepEqual(t.source, { extension: "watchdog", instance: "main" });
+    assert.deepEqual(t.source, { entry: "main" });
     assert.deepEqual(t.threadKeys, [a.startThread]);
     assert.equal(t.addressed, true);
     assert.equal(t.triggerId, "stalled:A:1:none");

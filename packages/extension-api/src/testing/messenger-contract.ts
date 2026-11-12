@@ -124,7 +124,7 @@ export function messengerContractCases(makeAdapter: MakeMessengerAdapter): reado
           assert.equal(trigger.text, "please summarize");
           assert.equal(trigger.addressed, true);
           assert.ok(trigger.triggerId.length > 0);
-          assert.ok(trigger.source.extension.length > 0 && trigger.source.instance.length > 0);
+          assert.ok(trigger.source.entry.length > 0);
           assert.ok(trigger.threadKeys.length >= 1);
           assert.equal(trigger.threadKeys[0], adapter.driver.channelThread());
           assert.ok(trigger.author.id.length > 0);

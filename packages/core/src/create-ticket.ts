@@ -25,7 +25,7 @@ import type { TicketInput } from "./ticket-types.ts";
 export function triggerFromState(state: Readonly<TriggerState>): Trigger {
   const keys = state.threadKeys.map((key) => makeThreadKey(key));
   return {
-    source: { extension: state.source.extension, instance: state.source.instance },
+    source: { entry: state.source.entry },
     triggerId: state.triggerId,
     threadKeys: keys as [ThreadKey, ...ThreadKey[]],
     author: state.author.name === null ? { id: state.author.id } : { id: state.author.id, name: state.author.name },
@@ -77,15 +77,14 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
   const thread = await tx.doc(ThreadDoc, threadDocKeyOf(ticket.startThread), null);
   if (thread.threadKey === "") {
     thread.threadKey = ticket.startThread;
-    thread.extension = trigger.source.extension;
+    thread.entry = trigger.source.entry;
   }
   thread.subscriptions.push({ ticketId: ticket.ticketId, kind: "start", at: rt.now() });
   (await tx.doc(TicketThreadsDoc, ticket.ticketId, null)).threads.push({ threadKey: ticket.startThread, kind: "start", at: rt.now() });
 
   const cursors = await tx.doc(SourceDoc, sourceKeyOf(ticket.source), null);
-  if (cursors.extension === "") {
-    cursors.extension = ticket.source.extension;
-    cursors.instance = ticket.source.instance;
+  if (cursors.entry === "") {
+    cursors.entry = ticket.source.entry;
   }
   cursors.threads ??= {};
   if (cursors.threads[ticket.startThread] === undefined) cursors.threads[ticket.startThread] = { after: "", at: rt.now() };
@@ -109,10 +108,8 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
 export async function createTicket(rt: Runtime, input: CreateTicketInput): Promise<CreateTicketResult> {
   const index = input?.index ?? 0;
   if (
-    typeof input?.source?.extension !== "string" ||
-    input.source.extension === "" ||
-    typeof input.source.instance !== "string" ||
-    input.source.instance === "" ||
+    typeof input?.source?.entry !== "string" ||
+    input.source.entry === "" ||
     typeof input.triggerId !== "string" ||
     input.triggerId === "" ||
     !Number.isInteger(index) ||
@@ -124,7 +121,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
     throw new CoreError("invalid_input", "createTicket: source, triggerId, a non-empty brief and a non-negative index are required");
   }
   const ticketId = ticketIdOf(input.source, input.triggerId, index);
-  const messenger = rt.messenger(input.source.extension);
+  const messenger = rt.messenger(input.source.entry);
 
   return rt.lock(ticketId, async () => {
     const existing = await rt.harness.commit(async (tx) => {
@@ -154,7 +151,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
     const slug = slugOf(title);
 
     // A source without a messenger cannot open a thread: the core makes the Ticket's thread key itself.
-    let startThread: string = messenger ? trigger.threadKeys[0] : `${trigger.source.extension}:t-${ticketId}`;
+    let startThread: string = messenger ? trigger.threadKeys[0] : `${trigger.source.entry}:t-${ticketId}`;
     if (messenger?.openThread) {
       try {
         startThread = await messenger.openThread(trigger, title);
@@ -172,7 +169,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
           rt,
           {
             ticketId,
-            source: { extension: input.source.extension, instance: input.source.instance },
+            source: { entry: input.source.entry },
             triggerId: input.triggerId,
             index,
             startThread,
@@ -190,7 +187,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
       CTX,
     );
     if (created.created) {
-      const source = { extension: input.source.extension, instance: input.source.instance };
+      const source = { entry: input.source.entry };
       rt.emit({ kind: "disposition", source, triggerId: input.triggerId, outcome: "started", ticketIds: [ticketId] });
       rt.emit({ kind: "ticket-opened", ticketId, startThread: makeThreadKey(created.startThread) });
       await rt.failpoint("create.after-commit");

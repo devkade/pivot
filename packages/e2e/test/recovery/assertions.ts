@@ -107,7 +107,7 @@ export function assertInvariants(ctx: Loaded, options: InvariantOptions = {}): v
     if (created) assert.ok(ticketIds.has(ticketIdFrom(created[1]!)), `create_ticket created a Ticket that is not the expected one: ${created[1]}`);
   }
   for (const ask of asks) {
-    assert.ok(seenTriggers.has(`${SOURCE.extension}:${SOURCE.instance}:${askMessage(ctx, ask).id}`), `Main saw the ask for ${ask.file}`);
+    assert.ok(seenTriggers.has(`${SOURCE.entry}:${askMessage(ctx, ask).id}`), `Main saw the ask for ${ask.file}`);
   }
 
   const starts = events.filter((e) => e.t === "extension.start");

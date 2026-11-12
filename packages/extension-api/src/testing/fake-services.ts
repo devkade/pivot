@@ -1,5 +1,6 @@
 import type { HostServices, MessengerRef } from "../definition.ts";
 import { systemClock } from "../clock.ts";
+import { entryId as makeEntryId } from "../entry.ts";
 
 export interface FakeHostServicesOptions {
   readonly instance?: string;
@@ -16,7 +17,7 @@ export function createFakeHostServices(options: FakeHostServicesOptions = {}): H
   return {
     instance: options.instance ?? "test",
     timeZone: options.timeZone ?? "UTC",
-    entryId: options.entryId ?? "entry",
+    entryId: makeEntryId(options.entryId ?? "entry"),
     agentDir: options.agentDir ?? "/tmp/pivot-test-agent",
     clock: options.clock ?? systemClock,
     messenger(entryId) {

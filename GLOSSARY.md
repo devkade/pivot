@@ -43,7 +43,7 @@ A replaceable unit that fills one or more Attach points and so adds a Capability
 _Avoid_: extension, 플러그인
 
 **Attach point**:
-Where an Extension attaches to Pivot. There are three. **Inbound**: turning outside input into Triggers for the Router (a messenger's receiving side, the Watchdog). **Outbound**: carrying Pivot's text out (a messenger's sending side). **Agent**: attaching to Main's or an Executor's behaviour (Executors, the tools a model calls, prompt sections).
+Where an Extension attaches to Pivot. There are five, one per capability an entry can provide. **Trigger**: turning outside input into Triggers for the Router (a messenger's receiving side). **Channel**: carrying Pivot's text out (a messenger's sending side). **Webhook**: a route on Pivot's server an outside system POSTs to. **Executor**: running a Ticket's work. **Agent**: tools, prompt sections and subagents for Main or an Executor. Beside them sit two judgement places with one judge each: the start judge (does an unaddressed message start work) and the completion judge (has a bound outside object finished). The interface an extension implements at an attach point is named `<Point>Api` (`TriggerApi`, `WebhookApi`); a judge is `<Decision>Judge` (`StartJudge`, `CompletionJudge`). The split into five lands with structure issues 04, 06, 07 and 08; today's code still has the fused messenger.
 _Avoid_: slot, hook, role
 
 **Durable extension**:

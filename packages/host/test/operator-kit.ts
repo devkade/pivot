@@ -82,8 +82,8 @@ export async function populate(path: string, extra: { readonly onEvent?: (event:
     ...fauxModels(main),
     openStorage: () => openNodeSqliteStorage(path),
     extensions: [
-      { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger) },
-      { name: "@pivot/test-executor", facet: definePivotExtensionFacet(executor) },
+      { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) },
+      { name: "@pivot/test-executor", facet: definePivotExtensionFacet(executor, { entryId: executor.name }) },
     ],
     executors: { test: { extension: executor.name } },
     defaultExecutor: "test",

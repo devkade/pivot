@@ -156,7 +156,7 @@ test("CP5: digestOf turns the real relay formats into exact lines and ignores ev
     const shown = /^\[report ticket (\S+)\]/.exec(reportRelay)![1]!;
     const fault = faultText(shown, a.startThread, ALPHA);
     const previous = `The conversation history before this point was compacted into the following summary:\n\n<summary>\npivot-state asof=x\ndigest:\n· report old-1 ready: earlier\nnote: n\n</summary>`;
-    const huge = `[trigger fake-messenger:test:big] from Someone in thread fake:thread:x\n\n${"z".repeat(1_000_000)}`;
+    const huge = `[trigger fake-messenger:big] from Someone in thread fake:thread:x\n\n${"z".repeat(1_000_000)}`;
 
     const lines = digestOf([
       userMessage(previous),
@@ -176,7 +176,7 @@ test("CP5: digestOf turns the real relay formats into exact lines and ignores ev
       `· trigger ${trigger.ref} ${author} @${trigger.thread}: ${clip(fillerText(1), DIGEST_TEXT_MAX)}`,
       `· report ${shown} ${reportState}: ${clip(reportBody, DIGEST_TEXT_MAX)}`,
       `· fault ${shown}`,
-      `· trigger fake-messenger:test:big Someone @fake:thread:x: ${"z".repeat(DIGEST_TEXT_MAX - 3)}...`,
+      `· trigger fake-messenger:big Someone @fake:thread:x: ${"z".repeat(DIGEST_TEXT_MAX - 3)}...`,
     ]);
     assert.equal(digestOf(Array.from({ length: 50 }, (_, index) => userMessage(faultText(`tkt-${index}`, threadKey("th"), "t")))).length, DIGEST_MAX);
   });

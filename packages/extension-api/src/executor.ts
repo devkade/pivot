@@ -66,3 +66,16 @@ export function profilePrompt(profile: ExecutorAgentProfile): string {
   // The empty fallback is for a profile built in plain JavaScript, which the contract test then refuses.
   return profile.prompt ?? profile.instructions ?? "";
 }
+
+declare const pathBrand: unique symbol;
+// A file inside a Ticket's work directory. Reserved for 07's `ticketPath`/`ClaimStore`, not built here; the brand exists
+// so `Evidence.artifacts` has a real type to point at.
+export type TicketPath = string & { readonly [pathBrand]: true };
+
+// 09's completion seam needs "evidence with a minimum form" (07): a sentence a person can read, and optionally something
+// they can open.
+export interface Evidence {
+  readonly summary: string;
+  readonly artifacts?: readonly TicketPath[];
+  readonly command?: { readonly run: string; readonly result: string };
+}

@@ -79,7 +79,7 @@ function assertMain(ctx: AttentionContext, kind: Kind, mode: Mode): void {
     if (e.toolResult !== null) results.push(e.toolResult);
   }
   const seen = new Set(ctx.events.flatMap((e) => (e.t === "main.call" ? e.triggers : [])));
-  assert.ok(seen.has(`${SOURCE.extension}:${SOURCE.instance}:${ctx.askId}`), "Main saw the ask");
+  assert.ok(seen.has(`${SOURCE.entry}:${ctx.askId}`), "Main saw the ask");
   const relays = relaysOf(ctx).filter((r) => r.ticketId === ctx.ticketId);
   const opened = relays.filter((r) => r.opened.length > 0);
   assert.equal(opened.length, 1, `exactly one Report relay opened an item; saw ${JSON.stringify(relays)}`);
@@ -88,7 +88,7 @@ function assertMain(ctx: AttentionContext, kind: Kind, mode: Mode): void {
   assert.equal(relays.filter((r) => r.status === "blocked").length, kind === "block" ? 1 : 0, `blocked relays: ${JSON.stringify(relays)}`);
   assert.equal(relays.filter((r) => r.status === "attention").length, kind === "ask" ? 1 : 0, `attention relays: ${JSON.stringify(relays)}`);
   if (mode === "waiting") return;
-  for (const answer of ctx.answers) assert.ok(seen.has(`${SOURCE.extension}:${SOURCE.instance}:${answer.id}`), "Main saw the answer");
+  for (const answer of ctx.answers) assert.ok(seen.has(`${SOURCE.entry}:${answer.id}`), "Main saw the answer");
   const delivered = results.filter((text) => {
     const shown = /^ticket (\S+) delivered; answered (\S+)/.exec(text);
     return shown !== null && ticketIdFrom(shown[1]!) === ctx.ticketId && shown[2] === opened[0]!.opened[0];

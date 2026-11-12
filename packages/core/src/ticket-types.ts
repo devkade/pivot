@@ -1,8 +1,9 @@
+import type { EntryId } from "@pivot/extension-api";
 import type { Ended } from "./ticket-lookup.ts";
 
 export type TicketInput = {
   ticketId: string;
-  source: { extension: string; instance: string };
+  source: { entry: EntryId };
   triggerId: string;
   index: number;
   startThread: string;
@@ -22,7 +23,7 @@ export type TicketInput = {
   // Assignments of earlier periods; 0 in the first period.
   base: number;
   resume: null | {
-    source: { extension: string; instance: string };
+    source: { entry: EntryId };
     triggerId: string;
     threadKey: string;
     // resumeText(trigger, after): the Assignment's brief.

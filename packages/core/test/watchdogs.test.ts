@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { threadKey, type ExtensionHandle, type WatchdogFactory, type WatchdogExtension, type WatchdogReader } from "@pivot/extension-api";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { readOnlySourceContext, startWatchdogs, watchdogReaderOf } from "../src/watchdogs.ts";
-import { consoleTrigger, deferred, say, scripted, withPivot, withTimeout } from "./kit.ts";
+import { consoleTrigger, deferred, say, scripted, SOURCE, withPivot, withTimeout } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
 
@@ -78,7 +78,7 @@ test("W3: the reader narrows a TicketView and a Receipt to their snapshots", asy
 test("W4: the read-only context rejects every report and never lists or keeps cursors", async () => {
   const context = readOnlySourceContext();
   await assert.rejects(context.core.report(undefined as never), /no authority to report/);
-  const source = { extension: "discord", instance: "main" };
+  const source = SOURCE;
   assert.deepEqual(await context.cursors.list(source), []);
   await context.cursors.seed(source, threadKey("discord:c1"), "");
   assert.deepEqual(await context.cursors.list(source), []);

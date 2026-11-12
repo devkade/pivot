@@ -382,7 +382,7 @@ const executor: ExecutorExtension = {
 const retries: (() => void)[] = [];
 const messenger = createDiscordMessenger(
   {
-    instance: SOURCE.instance,
+    entry: SOURCE.entry,
     guildId: GUILD_ID,
     channelId: CHANNEL_ID,
     getToken: async () => "discord-token-placeholder-kill",
@@ -397,8 +397,8 @@ const host = await startPivotHost({
   openStorage: () => openNodeSqliteStorage(join(dir, "pivot.sqlite")),
   telemetry,
   extensions: [
-    { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(messenger) },
-    { name: "test-executor", facet: definePivotExtensionFacet(executor, { durable: builtinExecutorExtension(executorConfig) }) },
+    { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) },
+    { name: "test-executor", facet: definePivotExtensionFacet(executor, { entryId: executor.name, durable: builtinExecutorExtension(executorConfig) }) },
   ],
   executors: { test: { extension: builtin.name } },
   defaultExecutor: "test",

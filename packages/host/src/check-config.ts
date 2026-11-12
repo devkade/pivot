@@ -1,6 +1,6 @@
 import { access } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
-import { DEFAULT_TIME_ZONE, OperatorError, systemClock, type HostServices } from "@pivot/extension-api";
+import { DEFAULT_TIME_ZONE, entryId, OperatorError, systemClock, type HostServices } from "@pivot/extension-api";
 import { ConfigError, configPath, loadPivotConfig, type LoadedConfig, type LoadedEntry } from "./config.ts";
 import { loadPromptsFromConfig } from "./prompts.ts";
 import { buildModels, openPiModels, type PiModelPaths } from "./models.ts";
@@ -32,7 +32,7 @@ function servicesFor(config: LoadedConfig, entry: LoadedEntry, agentDir: string)
   return {
     instance: config.instance,
     timeZone: config.timeZone ?? DEFAULT_TIME_ZONE,
-    entryId: entry.entryId,
+    entryId: entryId(entry.entryId),
     agentDir,
     clock: systemClock,
     messenger() {

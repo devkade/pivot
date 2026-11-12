@@ -3,17 +3,17 @@ import type { SourceInstance } from "@pivot/extension-api";
 
 const sha256 = (value: string): string => createHash("sha256").update(value).digest("hex");
 
-/** `sha256(JSON.stringify([extension, instance, triggerId, index]))`, first 16 hex chars. */
+/** `sha256(JSON.stringify([entry, triggerId, index]))`, first 16 hex chars. */
 export function ticketIdOf(source: SourceInstance, triggerId: string, index: number): string {
-  return sha256(JSON.stringify([source.extension, source.instance, triggerId, index])).slice(0, 16);
+  return sha256(JSON.stringify([source.entry, triggerId, index])).slice(0, 16);
 }
 
 export function sourceKeyOf(source: SourceInstance): string {
-  return sha256(JSON.stringify([source.extension, source.instance])).slice(0, 16);
+  return sha256(JSON.stringify([source.entry])).slice(0, 16);
 }
 
 export function triggerKeyOf(source: SourceInstance, triggerId: string): string {
-  return sha256(JSON.stringify([source.extension, source.instance, triggerId])).slice(0, 16);
+  return sha256(JSON.stringify([source.entry, triggerId])).slice(0, 16);
 }
 
 /** The delivery ledger key of a Trigger handed to a Ticket's Executor (one key per Trigger, so a repeat never runs twice). */
@@ -22,17 +22,16 @@ export function deliverKeyOf(source: SourceInstance, triggerId: string): string 
 }
 
 export function triggerRefOf(source: SourceInstance, triggerId: string): string {
-  return `${source.extension}:${source.instance}:${triggerId}`;
+  return `${source.entry}:${triggerId}`;
 }
 
-/** Splits at the first two colons, so a triggerId may contain colons but an extension or instance name may not. */
+/** Splits at the first colon, so a triggerId may contain colons but an entry id may not (its charset refuses one). */
 export function parseTriggerRef(ref: string): { source: SourceInstance; triggerId: string } | undefined {
   const first = ref.indexOf(":");
-  const second = first < 0 ? -1 : ref.indexOf(":", first + 1);
-  if (first <= 0 || second <= first + 1 || second === ref.length - 1) return undefined;
+  if (first <= 0 || first === ref.length - 1) return undefined;
   return {
-    source: { extension: ref.slice(0, first), instance: ref.slice(first + 1, second) },
-    triggerId: ref.slice(second + 1),
+    source: { entry: ref.slice(0, first) as SourceInstance["entry"] },
+    triggerId: ref.slice(first + 1),
   };
 }
 

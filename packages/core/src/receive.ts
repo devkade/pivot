@@ -18,8 +18,7 @@ function validate(trigger: Trigger): void {
   const ok =
     typeof trigger === "object" &&
     trigger !== null &&
-    nonEmpty(trigger.source?.extension) &&
-    nonEmpty(trigger.source?.instance) &&
+    nonEmpty(trigger.source?.entry) &&
     nonEmpty(trigger.triggerId) &&
     Array.isArray(trigger.threadKeys) &&
     trigger.threadKeys.length > 0 &&
@@ -100,11 +99,11 @@ export function receive(rt: Runtime, trigger: Trigger, options: ReceiveOptions =
   validate(trigger);
   const deliverTo = options.deliverTo;
   return rt.telemetry.startSpan(
-    { name: "pivot.receive", attributes: { extension: trigger.source.extension, instance: trigger.source.instance } },
+    { name: "pivot.receive", attributes: { entry: trigger.source.entry } },
     async (span) => {
       const key = triggerKeyOf(trigger.source, trigger.triggerId);
       await rt.failpoint("receive.before-commit");
-      const messenger = rt.messenger(trigger.source.extension);
+      const messenger = rt.messenger(trigger.source.entry);
       const references = referencesOf(messenger, trigger);
       const canAttach = attachableOf(messenger, trigger.threadKeys[0]);
       // tx.doc creates a missing document, so only Threads that already exist are read inside the commit.
@@ -150,14 +149,14 @@ export function receive(rt: Runtime, trigger: Trigger, options: ReceiveOptions =
             const thread = threads[position]!;
             if (thread.threadKey === "") {
               thread.threadKey = threadKey;
-              thread.extension = trigger.source.extension;
+              thread.entry = trigger.source.entry;
             }
             thread.lastTriggerId = trigger.triggerId;
             await upsertCursor(tx, trigger.source, threadKey, trigger.triggerId, rt.now());
           }
 
           doc.received = true;
-          doc.source = { extension: trigger.source.extension, instance: trigger.source.instance };
+          doc.source = { entry: trigger.source.entry };
           doc.triggerId = trigger.triggerId;
           doc.threadKeys = [...trigger.threadKeys];
           doc.author = { id: trigger.author.id, name: trigger.author.name ?? null };
@@ -225,7 +224,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: ReceiveOptions =
       }
 
       span.setAttributes({ result: finalResult.result, disposition: finalResult.disposition.kind });
-      const source = { extension: trigger.source.extension, instance: trigger.source.instance };
+      const source = { entry: trigger.source.entry };
       rt.emit({ kind: "trigger-received", source, triggerId: trigger.triggerId, addressed: trigger.addressed, duplicate: finalResult.result === "duplicate" });
       if (finalResult.result === "accepted") {
         const { disposition } = finalResult;

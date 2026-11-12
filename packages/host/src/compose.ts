@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import type { BuiltinExecutorOptions, ExecutorEntryOptions } from "@pivot/core";
-import { DEFAULT_TIME_ZONE, systemClock, type Clock, type HostServices, type MessengerExtension, type WatchdogFactory } from "@pivot/extension-api";
+import { DEFAULT_TIME_ZONE, entryId, systemClock, type Clock, type HostServices, type MessengerExtension, type WatchdogFactory } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { ConfigError, type LoadedConfig, type LoadedEntry } from "./config.ts";
 import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
@@ -37,6 +37,12 @@ export interface Composed {
   readonly watchdogs: readonly WatchdogFactory[];
 }
 
+// Chord refuses a facet name twice, so the entry id is what lets two entries of one package load. Chord also refuses `#`
+// and a second `/`; an entry id holds no `_`, so the last `__` splits the name back into package and entry.
+function facetName(entry: LoadedEntry): string {
+  return `${entry.packageName}__${entry.entryId}`;
+}
+
 // Its message is the host's own and holds no value from the settings, so it may reach the user.
 class HostServiceError extends Error {
   constructor(message: string) {
@@ -59,7 +65,9 @@ function created<T>(entry: LoadedEntry, build: () => T): T {
 // Executors are built first, then messengers, then Watchdogs, so a Watchdog can ask for a messenger's home thread.
 export function composeFromConfig(input: ComposeInput): Composed {
   const { config } = input;
-  const entries = config.entries;
+  // An entry with `enabled: false` (P11) composes nothing: it is filtered out before any table is built, so it is as
+  // absent to every lookup below as a file that never named it.
+  const entries = config.entries.filter((entry) => entry.enabled !== false);
   const ofKind = (kind: LoadedEntry["definition"]["kind"]) => entries.filter((entry) => entry.definition.kind === kind);
   const executors = ofKind("executor");
   const kinds = new Map(entries.map((entry) => [entry.entryId, entry.definition.kind]));
@@ -68,7 +76,7 @@ export function composeFromConfig(input: ComposeInput): Composed {
   const servicesFor = (entry: LoadedEntry): HostServices => ({
     instance: config.instance,
     timeZone: config.timeZone ?? DEFAULT_TIME_ZONE,
-    entryId: entry.entryId,
+    entryId: entryId(entry.entryId),
     agentDir: input.agentDir,
     clock: input.clock ?? systemClock,
     messenger(entryId) {
@@ -90,12 +98,19 @@ export function composeFromConfig(input: ComposeInput): Composed {
     const { definition } = entry;
     if (definition.kind !== "executor") continue;
     const instance = created(entry, () => definition.create(entry.settings, servicesFor(entry)));
+    // Keyed by this entry's own id, never the extension's declared `name`: two entries of one package would otherwise
+    // contribute under the same key and the second would silently win (02).
     executorEntries[entry.entryId] = {
-      extension: instance.extension.name,
+      extension: entry.entryId,
       ...(entry.description === undefined ? {} : { description: entry.description }),
       ...(entry.model === undefined ? {} : { model: { provider: entry.model.provider, modelId: entry.model.model } }),
     };
-    extensions.push({ name: entry.packageName, facet: definePivotExtensionFacet(instance.extension, instance.durable ? { durable: instance.durable } : {}) });
+    // The Chord facet name carries the entry id too: Chord refuses a name twice, so without it a second entry of the
+    // same package could not load at all.
+    extensions.push({
+      name: facetName(entry),
+      facet: definePivotExtensionFacet(instance.extension, { entryId: entry.entryId, ...(instance.durable ? { durable: instance.durable } : {}) }),
+    });
   }
   for (const entry of ofKind("messenger")) {
     const { definition } = entry;
@@ -103,8 +118,8 @@ export function composeFromConfig(input: ComposeInput): Composed {
     const built = created(entry, () => definition.create(entry.settings, servicesFor(entry)));
     const extension = input.wrapMessenger?.(entry.entryId, built) ?? built;
     messengers.set(entry.entryId, extension);
-    messengerNames.push(extension.name);
-    extensions.push({ name: entry.packageName, facet: definePivotExtensionFacet(extension) });
+    messengerNames.push(entry.entryId);
+    extensions.push({ name: facetName(entry), facet: definePivotExtensionFacet(extension, { entryId: entry.entryId }) });
   }
   for (const entry of ofKind("watchdog")) {
     const { definition } = entry;

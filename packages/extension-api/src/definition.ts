@@ -1,6 +1,7 @@
 import type { Schema } from "@earendil-works/pi-schema";
 import type { Extension } from "@earendil-works/pi-durable";
 import type { Clock } from "./clock.ts";
+import type { EntryId } from "./entry.ts";
 import type { ExecutorExtension, MessengerExtension, PivotExtensionKind } from "./extension.ts";
 import type { ThreadKey } from "./thread.ts";
 import type { WatchdogFactory } from "./watchdog-reader.ts";
@@ -19,8 +20,9 @@ export interface HostServices {
   // The zone the deployment shows times in (config root `timeZone`, "UTC" when unset or unreadable). An extension that writes a
   // time into text a person reads renders it with `formatTime(ms, services.timeZone)`.
   readonly timeZone: string;
-  // This entry's id in the config's `extensions` map.
-  readonly entryId: string;
+  // This entry's id in the config's `extensions` map: the entry's identity (02), never the package or the extension's
+  // own declared name.
+  readonly entryId: EntryId;
   // Directory under which Executors keep their work and shell home. The host owns file locations.
   readonly agentDir: string;
   // The messenger built for config entry `entryId`; throws when the entry does not exist, is not a messenger, or is

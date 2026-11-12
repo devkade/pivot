@@ -1,7 +1,7 @@
 import type { ModelThinkingLevel, Models } from "@earendil-works/pi-ai";
 import { clampThinkingLevel, getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import type { AgentSettings, ConsoleCore, ConversationEntry, ConversationRef, EntryWatch, TicketStatus } from "@pivot/core";
-import { threadKey } from "@pivot/extension-api";
+import { entryId, threadKey } from "@pivot/extension-api";
 import { THINKING_LEVELS } from "../config.ts";
 import { OPERATOR_HOME_THREAD, OPERATOR_EXTENSION, type OperatorErrorCode } from "./protocol.ts";
 
@@ -124,11 +124,11 @@ export function createServices(deps: ServiceDeps): ServiceTable {
     if (ticketId !== undefined) {
       const view = await core.read({ kind: "ticket", ticketId });
       if (view === undefined) throw new ServiceError("unknown_ticket", `no Ticket ${ticketId}`);
-      if (view.start.source.extension !== OPERATOR_EXTENSION) throw new ServiceError("invalid_input", `Ticket ${ticketId} was not started by the operator`);
+      if (view.start.source.entry !== OPERATOR_EXTENSION) throw new ServiceError("invalid_input", `Ticket ${ticketId} was not started by the operator`);
       thread = view.startThread;
     }
     return core.receive({
-      source: { extension: OPERATOR_EXTENSION, instance: deps.instance },
+      source: { entry: entryId(OPERATOR_EXTENSION) },
       triggerId: clientMessageId,
       threadKeys: [threadKey(thread)],
       author: { id: OPERATOR_EXTENSION },
@@ -150,7 +150,7 @@ export function createServices(deps: ServiceDeps): ServiceTable {
     if (before === undefined) throw new ServiceError("unknown_ticket", `no Ticket ${ticketId}`);
     const received = await core.receive(
       {
-        source: { extension: OPERATOR_EXTENSION, instance: deps.instance },
+        source: { entry: entryId(OPERATOR_EXTENSION) },
         triggerId: clientMessageId,
         threadKeys: [threadKey(before.startThread)],
         author: { id: OPERATOR_EXTENSION },

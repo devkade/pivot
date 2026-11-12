@@ -11,7 +11,7 @@ import {
 } from "@pivot/extension-api";
 import { resolveConfig, type WatchdogConfig } from "./config.ts";
 import { detectConnection, detectPendingReceipts, detectStalled, firstSeenKey, type Finding } from "./detect.ts";
-import { triggerOf, WATCHDOG_SOURCE_EXTENSION } from "./notice.ts";
+import { triggerOf } from "./notice.ts";
 import { ACK_MESSAGE_PREFIX } from "./reader.ts";
 
 export type WatchdogEvent =
@@ -121,7 +121,7 @@ export function createWatchdog(options: WatchdogOptions): Watchdog {
       let accepted = false;
       try {
         await hooks.beforeRaise?.(finding);
-        await take(triggerOf(finding, { instance: config.instance, now: clock.now(), timeZone: config.timeZone }));
+        await take(triggerOf(finding, { entry: config.entry, now: clock.now(), timeZone: config.timeZone }));
         accepted = true;
         raised.add(finding.id);
         done.push(finding.id);
@@ -137,7 +137,9 @@ export function createWatchdog(options: WatchdogOptions): Watchdog {
   }
 
   const watchdog: Watchdog = {
-    name: WATCHDOG_SOURCE_EXTENSION,
+    // The Chord table keys this extension by its entry id (compose.ts); this `name` is only the fallback a caller that
+    // builds the facet with no entry id of its own would key by (e.g. a test).
+    name: "watchdog",
     kind: "watchdog",
     async start(take: Receive, _context: SourceContext): Promise<ExtensionHandle> {
       if (receive !== undefined) throw new Error("the Watchdog was already started");

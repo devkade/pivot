@@ -55,7 +55,7 @@ test("definePivotExtension rejects a non-object", () => {
 });
 
 test("contributePivotExtension keys the extension by name", () => {
-  assert.deepEqual(contributePivotExtension(watchdog), { "fake-watchdog": watchdog });
+  assert.deepEqual(contributePivotExtension(watchdog, "fake-watchdog"), { "fake-watchdog": watchdog });
 });
 
 test("threadKey rejects an empty value", () => {

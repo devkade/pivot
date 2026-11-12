@@ -17,7 +17,7 @@ import type { CompactionSettings, Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { InMemoryTelemetryContext } from "@earendil-works/pi-telemetry";
 import type { SpanOptions, TelemetryContext, TelemetrySpan } from "@earendil-works/pi-telemetry";
-import { threadKey } from "@pivot/extension-api";
+import { entryId, threadKey } from "@pivot/extension-api";
 import type { ExecutorExtension, MessengerExtension, Trigger, WatchdogFactory } from "@pivot/extension-api";
 import { DurableExtensions, definePivotExtensionFacet, PivotExtensions } from "@pivot/extension-api/chord";
 import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
@@ -29,7 +29,7 @@ import type { BuiltinExecutorOptions, FailpointName, PivotEvent, PivotProbe, Piv
 export const ctx = BACKGROUND_CONTEXT;
 // The entry id the kit gives the single `executor` extension of a StartConfig.
 export const TEST_EXECUTOR_ID = "test";
-export const SOURCE = { extension: "fake-messenger", instance: "test" } as const;
+export const SOURCE = { entry: entryId("fake-messenger") };
 
 export type Last = { readonly role: string; readonly text: string };
 
@@ -62,7 +62,7 @@ export function parseReport(text: string): { ticketId: string; thread: string; b
   return match ? { ticketId: ticketIdFrom(match[1]!), thread: match[2]!, body: match[3]! } : undefined;
 }
 
-export const CONSOLE_SOURCE = { extension: "console", instance: "operator" } as const;
+export const CONSOLE_SOURCE = { entry: entryId("console") };
 export const CONSOLE_THREAD = threadKey("console:chat-1");
 
 export function consoleTrigger(triggerId: string, text: string, thread = CONSOLE_THREAD): Trigger {
@@ -296,8 +296,8 @@ export async function startPivot(config: StartConfig) {
   const report = await host.load(
     [
       { name: "@pivot/core", facet: core.facet },
-      ...(config.messengerless ? [] : [{ name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger as MessengerExtension) }]),
-      ...Object.entries(entries).map(([id, extension]) => ({ name: `@pivot/test-executor-${id}`, facet: definePivotExtensionFacet(extension) })),
+      ...(config.messengerless ? [] : [{ name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger as MessengerExtension, { entryId: messenger.name }) }]),
+      ...Object.entries(entries).map(([id, extension]) => ({ name: `@pivot/test-executor-${id}`, facet: definePivotExtensionFacet(extension, { entryId: extension.name }) })),
     ],
     ctx,
   );

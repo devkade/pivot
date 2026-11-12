@@ -11,7 +11,7 @@ const HOME = threadKey("fake-platform:home-thread");
 
 function rigged() {
   const clock = createManualClock(Date.now());
-  const services = createFakeHostServices({ instance: "inst-x", clock, messengers: { chat: { homeThread: () => HOME } } });
+  const services = createFakeHostServices({ entryId: "night-watch", clock, messengers: { chat: { homeThread: () => HOME } } });
   return { clock, services, reader: createFakeReader(), rx: createDedupingReceive() };
 }
 
@@ -26,7 +26,7 @@ describe("watchdog extension definition", () => {
     assert.equal(validate.check({ notify: "chat", instance: "x" }), false, "instance comes from the host, not the settings");
   });
 
-  it("the notice goes to the notified messenger's homeThread and carries the host's instance", async () => {
+  it("the notice goes to the notified messenger's homeThread and carries the host's entry id", async () => {
     const { clock, services, reader, rx } = rigged();
     reader.threads.add(HOME);
     reader.board = [{ key: "chat/connection", status: "down", updatedAt: clock.now() }];
@@ -37,7 +37,7 @@ describe("watchdog extension definition", () => {
     await wd.tick();
     assert.equal(rx.accepted.length, 1);
     assert.deepEqual(rx.accepted[0]?.threadKeys, [services.messenger("chat").homeThread()]);
-    assert.equal(rx.accepted[0]?.source.instance, "inst-x");
+    assert.equal(rx.accepted[0]?.source.entry, "night-watch");
     await handle.stop();
   });
 

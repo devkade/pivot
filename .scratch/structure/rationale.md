@@ -21,7 +21,7 @@ surface or executor may add a period step that `verification/ticket-periods` doe
 ## Usage (caller's view)
 
 `sketch.ts` opens with a README and three call sites: a Discord package returning `trigger` and `channel` for one entry; a
-GitHub package returning a `hook` route whose 2xx cannot be written without a verified sender, and whose Trigger answers
+GitHub package returning a `webhook` route whose 2xx cannot be written without a verified sender, and whose Trigger answers
 in a Thread a *different* entry owns; and a multiplexer Executor over panes with a claim file. The settings file in the
 same block runs two entries of the Discord package side by side.
 
@@ -30,7 +30,7 @@ same block runs two entries of the Discord package side by side.
 **Identity is the entry.** `EntryId` is a branded, colon-free, lowercase string, so a Trigger ref, a health key and a URL
 path all carry it without escaping; `SourceInstance` becomes `{ entry }` and the deployment `instance` stops being
 identity. The composer returns six tables keyed by `EntryId`; the core holds only `channel(entry)` and `trigger(entry)`;
-the Chord facet name becomes `<package>#<entryId>`, which is the one line that lets two entries of one package boot at
+the Chord facet name becomes `<package>__<entryId>`, which is the one line that lets two entries of one package boot at
 all. Stored rows are re-keyed while the host is stopped, in one idempotent transaction with a version row.
 
 **A Thread's consumer and its answerer are separate facts.** `ThreadDoc.entry` records which entry took the Trigger;
@@ -38,14 +38,14 @@ all. Stored rows are re-keyed while the host is stopped, in one idempotent trans
 answer. This is what makes the owner's central case structural instead of incidental: a GitHub event can open a Ticket
 whose result is answered in Discord. Nothing else in the three candidates carries that fact.
 
-**Capabilities, not one fat object.** `CAPABILITIES = ["trigger", "channel", "hook", "executor", "agent"]`; a package
+**Capabilities, not one fat object.** `CAPABILITIES = ["trigger", "channel", "webhook", "executor", "agent"]`; a package
 declares one settings schema and may return several, and the settings file binds them per entry with `provides`. The core
-never asks "is this a messenger"; it asks the table for the entry's channel. A hook route carries `trust: "door" | "public"`,
+never asks "is this a messenger"; it asks the table for the entry's channel. A webhook route carries `trust: "door" | "public"`,
 and a `public` reply is `{ status: 2xx, verified: VerifiedSender }` where `VerifiedSender` can only be minted by
 `verifyHmac` over the raw bytes: a 2xx cannot be written without a sender check (per encode-lessons-in-structure).
 
 **The server keeps the one-server shape and gains the overlap swap.** Byte-blind proxy, hold queue, three constant 503s,
-static files that `classifyChange` ignores. `prepared` loads config, composes, mounts hooks and binds the port with no
+static files that `classifyChange` ignores. `prepared` loads config, composes, mounts webhooks and binds the port with no
 database; `go` is the only `openStorage`; `release` lets the old generation answer `unavailable` while it drains;
 `reacquire` takes the port back if the new generation fails after release. `Request` gets two Records over its kinds:
 `WRITES` (an Origin is required) and `AUTH` (`person` or `push`), and a `funnel` door admits `push` only.
@@ -68,8 +68,8 @@ request path. The recorded facts that decided it:
 
 | Candidate | Unit | Push path | Fate |
 |---|---|---|---|
-| 2 (base) | one kind per attach point, bound by an entry's `provides` | `/hooks/<entryId><path>`, `trust` per route | **base** |
-| 1 | one `trigger` object with optional `channel?`/`hook?` | server-owned slot, extension authenticates | grafted: bounds as a size and a count; one decider per seam slot, refused at load |
+| 2 (base) | one kind per attach point, bound by an entry's `provides` | `/webhooks/<entryId><path>`, `trust` per route | **base** |
+| 1 | one `trigger` object with optional `channel?`/`webhook?` | server-owned slot, extension authenticates | grafted: bounds as a size and a count; one decider per seam slot, refused at load |
 | 3 | declaration plus drivers (`defineSurface({attach, transports})`) | `served` trees the surface owns, exhaustive `AUTH` table | grafted: `AUTH` as a Record over request kinds; `EntryId` charset and reserved words refused at load |
 
 Base wins on two grounds. It is the only one where a Thread's answerer is not the Trigger's source, which is the owner's
@@ -112,12 +112,12 @@ arguments as the check.
 ## Open questions and risks
 
 - Who owns the read surface: one `readOf` in the host, or an attach point once a reader is not an HTTP client?
-- Does `retry_ticket` stay? `StallKind` can ask for a retry without a tool existing.
+- Does `retry_ticket` stay? `StallJudge` can ask for a retry without a tool existing.
 - The four questions of `.scratch/one-server/rationale.md` stand: the stored `"operator"` id, the SIGKILL-survival proof,
   the `server.enabled: false` answer, automatic rollback.
 - Risk: over `maxSessions` the start phase waits a tick; whether that is liveness-safe is a question for
   `verification/ticket-periods`.
-- Risk: `emit` plus `receive` gives a hook the listener's dedupe path, so a replay with a new id yields two Triggers. That
+- Risk: `emit` plus `receive` gives a webhook the listener's dedupe path, so a replay with a new id yields two Triggers. That
   is a rule for surface authors, not a check.
 - Risk: a stored `Binding` must never let resolver code call a period step; B13 covers tools, not seams.
 - Risk: the migration rewrites hashed row keys, so a reader deriving them outside `ids.ts` breaks; the guard is grep, not
@@ -136,7 +136,7 @@ entry id, proven by a test that boots two entries of one package and connects bo
 
 ## Move order
 
-1. **EntryId.** `entry.ts`, config validation (charset, reserved words, exit 78), facet name `<package>#<entryId>`, the six
+1. **EntryId.** `entry.ts`, config validation (charset, reserved words, exit 78), facet name `<package>__<entryId>`, the six
    tables, `channel(entry)`/`trigger(entry)`. Verify: existing tests green; two entries of one package both boot and
    connect.
 2. **Stored identity migration.** `migrate` re-keys whatever derives from `{extension, instance}` in one idempotent
@@ -148,9 +148,9 @@ entry id, proven by a test that boots two entries of one package and connects bo
 4. **Thread's answerer.** `ThreadDoc.channel`, `homeChannel`, delivery through the entry that owns the answer, and the
    cross-surface case (GitHub Trigger, Discord answer) as a test. Verify: a Ticket opened by one entry answered in
    another's thread; the period model untouched.
-5. **Server, hooks and auth in one pass.** `server/{request,admit,hooks,handle,stream,assets}`, the `WRITES`/`AUTH`
-   Records, `Door` with `funnel`, `HOOK_BODY_BYTES`/`HOOK_MAX_HEADERS`. Verify: admission-table unit tests; an e2e signed
-   hook to a Trigger; a Funnel door refusing a person route.
+5. **Server, webhooks and auth in one pass.** `server/{request,admit,webhooks,handle,stream,assets}`, the `WRITES`/`AUTH`
+   Records, `Door` with `funnel`, `WEBHOOK_BODY_BYTES`/`WEBHOOK_MAX_HEADERS`. Verify: admission-table unit tests; an e2e signed
+   webhook to a Trigger; a Funnel door refusing a person route.
 6. **Executor contract.** `workDir`/`TicketPath`, `Evidence`, `lastProgressAt`, `maxSessions`, `claim.json`, `reconcile`;
    contract cases. Verify: executor-contract green; a pane-driver fake proving re-attach, busy-safe delivery and a proven
    dead pane.
@@ -169,7 +169,7 @@ fate. Changes this synthesis makes to that table:
 | Row | Change |
 |---|---|
 | 9 (auth matrix) | extended: `AUTH` is exhaustive over request kinds, and `funnel` refuses person routes (graft, candidate 3) |
-| 13 (bounds) | plus `HOOK_BODY_BYTES` and `HOOK_MAX_HEADERS`, a size and a count (graft, candidate 1) |
+| 13 (bounds) | plus `WEBHOOK_BODY_BYTES` and `WEBHOOK_MAX_HEADERS`, a size and a count (graft, candidate 1) |
 | 37 (seams) | plus: one decider per slot, a second provider refused at load (graft, candidate 1) |
 | 24 (identity) | `EntryId` charset and reserved words validated at load with exit 78 (graft, candidate 3) |
 

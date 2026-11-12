@@ -14,9 +14,9 @@ export const PivotExtensions = defineRegistry<PivotExtensionContribution, PivotE
 // snapshot through registryReader. Pivot never mixes this with the root @earendil-works/chord API (S0 E6).
 export const DurableExtensions = defineRegistry<Extension, RegistrySnapshot>("pivot.durable.extensions", { version: 1 });
 
-// The facet an extension package exports as its default: registers the extension by name and, when given, its Durable extension.
-export function definePivotExtensionFacet(extension: PivotExtension, options: { readonly durable?: Extension } = {}) {
-  const contribution = contributePivotExtension(extension);
+// The facet an extension package exports: registers the extension under its entry id and, when given, its Durable extension.
+export function definePivotExtensionFacet(extension: PivotExtension, options: { readonly durable?: Extension; readonly entryId: string }) {
+  const contribution = contributePivotExtension(extension, options.entryId);
   return defineFacet((_host, self) => {
     self.contribute(PivotExtensions, contribution);
     if (options.durable) self.contribute(DurableExtensions, options.durable);

@@ -208,7 +208,7 @@ export function createFakeTransport(): FakeTransport {
 }
 
 export const TEST_CONFIG: DiscordMessengerConfig = {
-  instance: "test",
+  entry: "test",
   guildId: "g-1",
   channelId: CHANNEL_ID,
   getToken: async () => "unused",

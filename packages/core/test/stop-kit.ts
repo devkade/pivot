@@ -260,8 +260,8 @@ export async function startStopPivot(config: StopStart): Promise<Started> {
   const report = await host.load(
     [
       { name: "@pivot/core", facet: core.facet },
-      { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger as never) },
-      { name: "@pivot/test-executor", facet: definePivotExtensionFacet(config.executor) },
+      { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger as never, { entryId: (messenger as { name: string }).name }) },
+      { name: "@pivot/test-executor", facet: definePivotExtensionFacet(config.executor, { entryId: config.executor.name }) },
     ],
     ctx,
   );

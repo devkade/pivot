@@ -25,14 +25,14 @@ export const watchdogSettings = obj({
 
 export type WatchdogSettings = Static<typeof watchdogSettings>;
 
-export function watchdogFromSettings(settings: WatchdogSettings, services: Pick<HostServices, "instance" | "messenger" | "clock" | "timeZone">): WatchdogFactory {
+export function watchdogFromSettings(settings: WatchdogSettings, services: Pick<HostServices, "entryId" | "messenger" | "clock" | "timeZone">): WatchdogFactory {
   const { notify, ...tunables } = settings;
   const notifyThread = services.messenger(notify).homeThread();
   return (reader) =>
     createWatchdog({
       reader,
       clock: services.clock,
-      config: { ...tunables, instance: services.instance, timeZone: services.timeZone, notifyThread },
+      config: { ...tunables, entry: services.entryId, timeZone: services.timeZone, notifyThread },
       onEvent: watchdogEventLogger(),
     });
 }

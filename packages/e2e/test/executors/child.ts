@@ -160,7 +160,7 @@ const workRoot = join(dir, "work");
 const host = await startPivotHost({
   ...fauxModels(main, exec).config,
   openStorage: () => openNodeSqliteStorage(join(dir, "pivot.sqlite")),
-  extensions: [{ name: "test-external", facet: definePivotExtensionFacet(external) }],
+  extensions: [{ name: "test-external", facet: definePivotExtensionFacet(external, { entryId: external.name }) }],
   executors: { [EXTERNAL_ID]: { extension: EXTERNAL_EXTENSION } },
   messengers: [],
   builtinExecutor: { workRoot, agentHome: join(dir, "home") },

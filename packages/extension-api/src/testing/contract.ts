@@ -32,7 +32,7 @@ export function createMemoryCursors(): MemoryCursors {
   // Insertion order is activity order: a moved cursor is re-inserted, so the newest activity is last.
   const bySource = new Map<string, Map<ThreadKey, string>>();
   const threadsOf = (source: SourceInstance): Map<ThreadKey, string> => {
-    const key = JSON.stringify([source.extension, source.instance]);
+    const key = source.entry;
     let threads = bySource.get(key);
     if (!threads) bySource.set(key, (threads = new Map()));
     return threads;

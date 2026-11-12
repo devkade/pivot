@@ -17,6 +17,7 @@ import {
   parseTrigger,
   say,
   scripted,
+  SOURCE,
   startPivot,
   withTimeout,
   type Last,
@@ -314,7 +315,7 @@ export async function withAttention(options: AttentionOptions, body: (world: Att
     async ticket(brief = "work") {
       const trigger = await pivot.messenger.emit({ text: `start ${brief}`, addressed: false });
       started += 1;
-      const { ticketId, startThread } = await pivot.core.createTicket({ source: { extension: "fake-messenger", instance: "test" }, triggerId: trigger.triggerId, brief });
+      const { ticketId, startThread } = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief });
       await executor.whenStarted(started);
       return { ticketId, startThread };
     },

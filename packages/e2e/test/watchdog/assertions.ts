@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { BOT_ID, CHANNEL_ID, loadDiscordState, type DiscordState } from "../recovery/discord-persistent.ts";
 import { discordPath, readEvents, resultPath, type ChildEvent, type ChildResult } from "../recovery/events.ts";
 import { ACK_PREFIX } from "../recovery/assertions.ts";
-import { MARKER, readWatchdogEvents, WATCHDOG_INSTANCE, WATCHDOG_SOURCE, type WatchdogEvent, type WatchdogResult } from "./events.ts";
+import { MARKER, readWatchdogEvents, WATCHDOG_SOURCE, type WatchdogEvent, type WatchdogResult } from "./events.ts";
 import { ticketIdFrom } from "@pivot/core";
 
 export type Scenario = "stalled" | "progress";
@@ -66,7 +66,7 @@ export function assertWatchdog(ctx: WatchdogContext, scenario: Scenario): void {
   assert.equal(everyMarker.length, 1, "the marker text appears once across the whole platform state");
   assert.equal(discord.channels[CHANNEL_ID]!.messages.filter((m) => m.author.id === BOT_ID).length, 0, "the bot posted only inside the Ticket thread");
 
-  const ref = `${WATCHDOG_SOURCE.extension}:${WATCHDOG_INSTANCE}:${id}`;
+  const ref = `${WATCHDOG_SOURCE.entry}:${id}`;
   const lastMain = events.filter((e) => e.t === "main.call").at(-1);
   assert.ok(lastMain && lastMain.t === "main.call", "Main was called");
   assert.equal(lastMain.triggers.filter((r) => r === ref).length, 1, `the Watchdog Trigger's ref appears once in Main's final conversation: ${lastMain.triggers}`);

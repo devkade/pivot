@@ -1,9 +1,10 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { entryId } from "@pivot/extension-api";
 import { parseCards } from "../follow/cards.ts";
 import { ticketIdFrom } from "@pivot/core";
 import { call, parseReport, parseTrigger, say, type Msg } from "../kit.ts";
 
-export const SOURCE = { extension: "discord", instance: "e2e" } as const;
+export const SOURCE = { entry: entryId("discord") };
 export const GUILD_ID = "guild-kill";
 
 export const WRITE_ASK = /^Write (\S+) containing (\S+)/;

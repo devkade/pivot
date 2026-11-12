@@ -15,7 +15,7 @@ describe("lifecycle", () => {
     const wd = createWatchdog({
       reader,
       clock,
-      config: { instance: "main", tickMs: 60_000 },
+      config: { entry: "main", tickMs: 60_000 },
       onEvent: (e) => {
         order.push(e.type);
         onTick?.(e);
@@ -63,7 +63,7 @@ describe("read-only authority", () => {
     r.reader.board = [{ key: "discord/connection", status: "down", updatedAt: r.clock.now() }];
     r.reader.receipts.set("ack:A", { messageId: "ack:A", threadKey: "discord:t-A", status: "pending", attempts: 3, updatedAt: r.clock.now() });
     let calls = 0;
-    const wd = createWatchdog({ reader: r.reader, clock: r.clock, config: { instance: "main", tickMs: 1e15, notifyThread: "discord:chan" } });
+    const wd = createWatchdog({ reader: r.reader, clock: r.clock, config: { entry: "main", tickMs: 1e15, notifyThread: "discord:chan" } });
     await wd.start(async (t) => {
       calls += 1;
       await r.rx.receive(t);

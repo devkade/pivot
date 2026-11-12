@@ -30,8 +30,7 @@ function validate(input: DeliverInput): void {
     typeof input === "object" &&
     input !== null &&
     nonEmpty(input.ticketId) &&
-    nonEmpty(input.source?.extension) &&
-    nonEmpty(input.source?.instance) &&
+    nonEmpty(input.source?.entry) &&
     nonEmpty(input.triggerId) &&
     (input.attachThread === undefined || typeof input.attachThread === "boolean");
   if (!ok) throw new CoreError("invalid_input", "deliver: ticketId, source, triggerId and a boolean attachThread are required");
@@ -131,7 +130,7 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
           break;
         }
       }
-      attachable = attachableOf(rt.messenger(stored.source.extension), primary);
+      attachable = attachableOf(rt.messenger(stored.source.entry), primary);
     }
 
     const result = await rt.lock(ticketId, async () => {
@@ -216,7 +215,7 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
               base: Math.max(previous.base + earlier, (await tx.doc(AssignmentCountDoc, ticketId, null)).latest),
               retry: null,
               resume: {
-                source: { extension: trigger.source.extension, instance: trigger.source.instance },
+                source: { entry: trigger.source.entry },
                 triggerId: trigger.triggerId,
                 threadKey: primary,
                 text: resumeText(text, after),
@@ -263,7 +262,7 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
       if (step.kind !== "recorded") {
         rt.emit({
           kind: "disposition",
-          source: { extension: input.source.extension, instance: input.source.instance },
+          source: { entry: input.source.entry },
           triggerId: input.triggerId,
           outcome: step.kind === "resumed" ? "resumed" : "delivered",
           ticketIds: [ticketId],

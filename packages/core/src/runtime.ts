@@ -336,12 +336,12 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       cursors: {
         list: (source) =>
           guarded(async () => {
-            if (source.extension !== name) throw new CoreError("invalid_input", `cursors: the source ${source.extension} is not the extension ${name}`);
+            if (source.entry !== name) throw new CoreError("invalid_input", `cursors: the source ${source.entry} is not the entry ${name}`);
             return (await listCursors(runtime, source)).map((cursor) => ({ threadKey: makeThreadKey(cursor.threadKey), after: cursor.after }));
           }),
         seed: (source, threadKey, after) =>
           guarded(async () => {
-            if (source.extension !== name) throw new CoreError("invalid_input", `cursors: the source ${source.extension} is not the extension ${name}`);
+            if (source.entry !== name) throw new CoreError("invalid_input", `cursors: the source ${source.entry} is not the entry ${name}`);
             await seedCursor(runtime, source, threadKey, after);
           }),
       },

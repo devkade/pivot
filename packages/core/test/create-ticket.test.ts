@@ -37,7 +37,7 @@ test("createTicket repeated through the tool, the host and a replayed Trigger yi
     const sentinel = await messenger.emit({ text: "hello" });
     await withTimeout(main.whenCalls(3), "the sentinel's Main call");
     const relayed = main.calls.flatMap((last) => parseTrigger(last.text)?.ref ?? []);
-    assert.deepEqual(relayed, [`fake-messenger:test:${trigger.triggerId}`, `fake-messenger:test:${sentinel.triggerId}`]);
+    assert.deepEqual(relayed, [`fake-messenger:${trigger.triggerId}`, `fake-messenger:${sentinel.triggerId}`]);
 
     assert.equal((await core.read({ kind: "open-tickets" })).length, 1);
     assert.equal(messenger.openedThreads.length, 1);

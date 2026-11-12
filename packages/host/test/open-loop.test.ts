@@ -117,8 +117,8 @@ test("a failed session reopens the same SQLite file; replays and resubmits relay
       );
     },
     extensions: [
-      { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger) },
-      { name: "@pivot/test-executor", facet: definePivotExtensionFacet(executor) },
+      { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) },
+      { name: "@pivot/test-executor", facet: definePivotExtensionFacet(executor, { entryId: executor.name }) },
     ],
     executors: { test: { extension: executor.name } },
     defaultExecutor: "test",

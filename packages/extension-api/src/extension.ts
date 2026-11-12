@@ -114,11 +114,14 @@ export function definePivotExtension<const P extends PivotExtension>(extension: 
   return extension;
 }
 
-// An extension's Chord facet contributes name -> extension to the core's extension table (e6). The core serves the table, so the
-// SDK fixes only the value shape and needs no Chord import.
+// An extension's Chord facet contributes entryId -> extension to the core's extension table (e6). The core serves the
+// table, so the SDK fixes only the value shape and needs no Chord import.
 export type PivotExtensionContribution = Readonly<Record<string, PivotExtension>>;
 
-export function contributePivotExtension(extension: PivotExtension): PivotExtensionContribution {
+// Keyed by `entryId` when the caller gives one (compose.ts always does: the settings entry is the identity, not this
+// extension's own `name`, so two entries of one package key by two different entry ids). Falls back to `extension.name`
+// for a caller with no entry of its own (a test building the table directly).
+export function contributePivotExtension(extension: PivotExtension, entryId: string): PivotExtensionContribution {
   definePivotExtension(extension);
-  return { [extension.name]: extension };
+  return { [entryId]: extension };
 }

@@ -1,8 +1,6 @@
 import { readFileSync } from "node:fs";
-import { DEFAULT_TIME_ZONE, formatTime, threadKey, type Trigger } from "@pivot/extension-api";
+import { DEFAULT_TIME_ZONE, entryId, formatTime, threadKey, type Trigger } from "@pivot/extension-api";
 import type { Finding } from "./detect.ts";
-
-export const WATCHDOG_SOURCE_EXTENSION = "watchdog";
 
 // The sentence that tells Main what to do with a notice lives in ../prompts/ so it can be tuned as prose; it is the
 // extension's own asset, read once at load. One trailing newline is the file's, not the text's.
@@ -25,10 +23,10 @@ export function noticeText(finding: Finding, now: number, timeZone: string = DEF
   return lines.join("\n");
 }
 
-export function triggerOf(finding: Finding, options: { readonly instance: string; readonly now: number; readonly timeZone?: string }): Trigger {
+export function triggerOf(finding: Finding, options: { readonly entry: string; readonly now: number; readonly timeZone?: string }): Trigger {
   if (finding.threadKey === undefined) throw new TypeError(`finding ${finding.id} has no thread`);
   return {
-    source: { extension: WATCHDOG_SOURCE_EXTENSION, instance: options.instance },
+    source: { entry: entryId(options.entry) },
     triggerId: finding.id,
     threadKeys: [threadKey(finding.threadKey)],
     author: { id: "watchdog", name: "Watchdog" },

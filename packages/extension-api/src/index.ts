@@ -2,6 +2,9 @@ export const EXTENSION_SDK_PACKAGE_NAME = "@pivot/extension-api";
 
 export { systemClock } from "./clock.ts";
 export type { Clock } from "./clock.ts";
+export { entryId, isEntryId } from "./entry.ts";
+export type { EntryId } from "./entry.ts";
+export type { Binding, CompletionJudge, CompletionVerdict, StartJudge } from "./judges.ts";
 export { DEFAULT_TIME_ZONE, formatTime, isTimeZone } from "./time.ts";
 export { definePivotExtensionDefinition } from "./definition.ts";
 export type {
@@ -22,12 +25,14 @@ export type {
 } from "./context.ts";
 export { profilePrompt } from "./executor.ts";
 export type {
+  Evidence,
   ExecutorAgentProfile,
   ExecutorConversation,
   ExecutorRun,
   RunOutcome,
   RunStatus,
   ThinkingLevel,
+  TicketPath,
 } from "./executor.ts";
 export type { HealthEntry, HealthStatus } from "./health.ts";
 export { OperatorError } from "./operator-error.ts";

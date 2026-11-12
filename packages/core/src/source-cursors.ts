@@ -8,7 +8,7 @@ import type { Runtime } from "./runtime-context.ts";
 const CATCH_UP_RETENTION_MS = 14 * 24 * 3600_000;
 const CATCH_UP_MAX_THREADS = 50;
 
-type Draft = { extension: string; instance: string; threads: Record<string, { after: string; at: number }> };
+type Draft = { entry: string; threads: Record<string, { after: string; at: number }> };
 
 function prune(doc: Draft, now: number): void {
   for (const [key, cursor] of Object.entries(doc.threads)) {
@@ -18,9 +18,8 @@ function prune(doc: Draft, now: number): void {
 
 async function open(tx: Tx, source: SourceInstance): Promise<Draft> {
   const doc = (await tx.doc(SourceDoc, sourceKeyOf(source), null)) as unknown as Draft;
-  if (doc.extension === "") {
-    doc.extension = source.extension;
-    doc.instance = source.instance;
+  if (doc.entry === "") {
+    doc.entry = source.entry;
   }
   doc.threads ??= {};
   return doc;

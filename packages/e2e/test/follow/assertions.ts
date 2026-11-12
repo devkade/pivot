@@ -61,7 +61,7 @@ function assertMain(ctx: FollowContext, kind: Kind): void {
   }
   const seen = new Set(ctx.events.flatMap((e) => (e.t === "main.call" ? e.triggers : [])));
   for (const message of ctx.followMessages) {
-    assert.ok(seen.has(`${SOURCE.extension}:${SOURCE.instance}:${message.id}`), "Main saw the follow-up");
+    assert.ok(seen.has(`${SOURCE.entry}:${message.id}`), "Main saw the follow-up");
   }
   const delivered = results.filter((text) => /^ticket \S+ (?:delivered|resumed)/.test(text));
   if (kind === "stopped") {

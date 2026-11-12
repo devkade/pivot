@@ -32,7 +32,7 @@ export function createManualClock(startMs: number): ManualClock {
   };
 }
 
-// Mirrors the core's Trigger dedupe by (source.extension, source.instance, triggerId).
+// Mirrors the core's Trigger dedupe by (source.entry, triggerId).
 export function createDedupingReceive(): {
   receive: Receive;
   accepted: Trigger[];
@@ -49,7 +49,7 @@ export function createDedupingReceive(): {
     failNext: (error) => void failures.push(error),
     async receive(trigger) {
       if (failures.length > 0) throw failures.shift();
-      const key = JSON.stringify([trigger.source.extension, trigger.source.instance, trigger.triggerId]);
+      const key = JSON.stringify([trigger.source.entry, trigger.triggerId]);
       if (seen.has(key)) {
         duplicates.push(trigger);
         return;

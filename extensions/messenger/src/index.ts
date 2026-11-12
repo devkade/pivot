@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   definePivotExtension,
   definePivotExtensionDefinition,
+  entryId,
   threadKey,
   type CheckResult,
   type HealthEntry,
@@ -47,7 +48,8 @@ export type {
 } from "./transport.ts";
 
 export interface DiscordMessengerConfig {
-  readonly instance: string;
+  // The entry id this messenger's own Triggers carry as their source (02): identity, not a deployment name.
+  readonly entry: string;
   readonly guildId: string;
   // The home channel: Watchdog notices go here, and a first start seeds it.
   readonly channelId: string;
@@ -123,7 +125,7 @@ export function createDiscordMessenger(
   config: DiscordMessengerConfig,
   transport: DiscordTransport = createAgentMessengerTransport({ getToken: () => config.getToken() }),
 ): DiscordMessenger {
-  const source = { extension: DISCORD_EXTENSION_NAME, instance: config.instance };
+  const source = { entry: entryId(config.entry) };
   const now = config.now ?? Date.now;
   const maxPerThread = config.catchUp?.maxPerThread ?? DEFAULT_MAX_PER_THREAD;
   const retryMs = config.catchUp?.retryMs ?? DEFAULT_RETRY_MS;
@@ -489,7 +491,7 @@ export function createDiscordMessenger(
 }
 
 export function discordMessengerFacet(config: DiscordMessengerConfig) {
-  return definePivotExtensionFacet(createDiscordMessenger(config));
+  return definePivotExtensionFacet(createDiscordMessenger(config), { entryId: config.entry });
 }
 
 export default discordMessengerFacet;
@@ -502,7 +504,7 @@ export interface MessengerDeps {
 
 export function messengerFromSettings(
   settings: MessengerSettings,
-  services: Pick<HostServices, "instance">,
+  services: Pick<HostServices, "entryId">,
   deps: MessengerDeps = {},
 ): DiscordMessenger {
   const tokenSource = deps.tokenSource ?? agentMessengerTokenSource();
@@ -510,7 +512,7 @@ export function messengerFromSettings(
   const getToken = () => tokenSource(settings.botId);
   return createDiscordMessenger(
     {
-      instance: services.instance,
+      entry: services.entryId,
       guildId: settings.guildId,
       channelId: settings.channelId,
       ...(settings.extraChannelIds !== undefined ? { extraChannelIds: settings.extraChannelIds } : {}),

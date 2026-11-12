@@ -2,11 +2,12 @@
 // a second append-only log (watchdog-events.jsonl, written synchronously, so a line before a SIGKILL is never lost) and to
 // result.json (the recovery `ChildResult` fields plus `watchdog`).
 import { appendFileSync, readFileSync } from "node:fs";
+import { entryId } from "@pivot/extension-api";
 
 export const MARKER = "WD-MARKER";
 export const PROGRESS_TEXT = "halfway there";
 export const WATCHDOG_INSTANCE = "e2e";
-export const WATCHDOG_SOURCE = { extension: "watchdog", instance: WATCHDOG_INSTANCE } as const;
+export const WATCHDOG_SOURCE = { entry: entryId(WATCHDOG_INSTANCE) };
 
 export type WatchdogEvent = { readonly pid: number; readonly tag: string } & (
   // Every event the Watchdog itself emits (type, finding id and phase only).

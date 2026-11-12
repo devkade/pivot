@@ -1,3 +1,4 @@
+import { entryId } from "../entry.ts";
 import type { HealthEntry } from "../health.ts";
 import type { SourceCursors } from "../context.ts";
 import type { MessengerExtension, ExtensionHandle } from "../extension.ts";
@@ -7,7 +8,6 @@ import type { MessengerContractAdapter } from "./messenger-contract.ts";
 
 export interface FakeMessengerOptions {
   readonly name?: string;
-  readonly instance?: string;
   // Set false to model a messenger without openThread.
   readonly openThreads?: boolean;
   readonly now?: () => number;
@@ -74,7 +74,6 @@ interface Entry {
 // What survives a crash: the platform's messages, threads, and connection. Extension memory lives in each extension object.
 interface Platform {
   readonly name: string;
-  readonly instance: string;
   readonly now: () => number;
   readonly channel: ThreadKey;
   readonly openThreads: boolean;
@@ -105,7 +104,6 @@ export function createFakeMessenger(options: FakeMessengerOptions = {}): FakeMes
   const channel = threadKey("fake:channel");
   return build({
     name: options.name ?? "fake-messenger",
-    instance: options.instance ?? "test",
     now,
     channel,
     openThreads: options.openThreads !== false,
@@ -126,8 +124,8 @@ export function createFakeMessenger(options: FakeMessengerOptions = {}): FakeMes
 }
 
 function build(platform: Platform): FakeMessenger {
-  const { name, instance, now, channel } = platform;
-  const source = { extension: name, instance };
+  const { name, now, channel } = platform;
+  const source = { entry: entryId(name) };
 
   // Extension memory: lost on restart.
   let receive: Receive | undefined;

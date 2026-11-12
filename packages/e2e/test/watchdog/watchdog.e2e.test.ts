@@ -12,7 +12,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { ticketIdFrom, watchdogReaderOf } from "@pivot/core";
 import { startPivotHost, type PivotProbe } from "@pivot/host";
-import { threadKey, type Clock, type ExecutorContext, type ExecutorExtension, type SourceContext } from "@pivot/extension-api";
+import { entryId, threadKey, type Clock, type ExecutorContext, type ExecutorExtension, type SourceContext } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
 import { ACK_MESSAGE_PREFIX, createWatchdog, DEFAULT_WATCHDOG_CONFIG, type Watchdog, type WatchdogEvent } from "@pivot/extension-watchdog";
@@ -21,8 +21,8 @@ import { withTimeout } from "../discord-fake.ts";
 import { call, deferred, fauxModels, observedTelemetry, parseReport, parseTrigger, say, scripted } from "../kit.ts";
 
 const OPTIONS = { timeout: 60_000 };
-const MESSENGER_SOURCE = { extension: "fake-messenger", instance: "test" } as const;
-const WATCH_SOURCE = { extension: "watchdog", instance: "e2e" } as const;
+const MESSENGER_SOURCE = { entry: entryId("fake-messenger") };
+const WATCH_SOURCE = { entry: entryId("e2e") };
 const ASK = "Write a.txt containing aa and tell me when done.";
 const MARKER = "WD-MARKER";
 const PAST_STALL_MS = DEFAULT_WATCHDOG_CONFIG.stalledAfterMs + 3_600_000;
@@ -131,7 +131,7 @@ async function startStack(options: Options = {}) {
     const inner = createWatchdog({
       reader,
       clock,
-      config: { instance: WATCH_SOURCE.instance, ...(options.notifyThread ? { notifyThread: options.notifyThread } : {}) },
+      config: { entry: WATCH_SOURCE.entry, ...(options.notifyThread ? { notifyThread: options.notifyThread } : {}) },
       onEvent: (event) => events.push(event),
     });
     const ready = deferred();
@@ -155,8 +155,8 @@ async function startStack(options: Options = {}) {
     telemetry,
     openStorage: options.openStorage ?? (async () => memory),
     extensions: [
-      { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger) },
-      { name: "@pivot/test-executor", facet: definePivotExtensionFacet(executor) },
+      { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) },
+      { name: "@pivot/test-executor", facet: definePivotExtensionFacet(executor, { entryId: executor.name }) },
     ],
     executors: { test: { extension: executor.name } },
     defaultExecutor: "test",
@@ -265,7 +265,7 @@ test("E-STALL: a Ticket with no Report is noticed once and the notice reaches Ma
     for (let i = 0; i < 3; i++) assert.equal((await s.current().tick()).raised.length, 0, "a later tick raises nothing");
 
     assert.equal(s.notices.length, 1, "Main saw one notice");
-    assert.ok(s.notices[0]!.ref.startsWith(`${WATCH_SOURCE.extension}:${WATCH_SOURCE.instance}:`), "the relay names the watchdog source");
+    assert.ok(s.notices[0]!.ref.startsWith(`${WATCH_SOURCE.entry}:`), "the relay names the watchdog source");
     assert.equal(ticketIdFrom(s.notices[0]!.fields.ticket!), ticketId, "the notice names the stalled Ticket");
     assert.equal(s.notices[0]!.fields.kind, "stalled-ticket");
     assert.deepEqual(s.markers(thread).map((p) => p.text), [markerFor(s.notices[0]!.fields)], "Main replied once, in the Ticket thread");
@@ -383,7 +383,7 @@ test("E-RO: a Watchdog built over a recording core view touches only read and re
       },
       cursors: { list: async () => [], seed: async () => {} },
     };
-    const watchdog = createWatchdog({ reader: watchdogReaderOf(view), clock: s.clock, config: { instance: "e2e-ro" } });
+    const watchdog = createWatchdog({ reader: watchdogReaderOf(view), clock: s.clock, config: { entry: "e2e-ro" } });
     await watchdog.start(async (trigger) => {
       await view.receive(trigger);
     }, context);

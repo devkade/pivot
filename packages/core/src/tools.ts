@@ -36,7 +36,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     name: "create_ticket",
     description: readPrompt("tools/create_ticket.md"),
     parameters: obj({
-      triggerRef: str({ description: "The triggerRef shown on the message, extension:instance:triggerId" }),
+      triggerRef: str({ description: "The triggerRef shown on the message, entry:triggerId" }),
       brief: str({ description: "What the Executor Session must do, complete enough to work from alone" }),
       title: opt(str({ description: "Short name for the ticket thread" })),
       index: opt(int({ minimum: 0, description: "Separates several tickets from one message; default 0" })),
@@ -45,7 +45,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     replay: "safe",
     async execute(args) {
       const parsed = parseTriggerRef(args.triggerRef);
-      if (!parsed) return text("invalid_input: triggerRef must look like extension:instance:triggerId", true);
+      if (!parsed) return text("invalid_input: triggerRef must look like entry:triggerId", true);
       try {
         const runtime = runtimeOf();
         const result = await runtime.api.createTicket({
@@ -67,7 +67,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     name: "deliver",
     description: readPrompt("tools/deliver.md"),
     parameters: obj({
-      triggerRef: str({ description: "The triggerRef of the message to hand over, extension:instance:triggerId" }),
+      triggerRef: str({ description: "The triggerRef of the message to hand over, entry:triggerId" }),
       ticketId: str({ description: "One of the candidate tickets shown with that message, as slug-id or its bare id" }),
       attachThread: opt(bool({ description: "Also follow the message's thread with this ticket; default false" })),
       answers: opt(
@@ -80,7 +80,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     replay: "safe",
     async execute(args) {
       const parsed = parseTriggerRef(args.triggerRef);
-      if (!parsed) return text("invalid_input: triggerRef must look like extension:instance:triggerId", true);
+      if (!parsed) return text("invalid_input: triggerRef must look like entry:triggerId", true);
       try {
         const runtime = runtimeOf();
         const result = await runtime.api.deliver({

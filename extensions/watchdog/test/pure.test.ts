@@ -41,9 +41,9 @@ describe("detectors and notices", () => {
   });
 
   it("T14 config validation and defaults", () => {
-    assert.deepEqual(resolveConfig({ instance: "x" }), { ...DEFAULT_WATCHDOG_CONFIG, timeZone: "UTC", instance: "x" });
-    assert.equal(resolveConfig({ instance: "x", timeZone: "Asia/Seoul" }).timeZone, "Asia/Seoul");
-    assert.equal("instance" in DEFAULT_WATCHDOG_CONFIG, false, "instance is a deployment value with no default");
+    assert.deepEqual(resolveConfig({ entry: "x" }), { ...DEFAULT_WATCHDOG_CONFIG, timeZone: "UTC", entry: "x" });
+    assert.equal(resolveConfig({ entry: "x", timeZone: "Asia/Seoul" }).timeZone, "Asia/Seoul");
+    assert.equal("entry" in DEFAULT_WATCHDOG_CONFIG, false, "entry is a host value with no default");
     assert.throws(() => resolveConfig(), TypeError);
     assert.equal(DEFAULT_WATCHDOG_CONFIG.tickMs, 60_000);
     assert.equal(DEFAULT_WATCHDOG_CONFIG.maxNoticesPerTick, 5);
@@ -56,23 +56,22 @@ describe("detectors and notices", () => {
     assert.equal(DEFAULT_WATCHDOG_CONFIG.notifyThread, undefined);
     for (const field of ["tickMs", "maxNoticesPerTick", "stalledAfterMs", "connectionDownMs", "receiptPendingMs"]) {
       for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
-        assert.throws(() => resolveConfig({ instance: "x", [field]: bad }), TypeError, `${field}=${bad}`);
+        assert.throws(() => resolveConfig({ entry: "x", [field]: bad }), TypeError, `${field}=${bad}`);
       }
     }
-    assert.throws(() => resolveConfig({ instance: "" }), TypeError);
-    assert.throws(() => resolveConfig({ instance: "a:b" }), TypeError);
+    assert.throws(() => resolveConfig({ entry: "" }), TypeError);
   });
 
   it("T15 every Trigger passes the core's validation rules", () => {
     const findings = all();
     assert.deepEqual(new Set(findings.map((f) => f.kind)), new Set(["connection", "stalled-ticket", "receipt-pending"]));
     for (const f of findings) {
-      const t = triggerOf(f, { instance: "main", now: NOW });
-      for (const s of [t.source.extension, t.source.instance, t.triggerId, t.author.id, t.text]) {
+      const t = triggerOf(f, { entry: "main", now: NOW });
+      for (const s of [t.source.entry, t.triggerId, t.author.id, t.text]) {
         assert.equal(typeof s, "string");
         assert.ok(s.length > 0);
       }
-      assert.ok(!t.source.extension.includes(":") && !t.source.instance.includes(":"));
+      assert.ok(!t.source.entry.includes(":"));
       assert.ok(t.threadKeys.length > 0 && t.threadKeys.every((k) => typeof k === "string" && k.length > 0));
       assert.equal(typeof t.addressed, "boolean");
       assert.ok(Number.isFinite(t.receivedAt));

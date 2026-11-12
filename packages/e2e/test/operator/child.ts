@@ -10,6 +10,7 @@ import { existsSync, lstatSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { entryId } from "@pivot/extension-api";
 import { connectOperator, startPivotHost, type PivotProbe, type PivotTestHooks } from "@pivot/host";
 import { call, fauxModels, parseTrigger, say, scripted } from "../kit.ts";
 import { appendEvent, resultPath, type EventInput } from "../recovery/events.ts";
@@ -150,7 +151,7 @@ async function history(): Promise<Entry[]> {
 }
 
 async function ticketId(): Promise<string | undefined> {
-  const disposition = await core().read({ kind: "disposition", source: { extension: SOURCE_EXTENSION, instance: INSTANCE }, triggerId: CLIENT_MESSAGE_ID });
+  const disposition = await core().read({ kind: "disposition", source: { entry: entryId(SOURCE_EXTENSION) }, triggerId: CLIENT_MESSAGE_ID });
   return disposition?.kind === "main-session" ? disposition.started[0] : undefined;
 }
 

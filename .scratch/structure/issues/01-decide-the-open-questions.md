@@ -54,3 +54,14 @@ thresholds that dies with Pivot. Decided:
 7. The outside Watchdog is its own feature: `.scratch/watchdog/spec.md`. Only the boundary is recorded here.
 8. If the Watchdog ever acts on a Ticket, it does so through a server request like any client. Whether it acts on Tickets
    at all is open in the watchdog spec, so ticket 06 adds no `stop` or `retry` request kind now.
+
+### Names, decided while starting 02 and 09
+
+9. **Judges**: the judgement seams are `StartJudge` and `CompletionJudge` (were `IntakeKind`, `CompletionKind`), in
+   `extension-api/src/judges.ts`. The stall slot is not built; it is open in `.scratch/watchdog/spec.md`.
+10. **Attach point interfaces** end in `Api` (`TriggerApi`, `ChannelApi`, `WebhookApi`, `ExecutorApi`, `AgentApi`): in
+    this repository "X api" is the interface X offers its caller (`core/src/api.ts`, `extension-api`). `Kind` stays only
+    for discriminants (`CapabilityKind`, `kind: "trigger"`). What Pivot hands an extension (`Receive`, `*Context`,
+    `HostServices`) keeps its names. Issues 04, 06, 07 and 08 apply the names when they build each interface.
+11. **`hook` becomes `webhook`** for the capability (`provides: ["webhook"]`, `/webhooks/<entryId><path>`,
+    `WEBHOOK_BODY_BYTES`). "Hook" keeps one meaning, pi-durable's run hooks (`HookApi`, `afterRun`, `main-compaction`).

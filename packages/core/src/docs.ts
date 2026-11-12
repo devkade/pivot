@@ -1,5 +1,6 @@
 import { defineDoc, defineDocFamily } from "@earendil-works/pi-durable";
 import type { JsonObject } from "@earendil-works/pi-durable";
+import type { EntryId } from "@pivot/extension-api";
 
 const CHECKPOINT_AFTER_DELTAS = 8;
 const checkpointWhen = (_value: unknown, _ops: unknown, info: { readonly deltasSinceBase: number }): boolean =>
@@ -13,7 +14,7 @@ export type DispositionState =
 
 export type TriggerState = {
   received: boolean;
-  source: { extension: string; instance: string };
+  source: { entry: EntryId };
   triggerId: string;
   threadKeys: string[];
   author: { id: string; name: string | null };
@@ -39,7 +40,7 @@ export const TriggerDoc = defineDocFamily<TriggerState, null>({
   migrate: (value) => ({ ...(value as TriggerState) }),
   initial: () => ({
     received: false,
-    source: { extension: "", instance: "" },
+    source: { entry: "" as EntryId },
     triggerId: "",
     threadKeys: [],
     author: { id: "", name: null },
@@ -58,7 +59,7 @@ type Subscription = { ticketId: string; kind: "start" | "attached"; at: number }
 
 export type ThreadState = {
   threadKey: string;
-  extension: string;
+  entry: EntryId;
   subscriptions: Subscription[];
   lastTriggerId: string;
 };
@@ -70,7 +71,7 @@ export const ThreadDoc = defineDocFamily<ThreadState, null>({
   version: 1,
   scope: "session",
   family: true,
-  initial: () => ({ threadKey: "", extension: "", subscriptions: [], lastTriggerId: "" }),
+  initial: () => ({ threadKey: "", entry: "" as EntryId, subscriptions: [], lastTriggerId: "" }),
   checkpointWhen,
 });
 
@@ -108,8 +109,7 @@ export const OutboxDoc = defineDoc<OutboxState>({
 type SourceThreadState = { after: string; at: number };
 
 export type SourceState = {
-  extension: string;
-  instance: string;
+  entry: EntryId;
   threads: Record<string, SourceThreadState>;
 };
 
@@ -120,7 +120,7 @@ export const SourceDoc = defineDocFamily<SourceState, null>({
   version: 1,
   scope: "session",
   family: true,
-  initial: () => ({ extension: "", instance: "", threads: {} }),
+  initial: () => ({ entry: "" as EntryId, threads: {} }),
   checkpointWhen,
 });
 

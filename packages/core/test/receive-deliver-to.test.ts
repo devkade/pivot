@@ -45,7 +45,7 @@ test("deliverTo hands a Trigger to the Ticket's Executor: one delivery, one note
     assert.equal(main.calls.length, mainCalls, "Main was not asked to act on it");
     const notes = await notesAbout(pivot, ticketId);
     assert.equal(notes.length, 1, "Main's conversation holds one note naming the Ticket");
-    assert.ok(notes[0]!.text.startsWith("[trigger console:operator:op1] from person in thread console:chat-1"), "the note names the Trigger");
+    assert.ok(notes[0]!.text.startsWith("[trigger console:op1] from person in thread console:chat-1"), "the note names the Trigger");
     assert.ok(!notes[0]!.text.includes(TEXT), "the note does not hand the words to Main");
     assert.deepEqual(await pivot.probe.periods(ticketId), [{ reason: "start", hasPrev: false, status: "open" }], "the open Ticket took it as a delivery");
 

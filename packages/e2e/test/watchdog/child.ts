@@ -174,7 +174,7 @@ const executorConfig = { workRoot: join(dir, "work"), agentHome: join(dir, "home
 const builtin = createBuiltinExecutor(executorConfig);
 const messenger = createDiscordMessenger(
   {
-    instance: SOURCE.instance,
+    entry: SOURCE.entry,
     guildId: GUILD_ID,
     channelId: CHANNEL_ID,
     getToken: async () => "discord-token-placeholder-kill",
@@ -200,8 +200,8 @@ const host = await startPivotHost({
   ...models,
   openStorage: () => openNodeSqliteStorage(join(dir, "pivot.sqlite")),
   extensions: [
-    { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(messenger) },
-    { name: "test-executor", facet: definePivotExtensionFacet(builtin, { durable: builtinExecutorExtension(executorConfig) }) },
+    { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) },
+    { name: "test-executor", facet: definePivotExtensionFacet(builtin, { entryId: builtin.name, durable: builtinExecutorExtension(executorConfig) }) },
   ],
   executors: { test: { extension: builtin.name } },
   defaultExecutor: "test",
@@ -212,7 +212,7 @@ const host = await startPivotHost({
       const inner = createWatchdog({
         reader,
         clock,
-        config: { instance: WATCHDOG_INSTANCE },
+        config: { entry: WATCHDOG_INSTANCE },
         onEvent: (event) =>
           recordWatchdog({
             t: "watchdog.event",
@@ -243,7 +243,7 @@ const host = await startPivotHost({
       const original = core.receive.bind(core);
       core.receive = async (trigger) => {
         const outcome = await original(trigger);
-        if (trigger.source.extension === WATCHDOG_SOURCE.extension) recordWatchdog({ t: "receive", id: trigger.triggerId, result: outcome.result });
+        if (trigger.source.entry === WATCHDOG_SOURCE.entry) recordWatchdog({ t: "receive", id: trigger.triggerId, result: outcome.result });
         return outcome;
       };
     },

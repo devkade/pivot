@@ -1,9 +1,11 @@
+import type { EntryId } from "./entry.ts";
 import type { ThreadKey } from "./thread.ts";
 
-// Ticket ids derive from (source instance, triggerId, index), so both fields must be stable across restarts.
+// Ticket ids derive from (entry, triggerId, index), so the entry must be stable across restarts. Identity is the
+// settings entry, not the package or the extension's own declared name (02): a deployment's `instance` is a setting,
+// never identity.
 export interface SourceInstance {
-  readonly extension: string;
-  readonly instance: string;
+  readonly entry: EntryId;
 }
 
 export interface Author {

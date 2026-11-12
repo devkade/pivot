@@ -36,7 +36,7 @@ test("an extension facet registers its extension by name and its Durable extensi
   const report = await host.load(
     [
       { name: "@pivot/core", facet: coreFacet },
-      { name: "@pivot/demo", facet: definePivotExtensionFacet(executor, { durable: extension }) },
+      { name: "@pivot/demo", facet: definePivotExtensionFacet(executor, { entryId: executor.name, durable: extension }) },
     ],
     BACKGROUND_CONTEXT,
   );
@@ -54,7 +54,7 @@ test("an extension facet without a Durable extension contributes only to the ext
   await host.load(
     [
       { name: "@pivot/core", facet: coreFacet },
-      { name: "@pivot/demo", facet: definePivotExtensionFacet(executor) },
+      { name: "@pivot/demo", facet: definePivotExtensionFacet(executor, { entryId: executor.name }) },
     ],
     BACKGROUND_CONTEXT,
   );

@@ -17,7 +17,7 @@ export const CONFIG_SCHEMA_FILE = "config.schema.json";
 
 const entryShape = (packageSchema: object, settingsSchema: object): object => ({
   type: "object",
-  properties: { package: packageSchema, settings: settingsSchema, description: { type: "string", minLength: 1 }, model: modelChoice },
+  properties: { package: packageSchema, settings: settingsSchema, description: { type: "string", minLength: 1 }, model: modelChoice, enabled: { type: "boolean" } },
   required: ["package", "settings"],
   additionalProperties: false,
 });
