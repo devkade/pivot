@@ -56,11 +56,11 @@ export async function startRetry(
 ): Promise<void> {
   const executor = runtime.executors.of(input);
   if (!executor) return;
-  // The stop guard comes first, then the limit; the context (a work directory, a claim store)is built only for a start
+  // The stop guard comes first, then the limit; the context (a work directory, a claim store) is built only for a start
   // that will happen, so a stopped Ticket never pays for it or touches a task that ended (verify-ticket-periods).
   if (await isStopping(runtime, input.ticketId)) return;
   if (await refuseOverLimit(runtime, input, executor)) return;
-  const context = await executorContextFor(runtime, input, lane);
+  const context = executorContextFor(runtime, input, lane);
   try {
     await executor.extension.start(retryAssignmentOf(input.ticketId, entry), context);
   } catch (error) {
@@ -84,7 +84,7 @@ export async function startAssignment(
   if (!executor) return;
   if (await isStopping(runtime, input.ticketId)) return;
   if (await refuseOverLimit(runtime, input, executor)) return;
-  const context = await executorContextFor(runtime, input, lane);
+  const context = executorContextFor(runtime, input, lane);
   runtime.spans.open(input.ticketId, { ticketId: input.ticketId, startThread: input.startThread });
   try {
     await executor.extension.start(assignmentOf(input), context);

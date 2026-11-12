@@ -55,7 +55,9 @@ function assertInvariants(dir: string, result: Result): void {
     [],
     "the default (built-in) Executor's model was never called, in any process",
   );
-  assert.equal(result.workDirExists, false, "the built-in Executor made no work directory for the Ticket");
+  // P7: the core makes one work directory per Ticket for every Executor, so its presence is not evidence the
+  // built-in Executor ran; the empty exec.call list above is.
+  assert.equal(result.workDirExists, true, "the core made the Ticket's work directory");
   assert.deepEqual(result.pendingReceipts, [], "no Receipt is pending");
   assert.equal(result.ackReceipt, null, "no ack Receipt exists");
   // A stop relays nothing new, matching

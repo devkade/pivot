@@ -77,7 +77,7 @@ export async function driveDeliveries(rt: Runtime, ticketId: string): Promise<vo
     }
     try {
       const lane = (open.lane ?? undefined) as ConversationId | undefined;
-      await executor.extension.deliver(ticketId, entry.text, await executorContextFor(rt, open.input, lane), { key: entry.key });
+      await executor.extension.deliver(ticketId, entry.text, executorContextFor(rt, open.input, lane), { key: entry.key });
     } catch (error) {
       rt.reportExtension(error);
       if (error instanceof CoreError) throw error;

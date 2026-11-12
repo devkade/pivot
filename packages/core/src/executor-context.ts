@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
@@ -111,9 +111,13 @@ export async function submitToExecutor(
 // verify-pivot run 20261112-130715: a profile-less Executor got no `workDir` at all, so nothing in the contract said
 // where its writes belonged). `ticketPath` is still the only way an Executor should name a file inside it; this
 // directory is what it is safe relative to.
-export async function executorContextFor(rt: Runtime, ticket: TicketInput, lane: ConversationId | undefined): Promise<ExecutorContext> {
+//
+// Synchronous, and no promise to await, because `startAssignment` sits between the Ticket's start commit and the
+// Executor's `start`: an await there is the extra tick `ticket-task.ts` keeps out of that window, and it hands the
+// whole acknowledgement delivery the event loop first (packages/e2e/test/recovery/cascade.kill.test.ts caught it).
+export function executorContextFor(rt: Runtime, ticket: TicketInput, lane: ConversationId | undefined): ExecutorContext {
   const workDir = join(workRootOf(rt), ticket.ticketId);
-  await mkdir(workDir, { recursive: true });
+  mkdirSync(workDir, { recursive: true });
   const core = {
     report: async (report: Report): Promise<void> => {
       await rt.api.report(report);

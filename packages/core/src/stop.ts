@@ -30,7 +30,7 @@ export async function extensionStop(rt: Runtime, target: StopTarget, lane: Conve
   const executor = rt.executors.of(target.input);
   if (!executor) return;
   try {
-    await executor.extension.stop(target.ticketId, await executorContextFor(rt, target.input, lane ?? undefined));
+    await executor.extension.stop(target.ticketId, executorContextFor(rt, target.input, lane ?? undefined));
   } catch (error) {
     // An extension that cannot stop must not keep the Ticket from stopping (R8); the host sees it through onReport.
     rt.reportExtension(error);
