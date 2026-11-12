@@ -6,6 +6,7 @@ import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import { createPivotCore, type BuiltinExecutorOptions, type ExecutorEntryOptions, type IdentityResolution, type LiveSettings, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
 import type { WatchdogFactory } from "@pivot/extension-api";
 import { startOperatorServer, type OperatorServer } from "./operator/server.ts";
+import { startHostServer, type HostServer, type HostServerOptions } from "./server/index.ts";
 import { runPivot, type RunPivotOptions } from "./open-loop.ts";
 import { loadPivotRegistry, type NamedFacet } from "./registry.ts";
 
@@ -38,6 +39,9 @@ export interface HostConfig {
   readonly loop?: RunPivotOptions;
   // The operator socket server, started once Pivot is open and closed before it. Absent: none.
   readonly operator?: { readonly socketPath: string; readonly instance: string };
+  // The host's HTTP server (structure 06): the API, the page and the composed webhook routes. Absent (or
+  // `server.enabled: false` in the settings): nothing listens on the port.
+  readonly server?: HostServerConfig;
   // Fault injection for tests only; passed to the core, never set by main.ts.
   readonly testHooks?: PivotTestHooks;
   // Passed to the core: how many restarts it allows before it gives up.
@@ -58,7 +62,13 @@ export interface HostConfig {
   readonly migrateIdentity?: Readonly<Record<string, IdentityResolution>>;
 }
 
+// What the host server needs that the caller knows; `core`, `models` and `emit` are the running Pivot's, so
+// startPivotHost supplies them itself.
+export type HostServerConfig = Omit<HostServerOptions, "core" | "models" | "emit">;
+
 export interface PivotHost {
+  // The port the HTTP server listens on, or undefined when no server runs.
+  readonly serverPort?: number;
   // Resolves when the loop ends after close(); rejects when reopening gives up.
   readonly done: Promise<void>;
   // The open Pivot, if any, for tests and diagnostics.
@@ -156,21 +166,34 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
     await loaded.close();
     throw error;
   }
+  const modelsOf = (): Models => (typeof config.models === "function" ? config.models() : config.models);
   let operator: OperatorServer | undefined;
-  if (config.operator) {
-    try {
-      operator = await startOperatorServer({
-        ...config.operator,
-        core: () => current?.core,
-        models: () => (typeof config.models === "function" ? config.models() : config.models),
-      });
-    } catch (error) {
-      closing = true;
-      await current?.close();
-      await done.catch(() => undefined);
-      await loaded.close();
-      throw error;
+  let server: HostServer | undefined;
+  try {
+    if (config.operator) {
+      operator = await startOperatorServer({ ...config.operator, core: () => current?.core, models: modelsOf });
     }
+    if (config.server) {
+      server = await startHostServer({
+        ...config.server,
+        core: () => current?.core,
+        models: modelsOf,
+        // A webhook route's Trigger is written under the entry the route is mounted on, never under one it names.
+        emit: async (entry, trigger) => {
+          const core = current?.core;
+          if (core === undefined) throw new Error("Pivot is not open");
+          await core.receive({ ...trigger, source: { entry } });
+        },
+      });
+    }
+  } catch (error) {
+    closing = true;
+    await operator?.close();
+    await server?.close();
+    await current?.close();
+    await done.catch(() => undefined);
+    await loaded.close();
+    throw error;
   }
   let closed: Promise<void> | undefined;
   let installed: ExtensionSet = config;
@@ -197,6 +220,7 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
   };
   return {
     done,
+    ...(server === undefined ? {} : { serverPort: server.port }),
     current: () => current,
     reconfigure: (live) => core.reconfigure(live),
     reloadExtensions,
@@ -204,6 +228,7 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
       closed ??= (async () => {
         closing = true;
         await operator?.close();
+        await server?.close();
         await current?.close();
         try {
           await done;

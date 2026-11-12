@@ -5,6 +5,12 @@ export { composeFromConfig, type Composed, type ComposeInput } from "./compose.t
 export { connectOperator, OperatorCallError, type OperatorClient, type OperatorSubscription } from "./operator/client.ts";
 export * from "./operator/protocol.ts";
 export { startOperatorServer, type OperatorServer, type OperatorServerOptions } from "./operator/server.ts";
+export { startHostServer, type HostServer, type HostServerOptions } from "./server/index.ts";
+export { admit, allowed, type Admission, type Door } from "./server/admit.ts";
+export { mountWebhooks, webhookUrlOf, type MountedWebhooks } from "./server/webhooks.ts";
+export { AUTH, BOUNDS, statusOf, WRITES, type ApiError, type Request, type RequestKind } from "./server/request.ts";
+export { serverIdentityOf } from "./server/identity.ts";
+export type { ServerIdentity } from "./server/handle.ts";
 export { lifecycleLine } from "./lifecycle-log.ts";
 export { formatStatus, readStatusOf, StatusError } from "./status.ts";
 export {

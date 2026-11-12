@@ -59,6 +59,8 @@ export interface LoadedConfig {
   readonly models: ModelsConfig;
   // The operator socket server. On unless the file says `"operator": {"enabled": false}`.
   readonly operator: { readonly enabled: boolean };
+  // The host's own HTTP server: the API, the push slot and (once issue 11 moves the page) the console's routes.
+  readonly server: ServerConfig;
   // `runtime`: tuning that only a restart applies. Absent keys are absent here: the core and Durable keep their defaults.
   readonly runtime: Static<typeof runtimeSchema>;
   // Prompt layers: each directory's AGENTS.md becomes an Executor prompt layer. Default: none. In the settings file this is
@@ -141,6 +143,23 @@ export interface BuiltinExecutorConfig {
 
 export const operatorSchema = obj({ enabled: opt(bool()) });
 
+export const DEFAULT_SERVER_MAX_STREAMS = 32;
+
+// `server`: the one HTTP server the host runs (structure 06). `port` is absent by default while the console process
+// still owns 4780 (issue 11 deletes it and the supervisor takes the public port); absent means an ephemeral port, so
+// two Pivots on one machine never collide.
+export const serverSchema = obj({
+  enabled: opt(bool({ description: "Serve the HTTP API and the webhook routes. Default true. False: nothing listens on the port." })),
+  port: opt(int({ minimum: 1, maximum: 65535, description: "Local port the server listens on. Default: an ephemeral port chosen at startup." })),
+  maxStreams: opt(int({ minimum: 1, description: `Live follow streams at once; over it a follow answers 429. Default ${DEFAULT_SERVER_MAX_STREAMS}.` })),
+});
+
+export interface ServerConfig {
+  readonly enabled: boolean;
+  readonly port?: number;
+  readonly maxStreams?: number;
+}
+
 export const DEFAULT_CONSOLE_PORT = 4780;
 
 // `console`: the operator's web console. The host itself never starts it; this is read by `loadConsoleConfig` for
@@ -216,6 +235,7 @@ const rootSchema = obj({
   executors: opt(executorsSchema),
   main: opt(mainSchema),
   operator: opt(operatorSchema),
+  server: opt(serverSchema),
   console: opt(consoleSchema),
   runtime: opt(runtimeSchema),
   prompts: opt(promptsSchema),
@@ -381,6 +401,11 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
     },
     models: root.models,
     operator: { enabled: root.operator?.enabled ?? true },
+    server: {
+      enabled: root.server?.enabled ?? true,
+      ...(root.server?.port === undefined ? {} : { port: root.server.port }),
+      ...(root.server?.maxStreams === undefined ? {} : { maxStreams: root.server.maxStreams }),
+    },
     runtime: root.runtime ?? {},
     prompts: { projects },
     timeZone,

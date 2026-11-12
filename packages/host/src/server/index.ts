@@ -1,0 +1,242 @@
+import { readFile } from "node:fs/promises";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+import type { Models } from "@earendil-works/pi-ai";
+import { CoreError, type ConsoleCore, type ConversationRef } from "@pivot/core";
+import { WEBHOOK_BODY_BYTES, WEBHOOK_MAX_HEADERS, type EntryId, type WebhookAPI, type WebhookTrigger } from "@pivot/extension-api";
+import { admit, allowed, type Door, type Headers } from "./admit.ts";
+import { assetOf } from "./assets.ts";
+import { handle, type HandleDeps, type ServerIdentity } from "./handle.ts";
+import { BOUNDS, parseRequest, statusOf, webhookRequest, type ApiError, type Request } from "./request.ts";
+import { openStream } from "./stream.ts";
+import { mountWebhooks } from "./webhooks.ts";
+
+// The whole web tier behind one call: routing, admission, validation, the operations, SSE, the page and the push
+// slot. No node:http type crosses out of this file.
+
+// A browser's EventSource must see traffic while a conversation is quiet; the console's own interval, unchanged.
+const HEARTBEAT_MS = 15_000;
+const MAX_STREAMS_DEFAULT = 32;
+
+export interface HostServerOptions {
+  // Read at every request: Pivot reopens after a failed session, and this server outlives one open.
+  readonly core: () => ConsoleCore | undefined;
+  readonly models: () => Models;
+  readonly identity: ServerIdentity;
+  // Where requests may arrive from, and what a person's Host header must name. A loopback door with port 0 learns the
+  // port that was actually bound, so a caller that asked for an ephemeral port still gets the Host check.
+  readonly door: Door;
+  // 0 (the default) takes an ephemeral port; the started server reports the one actually bound.
+  readonly port?: number;
+  // Built from the composed `webhooks` table before the port opens: a path exists from the first accepted connection.
+  readonly webhooks?: ReadonlyMap<string, WebhookAPI>;
+  // Delivers a webhook route's Trigger under its own entry. Absent: a route that calls `emit` gets no emit at all.
+  readonly emit?: (entry: EntryId, trigger: WebhookTrigger) => Promise<void>;
+  // Live SSE streams at once; over it a follow answers 429. A count, never a duration.
+  readonly maxStreams?: number;
+  // Where the page's files are read from, per request, so an edit applies with no restart. Absent: no page.
+  readonly staticDir?: string;
+  // What GET /api/access reports beside the identity (the tailnet's state). Absent: off.
+  readonly access?: () => unknown;
+  readonly log?: (line: string) => void;
+}
+
+export interface HostServer {
+  readonly port: number;
+  /** Every webhook path this server answers, in mount order. */
+  readonly webhookPaths: readonly string[];
+  close(): Promise<void>;
+}
+
+function headersOf(req: IncomingMessage): Headers {
+  const headers: Record<string, string | undefined> = {};
+  for (const [name, value] of Object.entries(req.headers)) headers[name] = Array.isArray(value) ? value[0] : value;
+  return headers;
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  const json = JSON.stringify(body ?? null);
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "content-length": Buffer.byteLength(json) });
+  res.end(json);
+}
+
+const sendError = (res: ServerResponse, error: ApiError): void => void sendJson(res, statusOf(error.code), { error: error.code, message: error.message });
+
+function faultOf(error: unknown): ApiError {
+  if (error instanceof CoreError) return { code: error.code, message: error.message };
+  const code = (error as { code?: unknown }).code;
+  if (typeof code === "string") return { code: code as ApiError["code"], message: error instanceof Error ? error.message : "error" };
+  return { code: "internal", message: "internal error" };
+}
+
+class BodyTooLarge extends Error {}
+
+function readBody(req: IncomingMessage, maxBytes: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > maxBytes) {
+        reject(new BodyTooLarge("request body too large"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+
+export async function startHostServer(options: HostServerOptions): Promise<HostServer> {
+  const mounted = mountWebhooks(options.webhooks ?? new Map());
+  let door: Door = options.door;
+  const maxStreams = options.maxStreams ?? MAX_STREAMS_DEFAULT;
+  const log = options.log ?? ((): void => undefined);
+  const deps: HandleDeps = {
+    core: options.core,
+    models: options.models,
+    identity: options.identity,
+    access: options.access ?? ((): unknown => ({ state: "off" })),
+    ...(options.emit === undefined ? {} : { emit: options.emit }),
+  };
+  let streams = 0;
+
+  const serveAsset = async (res: ServerResponse, name: string): Promise<void> => {
+    const asset = options.staticDir === undefined ? undefined : assetOf(name);
+    if (asset === undefined) return sendError(res, { code: "not_found", message: "no such route" });
+    try {
+      const body = await readFile(join(options.staticDir!, asset.name));
+      res.writeHead(200, { "content-type": asset.contentType, "content-length": body.length });
+      res.end(body);
+    } catch {
+      sendError(res, { code: "not_found", message: `no static file ${asset.name}` });
+    }
+  };
+
+  const serveStream = async (req: IncomingMessage, res: ServerResponse, follow: { readonly conversation: ConversationRef; readonly after?: string }): Promise<void> => {
+    const core = options.core();
+    if (core === undefined) return sendError(res, { code: "unavailable", message: "Pivot is not open" });
+    if (streams >= maxStreams) return sendError(res, { code: "too_many", message: "too many open streams" });
+    const stream = await openStream(core, follow.conversation, follow.after);
+    streams += 1;
+    // Node buffers writeHead until the first write; a browser's EventSource must see the 200 well before the first
+    // heartbeat, so the headers are flushed immediately.
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive", "x-accel-buffering": "no" });
+    res.flushHeaders();
+    const heartbeat = setInterval(() => res.write(": ping\n\n"), HEARTBEAT_MS);
+    let done = false;
+    const cleanup = (): void => {
+      if (done) return;
+      done = true;
+      streams -= 1;
+      clearInterval(heartbeat);
+      void stream.stop().catch(() => undefined);
+    };
+    req.on("close", cleanup);
+    stream.start({
+      entries: (entries) => void res.write(`data: ${JSON.stringify({ type: "entries", entries })}\n\n`),
+      end: () => {
+        cleanup();
+        res.end();
+      },
+    });
+  };
+
+  const requestOf = async (req: IncomingMessage, res: ServerResponse, url: URL): Promise<Request | undefined> => {
+    const method = req.method ?? "GET";
+    const lookup = mounted.match(url.pathname);
+    if (lookup !== undefined) {
+      if (lookup.kind === "unmounted") {
+        sendError(res, { code: "not_found", message: "no such route" });
+        return undefined;
+      }
+      const { matched } = lookup;
+      if (method !== "POST" && method !== "GET") {
+        sendError(res, { code: "not_found", message: "no such route" });
+        return undefined;
+      }
+      if (!matched.route.methods.includes(method)) {
+        res.writeHead(405, { allow: matched.route.methods.join(", ") });
+        res.end();
+        return undefined;
+      }
+      const headers = headersOf(req);
+      if (Object.keys(headers).length > WEBHOOK_MAX_HEADERS) {
+        sendError(res, { code: "invalid_input", message: `a webhook carries at most ${WEBHOOK_MAX_HEADERS} headers` });
+        return undefined;
+      }
+      const raw = await readBody(req, WEBHOOK_BODY_BYTES);
+      const query: Record<string, string> = {};
+      for (const [name, value] of url.searchParams) query[name] ??= value;
+      return webhookRequest(matched, { method, query, headers, raw: new Uint8Array(raw) });
+    }
+    const body = method === "POST" ? await readBody(req, BOUNDS.body) : undefined;
+    let json: unknown;
+    if (body !== undefined) {
+      try {
+        json = body.length === 0 ? {} : JSON.parse(body.toString("utf8"));
+      } catch {
+        sendError(res, { code: "invalid_input", message: "invalid JSON body" });
+        return undefined;
+      }
+    }
+    const parsed = parseRequest({ method, path: url.pathname, query: url.searchParams, ...(json === undefined ? {} : { body: json }) });
+    if (!parsed.ok) {
+      sendError(res, parsed.error);
+      return undefined;
+    }
+    return parsed.request;
+  };
+
+  const server: Server = createServer((req, res) => {
+    void (async () => {
+      try {
+        const url = new URL(req.url ?? "/", "http://localhost");
+        const admission = admit(headersOf(req), door);
+        if (admission.kind === "refused") return void sendError(res, { code: "forbidden", message: admission.why });
+        const request = await requestOf(req, res, url);
+        if (request === undefined) return;
+        const refusal = allowed(request, admission);
+        if (refusal !== undefined) return void sendError(res, refusal);
+        const reply = await handle(request, deps);
+        if (reply.kind === "asset") return void (await serveAsset(res, reply.name));
+        if (reply.kind === "stream") return void (await serveStream(req, res, reply));
+        sendJson(res, reply.status, reply.body);
+      } catch (error) {
+        if (res.headersSent) return void res.end();
+        if (error instanceof BodyTooLarge) return void sendError(res, { code: "invalid_input", message: "request body too large" });
+        sendError(res, faultOf(error));
+      }
+    })();
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(options.port ?? 0, "127.0.0.1", () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
+  const port = (server.address() as AddressInfo).port;
+  if (door.kind === "loopback" && door.port === 0) door = { kind: "loopback", port };
+  log(`pivot server: http://127.0.0.1:${port}/`);
+
+  return {
+    port,
+    webhookPaths: mounted.paths,
+    // A follow is a live SSE connection: `close` alone would wait forever for a browser to disconnect it.
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      }),
+  };
+}
+
+export { admit, allowed, type Admission, type Door } from "./admit.ts";
+export { mountWebhooks, webhookUrlOf, type MountedWebhooks } from "./webhooks.ts";
+export { AUTH, BOUNDS, WRITES, statusOf, type Request } from "./request.ts";
+export type { ServerIdentity } from "./handle.ts";

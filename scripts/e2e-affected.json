@@ -61,6 +61,15 @@
     },
     {
       "paths": [
+        "packages/host/src/server/**"
+      ],
+      "suites": [
+        "webhook"
+      ],
+      "reason": "the suite that drives the host's HTTP server and its webhook routes"
+    },
+    {
+      "paths": [
         "docs/**",
         "verification/**",
         ".scratch/**",

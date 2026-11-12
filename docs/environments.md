@@ -92,9 +92,26 @@ Optional keys in `config.json`. Leave one out and the default stays. A restart a
 | `runtime.compaction.backgroundTokens` | Background compaction starts this far below the threshold; 0 turns it off | 32768 | restart |
 | `timeZone` | IANA zone the times in text a person or a model reads are shown in (read tools, `status`, Watchdog notices); state, logs and the operator's JSON stay UTC | `UTC` | restart |
 | `extensions.<messenger>.settings.catchUpMaxPerThread` | Messages one catch-up reads per channel or thread | 500 | restart |
+| `server.enabled` | Serve the HTTP API and the webhook routes from the host itself. False: nothing binds a port | true | restart |
+| `server.port` | Local port the host's server listens on | an ephemeral port chosen at startup | restart |
+| `server.maxStreams` | Live follow streams at once; over it a follow answers 429 | 32 | restart |
 | `console.port` | Local port the console listens on | 4780 | console restart |
 | `console.tailscale.enabled` | Publish the console on the operator's Tailscale tailnet over HTTPS | false | console restart |
 | `console.tailscale.allow` | Tailscale logins allowed to reach the console remotely | the machine owner's own login | console restart |
+
+## The host's own HTTP server
+
+The host serves one HTTP surface itself (`packages/host/src/server/`): the person's API (`/api/...`, the same routes
+the console's page calls) and the push slot, where every extension entry that binds the `webhook` attach point gets
+its routes mounted at `/webhooks/<entryId><path>`. A request is admitted by one table (`server/admit.ts`): loopback
+or an allowed tailnet login for a person's route, an Origin on top for a write, and Tailscale Funnel for push routes
+alone, which the extension authenticates itself (a `public` route cannot answer 2xx without a `VerifiedSender`). A
+webhook body is bounded at 1 MiB and 64 headers (`WEBHOOK_BODY_BYTES`, `WEBHOOK_MAX_HEADERS` in
+`@pivot/extension-api`).
+
+Until the console process is deleted, the host's server takes an ephemeral port by default so the console keeps
+4780; set `server.port` to pin it. `server.enabled: false` means no server object is built at all, so nothing
+listens, and `npm run status` prints `server: off`.
 
 ## Remote access (the console)
 
