@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import type { ExecutorContext, ExtensionCore } from "../context.ts";
-import { profilePrompt } from "../executor.ts";
-import { definePivotExtension, type ExecutorExtension } from "../extension.ts";
+import type { ExecutorContext, ExecutorCore } from "../context.ts";
+import { profilePrompt, type ExecutorAPI } from "../executor.ts";
+import { definePivotExtension } from "../extension.ts";
 import type { Report } from "../report.ts";
 import { makeAssignment } from "./builders.ts";
 import { deferred, registerContract, type ContractCase } from "./contract.ts";
-import type { ReportDraft, ScriptOptions } from "./fake-executor.ts";
+import { createMemoryClaimStore, type ReportDraft, type ScriptOptions } from "./fake-executor.ts";
 
 // What a test needs to steer the executor behind an adapter. For the fake it scripts reports; for the Durable Executor
 // it scripts the faux model's tool calls.
@@ -17,18 +17,21 @@ export interface ExecutorDriver {
 }
 
 export interface ExecutorContractAdapter {
-  readonly extension: ExecutorExtension;
+  readonly extension: ExecutorAPI;
   readonly driver: ExecutorDriver;
-  // Builds the context handed to the extension; default is `{ core }`. An adapter whose extension drives the core's conversation
-  // supplies one with a conversation handle.
-  contextFor?(core: ExtensionCore): ExecutorContext;
+  // Builds the context handed to the extension for one Ticket; default names a fake workDir and claim store under it. An
+  // adapter whose extension drives the core's conversation supplies one with a conversation handle.
+  contextFor?(core: ExecutorCore, ticketId: string): ExecutorContext;
   // A new extension object over the same backing state (the core's conversation, or wherever the executor runs), as after
   // a crash or an in-process reopen: the old object's memory is gone. Omit it when the adapter cannot model that.
-  restart?(): Promise<ExecutorExtension>;
+  restart?(): Promise<ExecutorAPI>;
   dispose?(): Promise<void> | void;
 }
 
 export type MakeExecutorAdapter = () => ExecutorContractAdapter | Promise<ExecutorContractAdapter>;
+
+// A fake root every test shares, named only so a path reads like a real one; no case depends on the directory existing.
+const FAKE_WORK_ROOT = "/fake/agent/tickets";
 
 async function inAdapter(
   makeAdapter: MakeExecutorAdapter,
@@ -36,18 +39,28 @@ async function inAdapter(
 ): Promise<void> {
   const adapter = await makeAdapter();
   const reports: Report[] = [];
-  const core: ExtensionCore = {
+  const core: ExecutorCore = {
     async report(report) {
       reports.push(report);
     },
+    async progress() {
+      return "relayed";
+    },
   };
-  const context = adapter.contextFor?.(core) ?? { core };
+  const ticketId = "t1";
+  const context = adapter.contextFor?.(core, ticketId) ?? {
+    core,
+    workDir: `${FAKE_WORK_ROOT}/${ticketId}`,
+    ticketId,
+    claim: createMemoryClaimStore(),
+  };
   try {
     await body(adapter, context, reports);
   } finally {
     await adapter.dispose?.();
   }
 }
+
 
 export function executorContractCases(makeAdapter: MakeExecutorAdapter): readonly ContractCase[] {
   const ready: ReportDraft = { state: "ready", text: "done", evidence: "checked" };
@@ -59,6 +72,53 @@ export function executorContractCases(makeAdapter: MakeExecutorAdapter): readonl
         assert.equal(extension.kind, "executor");
         assert.equal(definePivotExtension(extension), extension);
         assert.ok(extension.description.trim() !== "", "Main reads the description to choose an Executor");
+      },
+    },
+    {
+      name: "names a count limit of Tickets the core may start on it at once",
+      async run() {
+        const { extension } = await makeAdapter();
+        assert.ok(Number.isFinite(extension.maxSessions) || extension.maxSessions === Number.POSITIVE_INFINITY, "maxSessions is a count, counted by the core, never by the extension");
+        assert.ok(extension.maxSessions > 0, "a limit of zero could never start a Ticket");
+      },
+    },
+    {
+      name: "every call gets a work directory and an id for its own Ticket, named only through this context",
+      run: () =>
+        inAdapter(makeAdapter, async (_adapter, context) => {
+          assert.equal(typeof context.workDir, "string");
+          assert.ok(context.workDir.length > 0, "an Executor without a workDir has nowhere safe to write");
+          assert.equal(context.ticketId, "t1");
+        }),
+    },
+    {
+      name: "a claim needs a summary and either an artifact or a command; an empty one is refused",
+      run: () =>
+        inAdapter(makeAdapter, async (_adapter, context) => {
+          await assert.rejects(context.claim.put({ assignment: 1, evidence: { summary: "" }, at: 0 }), "a claim with no summary carries nothing a person could read");
+          await assert.rejects(
+            context.claim.put({ assignment: 1, evidence: { summary: "done" }, at: 0 }),
+            "a claim with neither an artifact nor a command carries nothing a person could check",
+          );
+          assert.equal(await context.claim.read(1), undefined);
+          await context.claim.put({ assignment: 1, evidence: { summary: "done", command: { run: "test", result: "pass" } }, at: 0 });
+          assert.equal((await context.claim.read(1))?.evidence.summary, "done");
+        }),
+    },
+    {
+      name: "a progress signal resolves to relayed, throttled or ignored and never throws",
+      run: () =>
+        inAdapter(makeAdapter, async (_adapter, context) => {
+          const outcome = await context.core.progress({ step: "checking the build" });
+          assert.ok(["relayed", "throttled", "ignored"].includes(outcome));
+        }),
+    },
+    {
+      name: "reconcile, if the extension has one, resolves for an empty list of open Tickets",
+      async run() {
+        const { extension } = await makeAdapter();
+        if (!extension.reconcile) return { skip: "this extension has no pane to reconcile" };
+        await extension.reconcile({ openTickets: [], workDirOf: (ticketId) => `${FAKE_WORK_ROOT}/${ticketId}` });
       },
     },
     {
@@ -196,6 +256,25 @@ export function executorContractCases(makeAdapter: MakeExecutorAdapter): readonl
           await reopened.deliver("t1", "again", context, { key: "d1" });
           await adapter.driver.settle();
           assert.deepEqual(reports.map((r) => r.state), ["progress", "ready"]);
+        }),
+    },
+    {
+      name: "deliver never injects into a run that is still going: it waits, and both runs report in order",
+      run: () =>
+        inAdapter(makeAdapter, async (adapter, context, reports) => {
+          const { extension } = adapter;
+          // A conversation executor steers into the running turn on purpose (whenBusy "steer"), so this is the pane's rule.
+          if (extension.agentProfile !== undefined) return;
+          const gate = deferred();
+          const text = (): string[] => reports.map((r) => r.text);
+          adapter.driver.script("t1", [{ state: "progress", text: "first" }], { gate: gate.promise });
+          adapter.driver.script("t1", [{ state: "ready", text: "second" }]);
+          await extension.start(makeAssignment({ ticketId: "t1" }), context);
+          await extension.deliver("t1", "more", context, { key: "d1" });
+          assert.deepEqual(text(), [], "nothing of the delivery reaches the core while the first run is still going");
+          gate.resolve();
+          await adapter.driver.settle();
+          assert.deepEqual(text(), ["first", "second"], "the delivery runs after the run in flight, never over it");
         }),
     },
     {

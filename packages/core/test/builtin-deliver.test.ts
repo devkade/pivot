@@ -8,7 +8,7 @@ import { makeBuiltinAdapter } from "./builtin-adapter.ts";
 function harness() {
   const adapter = makeBuiltinAdapter();
   const reports: Report[] = [];
-  const base = adapter.contextFor({ async report(r) { reports.push(r); } });
+  const base = adapter.contextFor({ async report(r) { reports.push(r); }, async progress() { return "relayed" as const; } });
   return { adapter, reports, base };
 }
 

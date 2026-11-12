@@ -30,6 +30,7 @@ import { readEntries, watchEntries } from "./entries.ts";
 import { read } from "./read.ts";
 import { receive } from "./receive.ts";
 import { noticeFaulted, recoverAssignments, startOutboxSweeper } from "./recovery.ts";
+import { reconcileExecutors } from "./executor-sessions.ts";
 import { reply } from "./reply.ts";
 import { progress } from "./progress.ts";
 import { report } from "./report.ts";
@@ -366,6 +367,8 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     try {
       await recoverAssignments(runtime);
       await runtime.failpoint("recovery.after-assignments");
+      // P6: before any Trigger can start new work, kill a pane the dead generation left alive.
+      await reconcileExecutors(runtime, runtime.reportExtension);
       await startMessengers();
       sweeper = startOutboxSweeper(runtime);
       await noticeFaulted(runtime);

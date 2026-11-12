@@ -18,7 +18,7 @@ import { ConfigError, type LoadedConfig, type LoadedEntry } from "../src/config.
 
 const emptySchema = obj({});
 const watchdogExtension: WatchdogExtension = definePivotExtension({ kind: "watchdog", name: "wd", start: async () => {} });
-const executorExtension = definePivotExtension({ kind: "executor", name: "exec-extension", description: "A test executor.", start: async () => {}, deliver: async () => {}, stop: async () => {} });
+const executorExtension = definePivotExtension({ kind: "executor", name: "exec-extension", description: "A test executor.", maxSessions: 4, start: async () => {}, deliver: async () => {}, stop: async () => {} });
 
 interface Seen {
   services: HostServices[];
@@ -75,7 +75,7 @@ describe("composeFromConfig", () => {
     // Entries build once each, in settings order (sketch.ts's call site 1): the Watchdog's `notify` entry must come
     // first, since nothing classifies an entry as "a messenger" ahead of calling its own `create`.
     const composed = composeFromConfig({ config: config([entries.executor, entries.chat, entries.watchdog]), agentDir: "/agent" });
-    assert.deepEqual(composed.executors, { exec: { extension: "exec" } });
+    assert.deepEqual(composed.executors, { exec: { extension: "exec", maxSessions: 4 } });
     assert.equal(composed.defaultExecutor, undefined, "no default named: the built-in Executor is the default");
     assert.deepEqual(composed.messengers, ["chat"]);
     assert.equal(composed.watchdogs.length, 1);
@@ -87,8 +87,8 @@ describe("composeFromConfig", () => {
     const second = { ...entries.executor, entryId: "exec2", packageName: "pkg-exec2", description: "Second.", model: { provider: "prov", model: "mod" } };
     const several = composeFromConfig({ config: { ...config([entries.chat, entries.executor, second]), defaultExecutor: "exec2" }, agentDir: "/agent" });
     assert.deepEqual(several.executors, {
-      exec: { extension: "exec" },
-      exec2: { extension: "exec2", description: "Second.", model: { provider: "prov", modelId: "mod" } },
+      exec: { extension: "exec", maxSessions: 4 },
+      exec2: { extension: "exec2", description: "Second.", model: { provider: "prov", modelId: "mod" }, maxSessions: 4 },
     });
     assert.equal(several.defaultExecutor, "exec2");
     const noMessenger = composeFromConfig({ config: config([entries.executor]), agentDir: "/agent" });

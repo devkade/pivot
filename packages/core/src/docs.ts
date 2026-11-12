@@ -190,6 +190,10 @@ export type TicketStateValue = {
   // relayed text carries elapsed time, so it cannot be compared) and `at` is when it was relayed (S10). Task scope, so a
   // new period starts with no throttle memory. Absent until the first relayed heartbeat.
   latestProgress?: { content: string; at: number };
+  // P7's progress signal: when an accepted progress Report last arrived, monotonic, so a repeat changes nothing. Distinct
+  // from the newest Report's time, because a stall is a silent Executor, not a Ticket that stopped answering. Absent
+  // until the first accepted progress.
+  lastProgressAt?: number;
 };
 
 export const TicketStateDoc = defineDoc<TicketStateValue>({

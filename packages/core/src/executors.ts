@@ -1,5 +1,5 @@
 import type { ModelRef } from "@earendil-works/pi-durable";
-import type { ExecutorExtension } from "@pivot/extension-api";
+import type { ExecutorAPI } from "@pivot/extension-api";
 import type { PivotExtensionTable } from "@pivot/extension-api/chord";
 import { BUILTIN_EXECUTOR_ID } from "./builtin-executor.ts";
 import { CoreError } from "./errors.ts";
@@ -8,9 +8,11 @@ import type { PivotCoreOptions } from "./options.ts";
 // An Executor the core can start work on now.
 interface ResolvedExecutor {
   readonly id: string;
-  readonly extension: ExecutorExtension;
+  readonly extension: ExecutorAPI;
   readonly description: string;
   readonly model: ModelRef;
+  // P7's count limit, taken from the settings entry when it names one, else from the extension itself.
+  readonly maxSessions: number;
 }
 
 // What a Ticket stores is an id; this set turns it into an Executor, or into nothing when that Executor is not available
@@ -44,21 +46,29 @@ export function checkExecutorOptions(options: PivotCoreOptions): void {
   }
 }
 
-export function createExecutorSet(options: PivotCoreOptions, builtin: ExecutorExtension | undefined, table: () => PivotExtensionTable): ExecutorSet {
+export function createExecutorSet(options: PivotCoreOptions, builtin: ExecutorAPI | undefined, table: () => PivotExtensionTable): ExecutorSet {
   const entries = options.executors ?? {};
   const defaultId = options.defaultExecutor ?? BUILTIN_EXECUTOR_ID;
+  // A plain ExecutorExtension may predate the contract field; the core reads it as "no limit" rather than refuse to boot.
+  const limitOf = (extension: ExecutorAPI | undefined): number => extension?.maxSessions ?? Number.POSITIVE_INFINITY;
 
   function resolve(id: string): ResolvedExecutor | undefined {
     if (id === BUILTIN_EXECUTOR_ID) {
       return builtin === undefined
         ? undefined
-        : { id, extension: builtin, description: builtin.description, model: options.builtinExecutor?.model ?? options.executorModel };
+        : { id, extension: builtin, description: builtin.description, model: options.builtinExecutor?.model ?? options.executorModel, maxSessions: limitOf(builtin) };
     }
     if (!Object.hasOwn(entries, id)) return undefined;
     const entry = entries[id]!;
-    const extension = table().get(entry.extension)?.value;
+    const extension = table().get(entry.extension)?.value as ExecutorAPI | undefined;
     if (extension?.kind !== "executor") return undefined;
-    return { id, extension, description: entry.description ?? extension.description, model: entry.model ?? options.executorModel };
+    return {
+      id,
+      extension,
+      description: entry.description ?? extension.description,
+      model: entry.model ?? options.executorModel,
+      maxSessions: entry.maxSessions ?? limitOf(extension),
+    };
   }
 
   const available = (): readonly ResolvedExecutor[] =>

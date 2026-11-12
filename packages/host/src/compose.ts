@@ -209,6 +209,7 @@ export function composeFromConfig(input: ComposeInput): Composed {
         extension: entry.entryId,
         ...(entry.description === undefined ? {} : { description: entry.description }),
         ...(entry.model === undefined ? {} : { model: { provider: entry.model.provider, modelId: entry.model.model } }),
+        maxSessions: executor.maxSessions,
       };
       extensions.push({ name: facetName(entry), facet: definePivotExtensionFacet(executor, { entryId: entry.entryId }) });
     }

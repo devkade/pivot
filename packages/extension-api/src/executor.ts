@@ -1,3 +1,4 @@
+import { isAbsolute, normalize, sep } from "node:path";
 import type { ExecutorExtension } from "./extension.ts";
 
 // What the core lends an Executor extension whose work runs in the core's Harness (the Durable Executor). The core creates and
@@ -70,9 +71,22 @@ export function profilePrompt(profile: ExecutorAgentProfile): string {
 }
 
 declare const pathBrand: unique symbol;
-// A file inside a Ticket's work directory. Reserved for 07's `ticketPath`/`ClaimStore`, not built here; the brand exists
-// so `Evidence.artifacts` has a real type to point at.
+// A file inside a Ticket's work directory. Only `ticketPath` mints one, so a tool can never be handed "../../.ssh" or
+// an absolute path: the defect verify-pivot found (run 20261112-130715: the built-in Executor wrote `hello.txt` into
+// the work root instead of its own Ticket directory) was an absolute path reaching a file tool unchecked.
 export type TicketPath = string & { readonly [pathBrand]: true };
+// Rejects "", an absolute path, and anything that normalizes outside the Ticket directory ("..", "a/../.."). `ticketId`
+// names nothing in the returned string; it is here only so a refusal says which Ticket it was for.
+export function ticketPath(ticketId: string, relative: string): TicketPath {
+  if (relative === "" || isAbsolute(relative)) {
+    throw new TypeError(`ticketPath: "${relative}" for Ticket ${ticketId} must be a non-empty relative path`);
+  }
+  const normalized = normalize(relative);
+  if (normalized === ".." || normalized.startsWith(`..${sep}`) || isAbsolute(normalized)) {
+    throw new TypeError(`ticketPath: "${relative}" for Ticket ${ticketId} escapes the Ticket's work directory`);
+  }
+  return normalized as TicketPath;
+}
 
 // 09's completion seam needs "evidence with a minimum form" (07): a sentence a person can read, and optionally something
 // they can open.
@@ -81,7 +95,42 @@ export interface Evidence {
   readonly artifacts?: readonly TicketPath[];
   readonly command?: { readonly run: string; readonly result: string };
 }
+// The minimum form: a readable summary, and either an artifact or a command a person can check. Used by `ClaimStore.put`
+// so a claim never carries evidence nobody could act on.
+export function checkEvidence(evidence: Evidence): void {
+  if (evidence.summary.trim() === "") throw new TypeError("evidence needs a summary a person can read");
+  if ((evidence.artifacts === undefined || evidence.artifacts.length === 0) && evidence.command === undefined) {
+    throw new TypeError("evidence needs an artifact or a command a person can check");
+  }
+}
 
-// Today's Executor instance shape, reused as this attach point's own interface. Issue 07 extends it (maxSessions,
-// ticketPath/ClaimStore, reconcile) and drops `name`/`health` once identity is the entry id alone.
-export type ExecutorAPI = ExecutorExtension;
+// P6's claim file: written by the Executor, read after a restart (`<workDir>/claim.json`, one per Ticket), never in the
+// db. `put` rejects a claim whose evidence fails `checkEvidence`.
+export interface Claim {
+  readonly assignment: number;
+  readonly evidence: Evidence;
+  readonly at: number;
+}
+export interface ClaimStore {
+  read(assignment: number): Promise<Claim | undefined>;
+  put(claim: Claim): Promise<void>;
+}
+
+// P7's progress signal, distinct from "time since the last Report": monotonic, so a repeat changes nothing.
+export interface AssignmentProgress {
+  readonly step: string;
+  readonly detail?: string;
+  readonly blocker?: string;
+}
+export type ProgressOutcome = "relayed" | "throttled" | "ignored";
+
+// Today's Executor instance shape, extended with 07's four contract properties: `maxSessions` (counted by the core,
+// never by the extension) and `reconcile` (every open, after Recovery, kills what still matches this Executor's naming
+// for a Ticket no longer open). `name`/`health` drop once identity is the entry id alone (a later issue).
+export interface ExecutorAPI extends ExecutorExtension {
+  readonly maxSessions: number;
+  reconcile?(context: {
+    readonly openTickets: readonly string[];
+    workDirOf(ticketId: string): string;
+  }): Promise<void>;
+}

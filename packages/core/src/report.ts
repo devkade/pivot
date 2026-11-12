@@ -6,6 +6,7 @@ import { CTX } from "./ctx.ts";
 import { TicketStateDoc, TicketThreadsDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { answerHow, titleOf } from "./messages.ts";
+import { recordProgress } from "./progress-latch.ts";
 import { displayIdOf, slugOfTicket } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { checkpointOf, findTicketIn, inputOf, isEnded, stageOf } from "./ticket-lookup.ts";
@@ -69,6 +70,8 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     const seq = state.reportSeq + 1;
     const effect = applyReport(state, input, seq, now);
     state.reportSeq = seq;
+    // P7's progress signal, moved by the accepted commit that records the Report, never by a skipped or ignored one.
+    if (input.state === "progress") state.lastProgressAt = recordProgress(state, now);
     state.latestReport = {
       state: input.state,
       text: input.text,

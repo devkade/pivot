@@ -1,14 +1,14 @@
-import { join } from "node:path";
-import { defineExtension, section, type Extension } from "@earendil-works/pi-durable";
+import { isAbsolute, join, normalize, sep } from "node:path";
+import { defineExtension, section, wrapTool, type Extension, type ToolRegistration } from "@earendil-works/pi-durable";
 import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
 import { createBashTool, createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import {
   type Assignment,
   type ExecutorAgentProfile,
+  type ExecutorAPI,
   type ExecutorContext,
   type ExecutorConversation,
-  type ExecutorExtension,
 } from "@pivot/extension-api";
 import { shellEnv } from "./builtin-env.ts";
 import { readPrompt } from "./prompt-files.ts";
@@ -32,9 +32,42 @@ const BUILTIN_DEFAULT_MAX_TURNS = 120;
 export const BUILTIN_EXECUTOR_ID = "builtin";
 const BUILTIN_EXECUTOR_DESCRIPTION = readPrompt("executor-description.md");
 
-export interface BuiltinExecutor extends ExecutorExtension {
+export interface BuiltinExecutor extends ExecutorAPI {
   // Resolves when no self-check loop is running. For tests and shutdown; the core does not need it.
   whenIdle(): Promise<void>;
+}
+
+// The built-in Executor runs in-process conversations, not OS panes or processes, so nothing here caps them; a very
+// large number stands in for "no limit" without making `maxSessions` optional on the contract.
+const BUILTIN_DEFAULT_MAX_SESSIONS = Number.POSITIVE_INFINITY;
+
+// A path escapes the Ticket's work directory when it is absolute or normalizes outside it ("..", "a/../.."): verify-pivot
+// run 20261112-130715 found the built-in Executor writing `hello.txt` into the work root because the model handed the
+// write tool an absolute guess and nothing checked it against the conversation's cwd (pi-durable's own path resolution
+// treats an absolute path as given, never confined to it). A relative path still resolves against cwd as before.
+function escapesWorkDir(path: string): boolean {
+  if (isAbsolute(path)) return true;
+  const normalized = normalize(path);
+  return normalized === ".." || normalized.startsWith(`..${sep}`);
+}
+
+// Refuses a write or edit whose `path` escapes the work directory, with a result the model can read and correct
+// from, instead of letting it through to land wherever an absolute path happens to point. Confines the file tools only:
+// `bash` has no path argument to check and is not sandboxed by this change.
+export function confinedToWorkDir(tool: ToolRegistration): ToolRegistration {
+  return {
+    ...tool,
+    async execute(args, api, context) {
+      const path = (args as { path?: unknown }).path;
+      if (typeof path === "string" && escapesWorkDir(path)) {
+        return {
+          output: [{ type: "text", text: `Refused: "${path}" is outside this Ticket's work directory. Use a path relative to it.` }],
+          isError: true,
+        };
+      }
+      return tool.execute(args, api, context);
+    },
+  };
 }
 
 const PROMPT = `${readPrompt("executor.md")}\n\n${SELF_CHECK_TEXT}`;
@@ -45,27 +78,37 @@ export function builtinExecutorPrompt(): string {
   return PROMPT;
 }
 
+// The built-in Executor's own file tools, built once so the wraps can name them: `wrapTool` matches a tool object, not
+// a name, and the same objects go into `tools` below.
+export function builtinFileTools(options: BuiltinExecutorOptions) {
+  return {
+    bash: createBashTool({
+      prepare(execution) {
+        execution.inheritEnv = false;
+        execution.env = shellEnv(process.env, options);
+      },
+    }),
+    read: createReadTool(options.images === undefined ? undefined : { images: options.images }),
+    write: createWriteTool(),
+    edit: createEditTool(),
+  };
+}
+
 // The tools and prompt sections of the built-in Executor; the Ticket's conversation selects it by name through agentProfile.
 export function builtinExecutorExtension(options: BuiltinExecutorOptions): Extension {
+  const tools = builtinFileTools(options);
   return defineExtension({
     name: BUILTIN_EXTENSION_NAME,
-    tools: [
-      createBashTool({
-        prepare(execution) {
-          execution.inheritEnv = false;
-          execution.env = shellEnv(process.env, options);
-        },
-      }),
-      // With the host's image processor, a large screenshot reaches the model at a size it accepts (issue 02).
-      createReadTool(options.images === undefined ? undefined : { images: options.images }),
-      createWriteTool(),
-      createEditTool(),
-    ],
+    tools: [tools.bash, tools.read, tools.write, tools.edit],
     sections: [
       section(SELF_CHECK_SECTION_KEY, () => SELF_CHECK_TEXT),
       // Rendered before every request, so a skill added while a Ticket runs reaches it at that Ticket's next request.
       ...(options.skills === undefined ? [] : [section(SKILLS_SECTION_KEY, () => options.skills!())]),
     ],
+    // Writes are confined, reads are not: an absolute path in `write`/`edit` is what put a file in the work root instead
+    // of the Ticket's directory (verify-pivot 20261112-130715), while reading outside it breaks nothing and a person may
+    // name any file they can reach.
+    wraps: [wrapTool(tools.write, confinedToWorkDir), wrapTool(tools.edit, confinedToWorkDir)],
   }) as Extension;
 }
 
@@ -122,6 +165,7 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinE
     kind: "executor",
     name: BUILTIN_EXECUTOR_NAME,
     description: BUILTIN_EXECUTOR_DESCRIPTION,
+    maxSessions: options.maxSessions ?? BUILTIN_DEFAULT_MAX_SESSIONS,
 
     agentProfile(assignment): ExecutorAgentProfile {
       return {
