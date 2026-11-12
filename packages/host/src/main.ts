@@ -9,7 +9,8 @@ import { loadPromptsFromConfig, type LoadedPrompts } from "./prompts.ts";
 import { assertLayoutCurrent } from "./home-layout.ts";
 import { lifecycleLine } from "./lifecycle-log.ts";
 import { describeFailure } from "./open-loop.ts";
-import { AGENT_DIR, BOT_DIR, OPERATOR_SOCKET_PATH, SKILLS_DIR, STATE_DIR, STORAGE_PATH } from "./paths.ts";
+import { AGENT_DIR, BOT_DIR, OPERATOR_SOCKET_PATH, paths, SKILLS_DIR, STATE_DIR, STORAGE_PATH } from "./paths.ts";
+import { serverIdentityOf } from "./server/identity.ts";
 import { formatSkillsForPrompt, loadSkills } from "./skills.ts";
 import { extensionModules } from "./extension-modules.ts";
 import { reloadLive } from "./reload.ts";
@@ -103,6 +104,19 @@ const host = await startPivotHost({
   ...(prompts.main ? { mainPromptSuffix: prompts.main } : {}),
   ...(prompts.executor ? { executorPromptSuffix: prompts.executor } : {}),
   ...(config.operator.enabled ? { operator: { socketPath: OPERATOR_SOCKET_PATH, instance: config.instance } } : {}),
+  // `server.enabled: false`: no server object, so nothing binds a port at all (structure 01, answer 4b).
+  ...(config.server.enabled
+    ? {
+        server: {
+          identity: serverIdentityOf(paths, config.instance),
+          door: { kind: "loopback" as const, port: config.server.port ?? 0 },
+          webhooks: composed.webhooks,
+          ...(config.server.port === undefined ? {} : { port: config.server.port }),
+          ...(config.server.maxStreams === undefined ? {} : { maxStreams: config.server.maxStreams }),
+          log,
+        },
+      }
+    : {}),
   ...(config.main.codemode ? { mainCodemode: true, mainCodemodeInlineBudget: config.main.codemodeInlineBudget ?? 0 } : {}),
   timeZone: config.timeZone,
   ...(config.runtime.restartLimit === undefined ? {} : { restartLimit: config.runtime.restartLimit }),

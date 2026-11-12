@@ -58,10 +58,23 @@ const iso = (ms: number, timeZone: string): string => (ms > 0 ? formatTime(ms, t
 const list = (items: readonly string[]): string => (items.length === 0 ? "none" : items.join(", "));
 const quoted = (text: string): string => JSON.stringify(text);
 
+/** What the settings say the HTTP server does. Absent: this caller did not read the settings, so no line is printed. */
+export interface StatusServer {
+  readonly enabled: boolean;
+  // Absent with `enabled`: an ephemeral port chosen at startup, which a snapshot of the database cannot know.
+  readonly port?: number;
+}
+
+function serverLine(server: StatusServer): string {
+  if (!server.enabled) return "server: off (server.enabled is false; nothing listens)";
+  return server.port === undefined ? "server: on, port chosen at startup" : `server: on, http://127.0.0.1:${server.port}/`;
+}
+
 // `timeZone`: the instance's zone for every time printed; the default keeps ISO 8601 UTC, the text a status always had.
-export function formatStatus(status: PivotStatus, path: string, timeZone: string = DEFAULT_TIME_ZONE): string[] {
+export function formatStatus(status: PivotStatus, path: string, timeZone: string = DEFAULT_TIME_ZONE, server?: StatusServer): string[] {
   const at = (ms: number): string => iso(ms, timeZone);
   const lines = [`pivot status: snapshot of ${path} at ${at(status.asOf)}`];
+  if (server !== undefined) lines.push(serverLine(server));
   const counts = Object.entries(status.counts).filter(([, count]) => count > 0);
   lines.push(`tickets: ${counts.length === 0 ? "none" : counts.map(([name, count]) => `${name} ${count}`).join(", ")}`);
 

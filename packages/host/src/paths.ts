@@ -46,7 +46,8 @@ export function executorPromptFileOf(agentDir: string): string {
   return join(agentDir, "AGENTS.md");
 }
 
-const paths = pivotPaths(process.env);
+// This process's own home layout, exported so the server can name which Pivot a client reached.
+export const paths = pivotPaths(process.env);
 
 export const BOT_DIR = paths.botDir;
 export const AGENT_DIR = paths.agentDir;
