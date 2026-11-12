@@ -7,6 +7,9 @@ the boundaries the structure work drew (each extension, the core, the host, the 
 core), so a change runs only the checks it can break; and remove the tests, scripts and exports the structure work left
 orphaned. This file is the plan. Nothing here is built yet.
 
+Scaffolding was added to the plan the same day: a new package should start with its tests in these layers, and an
+extension should not be able to leave its attach point untested (issue 08).
+
 Evidence, read-only: the baseline report `~/.pivot-dev/verify-codebase/2026-11-12T14-17-50-df3974a/metrics.md`, the
 per-file layer map `evidence-layers.md` and the orphan scan `evidence-orphans.md` (both in this directory, written by
 two read-only explorers at `df3974a`).
@@ -68,6 +71,7 @@ The selector reads the workspace graph (`package.json` `dependencies` between `@
 | 05 | The hook, `check:dev` and CI run the selection; the full run moves to push, nightly and deploy | 02 |
 | 06 | Remove what the structure work left behind | |
 | 07 | Measure before and after, and prove the selector misses nothing | 03, 04, 05 |
+| 08 | A new package is scaffolded with its tests in the right layers, and an extension cannot skip its contract | 01 |
 
 ## Open
 
