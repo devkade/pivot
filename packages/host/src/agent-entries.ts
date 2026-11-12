@@ -16,6 +16,7 @@ export interface DefaultAgentEntry {
 // specifier, exactly as it imports a configured one; the host never imports an extension package by name.
 export const DEFAULT_AGENT_ENTRIES: Readonly<Record<string, DefaultAgentEntry>> = {
   "tool-bash": { package: "@pivot/tool-bash", settings: {} },
+  skills: { package: "@pivot/agent-skills", settings: {} },
 };
 
 type ConfiguredEntries = Readonly<Record<string, { readonly package: string; readonly settings: unknown }>>;
@@ -57,17 +58,24 @@ function contributedNames(agent: AgentAPI): readonly { readonly what: string; re
 export function agentBundles(agents: ReadonlyMap<string, AgentAPI>): AgentBundles {
   const main: string[] = [];
   const executor: string[] = [];
+  // One owner per name per bundle: Main's `bash` and an Executor's `bash` are different bundles, so they may repeat;
+  // two entries in the same bundle may not (the registry would keep the last one silently).
   const owners = new Map<string, string>();
-  for (const [entryId, agent] of agents) {
+  const claim = (bundle: string, entryId: string, agent: AgentAPI): void => {
     for (const { what, name } of contributedNames(agent)) {
-      const key = `${what} ${name}`;
+      const key = `${bundle} ${what} ${name}`;
       const owner = owners.get(key);
       if (owner !== undefined) {
-        throw new ConfigError("invalid", `extensions.${entryId}: the ${what} "${name}" is already contributed by extensions.${owner}`);
+        throw new ConfigError("invalid", `extensions.${entryId}: the ${what} "${name}" is already contributed by extensions.${owner} in ${bundle}`);
       }
       owners.set(key, entryId);
     }
-    (agent.scope === "main" ? main : executor).push(agent.durable.name);
+  };
+  for (const [entryId, agent] of agents) {
+    const bundles = agent.scope === "both" ? (["main", "executor"] as const) : ([agent.scope] as const);
+    for (const bundle of bundles) claim(bundle, entryId, agent);
+    if (agent.scope !== "executor") main.push(agent.durable.name);
+    if (agent.scope !== "main") executor.push(agent.durable.name);
   }
   return { main, executor };
 }

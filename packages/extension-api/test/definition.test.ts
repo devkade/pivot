@@ -43,5 +43,5 @@ test("fake host services serve messengers by name and expose no config tree and 
   const services = createFakeHostServices({ messengers: { chat: messenger } });
   assert.equal(services.messenger("chat").homeThread(), home);
   assert.throws(() => services.messenger("nope"), /nope/);
-  assert.deepEqual(Object.keys(services).sort(), ["agentDir", "agentHome", "clock", "entryId", "instance", "messenger", "timeZone"]);
+  assert.deepEqual(Object.keys(services).sort(), ["agentDir", "agentHome", "clock", "entryId", "instance", "messenger", "skillsDir", "timeZone"]);
 });

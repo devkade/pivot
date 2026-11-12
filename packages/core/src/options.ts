@@ -24,9 +24,6 @@ export interface BuiltinExecutorOptions {
   // The image processor `read` hands to Durable's image support; the host creates it once per process
   // (`executors.builtin.images`). Undefined: a large image is not downscaled.
   readonly images?: ImageProcessor;
-  // A skill section rendered before every request. The host loads the files and formats the text, so the core reads no
-  // files and the section follows a skill added while a Ticket runs (`executors.builtin.skills`).
-  readonly skills?: () => Promise<string | undefined>;
   // Durable extensions to add to the built-in Executor's profile, after its own (`executors.builtin.extensions`).
   readonly extensions?: readonly string[];
   // The Durable extensions of the agent entries scoped to the Executor, named in settings order; they come before the

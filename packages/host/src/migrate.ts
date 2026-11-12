@@ -133,6 +133,23 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
       delete (next.executors as Record<string, unknown>).maxTurns;
       moved.push("moved executors.maxTurns to executors.builtin.maxTurns");
     }
+    // The Executor's skills are an entry now (`.scratch/agent-entries/issues/01`): `executors.builtin.skills` moves to
+    // `extensions.skills.settings`, where the package's own schema validates it. Keys the entry does not name are left out.
+    const builtinSkills = ((next?.executors as Record<string, unknown> | undefined)?.builtin as Record<string, unknown> | undefined)?.skills;
+    if (next !== undefined && builtinSkills !== undefined && typeof builtinSkills === "object") {
+      const executorsNow = { ...(next.executors as Record<string, unknown>) };
+      const builtinNow = { ...(executorsNow.builtin as Record<string, unknown>) };
+      delete builtinNow.skills;
+      const entriesNow = { ...((next.extensions ?? {}) as Record<string, unknown>) };
+      const existing = (entriesNow.skills ?? {}) as Record<string, unknown>;
+      entriesNow.skills = {
+        package: "@pivot/agent-skills",
+        settings: { ...(builtinSkills as Record<string, unknown>), ...((existing.settings ?? {}) as Record<string, unknown>) },
+        ...(existing.package === undefined ? {} : { package: existing.package }),
+      };
+      next = { ...next, executors: { ...executorsNow, builtin: builtinNow }, extensions: entriesNow } as Record<string, unknown>;
+      moved.push("moved executors.builtin.skills to extensions.skills.settings");
+    }
     if (next?.plugins !== undefined) {
       // Renamed in place, so the entries keep the order the person wrote them in.
       next = Object.fromEntries(Object.entries(next).map(([key, value]) => (key === "plugins" ? ["extensions", value] : [key, value])));

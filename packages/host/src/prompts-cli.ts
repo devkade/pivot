@@ -1,7 +1,7 @@
 import { CONFIG_EXIT_CODE, ConfigError, loadPivotConfig } from "./config.ts";
 import { loadPromptsFromConfig } from "./prompts.ts";
 import { AGENT_DIR, BOT_DIR, SKILLS_DIR } from "./paths.ts";
-import { describeSkills, loadSkills } from "./skills.ts";
+import { describeSkills, loadSkills } from "@pivot/agent-skills";
 
 // Prints the composed text each role would get, from the same function the host starts with. Offline: it
 // reads only the files under BOT_DIR and the settings file's own model ids, and builds no extension and no model.
@@ -16,7 +16,8 @@ try {
   console.log("\n== executor ==\n");
   console.log(result.executor);
   // The skill section is rendered by the same loader the running host uses, so this is what an Executor would get.
-  const loaded = await loadSkills({ agentSkillsDir: SKILLS_DIR, ...(config.builtin?.skills === undefined ? {} : { config: config.builtin.skills }) });
+  const entry = config.entries.find((candidate) => candidate.entryId === "skills");
+  const loaded = await loadSkills({ agentSkillsDir: SKILLS_DIR, ...(entry === undefined ? {} : { config: entry.settings as never }) });
   console.log("\n== executor skills ==\n");
   const lines = describeSkills(loaded);
   if (lines.length === 0) console.log("(none)");

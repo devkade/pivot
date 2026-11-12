@@ -68,7 +68,7 @@ test("check-config: a valid deployment passes every check, builds no extension a
   assert.deepEqual(
     lines.map((line) => line.text),
     [
-      `${paths.configPath}: valid (3 extension entries)`,
+      `${paths.configPath}: valid (4 extension entries)`,
       "pi: model registry loaded (built-in providers, Pi's models.json and Pi's logins)",
       "prompts: no bot/AGENTS.md, agent/AGENTS.md or project AGENTS.md found",
       "models: main and executor resolve to a provider Pi knows, a defined model and a credential",
@@ -77,6 +77,7 @@ test("check-config: a valid deployment passes every check, builds no extension a
       "extensions.chat.settings.room: 2 characters, as expected",
       "extensions.exec.settings: valid for pkg-exec",
       "extensions.tool-bash.settings: valid for @pivot/tool-bash",
+      "extensions.skills.settings: valid for @pivot/agent-skills",
     ],
   );
   assert.equal(built, 0);

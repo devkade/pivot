@@ -15,8 +15,9 @@ export interface SubagentSpec {
 // entry is unchanged (issue 13's answer, B13).
 export interface AgentAPI {
   readonly kind: "agent";
-  // Which bundle the contribution joins: Main's session, or the built-in Executor's Ticket conversation.
-  readonly scope: "main" | "executor";
+  // Which bundle the contribution joins: Main's session, the built-in Executor's Ticket conversation, or both when the
+  // same capability belongs in either (the `skills` entry: a person's skills are the same in both roles).
+  readonly scope: "main" | "executor" | "both";
   // A Durable extension: tools, prompt sections, hooks. pi-durable validates it; Pivot adds no shape (chord.ts).
   readonly durable: Extension;
   // `scope: "executor"` only: a subagent lives inside an Executor.

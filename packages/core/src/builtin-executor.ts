@@ -23,7 +23,6 @@ export const BUILTIN_EXTENSION_NAME = "pivot.core.builtin-executor";
 // The codemode extension, installed only when the switch is on, so an off instance has no `codemode` tool at all. The
 // name is the library's own: `createCodemodeExtension` names itself "codemode", and the profile must name it exactly.
 const BUILTIN_CODEMODE_EXTENSION_NAME = "codemode";
-export const SKILLS_SECTION_KEY = "skills";
 // The Experiment's sandbox: QuickJS in a worker thread, with a 256 MB memory ceiling (Pots' choice, `.scratch/codemode`).
 export const CODEMODE_MEMORY_LIMIT_BYTES = 256 * 1024 * 1024;
 const BUILTIN_DEFAULT_MAX_TURNS = 120;
@@ -100,8 +99,6 @@ export function builtinExecutorExtension(options: BuiltinExecutorOptions): Exten
     ],
     sections: [
       section(SELF_CHECK_SECTION_KEY, () => SELF_CHECK_TEXT),
-      // Rendered before every request, so a skill added while a Ticket runs reaches it at that Ticket's next request.
-      ...(options.skills === undefined ? [] : [section(SKILLS_SECTION_KEY, () => options.skills!())]),
     ],
     // Writes are confined, reads are not: an absolute path in `write`/`edit` is what put a file in the work root instead
     // of the Ticket's directory (verify-pivot 20261112-130715), while reading outside it breaks nothing and a person may

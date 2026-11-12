@@ -18,7 +18,7 @@ import { loadPivotConfig } from "../src/config.ts";
 const BEFORE = {
   profile: ["pivot.core.builtin-executor", "codemode"],
   tools: ["bash", "read", "write", "edit"],
-  sections: ["pivot-self-check"],
+  sections: ["skills", "pivot-self-check"],
   promptSha256: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
 };
 
@@ -57,7 +57,7 @@ test("a tool name contributed twice is refused, naming both entries", () => {
   ]);
   assert.throws(() => agentBundles(agents), {
     code: "invalid",
-    message: 'extensions.shell: the tool "bash" is already contributed by extensions.tool-bash',
+    message: 'extensions.shell: the tool "bash" is already contributed by extensions.tool-bash in executor',
   });
 });
 
@@ -70,7 +70,7 @@ test("a prompt section contributed twice is refused too, and one entry may hold 
   ]);
   assert.throws(() => agentBundles(clash), {
     code: "invalid",
-    message: 'extensions.executor-images: the prompt section "images" is already contributed by extensions.tool-read',
+    message: 'extensions.executor-images: the prompt section "images" is already contributed by extensions.tool-read in executor',
   });
 });
 
@@ -112,19 +112,19 @@ test("off state: a settings file naming no agent entry gets the tools, sections 
   const bundle = await executorBundle(await deployment());
   assert.deepEqual(bundle.tools, BEFORE.tools, "the same tools, in the same order");
   assert.deepEqual(bundle.sections, BEFORE.sections, "the same prompt sections, in the same order");
-  assert.deepEqual(bundle.main, [], "Main's bundle stays the core's own");
+  assert.deepEqual(bundle.main, ["pivot.skills"], "Main gains the skills entry, which renders nothing without a reader");
   assert.equal(sha256(builtinExecutorPrompt()), BEFORE.promptSha256, "the Executor prompt is unchanged");
   assert.deepEqual(
     bundle.profile.filter((name) => !name.startsWith("pivot.tool.")),
-    BEFORE.profile,
-    "the profile gained only the tool entries",
+    ["pivot.skills", ...BEFORE.profile],
+    "the profile gained the tool entries and the skills entry, nothing else",
   );
-  assert.deepEqual(bundle.profile, ["pivot.tool.bash", ...BEFORE.profile]);
+  assert.deepEqual(bundle.profile, ["pivot.tool.bash", "pivot.skills", ...BEFORE.profile]);
 });
 
 test("enabled: false on one tool entry drops that tool alone", async () => {
   const bundle = await executorBundle(await deployment({ "tool-bash": { package: "@pivot/tool-bash", settings: {}, enabled: false } }));
   assert.deepEqual(bundle.tools, BEFORE.tools.filter((name) => name !== "bash"));
   assert.deepEqual(bundle.sections, BEFORE.sections, "no prompt section moves with it");
-  assert.deepEqual(bundle.profile, BEFORE.profile);
+  assert.deepEqual(bundle.profile, ["pivot.skills", ...BEFORE.profile], "the skills entry stays; only bash went");
 });

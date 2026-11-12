@@ -23,3 +23,18 @@ name into one list (`packages/host/src/agent-entries.ts:70`). The owner wants on
 A settings file with no `skills` entry keeps today's prompt byte for byte (a pin test); an `include` list reaches the
 Executor's prompt through the entry; `enabled: false` on `skills` removes the section and nothing else; the contract case
 for `"both"` passes for the fake and fails for a bundle that joins neither.
+
+## Done
+
+- `AgentAPI.scope` is `"main" | "executor" | "both"`; `agentBundles` keys its duplicate check per bundle (Main's `bash`
+  and an Executor's `bash` are different bundles) and a `"both"` entry joins both lists. The contract case reads "joins
+  one bundle, or both, and never neither", with a broken adapter that joins neither.
+- `@pivot/agent-skills` (`extensions/agent-skills`): `packages/host/src/skills.ts` moved in whole; settings `{include?,
+  paths?}`; one entry, `scope: "both"`, section key `skills`, rendered only where the conversation has `read` or `bash`
+  (read from `PromptInput.agent.tools`, Ultimate's rule). Its own unit tests (moved from the host) and the agent contract.
+- `HostServices.skillsDir`; the `skills` default entry; core lost `BuiltinExecutorOptions.skills` and its section;
+  `main.ts`, `compose.ts` and `assemble.ts` lost the plumbing; `prompts-cli` reads the entry.
+- `migrate --settings-only` moves `executors.builtin.skills` to `extensions.skills.settings`.
+
+Verified: typecheck, check:deps, and the selection for this change (1003 tests, 0 fail). The Executor's prompt pin is
+unchanged: the section renders the same function with the same settings.

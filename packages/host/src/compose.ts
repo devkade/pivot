@@ -23,7 +23,7 @@ import { ConfigError, type LoadedConfig, type LoadedEntry } from "./config.ts";
 import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import type { BuiltinExecutorConfig } from "./config.ts";
 import type { NamedFacet } from "./registry.ts";
-import { agentHomeOf, ticketWorkRoot } from "./paths.ts";
+import { agentHomeOf, executorSkillsDirOf, ticketWorkRoot } from "./paths.ts";
 
 export interface ComposeInput {
   readonly config: Pick<LoadedConfig, "instance" | "entries" | "home"> & {
@@ -39,7 +39,6 @@ export interface ComposeInput {
   // Process-wide values the host builds once (main.ts) and the core only uses: the image processor for `read` and the
   // renderer of the Executor's skill section. Left out (a test, an eval): neither feature is on.
   readonly images?: ImageProcessor;
-  readonly skills?: () => Promise<string | undefined>;
 }
 
 export interface Composed {
@@ -133,6 +132,7 @@ export function composeFromConfig(input: ComposeInput): Composed {
     entryId: entryId(entry.entryId),
     agentDir: input.agentDir,
     agentHome: agentHomeOf(input.agentDir),
+    skillsDir: executorSkillsDirOf(input.agentDir),
     clock: input.clock ?? systemClock,
     messenger(entryId) {
       if (!allEntryIds.has(entryId)) throw new HostServiceError(`extension entry "${entryId}" does not exist`);
@@ -264,7 +264,6 @@ export function composeFromConfig(input: ComposeInput): Composed {
       // the budget is there for a tool set too big to know from the declarations.
       ...(config.builtin?.codemode === false ? {} : { codemode: true, codemodeInlineBudget: config.builtin?.codemodeInlineBudget ?? 0 }),
       ...(input.images === undefined ? {} : { images: input.images }),
-      ...(input.skills === undefined ? {} : { skills: input.skills }),
     },
     messengers: messengerNames,
     watchdogs,

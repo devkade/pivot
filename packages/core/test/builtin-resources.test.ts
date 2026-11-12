@@ -7,12 +7,7 @@ import { deflateSync } from "node:zlib";
 import type { Message } from "@earendil-works/pi-ai";
 import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import { ticketIdOf } from "../src/ids.ts";
-import {
-  builtinExecutorExtensions,
-  CODEMODE_MEMORY_LIMIT_BYTES,
-  createBuiltinExecutor,
-  SKILLS_SECTION_KEY,
-} from "../src/builtin-executor.ts";
+import { builtinExecutorExtensions, CODEMODE_MEMORY_LIMIT_BYTES, createBuiltinExecutor } from "../src/builtin-executor.ts";
 import { call, CONSOLE_SOURCE, consoleTrigger, mainThatAnswersInText, observedTelemetry, say, scripted, type Scripted, withPivot, workDirEnv } from "./kit.ts";
 
 const OPTIONS = { timeout: 60_000 };
@@ -66,22 +61,6 @@ test("configured extensions come after the built-in one, and thinking and maxTur
   assert.equal(profile?.maxTurns, 12);
 });
 
-test("the skills section is absent without a renderer and is re-rendered on every request with one", async () => {
-  const off = builtinExecutorExtensions({ workRoot: "/w", agentHome: "/h" })[0]!;
-  assert.equal((off.sections ?? []).some((section) => section.key === SKILLS_SECTION_KEY), false, "no skills section when nothing is configured");
-
-  let rendered = 0;
-  const on = builtinExecutorExtensions({ workRoot: "/w", agentHome: "/h", skills: async () => `skills call ${++rendered}` })[0]!;
-  const section = (on.sections ?? []).find((candidate) => candidate.key === SKILLS_SECTION_KEY);
-  assert.ok(section, "the section is declared");
-  const first = await section.render({} as never, {} as never);
-  const second = await section.render({} as never, {} as never);
-  assert.equal(first, "skills call 1");
-  assert.equal(second, "skills call 2", "a skill added while a Ticket runs is in its next request");
-});
-
-// The experiment's own acceptance 1 (`.scratch/codemode/issues/01`): a script that calls `bash` runs it with the filtered
-// Executor environment, so a nested call cannot see a process secret the Executor's own shell was never given.
 test("codemode on: a script's bash call sees the filtered environment, exactly like a direct bash call", OPTIONS, async () => {
   await inTempDir(async (dir) => {
     const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home"), codemode: true };

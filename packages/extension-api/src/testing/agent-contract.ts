@@ -45,11 +45,11 @@ async function inAdapter(
 export function agentContractCases(makeAdapter: MakeAgentAdapter): readonly ContractCase[] {
   return [
     {
-      name: "joins exactly one bundle, main or executor",
+      name: "joins one bundle, or both, and never neither",
       run: () =>
         inAdapter(makeAdapter, async ({ extension }) => {
           assert.equal(extension.kind, "agent");
-          assert.ok(extension.scope === "main" || extension.scope === "executor", `scope is main or executor, not "${extension.scope}"`);
+          assert.ok(["main", "executor", "both"].includes(extension.scope), `scope is main, executor or both, not "${extension.scope}"`);
         }),
     },
     {

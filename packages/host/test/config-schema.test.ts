@@ -18,6 +18,7 @@ describe("the sample settings file", () => {
       ["discord", "@pivot/extension-messenger"],
       ["watchdog", "@pivot/extension-watchdog"],
       ["tool-bash", "@pivot/tool-bash"],
+      ["skills", "@pivot/agent-skills"],
     ]);
   });
 

@@ -27,6 +27,9 @@ export interface HostServices {
   // HOME of every Executor shell: tool caches, outside any Ticket's work directory. A tool that starts a process reads
   // it from here rather than deriving it, because the host owns the layout.
   readonly agentHome: string;
+  // The agent's own skills directory (`agent/skills` under the agent home). The host owns the layout, so an entry that
+  // lists skills is handed the path instead of deriving one.
+  readonly skillsDir: string;
   // The messenger built for config entry `entryId`; throws when the entry does not exist, is not a messenger, or is
   // not built yet (entries build in settings order; an entry may only ask for one declared earlier in the file).
   messenger(entryId: string): MessengerRef;

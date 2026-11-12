@@ -394,8 +394,8 @@ test("the agent contract fails a bundle whose tool is not the one its package na
 
 test("the agent contract fails a bundle on no bundle, and one that names a tool twice", async () => {
   const adapter = createFakeAgentAdapter();
-  const stray = agentContractCases(() => ({ ...adapter, extension: { ...adapter.extension, scope: "both" as never } }));
-  await assert.rejects(findCase(stray, "joins exactly one bundle, main or executor").run());
+  const stray = agentContractCases(() => ({ ...adapter, extension: { ...adapter.extension, scope: "neither" as never } }));
+  await assert.rejects(findCase(stray, "joins one bundle, or both, and never neither").run());
   const tool = adapter.extension.durable.tools![0]!;
   const twice = agentContractCases(() => ({ ...adapter, extension: { ...adapter.extension, durable: { ...adapter.extension.durable, tools: [tool, tool] } } }));
   await assert.rejects(findCase(twice, "contributes every name once, so a collision can only come from another entry").run());

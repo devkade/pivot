@@ -80,6 +80,7 @@ describe("host setup", () => {
     assert.deepEqual(loaded.entries.map((e) => [e.entryId, e.packageName, e.settings]), [
       ["chat", "pkg-chat", { room: "r1" }],
       ["tool-bash", "@pivot/tool-bash", {}],
+      ["skills", "@pivot/agent-skills", {}],
     ]);
     const written = JSON.parse(await readFile(p.configPath, "utf8"));
     assert.equal(written.$schema, "./config.schema.json");

@@ -31,12 +31,17 @@ the shape settled.
    descriptions exactly where the conversation has a tool that can open one (`read` or `bash`), as Ultimate does; a
    conversation without either gets no section, so Main's prompt does not change until it is given a reading tool.
 
+4. **Main gets skills in full, and `bash`** (the owner, 2026-11-12): "no restriction on skills in Main, and put bash
+   there too, because without bash it cannot handle simple things itself". So Main's bundle takes main-scope entries of
+   `@pivot/coding-tools`: `read` (which is what opens a skill body) and `bash`. The same package serves both roles
+   through the entries' `tool` and `scope` settings, and a name contributed in one bundle may repeat in the other (the
+   duplicate rule is per bundle, not global).
+
 ## Open
 
-- Whether Main gets `read` (or `bash`). Without one, `skills` on Main renders nothing by rule 3, which is honest but may
-  not be what "apply to both" means to the owner. Options: a main-scope `tool-read` entry; a `skill` tool for Main
-  (`.scratch/skills/issues/03`, deferred earlier); or leave Main without and accept that skills reach it only through the
-  Executor.
+- What a Main tool's working directory is. An Executor's tools run in the Ticket's directory; Main has none, so
+  `main-bash` and `main-read` need a cwd the host names (the bot home, or the agent home). Decided in issue 02.
+- Whether Main also gets `write`/`edit`. Not asked for; bash can write, so leaving them out keeps the blast radius smaller.
 
 ## Issues
 

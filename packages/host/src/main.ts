@@ -13,7 +13,6 @@ import { describeFailure } from "./open-loop.ts";
 import { AGENT_DIR, BOT_DIR, PID_PATH, paths, SKILLS_DIR, STATE_DIR, STORAGE_PATH } from "./paths.ts";
 import { openSqliteStorage } from "./storage.ts";
 import { serverIdentityOf } from "./server/identity.ts";
-import { formatSkillsForPrompt, loadSkills } from "./skills.ts";
 import { extensionModules } from "./extension-modules.ts";
 import { reloadLive } from "./reload.ts";
 import { isSupervisorMessage, type ChildMessage, type ReloadResult } from "./supervisor-protocol.ts";
@@ -69,9 +68,7 @@ try {
 } catch (error) {
   logError(`pivot: the image processor could not start (${error instanceof Error ? error.name : "error"}); read passes images through unchanged`);
 }
-const skills = async (): Promise<string | undefined> =>
-  formatSkillsForPrompt((await loadSkills({ agentSkillsDir: SKILLS_DIR, ...(config.builtin?.skills === undefined ? {} : { config: config.builtin.skills }) })).skills);
-const compose = (from: LoadedConfig): Composed => composeFromConfig({ config: from, agentDir: AGENT_DIR, skills, ...(images === undefined ? {} : { images }) });
+const compose = (from: LoadedConfig): Composed => composeFromConfig({ config: from, agentDir: AGENT_DIR, ...(images === undefined ? {} : { images }) });
 let composed: Composed;
 let bundles: AgentBundles;
 try {
