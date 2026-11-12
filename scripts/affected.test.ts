@@ -10,20 +10,19 @@ const all = workspaces();
 test("a path belongs to the workspace whose directory it sits in, longest prefix first", () => {
   assert.equal(packageOf("packages/core/src/slug.ts", all), "packages/core");
   assert.equal(packageOf("packages/extension-api/src/index.ts", all), "packages/extension-api");
-  assert.equal(packageOf("extensions/tool-bash/src/index.ts", all), "extensions/tool-bash");
+  assert.equal(packageOf("extensions/coding-tools/src/index.ts", all), "extensions/coding-tools");
   assert.equal(packageOf("docs/roadmap.md", all), undefined);
 });
 
 test("a change reaches its package and every package that depends on it", () => {
-  const tool = reach(["packages/agent-kit/src/index.ts"], all) as ReadonlySet<string>;
-  // agent-kit -> tool-bash -> host -> e2e: the closure follows every workspace that depends on the changed one.
-  assert.deepEqual([...tool].sort(), ["extensions/tool-bash", "packages/agent-kit", "packages/e2e", "packages/host"]);
+  // coding-tools -> host (assembles it) -> e2e (boots the host).
+  const tools = reach(["extensions/coding-tools/src/index.ts"], all) as ReadonlySet<string>;
+  assert.deepEqual([...tools].sort(), ["extensions/coding-tools", "packages/e2e", "packages/host"]);
   const api = reach(["packages/extension-api/src/index.ts"], all) as ReadonlySet<string>;
-  for (const dir of ["packages/core", "packages/host", "extensions/messenger", "extensions/tool-bash", "packages/agent-kit"]) {
+  for (const dir of ["packages/core", "packages/host", "extensions/messenger", "extensions/coding-tools", "packages/agent-kit"]) {
     assert.ok(api.has(dir), `${dir} depends on extension-api`);
   }
 });
-
 test("a messenger change reaches the messenger, the host that assembles it, and e2e", () => {
   const messenger = reach(["extensions/messenger/src/index.ts"], all);
   assert.ok(messenger !== ALL);
@@ -38,7 +37,7 @@ test("a path no package owns selects everything; docs and records select nothing
 });
 
 test("every package a change can break has a test area, or the selector would silently run nothing for it", () => {
-  const areas = new Set(["packages/core", "packages/host", "packages/extension-api", "extensions/messenger", "extensions/watchdog", "extensions/tool-bash", "scripts"]);
+  const areas = new Set(["packages/core", "packages/host", "packages/extension-api", "extensions/messenger", "extensions/watchdog", "extensions/coding-tools", "scripts"]);
   for (const path of ["packages/core/src/slug.ts", "packages/host/src/main.ts", "extensions/messenger/src/index.ts", "scripts/issues.ts"]) {
     const reached = reach([path], all);
     assert.ok(reached !== ALL);

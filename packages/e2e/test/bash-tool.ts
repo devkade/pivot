@@ -9,3 +9,9 @@ export function bashEntry(agentHome: string): { readonly facet: NamedFacet; read
   const durable = pivotExtension.create({ tool: "bash", scope: "executor" }, createFakeHostServices({ agentHome })).agent!.durable;
   return { facet: { name: "@pivot/coding-tools__tool-bash", facet: defineAgentFacet(durable) }, agentExtensions: [durable.name] };
 }
+
+// Any of the package's tools, the same way: an e2e child that needs codemode or read installs that entry beside bash.
+export function codingToolEntry(tool: "bash" | "read" | "write" | "edit" | "codemode", agentHome: string): { readonly facet: NamedFacet; readonly name: string } {
+  const durable = pivotExtension.create({ tool, scope: "executor" }, createFakeHostServices({ agentHome })).agent!.durable;
+  return { facet: { name: `@pivot/coding-tools__tool-${tool}`, facet: defineAgentFacet(durable) }, name: durable.name };
+}

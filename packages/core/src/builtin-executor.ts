@@ -1,8 +1,6 @@
 import { isAbsolute, join, normalize, sep } from "node:path";
 import { defineExtension, section, wrapTool, type Extension, type ToolRegistration } from "@earendil-works/pi-durable";
-import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
 import { createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
-import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import {
   type Assignment,
   type ExecutorAgentProfile,
@@ -20,9 +18,6 @@ import type { BuiltinExecutorOptions } from "./options.ts";
 
 const BUILTIN_EXECUTOR_NAME = "pivot.builtin-executor";
 export const BUILTIN_EXTENSION_NAME = "pivot.core.builtin-executor";
-// The codemode extension, installed only when the switch is on, so an off instance has no `codemode` tool at all. The
-// name is the library's own: `createCodemodeExtension` names itself "codemode", and the profile must name it exactly.
-const BUILTIN_CODEMODE_EXTENSION_NAME = "codemode";
 // The Experiment's sandbox: QuickJS in a worker thread, with a 256 MB memory ceiling (Pots' choice, `.scratch/codemode`).
 export const CODEMODE_MEMORY_LIMIT_BYTES = 256 * 1024 * 1024;
 const BUILTIN_DEFAULT_MAX_TURNS = 120;
@@ -108,7 +103,6 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinE
           ...(options.agentExtensions ?? []),
           BUILTIN_EXTENSION_NAME,
           ...(options.extensions ?? []),
-          ...(options.codemode === true ? [BUILTIN_CODEMODE_EXTENSION_NAME] : []),
         ],
         prompt: builtinExecutorPrompt(),
         workDir: join(options.workRoot, assignment.ticketId),

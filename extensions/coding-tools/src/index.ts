@@ -27,7 +27,11 @@ export type CodingTool = (typeof CODING_TOOLS)[number];
 export const CODEMODE_MEMORY_LIMIT_BYTES = 512 * 1024 * 1024;
 
 export const codingToolSettings = obj({
-  tool: oneOf(CODING_TOOLS, { description: `Which coding tool this entry contributes: ${CODING_TOOLS.join(", ")}.` }),
+  tool: opt(
+    oneOf(CODING_TOOLS, {
+      description: `Which coding tool this entry contributes: ${CODING_TOOLS.join(", ")}. Default: the entry's own id after \`tool-\`, so \`tool-read\` needs nothing here.`,
+    }),
+  ),
   scope: opt(
     oneOf(["main", "executor", "both"] as const, {
       description: "Which role gets the tool: main, executor, or both. Default both; the tool behaves the same in either, only its working directory differs.",
@@ -117,7 +121,11 @@ function toolFor(tool: CodingTool, settings: CodingToolSettings, agentHome: stri
 export const pivotExtension = definePivotExtensionDefinition<CodingToolSettings>({
   settingsSchema: codingToolSettings,
   create(settings, services) {
-    const { extension } = toolFor(settings.tool, settings, services.agentHome);
+    const named = settings.tool ?? (services.entryId.startsWith("tool-") ? services.entryId.slice("tool-".length) : undefined);
+    if (named === undefined || !(CODING_TOOLS as readonly string[]).includes(named)) {
+      throw new TypeError(`@pivot/coding-tools: entry "${services.entryId}" names no tool; set settings.tool to one of ${CODING_TOOLS.join(", ")}`);
+    }
+    const { extension } = toolFor(named as CodingTool, settings, services.agentHome);
     const agent: AgentAPI = { kind: "agent", scope: (settings.scope ?? "both") as AgentAPI["scope"], durable: extension };
     return { agent };
   },

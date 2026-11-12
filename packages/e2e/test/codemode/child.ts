@@ -13,7 +13,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { startPivotHost, type PivotProbe, type PivotTestHooks } from "@pivot/host";
 import { threadKey } from "@pivot/extension-api";
 import { call, fauxModels, parseTrigger, say, scripted } from "../kit.ts";
-import { bashEntry } from "../bash-tool.ts";
+import { bashEntry, codingToolEntry } from "../bash-tool.ts";
 import { appendEvent, resultPath, type EventInput } from "../recovery/events.ts";
 import { RESULT_TEXT, SCRIPT, SOURCE, TRIGGER_ID } from "./shared.ts";
 
@@ -108,13 +108,20 @@ const theProbe = (): PivotProbe => probe ?? fail("no probe: onOpen did not run")
 
 const workRoot = join(dir, "work");
 const bash = bashEntry(join(dir, "home"));
+// codemode and read are entries of @pivot/coding-tools now; the off scenario runs without the codemode entry.
+const codemodeEntry = off ? undefined : codingToolEntry("codemode", join(dir, "home"));
+const readEntry = codingToolEntry("read", join(dir, "home"));
 const storagePath = join(dir, "pivot.sqlite");
 const host = await startPivotHost({
   ...fauxModels(main, exec).config,
   openStorage: () => openNodeSqliteStorage(storagePath),
-  extensions: [bash.facet],
+  extensions: [bash.facet, readEntry.facet, ...(codemodeEntry === undefined ? [] : [codemodeEntry.facet])],
   messengers: [],
-  builtinExecutor: { workRoot, agentHome: join(dir, "home"), codemode: true, agentExtensions: bash.agentExtensions },
+  builtinExecutor: {
+    workRoot,
+    agentHome: join(dir, "home"),
+    agentExtensions: [...bash.agentExtensions, readEntry.name, ...(codemodeEntry === undefined ? [] : [codemodeEntry.name])],
+  },
   testHooks,
   loop: { onFailure: (error, attempt) => console.error(`child: session failed on attempt ${attempt}`, error instanceof Error ? error.message : error) },
 });

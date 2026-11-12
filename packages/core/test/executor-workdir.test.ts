@@ -40,7 +40,7 @@ test("a Ticket's work lands in its own directory, never in the work root", OPTIO
       return say("finished");
     });
     const telemetry = observedTelemetry();
-    await withPivot({ main: mainThatAnswersInText(), exec, builtin, env: workDirEnv, telemetry, messengerless: true }, async ({ core }) => {
+    await withPivot({ main: mainThatAnswersInText(), exec, builtin, codingTools: [{ tool: "write" }, { tool: "edit" }, { tool: "read" }], env: workDirEnv, telemetry, messengerless: true }, async ({ core }) => {
       await core.receive(consoleTrigger("m1", "write hello.txt containing hi"));
       await telemetry.waitFor(async () => existsSync(join(builtin.workRoot, ticketId, "hello.txt")) || existsSync(join(builtin.workRoot, "hello.txt")), "hello.txt somewhere");
       assert.ok(existsSync(join(builtin.workRoot, ticketId, "hello.txt")), "the file is inside the Ticket's own directory");
@@ -82,13 +82,13 @@ test("the built-in Executor's file tools refuse a path that escapes the Ticket's
       return say("finished");
     });
     const telemetry = observedTelemetry();
-    await withPivot({ main: mainThatAnswersInText(), exec, builtin, env: workDirEnv, telemetry, messengerless: true }, async ({ core }) => {
+    await withPivot({ main: mainThatAnswersInText(), exec, builtin, codingTools: [{ tool: "write" }, { tool: "edit" }, { tool: "read" }], env: workDirEnv, telemetry, messengerless: true }, async ({ core }) => {
       await core.receive(consoleTrigger("m1", "write hello.txt containing hi"));
       await telemetry.waitFor(async () => (await core.read({ kind: "ticket", ticketId }))?.outcome !== undefined, "the Ticket's result");
       assert.equal(existsSync(join(builtin.workRoot, "hello.txt")), false, "../hello.txt did not land in the work root");
       assert.equal(existsSync(join(builtin.workRoot, "absolute.txt")), false, "an absolute path did not land in the work root");
       const evidence = (await core.read({ kind: "ticket", ticketId }))?.outcome?.evidence ?? "";
-      assert.match(evidence, /outside this Ticket's work directory/, `the model was told why: ${JSON.stringify(evidence)}`);
+      assert.match(evidence, /outside this session's working directory/, `the model was told why: ${JSON.stringify(evidence)}`);
       assert.ok(existsSync(join(builtin.workRoot, ticketId)), "the Ticket's own directory is still where the work belongs");
     });
   });

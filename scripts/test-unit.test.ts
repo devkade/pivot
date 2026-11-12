@@ -10,7 +10,7 @@ const root = new URL("..", import.meta.url).pathname;
 test("every workspace with a test directory is a unit area, and the repository's own scripts are one", () => {
   const areas = unitAreas(root);
   const dirs = areas.map((area) => area.dir);
-  for (const dir of ["packages/core", "packages/host", "packages/extension-api", "extensions/messenger", "extensions/watchdog", "extensions/tool-bash", "scripts"]) {
+  for (const dir of ["packages/core", "packages/host", "packages/extension-api", "extensions/messenger", "extensions/watchdog", "extensions/coding-tools", "extensions/agent-skills", "scripts"]) {
     assert.ok(dirs.includes(dir), `${dir} is missing from ${dirs.join(", ")}`);
   }
   assert.ok(!dirs.includes("packages/e2e"), "e2e suites are the selector's, not the unit layer's");

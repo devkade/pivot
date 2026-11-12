@@ -23,7 +23,7 @@ const waitFor = async (check: () => boolean, what: string, ms = 20_000): Promise
 test("stop while a codemode script runs: the Ticket is Stopped, the lane is sealed, and the rest of the script never runs", OPTIONS, async () => {
   const dir = mkdtempSync(join(tmpdir(), "pivot-codemode-stop-"));
   try {
-    const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home"), codemode: true };
+    const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
     const ticketId = ticketIdOf(CONSOLE_SOURCE, "m1", 0);
     const workDir = join(builtin.workRoot, ticketId);
     const script = [
@@ -34,7 +34,7 @@ test("stop while a codemode script runs: the Ticket is Stopped, the lane is seal
     const main = mainThatAnswersInText();
     const exec = scripted((_last, index) => (index === 0 ? call("codemode", { code: script }) : say("finished")));
     const telemetry = observedTelemetry();
-    await withPivot({ main, exec, builtin, env: workDirEnv, telemetry, messengerless: true }, async ({ core, probe }) => {
+    await withPivot({ main, exec, builtin, codingTools: [{ tool: "codemode" }, { tool: "read" }], env: workDirEnv, telemetry, messengerless: true }, async ({ core, probe }) => {
       await core.receive(consoleTrigger("m1", "run a long script"));
       await waitFor(() => existsSync(join(workDir, "started.txt")), "the script's first nested call");
       assert.deepEqual(await core.stop({ ticketId }), { result: "stopped", ticketId });

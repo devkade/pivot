@@ -234,6 +234,9 @@ export interface StartConfig {
   // A Durable extension contributed by a main-scoped agent entry: it is loaded as an entry's facet and named in
   // `mainExtensions`, exactly as compose.ts and main.ts do it.
   readonly mainAgent?: Extension;
+  // Coding-tool entries to install beside the built-in Executor's own bundle: each is `@pivot/coding-tools`'s tool,
+  // wired the way main.ts wires a settings entry (agent-entries.ts). `scope` decides which bundle gets it.
+  readonly codingTools?: readonly { readonly tool: "bash" | "read" | "write" | "edit" | "codemode"; readonly scope?: "main" | "executor" | "both"; readonly inlineBudget?: number }[];
   readonly telemetry?: TelemetryContext;
   readonly testHooks?: Omit<PivotTestHooks, "onOpen">;
   readonly restartLimit?: number;
@@ -271,7 +274,19 @@ export async function startPivot(config: StartConfig) {
   mainFaux.setResponses(repeat(config.main.factory));
   execFaux.setResponses(repeat((config.exec ?? failingExecutorScript()).factory));
 
-  const bashExtension = codingTools.create({ tool: "bash", scope: "executor" }, createFakeHostServices({ agentHome: config.builtin?.agentHome ?? "/tmp/pivot-test-home" })).agent!.durable;
+  const agentHome = config.builtin?.agentHome ?? "/tmp/pivot-test-home";
+  const toolEntry = (tool: string, scope: string, inlineBudget?: number): Extension =>
+    codingTools.create(
+      { tool: tool as never, scope: scope as never, ...(inlineBudget === undefined ? {} : { inlineBudget: String(inlineBudget) }) },
+      createFakeHostServices({ agentHome }),
+    ).agent!.durable;
+  const bashExtension = toolEntry("bash", "executor");
+  // Every coding-tool entry this test installs, for the bundle that asked for it.
+  const toolEntries = (scope: "main" | "executor") =>
+    (config.codingTools ?? [])
+      .filter((entry) => (entry.scope ?? "executor") === scope || (entry.scope ?? "executor") === "both")
+      // The durable extension's own name, as `agentBundles` reads it from the registry: codemode names itself "codemode".
+      .map((entry) => ({ tool: entry.tool, name: toolEntry(entry.tool, entry.scope ?? "executor", entry.inlineBudget).name }));
   const entries: Record<string, ExecutorExtension> = { ...(config.executor ? { [TEST_EXECUTOR_ID]: config.executor } : {}), ...config.executors };
   const core = createPivotCore({
     models,
@@ -282,11 +297,15 @@ export async function startPivot(config: StartConfig) {
     ...(config.defaultExecutor !== undefined ? { defaultExecutor: config.defaultExecutor } : config.executor ? { defaultExecutor: TEST_EXECUTOR_ID } : {}),
     // The `bash` tool is an agent entry now, so the kit wires it exactly as a deployment does: the host hands the
     // built-in Executor the entry's extension name and loads its facet below.
-    ...(config.builtin ? { builtinExecutor: { ...config.builtin, agentExtensions: [bashExtension.name] } } : {}),
+    ...(config.builtin
+      ? { builtinExecutor: { ...config.builtin, agentExtensions: [bashExtension.name, ...toolEntries("executor").map((entry) => entry.name)] } }
+      : {}),
     ...(config.env ? { env: config.env } : {}),
     messengers: config.messengerless ? [] : [messenger.name],
     ...(config.homeChannel === undefined ? {} : { homeChannel: config.homeChannel }),
-    ...(config.mainAgent === undefined ? {} : { mainExtensions: [config.mainAgent.name] }),
+    ...(config.mainAgent === undefined && toolEntries("main").length === 0
+      ? {}
+      : { mainExtensions: [...(config.mainAgent === undefined ? [] : [config.mainAgent.name]), ...toolEntries("main").map((entry) => entry.name)] }),
     ...(config.telemetry ? { telemetry: config.telemetry } : {}),
     ...(config.restartLimit === undefined ? {} : { restartLimit: config.restartLimit }),
     ...(config.watchdogs ? { watchdogs: config.watchdogs } : {}),
@@ -311,6 +330,10 @@ export async function startPivot(config: StartConfig) {
     [
       { name: "@pivot/core", facet: core.facet },
       ...(config.builtin ? [{ name: "@pivot/coding-tools__tool-bash", facet: defineAgentFacet(bashExtension) }] : []),
+      ...(config.codingTools ?? []).map((entry) => ({
+        name: `@pivot/coding-tools__tool-${entry.tool}`,
+        facet: defineAgentFacet(toolEntry(entry.tool, entry.scope ?? "executor", entry.inlineBudget)),
+      })),
       ...(config.mainAgent === undefined ? [] : [{ name: `@pivot/test-main-agent__agent`, facet: defineAgentFacet(config.mainAgent) }]),
       ...(config.messengerless ? [] : [{ name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) }]),
       ...Object.entries(entries).map(([id, extension]) => ({ name: `@pivot/test-executor-${id}`, facet: definePivotExtensionFacet(extension, { entryId: extension.name }) })),

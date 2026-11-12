@@ -41,7 +41,7 @@ test("codemode on: Main's script can call a read tool, and its result comes back
     });
     const telemetry = observedTelemetry();
     await withPivot(
-      { main, builtin: { workRoot: join(dir, "work"), agentHome: join(dir, "home") }, env: workDirEnv, telemetry, messengerless: true, mainCodemode: true },
+      { main, builtin: { workRoot: join(dir, "work"), agentHome: join(dir, "home") }, env: workDirEnv, telemetry, messengerless: true, codingTools: [{ tool: "codemode", scope: "main" }] },
       async ({ core, probe }) => {
         await core.receive(consoleTrigger("m1", "list the tickets"));
         await settle(1_200);

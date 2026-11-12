@@ -14,8 +14,15 @@ export interface DefaultAgentEntry {
 
 // The entries a deployment has unless its settings file says otherwise. Each is a package the host imports by its
 // specifier, exactly as it imports a configured one; the host never imports an extension package by name.
+// The coding tools are one package with one entry per tool (`.scratch/agent-entries/issues/02`): the same tool serves
+// Main and the Executor (`scope: "both"`), and `enabled: false` on one entry switches that tool off alone. An entry's id
+// names its tool, so the settings carry only the scope they differ in.
 export const DEFAULT_AGENT_ENTRIES: Readonly<Record<string, DefaultAgentEntry>> = {
-  "tool-bash": { package: "@pivot/coding-tools", settings: {} },
+  "tool-bash": { package: "@pivot/coding-tools", settings: { scope: "both" } },
+  "tool-read": { package: "@pivot/coding-tools", settings: { scope: "both" } },
+  "tool-write": { package: "@pivot/coding-tools", settings: { scope: "both" } },
+  "tool-edit": { package: "@pivot/coding-tools", settings: { scope: "both" } },
+  "tool-codemode": { package: "@pivot/coding-tools", settings: { scope: "both" } },
   skills: { package: "@pivot/agent-skills", settings: {} },
 };
 

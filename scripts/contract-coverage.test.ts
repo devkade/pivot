@@ -49,7 +49,8 @@ async function providedByWorkspace(): Promise<readonly Provided[]> {
     const settings = (definition as unknown as { settingsSchema?: { default?: unknown } }).settingsSchema?.default ?? {};
     let apis: Record<string, unknown>;
     try {
-      apis = definition.create(settings, createFakeHostServices({ entryId: dir.name.replace(/^extension-/, "") }));
+      // A package that serves several tools takes the tool from its entry; this one entry is enough to see what it provides.
+      apis = definition.create({ tool: "read", ...(settings as object) }, createFakeHostServices({ entryId: `tool-read` }));
     } catch (error) {
       // A package whose create needs a messenger by name (the watchdog, until structure 14) is not one this rule can
       // build with fake services; say so instead of failing on it.

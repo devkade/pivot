@@ -35,6 +35,8 @@ const PROVIDER_ID_LITERAL_RE = /(?:\bprovider(?:Id)?\s*:|\bcreateProvider\s*(?:<
 
 // B15: a tool package's name promises its tool's name (issue 13's answer): `@pivot/tool-<name>` defines the tool `<name>`
 // and nothing else. The name the kit reads is the first `name:` of the `defineTool({...})` call in its entry file.
+// `@pivot/coding-tools` is the one package that serves several tools, one entry each; its promise is that an entry's id
+// names its tool, which a host test checks (`agent-entries.test.ts`, "a coding tool's entry id names its tool").
 const TOOL_PACKAGE_RE = /^@pivot\/tool-(.+)$/;
 const DEFINE_TOOL_NAME_RE = /defineTool\s*(?:<[^>]*>)?\s*\(\s*\{[\s\S]*?name:\s*"([^"]+)"/;
 const DEFINE_TOOL_NAME_ALL_RE = /defineTool\s*(?:<[^>]*>)?\s*\(\s*\{[\s\S]*?name:\s*"([^"]+)"/g;

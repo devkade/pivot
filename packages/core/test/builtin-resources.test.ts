@@ -19,40 +19,6 @@ function inTempDir(body: (dir: string) => Promise<void>): Promise<void> {
 
 const toolNames = (extension: { readonly tools?: readonly { readonly name: string }[] }): string[] => (extension.tools ?? []).map((tool) => tool.name);
 
-test("with codemode off, the built-in Executor's own bundle holds the tools no entry owns, and agent entries come first", () => {
-  const extensions = builtinExecutorExtensions({ workRoot: "/w", agentHome: "/h" });
-  assert.equal(extensions.length, 1, "only its own extension is installed");
-  assert.deepEqual(toolNames(extensions[0]!), ["read", "write", "edit"], "bash is @pivot/coding-tools's, not the core's");
-  const profile = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" }).agentProfile?.({ ticketId: "t", brief: "b" } as never);
-  assert.deepEqual(profile?.extensions, ["pivot.core.builtin-executor"], "with no agent entry the profile names only its own extension");
-  const withEntry = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h", agentExtensions: ["pivot.tool.bash"] }).agentProfile?.({ ticketId: "t", brief: "b" } as never);
-  assert.deepEqual(withEntry?.extensions, ["pivot.tool.bash", "pivot.core.builtin-executor"], "an entry's tools keep the order they are declared in");
-});
-
-test("the codemode section's inline budget reaches the extension: 0 lists no declarations, 3000 lists them all", async () => {
-  const sectionText = async (extension: { readonly sections?: readonly { readonly key: string; render: (input: never, context: never) => unknown }[] }, callable: unknown): Promise<string> => {
-    const section = (extension.sections ?? []).find((candidate) => candidate.key === "codemode")!;
-    return String(await section.render({ agent: { callable } } as never, {} as never));
-  };
-  const own = builtinExecutorExtensions({ workRoot: "/w", agentHome: "/h" })[0]!;
-  const cheap = builtinExecutorExtensions({ workRoot: "/w", agentHome: "/h", codemode: true, codemodeInlineBudget: 0 })[1]!;
-  const full = builtinExecutorExtensions({ workRoot: "/w", agentHome: "/h", codemode: true, codemodeInlineBudget: 3000 })[1]!;
-  const cheapText = await sectionText(cheap, own.tools);
-  const fullText = await sectionText(full, own.tools);
-  assert.ok(cheapText.length < 200, `budget 0 keeps the section to the lead line: ${cheapText.length} chars`);
-  assert.ok(fullText.length > 2_000, `budget 3000 lists every tool: ${fullText.length} chars`);
-  assert.match(cheapText, /searchTools/);
-});
-
-test("with codemode on, a second extension carries the codemode tool and the profile selects it", () => {
-  const extensions = builtinExecutorExtensions({ workRoot: "/w", agentHome: "/h", codemode: true });
-  assert.equal(extensions.length, 2);
-  assert.ok(toolNames(extensions[1]!).includes("codemode"), `the second extension's tools are ${toolNames(extensions[1]!).join(", ")}`);
-  assert.ok(CODEMODE_MEMORY_LIMIT_BYTES > 0);
-  const profile = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h", codemode: true }).agentProfile?.({ ticketId: "t", brief: "b" } as never);
-  assert.deepEqual(profile?.extensions, ["pivot.core.builtin-executor", "codemode"]);
-});
-
 test("configured extensions come after the built-in one, and thinking and maxTurns reach the profile", () => {
   const executor = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h", extensions: ["pivot.test.extra"], thinkingLevel: "high", maxTurns: 12 });
   const profile = executor.agentProfile?.({ ticketId: "t", brief: "b" } as never);
@@ -63,7 +29,7 @@ test("configured extensions come after the built-in one, and thinking and maxTur
 
 test("codemode on: a script's bash call sees the filtered environment, exactly like a direct bash call", OPTIONS, async () => {
   await inTempDir(async (dir) => {
-    const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home"), codemode: true };
+    const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
     const main = mainThatAnswersInText();
     const script = [
       "const result = await tools.bash({ command: 'printf \\'%s|%s\\' \"$HOME\" \"${PIVOT_TEST_SECRET-unset}\"' });",
@@ -78,7 +44,7 @@ test("codemode on: a script's bash call sees the filtered environment, exactly l
     const ticketId = ticketIdOf(CONSOLE_SOURCE, "m1", 0);
     process.env.PIVOT_TEST_SECRET = "must-not-leak";
     try {
-      await withPivot({ main, exec, builtin, env: workDirEnv, telemetry, messengerless: true }, async ({ core, probe }) => {
+      await withPivot({ main, exec, builtin, codingTools: [{ tool: "codemode" }, { tool: "read" }], env: workDirEnv, telemetry, messengerless: true }, async ({ core, probe }) => {
         await core.receive(consoleTrigger("m1", "probe the shell through a script"));
         await telemetry.waitEnded("pivot.ticket");
         await probe.mainIdle();
@@ -103,6 +69,7 @@ test("codemode off: the model's call to codemode is not a known tool", OPTIONS, 
     });
     const telemetry = observedTelemetry();
     const ticketId = ticketIdOf(CONSOLE_SOURCE, "m1", 0);
+    // No codemode entry: the tool is absent, so the model's call is not a known tool.
     await withPivot({ main, exec, builtin, env: workDirEnv, telemetry, messengerless: true }, async ({ core, probe }) => {
       await core.receive(consoleTrigger("m1", "try an undeclared tool"));
       await telemetry.waitEnded("pivot.ticket");
@@ -181,7 +148,7 @@ test("read hands a large image to the processor: one image in the result, no err
       return say("finished");
     });
     const telemetry = observedTelemetry();
-    await withPivot({ main, exec, builtin, env: workDirEnv, telemetry, messengerless: true }, async ({ core, probe }) => {
+    await withPivot({ main, exec, builtin, codingTools: [{ tool: "codemode" }, { tool: "read" }], env: workDirEnv, telemetry, messengerless: true }, async ({ core, probe }) => {
       await core.receive(consoleTrigger("m1", "read the screenshot"));
       await telemetry.waitEnded("pivot.ticket");
       await probe.mainIdle();

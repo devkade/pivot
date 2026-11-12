@@ -79,7 +79,11 @@ describe("host setup", () => {
     assert.deepEqual(loaded.models, { main: choice, executor: choice }, "setup keeps the models section");
     assert.deepEqual(loaded.entries.map((e) => [e.entryId, e.packageName, e.settings]), [
       ["chat", "pkg-chat", { room: "r1" }],
-      ["tool-bash", "@pivot/coding-tools", {}],
+      ["tool-bash", "@pivot/coding-tools", { scope: "both" }],
+      ["tool-read", "@pivot/coding-tools", { scope: "both" }],
+      ["tool-write", "@pivot/coding-tools", { scope: "both" }],
+      ["tool-edit", "@pivot/coding-tools", { scope: "both" }],
+      ["tool-codemode", "@pivot/coding-tools", { scope: "both" }],
       ["skills", "@pivot/agent-skills", {}],
     ]);
     const written = JSON.parse(await readFile(p.configPath, "utf8"));
