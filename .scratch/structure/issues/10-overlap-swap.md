@@ -91,3 +91,10 @@ Checks: `npm run typecheck`, the whole host unit suite (232 tests, 0 failures), 
   deploys and rolls back now that the supervisor holds the port across a deploy's restart.
 - **The real `main.ts` under a real settings file** is proven only by the unit tests and the e2e's stand-in for
   `main.ts`'s config loading; the `verify-pivot` journey is what covers the rest, and it needs the owner's Discord.
+
+## Seen under load (2026-11-12)
+
+A full `npm run test:e2e` run on a loaded machine failed `swap.e2e.test.ts` once with `socket hang up` (ECONNRESET) while
+every request had its own connection (`agent: false`); the same suite passed 3 of 3 alone. That is the residual this
+issue already names: a connection that reaches a departing generation mid-handover. Not a new defect; recorded so the
+next reader does not re-diagnose it, and so a full run's single red is recognized for what it is.

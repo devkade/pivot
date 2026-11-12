@@ -1,6 +1,6 @@
 # Measure before and after, and prove the selector misses nothing
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 Blocked by: 03, 04, 05
 
@@ -30,3 +30,16 @@ in the tree, against the baseline's ~15.5 s for the hand-listed unit run:
 So a change to one extension costs a third of what it did; a change to the dependency root costs the same, as the layer
 map predicted. Not yet measured: the full `check:dev` with the e2e selection, and the miss check (ci/04 still open, and
 the miss check runs after it).
+
+## Miss check
+
+Injected a `throw` into `packages/core/src/slug.ts` and ran `npm run check:changed` with only that change: the selection
+ran the 87 core and host files it names and 212 tests failed, the first message being the injected error. So a break in a
+leaf file is caught by the selection, not only by the full run. Reverted; the tree is clean.
+
+## Nothing lost
+
+`npm run test:unit` 1007 tests, 1001 pass, 6 skips (the 6 are the designed contract skips and the plutil gate);
+`npm run test:e2e` 572 tests, 571 pass, one failure of the swap-under-load test that passes 3/3 alone — issue 10's
+documented residual, recorded in ci/04's "Found while proving it". The counts match the baseline's set: nothing was
+dropped in the move, the scaffold or the selector.
