@@ -2,6 +2,18 @@
   "rules": [
     {
       "paths": [
+        "extensions/messenger/src/**",
+        "extensions/messenger/prompts/**"
+      ],
+      "suites": [
+        "messenger",
+        "recovery",
+        "watchdog"
+      ],
+      "reason": "the suites that load the real messenger: its own, the two child-process kill suites that need a transport, and s3"
+    },
+    {
+      "paths": [
         "packages/*/test/**",
         "extensions/*/test/**"
       ],

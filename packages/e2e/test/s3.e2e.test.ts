@@ -13,8 +13,8 @@ import { builtinExecutorExtension, createBuiltinExecutor } from "@pivot/core";
 import { bashEntry } from "./bash-tool.ts";
 import { entryId, type ExecutorConversation, type ExecutorExtension } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
-import { CHANNEL_ID, createFakeDiscord, withTimeout, type FakeDiscord } from "./discord-fake.ts";
-import { call, deferred, fauxModels, observedTelemetry, parseReport, parseTrigger, say, scripted } from "./kit.ts";
+import { CHANNEL_ID, createFakeDiscord, type FakeDiscord } from "./messenger/discord-fake.ts";
+import { call, deferred, fauxModels, observedTelemetry, parseReport, parseTrigger, say, scripted, withTimeout } from "./kit.ts";
 
 const SOURCE = { entry: entryId(DISCORD_EXTENSION_NAME) };
 const OPTIONS = { timeout: 120_000 };

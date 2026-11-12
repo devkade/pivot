@@ -12,11 +12,12 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { startPivotHost, type PivotHost, type RunPivotOptions } from "@pivot/host";
 import { createDiscordMessenger, discordSurfaceOf, DISCORD_EXTENSION_NAME } from "@pivot/extension-messenger";
 import { builtinExecutorExtension, createBuiltinExecutor } from "@pivot/core";
-import { bashEntry } from "./bash-tool.ts";
+import { bashEntry } from "../bash-tool.ts";
 import { entryId, threadKey, type ExecutorConversation, type ExecutorExtension } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
-import { CHANNEL_ID, createFakeDiscord, withTimeout, type FakeDiscord } from "./discord-fake.ts";
-import { call, deferred, fauxModels, observedTelemetry, parseReport, parseTrigger, say, scripted, type Msg, type ObservedTelemetry } from "./kit.ts";
+import { CHANNEL_ID, createFakeDiscord, type FakeDiscord } from "./discord-fake.ts";
+import { withTimeout } from "../kit.ts";
+import { call, deferred, fauxModels, observedTelemetry, parseReport, parseTrigger, say, scripted, type Msg, type ObservedTelemetry } from "../kit.ts";
 
 const SOURCE = { entry: entryId(DISCORD_EXTENSION_NAME) };
 const TOKEN_PLACEHOLDER = "discord-token-placeholder-e2e";
