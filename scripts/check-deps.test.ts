@@ -59,9 +59,45 @@ describe("check:deps rules, each with a violating fixture", () => {
     assert.deepEqual(await rulesOf({ ...CLEAN, "extensions/watchdog/src/b.ts": 'import x from "left-pad";\nexport { x };\n' }), ["B3"]);
     assert.deepEqual(await rulesOf({ ...CLEAN, "extensions/watchdog/src/b.ts": 'import { a } from "@pivot/core";\nexport { a };\n' }), ["B3"]);
     assert.deepEqual(await rulesOf({ ...CLEAN, "extensions/watchdog/src/b.ts": 'export { y } from "../../messenger/src/index.ts";\n' }), ["B3"]);
-    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/console/src/b.ts": 'import { connectOperator } from "@pivot/host";\nimport { createServer } from "node:http";\nexport { connectOperator, createServer };\n' }), []);
-    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/console/src/b.ts": 'import { DatabaseSync } from "node:sqlite";\nexport { DatabaseSync };\n' }), ["B3"]);
-    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/console/src/b.ts": 'import { Harness } from "@earendil-works/pi-durable";\nexport { Harness };\n' }), ["B3"]);
+  });
+
+  it("B3': only the one storage module (packages/host/src/storage.ts) may open pivot.sqlite", async () => {
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/storage.ts": 'import { DatabaseSync } from "node:sqlite";\nexport { DatabaseSync };\n' }), []);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/b.ts": 'import { DatabaseSync } from "node:sqlite";\nexport { DatabaseSync };\n' }), ["B3'"]);
+    assert.deepEqual(
+      await rulesOf({ ...CLEAN, "packages/host/src/b.ts": 'import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";\nexport { openNodeSqliteStorage };\n' }),
+      ["B3'"],
+    );
+  });
+
+  it("B11: the literal \"operator\" as a source id lives only in packages/core/src/migrate-identity.ts", async () => {
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/core/src/migrate-identity.ts": 'export const LEGACY = "operator";\n' }), []);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/b.ts": 'export const SOURCE = "operator";\n' }), ["B11"]);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/b.ts": 'export const HOME = "operator:home";\n' }), [], "a longer string is not the literal \"operator\"");
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/b.ts": "// the operator's own file\nexport const ok = 1;\n" }), [], "a comment is not a string literal");
+  });
+
+  it("B12: supervisor.ts and supervisor-protocol.ts import only node:* and each other", async () => {
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/supervisor.ts": 'import { x } from "node:fs";\nimport { y } from "./supervisor-protocol.ts";\nexport { x, y };\n' }), []);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/supervisor.ts": 'import { configPath } from "./config.ts";\nexport { configPath };\n' }), ["B12"]);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/supervisor-protocol.ts": 'import { a } from "@pivot/core";\nexport { a };\n' }), ["B12"]);
+  });
+
+  it("B13: a period tool's name is reserved to the core; retry_ticket is not one of them", async () => {
+    const extension = (name: string) => ({
+      ...CLEAN,
+      "extensions/other/package.json": JSON.stringify({ name: "@pivot/extension-other" }),
+      "extensions/other/src/index.ts": `import { defineTool } from "@pivot/agent-kit";\nexport const pivotExtension = defineTool({ name: "${name}", scope: "executor", create: () => undefined });\n`,
+    });
+    assert.deepEqual(await rulesOf(extension("create_ticket")), ["B13"]);
+    assert.deepEqual(await rulesOf(extension("report")), ["B13"]);
+    assert.deepEqual(await rulesOf(extension("retry_ticket")), [], "retry_ticket is deleted, not reserved");
+    assert.deepEqual(await rulesOf(extension("bash")), []);
+  });
+
+  it("B14: the /webhooks/ prefix is spelled only in packages/host/src/server/webhooks.ts", async () => {
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/server/webhooks.ts": 'export const PREFIX = "/webhooks/";\n' }), []);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/b.ts": 'export const PREFIX = "/webhooks/";\n' }), ["B14"]);
   });
 
   it("B4: no 17-20 digit literal in src, number or string, but test support and tests are free", async () => {

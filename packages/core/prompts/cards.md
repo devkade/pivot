@@ -17,7 +17,7 @@ Your earlier session on this ticket was cut off by too many restarts. Continue t
 Another Executor worked on this ticket before you and could not finish it. Do the work from the start, check it yourself and report.
 
 ## executors-choice
-executors (pass an id as the executor of create_ticket or retry_ticket only when the person names one or the work clearly fits it; otherwise omit it)
+executors (pass an id as the executor of create_ticket only when the person names one or the work clearly fits it; otherwise omit it)
 
 ## open-questions
 Open questions still waiting for an answer

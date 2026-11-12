@@ -31,8 +31,5 @@
         "notify": "discord"
       }
     }
-  },
-  "operator": {
-    "enabled": true
   }
 }

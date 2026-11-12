@@ -145,27 +145,6 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     },
   });
 
-  const retryTool = defineTool({
-    name: "retry_ticket",
-    description: readPrompt("tools/retry_ticket.md"),
-    parameters: obj({
-      ticketId: str({ description: "The ticket the person asked to retry, as slug-id or its bare id" }),
-      executor: opt(str({ description: "Run the retry on this other Executor (an id from the executors line of the trigger card); omit to retry on the ticket's own" })),
-    }),
-    replay: "safe",
-    async execute(args) {
-      try {
-        const runtime = runtimeOf();
-        const result = await runtime.api.retry({ ticketId: idOf(args.ticketId), ...(args.executor === undefined ? {} : { executor: args.executor }) });
-        const shown = await shownId(runtime, result.ticketId);
-        if (result.result === "retried") return text(`ticket ${shown} retried as assignment ${result.assignment}`);
-        return text(`ticket ${shown} was not retried: it is ${result.status}`);
-      } catch (error) {
-        return failure(error);
-      }
-    },
-  });
-
   const limitSchema = opt(int({ minimum: 1, maximum: LIST_MAX_LIMIT, description: `How many tickets to list, 1 to ${LIST_MAX_LIMIT}; default 10` }));
   const cursorSchema = opt(str({ description: "The cursor after next: of the previous answer, to continue the list" }));
 
@@ -313,7 +292,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
   });
 
   return {
-    main: defineExtension({ name: "pivot.core", tools: [createTicketTool, deliverTool, replyTool, stopTool, retryTool, readTicketTool, findTicketsTool, readHealthTool], tasks: [tasks.Ticket, tasks.Latch] }),
+    main: defineExtension({ name: "pivot.core", tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketTool, findTicketsTool, readHealthTool], tasks: [tasks.Ticket, tasks.Latch] }),
     executor: defineExtension({ name: "pivot.core.executor", tools: [reportTool, progressTool] }),
   };
 }

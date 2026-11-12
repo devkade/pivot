@@ -38,6 +38,12 @@ export function executorSkillsDirOf(agentDir: string): string {
   return join(agentDir, ".agents", "skills");
 }
 
+// Written while a host holds this state directory open (main.ts) and removed on a clean close; migrate.ts reads it
+// instead of probing the operator socket, which the host no longer opens (structure 11).
+export function pidFileOf(stateDir: string): string {
+  return join(stateDir, "pivot.pid");
+}
+
 export function mainPromptFileOf(botDir: string): string {
   return join(botDir, "AGENTS.md");
 }
@@ -59,7 +65,7 @@ export const CONFIG_PATH = join(BOT_DIR, "config.json");
 
 export const STORAGE_PATH = join(STATE_DIR, "pivot.sqlite");
 export const TELEMETRY_PATH = join(STATE_DIR, "telemetry.sqlite");
-export const OPERATOR_SOCKET_PATH = join(STATE_DIR, "operator.sock");
+export const PID_PATH = pidFileOf(STATE_DIR);
 // While this file exists the supervisor sees changes to the checkout but does not apply them: scripts/deploy.sh writes it
 // around the switch to a release tag, so a half-checked-out tree is never applied.
 export const SUPERVISOR_PAUSE_PATH = join(STATE_DIR, "supervisor.paused");

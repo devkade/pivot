@@ -27,10 +27,6 @@ The Executor Pivot carries itself, used when no other Executor is chosen. With i
 Something Pivot can do only when an extension or Pivot itself provides it, such as carrying text to a Thread or running an Assignment. When a capability is missing, Pivot shows it as a state instead of failing; with no way to carry text to a Thread, the Main Session answers in its own conversation.
 _Avoid_: feature flag, permission
 
-**Operator server**:
-The local door through which the person running Pivot talks to the Main Session and watches its conversations without a messenger. What is said there is a Trigger like any other.
-_Avoid_: console, admin API
-
 **Executor Session**:
 An isolated session that runs one Ticket. It receives the inputs the Router hands it, checks for itself whether the work is complete, and sends Reports.
 _Avoid_: lane, lane agent, lane supervisor, worker

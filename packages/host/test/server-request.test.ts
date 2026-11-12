@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { entryId, type WebhookAPI } from "@pivot/extension-api";
-import { BOUNDS, parseCall, parseRequest, statusOf } from "../src/server/request.ts";
+import { BOUNDS, parseRequest, statusOf } from "../src/server/request.ts";
 import { mountWebhooks, WebhookMountError, webhookUrlOf } from "../src/server/webhooks.ts";
 import { formatStatus } from "../src/status.ts";
 import type { PivotStatus } from "@pivot/core";
@@ -29,16 +29,6 @@ test("parseRequest: the routes a person has, and the bounds on each", () => {
   const nested = get("/static/../secret");
   assert.equal(nested.ok === false && nested.error.code, "not_found", "an asset name never holds a path");
   assert.equal(post("/api/health", {}).ok, false, "a read route does not take a POST");
-});
-
-test("parseCall: the socket's members land on the same Request union", () => {
-  assert.deepEqual(parseCall("chat.say", { text: "hi", clientMessageId: "m1" }), { ok: true, request: { kind: "say", text: "hi", clientMessageId: "m1" } });
-  assert.deepEqual(parseCall("chat.history", { conversation: { ticketId: "t-1" } }), { ok: true, request: { kind: "history", conversation: { ticketId: "t-1" }, limit: 20 } });
-  assert.deepEqual(parseCall("agent.catalogue", {}), { ok: true, request: { kind: "agents" } });
-  const unknown = parseCall("chat.write", {});
-  assert.equal(unknown.ok === false && unknown.error.code, "not_found");
-  const bad = parseCall("chat.history", { conversation: "other" });
-  assert.equal(bad.ok === false && bad.error.code, "invalid_input");
 });
 
 test("statusOf maps each code to one status", () => {

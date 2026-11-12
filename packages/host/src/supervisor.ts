@@ -19,8 +19,8 @@ export function classifyChange(path: string): ChangeKind | undefined {
   if (parts.length === 1) return ["package.json", "package-lock.json", "tsconfig.json"].includes(name) ? "core" : undefined;
   const [area, pkg] = parts;
   if (area === "extensions" && pkg !== undefined && parts.length > 2) return parts.length === 3 && name === "package.json" ? "core" : "extension";
-  // The console and the end-to-end harness run in their own processes; the host never loads them.
-  if (area === "packages" && pkg !== undefined && pkg !== "console" && pkg !== "e2e" && parts.length > 2) return "core";
+  // The end-to-end harness runs in its own process; the host never loads it.
+  if (area === "packages" && pkg !== undefined && pkg !== "e2e" && parts.length > 2) return "core";
   return undefined;
 }
 

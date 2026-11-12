@@ -32,18 +32,10 @@ Ready is one `pivot: open (attempt 1)` line in that environment's own log.
 |---|---|
 | `extensions/<name>/` (not `test/`, not its `package.json`) | Reloaded inside the running process: the extension facets swap through Chord, then every messenger and Watchdog restarts on the new code. Main, the Harness and running Tickets keep going. A reload that adds, removes or renames a messenger or Executor extension, or that fails, is not applied in place: the first swaps the process, the second keeps the previous extensions and logs why. |
 | `packages/{core,host,extension-api}/`, `extensions/<name>/package.json`, the root `package.json`, `package-lock.json`, `tsconfig.json` | The process is swapped: the old one closes (SIGTERM) and releases the database, a new one opens it, and Recovery continues the work it had. A Ticket that was running carries on in the new process. |
-| `packages/console/`, `packages/e2e/`, tests, docs, `.scratch/` | Nothing. |
+| `packages/e2e/`, tests, docs, `.scratch/` | Nothing. |
 | `config.json` | Nothing by itself; SIGHUP to the supervisor reaches the host and applies the live keys (table below). |
 
 The supervisor also restarts a host that dies (after 1, 2, then 4 s), and waits for the next change after three starts in a row that never opened or after a settings error (exit 78). Its lines are prefixed `pivot-supervisor:` in the same log. `scripts/deploy.sh` writes `bot/state/supervisor.paused` while it switches prod to a tag, so a half-checked-out tree is never applied; the restart at its end runs the tag as a whole, and the marker is removed on success and on rollback. Never run plain `npm start` in a dev worktree: it is prod's home, and a second host would take prod's bot session. `PIVOT_HOME` is the only difference between the two, so `npm run status -w @pivot/host` reads prod and `PIVOT_HOME=~/.pivot-dev npm run status -w @pivot/host` reads dev.
-
-## Running a dev console beside prod
-
-Every home's console defaults to the same port (4780), so a dev console started beside prod's needs its own: set `console.port` in that home's own `config.json` before starting it, for example `4781` in `~/.pivot-dev/bot/config.json`. A `console` block can only be added once that home's own Pivot has started at least once with code that knows the key; the root settings schema rejects an unknown top-level key, so writing `console` into a config.json an older checkout still reads would fail that Pivot's own startup.
-
-To run the dev console always, not by hand: `PIVOT_HOME=~/.pivot-dev npm run console:launchd -- install --yes`. `console:launchd` reads the target home's own `config.json` for its `instance` and labels the LaunchAgent `ai.pivot.console.<instance>` (the default home alone keeps the fixed `ai.pivot.console` that `scripts/deploy.sh` restarts), and writes that home's own `bot/state/logs/console.{out,err}.log`. It refuses, naming the settings path, when that home has no settings file yet or its `instance` holds characters a launchd label cannot carry.
-
-The console's page itself always names the Pivot it is attached to (`GET /api/access`'s `identity`: `instance`, `home`, `defaultHome`), with an amber accent for any home other than the default, so a dev page and a prod page are never mistaken for each other even side by side.
 
 ## Set up dev or lab once
 
@@ -95,27 +87,27 @@ Optional keys in `config.json`. Leave one out and the default stays. A restart a
 | `server.enabled` | Serve the HTTP API and the webhook routes from the host itself. False: nothing binds a port | true | restart |
 | `server.port` | Local port the host's server listens on | an ephemeral port chosen at startup | restart |
 | `server.maxStreams` | Live follow streams at once; over it a follow answers 429 | 32 | restart |
-| `console.port` | Local port the console listens on | 4780 | console restart |
-| `console.tailscale.enabled` | Publish the console on the operator's Tailscale tailnet over HTTPS | false | console restart |
-| `console.tailscale.allow` | Tailscale logins allowed to reach the console remotely | the machine owner's own login | console restart |
 
 ## The host's own HTTP server
 
-The host serves one HTTP surface itself (`packages/host/src/server/`): the person's API (`/api/...`, the same routes
-the console's page calls) and the push slot, where every extension entry that binds the `webhook` attach point gets
-its routes mounted at `/webhooks/<entryId><path>`. A request is admitted by one table (`server/admit.ts`): loopback
-or an allowed tailnet login for a person's route, an Origin on top for a write, and Tailscale Funnel for push routes
-alone, which the extension authenticates itself (a `public` route cannot answer 2xx without a `VerifiedSender`). A
-webhook body is bounded at 1 MiB and 64 headers (`WEBHOOK_BODY_BYTES`, `WEBHOOK_MAX_HEADERS` in
-`@pivot/extension-api`).
+The host serves everything over one HTTP surface itself (`packages/host/src/server/`): the page (`server.staticDir`,
+the files `packages/host/src/server/static/` moved from the deleted `@pivot/console`), the person's API (`/api/...`)
+and the push slot, where every extension entry that binds the `webhook` attach point gets its routes mounted at
+`/webhooks/<entryId><path>`. A request is admitted by one table (`server/admit.ts`): loopback or an allowed tailnet
+login for a person's route, an Origin on top for a write, and Tailscale Funnel for push routes alone, which the
+extension authenticates itself (a `public` route cannot answer 2xx without a `VerifiedSender`). A webhook body is
+bounded at 1 MiB and 64 headers (`WEBHOOK_BODY_BYTES`, `WEBHOOK_MAX_HEADERS` in `@pivot/extension-api`).
 
-Until the console process is deleted, the host's server takes an ephemeral port by default so the console keeps
-4780; set `server.port` to pin it. `server.enabled: false` means no server object is built at all, so nothing
+`server.port` is absent by default, which takes an ephemeral port so two Pivots on one machine never collide; pin it
+to reach the same port every restart. `server.enabled: false` means no server object is built at all, so nothing
 listens, and `npm run status` prints `server: off`.
 
-## Remote access (the console)
+## Remote access
 
-The console (`@pivot/console`) is its own LaunchAgent, `ai.pivot.console`, installed and restarted separately from Pivot itself (`npm run console:launchd -- install --yes`, `uninstall`, `status`). `scripts/deploy.sh` kickstarts it after a successful Pivot deploy when its plist is present; a missing plist or a failed console restart never touches Pivot's own deploy.
+The console process, its own LaunchAgent and the operator Unix socket it talked to are gone (structure 11): one
+process serves the page, the API and the webhook routes on one port. Reaching that port from off the machine
+(Tailscale) is not wired back up yet: the console's `tailnet.ts` moved out with it, and `server/tailnet.ts` and a
+tailnet `Door` for `main.ts` are open work (structure 10). Until then the server answers loopback only.
 
 ## Release and deploy
 

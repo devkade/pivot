@@ -1,14 +1,9 @@
-import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { backup, DatabaseSync } from "node:sqlite";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
-import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { readStatus, type PivotStatus, type StatusOptions } from "@pivot/core";
 import { DEFAULT_TIME_ZONE, formatTime } from "@pivot/extension-api";
 import { STORAGE_PATH } from "./paths.ts";
+import { openSqliteStorage, withSnapshot } from "./storage.ts";
 
 export class StatusError extends Error {
   constructor(message: string) {
@@ -17,41 +12,15 @@ export class StatusError extends Error {
   }
 }
 
-const BUSY_TIMEOUT_MS = 5_000;
-
-// Reads the database through a read-only connection and copies a consistent snapshot of it into a private temp directory.
-// Durable's own open path runs a write transaction (schema check) and its close path checkpoints the WAL, so neither may
-// touch the live file; the snapshot is a database no one else uses, and it is deleted when the read ends.
-async function withSnapshot<T>(path: string, body: (snapshotPath: string) => Promise<T>): Promise<T> {
-  if (!existsSync(path)) throw new StatusError(`${path} does not exist; Pivot has not stored anything here yet`);
-  const dir = await mkdtemp(join(tmpdir(), "pivot-status-"));
-  try {
-    const source = (() => {
-      try {
-        return new DatabaseSync(path, { readOnly: true, timeout: BUSY_TIMEOUT_MS });
-      } catch {
-        throw new StatusError(`${path} cannot be opened for reading`);
-      }
-    })();
-    const snapshot = join(dir, "snapshot.sqlite");
-    try {
-      await backup(source, snapshot);
-    } catch {
-      throw new StatusError(`${path} cannot be read (it may be damaged or not a Pivot database)`);
-    } finally {
-      source.close();
-    }
-    return await body(snapshot);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-}
-
 export async function readStatusOf(path: string = STORAGE_PATH, options: StatusOptions = {}): Promise<PivotStatus> {
-  return withSnapshot(path, async (snapshot) => {
-    const models = createModels({ credentials: new InMemoryCredentialStore() });
-    return readStatus(await openNodeSqliteStorage(snapshot), models, options);
-  });
+  try {
+    return await withSnapshot(path, async (snapshot) => {
+      const models = createModels({ credentials: new InMemoryCredentialStore() });
+      return readStatus(await openSqliteStorage(snapshot), models, options);
+    });
+  } catch (error) {
+    throw new StatusError(error instanceof Error ? error.message : String(error));
+  }
 }
 
 const iso = (ms: number, timeZone: string): string => (ms > 0 ? formatTime(ms, timeZone) : "never");

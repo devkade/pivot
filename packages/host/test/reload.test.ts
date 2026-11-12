@@ -64,10 +64,10 @@ test("a model the running Pivot does not know, or without a credential, is rejec
 
 test("keys only a restart applies are named, and the live part is still applied", async () => {
   await setup(async ({ path, applied, lines, reload }) => {
-    await writeFile(path, file({ operator: { enabled: false }, instance: "t2" }));
+    await writeFile(path, file({ server: { enabled: false }, instance: "t2" }));
     assert.equal(await reload(), true);
     assert.equal(applied.length, 1);
-    assert.match(lines.join("\n"), /only a restart applies them: (operator, instance|instance, operator)/);
+    assert.match(lines.join("\n"), /only a restart applies them: (server, instance|instance, server)/);
   });
 });
 
@@ -77,13 +77,5 @@ test("a changed runtime block is reported as needing a restart, and applies noth
     await reload();
     assert.match(lines.join("\n"), /only a restart applies them: runtime/);
     assert.equal(applied.every((live) => live.maxTurns === undefined), true);
-  });
-});
-
-test("a changed console block asks for no Pivot restart: only the console reads it", async () => {
-  await setup(async ({ path, lines, reload }) => {
-    await writeFile(path, file({ console: { port: 4790, tailscale: { enabled: true } } }));
-    await reload();
-    assert.doesNotMatch(lines.join("\n"), /only a restart applies them/);
   });
 });

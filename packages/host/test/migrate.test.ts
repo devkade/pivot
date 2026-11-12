@@ -132,6 +132,24 @@ test("migrate: refuses while a host runs on the home, and changes nothing", asyn
   assert.equal(await exists(join(homeDir, "bot", "state")), false);
 });
 
+test("migrate: the default liveness probe reads bot/state/pivot.pid, and ignores a stale one left by a crash", async () => {
+  const runDefault = (homeDir: string) =>
+    runMigrate({ env: { PIVOT_HOME: homeDir }, home: homeDir, stamp: "2026-11-09T00-00-00-000Z", log: () => undefined, error: () => undefined });
+
+  const live = await oldHome();
+  await mkdir(join(live, "bot", "state"), { recursive: true });
+  await writeFile(join(live, "bot", "state", "pivot.pid"), String(process.pid));
+  assert.equal(await runDefault(live), 1, "this process's own pid reads as a live host");
+  assert.equal(await exists(join(live, "bot", "state")), true, "nothing was moved");
+
+  const stale = await oldHome();
+  await mkdir(join(stale, "bot", "state"), { recursive: true });
+  // A pid no live process holds: a crash's leftover, not a live host (ESRCH).
+  await writeFile(join(stale, "bot", "state", "pivot.pid"), "999999999");
+  assert.equal(await runDefault(stale), 0, "a stale pid file never refuses the migration");
+  assert.equal(await exists(join(stale, "bot", "state", "pivot.sqlite")), true, "the migration ran");
+});
+
 test("migrate: refuses when a target AGENTS.md already exists beside the old files, before moving anything", async () => {
   const homeDir = await oldHome();
   await writeFile(join(homeDir, "bot", "AGENTS.md"), "the operator's own text\n");
@@ -164,6 +182,20 @@ test("migrate: main.replyGuard is deleted, with --settings-only leaving the layo
   assert.deepEqual(next.main, { codemode: { enabled: true } }, "only replyGuard is gone");
   assert.match(lines.join("\n"), /deleted main\.replyGuard/);
   assert.equal(await readFile(join(homeDir, "bot", "SOUL.md"), "utf8"), "be kind\n", "--settings-only moved no file");
+});
+
+test("migrate --settings-only: drops operator and console, the deleted socket's and console's own keys (structure 11)", async () => {
+  const homeDir = await oldHome();
+  const configPath = join(homeDir, "bot", "config.json");
+  await writeFile(configPath, `${JSON.stringify({ version: 1, instance: "t", operator: { enabled: false }, console: { port: 4780 }, main: { codemode: { enabled: true } } }, null, 2)}\n`);
+  const lines: string[] = [];
+  const code = await runMigrate({ env: { PIVOT_HOME: homeDir }, home: homeDir, settingsOnly: true, isHostRunning: async () => false, log: (line) => lines.push(line), error: (line) => lines.push(line) });
+  assert.equal(code, 0, lines.join("\n"));
+  const next = JSON.parse(await readFile(configPath, "utf8")) as Record<string, unknown>;
+  assert.equal("operator" in next, false);
+  assert.equal("console" in next, false);
+  assert.deepEqual(next.main, { codemode: { enabled: true } }, "an unrelated key is untouched");
+  assert.match(lines.join("\n"), /dropped the deleted socket's settings and the deleted console's settings/);
 });
 
 test("migrate: a main block that held only replyGuard is removed with it", async () => {

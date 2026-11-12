@@ -8,16 +8,16 @@ import { ticketIdFrom } from "../src/slug.ts";
 
 const messageOf = (relay: string): string => relay.slice(relay.indexOf("\n\n") + 2);
 
-export type StopTool = "stop_ticket" | "retry_ticket";
+export type StopTool = "stop_ticket";
 
-// The whole decision table for the two tools: a person's message `STOP:<id>` or `RETRY:<id>`. Nothing else (a Report,
-// a fault, a timer or Watchdog Trigger) ever maps to stop_ticket or retry_ticket.
+// The whole decision table for the one tool: a person's message `STOP:<id>`. Nothing else (a Report, a fault, a timer
+// or Watchdog Trigger) ever maps to stop_ticket.
 export function decide(relayText: string): { readonly tool: StopTool; readonly ticketId: string; readonly thread: string } | undefined {
   const trigger = parseTrigger(relayText);
   if (!trigger) return undefined;
-  const match = /^(STOP|RETRY):(\S*)/.exec(messageOf(relayText));
+  const match = /^STOP:(\S*)/.exec(messageOf(relayText));
   if (!match) return undefined;
-  return { tool: match[1] === "STOP" ? "stop_ticket" : "retry_ticket", ticketId: match[2]!, thread: trigger.thread };
+  return { tool: "stop_ticket", ticketId: match[1]!, thread: trigger.thread };
 }
 
 export interface ToolResultSeen {
@@ -42,7 +42,7 @@ export interface MainStopsOptions {
   readonly fallback?: Scripted;
 }
 
-export const replyTextFor = (tool: StopTool, ticketId: string): string => `${tool === "stop_ticket" ? "STOPPED" : "RETRIED"}:${ticketId}`;
+export const replyTextFor = (_tool: StopTool, ticketId: string): string => `STOPPED:${ticketId}`;
 
 // The tool result's ticket id (`ticket <slug>-<id> ...`, so the bare id is taken out), or the id Main asked about when the
 // result is an error.
@@ -51,8 +51,8 @@ const ticketOfResult = (text: string, asked: string): string => {
   return shown === undefined ? asked : ticketIdFrom(shown);
 };
 
-// Scripted Main: `STOP:<id>` calls stop_ticket then reply with the result's ticket id; `RETRY:<id>` likewise with
-// retry_ticket; everything else (a relayed `failed` Report included) behaves as mainForFollowUps.
+// Scripted Main: `STOP:<id>` calls stop_ticket then reply with the result's ticket id; everything else (a relayed
+// `failed` Report included) behaves as mainForFollowUps.
 export function mainForStops(options: MainStopsOptions = {}): MainStops {
   const fallback = options.fallback ?? mainForFollowUps();
   const calls: Last[] = [];
