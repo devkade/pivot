@@ -5,7 +5,7 @@ import { assignmentOf, startAssignment } from "./assignment.ts";
 import { driveDeliveries } from "./deliver.ts";
 import { TicketStateDoc, TicketThreadsDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
-import { appendPrompt } from "./messages.ts";
+import { appendPrompt, workDirText } from "./messages.ts";
 import type { Runtime, TicketTask } from "./runtime-context.ts";
 import type { TicketCheckpoint, TicketInput, TicketResult } from "./ticket-types.ts";
 
@@ -26,9 +26,9 @@ function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: E
     model,
     thinkingLevel: profile.thinkingLevel ?? runtime.options.thinkingLevel ?? "medium",
     extensions,
-    // Every Executor with an agentProfile gets the host's suffix here, the one place the core applies it. `instructions` is
-    // Durable's field on the agent document, not Pivot's name for this text.
-    instructions: appendPrompt(profilePrompt(profile), runtime.options.executorPromptSuffix),
+    // Every Executor with an agentProfile gets its Ticket's own directory named here, then the host's suffix: the one
+    // place the core applies both. `instructions` is Durable's field on the agent document, not Pivot's name for this text.
+    instructions: appendPrompt(appendPrompt(profilePrompt(profile), workDirText(profile.workDir)), runtime.options.executorPromptSuffix),
     cwd: profile.workDir,
     ...(profile.maxTurns === undefined ? {} : { maxTurns: profile.maxTurns }),
   };

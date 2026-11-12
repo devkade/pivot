@@ -49,6 +49,28 @@ test("a Ticket's work lands in its own directory, never in the work root", OPTIO
   });
 });
 
+// `bash` has no path argument to confine (brief 07's residual item 3): it cannot be sandboxed by a path check the way
+// write/edit are, so the one guarantee it gets is the cwd its shell starts in, already the Ticket's own directory
+// through `cwd: profile.workDir` (ticket-task.ts), before this issue's prompt-text fix ever runs.
+test("the built-in Executor's bash tool starts in the Ticket's own directory, not the shared work root", OPTIONS, async () => {
+  await inTempDir(async (dir) => {
+    const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
+    const ticketId = ticketIdOf(CONSOLE_SOURCE, "m1", 0);
+    const exec = scripted((last, index) => {
+      if (index === 0) return call("bash", { command: "pwd" });
+      if (index === 1) return call("report", { state: "ready", text: "checked cwd", evidence: last.text });
+      return say("finished");
+    });
+    const telemetry = observedTelemetry();
+    await withPivot({ main: mainThatAnswersInText(), exec, builtin, env: workDirEnv, telemetry, messengerless: true }, async ({ core }) => {
+      await core.receive(consoleTrigger("m1", "where are you"));
+      await telemetry.waitFor(async () => (await core.read({ kind: "ticket", ticketId }))?.outcome !== undefined, "the Ticket's result");
+      const evidence = (await core.read({ kind: "ticket", ticketId }))?.outcome?.evidence ?? "";
+      assert.match(evidence, new RegExp(join(builtin.workRoot, ticketId)), `bash's cwd is the Ticket's own directory: ${JSON.stringify(evidence)}`);
+    });
+  });
+});
+
 test("the built-in Executor's file tools refuse a path that escapes the Ticket's directory", OPTIONS, async () => {
   await inTempDir(async (dir) => {
     const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };

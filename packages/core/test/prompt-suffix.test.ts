@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { test } from "node:test";
-import { appendPrompt, MAIN_PROMPT } from "../src/messages.ts";
+import { appendPrompt, MAIN_PROMPT, workDirText } from "../src/messages.ts";
 import { builtinExecutorPrompt } from "../src/builtin-executor.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import { CONSOLE_SOURCE, consoleTrigger, mainThatAnswersInText, withPivot, workDirEnv } from "./kit.ts";
@@ -30,7 +30,7 @@ async function inTempDir(body: (dir: string) => Promise<void>): Promise<void> {
   }
 }
 
-test("with no suffix configured, Main's and the built-in Executor's stored prompt is unchanged, byte for byte", OPTIONS, async () => {
+test("with no suffix configured, Main's stored prompt is unchanged byte for byte; the Executor's gains only its Ticket's directory", OPTIONS, async () => {
   await inTempDir(async (dir) => {
     const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
     const ticketId = ticketIdOf(CONSOLE_SOURCE, "m1", 0);
@@ -38,7 +38,7 @@ test("with no suffix configured, Main's and the built-in Executor's stored promp
       await core.receive(consoleTrigger("m1", "please write hello.txt"));
       await probe.mainIdle();
       assert.equal(await probe.mainPrompt(), MAIN_PROMPT);
-      assert.equal(await probe.executorPrompt(ticketId), builtinExecutorPrompt());
+      assert.equal(await probe.executorPrompt(ticketId), `${builtinExecutorPrompt()}\n\n${workDirText(join(builtin.workRoot, ticketId))}`);
     });
   });
 });
@@ -55,7 +55,10 @@ test("mainPromptSuffix and executorPromptSuffix are appended after the core text
         await core.receive(consoleTrigger("m1", "please write hello.txt"));
         await probe.mainIdle();
         assert.equal(await probe.mainPrompt(), `${MAIN_PROMPT}\n\n${mainSuffix}`);
-        assert.equal(await probe.executorPrompt(ticketId), `${builtinExecutorPrompt()}\n\n${executorSuffix}`);
+        assert.equal(
+          await probe.executorPrompt(ticketId),
+          `${builtinExecutorPrompt()}\n\n${workDirText(join(builtin.workRoot, ticketId))}\n\n${executorSuffix}`,
+        );
       },
     );
   });

@@ -97,6 +97,8 @@ const CARD_PINS: Record<string, string> = {
   answerText: "83319f89a5a335d30faffda7c810b9778069b6789baf4655cf31346246578b6b",
   progressText: "07c7df6c2f960207e12c73d883d8879ba22b2e63e7add0f0b83e92219a390a50",
   progressTextBlocker: "6e44abdb29813d7cf54ff439ce6d0bfeb00a70951cdac5466de319284b5e7ff2",
+  // 07: the line every Executor's instructions gain naming its own Ticket's directory (verify-pivot 20261112-172741).
+  workDir: "3b751af2575dc2252c8bf2e3c24bf915b7e645bfa20dd94079a281bee1b58463",
 };
 
 test("the cards and notices Main and Executors read are exactly the pinned wording, with their values filled in", () => {
@@ -120,6 +122,7 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
     // S10: a heartbeat's words, with elapsed time and a blocker.
     progressText: messages.progressText({ step: "running the checks", detail: "npm test" }, 6 * 60_000),
     progressTextBlocker: messages.progressText({ step: "waiting for CI", detail: "gh run watch", blocker: "the runner" }, 40 * 60_000),
+    workDir: messages.workDirText("/agent/tickets/abc123"),
   };
   for (const [name, text] of Object.entries(rendered)) assert.equal(sha(text), CARD_PINS[name], name);
 });
@@ -130,7 +133,7 @@ test("parseSections keys each section by its heading and trims the text; a repea
   assert.throws(() => parseSections("## a\n\n## b\ntwo\n", "x.md"), /is empty/);
 });
 
-test("cards.md loads with the eleven sections the messages use", () => {
-  assert.equal(Object.keys(readSections("cards.md")).length, 11);
+test("cards.md loads with the twelve sections the messages use", () => {
+  assert.equal(Object.keys(readSections("cards.md")).length, 12);
   assert.throws(() => readSections("no-such-file.md"));
 });

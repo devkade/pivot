@@ -21,6 +21,14 @@ export function appendPrompt(base: string, suffix: string | undefined): string {
 }
 
 
+// Told to every Executor, builtin or external: the one line naming this Ticket's own directory (not the shared work
+// root every Ticket's sits under). verify-pivot run 20261112-172741 found the built-in Executor writing a file into the
+// work root because nothing in the text it reads named its own Ticket's directory; `agentChangeFor` appends this per
+// Ticket, since the work root is fixed at host startup but each Ticket's directory is only known once it is assigned.
+export function workDirText(workDir: string): string {
+  return `Your Ticket's work directory is ${workDir}. ${card("work-dir")}`;
+}
+
 // How Main answers a person: the reply tool in the thread when the source has a channel, plain text otherwise.
 export function answerHow(threadKey: string, hasChannel: boolean): string {
   return hasChannel ? `reply in thread ${threadKey}` : card("plain-answer");
