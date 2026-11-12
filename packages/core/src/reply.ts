@@ -1,6 +1,6 @@
 import type { ReplyInput, ReplyResult } from "./api.ts";
 import { CTX } from "./ctx.ts";
-import { OutboxDoc, ReceiptDoc, ThreadDoc } from "./docs.ts";
+import { OutboxDoc, ReceiptDoc, ThreadDoc, threadChannelOf } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { replyMessageId, threadDocKeyOf } from "./ids.ts";
 import { deliverReceipt } from "./outbox.ts";
@@ -20,8 +20,8 @@ export async function reply(rt: Runtime, input: ReplyInput): Promise<ReplyResult
   const thread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(input.threadKey), CTX);
   if (!thread) throw new CoreError("unknown_thread", `reply: the thread ${input.threadKey} is unknown`);
 
-  // No Receipt may exist for a thread whose source has no channel: nothing would ever send it.
-  if (!rt.channel(thread.entry)) {
+  // No Receipt may exist for a thread whose answerer has no channel: nothing would ever send it.
+  if (!rt.channel(threadChannelOf(thread))) {
     throw new CoreError("no_messenger", `reply: the thread ${input.threadKey} has no messenger; answer in plain text in this conversation instead`);
   }
 

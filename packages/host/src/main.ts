@@ -103,6 +103,7 @@ const host = await startPivotHost({
   ...(composed.defaultExecutor ? { defaultExecutor: composed.defaultExecutor } : {}),
   builtinExecutor: { ...composed.builtinExecutor, ...(bundles.executor.length === 0 ? {} : { agentExtensions: bundles.executor }) },
   messengers: composed.messengers,
+  ...(composed.homeChannel === undefined ? {} : { homeChannel: composed.homeChannel }),
   ...(bundles.main.length === 0 ? {} : { mainExtensions: bundles.main }),
   watchdogs: composed.watchdogs,
   migrateIdentity: composed.identity,

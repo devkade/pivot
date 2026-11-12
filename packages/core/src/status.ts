@@ -4,7 +4,7 @@ import type { Cursor, Storage } from "@earendil-works/pi-durable";
 import type { EntryId } from "@pivot/extension-api";
 import type { TicketStatus, TicketSummary } from "./api.ts";
 import { CTX } from "./ctx.ts";
-import { OutboxDoc, ReceiptDoc, SOURCE_DOC_KIND, SourceDoc, THREAD_DOC_KIND, ThreadDoc, TriggerDoc } from "./docs.ts";
+import { OutboxDoc, ReceiptDoc, SOURCE_DOC_KIND, SourceDoc, THREAD_DOC_KIND, ThreadDoc, threadChannelOf, TriggerDoc } from "./docs.ts";
 import { triggerKeyOf } from "./ids.ts";
 import type { ReadRuntime } from "./runtime-context.ts";
 import { LIST_MAX_LIMIT, LIVE_STATUSES, searchTickets } from "./search.ts";
@@ -26,6 +26,8 @@ export interface PendingReceipt {
 export interface ThreadLastTrigger {
   readonly threadKey: string;
   readonly triggerId: string;
+  // The entry that answers in this Thread, when it differs from the entry that took it (issue 05).
+  readonly channel?: string;
   // Absent when the Trigger's record cannot be found (its Source instance is unknown).
   readonly trigger?: {
     readonly source: { readonly entry: string };
@@ -96,7 +98,12 @@ async function lastTriggers(rt: ReadRuntime, storage: Storage, limit: number): P
   for await (const key of documentKeys(storage, THREAD_DOC_KIND)) {
     const thread = await rt.harness.snapshot(ThreadDoc, key, CTX);
     if (!thread || thread.threadKey === "" || thread.lastTriggerId === "") continue;
-    let entry: ThreadLastTrigger = { threadKey: thread.threadKey, triggerId: thread.lastTriggerId };
+    const channel = threadChannelOf(thread);
+    let entry: ThreadLastTrigger = {
+      threadKey: thread.threadKey,
+      triggerId: thread.lastTriggerId,
+      ...(channel === thread.entry ? {} : { channel }),
+    };
     for (const source of sources.filter((candidate) => candidate.entry === thread.entry)) {
       const doc = await rt.harness.snapshot(TriggerDoc, triggerKeyOf({ entry: source.entry as EntryId }, thread.lastTriggerId), CTX);
       if (!doc?.received) continue;

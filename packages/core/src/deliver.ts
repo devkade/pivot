@@ -4,7 +4,7 @@ import { MAX_IDS, applyAnswers, applyDelivery, openQuestions } from "./attention
 import { attachableOf } from "./candidates.ts";
 import { triggerFromState } from "./create-ticket.ts";
 import { CTX } from "./ctx.ts";
-import { AssignmentCountDoc, ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
+import { AssignmentCountDoc, ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc, threadChannelOf } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { executorContextFor } from "./executor-context.ts";
 import { threadDocKeyOf, triggerKeyOf } from "./ids.ts";
@@ -130,7 +130,10 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
           break;
         }
       }
-      attachable = attachableOf(rt.channel(stored.source.entry), primary);
+      // The primary Thread's own channel, not the Trigger source's: a Thread answered elsewhere is a conversation or a
+      // stream by that answerer's rules, not the source's.
+      const primaryThread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(primary), CTX);
+      attachable = attachableOf(rt.channel(primaryThread ? threadChannelOf(primaryThread) : stored.source.entry), primary);
     }
 
     const result = await rt.lock(ticketId, async () => {

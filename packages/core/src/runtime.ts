@@ -263,6 +263,9 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         const extension = this.extensionTable().get(name)?.value;
         return extension?.kind === "surface" ? extension.channelApi : undefined;
       },
+      homeChannel() {
+        return options.homeChannel;
+      },
       executors: createExecutorSet(options, builtin?.extension, () => shared.table ?? table),
       lock(key, body) {
         const run = (tails.get(key) ?? Promise.resolve()).then(body);

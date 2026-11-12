@@ -13,6 +13,7 @@ import {
   TriggerDoc,
   type TriggerState,
 } from "./docs.ts";
+import type { ChannelAPI } from "@pivot/extension-api";
 import { CoreError } from "./errors.ts";
 import { ackMessageId, sourceKeyOf, threadDocKeyOf, ticketIdOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { ackText, titleOf } from "./messages.ts";
@@ -43,7 +44,7 @@ type Created = { readonly created: boolean; readonly startThread: string };
 // `announced`: the source has a messenger, so the start notice is a Receipt the outbox sends. Without one, the notice is
 // the core's own entry in the Main conversation (the same `pivot.ticket-created` write that records the Ticket), and no
 // Receipt exists: nothing could ever send it. pi-durable 1.5.0 needs no new mechanism for this.
-async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: string, announced: boolean): Promise<Created> {
+async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: string, announced: boolean, answerEntry: string | undefined): Promise<Created> {
   const existing = await findTicketIn(tx, ticket.ticketId);
   if (existing) return { created: false, startThread: inputOf(existing).startThread };
 
@@ -78,6 +79,9 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
   if (thread.threadKey === "") {
     thread.threadKey = ticket.startThread;
     thread.entry = trigger.source.entry;
+    // Who took this Thread (the Trigger's own entry) and who may answer in it (issue 05) are recorded apart: only
+    // written when they actually differ, so a Thread answered by its own entry stores nothing extra.
+    if (answerEntry !== undefined && answerEntry !== trigger.source.entry) thread.channel = answerEntry as typeof thread.entry;
   }
   thread.subscriptions.push({ ticketId: ticket.ticketId, kind: "start", at: rt.now() });
   (await tx.doc(TicketThreadsDoc, ticket.ticketId, null)).threads.push({ threadKey: ticket.startThread, kind: "start", at: rt.now() });
@@ -121,7 +125,12 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
     throw new CoreError("invalid_input", "createTicket: source, triggerId, a non-empty brief and a non-negative index are required");
   }
   const ticketId = ticketIdOf(input.source, input.triggerId, index);
-  const channel = rt.channel(input.source.entry);
+  const sourceChannel = rt.channel(input.source.entry);
+  // The source itself cannot answer: fall back to the home channel (issue 05), so a Ticket opened from a trigger-only
+  // entry (a GitHub webhook) is still answered somewhere, through whichever entry `composed.homeChannel` names.
+  const homeEntry = sourceChannel === undefined ? rt.homeChannel() : undefined;
+  const answerEntry = sourceChannel !== undefined ? input.source.entry : homeEntry;
+  const channel: ChannelAPI | undefined = sourceChannel ?? (homeEntry === undefined ? undefined : rt.channel(homeEntry));
 
   return rt.lock(ticketId, async () => {
     const existing = await rt.harness.commit(async (tx) => {
@@ -150,7 +159,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
     // stores), and carried by every later period through `...previous` in deliver and retry.
     const slug = slugOf(title);
 
-    // A source without a channel cannot open a thread: the core makes the Ticket's thread key itself.
+    // Neither the source nor a home channel can answer: the core makes the Ticket's thread key itself.
     let startThread: string = channel ? trigger.threadKeys[0] : `${trigger.source.entry}:t-${ticketId}`;
     if (channel?.openThread) {
       try {
@@ -183,6 +192,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
           },
           title,
           channel !== undefined,
+          answerEntry,
         ),
       CTX,
     );

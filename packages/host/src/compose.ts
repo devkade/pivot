@@ -26,7 +26,7 @@ import type { NamedFacet } from "./registry.ts";
 import { agentHomeOf, ticketWorkRoot } from "./paths.ts";
 
 export interface ComposeInput {
-  readonly config: Pick<LoadedConfig, "instance" | "entries"> & {
+  readonly config: Pick<LoadedConfig, "instance" | "entries" | "home"> & {
     readonly defaultExecutor?: string;
     readonly builtin?: BuiltinExecutorConfig;
     // Absent: UTC, the text an extension wrote before the setting existed.
@@ -67,6 +67,9 @@ export interface Composed {
   readonly executorApis: ReadonlyMap<string, ExecutorAPI>;
   readonly agents: ReadonlyMap<string, AgentAPI>;
   readonly judges: { readonly start?: StartJudge; readonly completion?: CompletionJudge };
+  // The entry a new Thread answers through when its own source has none (issue 05): `config.home.channel` if the
+  // settings file names one, else the single channel entry, else absent, a report and not a failure.
+  readonly homeChannel?: string;
 }
 
 function identityMapOf(allEntries: readonly LoadedEntry[], messengerNames: readonly { readonly entryId: string; readonly name: string }[]): Readonly<Record<string, IdentityResolution>> {
@@ -238,6 +241,14 @@ export function composeFromConfig(input: ComposeInput): Composed {
     throw new ConfigError("invalid", `executors.default: names no executor entry`);
   }
 
+  const homeChannelSetting = config.home?.channel;
+  if (homeChannelSetting !== undefined && !channels.has(homeChannelSetting)) {
+    throw new ConfigError("invalid", `home.channel: names no channel entry`);
+  }
+  // `config.home.channel`, else the single channel entry, else absent (a Thread with neither keeps answering in
+  // plain text in Main, exactly as today).
+  const homeChannel = homeChannelSetting ?? (channels.size === 1 ? [...channels.keys()][0] : undefined);
+
   return {
     extensions,
     executors: executorEntries,
@@ -267,5 +278,6 @@ export function composeFromConfig(input: ComposeInput): Composed {
       ...(startJudge === undefined ? {} : { start: startJudge.judge }),
       ...(completionJudge === undefined ? {} : { completion: completionJudge.judge }),
     },
+    ...(homeChannel === undefined ? {} : { homeChannel }),
   };
 }

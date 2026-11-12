@@ -2,7 +2,7 @@ import type { ConversationId, TaskId, Tx } from "@earendil-works/pi-durable";
 import { startAssignment, startRetry } from "./assignment.ts";
 import { CTX } from "./ctx.ts";
 import { driveDeliveries } from "./deliver.ts";
-import { OutboxDoc, ReceiptDoc, ThreadDoc, TicketStateDoc } from "./docs.ts";
+import { OutboxDoc, ReceiptDoc, ThreadDoc, TicketStateDoc, threadChannelOf } from "./docs.ts";
 import { threadDocKeyOf } from "./ids.ts";
 import { CoreError } from "./errors.ts";
 import { faultText, titleOf } from "./messages.ts";
@@ -114,7 +114,7 @@ export async function sweepOutbox(rt: Runtime, options: { readonly afterOpen?: b
       continue;
     }
     const thread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(receipt.threadKey), CTX);
-    if (!thread || !rt.channel(thread.entry)) continue;
+    if (!thread || !rt.channel(threadChannelOf(thread))) continue;
     if (receipt.attempts >= OUTBOX_MAX_ATTEMPTS) {
       stuck += 1;
       continue;

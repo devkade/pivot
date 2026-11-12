@@ -41,6 +41,9 @@ export interface Runtime {
   // reaches each apart instead of through one fused messenger.
   trigger(name: string): TriggerAPI | undefined;
   channel(name: string): ChannelAPI | undefined;
+  // The entry a new Thread answers through when its own source has none (`composed.homeChannel`, issue 05): `config.home.channel`
+  // if the settings file names one, else the single channel entry, else undefined, a report and not a failure.
+  homeChannel(): string | undefined;
   readonly executors: ExecutorSet;
   lock<T>(key: string, body: () => Promise<T>): Promise<T>;
   ticketOfConversation(id: ConversationId): Promise<string | undefined>;

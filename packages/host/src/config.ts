@@ -62,6 +62,8 @@ export interface LoadedConfig {
   readonly operator: { readonly enabled: boolean };
   // The host's own HTTP server: the API, the push slot and (once issue 11 moves the page) the console's routes.
   readonly server: ServerConfig;
+  // `home.channel`: validated against the composed attach points at compose time (compose.ts), the way `executors.default` is.
+  readonly home?: { readonly channel?: string };
   // `runtime`: tuning that only a restart applies. Absent keys are absent here: the core and Durable keep their defaults.
   readonly runtime: Static<typeof runtimeSchema>;
   // Prompt layers: each directory's AGENTS.md becomes an Executor prompt layer. Default: none. In the settings file this is
@@ -141,6 +143,12 @@ export interface BuiltinExecutorConfig {
   // `executors.builtin.codemode.inlineBudget`. Absent: the extension's own default, which Pivot sets to 0.
   readonly codemodeInlineBudget?: number;
 }
+
+// `home.channel`: the entry that answers for a new Thread when its own source has none (issue 05). Absent: the single
+// channel entry if there is exactly one, else no fallback, so such a Thread answers in plain text in Main.
+export const homeSchema = obj({
+  channel: opt(str({ minLength: 1, description: "The entry that answers when a Trigger's own source has no channel. Default: the single channel entry, else none." })),
+});
 
 export const operatorSchema = obj({ enabled: opt(bool()) });
 
@@ -237,6 +245,7 @@ const rootSchema = obj({
   main: opt(mainSchema),
   operator: opt(operatorSchema),
   server: opt(serverSchema),
+  home: opt(homeSchema),
   console: opt(consoleSchema),
   runtime: opt(runtimeSchema),
   prompts: opt(promptsSchema),
@@ -409,6 +418,7 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
       ...(root.server?.port === undefined ? {} : { port: root.server.port }),
       ...(root.server?.maxStreams === undefined ? {} : { maxStreams: root.server.maxStreams }),
     },
+    ...(root.home?.channel === undefined ? {} : { home: { channel: root.home.channel } }),
     runtime: root.runtime ?? {},
     prompts: { projects },
     timeZone,

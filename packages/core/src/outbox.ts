@@ -1,7 +1,7 @@
 import type { Receipt } from "./api.ts";
 import { threadKey as makeThreadKey } from "@pivot/extension-api";
 import { CTX } from "./ctx.ts";
-import { OutboxDoc, ReceiptDoc, type ReceiptState, ThreadDoc } from "./docs.ts";
+import { OutboxDoc, ReceiptDoc, type ReceiptState, ThreadDoc, threadChannelOf } from "./docs.ts";
 import { threadDocKeyOf } from "./ids.ts";
 import type { Runtime } from "./runtime-context.ts";
 
@@ -30,7 +30,7 @@ export function deliverReceipt(rt: Runtime, messageId: string): Promise<Receipt>
       if (receipt.status !== "pending") return toReceipt(messageId, receipt);
 
       const thread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(receipt.threadKey), CTX);
-      const channel = thread ? rt.channel(thread.entry) : undefined;
+      const channel = thread ? rt.channel(threadChannelOf(thread)) : undefined;
       if (!channel) {
         span.setStatus({ status: "error", error: { name: "NoMessenger", message: "no messenger extension for the thread" } });
         return toReceipt(messageId, receipt);

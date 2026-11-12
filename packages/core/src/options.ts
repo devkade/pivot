@@ -72,6 +72,9 @@ export interface PivotCoreOptions {
   // The built-in Executor, always available under BUILTIN_EXECUTOR_ID when this is given. The host derives every value.
   builtinExecutor?: BuiltinExecutorOptions;
   messengers: readonly string[];
+  // `composed.homeChannel` (issue 05): the entry a new Thread answers through when its own source has none. Absent:
+  // such a Thread keeps answering in plain text in Main, exactly as today.
+  homeChannel?: string;
   // The Durable extensions of the agent entries scoped to Main, named in settings order and resolved in the registry at
   // open. Empty or absent: Main's bundle is the core's own, byte for byte as before.
   mainExtensions?: readonly string[];

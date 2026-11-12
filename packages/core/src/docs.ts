@@ -60,6 +60,10 @@ type Subscription = { ticketId: string; kind: "start" | "attached"; at: number }
 export type ThreadState = {
   threadKey: string;
   entry: EntryId;
+  // The entry that answers in this Thread, when it differs from `entry` (issue 05): who took a Thread and who may
+  // answer in it are separate facts. Absent on every row written before this field existed and on a Thread that
+  // never diverged, which is why `threadChannelOf` below reads an absent value as `entry`: no migration is needed.
+  channel?: EntryId;
   subscriptions: Subscription[];
   lastTriggerId: string;
 };
@@ -74,6 +78,12 @@ export const ThreadDoc = defineDocFamily<ThreadState, null>({
   initial: () => ({ threadKey: "", entry: "" as EntryId, subscriptions: [], lastTriggerId: "" }),
   checkpointWhen,
 });
+
+// The entry a Channel lookup should use for this Thread: its own recorded answerer, else the entry that took it. The
+// single place this fallback is decided, so every reader (reply, outbox, deliver, recovery, status) agrees.
+export function threadChannelOf(thread: Pick<ThreadState, "entry" | "channel">): EntryId {
+  return thread.channel ?? thread.entry;
+}
 
 export type ReceiptState = {
   threadKey: string;

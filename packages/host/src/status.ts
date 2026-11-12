@@ -99,8 +99,9 @@ export function formatStatus(status: PivotStatus, path: string, timeZone: string
       continue;
     }
     const outcome = trigger.disposition === "main-session" ? `main-session; started ${list(trigger.started)}; delivered ${list(trigger.delivered)}` : trigger.disposition;
+    const answerer = thread.channel === undefined ? "" : ` answered via ${thread.channel};`;
     lines.push(
-      `  ${thread.threadKey}  trigger ${thread.triggerId} from ${trigger.source.entry}; ${at(trigger.receivedAt)}; addressed ${trigger.addressed ? "yes" : "no"}; ${outcome}`,
+      `  ${thread.threadKey}${answerer}  trigger ${thread.triggerId} from ${trigger.source.entry}; ${at(trigger.receivedAt)}; addressed ${trigger.addressed ? "yes" : "no"}; ${outcome}`,
     );
   }
   return lines;

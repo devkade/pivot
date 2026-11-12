@@ -228,6 +228,8 @@ export interface StartConfig {
   readonly messenger?: FakeMessenger;
   // No messenger is loaded: the fake one is only an object the test may ignore. Triggers come from `core.receive`.
   readonly messengerless?: boolean;
+  // `composed.homeChannel`: the entry that answers for a new Thread when its own source has none.
+  readonly homeChannel?: string;
   readonly storage?: Storage;
   // A Durable extension contributed by a main-scoped agent entry: it is loaded as an entry's facet and named in
   // `mainExtensions`, exactly as compose.ts and main.ts do it.
@@ -283,6 +285,7 @@ export async function startPivot(config: StartConfig) {
     ...(config.builtin ? { builtinExecutor: { ...config.builtin, agentExtensions: [bashExtension.name] } } : {}),
     ...(config.env ? { env: config.env } : {}),
     messengers: config.messengerless ? [] : [messenger.name],
+    ...(config.homeChannel === undefined ? {} : { homeChannel: config.homeChannel }),
     ...(config.mainAgent === undefined ? {} : { mainExtensions: [config.mainAgent.name] }),
     ...(config.telemetry ? { telemetry: config.telemetry } : {}),
     ...(config.restartLimit === undefined ? {} : { restartLimit: config.restartLimit }),
