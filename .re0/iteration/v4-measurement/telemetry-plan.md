@@ -1,6 +1,6 @@
 # 텔레메트리 계획: 지표, 벤치마크, 코어와 플러그인의 경계
 
-상태: **계획이다. 결정이 아니다.** 2026-11-06. 앞선 문서의 후속이다. 무엇을 잴지는 [metrics-design.md](metrics-design.md), 어떻게 잴지는 [instrumentation.md](instrumentation.md), 코드 구조는 [metrics-implementation.md](metrics-implementation.md)에 있다. 벤치마크를 어떻게 잴지는 [benchmark-measurement.md](benchmark-measurement.md)에 따로 적었다. 이 문서는 세 가지를 더한다. (1) 기존 벤치마크 데이터로 지표를 보정하는 계획, (2) 코어와 플러그인에 무엇을 둘지의 규칙, (3) 단계별 종료 조건.
+상태: **계획이다. 결정이 아니다.** 2026-11-06. 앞선 문서의 후속이다. 무엇을 잴지는 그때의 지표 설계가, 어떻게 잴지는 계측 설계가 정리했고, 지금은 [지표: 핵심과 그 밖의 것](metrics-shortlist.md) 하나로 모았다. 벤치마크를 어떻게 잴지는 [benchmark-measurement.md](benchmark-measurement.md)에 따로 적었다. 이 문서는 세 가지를 더한다. (1) 기존 벤치마크 데이터로 지표를 보정하는 계획, (2) 코어와 플러그인에 무엇을 둘지의 규칙, (3) 단계별 종료 조건.
 
 증거 태그: **[다운로드]** 실제로 받아서 열어 봄 · **[API]** HF/GitHub API로 라이선스와 접근성 확인 · **[조사]** 하위 조사 결과(원문은 `.re0/research/benchmarks/`) · **[실행]** 이 저장소 코드로 돌려 봄 · **[추론]**.
 
@@ -94,6 +94,8 @@ multiwoz:  28 scenes | 라벨을 따르는 정책 accept  28/28,  forbid 0/28  |
 - 텔레메트리 본문 규칙을 유지한다. 해시, 길이, id, 개수만 남긴다 [코드: events.ts].
 
 ## 5. 지표와 측정 경로
+
+지금의 지표 결정은 [지표: 핵심과 그 밖의 것](metrics-shortlist.md)에 있다(2026-11-13). 아래 표는 그 이전 판이다.
 
 | 영역 | 지표 | 운영 경로 | 보정 경로 |
 |---|---|---|---|

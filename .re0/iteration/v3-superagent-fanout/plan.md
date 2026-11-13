@@ -65,7 +65,7 @@ Each slice ends with something a person can try. Order is fixed: the model first
 
 | Slice | What is visible when it is done | Check |
 |---|---|---|
-| **F0** ✅ | The model has a `FanOut` switch; both settings hold every promise, or the difference is written down | done: [`verification/fanout`](../../../verification/fanout/README.md), 25 checks, all as declared |
+| **F0** ✅ | The model has a `FanOut` switch; both settings hold every promise, or the difference is written down | done: `verification/fanout`(팬아웃 제거와 함께 삭제됨), 25 checks, all as declared |
 | **F1** | With fan-out on, a follow-up in a Ticket's Thread reaches its Executor with no Main Session turn, and the Disposition says `ticket` | behaviour test: turn count, Disposition, duplicate follow-up under concurrency |
 | **F2** | Main cannot take an owned message except to stop it; an Executor can hand it back and Main decides again | behaviour test: refusal codes, the candidate card. F0 found that "hand it back once" needs no guard of its own: deliver already records what it handed to which Ticket |
 | **F3** | An ended, stopped or Mandate-lost Ticket gives back what no Report covered | behaviour test: release paths, no duplicate candidate, a stopped Ticket holds nothing. F0 puts the rule in one place (remove the owner, requeue if no Report covers it) |

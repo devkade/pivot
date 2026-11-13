@@ -1,0 +1,195 @@
+{
+ "schema_version": 1,
+ "run_id": "01a1ceb1-1f09-726d-ae36-fa2e86825b8b",
+ "objective": "Cited answer: provenance, missing elements, adoptable scenarios for agent/super-agent structure",
+ "status": "complete",
+ "when_to_stop": "All axes covered, claim graph reconciled, report delivered, outcome verified",
+ "current_goal_id": "DEL",
+ "goals": [
+  {
+   "id": "AX1",
+   "title": "provenance audit",
+   "objective": "provenance audit",
+   "status": "complete",
+   "depends_on": [],
+   "attempt": 0,
+   "cycles": 0,
+   "criteria": [
+    {
+     "id": "c1",
+     "scenario": "provenance audit",
+     "pass_condition": "coverage criterion in brief met",
+     "expected_evidence": "doc/ulw-research/20261112-194226/brief.md",
+     "essential": true,
+     "status": "pass",
+     "evidence": [
+      "doc/ulw-research/20261112-194226/claim-graph.md"
+     ],
+     "artifacts": [],
+     "tree": null,
+     "worktree_diff": null,
+     "capture_cwd": null,
+     "adversarial_classes": [
+      {
+       "name": "counter-search",
+       "status": "pass",
+       "evidence": "doc/ulw-research/20261112-194226/debate-log.md"
+      }
+     ],
+     "cleanup": [
+      "no-resources"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "AX2",
+   "title": "missing families",
+   "objective": "missing families",
+   "status": "complete",
+   "depends_on": [],
+   "attempt": 0,
+   "cycles": 0,
+   "criteria": [
+    {
+     "id": "c1",
+     "scenario": "missing families",
+     "pass_condition": "coverage criterion in brief met",
+     "expected_evidence": "doc/ulw-research/20261112-194226/brief.md",
+     "essential": true,
+     "status": "pass",
+     "evidence": [
+      "doc/ulw-research/20261112-194226/claim-graph.md"
+     ],
+     "artifacts": [],
+     "tree": null,
+     "worktree_diff": null,
+     "capture_cwd": null,
+     "adversarial_classes": [
+      {
+       "name": "counter-search",
+       "status": "pass",
+       "evidence": "doc/ulw-research/20261112-194226/debate-log.md"
+      }
+     ],
+     "cleanup": [
+      "no-resources"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "AX3",
+   "title": "validity counter-evidence",
+   "objective": "validity counter-evidence",
+   "status": "complete",
+   "depends_on": [],
+   "attempt": 0,
+   "cycles": 0,
+   "criteria": [
+    {
+     "id": "c1",
+     "scenario": "validity counter-evidence",
+     "pass_condition": "coverage criterion in brief met",
+     "expected_evidence": "doc/ulw-research/20261112-194226/brief.md",
+     "essential": true,
+     "status": "pass",
+     "evidence": [
+      "doc/ulw-research/20261112-194226/claim-graph.md"
+     ],
+     "artifacts": [],
+     "tree": null,
+     "worktree_diff": null,
+     "capture_cwd": null,
+     "adversarial_classes": [
+      {
+       "name": "counter-search",
+       "status": "pass",
+       "evidence": "doc/ulw-research/20261112-194226/debate-log.md"
+      }
+     ],
+     "cleanup": [
+      "no-resources"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "AX4",
+   "title": "adoption mapping",
+   "objective": "adoption mapping",
+   "status": "complete",
+   "depends_on": [],
+   "attempt": 0,
+   "cycles": 0,
+   "criteria": [
+    {
+     "id": "c1",
+     "scenario": "adoption mapping",
+     "pass_condition": "coverage criterion in brief met",
+     "expected_evidence": "doc/ulw-research/20261112-194226/brief.md",
+     "essential": true,
+     "status": "pass",
+     "evidence": [
+      "doc/ulw-research/20261112-194226/claim-graph.md"
+     ],
+     "artifacts": [],
+     "tree": null,
+     "worktree_diff": null,
+     "capture_cwd": null,
+     "adversarial_classes": [
+      {
+       "name": "counter-search",
+       "status": "pass",
+       "evidence": "doc/ulw-research/20261112-194226/debate-log.md"
+      }
+     ],
+     "cleanup": [
+      "no-resources"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "DEL",
+   "title": "deliver report",
+   "objective": "deliver report",
+   "status": "complete",
+   "depends_on": [
+    "AX1",
+    "AX2",
+    "AX3",
+    "AX4"
+   ],
+   "attempt": 0,
+   "cycles": 0,
+   "criteria": [
+    {
+     "id": "c1",
+     "scenario": "deliver report",
+     "pass_condition": "coverage criterion in brief met",
+     "expected_evidence": "doc/ulw-research/20261112-194226/brief.md",
+     "essential": true,
+     "status": "pass",
+     "evidence": [
+      "doc/ulw-research/20261112-194226/claim-graph.md"
+     ],
+     "artifacts": [],
+     "tree": null,
+     "worktree_diff": null,
+     "capture_cwd": null,
+     "adversarial_classes": [
+      {
+       "name": "counter-search",
+       "status": "pass",
+       "evidence": "doc/ulw-research/20261112-194226/debate-log.md"
+      }
+     ],
+     "cleanup": [
+      "no-resources"
+     ]
+    }
+   ]
+  }
+ ]
+}

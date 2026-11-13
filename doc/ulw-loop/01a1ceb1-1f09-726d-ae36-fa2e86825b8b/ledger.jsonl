@@ -1,0 +1,3 @@
+{"event": "init", "run_id": "01a1ceb1-1f09-726d-ae36-fa2e86825b8b", "research_dir": "doc/ulw-research/20261112-194226"}
+{"event": "checkpoint", "goals": ["AX1", "AX2", "AX3", "AX4"], "verdict": "pass", "evidence": ["doc/ulw-research/20261112-194226/claim-graph.md", "doc/ulw-research/20261112-194226/debate-log.md"]}
+{"event": "final", "verdict": "delivered", "artifacts": [".re0/iteration/v3-superagent-fanout/benchmark-scenarios-adoption.md", "doc/ulw-research/20261112-194226/SYNTHESIS.md", "doc/ulw-research/20261112-194226/outcome.json"]}

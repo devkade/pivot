@@ -218,7 +218,7 @@ G7이 이 표에서 가장 실용적이다. **시스템이 문제를 알아채�
 - **층**: core의 attach/deliver 규칙(현재 Main의 프롬프트 규율).
 - **비용**: 작음~중간.
 - **위험**: 규칙이 틀리면 조용히 엉뚱한 Ticket이 일한다. → "왜 이 Ticket인지" 한 줄을 항상 붙인다.
-- **실험**: 이 저장소의 [FanOut 모델](../../../verification/fanout/FanOut.tla)에 이미 `reach-two-owners` probe가 있다. 여기에 배정 규칙을 넣고 `NoDoubleRouting`이 유지되는지 본다.
+- **실험**: 이 저장소의 FanOut 모델(팬아웃 제거와 함께 삭제됨)에 이미 `reach-two-owners` probe가 있다. 여기에 배정 규칙을 넣고 `NoDoubleRouting`이 유지되는지 본다.
 - **반증**: 다중 구독 Thread가 실제로 거의 없다.
 
 ### I8. 부재 다이제스트

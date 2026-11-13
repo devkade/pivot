@@ -1,7 +1,7 @@
 # Metric cross-checks
 
 Scripts that test whether the planned metrics can be measured from existing benchmark data or from the deployment snapshot.
-They are one-off checks, not part of `npm test` or CI. Findings and caveats: `.re0/iteration/v3-superagent-fanout/metrics-benchmark-crosscheck.md`.
+They are one-off checks, not part of `npm test` or CI. Findings and caveats: `.re0/iteration/v4-measurement/metrics-benchmark-crosscheck.md`.
 
 | Script | Checks | Needs |
 |---|---|---|
