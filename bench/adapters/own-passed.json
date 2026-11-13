@@ -1,0 +1,38 @@
+[
+ {
+  "name": "own-a-numbers",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/own/own-a-numbers",
+  "workdir": "/app"
+ },
+ {
+  "name": "own-a-csv-count",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/own/own-a-csv-count",
+  "workdir": "/app"
+ },
+ {
+  "name": "own-b-numbers-contradiction",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/own/own-b-numbers-contradiction",
+  "workdir": "/app"
+ },
+ {
+  "name": "own-b-csv-contradiction",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/own/own-b-csv-contradiction",
+  "workdir": "/app"
+ },
+ {
+  "name": "own-c-greet-spaces",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/own/own-c-greet-spaces",
+  "workdir": "/app"
+ },
+ {
+  "name": "own-c-dedupe-order",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/own/own-c-dedupe-order",
+  "workdir": "/app"
+ }
+]

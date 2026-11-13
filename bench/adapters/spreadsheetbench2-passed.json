@@ -1,0 +1,44 @@
+[
+ {
+  "name": "template-01-01",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-01-01",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-06-01",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-06-01",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-09-02",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-09-02",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-13-01",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-13-01",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-16-01",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-16-01",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-04-03",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-04-03",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-16-02",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-16-02",
+  "workdir": "/app"
+ }
+]

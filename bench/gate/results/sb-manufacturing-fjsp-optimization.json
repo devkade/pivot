@@ -1,0 +1,24 @@
+{
+ "name": "sb-manufacturing-fjsp-optimization",
+ "kind": "skillsbench",
+ "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/manufacturing-fjsp-optimization",
+ "workdir": "/app",
+ "oracle": 1,
+ "oracle_seconds": 61.9,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-manufacturing-fjsp-optimization__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-manufacturing-fjsp-optimization__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-manufacturing-fjsp-optimization__oracle/sb-manufacturing-fjsp-optimizati__USUpRwy"
+ },
+ "nop": 0,
+ "nop_seconds": 62.9,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-manufacturing-fjsp-optimization__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-manufacturing-fjsp-optimization__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-manufacturing-fjsp-optimization__nop/sb-manufacturing-fjsp-optimizati__vbUcfha"
+ }
+}

@@ -1,0 +1,16 @@
+#!/bin/bash
+# bx <service> <command...>: run a shell command in another container of the bundle and return its output and exit code.
+# The command travels as a file through the shared /bridge volume; the target runs bridge-loop and needs nothing but bash.
+set -u
+svc=$1
+shift
+dir=/bridge/$svc
+id=$(date +%s%N)-$$-$RANDOM
+mkdir -p "$dir"
+printf '%s\n' "$*" > "$dir/$id.tmp"
+mv "$dir/$id.tmp" "$dir/$id.cmd"
+while [ ! -e "$dir/$id.rc" ]; do sleep 0.2; done
+cat "$dir/$id.out"
+rc=$(cat "$dir/$id.rc")
+rm -f "$dir/$id".*
+exit "$rc"

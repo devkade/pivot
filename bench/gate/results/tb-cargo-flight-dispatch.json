@@ -1,0 +1,24 @@
+{
+ "name": "tb-cargo-flight-dispatch",
+ "kind": "harbor",
+ "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/cargo-flight-dispatch",
+ "workdir": "/app",
+ "oracle": 1,
+ "oracle_seconds": 87.3,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-cargo-flight-dispatch__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-cargo-flight-dispatch__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-cargo-flight-dispatch__oracle/tb-cargo-flight-dispatch__4GPmPQs"
+ },
+ "nop": 0,
+ "nop_seconds": 61.0,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-cargo-flight-dispatch__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-cargo-flight-dispatch__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-cargo-flight-dispatch__nop/tb-cargo-flight-dispatch__SmLktDM"
+ }
+}

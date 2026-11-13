@@ -1,0 +1,24 @@
+{
+ "name": "sb-xlsx-recover-data",
+ "kind": "skillsbench",
+ "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/xlsx-recover-data",
+ "workdir": "/root",
+ "oracle": 1,
+ "oracle_seconds": 74.7,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-xlsx-recover-data__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-xlsx-recover-data__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-xlsx-recover-data__oracle/sb-xlsx-recover-data__rnsUyEv"
+ },
+ "nop": 0,
+ "nop_seconds": 73.6,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-xlsx-recover-data__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-xlsx-recover-data__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-xlsx-recover-data__nop/sb-xlsx-recover-data__V9RW85F"
+ }
+}

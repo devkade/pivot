@@ -1,0 +1,9 @@
+{
+ "name": "tb-retro-console-soc",
+ "kind": "harbor",
+ "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/retro-console-soc",
+ "workdir": "/app",
+ "oracle": null,
+ "nop": null,
+ "note": "run stopped mid-flight (request budget); no verdict"
+}

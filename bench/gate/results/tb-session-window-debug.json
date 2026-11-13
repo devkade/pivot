@@ -1,0 +1,24 @@
+{
+ "name": "tb-session-window-debug",
+ "kind": "harbor",
+ "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/session-window-debug",
+ "workdir": "/app",
+ "oracle": 1,
+ "oracle_seconds": 104.1,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-session-window-debug__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-session-window-debug__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-session-window-debug__oracle/tb-session-window-debug__EMS4d58"
+ },
+ "nop": 0,
+ "nop_seconds": 59.7,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-session-window-debug__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-session-window-debug__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-session-window-debug__nop/tb-session-window-debug__3J35vKB"
+ }
+}

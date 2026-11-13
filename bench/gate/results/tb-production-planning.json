@@ -1,0 +1,24 @@
+{
+ "name": "tb-production-planning",
+ "kind": "harbor",
+ "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/production-planning",
+ "workdir": "/app",
+ "oracle": 1,
+ "oracle_seconds": 113.5,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-production-planning__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-production-planning__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-production-planning__oracle/tb-production-planning__uSWPN58"
+ },
+ "nop": 0,
+ "nop_seconds": 62.9,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-production-planning__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-production-planning__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-production-planning__nop/tb-production-planning__kxEs4ot"
+ }
+}

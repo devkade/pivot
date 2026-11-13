@@ -1,0 +1,6 @@
+{
+  "name": "@pivot-bench/bash-entry",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./bash-entry.ts" }
+}

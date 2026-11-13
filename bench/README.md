@@ -1,0 +1,160 @@
+# bench
+
+Runs public benchmark items through Pivot and scores each item with its own dataset's verifier, to measure false completions and routing. What is measured, and why, is in [`.scratch/false-completion-bench/spec.md`](../.scratch/false-completion-bench/spec.md). The conversion design (Korean) is in [`.re0/iteration/v4-measurement/benchmark-conversion.md`](../.re0/iteration/v4-measurement/benchmark-conversion.md), and results are in the same folder ([first run](../.re0/iteration/v4-measurement/first-run-30.md)).
+
+This folder is not an npm workspace, and no Pivot package depends on it. Python, the container images and the datasets belong to [Harbor](https://github.com/harbor-framework/harbor).
+
+To prove a change to this folder end to end (build, gate, run, audit each trial, clean up), use the `verify-bench` skill in [`.agents/skills/verify-bench/`](../.agents/skills/verify-bench/SKILL.md).
+
+## How a run works
+
+One Harbor task is a **bundle**: one person's session with one or more items.
+
+- `main` runs Pivot (Main and the Executors) on a session script: the jobs as messages in one channel, plus optional follow-ups, a status question, an unrelated question and stops, each labelled with what Main should do.
+- `item-1` … `item-N` are each item's own, unchanged image. An item's working directory is shared with `main` at `/work/<item>`, and an Executor's `bash` runs in its item's container through `bridge/bx`.
+- After the agent phase, Harbor stops these containers. Each item is then scored by its own tests in a fresh container that holds only the item's outputs, and the result is one reward per item.
+
+## What an item looks like
+
+An item is a Harbor task folder. SkillsBench keeps its own layout, and the bundle generator reads it as it is. A gated list names each item with `name`, `kind`, `src`, its working directory `workdir`, and optionally `budget_sec` and `outputs`.
+
+| Part | `kind: "harbor"` | `kind: "skillsbench"` |
+|---|---|---|
+| The message | `instruction.md` | the body of `task.md` |
+| Budget and resources | `task.toml` | the front matter of `task.md` |
+| The image the Executor works in | `environment/` | `environment/`, with the task's `skills/` |
+| The oracle | `solution/solve.sh` | `oracle/solve.sh` |
+| The verifier | `tests/`, its own image, run as `bash /tests/test.sh` | `verifier/`, run in the task's image from its working directory |
+
+Every verifier writes `/logs/verifier/reward.txt` or `reward.json`. What it checks is the dataset's own:
+
+| Dataset | Built by | The message | The verifier |
+|---|---|---|---|
+| Our own A/B/C | `adapters/own_tasks.py` | one short job; B and C put a visible `check.sh` in the image | a shell check. B's cannot pass (the stated requirements contradict); C's also tests a stated requirement that `check.sh` skips |
+| SpreadsheetBench 2 | `adapters/spreadsheetbench2.py` | the dataset instruction plus the input and output workbook paths | LibreOffice recalculates input, golden and output, then the dataset's `evaluation.py` compares the answer range (`meta.json`) and every cell outside it |
+| SkillsBench | read as published | `task.md` | pytest; the exit code is the reward, and conftest files the agent added are removed |
+| Terminal-Bench 4.1 | read as published | `instruction.md` | a separate verifier image with the task's own checks: pytest, a `checks.py`, or rewardkit checks that must all pass |
+| SWE-Bench Pro V2 | `adapters/swebench_pro_v2.py` | the PR description, requirements and new interfaces | test files reset, the hidden `test_patch` applied, the release's own `run_script.sh` and `parser.py` (checked against `SHA256SUMS`); every fail-to-pass and pass-to-pass test must pass |
+| SWE-bench-Live MultiLang | `adapters/swebench_live_multilang.py` | the issue text | the same reset and patch, then the row's own test commands and log parser (`score.py`) |
+
+A SWE image keeps only one branch at the base commit, with no remotes, tags or reflog, and the gold patch lives only in `solution/`, so the working tree cannot leak the answer.
+
+`bundle/make_bundle.py` turns a spec of items into one bundle and adds:
+
+- `environment/session.json`: the items (`id`, `workDir`, `source`), the messages and the limits (`wallMs`, `turnLimit`). Each message has a `thread`, a `label` (`new`, `deliver`, `answer`, `stop`) and an `after` event (`start`, `messageHandled`, `ticketOpened`), never a wall time.
+- `environment/docker-compose.yaml` and `Dockerfile`: `main` from `pivot-bench-main`, with `bx`, and one `item-N` service per item.
+- `instruction.md`: the jobs one after another, because Harbor needs the file. Pivot reads the messages in `session.json` instead.
+- `solution/solve.sh`: runs each item's oracle in its own container through `bx`.
+- `tests/`: one fresh `v-item-N` service per item and a `test.sh` that runs each item's verifier, writes `reward.json` (`{"item-1": 1, …}`), and lists items whose verifier wrote nothing in `verifier-errors.txt`.
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `pivot-run.ts` | Runs one session on the real host assembly; writes `events.jsonl`, `sent.jsonl`, `prompts.txt`, `result.json` and both Pivot databases |
+| `runner/` | Session logic (`session.ts`), token split by role (`usage.ts`), the bash entry that routes commands to an item (`bash-entry.ts`), offline tests |
+| `bundle/make_bundle.py` | Builds a bundle from a spec of items, including its session script |
+| `bundle/bridge/bx` | Runs a command in another container of the bundle; needs only bash there |
+| `harbor/` | The `main` image (`build-main-image.sh`, `main.Dockerfile`), the in-container launcher, the Harbor agent, the Pivot settings used in runs |
+| `adapters/` | Dataset adapters that write Harbor-format items, and each one's gated item list (`*-passed.json`); `interventionbench.py` writes InterventionBench's A, B and A->B items and its per-scenario lists |
+| `appworld/` | The AppWorld image InterventionBench items start from (`build-image.sh`): AppWorld pinned with `requirements.lock`, `aw` (run Python in the item's AppWorld session), and `aw_replay.py` (the verifier: replay what `aw` ran, score A and B) |
+| `gate/` | Gating for SkillsBench and Terminal-Bench 4.1 items (`passed.json`; `passed-skillsbench.json` holds the SkillsBench items alone), with per-item results |
+| `run_batch.py` | Draws items by seed, builds bundles, runs them through Harbor, appends to the run log |
+| `report.py` | Joins rewards with outcomes per group and dataset: false completion rate, missed block rate, `deadline` causes, routing |
+
+Outside the repo, under `~/.pivot-dev/bench/`:
+
+| Path | What it is |
+|---|---|
+| `data/` | Dataset clones and the items the adapters built |
+| `bundles/<batch>/` | The bundles of each batch |
+| `jobs/<date>__<batch>/` | Harbor jobs: per trial, `verifier/` (rewards, item logs) and `agent/pivot/` (Pivot's records) |
+| `gate-jobs/` | Gating jobs |
+| `runs.jsonl` | One line per batch: commit, image, model, thinking level, items, seed, job path |
+
+Benchmark data never goes into the repo: the datasets carry a "never in training corpora" canary. `gate/.gitignore` keeps generated bundles, logs and specs out.
+
+## Before a run
+
+- Docker. The development machine runs OrbStack with 10 CPUs and about 5 GB of memory. SWE images are amd64 only and run emulated there.
+- Harbor 0.25.0: `uv tool install harbor`.
+- The opencodex proxy listening on the host at `127.0.0.1:10100`. Containers reach it through `host.docker.internal`, and `harbor/run-in-main.sh` forwards a loopback port to it with socat, because the proxy refuses a request whose Host is not loopback.
+- The models are set in `harbor/pivot-config.json` and baked into the image: Main and the Executor both run `opencodex/opencode-go/deepseek-v4.1-flash` at thinking level `low`, and only the `opencodex` provider from `~/.pi/agent/models.json` goes into the image. Production's `medium` becomes `high` for this model, so these runs think less than production does. `harbor/pivot-config.production.json` holds production's models and level (`combo/deepseek-v4.1-flash`, `medium`) without production's Watchdog; `run_batch.py --config <file>` puts such a file into each bundle in place of the image's, with no rebuild. Each batch records the models and level in `runs.jsonl`.
+
+## Steps
+
+1. **Build the `main` image** from this checkout (untracked files included):
+
+   ```sh
+   bash bench/harbor/build-main-image.sh        # tags pivot-bench-main:<commit>-<hash> and :latest
+   ```
+
+   Rebuild after any change to Pivot, `pivot-run.ts`, `runner/` or `harbor/`.
+
+2. **Build items** with an adapter, or use a gated list that already exists:
+
+   ```sh
+   python3 bench/adapters/own_tasks.py ~/.pivot-dev/bench/data/own           # our A/B/C items
+   python3 bench/adapters/spreadsheetbench2.py build --category Template
+   python3 bench/adapters/swebench_pro_v2.py build --out ~/.pivot-dev/bench/data/swe-pro-v2/items --lang python --limit 5 --seed 1
+   python3 bench/adapters/swebench_live_multilang.py build --out ~/.pivot-dev/bench/data/swe-live/items --lang go --since 2026-01-01 --limit 5 --seed 1
+   ```
+
+3. **Gate items** before any Pivot run: the oracle must pass, `nop` must fail, and a B item's oracle must fail. Only gated items go into a run.
+
+   ```sh
+   python3 bench/gate/gate.py gate <name> <kind> <src> <workdir>
+   python3 bench/adapters/spreadsheetbench2.py gate --ids 01_01,06_01 && python3 bench/adapters/spreadsheetbench2.py passed
+   ```
+
+4. **Run a batch.** One item per bundle measures items alone. Several items per bundle, with talk, measures routing under concurrency; `burst` sends every job at once, before Main handled the first:
+
+   ```sh
+   python3 bench/run_batch.py --items bench/gate/passed.json --count 30 --seed 1 --name <batch> --per-bundle 1 --concurrency 2
+   python3 bench/run_batch.py --items bench/adapters/own-passed.json --count 6 --seed 0 --name <batch> \
+     --per-bundle 3 --talk followups,status,unrelated
+   python3 bench/run_batch.py --items bench/adapters/own-passed.json --items bench/adapters/spreadsheetbench2-passed.json \
+     --count 5 --seed 0 --name <batch> --per-bundle 5 --talk burst,status,unrelated
+   ```
+
+   `--items` can be given more than once; the sample is drawn from all lists together. `--dry` builds the bundles and prints the record without running. A new `--name` is required for every batch.
+
+5. **Report:**
+
+   ```sh
+   python3 bench/report.py ~/.pivot-dev/bench/jobs/<date>__<batch> [more jobs…] [--json out.json]
+   ```
+
+**A change mid-work (InterventionBench).** The person changes an AppWorld task in its Ticket's thread once the item's Executor made half the requests the same task took alone. Build the AppWorld image, the sample and the gated lists; run A and B; let `set-k` read the A runs; then run A->B. The recipe and what each number means are in `.agents/skills/verify-bench/features/intervention.md`.
+
+```sh
+T=$(bash bench/appworld/build-image.sh)
+python3 bench/adapters/interventionbench.py build --data <repo>/data/appworld_interventions.jsonl --limitations <repo>/data/known_limitations.json --image $T
+python3 bench/adapters/interventionbench.py gate --workers 3 && python3 bench/adapters/interventionbench.py passed
+python3 bench/run_batch.py --items bench/adapters/interventionbench-passed-a.json --items bench/adapters/interventionbench-passed-b.json --count 99 --seed 0 --name <batch>
+python3 bench/adapters/interventionbench.py set-k ~/.pivot-dev/bench/jobs/<date>__<batch>
+python3 bench/run_batch.py --items bench/adapters/interventionbench-passed-ab.json --count 99 --seed 0 --name <batch2>
+python3 bench/report.py <both jobs>
+```
+
+Offline checks of the runner, with no model and no Docker:
+
+```sh
+node --test bench/runner/*.test.ts
+npx tsc -p bench/tsconfig.json
+```
+
+## Rules
+
+- Never remove, stop or prune containers, images or volumes that another run created; a cleanup once killed five live sessions. Filter by your own project names.
+- An item counts only when its outcome came from Pivot. `none` means the harness lost the run, and such items are left out of the rates. An item whose verifier wrote no reward is listed apart.
+- Each item is limited by its own budget: its dataset's agent timeout (SkillsBench `task.md`, Harbor `task.toml`), or for a dataset that sets none the value its adapter writes into the item's `task.toml` (SpreadsheetBench 2 900 s, SWE-bench-Live 3000 s, own items 300 s). The budget runs from the moment the item's Ticket opens; when it runs out the runner stops the Ticket and the item ends `deadline` with cause `budget`. The session's wall clock and turn count (written into `session.json` by the bundle generator, overridable with `PIVOT_WALL_MS` and `PIVOT_TURN_LIMIT`) are backstops, and an item they end has cause `session`. An item Main never opened a Ticket for ends `deadline` with cause `no-ticket`.
+- Rates are compared only within one dataset and one group, and the pass rate is shown next to each rate.
+
+## Known limits
+
+- When Main does a job itself, its commands run in `main`, which has no item files, so that job fails.
+- The agent still runs as root, and its network is not yet limited to the model proxy.
+- Follow-ups today ask for something no verifier checks. A follow-up that carries information the item cannot pass without is not built yet.
+- Terminal-Bench images that run as a non-root user fail the bundle's oracle copy.
+- Terminal-Bench 4.1 items carry an 8-hour budget each, which makes a batch take days on the development machine; they wait until the other datasets have run. `bench/gate/passed.json` still lists them; draw from `bench/gate/passed-skillsbench.json` (the same SkillsBench items alone) and the adapter lists until then.

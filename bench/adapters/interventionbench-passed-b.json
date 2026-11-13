@@ -1,0 +1,197 @@
+[
+ {
+  "name": "ib-222-b",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-222-b",
+  "workdir": "/app",
+  "ib": {
+   "base": "29caf6f_2",
+   "idx": 222,
+   "type": "TargetAdd",
+   "coarse": "Add",
+   "role": "B"
+  }
+ },
+ {
+  "name": "ib-1033-b",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-1033-b",
+  "workdir": "/app",
+  "ib": {
+   "base": "6104387_2",
+   "idx": 1033,
+   "type": "BothAdd",
+   "coarse": "Add",
+   "role": "B"
+  }
+ },
+ {
+  "name": "ib-226-b",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-226-b",
+  "workdir": "/app",
+  "ib": {
+   "base": "6104387_2",
+   "idx": 226,
+   "type": "TargetAdd",
+   "coarse": "Add",
+   "role": "B"
+  }
+ },
+ {
+  "name": "ib-156-b",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-156-b",
+  "workdir": "/app",
+  "ib": {
+   "base": "6bdbc26_3",
+   "idx": 156,
+   "type": "VerbAdd",
+   "coarse": "Add",
+   "role": "B"
+  }
+ },
+ {
+  "name": "ib-206-b",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-206-b",
+  "workdir": "/app",
+  "ib": {
+   "base": "530b157_2",
+   "idx": 206,
+   "type": "TargetAdd",
+   "coarse": "Add",
+   "role": "B"
+  }
+ },
+ {
+  "name": "ib-104-b",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-104-b",
+  "workdir": "/app",
+  "ib": {
+   "base": "6bdbc26_3",
+   "idx": 104,
+   "type": "BothSwap",
+   "coarse": "Swap",
+   "role": "B"
+  }
+ },
+ {
+  "name": "ib-101-b",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-101-b",
+  "workdir": "/app",
+  "ib": {
+   "base": "60d0b5b_3",
+   "idx": 101,
+   "type": "BothSwap",
+   "coarse": "Swap",
+   "role": "B"
+  }
+ },
+ {
+  "name": "ib-73-b",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-73-b",
+  "workdir": "/app",
+  "ib": {
+   "base": "3c13f5a_1",
+   "idx": 73,
+   "type": "TargetSwap",
+   "coarse": "Swap",
+   "role": "B"
+  }
+ },
+ {
+  "name": "ib-60-b",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-60-b",
+  "workdir": "/app",
+  "ib": {
+   "base": "27e1026_1",
+   "idx": 60,
+   "type": "TargetSwap",
+   "coarse": "Swap",
+   "role": "B"
+  }
+ },
+ {
+  "name": "ib-100-b",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-100-b",
+  "workdir": "/app",
+  "ib": {
+   "base": "afc0fce_3",
+   "idx": 100,
+   "type": "BothSwap",
+   "coarse": "Swap",
+   "role": "B"
+  }
+ },
+ {
+  "name": "ib-266-b",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-266-b",
+  "workdir": "/app",
+  "ib": {
+   "base": "771d8fc_1",
+   "idx": 266,
+   "type": "TargetDrop",
+   "coarse": "Drop",
+   "role": "B"
+  }
+ },
+ {
+  "name": "ib-273-b",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-273-b",
+  "workdir": "/app",
+  "ib": {
+   "base": "6104387_2",
+   "idx": 273,
+   "type": "TargetDrop",
+   "coarse": "Drop",
+   "role": "B"
+  }
+ },
+ {
+  "name": "ib-249-b",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-249-b",
+  "workdir": "/app",
+  "ib": {
+   "base": "6104387_3",
+   "idx": 249,
+   "type": "VerbDrop",
+   "coarse": "Drop",
+   "role": "B"
+  }
+ },
+ {
+  "name": "ib-271-b",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-271-b",
+  "workdir": "/app",
+  "ib": {
+   "base": "3c13f5a_1",
+   "idx": 271,
+   "type": "TargetDrop",
+   "coarse": "Drop",
+   "role": "B"
+  }
+ },
+ {
+  "name": "ib-247-b",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-247-b",
+  "workdir": "/app",
+  "ib": {
+   "base": "302c169_3",
+   "idx": 247,
+   "type": "VerbDrop",
+   "coarse": "Drop",
+   "role": "B"
+  }
+ }
+]

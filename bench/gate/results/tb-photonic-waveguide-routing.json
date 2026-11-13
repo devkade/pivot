@@ -1,0 +1,24 @@
+{
+ "name": "tb-photonic-waveguide-routing",
+ "kind": "harbor",
+ "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/photonic-waveguide-routing",
+ "workdir": "/app",
+ "oracle": 1,
+ "oracle_seconds": 193.5,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-photonic-waveguide-routing__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-photonic-waveguide-routing__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-photonic-waveguide-routing__oracle/tb-photonic-waveguide-routing__z7M7bpE"
+ },
+ "nop": 0,
+ "nop_seconds": 61.4,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-photonic-waveguide-routing__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-photonic-waveguide-routing__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-photonic-waveguide-routing__nop/tb-photonic-waveguide-routing__832Rg5a"
+ }
+}

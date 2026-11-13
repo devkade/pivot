@@ -1,0 +1,21 @@
+{
+ "name": "tb-rs-archive-clone",
+ "kind": "harbor",
+ "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/rs-archive-clone",
+ "workdir": "/app",
+ "oracle": 0,
+ "oracle_seconds": 150.4,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-rs-archive-clone__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-rs-archive-clone__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-rs-archive-clone__oracle/tb-rs-archive-clone__QAsxyWK"
+ },
+ "nop": null,
+ "nop_seconds": null,
+ "nop_detail": {
+  "skipped": "oracle did not score 1"
+ },
+ "note": "image runs as non-root user `agent`, so the bundle oracle's `cp -r ... /solution` fails with Permission denied; item itself is fine"
+}

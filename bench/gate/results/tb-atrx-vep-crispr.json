@@ -1,0 +1,24 @@
+{
+ "name": "tb-atrx-vep-crispr",
+ "kind": "harbor",
+ "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/atrx-vep-crispr",
+ "workdir": "/app",
+ "oracle": 1,
+ "oracle_seconds": 422.9,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-atrx-vep-crispr__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-atrx-vep-crispr__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-atrx-vep-crispr__oracle/tb-atrx-vep-crispr__P79BRcA"
+ },
+ "nop": 0,
+ "nop_seconds": 84.3,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-atrx-vep-crispr__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-atrx-vep-crispr__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-atrx-vep-crispr__nop/tb-atrx-vep-crispr__e8HdCbp"
+ }
+}

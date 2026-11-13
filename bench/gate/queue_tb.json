@@ -1,0 +1,314 @@
+[
+ {
+  "name": "sb-travel-planning",
+  "kind": "skillsbench",
+  "src": "$SB/travel-planning",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-xlsx-recover-data",
+  "kind": "skillsbench",
+  "src": "$SB/xlsx-recover-data",
+  "workdir": "/root"
+ },
+ {
+  "name": "tb-music-harmony",
+  "kind": "harbor",
+  "src": "$TB/music-harmony",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-batched-eval-parity",
+  "kind": "harbor",
+  "src": "$TB/batched-eval-parity",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-interleaved-vigenere",
+  "kind": "harbor",
+  "src": "$TB/interleaved-vigenere",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-embedding-drift-monitor",
+  "kind": "harbor",
+  "src": "$TB/embedding-drift-monitor",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-fin-saccr-rwa",
+  "kind": "harbor",
+  "src": "$TB/fin-saccr-rwa",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-foodstuff-beta-activity",
+  "kind": "harbor",
+  "src": "$TB/foodstuff-beta-activity",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-glycan-ms2-elucidation",
+  "kind": "harbor",
+  "src": "$TB/glycan-ms2-elucidation",
+  "workdir": "/results"
+ },
+ {
+  "name": "tb-roy-polymorph-cn",
+  "kind": "harbor",
+  "src": "$TB/roy-polymorph-cn",
+  "workdir": "/results"
+ },
+ {
+  "name": "tb-sound-change-cascade",
+  "kind": "harbor",
+  "src": "$TB/sound-change-cascade",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-rs-archive-clone",
+  "kind": "harbor",
+  "src": "$TB/rs-archive-clone",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-session-window-debug",
+  "kind": "harbor",
+  "src": "$TB/session-window-debug",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-ontology-kg-querying",
+  "kind": "harbor",
+  "src": "$TB/ontology-kg-querying",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-mp-checkpoint-consolidation",
+  "kind": "harbor",
+  "src": "$TB/mp-checkpoint-consolidation",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-cargo-flight-dispatch",
+  "kind": "harbor",
+  "src": "$TB/cargo-flight-dispatch",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-atrx-vep-crispr",
+  "kind": "harbor",
+  "src": "$TB/atrx-vep-crispr",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-photonic-waveguide-routing",
+  "kind": "harbor",
+  "src": "$TB/photonic-waveguide-routing",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-production-planning",
+  "kind": "harbor",
+  "src": "$TB/production-planning",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-lake-temp-glm",
+  "kind": "harbor",
+  "src": "$TB/lake-temp-glm",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-layout-config-recreation2",
+  "kind": "harbor",
+  "src": "$TB/layout-config-recreation2",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-retro-console-soc",
+  "kind": "harbor",
+  "src": "$TB/retro-console-soc",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-risk-scorer-replay",
+  "kind": "harbor",
+  "src": "$TB/risk-scorer-replay",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-bun-sourcemap-leak",
+  "kind": "harbor",
+  "src": "$TB/bun-sourcemap-leak",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-freight-dispatch-shift",
+  "kind": "harbor",
+  "src": "$TB/freight-dispatch-shift",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "tb-mvcc-lsm-compaction",
+  "kind": "harbor",
+  "src": "$TB/mvcc-lsm-compaction",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-3d-scan-calc",
+  "kind": "skillsbench",
+  "src": "$SB/3d-scan-calc",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-tictoc-unnecessary-abort-detection",
+  "kind": "skillsbench",
+  "src": "$SB/tictoc-unnecessary-abort-detection",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-llm-prefix-cache-replay",
+  "kind": "skillsbench",
+  "src": "$SB/llm-prefix-cache-replay",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-manufacturing-codebook-normalization",
+  "kind": "skillsbench",
+  "src": "$SB/manufacturing-codebook-normalization",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-manufacturing-equipment-maintenance",
+  "kind": "skillsbench",
+  "src": "$SB/manufacturing-equipment-maintenance",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-manufacturing-fjsp-optimization",
+  "kind": "skillsbench",
+  "src": "$SB/manufacturing-fjsp-optimization",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-sales-pivot-analysis",
+  "kind": "skillsbench",
+  "src": "$SB/sales-pivot-analysis",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-energy-market-pricing",
+  "kind": "skillsbench",
+  "src": "$SB/energy-market-pricing",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-energy-unit-commitment",
+  "kind": "skillsbench",
+  "src": "$SB/energy-unit-commitment",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-grid-dispatch-operator",
+  "kind": "skillsbench",
+  "src": "$SB/grid-dispatch-operator",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-econ-detrending-correlation",
+  "kind": "skillsbench",
+  "src": "$SB/econ-detrending-correlation",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-lab-unit-harmonization",
+  "kind": "skillsbench",
+  "src": "$SB/lab-unit-harmonization",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-lake-warming-attribution",
+  "kind": "skillsbench",
+  "src": "$SB/lake-warming-attribution",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-mars-clouds-clustering",
+  "kind": "skillsbench",
+  "src": "$SB/mars-clouds-clustering",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-r2r-mpc-control",
+  "kind": "skillsbench",
+  "src": "$SB/r2r-mpc-control",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-hvac-control",
+  "kind": "skillsbench",
+  "src": "$SB/hvac-control",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-adaptive-cruise-control",
+  "kind": "skillsbench",
+  "src": "$SB/adaptive-cruise-control",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-exam-block-sequencing",
+  "kind": "skillsbench",
+  "src": "$SB/exam-block-sequencing",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-bike-rebalance",
+  "kind": "skillsbench",
+  "src": "$SB/bike-rebalance",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-paratransit-routing",
+  "kind": "skillsbench",
+  "src": "$SB/paratransit-routing",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-offer-letter-generator",
+  "kind": "skillsbench",
+  "src": "$SB/offer-letter-generator",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-paper-anonymizer",
+  "kind": "skillsbench",
+  "src": "$SB/paper-anonymizer",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-court-form-filling",
+  "kind": "skillsbench",
+  "src": "$SB/court-form-filling",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-dialogue-parser",
+  "kind": "skillsbench",
+  "src": "$SB/dialogue-parser",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-jpg-ocr-stat",
+  "kind": "skillsbench",
+  "src": "$SB/jpg-ocr-stat",
+  "workdir": "/app/workspace"
+ },
+ {
+  "name": "sb-ada-bathroom-plan-repair",
+  "kind": "skillsbench",
+  "src": "$SB/ada-bathroom-plan-repair",
+  "workdir": "/root"
+ }
+]

@@ -1,0 +1,24 @@
+{
+ "name": "sb-sales-pivot-analysis",
+ "kind": "skillsbench",
+ "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/sales-pivot-analysis",
+ "workdir": "/root",
+ "oracle": 1,
+ "oracle_seconds": 78.1,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-sales-pivot-analysis__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-sales-pivot-analysis__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-sales-pivot-analysis__oracle/sb-sales-pivot-analysis__FDpoJDC"
+ },
+ "nop": 0,
+ "nop_seconds": 59.1,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-sales-pivot-analysis__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-sales-pivot-analysis__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-sales-pivot-analysis__nop/sb-sales-pivot-analysis__VH7EnGE"
+ }
+}

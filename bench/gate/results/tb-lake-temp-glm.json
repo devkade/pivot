@@ -1,0 +1,24 @@
+{
+ "name": "tb-lake-temp-glm",
+ "kind": "harbor",
+ "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/lake-temp-glm",
+ "workdir": "/app",
+ "oracle": 1,
+ "oracle_seconds": 402.3,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-lake-temp-glm__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-lake-temp-glm__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-lake-temp-glm__oracle/tb-lake-temp-glm__W4Zb3XV"
+ },
+ "nop": 0,
+ "nop_seconds": 73.9,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-lake-temp-glm__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-lake-temp-glm__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-lake-temp-glm__nop/tb-lake-temp-glm__xG7EWmQ"
+ }
+}

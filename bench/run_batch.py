@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Draws a seeded sample of gated items, builds one bundle per item (or per group of items), runs Pivot on them
+through Harbor, and records the run in ~/.pivot-dev/bench/runs.jsonl.
+
+usage: run_batch.py --items bench/gate/passed.json [--items more.json ...] --count 30 --seed 1 --name <batch>
+                    [--per-bundle 1] [--concurrency 2] [--agent-timeout S] [--main-image pivot-bench-main:latest]
+                    [--config <pivot config>] [--dry]
+                    [--talk burst,followups,status,unrelated,stop=<n>]
+
+Each item is limited by its own budget (its dataset's agent timeout, or `budget_sec` in its list entry); the bundle sets
+the session backstops and Harbor's agent timeout from those budgets, and --agent-timeout can only raise the latter.
+"""
+import argparse
+import json
+import os
+import random
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+BENCH_HOME = Path.home() / ".pivot-dev" / "bench"
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--items", required=True, action="append", help="a gated item list; repeat to draw from several")
+    ap.add_argument("--count", type=int, required=True)
+    ap.add_argument("--seed", type=int, required=True)
+    ap.add_argument("--name", required=True)
+    ap.add_argument("--per-bundle", type=int, default=1)
+    ap.add_argument("--concurrency", type=int, default=2)
+    ap.add_argument("--agent-timeout", type=int, default=None)
+    ap.add_argument("--main-image", default="pivot-bench-main:latest")
+    # A Pivot config for this batch's `main` (models, thinking level, extensions) in place of the image's
+    # bench/harbor/pivot-config.json; recorded with the run.
+    ap.add_argument("--config", default=None)
+    ap.add_argument("--dry", action="store_true")
+    # Talk mixed between the jobs (make_bundle "session"): any of followups,status,unrelated; burst sends every job at
+    # once; stop=<n> stops the n-th item.
+    ap.add_argument("--talk", default="")
+    a = ap.parse_args()
+
+    pool = [item for path in a.items for item in json.loads(Path(path).read_text())]
+    # The sample is drawn before anything runs and kept with the run: which items, in which order.
+    rng = random.Random(a.seed)
+    sample = rng.sample(pool, min(a.count, len(pool)))
+    batch_dir = BENCH_HOME / "bundles" / a.name
+    if batch_dir.exists():
+        sys.exit(f"{batch_dir} exists; pick a new --name")
+    batch_dir.mkdir(parents=True)
+    for i in range(0, len(sample), a.per_bundle):
+        group = sample[i : i + a.per_bundle]
+        items = [{**item, "name": f"item-{j + 1}", "source": item["name"]} for j, item in enumerate(group)]
+        bundle_name = "__".join(item["name"] for item in group)
+        talk = {key: True for key in a.talk.split(",") if key and not key.startswith("stop=")}
+        stops = [f"item-{key.split('=')[1]}" for key in a.talk.split(",") if key.startswith("stop=")]
+        spec = {"name": bundle_name, "main_image": a.main_image, "agent_timeout_sec": a.agent_timeout, "items": items, "session": {**talk, "stop": stops}}
+        if a.config:
+            spec["config"] = str(Path(a.config).resolve())
+        spec_path = batch_dir / f"{bundle_name}.spec.json"
+        spec_path.write_text(json.dumps(spec, indent=1))
+        subprocess.run([sys.executable, str(HERE / "bundle" / "make_bundle.py"), str(spec_path), str(batch_dir / "tasks" / bundle_name)], check=True)
+
+    image = subprocess.run(["docker", "image", "inspect", "-f", "{{.Id}}", a.main_image], capture_output=True, text=True).stdout.strip()
+    commit = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    jobs = BENCH_HOME / "jobs"
+    record = {
+        "batch": a.name,
+        "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "commit": commit,
+        "main_image": a.main_image,
+        "main_image_id": image,
+        "config": json.loads(Path(a.config or HERE / "harbor" / "pivot-config.json").read_text())["models"],
+        "config_path": str(Path(a.config).resolve()) if a.config else None,
+        "seed": a.seed,
+        "item_lists": a.items,
+        "items": [item["name"] for item in sample],
+        "per_bundle": a.per_bundle,
+        "talk": a.talk,
+        "agent_timeout_sec": a.agent_timeout,
+        "bundles": str(batch_dir / "tasks"),
+        "jobs_dir": str(jobs),
+    }
+    print(json.dumps(record, indent=1))
+    if a.dry:
+        return
+    # The job is named after the batch: batches run side by side, so "the newest job directory" is not this one.
+    job_name = f"{time.strftime('%Y-%m-%d__%H-%M-%S')}__{a.name}"
+    cmd = ["harbor", "run", "-p", str(batch_dir / "tasks"), "-a", "bench.harbor.pivot_agent:PivotAgent", "-n", str(a.concurrency), "-o", str(jobs), "--job-name", job_name]
+    env = {**os.environ, "PYTHONPATH": str(REPO)}
+    proc = subprocess.run(cmd, env=env)
+    record["job"] = str(jobs / job_name)
+    record["harbor_exit"] = proc.returncode
+    record["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    with open(BENCH_HOME / "runs.jsonl", "a") as f:
+        f.write(json.dumps(record) + "\n")
+    print(f"job: {record['job']}")
+
+
+if __name__ == "__main__":
+    main()

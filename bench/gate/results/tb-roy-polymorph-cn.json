@@ -1,0 +1,24 @@
+{
+ "name": "tb-roy-polymorph-cn",
+ "kind": "harbor",
+ "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/roy-polymorph-cn",
+ "workdir": "/results",
+ "oracle": 1,
+ "oracle_seconds": 73.0,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-roy-polymorph-cn__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-roy-polymorph-cn__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-roy-polymorph-cn__oracle/tb-roy-polymorph-cn__VuravEN"
+ },
+ "nop": 0,
+ "nop_seconds": 65.8,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-roy-polymorph-cn__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-roy-polymorph-cn__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-roy-polymorph-cn__nop/tb-roy-polymorph-cn__HxjyP7n"
+ }
+}

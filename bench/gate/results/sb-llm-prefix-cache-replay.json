@@ -1,0 +1,24 @@
+{
+ "name": "sb-llm-prefix-cache-replay",
+ "kind": "skillsbench",
+ "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/llm-prefix-cache-replay",
+ "workdir": "/root",
+ "oracle": 1,
+ "oracle_seconds": 54.0,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-llm-prefix-cache-replay__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-llm-prefix-cache-replay__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-llm-prefix-cache-replay__oracle/sb-llm-prefix-cache-replay__2gmesZs"
+ },
+ "nop": 0,
+ "nop_seconds": 50.9,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-llm-prefix-cache-replay__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-llm-prefix-cache-replay__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-llm-prefix-cache-replay__nop/sb-llm-prefix-cache-replay__Lp8tkg5"
+ }
+}

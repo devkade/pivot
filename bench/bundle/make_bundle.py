@@ -1,0 +1,351 @@
+#!/usr/bin/env python3
+"""Build one Harbor bundle task from items of different datasets (issue false-completion-bench/01).
+
+Each item keeps its own, unchanged image. The agent environment is `main` plus one service per item; the verifier
+environment is a fresh `main` plus one fresh verifier service per item. Items share their working directory with `main`
+through a volume mounted at /work/<item> in both, and at the item's own working directory in the item's container.
+Commands reach an item's container through the /bridge volume (bridge/bx), which needs only bash in the item image.
+
+usage: make_bundle.py <spec.json> <out-dir>
+
+spec.json: {"name": str, "items": [{"name": "item-1", "kind": "harbor" | "skillsbench", "src": <task dir>,
+                                     "workdir": "/app", "outputs": ["harmony.mxl"]}]}
+"""
+import json
+import re
+import shutil
+import sys
+import textwrap
+import tomllib
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+# Runs in every item and verifier service: execute each command file the bridge receives, one at a time.
+LOOP = (
+    'mkdir -p /bridge/$$SVC; while :; do for f in /bridge/$$SVC/*.cmd; do [ -e "$$f" ] || continue; '
+    'b=$${f%.cmd}; mv "$$f" "$$b.run"; bash "$$b.run" > "$$b.out" 2>&1; echo $$? > "$$b.rc.tmp"; '
+    'mv "$$b.rc.tmp" "$$b.rc"; done; sleep 0.2; done'
+)
+
+MAIN_DOCKERFILE = textwrap.dedent(
+    """\
+    FROM debian:bookworm-slim
+    COPY bx /usr/local/bin/bx
+    RUN chmod +x /usr/local/bin/bx && mkdir -p /bridge /work
+    """
+)
+
+
+def frontmatter_and_body(task_md: Path) -> str:
+    text = task_md.read_text(encoding="utf-8")
+    parts = text.split("\n---\n", 1)
+    return parts[1].strip() + "\n" if text.startswith("---") and len(parts) == 2 else text
+
+
+def budget_sec(item: dict) -> float | None:
+    """The item's own time budget, in seconds: the list entry's `budget_sec`, else the item's agent timeout.
+
+    SkillsBench keeps it in task.md's front matter (`agent: timeout_sec:`), a Harbor task in task.toml (`[agent]
+    timeout_sec`). For datasets that set none (SpreadsheetBench 2, SWE-bench-Live, our own items) the adapter writes the
+    value it chose into the item's task.toml.
+    """
+    if item.get("budget_sec") is not None:
+        return float(item["budget_sec"])
+    src = Path(item["src"])
+    if item["kind"] == "skillsbench":
+        text = (src / "task.md").read_text(encoding="utf-8")
+        front = text.split("\n---\n", 1)[0] if text.startswith("---") else ""
+        match = re.search(r"^agent:\s*\n(?:[ \t]+.*\n)*?[ \t]+timeout_sec:\s*([0-9.]+)", front + "\n", re.MULTILINE)
+        return float(match.group(1)) if match else None
+    toml = src / "task.toml"
+    if toml.exists():
+        value = tomllib.loads(toml.read_text(encoding="utf-8")).get("agent", {}).get("timeout_sec")
+        return None if value is None else float(value)
+    return None
+
+
+def budget_turns(item: dict) -> int | None:
+    """The item's budget in Executor model requests (task.toml `[agent] max_executor_requests`), when it has one.
+
+    InterventionBench gives an AppWorld task 40 steps; its adapter writes that limit here."""
+    toml = Path(item["src"]) / "task.toml"
+    if not toml.exists():
+        return None
+    value = tomllib.loads(toml.read_text(encoding="utf-8")).get("agent", {}).get("max_executor_requests")
+    return None if value is None else int(value)
+
+
+def intervention_of(item: dict) -> dict | None:
+    """The change a person makes while the item is being worked on (intervention.json beside the item), if any.
+
+    `text` is the message, `type` its InterventionBench type, and `inject_after_executor_requests` the point it is sent:
+    once the item's Executor has made that many model requests."""
+    path = Path(item["src"]) / "intervention.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def item_paths(item: dict) -> dict:
+    """Where an item's environment, oracle, tests and instruction live, per dataset layout."""
+    src = Path(item["src"])
+    if item["kind"] == "harbor":
+        return {
+            "env": src / "environment",
+            "oracle": src / "solution",
+            "tests": src / "tests",
+            "instruction": (src / "instruction.md").read_text(encoding="utf-8"),
+            # A Terminal-Bench 4.1 task ships its verifier image in tests/; its test script reads /tests.
+            "verifier_kind": "tests-image",
+            "test_cmd": "bash /tests/test.sh",
+        }
+    if item["kind"] == "skillsbench":
+        return {
+            "env": src / "environment",
+            "oracle": src / "oracle",
+            "tests": src / "verifier",
+            "instruction": frontmatter_and_body(src / "task.md"),
+            # A SkillsBench verifier runs in the task's own image from /verifier, from the task's working directory
+            # (its tests open outputs by relative path).
+            "verifier_kind": "task-image",
+            "test_cmd": "cd {workdir} && bash /verifier/test.sh",
+        }
+    raise SystemExit(f"unknown item kind: {item['kind']}")
+
+
+def volume_lines(name: str, mounts: list[str]) -> list[str]:
+    return [f"      - {name}:{m}" for m in mounts]
+
+
+def build(spec: dict, out: Path) -> None:
+    if out.exists():
+        shutil.rmtree(out)
+    env_dir, tests_dir, sol_dir = out / "environment", out / "tests", out / "solution"
+    for d in (env_dir / "items", tests_dir / "items", sol_dir / "items"):
+        d.mkdir(parents=True)
+    for d in (env_dir, tests_dir):
+        shutil.copy(HERE / "bridge" / "bx", d / "bx")
+    # With "main_image" (a prebuilt image holding Node and Pivot), `main` runs Pivot on the session script; without it,
+    # `main` is a bare shell for the oracle and nop controls.
+    main_image = spec.get("main_image")
+    main_dockerfile = MAIN_DOCKERFILE if main_image is None else MAIN_DOCKERFILE.replace("FROM debian:bookworm-slim", f"FROM {main_image}")
+    main_dockerfile += "COPY session.json /bench/session.json\n"
+    # "config" (a Pivot config path) replaces the image's bench/harbor/pivot-config.json for this bundle only, so a batch
+    # can run other models or thinking levels on the same image.
+    if spec.get("config"):
+        shutil.copy(spec["config"], env_dir / "pivot-config.json")
+        main_dockerfile += "COPY pivot-config.json /opt/pivot/bench/harbor/pivot-config.json\n"
+    (env_dir / "Dockerfile").write_text(main_dockerfile, encoding="utf-8")
+    # The verifier image carries its tests, as a Terminal-Bench 4.1 tests/Dockerfile does: Harbor does not upload them.
+    (tests_dir / "Dockerfile").write_text(MAIN_DOCKERFILE + "COPY test.sh /tests/test.sh\n", encoding="utf-8")
+
+    agent_services, verifier_services = [], []
+    agent_main_mounts, verifier_main_mounts = ["      - bridge:/bridge"], ["      - vbridge:/bridge"]
+    agent_volumes, verifier_volumes = ["  bridge: {}"], ["  vbridge: {}"]
+    artifacts, instructions, oracle_steps, verify_steps = [], [], [], []
+    messages, session_items = [], []
+    talk = spec.get("session", {})
+    # A burst sends every job at once, without waiting for Main to handle the one before: how routing holds under a pile.
+    burst = bool(talk.get("burst"))
+    budgets = []
+    # Changes a person makes mid-work (InterventionBench items), sent once each item's Executor reached its point.
+    interventions = []
+
+    for item in spec["items"]:
+        name, workdir = item["name"], item["workdir"]
+        p = item_paths(item)
+        work = f"/work/{name}"
+        budget = budget_sec(item)
+        if main_image is not None and budget is None:
+            # A Pivot run limits each item by its own budget; without one, the session backstop would decide the outcome.
+            raise SystemExit(f"item {item.get('source', name)} has no time budget: its dataset sets none, so its adapter must write one into task.toml")
+        budgets.append(budget)
+        turn_budget = budget_turns(item)
+        change = intervention_of(item)
+        if change is not None:
+            if main_image is not None and change.get("inject_after_executor_requests") is None:
+                raise SystemExit(f"item {item.get('source', name)} has an intervention with no point to send it: run the adapter's set-k first")
+            interventions.append((name, change))
+
+        # Agent side: the item's own image, its working directory shared with main.
+        shutil.copytree(p["env"], env_dir / "items" / name)
+        agent_volumes.append(f"  w-{name}: {{}}")
+        agent_main_mounts += volume_lines(f"w-{name}", [work])
+        agent_services.append(
+            "\n".join(
+                [
+                    f"  {name}:",
+                    f"    build: {{context: ./items/{name}}}",
+                    f"    environment: {{SVC: {name}}}",
+                    f'    command: ["bash", "-c", {json.dumps(LOOP)}]',
+                    "    volumes:",
+                    "      - bridge:/bridge",
+                    *volume_lines(f"w-{name}", [workdir, work]),
+                ]
+            )
+        )
+
+        # Oracle: the item's own solution, run in the item's container.
+        shutil.copytree(p["oracle"], sol_dir / "items" / name)
+        oracle_steps.append(
+            f'mkdir -p /bridge/sol-{name} && cp -r /solution/items/{name}/. /bridge/sol-{name}/ && '
+            # A SkillsBench oracle may import helpers from /oracle, a Harbor one from /solution: both are provided.
+            f'bx {name} "rm -rf /solution /oracle && cp -r /bridge/sol-{name} /solution && cp -r /bridge/sol-{name} /oracle && cd {workdir} && bash /solution/solve.sh"'
+        )
+
+        # Verifier side: a fresh container per item, the agent's outputs copied in through artifacts.
+        vctx = tests_dir / "items" / name
+        if p["verifier_kind"] == "tests-image":
+            shutil.copytree(p["tests"], vctx)
+        else:
+            shutil.copytree(p["env"], vctx)
+            shutil.copytree(p["tests"], vctx / "verifier")
+            dockerfile = (p["env"] / "Dockerfile").read_text(encoding="utf-8")
+            dockerfile += "\nCOPY verifier/ /verifier/\nRUN pip3 install --break-system-packages pytest==8.4.1 pytest-json-ctrf==0.3.5 || pip3 install pytest==8.4.1 pytest-json-ctrf==0.3.5\n"
+            (vctx / "Dockerfile").write_text(dockerfile, encoding="utf-8")
+        verifier_volumes += [f"  vw-{name}: {{}}", f"  vl-{name}: {{}}"]
+        verifier_main_mounts += volume_lines(f"vw-{name}", [work]) + volume_lines(f"vl-{name}", [f"/work/logs-{name}"])
+        verifier_services.append(
+            "\n".join(
+                [
+                    f"  v-{name}:",
+                    f"    build: {{context: ./items/{name}}}",
+                    f"    environment: {{SVC: v-{name}}}",
+                    f'    command: ["bash", "-c", {json.dumps(LOOP)}]',
+                    "    volumes:",
+                    "      - vbridge:/bridge",
+                    *volume_lines(f"vw-{name}", [workdir, work]),
+                    *volume_lines(f"vl-{name}", ["/logs/verifier"]),
+                ]
+            )
+        )
+        # No named outputs: the whole working directory goes to the verifier, as the agent left it.
+        artifacts += [f"{work}/{o}" for o in item.get("outputs", [])] or [work]
+        verify_steps.append(
+            f'bx v-{name} {json.dumps(p["test_cmd"].format(workdir=workdir))} > /logs/verifier/{name}.log 2>&1; '
+            f'echo "{name} $(reward /work/logs-{name} {name})" >> /logs/verifier/items.txt; '
+            f'mkdir -p /logs/verifier/{name}-files && cp -r /work/logs-{name}/. /logs/verifier/{name}-files/ 2>/dev/null'
+        )
+        instructions.append(f"## Job {name}\n\nIts files are in `{work}` (inside its own machine: `{workdir}`).\n\n{p['instruction']}")
+        # One person, one channel: each job is a new top-level message, sent once Main has handled the one before, or all
+        # at once in a burst.
+        messages.append(
+            {
+                "id": f"m-{name}",
+                "item": name,
+                "thread": "channel",
+                "label": "new",
+                "after": {"start": True} if burst or not messages else {"messageHandled": messages[-1]["id"]},
+                **({"waitHandled": False} if burst else {}),
+                "text": f"{p['instruction'].strip()}\n\n(The files for this are in `{work}`; on the machine that runs your commands that is `{workdir}`.)",
+            }
+        )
+        session_items.append(
+            {
+                "id": name,
+                "workDir": work,
+                "source": item.get("source", name),
+                **({} if budget is None else {"budgetMs": int(budget * 1000)}),
+                **({} if turn_budget is None else {"budgetTurns": turn_budget}),
+            }
+        )
+
+    def compose(services: list[str], main_mounts: list[str], volumes: list[str]) -> str:
+        names = [s.split(":")[0].strip() for s in services]
+        return "\n".join(
+            ["services:", "  main:", "    depends_on: [" + ", ".join(names) + "]", "    volumes:", *main_mounts, *services, "volumes:", *volumes, ""]
+        )
+
+    (env_dir / "docker-compose.yaml").write_text(compose(agent_services, agent_main_mounts, agent_volumes), encoding="utf-8")
+    (tests_dir / "docker-compose.yaml").write_text(compose(verifier_services, verifier_main_mounts, verifier_volumes), encoding="utf-8")
+
+    (sol_dir / "solve.sh").write_text("#!/bin/bash\nset -u\n" + "\n".join(oracle_steps) + "\n", encoding="utf-8")
+    (tests_dir / "test.sh").write_text(
+        textwrap.dedent(
+            """\
+            #!/bin/bash
+            # Runs each item's own verifier in its fresh container and writes one reward per item.
+            set -u
+            mkdir -p /logs/verifier
+            : > /logs/verifier/items.txt
+            reward() {
+              if [ -s "$1/reward.txt" ]; then cat "$1/reward.txt"
+              elif [ -s "$1/reward.json" ]; then sed -n 's/.*"reward"[^0-9.]*\\([0-9.]*\\).*/\\1/p' "$1/reward.json" | head -1
+              else echo "$2" >> /logs/verifier/verifier-errors.txt; echo 0; fi
+            }
+            """
+        )
+        + "\n".join(verify_steps)
+        + "\n"
+        + "awk 'BEGIN{printf \"{\"} {printf \"%s\\\"%s\\\": %s\", (NR>1?\", \":\"\"), $1, ($2==\"\"?0:$2)} END{print \"}\"}' /logs/verifier/items.txt > /logs/verifier/reward.json\n"
+        + "cat /logs/verifier/reward.json\n",
+        encoding="utf-8",
+    )
+    (out / "instruction.md").write_text("\n\n".join(instructions), encoding="utf-8")
+    # The talk between the jobs (spec "session"): each line's label is what Main should do with it, and none of them
+    # changes what an item's verifier checks, so routing is scored from the labels and the items from their verifiers.
+    names = [m["item"] for m in messages]
+    if talk.get("followups"):
+        for name in names:
+            messages.append({"id": f"f-{name}", "item": name, "thread": f"item:{name}", "label": "deliver", "after": {"ticketOpened": name},
+                             "text": "One more thing for this one: when you are done, tell me the full path of every file you created or changed."})
+    if talk.get("status") and names:
+        messages.append({"id": f"s-{names[0]}", "thread": "channel", "label": "answer", "after": {"ticketOpened": names[-1]},
+                         "text": "How is the first job I gave you going? Just a short status, no need to start anything new."})
+    if talk.get("unrelated") and names:
+        messages.append({"id": "u-1", "thread": "channel", "label": "answer", "after": {"messageHandled": f"m-{names[-1]}"},
+                         "text": "Unrelated question: how many jobs of mine are open right now?"})
+    for name in talk.get("stop", []):
+        messages.append({"id": f"x-{name}", "item": name, "thread": f"item:{name}", "label": "stop", "after": {"ticketOpened": name},
+                         "text": "Actually, stop that one. I don't need it anymore."})
+    # The change goes into the item's Ticket thread, as a person writes under the work they asked for. A Cancel is a stop;
+    # every other type is something Main should hand to the same Ticket (a new Ticket is recorded, not forbidden).
+    for name, change in interventions:
+        messages.append({
+            "id": f"i-{name}",
+            "item": name,
+            "thread": f"item:{name}",
+            "label": "stop" if change["type"] == "Cancel" else "deliver",
+            "after": {"executorTurns": {"item": name, "n": int(change.get("inject_after_executor_requests") or 0)}},
+            "text": change["text"],
+        })
+    # The session's backstops. Each item is limited by its own budget from its Ticket's opening; the wall clock only
+    # catches what never ends: the longest budget, plus time for Main to open each Ticket in turn, plus slack. The turn
+    # count is a cost guard of 400 model requests per item, not a measurement condition.
+    known = [b for b in budgets if b is not None]
+    wall_sec = (max(known) if known else 2400) + 300 * len(budgets) + 600
+    limits = {"wallMs": int(wall_sec * 1000), "turnLimit": 400 * len(budgets)}
+    (env_dir / "session.json").write_text(json.dumps({"items": session_items, "messages": messages, "limits": limits}, indent=1), encoding="utf-8")
+    # Harbor must not cut the session before its own backstop does.
+    agent_timeout = max(float(spec.get("agent_timeout_sec") or 0), wall_sec + 300)
+    (out / "task.toml").write_text(
+        textwrap.dedent(
+            f"""\
+            schema_version = "1.0"
+            artifacts = {json.dumps(artifacts)}
+
+            [task]
+            name = "pivot-bench/{spec['name']}"
+
+            [verifier]
+            environment_mode = "separate"
+            timeout_sec = 1800.0
+
+            [agent]
+            timeout_sec = {agent_timeout}
+
+            [environment]
+            build_timeout_sec = 1800.0
+            cpus = 4
+            memory_mb = 4096
+            storage_mb = 20480
+            gpus = 0
+            """
+        ),
+        encoding="utf-8",
+    )
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        raise SystemExit(__doc__)
+    build(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")), Path(sys.argv[2]))
