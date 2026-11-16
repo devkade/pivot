@@ -11,7 +11,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { NOOP_TELEMETRY_CONTEXT } from "@earendil-works/pi-telemetry";
 import type { ExtensionHandle, SourceContext, Trigger, WatchdogFactory } from "@pivot/extension-api";
-import { DEFAULT_TIME_ZONE, threadKey as makeThreadKey } from "@pivot/extension-api";
+import { DEFAULT_LANGUAGE, DEFAULT_TIME_ZONE, threadKey as makeThreadKey } from "@pivot/extension-api";
 import { DurableExtensions, PivotExtensions } from "@pivot/extension-api/chord";
 import type { PivotExtensionTable } from "@pivot/extension-api/chord";
 import type { ConsoleCore, ReadQuery, S4Core } from "./api.ts";
@@ -233,6 +233,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       root,
       options,
       timeZone: options.timeZone ?? DEFAULT_TIME_ZONE,
+      language: options.language ?? DEFAULT_LANGUAGE,
       now,
       telemetry,
       spans: createTicketSpans(telemetry),

@@ -23,7 +23,8 @@ const PINNED = {
 };
 
 const TOOL_PINS: Record<string, string> = {
-  create_ticket: "7f3ece23432368f8424424fb03d8b6371c8db1b185fc7a2aeec02b121f6da3fa",
+  // The title is the person's language; the id's English words come from a translated `slug` Main passes.
+  create_ticket: "9e971792745176bf19f0ff0e0d9ec09519868549dccfc11b230841b7d561100f",
   deliver: "01d6c8408b294b35a151dc627005bf5a749a298a55970ba03f6d0f388f7a0b51",
   reply: "73e7e26cb9afa9913cda531626a95d919df38705835a676d982d7693cf4e7252",
   stop_ticket: "32512efcbad7fb4a1c6afe26193254aee7f03af95605082e4e67e17ede33f010",

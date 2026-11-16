@@ -384,6 +384,15 @@ test("timeZone defaults to UTC, keeps an IANA name and rejects anything Intl doe
   assert.match(error.message, /timeZone: not an IANA time zone name/);
 });
 
+test("language defaults to English, keeps a BCP 47 tag in canonical spelling and rejects what Intl does not know", async () => {
+  assert.equal((await loadPivotConfig({ path: await write(valid()), importPackage })).language, "en");
+  assert.equal((await loadPivotConfig({ path: await write(valid({ language: "ko" })), importPackage })).language, "ko");
+  assert.equal((await loadPivotConfig({ path: await write(valid({ language: "ko-kr" })), importPackage })).language, "ko-KR");
+  const error = await rejection(loadPivotConfig({ path: await write(valid({ language: "not a tag" })), importPackage }));
+  assert.equal(error.code, "invalid");
+  assert.match(error.message, /language: not a BCP 47 language tag/);
+});
+
 test("instructions rejects an unknown key", async () => {
   const path = await write(valid({ instructions: { projects: [], extra: 1 } }));
   const error = await rejection(loadPivotConfig({ path, importPackage }));

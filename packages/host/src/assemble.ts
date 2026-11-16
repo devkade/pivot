@@ -57,6 +57,9 @@ export interface HostConfig {
   readonly mainCodemodeInlineBudget?: number;
   // The zone the read tools render times in (`config.json` `timeZone`). Absent or "UTC": ISO 8601 UTC, as before.
   readonly timeZone?: string;
+  // The language of the fixed notices a person reads in a Thread (`config.json` `language`). Absent or "en": the English
+  // line every instance showed before.
+  readonly language?: string;
   // The resolved map a stored package name now reads as (compose.ts's `identity`), for the core's one-time migration
   // of stored identity (03). Absent: `{}`, so only the person's own rename to `user` still applies.
   readonly migrateIdentity?: Readonly<Record<string, IdentityResolution>>;
@@ -156,6 +159,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
     ...(config.mainCodemode === true ? { mainCodemode: true } : {}),
     ...(config.mainCodemodeInlineBudget === undefined ? {} : { mainCodemodeInlineBudget: config.mainCodemodeInlineBudget }),
     ...(config.timeZone === undefined ? {} : { timeZone: config.timeZone }),
+    ...(config.language === undefined ? {} : { language: config.language }),
     ...(config.migrateIdentity === undefined ? {} : { migrateIdentity: config.migrateIdentity }),
   });
   const loaded = await loadPivotRegistry({ core: core.facet, extensions: config.extensions });

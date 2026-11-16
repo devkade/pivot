@@ -95,8 +95,15 @@ export interface CreateTicketInput {
   readonly index?: number;
   /** What the Executor Session is asked to do. Non-empty. */
   readonly brief: string;
-  /** Short name for the messenger's Ticket thread. Default: the first line of `brief`, clipped. */
+  /** Short name for the messenger's Ticket thread. Default: the first line of `brief`, clipped. Written in the person's own language. */
   readonly title?: string;
+  /**
+   * The title in English, as short keywords: the readable half of the Ticket's id (`<slug>-<ticketId>`). Only a model can
+   * translate, so Main passes this when the title is not English; it is sanitized by the slug rules (lowercase ASCII
+   * kebab-case, two words, 40 characters) and ignored when nothing is left of it. Default: the title's own words, and the
+   * bare id when the title has none (a Korean title with no `slug`).
+   */
+  readonly slug?: string;
   /** The Executor the Ticket runs on: a configured entry id or the built-in one. Default: the default Executor. An unknown id is `invalid_input`. Stored on the Ticket, so every later period reaches the same Executor. */
   readonly executor?: string;
 }

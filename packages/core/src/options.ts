@@ -110,6 +110,10 @@ export interface PivotCoreOptions {
   // The zone the read tools render times in (`read_health`, `read_ticket`, `find_tickets`). Absent or
   // "UTC": ISO 8601 UTC exactly as before. The compaction snapshot stays UTC either way.
   readonly timeZone?: string;
+  // The language of the fixed notices a person reads in a Thread (`config.json` `language`), such as the start notice. Absent
+  // or "en": the English line every instance showed before, byte for byte. A language with no line falls back to English;
+  // what Main and the Executors read is English whatever this setting is.
+  readonly language?: string;
   // The host's resolved map from a stored package name to the entry id it is now (compose.ts), read and validated at
   // that boundary. `open()` runs the one-time identity migration (migrate-identity.ts) against it before every open;
   // `parseTriggerRef` reads the same map to accept a legacy `extension:instance:triggerId` the model may still quote

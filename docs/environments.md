@@ -83,6 +83,7 @@ Optional keys in `config.json`. Leave one out and the default stays. A restart a
 | `runtime.compaction.keepRecentTokens` | Recent context a summary keeps verbatim | 20000 | restart |
 | `runtime.compaction.backgroundTokens` | Background compaction starts this far below the threshold; 0 turns it off | 32768 | restart |
 | `timeZone` | IANA zone the times in text a person or a model reads are shown in (read tools, `status`, Watchdog notices); state, logs and the person's JSON stay UTC | `UTC` | restart |
+| `language` | BCP 47 tag for the fixed notices a person reads in a ticket's thread (the start notice); what Main and Executors read stays English, and a language with no line reads English | `en` | restart |
 | `extensions.<messenger>.settings.catchUpMaxPerThread` | Messages one catch-up reads per channel or thread | 500 | restart |
 | `server.enabled` | Serve the HTTP API and the webhook routes from the host itself. False: nothing binds a port | true | restart |
 | `server.port` | Local port the host's server listens on | an ephemeral port chosen at startup, or 4780 when `server.tailscale.enabled` is true | restart |

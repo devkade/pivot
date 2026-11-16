@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { arr, bool, compile, int, lit, map, obj, oneOf, opt, str, unknown, type Static, type ValidationError } from "@earendil-works/pi-schema";
 import { BUILTIN_EXECUTOR_ID } from "@pivot/core";
-import { ATTACH_POINTS, DEFAULT_TIME_ZONE, isEntryId, isTimeZone } from "@pivot/extension-api";
+import { ATTACH_POINTS, DEFAULT_LANGUAGE, DEFAULT_TIME_ZONE, isEntryId, isTimeZone } from "@pivot/extension-api";
 import { definePivotExtensionDefinition, type AttachPoint, type PivotExtensionDefinition } from "@pivot/extension-api";
 import { isDefaultAgentEntry, withDefaultAgentEntries } from "./agent-entries.ts";
 import { MIGRATE_COMMAND } from "./home-layout.ts";
@@ -72,6 +72,9 @@ export interface LoadedConfig {
   // The zone every time in text a person or a model reads is rendered on (read tools, `status`, Watchdog notices).
   // Machine-readable times (state documents, logs, the person's JSON) stay UTC. Default: UTC, unchanged text.
   readonly timeZone: string;
+  // The language of the fixed notices a person reads in a Thread (the start notice), as a canonical BCP 47 tag
+  // (`ko`, `en-US`). Default: "en", the line every instance showed before. Text Main and the Executors read stays English.
+  readonly language: string;
 }
 
 export interface LoadConfigOptions {
@@ -224,6 +227,14 @@ export const timeZoneSchema = str({
   description: `Zone every time in text a person or a model reads is shown in, as an IANA name (e.g. Asia/Seoul). Machine-readable times stay UTC. Default ${DEFAULT_TIME_ZONE}.`,
 });
 
+// The language of the fixed notices a person reads. Any BCP 47 tag pi-schema cannot enumerate, so the loader checks it
+// with Intl after the schema, the way it checks timeZone. Only the base language picks a line; a language this build has no
+// line for reads English.
+export const languageSchema = str({
+  minLength: 2,
+  description: `Language of the fixed notices a person reads in a Ticket's thread (the start notice), as a BCP 47 tag (e.g. ko, en-US). What Main and the Executors read stays English. Default ${DEFAULT_LANGUAGE}.`,
+});
+
 const extensionEntrySchema = obj({
   package: str({ minLength: 1 }),
   settings: unknown(),
@@ -250,6 +261,7 @@ const rootSchema = obj({
   // `instructions` together are refused rather than one silently winning.
   instructions: opt(promptsSchema),
   timeZone: opt(timeZoneSchema),
+  language: opt(languageSchema),
   extensions: map(extensionEntrySchema),
 });
 const validateRoot = compile(rootSchema);
@@ -260,6 +272,18 @@ function timeZoneOf(root: Static<typeof rootSchema>, path: string): string {
   const timeZone = root.timeZone ?? DEFAULT_TIME_ZONE;
   if (!isTimeZone(timeZone)) throw new ConfigError("invalid", `Settings file ${path} is invalid:\ntimeZone: not an IANA time zone name`);
   return timeZone;
+}
+
+// pi-schema cannot enumerate BCP 47 tags, so the loader checks the setting with Intl after the schema, as it does for
+// timeZone, and keeps the canonical spelling (`ko-kr` becomes `ko-KR`).
+function languageOf(root: Static<typeof rootSchema>, path: string): string {
+  const language = root.language;
+  if (language === undefined) return DEFAULT_LANGUAGE;
+  try {
+    return Intl.getCanonicalLocales(language)[0] ?? DEFAULT_LANGUAGE;
+  } catch {
+    throw new ConfigError("invalid", `Settings file ${path} is invalid:\nlanguage: not a BCP 47 language tag`);
+  }
 }
 
 // `prompts` is the section's name; `instructions` is the alias it replaced, still read so a settings file written before
@@ -375,6 +399,7 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
     }
   }
   const timeZone = timeZoneOf(root, path);
+  const language = languageOf(root, path);
   // The host's own agent entries join the file's before anything is imported, so a settings file that names none still
   // gets today's tools and `enabled: false` on one of them is the way to drop one (agent-entries.ts).
   const entries = await loadExtensionEntries(withDefaultAgentEntries(root.extensions), path, importPackage);
@@ -430,6 +455,7 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
     runtime: root.runtime ?? {},
     prompts: { projects },
     timeZone,
+    language,
   };
 }
 

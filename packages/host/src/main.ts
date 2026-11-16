@@ -153,6 +153,7 @@ const prepared = await preparePivotHost({
     : {}),
   ...(config.main.codemode ? { mainCodemode: true, mainCodemodeInlineBudget: config.main.codemodeInlineBudget ?? 0 } : {}),
   timeZone: config.timeZone,
+  language: config.language,
   ...(config.runtime.restartLimit === undefined ? {} : { restartLimit: config.runtime.restartLimit }),
   ...(config.runtime.compaction === undefined ? {} : { compaction: config.runtime.compaction }),
   onEvent: (event) => log(lifecycleLine(event)),
