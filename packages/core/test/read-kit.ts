@@ -5,7 +5,7 @@ import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/te
 import type { Trigger } from "@pivot/extension-api";
 import { BLOCKING_QUESTION, execForQuestions, mainForAnswers, QUESTION, rep, round, waitStatus, type ExecQ } from "./attention-kit.ts";
 import { deliverInput, OTHER_THREAD, periodsSettled, post, userTexts } from "./follow-kit.ts";
-import { call, deferred, lastOf, observedTelemetry, parseTrigger, relayNames, say, SOURCE, startPivot, withTimeout, type Last, type ObservedTelemetry, type Scripted, type Started } from "./kit.ts";
+import { call, conversationOf, deferred, lastOf, observedTelemetry, parseTrigger, relayNames, say, SOURCE, startPivot, withTimeout, type Last, type ObservedTelemetry, type Scripted, type Started } from "./kit.ts";
 import { parseTicketList } from "./read-format.ts";
 import { profileExecutor, shield } from "./recovery-kit.ts";
 
@@ -113,6 +113,7 @@ export interface MainReads extends Scripted {
 export function mainForReads(): MainReads {
   const answers = mainForAnswers();
   const calls: Last[] = [];
+  const conversations: Last[][] = [];
   const results: string[] = [];
   const readResults: string[] = [];
   const callWaiters: { count: number; resolve: () => void }[] = [];
@@ -125,6 +126,7 @@ export function mainForReads(): MainReads {
     const [context] = args;
     const last = lastOf(context.messages);
     calls.push(last);
+    conversations.push(conversationOf(context.messages));
     for (const waiter of callWaiters) if (calls.length >= waiter.count) waiter.resolve();
 
     // A tool result is not always the last message: create_ticket's acknowledgement lands after it.
@@ -166,6 +168,7 @@ export function mainForReads(): MainReads {
 
   return {
     calls,
+    conversations,
     results,
     readResults,
     factory,

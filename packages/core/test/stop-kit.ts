@@ -23,7 +23,7 @@ import {
   RESULT2,
   userTexts,
 } from "./follow-kit.ts";
-import { call, ctx, deferred, lastOf, observedTelemetry, say, SOURCE, withTimeout, type Last, type ObservedTelemetry, type Scripted, type Started } from "./kit.ts";
+import { call, conversationOf, ctx, deferred, lastOf, observedTelemetry, say, SOURCE, withTimeout, type Last, type ObservedTelemetry, type Scripted, type Started } from "./kit.ts";
 import { crashAt, fell, profileExecutor, shield, TICKET_ID, type Crash } from "./recovery-kit.ts";
 
 export { RESULT1, RESULT2 };
@@ -114,6 +114,7 @@ const untilAborted = (gate: Promise<void>, signal: AbortSignal | undefined): Pro
 // signal would make a stop wait for the test to release it.
 export function gatedExec(options: GatedOptions = {}): GatedExec {
   const calls: Last[] = [];
+  const conversations: Last[][] = [];
   const requests: string[][] = [];
   const callWaiters: { count: number; resolve: () => void }[] = [];
   const returnWaiters: { count: number; resolve: () => void }[] = [];
@@ -121,11 +122,13 @@ export function gatedExec(options: GatedOptions = {}): GatedExec {
   const plan = options.plan ?? readyPlan;
   return {
     calls,
+    conversations,
     requests,
     factory: async (context, streamOptions) => {
       const last = lastOf(context.messages);
       const index = calls.length;
       calls.push(last);
+      conversations.push(conversationOf(context.messages));
       requests.push(userTexts(context.messages));
       for (const waiter of callWaiters) if (calls.length >= waiter.count) waiter.resolve();
       const gate = options.gates?.[index] ?? (options.from && index >= options.from.index ? options.from.until : undefined);

@@ -10,6 +10,7 @@ import { ACK, FOLLOW_MARKER, newTicket, periodsSettled, post, userTexts } from "
 import { parseCandidates, parseReportLines } from "./follow-format.ts";
 import {
   call,
+  conversationOf,
   deferred,
   lastOf,
   observedTelemetry,
@@ -86,10 +87,12 @@ export function execForQuestions(handler: QHandler = () => undefined): ExecQ {
   const requests: string[][] = [];
   const toolResultsAt: number[] = [];
   const calls: Last[] = [];
+  const conversations: Last[][] = [];
   const perBrief = new Map<string, number>();
   const waiters: { count: number; resolve: () => void }[] = [];
   return {
     calls,
+    conversations,
     requests,
     toolResultsAt,
     lastRequest: () => requests.at(-1) ?? [],
@@ -108,6 +111,7 @@ export function execForQuestions(handler: QHandler = () => undefined): ExecQ {
       requests.push(users);
       toolResultsAt.push(toolResults);
       calls.push(last);
+      conversations.push(conversationOf(context.messages));
       for (const waiter of waiters) if (calls.length >= waiter.count) waiter.resolve();
       const planned = await handler({ brief, last, index, first: last.role === "user" && last.text === brief, toolResults, users });
       if (planned) return planned;

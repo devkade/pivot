@@ -12,6 +12,7 @@ import {
   observedTelemetry,
   parseReport,
   parseTrigger,
+  quiesce,
   say,
   scripted,
   SOURCE,
@@ -267,4 +268,51 @@ export async function assertRecovered(recovered: Recovered): Promise<void> {
   const late = await pivot.probe.submitLate(TICKET_ID, "one more thing");
   assert.deepEqual(late, { status: "unanswered", reported: false }, "a sealed Executor conversation stays sealed (I4)");
   assert.equal(pivot.execFaux.state.callCount, calls, "the sealed conversation made no model call");
+}
+
+export interface OpenSnapshot {
+  // Every thread the fake platform knows (every opened Thread plus the home channel), bot text only, in order.
+  readonly posts: Record<string, readonly string[]>;
+  readonly reads: { readonly ticket: unknown; readonly periods: unknown; readonly openTickets: unknown; readonly pendingReceipts: unknown };
+  // Cumulative, caller-named counts (Scripted.calls.length, an executor array's length): a quiet reopen must move none of them.
+  readonly counters: Readonly<Record<string, number>>;
+}
+
+export async function snapshotOf(pivot: Started, messenger: FakeMessenger, ticketId: string, counters: () => Record<string, number>): Promise<OpenSnapshot> {
+  const threads = [messenger.channel, ...messenger.openedThreads.map((thread) => thread.threadKey)];
+  const posts: Record<string, readonly string[]> = {};
+  for (const thread of threads) posts[thread] = messenger.posts(thread).map((post) => post.text);
+  return {
+    posts,
+    reads: {
+      ticket: await pivot.core.read({ kind: "ticket", ticketId }),
+      periods: await pivot.probe.periods(ticketId),
+      openTickets: await pivot.core.read({ kind: "open-tickets" }),
+      pendingReceipts: await pivot.probe.pendingReceipts(),
+    },
+    counters: counters(),
+  };
+}
+
+// `recovered.reopen()` alone throws on a live open ("Task N is already terminal"): it opens the same storage without
+// stopping the previous open first.
+export async function stopAndReopen(recovered: Recovered): Promise<Recovered> {
+  await recovered.pivot.stop();
+  return recovered.reopen();
+}
+
+// Opt-in, not part of `assertRecovered`: after Recovery has settled, one more clean open must change no platform post,
+// no core read, and move none of the caller's counters. Returns the reopened Recovered so the caller stops it.
+export async function assertQuietReopen(recovered: Recovered, counters: () => Record<string, number>, ticketId: string = TICKET_ID): Promise<Recovered> {
+  await quiesce(recovered.pivot, recovered.messenger);
+  const before = await snapshotOf(recovered.pivot, recovered.messenger, ticketId, counters);
+  const reopened = await stopAndReopen(recovered);
+  await quiesce(reopened.pivot, reopened.messenger);
+  const after = await snapshotOf(reopened.pivot, reopened.messenger, ticketId, counters);
+  assert.deepEqual(after.posts, before.posts, "a quiet reopen posted or changed a platform message");
+  assert.deepEqual(after.reads, before.reads, "a quiet reopen changed a core read");
+  for (const name of Object.keys(before.counters)) {
+    assert.equal(after.counters[name], before.counters[name], `a quiet reopen moved counter "${name}"`);
+  }
+  return reopened;
 }
