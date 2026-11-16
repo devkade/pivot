@@ -33,7 +33,8 @@ const TOOL_PINS: Record<string, string> = {
   read_health: "067ea58c111b651ebf38dfedce63951da03681a823084bf75abcc93eb9e03950",
   report: "fe676965943f7484a88a1d57b99522071cfe83a69f126ad6cd20f58a3134ae2e",
   progress: "2d5548bbbdb5de1662b1343be86a0300fc344658ca91435a198e78dee9bfe6e9",
-  note: "4f6f1a5bd2631b2293bbdbab12aa371c8ef9c3a1c7848212b63abd1063329782",
+  // 11: the note's limit is stated where the model writes, and nothing trims a note to fit.
+  note: "3dc9b9414b4f5b5b8e14d57fce8b2f04c025bcba7fb7226c6023c701eaa4a905",
 };
 
 test("the core's prompt texts are exactly the pinned wording", () => {

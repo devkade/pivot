@@ -8,6 +8,7 @@ import { titleOf } from "./messages.ts";
 import { ticketIdFrom } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { LIST_MAX_LIMIT, LIVE_STATUSES, TICKET_STATUSES } from "./search.ts";
+import { NOTE_MAX } from "./note.ts";
 import type { createTicketTasks } from "./ticket-task.ts";
 import { formatHealth, formatPage, formatTicket } from "./view-text.ts";
 import { readPrompt } from "./prompt-files.ts";
@@ -295,7 +296,9 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     name: "note",
     description: readPrompt("tools/note.md"),
     parameters: obj({
-      text: str({ description: "What the person should know now, in one or two sentences" }),
+      // The limit is declared here, in the tool's own signature, so the model writes within it: the schema travels to the
+      // provider as JSON Schema, and `note.ts` checks the same constant at the boundary. The receiver never trims a note.
+      text: str({ maxLength: NOTE_MAX, description: "What the person should know now, in one or two sentences" }),
     }),
     replay: "safe",
     async execute(args, api) {

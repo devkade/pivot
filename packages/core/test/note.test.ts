@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ExecutorConversation, ExecutorExtension } from "@pivot/extension-api";
-import { NOTE_CAP } from "../src/note.ts";
+import { NOTE_CAP, NOTE_MAX } from "../src/note.ts";
+import { readPrompt } from "../src/prompt-files.ts";
+import { createCoreExtensions } from "../src/tools.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import { call, observedTelemetry, parseReport, parseTrigger, relayNames, say, scripted, SOURCE, withPivot } from "./kit.ts";
 
@@ -168,5 +170,45 @@ test("S11-input: a note needs a ticket and a bounded text", OPTIONS, async () =>
     await assert.rejects(() => core.note({ ticketId: "abc", text: "   " }), /ticketId and a non-empty text/);
     await assert.rejects(() => core.note({ ticketId: "abc", text: "x".repeat(601) }), /longer than 600 characters/);
     await assert.rejects(() => core.note({ ticketId: "abc", text: "x" }), /no Ticket abc/);
+  });
+});
+
+test("S11-schema: the limit is declared in the tool's own signature, and the prompt says it too", () => {
+  // Kade's rule (2026-11-16): a limit a note must respect is written where a note is written, not applied to a reader.
+  // The schema travels to the provider as JSON Schema, so the model sees `maxLength` before it calls; `note.ts` checks
+  // the same constant again so no other caller can break it. Nothing anywhere trims a note.
+  const executor = createCoreExtensions(() => {
+    throw new Error("not called");
+  }, {} as never).executor as unknown as { tools: { name: string; parameters: { properties?: Record<string, { maxLength?: number }> } }[] };
+  const tool = executor.tools.find((entry) => entry.name === "note");
+  assert.ok(tool, "the Executor has a note tool");
+  assert.equal(tool.parameters.properties?.text?.maxLength, NOTE_MAX, "the declared limit is the constant the core checks");
+  assert.ok(readPrompt("tools/note.md").includes(String(NOTE_MAX)), "the prompt names the same number, so the model reads it before writing");
+});
+
+test("S11-limit: an over-long note is stopped at the boundary, before the tool runs, and nothing is relayed", OPTIONS, async () => {
+  // The declaration is not decoration: the harness validates the arguments against the schema, so a model that ignores
+  // `maxLength` reads the limit back and nothing is posted. No note is ever trimmed to fit.
+  const { extension } = profileExecutor();
+  let call_ = 0;
+  const exec = scripted((last) => {
+    if (last.role === "toolResult" && last.text.startsWith("report ")) return say("finished");
+    call_ += 1;
+    if (call_ === 1) return call("note", { text: "x".repeat(NOTE_MAX + 100) });
+    return call("report", { state: "ready", text: "reported without the note" });
+  });
+  const telemetry = observedTelemetry();
+  await withPivot({ main: mainThatRelays(), exec, executor: extension, telemetry }, async ({ messenger }) => {
+    await messenger.emit({ text: "please write hello.txt" });
+    await telemetry.waitEnded("pivot.ticket");
+
+    const refusal = exec.calls.find((entry) => entry.role === "toolResult" && entry.text.includes('Validation failed for tool "note"'));
+    assert.ok(refusal, "the model was told the call failed validation");
+    assert.ok(refusal.text.includes(`expected at most ${NOTE_MAX} characters`), "and the refusal names the declared limit");
+
+    const posts = messenger.posts(messenger.openedThreads[0]!.threadKey).map((post) => post.text);
+    assert.equal(posts.length, 2, "the ack and the result, and no note line at all");
+    assert.ok(posts[0]!.startsWith("On it: "));
+    assert.equal(posts[1], "reported without the note");
   });
 });
