@@ -10,45 +10,14 @@ import type { Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import type { ExecutorExtension } from "@pivot/extension-api";
-import { deferred, observedTelemetry, parseReport, SOURCE, startPivot, withTimeout, type Started } from "../kit.ts";
-import { mainThatRelays, RESULT_TEXT, shield, TEST_OPTIONS, TICKET_ID } from "../recovery-kit.ts";
+import { deferred, observedTelemetry, parseReport, startPivot } from "../kit.ts";
+import { armedBy, fellArmed, mainThatRelays, RESULT_TEXT, shield, TEST_OPTIONS, TICKET_ID } from "../recovery-kit.ts";
 
 type EffectKind = "start" | "deliver" | "stop";
 interface Effect {
   readonly kind: EffectKind;
   readonly ticketId: string;
   readonly key?: string;
-}
-
-// The same proxy shape as recovery-kit.ts's `guard`/`crashAt` (every commit rejects once armed, `close` is a no-op so
-// MemoryStorage survives the "closed" session), but armed by the extension's own call, not by a failpoint match.
-function armedStorage(base: Storage): { readonly storage: Storage; readonly arm: () => void } {
-  let armed = false;
-  const storage = new Proxy(base, {
-    get(target, property) {
-      if (property === "close") return async () => {};
-      if (property === "commit") {
-        return (batches: unknown, receive: unknown, context: unknown) => {
-          if (armed) throw new Error("storage lost (injected crash)");
-          return (target as { commit: (...args: unknown[]) => unknown }).commit(batches, receive, context);
-        };
-      }
-      const value = Reflect.get(target, property, target);
-      return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
-    },
-  }) as Storage;
-  return { storage, arm: () => (armed = true) };
-}
-
-// As recovery-kit.ts's `fell`, but the crash point is "armed" resolving, not a failpoint hit.
-async function fellFromArm(first: Started, armed: Promise<void>): Promise<void> {
-  await withTimeout(armed, "the extension to arm the crash", 15_000);
-  await first.core
-    .receive({ source: SOURCE, triggerId: "poke", threadKeys: ["fake:poke" as never], author: { id: "poke" }, text: "", addressed: false, receivedAt: 0, raw: {} })
-    .catch(() => undefined);
-  const end = await withTimeout(first.running.closed, "the crashed session to end", 15_000);
-  assert.equal(end.kind, "failed", "the injected crash ended the session");
-  await first.stop();
 }
 
 // An external Executor whose chosen call (`crashOn`) records its effect, arms the shared storage, and returns
@@ -99,7 +68,7 @@ async function startStory(crashOn: EffectKind) {
   const kit = crashingExternalExecutor(crashOn);
   const messenger = createFakeMessenger();
   const base = new MemoryStorage();
-  const { storage, arm } = armedStorage(base);
+  const { storage, arm } = armedBy(base);
   kit.setArm(arm);
   const telemetry = observedTelemetry();
   const first = await startPivot({ main, executor: kit.extension, messenger, storage, telemetry });
@@ -117,7 +86,7 @@ async function reopen(main: ReturnType<typeof mainThatRelays>, kit: ReturnType<t
 
 test("EX1: a crash right after extension.start's own effect lands: the Ticket converges, no new Assignment number, Main gets one card and one report", TEST_OPTIONS, async () => {
   const { main, kit, messenger, base, first } = await startStory("start");
-  await fellFromArm(first, kit.armedSignal);
+  await fellArmed(first, kit.armedSignal);
   assert.equal(kit.effects.filter((effect) => effect.kind === "start").length, 1, "one start effect before the crash");
 
   const pivot = await reopen(main, kit, messenger, base);
@@ -136,7 +105,7 @@ test("EX2: a crash right after extension.deliver's own effect lands: the Ticket 
   const startThread = first.messenger.openedThreads[0]!.threadKey;
   const second = await first.messenger.emit({ inThread: startThread, text: "one more thing", addressed: true });
   void first.core.deliver({ ticketId: TICKET_ID, source: second.source, triggerId: second.triggerId }).catch(() => undefined);
-  await fellFromArm(first, kit.armedSignal);
+  await fellArmed(first, kit.armedSignal);
   assert.equal(kit.effects.filter((effect) => effect.kind === "deliver").length, 1, "one deliver effect before the crash");
 
   const pivot = await reopen(main, kit, messenger, base);
@@ -154,7 +123,7 @@ test("EX2: a crash right after extension.deliver's own effect lands: the Ticket 
 test("EX3: a crash right after extension.stop's own effect lands: the Ticket stops once, no new Assignment number, Main gets one card and no report", TEST_OPTIONS, async () => {
   const { main, kit, messenger, base, first } = await startStory("stop");
   void first.core.stop({ ticketId: TICKET_ID }).catch(() => undefined);
-  await fellFromArm(first, kit.armedSignal);
+  await fellArmed(first, kit.armedSignal);
   assert.equal(kit.effects.filter((effect) => effect.kind === "stop").length, 1, "one stop effect before the crash");
 
   const telemetry = observedTelemetry();

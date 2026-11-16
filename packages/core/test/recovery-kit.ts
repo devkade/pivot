@@ -51,6 +51,38 @@ function guard(base: Storage, failing: () => boolean): Storage {
 
 export const shield = (base: Storage): Storage => guard(base, () => false);
 
+export interface ArmedCrash {
+  readonly storage: Storage;
+  // Every commit rejects from the moment this is called: the same injected crash as `crashAt`, but armed by the
+  // caller's own signal (an extension's effect landing) instead of a named failpoint.
+  readonly arm: () => void;
+}
+
+export function armedBy(base: Storage): ArmedCrash {
+  let armed = false;
+  return { storage: guard(base, () => armed), arm: () => (armed = true) };
+}
+
+// As `fell`, but the crash point is the caller's own `arm()` call, signalled through `armed`, not a failpoint hit.
+export async function fellArmed(first: Started, armed: Promise<void>): Promise<void> {
+  await withTimeout(armed, "the crash to arm", 15_000);
+  await first.core
+    .receive({
+      source: SOURCE,
+      triggerId: "poke",
+      threadKeys: [threadKey("fake:poke")],
+      author: { id: "poke" },
+      text: "",
+      addressed: false,
+      receivedAt: 0,
+      raw: {},
+    })
+    .catch(() => undefined);
+  const end = await withTimeout(first.running.closed, "the crashed session to end", 15_000);
+  assert.equal(end.kind, "failed", "the injected crash ended the session");
+  await first.stop();
+}
+
 // At the named point the hook arms the storage so every later commit rejects, then throws, so the path ends there and
 // nothing after it runs, as after a kill. (A hook that froze the path would keep a Durable invocation from ever joining,
 // and the failed session could not end.)
