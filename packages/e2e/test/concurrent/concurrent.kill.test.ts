@@ -19,15 +19,6 @@ interface Point {
 
 const POINTS: readonly Point[] = [
   {
-    id: "KC1 two Tickets complete in their own threads",
-    scenario: "two",
-    check: (dir) => {
-      const ctx = loadContext(dir);
-      assertInvariants(ctx, { asks: TWO });
-      assertWorkFiles(ctx, TWO);
-    },
-  },
-  {
     id: "KC2 killed with both Tickets mid-run",
     scenario: "two-hold-world",
     killAt: "exec.call:3",

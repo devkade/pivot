@@ -15,11 +15,7 @@ export interface WatchdogPoint {
   readonly extra?: (ctx: WatchdogContext) => void;
 }
 
-const inRun = (tag: string): boolean => tag === "run";
 const inRecover = (tag: string): boolean => tag.startsWith("recover");
-
-const neverReachedCore = (ctx: WatchdogContext): void =>
-  assert.equal(receivesOf(ctx, stalledId(ctx), inRun).length, 0, "the first raise never reached the core");
 
 const reRaiseIsDuplicate = (ctx: WatchdogContext): void => {
   const again = receivesOf(ctx, stalledId(ctx), inRecover);
@@ -31,9 +27,6 @@ const reRaiseIsDuplicate = (ctx: WatchdogContext): void => {
 };
 
 export const WATCHDOG_POINTS: readonly WatchdogPoint[] = [
-  { id: "W0", row: "control", scenario: "stalled" },
-  { id: "W1", row: "before raise", scenario: "stalled", killAt: "watchdog.before-raise#1", extra: neverReachedCore },
-  { id: "W2", row: "after raise", scenario: "stalled", killAt: "watchdog.after-raise#1", extra: reRaiseIsDuplicate },
   { id: "W3", row: "receive after commit", scenario: "stalled", killAt: "receive.after-commit#2", extra: reRaiseIsDuplicate },
   { id: "W4", row: "reply after receipt commit", scenario: "stalled", killAt: "reply.after-receipt-commit#1" },
   { id: "W5", row: "outbox after send", scenario: "stalled", killAt: "outbox.after-send#2" },

@@ -5,7 +5,7 @@
 // the external Executor), never at a time.
 //
 //   node child.ts --dir <dir> --phase run|recover --scenario executors [--tag <label>]
-//   env PIVOT_KILL_AT=<failpoint>#<hit> | ext.start#<n> | ext.deliver#<n> | ext.stop#<n> | quiescent
+//   env PIVOT_KILL_AT=<failpoint>#<hit> | ext.start#<n> | ext.deliver#<n> | ext.stop#<n>
 //
 // Exit codes: 0 reached quiescence and closed gracefully; 3 reached quiescence but the armed kill point was never hit; 1 error.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -29,11 +29,10 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-type KillSpec = { readonly kind: "failpoint"; readonly name: string; readonly hit: number } | { readonly kind: "quiescent" };
+type KillSpec = { readonly kind: "failpoint"; readonly name: string; readonly hit: number };
 
 function parseKill(text: string | undefined): KillSpec | undefined {
   if (!text) return undefined;
-  if (text === "quiescent") return { kind: "quiescent" };
   const point = /^([a-z.-]+)#(\d+)$/.exec(text);
   if (point) return { kind: "failpoint", name: point[1]!, hit: Number(point[2]) };
   return fail(`bad PIVOT_KILL_AT ${text}`);
@@ -262,7 +261,6 @@ try {
   await until(done, "the Ticket to be stopped and Main to have heard the report");
   record({ t: "quiescent" });
   console.log("quiescent");
-  if (kill?.kind === "quiescent") await killSelf("quiescent");
   await finish(kill !== undefined ? 3 : 0);
 } catch (error) {
   console.error("child: failed:", error instanceof Error ? (error.stack ?? error.message) : error);

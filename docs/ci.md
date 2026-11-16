@@ -54,7 +54,7 @@ The SIGKILL tests are 245 of the e2e suite's 253 s of test time. Most of their k
 `packages/core/test` already crashes in-process over the same story, so they run in two sets
 (`packages/e2e/test/kill-set.ts`; the audit behind each choice is `.scratch/ci-rules/killpoints.md`):
 
-- `PIVOT_KILL_SET=merge`: 20 kill tests that only a real process shows (the real messenger's in-doubt send, an external
+- `PIVOT_KILL_SET=merge`: 18 kill tests that only a real process shows (the real messenger's in-doubt send, an external
   Executor killed inside its own call, a kill inside a model call or a codemode script, a message posted while the host
   is down) plus one or two per area so the real assembly is still exercised. The other kill tests are skipped and
   reported as `soak only`. `npm run check`, `scripts/e2e-affected.ts` and the PR tier use it.
@@ -65,8 +65,10 @@ When to run what: `npm run check:changed` before each commit (the hook); `npm ru
 test nightly and before a deploy.
 
 Measured locally on 10 cores on 2026-11-16, e2e at `PIVOT_KILL_REPEATS=1` with the compile cache, other sessions
-running (load 8 to 12): `PIVOT_KILL_SET=all` 34.2 s wall, about 303 s of CPU, 137 tests; `PIVOT_KILL_SET=merge` 8.7 and
-9.1 s wall, about 65 s of CPU, 47 tests, 91 kill describes skipped. Earlier, before the sets: 124.7 s at 5 repeats with
+running: before the sets and the deletions, 34.2 s wall, about 303 s of CPU, 137 tests. After deleting the kill points
+that core already crashes the same way or that test only a pi-durable guarantee (.scratch/ci-rules/delete-check.md,
+durable-check.md): `PIVOT_KILL_SET=all` 24.7 s wall, about 201 s of CPU, 98 tests; `PIVOT_KILL_SET=merge` 8.8 s wall,
+about 60 s of CPU, 45 tests. Earlier, before the sets: 124.7 s at 5 repeats with
 no cache, 92.6 s at 5 with the cache, 25.4 s at 1 with no cache and 19.5 s at 1 with the cache.
 
 ## Rollback

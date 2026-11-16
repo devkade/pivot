@@ -168,8 +168,8 @@ export function assertAskAfterStop(ctx: StopContext, newAsk: { readonly id: stri
 }
 
 export interface RetryExpectation {
-  // Where extension.start for the retry's Assignment (number 2) must have run: before the kill, after it, or both.
-  readonly retryStartedIn?: "run" | "recover" | "both";
+  // Where extension.start for the retry's Assignment (number 2) must have run: after the kill, or both before and after.
+  readonly retryStartedIn?: "recover" | "both";
 }
 
 // The state after the clean recover and the idempotent second one, for every KR point.
@@ -205,7 +205,6 @@ export function assertRetry(ctx: StopContext, expectation: RetryExpectation = {}
   const retryStarts = starts.filter((e) => e.number === 2);
   const inRun = retryStarts.filter((e) => !isRecoverTag(e.tag)).length;
   const inRecover = retryStarts.filter((e) => isRecoverTag(e.tag)).length;
-  if (expectation.retryStartedIn === "run") assert.deepEqual([inRun, inRecover], [1, 0]);
   if (expectation.retryStartedIn === "recover") assert.deepEqual([inRun, inRecover], [0, 1], "the recover process started the retry Assignment exactly once");
   if (expectation.retryStartedIn === "both") assert.ok(inRun === 1 && inRecover >= 1, "started before the kill and re-attached after it");
 

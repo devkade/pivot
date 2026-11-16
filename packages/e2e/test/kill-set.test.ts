@@ -13,13 +13,13 @@ test("PIVOT_KILL_SET unset or all runs every kill test, as before the merge set 
   assert.equal(killSetOf(undefined), "all");
   assert.equal(killSetOf(""), "all");
   assert.equal(killSetOf("all"), "all");
-  for (const id of ["K-R3a", "KF1", "W0", "CP-D2", "cascade", ...MERGE_SET.keys()]) assert.equal(soakOnly(id, "all"), false, id);
+  for (const id of ["K-E2", "KF1", "W3", "KF12", "cascade", ...MERGE_SET.keys()]) assert.equal(soakOnly(id, "all"), false, id);
 });
 
 test("PIVOT_KILL_SET=merge runs the merge set and skips the rest as soak only", () => {
   assert.equal(killSetOf("merge"), "merge");
   for (const id of MERGE_SET.keys()) assert.equal(soakOnly(id, "merge"), false, id);
-  for (const id of ["K-R3a", "KF1", "W0", "CP-D2", "cascade", "RL-at"]) assert.match(String(soakOnly(id, "merge")), /soak only/, id);
+  for (const id of ["K-E2", "KF1", "W3", "KF12", "cascade", "RL-at"]) assert.match(String(soakOnly(id, "merge")), /soak only/, id);
 });
 
 test("an unknown PIVOT_KILL_SET is refused rather than read as all", () => {

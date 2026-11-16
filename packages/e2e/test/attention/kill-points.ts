@@ -4,7 +4,7 @@ import { CHANNEL_ID, loadDiscordState, PERSON_ID, postWhileDown } from "../recov
 import { discordPath } from "../recovery/events.ts";
 import { expectExit, expectKilled, inFreshDir, recoverTwice, REPEATS, runChild } from "../recovery/harness.ts";
 import { ANSWER_TEXT, askFor, HELLO } from "../recovery/scenarios.ts";
-import { assertAttention, loadAttention, relaysOf, type AttentionContext, type Kind, type Mode } from "./assertions.ts";
+import { assertAttention, loadAttention, relaysOf, type AttentionContext, type Kind } from "./assertions.ts";
 import { soakOnly } from "../kill-set.ts";
 
 export interface AttentionPoint {
@@ -12,7 +12,6 @@ export interface AttentionPoint {
   readonly row: string;
   readonly scenario: string;
   readonly kind: Kind;
-  readonly mode?: Mode;
   // Absent: the control run, which only has to reach quiescence.
   readonly killAt?: string;
   readonly recoverKills?: readonly string[];
@@ -34,7 +33,6 @@ const answerKeys = (ctx: AttentionContext): string[] => [
 
 export const ATTENTION_POINTS: readonly AttentionPoint[] = [
   { id: "KA0a", row: "control", scenario: "ask", kind: "ask" },
-  { id: "KA0b", row: "control", scenario: "block", kind: "block" },
   { id: "KA1", row: "report before commit", scenario: "ask", kind: "ask", killAt: "report.before-commit#1" },
   {
     id: "KA2",
@@ -52,8 +50,6 @@ export const ATTENTION_POINTS: readonly AttentionPoint[] = [
     killAt: "report.after-attention-commit#1",
     extra: (ctx) => assert.equal(relaysOf(ctx).filter((r) => r.status === "blocked").length, 1, "blocked was relayed once"),
   },
-  { id: "KA4", row: "quiescent while attention", scenario: "ask", kind: "ask", mode: "waiting", killAt: "quiescent" },
-  { id: "KA5", row: "quiescent while blocked", scenario: "block", kind: "block", mode: "waiting", killAt: "quiescent" },
   { id: "KA6", row: "deliver before commit", scenario: "ask", kind: "ask", killAt: "deliver.before-commit#1" },
   { id: "KA7", row: "deliver after commit", scenario: "ask", kind: "ask", killAt: "deliver.after-commit#1" },
   {
@@ -64,7 +60,6 @@ export const ATTENTION_POINTS: readonly AttentionPoint[] = [
     killAt: "deliver.after-handoff#1",
     extra: (ctx) => assert.equal(answerKeys(ctx).length, 1, `the answer was submitted under one key; saw ${answerKeys(ctx)}`),
   },
-  { id: "KA9", row: "answer submit", scenario: "ask", kind: "ask", killAt: "exec.after-submit#2" },
   {
     id: "KA10",
     row: "answer posted while down",
@@ -99,7 +94,7 @@ export function runAttentionPoints(title: string, points: readonly AttentionPoin
               }
               await recoverTwice(dir, { scenario: point.scenario });
               const ctx = loadAttention(dir);
-              assertAttention(ctx, point.kind, point.mode ?? "resolved");
+              assertAttention(ctx, point.kind);
               point.extra?.(ctx);
             });
           });

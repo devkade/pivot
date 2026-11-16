@@ -46,12 +46,10 @@ const retried = (expectation?: RetryExpectation) => (ctx: StopContext) => assert
 
 export const STOP_POINTS: readonly StopPoint[] = [
   { id: "KS0a", row: "control", scenario: "stop", check: stopped() },
-  { id: "KS0b", row: "control", scenario: "stop-resumed", check: stopped({ resumed: true }) },
   { id: "KS1", row: "CP-X1", scenario: "stop-resumed", killAt: "stop.before-commit#1", check: stopped({ resumed: true }) },
   { id: "KS2", row: "CP-X2", scenario: "stop-resumed", killAt: "stop.after-intent-commit#1", check: stopped({ resumed: true }) },
   { id: "KS3", row: "CP-X3", scenario: "stop-resumed", killAt: "stop.after-conversation-abort#1", check: stopped({ resumed: true }) },
   { id: "KS4", row: "CP-X4", scenario: "stop-resumed", killAt: "stop.after-task-abort#1", check: stopped({ resumed: true }) },
-  { id: "KS5", row: "CP-X2", scenario: "stop", killAt: "stop.after-intent-commit#1", check: stopped() },
   { id: "KS6", row: "CP-X5", scenario: "stop", killAt: "quiescent", check: stopped(), after: askAfterStop },
   { id: "KS7", row: "catch-up", scenario: "stop-down", killAt: "exec.call:1", whileDown: stopWhileDown, check: stopped() },
   {
@@ -72,11 +70,9 @@ export const STOP_POINTS: readonly StopPoint[] = [
 ];
 
 export const RETRY_POINTS: readonly StopPoint[] = [
-  { id: "KR0", row: "control", scenario: "retry-failed", check: retried({ retryStartedIn: "run" }) },
   { id: "KR1", row: "CP-R1", scenario: "retry-failed", killAt: "retry.before-commit#1", check: retried({ retryStartedIn: "recover" }) },
   { id: "KR2", row: "CP-R2", scenario: "retry-failed", killAt: "retry.after-commit#1", check: retried({ retryStartedIn: "recover" }) },
   { id: "KR3", row: "CP-R3", scenario: "retry-failed", killAt: "retry.after-handoff#1", check: retried({ retryStartedIn: "both" }) },
-  { id: "KR4", row: "CP-R3", scenario: "retry-failed", killAt: "exec.after-submit#2", check: retried({ retryStartedIn: "both" }) },
 ];
 
 

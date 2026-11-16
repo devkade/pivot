@@ -102,11 +102,11 @@ function fail(message: string): never {
 type KillSpec =
   | { readonly kind: "failpoint"; readonly name: string; readonly hit: number }
   | { readonly kind: "model"; readonly model: "main" | "exec"; readonly n: number }
-  | { readonly kind: "play"; readonly at: "quiescent" | "after-abort" | "compacted" };
+  | { readonly kind: "play"; readonly at: "quiescent" | "after-abort" };
 
 function parseKill(text: string | undefined): KillSpec | undefined {
   if (!text) return undefined;
-  if (text === "quiescent" || text === "after-abort" || text === "compacted") return { kind: "play", at: text };
+  if (text === "quiescent" || text === "after-abort") return { kind: "play", at: text };
   const model = /^(main|exec)\.call:(\d+)$/.exec(text);
   if (model) return { kind: "model", model: model[1] as "main" | "exec", n: Number(model[2]) };
   const failpoint = /^([a-z.-]+)#(\d+)$/.exec(text);
@@ -174,7 +174,6 @@ const discord = createPersistentDiscord(discordPath(dir), {
 
 let mainCalls = 0;
 let execCalls = 0;
-const mainSeen = new Set<string>();
 
 const refsOf = (messages: readonly Msg[]) => ({
   triggers: messages.flatMap((m) => (m.role === "user" ? [parseTrigger(m.text)?.ref ?? ""] : [])).filter((ref) => ref !== ""),
@@ -184,7 +183,6 @@ const refsOf = (messages: readonly Msg[]) => ({
 const main = scripted(async (messages): Promise<AssistantMessage> => {
   const n = (mainCalls += 1);
   const { triggers, reports } = refsOf(messages);
-  for (const ref of triggers) mainSeen.add(ref.slice(ref.lastIndexOf(":") + 1));
   const last = messages.at(-1)!;
   record({ t: "main.call", n, triggers, reports, toolResult: last.role === "toolResult" ? last.text : null });
   const relay = scenario.attention && last.role === "user" ? parseReport(last.text) : undefined;
@@ -289,16 +287,11 @@ const settleReleased = new Promise<void>((resolve) => {
 });
 
 let probe: PivotProbe | undefined;
-let receiveFailed = false;
 const testHooks: PivotTestHooks = {
   async failpoint(name, hit) {
     record({ t: "failpoint", name, hit });
     recordStop({ t: "failpoint", name, hit });
     poke();
-    if (scenario.receiveFailsOnce && name === "receive.before-commit" && !receiveFailed) {
-      receiveFailed = true;
-      throw new Error("injected receive failure");
-    }
     if (name === "deliver.after-handoff") releaseGate();
     if (name === "report.after-commit" || name === "report.after-attention-commit" || name === "deliver.after-commit") await recordStatus(name);
     if (settleHold && phase === "run") {
@@ -378,9 +371,6 @@ const executor: ExecutorExtension = {
   },
 };
 
-// A rejected receive marks its thread behind and asks for a retry; this scenario releases the retry by hand so the
-// order of the two notes is decided by the script, not by a timer.
-const retries: (() => void)[] = [];
 const messenger = createDiscordMessenger(
   {
     entry: SOURCE.entry,
@@ -388,7 +378,6 @@ const messenger = createDiscordMessenger(
     channelId: CHANNEL_ID,
     getToken: async () => "discord-token-placeholder-kill",
     nonceWindowMs: discord.state().nonceWindowMs,
-    ...(scenario.receiveFailsOnce ? { catchUp: { schedule: (fn: () => void) => void retries.push(fn) } } : {}),
   },
   discord,
 );
@@ -456,24 +445,6 @@ async function faultsDone(): Promise<boolean> {
     if (ticketId === undefined || !threadBotTexts(ask.id)?.includes(faultReplyFor(ticketId))) return false;
   }
   return (await theProbe().pendingReceipts()).length === 0;
-}
-
-// What Main has been shown in any process: a recover that has nothing left to relay makes no Main call of its own.
-const mainSeenEver = (): Set<string> => {
-  const seen = new Set(mainSeen);
-  for (const e of readEvents(dir)) if (e.t === "main.call") for (const ref of e.triggers) seen.add(ref.slice(ref.lastIndexOf(":") + 1));
-  return seen;
-};
-
-async function notesDone(): Promise<boolean> {
-  const notes = personMessages();
-  if (notes.length === 0) return false;
-  const seen = mainSeenEver();
-  for (const note of notes) {
-    const disposition = await core().read({ kind: "disposition", source: SOURCE, triggerId: note.id });
-    if (disposition?.kind !== "main-session" || !seen.has(note.id)) return false;
-  }
-  return true;
 }
 
 async function abortedDone(): Promise<boolean> {
@@ -674,7 +645,6 @@ const QUIESCENCE: Record<Scenario["quiescence"], () => Promise<boolean>> = {
   "stopped-follow": stoppedFollowDone,
   mixed: mixedDone,
   tickets: ticketsDone,
-  notes: notesDone,
   aborted: abortedDone,
   settled: async () => (await ticketsDone()) || (await faultsDone()),
   compacted: compactedDone,
@@ -725,8 +695,6 @@ async function playCompact(): Promise<void> {
     await until(fillerAnswered(FILLER_AFTER), "the reply after a failed compaction");
   }
   await theProbe().mainIdle();
-  appendCompactionEvent(dir, tag, { t: "compacted", compactions: await theProbe().mainCompactions() });
-  if (kill?.kind === "play" && kill.at === "compacted") await killSelf("compacted");
   await postOnce(STATUS_TEXT);
   await until(async () => botSaid((content) => content.startsWith("status:")), "the status reply");
   await postOnce(OLD_TEXT);
@@ -738,19 +706,6 @@ async function play(): Promise<void> {
     case "asks":
       for (const ask of scenario.asks) await discord.post(CHANNEL_ID, ask);
       return;
-    case "gateway-drop":
-      discord.dropGateway(true);
-      for (const ask of scenario.asks) await discord.post(CHANNEL_ID, ask);
-      discord.dropGateway(false);
-      return;
-    case "receive-fails-once": {
-      const [first, second] = scenario.asks as readonly [string, string];
-      await discord.post(CHANNEL_ID, first);
-      await until(async () => retries.length > 0, "the rejected receive to ask for a retry");
-      await discord.post(CHANNEL_ID, second);
-      for (const retry of retries.splice(0)) retry();
-      return;
-    }
     case "abort-then-kill": {
       for (const ask of scenario.asks) await discord.post(CHANNEL_ID, ask);
       await until(abortedDone, "the acknowledgement");

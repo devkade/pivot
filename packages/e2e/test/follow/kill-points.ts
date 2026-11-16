@@ -32,8 +32,6 @@ function postFollowWhileDown(dir: string): void {
 
 export const FOLLOW_POINTS: readonly FollowPoint[] = [
   { id: "KF0a", row: "control", scenario: "follow", kind: "resume" },
-  { id: "KF0b", row: "control", scenario: "follow-live", kind: "live" },
-  { id: "KF0c", row: "control", scenario: "follow-wait", kind: "resume" },
   { id: "KF1", row: "CP-D1", scenario: "follow", kind: "resume", killAt: "deliver.before-commit#1" },
   { id: "KF2", row: "CP-D2", scenario: "follow-wait", kind: "resume", killAt: "deliver.after-wait#1" },
   {
@@ -106,12 +104,10 @@ export const FOLLOW_POINTS: readonly FollowPoint[] = [
 ];
 
 export const LINK_POINTS: readonly FollowPoint[] = [
-  { id: "KF0d", row: "control", scenario: "link", kind: "link" },
   { id: "KF13", row: "CP-A1", scenario: "link", kind: "link", killAt: "deliver.after-commit#1" },
 ];
 
 export const STOPPED_POINTS: readonly FollowPoint[] = [
-  { id: "KF0e", row: "control", scenario: "stopped", kind: "stopped" },
   { id: "KF14", row: "I9", scenario: "stopped", kind: "stopped", killAt: "deliver.before-commit#1" },
 ];
 

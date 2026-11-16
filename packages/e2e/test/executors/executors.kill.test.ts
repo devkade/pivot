@@ -21,7 +21,6 @@ const POINTS = [
   { id: "X4", killAt: "deliver.after-commit#1", row: "deliver: committed, not yet handed to the Executor" },
   { id: "X5", killAt: "stop.after-intent-commit#1", row: "stop: the intent is committed, the Executor is not told" },
   { id: "X6", killAt: "ext.stop#1", row: "stop: the external Executor was told to stop" },
-  { id: "X7", killAt: "quiescent", row: "restart over a stopped Ticket" },
 ] as const;
 
 interface Result {
