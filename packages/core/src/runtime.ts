@@ -17,7 +17,6 @@ import type { PivotExtensionTable } from "@pivot/extension-api/chord";
 import type { ConsoleCore, ReadQuery, S4Core } from "./api.ts";
 import { createTicket } from "./create-ticket.ts";
 import { createCompactionHook } from "./compaction.ts";
-import { createMainAnswerHook } from "./main-answer.ts";
 import { CTX } from "./ctx.ts";
 import { deliver } from "./deliver.ts";
 import { CoreError } from "./errors.ts";
@@ -89,7 +88,6 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
   const mainExtension = defineExtension({ ...extensions.main, hooks: [
       ...(extensions.main.hooks ?? []),
       createCompactionHook(currentRuntime),
-      createMainAnswerHook(currentRuntime),
     ],
   });
   // Main's codemode is an agent entry of `@pivot/coding-tools` now (`.scratch/agent-entries/issues/02`); the core's

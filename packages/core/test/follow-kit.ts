@@ -112,7 +112,8 @@ export function mainForFollowUps(): Scripted {
       if (ask) return deliverTo(ask[2]!, ask[1] !== undefined);
       if (message.startsWith("NEW:")) return call("create_ticket", { triggerRef: trigger.ref, brief: message });
       if (message.startsWith("QUICK:")) return call("reply", { threadKey: trigger.thread, text: "noted" });
-      return say("ok");
+      // Anything else: answer the trigger's own thread directly, with reply (core never posts the closing text itself).
+      return call("reply", { threadKey: trigger.thread, text: "ok" });
     }
     const fault = /^\[fault ticket (\S+)\] reply in thread (\S+)/.exec(last.text);
     if (fault) return call("reply", { threadKey: fault[2]!, text: FAULT_APOLOGY });

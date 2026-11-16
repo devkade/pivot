@@ -168,8 +168,8 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
       }
     }
     if (renamedPackages.length > 0) moved.push(`renamed ${renamedPackages.join(", ")}`);
-    // `main.replyGuard` is gone: a Main run's final text is delivered by itself (main-answer.ts). A main block that held
-    // nothing else goes with it.
+    // `main.replyGuard` is gone: core never delivers a Main run's final text itself, so the guard the key configured
+    // has no replacement to toggle. A main block that held nothing else goes with it.
     const mainSettings = (next?.main ?? undefined) as Record<string, unknown> | undefined;
     if (mainSettings !== undefined && mainSettings.replyGuard !== undefined) {
       const rest = { ...mainSettings };

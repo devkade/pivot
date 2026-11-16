@@ -34,11 +34,11 @@ export function answerHow(threadKey: string, hasChannel: boolean): string {
   return hasChannel ? `reply in thread ${threadKey}` : card("plain-answer");
 }
 
-// The answer line of a card Main reads for a person's message. With a channel it says where the run's final text goes
-// (main-answer.ts): the rule sits next to the message, which is where a rule held on pivot-dev's flash model when the
-// same rule in main.md did not. Without a channel the answer stays in Main's conversation, as before.
+// The answer line of a card Main reads for a person's message: call the reply tool in the named thread, or answer in
+// plain text when the source has no messenger. The rule sits next to the message, which is where it held on
+// pivot-dev's flash model when the same rule in main.md alone did not.
 export function answerLine(threadKey: string, hasChannel: boolean): string {
-  return hasChannel ? `answer: in thread ${threadKey} (${card("answer-channel")})` : `answer: ${card("plain-answer")}`;
+  return hasChannel ? `answer: in thread ${threadKey} (${card("reply-channel")})` : `answer: ${card("plain-answer")}`;
 }
 
 // `displayId`: `<slug>-<ticketId>`, or the bare id for a Ticket whose title left no slug (slug.ts).
