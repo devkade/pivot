@@ -1,6 +1,6 @@
 # Design: make core's crash kits assert what the e2e SIGKILL tests assert
 
-Status: draft for adversarial review (2026-11-16, branch ci-rules at 5ae00b8).
+Status: reviewed (2026-11-16). The draft below the "Review" section is kept as written; the Review section overrides it.
 
 ## Goal
 
@@ -81,3 +81,69 @@ snapshot and the Main faux call log.
 - Core crash tests get one more open each (MemoryStorage, assumed tens of ms). Not measured.
 - Exact post counts could flake on timing between the fake and the core; each phase runs its tests 10 times.
 - The crash/Recovery layer only runs when period files change (scripts/affected.ts), so commit-time cost barely moves.
+
+## Review (interrogate, 2026-11-16)
+
+Three adversaries (opus, glm-5.3-flash, deepseek-v4.1-flash), each in its own worktree (pivot-intg-1..3), tried to break the
+draft with runs. Every finding below was rerun by the reviewer and reproduced. Probes stay in those worktrees.
+
+### Verified findings, merged by root cause
+
+1. **"Wait idle" is undefined, so the quiet-reopen verdict depends on when you sample.** pivot-intg-1
+   `intg1-quiet.test.ts`: after a crash at settle.before-seal the quiet reopen makes one Main model call (pass 28, fail 1,
+   10 of 10 runs); `intg1-settle.test.ts` shows 0 calls at the reopen and 1 after 300 ms. pivot-intg-3 `probe-g1c.test.ts`:
+   `probe.mainIdle()` plus no pending Receipts is not the end of a follow story (posts 2 then 4, Main calls 3 then 7). With a
+   real quiescence wait the follow and stop rows show zero deltas. Open: whether the settle.before-seal call is the same race
+   or a Main turn that only the next open finishes (a core bug); not yet decided.
+2. **The snapshot counters are not comparable across opens.** `startPivot` (kit.ts:270) builds a new faux provider per open,
+   so `mainFaux/execFaux.state.callCount` restart at 0 while the executor arrays accumulate (pivot-intg-1 F5,
+   pivot-intg-3 `probe-g1.test.ts`: execFauxCalls 1 then 0 on a quiet reopen). The cumulative source is the shared `Scripted`.
+3. **G3 has no data source.** `scripted()` (kit.ts:88) keeps only the last message of each Main call; calls hold 2, 5, 7 and 9
+   messages (pivot-intg-2 G3). A duplicate card mid-conversation is invisible.
+4. **`reopen()` does not stop the previous open, and one caller stubs it.** Calling it on a live open throws
+   "Task 49 is already terminal" (pivot-intg-2 G1a); recovery-points.test.ts:97 builds `reopen: () => Promise.reject(new Error("not used"))`,
+   so calling the quiet reopen from every `assertRecovered` fails that row (pivot-intg-1 F4).
+5. **FR3 `deliveries === 1` is red on correct code.** A crash at deliver.after-handoff ends with two deliveries of the same key
+   and two starts of Assignment 1 (pivot-intg-2 P2a, pivot-intg-3 `probe-fr3.test.ts`). Re-invoking with the same key is the
+   at-least-once contract; the check is "one distinct key". The same holds for G6: core calls `extension.start` twice for
+   one number (`probe-g6.test.ts`), so "not duplicated" can only mean "no new number or key". Mutation M12 (drive every time)
+   produces the same shape as correct code and cannot be a gate.
+6. **FR13's "result lands in the attached thread" is not what core does on the fake stack.** Core: RESULT2 is posted in the
+   start thread, the attached thread holds only "on it" (pivot-intg-2 P2b). The real host posts it to the attached thread and
+   KF13 passes. Until that divergence is explained, KF13 is the only check of result routing to an attached thread.
+7. **Some e2e checks have no core counterpart at all.** The fake `openThread` records a replayed call once, so K-C1's "the replay
+   got existing" is invisible (pivot-intg-3 PROBE_OT); "printed: hi" in core is a literal the test supplies. The draft's
+   gap table omits them, so "delete most soak-only kill tests" overstates what Phase 4 can confirm.
+8. **G1's counter clauses are stricter than e2e.** `recoverTwice` compares the Discord state and the core reads only
+   (harness.ts:148-149); "starts, delivers and calls nothing" is new. Fine to add, but it is not parity, and finding 1 is the
+   first place it bites.
+
+### What held
+
+- G5 is feasible with no kit change: post to the restarted fake while down, reopen, the post is caught up and reaches Main
+  (pivot-intg-1, -2, -3; 26 to 29 ms, 10 of 10).
+- G6's crash works when the external fake records its effect, arms the storage and returns; a bare throw is not a crash
+  (core posts "could not start" and the Ticket does not converge, pivot-intg-2).
+- A clean stop plus reopen costs about 1 to 5 ms on settled S1a rows; recovery-points.test.ts stays 10 of 10 green.
+- The outbox-earlierAttemptAt mutation fails both outbox.after-send rows in core, as K-O3 does in e2e.
+
+### Revised plan
+
+Phase 0, kit plumbing, before any new assertion:
+- `scripted()` records every message of every call.
+- Counters come from cumulative sources (Scripted logs, executor arrays); per-open values are differences.
+- One quiescence predicate per world: no running or runnable Durable task (Durable reports this as `harness.wake().active`,
+  README line 166; needs a probe), no pending Receipt, Main and Executor idle. Replace `mainIdle`-style waits with it.
+- `stopAndReopen()` stops the previous open first; the quiet reopen is opt-in per kit, not inside every `assertRecovered`.
+
+Phase 1, settle finding 1 first: rerun the settle.before-seal row with the Phase 0 predicate. If the third open still makes a
+Main call, it is a core bug, handled as a bug fix with its own test, not hidden by the kit.
+
+Phase 2 corrections: FR3 and G6 assert one distinct key or number plus convergence; FR13 waits for an explanation of the
+routing divergence (fake messenger vs real host) and KF13 stays until then.
+
+Phase 4 corrections: drop M12 from the gate; keep K-C1, K-E1 and KF13 (or move their checks into the messenger's own tests)
+because no core check can carry them.
+
+Cost, measured by pivot-intg-3: with a correct quiescence wait a follow row takes about 210 ms when settled and about 2.2 s on
+live variants (likely a fixed wait inside the story; not yet traced). The crash layer only runs when period files change.
