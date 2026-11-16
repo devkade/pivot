@@ -50,7 +50,9 @@ export function mainForAsks(options: MainOptions = {}): Scripted {
     if (report) return call("reply", { threadKey: report.thread, text: report.body });
     const fault = /^\[fault ticket (\S+)\] reply in thread (\S+)/.exec(last.text);
     if (fault) return call("reply", { threadKey: fault[2]!, text: `FAULT:${ticketIdFrom(fault[1]!)}` });
-    return say("ok");
+    // A turn that only opened a Ticket ends silent: its text would otherwise reach the source thread as a second
+    // answer (main-answer.ts), and these scenarios count the replies they script.
+    return say("");
   });
 }
 

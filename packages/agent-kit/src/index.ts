@@ -1,5 +1,8 @@
-// What a tool package is: its constructor and its test. `defineTool` writes the rest, so `@pivot/tool-<name>` holds one
-// tool whose name is `<name>` (issue 13's answer; `check:deps` rule B15 checks the package name against it).
+// What a tool package is: its constructor and its test. `defineTool` writes the rest, so a package built with it holds
+// one tool whose name is its own: `@pivot/tool-<name>` provides the tool `<name>` (issue 13's answer; `check:deps` rule
+// B15 checks the package name against it). A package that serves several tools, one entry each (`@pivot/coding-tools`),
+// builds each entry with `definePivotExtensionDefinition` instead; there an entry id names its tool, and a host test
+// (`agent-entries.test.ts`, "a coding tool's entry id names its tool") checks it.
 import { defineExtension } from "@earendil-works/pi-durable";
 import type { Extension, ToolRegistration } from "@earendil-works/pi-durable";
 import { obj, type Schema } from "@earendil-works/pi-schema";
@@ -13,7 +16,7 @@ export function toolExtensionName(tool: string): string {
 }
 
 export interface ToolPackage<S> {
-  // The tool's name, which is also the package's: `@pivot/tool-<name>`.
+  // The tool's name, which the package name promises: `@pivot/tool-<name>`.
   readonly name: string;
   // Which bundle the tool joins. `main` is the Main Session, `executor` a Ticket's conversation.
   readonly scope: AgentAPI["scope"];

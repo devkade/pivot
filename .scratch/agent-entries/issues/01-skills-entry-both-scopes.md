@@ -1,6 +1,6 @@
 # `scope: "both"` in the agent contract, and one `skills` entry
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 
 ## What
@@ -38,3 +38,9 @@ for `"both"` passes for the fake and fails for a bundle that joins neither.
 
 Verified: typecheck, check:deps, and the selection for this change (1003 tests, 0 fail). The Executor's prompt pin is
 unchanged: the section renders the same function with the same settings.
+
+Resolved by `5208e7a` (`feat(agent-entries): one skills entry for both roles, and scope both`): `"both"` is the third
+`AgentAPI.scope` value (`packages/extension-api/src/agent-api.ts:20`), `agentBundles` adds a `"both"` entry to both
+lists (`packages/host/src/agent-entries.ts:82`), and `extensions/agent-skills` is the one `skills` entry with
+`scope: "both"` (`extensions/agent-skills/src/index.ts:30`). The contract case reads "joins one bundle, or both, and
+never neither" and passes for the fake; the prompt pin and the `include`/off cases are in the Done block above.

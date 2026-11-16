@@ -19,7 +19,19 @@ export type PivotEvent =
     }
   /** A Ticket was created, in the Thread the messenger opened for it (or the Trigger's own). */
   | { readonly kind: "ticket-opened"; readonly ticketId: string; readonly startThread: ThreadKey }
-  /** One send attempt of an outgoing message ended. `failed`: transient, the Receipt stays pending. `gone`: the Thread is gone. */
-  | { readonly kind: "receipt"; readonly messageId: string; readonly threadKey: ThreadKey; readonly result: "sent" | "gone" | "failed"; readonly attempts: number }
+  /**
+   * One send attempt of an outgoing message ended. `failed`: transient, the Receipt stays pending. `gone`: the Thread is
+   * gone. `failed` with `final`: every attempt was used, so the Receipt is `failed` and nothing more of it will be sent.
+   * `error` is the Channel's own last words about a failed send.
+   */
+  | {
+      readonly kind: "receipt";
+      readonly messageId: string;
+      readonly threadKey: ThreadKey;
+      readonly result: "sent" | "gone" | "failed";
+      readonly attempts: number;
+      readonly error?: string;
+      readonly final?: boolean;
+    }
   /** A Ticket reached an end: its period ended, a person stopped it, or its Executor reported (or Recovery found) a failure. */
   | { readonly kind: "ticket-finished"; readonly ticketId: string; readonly outcome: "completed" | "dropped" | "stopped" | "failed" };

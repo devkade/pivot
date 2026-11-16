@@ -23,6 +23,16 @@ export interface PendingReceipt {
   readonly lastAttemptAt: number;
 }
 
+/** An answer the outbox gave up on: nobody received it and nothing will retry it. */
+export interface FailedReceipt {
+  readonly messageId: string;
+  readonly threadKey: string;
+  readonly chars: number;
+  readonly attempts: number;
+  readonly updatedAt: number;
+  readonly lastError?: string;
+}
+
 export interface ThreadLastTrigger {
   readonly threadKey: string;
   readonly triggerId: string;
@@ -45,6 +55,9 @@ export interface PivotStatus {
   readonly open: readonly TicketSummary[];
   readonly recent: readonly TicketSummary[];
   readonly pendingReceipts: readonly PendingReceipt[];
+  // The newest Receipts that ended `failed` (OUTBOX_FAILED_KEPT): answers that reached no one. Visible to a person
+  // here and to Main on the health board, so a lost answer never reads as a sent one.
+  readonly failedReceipts: readonly FailedReceipt[];
   readonly threads: { readonly total: number; readonly latest: readonly ThreadLastTrigger[] };
 }
 
@@ -85,6 +98,24 @@ async function pendingReceipts(rt: ReadRuntime): Promise<PendingReceipt[]> {
     pending.push({ messageId, threadKey: receipt.threadKey, attempts: receipt.attempts, createdAt: receipt.createdAt, lastAttemptAt: receipt.lastAttemptAt });
   }
   return pending;
+}
+
+async function failedReceipts(rt: ReadRuntime): Promise<FailedReceipt[]> {
+  const outbox = await rt.harness.snapshot(OutboxDoc, CTX);
+  const failed: FailedReceipt[] = [];
+  for (const messageId of outbox?.failed ?? []) {
+    const receipt = await rt.harness.snapshot(ReceiptDoc, messageId, CTX);
+    if (receipt?.status !== "failed") continue;
+    failed.push({
+      messageId,
+      threadKey: receipt.threadKey,
+      chars: receipt.text.length,
+      attempts: receipt.attempts,
+      updatedAt: receipt.updatedAt,
+      ...(receipt.lastError !== undefined ? { lastError: receipt.lastError } : {}),
+    });
+  }
+  return failed;
 }
 
 async function lastTriggers(rt: ReadRuntime, storage: Storage, limit: number): Promise<PivotStatus["threads"]> {
@@ -142,6 +173,7 @@ export async function readStatus(storage: Storage, models: Models, options: Stat
       open: open.items,
       recent: recent.items,
       pendingReceipts: await pendingReceipts(rt),
+      failedReceipts: await failedReceipts(rt),
       threads: await lastTriggers(rt, storage, options.threads ?? STATUS_THREADS),
     };
   } finally {
