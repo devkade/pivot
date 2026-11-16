@@ -10,8 +10,44 @@ import type { Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import type { ExecutorExtension } from "@pivot/extension-api";
-import { deferred, observedTelemetry, parseReport, startPivot } from "../kit.ts";
-import { armedBy, fellArmed, mainThatRelays, RESULT_TEXT, shield, TEST_OPTIONS, TICKET_ID } from "../recovery-kit.ts";
+import { call, deferred, observedTelemetry, parseReport, parseTrigger, quiesce, say, scripted, shownAs, startPivot, type Scripted, type Started } from "../kit.ts";
+import { armedBy, assertExactPosts, assertQuietReopen, fellArmed, RESULT_TEXT, shield, TEST_OPTIONS, TICKET_ID } from "../recovery-kit.ts";
+import { ackText } from "../../src/messages.ts";
+
+// The brief `mainThatRelays` gives `create_ticket`, and the ack it makes the core post at creation: shared by EX1-EX3
+// so each can assert the exact per-thread post list, the same shape X2/X3/X6 expect of a real SIGKILL at the same points.
+const BRIEF = "write hello.txt containing hi";
+const ACK = ackText(shownAs(TICKET_ID, BRIEF), BRIEF);
+
+// `recovery-kit.ts`'s `mainThatRelays` calls `create_ticket` for every Trigger card it sees, which is wrong for EX2's
+// second (follow-up) Trigger: it would open a second Ticket instead of letting the explicit `core.deliver` below reach
+// the first one. A local Main that creates once and otherwise replies "ok", mirroring the e2e child's own Main script
+// (`packages/e2e/test/executors/child.ts`, which only calls `create_ticket` on a Trigger whose text requests the work).
+function mainThatCreatesOnce(): Scripted {
+  let created = false;
+  return scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) {
+      if (created) return say("ok");
+      created = true;
+      return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
+    }
+    const report = parseReport(last.text);
+    if (report) return call("reply", { threadKey: report.thread, text: report.body });
+    return say("ok");
+  });
+}
+
+// Wraps one open plus a way to make the next, so `assertQuietReopen` can drive a further clean open after EX1-EX3's
+// own crash-and-recover already proved convergence: nothing in that extra open may post, read or call differently.
+interface ExWorld {
+  readonly pivot: Started;
+  readonly messenger: FakeMessenger;
+  reopen(): Promise<ExWorld>;
+}
+function worldFrom(pivot: Started, again: () => Promise<Started>): ExWorld {
+  return { pivot, messenger: pivot.messenger, reopen: async () => worldFrom(await again(), again) };
+}
 
 type EffectKind = "start" | "deliver" | "stop";
 interface Effect {
@@ -64,7 +100,7 @@ function crashingExternalExecutor(crashOn: EffectKind) {
 }
 
 async function startStory(crashOn: EffectKind) {
-  const main = mainThatRelays();
+  const main = mainThatCreatesOnce();
   const kit = crashingExternalExecutor(crashOn);
   const messenger = createFakeMessenger();
   const base = new MemoryStorage();
@@ -77,15 +113,16 @@ async function startStory(crashOn: EffectKind) {
   return { main, kit, messenger, base, first };
 }
 
-async function reopen(main: ReturnType<typeof mainThatRelays>, kit: ReturnType<typeof crashingExternalExecutor>, messenger: FakeMessenger, base: Storage) {
+async function reopen(main: Scripted, kit: ReturnType<typeof crashingExternalExecutor>, messenger: FakeMessenger, base: Storage) {
   const telemetry = observedTelemetry();
   const pivot = await startPivot({ main, executor: kit.extension, messenger: messenger.restart(), storage: shield(base), telemetry });
   await telemetry.waitFor(async () => (await pivot.core.read({ kind: "ticket", ticketId: TICKET_ID }))?.stage !== "open", "the Ticket to converge");
   return pivot;
 }
 
-test("EX1: a crash right after extension.start's own effect lands: the Ticket converges, no new Assignment number, Main gets one card and one report", TEST_OPTIONS, async () => {
+test("EX1: a crash right after extension.start's own effect lands: the Ticket converges, no new Assignment number, Main gets one card and one report, exact posts, quiet reopen", TEST_OPTIONS, async () => {
   const { main, kit, messenger, base, first } = await startStory("start");
+  const startThread = first.messenger.openedThreads[0]!.threadKey;
   await fellArmed(first, kit.armedSignal);
   assert.equal(kit.effects.filter((effect) => effect.kind === "start").length, 1, "one start effect before the crash");
 
@@ -97,10 +134,15 @@ test("EX1: a crash right after extension.start's own effect lands: the Ticket co
   assert.equal(main.calls.filter((call) => call.text.startsWith("[trigger")).length, 1, "Main got one card for the one Trigger");
   assert.equal(main.calls.filter((call) => parseReport(call.text)?.body === RESULT_TEXT).length, 1, "Main got one report of the completed work");
   assert.equal(pivot.execFaux.state.callCount, 0, "the default built-in Executor never ran (no agent-profile conversation was ever used)");
-  await pivot.stop();
+  await quiesce(pivot, pivot.messenger);
+  assertExactPosts({ pivot, messenger: pivot.messenger }, startThread, [ACK, RESULT_TEXT]);
+
+  const counters = () => ({ mainCalls: main.calls.length, effects: kit.effects.length });
+  const reopened = await assertQuietReopen(worldFrom(pivot, () => reopen(main, kit, messenger, base)), counters, TICKET_ID);
+  await reopened.pivot.stop();
 });
 
-test("EX2: a crash right after extension.deliver's own effect lands: the Ticket converges, one distinct delivery key, Main gets one card and one report", TEST_OPTIONS, async () => {
+test("EX2: a crash right after extension.deliver's own effect lands: the Ticket converges, one distinct delivery key, Main gets one card and one report, exact posts, quiet reopen", TEST_OPTIONS, async () => {
   const { main, kit, messenger, base, first } = await startStory("deliver");
   const startThread = first.messenger.openedThreads[0]!.threadKey;
   const second = await first.messenger.emit({ inThread: startThread, text: "one more thing", addressed: true });
@@ -117,16 +159,23 @@ test("EX2: a crash right after extension.deliver's own effect lands: the Ticket 
   assert.equal(main.calls.filter((call) => call.text.startsWith("[trigger")).length, 2, "Main got one card per Trigger (the create and the follow-up)");
   assert.equal(main.calls.filter((call) => parseReport(call.text)?.body === RESULT_TEXT).length, 1, "Main got one report of the completed work");
   assert.equal(pivot.execFaux.state.callCount, 0, "the default built-in Executor never ran");
-  await pivot.stop();
+  await quiesce(pivot, pivot.messenger);
+  assertExactPosts({ pivot, messenger: pivot.messenger }, startThread, [ACK, RESULT_TEXT]);
+
+  const counters = () => ({ mainCalls: main.calls.length, effects: kit.effects.length });
+  const reopened = await assertQuietReopen(worldFrom(pivot, () => reopen(main, kit, messenger, base)), counters, TICKET_ID);
+  await reopened.pivot.stop();
 });
 
-test("EX3: a crash right after extension.stop's own effect lands: the Ticket stops once, no new Assignment number, Main gets one card and no report", TEST_OPTIONS, async () => {
+test("EX3: a crash right after extension.stop's own effect lands: the Ticket stops once, no new Assignment number, Main gets one card and no report, exact posts, quiet reopen", TEST_OPTIONS, async () => {
   const { main, kit, messenger, base, first } = await startStory("stop");
+  const startThread = first.messenger.openedThreads[0]!.threadKey;
   void first.core.stop({ ticketId: TICKET_ID }).catch(() => undefined);
   await fellArmed(first, kit.armedSignal);
   assert.equal(kit.effects.filter((effect) => effect.kind === "stop").length, 1, "one stop effect before the crash");
 
   const telemetry = observedTelemetry();
+  const again = () => startPivot({ main, executor: kit.extension, messenger: messenger.restart(), storage: shield(base), telemetry: observedTelemetry() });
   const pivot = await startPivot({ main, executor: kit.extension, messenger: messenger.restart(), storage: shield(base), telemetry });
   await telemetry.waitFor(async () => (await pivot.core.read({ kind: "ticket", ticketId: TICKET_ID }))?.status === "stopped", "the Ticket to stop");
   const view = await pivot.core.read({ kind: "ticket", ticketId: TICKET_ID });
@@ -137,5 +186,9 @@ test("EX3: a crash right after extension.stop's own effect lands: the Ticket sto
   assert.equal(main.calls.filter((call) => call.text.startsWith("[trigger")).length, 1, "Main got one card for the one Trigger");
   assert.equal(main.calls.some((call) => parseReport(call.text) !== undefined), false, "a stopped Ticket never produces a report");
   assert.equal(pivot.execFaux.state.callCount, 0, "the default built-in Executor never ran");
-  await pivot.stop();
+  assertExactPosts({ pivot, messenger: pivot.messenger }, startThread, [ACK]);
+
+  const counters = () => ({ mainCalls: main.calls.length, effects: kit.effects.length });
+  const reopened = await assertQuietReopen(worldFrom(pivot, again), counters, TICKET_ID);
+  await reopened.pivot.stop();
 });
