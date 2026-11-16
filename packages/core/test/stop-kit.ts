@@ -45,7 +45,7 @@ import {
   type Scripted,
   type Started,
 } from "./kit.ts";
-import { crashAt, fell, profileExecutor, shield, TICKET_ID, type Crash } from "./recovery-kit.ts";
+import { assertQuietReopen, crashAt, fell, profileExecutor, shield, TICKET_ID, type Crash } from "./recovery-kit.ts";
 
 export { RESULT1, RESULT2 };
 export const RETRY_RESULT = "fixed after the retry";
@@ -646,43 +646,8 @@ export function stopCounters(recovered: Pick<StopRecovered, "main" | "exec" | "e
   };
 }
 
-interface StopSnapshot {
-  readonly posts: Record<string, readonly string[]>;
-  readonly reads: unknown;
-  readonly counters: Record<string, number>;
-}
-
-async function snapshotOfStop(recovered: StopRecovered): Promise<StopSnapshot> {
-  const threads = [recovered.messenger.channel, ...recovered.messenger.openedThreads.map((thread) => thread.threadKey)];
-  const posts: Record<string, readonly string[]> = {};
-  for (const thread of threads) posts[thread] = postedTexts(recovered.pivot, thread);
-  return {
-    posts,
-    reads: {
-      ticket: await recovered.pivot.core.read({ kind: "ticket", ticketId: recovered.ticketId }),
-      periods: await recovered.pivot.probe.periods(recovered.ticketId),
-      openTickets: await recovered.pivot.core.read({ kind: "open-tickets" }),
-      pendingReceipts: await recovered.pivot.probe.pendingReceipts(),
-    },
-    counters: stopCounters(recovered),
-  };
-}
-
 // Opt-in after a QX story settled: one more clean open must change no platform post, no core read, and move none of
-// the cumulative counters, extension starts and stops included. Local to this kit: recovery-kit.ts's
-// `assertQuietReopen` takes a `Recovered`, a different shape than `StopRecovered`, and that shared file is off limits
-// here; move the two into one helper later if a third kit needs the same shape.
-export async function assertQuietStopReopen(recovered: StopRecovered): Promise<StopRecovered> {
-  await quiesce(recovered.pivot, recovered.messenger);
-  const before = await snapshotOfStop(recovered);
-  await recovered.pivot.stop();
-  const reopened = await recovered.reopen();
-  await quiesce(reopened.pivot, reopened.messenger);
-  const after = await snapshotOfStop(reopened);
-  assert.deepEqual(after.posts, before.posts, "a quiet reopen posted or changed a platform message");
-  assert.deepEqual(after.reads, before.reads, "a quiet reopen changed a core read");
-  for (const name of Object.keys(before.counters)) {
-    assert.equal(after.counters[name], before.counters[name], `a quiet reopen moved counter "${name}"`);
-  }
-  return reopened;
+// the cumulative counters, extension starts and stops included.
+export function assertQuietStopReopen(recovered: StopRecovered): Promise<StopRecovered> {
+  return assertQuietReopen(recovered, () => stopCounters(recovered), recovered.ticketId);
 }

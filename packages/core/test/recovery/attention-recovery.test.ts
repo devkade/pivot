@@ -10,6 +10,7 @@ import {
   ASK_BODY,
   askingVariant,
   askLine,
+  attentionCounters,
   BLOCK_BODY,
   BLOCKING_QUESTION,
   countOf,
@@ -32,7 +33,7 @@ import {
 import { post, postedTexts } from "../follow-kit.ts";
 import { observedTelemetry, parseReport, parseTrigger, quiesce, shownAs, SOURCE, startPivot, type Last, type Started, withTimeout } from "../kit.ts";
 import { ackText } from "../../src/messages.ts";
-import { assertRecovered, crashAndReopen, shield, snapshotOf, TEST_OPTIONS } from "../recovery-kit.ts";
+import { assertQuietReopen, assertRecovered, crashAndReopen, shield, TEST_OPTIONS } from "../recovery-kit.ts";
 
 const postsOf = (recovered: AttentionRecovered): string[] => postedTexts(recovered.pivot, recovered.startThread);
 const askedWith = (recovered: AttentionRecovered): number => recovered.main.relays().filter((relay) => relay.lines.questions.length > 0).length;
@@ -107,47 +108,32 @@ function assertHomeChannelEmpty(recovered: AttentionRecovered): void {
   assert.deepEqual(messenger.posts(messenger.channel).map((entry) => entry.text), [], "no bot message in the home channel");
 }
 
-// Local counterpart of recovery-kit's `assertQuietReopen`, generalised over a raw pivot/messenger pair instead of
-// `Recovered` (whose `main`/`exec` are plain `Scripted`, not `MainQ`/`ExecQ`): same quiesce-snapshot-reopen-snapshot
-// shape, cumulative counters taken from the caller's own Scripted logs and executor arrays (review finding 2), so
-// they survive the reopen even though `startPivot` gives the new open a fresh faux provider. Should move to the
-// shared kit once a kit exists that is generic over the Scripted subtype, so attention- and follow/stop-kit stories
-// can share one quiet-reopen helper instead of each carrying its own copy.
-async function quietReopenCheck(
+// A reopenable over a raw pivot/messenger pair for stories (QR10) that never built an `AttentionRecovered`-shaped
+// record of their own, for recovery-kit's `assertQuietReopen`.
+function rawReopenable(
   pivot: Started,
   messenger: FakeMessenger,
   storage: Storage,
-  ticketId: string,
   config: { readonly main: MainQ; readonly exec: ExecQ; readonly executor: ExecutorKit; readonly restartLimit?: number },
-): Promise<{ readonly pivot: Started; readonly messenger: FakeMessenger }> {
-  const counters = () => ({
-    mainCalls: config.main.calls.length,
-    execCalls: config.exec.calls.length,
-    starts: config.executor.starts.length,
-    deliveries: config.executor.deliveries.length,
-  });
-  await quiesce(pivot, messenger);
-  const before = await snapshotOf(pivot, messenger, ticketId, counters);
-  await pivot.stop();
-  const nextMessenger = messenger.restart();
-  const telemetry = observedTelemetry();
-  const reopened = await startPivot({
-    main: config.main,
-    exec: config.exec,
-    executor: config.executor.extension,
-    messenger: nextMessenger,
-    storage: shield(storage),
-    ...(config.restartLimit === undefined ? {} : { restartLimit: config.restartLimit }),
-    telemetry,
-  });
-  await quiesce(reopened, nextMessenger);
-  const after = await snapshotOf(reopened, nextMessenger, ticketId, counters);
-  assert.deepEqual(after.posts, before.posts, "a quiet reopen posted or changed a platform message");
-  assert.deepEqual(after.reads, before.reads, "a quiet reopen changed a core read");
-  for (const name of Object.keys(before.counters)) {
-    assert.equal(after.counters[name], before.counters[name], `a quiet reopen moved counter "${name}"`);
-  }
-  return { pivot: reopened, messenger: nextMessenger };
+): { readonly pivot: Started; readonly messenger: FakeMessenger; reopen(): Promise<ReturnType<typeof rawReopenable>> } {
+  return {
+    pivot,
+    messenger,
+    async reopen() {
+      const nextMessenger = messenger.restart();
+      const telemetry = observedTelemetry();
+      const nextPivot = await startPivot({
+        main: config.main,
+        exec: config.exec,
+        executor: config.executor.extension,
+        messenger: nextMessenger,
+        storage: shield(storage),
+        ...(config.restartLimit === undefined ? {} : { restartLimit: config.restartLimit }),
+        telemetry,
+      });
+      return rawReopenable(nextPivot, nextMessenger, storage, config);
+    },
+  };
 }
 
 async function crashed(
@@ -171,12 +157,7 @@ async function crashed(
       assertExactPosts(recovered, expectedPosts(recovered, variant));
     }
     if (options.quietReopen) {
-      const reopened = await quietReopenCheck(recovered.pivot, recovered.messenger, recovered.storage, recovered.ticketId, {
-        main: recovered.main,
-        exec: recovered.exec,
-        executor: recovered.executor,
-      });
-      recovered = { ...recovered, pivot: reopened.pivot, messenger: reopened.messenger };
+      recovered = await assertQuietReopen(recovered, attentionCounters(recovered), recovered.ticketId);
     }
   } finally {
     await recovered.pivot.stop();
@@ -276,7 +257,11 @@ test("QR10: an answered Ticket whose ready is cut off until the restart limit: f
     assert.equal((await again.probe.periods(ticketId)).at(-1)!.reason, "resume");
     assertMainNoDuplicates(main);
 
-    const reopened = await quietReopenCheck(again, lastMessenger, storage, ticketId, { main, exec, executor, restartLimit: LIMIT });
+    const reopened = await assertQuietReopen(
+      rawReopenable(again, lastMessenger, storage, { main, exec, executor, restartLimit: LIMIT }),
+      attentionCounters({ main, exec, executor }),
+      ticketId,
+    );
     current = reopened.pivot;
   } finally {
     await current.stop();

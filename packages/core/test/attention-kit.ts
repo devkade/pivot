@@ -374,6 +374,15 @@ export interface AttentionRecovered {
   reopen(): Promise<AttentionRecovered>;
 }
 
+// Cumulative, caller-named counts a quiet reopen must move by zero (recovery-kit's `assertQuietReopen`): `main`/`exec`
+// Scripted calls and the executor's starts/deliveries, all shared across opens.
+export const attentionCounters = (recovered: Pick<AttentionRecovered, "main" | "exec" | "executor">) => (): Record<string, number> => ({
+  mainCalls: recovered.main.calls.length,
+  execCalls: recovered.exec.calls.length,
+  starts: recovered.executor.starts.length,
+  deliveries: recovered.executor.deliveries.length,
+});
+
 const answered = (variant: AttentionVariant): boolean => variant.startsWith("answer-");
 
 // Plays a Ticket that asks, killing the process at the named point (or closing it cleanly for the quiet variants), then

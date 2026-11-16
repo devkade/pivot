@@ -3,6 +3,7 @@ import type { FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
 import { CompactionEntry } from "@earendil-works/pi-durable";
 import type { Storage } from "@earendil-works/pi-durable";
 import type { Trigger } from "@pivot/extension-api";
+import type { FakeMessenger } from "@pivot/extension-api/testing";
 import { ticketIdFrom } from "../src/slug.ts";
 import { ACK } from "./follow-kit.ts";
 import { waitStatus } from "./attention-kit.ts";
@@ -11,7 +12,7 @@ import { threadKey, type ThreadKey } from "@pivot/extension-api";
 import { call, ctx, lastOf, observedTelemetry, parseReport, parseTrigger, quiesce, say, SOURCE, startPivot, withTimeout, type Last, type ObservedTelemetry, type StartConfig, type Started } from "./kit.ts";
 import { parseTicketList } from "./read-format.ts";
 import { mainForReads, sharedParts, type Clock, type Kind, type MainReads, type SharedParts } from "./read-kit.ts";
-import { crashAt, fell, shield } from "./recovery-kit.ts";
+import { crashAt, fell, shield, stopAndReopen } from "./recovery-kit.ts";
 import type { ExecQ } from "./attention-kit.ts";
 
 export const COMPACTING = {
@@ -269,6 +270,7 @@ export interface CompactionOptions extends Pick<StartConfig, "testHooks" | "rest
 
 export interface CompactionWorld {
   readonly pivot: Started;
+  readonly messenger: FakeMessenger;
   readonly main: MainStatus;
   readonly exec: ExecQ;
   readonly executor: SharedParts["executor"];
@@ -288,6 +290,9 @@ export interface CompactionWorld {
   deliver(ticketId: string, thread: string, text: string): Promise<Trigger>;
   // Closes this open (Pivot and host).
   stop(): Promise<void>;
+  // Opens the next one over the same shared parts (`reopened()`, a restarted messenger), for `recovery-kit`'s
+  // `stopAndReopen` (does not stop this open itself; the caller's `pivot.stop()` already did).
+  reopen(): Promise<CompactionWorld>;
 }
 
 export async function startCompaction(options: CompactionOptions): Promise<CompactionWorld> {
@@ -311,6 +316,7 @@ export async function startCompaction(options: CompactionOptions): Promise<Compa
   let posted = 0;
   const world: CompactionWorld = {
     pivot,
+    messenger: pivot.messenger,
     main,
     exec,
     executor,
@@ -318,6 +324,7 @@ export async function startCompaction(options: CompactionOptions): Promise<Compa
     clock,
     parts,
     release: () => parts.released.resolve(),
+    reopen: () => startCompaction({ ...options, parts: reopened(parts) }),
     async ticket(brief, kind = "completed") {
       kinds.set(brief, kind);
       clock.advance(1000);
@@ -490,11 +497,14 @@ export async function assertResumedStory(world: CompactionWorld, ticketC: string
   assert.equal(health?.status, "ok", "the compaction board reads ok after the resume");
 }
 
-// Opt-in quiet reopen for the compaction world (recovery-kit's `assertQuietReopen` needs a `Recovered`, which this
-// world is not): quiesce, snapshot every known thread's posts, every named Ticket's read and the global reads, stop and
-// reopen over the same shared parts, quiesce again, and require the second snapshot to equal the first. `main`, `exec`
-// and `executor` are the same objects across the reopen (`reopened()` only restarts the messenger), so their counters
-// are already cumulative; `mainFaux`/`execFaux` call counts are not (they restart per open) and are not used here.
+// Opt-in quiet reopen for the compaction world, over `recovery-kit`'s `stopAndReopen` (the stop-then-reopen
+// mechanics every kit's quiet reopen shares): quiesce, snapshot every known thread's posts, every named Ticket's
+// read and the global reads, reopen over the same shared parts, quiesce again, and require the second snapshot to
+// equal the first. The snapshot's own shape stays local: it covers several named Ticket reads, not `recovery-kit`'s
+// one `ticketId`, and carries no `periods` field, so it cannot be `recovery-kit`'s `OpenSnapshot`.
+// `main`, `exec` and `executor` are the same objects across the reopen (`reopened()` only restarts the messenger),
+// so their counters are already cumulative; `mainFaux`/`execFaux` call counts are not (they restart per open) and
+// are not used here.
 export async function assertQuietCompactionReopen(world: CompactionWorld, ticketIds: readonly string[], options: CompactionOptions): Promise<CompactionWorld> {
   // `starts.length` is a raw call count: an open (never-settled) Assignment is re-invoked with the same number on
   // every reopen, the at-least-once contract this design's own lesson names. Count distinct (ticketId, number) pairs
@@ -510,8 +520,7 @@ export async function assertQuietCompactionReopen(world: CompactionWorld, ticket
   };
   await quiesce(world.pivot, world.pivot.messenger);
   const before = await snapshot(world.pivot);
-  await world.stop();
-  const reopenedWorld = await startCompaction({ ...options, parts: reopened(world.parts) });
+  const reopenedWorld = await stopAndReopen(world);
   try {
     await quiesce(reopenedWorld.pivot, reopenedWorld.pivot.messenger);
     const after = await snapshot(reopenedWorld.pivot);
