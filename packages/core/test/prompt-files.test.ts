@@ -15,8 +15,8 @@ const sha = (text: string): string => createHash("sha256").update(text).digest("
 // commit, so a wording change is always a visible, intended edit. Recompute with `node -e` over the exported constants.
 const PINNED = {
   // 11: the retry_ticket tool is gone; the failed-Report bullet now points at deliver like any completed ticket.
-  // 12 (2026-11-13): opening a Ticket no longer silences the answer; the final-text rule names only `reply`.
-  main: "3e00476d6af85d147853cca0ef63786dfbdd1ec903cccc2d98ddaf77311266e9",
+  // 13: core never posts a Main run's final text; `reply` is the only way an answer or a Report's result is delivered.
+  main: "fe8c3437cc5e1db268e9e1b5e097c021224c602e77f7fed00deffb812461d3c4",
   executor: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
@@ -26,7 +26,7 @@ const PINNED = {
 const TOOL_PINS: Record<string, string> = {
   create_ticket: "7f3ece23432368f8424424fb03d8b6371c8db1b185fc7a2aeec02b121f6da3fa",
   deliver: "01d6c8408b294b35a151dc627005bf5a749a298a55970ba03f6d0f388f7a0b51",
-  reply: "73e7e26cb9afa9913cda531626a95d919df38705835a676d982d7693cf4e7252",
+  reply: "e862933c37e354909f0ca01033769c44fa89c7e5bed80a3cf0ea745f4c6dde73",
   stop_ticket: "32512efcbad7fb4a1c6afe26193254aee7f03af95605082e4e67e17ede33f010",
   read_ticket: "70e575420eba98f6a7899caa542af403823564be63d1672b5097f224130b4b5e",
   find_tickets: "a45e7779d8aa1b9a100c33c28e0490400c4c2192450e90127ddc31060783bb32",
