@@ -28,7 +28,7 @@ import {
   type Started,
   withTimeout,
 } from "./kit.ts";
-import { crashAt, fell, profileExecutor, shield } from "./recovery-kit.ts";
+import { crashAt, fell, homeChannelEmpty, profileExecutor, shield } from "./recovery-kit.ts";
 
 export const RESULT1 = "result one";
 export const RESULT2 = "result two";
@@ -313,7 +313,7 @@ export const followCounters = (recovered: FollowRecovered) => (): Record<string,
 export function assertFollowPosts(recovered: FollowRecovered, variant: Variant): void {
   const { pivot, ticketId, startThread } = recovered;
   const ack = ackText(shownAs(ticketId, "work"), titleOf("work"));
-  assert.deepEqual(postedTexts(pivot, pivot.messenger.channel), [], "the bot posted only inside threads");
+  homeChannelEmpty(pivot.messenger);
 
   if (variant === "stopped") {
     assert.deepEqual(postedTexts(pivot, startThread).sort(), [ack, ACK].sort(), "a stopped ticket leaves the ack and the refusal's acknowledgement, nothing else");

@@ -396,3 +396,17 @@ export function assertMainNoDuplicates(main: Scripted): void {
     }
   }
 }
+
+// e2e's assertSettled: "the bot posted only inside threads".
+export function homeChannelEmpty(messenger: FakeMessenger): void {
+  assert.deepEqual(messenger.posts(messenger.channel).map((post) => post.text), [], "a bot message reached the home channel");
+}
+
+// Exact, order-sensitive per-thread bot texts, nothing in the home channel: mirrors e2e's assertStop/assertRetry
+// ("no other bot message; thread holds ...") and assertSettled's home-channel check. Each caller keeps its own
+// expected list; this is only the comparison, shared so every story reads the same failure the same way.
+export function assertExactPosts(world: { readonly pivot: Started; readonly messenger: FakeMessenger }, thread: string, expected: readonly string[]): void {
+  const texts = world.messenger.posts(threadKey(thread)).map((post) => post.text);
+  assert.deepEqual(texts, expected, `thread ${thread} holds ${JSON.stringify(texts)}`);
+  homeChannelEmpty(world.messenger);
+}

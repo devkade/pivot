@@ -20,7 +20,6 @@ import {
   newTicket,
   periodsSettled,
   post,
-  postedTexts,
   reopenUntilFaulted,
   RESULT1,
   RESULT2,
@@ -585,26 +584,7 @@ export async function playCrash(play: CrashPlay): Promise<Crashed> {
 // `faultedTicket` creates through Main's create_ticket tool with the Trigger's own text as the brief.
 export const ackFor = (ticketId: string, title = "work"): string => `On it: ${title} (ticket ${shownAs(ticketId, title)})`;
 
-// e2e's assertSettled: "the bot posted only inside threads".
-export function homeChannelEmpty(messenger: FakeMessenger): void {
-  assert.deepEqual(messenger.posts(messenger.channel), [], "a bot message reached the home channel");
-}
-
-// Exact per-thread bot texts, nothing in the home channel: mirrors e2e's assertStop/assertRetry ("no other bot
-// message; thread holds ...") and assertSettled's home-channel check.
-//
-// A resumed period's follow-up (`resume()` calls `core.deliver` directly) also reaches Main's ordinary relay, whose
-// plain-text turn (matching no FOLLOW:/LINK:/ASK/NEW:/QUICK: prefix) is the "ok" every Trigger card's own rule auto-
-// posts once Main ends its turn with text, not a tool call. Whether that background call finishes before a kill
-// point this early races the crash itself, so it is not part of the stop story this checks: at most one stray "ok"
-// is tolerated when `expected` does not already ask for one, and every other text still has to match exactly.
-export function assertExactPosts(world: { readonly pivot: Started; readonly messenger: FakeMessenger }, thread: string, expected: readonly string[]): void {
-  const texts = postedTexts(world.pivot, thread);
-  const withoutStray = expected.includes("ok") ? texts : texts.filter((text) => text !== "ok");
-  assert.ok(texts.length - withoutStray.length <= 1, `more than one stray "ok"; thread holds ${JSON.stringify(texts)}`);
-  assert.deepEqual(withoutStray, expected, `thread ${thread} holds ${JSON.stringify(texts)}`);
-  homeChannelEmpty(world.messenger);
-}
+export { assertExactPosts, homeChannelEmpty } from "./recovery-kit.ts";
 
 // e2e's `follow.periods[ticketId]?.map((p) => [p.reason, p.hasPrev, p.status])`: the full period shape, not only the
 // newest period's status.

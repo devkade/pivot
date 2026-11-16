@@ -33,7 +33,7 @@ import {
 import { post, postedTexts } from "../follow-kit.ts";
 import { observedTelemetry, quiesce, shownAs, SOURCE, startPivot, type Started, withTimeout } from "../kit.ts";
 import { ackText } from "../../src/messages.ts";
-import { assertMainNoDuplicates, assertQuietReopen, assertRecovered, crashAndReopen, shield, TEST_OPTIONS } from "../recovery-kit.ts";
+import { assertExactPosts, assertMainNoDuplicates, assertQuietReopen, assertRecovered, crashAndReopen, homeChannelEmpty, shield, TEST_OPTIONS } from "../recovery-kit.ts";
 
 const postsOf = (recovered: AttentionRecovered): string[] => postedTexts(recovered.pivot, recovered.startThread);
 const askedWith = (recovered: AttentionRecovered): number => recovered.main.relays().filter((relay) => relay.lines.questions.length > 0).length;
@@ -84,16 +84,6 @@ function expectedPosts(recovered: AttentionRecovered, variant: AttentionVariant)
   return [ackText(shownAs(recovered.ticketId, "work"), "work"), `${body}\n${askLine("q1", text)}`, ACK, resultFor("work")];
 }
 
-function assertExactPosts(recovered: AttentionRecovered, expected: readonly string[]): void {
-  assert.deepEqual(postsOf(recovered), expected, `thread holds ${JSON.stringify(postsOf(recovered))}`);
-}
-
-// The e2e twin's "the bot posted only inside the Ticket thread".
-function assertHomeChannelEmpty(recovered: AttentionRecovered): void {
-  const { messenger } = recovered;
-  assert.deepEqual(messenger.posts(messenger.channel).map((entry) => entry.text), [], "no bot message in the home channel");
-}
-
 // A reopenable over a raw pivot/messenger pair for stories (QR10) that never built an `AttentionRecovered`-shaped
 // record of their own, for recovery-kit's `assertQuietReopen`.
 function rawReopenable(
@@ -134,13 +124,13 @@ async function crashed(
     await check(recovered);
     await finishStory(recovered, variant);
     assertMainNoDuplicates(recovered.main);
-    assertHomeChannelEmpty(recovered);
+    homeChannelEmpty(recovered.messenger);
     // QR9 (ready-open) never asks: the item closes within the same run it opened, so there is no waiting status to
     // relay and no separate answer to acknowledge; its own `check` callback already covers that shape.
     if (variant !== "ready-open") {
       await assertAnsweredOnce(recovered);
       assertWaitingStatusRelayedOnce(recovered, variant);
-      assertExactPosts(recovered, expectedPosts(recovered, variant));
+      assertExactPosts(recovered, recovered.startThread, expectedPosts(recovered, variant));
     }
     if (options.quietReopen) {
       recovered = await assertQuietReopen(recovered, attentionCounters(recovered), recovered.ticketId);
