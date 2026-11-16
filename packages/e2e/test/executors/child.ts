@@ -143,11 +143,11 @@ const external: ExecutorExtension = {
 };
 
 let probe: PivotProbe | undefined;
+// Every remaining kill point names an ext.* point, handled by atExternal; a core failpoint here is recorded but never killed.
 const testHooks: PivotTestHooks = {
   async failpoint(name, hit) {
     record({ t: "failpoint", name, hit });
     poke();
-    if (kill?.kind === "failpoint" && kill.name === name && kill.hit === hit) await killSelf(`${name}#${hit}`);
   },
   onOpen(p) {
     probe = p;

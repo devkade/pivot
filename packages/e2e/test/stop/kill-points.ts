@@ -3,8 +3,8 @@ import { describe, it } from "node:test";
 import { discordPath } from "../recovery/events.ts";
 import { CHANNEL_ID, loadDiscordState, PERSON_ID, postWhileDown } from "../recovery/discord-persistent.ts";
 import { expectExit, expectKilled, inFreshDir, recoverTwice, REPEATS, runChild } from "../recovery/harness.ts";
-import { askFor, HELLO, STOP_TEXT, WORLD } from "../recovery/scenarios.ts";
-import { assertAskAfterStop, assertRetry, assertStop, loadStop, type RetryExpectation, type StopContext, type StopExpectation } from "./assertions.ts";
+import { askFor, HELLO, STOP_TEXT } from "../recovery/scenarios.ts";
+import { assertRetry, assertStop, loadStop, type RetryExpectation, type StopContext, type StopExpectation } from "./assertions.ts";
 import { soakOnly } from "../kill-set.ts";
 
 export interface StopPoint {
@@ -17,8 +17,6 @@ export interface StopPoint {
   // Runs between the kill and the first recover (the person posts while Pivot is down).
   readonly whileDown?: (dir: string) => void;
   readonly check: (ctx: StopContext) => void;
-  // Runs after the two clean recovers and their assertions.
-  readonly after?: (dir: string) => Promise<void>;
 }
 
 const helloAsk = (dir: string) => {
@@ -33,30 +31,13 @@ const stopWhileDown = (dir: string): void => {
   postWhileDown(discordPath(dir), helloAsk(dir).id, STOP_TEXT);
 };
 
-// KS6: after the stop completed and two recovers changed nothing, the person writes a new ask in the stopped Ticket's thread.
-async function askAfterStop(dir: string): Promise<void> {
-  const text = askFor(WORLD.file, WORLD.content);
-  const posted = postWhileDown(discordPath(dir), helloAsk(dir).id, text);
-  expectExit(await runChild({ dir, phase: "recover", scenario: "stop", tag: "recover3" }));
-  assertAskAfterStop(loadStop(dir), { id: posted.id, file: WORLD.file, content: WORLD.content });
-}
-
 const stopped = (expectation: Partial<StopExpectation> = {}) => (ctx: StopContext) => assertStop(ctx, { target: HELLO, ...expectation });
 const retried = (expectation?: RetryExpectation) => (ctx: StopContext) => assertRetry(ctx, expectation);
 
 export const STOP_POINTS: readonly StopPoint[] = [
   { id: "KS0a", row: "control", scenario: "stop", check: stopped() },
   { id: "KS1", row: "CP-X1", scenario: "stop-resumed", killAt: "stop.before-commit#1", check: stopped({ resumed: true }) },
-  { id: "KS2", row: "CP-X2", scenario: "stop-resumed", killAt: "stop.after-intent-commit#1", check: stopped({ resumed: true }) },
-  { id: "KS6", row: "CP-X5", scenario: "stop", killAt: "quiescent", check: stopped(), after: askAfterStop },
   { id: "KS7", row: "catch-up", scenario: "stop-down", killAt: "exec.call:1", whileDown: stopWhileDown, check: stopped() },
-  {
-    id: "KS9",
-    row: "isolation",
-    scenario: "stop-two",
-    killAt: "stop.after-intent-commit#1",
-    check: (ctx) => assertStop(ctx, { target: WORLD, other: HELLO }),
-  },
 ];
 
 export const RETRY_POINTS: readonly StopPoint[] = [
@@ -80,7 +61,6 @@ export function runStopPoints(title: string, points: readonly StopPoint[]): void
               }
               await recoverTwice(dir, { scenario: point.scenario });
               point.check(loadStop(dir));
-              await point.after?.(dir);
             });
           });
         }

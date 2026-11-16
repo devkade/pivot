@@ -120,7 +120,14 @@ export function mainForFollowUps(): Scripted {
     const fault = /^\[fault ticket (\S+)\] reply in thread (\S+)/.exec(last.text);
     if (fault) return call("reply", { threadKey: fault[2]!, text: FAULT_APOLOGY });
     const report = parseReport(last.text);
-    if (report) return call("reply", { threadKey: report.thread, text: report.body });
+    if (report) {
+      // e2e's followMainRouter (scenarios.ts) answers where the person wrote last, not always the Report's own start
+      // thread: report.ts carries that as a "latest message from <thread>" line whenever a delivery or a Resume has
+      // a threadKey. KF13's gap (phase4-check.md) was this kit always replying in the start thread; an attaching
+      // follow-up's second result now lands in the attached thread, matching e2e.
+      const latest = /latest message from (\S+)/.exec(last.text);
+      return call("reply", { threadKey: latest?.[1] ?? report.thread, text: report.body });
+    }
     return say("ok");
   });
 }
@@ -247,7 +254,14 @@ export interface FollowRecovered {
 //   attach   as resume, but the message is in another thread that links the ticket
 //   wait     the ready result is recorded, the run is still finishing, then the follow-up arrives
 //   stopped  the ticket was aborted, then Main is asked to deliver anyway
-export async function crashFollowUp(point: FailpointName, hit: number, variant: Variant): Promise<FollowRecovered> {
+export async function crashFollowUp(
+  point: FailpointName,
+  hit: number,
+  variant: Variant,
+  // Extra crashes suffered by successive recovery opens before the final clean one, each a (point, hit) pair local
+  // to that open (KF11: a second kill inside the recovery open itself, e2e's `recoverKills`).
+  recoverKills: readonly (readonly [FailpointName, number])[] = [],
+): Promise<FollowRecovered> {
   const hold = deferred();
   const gates: Record<number, Promise<void>> = variant === "live" || variant === "stopped" ? { 0: hold.promise } : variant === "wait" ? { 1: hold.promise } : {};
   const main = mainForFollowUps();
@@ -292,7 +306,23 @@ export async function crashFollowUp(point: FailpointName, hit: number, variant: 
     executor.setSealedCheck(() => pivot.probe.sealed(ticketId));
     return { pivot, messenger: platform, telemetry: reopened, storage: base, main, exec, executor, ticketId, startThread, startsBeforeCrash, reopen: () => open(platform.restart()) };
   };
-  return open(messenger.restart());
+
+  // Each recover-kill opens over the same storage, dies at its own point, then hands the next one (or the final
+  // clean open) a freshly restarted platform, exactly as a real second SIGKILL would. The point fires inside
+  // Recovery's own catch-up work, synchronous with the open itself (stop-kit.ts's `reopen(crash)` does the same),
+  // so the open rejects outright instead of returning a session that later fails.
+  let platform = messenger.restart();
+  for (const [recoverPoint, recoverHit] of recoverKills) {
+    const recoverCrash = crashAt(recoverPoint, recoverHit);
+    const recoverTelemetry = observedTelemetry();
+    await assert.rejects(
+      startPivot({ main, exec, executor: executor.extension, messenger: platform, storage: recoverCrash.wrap(base), testHooks: recoverCrash.hooks, telemetry: recoverTelemetry }),
+      "the recover-kill point rejected the open",
+    );
+    await withTimeout(recoverCrash.hit, "the recover-kill point to actually fire");
+    platform = platform.restart();
+  }
+  return open(platform);
 }
 
 // Cumulative, caller-named counts across every open of this story, for `assertQuietReopen` (design doc G1): Main and
@@ -320,10 +350,11 @@ export function assertFollowPosts(recovered: FollowRecovered, variant: Variant):
     return;
   }
   if (variant === "attach") {
-    // report.ts always relays `reply in thread <startThread>` (src/report.ts:108), never the attached thread, so
-    // the scripted Main's reply to a Report lands here too (FR13's finding; see the follow-kit crash story docs).
-    assert.deepEqual(postedTexts(pivot, startThread).sort(), [ack, RESULT1, RESULT2].sort(), "the start thread keeps the ack and both results, nothing else");
-    assert.deepEqual(postedTexts(pivot, OTHER_THREAD).sort(), [ACK], "the linked thread keeps only the follow-up acknowledgement");
+    // report.ts's "latest message from <thread>" line names the attached thread once the follow-up's resume has a
+    // threadKey, and Main now answers there (matching e2e's KF13): the first result predates the attach and stays
+    // in the start thread, the second result and the attach's own acknowledgement land in the attached thread.
+    assert.deepEqual(postedTexts(pivot, startThread).sort(), [ack, RESULT1].sort(), "the start thread keeps the ack and the first result, nothing else");
+    assert.deepEqual(postedTexts(pivot, OTHER_THREAD).sort(), [ACK, RESULT2].sort(), "the attached thread holds exactly the acknowledgement and the second result");
     return;
   }
   const posts = postedTexts(pivot, startThread);

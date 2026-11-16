@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ACK_PREFIX, askMessage, callsIn, isRecoverTag, type InvariantOptions, type Loaded } from "./assertions.ts";
+import { ACK_PREFIX, askMessage, callsIn, isRecoverTag, type Loaded } from "./assertions.ts";
 import { HELLO, resultFor } from "./scenarios.ts";
 
 export interface PointContext {
@@ -19,7 +19,6 @@ export interface KillPoint {
   readonly killAt: string;
   readonly recoverKills?: readonly string[];
   readonly nonceWindowMs?: number;
-  readonly invariants?: InvariantOptions;
   readonly extra?: (point: PointContext) => void;
 }
 
@@ -57,39 +56,18 @@ export const KILL_POINTS: readonly KillPoint[] = [
   { id: "K-R2", row: "CP-R2", scenario: "single", killAt: "receive.after-commit#1" },
   { id: "K-R3b", row: "CP-R3", scenario: "single", killAt: "main.call:3" },
   {
-    id: "K-S3",
-    row: "CP-S3",
-    scenario: "single",
-    killAt: "exec.after-submit#1",
-    extra: (p) => {
-      const firstTurns = p.ctx.events.filter((e) => e.t === "exec.call" && e.users === 1 && e.results === 0);
-      assert.ok(firstTurns.length <= 2, `the first user turn ran ${firstTurns.length} times; at most the cut-off generation and its resumption`);
-    },
-  },
-  {
     id: "K-E1",
     row: "CP-E1",
     scenario: "single",
     killAt: "exec.call:2",
     extra: (p) => assert.equal(readFileSync(join(p.ctx.dir, "work", p.ticketId, HELLO.file), "utf8"), HELLO.content),
   },
-  {
-    id: "K-E2",
-    row: "CP-E2",
-    scenario: "nudge",
-    killAt: "exec.after-submit#2",
-    extra: (p) => {
-      const turns = p.ctx.events.flatMap((e) => (e.t === "exec.call" ? [e.users] : []));
-      assert.equal(Math.max(...turns), 2, "the Executor saw the brief and exactly one nudge");
-    },
-  },
   { id: "K-O3a", row: "CP-O3", scenario: "single", killAt: "outbox.after-send#1", extra: repostedByNonce(isAck) },
   { id: "K-O3c", row: "CP-O3", scenario: "single", killAt: "outbox.after-send#1", nonceWindowMs: 0, extra: foundInHistory(isAck) },
 ];
 
-export function pointContext(ctx: Loaded, invariants?: InvariantOptions): PointContext {
-  const ask = invariants?.asks?.[0] ?? HELLO;
-  const threadId = askMessage(ctx, ask).id;
+export function pointContext(ctx: Loaded): PointContext {
+  const threadId = askMessage(ctx, HELLO).id;
   const ticket = ctx.result.tickets.find((t) => t.startThread === `discord:${threadId}`);
   assert.ok(ticket, "the Ticket exists");
   return { ctx, ticketId: ticket.ticketId, threadId };

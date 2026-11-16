@@ -27,9 +27,6 @@ const reRaiseIsDuplicate = (ctx: WatchdogContext): void => {
 };
 
 export const WATCHDOG_POINTS: readonly WatchdogPoint[] = [
-  { id: "W3", row: "receive after commit", scenario: "stalled", killAt: "receive.after-commit#2", extra: reRaiseIsDuplicate },
-  { id: "W4", row: "reply after receipt commit", scenario: "stalled", killAt: "reply.after-receipt-commit#1" },
-  { id: "W5", row: "outbox after send", scenario: "stalled", killAt: "outbox.after-send#2" },
   {
     id: "W6",
     row: "cascade",
