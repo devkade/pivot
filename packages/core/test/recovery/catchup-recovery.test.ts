@@ -1,11 +1,15 @@
 // G5: a message posted while the process is down is caught up on reopen and acted on. The core never crashes here (the
 // crash, when one is needed to reach the scenario, happens before the post); the catch-up itself is a clean-open path:
 // `messenger.restart()` builds an extension object that is not started, so `emit` only records the post on the shared
-// platform (fake-messenger.ts), as `platform.unacknowledged`, since no extension is attached yet to deliver it. Each
-// Ticket's own thread here has never carried a Trigger before (its only prior post was the bot's own ack, which never
-// seeds a cursor), so the delivery on reopen is not cursor-based catch-up: `quiesce()` (kit.ts) finds the post still
-// unacknowledged and calls `redeliverUnacknowledged()`, which runs `receive()` on it for the first time, exactly as a
-// real platform retries a delivery it never got an ack for. Verified feasible by the design review
+// platform (fake-messenger.ts), as `platform.unacknowledged`, since no extension is attached yet to deliver it.
+//
+// This is cursor-based catch-up, not `quiesce()`'s unacknowledged-redelivery safety net. `create-ticket.ts` seeds a
+// cursor for the Ticket's own start thread at creation (`cursors.threads[ticket.startThread] = { after: "", at }`),
+// so the thread is already caught-up-from-the-start the moment it exists; on reopen, the extension's own `start()`
+// reads that cursor through `context.cursors.list` and replays the backlog before the test ever calls `quiesce()`.
+// Measured directly (a throwaway probe on `catchUp`/`upsertCursor`, reverted after use): the follow-up lands inside
+// the reopen's own `catchUp()` call, and mutating `runtime.ts`'s `cursors.list` to return `[]` hangs all four CU
+// tests, since nothing is left to replay. Verified feasible by the design review
 // (.scratch/ci-rules/core-kit-design.md, "What held"); each mirrors a named e2e kill test so the kill test can be
 // dropped once this check exists in core.
 import assert from "node:assert/strict";
@@ -28,16 +32,7 @@ import {
   type ExecScript,
 } from "../follow-kit.ts";
 import { parseCandidates } from "../follow-format.ts";
-import {
-  ANSWER_TEXT,
-  askLine,
-  countOf,
-  playAttention,
-  QUESTION,
-  questionIds,
-  viewOf,
-  type AttentionRecovered,
-} from "../attention-kit.ts";
+import { ANSWER_TEXT, askLine, countOf, playAttention, QUESTION, questionIds, viewOf } from "../attention-kit.ts";
 import { mainForStops, replyTextFor } from "../stop-main-kit.ts";
 import { gatedExec, startStopPivot, stopExecutor } from "../stop-kit.ts";
 import { deferred, observedTelemetry, quiesce, SOURCE, startPivot, type Scripted } from "../kit.ts";
@@ -59,21 +54,6 @@ const countersOf = (main: Scripted, exec: Scripted, conversations: readonly unkn
   execCalls: exec.calls.length,
   starts: conversations.length,
 });
-
-// `playAttention`'s Recovered has no `conversations` field (attention-kit.ts is not this lane's kit to change); this
-// adapts it to the shape `assertQuietReopen` needs, carried through every reopen.
-function withConversations(a: AttentionRecovered): Recovered {
-  return {
-    pivot: a.pivot,
-    messenger: a.messenger,
-    telemetry: a.telemetry,
-    storage: a.storage,
-    conversations: a.executor.conversations,
-    main: a.main,
-    exec: a.exec,
-    reopen: async () => withConversations(await a.reopen()),
-  };
-}
 
 test("CU1: a follow-up posted in the Ticket's thread while down reaches Main once and resumes the Ticket once (KF12, CP-D1)", TEST_OPTIONS, async () => {
   const main = mainForFollowUps();
@@ -184,7 +164,7 @@ test("CU3: an answer to an open question posted while down closes it once and re
   assert.equal(countOf(exec.lastRequest(), ANSWER_TEXT), 1, "the Executor saw the answer text once");
   assert.equal((await viewOf(pivot, ticketId)).status, "completed");
 
-  const again = await assertQuietReopen(withConversations(recovered), countersOf(main, exec, executor.conversations), ticketId);
+  const again = await assertQuietReopen(recovered, countersOf(main, exec, executor.conversations), ticketId);
   await again.pivot.stop();
 });
 

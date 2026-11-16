@@ -3,7 +3,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import type { Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import type { ExecutorExtension } from "@pivot/extension-api";
+import type { ExecutorConversation, ExecutorExtension } from "@pivot/extension-api";
 import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import type { FailpointName, TicketStatus } from "../src/index.ts";
 import { ACK, FOLLOW_MARKER, newTicket, periodsSettled, post, userTexts } from "./follow-kit.ts";
@@ -369,6 +369,9 @@ export interface AttentionRecovered {
   readonly main: MainQ;
   readonly exec: ExecQ;
   readonly executor: ExecutorKit;
+  // `executor.conversations` under the `Recovered`-shaped name `recovery-kit`'s own stories carry, so an
+  // `AttentionRecovered` needs no adapter to feed `assertQuietReopen`'s counters.
+  readonly conversations: readonly ExecutorConversation[];
   readonly ticketId: string;
   readonly startThread: string;
   reopen(): Promise<AttentionRecovered>;
@@ -444,7 +447,7 @@ export async function playAttention(point: FailpointName | undefined, hit: numbe
       ...(restartLimit === undefined ? {} : { restartLimit }),
       telemetry: reopened,
     });
-    return { pivot, messenger: platform, telemetry: reopened, storage: base, main, exec, executor, ticketId, startThread, reopen: () => open(platform.restart()) };
+    return { pivot, messenger: platform, telemetry: reopened, storage: base, main, exec, executor, conversations: executor.conversations, ticketId, startThread, reopen: () => open(platform.restart()) };
   };
   return { main, exec, executor, storage: base, messenger, ticketId, startThread, open };
 }
