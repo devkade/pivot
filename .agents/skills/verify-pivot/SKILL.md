@@ -66,6 +66,11 @@ Read-only. It checks that our pid is alive with our `PIVOT_HOME`, that the host 
 
 The person's path is: post in the channel with a mention → Pivot reacts 👀, opens a thread **whose id is the id of the person's message**, posts the ack, later the result. Follow-ups go into that thread; inside a Pivot thread a message counts as addressed without a mention (`say.sh --in <thread> --plain`).
 
+Two behaviours in main change what the person sees, so read the thread, not one post:
+
+- A turn that opens a Ticket no longer swallows its own explanation (`47a5a4e`): the run's final text goes to every addressed thread that has not already got it, so a request that also asks a question gets the ack in the new thread **and** the explanation in the channel. That is the answer rule, not a result leaking out of a thread; the negative check is about a second `On it` or a result in the channel.
+- A result longer than Discord's 2,000-character limit arrives as several posts (`264f83d`: the messenger cuts a text at 1,900 characters on line boundaries and sends the pieces in order, one Receipt, one `pivot.outbox.send` span). `wait-ticket.sh` prints the newest post, so on a long answer it prints the last piece: read `transcript-<name>.txt` for the whole result.
+
 ```bash
 MID=$($S/say.sh "Write hello.txt containing hi and tell me when done.")
 ACK=$($S/wait-for.sh "$MID" '^On it: .+ \(ticket (?:[a-z0-9-]+-)?[0-9a-f]{16}\)$' --timeout 180)
@@ -73,6 +78,7 @@ TICKET=$(echo "$ACK" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")
 ACK_ID=$(echo "$ACK" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).id')
 $S/wait-ticket.sh "$MID" "$TICKET" "$ACK_ID" --timeout 1800 # the result, with the stage printed while it takes minutes
 # wait-for.sh "$MID" . --after "$ACK_ID" returns the first post after the ack, which can be Main's own note or a heartbeat.
+# A result over 1,900 characters is several posts: wait-ticket.sh gives the last piece, the transcript has the whole text.
 ```
 
 Wait on message order (`--after`), not on words from the request: the ack's title repeats the request, so a regex such as `hello\.txt` matches the ack. Model-written text varies, so assert on structure (ack format, thread, order) and on side effects, and read the result text yourself.
@@ -90,7 +96,7 @@ Everything goes into `<run>/evidence/` and survives `stop.sh`:
 | `host.log` | Host stdout/stderr, crash and restart markers |
 | `actions.jsonl` | Every message the person posted (`say.sh`), with id and time |
 | `transcript-<name>.{json,txt}` | The thread or channel as Discord shows it: authors, 👀 reactions, reply targets, thread owner (`transcript.sh`) |
-| `spans.txt` | `pivot.receive`, `pivot.route`, `pivot.outbox.send` (`ack:<ticket>`), `pivot.ticket` (with `outcome`), `pivot.deliver`, `pivot.stop`, `pivot.recovery` (`spans.sh`) |
+| `spans.txt` | `pivot.receive`, `pivot.route`, `pivot.outbox.send` (`ack:<ticket>`), `pivot.main-answer` (a turn's final text reaching a thread), `pivot.ticket` (with `outcome`), `pivot.deliver`, `pivot.stop`, `pivot.recovery` (`spans.sh`) |
 | `state/` | `pivot.sqlite` and `telemetry.sqlite` copied at stop |
 | `work/<ticketId>/` | The Executor's working directory, copied at stop: the side effects |
 
@@ -99,7 +105,7 @@ Proof standards:
 - Drive the person's path, through Discord. Do not call `core.*` or core tools directly. The `packages/e2e` harnesses do that already.
 - Capture the action and the resulting state: the person's message (`actions.jsonl`), what Pivot posted (`transcript`), what Pivot recorded (`spans.txt`), and what the work changed (`work/`). A screenshot-style "the last message looks right" is not a proof.
 - Check side effects separately from what Pivot says. A result post that claims `hello.txt` was written is a claim; `evidence/work/<ticket>/hello.txt` is the proof.
-- Check for things that must *not* happen: a second `On it`, a second thread, a span with `result` other than `sent`, a `pivot.receive` with `result: duplicate` that still produced a post.
+- Check for things that must *not* happen: a second `On it`, a second thread, a `pivot.receive` with `result: duplicate` that still produced a post, and an answer nobody received. `pivot.outbox.send` carries `result` `sent`, `gone` or `failed` per attempt, and a failed attempt is retried, so a `failed` line alone is not a finding; a Receipt that ends `failed` is. Since `264f83d` a Receipt that runs out of its 8 attempts ends `failed` instead of pending for ever, keeps Discord's own error, and is listed by `npm run status` (`failedReceipts`) and by Main's `read_health` as `core/answer-not-delivered:<messageId>`. Report that as the finding rather than waiting for a `sent` span that will not come.
 - Real model provider (from the live config), real Discord. Nothing is mocked.
 
 ## Cleanup

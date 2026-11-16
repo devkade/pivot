@@ -22,7 +22,7 @@ Preconditions:
 
 - **Ask.** Post the request as the person. Run `MID=$($S/say.sh "Write hello.txt containing hi and tell me when done.")`. A message id prints.
 - **Ack.** Wait for the ack in the thread named after that message. Run `ACK=$($S/wait-for.sh "$MID" '^On it: .+ \(ticket (?:[a-z0-9-]+-)?[0-9a-f]{16}\)$' --timeout 180)`, then take `TICKET` and `ACK_ID` from it (see `SKILL.md` Drive). Took about 3 s.
-- **Result.** Run `$S/wait-ticket.sh "$MID" "$TICKET" "$ACK_ID" --timeout 1800`: it returns the newest Pivot post once the Ticket's stage has ended. A plain `wait-for.sh "$MID" . --after "$ACK_ID"` returns the first post, which can be Main's own note or a heartbeat. Took about 17 s for this request (run `20261113-032205`).
+- **Result.** Run `$S/wait-ticket.sh "$MID" "$TICKET" "$ACK_ID" --timeout 1800`: it returns the newest Pivot post once the Ticket's stage has ended. A plain `wait-for.sh "$MID" . --after "$ACK_ID"` returns the first post, which can be Main's own note or a heartbeat. Took about 17 s for this request (run `20261113-032205`). A result over 1,900 characters is split into several posts (the messenger cuts on line boundaries and sends the pieces in order); the script then gives the last piece, and `$S/transcript.sh "$MID" new-ticket` keeps the whole result, which is one Receipt and one `pivot.outbox.send` span however many messages it took.
 - **Ignore.** Post without a mention. Run `$S/say.sh --plain "just chatting, no request here"`. Wait 30 s. Run `node $S/messages.ts 1567571108138319872 5`. The message has no 👀 reaction and no `thread`, and no new Pivot post exists.
 - **Proof.** Run `$S/transcript.sh 1567571108138319872 channel`, `$S/transcript.sh "$MID" new-ticket`, and `$S/spans.sh`, then `$S/stop.sh`.
   - The channel transcript shows the request with `👀x1` and `thread <MID> "<title>" owner PIVOT`.
@@ -30,7 +30,7 @@ Preconditions:
   - `spans.txt` has `pivot.receive` with `"result":"accepted","disposition":"main-session"`, `pivot.route` with `"addressed":true`, one `pivot.outbox.send` with `"messageId":"ack:<TICKET>","result":"sent"`, and `pivot.ticket` with `"outcome":"completed"`.
   - `evidence/work/<TICKET>/hello.txt` contains `hi` (stop.sh copies `agent/tickets/`).
   - The coding tools are host-supplied agent entries for both roles (`packages/host/src/agent-entries.ts`). `strings evidence/state/pivot.sqlite | grep -o '"extensions":\[[^]]*\]' | sort -u` prints the Ticket's lane as `["pivot.core.executor","pivot.tool.bash","pivot.tool.read","pivot.tool.write","pivot.tool.edit","codemode","pivot.skills","pivot.core.builtin-executor"]` and Main's as `["pivot.core","pivot.tool.bash","pivot.tool.read","pivot.tool.write","pivot.tool.edit","codemode","pivot.skills"]` (run `20261113-032205`).
-  - **Negative:** the channel transcript has no Pivot post. The result belongs in the thread only, and `spans.txt` has exactly one `pivot.outbox.send` for the result after the ack.
+  - **Negative:** the channel transcript has no second `On it` and no result: the result belongs in the thread only. The run's own explanation is not that (`47a5a4e`): a request that also asks something gets the turn's final text in the channel as a `pivot.main-answer` post, and that is allowed. In `spans.txt`, the result is one `pivot.outbox.send` after the ack (`messageId` `r_...`), however many Discord messages it was cut into.
   - **Negative:** the `--plain` channel message has `pivot.route` `"addressed":false,"disposition":"filtered"` and no 👀.
 
 ## Gotchas
