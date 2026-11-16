@@ -4,9 +4,10 @@ import type { Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import type { FailpointName } from "../src/index.ts";
-import { threadKey } from "@pivot/extension-api";
+import { threadKey, type Assignment } from "@pivot/extension-api";
 import type { Trigger } from "@pivot/extension-api";
 import type { DeliverInput } from "../src/api.ts";
+import { ackText, titleOf } from "../src/messages.ts";
 import { parseCandidates } from "./follow-format.ts";
 import {
   call,
@@ -17,6 +18,7 @@ import {
   parseTrigger,
   say,
   scripted,
+  shownAs,
   SOURCE,
   startPivot,
   type Last,
@@ -287,9 +289,80 @@ export async function crashFollowUp(point: FailpointName, hit: number, variant: 
   const open = async (platform: FakeMessenger): Promise<FollowRecovered> => {
     const reopened = observedTelemetry();
     const pivot = await startPivot({ main, exec, executor: executor.extension, messenger: platform, storage: shield(base), telemetry: reopened });
+    executor.setSealedCheck(() => pivot.probe.sealed(ticketId));
     return { pivot, messenger: platform, telemetry: reopened, storage: base, main, exec, executor, ticketId, startThread, startsBeforeCrash, reopen: () => open(platform.restart()) };
   };
   return open(messenger.restart());
+}
+
+// Cumulative, caller-named counts across every open of this story, for `assertQuietReopen` (design doc G1): Main and
+// Executor Scripted calls, extension starts, deliveries. The executor arrays are already cumulative across opens
+// (review finding 2); a fresh open's own faux provider is not, which is why `main.calls` and `exec.calls` are read
+// from the Scripted objects the story reuses across opens, not from `pivot.mainFaux`/`execFaux`.
+export const followCounters = (recovered: FollowRecovered) => (): Record<string, number> => ({
+  mainCalls: recovered.main.calls.length,
+  execCalls: recovered.exec.calls.length,
+  starts: recovered.executor.starts.length,
+  deliveries: recovered.executor.deliveries.length,
+});
+
+// The exact bot texts this story leaves, derived from the story and not from a run (e2e assertFollow,
+// packages/e2e/test/follow/assertions.ts:83 to :112). `live`'s first result can land before or after the crash
+// (FR1 to FR3 crash at deliver.* points, before the first period settles), so it alone is read from the run instead
+// of fixed, and bounded to 0 or 1 either way; every other variant's count is a fact of the story's script.
+export function assertFollowPosts(recovered: FollowRecovered, variant: Variant): void {
+  const { pivot, ticketId, startThread } = recovered;
+  const ack = ackText(shownAs(ticketId, "work"), titleOf("work"));
+  assert.deepEqual(postedTexts(pivot, pivot.messenger.channel), [], "the bot posted only inside threads");
+
+  if (variant === "stopped") {
+    assert.deepEqual(postedTexts(pivot, startThread).sort(), [ack, ACK].sort(), "a stopped ticket leaves the ack and the refusal's acknowledgement, nothing else");
+    return;
+  }
+  if (variant === "attach") {
+    // report.ts always relays `reply in thread <startThread>` (src/report.ts:108), never the attached thread, so
+    // the scripted Main's reply to a Report lands here too (FR13's finding; see the follow-kit crash story docs).
+    assert.deepEqual(postedTexts(pivot, startThread).sort(), [ack, RESULT1, RESULT2].sort(), "the start thread keeps the ack and both results, nothing else");
+    assert.deepEqual(postedTexts(pivot, OTHER_THREAD).sort(), [ACK], "the linked thread keeps only the follow-up acknowledgement");
+    return;
+  }
+  const posts = postedTexts(pivot, startThread);
+  const result1Count = countIn(posts, RESULT1);
+  assert.ok(result1Count <= 1, "the first result posts at most once");
+  if (variant !== "live") assert.equal(result1Count, 1, `${variant} settles the first period before the follow-up arrives, so the first result posts once`);
+  const expected = [ack, ACK, RESULT2, ...(result1Count === 1 ? [RESULT1] : [])].sort();
+  assert.deepEqual(posts.sort(), expected, "no other bot message in the start thread");
+}
+
+// resume, attach and wait carry the follow-up in the resumed period's brief, not as a delivery (e2e assertFollow,
+// assertions.ts:163, "a Resume carries the message in its brief, not as a delivery"); a stopped ticket's deliver is
+// refused before it reaches the extension. Only `live` delivers, and FR3 (crash at deliver.after-handoff) replays the
+// same key: the at-least-once contract, not a count, is what a correct core guarantees (design doc review finding 5).
+export function assertFollowDeliveries(recovered: FollowRecovered, variant: Variant): void {
+  const { executor } = recovered;
+  if (variant !== "live") {
+    assert.equal(executor.deliveries.length, 0, `${variant} resumes through a new period, not a delivery`);
+    return;
+  }
+  const keys = new Set(executor.deliveries.map((delivery) => delivery.key));
+  assert.equal(keys.size, 1, `live delivers under one distinct key; saw ${[...keys]}`);
+}
+
+// e2e's "the conversation is unsealed whenever a period is open (I11)" (assertions.ts:163): every resume start's
+// conversation must not be sealed at the moment `extension.start` is called with it.
+export function assertUnsealedAtResume(recovered: FollowRecovered): void {
+  const { executor } = recovered;
+  for (const [index, assignment] of executor.starts.entries()) {
+    if (assignment.reason === "resume") assert.equal(executor.sealedAtStart[index], false, `Assignment ${assignment.number} started sealed`);
+  }
+}
+
+// e2e's per-process "extension.start ran N times for Assignment X" (assertions.ts:163): within one open's own slice
+// of the cumulative starts array, an Assignment number starts at most once.
+export function assertStartsOncePerOpen(starts: readonly Assignment[]): void {
+  const seen = new Map<number, number>();
+  for (const assignment of starts) seen.set(assignment.number, (seen.get(assignment.number) ?? 0) + 1);
+  for (const [number, count] of seen) assert.ok(count <= 1, `extension.start ran ${count} times for Assignment ${number} in one open`);
 }
 
 export interface FollowWorld {

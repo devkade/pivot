@@ -7,10 +7,15 @@ import type { FailpointName } from "../../src/index.ts";
 import { ticketIdOf } from "../../src/ids.ts";
 import {
   ACK,
+  assertFollowDeliveries,
+  assertFollowPosts,
+  assertStartsOncePerOpen,
+  assertUnsealedAtResume,
   countIn,
   crashFollowUp,
   execForFollowUps,
   FAULT_APOLOGY,
+  followCounters,
   FOLLOW_TEXT,
   mainForFollowUps,
   OTHER_THREAD,
@@ -22,8 +27,8 @@ import {
   type FollowRecovered,
   type Variant,
 } from "../follow-kit.ts";
-import { crashAt, fell, profileExecutor, shield, TEST_OPTIONS } from "../recovery-kit.ts";
-import { observedTelemetry, startPivot, SOURCE } from "../kit.ts";
+import { assertMainNoDuplicates, assertQuietReopen, crashAt, fell, profileExecutor, shield, TEST_OPTIONS } from "../recovery-kit.ts";
+import { observedTelemetry, quiesce, startPivot, SOURCE } from "../kit.ts";
 
 type Period = { reason: "start" | "resume"; hasPrev: boolean; status: string };
 const START_DONE: Period = { reason: "start", hasPrev: false, status: "completed" };
@@ -84,11 +89,21 @@ async function assertRecovered(recovered: FollowRecovered, variant: Variant): Pr
 
 async function crashed(point: FailpointName, hit: number, variant: Variant, check?: (recovered: FollowRecovered) => void): Promise<void> {
   const recovered = await crashFollowUp(point, hit, variant);
+  let reopened: FollowRecovered | undefined;
   try {
     await assertRecovered(recovered, variant);
     check?.(recovered);
+    // Phase 1 lesson: judge an open only once it is quiesced, not merely once `assertRecovered`'s looser predicate
+    // held, since a follow story's closing turn can land between one post and the next read (review finding 1).
+    await quiesce(recovered.pivot, recovered.messenger);
+    assertFollowPosts(recovered, variant);
+    assertFollowDeliveries(recovered, variant);
+    assertUnsealedAtResume(recovered);
+    assertStartsOncePerOpen(recovered.executor.starts.slice(recovered.startsBeforeCrash));
+    assertMainNoDuplicates(recovered.main);
+    reopened = await assertQuietReopen(recovered, followCounters(recovered), recovered.ticketId);
   } finally {
-    await recovered.pivot.stop();
+    await (reopened ?? recovered).pivot.stop();
   }
 }
 
@@ -151,7 +166,12 @@ test("FR12b: crash after the second period sealed: nothing restarts an ended tic
 });
 
 test("FR13: crash after the deliver commit of an attaching call: the thread is subscribed once", TEST_OPTIONS, async () => {
-  await crashed("deliver.after-commit", 1, "attach");
+  await crashed("deliver.after-commit", 1, "attach", ({ main }) => {
+    // The relay card is what routes the result: Main answers where the person wrote last. e2e's scripted Main (KF13) follows
+    // this line and posts the second result in the attached thread; this kit's Main replies in the start thread instead.
+    const relays = main.calls.filter((call) => call.text.startsWith("[report ticket "));
+    assert.ok((relays.at(-1)?.text ?? "").includes(`latest message from ${OTHER_THREAD}`), "the resumed period's relay names the attached thread as where the person wrote last");
+  });
 });
 
 test("FR14: a stopped ticket is still refused after a crash and a reopen: no period, no Executor call (I9)", TEST_OPTIONS, async () => {
@@ -188,6 +208,7 @@ test("FR15: a period that faults after a Resume is noted once, however often the
       );
       assert.equal(main.calls.filter((last) => last.text.startsWith("[fault ticket")).length, 1, "one fault note");
       assert.equal(countIn(postedTexts(again, startThread), FAULT_APOLOGY), 1, "the person was told once");
+      assertMainNoDuplicates(main);
     } finally {
       await again.stop();
     }

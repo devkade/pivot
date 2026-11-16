@@ -102,6 +102,10 @@ export function profileExecutor(options: { readonly submit: boolean }) {
   const starts: Assignment[] = [];
   const deliveries: DeliveryCall[] = [];
   const order: string[] = [];
+  // Whether the conversation was sealed at the moment of each `starts[i]`, read through `setSealedCheck` (a follow
+  // story sets it once its pivot is open, since the check needs a live probe); default false when no check is set.
+  const sealedAtStart: boolean[] = [];
+  let sealedCheck: (() => Promise<boolean>) | undefined;
   const waiters: { readonly count: number; readonly resolve: () => void }[] = [];
   const deliveryWaiters: { readonly count: number; readonly resolve: () => void }[] = [];
   let failures: Error[] = [];
@@ -121,6 +125,7 @@ export function profileExecutor(options: { readonly submit: boolean }) {
     async start(assignment, context) {
       const conversation = context.conversation;
       assert.ok(conversation, "an executor with an agentProfile gets a conversation");
+      sealedAtStart.push(sealedCheck ? await sealedCheck() : false);
       conversations.push(conversation);
       starts.push(assignment);
       order.push("start:" + assignment.number);
@@ -146,6 +151,11 @@ export function profileExecutor(options: { readonly submit: boolean }) {
     starts,
     deliveries,
     order,
+    sealedAtStart,
+    // A follow story sets this once its pivot is open: the check `start` reads to fill `sealedAtStart`.
+    setSealedCheck(check: () => Promise<boolean>) {
+      sealedCheck = check;
+    },
     whenStarted,
     whenDelivered,
     // The next calls to `deliver` throw these errors, in order.
@@ -294,16 +304,27 @@ export async function snapshotOf(pivot: Started, messenger: FakeMessenger, ticke
   };
 }
 
+// The shape `stopAndReopen` and `assertQuietReopen` need from a story's own Recovered-like record: a follow story's
+// `FollowRecovered` has more fields, but is still exactly this to these two functions.
+export interface Reopenable {
+  readonly pivot: Started;
+  readonly messenger: FakeMessenger;
+}
+
 // `recovered.reopen()` alone throws on a live open ("Task N is already terminal"): it opens the same storage without
 // stopping the previous open first.
-export async function stopAndReopen(recovered: Recovered): Promise<Recovered> {
+export async function stopAndReopen<T extends Reopenable & { reopen(): Promise<T> }>(recovered: T): Promise<T> {
   await recovered.pivot.stop();
   return recovered.reopen();
 }
 
 // Opt-in, not part of `assertRecovered`: after Recovery has settled, one more clean open must change no platform post,
-// no core read, and move none of the caller's counters. Returns the reopened Recovered so the caller stops it.
-export async function assertQuietReopen(recovered: Recovered, counters: () => Record<string, number>, ticketId: string = TICKET_ID): Promise<Recovered> {
+// no core read, and move none of the caller's counters. Returns the reopened record so the caller stops it.
+export async function assertQuietReopen<T extends Reopenable & { reopen(): Promise<T> }>(
+  recovered: T,
+  counters: () => Record<string, number>,
+  ticketId: string = TICKET_ID,
+): Promise<T> {
   await quiesce(recovered.pivot, recovered.messenger);
   const before = await snapshotOf(recovered.pivot, recovered.messenger, ticketId, counters);
   const reopened = await stopAndReopen(recovered);
@@ -315,4 +336,17 @@ export async function assertQuietReopen(recovered: Recovered, counters: () => Re
     assert.equal(after.counters[name], before.counters[name], `a quiet reopen moved counter "${name}"`);
   }
   return reopened;
+}
+
+// No Trigger or Report card appears twice inside one Main model call (e2e assertMain, packages/e2e/test/follow/assertions.ts:45):
+// `Scripted.conversations` keeps every message of every call, where `Scripted.calls` (`lastOf`) only keeps the last one.
+export function assertMainNoDuplicates(main: Scripted): void {
+  for (const conversation of main.conversations) {
+    const seen = new Set<string>();
+    for (const { text } of conversation) {
+      if (!text.startsWith("[trigger ") && !text.startsWith("[report ticket ")) continue;
+      assert.ok(!seen.has(text), `a card appeared twice in one Main call: ${text}`);
+      seen.add(text);
+    }
+  }
 }
