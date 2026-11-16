@@ -21,8 +21,8 @@ describe("SIGKILL recovery at every kill point", { concurrency: 8 }, () => {
             }
             await recoverTwice(dir, { scenario: point.scenario });
             const ctx = loadContext(dir);
-            assertInvariants(ctx, point.invariants);
-            point.extra?.(pointContext(ctx, point.invariants));
+            assertInvariants(ctx);
+            point.extra?.(pointContext(ctx));
           });
         });
       }

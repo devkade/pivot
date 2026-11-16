@@ -1,6 +1,6 @@
 # Phase 4: which kill tests the strengthened core kits cover
 
-Status: 2026-11-17, branch ci-rules at c199015. Six refuting verifiers (opus), one per suite, raw output below. Acted on
+Status: 2026-11-17, branch ci-rules at c199015; a second round (branch reduce-2) added the core twins listed under "Not acted on" and deleted 19 more kill tests. Six refuting verifiers (opus), one per suite, raw output below. Acted on
 in 7030154 (core additions that unlocked follow KF*, KA2/KA3, KF8a) and 159bed2 (28 deletions, merge set 17).
 
 Not acted on, cheap core additions that would free more e2e points:

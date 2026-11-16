@@ -15,7 +15,6 @@ import { soakOnly } from "../kill-set.ts";
 const CHILD = new URL("./child.ts", import.meta.url).pathname;
 
 const POINTS = [
-  { id: "X1", killAt: "create.after-commit#1", row: "create: the Ticket is created on the external Executor, nothing started" },
   { id: "X2", killAt: "ext.start#1", row: "mid-run: the external Executor was started and has not reported" },
   { id: "X3", killAt: "ext.deliver#1", row: "deliver: the external Executor took the delivery" },
   { id: "X6", killAt: "ext.stop#1", row: "stop: the external Executor was told to stop" },

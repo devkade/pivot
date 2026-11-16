@@ -17,22 +17,6 @@ const POINT = "settle.before-seal#1";
 const SCENARIO = "restart-limit";
 
 describe("SIGKILL restart limit", { concurrency: 2 }, () => {
-  describe("below the limit the Ticket still completes", { concurrency: REPEATS, skip: soakOnly("RL-below") }, () => {
-    for (let repeat = 1; repeat <= REPEATS; repeat++) {
-      it(`repeat ${repeat}`, { timeout: 600_000 }, async () => {
-        await inFreshDir("RL-below", undefined, async (dir) => {
-          expectKilled(await runChild({ dir, phase: "run", scenario: SCENARIO, killAt: POINT, restartLimit: LIMIT }), POINT);
-          for (let kill = 1; kill < LIMIT - 1; kill++) {
-            const run = await runChild({ dir, phase: "recover", scenario: SCENARIO, killAt: POINT, restartLimit: LIMIT, tag: `recover-kill-${kill}` });
-            expectKilled(run, POINT);
-          }
-          await recoverTwice(dir, { scenario: SCENARIO, restartLimit: LIMIT });
-          assertInvariants(loadContext(dir));
-        });
-      });
-    }
-  });
-
   describe("at the limit the Ticket ends faulted, once, with the person told once", { concurrency: REPEATS, skip: soakOnly("RL-at") }, () => {
     for (let repeat = 1; repeat <= REPEATS; repeat++) {
       it(`repeat ${repeat}`, { timeout: 600_000 }, async (t) => {

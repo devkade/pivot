@@ -44,22 +44,6 @@ export const FOLLOW_POINTS: readonly FollowPoint[] = [
       assert.ok(isRecoverTag(starts[0]!.tag), "the resumed task started after the restart");
     },
   },
-  {
-    id: "KF11",
-    row: "CP-D3R+CP-U2",
-    scenario: "follow",
-    kind: "resume",
-    killAt: "deliver.after-commit#1",
-    recoverKills: ["ticket.after-start-commit#1"],
-  },
-  { id: "KF12", row: "CP-Z2", scenario: "follow-down", kind: "resume", killAt: "settle.after-seal#1", whileDown: postFollowWhileDown },
-];
-
-export const LINK_POINTS: readonly FollowPoint[] = [
-  { id: "KF13", row: "CP-A1", scenario: "link", kind: "link", killAt: "deliver.after-commit#1" },
-];
-
-export const STOPPED_POINTS: readonly FollowPoint[] = [
 ];
 
 export function runFollowPoints(title: string, points: readonly FollowPoint[]): void {

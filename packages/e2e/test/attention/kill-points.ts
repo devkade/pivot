@@ -1,9 +1,5 @@
-import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { CHANNEL_ID, loadDiscordState, PERSON_ID, postWhileDown } from "../recovery/discord-persistent.ts";
-import { discordPath } from "../recovery/events.ts";
 import { expectExit, expectKilled, inFreshDir, recoverTwice, REPEATS, runChild } from "../recovery/harness.ts";
-import { ANSWER_TEXT, askFor, HELLO } from "../recovery/scenarios.ts";
 import { assertAttention, loadAttention, type AttentionContext, type Kind } from "./assertions.ts";
 import { soakOnly } from "../kill-set.ts";
 
@@ -15,29 +11,12 @@ export interface AttentionPoint {
   // Absent: the control run, which only has to reach quiescence.
   readonly killAt?: string;
   readonly recoverKills?: readonly string[];
-  // Runs between the kill and the first recover (the person posts while Pivot is down).
-  readonly whileDown?: (dir: string) => void;
   readonly extra?: (ctx: AttentionContext) => void;
-}
-
-function postAnswerWhileDown(dir: string): void {
-  const state = loadDiscordState(discordPath(dir));
-  const ask = state.channels[CHANNEL_ID]!.messages.find((m) => m.author.id === PERSON_ID && m.content === askFor(HELLO.file, HELLO.content));
-  assert.ok(ask, "the ask is on the platform");
-  postWhileDown(discordPath(dir), ask.id, ANSWER_TEXT);
 }
 
 export const ATTENTION_POINTS: readonly AttentionPoint[] = [
   { id: "KA0a", row: "control", scenario: "ask", kind: "ask" },
   { id: "KA1", row: "report before commit", scenario: "ask", kind: "ask", killAt: "report.before-commit#1" },
-  {
-    id: "KA10",
-    row: "answer posted while down",
-    scenario: "ask-down",
-    kind: "ask",
-    killAt: "quiescent",
-    whileDown: postAnswerWhileDown,
-  },
   {
     id: "KA11",
     row: "cascade",
@@ -58,7 +37,6 @@ export function runAttentionPoints(title: string, points: readonly AttentionPoin
               const run = await runChild({ dir, phase: "run", scenario: point.scenario, ...(point.killAt ? { killAt: point.killAt } : {}) });
               if (point.killAt) expectKilled(run, point.killAt);
               else expectExit(run);
-              point.whileDown?.(dir);
               for (const [index, killAt] of (point.recoverKills ?? []).entries()) {
                 expectKilled(await runChild({ dir, phase: "recover", scenario: point.scenario, killAt, tag: `recover-kill-${index + 1}` }), killAt);
               }

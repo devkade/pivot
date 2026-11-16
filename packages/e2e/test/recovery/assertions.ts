@@ -41,8 +41,6 @@ export interface AskSpec {
 export interface InvariantOptions {
   // The Write asks the person made; default is the single hello.txt ask.
   readonly asks?: readonly AskSpec[];
-  // false when the Report came from the extension (its evidence is not the shell's output).
-  readonly shellEvidence?: boolean;
 }
 
 export const isRecoverTag = (tag: string): boolean => tag.startsWith("recover");
@@ -85,7 +83,7 @@ export function assertInvariants(ctx: Loaded, options: InvariantOptions = {}): v
     assert.equal(ticket.stage, "completed");
     assert.equal(ticket.assignments, 1, "one Assignment");
     assert.equal(ticket.outcome?.text, resultFor(ask.file));
-    if (options.shellEvidence !== false) assert.ok(ticket.outcome?.evidence?.includes(`printed: ${ask.content}`), "the evidence is what the shell printed");
+    assert.ok(ticket.outcome?.evidence?.includes(`printed: ${ask.content}`), "the evidence is what the shell printed");
     assert.equal(ticket.ack, "sent", "the acknowledgement Receipt is sent");
     assert.ok(ticket.seal, "the Ticket was probed for the seal");
     assert.equal(ticket.seal.status, "unanswered", "a sealed conversation does not answer (I4)");

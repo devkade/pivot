@@ -65,10 +65,10 @@ When to run what: `npm run check:changed` before each commit (the hook); `npm ru
 test nightly and before a deploy.
 
 Measured locally on 10 cores, e2e at `PIVOT_KILL_REPEATS=1` with the compile cache, other sessions running: before
-the sets and the deletions (2026-11-16), 34.2 s wall, about 303 s of CPU, 137 tests. After the core crash kits took over
-what most kill points checked (.scratch/ci-rules/core-kit-design.md, delete-check.md, durable-check.md; 2026-11-17):
-`PIVOT_KILL_SET=all` 19.0 s wall, about 131 s of CPU, 70 tests; `PIVOT_KILL_SET=merge` 9.8 s wall, about 59 s of CPU,
-44 tests. Earlier, before the sets: 124.7 s at 5 repeats with
+the sets and the deletions (2026-11-16), 34.2 s wall, about 303 s of CPU, 137 tests. After core crash kits took over
+what most kill points checked (.scratch/ci-rules/core-kit-design.md, delete-check.md, durable-check.md,
+phase4-check.md; 2026-11-17): `PIVOT_KILL_SET=all` 13.4 s wall, about 95 s of CPU, 51 tests (24 kill tests left, each
+with a named reason in phase4-check.md); `PIVOT_KILL_SET=merge` 8.1 s wall, about 55 s of CPU, 44 tests. Earlier, before the sets: 124.7 s at 5 repeats with
 no cache, 92.6 s at 5 with the cache, 25.4 s at 1 with no cache and 19.5 s at 1 with the cache.
 
 ## Rollback
