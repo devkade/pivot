@@ -70,6 +70,13 @@ export function formatStatus(status: PivotStatus, path: string, timeZone: string
     lines.push(`  ${receipt.messageId}  thread ${receipt.threadKey}; attempts ${receipt.attempts}; created ${at(receipt.createdAt)}; last attempt ${at(receipt.lastAttemptAt)}`);
   }
 
+  // The person's own view of a lost answer: the health board is Main's, this is theirs.
+  lines.push(`undelivered answers (${status.failedReceipts.length}):`);
+  for (const receipt of status.failedReceipts) {
+    const error = receipt.lastError === undefined ? "" : `; last error ${quoted(receipt.lastError)}`;
+    lines.push(`  ${receipt.messageId}  thread ${receipt.threadKey}; ${receipt.chars} chars; attempts ${receipt.attempts}; gave up ${at(receipt.updatedAt)}${error}`);
+  }
+
   lines.push(`last trigger per thread (${status.threads.latest.length} of ${status.threads.total}, newest first):`);
   for (const thread of status.threads.latest) {
     const trigger = thread.trigger;

@@ -156,13 +156,16 @@ export interface Receipt {
   readonly threadKey: ThreadKey;
   readonly text: string;
   /**
-   * `pending`: recorded but the Channel has not confirmed it (a failed send; reconciled in S2).
+   * `pending`: recorded but the Channel has not confirmed it (a failed send; the outbox retries it).
    * `sent`: the Channel confirmed it. `gone`: the Thread no longer exists; sending stops.
+   * `failed`: every attempt was used (OUTBOX_MAX_ATTEMPTS) and none landed; this answer reached no one and never will.
    */
-  readonly status: "pending" | "sent" | "gone";
+  readonly status: "pending" | "sent" | "gone" | "failed";
   readonly attempts: number;
   /** Milliseconds since the Unix epoch. */
   readonly updatedAt: number;
+  /** The Channel's own words about the last failed send; present once a send has failed, cleared when one lands. */
+  readonly lastError?: string;
 }
 
 /** @slice S1a */
