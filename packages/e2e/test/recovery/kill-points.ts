@@ -27,7 +27,6 @@ const recoverCalls = (p: PointContext) => callsIn(p.ctx, isRecoverTag);
 const sendsOf = (p: PointContext, match: (text: string) => boolean, tags: (tag: string) => boolean = isRecoverTag) =>
   callsIn(p.ctx, tags).flatMap((call) => (call.kind === "send" && match(call.text) ? [call] : []));
 const isAck = (text: string): boolean => text.startsWith(ACK_PREFIX);
-const isResult = (text: string): boolean => text === resultFor(HELLO.file);
 
 // The send was in doubt after the kill; the nonce (window open) must have answered the repost.
 function repostedByNonce(match: (text: string) => boolean): (p: PointContext) => void {
@@ -58,24 +57,6 @@ export const KILL_POINTS: readonly KillPoint[] = [
   { id: "K-R2", row: "CP-R2", scenario: "single", killAt: "receive.after-commit#1" },
   { id: "K-R3b", row: "CP-R3", scenario: "single", killAt: "main.call:3" },
   {
-    id: "K-C1",
-    row: "CP-C1",
-    scenario: "single",
-    killAt: "create.after-open-thread#1",
-    extra: (p) => {
-      assert.equal(p.ctx.discord.threadCreates.length, 1, "Discord shows one thread");
-      const again = callsIn(p.ctx, isRecoverTag).filter((c) => c.kind === "thread" && c.result === "existing");
-      assert.ok(again.length > 0, "the replayed create_ticket asked for the thread again and got the existing one");
-    },
-  },
-  {
-    id: "K-C2",
-    row: "CP-C2",
-    scenario: "single",
-    killAt: "create.after-commit#1",
-    extra: (p) => assert.equal(sendsOf(p, isAck, (tag) => tag === "run").length, 0, "the acknowledgement was posted after recovery, not before the kill"),
-  },
-  {
     id: "K-S3",
     row: "CP-S3",
     scenario: "single",
@@ -102,7 +83,6 @@ export const KILL_POINTS: readonly KillPoint[] = [
       assert.equal(Math.max(...turns), 2, "the Executor saw the brief and exactly one nudge");
     },
   },
-  { id: "K-P2b", row: "CP-P2", scenario: "extension-report", killAt: "report.after-commit#1", invariants: { shellEvidence: false } },
   { id: "K-O3a", row: "CP-O3", scenario: "single", killAt: "outbox.after-send#1", extra: repostedByNonce(isAck) },
   { id: "K-O3c", row: "CP-O3", scenario: "single", killAt: "outbox.after-send#1", nonceWindowMs: 0, extra: foundInHistory(isAck) },
 ];

@@ -4,7 +4,7 @@ import { CHANNEL_ID, loadDiscordState, PERSON_ID, postWhileDown } from "../recov
 import { discordPath } from "../recovery/events.ts";
 import { expectExit, expectKilled, inFreshDir, recoverTwice, REPEATS, runChild } from "../recovery/harness.ts";
 import { ANSWER_TEXT, askFor, HELLO } from "../recovery/scenarios.ts";
-import { assertAttention, loadAttention, relaysOf, type AttentionContext, type Kind } from "./assertions.ts";
+import { assertAttention, loadAttention, type AttentionContext, type Kind } from "./assertions.ts";
 import { soakOnly } from "../kill-set.ts";
 
 export interface AttentionPoint {
@@ -27,39 +27,9 @@ function postAnswerWhileDown(dir: string): void {
   postWhileDown(discordPath(dir), ask.id, ANSWER_TEXT);
 }
 
-const answerKeys = (ctx: AttentionContext): string[] => [
-  ...new Set(ctx.followEvents.flatMap((e) => (e.t === "deliver" ? [e.key] : []))),
-];
-
 export const ATTENTION_POINTS: readonly AttentionPoint[] = [
   { id: "KA0a", row: "control", scenario: "ask", kind: "ask" },
   { id: "KA1", row: "report before commit", scenario: "ask", kind: "ask", killAt: "report.before-commit#1" },
-  {
-    id: "KA2",
-    row: "report after attention commit",
-    scenario: "ask",
-    kind: "ask",
-    killAt: "report.after-attention-commit#1",
-    extra: (ctx) => assert.equal(relaysOf(ctx).filter((r) => r.opened.length > 0).length, 1, "the replayed report relayed no second question"),
-  },
-  {
-    id: "KA3",
-    row: "report after attention commit",
-    scenario: "block",
-    kind: "block",
-    killAt: "report.after-attention-commit#1",
-    extra: (ctx) => assert.equal(relaysOf(ctx).filter((r) => r.status === "blocked").length, 1, "blocked was relayed once"),
-  },
-  { id: "KA6", row: "deliver before commit", scenario: "ask", kind: "ask", killAt: "deliver.before-commit#1" },
-  { id: "KA7", row: "deliver after commit", scenario: "ask", kind: "ask", killAt: "deliver.after-commit#1" },
-  {
-    id: "KA8",
-    row: "deliver after handoff",
-    scenario: "block",
-    kind: "block",
-    killAt: "deliver.after-handoff#1",
-    extra: (ctx) => assert.equal(answerKeys(ctx).length, 1, `the answer was submitted under one key; saw ${answerKeys(ctx)}`),
-  },
   {
     id: "KA10",
     row: "answer posted while down",

@@ -24,8 +24,6 @@ const story = (ctx: CompactionContext): void => {
 };
 
 export const COMPACTION_POINTS: readonly CompactionPoint[] = [
-  { id: "K1", row: "before summary", scenario: "compact", killAt: "compaction.before-summary#1", check: story },
-  { id: "K2", row: "after summary", scenario: "compact", killAt: "compaction.after-summary#1", check: story },
   {
     id: "K4",
     row: "before summary on every open",

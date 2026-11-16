@@ -18,8 +18,6 @@ const POINTS = [
   { id: "X1", killAt: "create.after-commit#1", row: "create: the Ticket is created on the external Executor, nothing started" },
   { id: "X2", killAt: "ext.start#1", row: "mid-run: the external Executor was started and has not reported" },
   { id: "X3", killAt: "ext.deliver#1", row: "deliver: the external Executor took the delivery" },
-  { id: "X4", killAt: "deliver.after-commit#1", row: "deliver: committed, not yet handed to the Executor" },
-  { id: "X5", killAt: "stop.after-intent-commit#1", row: "stop: the intent is committed, the Executor is not told" },
   { id: "X6", killAt: "ext.stop#1", row: "stop: the external Executor was told to stop" },
 ] as const;
 

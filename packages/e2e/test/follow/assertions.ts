@@ -42,7 +42,6 @@ const startsOf = (ctx: FollowContext) => ctx.followEvents.flatMap((e) => (e.t ==
 const deliversOf = (ctx: FollowContext) => ctx.followEvents.flatMap((e) => (e.t === "deliver" ? [e] : []));
 
 export const resumeStarts = (ctx: FollowContext) => startsOf(ctx).filter((e) => e.reason === "resume");
-export const deliversIn = (ctx: FollowContext, predicate: (tag: string) => boolean) => deliversOf(ctx).filter((e) => predicate(e.tag));
 
 // How many user turns of the Executor model's last call carry the follow-up: the conversation holds it once or never.
 export function followUpTurns(ctx: FollowContext): number {
