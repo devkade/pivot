@@ -47,10 +47,14 @@ function foundInHistory(match: (text: string) => boolean): (p: PointContext) => 
   };
 }
 
-const nothingResent = (match: (text: string) => boolean) => (p: PointContext) => assert.equal(sendsOf(p, match).length, 0, "a sent Receipt is never sent again");
 
+// Thirteen rows were removed on 2026-11-16 (receive.before-commit, ticket.before/after-start-commit, report.before/after-
+// commit, settle.before/after-seal, reply.after-receipt-commit, outbox.after-attempt/status-commit at both hits, and the
+// crash inside Recovery): packages/core/test/recovery/recovery-points.test.ts and flow.test.ts crash at the same point in the
+// same story and assert the same outcome. The checks only this file makes (a second recover changes nothing, no duplicate
+// Trigger or Report in a Main call, at most one start per process) still run through K-R2 and the rows below.
+// .scratch/ci-rules/delete-check.md has the evidence.
 export const KILL_POINTS: readonly KillPoint[] = [
-  { id: "K-R1", row: "CP-R1", scenario: "single", killAt: "receive.before-commit#1" },
   { id: "K-R2", row: "CP-R2", scenario: "single", killAt: "receive.after-commit#1" },
   { id: "K-R3a", row: "CP-R3", scenario: "single", killAt: "main.call:1" },
   { id: "K-R3b", row: "CP-R3", scenario: "single", killAt: "main.call:3" },
@@ -71,14 +75,6 @@ export const KILL_POINTS: readonly KillPoint[] = [
     scenario: "single",
     killAt: "create.after-commit#1",
     extra: (p) => assert.equal(sendsOf(p, isAck, (tag) => tag === "run").length, 0, "the acknowledgement was posted after recovery, not before the kill"),
-  },
-  { id: "K-S1", row: "CP-S1", scenario: "single", killAt: "ticket.before-start-commit#1" },
-  {
-    id: "K-S2",
-    row: "CP-S2",
-    scenario: "single",
-    killAt: "ticket.after-start-commit#1",
-    extra: (p) => assert.ok(p.ctx.events.some((e) => e.t === "extension.start" && isRecoverTag(e.tag)), "extension.start was called again in a recover process"),
   },
   {
     id: "K-S3",
@@ -107,21 +103,11 @@ export const KILL_POINTS: readonly KillPoint[] = [
       assert.equal(Math.max(...turns), 2, "the Executor saw the brief and exactly one nudge");
     },
   },
-  { id: "K-P1", row: "CP-P1", scenario: "single", killAt: "report.before-commit#1" },
-  { id: "K-P2", row: "CP-P2", scenario: "single", killAt: "report.after-commit#1" },
   { id: "K-P2b", row: "CP-P2", scenario: "extension-report", killAt: "report.after-commit#1", invariants: { shellEvidence: false } },
-  { id: "K-Z1", row: "CP-Z1", scenario: "single", killAt: "settle.before-seal#1" },
-  { id: "K-Z2", row: "CP-Z2", scenario: "single", killAt: "settle.after-seal#1", invariants: { terminalBeforeRecover: true } },
-  { id: "K-O1", row: "CP-O1", scenario: "single", killAt: "reply.after-receipt-commit#1" },
-  { id: "K-O2a", row: "CP-O2", scenario: "single", killAt: "outbox.after-attempt-commit#1" },
-  { id: "K-O2b", row: "CP-O2", scenario: "single", killAt: "outbox.after-attempt-commit#2" },
   { id: "K-O3a", row: "CP-O3", scenario: "single", killAt: "outbox.after-send#1", extra: repostedByNonce(isAck) },
   { id: "K-O3b", row: "CP-O3", scenario: "single", killAt: "outbox.after-send#2", extra: repostedByNonce(isResult) },
   { id: "K-O3c", row: "CP-O3", scenario: "single", killAt: "outbox.after-send#1", nonceWindowMs: 0, extra: foundInHistory(isAck) },
   { id: "K-O3d", row: "CP-O3", scenario: "single", killAt: "outbox.after-send#2", nonceWindowMs: 0, extra: foundInHistory(isResult) },
-  { id: "K-O4a", row: "CP-O4", scenario: "single", killAt: "outbox.after-status-commit#1", extra: nothingResent(isAck) },
-  { id: "K-O4b", row: "CP-O4", scenario: "single", killAt: "outbox.after-status-commit#2", extra: nothingResent(isResult) },
-  { id: "K-V1", row: "CP-V1", scenario: "single", killAt: "create.after-commit#1", recoverKills: ["recovery.after-assignments#1"] },
 ];
 
 export function pointContext(ctx: Loaded, invariants?: InvariantOptions): PointContext {
