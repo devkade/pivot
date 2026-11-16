@@ -35,6 +35,8 @@ export { ACK, FOLLOW_MARKER, newTicket, periodsSettled, post };
 export const QUESTION = "limit to after 2020?";
 export const BLOCKING_QUESTION = "which range should I cover?";
 export const ANSWER_TEXT = "yes, after 2020 only";
+export const ASK_BODY = "did the easy part";
+export const BLOCK_BODY = "cannot go on without the range";
 export const resultFor = (brief: string): string => `RESULT:${brief}`;
 
 // ---------------------------------------------------------------- the scripted Executor model, driving the REAL report tool
@@ -349,13 +351,13 @@ function handlerFor(variant: AttentionVariant): QHandler {
   return (context) => {
     const { first, toolResults } = context;
     if (variant === "ready-open") {
-      if (first) return rep({ state: "progress", text: "did the easy part", question: QUESTION });
+      if (first) return rep({ state: "progress", text: ASK_BODY, question: QUESTION });
       return toolResults === 1 ? rep({ state: "ready", text: resultFor("work"), evidence: "checked" }) : undefined;
     }
     if (!first) return undefined;
     return askingVariant(variant)
-      ? rep({ state: "progress", text: "did the easy part", question: QUESTION })
-      : rep({ state: "blocked", text: "cannot go on without the range", question: BLOCKING_QUESTION });
+      ? rep({ state: "progress", text: ASK_BODY, question: QUESTION })
+      : rep({ state: "blocked", text: BLOCK_BODY, question: BLOCKING_QUESTION });
   };
 }
 
