@@ -45,6 +45,9 @@ node -e '
   // because a home written before the rename still says instructions.
   delete c.instructions;
   delete c.prompts;
+  // The standing dev instance owns its port and tailnet. A run binds an ephemeral port and publishes nothing: start:direct
+  // refuses server.tailscale (only the supervisor publishes it), and the dev port is already taken by the dev instance.
+  delete c.server;
   c.extensions.discord.settings.channelId = channel;
   c.extensions.discord.settings.botId = bot;
   fs.writeFileSync(dst, JSON.stringify(c, null, 2));
