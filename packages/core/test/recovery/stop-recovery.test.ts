@@ -6,12 +6,11 @@ import { FAILPOINTS, type FailpointName } from "../../src/index.ts";
 import { viewOf } from "../attention-kit.ts";
 import { FAULT_APOLOGY, postedTexts } from "../follow-kit.ts";
 import { quiesce } from "../kit.ts";
-import { assertRecovered, crashAndReopen, crashAt, fell, shield, TEST_OPTIONS } from "../recovery-kit.ts";
+import { assertMainNoDuplicates, assertRecovered, crashAndReopen, crashAt, fell, shield, TEST_OPTIONS } from "../recovery-kit.ts";
 import { mainForStops, replyTextFor } from "../stop-main-kit.ts";
 import {
   ackFor,
   assertExactPosts,
-  assertMainNoDuplicateCards,
   assertPeriods,
   assertQuietStopReopen,
   FAILURE_TEXT,
@@ -52,7 +51,7 @@ const STOP_PERIODS = (resumed: boolean): readonly (readonly [string, boolean, st
 async function checkStopStory(recovered: StopRecovered, resumed: boolean): Promise<void> {
   assertExactPosts(recovered, recovered.startThread, STOP_POSTS(recovered.ticketId, resumed));
   await assertPeriods(recovered, recovered.ticketId, STOP_PERIODS(resumed));
-  assertMainNoDuplicateCards(recovered.main);
+  assertMainNoDuplicates(recovered.main);
 }
 
 for (const variant of ["open", "resume"] as const) {
@@ -183,7 +182,7 @@ for (const point of ["retry.before-commit", "retry.after-commit", "retry.after-h
 
       assertExactPosts(recovered, startThread, [ackFor(ticketId), FAILURE_TEXT, RETRY_RESULT]);
       await assertPeriods(recovered, ticketId, [["start", false, "completed"]]);
-      assertMainNoDuplicateCards(recovered.main);
+      assertMainNoDuplicates(recovered.main);
       recovered = await assertQuietStopReopen(recovered);
     } finally {
       crashed.release();
@@ -211,7 +210,7 @@ test("QX8: crash after the commit of a retry of a faulted period: the new period
     // ready result) before the seal that `settle.before-seal` crashes at, so the first RESULT posts once per kill
     // cycle before the restart limit gives up and the apology follows; the retried Assignment's own result is last.
     assertExactPosts(recovered, recovered.startThread, [ackFor(ticketId, "NEW: write hello.txt"), "result one", FAULT_APOLOGY, "result one"]);
-    assertMainNoDuplicateCards(recovered.main);
+    assertMainNoDuplicates(recovered.main);
     recovered = await assertQuietStopReopen(recovered);
   } finally {
     crashed.release();
@@ -292,7 +291,7 @@ test("QX10: a stop through Main's stop_ticket tool call, crashed at the intent c
 
     assertExactPosts({ pivot, messenger: next }, startThread, [ackFor(ticketId), replyTextFor("stop_ticket", ticketId)]);
     await assertPeriods({ pivot }, ticketId, [["start", false, "stopped"]]);
-    assertMainNoDuplicateCards(main);
+    assertMainNoDuplicates(main);
     assert.equal(main.results.filter((result) => result.tool === "stop_ticket").length, 1, "Main's stop_ticket call ran once");
 
     recovered = await assertQuietStopReopen(recovered);

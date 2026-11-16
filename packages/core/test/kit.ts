@@ -33,12 +33,12 @@ export const ctx = BACKGROUND_CONTEXT;
 export const TEST_EXECUTOR_ID = "test";
 export const SOURCE = { entry: entryId("fake-messenger") };
 
-export type Last = { readonly role: string; readonly text: string };
+export type Last = { readonly role: string; readonly text: string; readonly timestamp?: number };
 
 function toLast(message: Message): Last {
   const content = message.content as string | { type: string; text?: string }[];
   const text = typeof content === "string" ? content : content.flatMap((part) => (part.type === "text" ? [part.text ?? ""] : [])).join("");
-  return { role: message.role, text };
+  return { role: message.role, text, timestamp: (message as { timestamp?: number }).timestamp };
 }
 
 export function lastOf(messages: readonly Message[]): Last {

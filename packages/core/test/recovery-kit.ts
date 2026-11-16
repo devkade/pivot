@@ -372,13 +372,27 @@ export async function assertQuietReopen<T extends Reopenable & { reopen(): Promi
 
 // No Trigger or Report card appears twice inside one Main model call (e2e assertMain, packages/e2e/test/follow/assertions.ts:45):
 // `Scripted.conversations` keeps every message of every call, where `Scripted.calls` (`lastOf`) only keeps the last one.
+//
+// A Trigger ref is unique to the one message it names, so any repeat is a replay bug: keyed on the ref alone.
+// A Report card's rendered text carries no reportSeq, so two genuinely different Reports (an Assignment's and a
+// retry's) can render byte-identical text through a canned faux script: stop's QX8 commits two reports, each
+// "result one" with the same evidence, status and thread, from two different Assignments. `message.timestamp`
+// (kit.ts's `Last`, the real clock each commit used) differs between them, so a true duplicate (the same Durable
+// entry reaching this call's history twice) is the same text at the same timestamp, not merely the same text.
 export function assertMainNoDuplicates(main: Scripted): void {
-  for (const conversation of main.conversations) {
+  for (const [index, conversation] of main.conversations.entries()) {
+    const refs = conversation.flatMap((message) => {
+      const trigger = parseTrigger(message.text);
+      return trigger ? [trigger.ref] : [];
+    });
+    assert.equal(new Set(refs).size, refs.length, `Main call ${index} saw a Trigger reached twice: ${JSON.stringify(refs)}`);
+
     const seen = new Set<string>();
-    for (const { text } of conversation) {
-      if (!text.startsWith("[trigger ") && !text.startsWith("[report ticket ")) continue;
-      assert.ok(!seen.has(text), `a card appeared twice in one Main call: ${text}`);
-      seen.add(text);
+    for (const message of conversation) {
+      if (!message.text.startsWith("[report ticket ")) continue;
+      const key = `${message.text}\u0000${message.timestamp}`;
+      assert.ok(!seen.has(key), `Main call ${index} saw the same Report card twice: ${message.text}`);
+      seen.add(key);
     }
   }
 }

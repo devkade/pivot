@@ -9,10 +9,10 @@ import { ACK } from "./follow-kit.ts";
 import { waitStatus } from "./attention-kit.ts";
 import { deliverInput, periodsSettled, post, userTexts } from "./follow-kit.ts";
 import { threadKey, type ThreadKey } from "@pivot/extension-api";
-import { call, ctx, lastOf, observedTelemetry, parseReport, parseTrigger, quiesce, say, SOURCE, startPivot, withTimeout, type Last, type ObservedTelemetry, type StartConfig, type Started } from "./kit.ts";
+import { call, ctx, lastOf, observedTelemetry, parseTrigger, quiesce, say, SOURCE, startPivot, withTimeout, type Last, type ObservedTelemetry, type StartConfig, type Started } from "./kit.ts";
 import { parseTicketList } from "./read-format.ts";
 import { mainForReads, sharedParts, type Clock, type Kind, type MainReads, type SharedParts } from "./read-kit.ts";
-import { crashAt, fell, shield, stopAndReopen } from "./recovery-kit.ts";
+import { assertMainNoDuplicates, crashAt, fell, shield, stopAndReopen } from "./recovery-kit.ts";
 import type { ExecQ } from "./attention-kit.ts";
 
 export const COMPACTING = {
@@ -446,11 +446,11 @@ export function postCounts(world: CompactionWorld): Record<string, number> {
   return counts;
 }
 
-// G3/K5 for the compaction story: no bot message posted twice in any channel the fake platform knows, and no Trigger or
-// Report card reached one Main call twice (`Scripted.conversations`, every message of the call, not just the last one
-// `Scripted.calls` keeps). `since` (from `postCounts`, taken before the driving fillers that build up the Main Session
-// run) excludes them: that loop answers each identical filler with the same plain "ok" by design, posted because the
-// message was addressed, not because anything was duplicated; the story this check owns starts after it.
+// G3/K5 for the compaction story: no bot message posted twice in any channel the fake platform knows (the Trigger
+// and Report card check is `recovery-kit`'s `assertMainNoDuplicates`, shared with follow, stop and attention).
+// `since` (from `postCounts`, taken before the driving fillers that build up the Main Session run) excludes them:
+// that loop answers each identical filler with the same plain "ok" by design, posted because the message was
+// addressed, not because anything was duplicated; the story this check owns starts after it.
 export function assertNoDuplicatePosts(world: CompactionWorld, since: Readonly<Record<string, number>> = {}): void {
   for (const thread of knownThreads(world.pivot)) {
     const texts = world.pivot.messenger
@@ -459,18 +459,7 @@ export function assertNoDuplicatePosts(world: CompactionWorld, since: Readonly<R
       .map((post) => post.text);
     assert.equal(new Set(texts).size, texts.length, `the bot posted twice in ${thread} since the snapshot`);
   }
-  for (const conversation of world.main.conversations) {
-    const triggers = conversation.flatMap((message) => {
-      const trigger = parseTrigger(message.text);
-      return trigger ? [trigger.ref] : [];
-    });
-    const reports = conversation.flatMap((message) => {
-      const report = parseReport(message.text);
-      return report ? [`${report.ticketId}\u0000${report.thread}\u0000${report.body}`] : [];
-    });
-    assert.equal(new Set(triggers).size, triggers.length, "a Trigger card reached one Main call twice");
-    assert.equal(new Set(reports).size, reports.length, "a Report card reached one Main call twice");
-  }
+  assertMainNoDuplicates(world.main);
 }
 
 // K1/K2's post-crash story for CR1/CR2, run once `assertIntact` has already made the one STATUS? call: OLD:invoice

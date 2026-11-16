@@ -31,9 +31,9 @@ import {
   type MainQ,
 } from "../attention-kit.ts";
 import { post, postedTexts } from "../follow-kit.ts";
-import { observedTelemetry, parseReport, parseTrigger, quiesce, shownAs, SOURCE, startPivot, type Last, type Started, withTimeout } from "../kit.ts";
+import { observedTelemetry, quiesce, shownAs, SOURCE, startPivot, type Started, withTimeout } from "../kit.ts";
 import { ackText } from "../../src/messages.ts";
-import { assertQuietReopen, assertRecovered, crashAndReopen, shield, TEST_OPTIONS } from "../recovery-kit.ts";
+import { assertMainNoDuplicates, assertQuietReopen, assertRecovered, crashAndReopen, shield, TEST_OPTIONS } from "../recovery-kit.ts";
 
 const postsOf = (recovered: AttentionRecovered): string[] => postedTexts(recovered.pivot, recovered.startThread);
 const askedWith = (recovered: AttentionRecovered): number => recovered.main.relays().filter((relay) => relay.lines.questions.length > 0).length;
@@ -59,20 +59,6 @@ async function assertAnsweredOnce(recovered: AttentionRecovered): Promise<void> 
   assert.equal(countOf(postsOf(recovered), resultFor("work")), 1, "the result was posted once");
   assert.equal(askedWith(recovered), 1, "the question was relayed once");
   assert.equal((await viewOf(recovered.pivot, recovered.ticketId)).status, "completed");
-}
-
-// The e2e twin's `assertMain`: a Trigger ref is unique to that one message, so it may never repeat in a call's
-// accumulated history (a replay bug); a Report ticketId legitimately repeats (a question, then the completion), so
-// the bound there is the e2e twin's own "the question and the result" cap, not strict distinctness. Takes any
-// `Scripted`-shaped object (MainQ or the plain `Scripted` recovery-kit's crashAndReopen uses for QR12), so it reads
-// only the `conversations` log both share.
-function assertMainNoDuplicates(main: { readonly conversations: readonly Last[][] }): void {
-  for (const conversation of main.conversations) {
-    const triggers = conversation.flatMap((message) => (message.role === "user" ? [parseTrigger(message.text)?.ref] : [])).filter((ref): ref is string => ref !== undefined);
-    assert.equal(new Set(triggers).size, triggers.length, `a Trigger appeared twice in one Main call: ${JSON.stringify(triggers)}`);
-    const reports = conversation.flatMap((message) => (message.role === "user" ? [parseReport(message.text)?.ticketId] : [])).filter((id): id is string => id !== undefined);
-    assert.ok(reports.length <= 2, `Main was shown more Reports than the question and the result: ${JSON.stringify(reports)}`);
-  }
 }
 
 // The e2e twin's `assertMain`: the relay carried the waiting status this variant ends in, exactly once; the other

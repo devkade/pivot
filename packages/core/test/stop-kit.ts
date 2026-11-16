@@ -33,7 +33,6 @@ import {
   deferred,
   lastOf,
   observedTelemetry,
-  parseTrigger,
   quiesce,
   say,
   shownAs,
@@ -45,7 +44,7 @@ import {
   type Scripted,
   type Started,
 } from "./kit.ts";
-import { assertQuietReopen, crashAt, fell, profileExecutor, shield, TICKET_ID, type Crash } from "./recovery-kit.ts";
+import { assertMainNoDuplicates, assertQuietReopen, crashAt, fell, profileExecutor, shield, TICKET_ID, type Crash } from "./recovery-kit.ts";
 
 export { RESULT1, RESULT2 };
 export const RETRY_RESULT = "fixed after the retry";
@@ -616,22 +615,6 @@ export async function assertPeriods(world: { readonly pivot: Started }, ticketId
     expected,
     "periods of the Ticket",
   );
-}
-
-// e2e's assertSettled: "a Trigger reached Main twice in one conversation" (`new Set(e.triggers).size === e.triggers.length`
-// over `main.call` events). `Scripted.conversations` (Phase 0) now records every message of every call, so a
-// duplicate mid-conversation is visible, where `Scripted.calls`'s last-message-only view would miss it (review
-// finding 3). A Report card is not checked the same way: its relayed text carries no reportSeq, so two genuinely
-// different Reports (the original Assignment's and a retry's) can render identical text through a canned faux
-// script and a text-only dedupe would call that a false duplicate; e2e does not check Report cards for this reason.
-export function assertMainNoDuplicateCards(main: Scripted): void {
-  for (const [index, conversation] of main.conversations.entries()) {
-    const refs = conversation.flatMap((message) => {
-      const trigger = parseTrigger(message.text);
-      return trigger ? [trigger.ref] : [];
-    });
-    assert.equal(new Set(refs).size, refs.length, `Main call ${index} saw a Trigger reached twice: ${JSON.stringify(refs)}`);
-  }
 }
 
 // Cumulative, caller-named counts a quiet reopen must move by zero (review finding 2: per-open faux call counts
