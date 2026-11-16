@@ -94,6 +94,10 @@ _Avoid_: conversation (when it could be confused with the Main Session conversat
 The write side of a Thread. Acknowledgements, replies, results, and notices go out through it.
 _Avoid_: outbox (when meaning the Channel)
 
+**Receipt**:
+The record of one outgoing message through a Channel: the text, the Thread, the attempts, and its status. `pending` means the Channel has not confirmed it and the outbox will retry; `sent` and `gone` are final; `failed` means every attempt was used and the answer reached no one, which the Health board reports as `core/answer-not-delivered:<messageId>`.
+_Avoid_: message (when naming the record), delivery record
+
 **Disposition**:
 The record of how one Trigger was handled: whether it was filtered, sent to the Main Session, or delivered to a Ticket.
 

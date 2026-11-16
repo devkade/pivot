@@ -88,12 +88,16 @@ export function threadChannelOf(thread: Pick<ThreadState, "entry" | "channel">):
 export type ReceiptState = {
   threadKey: string;
   text: string;
-  status: "pending" | "sent" | "gone";
+  // `failed`: no attempt will be made again (OUTBOX_MAX_ATTEMPTS); nothing in this Receipt will ever reach the Thread.
+  status: "pending" | "sent" | "gone" | "failed";
   // Attempts started (committed before the send), not attempts that failed.
   attempts: number;
   updatedAt: number;
   createdAt: number;
   lastAttemptAt: number;
+  // Why the last send failed, as the Channel worded it. Absent on a Receipt that never failed, and on rows written
+  // before this field existed (no migration: absent reads as "no error recorded").
+  lastError?: string;
 };
 
 export const ReceiptDoc = defineDocFamily<ReceiptState, null>({
@@ -105,14 +109,19 @@ export const ReceiptDoc = defineDocFamily<ReceiptState, null>({
   checkpointWhen,
 });
 
-export type OutboxState = { pending: string[] };
+export type OutboxState = { pending: string[]; failed?: string[] };
 
-// The messageIds of Receipts still pending. Durable cannot scan a document family, so the sweeper reads this list.
+// The messageIds of Receipts still pending. Durable cannot scan a document family, so the sweeper reads this list. The
+// newest `failed` Receipts are listed beside it: they are never attempted again, but the health board has to be able to
+// show an answer that never arrived (a family cannot be scanned for it either). Old ones fall off: the board is the
+// present, and a person reads about a lost answer while it still matters.
+export const OUTBOX_FAILED_KEPT = 5;
+
 export const OutboxDoc = defineDoc<OutboxState>({
   kind: "pivot.outbox",
   version: 1,
   scope: "session",
-  initial: () => ({ pending: [] }),
+  initial: () => ({ pending: [], failed: [] }),
   checkpointWhen,
 });
 

@@ -7,7 +7,7 @@ import { threadDocKeyOf } from "./ids.ts";
 import { CoreError } from "./errors.ts";
 import { faultText, titleOf } from "./messages.ts";
 import { displayIdOf, slugOfTicket } from "./slug.ts";
-import { deliverReceipt } from "./outbox.ts";
+import { deliverReceipt, endFailedReceipt } from "./outbox.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { carryOutStop } from "./stop.ts";
 import { checkpointOf, inputOf, isEnded, isFaulted, scanTickets } from "./ticket-lookup.ts";
@@ -95,14 +95,14 @@ export async function noticeFaulted(rt: Runtime): Promise<void> {
   }
 }
 
-export type SweepCounts = { readonly sent: number; readonly gone: number; readonly stuck: number };
+export type SweepCounts = { readonly sent: number; readonly gone: number; readonly failed: number };
 
 // `afterOpen`: the first pass of a process ignores backoff, because any attempt in flight died with the old process.
 export async function sweepOutbox(rt: Runtime, options: { readonly afterOpen?: boolean } = {}): Promise<SweepCounts> {
   const index = await rt.harness.snapshot(OutboxDoc, CTX);
   let sent = 0;
   let gone = 0;
-  let stuck = 0;
+  let failed = 0;
   for (const messageId of [...(index?.pending ?? [])]) {
     const receipt = await rt.harness.snapshot(ReceiptDoc, messageId, CTX);
     if (!receipt || receipt.status !== "pending") {
@@ -116,7 +116,9 @@ export async function sweepOutbox(rt: Runtime, options: { readonly afterOpen?: b
     const thread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(receipt.threadKey), CTX);
     if (!thread || !rt.channel(threadChannelOf(thread))) continue;
     if (receipt.attempts >= OUTBOX_MAX_ATTEMPTS) {
-      stuck += 1;
+      // Out of attempts: the Receipt ends `failed` instead of sitting in `pending` for ever, and the failure event and
+      // the health board say so. The person's answer is lost; pretending otherwise is what hid it for a day.
+      if ((await endFailedReceipt(rt, messageId)) !== undefined) failed += 1;
       continue;
     }
     if (!options.afterOpen && receipt.attempts > 0 && rt.now() < receipt.lastAttemptAt + backoffMs(receipt.attempts)) continue;
@@ -124,7 +126,7 @@ export async function sweepOutbox(rt: Runtime, options: { readonly afterOpen?: b
     if (delivered.status === "sent") sent += 1;
     else if (delivered.status === "gone") gone += 1;
   }
-  return { sent, gone, stuck };
+  return { sent, gone, failed };
 }
 
 export function startOutboxSweeper(rt: Runtime): { stop(): Promise<void> } {

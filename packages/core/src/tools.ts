@@ -115,7 +115,9 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         const { receipt } = await runtimeOf().api.reply({
           threadKey: threadKey(args.threadKey),
           text: args.text,
-          idempotencyKey: `tool:${api.taskId}`,
+          // Per call, not per run: a run that answers twice (two threads of one card, two messages) must produce two
+          // Receipts. `callId` is stable across a replay, so a rerun after a crash still lands on the same Receipt.
+          idempotencyKey: `tool:${api.taskId}:${api.callId}`,
         });
         return text(`message ${receipt.messageId} is ${receipt.status}`);
       } catch (error) {

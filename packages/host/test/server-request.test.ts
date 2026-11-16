@@ -65,7 +65,7 @@ test("webhookUrlOf names what a sender posts to", () => {
 });
 
 const emptyStatus = (): PivotStatus =>
-  ({ asOf: 0, counts: {}, open: [], recent: [], pendingReceipts: [], threads: { latest: [], total: 0 } }) as unknown as PivotStatus;
+  ({ asOf: 0, counts: {}, open: [], recent: [], pendingReceipts: [], failedReceipts: [], threads: { latest: [], total: 0 } }) as unknown as PivotStatus;
 
 test("status says whether the server runs", () => {
   const line = (server: { enabled: boolean; port?: number } | undefined): string | undefined => formatStatus(emptyStatus(), "/tmp/pivot.sqlite", "UTC", server)[1];
