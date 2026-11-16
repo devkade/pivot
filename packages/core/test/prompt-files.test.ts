@@ -17,7 +17,7 @@ const PINNED = {
   // 11: the retry_ticket tool is gone; the failed-Report bullet now points at deliver like any completed ticket.
   // 11: a mid-work note is a `progress` Report Main is told to pass on as news, not as a sign of life.
   main: "dc4b4709fb3b8973180d662a5b5f15caec530508fc6a765bdd01aa1f70ab5b89",
-  executor: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
+  executor: "2fe1196bc67e354f2b6b8cd4f5c891a78b7f9856f58b3d8e424dd9be4c342445",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
   executorDescription: "3e28a2f9f58a51ef995f324d2276444657d0c772dc7a927d38e85fec3347fb20",
