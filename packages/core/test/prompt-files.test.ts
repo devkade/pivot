@@ -15,7 +15,8 @@ const sha = (text: string): string => createHash("sha256").update(text).digest("
 // commit, so a wording change is always a visible, intended edit. Recompute with `node -e` over the exported constants.
 const PINNED = {
   // 11: the retry_ticket tool is gone; the failed-Report bullet now points at deliver like any completed ticket.
-  main: "ae068fd5fb262390309d3840a8b4537cc8854e3ea77c7c68961ecfd17056e42b",
+  // 12 (2026-11-13): opening a Ticket no longer silences the answer; the final-text rule names only `reply`.
+  main: "3e00476d6af85d147853cca0ef63786dfbdd1ec903cccc2d98ddaf77311266e9",
   executor: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",

@@ -5,10 +5,17 @@ import { threadKey as makeThreadKey } from "@pivot/extension-api";
 import type { Runtime } from "./runtime-context.ts";
 
 // A Main run's last word is the answer. Every addressed message from a messenger that the run handled and did not
-// answer with a tool gets the run's final text, in its own thread, once. This replaced the reply guard (6ad1af2),
-// which nudged the model to call `reply` and sent the text itself only when the nudge failed: the requirement is that
-// a person gets an answer, and making the model call a tool for it was the means that kept failing on flash-class
-// models (packages/e2e/eval/reply-channel). `reply` stays for answering in another thread, or before the run ends.
+// already answer in its own thread gets the run's final text, in that thread, once. This replaced the reply guard
+// (6ad1af2), which nudged the model to call `reply` and sent the text itself only when the nudge failed: the
+// requirement is that a person gets an answer, and making the model call a tool for it was the means that kept
+// failing on flash-class models (packages/e2e/eval/reply-channel). `reply` stays for answering in another thread, or
+// before the run ends.
+//
+// `create_ticket` is not an answer: it posts the start notice in the Ticket's thread, which is not the trigger's
+// thread. Treating it as one discarded the turn's explanation whenever a person both asked for work and was told
+// something about it: 12 of the 49 dev Discord triggers on the auto-post's first day carried text the person never
+// got. The only thing that suppresses this post is a duplicate: the same thread already got this run's text, through
+// `reply` or through this hook. A Ticket's ack and the trigger's explanation are different threads, so both are posted.
 //
 // A Report relay is the second such input (2026-11-12): its card names the thread the result belongs in (`reply in
 // thread X`) when the Ticket's thread has a channel, and before this the result reached the person only if the model
@@ -22,8 +29,8 @@ import type { Runtime } from "./runtime-context.ts";
 // and a stop in that window makes the next process ask the model again. The idempotency key is the trigger's, so a
 // replay or a Recovery that runs this hook again posts nothing twice.
 
-// Tools that answer the person themselves: `reply` posts, `create_ticket` makes Pivot post the start notice.
-const ANSWERED_BY_TOOL = new Set(["reply", "create_ticket"]);
+// A tool that answers the person itself: `reply` posts in a thread the run names.
+const ANSWERED_BY_TOOL = new Set(["reply"]);
 // A run is read in pages up to this many entries; a Main run is far shorter.
 const RUN_MAX = 400;
 const PAGE = 100;
@@ -87,19 +94,18 @@ export function createMainAnswerHook(runtimeOf: () => Runtime): HookRegistration
         const answer = entries.find((entry) => entry.id === run.answer)?.model?.find((message) => message.role === "assistant");
         const text = answer === undefined ? "" : textOf(answer).trim();
         if (text === "") return undefined;
-        const answers: Answer[] = [];
-        // A thread the run already posted in, and the triggerRef of every message it opened a Ticket for: both are
-        // answers the person can read, so the final text would repeat them.
+        // The threads that already got this run's text: one the model answered with `reply`, and one this loop
+        // posted in already. Only a duplicate is suppressed; a Ticket's ack goes to another thread, so it does not
+        // count as this run's text having reached the person's thread.
         const answeredThreads = new Set<string>();
-        const answeredTriggers = new Set<string>();
+        const answers: Answer[] = [];
         for (const entry of entries) {
           for (const message of entry.model ?? []) {
             if (message.role === "assistant") {
               for (const part of message.content) {
                 if (part.type !== "toolCall" || !ANSWERED_BY_TOOL.has(part.name)) continue;
-                const args = part.arguments as { threadKey?: unknown; triggerRef?: unknown } | undefined;
+                const args = part.arguments as { threadKey?: unknown } | undefined;
                 if (typeof args?.threadKey === "string") answeredThreads.add(args.threadKey);
-                if (typeof args?.triggerRef === "string") answeredTriggers.add(args.triggerRef);
               }
             }
             if (message.role === "user" && (entry.kind === "pivot.trigger" || entry.kind === "pivot.report")) {
@@ -109,12 +115,11 @@ export function createMainAnswerHook(runtimeOf: () => Runtime): HookRegistration
         }
         for (const answer of answers) {
           if (answeredThreads.has(answer.threadKey)) continue;
-          // A ticket's start notice already answers the message that opened it; a Report has no trigger of its own.
-          if (answer.attribute.startsWith("triggerRef:") && answeredTriggers.has(answer.attribute.slice("triggerRef:".length))) continue;
           const [attribute, value] = answer.attribute.split(/:(.*)/s) as [string, string];
           await rt.telemetry.startSpan({ name: "pivot.main-answer", attributes: { [attribute]: value } }, () =>
             rt.api.reply({ threadKey: makeThreadKey(answer.threadKey), text, idempotencyKey: answer.key }),
           );
+          answeredThreads.add(answer.threadKey);
         }
       } catch (error) {
         rt.reportExtension(error);
