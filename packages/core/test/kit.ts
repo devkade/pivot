@@ -1,5 +1,6 @@
 import { createHost } from "@earendil-works/chord/next";
 import { mkdir } from "node:fs/promises";
+import { after } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
@@ -316,6 +317,29 @@ export interface StartConfig {
 
 const repeat = <T>(item: T, count = 200): T[] => Array.from({ length: count }, () => item);
 
+// A failing assertion between `startPivot` and a test's own `.stop()` otherwise leaves the Pivot (its Durable tasks,
+// timers, and Chord host) running past the test, so a run without --test-force-exit never exits. Every open tracks
+// itself here and the file's `after` hook stops whatever a failure left behind; a normal `.stop()` call untracks itself
+// first, so this never double-closes a Pivot a test already stopped.
+const live = new Set<() => Promise<void>>();
+after(async () => {
+  for (const stop of [...live]) await stop().catch(() => {});
+});
+
+// Wraps a pivot's own `stop`, shared by every `startPivot`-shaped factory in this directory (kit.ts, stop-kit.ts), so
+// one `after` hook here releases whatever a failing assertion left open in any of them.
+export function trackStop(doStop: () => Promise<void>): () => Promise<void> {
+  let stopped = false;
+  const stop = async (): Promise<void> => {
+    if (stopped) return;
+    stopped = true;
+    live.delete(stop);
+    await doStop();
+  };
+  live.add(stop);
+  return stop;
+}
+
 export async function startPivot(config: StartConfig) {
   const messenger = config.messenger ?? createFakeMessenger();
   const models = createModels();
@@ -399,6 +423,11 @@ export async function startPivot(config: StartConfig) {
   const storage = config.storage ?? new MemoryStorage();
   const running: RunningPivot = await core.open({ storage, registry });
 
+  const stop = trackStop(async () => {
+    await running.close();
+    await host.close(ctx);
+  });
+
   return {
     messenger,
     get probe(): PivotProbe {
@@ -413,10 +442,7 @@ export async function startPivot(config: StartConfig) {
     execFaux,
     storage,
     hostErrors,
-    async stop(): Promise<void> {
-      await running.close();
-      await host.close(ctx);
-    },
+    stop,
   };
 }
 

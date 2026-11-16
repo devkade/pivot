@@ -38,6 +38,7 @@ import {
   say,
   shownAs,
   SOURCE,
+  trackStop,
   withTimeout,
   type Last,
   type ObservedTelemetry,
@@ -304,10 +305,10 @@ export async function startStopPivot(config: StopStart): Promise<Started> {
     execFaux,
     storage,
     hostErrors,
-    async stop(): Promise<void> {
+    stop: trackStop(async () => {
       await running.close();
       await host.close(ctx);
-    },
+    }),
   } as unknown as Started;
 }
 
