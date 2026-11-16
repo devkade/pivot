@@ -145,11 +145,11 @@ test("QR1: crash before the commit of a question Report: the replayed tool call 
 });
 
 test("QR2: crash after the attention commit of a question Report: the replay is ignored, one item, one relay, one ask (A2)", TEST_OPTIONS, async () => {
-  await crashed("report.after-attention-commit", 1, "ask", (recovered) => assertAskedOnce(recovered, "attention"));
+  await crashed("report.after-attention-commit", 1, "ask", (recovered) => assertAskedOnce(recovered, "attention"), { quietReopen: true });
 });
 
 test("QR3: crash after the attention commit of a blocked Report: one blocking item, one relay", TEST_OPTIONS, async () => {
-  await crashed("report.after-attention-commit", 1, "block", (recovered) => assertAskedOnce(recovered, "blocked"));
+  await crashed("report.after-attention-commit", 1, "block", (recovered) => assertAskedOnce(recovered, "blocked"), { quietReopen: true });
 });
 
 test("QR4: crash before the commit of an answer: answered once", TEST_OPTIONS, async () => {

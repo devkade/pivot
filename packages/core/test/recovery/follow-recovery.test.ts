@@ -28,7 +28,7 @@ import {
   type Variant,
 } from "../follow-kit.ts";
 import { assertMainNoDuplicates, assertQuietReopen, crashAt, fell, profileExecutor, shield, TEST_OPTIONS } from "../recovery-kit.ts";
-import { observedTelemetry, quiesce, startPivot, SOURCE } from "../kit.ts";
+import { ctx, observedTelemetry, quiesce, startPivot, SOURCE } from "../kit.ts";
 
 type Period = { reason: "start" | "resume"; hasPrev: boolean; status: string };
 const START_DONE: Period = { reason: "start", hasPrev: false, status: "completed" };
@@ -75,6 +75,8 @@ async function assertRecovered(recovered: FollowRecovered, variant: Variant): Pr
     assert.equal(view?.outcome?.text, RESULT2);
   }
   assert.deepEqual(await pivot.core.read({ kind: "open-tickets" }), []);
+  const tickets = await recovered.storage.scanTasks({ kind: "pivot.ticket" }, 50, undefined, ctx);
+  assert.deepEqual([...new Set(tickets.items.map((task) => (task.input as unknown as { ticketId: string }).ticketId))], [ticketId], "one Ticket: the follow-up reached the existing one, never a second (e2e assertFollow)");
   assert.deepEqual(await pivot.probe.pendingReceipts(), []);
   for (const thread of [startThread, OTHER_THREAD]) {
     for (const entry of pivot.messenger.posts(threadKey(thread))) {
@@ -158,7 +160,7 @@ test("FR11: crash while the first period settles with a deliver waiting on it: t
 });
 
 test("FR12a: crash before the second period seals: it seals again, nothing restarts", TEST_OPTIONS, async () => {
-  await crashed("settle.before-seal", 2, "resume");
+  await crashed("settle.before-seal", 2, "resume", ({ executor }) => assert.equal(executor.starts.length, 2, "no Assignment starts for a period whose result was recorded"));
 });
 
 test("FR12b: crash after the second period sealed: nothing restarts an ended ticket", TEST_OPTIONS, async () => {
