@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { createHost } from "@earendil-works/chord/next";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
@@ -13,17 +14,36 @@ import type { FailpointName, PivotProbe, PivotTestHooks, RunningPivot } from "..
 import { rep, type ReportArgs } from "./attention-kit.ts";
 import {
   deliverInput,
+  FAULT_APOLOGY,
   FOLLOW_MARKER,
   mainForFollowUps,
   newTicket,
   periodsSettled,
   post,
+  postedTexts,
   reopenUntilFaulted,
   RESULT1,
   RESULT2,
   userTexts,
 } from "./follow-kit.ts";
-import { call, conversationOf, ctx, deferred, lastOf, observedTelemetry, say, SOURCE, withTimeout, type Last, type ObservedTelemetry, type Scripted, type Started } from "./kit.ts";
+import {
+  call,
+  conversationOf,
+  ctx,
+  deferred,
+  lastOf,
+  observedTelemetry,
+  parseTrigger,
+  quiesce,
+  say,
+  shownAs,
+  SOURCE,
+  withTimeout,
+  type Last,
+  type ObservedTelemetry,
+  type Scripted,
+  type Started,
+} from "./kit.ts";
 import { crashAt, fell, profileExecutor, shield, TICKET_ID, type Crash } from "./recovery-kit.ts";
 
 export { RESULT1, RESULT2 };
@@ -382,6 +402,7 @@ export type CrashVariant = "open" | "resume" | "failed" | "faulted";
 
 export interface Crashed {
   readonly storage: Storage;
+  readonly main: Scripted;
   readonly exec: GatedExec;
   readonly executor: StopExecutor;
   readonly ticketId: string;
@@ -529,6 +550,7 @@ export async function playCrash(play: CrashPlay): Promise<Crashed> {
 
   const crashed = {
     storage: base,
+    main,
     exec,
     executor,
     ticketId,
@@ -556,4 +578,110 @@ export async function playCrash(play: CrashPlay): Promise<Crashed> {
     return { ...crashed, reopen, pivot, messenger: next, telemetry };
   };
   return { ...crashed, reopen };
+}
+
+// The ack a Ticket gets at creation, posted by the core itself, not by Main: `messages.ts`'s `ackText(displayId, title)`
+// with `title` the brief's first line. `openTicket` and `resumedTicket` create with the fixed brief "work";
+// `faultedTicket` creates through Main's create_ticket tool with the Trigger's own text as the brief.
+export const ackFor = (ticketId: string, title = "work"): string => `On it: ${title} (ticket ${shownAs(ticketId, title)})`;
+
+// e2e's assertSettled: "the bot posted only inside threads".
+export function homeChannelEmpty(messenger: FakeMessenger): void {
+  assert.deepEqual(messenger.posts(messenger.channel), [], "a bot message reached the home channel");
+}
+
+// Exact per-thread bot texts, nothing in the home channel: mirrors e2e's assertStop/assertRetry ("no other bot
+// message; thread holds ...") and assertSettled's home-channel check.
+//
+// A resumed period's follow-up (`resume()` calls `core.deliver` directly) also reaches Main's ordinary relay, whose
+// plain-text turn (matching no FOLLOW:/LINK:/ASK/NEW:/QUICK: prefix) is the "ok" every Trigger card's own rule auto-
+// posts once Main ends its turn with text, not a tool call. Whether that background call finishes before a kill
+// point this early races the crash itself, so it is not part of the stop story this checks: at most one stray "ok"
+// is tolerated when `expected` does not already ask for one, and every other text still has to match exactly.
+export function assertExactPosts(world: { readonly pivot: Started; readonly messenger: FakeMessenger }, thread: string, expected: readonly string[]): void {
+  const texts = postedTexts(world.pivot, thread);
+  const withoutStray = expected.includes("ok") ? texts : texts.filter((text) => text !== "ok");
+  assert.ok(texts.length - withoutStray.length <= 1, `more than one stray "ok"; thread holds ${JSON.stringify(texts)}`);
+  assert.deepEqual(withoutStray, expected, `thread ${thread} holds ${JSON.stringify(texts)}`);
+  homeChannelEmpty(world.messenger);
+}
+
+// e2e's `follow.periods[ticketId]?.map((p) => [p.reason, p.hasPrev, p.status])`: the full period shape, not only the
+// newest period's status.
+export async function assertPeriods(world: { readonly pivot: Started }, ticketId: string, expected: readonly (readonly [string, boolean, string])[]): Promise<void> {
+  const periods = await world.pivot.probe.periods(ticketId);
+  assert.deepEqual(
+    periods.map((period) => [period.reason, period.hasPrev, period.status]),
+    expected,
+    "periods of the Ticket",
+  );
+}
+
+// e2e's assertSettled: "a Trigger reached Main twice in one conversation" (`new Set(e.triggers).size === e.triggers.length`
+// over `main.call` events). `Scripted.conversations` (Phase 0) now records every message of every call, so a
+// duplicate mid-conversation is visible, where `Scripted.calls`'s last-message-only view would miss it (review
+// finding 3). A Report card is not checked the same way: its relayed text carries no reportSeq, so two genuinely
+// different Reports (the original Assignment's and a retry's) can render identical text through a canned faux
+// script and a text-only dedupe would call that a false duplicate; e2e does not check Report cards for this reason.
+export function assertMainNoDuplicateCards(main: Scripted): void {
+  for (const [index, conversation] of main.conversations.entries()) {
+    const refs = conversation.flatMap((message) => {
+      const trigger = parseTrigger(message.text);
+      return trigger ? [trigger.ref] : [];
+    });
+    assert.equal(new Set(refs).size, refs.length, `Main call ${index} saw a Trigger reached twice: ${JSON.stringify(refs)}`);
+  }
+}
+
+// Cumulative, caller-named counts a quiet reopen must move by zero (review finding 2: per-open faux call counts
+// restart at 0, so only cumulative sources, including extension starts and stops, are comparable across opens).
+export function stopCounters(recovered: Pick<StopRecovered, "main" | "exec" | "executor">): Record<string, number> {
+  return {
+    mainCalls: recovered.main.calls.length,
+    execCalls: recovered.exec.calls.length,
+    starts: recovered.executor.starts.length,
+    stops: recovered.executor.stops.length,
+    deliveries: recovered.executor.deliveries.length,
+  };
+}
+
+interface StopSnapshot {
+  readonly posts: Record<string, readonly string[]>;
+  readonly reads: unknown;
+  readonly counters: Record<string, number>;
+}
+
+async function snapshotOfStop(recovered: StopRecovered): Promise<StopSnapshot> {
+  const threads = [recovered.messenger.channel, ...recovered.messenger.openedThreads.map((thread) => thread.threadKey)];
+  const posts: Record<string, readonly string[]> = {};
+  for (const thread of threads) posts[thread] = postedTexts(recovered.pivot, thread);
+  return {
+    posts,
+    reads: {
+      ticket: await recovered.pivot.core.read({ kind: "ticket", ticketId: recovered.ticketId }),
+      periods: await recovered.pivot.probe.periods(recovered.ticketId),
+      openTickets: await recovered.pivot.core.read({ kind: "open-tickets" }),
+      pendingReceipts: await recovered.pivot.probe.pendingReceipts(),
+    },
+    counters: stopCounters(recovered),
+  };
+}
+
+// Opt-in after a QX story settled: one more clean open must change no platform post, no core read, and move none of
+// the cumulative counters, extension starts and stops included. Local to this kit: recovery-kit.ts's
+// `assertQuietReopen` takes a `Recovered`, a different shape than `StopRecovered`, and that shared file is off limits
+// here; move the two into one helper later if a third kit needs the same shape.
+export async function assertQuietStopReopen(recovered: StopRecovered): Promise<StopRecovered> {
+  await quiesce(recovered.pivot, recovered.messenger);
+  const before = await snapshotOfStop(recovered);
+  await recovered.pivot.stop();
+  const reopened = await recovered.reopen();
+  await quiesce(reopened.pivot, reopened.messenger);
+  const after = await snapshotOfStop(reopened);
+  assert.deepEqual(after.posts, before.posts, "a quiet reopen posted or changed a platform message");
+  assert.deepEqual(after.reads, before.reads, "a quiet reopen changed a core read");
+  for (const name of Object.keys(before.counters)) {
+    assert.equal(after.counters[name], before.counters[name], `a quiet reopen moved counter "${name}"`);
+  }
+  return reopened;
 }
