@@ -11,8 +11,6 @@ export const WRITE_ASK = /^Write (\S+) containing (\S+)/;
 export const askFor = (file: string, content: string): string => `Write ${file} containing ${content} and tell me when done.`;
 export const resultFor = (file: string): string => `${file} written`;
 export const faultReplyFor = (ticketId: string): string => `fault noted for ${ticketId}`;
-export const NOTE_ONE = "first note: nothing to do";
-export const NOTE_TWO = "second note: nothing to do";
 
 export const HELLO = { file: "hello.txt", content: "hi" } as const;
 export const WORLD = { file: "world.txt", content: "yo" } as const;
@@ -34,8 +32,6 @@ export const explainFor = (ticketId: string): string => `ticket ${ticketId} is s
 
 export type Play =
   | "asks"
-  | "gateway-drop"
-  | "receive-fails-once"
   | "abort-then-kill"
   | "abort-held"
   | "follow"
@@ -51,7 +47,6 @@ export type Play =
   | "compact";
 export type Quiescence =
   | "tickets"
-  | "notes"
   | "aborted"
   | "settled"
   | "mixed"
@@ -94,8 +89,6 @@ export interface Scenario {
   readonly extensionReports?: boolean;
   // Every Executor model call hangs, so the Ticket stays open until the process is killed.
   readonly holdExec?: boolean;
-  // The first receive fails once (CP-D3).
-  readonly receiveFailsOnce?: boolean;
   // Run phase only: the Executor whose brief names this file hangs at its first model call, and every other Executor
   // waits at its first call until the held one was called (with play abort-held, for good), so both Tickets are open
   // and mid-run together.
@@ -145,8 +138,6 @@ export const SCENARIOS: Readonly<Record<string, Scenario>> = {
   nudge: { asks: [HELLO_ASK], play: "asks", quiescence: "tickets", nudge: true },
   "extension-report": { asks: [HELLO_ASK], play: "asks", quiescence: "tickets", extensionReports: true },
   gated: { asks: [HELLO_ASK], play: "abort-then-kill", quiescence: "aborted", holdExec: true },
-  "gateway-drop": { asks: [HELLO_ASK], play: "gateway-drop", quiescence: "tickets" },
-  "receive-fails-once": { asks: [NOTE_ONE, NOTE_TWO], play: "receive-fails-once", quiescence: "notes", receiveFailsOnce: true },
   "restart-limit": { asks: [HELLO_ASK], play: "asks", quiescence: "settled" },
   two: { asks: [HELLO_ASK, askFor(WORLD.file, WORLD.content)], play: "asks", quiescence: "tickets" },
   "two-hold-world": { asks: [HELLO_ASK, askFor(WORLD.file, WORLD.content)], play: "asks", quiescence: "tickets", holdFor: WORLD.file },

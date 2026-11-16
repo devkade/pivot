@@ -43,8 +43,6 @@ export interface InvariantOptions {
   readonly asks?: readonly AskSpec[];
   // false when the Report came from the extension (its evidence is not the shell's output).
   readonly shellEvidence?: boolean;
-  // true when every Ticket was already terminal before the first recover started (CP-Z2): no Assignment is started there.
-  readonly terminalBeforeRecover?: boolean;
 }
 
 export const isRecoverTag = (tag: string): boolean => tag.startsWith("recover");
@@ -118,5 +116,4 @@ export function assertInvariants(ctx: Loaded, options: InvariantOptions = {}): v
     }
   }
   assert.equal(starts.filter((e) => e.tag === "recover2").length, 0, "a Completed Ticket is never started again (I5)");
-  if (options.terminalBeforeRecover) assert.equal(starts.filter((e) => isRecoverTag(e.tag)).length, 0, "an Ended Ticket is not started in a recover (I5)");
 }

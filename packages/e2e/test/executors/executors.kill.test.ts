@@ -10,6 +10,7 @@ import { describe, it } from "node:test";
 import { readEvents, resultPath } from "../recovery/events.ts";
 import { expectExit, expectKilled, REPEATS, runChild } from "../recovery/harness.ts";
 import { FIRST_TRIGGER, PROGRESS_TEXT, SECOND_TRIGGER, SOURCE } from "./shared.ts";
+import { soakOnly } from "../kill-set.ts";
 
 const CHILD = new URL("./child.ts", import.meta.url).pathname;
 
@@ -17,10 +18,7 @@ const POINTS = [
   { id: "X1", killAt: "create.after-commit#1", row: "create: the Ticket is created on the external Executor, nothing started" },
   { id: "X2", killAt: "ext.start#1", row: "mid-run: the external Executor was started and has not reported" },
   { id: "X3", killAt: "ext.deliver#1", row: "deliver: the external Executor took the delivery" },
-  { id: "X4", killAt: "deliver.after-commit#1", row: "deliver: committed, not yet handed to the Executor" },
-  { id: "X5", killAt: "stop.after-intent-commit#1", row: "stop: the intent is committed, the Executor is not told" },
   { id: "X6", killAt: "ext.stop#1", row: "stop: the external Executor was told to stop" },
-  { id: "X7", killAt: "quiescent", row: "restart over a stopped Ticket" },
 ] as const;
 
 interface Result {
@@ -71,7 +69,7 @@ function assertInvariants(dir: string, result: Result): void {
 
 describe("SIGKILL recovery with two Executors (built-in default, Ticket on the external one)", { concurrency: 5 }, () => {
   for (const point of POINTS) {
-    describe(`${point.id} ${point.killAt} (${point.row})`, { concurrency: REPEATS }, () => {
+    describe(`${point.id} ${point.killAt} (${point.row})`, { concurrency: REPEATS, skip: soakOnly(point.id) }, () => {
       for (let repeat = 1; repeat <= REPEATS; repeat++) {
         it(`repeat ${repeat}`, { timeout: 600_000 }, async () => {
           const dir = mkdtempSync(join(tmpdir(), `pivot-kill-${point.id}-`));

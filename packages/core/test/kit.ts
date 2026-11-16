@@ -1,5 +1,6 @@
 import { createHost } from "@earendil-works/chord/next";
 import { mkdir } from "node:fs/promises";
+import { after } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
@@ -34,12 +35,21 @@ export const SOURCE = { entry: entryId("fake-messenger") };
 
 export type Last = { readonly role: string; readonly text: string };
 
+function toLast(message: Message): Last {
+  const content = message.content as string | { type: string; text?: string }[];
+  const text = typeof content === "string" ? content : content.flatMap((part) => (part.type === "text" ? [part.text ?? ""] : [])).join("");
+  return { role: message.role, text };
+}
+
 export function lastOf(messages: readonly Message[]): Last {
   const last = messages.findLast((message) => (message.role as string) !== "system");
-  if (!last) return { role: "none", text: "" };
-  const content = last.content as string | { type: string; text?: string }[];
-  const text = typeof content === "string" ? content : content.flatMap((part) => (part.type === "text" ? [part.text ?? ""] : [])).join("");
-  return { role: last.role, text };
+  return last ? toLast(last) : { role: "none", text: "" };
+}
+
+// Every non-system message of one model call, oldest first, the way `lastOf` maps one: a duplicate Trigger or Report
+// card mid-conversation stays visible, where `lastOf` would only ever see the last one.
+export function conversationOf(messages: readonly Message[]): Last[] {
+  return messages.filter((message) => (message.role as string) !== "system").map(toLast);
 }
 
 export const say = (text: string): AssistantMessage => fauxAssistantMessage([fauxText(text)]);
@@ -86,17 +96,22 @@ export function mainThatAnswersInText() {
 export interface Scripted {
   readonly factory: FauxResponseFactory;
   readonly calls: Last[];
+  // Every call's full message list (minus system messages), oldest first: `conversations[i]` is the call `calls[i]` saw.
+  readonly conversations: Last[][];
   whenCalls(count: number): Promise<void>;
 }
 
 export function scripted(router: (last: Last, index: number) => AssistantMessage | Promise<AssistantMessage>): Scripted {
   const calls: Last[] = [];
+  const conversations: Last[][] = [];
   const waiters: { count: number; resolve: () => void }[] = [];
   return {
     calls,
+    conversations,
     factory: async (context) => {
       const last = lastOf(context.messages);
       calls.push(last);
+      conversations.push(conversationOf(context.messages));
       for (const waiter of waiters) if (calls.length >= waiter.count) waiter.resolve();
       return router(last, calls.length - 1);
     },
@@ -105,6 +120,44 @@ export function scripted(router: (last: Last, index: number) => AssistantMessage
       return new Promise((resolve) => waiters.push({ count, resolve }));
     },
   };
+}
+
+export interface QuiesceOptions {
+  // How often to re-check, in ms.
+  readonly pollMs?: number;
+  readonly deadlineMs?: number;
+}
+
+// Resolves once the world is idle on two checks a `pollMs` apart in a row: no Durable task can run or is running
+// (`probe.active()` false), no Receipt is waiting to send, and, when given a messenger, no Trigger is still
+// unacknowledged. A single idle sample is not enough: a follow story's next model call can start between one post
+// landing and the next being read (review finding 1), so the check requires the same idle reading twice.
+export async function quiesce(pivot: { readonly probe: PivotProbe }, messenger?: FakeMessenger, options: QuiesceOptions = {}): Promise<void> {
+  const pollMs = options.pollMs ?? 5;
+  const deadlineMs = options.deadlineMs ?? 20_000;
+  const busy = async (): Promise<string | undefined> => {
+    if (pivot.probe.active()) return "a Durable task can run or is running";
+    if ((await pivot.probe.pendingReceipts()).length > 0) return "a Receipt is still pending";
+    if (messenger && messenger.unacknowledged.length > 0) {
+      // A real platform retries an unacked delivery on reconnect; the fake's unacknowledged bookkeeping only clears
+      // the same way, by redelivering. The retry is idempotent: Pivot's own dedupe (TriggerDoc.received) answers a
+      // repeat without reprocessing it.
+      await messenger.redeliverUnacknowledged();
+      if (messenger.unacknowledged.length > 0) return "a Trigger is still unacknowledged";
+    }
+    return undefined;
+  };
+  const deadline = Date.now() + deadlineMs;
+  for (;;) {
+    const first = await busy();
+    if (first === undefined) {
+      await new Promise((resolve) => setTimeout(resolve, pollMs));
+      const second = await busy();
+      if (second === undefined) return;
+    }
+    if (Date.now() > deadline) throw new Error(`quiesce: timed out waiting for idle, still busy: ${(await busy()) ?? "unknown"}`);
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  }
 }
 
 export function deferred<T = void>() {
@@ -264,6 +317,29 @@ export interface StartConfig {
 
 const repeat = <T>(item: T, count = 200): T[] => Array.from({ length: count }, () => item);
 
+// A failing assertion between `startPivot` and a test's own `.stop()` otherwise leaves the Pivot (its Durable tasks,
+// timers, and Chord host) running past the test, so a run without --test-force-exit never exits. Every open tracks
+// itself here and the file's `after` hook stops whatever a failure left behind; a normal `.stop()` call untracks itself
+// first, so this never double-closes a Pivot a test already stopped.
+const live = new Set<() => Promise<void>>();
+after(async () => {
+  for (const stop of [...live]) await stop().catch(() => {});
+});
+
+// Wraps a pivot's own `stop`, shared by every `startPivot`-shaped factory in this directory (kit.ts, stop-kit.ts), so
+// one `after` hook here releases whatever a failing assertion left open in any of them.
+export function trackStop(doStop: () => Promise<void>): () => Promise<void> {
+  let stopped = false;
+  const stop = async (): Promise<void> => {
+    if (stopped) return;
+    stopped = true;
+    live.delete(stop);
+    await doStop();
+  };
+  live.add(stop);
+  return stop;
+}
+
 export async function startPivot(config: StartConfig) {
   const messenger = config.messenger ?? createFakeMessenger();
   const models = createModels();
@@ -347,6 +423,11 @@ export async function startPivot(config: StartConfig) {
   const storage = config.storage ?? new MemoryStorage();
   const running: RunningPivot = await core.open({ storage, registry });
 
+  const stop = trackStop(async () => {
+    await running.close();
+    await host.close(ctx);
+  });
+
   return {
     messenger,
     get probe(): PivotProbe {
@@ -361,10 +442,7 @@ export async function startPivot(config: StartConfig) {
     execFaux,
     storage,
     hostErrors,
-    async stop(): Promise<void> {
-      await running.close();
-      await host.close(ctx);
-    },
+    stop,
   };
 }
 

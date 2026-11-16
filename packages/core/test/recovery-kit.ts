@@ -12,6 +12,7 @@ import {
   observedTelemetry,
   parseReport,
   parseTrigger,
+  quiesce,
   say,
   scripted,
   SOURCE,
@@ -49,6 +50,38 @@ function guard(base: Storage, failing: () => boolean): Storage {
 }
 
 export const shield = (base: Storage): Storage => guard(base, () => false);
+
+export interface ArmedCrash {
+  readonly storage: Storage;
+  // Every commit rejects from the moment this is called: the same injected crash as `crashAt`, but armed by the
+  // caller's own signal (an extension's effect landing) instead of a named failpoint.
+  readonly arm: () => void;
+}
+
+export function armedBy(base: Storage): ArmedCrash {
+  let armed = false;
+  return { storage: guard(base, () => armed), arm: () => (armed = true) };
+}
+
+// As `fell`, but the crash point is the caller's own `arm()` call, signalled through `armed`, not a failpoint hit.
+export async function fellArmed(first: Started, armed: Promise<void>): Promise<void> {
+  await withTimeout(armed, "the crash to arm", 15_000);
+  await first.core
+    .receive({
+      source: SOURCE,
+      triggerId: "poke",
+      threadKeys: [threadKey("fake:poke")],
+      author: { id: "poke" },
+      text: "",
+      addressed: false,
+      receivedAt: 0,
+      raw: {},
+    })
+    .catch(() => undefined);
+  const end = await withTimeout(first.running.closed, "the crashed session to end", 15_000);
+  assert.equal(end.kind, "failed", "the injected crash ended the session");
+  await first.stop();
+}
 
 // At the named point the hook arms the storage so every later commit rejects, then throws, so the path ends there and
 // nothing after it runs, as after a kill. (A hook that froze the path would keep a Durable invocation from ever joining,
@@ -101,6 +134,10 @@ export function profileExecutor(options: { readonly submit: boolean }) {
   const starts: Assignment[] = [];
   const deliveries: DeliveryCall[] = [];
   const order: string[] = [];
+  // Whether the conversation was sealed at the moment of each `starts[i]`, read through `setSealedCheck` (a follow
+  // story sets it once its pivot is open, since the check needs a live probe); default false when no check is set.
+  const sealedAtStart: boolean[] = [];
+  let sealedCheck: (() => Promise<boolean>) | undefined;
   const waiters: { readonly count: number; readonly resolve: () => void }[] = [];
   const deliveryWaiters: { readonly count: number; readonly resolve: () => void }[] = [];
   let failures: Error[] = [];
@@ -120,6 +157,7 @@ export function profileExecutor(options: { readonly submit: boolean }) {
     async start(assignment, context) {
       const conversation = context.conversation;
       assert.ok(conversation, "an executor with an agentProfile gets a conversation");
+      sealedAtStart.push(sealedCheck ? await sealedCheck() : false);
       conversations.push(conversation);
       starts.push(assignment);
       order.push("start:" + assignment.number);
@@ -145,6 +183,11 @@ export function profileExecutor(options: { readonly submit: boolean }) {
     starts,
     deliveries,
     order,
+    sealedAtStart,
+    // A follow story sets this once its pivot is open: the check `start` reads to fill `sealedAtStart`.
+    setSealedCheck(check: () => Promise<boolean>) {
+      sealedCheck = check;
+    },
     whenStarted,
     whenDelivered,
     // The next calls to `deliver` throw these errors, in order.
@@ -267,4 +310,89 @@ export async function assertRecovered(recovered: Recovered): Promise<void> {
   const late = await pivot.probe.submitLate(TICKET_ID, "one more thing");
   assert.deepEqual(late, { status: "unanswered", reported: false }, "a sealed Executor conversation stays sealed (I4)");
   assert.equal(pivot.execFaux.state.callCount, calls, "the sealed conversation made no model call");
+}
+
+export interface OpenSnapshot {
+  // Every thread the fake platform knows (every opened Thread plus the home channel), bot text only, in order.
+  readonly posts: Record<string, readonly string[]>;
+  readonly reads: { readonly ticket: unknown; readonly periods: unknown; readonly openTickets: unknown; readonly pendingReceipts: unknown };
+  // Cumulative, caller-named counts (Scripted.calls.length, an executor array's length): a quiet reopen must move none of them.
+  readonly counters: Readonly<Record<string, number>>;
+}
+
+export async function snapshotOf(pivot: Started, messenger: FakeMessenger, ticketId: string, counters: () => Record<string, number>): Promise<OpenSnapshot> {
+  const threads = [messenger.channel, ...messenger.openedThreads.map((thread) => thread.threadKey)];
+  const posts: Record<string, readonly string[]> = {};
+  for (const thread of threads) posts[thread] = messenger.posts(thread).map((post) => post.text);
+  return {
+    posts,
+    reads: {
+      ticket: await pivot.core.read({ kind: "ticket", ticketId }),
+      periods: await pivot.probe.periods(ticketId),
+      openTickets: await pivot.core.read({ kind: "open-tickets" }),
+      pendingReceipts: await pivot.probe.pendingReceipts(),
+    },
+    counters: counters(),
+  };
+}
+
+// The shape `stopAndReopen` and `assertQuietReopen` need from a story's own Recovered-like record: a follow story's
+// `FollowRecovered` has more fields, but is still exactly this to these two functions.
+export interface Reopenable {
+  readonly pivot: Started;
+  readonly messenger: FakeMessenger;
+}
+
+// `recovered.reopen()` alone throws on a live open ("Task N is already terminal"): it opens the same storage without
+// stopping the previous open first.
+export async function stopAndReopen<T extends Reopenable & { reopen(): Promise<T> }>(recovered: T): Promise<T> {
+  await recovered.pivot.stop();
+  return recovered.reopen();
+}
+
+// Opt-in, not part of `assertRecovered`: after Recovery has settled, one more clean open must change no platform post,
+// no core read, and move none of the caller's counters. Returns the reopened record so the caller stops it.
+export async function assertQuietReopen<T extends Reopenable & { reopen(): Promise<T> }>(
+  recovered: T,
+  counters: () => Record<string, number>,
+  ticketId: string = TICKET_ID,
+): Promise<T> {
+  await quiesce(recovered.pivot, recovered.messenger);
+  const before = await snapshotOf(recovered.pivot, recovered.messenger, ticketId, counters);
+  const reopened = await stopAndReopen(recovered);
+  await quiesce(reopened.pivot, reopened.messenger);
+  const after = await snapshotOf(reopened.pivot, reopened.messenger, ticketId, counters);
+  assert.deepEqual(after.posts, before.posts, "a quiet reopen posted or changed a platform message");
+  assert.deepEqual(after.reads, before.reads, "a quiet reopen changed a core read");
+  for (const name of Object.keys(before.counters)) {
+    assert.equal(after.counters[name], before.counters[name], `a quiet reopen moved counter "${name}"`);
+  }
+  return reopened;
+}
+
+// e2e's assertSettled: no Trigger reaches one Main call twice. Report cards are not checked here: two Assignments can
+// render byte-identical cards, and any other key (such as the message timestamp) also differs for a replayed card, so it
+// would never fail. A replayed Report shows up in the exact posts and relay counts instead.
+export function assertMainNoDuplicates(main: Scripted): void {
+  for (const [index, conversation] of main.conversations.entries()) {
+    const refs = conversation.flatMap((message) => {
+      const trigger = parseTrigger(message.text);
+      return trigger ? [trigger.ref] : [];
+    });
+    assert.equal(new Set(refs).size, refs.length, `Main call ${index} saw a Trigger reached twice: ${JSON.stringify(refs)}`);
+  }
+}
+
+// e2e's assertSettled: "the bot posted only inside threads".
+export function homeChannelEmpty(messenger: FakeMessenger): void {
+  assert.deepEqual(messenger.posts(messenger.channel).map((post) => post.text), [], "a bot message reached the home channel");
+}
+
+// Exact, order-sensitive per-thread bot texts, nothing in the home channel: mirrors e2e's assertStop/assertRetry
+// ("no other bot message; thread holds ...") and assertSettled's home-channel check. Each caller keeps its own
+// expected list; this is only the comparison, shared so every story reads the same failure the same way.
+export function assertExactPosts(world: { readonly pivot: Started; readonly messenger: FakeMessenger }, thread: string, expected: readonly string[]): void {
+  const texts = world.messenger.posts(threadKey(thread)).map((post) => post.text);
+  assert.deepEqual(texts, expected, `thread ${thread} holds ${JSON.stringify(texts)}`);
+  homeChannelEmpty(world.messenger);
 }

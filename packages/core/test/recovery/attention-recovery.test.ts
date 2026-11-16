@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Storage } from "@earendil-works/pi-durable";
+import type { FakeMessenger } from "@pivot/extension-api/testing";
 import { CoreError } from "../../src/errors.ts";
 import { FAILPOINTS, type FailpointName } from "../../src/index.ts";
 import {
   ACK,
   ANSWER_TEXT,
+  ASK_BODY,
+  askingVariant,
   askLine,
+  attentionCounters,
+  BLOCK_BODY,
   BLOCKING_QUESTION,
   countOf,
   crashAttention,
@@ -20,10 +26,14 @@ import {
   waitStatus,
   type AttentionRecovered,
   type AttentionVariant,
+  type ExecutorKit,
+  type ExecQ,
+  type MainQ,
 } from "../attention-kit.ts";
 import { post, postedTexts } from "../follow-kit.ts";
-import { observedTelemetry, SOURCE, startPivot, withTimeout } from "../kit.ts";
-import { assertRecovered, crashAndReopen, shield, TEST_OPTIONS } from "../recovery-kit.ts";
+import { observedTelemetry, quiesce, shownAs, SOURCE, startPivot, type Started, withTimeout } from "../kit.ts";
+import { ackText } from "../../src/messages.ts";
+import { assertExactPosts, assertMainNoDuplicates, assertQuietReopen, assertRecovered, crashAndReopen, homeChannelEmpty, shield, TEST_OPTIONS } from "../recovery-kit.ts";
 
 const postsOf = (recovered: AttentionRecovered): string[] => postedTexts(recovered.pivot, recovered.startThread);
 const askedWith = (recovered: AttentionRecovered): number => recovered.main.relays().filter((relay) => relay.lines.questions.length > 0).length;
@@ -51,12 +61,80 @@ async function assertAnsweredOnce(recovered: AttentionRecovered): Promise<void> 
   assert.equal((await viewOf(recovered.pivot, recovered.ticketId)).status, "completed");
 }
 
-async function crashed(point: FailpointName, hit: number, variant: AttentionVariant, check: (recovered: AttentionRecovered) => Promise<void>): Promise<void> {
-  const recovered = await crashAttention(point, hit, variant);
+// The e2e twin's `assertMain`: the relay carried the waiting status this variant ends in, exactly once; the other
+// waiting status never appeared.
+function assertWaitingStatusRelayedOnce(recovered: AttentionRecovered, variant: AttentionVariant): void {
+  const status = askingVariant(variant) ? "attention" : "blocked";
+  const other = status === "attention" ? "blocked" : "attention";
+  const statuses = recovered.main
+    .relays()
+    .filter((relay) => relay.ticketId === recovered.ticketId)
+    .map((relay) => relay.lines.status);
+  assert.equal(statuses.filter((value) => value === status).length, 1, `the relay carried status "${status}" once; saw ${JSON.stringify(statuses)}`);
+  assert.equal(statuses.filter((value) => value === other).length, 0, `the other waiting status "${other}" appeared; saw ${JSON.stringify(statuses)}`);
+}
+
+// The e2e twin's exact-text check (assertResolved): the ask or block variants end with exactly the start
+// acknowledgement (I2, posted independently of Main), the question relay (the Report's body plus the ask line), the
+// answer's acknowledgement, and the result, in that order.
+function expectedPosts(recovered: AttentionRecovered, variant: AttentionVariant): string[] {
+  const asking = askingVariant(variant);
+  const body = asking ? ASK_BODY : BLOCK_BODY;
+  const text = asking ? QUESTION : BLOCKING_QUESTION;
+  return [ackText(shownAs(recovered.ticketId, "work"), "work"), `${body}\n${askLine("q1", text)}`, ACK, resultFor("work")];
+}
+
+// A reopenable over a raw pivot/messenger pair for stories (QR10) that never built an `AttentionRecovered`-shaped
+// record of their own, for recovery-kit's `assertQuietReopen`.
+function rawReopenable(
+  pivot: Started,
+  messenger: FakeMessenger,
+  storage: Storage,
+  config: { readonly main: MainQ; readonly exec: ExecQ; readonly executor: ExecutorKit; readonly restartLimit?: number },
+): { readonly pivot: Started; readonly messenger: FakeMessenger; reopen(): Promise<ReturnType<typeof rawReopenable>> } {
+  return {
+    pivot,
+    messenger,
+    async reopen() {
+      const nextMessenger = messenger.restart();
+      const telemetry = observedTelemetry();
+      const nextPivot = await startPivot({
+        main: config.main,
+        exec: config.exec,
+        executor: config.executor.extension,
+        messenger: nextMessenger,
+        storage: shield(storage),
+        ...(config.restartLimit === undefined ? {} : { restartLimit: config.restartLimit }),
+        telemetry,
+      });
+      return rawReopenable(nextPivot, nextMessenger, storage, config);
+    },
+  };
+}
+
+async function crashed(
+  point: FailpointName,
+  hit: number,
+  variant: AttentionVariant,
+  check: (recovered: AttentionRecovered) => Promise<void>,
+  options: { readonly quietReopen?: boolean } = {},
+): Promise<void> {
+  let recovered = await crashAttention(point, hit, variant);
   try {
     await check(recovered);
     await finishStory(recovered, variant);
-    if (variant.startsWith("answer-")) await assertAnsweredOnce(recovered);
+    assertMainNoDuplicates(recovered.main);
+    homeChannelEmpty(recovered.messenger);
+    // QR9 (ready-open) never asks: the item closes within the same run it opened, so there is no waiting status to
+    // relay and no separate answer to acknowledge; its own `check` callback already covers that shape.
+    if (variant !== "ready-open") {
+      await assertAnsweredOnce(recovered);
+      assertWaitingStatusRelayedOnce(recovered, variant);
+      assertExactPosts(recovered, recovered.startThread, expectedPosts(recovered, variant));
+    }
+    if (options.quietReopen) {
+      recovered = await assertQuietReopen(recovered, attentionCounters(recovered), recovered.ticketId);
+    }
   } finally {
     await recovered.pivot.stop();
   }
@@ -67,23 +145,23 @@ test("QR1: crash before the commit of a question Report: the replayed tool call 
 });
 
 test("QR2: crash after the attention commit of a question Report: the replay is ignored, one item, one relay, one ask (A2)", TEST_OPTIONS, async () => {
-  await crashed("report.after-attention-commit", 1, "ask", (recovered) => assertAskedOnce(recovered, "attention"));
+  await crashed("report.after-attention-commit", 1, "ask", (recovered) => assertAskedOnce(recovered, "attention"), { quietReopen: true });
 });
 
 test("QR3: crash after the attention commit of a blocked Report: one blocking item, one relay", TEST_OPTIONS, async () => {
-  await crashed("report.after-attention-commit", 1, "block", (recovered) => assertAskedOnce(recovered, "blocked"));
+  await crashed("report.after-attention-commit", 1, "block", (recovered) => assertAskedOnce(recovered, "blocked"), { quietReopen: true });
 });
 
 test("QR4: crash before the commit of an answer: answered once", TEST_OPTIONS, async () => {
-  await crashed("deliver.before-commit", 1, "answer-ask", async () => {});
+  await crashed("deliver.before-commit", 1, "answer-ask", async () => {}, { quietReopen: true });
 });
 
 test("QR5: crash after the commit of an answer: Recovery re-drives it and the Executor sees it once", TEST_OPTIONS, async () => {
-  await crashed("deliver.after-commit", 1, "answer-block", async () => {});
+  await crashed("deliver.after-commit", 1, "answer-block", async () => {}, { quietReopen: true });
 });
 
 test("QR6: crash after the hand-over of an answer: no second submission", TEST_OPTIONS, async () => {
-  await crashed("deliver.after-handoff", 1, "answer-ask", async () => {});
+  await crashed("deliver.after-handoff", 1, "answer-ask", async () => {}, { quietReopen: true });
 });
 
 for (const [id, variant, status] of [
@@ -107,6 +185,7 @@ for (const [id, variant, status] of [
         }
       }
       await finishStory(recovered, variant);
+      assertMainNoDuplicates(recovered.main);
     } finally {
       await recovered.pivot.stop();
     }
@@ -114,13 +193,19 @@ for (const [id, variant, status] of [
 }
 
 test("QR9: crash after a ready Report with a question still open: the pass aborts the latch, Completed, no open item", TEST_OPTIONS, async () => {
-  await crashed("report.after-commit", 1, "ready-open", async (recovered) => {
-    await recovered.telemetry.waitFor(async () => countOf(postsOf(recovered), resultFor("work")) > 0, "the result to be posted");
-    await withTimeout(recovered.pivot.probe.mainIdle(), "Main to finish");
-    assert.deepEqual(await questionIds(recovered.pivot, recovered.ticketId), [], "no open item");
-    assert.equal(await statusOf(recovered.pivot, recovered.ticketId), "completed");
-    assert.equal(countOf(postsOf(recovered), resultFor("work")), 1, "the result was posted once");
-  });
+  await crashed(
+    "report.after-commit",
+    1,
+    "ready-open",
+    async (recovered) => {
+      await recovered.telemetry.waitFor(async () => countOf(postsOf(recovered), resultFor("work")) > 0, "the result to be posted");
+      await withTimeout(recovered.pivot.probe.mainIdle(), "Main to finish");
+      assert.deepEqual(await questionIds(recovered.pivot, recovered.ticketId), [], "no open item");
+      assert.equal(await statusOf(recovered.pivot, recovered.ticketId), "completed");
+      assert.equal(countOf(postsOf(recovered), resultFor("work")), 1, "the result was posted once");
+    },
+    { quietReopen: true },
+  );
 });
 
 test("QR10: an answered Ticket whose ready is cut off until the restart limit: faulted, one note, stale ids refused, a plain follow-up resumes into working", TEST_OPTIONS, async () => {
@@ -129,7 +214,9 @@ test("QR10: an answered Ticket whose ready is cut off until the restart limit: f
   const { main, exec, executor, storage, ticketId, startThread } = first;
   const messenger = await reopenKilling("settle.before-seal", { main, exec, executor, base: storage, messenger: first.messenger, restartLimit: LIMIT, ticketId });
   const telemetry = observedTelemetry();
-  const again = await startPivot({ main, exec, executor: executor.extension, messenger: messenger.restart(), storage: shield(storage), restartLimit: LIMIT, telemetry });
+  const lastMessenger = messenger.restart();
+  const again = await startPivot({ main, exec, executor: executor.extension, messenger: lastMessenger, storage: shield(storage), restartLimit: LIMIT, telemetry });
+  let current = again;
   try {
     const view = await viewOf(again, ticketId);
     assert.deepEqual([view.status, view.stage, view.questions], ["faulted", "open", []]);
@@ -144,17 +231,27 @@ test("QR10: an answered Ticket whose ready is cut off until the restart limit: f
     await post(again, startThread, `PLAIN:${ticketId} please go on`);
     await telemetry.waitFor(async () => (await again.probe.periods(ticketId)).length === 2, "the Resume");
     assert.equal((await again.probe.periods(ticketId)).at(-1)!.reason, "resume");
+    assertMainNoDuplicates(main);
+
+    const reopened = await assertQuietReopen(
+      rawReopenable(again, lastMessenger, storage, { main, exec, executor, restartLimit: LIMIT }),
+      attentionCounters({ main, exec, executor }),
+      ticketId,
+    );
+    current = reopened.pivot;
   } finally {
-    await again.stop();
+    await current.stop();
   }
 });
 
 test("QR11: crash before the seal of an answered Ticket: sealed once, no open item", TEST_OPTIONS, async () => {
-  await crashed("settle.before-seal", 1, "answer-ask", async () => {});
+  await crashed("settle.before-seal", 1, "answer-ask", async () => {}, { quietReopen: true });
 });
 
 test("QR12: the new failpoint is listed, and the S1a story (which never asks) still recovers through the kit's special case", TEST_OPTIONS, async () => {
   assert.ok(FAILPOINTS.includes("report.after-attention-commit"));
   assert.equal(new Set(FAILPOINTS).size, FAILPOINTS.length, "failpoint names are unique");
-  await assertRecovered(await crashAndReopen("report.after-attention-commit"));
+  const recovered = await crashAndReopen("report.after-attention-commit");
+  await assertRecovered(recovered);
+  assertMainNoDuplicates(recovered.main);
 });

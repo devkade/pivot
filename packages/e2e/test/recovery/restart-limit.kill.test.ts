@@ -10,13 +10,14 @@ import { CHANNEL_ID, PERSON_ID } from "./discord-persistent.ts";
 import { discordPath } from "./events.ts";
 import { expectExit, expectKilled, inFreshDir, recoverTwice, REPEATS, runChild } from "./harness.ts";
 import { faultReplyFor, HELLO, resultFor } from "./scenarios.ts";
+import { soakOnly } from "../kill-set.ts";
 
 const LIMIT = 3;
 const POINT = "settle.before-seal#1";
 const SCENARIO = "restart-limit";
 
 describe("SIGKILL restart limit", { concurrency: 2 }, () => {
-  describe("below the limit the Ticket still completes", { concurrency: REPEATS }, () => {
+  describe("below the limit the Ticket still completes", { concurrency: REPEATS, skip: soakOnly("RL-below") }, () => {
     for (let repeat = 1; repeat <= REPEATS; repeat++) {
       it(`repeat ${repeat}`, { timeout: 600_000 }, async () => {
         await inFreshDir("RL-below", undefined, async (dir) => {
@@ -32,7 +33,7 @@ describe("SIGKILL restart limit", { concurrency: 2 }, () => {
     }
   });
 
-  describe("at the limit the Ticket ends faulted, once, with the person told once", { concurrency: REPEATS }, () => {
+  describe("at the limit the Ticket ends faulted, once, with the person told once", { concurrency: REPEATS, skip: soakOnly("RL-at") }, () => {
     for (let repeat = 1; repeat <= REPEATS; repeat++) {
       it(`repeat ${repeat}`, { timeout: 600_000 }, async (t) => {
         await inFreshDir("RL-at", undefined, async (dir) => {

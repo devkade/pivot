@@ -1,4 +1,4 @@
-// Ended Tickets are not started again after a kill (I5): CP-T1 a Completed Ticket, CP-T2 an aborted one. CP-T3 (a faulted
+// Ended Tickets are not started again after a kill (I5): CP-T2 an aborted Ticket. CP-T3 (a faulted
 // Ticket) is in restart-limit.kill.test.ts.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -6,21 +6,10 @@ import { ACK_PREFIX, assertInvariants, isRecoverTag, loadContext } from "./asser
 import { CHANNEL_ID, PERSON_ID } from "./discord-persistent.ts";
 import { expectKilled, inFreshDir, recoverTwice, REPEATS, runChild } from "./harness.ts";
 import { HELLO, resultFor } from "./scenarios.ts";
+import { soakOnly } from "../kill-set.ts";
 
 describe("SIGKILL terminal states at restart", { concurrency: 2 }, () => {
-  describe("CP-T1 a Completed Ticket is neither started nor unsealed", { concurrency: REPEATS }, () => {
-    for (let repeat = 1; repeat <= REPEATS; repeat++) {
-      it(`repeat ${repeat}`, { timeout: 600_000 }, async () => {
-        await inFreshDir("T1", undefined, async (dir) => {
-          expectKilled(await runChild({ dir, phase: "run", scenario: "single", killAt: "quiescent" }), "quiescent");
-          await recoverTwice(dir, { scenario: "single" });
-          assertInvariants(loadContext(dir), { terminalBeforeRecover: true });
-        });
-      });
-    }
-  });
-
-  describe("CP-T2 an aborted Ticket is not started again", { concurrency: REPEATS }, () => {
+  describe("CP-T2 an aborted Ticket is not started again", { concurrency: REPEATS, skip: soakOnly("CP-T2") }, () => {
     for (let repeat = 1; repeat <= REPEATS; repeat++) {
       it(`repeat ${repeat}`, { timeout: 600_000 }, async () => {
         await inFreshDir("T2", undefined, async (dir) => {
