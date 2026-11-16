@@ -18,6 +18,8 @@ import {
   openTicket,
   periodIs,
   playCrash,
+  resumedTicket,
+  RESULT1,
   RETRY_RESULT,
   startStopPivot,
   stopExecutor,
@@ -187,6 +189,18 @@ for (const point of ["retry.before-commit", "retry.after-commit", "retry.after-h
       assert.ok(inRecoveryOpen.some((assignment) => assignment.number === 2), "Assignment 2's extension.start ran in the recovery open");
       assert.deepEqual([...new Set(executor.starts.map((assignment) => assignment.number))], [1, 2], "no Assignment number beyond 1 and 2 appeared");
 
+      // KR3 (e2e `retryStartedIn: "both"`): at retry.after-handoff, startRetry (the handoff) already ran before the
+      // process died, so the pre-crash side of the same property holds too: Assignment 2's extension.start ran
+      // exactly once in the crashed process, not only in the recovery open. At the two earlier points
+      // (before-commit, after-commit) the handoff has not happened yet, so nothing is asserted there.
+      if (point === "retry.after-handoff") {
+        const beforeCrash = executor.starts.slice(0, recovered.startsBeforeCrash);
+        assert.equal(beforeCrash.filter((assignment) => assignment.number === 2).length, 1, "Assignment 2's extension.start ran once before the kill");
+      }
+      // e2e's `lastCall.users === 2`: the Executor conversation holds the brief and the retry text once each, not
+      // the retry text twice (a replayed handoff re-submitting under the same key would not grow this).
+      assert.equal(new Set(exec.requests.at(-1)).size, 2, "the conversation holds the brief and the retry once");
+
       assertExactPosts(recovered, startThread, [ackFor(ticketId), FAILURE_TEXT, RETRY_RESULT]);
       await assertPeriods(recovered, ticketId, [["start", false, "completed"]]);
       assertMainNoDuplicates(recovered.main);
@@ -249,60 +263,69 @@ test("QX9: the seven new failpoints are listed after the attention point and sur
 
 // (6) A stop that comes through Main's stop_ticket tool call (TS5's shape), not a direct `core.stop`, crashed right
 // after the intent commit: the tool call's result never reached Main before the crash, so Recovery finishing the stop
-// must still leave exactly one reply posted, never a replayed second one.
-test("QX10: a stop through Main's stop_ticket tool call, crashed at the intent commit: Recovery finishes it and Main replies once", TEST_OPTIONS, async () => {
-  const crash = crashAt("stop.after-intent-commit", 1);
-  const main = mainForStops();
-  const exec = gatedExec({ from: { index: 0, until: new Promise<void>(() => {}) } });
-  const executor = stopExecutor();
-  const base = new MemoryStorage();
-  const platform = createFakeMessenger();
-  const telemetry = observedTelemetry();
-  const first = await startStopPivot({ main, exec, executor: executor.extension, messenger: platform, storage: crash.wrap(base), testHooks: crash.hooks, telemetry });
-  const world: StopWorld = { pivot: first, main, exec, executor, telemetry };
-  const { ticketId, startThread } = await openTicket(world);
-  void post(first, startThread, `STOP:${ticketId}`).catch(() => undefined);
-  await fell(first, crash);
+// must still leave exactly one reply posted, never a replayed second one. KS2's resume variant (e2e: stop-resumed,
+// stop.after-intent-commit#1, through Main's stop_ticket, one confirmation) is the same shape on a Resume period:
+// `findTicketIn` must read the newest period, not the first one, or the intent commit would see the wrong period.
+for (const variant of ["open", "resume"] as const) {
+  test(`QX10 (${variant}): a stop through Main's stop_ticket tool call, crashed at the intent commit: Recovery finishes it and Main replies once`, TEST_OPTIONS, async () => {
+    const crash = crashAt("stop.after-intent-commit", 1);
+    const main = mainForStops();
+    const exec = gatedExec({ from: { index: variant === "resume" ? 2 : 0, until: new Promise<void>(() => {}) } });
+    const executor = stopExecutor();
+    const base = new MemoryStorage();
+    const platform = createFakeMessenger();
+    const telemetry = observedTelemetry();
+    const first = await startStopPivot({ main, exec, executor: executor.extension, messenger: platform, storage: crash.wrap(base), testHooks: crash.hooks, telemetry });
+    const world: StopWorld = { pivot: first, main, exec, executor, telemetry };
+    const { ticketId, startThread } = variant === "resume" ? await resumedTicket(world) : await openTicket(world);
+    void post(first, startThread, `STOP:${ticketId}`).catch(() => undefined);
+    await fell(first, crash);
 
-  let platformNow = platform;
-  const open = async (): Promise<StopRecovered> => {
-    platformNow = platformNow.restart();
-    const openTelemetry = observedTelemetry();
-    const pivot = await startStopPivot({ main, exec, executor: executor.extension, messenger: platformNow, storage: shield(base), telemetry: openTelemetry });
-    const recovered: StopRecovered = {
-      storage: base,
-      main,
-      exec,
-      executor,
-      ticketId,
-      startThread,
-      callsBeforeCrash: exec.calls.length,
-      startsBeforeCrash: executor.starts.length,
-      stopsBeforeCrash: executor.stops.length,
-      deliveriesBeforeCrash: executor.deliveries.length,
-      release: () => undefined,
-      pivot,
-      messenger: platformNow,
-      telemetry: openTelemetry,
-      reopen: open,
+    let platformNow = platform;
+    const open = async (): Promise<StopRecovered> => {
+      platformNow = platformNow.restart();
+      const openTelemetry = observedTelemetry();
+      const pivot = await startStopPivot({ main, exec, executor: executor.extension, messenger: platformNow, storage: shield(base), telemetry: openTelemetry });
+      const recovered: StopRecovered = {
+        storage: base,
+        main,
+        exec,
+        executor,
+        ticketId,
+        startThread,
+        callsBeforeCrash: exec.calls.length,
+        startsBeforeCrash: executor.starts.length,
+        stopsBeforeCrash: executor.stops.length,
+        deliveriesBeforeCrash: executor.deliveries.length,
+        release: () => undefined,
+        pivot,
+        messenger: platformNow,
+        telemetry: openTelemetry,
+        reopen: open,
+      };
+      return recovered;
     };
-    return recovered;
-  };
-  let recovered = await open();
-  try {
-    const { pivot, telemetry: telemetry2, messenger: next } = recovered;
-    await telemetry2.waitFor(async () => (await pivot.probe.periods(ticketId)).at(-1)?.status === "stopped", "the Ticket to stop");
-    await telemetry2.waitFor(async () => main.results.some((result) => result.tool === "stop_ticket"), "Main's stop_ticket result");
-    await withTimeout(pivot.probe.mainIdle(), "Main to post its reply");
-    await quiesce(pivot, next);
+    let recovered = await open();
+    try {
+      const { pivot, telemetry: telemetry2, messenger: next } = recovered;
+      await telemetry2.waitFor(async () => (await pivot.probe.periods(ticketId)).at(-1)?.status === "stopped", "the Ticket to stop");
+      await telemetry2.waitFor(async () => main.results.some((result) => result.tool === "stop_ticket"), "Main's stop_ticket result");
+      await withTimeout(pivot.probe.mainIdle(), "Main to post its reply");
+      await quiesce(pivot, next);
 
-    assertExactPosts({ pivot, messenger: next }, startThread, [ackFor(ticketId), replyTextFor("stop_ticket", ticketId)]);
-    await assertPeriods({ pivot }, ticketId, [["start", false, "stopped"]]);
-    assertMainNoDuplicates(main);
-    assert.equal(main.results.filter((result) => result.tool === "stop_ticket").length, 1, "Main's stop_ticket call ran once");
+      // `resumedTicket`'s follow-up reaches mainForStops too, whose `decide()` only recognizes `STOP:`: the
+      // same stray "ok" reply `checkStopStory` documents for mainForFollowUps.
+      const posts = variant === "resume" ? [ackFor(ticketId), RESULT1, "ok", replyTextFor("stop_ticket", ticketId)] : [ackFor(ticketId), replyTextFor("stop_ticket", ticketId)];
+      const periods: readonly (readonly [string, boolean, string])[] =
+        variant === "resume" ? [["start", false, "completed"], ["resume", true, "stopped"]] : [["start", false, "stopped"]];
+      assertExactPosts({ pivot, messenger: next }, startThread, posts);
+      await assertPeriods({ pivot }, ticketId, periods);
+      assertMainNoDuplicates(main);
+      assert.equal(main.results.filter((result) => result.tool === "stop_ticket").length, 1, "Main's stop_ticket call ran once");
 
-    recovered = await assertQuietStopReopen(recovered);
-  } finally {
-    await recovered.pivot.stop();
-  }
-});
+      recovered = await assertQuietStopReopen(recovered);
+    } finally {
+      await recovered.pivot.stop();
+    }
+  });
+}
