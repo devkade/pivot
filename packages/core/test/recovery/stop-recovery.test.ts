@@ -46,12 +46,11 @@ const nothingNewStarted = (recovered: StopRecovered) => {
 // directly, so, unlike e2e's Main-tool-call stop, no confirmation text is posted here outside the stop_ticket variant.
 //
 // `strayOk`: `resumedTicket`'s follow-up (`resume()` posts the message through the ordinary addressed-message path,
-// then calls `core.deliver` directly) also reaches Main's own relay, whose plain-text turn (matching no
-// FOLLOW:/LINK:/ASK/NEW:/QUICK: prefix) replies "ok". That reply is a background commit racing the crash's own arm
-// time, not a fact of the stop story, so whether it lands depends on how many cooperative turns run before the
-// injected crash arms the storage at each point. Measured directly (three runs per point, deterministic every time):
-// present at stop.after-conversation-abort and stop.after-task-abort, absent at stop.before-commit and
-// stop.after-intent-commit, both earlier in `stop()`'s own sequence (src/stop.ts) with fewer turns to race against.
+// then calls `core.deliver` directly) also reaches Main, whose script answers a message matching no
+// FOLLOW:/LINK:/ASK/NEW:/QUICK: prefix with reply "ok". That reply races the crash's own arm time, so whether it lands
+// depends on how many cooperative turns run before the injected crash arms the storage at each point. Measured on
+// 8caa427 (Main answers through reply only), ten runs per point, the same every time: present at
+// stop.after-intent-commit, stop.after-conversation-abort and stop.after-task-abort, absent at stop.before-commit.
 const STOP_POSTS = (ticketId: string, resumed: boolean, strayOk = false) => (resumed ? [ackFor(ticketId), "result one", ...(strayOk ? ["ok"] : [])] : [ackFor(ticketId)]);
 const STOP_PERIODS = (resumed: boolean): readonly (readonly [string, boolean, string])[] =>
   resumed ? [["start", false, "completed"], ["resume", true, "stopped"]] : [["start", false, "stopped"]];
@@ -95,7 +94,7 @@ for (const variant of ["open", "resume"] as const) {
         assert.ok(recovered.executor.stops.length > recovered.stopsBeforeCrash, "extension.stop was called in the new process");
         assert.deepEqual(await recovered.pivot.core.read({ kind: "open-tickets" }), []);
 
-        await checkStopStory(recovered, variant === "resume", variant === "resume" && point === "stop.after-conversation-abort");
+        await checkStopStory(recovered, variant === "resume", variant === "resume");
         recovered = await assertQuietStopReopen(recovered);
       } finally {
         crashed.release();
