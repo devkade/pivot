@@ -281,7 +281,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ...(args.detail === undefined ? {} : { detail: args.detail }),
           ...(args.blocker === undefined ? {} : { blocker: args.blocker }),
         });
-        if (result.result === "relayed") return text("progress relayed; Pivot posts it in the ticket's thread as one status line");
+        if (result.result === "relayed") return text("progress relayed; Pivot posts it in the ticket's thread as one status line. That is a heartbeat, not a note: if the words change what the person should know or do, send them with note instead");
         if (result.result === "ignored") return text("progress not relayed: the ticket ended or its stop was decided");
         const minutes = Math.max(1, Math.ceil(result.waitMs / 60_000));
         const why = result.reason === "unchanged" ? "that is the step the last heartbeat gave" : "a heartbeat went out less than a few minutes ago";

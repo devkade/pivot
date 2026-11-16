@@ -32,9 +32,9 @@ const TOOL_PINS: Record<string, string> = {
   find_tickets: "a45e7779d8aa1b9a100c33c28e0490400c4c2192450e90127ddc31060783bb32",
   read_health: "067ea58c111b651ebf38dfedce63951da03681a823084bf75abcc93eb9e03950",
   report: "fe676965943f7484a88a1d57b99522071cfe83a69f126ad6cd20f58a3134ae2e",
-  progress: "2d5548bbbdb5de1662b1343be86a0300fc344658ca91435a198e78dee9bfe6e9",
+  progress: "96611c37c32ddf034ce0a70fc6aa3858375abaa6d5f02873b27d6f0ad75c60f0",
   // 11: the note's limit is stated where the model writes, and nothing trims a note to fit.
-  note: "3dc9b9414b4f5b5b8e14d57fce8b2f04c025bcba7fb7226c6023c701eaa4a905",
+  note: "5be77f29eae8069792a75251f865a9e44111c3ea813b7d11fb370c33fe5b66fa",
 };
 
 test("the core's prompt texts are exactly the pinned wording", () => {
