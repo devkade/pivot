@@ -12,6 +12,16 @@
 // tests, since nothing is left to replay. Verified feasible by the design review
 // (.scratch/ci-rules/core-kit-design.md, "What held"); each mirrors a named e2e kill test so the kill test can be
 // dropped once this check exists in core.
+//
+// CU1 and CU3 are strengthened (phase4-check.md's KF12/KA10 findings) to also read exact per-thread posts, the home
+// channel, one Ticket, periods and seal, and Main's own dedupe, the same invariants `assertRecovered` and
+// `assertFollowPosts` read for the follow area. CU3's e2e twin (KA10) kills at "quiescent": an arbitrary SIGKILL
+// once the story is at rest, which core cannot name directly (its only crash primitive is a named failpoint). The
+// closest honest equivalent is the one commit that puts an asked Ticket at rest, Main's reply relaying the question
+// (`reply.after-receipt-commit#1`), the last write before nothing else runs until an answer arrives; `fell` still
+// proves the kill is real (the session ends `kind: "failed"`).
+// CU1's resume carries the follow-up in the resumed period's brief, not as a delivery (`assertFollowDeliveries`'
+// own rule for every non-"live" follow variant), so its delivery count after Recovery must be 0.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
@@ -32,11 +42,20 @@ import {
   type ExecScript,
 } from "../follow-kit.ts";
 import { parseCandidates } from "../follow-format.ts";
-import { ANSWER_TEXT, askLine, countOf, playAttention, QUESTION, questionIds, viewOf } from "../attention-kit.ts";
+import { ANSWER_TEXT, ASK_BODY, askLine, countOf, playAttention, QUESTION, questionIds, viewOf } from "../attention-kit.ts";
 import { mainForStops, replyTextFor } from "../stop-main-kit.ts";
 import { gatedExec, startStopPivot, stopExecutor } from "../stop-kit.ts";
-import { deferred, observedTelemetry, quiesce, SOURCE, startPivot, type Scripted } from "../kit.ts";
-import { assertQuietReopen, crashAt, fell, profileExecutor, shield, TEST_OPTIONS, type Recovered } from "../recovery-kit.ts";
+import type { Storage } from "@earendil-works/pi-durable";
+import { ctx, deferred, observedTelemetry, quiesce, shownAs, SOURCE, startPivot, type Scripted } from "../kit.ts";
+import { assertMainNoDuplicates, assertQuietReopen, crashAt, fell, homeChannelEmpty, profileExecutor, shield, TEST_OPTIONS, type Recovered } from "../recovery-kit.ts";
+import { ackText, titleOf } from "../../src/messages.ts";
+
+// `scanTasks` reads this just once per Ticket, so one entry = one Ticket: a resume or a catch-up that mistakenly
+// created a second Ticket for the same ask would still pass every count-based check above it.
+async function oneTicket(storage: Storage, ticketId: string): Promise<void> {
+  const tickets = await storage.scanTasks({ kind: "pivot.ticket" }, 50, undefined, ctx);
+  assert.deepEqual([...new Set(tickets.items.map((task) => (task.input as unknown as { ticketId: string }).ticketId))], [ticketId], "one Ticket, never a second");
+}
 
 // Builds the `Recovered`-shaped object `assertQuietReopen` needs, wired to `startPivot`: every G5 story but the stop one
 // resumes through Main's S4 router, so the same open/reopen closure serves them.
@@ -80,9 +99,15 @@ test("CU1: a follow-up posted in the Ticket's thread while down reaches Main onc
   assert.equal(main.calls.filter((call) => call.text.includes(followTrigger.triggerId)).length, 1, "the follow-up reached Main exactly once");
   assert.equal(executor.starts.filter((assignment) => assignment.number === 2).length, 1, "the Ticket resumed exactly once (Assignment 2 started once)");
   assert.deepEqual((await pivot.probe.periods(ticketId)).map((period) => period.status), ["completed", "completed"]);
-  const posts = postedTexts(pivot, startThread);
-  assert.equal(countIn(posts, RESULT2), 1, "the second result once");
-  assert.equal(countIn(posts, ACK), 1, "one acknowledgement of the follow-up");
+  // A Resume carries the follow-up in the resumed period's brief, not a delivery (e2e assertFollow, `assertFollowDeliveries`'
+  // own rule for every non-"live" follow variant): KF12's gap was that nothing here read this.
+  assert.equal(executor.deliveries.length, 0, "a resume carries the follow-up in its brief, not as a delivery");
+  assert.equal(await pivot.probe.sealed(ticketId), true, "the conversation ends sealed");
+  assertMainNoDuplicates(main);
+  homeChannelEmpty(recovered.messenger);
+  await oneTicket(recovered.storage, ticketId);
+  const ack = ackText(shownAs(ticketId, "work"), titleOf("work"));
+  assert.deepEqual(postedTexts(pivot, startThread).sort(), [ack, ACK, RESULT1, RESULT2].sort(), "the start thread holds exactly the ack, the follow-up's acknowledgement and both results");
   assert.equal(countIn(exec.lastRequest(), FOLLOW_MARKER), 1, "the Executor saw the follow-up once");
   const view = await pivot.core.read({ kind: "ticket", ticketId });
   assert.equal(view?.assignments, 2);
@@ -144,7 +169,13 @@ test("CU2: a new ask in a stopped Ticket's thread posted while down makes a new 
 });
 
 test("CU3: an answer to an open question posted while down closes it once and reaches the Executor once (KA10)", TEST_OPTIONS, async () => {
-  const story = await playAttention(undefined, 1, "quiet-ask");
+  // KA10 kills at "quiescent": an arbitrary SIGKILL once the story is at rest, which core cannot name directly
+  // (its only crash primitive is a failpoint). The closest honest equivalent is the one commit that puts an asked
+  // Ticket at rest: Main's reply relaying the question to the person (reply.after-receipt-commit#1), the last
+  // write before nothing else runs until an answer arrives. Plain "ask" (not "quiet-ask") skips `playAttention`'s
+  // own pre-crash quiescent wait, which would otherwise need the very commit this test crashes to have already
+  // succeeded; `fell` still proves the kill is real (the session ends `kind: "failed"`).
+  const story = await playAttention("reply.after-receipt-commit", 1, "ask");
   const { ticketId, startThread } = story;
 
   const restarted = story.messenger.restart();
@@ -163,6 +194,13 @@ test("CU3: an answer to an open question posted while down closes it once and re
   assert.equal(new Set(executor.deliveries.map((delivery) => delivery.key)).size, 1, "one ledger entry handed over: the answer reached the Executor once");
   assert.equal(countOf(exec.lastRequest(), ANSWER_TEXT), 1, "the Executor saw the answer text once");
   assert.equal((await viewOf(pivot, ticketId)).status, "completed");
+  assertMainNoDuplicates(main);
+  homeChannelEmpty(recovered.messenger);
+  await oneTicket(recovered.storage, ticketId);
+  const ask = ackText(shownAs(ticketId, "work"), titleOf("work"));
+  assert.deepEqual(posts.sort(), [ask, `${ASK_BODY}\n${askLine("q1", QUESTION)}`, ACK, "RESULT:work"].sort(), "the start thread holds exactly the ack, the question, the answer's acknowledgement and the result");
+  assert.deepEqual(await pivot.probe.periods(ticketId), [{ reason: "start", hasPrev: false, status: "completed" }], "one period, completed: an answered question resumes the same period, not a new one");
+  assert.equal(await pivot.probe.sealed(ticketId), true, "the conversation ends sealed");
 
   const again = await assertQuietReopen(recovered, countersOf(main, exec, executor.conversations), ticketId);
   await again.pivot.stop();

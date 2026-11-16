@@ -46,15 +46,18 @@ const NEEDLE: Record<Variant, string> = { live: FOLLOW_TEXT, resume: FOLLOW_TEXT
 async function assertRecovered(recovered: FollowRecovered, variant: Variant): Promise<void> {
   const { pivot, telemetry, ticketId, startThread, executor, exec } = recovered;
   const expected = PERIODS[variant];
+  // `attach`'s second result follows report.ts's "latest message from <thread>" line into the attached thread
+  // (FR13), not the start thread every other variant uses.
+  const resultThread = variant === "attach" ? OTHER_THREAD : startThread;
   const done = async (): Promise<boolean> => {
     if (JSON.stringify(await pivot.probe.periods(ticketId)) !== JSON.stringify(expected)) return false;
     if ((await pivot.probe.pendingReceipts()).length > 0) return false;
-    const posts = postedTexts(pivot, startThread);
-    return variant === "stopped" ? countIn(posts, ACK) === 1 : countIn(posts, RESULT2) === 1;
+    return variant === "stopped" ? countIn(postedTexts(pivot, startThread), ACK) === 1 : countIn(postedTexts(pivot, resultThread), RESULT2) === 1;
   };
   await telemetry.waitFor(done, "the follow-up story to settle after Recovery");
 
   const posts = postedTexts(pivot, startThread);
+  const resultPosts = postedTexts(pivot, resultThread);
   assert.equal(countIn(posts, "On it:"), 1, "one acknowledgement");
   if (variant === "stopped") {
     assert.equal(countIn(posts, RESULT2), 0);
@@ -62,7 +65,7 @@ async function assertRecovered(recovered: FollowRecovered, variant: Variant): Pr
     assert.equal(executor.deliveries.length, 0);
     assert.equal(executor.starts.length, 1, "a stopped ticket is not started again");
   } else {
-    assert.equal(countIn(posts, RESULT2), 1, "the second result once");
+    assert.equal(countIn(resultPosts, RESULT2), 1, "the second result once");
     if (variant === "live") assert.ok(countIn(posts, RESULT1) <= 1);
     else assert.equal(countIn(posts, RESULT1), 1, "the first result once");
     assert.equal(countIn(exec.lastRequest(), NEEDLE[variant]), 1, "the follow-up is in the Executor conversation once");
@@ -89,8 +92,14 @@ async function assertRecovered(recovered: FollowRecovered, variant: Variant): Pr
   }
 }
 
-async function crashed(point: FailpointName, hit: number, variant: Variant, check?: (recovered: FollowRecovered) => void): Promise<void> {
-  const recovered = await crashFollowUp(point, hit, variant);
+async function crashed(
+  point: FailpointName,
+  hit: number,
+  variant: Variant,
+  check?: (recovered: FollowRecovered) => void,
+  recoverKills: readonly (readonly [FailpointName, number])[] = [],
+): Promise<void> {
+  const recovered = await crashFollowUp(point, hit, variant, recoverKills);
   let reopened: FollowRecovered | undefined;
   try {
     await assertRecovered(recovered, variant);
@@ -178,6 +187,20 @@ test("FR13: crash after the deliver commit of an attaching call: the thread is s
 
 test("FR14: a stopped ticket is still refused after a crash and a reopen: no period, no Executor call (I9)", TEST_OPTIONS, async () => {
   await crashed("deliver.before-commit", 1, "stopped");
+});
+
+test("KF11: two crashes in one resume story: deliver.after-commit#1, then the recover open itself killed at ticket.after-start-commit#1", TEST_OPTIONS, async () => {
+  // No core test crashed twice inside a follow/resume story before (phase4-check.md's KF11 finding): the first kill
+  // lands before the resume delivery commits, the second lands inside the recovery open, right before Assignment
+  // 2's start commits. `crashed`'s shared checks (assertRecovered, assertFollowPosts, assertStartsOncePerOpen,
+  // assertMainNoDuplicates, assertQuietReopen) must all still hold once the story finally reaches a clean open.
+  await crashed("deliver.after-commit", 1, "resume", ({ executor, startsBeforeCrash }) => {
+    assert.equal(
+      executor.starts.slice(startsBeforeCrash).filter((assignment) => assignment.number === 2).length,
+      1,
+      "Assignment 2 started exactly once, across both kills and the final reopen",
+    );
+  }, [["ticket.after-start-commit", 1]]);
 });
 
 test("FR15: a period that faults after a Resume is noted once, however often the process reopens", TEST_OPTIONS, async () => {
