@@ -4,12 +4,13 @@
 import { describe, it } from "node:test";
 import { assertInvariants, loadContext } from "./assertions.ts";
 import { expectKilled, inFreshDir, recoverTwice, REPEATS, runChild } from "./harness.ts";
+import { soakOnly } from "../kill-set.ts";
 
 const CHAIN = ["create.after-commit#1", "outbox.after-send#1", "exec.after-submit#1", "report.after-commit#1"] as const;
 const SWAPPED = [CHAIN[0], CHAIN[2], CHAIN[1], CHAIN[3]] as const;
 const SCENARIO = "single";
 
-describe("SIGKILL cascade: kills chained across opens", { concurrency: REPEATS }, () => {
+describe("SIGKILL cascade: kills chained across opens", { concurrency: REPEATS, skip: soakOnly("cascade") }, () => {
   for (let repeat = 1; repeat <= REPEATS; repeat++) {
     const chain = repeat % 2 === 1 ? SWAPPED : CHAIN;
     it(`repeat ${repeat}: ${chain.join(" > ")}`, { timeout: 600_000 }, async () => {

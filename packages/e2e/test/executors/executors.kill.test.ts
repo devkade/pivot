@@ -10,6 +10,7 @@ import { describe, it } from "node:test";
 import { readEvents, resultPath } from "../recovery/events.ts";
 import { expectExit, expectKilled, REPEATS, runChild } from "../recovery/harness.ts";
 import { FIRST_TRIGGER, PROGRESS_TEXT, SECOND_TRIGGER, SOURCE } from "./shared.ts";
+import { soakOnly } from "../kill-set.ts";
 
 const CHILD = new URL("./child.ts", import.meta.url).pathname;
 
@@ -71,7 +72,7 @@ function assertInvariants(dir: string, result: Result): void {
 
 describe("SIGKILL recovery with two Executors (built-in default, Ticket on the external one)", { concurrency: 5 }, () => {
   for (const point of POINTS) {
-    describe(`${point.id} ${point.killAt} (${point.row})`, { concurrency: REPEATS }, () => {
+    describe(`${point.id} ${point.killAt} (${point.row})`, { concurrency: REPEATS, skip: soakOnly(point.id) }, () => {
       for (let repeat = 1; repeat <= REPEATS; repeat++) {
         it(`repeat ${repeat}`, { timeout: 600_000 }, async () => {
           const dir = mkdtempSync(join(tmpdir(), `pivot-kill-${point.id}-`));

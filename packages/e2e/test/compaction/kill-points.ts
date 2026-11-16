@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { expectExit, expectKilled, inFreshDir, recoverTwice, REPEATS, runChild } from "../recovery/harness.ts";
 import { assertCompactStory, assertNoDuplicates, compactedEvents, healthEvents, loadCompaction, type CompactionContext } from "./assertions.ts";
+import { soakOnly } from "../kill-set.ts";
 
 const RESTART_LIMIT = 1;
 
@@ -56,7 +57,7 @@ export const COMPACTION_POINTS: readonly CompactionPoint[] = [
 export function runCompactionPoints(title: string, points: readonly CompactionPoint[]): void {
   describe(title, { concurrency: 2 }, () => {
     for (const point of points) {
-      describe(`${point.id} ${point.killAt ?? "no kill"} (${point.row})`, { concurrency: REPEATS }, () => {
+      describe(`${point.id} ${point.killAt ?? "no kill"} (${point.row})`, { concurrency: REPEATS, skip: soakOnly(point.id) }, () => {
         for (let repeat = 1; repeat <= REPEATS; repeat++) {
           it(`repeat ${repeat}`, { timeout: 600_000 }, async () => {
             await inFreshDir(point.id, undefined, async (dir) => {

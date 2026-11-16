@@ -5,6 +5,7 @@ import { discordPath } from "../recovery/events.ts";
 import { expectExit, expectKilled, inFreshDir, recoverTwice, REPEATS, runChild } from "../recovery/harness.ts";
 import { ANSWER_TEXT, askFor, HELLO } from "../recovery/scenarios.ts";
 import { assertAttention, loadAttention, relaysOf, type AttentionContext, type Kind, type Mode } from "./assertions.ts";
+import { soakOnly } from "../kill-set.ts";
 
 export interface AttentionPoint {
   readonly id: string;
@@ -85,7 +86,7 @@ export const ATTENTION_POINTS: readonly AttentionPoint[] = [
 export function runAttentionPoints(title: string, points: readonly AttentionPoint[]): void {
   describe(title, { concurrency: 2 }, () => {
     for (const point of points) {
-      describe(`${point.id} ${point.scenario} ${point.killAt ?? "no kill"} (${point.row})`, { concurrency: REPEATS }, () => {
+      describe(`${point.id} ${point.scenario} ${point.killAt ?? "no kill"} (${point.row})`, { concurrency: REPEATS, skip: soakOnly(point.id) }, () => {
         for (let repeat = 1; repeat <= REPEATS; repeat++) {
           it(`repeat ${repeat}`, { timeout: 600_000 }, async () => {
             await inFreshDir(point.id, undefined, async (dir) => {

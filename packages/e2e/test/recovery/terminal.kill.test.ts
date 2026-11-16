@@ -6,9 +6,10 @@ import { ACK_PREFIX, assertInvariants, isRecoverTag, loadContext } from "./asser
 import { CHANNEL_ID, PERSON_ID } from "./discord-persistent.ts";
 import { expectKilled, inFreshDir, recoverTwice, REPEATS, runChild } from "./harness.ts";
 import { HELLO, resultFor } from "./scenarios.ts";
+import { soakOnly } from "../kill-set.ts";
 
 describe("SIGKILL terminal states at restart", { concurrency: 2 }, () => {
-  describe("CP-T1 a Completed Ticket is neither started nor unsealed", { concurrency: REPEATS }, () => {
+  describe("CP-T1 a Completed Ticket is neither started nor unsealed", { concurrency: REPEATS, skip: soakOnly("CP-T1") }, () => {
     for (let repeat = 1; repeat <= REPEATS; repeat++) {
       it(`repeat ${repeat}`, { timeout: 600_000 }, async () => {
         await inFreshDir("T1", undefined, async (dir) => {
@@ -20,7 +21,7 @@ describe("SIGKILL terminal states at restart", { concurrency: 2 }, () => {
     }
   });
 
-  describe("CP-T2 an aborted Ticket is not started again", { concurrency: REPEATS }, () => {
+  describe("CP-T2 an aborted Ticket is not started again", { concurrency: REPEATS, skip: soakOnly("CP-T2") }, () => {
     for (let repeat = 1; repeat <= REPEATS; repeat++) {
       it(`repeat ${repeat}`, { timeout: 600_000 }, async () => {
         await inFreshDir("T2", undefined, async (dir) => {

@@ -7,11 +7,12 @@ import { CHANNEL_ID, loadDiscordState, OLD_PERSON_ID, postWhileDown } from "./di
 import { discordPath } from "./events.ts";
 import { expectExit, expectKilled, inFreshDir, recoverTwice, REPEATS, runChild } from "./harness.ts";
 import { askFor, HELLO, NOTE_ONE, NOTE_TWO, SOURCE, WORLD } from "./scenarios.ts";
+import { soakOnly } from "../kill-set.ts";
 
 const refOf = (id: string): string => `${SOURCE.entry}:${id}`;
 
 describe("SIGKILL catch-up", { concurrency: 4 }, () => {
-  describe("CP-D1 messages posted while Pivot was down", { concurrency: REPEATS }, () => {
+  describe("CP-D1 messages posted while Pivot was down", { concurrency: REPEATS, skip: soakOnly("CP-D1") }, () => {
     for (let repeat = 1; repeat <= REPEATS; repeat++) {
       it(`repeat ${repeat}`, { timeout: 600_000 }, async () => {
         await inFreshDir("D1", undefined, async (dir) => {
@@ -30,7 +31,7 @@ describe("SIGKILL catch-up", { concurrency: 4 }, () => {
     }
   });
 
-  describe("CP-D2 a gateway that drops and reconnects without a crash", { concurrency: REPEATS }, () => {
+  describe("CP-D2 a gateway that drops and reconnects without a crash", { concurrency: REPEATS, skip: soakOnly("CP-D2") }, () => {
     for (let repeat = 1; repeat <= REPEATS; repeat++) {
       it(`repeat ${repeat}`, { timeout: 600_000 }, async () => {
         await inFreshDir("D2", undefined, async (dir) => {
@@ -45,7 +46,7 @@ describe("SIGKILL catch-up", { concurrency: 4 }, () => {
     }
   });
 
-  describe("CP-D3 a rejected receive is retried before anything later", { concurrency: REPEATS }, () => {
+  describe("CP-D3 a rejected receive is retried before anything later", { concurrency: REPEATS, skip: soakOnly("CP-D3") }, () => {
     for (let repeat = 1; repeat <= REPEATS; repeat++) {
       it(`repeat ${repeat}`, { timeout: 600_000 }, async () => {
         await inFreshDir("D3", undefined, async (dir) => {
@@ -68,7 +69,7 @@ describe("SIGKILL catch-up", { concurrency: 4 }, () => {
     }
   });
 
-  describe("CP-D4 the first start seeds the channel and does not ingest older history", { concurrency: REPEATS }, () => {
+  describe("CP-D4 the first start seeds the channel and does not ingest older history", { concurrency: REPEATS, skip: soakOnly("CP-D4") }, () => {
     for (let repeat = 1; repeat <= REPEATS; repeat++) {
       it(`repeat ${repeat}`, { timeout: 600_000 }, async () => {
         const history = [askFor("old.txt", "zz"), "an older note"];

@@ -9,6 +9,7 @@ import { describe, it } from "node:test";
 import { resultPath } from "../recovery/events.ts";
 import { expectExit, REPEATS, runChild } from "../recovery/harness.ts";
 import { RESULT_TEXT } from "./shared.ts";
+import { soakOnly } from "../kill-set.ts";
 
 const CHILD = new URL("./child.ts", import.meta.url).pathname;
 
@@ -28,7 +29,7 @@ interface Result {
   };
 }
 
-describe("codemode: a script killed after two of three nested calls", { concurrency: 1 }, () => {
+describe("codemode: a script killed after two of three nested calls", { concurrency: 1, skip: soakOnly("CM1") }, () => {
   for (let repeat = 1; repeat <= REPEATS; repeat++) {
     it(`repeat ${repeat}`, { timeout: 600_000 }, async (t) => {
       const dir = mkdtempSync(join(tmpdir(), "pivot-codemode-kill-"));

@@ -5,6 +5,7 @@ import { CHANNEL_ID, loadDiscordState, PERSON_ID, postWhileDown } from "../recov
 import { expectExit, expectKilled, inFreshDir, recoverTwice, REPEATS, runChild } from "../recovery/harness.ts";
 import { askFor, HELLO, STOP_TEXT, WORLD } from "../recovery/scenarios.ts";
 import { assertAskAfterStop, assertRetry, assertStop, loadStop, type RetryExpectation, type StopContext, type StopExpectation } from "./assertions.ts";
+import { soakOnly } from "../kill-set.ts";
 
 export interface StopPoint {
   readonly id: string;
@@ -82,7 +83,7 @@ export const RETRY_POINTS: readonly StopPoint[] = [
 export function runStopPoints(title: string, points: readonly StopPoint[]): void {
   describe(title, { concurrency: 2 }, () => {
     for (const point of points) {
-      describe(`${point.id} ${point.scenario} ${point.killAt ?? "no kill"} (${point.row})`, { concurrency: REPEATS }, () => {
+      describe(`${point.id} ${point.scenario} ${point.killAt ?? "no kill"} (${point.row})`, { concurrency: REPEATS, skip: soakOnly(point.id) }, () => {
         for (let repeat = 1; repeat <= REPEATS; repeat++) {
           it(`repeat ${repeat}`, { timeout: 600_000 }, async () => {
             await inFreshDir(point.id, undefined, async (dir) => {

@@ -17,7 +17,7 @@ Two jobs, run in parallel (no `needs:` dependency between them):
 - `unit`: `typecheck`, `check:deps`, `check:stale-paths`, `npm run test:unit` (every `*.test.ts` under
   `packages/{core,host,extension-api}`, `extensions/*`, and `scripts/`, i.e. everything except
   `packages/e2e`).
-- `e2e`: the `packages/e2e` suite, `PIVOT_KILL_REPEATS=1`, sharded 4 ways with Node's
+- `e2e`: the `packages/e2e` suite, `PIVOT_KILL_REPEATS=1` and `PIVOT_KILL_SET=merge`, sharded 4 ways with Node's
   `--test-shard=N/4`, one job per shard (`fail-fast: false` so one shard's failure doesn't hide
   the others).
 
@@ -38,7 +38,7 @@ using trigger-level `paths-ignore` and instead skip the expensive step inside th
 
 `schedule` (daily, 02:00 KST) and `workflow_dispatch` only, not `push` to `main`. One job,
 `e2e-soak`, same 4-way shard, `PIVOT_KILL_REPEATS` unset (defaults to 5, the harness's own
-default). A failure here and not in the PR tier means the extra repeats caught something the
+default) and `PIVOT_KILL_SET=all`, so every SIGKILL test runs. A failure here and not in the PR tier means the extra repeats caught something the
 single run did not: see the report for what class of bug that targets, and the honest caveat that
 no instance of this was found in git history.
 
@@ -50,12 +50,24 @@ PIVOT_KILL_REPEATS=5 npm run test:e2e
 
 ## Coverage split
 
-Every PR and every push to `main` runs the full unit suite and one pass (`REPEATS=1`) of every
-named kill point in `packages/e2e`. Only the nightly soak (or a manual dispatch) runs the kill
-points 5 times each. `npm run check` (the full local pre-merge gate) runs what CI runs: everything,
-at `PIVOT_KILL_REPEATS=1` with the compile cache on, unless the caller sets either variable. Measured
-locally on 10 cores: the e2e suite took 124.7 s at 5 repeats with no cache, 92.6 s at 5 with the cache,
-25.4 s at 1 with no cache and 19.5 s at 1 with the cache. `npm run check:soak` keeps the old 5-repeat run.
+The SIGKILL tests are 245 of the e2e suite's 253 s of test time. Most of their kill points crash at a failpoint that
+`packages/core/test` already crashes in-process over the same story, so they run in two sets
+(`packages/e2e/test/kill-set.ts`; the audit behind each choice is `.scratch/ci-rules/killpoints.md`):
+
+- `PIVOT_KILL_SET=merge`: 20 kill tests that only a real process shows (the real messenger's in-doubt send, an external
+  Executor killed inside its own call, a kill inside a model call or a codemode script, a message posted while the host
+  is down) plus one or two per area so the real assembly is still exercised. The other kill tests are skipped and
+  reported as `soak only`. `npm run check`, `scripts/e2e-affected.ts` and the PR tier use it.
+- `PIVOT_KILL_SET=all` (also the default when unset): every kill test. The nightly soak, `npm run check:soak` and
+  `scripts/deploy.sh` use it.
+
+When to run what: `npm run check:changed` before each commit (the hook); `npm run check` once before a merge; every kill
+test nightly and before a deploy.
+
+Measured locally on 10 cores on 2026-11-16, e2e at `PIVOT_KILL_REPEATS=1` with the compile cache, other sessions
+running (load 8 to 12): `PIVOT_KILL_SET=all` 34.2 s wall, about 303 s of CPU, 137 tests; `PIVOT_KILL_SET=merge` 8.7 and
+9.1 s wall, about 65 s of CPU, 47 tests, 91 kill describes skipped. Earlier, before the sets: 124.7 s at 5 repeats with
+no cache, 92.6 s at 5 with the cache, 25.4 s at 1 with no cache and 19.5 s at 1 with the cache.
 
 ## Rollback
 
