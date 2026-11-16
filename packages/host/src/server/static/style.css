@@ -156,14 +156,27 @@ body.non-default-home #identity { border-bottom-color: var(--warning); }
   overflow-x: auto;
 }
 #title { color: var(--fg); font-family: var(--sans); font-size: 13px; font-weight: 600; letter-spacing: -0.01em; }
+#title:empty { display: none; }
 #health { font-family: var(--sans); font-size: 12px; }
-#health { overflow: hidden; text-overflow: ellipsis; }
+/* The health line is the one thing in the topbar allowed to shrink: it lists the longest strings and the fold control,
+   the title and the tailnet URL must keep their width. */
+#health { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 auto; }
 #tailnet { margin-left: auto; color: var(--brand); font-family: var(--mono); font-size: 11px; }
 #tailnet button { margin-left: 6px; background: var(--muted); color: var(--fg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 1px 6px; font-size: 10px; cursor: pointer; }
 #conn { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 11px; }
 #conn .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
 #conn.down { color: var(--warning); }
 #conn.down .dot { background: var(--warning); animation: pulse-dot 1.2s infinite; }
+
+/* How the shown conversation is folded. A segmented control, because the three levels are one choice, not three
+   toggles; it sits beside the title it acts on and never shrinks away. */
+#foldControl { display: inline-flex; flex: none; border: 1px solid color-mix(in oklab, var(--border) 80%, transparent); border-radius: var(--radius-md); overflow: hidden; }
+#foldControl[hidden] { display: none; }
+#foldControl button { background: none; border: none; color: var(--muted-fg); font: 11px var(--mono); padding: 2px 7px; cursor: pointer; transition: background-color 120ms ease, color 120ms ease; }
+#foldControl button + button { border-left: 1px solid color-mix(in oklab, var(--border) 80%, transparent); }
+#foldControl button:hover { background: var(--accent); color: var(--fg); }
+#foldControl button.active { background: var(--accent); color: var(--brand); }
+#foldControl button:focus-visible, .fold-option:focus-visible, .steps-head:focus-visible, .tool-head:focus-visible, .thought-head:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 
 #scroller { flex: 1; overflow-y: auto; }
 #column { max-width: 46rem; margin: 0 auto; padding: 1.25rem 0.75rem 2.5rem; display: flex; flex-direction: column; gap: 14px; }
@@ -181,8 +194,19 @@ body.non-default-home #identity { border-bottom-color: var(--warning); }
   cursor: pointer;
 }
 #loadOlder:hover { color: var(--fg); }
-#rows { display: flex; flex-direction: column; gap: 14px; }
-#rows > * { animation: fade-in 260ms cubic-bezier(0.22, 1, 0.36, 1); }
+#rows { display: flex; flex-direction: column; gap: 3px; }
+/* Prose that a person wrote or a model answered gets air around it; machine rows sit tight against each other, so a run
+   of tool steps reads as one block instead of fourteen separate things. */
+#rows > .row.user, #rows > .row.assistant { margin: 13px 0 1px; }
+#rows > .row.report, #rows > .quiet.divider { margin: 11px 0; }
+/* Only the row that just arrived animates: re-animating the whole transcript on every streamed entry made the page
+   flicker while following a run. */
+#rows > *:last-child { animation: fade-in 260ms cubic-bezier(0.22, 1, 0.36, 1); }
+
+/* Nothing to read yet, and why: loading, empty, or unreadable. */
+.placeholder { padding: 28px 4px; text-align: center; font-family: var(--mono); font-size: 12px; color: var(--muted-fg); }
+.placeholder-error { color: var(--error); }
+.placeholder-note { margin-top: 4px; color: var(--muted-fg); }
 
 #working { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 12px; color: var(--muted-fg); }
 #working .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--brand); animation: pulse-dot 1.2s infinite; }
@@ -241,38 +265,64 @@ body.non-default-home #identity { border-bottom-color: var(--warning); }
 
 .row.quiet { flex-direction: row; align-items: baseline; gap: 8px; font-size: 12px; color: var(--muted-fg); }
 .row.quiet .quiet-text { white-space: pre-wrap; word-break: break-word; }
-.row.report { border-left: 2px solid color-mix(in srgb, var(--warning) 60%, transparent); padding-left: 10px; }
 .row.system { opacity: 0.75; }
 
-/* Timestamps: on hover at a pointer, always on touch. */
-.ts { font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--muted-fg) 70%, transparent); opacity: 0; transition: opacity 120ms ease; margin-left: 8px; }
-.row:hover .ts, .tool:hover .ts, .thinking:hover .ts { opacity: 1; }
+/* A report is the outcome of a Ticket, so it is never folded and never quiet: a state chip, then what was written. A
+   failed or blocked report carries the error tone, so it can never look like a normal one. */
+.row.report { display: flex; flex-direction: column; gap: 6px; border: 1px solid color-mix(in oklab, var(--border) 80%, transparent); border-left: 3px solid color-mix(in srgb, var(--warning) 60%, transparent); border-radius: var(--radius-md); padding: 10px 12px; background: color-mix(in oklab, var(--card) 45%, var(--bg)); }
+.report-meta { display: flex; align-items: center; gap: 8px; }
+.report-text { font-size: 13px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
+.report-failed, .report-blocked, .report-attention { border-left-color: color-mix(in srgb, var(--error) 70%, transparent); }
+.chip { font-family: var(--mono); font-size: 10px; text-transform: lowercase; border-radius: 999px; padding: 1px 8px; background: var(--muted); color: var(--muted-fg); }
+.chip-ready { background: color-mix(in srgb, var(--success) 22%, transparent); color: var(--success); }
+.chip-progress { background: var(--muted); color: var(--muted-fg); }
+.chip-failed, .chip-blocked, .chip-attention { background: color-mix(in srgb, var(--error) 22%, transparent); color: var(--error); }
+
+/* Timestamps: dim at a pointer and brighter on hover, always readable on touch. Hidden until hover made a row's time
+   unreachable, and following a live run the times are the one thing that says when a step happened. */
+.ts { font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--muted-fg) 60%, transparent); opacity: 0.7; transition: opacity 120ms ease; margin-left: 8px; flex: none; }
+.row:hover .ts, .tool:hover .ts, .thought:hover .ts, .steps:hover .ts { opacity: 1; }
 @media (hover: none) { .ts { opacity: 1; } }
 
-/* Thinking */
-details.thinking { border-left: 2px solid var(--border); padding-left: 12px; }
-.thinking-head { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 12px; color: var(--muted-fg); }
-.thinking-head::-webkit-details-marker { display: none; }
-.thinking-body { font-size: 13px; font-style: italic; color: var(--muted-fg); white-space: pre-wrap; margin-top: 6px; }
+/* A thought is never a bare label: the head always carries an excerpt, at every level, so a fold cannot make thinking
+   look like it did not happen. */
+details.thought { border-left: 2px solid color-mix(in oklab, var(--border) 70%, transparent); padding-left: 10px; }
+.thought-head { cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: 6px; font-family: var(--mono); font-size: 11.5px; color: var(--muted-fg); min-width: 0; }
+.thought-head::-webkit-details-marker { display: none; }
+.thought-count { flex: none; color: color-mix(in srgb, var(--muted-fg) 80%, transparent); }
+.thought-excerpt { flex: 1; min-width: 0; overflow: hidden; color: color-mix(in oklab, var(--fg) 72%, transparent); font-style: italic; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.thought-body { font-size: 13px; font-style: italic; color: var(--muted-fg); white-space: pre-wrap; word-break: break-word; margin: 6px 0 2px; }
 
-.chevron { display: inline-block; font-size: 12px; color: var(--muted-fg); transition: transform 120ms ease; }
-details[open] > summary .chevron, .steps.open .chevron { transform: rotate(90deg); }
+.chevron { display: inline-block; flex: none; font-size: 12px; color: var(--muted-fg); transition: transform 120ms ease; }
+details[open] > summary .chevron, .chevron.open { transform: rotate(90deg); }
 
-/* Steps */
-.steps { display: flex; flex-direction: column; gap: 6px; }
-.steps-head { display: flex; align-items: center; gap: 6px; background: none; border: none; padding: 0; color: color-mix(in srgb, var(--muted-fg) 80%, transparent); font-family: var(--mono); font-size: 11px; cursor: pointer; }
+/* Steps. The head is the counts line and it is drawn at all three levels, so folding a run is visibly a summary and
+   never a disappearance; a run's errors ride on it, so no level can hide one. */
+.steps { display: flex; flex-direction: column; gap: 3px; }
+.steps-head { display: flex; align-items: baseline; gap: 7px; background: none; border: none; border-radius: var(--radius-sm); padding: 2px 4px 2px 0; color: color-mix(in srgb, var(--muted-fg) 85%, transparent); font-family: var(--mono); font-size: 11.5px; font-variant-numeric: tabular-nums; cursor: pointer; text-align: left; min-width: 0; }
 .steps-head:hover { color: var(--fg); }
+.steps-label { flex: none; white-space: nowrap; }
 .steps-label.working { color: var(--brand); }
-.steps-collapsed { display: flex; flex-direction: column; gap: 2px; padding-left: 16px; }
-.steps.open .steps-collapsed { display: none; }
-.steps-open { display: none; flex-direction: column; gap: 6px; padding-left: 12px; border-left: 1px solid var(--border); }
-.steps.open .steps-open { display: flex; }
-.step-line { display: flex; align-items: baseline; gap: 8px; font-family: var(--mono); font-size: 11.5px; color: var(--muted-fg); }
-.step-more { font-family: var(--mono); font-size: 11px; color: color-mix(in srgb, var(--muted-fg) 70%, transparent); padding-left: 0; }
+.steps-error { display: inline-flex; align-items: baseline; gap: 5px; min-width: 0; color: var(--error); }
+/* `max-width` is ignored on an inline element, and a nowrap inline is as wide as its text: the error line used to run
+   past the column instead of ending in an ellipsis. */
+.steps-error code { display: inline-block; vertical-align: bottom; font-family: var(--mono); font-size: 11px; color: color-mix(in srgb, var(--error) 80%, var(--fg)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 24rem; }
+/* The excerpt and its count flow inline, so `+2 more thoughts` follows the sentence it belongs to instead of being
+   pushed to the far edge by a flex row. */
+.step-thought { display: block; padding-left: 18px; font-family: var(--mono); font-size: 11.5px; color: var(--muted-fg); }
+.step-thought .status { margin-right: 5px; }
+.step-thought .thought-excerpt { display: inline; color: color-mix(in oklab, var(--fg) 62%, transparent); }
+.step-thought .step-note { margin-left: 6px; color: color-mix(in srgb, var(--muted-fg) 75%, transparent); }
+.step-progress { display: flex; align-items: baseline; gap: 6px; padding-left: 18px; font-family: var(--mono); font-size: 11.5px; color: var(--muted-fg); min-width: 0; }
+.step-progress .thought-excerpt { flex: 1; }
+.step-dot { flex: none; color: var(--brand); }
+.steps-body { display: flex; flex-direction: column; gap: 5px; margin: 4px 0 2px; padding-left: 12px; border-left: 1px solid color-mix(in oklab, var(--border) 70%, transparent); }
 
 /* Tool cards */
 details.tool { border: 1px solid color-mix(in oklab, var(--border) 80%, transparent); border-radius: var(--radius-md); background: color-mix(in oklab, var(--card) 55%, var(--bg)); font-family: var(--mono); font-size: 12px; overflow: hidden; }
-.tool-head { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; cursor: pointer; list-style: none; }
+details.tool:hover { border-color: color-mix(in oklab, var(--border) 100%, transparent); }
+details.tool.pinned { border-left: 2px solid color-mix(in srgb, var(--brand) 55%, transparent); }
+.tool-head { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 10px; cursor: pointer; list-style: none; }
 .tool-head::-webkit-details-marker { display: none; }
 .tool-name { font-weight: 500; color: var(--fg); }
 .tool-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-fg); }
@@ -285,6 +335,9 @@ details.tool { border: 1px solid color-mix(in oklab, var(--border) 80%, transpar
 .section-label { font-size: 11px; color: var(--muted-fg); margin-bottom: 4px; }
 .tool-section.error .section-label, .tool-section.error .code { color: var(--error); }
 .code { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: var(--mono); font-size: 12px; line-height: 1.55; background: var(--terminal); border-radius: var(--radius-sm); padding: 8px 10px; max-height: 20rem; overflow: auto; }
+/* A 12 kB output shows its head and offers the rest, instead of becoming a scroll box inside a scrolling page. */
+.show-all { margin-top: 6px; background: var(--muted); color: var(--muted-fg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 2px 8px; font-family: var(--mono); font-size: 10.5px; cursor: pointer; }
+.show-all:hover { color: var(--fg); }
 .note { margin-top: 4px; font-size: 10.5px; color: var(--warning); }
 
 /* Agent bar: the toolbar above the composer, a model control and a thinking control, each its own anchor for its popover */
@@ -325,6 +378,16 @@ details.tool { border: 1px solid color-mix(in oklab, var(--border) 80%, transpar
 #send:disabled { opacity: 0.6; cursor: default; }
 #send.sending { animation: spin 1s linear infinite; }
 
+/* The Display section of the right panel: one row per role, one segmented control per row. */
+.fold-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0; }
+.fold-role { font-size: 12.5px; color: var(--fg); }
+.fold-group { display: inline-flex; border: 1px solid var(--input); border-radius: var(--radius-md); overflow: hidden; }
+.fold-option { background: none; border: none; color: var(--muted-fg); font: 11px var(--mono); padding: 3px 8px; cursor: pointer; }
+.fold-option + .fold-option { border-left: 1px solid var(--input); }
+.fold-option:hover { background: var(--accent); color: var(--fg); }
+.fold-option.active { background: var(--accent); color: var(--brand); }
+.fold-hint { margin: 10px 0 0; font-size: 11.5px; line-height: 1.5; color: color-mix(in srgb, var(--muted-fg) 85%, transparent); }
+
 @media (max-width: 48rem) {
   body { flex-direction: column; }
   #sidebar { width: auto; flex-direction: row; align-items: center; gap: 8px; border-right: none; border-bottom: 1px solid var(--border); overflow-x: auto; padding-top: env(safe-area-inset-top); }
@@ -337,7 +400,17 @@ details.tool { border: 1px solid color-mix(in oklab, var(--border) 80%, transpar
   .nav-item .nav-title { max-width: 9rem; }
   .nav-section { display: none; }
   #column { padding-left: 0.75rem; padding-right: 0.75rem; }
-  details.tool { border-radius: 0; border-left: none; border-right: none; margin: 0 -0.75rem; }
+  /* The topbar keeps its height on a narrow screen: the fold control and the health line scroll sideways rather than
+     pushing the connection dot off the edge. */
+  #topbar { gap: 8px; padding: 0 10px; }
+  #health { display: none; }
+  /* Full-bleed cards used to widen a card on a narrow screen; a card inside a run is already indented, so the bleed
+     pushed it past the right edge and its one-line summary was clipped by the viewport instead of by the ellipsis. */
+  details.tool { border-radius: var(--radius-md); }
+  .steps-body { padding-left: 8px; }
+  /* A run's error line is the one thing that may wrap: an ellipsis would hide the message the fold exists to show. */
+  .steps-error code { max-width: 12rem; }
+  .step-thought, .step-progress { padding-left: 10px; }
   #input { font-size: 16px; }
   #composer { border-radius: 1rem 1rem 0 0; box-shadow: 0 -4px 16px -8px rgba(0, 0, 0, 0.6); }
   #send { width: 36px; height: 36px; }

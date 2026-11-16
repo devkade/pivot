@@ -1,0 +1,176 @@
+// What the transcript draws, at each level, without a browser: `console-kit.ts` stands in for the DOM that
+// `transcript.js` is allowed to touch. Structure and visibility are what a fold bug lives in, so this is where the
+// design's assertions sit: no pixels, no driver, the real renderer.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { draw, entry, installDocument, only, ROLE_DEFAULTS, tagged } from "./console-kit.ts";
+
+installDocument();
+
+/** One turn: a thought, then three tool calls, the last of which failed. */
+const TURN = [
+  entry({ id: "1.0", kind: "thinking", text: "Let me check the fold rules again\nsecond line of the same thought" }),
+  entry({ id: "1.1", kind: "tool_call", tool: "bash", callId: "c1", args: JSON.stringify({ command: "grep -rn fold packages" }) }),
+  entry({ id: "2", kind: "tool_result", tool: "bash", callId: "c1", text: "12 matches" }),
+  entry({ id: "1.2", kind: "tool_call", tool: "read", callId: "c2", args: JSON.stringify({ path: "/Users/devkade/x.ts" }) }),
+  entry({ id: "3", kind: "tool_result", tool: "read", callId: "c2", text: "const a = 1;" }),
+  entry({ id: "1.3", kind: "tool_call", tool: "bash", callId: "c3", args: JSON.stringify({ command: "sqlite3 pivot.sqlite 'select kind'" }) }),
+  entry({ id: "4", kind: "tool_result", tool: "bash", callId: "c3", isError: true, text: "Error: no such table: entries\n  at Database.prepare" }),
+];
+
+const MAIN = { ...ROLE_DEFAULTS };
+const EXECUTOR = { ...ROLE_DEFAULTS, main: "lines" };
+const OPEN = { ...ROLE_DEFAULTS, main: "open" };
+
+test("Main folded: one line per run, and it still says the counts, the error and the newest thought", () => {
+  const { root, rows } = draw(TURN);
+  assert.equal(rows.length, 1);
+  assert.equal(tagged(root, "steps-body").length, 0, "a folded run builds no body at all");
+  const head = only(root, "steps-head");
+  assert.match(head.textContent, /4 steps · 3 tools · 1 thought/, "the counts are on the line, not only in a preview");
+  assert.match(head.textContent, /1 error in bash/, "the error is named at the collapsed level");
+  assert.match(head.textContent, /Error: no such table: entries/, "and its own first output line, so it is never only a count");
+  assert.match(only(root, "step-thought").textContent, /Let me check the fold rules again/, "one thought excerpt is always shown");
+  assert.equal(head.getAttribute("aria-expanded"), "false");
+  assert.equal(head.getAttribute("data-row-key"), undefined, "the key belongs to the run, not its head");
+  assert.equal(only(root, "steps").getAttribute("data-row-key"), "1.0");
+});
+
+test("Executor lines: every step in order, a thought as a real excerpt, an error open by default", () => {
+  const { root } = draw(TURN, { levels: EXECUTOR });
+  const body = only(root, "steps-body");
+  const cards = tagged(body, "tool");
+  assert.equal(cards.length, 3, "one card per tool call");
+  assert.deepEqual(
+    cards.map((card) => only(card, "tool-name").textContent),
+    ["bash", "read", "bash"],
+  );
+  assert.equal(cards[2]?.open, true, "an error is never behind a second click");
+  assert.equal(cards[0]?.open, false);
+  assert.equal(tagged(cards[2]!, "tool-section").some((section) => section.className.includes("error")), true);
+
+  const thought = only(body, "thought");
+  assert.match(only(thought, "thought-excerpt").textContent, /Let me check the fold rules again/, "the excerpt is the summary text");
+  assert.equal(thought.open, false);
+  assert.match(only(thought, "thought-body").textContent, /second line of the same thought/, "the whole text is one click away");
+
+  const head = only(root, "steps-head");
+  assert.equal(head.getAttribute("aria-expanded"), "true");
+  assert.match(head.textContent, /4 steps · 3 tools · 1 thought/);
+  assert.match(head.textContent, /1 error in bash/);
+});
+
+test("open: every body is shown, nothing left closed", () => {
+  const { root } = draw(TURN, { levels: OPEN });
+  for (const card of tagged(root, "tool")) assert.equal(card.open, true);
+  assert.equal(only(root, "thought").open, true);
+});
+
+test("a thought is never a bare label, at any level", () => {
+  const thoughtOnly = [entry({ id: "5.0", kind: "thinking", text: "I should read the fold rules first" })];
+  for (const [name, levels] of Object.entries({ MAIN, EXECUTOR, OPEN })) {
+    const { root } = draw(thoughtOnly, { levels });
+    const head = only(root, "thought-head");
+    assert.match(head.textContent, /I should read the fold rules first/, `the excerpt survives ${name}`);
+    assert.doesNotMatch(head.textContent.trim(), /^[›∵\s]*\d[\d,]* chars$/, "no row is only a char count");
+  }
+});
+
+test("a whitespace-only thinking part draws no row and no blank line", () => {
+  const { root, rows } = draw([entry({ id: "1.0", kind: "thinking", text: " " })]);
+  assert.equal(rows.length, 0);
+  assert.equal(tagged(root, "thought-head").length, 0);
+  assert.equal(root.textContent.includes("chars"), false);
+});
+
+test("a run bigger than any preview keeps every step at lines, and hides none of it at folded", () => {
+  const many = [];
+  for (let index = 0; index < 30; index += 1) {
+    many.push(entry({ id: `${100 + index}.1`, kind: "tool_call", tool: "bash", callId: `c${index}`, args: JSON.stringify({ command: `step ${index}` }) }));
+    many.push(entry({ id: `${200 + index}`, kind: "tool_result", tool: "bash", callId: `c${index}`, text: index === 2 ? "the third failed" : "ok", ...(index === 2 ? { isError: true } : {}) }));
+  }
+  const lines = draw(many, { levels: EXECUTOR });
+  assert.equal(tagged(lines.root, "tool").length, 30, "every step, not the last eight");
+  assert.equal(tagged(lines.root, "tool").filter((card) => card.open).length, 1, "only the failing card is open");
+
+  const folded = draw(many, { levels: MAIN });
+  const head = only(folded.root, "steps-head");
+  assert.match(head.textContent, /30 steps · 30 tools · 0 thoughts/);
+  assert.match(head.textContent, /1 error in bash/, "an error 28 items from the end is still named");
+  assert.match(head.textContent, /the third failed/);
+});
+
+test("a row's own level beats its role's, and its head flips that row alone", () => {
+  const overrides = new Map([["1.0", "open"]]);
+  const toggled: string[] = [];
+  const { root } = draw(TURN, { overrides, onToggle: (id) => toggled.push(id) });
+  assert.equal(only(root, "steps-body").children.length > 0, true, "the override opened this run");
+  assert.equal(only(root, "thought").open, true);
+  only(root, "steps-head").click();
+  assert.deepEqual(toggled, ["1.0"], "a click names exactly the row it belongs to");
+});
+
+test("a thought row's own line sets its level, rather than opening an element the next re-render would close", () => {
+  const toggled: string[] = [];
+  const { root } = draw([entry({ id: "5.0", kind: "thinking", text: "a thought about the fold" })], { onToggle: (id) => toggled.push(id) });
+  const head = only(root, "thought-head");
+  head.click();
+  assert.deepEqual(toggled, ["5.0"]);
+  assert.equal(head.defaultPrevented, true, "the native toggle is suppressed, so the level is the one source of truth");
+});
+
+test("a run that ended is never drawn as working", () => {
+  const finished = draw(TURN);
+  assert.doesNotMatch(only(finished.root, "steps-head").textContent, /working/);
+
+  const running = draw(TURN.slice(0, -1));
+  assert.match(only(running.root, "steps-head").textContent, /working · 4 steps/, "an unanswered call is the one thing that may say working");
+});
+
+test("a 12 kB output shows its head and offers the rest, and the button is the whole of it", () => {
+  const big = "x".repeat(12_352);
+  const entries = [entry({ id: "1.1", kind: "tool_call", tool: "bash", callId: "c1", args: JSON.stringify({ command: "cat big" }) }), entry({ id: "2", kind: "tool_result", tool: "bash", callId: "c1", text: big })];
+  const { root } = draw(entries, { levels: OPEN });
+  const card = only(root, "tool");
+  const output = tagged(card, "tool-section").find((section) => section.textContent.startsWith("Output"));
+  assert.notEqual(output, undefined);
+  const code = only(output!, "code");
+  assert.equal(code.textContent.length, 2_000, "the head of the body, not all of it");
+  const button = only(output!, "show-all");
+  assert.equal(button.textContent, `show all ${(12_352).toLocaleString()} chars`);
+  button.click();
+  assert.equal(code.textContent.length, 12_352, "one click gives the whole output");
+  assert.equal(tagged(output!, "show-all").length, 0, "and the button is gone, not left as a dead control");
+});
+
+test("a short output grows no button", () => {
+  assert.equal(tagged(draw(TURN, { levels: OPEN }).root, "show-all").length, 0);
+});
+
+test("the progress heartbeat rides on the folded line and is pinned at lines", () => {
+  const entries = [
+    entry({ id: "1.1", kind: "tool_call", tool: "bash", callId: "c1", args: JSON.stringify({ command: "ls" }) }),
+    entry({ id: "2", kind: "tool_result", tool: "bash", callId: "c1", text: "ok" }),
+    entry({ id: "1.2", kind: "tool_call", tool: "progress", callId: "c2", args: JSON.stringify({ step: "Checking the DB for thinking parts" }) }),
+    entry({ id: "3", kind: "tool_result", tool: "progress", callId: "c2", text: "noted" }),
+  ];
+  const folded = draw(entries);
+  assert.match(only(folded.root, "step-progress").textContent, /last: “Checking the DB for thinking parts”/);
+  const lines = draw(entries, { levels: EXECUTOR });
+  const body = only(lines.root, "steps-body");
+  assert.equal(body.children[0]?.className.includes("pinned"), true, "the heartbeat sits directly under the run line");
+  assert.equal(tagged(lines.root, "tool").length, 2, "and is not drawn twice");
+});
+
+test("a report is never folded, and a failed one carries the error tone", () => {
+  const ready = entry({ id: "10", kind: "report", text: "[report ticket t1] state: ready; reply in thread discord:1\nWrite-up: done" });
+  const failed = entry({ id: "11", kind: "report", text: "[report ticket t1] state: failed; reply in thread discord:1\nit broke" });
+  const { root } = draw([ready, failed]);
+  const reports = tagged(root, "report");
+  assert.equal(reports.length, 2, "a report is its own row at every level");
+  assert.match(reports[0]!.textContent, /ready/);
+  assert.match(reports[0]!.textContent, /Write-up: done/, "the whole body, not a one-liner");
+  assert.equal(reports[1]!.className.includes("report-failed"), true);
+  assert.equal(tagged(reports[1]!, "chip").some((chip) => chip.className.includes("chip-failed")), true);
+});

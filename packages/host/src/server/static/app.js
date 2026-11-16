@@ -1,6 +1,6 @@
 // No build step: plain ES modules, loaded by index.html. One `state` object; every render reads it fresh.
 
-import { buildRows, cacheHitRate, contextTone, contextUsePercent, formatContext, formatCost, formatPrice, formatUsage, nextLevel, shortModel, TICKET_SECTION } from "./model.js";
+import { buildRows, cacheHitRate, contextTone, contextUsePercent, FOLD_LEVELS, formatContext, formatCost, formatFoldDefaults, formatPrice, formatUsage, isFoldLevel, levelForRole, nextFold, nextLevel, parseFoldDefaults, ROLE_DEFAULTS, shortModel, TICKET_SECTION } from "./model.js";
 import { el, renderRows } from "./transcript.js";
 import { mountExtensions } from "./extensions.js";
 
@@ -33,6 +33,7 @@ const els = {
   panelBody: document.getElementById("panelBody"),
   panelToggle: document.getElementById("panelToggle"),
   panelClose: document.getElementById("panelClose"),
+  foldControl: document.getElementById("foldControl"),
   composer: document.getElementById("composer"),
   input: document.getElementById("input"),
   send: document.getElementById("send"),
@@ -41,14 +42,27 @@ const els = {
 
 // Where the right panel's open state lives between visits.
 const PANEL_OPEN_KEY = "pivot.panel.open";
+// How much of a run is shown. This is a reading preference, not a deployment tunable, so it lives in the page's own
+// store: a `config.json` key would need a restart, and the fold policy is neither a count nor a size.
+const FOLD_DEFAULT_KEY = "pivot.fold.default";
+const foldKey = (view) => `pivot.fold.${conversationParam(view)}`;
+// Which role a conversation's entries belong to; the All view mixes both, so the role travels on the entry.
+const roleOfView = (view) => (view.kind === "main" ? "main" : "executor");
+const ROLE_LABELS = { main: "Main", executor: "Executor" };
+// At most this many manual expansions are remembered; the oldest go first, so a long session cannot grow without end.
+const OVERRIDE_MAX = 200;
 
 const state = {
   view: { kind: "main" },
   tickets: [],
-  // keyed by viewKey(view): { entries: Map<id, entry>, oldest: string|undefined, exhausted: boolean }
+  // keyed by viewKey(view): { entries: Map<id, entry>, oldest: string|undefined, exhausted: boolean, loaded: boolean }
   conversations: new Map(),
   sources: [],
-  expanded: new Set(),
+  // The role defaults, read once from localStorage and shown in the panel.
+  levels: parseFoldDefaults(localStorage.getItem(FOLD_DEFAULT_KEY)),
+  // Rows a person opened by hand, keyed `<viewKey>:<rowId>`, kept across a view switch within the session (a fold
+  // that undid itself on every switch is what this replaces).
+  rowOverrides: new Map(),
   connected: true,
   sending: false,
   // "ticket": the composer reaches the shown Ticket's Executor through /api/deliver. "main": it reaches Main,
@@ -85,7 +99,7 @@ function conversationOf(view) {
   const key = viewKey(view);
   let conversation = state.conversations.get(key);
   if (!conversation) {
-    conversation = { entries: new Map(), oldest: undefined, exhausted: false };
+    conversation = { entries: new Map(), oldest: undefined, exhausted: false, loaded: false, error: undefined };
     state.conversations.set(key, conversation);
   }
   return conversation;
@@ -93,7 +107,9 @@ function conversationOf(view) {
 
 function addEntries(view, entries, tag) {
   const conversation = conversationOf(view);
-  for (const entry of entries) conversation.entries.set(entry.id, tag ? { ...entry, tag } : entry);
+  conversation.loaded = true;
+  conversation.error = undefined;
+  for (const entry of entries) conversation.entries.set(entry.id, { ...entry, role: roleOfView(view), ...(tag ? { tag } : {}) });
   if (viewKey(state.view) === viewKey(view) || state.view.kind === "all") {
     renderTranscript();
     if (viewKey(state.view) === viewKey(view)) renderStatus();
@@ -174,24 +190,113 @@ function renderSidebar() {
 
 function entriesOfView() {
   if (state.view.kind !== "all") return sortedEntries(conversationOf(state.view));
-  const main = sortedEntries(conversationOf({ kind: "main" })).map((entry) => ({ ...entry, tag: "main" }));
+  const main = sortedEntries(conversationOf({ kind: "main" })).map((entry) => ({ ...entry, tag: "main", role: "main" }));
   const tickets = openTickets().flatMap((ticket) =>
-    sortedEntries(conversationOf({ kind: "ticket", id: ticket.ticketId })).map((entry) => ({ ...entry, tag: `T-${ticket.ticketId}` })),
+    sortedEntries(conversationOf({ kind: "ticket", id: ticket.ticketId })).map((entry) => ({ ...entry, tag: `T-${ticket.ticketId}`, role: "executor" })),
   );
   return [...main, ...tickets].sort((a, b) => a.at - b.at);
 }
 
-function renderTranscript() {
+// The levels the shown conversation is drawn at: the role defaults, with this conversation's own choice on top.
+function levelsFor(view) {
+  const levels = { ...state.levels };
+  if (view.kind === "all") return levels;
+  const stored = localStorage.getItem(foldKey(view));
+  if (isFoldLevel(stored)) levels[roleOfView(view)] = stored;
+  return levels;
+}
+
+// The shown view's row overrides, as the plain `Map<rowId, level>` the renderer reads.
+function overridesFor(view) {
+  const prefix = `${viewKey(view)}:`;
+  const out = new Map();
+  for (const [key, level] of state.rowOverrides) if (key.startsWith(prefix)) out.set(key.slice(prefix.length), level);
+  return out;
+}
+
+const rowSelector = (key) => `[data-row-key="${key}"]`;
+
+// Why the transcript is empty: it is loading, it is empty, or it could not be read. A blank page saying none of these
+// is the state this replaces.
+function placeholder() {
+  const conversation = conversationOf(state.view.kind === "all" ? { kind: "main" } : state.view);
+  if (conversation.error !== undefined) {
+    const node = el("div", "placeholder placeholder-error");
+    node.append(el("div", undefined, `could not load this conversation: ${conversation.error}`), el("div", "placeholder-note", "retrying…"));
+    return node;
+  }
+  // A Ticket with no Executor conversation yet is not an error: the Executor is created on its first message.
+  if (state.view.kind === "ticket" && !conversation.loaded) return el("div", "placeholder", "no Executor conversation yet");
+  return el("div", "placeholder", conversation.loaded ? "no entries yet" : "loading…");
+}
+
+/** Draws the transcript. `options.keepRow` is a row id whose place on screen must not move (a row just opened or
+ * closed), so a fold never scrolls the line the person was reading out from under them. */
+function renderTranscript(options = {}) {
   const box = els.scroller;
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
-  const { rows, working } = buildRows(entriesOfView());
-  els.rows.replaceChildren(renderRows(rows, state.expanded, toggleSteps));
+  const before = options.keepRow === undefined ? undefined : els.rows.querySelector(rowSelector(options.keepRow))?.getBoundingClientRect().top;
+  const { rows, working, runningRowId } = buildRows(entriesOfView());
+  els.rows.replaceChildren(renderRows(rows, { levels: levelsFor(state.view), overrides: overridesFor(state.view), runningRowId, onToggle: toggleRow }));
+  if (rows.length === 0) els.rows.append(placeholder());
+  const after = options.keepRow === undefined ? undefined : els.rows.querySelector(rowSelector(options.keepRow))?.getBoundingClientRect().top;
+  if (before !== undefined && after !== undefined) box.scrollTop += after - before;
+  else if (atBottom) scrollToBottom();
   const ticket = state.view.kind === "ticket" ? state.tickets.find((item) => item.ticketId === state.view.id) : undefined;
+  // Only a tool call with no result is work in progress, and the model says which run that is: a run that ended is
+  // never drawn as running.
   els.working.hidden = !(working || ticket?.status === "working");
-  els.workingText.textContent = working ? "working\u2026" : "the ticket is working\u2026";
+  els.workingText.textContent = working ? "working…" : "the ticket is working…";
   els.loadOlder.hidden = state.view.kind === "all" || conversationOf(state.view).exhausted;
-  if (atBottom) scrollToBottom();
   updateToBottom();
+}
+
+/** One row's own level, cycled: folded → lines → open → the role default. Landing on the default drops the
+ * override, so a row the person put back is governed by the policy again. */
+function toggleRow(rowKey, role) {
+  const key = `${viewKey(state.view)}:${rowKey}`;
+  const levels = levelsFor(state.view);
+  const current = state.rowOverrides.get(key) ?? levelForRole(role, levels);
+  const next = nextFold(current);
+  if (next === levelForRole(role, levels)) state.rowOverrides.delete(key);
+  else state.rowOverrides.set(key, next);
+  while (state.rowOverrides.size > OVERRIDE_MAX) state.rowOverrides.delete(state.rowOverrides.keys().next().value);
+  renderTranscript({ keepRow: rowKey });
+}
+
+/** The whole shown conversation's level, from the topbar control or `f`. Changing it clears that conversation's per-row
+ * overrides: a person asking for one level of a conversation means the whole of it. */
+function setConversationLevel(level) {
+  if (state.view.kind === "all" || !isFoldLevel(level)) return;
+  const role = roleOfView(state.view);
+  if (level === state.levels[role]) localStorage.removeItem(foldKey(state.view));
+  else localStorage.setItem(foldKey(state.view), level);
+  const prefix = `${viewKey(state.view)}:`;
+  for (const key of [...state.rowOverrides.keys()]) if (key.startsWith(prefix)) state.rowOverrides.delete(key);
+  renderFoldControl();
+  renderTranscript();
+}
+
+function setRoleDefault(role, level) {
+  if (!(role in ROLE_DEFAULTS) || !isFoldLevel(level)) return;
+  state.levels = { ...state.levels, [role]: level };
+  localStorage.setItem(FOLD_DEFAULT_KEY, formatFoldDefaults(state.levels));
+  renderFoldControl();
+  renderTranscript();
+}
+
+// The topbar control: which level the shown conversation is drawn at, and the way to change it without a round trip.
+function renderFoldControl() {
+  const control = els.foldControl;
+  if (control === undefined) return;
+  control.hidden = state.view.kind === "all";
+  if (state.view.kind === "all") return;
+  const level = levelsFor(state.view)[roleOfView(state.view)];
+  for (const button of control.querySelectorAll("[data-level]")) {
+    const active = button.dataset.level === level;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  }
 }
 
 function newestAssistant(view) {
@@ -226,12 +331,6 @@ function renderStatus() {
     `${hit.toFixed(1)}% cache hit \u00b7 cost $${usage.cost.toFixed(4)}`,
     ...(ctx === undefined ? [] : [`${ctx.toFixed(1)}% of ${contextWindow.toLocaleString()} tokens`]),
   ].join("\n");
-}
-
-function toggleSteps(id) {
-  if (state.expanded.has(id)) state.expanded.delete(id);
-  else state.expanded.add(id);
-  renderTranscript();
 }
 
 function scrollToBottom() {
@@ -284,7 +383,9 @@ function followConversation(view, tag) {
       if (page.next === undefined) conversation.exhausted = true;
     } catch (error) {
       if (holder.closed) return;
+      conversationOf(view).error = error.message ?? String(error);
       setConnected(false, error.message ?? String(error));
+      if (viewKey(state.view) === viewKey(view)) renderTranscript();
       setTimeout(() => void open(), RETRY_MS);
       return;
     }
@@ -471,6 +572,10 @@ async function refreshAgent() {
 
 // Escape closes whichever popover is open, same as a click outside it. Shift+Tab cycles the shown conversation's
 // thinking level, like Pi; the browser's own focus shift is prevented only when there is a level to cycle to.
+// `f` cycles how the shown conversation is folded and `F` puts it back to the role default; both are ignored while a
+// person is typing, so a word containing an f still types.
+const isTyping = (target) => target instanceof HTMLElement && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     if (state.openPicker !== undefined) {
@@ -488,6 +593,13 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "." && (event.metaKey || event.ctrlKey)) {
     event.preventDefault();
     setPanelOpen(!state.panelOpen);
+    return;
+  }
+  if ((event.key === "f" || event.key === "F") && !event.metaKey && !event.ctrlKey && !event.altKey && !isTyping(event.target)) {
+    event.preventDefault();
+    if (state.view.kind === "all") return;
+    const role = roleOfView(state.view);
+    setConversationLevel(event.key === "F" ? state.levels[role] : nextFold(levelsFor(state.view)[role]));
     return;
   }
   if (event.key !== "Tab" || !event.shiftKey || state.view.kind === "all" || !state.agent) return;
@@ -522,7 +634,12 @@ function autosize() {
 
 // The right panel's sections. Each owns its own markup inside #panelBody and returns a refresh; the shell only shows,
 // hides and keeps them current, so a visualization can sit beside the settings without touching this file.
-const PANEL_SECTIONS = [{ id: "extensions", mount: (box) => mountExtensions(box, api) }];
+//
+// Display comes first: it is the only section a person reaches for while reading the transcript.
+const PANEL_SECTIONS = [
+  { id: "display", mount: (box) => mountDisplay(box) },
+  { id: "extensions", mount: (box) => mountExtensions(box, api) },
+];
 const panelSections = PANEL_SECTIONS.map((section) => {
   const box = document.createElement("section");
   box.className = "panel-section";
@@ -531,7 +648,44 @@ const panelSections = PANEL_SECTIONS.map((section) => {
   return { id: section.id, refresh: section.mount(box) };
 });
 
-// What the person sees for `state.panelOpen`, with nothing fetched.
+// How much of a run each role shows by default. Kept in this browser only: it is a reading preference, and a config
+// key would need a restart to take effect. A per-conversation choice (the topbar control) wins over it for that
+// conversation; a row opened by hand wins over both.
+function mountDisplay(box) {
+  const buttons = [];
+  const render = () => {
+    const frag = document.createDocumentFragment();
+    frag.append(el("h2", "panel-heading", "Display"));
+    frag.append(el("p", "ext-lead", "How much of a run is drawn, per role. Kept in this browser; the topbar control changes one conversation."));
+    for (const role of Object.keys(ROLE_LABELS)) {
+      const row = el("div", "fold-row");
+      row.append(el("span", "fold-role", ROLE_LABELS[role]));
+      const group = el("div", "fold-group");
+      group.setAttribute("role", "radiogroup");
+      group.setAttribute("aria-label", `${ROLE_LABELS[role]} runs are drawn as`);
+      for (const level of FOLD_LEVELS) {
+        const active = state.levels[role] === level;
+        const button = el("button", `fold-option${active ? " active" : ""}`, level);
+        button.type = "button";
+        button.setAttribute("role", "radio");
+        button.setAttribute("aria-checked", String(active));
+        button.addEventListener("click", () => setRoleDefault(role, level));
+        buttons.push(button);
+        group.append(button);
+      }
+      row.append(group);
+      frag.append(row);
+    }
+    frag.append(el("p", "fold-hint", "f cycles the shown conversation, F puts it back to its default; a run's own line opens it."));
+    box.replaceChildren(frag);
+  };
+  render();
+  return () => {
+    buttons.length = 0;
+    render();
+  };
+}
+
 function applyPanelState() {
   els.panel.hidden = !state.panelOpen;
   els.panelToggle.setAttribute("aria-expanded", String(state.panelOpen));
@@ -556,9 +710,9 @@ async function selectView(view) {
   state.target = view.kind === "ticket" ? "ticket" : "main";
   setOpenPicker(undefined);
   closeSources();
-  state.expanded.clear();
   els.error.textContent = "";
   renderSidebar();
+  renderFoldControl();
   renderTranscript();
   renderStatus();
   loadDraft();
@@ -582,6 +736,10 @@ els.targetChip.addEventListener("click", () => {
 });
 els.panelToggle.addEventListener("click", () => setPanelOpen(!state.panelOpen));
 els.panelClose.addEventListener("click", () => setPanelOpen(false));
+els.foldControl.addEventListener("click", (event) => {
+  const button = event.target.closest?.("[data-level]");
+  if (button) setConversationLevel(button.dataset.level);
+});
 els.modelToggle.addEventListener("click", () => setOpenPicker(state.openPicker === "model" ? undefined : "model"));
 els.thinkingToggle.addEventListener("click", () => setOpenPicker(state.openPicker === "thinking" ? undefined : "thinking"));
 

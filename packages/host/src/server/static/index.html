@@ -17,6 +17,11 @@
 <main id="main">
   <header id="topbar">
     <span id="title"></span>
+    <div id="foldControl" role="group" aria-label="how this conversation is folded" hidden>
+      <button type="button" data-level="folded" title="one summary line per run (f)">folded</button>
+      <button type="button" data-level="lines" title="one line per step (f)">lines</button>
+      <button type="button" data-level="open" title="every body shown (f)">open</button>
+    </div>
     <span id="health"></span>
     <span id="tailnet"></span>
     <span id="conn"><span class="dot"></span><span id="connText">live</span></span>
