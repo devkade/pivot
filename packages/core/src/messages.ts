@@ -70,6 +70,16 @@ export function progressText(
   return `${parts.join(" — ")}${elapsedMs >= 60_000 ? ` (for ${Math.floor(elapsedMs / 60_000)}m)` : ""}`;
 }
 
+// A mid-work note rides the Report relay as a `progress` Report, the state that already ends nothing and asks nothing. A
+// heartbeat is `progress` too, so the first line of the relay and the first words of its text both say which one it is: Main
+// reads the header, and a person reads the thread.
+export const NOTE_MARK = " (a note from the executor, not a heartbeat)";
+
+export function noteText(text: string): string {
+  return `Note from the Executor, not a result: ${text}`;
+}
+
+// The first line of a relayed Report keeps its shape for every state; a note adds NOTE_MARK to it (report.ts).
 // The notice Main gets when the user types straight into a Ticket's Executor (`receive`'s `deliverTo`). Not a decision card
 // like the ordinary relay: Main may only stop the ticket (create_ticket and deliver refuse it), so there is no candidate
 // block. The wording and its card were fan-out's, which said the same thing; no model-facing sentence changed.

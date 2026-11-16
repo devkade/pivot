@@ -291,8 +291,31 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     },
   });
 
+  const noteTool = defineTool({
+    name: "note",
+    description: readPrompt("tools/note.md"),
+    parameters: obj({
+      text: str({ description: "What the person should know now, in one or two sentences" }),
+    }),
+    replay: "safe",
+    async execute(args, api) {
+      const runtime = runtimeOf();
+      const ticketId = await runtime.ticketOfConversation(api.conversationId);
+      if (ticketId === undefined) return text("invalid_input: this conversation is not the Executor Session of a ticket", true);
+      try {
+        const result = await runtime.api.note({ ticketId, text: args.text });
+        if (result.result === "relayed") return text("note relayed; the Main Session passes it on in the ticket's thread as one short line, and the ticket goes on");
+        if (result.result === "repeat") return text("note not relayed: that is the note you sent last; keep working and add something new when there is something new");
+        if (result.result === "capped") return text(`note not relayed: this ticket already sent its ${result.cap} notes; report when the step is done`);
+        return text("note not relayed: the ticket ended or its stop was decided");
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  });
+
   return {
     main: defineExtension({ name: "pivot.core", tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketTool, findTicketsTool, readHealthTool], tasks: [tasks.Ticket, tasks.Latch] }),
-    executor: defineExtension({ name: "pivot.core.executor", tools: [reportTool, progressTool] }),
+    executor: defineExtension({ name: "pivot.core.executor", tools: [reportTool, progressTool, noteTool] }),
   };
 }

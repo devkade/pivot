@@ -139,6 +139,10 @@ _Avoid_: 중간 보고 (when used without this format)
 A heartbeat an Executor Session sends while it works: the step it is on, the command behind it, how long its Assignment has run, and what a long step waits on. It rides the Report relay as a Report with state `progress`, so the Main Session passes it on in the Ticket's Thread, and it answers nothing and ends nothing. At most one reaches the Thread every few minutes, and only when the step changed.
 _Avoid_: 중간 보고 (when it means a Report that decides something), status update
 
+**Note**:
+Something an Executor Session tells the Main Session the person should hear before the work ends: the brief's premise was wrong, a partial result is usable, the work will take far longer, a risky step is next. It rides the Report relay as a Report with state `progress` marked as a note, so the Main Session passes it on in the Ticket's Thread in one or two sentences; no heartbeat window holds it, it asks nothing, and it ends nothing. At most twelve per period reach the Thread, and the same words twice do not.
+_Avoid_: 중간 보고 (when it means a heartbeat), memo (when it means a file the Ticket writes)
+
 **Ready**:
 The completion report an Executor Session sends after checking the work itself. Pivot does not judge it and ends the Ticket as Completed.
 _Avoid_: verified, 검증 통과, 완료 주장 (when it implies a judgment follows)

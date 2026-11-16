@@ -209,6 +209,29 @@ export type ProgressResult =
   /** The Ticket ended, or a stop was decided: no heartbeat reaches the Main Session. */
   | { readonly result: "ignored" };
 
+/**
+ * One mid-work note from an Executor Session: something the person should hear before the work ends (S11). It is not a
+ * question and not the Assignment's outcome, so it needs no answer and ends nothing.
+ *
+ * @slice S11
+ */
+export interface NoteInput {
+  readonly ticketId: TicketId;
+  /** What the person should know now, in one or two sentences. */
+  readonly text: string;
+}
+
+/** @slice S11 */
+export type NoteResult =
+  /** The note was recorded as the Ticket's latest Report and relayed to the Main Session at once. */
+  | { readonly result: "relayed"; readonly at: number }
+  /** The same text as the note this period already relayed: nothing was written and nothing was relayed. */
+  | { readonly result: "repeat" }
+  /** This period already relayed its notes' cap; the rest are refused so a chatty session cannot become a log. */
+  | { readonly result: "capped"; readonly cap: number }
+  /** The Ticket ended, or a stop was decided: no note reaches the Main Session. */
+  | { readonly result: "ignored" };
+
 /** @slice S6 */
 export interface StopInput {
   readonly ticketId: TicketId;
@@ -566,6 +589,22 @@ export interface Core {
   progress(input: ProgressInput): Promise<ProgressResult>;
 
   /**
+   * An Executor Session tells the Main Session something the person should hear before the work ends: the brief's premise
+   * was wrong, a partial result is ready, the work will take far longer than expected, or a risky step is next. `note`
+   * rides the Report relay as a `progress` Report marked `note`, because that state already ends nothing and asks nothing;
+   * an Executor could ask no question with it, and the Ticket's status stays working. No heartbeat's relay window applies:
+   * a note goes out at once, and the cap in `NOTE_CAP` is what keeps a chatty session from becoming a log. Nothing is
+   * recorded as a result, so a run that ends right after a note is still asked for its Report.
+   *
+   * Rejects `invalid_input` (empty ticketId or text, text longer than `NOTE_MAX`), `unknown_ticket`, `unavailable`. A note
+   * identical to the last one this period relayed is `repeat`; a Ticket that ended, or whose stop was decided, is
+   * `ignored`.
+   *
+   * @slice S11
+   */
+  note(input: NoteInput): Promise<NoteResult>;
+
+  /**
    * A person stops a Ticket for good. One commit decides it: it flags the open period as stopping and seals the Executor
    * conversation, so no model request starts after it and no Report, delivery or retry is accepted. Then, in this order:
    * the Executor extension's `stop`, `Conversation.abort` on the Executor conversation (a resumed Ticket's conversation
@@ -656,7 +695,12 @@ export type S10EntryPoint = S9EntryPoint | "progress";
 
 export type S10Core = Pick<Core, S10EntryPoint>;
 
-/** What the host's HTTP server uses: S10's entry points plus `setAgent`, which no slice before the console needed. */
-export type ConsoleEntryPoint = S10EntryPoint | "setAgent";
+/** The entry points S11 implements: S10's plus `note`, an Executor Session's mid-work note to the Main Session. */
+export type S11EntryPoint = S10EntryPoint | "note";
+
+export type S11Core = Pick<Core, S11EntryPoint>;
+
+/** What the host's HTTP server uses: S11's entry points plus `setAgent`, which no slice before the console needed. */
+export type ConsoleEntryPoint = S11EntryPoint | "setAgent";
 
 export type ConsoleCore = Pick<Core, ConsoleEntryPoint>;

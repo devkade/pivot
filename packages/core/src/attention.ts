@@ -40,13 +40,14 @@ export function checkReportFields(input: Report): void {
 }
 
 // A Report that repeats the stored latest one in every field changes nothing and is not relayed again.
-export function sameReport(stored: StoredReport | null, input: Report & { readonly heartbeat?: boolean }): boolean {
+export function sameReport(stored: StoredReport | null, input: Report & { readonly heartbeat?: boolean; readonly note?: boolean }): boolean {
   if (stored === null) return false;
   const withdraw = input.withdraw ?? [];
   const storedWithdraw = stored.withdraw ?? [];
   return (
     stored.state === input.state &&
     (stored.heartbeat ?? false) === (input.heartbeat === true) &&
+    (stored.note ?? false) === (input.note === true) &&
     stored.text === input.text &&
     stored.evidence === (input.evidence ?? null) &&
     (stored.question ?? null) === questionOf(input) &&

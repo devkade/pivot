@@ -163,6 +163,9 @@ export type StoredReport = {
   // True when the Report is a heartbeat from the progress tool (S10): the session is still working, so it must not count as
   // the run having answered (executor-context.ts). Absent on every other Report, and on records written before S10.
   heartbeat?: boolean;
+  // True when the Report is a mid-work note from the note tool (S11): `progress` like a heartbeat, but it carries something
+  // the person should hear, so the relay line says so. It does not count as the run having answered either.
+  note?: boolean;
 };
 
 // An open question. `id` is `q<seq>` with seq the reportSeq of the Report that opened it (unique across a Ticket's periods).
@@ -200,6 +203,9 @@ export type TicketStateValue = {
   // relayed text carries elapsed time, so it cannot be compared) and `at` is when it was relayed (S10). Task scope, so a
   // new period starts with no throttle memory. Absent until the first relayed heartbeat.
   latestProgress?: { content: string; at: number };
+  // How many mid-work notes this period relayed (S11). A note is not throttled by the heartbeat's window, so the cap is what
+  // keeps a chatty session from turning the ticket's thread into a log. Absent until the first note.
+  notes?: number;
   // P7's progress signal: when an accepted progress Report last arrived, monotonic, so a repeat changes nothing. Distinct
   // from the newest Report's time, because a stall is a silent Executor, not a Ticket that stopped answering. Absent
   // until the first accepted progress.
