@@ -65,6 +65,10 @@ export interface PivotProbe {
   lastProgressAt(ticketId: string): Promise<number | undefined>;
   // The Main Session has no queued or running turn.
   mainIdle(): Promise<void>;
+  // Durable's own view of whether this open still needs a running process (pi-durable's `Harness.wake().active`): some
+  // task can run now or is running, or a reconcile pass (such as open's recovery) has not landed yet. Test-hook surface
+  // only; nothing in production calls this.
+  active(): boolean;
   // Compacts the Main Session now (reason "manual") and waits for the compaction task to settle. @slice S8
   compactMain(): Promise<void>;
   // The Main Session's model context: the summary text when its head is a compaction entry, the message count and the characters.

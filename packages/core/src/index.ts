@@ -64,7 +64,7 @@ export { IdentityMigrationError } from "./migrate-identity.ts";
 export type { IdentityResolution } from "./migrate-identity.ts";
 export { readStatus } from "./status.ts";
 export { watchdogReaderOf } from "./watchdogs.ts";
-export type { PendingReceipt, PivotStatus, StatusOptions, ThreadLastTrigger } from "./status.ts";
+export type { FailedReceipt, PendingReceipt, PivotStatus, StatusOptions, ThreadLastTrigger } from "./status.ts";
 export type { BuiltinExecutorOptions, ExecutorEntryOptions, LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./runtime.ts";
 
 export const CORE_PACKAGE_NAME = "@pivot/core";

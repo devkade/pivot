@@ -41,7 +41,20 @@ function serverSettings(path: string): { enabled: boolean; port: number; maxPend
   }
 }
 
-const settings = serverSettings(process.env.PIVOT_CONFIG || CONFIG_PATH);
+const CONFIG_FILE = process.env.PIVOT_CONFIG || CONFIG_PATH;
+const settings = serverSettings(CONFIG_FILE);
+
+// Keys among `settings` that have changed on disk since this process started: only a supervisor restart re-reads
+// them. Compared at the moment of a swap, so a settings click or a core change surfaces what it cannot apply.
+function restartOnlySettingsChanged(): string[] {
+  const now = serverSettings(CONFIG_FILE);
+  const changed: string[] = [];
+  if (now.port !== settings.port) changed.push("server.port");
+  if (now.maxPending !== settings.maxPending) changed.push("server.maxPending");
+  if (now.tailscale.enabled !== settings.tailscale.enabled) changed.push("server.tailscale.enabled");
+  if (JSON.stringify(now.tailscale.allow) !== JSON.stringify(settings.tailscale.allow)) changed.push("server.tailscale.allow");
+  return changed;
+}
 let proxy: PortProxy | undefined;
 if (settings.enabled) {
   try {
@@ -109,6 +122,7 @@ const supervisor = createSupervisor({
     return config.ok ? { ok: true, output: "" } : { ok: false, output: `check-config failed:\n${config.output}` };
   },
   paused: () => existsSync(SUPERVISOR_PAUSE_PATH),
+  restartOnlySettingsChanged,
   delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref()),
   log: (line) => console.log(stamp(line)),
   logError: (line) => console.error(stamp(line)),

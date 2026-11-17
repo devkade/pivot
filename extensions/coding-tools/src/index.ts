@@ -11,9 +11,11 @@ import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import { createBashTool, createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import { CodemodeSandbox } from "@earendil-works/pi-codemode";
-import { arr, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
+import { arr, int, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
 import { definePivotExtensionDefinition, type AgentAPI } from "@pivot/extension-api";
-import { isAbsolute, normalize, sep } from "node:path";
+import { isAbsolute, join, normalize, sep } from "node:path";
+import { tmpdir } from "node:os";
+import { mainShell } from "./main-shell.ts";
 import { shellEnv } from "./shell-env.ts";
 
 export { shellEnv } from "./shell-env.ts";
@@ -25,6 +27,13 @@ export type CodingTool = (typeof CODING_TOOLS)[number];
 // codemode (`.scratch/codemode/issues/01`): the model writes a script that calls the session's own tools, and only the
 // script's result comes back.
 export const CODEMODE_MEMORY_LIMIT_BYTES = 512 * 1024 * 1024;
+
+// How long one shell command may hold Main (`.scratch/main-never-blocks/issues/02`, the owner, 2026-11-16). On
+// 2026-11-16 Main ran `find` over the home directory, which never returned, and a person's message and four Reports
+// queued behind it for over ten minutes. Main answers people; a command that needs longer is a Ticket's work, so a
+// command still running then is handed to a Ticket of its own and keeps running there. A wall-clock threshold outside
+// any Ticket period, so a duration is allowed here (AGENTS.md); Executors keep no limit.
+export const MAIN_COMMAND_SECONDS = 30;
 
 export const codingToolSettings = obj({
   tool: opt(
@@ -39,6 +48,12 @@ export const codingToolSettings = obj({
   ),
   extraEnv: opt(arr(str({ minLength: 1 }), { description: "Environment keys passed to shells beyond PATH, HOME, LANG and TMPDIR. bash only." })),
   inlineBudget: opt(str({ description: "codemode only: characters of tool declarations inlined into its prompt. Default 0." })),
+  mainCommandSeconds: opt(
+    int({
+      minimum: 0,
+      description: `bash only: seconds a command Main runs may hold Main; one still running then keeps running as a background job and moves to a ticket of its own. A longer explicit timeout is refused. 0 turns the runner off and leaves Main on the plain tool. Executors are not limited. Default ${MAIN_COMMAND_SECONDS}.`,
+    }),
+  ),
 });
 export type CodingToolSettings = Static<typeof codingToolSettings>;
 
@@ -68,6 +83,7 @@ export function confinedToWorkDir(tool: ToolRegistration): ToolRegistration {
   };
 }
 
+
 // Photon's WebAssembly is created on the first image, not when the entry is built: `create` is synchronous, and a session
 // that never reads an image should not pay for it (issue 07's note in the structure sketch).
 let processor: Promise<ImageProcessor | undefined> | undefined;
@@ -81,7 +97,10 @@ function lazyImages(): ImageProcessor {
   };
 }
 
-function toolFor(tool: CodingTool, settings: CodingToolSettings, agentHome: string): { readonly extension: Extension } {
+/** Where a deployment's job files live. `<instance>` keeps prod and dev apart, since both share `$TMPDIR` as one user. */
+export const jobsDirOf = (instance: string): string => join(tmpdir(), `pivot-${instance}`, "jobs");
+
+function toolFor(tool: CodingTool, settings: CodingToolSettings, agentHome: string, instance: string): { readonly extension: Extension } {
   if (tool === "codemode") {
     const budget = settings.inlineBudget === undefined ? 0 : Number(settings.inlineBudget);
     return {
@@ -93,19 +112,16 @@ function toolFor(tool: CodingTool, settings: CodingToolSettings, agentHome: stri
     };
   }
   if (tool === "bash") {
-    return {
-      extension: defineExtension({
-        name: "pivot.tool.bash",
-        tools: [
-          createBashTool({
-            prepare(execution) {
-              execution.inheritEnv = false;
-              execution.env = shellEnv(process.env, { agentHome, ...(settings.extraEnv === undefined ? {} : { extraEnv: settings.extraEnv }) });
-            },
-          }),
-        ],
-      }),
-    };
+    const env = shellEnv(process.env, { agentHome, ...(settings.extraEnv === undefined ? {} : { extraEnv: settings.extraEnv }) });
+    const bash = createBashTool({
+      prepare(execution) {
+        execution.inheritEnv = false;
+        execution.env = env;
+      },
+    });
+    const limitSeconds = settings.mainCommandSeconds ?? MAIN_COMMAND_SECONDS;
+    const tools = limitSeconds <= 0 ? [bash] : [mainShell(bash, { limitSeconds, jobsDir: jobsDirOf(instance), env })];
+    return { extension: defineExtension({ name: "pivot.tool.bash", tools }) };
   }
   if (tool === "read") {
     return { extension: defineExtension({ name: "pivot.tool.read", tools: [createReadTool({ images: lazyImages() })] }) };
@@ -125,7 +141,7 @@ export const pivotExtension = definePivotExtensionDefinition<CodingToolSettings>
     if (named === undefined || !(CODING_TOOLS as readonly string[]).includes(named)) {
       throw new TypeError(`@pivot/coding-tools: entry "${services.entryId}" names no tool; set settings.tool to one of ${CODING_TOOLS.join(", ")}`);
     }
-    const { extension } = toolFor(named as CodingTool, settings, services.agentHome);
+    const { extension } = toolFor(named as CodingTool, settings, services.agentHome, services.instance);
     const agent: AgentAPI = { kind: "agent", scope: (settings.scope ?? "both") as AgentAPI["scope"], durable: extension };
     return { agent };
   },

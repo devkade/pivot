@@ -3,6 +3,7 @@
 import { buildRows, cacheHitRate, contextTone, contextUsePercent, FOLD_LEVELS, formatContext, formatCost, formatFoldDefaults, formatPrice, formatUsage, isFoldLevel, levelForRole, nextFold, nextLevel, parseFoldDefaults, ROLE_DEFAULTS, shortModel, TICKET_SECTION } from "./model.js";
 import { el, renderRows } from "./transcript.js";
 import { mountExtensions } from "./extensions.js";
+import { mountJobs } from "./jobs.js";
 
 const els = {
   nav: document.getElementById("navItems"),
@@ -20,6 +21,7 @@ const els = {
   targetChip: document.getElementById("targetChip"),
   working: document.getElementById("working"),
   workingText: document.getElementById("workingText"),
+  stopMain: document.getElementById("stopMain"),
   toBottom: document.getElementById("toBottom"),
   agentBar: document.getElementById("agentBar"),
   modelToggle: document.getElementById("modelToggle"),
@@ -247,6 +249,8 @@ function renderTranscript(options = {}) {
   // never drawn as running.
   els.working.hidden = !(working || ticket?.status === "working");
   els.workingText.textContent = working ? "working…" : "the ticket is working…";
+  // Only Main's own run can be stopped from here, and only while it runs; a Ticket is stopped with stop_ticket.
+  els.stopMain.hidden = !(working && state.view.kind === "main");
   els.loadOlder.hidden = state.view.kind === "all" || conversationOf(state.view).exhausted;
   updateToBottom();
 }
@@ -638,6 +642,7 @@ function autosize() {
 // Display comes first: it is the only section a person reaches for while reading the transcript.
 const PANEL_SECTIONS = [
   { id: "display", mount: (box) => mountDisplay(box) },
+  { id: "jobs", mount: (box) => mountJobs(box, api) },
   { id: "extensions", mount: (box) => mountExtensions(box, api) },
 ];
 const panelSections = PANEL_SECTIONS.map((section) => {
@@ -733,6 +738,12 @@ els.input.addEventListener("input", () => {
 els.targetChip.addEventListener("click", () => {
   state.target = state.target === "ticket" ? "main" : "ticket";
   renderComposerMeta();
+});
+els.stopMain.addEventListener("click", () => {
+  els.stopMain.disabled = true;
+  void api("/api/abort", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ target: "main" }) })
+    .catch((failure) => (els.error.textContent = failure.message ?? String(failure)))
+    .finally(() => (els.stopMain.disabled = false));
 });
 els.panelToggle.addEventListener("click", () => setPanelOpen(!state.panelOpen));
 els.panelClose.addEventListener("click", () => setPanelOpen(false));
