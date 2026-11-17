@@ -1,7 +1,7 @@
 {
  "name": "sb-manufacturing-codebook-normalization",
  "kind": "skillsbench",
- "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/manufacturing-codebook-normalization",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/manufacturing-codebook-normalization",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 92.9,

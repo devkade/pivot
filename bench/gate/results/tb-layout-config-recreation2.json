@@ -1,7 +1,7 @@
 {
  "name": "tb-layout-config-recreation2",
  "kind": "harbor",
- "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/layout-config-recreation2",
+ "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/layout-config-recreation2",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 273.2,

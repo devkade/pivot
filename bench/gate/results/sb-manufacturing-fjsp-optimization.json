@@ -1,7 +1,7 @@
 {
  "name": "sb-manufacturing-fjsp-optimization",
  "kind": "skillsbench",
- "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/manufacturing-fjsp-optimization",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/manufacturing-fjsp-optimization",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 61.9,

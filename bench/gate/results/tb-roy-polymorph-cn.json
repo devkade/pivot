@@ -1,7 +1,7 @@
 {
  "name": "tb-roy-polymorph-cn",
  "kind": "harbor",
- "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/roy-polymorph-cn",
+ "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/roy-polymorph-cn",
  "workdir": "/results",
  "oracle": 1,
  "oracle_seconds": 73.0,

@@ -1,7 +1,7 @@
 {
  "name": "sb-xlsx-recover-data",
  "kind": "skillsbench",
- "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/xlsx-recover-data",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/xlsx-recover-data",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 74.7,

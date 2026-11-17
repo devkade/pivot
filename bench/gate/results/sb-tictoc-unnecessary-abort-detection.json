@@ -1,7 +1,7 @@
 {
  "name": "sb-tictoc-unnecessary-abort-detection",
  "kind": "skillsbench",
- "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/tictoc-unnecessary-abort-detection",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/tictoc-unnecessary-abort-detection",
  "workdir": "/root",
  "oracle": 1.0,
  "oracle_seconds": 55.9,

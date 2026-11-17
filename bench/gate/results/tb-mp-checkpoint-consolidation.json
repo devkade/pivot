@@ -1,7 +1,7 @@
 {
  "name": "tb-mp-checkpoint-consolidation",
  "kind": "harbor",
- "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/mp-checkpoint-consolidation",
+ "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/mp-checkpoint-consolidation",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 182.1,

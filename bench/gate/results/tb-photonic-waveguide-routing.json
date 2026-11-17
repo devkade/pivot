@@ -1,7 +1,7 @@
 {
  "name": "tb-photonic-waveguide-routing",
  "kind": "harbor",
- "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/photonic-waveguide-routing",
+ "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/photonic-waveguide-routing",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 193.5,

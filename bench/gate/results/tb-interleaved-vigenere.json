@@ -1,7 +1,7 @@
 {
  "name": "tb-interleaved-vigenere",
  "kind": "harbor",
- "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/interleaved-vigenere",
+ "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/interleaved-vigenere",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 105.5,

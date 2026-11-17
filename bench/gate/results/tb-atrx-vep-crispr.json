@@ -1,7 +1,7 @@
 {
  "name": "tb-atrx-vep-crispr",
  "kind": "harbor",
- "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/atrx-vep-crispr",
+ "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/atrx-vep-crispr",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 422.9,

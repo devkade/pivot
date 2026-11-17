@@ -110,7 +110,7 @@
  {
   "name": "sb-econ-detrending-correlation",
   "kind": "skillsbench",
-  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/econ-detrending-correlation",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/econ-detrending-correlation",
   "workdir": "/root"
  },
  {
@@ -134,7 +134,7 @@
  {
   "name": "sb-energy-unit-commitment",
   "kind": "skillsbench",
-  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/energy-unit-commitment",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/energy-unit-commitment",
   "workdir": "/root"
  },
  {
@@ -200,7 +200,7 @@
  {
   "name": "sb-grid-dispatch-operator",
   "kind": "skillsbench",
-  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/grid-dispatch-operator",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/grid-dispatch-operator",
   "workdir": "/root"
  },
  {
@@ -248,25 +248,25 @@
  {
   "name": "sb-llm-prefix-cache-replay",
   "kind": "skillsbench",
-  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/llm-prefix-cache-replay",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/llm-prefix-cache-replay",
   "workdir": "/root"
  },
  {
   "name": "sb-manufacturing-codebook-normalization",
   "kind": "skillsbench",
-  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/manufacturing-codebook-normalization",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/manufacturing-codebook-normalization",
   "workdir": "/app"
  },
  {
   "name": "sb-manufacturing-equipment-maintenance",
   "kind": "skillsbench",
-  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/manufacturing-equipment-maintenance",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/manufacturing-equipment-maintenance",
   "workdir": "/app"
  },
  {
   "name": "sb-manufacturing-fjsp-optimization",
   "kind": "skillsbench",
-  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/manufacturing-fjsp-optimization",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/manufacturing-fjsp-optimization",
   "workdir": "/app"
  },
  {
@@ -374,7 +374,7 @@
  {
   "name": "sb-sales-pivot-analysis",
   "kind": "skillsbench",
-  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/sales-pivot-analysis",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/sales-pivot-analysis",
   "workdir": "/root"
  },
  {
@@ -443,13 +443,13 @@
  {
   "name": "sb-tictoc-unnecessary-abort-detection",
   "kind": "skillsbench",
-  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/tictoc-unnecessary-abort-detection",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/tictoc-unnecessary-abort-detection",
   "workdir": "/root"
  },
  {
   "name": "sb-travel-planning",
   "kind": "skillsbench",
-  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/travel-planning",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/travel-planning",
   "workdir": "/app"
  },
  {
@@ -467,7 +467,7 @@
  {
   "name": "sb-xlsx-recover-data",
   "kind": "skillsbench",
-  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/xlsx-recover-data",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/xlsx-recover-data",
   "workdir": "/root"
  },
  {
@@ -647,13 +647,13 @@
  {
   "name": "tb-atrx-vep-crispr",
   "kind": "harbor",
-  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/atrx-vep-crispr",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/atrx-vep-crispr",
   "workdir": "/app"
  },
  {
   "name": "tb-batched-eval-parity",
   "kind": "harbor",
-  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/batched-eval-parity",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/batched-eval-parity",
   "workdir": "/app"
  },
  {
@@ -671,7 +671,7 @@
  {
   "name": "tb-cargo-flight-dispatch",
   "kind": "harbor",
-  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/cargo-flight-dispatch",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/cargo-flight-dispatch",
   "workdir": "/app"
  },
  {
@@ -712,13 +712,13 @@
  {
   "name": "tb-embedding-drift-monitor",
   "kind": "harbor",
-  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/embedding-drift-monitor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/embedding-drift-monitor",
   "workdir": "/app"
  },
  {
   "name": "tb-fin-saccr-rwa",
   "kind": "harbor",
-  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/fin-saccr-rwa",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/fin-saccr-rwa",
   "workdir": "/app"
  },
  {
@@ -775,13 +775,13 @@
  {
   "name": "tb-interleaved-vigenere",
   "kind": "harbor",
-  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/interleaved-vigenere",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/interleaved-vigenere",
   "workdir": "/app"
  },
  {
   "name": "tb-lake-temp-glm",
   "kind": "harbor",
-  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/lake-temp-glm",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/lake-temp-glm",
   "workdir": "/app"
  },
  {
@@ -793,19 +793,19 @@
  {
   "name": "tb-layout-config-recreation2",
   "kind": "harbor",
-  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/layout-config-recreation2",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/layout-config-recreation2",
   "workdir": "/app"
  },
  {
   "name": "tb-mp-checkpoint-consolidation",
   "kind": "harbor",
-  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/mp-checkpoint-consolidation",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/mp-checkpoint-consolidation",
   "workdir": "/app"
  },
  {
   "name": "tb-music-harmony",
   "kind": "harbor",
-  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/music-harmony",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/music-harmony",
   "workdir": "/app"
  },
  {
@@ -823,13 +823,13 @@
  {
   "name": "tb-ontology-kg-querying",
   "kind": "harbor",
-  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/ontology-kg-querying",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/ontology-kg-querying",
   "workdir": "/app"
  },
  {
   "name": "tb-photonic-waveguide-routing",
   "kind": "harbor",
-  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/photonic-waveguide-routing",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/photonic-waveguide-routing",
   "workdir": "/app"
  },
  {
@@ -841,7 +841,7 @@
  {
   "name": "tb-production-planning",
   "kind": "harbor",
-  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/production-planning",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/production-planning",
   "workdir": "/app"
  },
  {
@@ -871,7 +871,7 @@
  {
   "name": "tb-roy-polymorph-cn",
   "kind": "harbor",
-  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/roy-polymorph-cn",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/roy-polymorph-cn",
   "workdir": "/results"
  },
  {
@@ -911,7 +911,7 @@
  {
   "name": "tb-sound-change-cascade",
   "kind": "harbor",
-  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/sound-change-cascade",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/sound-change-cascade",
   "workdir": "/app"
  },
  {
