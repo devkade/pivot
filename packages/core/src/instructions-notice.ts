@@ -1,11 +1,15 @@
 // Main's instructions change while the Session lives (runtime.ts `applyMainPrompt`, after a prompt file is edited).
 // Durable appends a system entry that carries the new text as the `instructions` section, and the provider renders it
-// mid-transcript. A model that already answered several turns under the old text often keeps following it, so this hook
-// puts one sentence right after every such update telling it which text now holds.
+// mid-transcript (or folds it into the leading system prompt, for a model that takes no mid-conversation system message).
+// A model that already answered several turns under the old text often keeps following it, so this hook appends one
+// line to the person's message that the update came with, telling the model which text now holds. A user line, not a
+// system one, and appended rather than a message of its own so the message the model answers stays last. Replaying a
+// real dev conversation on the dev Main model (deepseek-v4.1-flash, .scratch/hot-reload/notice-eval.md): no notice
+// followed the new text 10 of 20 times, the notice as system text 1 of 10, appended to the person's message 20 of 20.
 //
 // `beforeRequest` only: the notice belongs to one request's messages, is never stored, and is rendered identically on
 // every later request, so history stays as it is and the provider's prompt cache prefix does not move.
-import type { Message, SystemMessage } from "@earendil-works/pi-ai";
+import type { Message, SystemMessage, UserMessage } from "@earendil-works/pi-ai";
 import { GenerationTask, hook } from "@earendil-works/pi-durable";
 import type { HookRegistration } from "@earendil-works/pi-durable";
 import { instructionsUpdatedText } from "./messages.ts";
@@ -22,10 +26,16 @@ function isInstructionsUpdate(message: Message, index: number): message is Syste
 
 export function withInstructionsNotice(messages: readonly Message[]): readonly Message[] {
   if (!messages.some(isInstructionsUpdate)) return messages;
-  const text = instructionsUpdatedText();
-  return messages.flatMap<Message>((message, index) =>
-    isInstructionsUpdate(message, index) ? [message, { role: "system", content: text, timestamp: message.timestamp }] : [message],
-  );
+  const line = `\n\n[pivot] ${instructionsUpdatedText()}`;
+  const next = [...messages];
+  messages.forEach((message, index) => {
+    if (!isInstructionsUpdate(message, index)) return;
+    const at = next.findLastIndex((candidate, k) => k < index && candidate.role === "user");
+    if (at < 0) return;
+    const user = next[at] as UserMessage;
+    next[at] = { ...user, content: typeof user.content === "string" ? user.content + line : [...user.content, { type: "text", text: line }] };
+  });
+  return next;
 }
 
 // Registered in Main's bundle only. An Executor's conversation is created with the current text, so it has no

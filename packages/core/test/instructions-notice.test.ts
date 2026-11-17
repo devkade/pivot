@@ -33,11 +33,12 @@ function recording(router: (last: Last, index: number) => AssistantMessage): Rec
   };
 }
 
-const textOf = (message: Message): string => (typeof message.content === "string" ? message.content : "");
 
-// Where each notice sits in one request, and what came right before it.
+// Where each notice sits in one request (the user message it was appended to), and the message right after it.
+const textAll = (message: Message): string =>
+  typeof message.content === "string" ? message.content : (message.content as { type: string; text?: string }[]).map((p) => p.text ?? "").join("");
 function noticesIn(messages: Message[]): { index: number; after: Message | undefined }[] {
-  return messages.flatMap((message, index) => (textOf(message) === NOTICE ? [{ index, after: messages[index - 1] }] : []));
+  return messages.flatMap((message, index) => (message.role === "user" && textAll(message).endsWith(`[pivot] ${NOTICE}`) ? [{ index, after: messages[index + 1] }] : []));
 }
 
 const instructionsOf = (message: Message | undefined): string | null | undefined =>

@@ -79,3 +79,23 @@ actually fail and the arms can be told apart. Separately, confirm on a model wit
 `compat.supportsMidConvoSystemMessages: true` whether transcript position (true mid-conversation
 vs. folded into the leading prompt) changes the outcome on this dev model; right now this script
 cannot tell the two apart for `opencodex/combo/deepseek-v4.1-flash`.
+
+## Replay of the real failing conversation (2026-11-17)
+
+The synthetic scenario above hit a ceiling. The live verify run on 6b94b72 (notice as a system message) still answered
+PINEAPPLE 3 of 3 after the edit, so the conversation itself was replayed: a copy of that run's pivot.sqlite, Main's
+conversation up to the first turn after the MANGO update, system sections folded into one leading prompt the way pi-ai
+does for this model (supportsMidConvoSystemMessages false), the real tool set, the dev Main model
+(opencodex/opencode-go/deepseek-v4.1-flash), its configured thinking level. Throwaway script, not kept.
+
+| Arm | Followed MANGO |
+|---|---|
+| no notice (what Durable sends) | 7/10, then 10/20 |
+| notice appended to the system prompt (what 6b94b72 did) | 1/10 |
+| notice as a user message after the update | 10/10, then 20/20 |
+| notice appended to the person's message the update came with | 20/20 |
+| prior thinking stripped, no notice | 5/10 |
+
+Chosen: append to the person's message (the model still answers the message it was asked, it stays last). What limits
+it: one conversation, one model, one rule change, N=10 to 20; the system-notice arm made things worse, so position
+matters more than wording here.
