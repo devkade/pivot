@@ -3,10 +3,14 @@ import { test } from "node:test";
 import { threadKey } from "@pivot/extension-api";
 import type { FailpointName } from "../../src/index.ts";
 import {
+  assertNoDuplicatePosts,
+  assertQuietCompactionReopen,
+  assertResumedStory,
   compactionParts,
   COMPACTING,
   fillerText,
   parseSummary,
+  postCounts,
   reopened,
   startCompaction,
   withCompaction,
@@ -92,14 +96,27 @@ const summaryIds = async (world: CompactionWorld): Promise<string[]> =>
 for (const point of ["compaction.before-summary", "compaction.after-summary"] as const) {
   test(`${point === "compaction.before-summary" ? "CR1" : "CR2"}: a crash at ${point}#1 leaves exactly one compaction and one answer for the pending message`, TEST_OPTIONS, async () => {
     const { parts, tickets, pending } = await crashedDuringCompaction(point);
-    await withCompaction({ ...COMPACTING, parts: reopened(parts) }, async (world) => {
+    let world = await startCompaction({ ...COMPACTING, parts: reopened(parts) });
+    // Before the pending turn and everything after it: the driving loop's own flood of identical "ok" replies is not
+    // part of the story `assertNoDuplicatePosts` checks below.
+    const baseline = postCounts(world);
+    try {
       await withTimeout(world.pivot.probe.mainIdle(), "the pending turn to finish");
       assert.equal(await world.pivot.probe.mainCompactions(), 1, "exactly one compaction entry");
       assert.equal(world.main.calls.filter((last) => last.text.includes(pending)).length, 1, "the pending message was answered once");
       assert.deepEqual(await summaryIds(world), [tickets.a, tickets.b].sort(), "the summary lists the open Tickets");
       await assertIntact(world, tickets);
       assert.equal(await world.pivot.probe.mainCompactions(), 1, "no second compaction for the same overflow");
-    });
+
+      // The rest of the K1/K2 story (assertions.ts assertCompactStory, assertNoDuplicates): OLD:invoice resumes C,
+      // nothing was posted twice anywhere, and a quiet reopen afterward changes nothing.
+      await assertResumedStory(world, tickets.c, tickets.threads[2]!);
+      assertNoDuplicatePosts(world, baseline);
+      world = await assertQuietCompactionReopen(world, [tickets.a, tickets.b, tickets.c], { ...COMPACTING });
+      assertNoDuplicatePosts(world, baseline);
+    } finally {
+      await world.stop();
+    }
   });
 }
 

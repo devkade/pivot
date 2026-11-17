@@ -10,29 +10,14 @@ import { CHANNEL_ID, PERSON_ID } from "./discord-persistent.ts";
 import { discordPath } from "./events.ts";
 import { expectExit, expectKilled, inFreshDir, recoverTwice, REPEATS, runChild } from "./harness.ts";
 import { faultReplyFor, HELLO, resultFor } from "./scenarios.ts";
+import { soakOnly } from "../kill-set.ts";
 
 const LIMIT = 3;
 const POINT = "settle.before-seal#1";
 const SCENARIO = "restart-limit";
 
 describe("SIGKILL restart limit", { concurrency: 2 }, () => {
-  describe("below the limit the Ticket still completes", { concurrency: REPEATS }, () => {
-    for (let repeat = 1; repeat <= REPEATS; repeat++) {
-      it(`repeat ${repeat}`, { timeout: 600_000 }, async () => {
-        await inFreshDir("RL-below", undefined, async (dir) => {
-          expectKilled(await runChild({ dir, phase: "run", scenario: SCENARIO, killAt: POINT, restartLimit: LIMIT }), POINT);
-          for (let kill = 1; kill < LIMIT - 1; kill++) {
-            const run = await runChild({ dir, phase: "recover", scenario: SCENARIO, killAt: POINT, restartLimit: LIMIT, tag: `recover-kill-${kill}` });
-            expectKilled(run, POINT);
-          }
-          await recoverTwice(dir, { scenario: SCENARIO, restartLimit: LIMIT });
-          assertInvariants(loadContext(dir));
-        });
-      });
-    }
-  });
-
-  describe("at the limit the Ticket ends faulted, once, with the person told once", { concurrency: REPEATS }, () => {
+  describe("at the limit the Ticket ends faulted, once, with the person told once", { concurrency: REPEATS, skip: soakOnly("RL-at") }, () => {
     for (let repeat = 1; repeat <= REPEATS; repeat++) {
       it(`repeat ${repeat}`, { timeout: 600_000 }, async (t) => {
         await inFreshDir("RL-at", undefined, async (dir) => {

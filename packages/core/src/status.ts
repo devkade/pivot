@@ -4,7 +4,8 @@ import type { Cursor, Storage } from "@earendil-works/pi-durable";
 import type { EntryId } from "@pivot/extension-api";
 import type { TicketStatus, TicketSummary } from "./api.ts";
 import { CTX } from "./ctx.ts";
-import { OutboxDoc, ReceiptDoc, SOURCE_DOC_KIND, SourceDoc, THREAD_DOC_KIND, ThreadDoc, threadChannelOf, TriggerDoc } from "./docs.ts";
+import { JobDoc, JobIndexDoc, OutboxDoc, ReceiptDoc, SOURCE_DOC_KIND, SourceDoc, THREAD_DOC_KIND, ThreadDoc, threadChannelOf, TriggerDoc } from "./docs.ts";
+import type { JobOwner } from "./jobs.ts";
 import { triggerKeyOf } from "./ids.ts";
 import type { ReadRuntime } from "./runtime-context.ts";
 import { LIST_MAX_LIMIT, LIVE_STATUSES, searchTickets } from "./search.ts";
@@ -21,6 +22,26 @@ export interface PendingReceipt {
   readonly attempts: number;
   readonly createdAt: number;
   readonly lastAttemptAt: number;
+}
+
+/** An answer the outbox gave up on: nobody received it and nothing will retry it. */
+export interface FailedReceipt {
+  readonly messageId: string;
+  readonly threadKey: string;
+  readonly chars: number;
+  readonly attempts: number;
+  readonly updatedAt: number;
+  readonly lastError?: string;
+}
+
+/** One background shell job still running, for a person reading `npm run status`. */
+export interface RunningJob {
+  readonly id: string;
+  readonly command: string;
+  readonly owner: JobOwner;
+  readonly startedAtMs: number;
+  readonly pid: number;
+  readonly out: string;
 }
 
 export interface ThreadLastTrigger {
@@ -45,7 +66,12 @@ export interface PivotStatus {
   readonly open: readonly TicketSummary[];
   readonly recent: readonly TicketSummary[];
   readonly pendingReceipts: readonly PendingReceipt[];
+  // The newest Receipts that ended `failed` (OUTBOX_FAILED_KEPT): answers that reached no one. Visible to a person
+  // here and to Main on the health board, so a lost answer never reads as a sent one.
+  readonly failedReceipts: readonly FailedReceipt[];
   readonly threads: { readonly total: number; readonly latest: readonly ThreadLastTrigger[] };
+  /** Background shell jobs the record still calls running, oldest first. */
+  readonly jobs: readonly RunningJob[];
 }
 
 export interface StatusOptions {
@@ -85,6 +111,36 @@ async function pendingReceipts(rt: ReadRuntime): Promise<PendingReceipt[]> {
     pending.push({ messageId, threadKey: receipt.threadKey, attempts: receipt.attempts, createdAt: receipt.createdAt, lastAttemptAt: receipt.lastAttemptAt });
   }
   return pending;
+}
+
+async function failedReceipts(rt: ReadRuntime): Promise<FailedReceipt[]> {
+  const outbox = await rt.harness.snapshot(OutboxDoc, CTX);
+  const failed: FailedReceipt[] = [];
+  for (const messageId of outbox?.failed ?? []) {
+    const receipt = await rt.harness.snapshot(ReceiptDoc, messageId, CTX);
+    if (receipt?.status !== "failed") continue;
+    failed.push({
+      messageId,
+      threadKey: receipt.threadKey,
+      chars: receipt.text.length,
+      attempts: receipt.attempts,
+      updatedAt: receipt.updatedAt,
+      ...(receipt.lastError !== undefined ? { lastError: receipt.lastError } : {}),
+    });
+  }
+  return failed;
+}
+
+// Read through snapshots, never a commit: the status Harness is read-only.
+async function runningJobs(rt: ReadRuntime): Promise<RunningJob[]> {
+  const index = await rt.harness.snapshot(JobIndexDoc, CTX);
+  const jobs: RunningJob[] = [];
+  for (const id of index?.running ?? []) {
+    const record = await rt.harness.snapshot(JobDoc, id, CTX);
+    if (!record || record.id === "" || record.state.kind !== "running") continue;
+    jobs.push({ id, command: record.command, owner: record.owner, startedAtMs: record.startedAtMs, pid: record.process.pid, out: record.process.out });
+  }
+  return jobs;
 }
 
 async function lastTriggers(rt: ReadRuntime, storage: Storage, limit: number): Promise<PivotStatus["threads"]> {
@@ -142,7 +198,9 @@ export async function readStatus(storage: Storage, models: Models, options: Stat
       open: open.items,
       recent: recent.items,
       pendingReceipts: await pendingReceipts(rt),
+      failedReceipts: await failedReceipts(rt),
       threads: await lastTriggers(rt, storage, options.threads ?? STATUS_THREADS),
+      jobs: await runningJobs(rt),
     };
   } finally {
     await harness.close(CTX);

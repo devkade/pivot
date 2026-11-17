@@ -16,7 +16,13 @@ interface FakeChild extends ChildProcess {
 }
 
 function harness(
-  options: { gate?: boolean; paused?: boolean; reloadAnswer?: "reloaded" | "restart" | "failed" | "none"; release?: "released" | "none" } = {},
+  options: {
+    gate?: boolean;
+    paused?: boolean;
+    reloadAnswer?: "reloaded" | "restart" | "failed" | "none";
+    release?: "released" | "none";
+    restartOnlySettingsChanged?: () => readonly string[];
+  } = {},
 ) {
   const children: FakeChild[] = [];
   const lines: string[] = [];
@@ -37,6 +43,7 @@ function harness(
   };
   const deps: SupervisorDeps = {
     proxy,
+    ...(options.restartOnlySettingsChanged === undefined ? {} : { restartOnlySettingsChanged: options.restartOnlySettingsChanged }),
     spawn() {
       let listener: ((message: ChildMessage) => void) | undefined;
       let resolveExit!: (exit: { code: number | null; signal: NodeJS.Signals | null }) => void;
@@ -122,6 +129,58 @@ test("classifyChange: extension code reloads, the rest of what the host runs swa
     "packages/core/src/4913": undefined,
   };
   for (const [path, kind] of Object.entries(cases)) assert.equal(classifyChange(path), kind, path);
+});
+
+test("a change to the supervisor's own code logs that a supervisor restart applies it, once per batch; a core change elsewhere does not", async () => {
+  const h = harness();
+  h.supervisor.start();
+  h.children[0]!.open(5001);
+  h.supervisor.changed("packages/host/src/supervisor.ts");
+  h.supervisor.changed("packages/host/src/proxy.ts");
+  await h.flush();
+  h.children[1]!.prepare(5002);
+  await h.flush();
+  h.children[1]!.open(5002);
+  await h.supervisor.idle();
+  const ownCodeLines = h.lines.filter((line) => line.includes("its own code changed"));
+  assert.equal(ownCodeLines.length, 1, "one line for the whole batch, not one per file");
+  assert.ok(ownCodeLines[0]!.includes("launchctl kickstart -k"));
+  assert.ok(ownCodeLines[0]!.includes("npm run start:dev"));
+
+  const core = harness();
+  core.supervisor.start();
+  core.children[0]!.open(5001);
+  core.supervisor.changed("packages/core/src/runtime.ts");
+  await core.flush();
+  core.children[1]!.prepare(5002);
+  await core.flush();
+  core.children[1]!.open(5002);
+  await core.supervisor.idle();
+  assert.ok(!core.lines.some((line) => line.includes("its own code changed")));
+});
+
+test("settings only the supervisor reads log a restart notice on a swap, exactly when they differ from what it started with", async () => {
+  const changed = harness({ restartOnlySettingsChanged: () => ["server.port", "server.tailscale.enabled"] });
+  changed.supervisor.start();
+  changed.children[0]!.open(5001);
+  changed.supervisor.changed("packages/core/src/runtime.ts");
+  await changed.flush();
+  changed.children[1]!.prepare(5002);
+  await changed.flush();
+  changed.children[1]!.open(5002);
+  await changed.supervisor.idle();
+  assert.ok(changed.lines.some((line) => line.includes("server.port, server.tailscale.enabled changed") && line.includes("only a supervisor restart applies them")));
+
+  const unchanged = harness();
+  unchanged.supervisor.start();
+  unchanged.children[0]!.open(5001);
+  unchanged.supervisor.changed("packages/core/src/runtime.ts");
+  await unchanged.flush();
+  unchanged.children[1]!.prepare(5002);
+  await unchanged.flush();
+  unchanged.children[1]!.open(5002);
+  await unchanged.supervisor.idle();
+  assert.ok(!unchanged.lines.some((line) => line.includes("only a supervisor restart applies")));
 });
 
 test("an extension change passes the gate and reloads inside the running process; no swap", async () => {

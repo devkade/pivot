@@ -6,8 +6,6 @@ import { appendFileSync, readFileSync } from "node:fs";
 export type CompactionEvent = { readonly pid: number; readonly tag: string } & (
   // The padding filler's turn ended (probe.mainIdle): the next generation crosses the threshold.
   | { readonly t: "compaction-pending"; readonly compactions: number }
-  // The filler turn that compacts was answered and Main is idle; `compactions` is probe.mainCompactions().
-  | { readonly t: "compacted"; readonly compactions: number }
   // The Health board's `core/main-compaction` entry, read right after the host opened and at quiescence.
   | { readonly t: "health"; readonly at: "open" | "quiescent"; readonly status: string; readonly detail: string | null }
 );

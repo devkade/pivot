@@ -1,5 +1,6 @@
 import { createHost } from "@earendil-works/chord/next";
 import { mkdir } from "node:fs/promises";
+import { after } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
@@ -34,12 +35,21 @@ export const SOURCE = { entry: entryId("fake-messenger") };
 
 export type Last = { readonly role: string; readonly text: string };
 
+function toLast(message: Message): Last {
+  const content = message.content as string | { type: string; text?: string }[];
+  const text = typeof content === "string" ? content : content.flatMap((part) => (part.type === "text" ? [part.text ?? ""] : [])).join("");
+  return { role: message.role, text };
+}
+
 export function lastOf(messages: readonly Message[]): Last {
   const last = messages.findLast((message) => (message.role as string) !== "system");
-  if (!last) return { role: "none", text: "" };
-  const content = last.content as string | { type: string; text?: string }[];
-  const text = typeof content === "string" ? content : content.flatMap((part) => (part.type === "text" ? [part.text ?? ""] : [])).join("");
-  return { role: last.role, text };
+  return last ? toLast(last) : { role: "none", text: "" };
+}
+
+// Every non-system message of one model call, oldest first, the way `lastOf` maps one: a duplicate Trigger or Report
+// card mid-conversation stays visible, where `lastOf` would only ever see the last one.
+export function conversationOf(messages: readonly Message[]): Last[] {
+  return messages.filter((message) => (message.role as string) !== "system").map(toLast);
 }
 
 export const say = (text: string): AssistantMessage => fauxAssistantMessage([fauxText(text)]);
@@ -88,25 +98,68 @@ export function mainThatAnswersInText() {
 export interface Scripted {
   readonly factory: FauxResponseFactory;
   readonly calls: Last[];
+  // Every call's full message list (minus system messages), oldest first: `conversations[i]` is the call `calls[i]` saw.
+  readonly conversations: Last[][];
   whenCalls(count: number): Promise<void>;
 }
 
-export function scripted(router: (last: Last, index: number) => AssistantMessage | Promise<AssistantMessage>): Scripted {
+export function scripted(router: (last: Last, index: number, options: { readonly signal?: AbortSignal } | undefined) => AssistantMessage | Promise<AssistantMessage>): Scripted {
   const calls: Last[] = [];
+  const conversations: Last[][] = [];
   const waiters: { count: number; resolve: () => void }[] = [];
   return {
     calls,
-    factory: async (context) => {
+    conversations,
+    factory: async (context, options) => {
       const last = lastOf(context.messages);
       calls.push(last);
+      conversations.push(conversationOf(context.messages));
       for (const waiter of waiters) if (calls.length >= waiter.count) waiter.resolve();
-      return router(last, calls.length - 1);
+      return router(last, calls.length - 1, options);
     },
     whenCalls(count) {
       if (calls.length >= count) return Promise.resolve();
       return new Promise((resolve) => waiters.push({ count, resolve }));
     },
   };
+}
+
+export interface QuiesceOptions {
+  // How often to re-check, in ms.
+  readonly pollMs?: number;
+  readonly deadlineMs?: number;
+}
+
+// Resolves once the world is idle on two checks a `pollMs` apart in a row: no Durable task can run or is running
+// (`probe.active()` false), no Receipt is waiting to send, and, when given a messenger, no Trigger is still
+// unacknowledged. A single idle sample is not enough: a follow story's next model call can start between one post
+// landing and the next being read (review finding 1), so the check requires the same idle reading twice.
+export async function quiesce(pivot: { readonly probe: PivotProbe }, messenger?: FakeMessenger, options: QuiesceOptions = {}): Promise<void> {
+  const pollMs = options.pollMs ?? 5;
+  const deadlineMs = options.deadlineMs ?? 20_000;
+  const busy = async (): Promise<string | undefined> => {
+    if (pivot.probe.active()) return "a Durable task can run or is running";
+    if ((await pivot.probe.pendingReceipts()).length > 0) return "a Receipt is still pending";
+    if (messenger && messenger.unacknowledged.length > 0) {
+      // A real platform retries an unacked delivery on reconnect; the fake's unacknowledged bookkeeping only clears
+      // the same way, by redelivering. The retry is idempotent: Pivot's own dedupe (TriggerDoc.received) answers a
+      // repeat without reprocessing it.
+      await messenger.redeliverUnacknowledged();
+      if (messenger.unacknowledged.length > 0) return "a Trigger is still unacknowledged";
+    }
+    return undefined;
+  };
+  const deadline = Date.now() + deadlineMs;
+  for (;;) {
+    const first = await busy();
+    if (first === undefined) {
+      await new Promise((resolve) => setTimeout(resolve, pollMs));
+      const second = await busy();
+      if (second === undefined) return;
+    }
+    if (Date.now() > deadline) throw new Error(`quiesce: timed out waiting for idle, still busy: ${(await busy()) ?? "unknown"}`);
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  }
 }
 
 export function deferred<T = void>() {
@@ -238,7 +291,13 @@ export interface StartConfig {
   readonly mainAgent?: Extension;
   // Coding-tool entries to install beside the built-in Executor's own bundle: each is `@pivot/coding-tools`'s tool,
   // wired the way main.ts wires a settings entry (agent-entries.ts). `scope` decides which bundle gets it.
-  readonly codingTools?: readonly { readonly tool: "bash" | "read" | "write" | "edit" | "codemode"; readonly scope?: "main" | "executor" | "both"; readonly inlineBudget?: number }[];
+  readonly codingTools?: readonly {
+    readonly tool: "bash" | "read" | "write" | "edit" | "codemode";
+    readonly scope?: "main" | "executor" | "both";
+    readonly inlineBudget?: number;
+    // bash only: how long a command may hold Main before it keeps running as a background job. Tests use 1 to 2 seconds.
+    readonly mainCommandSeconds?: number;
+  }[];
   readonly telemetry?: TelemetryContext;
   readonly testHooks?: Omit<PivotTestHooks, "onOpen">;
   readonly restartLimit?: number;
@@ -262,9 +321,34 @@ export interface StartConfig {
   readonly thinkingLevel?: "low" | "medium" | "high";
   // The host's resolved map a stored package name now reads as (03's identity migration, migrate-identity.ts).
   readonly migrateIdentity?: Readonly<Record<string, IdentityResolution>>;
+  // The deployment name, which decides where a background shell job's files live. Default "test".
+  readonly instance?: string;
 }
 
 const repeat = <T>(item: T, count = 200): T[] => Array.from({ length: count }, () => item);
+
+// A failing assertion between `startPivot` and a test's own `.stop()` otherwise leaves the Pivot (its Durable tasks,
+// timers, and Chord host) running past the test, so a run without --test-force-exit never exits. Every open tracks
+// itself here and the file's `after` hook stops whatever a failure left behind; a normal `.stop()` call untracks itself
+// first, so this never double-closes a Pivot a test already stopped.
+const live = new Set<() => Promise<void>>();
+after(async () => {
+  for (const stop of [...live]) await stop().catch(() => {});
+});
+
+// Wraps a pivot's own `stop`, shared by every `startPivot`-shaped factory in this directory (kit.ts, stop-kit.ts), so
+// one `after` hook here releases whatever a failing assertion left open in any of them.
+export function trackStop(doStop: () => Promise<void>): () => Promise<void> {
+  let stopped = false;
+  const stop = async (): Promise<void> => {
+    if (stopped) return;
+    stopped = true;
+    live.delete(stop);
+    await doStop();
+  };
+  live.add(stop);
+  return stop;
+}
 
 export async function startPivot(config: StartConfig) {
   const messenger = config.messenger ?? createFakeMessenger();
@@ -277,10 +361,15 @@ export async function startPivot(config: StartConfig) {
   execFaux.setResponses(repeat((config.exec ?? failingExecutorScript()).factory));
 
   const agentHome = config.builtin?.agentHome ?? "/tmp/pivot-test-home";
-  const toolEntry = (tool: string, scope: string, inlineBudget?: number): Extension =>
+  const toolEntry = (tool: string, scope: string, inlineBudget?: number, mainCommandSeconds?: number): Extension =>
     codingTools.create(
-      { tool: tool as never, scope: scope as never, ...(inlineBudget === undefined ? {} : { inlineBudget: String(inlineBudget) }) },
-      createFakeHostServices({ agentHome }),
+      {
+        tool: tool as never,
+        scope: scope as never,
+        ...(inlineBudget === undefined ? {} : { inlineBudget: String(inlineBudget) }),
+        ...(mainCommandSeconds === undefined ? {} : { mainCommandSeconds }),
+      },
+      createFakeHostServices({ agentHome, instance: config.instance ?? "test" }),
     ).agent!.durable;
   const bashExtension = toolEntry("bash", "executor");
   // Every coding-tool entry this test installs, for the bundle that asked for it.
@@ -288,7 +377,7 @@ export async function startPivot(config: StartConfig) {
     (config.codingTools ?? [])
       .filter((entry) => (entry.scope ?? "executor") === scope || (entry.scope ?? "executor") === "both")
       // The durable extension's own name, as `agentBundles` reads it from the registry: codemode names itself "codemode".
-      .map((entry) => ({ tool: entry.tool, name: toolEntry(entry.tool, entry.scope ?? "executor", entry.inlineBudget).name }));
+      .map((entry) => ({ tool: entry.tool, name: toolEntry(entry.tool, entry.scope ?? "executor", entry.inlineBudget, entry.mainCommandSeconds).name }));
   const entries: Record<string, ExecutorExtension> = { ...(config.executor ? { [TEST_EXECUTOR_ID]: config.executor } : {}), ...config.executors };
   const core = createPivotCore({
     models,
@@ -334,7 +423,7 @@ export async function startPivot(config: StartConfig) {
       ...(config.builtin ? [{ name: "@pivot/coding-tools__tool-bash", facet: defineAgentFacet(bashExtension) }] : []),
       ...(config.codingTools ?? []).map((entry) => ({
         name: `@pivot/coding-tools__tool-${entry.tool}`,
-        facet: defineAgentFacet(toolEntry(entry.tool, entry.scope ?? "executor", entry.inlineBudget)),
+        facet: defineAgentFacet(toolEntry(entry.tool, entry.scope ?? "executor", entry.inlineBudget, entry.mainCommandSeconds)),
       })),
       ...(config.mainAgent === undefined ? [] : [{ name: `@pivot/test-main-agent__agent`, facet: defineAgentFacet(config.mainAgent) }]),
       ...(config.messengerless ? [] : [{ name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) }]),
@@ -348,6 +437,11 @@ export async function startPivot(config: StartConfig) {
   const registry = registryReader(durable, ctx);
   const storage = config.storage ?? new MemoryStorage();
   const running: RunningPivot = await core.open({ storage, registry });
+
+  const stop = trackStop(async () => {
+    await running.close();
+    await host.close(ctx);
+  });
 
   return {
     messenger,
@@ -363,10 +457,7 @@ export async function startPivot(config: StartConfig) {
     execFaux,
     storage,
     hostErrors,
-    async stop(): Promise<void> {
-      await running.close();
-      await host.close(ctx);
-    },
+    stop,
   };
 }
 

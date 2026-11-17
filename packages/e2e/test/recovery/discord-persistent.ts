@@ -7,8 +7,6 @@ import { DiscordGoneError } from "@pivot/extension-messenger";
 
 export const BOT_ID = "bot-kill";
 export const PERSON_ID = "person-1";
-// Messages that existed before Pivot's first start (CP-D4); their author is not the live person.
-export const OLD_PERSON_ID = "person-old";
 export const CHANNEL_ID = "100";
 
 const DISCORD_EPOCH_MS = 1_420_070_400_000n;
@@ -32,8 +30,6 @@ export interface DiscordState {
 
 export interface InitDiscordOptions {
   readonly nonceWindowMs?: number;
-  // Person messages that already exist before Pivot's first start.
-  readonly history?: readonly string[];
 }
 
 // Ids are Discord snowflakes (time in the high bits), because the messenger's in-doubt history lookup compares message
@@ -67,7 +63,6 @@ export function initDiscordState(path: string, options: InitDiscordOptions = {})
     nonces: {},
     threadCreates: [],
   };
-  for (const text of options.history ?? []) appendPersonMessage(state, CHANNEL_ID, text, { authorId: OLD_PERSON_ID });
   saveDiscordState(path, state);
 }
 
@@ -108,8 +103,6 @@ export type DiscordCall =
 export interface PersistentDiscord extends DiscordTransport {
   state(): DiscordState;
   post(channelId: string, content: string, options?: { addressed?: boolean }): Promise<DiscordMessageEvent>;
-  // true: the gateway goes down; messages posted meanwhile are recorded but not delivered and not replayed.
-  dropGateway(on: boolean): void;
   messages(channelId: string): readonly DiscordMessageEvent[];
   botMessages(channelId: string): readonly DiscordMessageEvent[];
 }
@@ -123,7 +116,6 @@ export interface PersistentDiscordOptions {
 export function createPersistentDiscord(path: string, options: PersistentDiscordOptions = {}): PersistentDiscord {
   const state = loadDiscordState(path);
   let handlers: TransportHandlers | undefined;
-  let gatewayDown = false;
 
   const save = (): void => saveDiscordState(path, state);
   const changed = (): void => options.onChange?.();
@@ -133,7 +125,7 @@ export function createPersistentDiscord(path: string, options: PersistentDiscord
     return found;
   };
   const deliver = async (event: DiscordMessageEvent): Promise<void> => {
-    if (!gatewayDown) await handlers?.message(event);
+    await handlers?.message(event);
   };
 
   return {
@@ -211,10 +203,6 @@ export function createPersistentDiscord(path: string, options: PersistentDiscord
       changed();
       await deliver(event);
       return event;
-    },
-    dropGateway(on) {
-      gatewayDown = on;
-      handlers?.connection(on ? "disconnected" : "connected");
     },
     messages: (channelId) => channel(channelId).messages,
     botMessages: (channelId) => channel(channelId).messages.filter((m) => m.author.id === BOT_ID),

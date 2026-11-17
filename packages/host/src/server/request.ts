@@ -22,6 +22,9 @@ export type Request =
   | { readonly kind: "follow"; readonly conversation: ConversationRef; readonly after?: string }
   | { readonly kind: "agents"; readonly conversation?: ConversationRef }
   | { readonly kind: "agent"; readonly conversation: ConversationRef }
+  | { readonly kind: "jobs" }
+  | { readonly kind: "kill-job"; readonly jobId: string }
+  | { readonly kind: "abort"; readonly target: "main" }
   | { readonly kind: "say"; readonly text: string; readonly clientMessageId: string; readonly ticketId?: string }
   | { readonly kind: "deliver"; readonly ticketId: string; readonly text: string; readonly clientMessageId: string }
   | {
@@ -58,6 +61,9 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   follow: false,
   agents: false,
   agent: false,
+  jobs: false,
+  "kill-job": true,
+  abort: true,
   say: true,
   deliver: true,
   configure: true,
@@ -79,6 +85,9 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   follow: "person",
   agents: "person",
   agent: "person",
+  jobs: "person",
+  "kill-job": "person",
+  abort: "person",
   say: "person",
   deliver: "person",
   configure: "person",
@@ -246,11 +255,18 @@ export function parseRequest(raw: RawRequest): Parsed {
     }
     const ticket = /^\/api\/tickets\/([^/]+)$/.exec(path);
     if (method === "GET" && ticket) return { kind: "ticket", ticketId: decodeURIComponent(ticket[1]!) };
+    const killJob = /^\/api\/jobs\/([^/]+)\/kill$/.exec(path);
+    if (method === "POST" && killJob) {
+      const jobId = decodeURIComponent(killJob[1]!);
+      if (jobId.length === 0 || jobId.length > BOUNDS.id) throw new RequestError("invalid_input", `the job id must be at most ${BOUNDS.id} characters`);
+      return { kind: "kill-job", jobId };
+    }
     if (method === "GET") {
       if (path === "/api/access") return { kind: "access" };
       if (path === "/api/entries") return { kind: "entries" };
       if (path === "/api/health") return { kind: "health" };
       if (path === "/api/tasks") return { kind: "tasks" };
+      if (path === "/api/jobs") return { kind: "jobs" };
       if (path === "/api/tickets") {
         const statuses = statusesOf(query.getAll("status").length === 0 ? undefined : query.getAll("status"));
         const cursor = optional("cursor");
@@ -279,6 +295,10 @@ export function parseRequest(raw: RawRequest): Parsed {
       if (path === "/api/agent") return { kind: "agent", conversation: conversationOfString(query.get("conversation")) };
     }
     if (method === "POST") {
+      if (path === "/api/abort") {
+        if (body.target !== "main") throw new RequestError("invalid_input", 'target must be "main"');
+        return { kind: "abort", target: "main" };
+      }
       if (path === "/api/say") {
         const ticketId = optionalTextField(body, "ticketId", BOUNDS.id);
         return {

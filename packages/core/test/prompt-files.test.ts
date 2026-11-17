@@ -16,7 +16,10 @@ const sha = (text: string): string => createHash("sha256").update(text).digest("
 const PINNED = {
   // 11: the retry_ticket tool is gone; the failed-Report bullet now points at deliver like any completed ticket.
   // 11: a mid-work note is a `progress` Report Main is told to pass on as news, not as a sign of life.
-  main: "dc4b4709fb3b8973180d662a5b5f15caec530508fc6a765bdd01aa1f70ab5b89",
+  // 13: core never posts a Main run's final text; `reply` is the only way an answer or a Report's result is delivered.
+  // The merge keeps both: main.md's heartbeat bullet still carries 11's note sentence beside 13's reply-only rule, and
+  // executor.md names the note tool, so the pins below are measured on the merged pair.
+  main: "2554d5a28ed49ea8779b5e8f12a7b00ee84022465cdf27f1c7444edd7a4eaf30",
   executor: "2fe1196bc67e354f2b6b8cd4f5c891a78b7f9856f58b3d8e424dd9be4c342445",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
@@ -26,7 +29,7 @@ const PINNED = {
 const TOOL_PINS: Record<string, string> = {
   create_ticket: "7f3ece23432368f8424424fb03d8b6371c8db1b185fc7a2aeec02b121f6da3fa",
   deliver: "01d6c8408b294b35a151dc627005bf5a749a298a55970ba03f6d0f388f7a0b51",
-  reply: "73e7e26cb9afa9913cda531626a95d919df38705835a676d982d7693cf4e7252",
+  reply: "e862933c37e354909f0ca01033769c44fa89c7e5bed80a3cf0ea745f4c6dde73",
   stop_ticket: "32512efcbad7fb4a1c6afe26193254aee7f03af95605082e4e67e17ede33f010",
   read_ticket: "70e575420eba98f6a7899caa542af403823564be63d1672b5097f224130b4b5e",
   find_tickets: "a45e7779d8aa1b9a100c33c28e0490400c4c2192450e90127ddc31060783bb32",
@@ -68,7 +71,10 @@ test("every model-facing tool description is exactly the pinned wording and come
   const extensions = createCoreExtensions(() => {
     throw new Error("not called");
   }, {} as never);
-  const tools = [...(extensions.main as unknown as { tools: { name: string; description: string }[] }).tools, ...(extensions.executor as unknown as { tools: { name: string; description: string }[] }).tools];
+  type Listed = { name: string; description: string; callers?: readonly string[] };
+  const all = [...(extensions.main as unknown as { tools: Listed[] }).tools, ...(extensions.executor as unknown as { tools: Listed[] }).tools];
+  // A tool only other tools may call (`shell_job_open`) is never read by a model, so it has no pinned wording.
+  const tools = all.filter((tool) => tool.callers === undefined || tool.callers.includes("model"));
   assert.deepEqual(tools.map((tool) => tool.name).sort(), Object.keys(TOOL_PINS).sort());
   for (const tool of tools) assert.equal(sha(tool.description), TOOL_PINS[tool.name], `${tool.name} description`);
   const files = readdirSync(new URL("../prompts/tools/", import.meta.url)).sort();
@@ -103,6 +109,8 @@ const CARD_PINS: Record<string, string> = {
   progressTextBlocker: "6e44abdb29813d7cf54ff439ce6d0bfeb00a70951cdac5466de319284b5e7ff2",
   // 11: a note's words, the line the Main Session passes on when a Report is marked a note rather than a heartbeat.
   noteText: "b1bb694b78bdf8db70fec873f02dab7b9233bc10723ff2ac54878c32a11075da",
+  // The sentence placed after a mid-transcript instructions update in Main's request (instructions-notice.ts).
+  instructionsUpdated: "076a30805f60526b522b1d8241bdcd31fe97bb374b25952b8ac774c787cd257f",
   // 07: the line every Executor's instructions gain naming its own Ticket's directory (verify-pivot 20261112-172741).
   workDir: "3b751af2575dc2252c8bf2e3c24bf915b7e645bfa20dd94079a281bee1b58463",
 };
@@ -129,6 +137,7 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
     progressText: messages.progressText({ step: "running the checks", detail: "npm test" }, 6 * 60_000),
     progressTextBlocker: messages.progressText({ step: "waiting for CI", detail: "gh run watch", blocker: "the runner" }, 40 * 60_000),
     noteText: messages.noteText("the brief's premise was wrong"),
+    instructionsUpdated: messages.instructionsUpdatedText(),
     workDir: messages.workDirText("/agent/tickets/abc123"),
   };
   for (const [name, text] of Object.entries(rendered)) assert.equal(sha(text), CARD_PINS[name], name);
@@ -140,7 +149,7 @@ test("parseSections keys each section by its heading and trims the text; a repea
   assert.throws(() => parseSections("## a\n\n## b\ntwo\n", "x.md"), /is empty/);
 });
 
-test("cards.md loads with the twelve sections the messages use", () => {
-  assert.equal(Object.keys(readSections("cards.md")).length, 12);
+test("cards.md loads with the thirteen sections the messages use", () => {
+  assert.equal(Object.keys(readSections("cards.md")).length, 13);
   assert.throws(() => readSections("no-such-file.md"));
 });

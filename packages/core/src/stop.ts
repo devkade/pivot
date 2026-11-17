@@ -6,6 +6,7 @@ import { CTX } from "./ctx.ts";
 import { TicketStateDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { executorContextFor } from "./executor-context.ts";
+import { killJobsOfTicket } from "./jobs.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { endedOf, findTicketIn, inputOf, laneIn } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
@@ -85,6 +86,9 @@ export async function carryOutStop(rt: Runtime, target: StopTarget): Promise<voi
   await rt.failpoint("stop.after-conversation-abort");
   await abortAndWait(rt, target.taskId);
   await converge(rt, target);
+  // A stopped Ticket's jobs have no one left to report to; the abort path above reaches only the jobs the task's own
+  // abort handler saw, and a Ticket stopped before its start phase has none.
+  await killJobsOfTicket(rt, target.ticketId);
   rt.emit({ kind: "ticket-finished", ticketId: target.ticketId, outcome: "stopped" });
 }
 

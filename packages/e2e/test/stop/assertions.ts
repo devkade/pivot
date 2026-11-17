@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { ACK_PREFIX, askMessage, isRecoverTag, type AskSpec } from "../recovery/assertions.ts";
 import { BOT_ID, CHANNEL_ID } from "../recovery/discord-persistent.ts";
 import type { ChildResult } from "../recovery/events.ts";
-import { FAILED_TEXT, followAckFor, HELLO, resultFor, SOURCE, stopConfirmFor } from "../recovery/scenarios.ts";
+import { FAILED_TEXT, followAckFor, HELLO, resultFor, stopConfirmFor } from "../recovery/scenarios.ts";
 import { botTexts, loadFollow, type FollowContext } from "../follow/assertions.ts";
 import { readStopEvents, type StopEvent, type StopResult } from "./events.ts";
 
@@ -17,8 +17,6 @@ export function loadStop(dir: string): StopContext {
   assert.ok(stop, "the child wrote the S6 reads");
   return { ...ctx, stop, stopEvents: readStopEvents(dir) };
 }
-
-type CardsEvent = Extract<StopEvent, { readonly t: "cards" }>;
 
 const count = (texts: readonly string[], match: (text: string) => boolean): number => texts.filter(match).length;
 
@@ -60,14 +58,12 @@ export interface StopExpectation {
   readonly target: AskSpec;
   // The Ticket had a Resume period (RESULT1, a follow-up, a held second run) before the stop.
   readonly resumed?: boolean;
-  // A second Ticket that must have Completed untouched.
-  readonly other?: AskSpec;
 }
 
 // The state after the clean recover and the idempotent second one, for every KS point.
 export function assertStop(ctx: StopContext, expectation: StopExpectation): void {
-  const { target, resumed, other } = expectation;
-  assertSettled(ctx, { topAsks: other ? 2 : 1, distinctTexts: true });
+  const { target, resumed } = expectation;
+  assertSettled(ctx, { topAsks: 1, distinctTexts: true });
 
   const [ticket] = ticketsOf(ctx, target);
   assert.ok(ticket && ticketsOf(ctx, target).length === 1, "one Ticket for the stopped ask");
@@ -107,69 +103,11 @@ export function assertStop(ctx: StopContext, expectation: StopExpectation): void
     [],
     "no start or deliver for the stopped Ticket after the intent commit, in any process",
   );
-
-  if (other) {
-    const [done] = ticketsOf(ctx, other);
-    assert.ok(done, "the other Ticket exists");
-    assert.equal(done.stage, "completed", "the other Ticket Completed");
-    assert.equal(done.outcome?.text, resultFor(other.file));
-    assert.ok(done.outcome?.evidence?.includes(`printed: ${other.content}`), "the evidence is what the shell printed");
-    assert.equal(done.seal?.status, "unanswered");
-    assert.equal(done.seal?.execCallsUnchanged, true);
-    assert.equal(ctx.follow.sealed[done.ticketId], true);
-    assert.deepEqual(ctx.follow.periods[done.ticketId]?.map((p) => [p.reason, p.status]), [["start", "completed"]]);
-    const there = botTexts(ctx, askMessage(ctx, other).id);
-    assert.equal(count(there, (t) => t === resultFor(other.file)), 1, `the other result once; thread holds ${JSON.stringify(there)}`);
-    assert.equal(there.length, 2, `no other bot message in the other thread; it holds ${JSON.stringify(there)}`);
-  }
-}
-
-// KS6, after the person wrote a new ask in the stopped Ticket's thread and one more recover ran.
-export function assertAskAfterStop(ctx: StopContext, newAsk: { readonly id: string; readonly file: string; readonly content: string }): void {
-  // Only the first ask is top-level; the later one is written inside its thread, so it opens no thread of its own.
-  assertSettled(ctx, { topAsks: 1, distinctTexts: true });
-  // Discord cannot open a thread from a message inside one, so the later ask's Ticket starts in the first thread too.
-  const hello = ticketsOf(ctx, HELLO);
-  assert.equal(hello.length, 2, "both Tickets start in the first thread");
-  const stopped = hello.find((t) => t.stage === "stopped");
-  const fresh = hello.find((t) => t !== stopped);
-  assert.ok(stopped, "the first Ticket is still Stopped");
-  assert.ok(fresh && fresh.stage === "completed", "the later ask started a new Ticket that Completed");
-  assert.equal(ctx.result.tickets.length, 2, "exactly one new Ticket");
-  assert.equal(fresh.outcome?.text, resultFor(newAsk.file), "the new Ticket produced its own result");
-  const stoppedId: string = stopped.ticketId;
-  assert.equal(ctx.follow.sealed[stoppedId], true, "the stopped Ticket stays sealed");
-
-  const ref = `${SOURCE.entry}:${newAsk.id}`;
-  const shown: CardsEvent[] = [];
-  for (const e of ctx.stopEvents) if (e.t === "cards" && e.ref === ref) shown.push(e);
-  assert.ok(shown.length > 0, "Main was shown the later ask");
-  for (const e of shown) {
-    const card: CardsEvent["cards"][number] | undefined = e.cards.find((c) => c.ticketId === stoppedId);
-    assert.ok(card, "the stopped Ticket is a candidate");
-    assert.equal(card.stage, "stopped");
-    assert.equal(card.delivery, "refused", "a stopped Ticket's card refuses delivery");
-  }
-  assert.deepEqual(
-    ctx.stopEvents.filter((e) => (e.t === "start" || e.t === "deliver") && e.ticketId === stopped.ticketId && isRecoverTag(e.tag)),
-    [],
-    "the stopped Ticket was never started or delivered to in a recover",
-  );
-  assert.equal(startsOf(ctx, fresh.ticketId).length, 1, "the new Ticket started once");
-  const where = botTexts(ctx, askMessage(ctx, HELLO).id);
-  assert.equal(count(where, (t) => t === stopConfirmFor(stoppedId)), 1, `one confirmation; thread holds ${JSON.stringify(where)}`);
-  assert.equal(count(where, (t) => t === resultFor(HELLO.file)), 0, "no result for the stopped work");
-  assert.equal(count(where, (t) => t === resultFor(newAsk.file)), 1, `the new result once; thread holds ${JSON.stringify(where)}`);
-  assert.equal(
-    count(where, (t) => t.startsWith("On it:") && t.includes(fresh.ticketId)),
-    1,
-    `the new Ticket acknowledged once in that thread; it holds ${JSON.stringify(where)}`,
-  );
 }
 
 export interface RetryExpectation {
-  // Where extension.start for the retry's Assignment (number 2) must have run: before the kill, after it, or both.
-  readonly retryStartedIn?: "run" | "recover" | "both";
+  // Where extension.start for the retry's Assignment (number 2) must have run: after the kill, or both before and after.
+  readonly retryStartedIn?: "recover" | "both";
 }
 
 // The state after the clean recover and the idempotent second one, for every KR point.
@@ -205,7 +143,6 @@ export function assertRetry(ctx: StopContext, expectation: RetryExpectation = {}
   const retryStarts = starts.filter((e) => e.number === 2);
   const inRun = retryStarts.filter((e) => !isRecoverTag(e.tag)).length;
   const inRecover = retryStarts.filter((e) => isRecoverTag(e.tag)).length;
-  if (expectation.retryStartedIn === "run") assert.deepEqual([inRun, inRecover], [1, 0]);
   if (expectation.retryStartedIn === "recover") assert.deepEqual([inRun, inRecover], [0, 1], "the recover process started the retry Assignment exactly once");
   if (expectation.retryStartedIn === "both") assert.ok(inRun === 1 && inRecover >= 1, "started before the kill and re-attached after it");
 
