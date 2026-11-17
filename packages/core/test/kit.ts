@@ -68,7 +68,7 @@ export const shownAs = (ticketId: string, brief: string): string => displayIdOf(
 export const relayNames = (text: string, ticketId: string): boolean => ticketIdFrom(/^\[report ticket (\S+)\]/.exec(text)?.[1] ?? "") === ticketId;
 
 // The relay names the Ticket `<slug>-<ticketId>`; the parser returns the bare id, so a test can compare it with what the core recorded.
-// A mid-work note is a `progress` Report with NOTE_MARK after the state, so the parser takes it when it is there and every
+// A news report is a `progress` Report with NOTE_MARK after the state, so the parser takes it when it is there and every
 // other state's line is unchanged.
 export function parseReport(text: string): { ticketId: string; thread: string; body: string } | undefined {
   const match = /^\[report ticket (\S+)\] state: \w+(?: \(a note from the executor, not a heartbeat\))?; reply in thread (\S+)\n([^\n]*)/.exec(text);

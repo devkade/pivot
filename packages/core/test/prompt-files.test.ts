@@ -15,12 +15,12 @@ const sha = (text: string): string => createHash("sha256").update(text).digest("
 // commit, so a wording change is always a visible, intended edit. Recompute with `node -e` over the exported constants.
 const PINNED = {
   // 11: the retry_ticket tool is gone; the failed-Report bullet now points at deliver like any completed ticket.
-  // 11: a mid-work note is a `progress` Report Main is told to pass on as news, not as a sign of life.
+  // 11: a news report is a `progress` Report Main is told to pass on as news, not as a sign of life. The note tool was
+  // folded into progress, so executor.md is main's text again and the news guidance is in that tool's description.
   // 13: core never posts a Main run's final text; `reply` is the only way an answer or a Report's result is delivered.
-  // The merge keeps both: main.md's heartbeat bullet still carries 11's note sentence beside 13's reply-only rule, and
-  // executor.md names the note tool, so the pins below are measured on the merged pair.
-  main: "2554d5a28ed49ea8779b5e8f12a7b00ee84022465cdf27f1c7444edd7a4eaf30",
-  executor: "2fe1196bc67e354f2b6b8cd4f5c891a78b7f9856f58b3d8e424dd9be4c342445",
+  // The merge keeps both: main.md's heartbeat bullet still carries 11's news sentence beside 13's reply-only rule.
+  main: "b7b9b872b5575f9db58f6bc9c8a6b7125beac211133fa5d789b9bee8404a793d",
+  executor: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
   executorDescription: "3e28a2f9f58a51ef995f324d2276444657d0c772dc7a927d38e85fec3347fb20",
@@ -35,9 +35,9 @@ const TOOL_PINS: Record<string, string> = {
   find_tickets: "a45e7779d8aa1b9a100c33c28e0490400c4c2192450e90127ddc31060783bb32",
   read_health: "067ea58c111b651ebf38dfedce63951da03681a823084bf75abcc93eb9e03950",
   report: "fe676965943f7484a88a1d57b99522071cfe83a69f126ad6cd20f58a3134ae2e",
-  progress: "96611c37c32ddf034ce0a70fc6aa3858375abaa6d5f02873b27d6f0ad75c60f0",
-  // 11: the note's limit is stated where the model writes, and nothing trims a note to fit.
-  note: "5be77f29eae8069792a75251f865a9e44111c3ea813b7d11fb370c33fe5b66fa",
+  // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
+  // where the model writes, so nothing trims a note to fit.
+  progress: "89d2718ef7dcbebe4765c2fceed3c2b9f50c4ae7e8ebfd3faf83322bfbcf5a5d",
 };
 
 test("the core's prompt texts are exactly the pinned wording", () => {

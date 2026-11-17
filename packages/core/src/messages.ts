@@ -70,9 +70,9 @@ export function progressText(
   return `${parts.join(" — ")}${elapsedMs >= 60_000 ? ` (for ${Math.floor(elapsedMs / 60_000)}m)` : ""}`;
 }
 
-// A mid-work note rides the Report relay as a `progress` Report, the state that already ends nothing and asks nothing. A
-// heartbeat is `progress` too, so the first line of the relay and the first words of its text both say which one it is: Main
-// reads the header, and a person reads the thread.
+// A news report is the progress tool's `note` field, and it rides the Report relay as a `progress` Report, the state that
+// already ends nothing and asks nothing. A heartbeat is `progress` too, so the first line of the relay and the first words
+// of its text both say which one it is: Main reads the header, and a person reads the thread.
 export const NOTE_MARK = " (a note from the executor, not a heartbeat)";
 
 export function noteText(text: string): string {

@@ -19,9 +19,9 @@ const BEFORE = {
   profile: ["pivot.core.builtin-executor"],
   tools: ["bash", "read", "write", "edit", "codemode"],
   sections: ["codemode", "skills", "pivot-self-check"],
-  // feat/executor-note adds the note guidance to prompts/executor.md, so the snapshot moves with it; what this test
-  // holds is that the entries feature itself adds nothing to the prompt, which is why the value is measured, not fixed.
-  promptSha256: "2fe1196bc67e354f2b6b8cd4f5c891a78b7f9856f58b3d8e424dd9be4c342445",
+  // feat/executor-note first added a line to prompts/executor.md and then folded the note tool into progress, which left
+  // that file as main has it; this snapshot is the prompt with no agent entry installed, measured rather than fixed.
+  promptSha256: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
 };
 
 const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");

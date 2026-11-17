@@ -11,7 +11,7 @@ import { titleOf } from "./messages.ts";
 import { ticketIdFrom } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { LIST_MAX_LIMIT, LIVE_STATUSES, TICKET_STATUSES } from "./search.ts";
-import { NOTE_MAX } from "./note.ts";
+import { NOTE_MAX } from "./progress.ts";
 import type { createTicketTasks } from "./ticket-task.ts";
 import { formatHealth, formatPage, formatTicket } from "./view-text.ts";
 import { readPrompt } from "./prompt-files.ts";
@@ -296,6 +296,9 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       step: str({ description: "What you are doing now, in a few words" }),
       detail: opt(str({ description: "The last command you ran, or what you found; optional" })),
       blocker: opt(str({ description: "What a long step is waiting on; optional" })),
+      // The limit is declared here, in the tool's own signature, so the model writes within it: the schema travels to the
+      // provider as JSON Schema, and progress.ts checks the same constant at the boundary. Nothing trims a note to fit.
+      note: opt(str({ maxLength: NOTE_MAX, description: "News for the person, sent at once instead of as the next heartbeat; optional" })),
     }),
     replay: "safe",
     async execute(args, api) {
@@ -308,37 +311,18 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           step: args.step,
           ...(args.detail === undefined ? {} : { detail: args.detail }),
           ...(args.blocker === undefined ? {} : { blocker: args.blocker }),
+          ...(args.note === undefined ? {} : { note: args.note }),
         });
-        if (result.result === "relayed") return text("progress relayed; Pivot posts it in the ticket's thread as one status line. That is a heartbeat, not a note: if the words change what the person should know or do, send them with note instead");
+        if (result.result === "relayed") {
+          if (args.note !== undefined) return text("note relayed; the Main Session passes it on in the ticket's thread in one or two sentences, and the ticket goes on");
+          return text("progress relayed; Pivot posts it in the ticket's thread as one status line. That is a heartbeat: if the words change what the person should know or do, put them in note in the same call");
+        }
+        if (result.result === "repeat") return text("note not relayed: that is the note you sent last; keep working and add something new when there is something new");
+        if (result.result === "capped") return text(`note not relayed: this ticket already sent its ${result.cap} notes; report when the step is done`);
         if (result.result === "ignored") return text("progress not relayed: the ticket ended or its stop was decided");
         const minutes = Math.max(1, Math.ceil(result.waitMs / 60_000));
         const why = result.reason === "unchanged" ? "that is the step the last heartbeat gave" : "a heartbeat went out less than a few minutes ago";
         return text(`progress not relayed: ${why}; keep working and call it again in about ${minutes}m, or report when the step is done`);
-      } catch (error) {
-        return failure(error);
-      }
-    },
-  });
-
-  const noteTool = defineTool({
-    name: "note",
-    description: readPrompt("tools/note.md"),
-    parameters: obj({
-      // The limit is declared here, in the tool's own signature, so the model writes within it: the schema travels to the
-      // provider as JSON Schema, and `note.ts` checks the same constant at the boundary. The receiver never trims a note.
-      text: str({ maxLength: NOTE_MAX, description: "What the person should know now, in one or two sentences" }),
-    }),
-    replay: "safe",
-    async execute(args, api) {
-      const runtime = runtimeOf();
-      const ticketId = await runtime.ticketOfConversation(api.conversationId);
-      if (ticketId === undefined) return text("invalid_input: this conversation is not the Executor Session of a ticket", true);
-      try {
-        const result = await runtime.api.note({ ticketId, text: args.text });
-        if (result.result === "relayed") return text("note relayed; the Main Session passes it on in the ticket's thread as one short line, and the ticket goes on");
-        if (result.result === "repeat") return text("note not relayed: that is the note you sent last; keep working and add something new when there is something new");
-        if (result.result === "capped") return text(`note not relayed: this ticket already sent its ${result.cap} notes; report when the step is done`);
-        return text("note not relayed: the ticket ended or its stop was decided");
       } catch (error) {
         return failure(error);
       }
@@ -395,6 +379,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketTool, findTicketsTool, readHealthTool, shellJobOpenTool],
       tasks: [tasks.Ticket, tasks.Latch, tasks.Job],
     }),
-    executor: defineExtension({ name: CORE_EXTENSION_NAMES.executor, tools: [reportTool, progressTool, noteTool] }),
+    // Two tools, as before the note experiment: `progress` carries the news in its optional `note` field.
+    executor: defineExtension({ name: CORE_EXTENSION_NAMES.executor, tools: [reportTool, progressTool] }),
   };
 }

@@ -39,7 +39,8 @@ export function checkReportFields(input: Report): void {
   if (input.withdraw !== undefined) checkIds("withdraw", input.withdraw);
 }
 
-// A Report that repeats the stored latest one in every field changes nothing and is not relayed again.
+// A Report that repeats the stored latest one in every field changes nothing and is not relayed again. The two marks the
+// progress tool sets are compared too: a heartbeat relayed again is not the news report that shares its text.
 export function sameReport(stored: StoredReport | null, input: Report & { readonly heartbeat?: boolean; readonly note?: boolean }): boolean {
   if (stored === null) return false;
   const withdraw = input.withdraw ?? [];

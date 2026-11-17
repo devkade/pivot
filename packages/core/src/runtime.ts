@@ -36,7 +36,6 @@ import { noticeFaulted, recoverAssignments, startOutboxSweeper } from "./recover
 import { reconcileExecutors } from "./executor-sessions.ts";
 import { reply } from "./reply.ts";
 import { progress } from "./progress.ts";
-import { note } from "./note.ts";
 import { report } from "./report.ts";
 import { retry } from "./retry.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -340,7 +339,6 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       reply: (request) => guarded(() => reply(runtime, request)),
       report: (request) => guarded(() => report(runtime, request)),
       progress: (request) => guarded(() => progress(runtime, request)),
-      note: (request) => guarded(() => note(runtime, request)),
       stop: (request) => guarded(() => stop(runtime, request)),
       retry: (request) => guarded(() => retry(runtime, request)),
       read: <Q extends ReadQuery>(query: Q) => guarded(() => read(runtime, query)),

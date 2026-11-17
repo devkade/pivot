@@ -25,9 +25,10 @@ const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 
 const endedStage = (state: "ready" | "dropped"): TicketStage => (state === "dropped" ? "dropped" : "completed");
 
-// A Report the core's own progress tool sends: `heartbeat` marks it so the self-check's "did this run report?" stays false
-// (S10). `note` marks a mid-work note from the note tool (S11): also not an outcome, and its relay line says what it is. No
-// extension can set either: the extension API's Report has no such field, and Core.report takes a Report.
+// A Report the core's own progress tool sends: `heartbeat` marks the heartbeat form so the self-check's "did this run
+// report?" stays false (S10), and `note` marks the news form of the same tool (S11): also not an outcome, and its relay line
+// says what it is. No extension can set either: the extension API's Report has no such field, and Core.report takes a
+// Report.
 export type ReportInput = Report & { readonly heartbeat?: boolean; readonly note?: boolean };
 
 export async function report(rt: Runtime, input: ReportInput): Promise<ReportResult> {
