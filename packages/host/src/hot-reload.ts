@@ -71,8 +71,9 @@ export function startHotReload(input: HotReloadInput): HotReload {
     apply: async (next) => {
       if (next.main === prompts.main && next.executor === prompts.executor) return;
       const what = describeFiles(prompts, next);
-      prompts = next;
+      // Recorded only once the core took it, so a reconfigure that throws leaves the change to the next load.
       await input.reconfigure({ mainPromptSuffix: next.main, executorPromptSuffix: next.executor });
+      prompts = next;
       input.log(`pivot: prompt files changed: ${what}; Main carries them from its next turn, an Executor from its next Assignment`);
     },
     // An unreadable file or one over the cap: this process keeps the text it is running on.
