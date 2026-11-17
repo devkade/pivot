@@ -107,6 +107,12 @@ export function retryText(report: { readonly text: string } | null | undefined):
   ].join("\n");
 }
 
+// Placed right after a mid-transcript instructions update in Main's request (instructions-notice.ts). Without it a model
+// keeps following the old text it answered by earlier in the same conversation.
+export function instructionsUpdatedText(): string {
+  return card("instructions-updated");
+}
+
 export function retryFaultText(): string {
   return card("retry-fault");
 }
