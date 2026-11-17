@@ -74,7 +74,7 @@ Optional keys in `config.json`. Leave one out and the default stays. Every key b
 
 | Key | Meaning | Default | Applies |
 |---|---|---|---|
-| `executors.builtin.maxTurns` | Tool rounds the built-in Executor takes in one run | 120 | automatic |
+| `executors.builtin.maxTurns` | Tool rounds the built-in Executor takes in one run. A run cut off at the cap is continued for up to three more runs and then ends with a `failed` Report, so one Ticket can take four times this many rounds | 120 | automatic |
 | `executors.builtin.model` | The model the built-in Executor's Tickets run on | `models.executor` | automatic swap |
 | `executors.builtin.thinking` | Thinking level for the built-in Executor's Tickets | `models.thinkingLevel` | automatic swap |
 | `executors.builtin.skills` | `paths` to look for `SKILL.md` and `include`, the shared skills to allow | `~/.agents/skills` (nothing allowed) plus `agent/.agents/skills/` (all) | next request |

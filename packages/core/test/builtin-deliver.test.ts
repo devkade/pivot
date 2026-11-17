@@ -26,9 +26,11 @@ test("deliver submits under deliver:<key> with whenBusy steer", async () => {
 
 test("identical text under different keys runs twice; the same key twice runs once", async () => {
   const { adapter, reports, base } = harness();
-  adapter.driver.script("t1", [{ state: "progress", text: "one" }]);
-  adapter.driver.script("t1", [{ state: "progress", text: "two" }]);
-  adapter.driver.script("t1", [{ state: "progress", text: "three" }]);
+  // `idle` rather than `progress`: a run that only sent progress has not reported, so the loop would nudge it, and this
+  // test is about the keys of the deliveries alone.
+  adapter.driver.script("t1", [{ state: "idle", text: "one" }]);
+  adapter.driver.script("t1", [{ state: "idle", text: "two" }]);
+  adapter.driver.script("t1", [{ state: "idle", text: "three" }]);
   await adapter.extension.deliver("t1", "same", base, { key: "k1" });
   await adapter.extension.deliver("t1", "same", base, { key: "k2" });
   await adapter.extension.deliver("t1", "same", base, { key: "k2" });

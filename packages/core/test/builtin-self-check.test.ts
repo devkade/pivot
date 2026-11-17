@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { makeAssignment } from "@pivot/extension-api/testing";
 import { profilePrompt, type ExecutorConversation, type Report, type RunOutcome } from "@pivot/extension-api";
 import { BUILTIN_EXTENSION_NAME, createBuiltinExecutor } from "../src/builtin-executor.ts";
-import { NUDGE_TEXT } from "../src/builtin-self-check.ts";
+import { CONTINUE_TEXT, MAX_CONTINUES, NUDGE_TEXT } from "../src/builtin-self-check.ts";
 import { makeBuiltinAdapter } from "./builtin-adapter.ts";
 
 function harness() {
@@ -184,4 +184,79 @@ test("an aborted run ends the loop with no nudge", async () => {
   await executor.whenIdle();
   assert.deepEqual(backing.keys, ["assign:1"]);
   assert.deepEqual(reports, []);
+});
+
+// The turn-cap fix (ticket 4d1a98966bb7e16e): a run the Host cut off is continued, not left to the nudge budget.
+test("a run cut off at the turn limit after a progress Report is continued, not nudged or left hanging", async () => {
+  const { adapter, reports, base } = harness();
+  // Run 1 ends at the cap with a hand-sent `progress` Report in it: the exact shape that left a Ticket in `settle` for
+  // ever before the fix. The ledger below (builtin-adapter) says `reported: false` for it, as the core now does.
+  adapter.driver.script("t1", [{ state: "progress", text: "halfway" }], { end: { status: "unanswered", reason: "turn_limit" } });
+  adapter.driver.script("t1", [{ state: "ready", text: "done" }]);
+  await adapter.extension.start(makeAssignment({ ticketId: "t1" }), base);
+  await adapter.driver.settle();
+  const submissions = adapter.conversationFor("t1").submissions;
+  assert.deepEqual(submissions.map((s) => s.submissionKey), ["assign:1", "continue:1:1"]);
+  assert.equal(submissions[1]!.input, CONTINUE_TEXT, "a cut-off run is told to continue, not asked to report");
+  assert.deepEqual(reports.map((r) => r.state), ["progress", "ready"]);
+});
+
+test("a heartbeat-only run cut off at the turn limit is continued with the continue key", async () => {
+  const { adapter, reports, base } = harness();
+  adapter.driver.script("t1", [{ state: "progress", text: "testing" }], { end: { status: "unanswered", reason: "model_error" } });
+  adapter.driver.script("t1", [{ state: "ready", text: "done" }]);
+  await adapter.extension.start(makeAssignment({ ticketId: "t1" }), base);
+  await adapter.driver.settle();
+  assert.deepEqual(adapter.conversationFor("t1").submissions.map((s) => s.submissionKey), ["assign:1", "continue:1:1"]);
+  assert.deepEqual(reports.map((r) => r.state), ["progress", "ready"]);
+});
+
+test("the continue budget is bounded: after MAX_CONTINUES cut-off runs the Ticket ends with a failed Report naming the reason", async () => {
+  const { adapter, reports, base } = harness();
+  for (let i = 0; i <= MAX_CONTINUES; i++) {
+    adapter.driver.script("t1", [], { end: { status: "unanswered", reason: "turn_limit" } });
+  }
+  await adapter.extension.start(makeAssignment({ ticketId: "t1" }), base);
+  await adapter.driver.settle();
+  const keys = adapter.conversationFor("t1").submissions.map((s) => s.submissionKey);
+  assert.deepEqual(keys, ["assign:1", "continue:1:1", "continue:1:2", "continue:1:3"]);
+  assert.deepEqual(reports.map((r) => r.state), ["failed"]);
+  assert.match(reports[0]!.text, /turn_limit/);
+  assert.match(reports[0]!.text, /cut off/);
+});
+
+test("a ready Report still ends the Ticket: no continue and no nudge follows", async () => {
+  const { adapter, reports, base } = harness();
+  adapter.driver.script("t1", [{ state: "ready", text: "done", evidence: "npm test ok" }]);
+  await adapter.extension.start(makeAssignment({ ticketId: "t1" }), base);
+  await adapter.driver.settle();
+  assert.deepEqual(adapter.conversationFor("t1").submissions.map((s) => s.submissionKey), ["assign:1"]);
+  assert.deepEqual(reports.map((r) => r.state), ["ready"]);
+});
+
+// The recovery half of the turn-cap fix: a Ticket whose last run ended at the cap and whose loop is gone (the process
+// died, no run is queued) is revived by nothing more than the core starting the Assignment again on open.
+test("a fresh Executor object over a ledger whose only run ended at the turn limit continues it", async () => {
+  const reports: Report[] = [];
+  const core = { async report(r: Report) { reports.push(r); }, async progress() { return "relayed" as const; } };
+  const cut = gate();
+  const backing = durableBacking(async (key) => {
+    if (key === "assign:1") {
+      await cut.promise;
+      return { status: "unanswered", reported: false, reason: "turn_limit" };
+    }
+    if (key === "continue:1:1") return { status: "answered", reported: true };
+    throw new Error(`unexpected ${key}`);
+  });
+  const before = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" });
+  await before.start(makeAssignment({ ticketId: "t1" }), execCtx(core, backing.handle()));
+  // The old process dies here: its loop waits on assign:1 and is never heard from again.
+  void before;
+  const after = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" });
+  await after.start(makeAssignment({ ticketId: "t1" }), execCtx(core, backing.handle()));
+  cut.open();
+  await after.whenIdle();
+  await before.whenIdle();
+  assert.deepEqual(backing.keys, ["assign:1", "continue:1:1"], "the reopened loop continued the cut-off run");
+  assert.deepEqual(reports, [], "a continued run that reports needs no failed Report");
 });

@@ -331,7 +331,7 @@ export async function assertAllCompleted(pivot: Started, asks: readonly Ask[]): 
   assert.deepEqual(await pivot.probe.pendingReceipts(), []);
   const calls = pivot.execFaux.state.callCount;
   for (const ask of asks) {
-    assert.deepEqual(await pivot.probe.submitLate(ask.ticketId, "one more thing"), { status: "unanswered", reported: false }, "a sealed Executor conversation stays sealed (I4)");
+    assert.deepEqual(await pivot.probe.submitLate(ask.ticketId, "one more thing"), { status: "unanswered", reported: false, reason: "no_model" }, "a sealed Executor conversation stays sealed (I4)");
   }
   assert.equal(pivot.execFaux.state.callCount, calls, "the sealed conversations made no model call");
 }

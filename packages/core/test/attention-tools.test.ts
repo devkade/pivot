@@ -109,21 +109,26 @@ test("MX3: idle then progress in one round: working", TEST_OPTIONS, async () => 
   });
 });
 
-test("MX5: a run that ends with only a non-blocking question open stays attention: no blocked, no nudge, no failed", TEST_OPTIONS, async () => {
+// A `progress` Report is not a result, so a run that sent one and stopped is asked again (ticket 4d1a98966bb7e16e: that
+// assumption is what left a Ticket hanging). The question it opened survives until a Report ends the Ticket.
+test("MX5: a run that ends after only a progress Report is nudged once, and the result it then reports ends the Ticket", TEST_OPTIONS, async () => {
   const exec = execForQuestions(({ first }) => (first ? rep({ state: "progress", text: "did the easy part", question: QUESTION }) : undefined));
   const executor = selfCheckExecutor();
-  await withAttention({ exec, executor }, async ({ pivot, main, ticket }) => {
+  await withAttention({ exec, executor }, async ({ pivot, main, telemetry, ticket }) => {
     const { ticketId } = await ticket();
     await withTimeout(exec.whenCalls(2), "the closing request");
     await executor.whenIdle();
     await withTimeout(pivot.probe.mainIdle(), "Main to finish relaying");
-    assert.equal(exec.calls.length, 2, "no nudge request");
-    assert.deepEqual(executor.nudges, []);
-    assert.equal(await statusOf(pivot, ticketId), "attention");
+    assert.deepEqual(executor.nudges, ["nudge:1:1"], "a progress Report leaves the run unreported, so the loop asks again");
+    await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the Ticket to complete and seal");
+    assert.equal(await statusOf(pivot, ticketId), "completed");
     assert.deepEqual(
-      main.relays().map((relay) => relay.lines.status),
-      ["attention"],
-      "only the question's Report was relayed: no failed",
+      main.relays().map((relay) => [relay.body, relay.lines.questions.length]),
+      [
+        ["did the easy part", 1],
+        ["RESULT:work", 0],
+      ],
+      "the question is open in its own relay and closed by the Report that ends the Ticket",
     );
   });
 });

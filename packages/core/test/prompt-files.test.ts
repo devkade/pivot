@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import { builtinExecutorPrompt, createBuiltinExecutor } from "../src/builtin-executor.ts";
-import { NUDGE_TEXT, SELF_CHECK_TEXT } from "../src/builtin-self-check.ts";
+import { CONTINUE_TEXT, NUDGE_TEXT, SELF_CHECK_TEXT } from "../src/builtin-self-check.ts";
 import { parseSections, readPrompt, readSections } from "../src/prompt-files.ts";
 import * as messages from "../src/messages.ts";
 import { MAIN_PROMPT } from "../src/messages.ts";
@@ -23,6 +23,8 @@ const PINNED = {
   executor: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
+  // The continue a run the Host cut off (turn_limit, model_error) gets; written with the turn-cap fix (ticket 4d1a98966bb7e16e).
+  continue: "87f154cb7005c1efaad2e7d9e61e694dead9fbe6edd389adb32bed0c64b778a5",
   executorDescription: "3e28a2f9f58a51ef995f324d2276444657d0c772dc7a927d38e85fec3347fb20",
 };
 
@@ -48,9 +50,11 @@ test("the core's prompt texts are exactly the pinned wording", () => {
 
 // The nudge of the self-check loop and the description Main chooses an Executor by are prompt text like the rest: in a file,
 // pinned, and read from that file rather than written beside it.
-test("the self-check nudge and the built-in Executor's description are pinned wording from prompts/", () => {
+test("the self-check nudge, the continue and the built-in Executor's description are pinned wording from prompts/", () => {
   assert.equal(sha(NUDGE_TEXT), PINNED.nudge);
   assert.equal(NUDGE_TEXT, readPrompt("self-check-nudge.md"));
+  assert.equal(sha(CONTINUE_TEXT), PINNED.continue);
+  assert.equal(CONTINUE_TEXT, readPrompt("self-check-continue.md"));
   const extension = createBuiltinExecutor({ workRoot: "/tmp/pivot-test-work", agentHome: "/tmp/pivot-test-home" });
   assert.equal(sha(extension.description), PINNED.executorDescription);
   assert.equal(extension.description, readPrompt("executor-description.md"));
@@ -59,7 +63,7 @@ test("the self-check nudge and the built-in Executor's description are pinned wo
 test("every prompts/*.md file ends with one newline, has no carriage return and no trailing blank line", () => {
   const dir = new URL("../prompts/", import.meta.url);
   const names = readdirSync(dir).filter((name) => name.endsWith(".md"));
-  assert.deepEqual(names.sort(), ["cards.md", "executor-description.md", "executor.md", "main.md", "self-check-nudge.md", "self-check.md"]);
+  assert.deepEqual(names.sort(), ["cards.md", "executor-description.md", "executor.md", "main.md", "self-check-continue.md", "self-check-nudge.md", "self-check.md"]);
   for (const name of names) {
     const text = readFileSync(new URL(name, dir), "utf8");
     assert.ok(text.endsWith("\n") && !text.endsWith("\n\n"), `${name} ends with exactly one newline`);

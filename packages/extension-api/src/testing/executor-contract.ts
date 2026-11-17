@@ -64,6 +64,9 @@ async function inAdapter(
 
 export function executorContractCases(makeAdapter: MakeExecutorAdapter): readonly ContractCase[] {
   const ready: ReportDraft = { state: "ready", text: "done", evidence: "checked" };
+  // A Report that is not `progress`: a run that only sent progress has not reported, so the loop asks it again, and these
+  // cases are about deliveries arriving once (ticket 4d1a98966bb7e16e).
+  const idle: ReportDraft = { state: "idle", text: "halfway" };
   return [
     {
       name: "is an executor extension with a name and a description",
@@ -167,14 +170,14 @@ export function executorContractCases(makeAdapter: MakeExecutorAdapter): readonl
       name: "deliver runs the session again and its Reports arrive",
       run: () =>
         inAdapter(makeAdapter, async (adapter, context, reports) => {
-          adapter.driver.script("t1", [{ state: "progress", text: "halfway" }]);
+          adapter.driver.script("t1", [idle]);
           adapter.driver.script("t1", [ready]);
           await adapter.extension.start(makeAssignment({ ticketId: "t1" }), context);
           await adapter.driver.settle();
-          assert.deepEqual(reports.map((r) => r.state), ["progress"]);
+          assert.deepEqual(reports.map((r) => r.state), ["idle"]);
           await adapter.extension.deliver("t1", "also check the tests", context, { key: "d1" });
           await adapter.driver.settle();
-          assert.deepEqual(reports.map((r) => r.state), ["progress", "ready"]);
+          assert.deepEqual(reports.map((r) => r.state), ["idle", "ready"]);
           assert.ok(reports.every((r) => r.ticketId === "t1"));
         }),
     },
@@ -213,7 +216,7 @@ export function executorContractCases(makeAdapter: MakeExecutorAdapter): readonl
       name: "deliver with the same key twice runs the delivery once",
       run: () =>
         inAdapter(makeAdapter, async (adapter, context, reports) => {
-          adapter.driver.script("t1", [{ state: "progress", text: "halfway" }]);
+          adapter.driver.script("t1", [idle]);
           adapter.driver.script("t1", [ready]);
           adapter.driver.script("t1", [ready]);
           await adapter.extension.start(makeAssignment({ ticketId: "t1" }), context);
@@ -221,7 +224,7 @@ export function executorContractCases(makeAdapter: MakeExecutorAdapter): readonl
           await adapter.extension.deliver("t1", "again", context, { key: "d1" });
           await adapter.extension.deliver("t1", "again", context, { key: "d1" });
           await adapter.driver.settle();
-          assert.deepEqual(reports.map((r) => r.state), ["progress", "ready"]);
+          assert.deepEqual(reports.map((r) => r.state), ["idle", "ready"]);
         }),
     },
     {
@@ -246,7 +249,7 @@ export function executorContractCases(makeAdapter: MakeExecutorAdapter): readonl
         inAdapter(makeAdapter, async (adapter, context, reports) => {
           const restart = adapter.restart;
           if (!restart) return;
-          adapter.driver.script("t1", [{ state: "progress", text: "halfway" }]);
+          adapter.driver.script("t1", [idle]);
           adapter.driver.script("t1", [ready]);
           adapter.driver.script("t1", [ready]);
           await adapter.extension.start(makeAssignment({ ticketId: "t1" }), context);
@@ -255,7 +258,7 @@ export function executorContractCases(makeAdapter: MakeExecutorAdapter): readonl
           const reopened = await restart.call(adapter);
           await reopened.deliver("t1", "again", context, { key: "d1" });
           await adapter.driver.settle();
-          assert.deepEqual(reports.map((r) => r.state), ["progress", "ready"]);
+          assert.deepEqual(reports.map((r) => r.state), ["idle", "ready"]);
         }),
     },
     {
@@ -267,7 +270,7 @@ export function executorContractCases(makeAdapter: MakeExecutorAdapter): readonl
           if (extension.agentProfile !== undefined) return;
           const gate = deferred();
           const text = (): string[] => reports.map((r) => r.text);
-          adapter.driver.script("t1", [{ state: "progress", text: "first" }], { gate: gate.promise });
+          adapter.driver.script("t1", [{ state: "idle", text: "first" }], { gate: gate.promise });
           adapter.driver.script("t1", [{ state: "ready", text: "second" }]);
           await extension.start(makeAssignment({ ticketId: "t1" }), context);
           await extension.deliver("t1", "more", context, { key: "d1" });

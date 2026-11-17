@@ -26,6 +26,35 @@ test("reported is true when the Report was accepted during the run", TEST_OPTION
   }
 });
 
+// A `progress` Report is a heartbeat about the work, never a claim about how the run ended. It used to count, and a run
+// cut off at the turn limit right after one left its Ticket with no nudge and no failed Report (ticket 4d1a98966bb7e16e).
+test("a progress Report does not make a run reported, and the ledger keeps saying so after a reopen", TEST_OPTIONS, async () => {
+  const exec = scripted((last) => (last.role === "toolResult" ? say("finished") : call("report", { state: "progress", text: "halfway" })));
+  const main = scripted(() => say("ok"));
+  const { extension, conversations, whenStarted } = profileExecutor({ submit: false });
+  const messenger = createFakeMessenger();
+  const base = new MemoryStorage();
+
+  const first = await startPivot({ main, exec, executor: extension, messenger, storage: shield(base) });
+  const trigger = await messenger.emit({ text: "quiet", addressed: false });
+  const ticketId = ticketIdOf(SOURCE, trigger.triggerId, 0);
+  await first.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
+  await whenStarted(1);
+  const run = await conversations[0]!.submit("work", "assign:1");
+  assert.deepEqual(await run.outcome, { status: "answered", reported: false, text: "finished" }, "a progress Report is not a result");
+  assert.equal((await first.core.read({ kind: "ticket", ticketId }))?.latestReport?.state, "progress", "the Report itself is recorded");
+  await first.stop();
+
+  const second = await startPivot({ main, exec, executor: extension, messenger: messenger.restart(), storage: shield(base) });
+  try {
+    await whenStarted(2);
+    const again = await (await conversations[1]!.submit("work", "assign:1")).outcome;
+    assert.equal(again.reported, false, "the durable ledger still says the run did not report");
+  } finally {
+    await second.stop();
+  }
+});
+
 test("the ledger survives a reopen: the unreported run stays unreported, its key dedupes, the nudge reports", TEST_OPTIONS, async () => {
   const exec = scripted((last, index) => (index === 0 ? say("working on it") : last.role === "toolResult" ? say("finished") : reportReady()));
   const main = scripted(() => say("ok"));

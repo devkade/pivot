@@ -46,7 +46,7 @@ test("DR1: a dropped Report ends the Ticket as Dropped, aborts the latch, seals 
     assert.deepEqual(latches.items.map((latch) => (latch.state as { outcome: Outcome }).outcome.status), ["aborted"]);
 
     const calls = pivot.execFaux.state.callCount;
-    assert.deepEqual(await pivot.probe.submitLate(ticketId, "one more thing"), { status: "unanswered", reported: false }, "the conversation is sealed");
+    assert.deepEqual(await pivot.probe.submitLate(ticketId, "one more thing"), { status: "unanswered", reported: false, reason: "no_model" }, "the conversation is sealed");
     assert.equal(pivot.execFaux.state.callCount, calls);
 
     await withTimeout(main.whenCalls(1), "the relayed Report");
