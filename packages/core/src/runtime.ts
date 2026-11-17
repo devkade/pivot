@@ -21,6 +21,7 @@ import { CTX } from "./ctx.ts";
 import { deliver } from "./deliver.ts";
 import { CoreError } from "./errors.ts";
 import { createFailpoint } from "./failpoints.ts";
+import { createInstructionsNoticeHook } from "./instructions-notice.ts";
 import { appendPrompt, MAIN_PROMPT } from "./messages.ts";
 import type { LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
 import { createProbe } from "./probe.ts";
@@ -88,6 +89,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
   const mainExtension = defineExtension({ ...extensions.main, hooks: [
       ...(extensions.main.hooks ?? []),
       createCompactionHook(currentRuntime),
+      createInstructionsNoticeHook(),
     ],
   });
   // Main's codemode is an agent entry of `@pivot/coding-tools` now (`.scratch/agent-entries/issues/02`); the core's
