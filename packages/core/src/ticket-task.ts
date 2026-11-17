@@ -5,6 +5,7 @@ import { assignmentOf, startAssignment } from "./assignment.ts";
 import { driveDeliveries } from "./deliver.ts";
 import { TicketStateDoc, TicketThreadsDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
+import { killJobsOfTicket } from "./jobs.ts";
 import { appendPrompt, workDirText } from "./messages.ts";
 import type { Runtime, TicketTask } from "./runtime-context.ts";
 import type { TicketCheckpoint, TicketInput, TicketResult } from "./ticket-types.ts";
@@ -140,12 +141,15 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
           };
         }, context);
         await runtime.failpoint("settle.after-seal");
+        // A Ticket that ended owns nothing any more: its running jobs would have no one to report to (issue 02).
+        await killJobsOfTicket(runtime, task.input.ticketId);
         await runtime.spans.close(task.input.ticketId, completed ? "completed" : "aborted");
         if (completed) runtime.emit({ kind: "ticket-finished", ticketId: task.input.ticketId, outcome: dropped ? "dropped" : "completed" });
       },
     },
     abort: async (task, rt, context) => {
       await rt.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context);
+      await killJobsOfTicket(runtimeOf(), task.input.ticketId);
       await runtimeOf().spans.close(task.input.ticketId, "aborted");
     },
   });

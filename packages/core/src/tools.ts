@@ -1,7 +1,10 @@
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
+import type { Tx } from "@earendil-works/pi-durable";
 import { arr, bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { CORE_EXTENSION_NAMES, threadKey } from "@pivot/extension-api";
 import { CoreError } from "./errors.ts";
+import { handoverJob, type JobTask } from "./job-task.ts";
+import { openJobIn, type JobOrigin } from "./jobs.ts";
 import { parseTriggerRef } from "./ids.ts";
 import { resolveLegacyExtension } from "./migrate-identity.ts";
 import { titleOf } from "./messages.ts";
@@ -13,6 +16,29 @@ import { formatHealth, formatPage, formatTicket } from "./view-text.ts";
 import { readPrompt } from "./prompt-files.ts";
 
 const REPORT_STATES = ["progress", "idle", "ready", "blocked", "failed", "dropped"] as const;
+
+/** The tool-only seam the shell tool's Main runner calls when a command outlives its call (`jobs.ts`). */
+export const SHELL_JOB_OPEN = "shell_job_open";
+
+// Raw entries read back for the origin: enough to cover one Main turn's cards, not enough to walk the conversation.
+const ORIGIN_ENTRIES = 40;
+
+// What the run that started the command was answering: the newest Trigger card, else the newest Report relay. It decides
+// what a handover can build a Ticket from, so it is read from Main's own history rather than guessed from the call.
+async function originOf(tx: Tx, conversationId: Parameters<Tx["latestEntryId"]>[0]): Promise<JobOrigin> {
+  const page = await tx.scanEntries({ conversationId, order: "descending" }, ORIGIN_ENTRIES);
+  for (const entry of page.items) {
+    if (entry.kind === "pivot.trigger") {
+      const data = entry.data as { triggerRef?: string; threadKey?: string; text?: string };
+      if (typeof data?.triggerRef === "string") return { kind: "trigger", triggerRef: data.triggerRef, threadKey: data.threadKey ?? "", text: data.text ?? "" };
+    }
+    if (entry.kind === "pivot.report") {
+      const data = entry.data as { ticketId?: string };
+      if (typeof data?.ticketId === "string") return { kind: "report", ticketId: data.ticketId };
+    }
+  }
+  return { kind: "none" };
+}
 
 const text = (value: string, isError = false) => ({
   output: [{ type: "text" as const, text: value }],
@@ -32,7 +58,7 @@ async function shownId(runtime: Runtime, ticketId: string): Promise<string> {
   return (await runtime.api.read({ kind: "ticket", ticketId }))?.displayId ?? ticketId;
 }
 
-export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType<typeof createTicketTasks>) {
+export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType<typeof createTicketTasks> & { readonly Job: JobTask }) {
   const createTicketTool = defineTool({
     name: "create_ticket",
     description: readPrompt("tools/create_ticket.md"),
@@ -293,8 +319,52 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     },
   });
 
+  // What the shell tool's Main runner hands over when a command outlives its call. Tool-only (`callers`), because it is
+  // the seam between an extension and the core's job records, never something a model decides to call.
+  const shellJobOpenTool = defineTool({
+    name: SHELL_JOB_OPEN,
+    description: "Records a shell command that is already running as a background job owned by this conversation.",
+    parameters: obj({
+      command: str({ description: "The command the process is running" }),
+      pid: int({ description: "The process group leader's pid" }),
+      startedAt: str({ description: "`ps -o lstart=` of the pid, which rules out a reused pid later" }),
+      out: str({ description: "Path of the file the command's output goes to" }),
+      exit: str({ description: "Path of the file the command's exit code is written to" }),
+      startedAtMs: int({ description: "When the command started, milliseconds since the Unix epoch" }),
+      limitSeconds: int({ minimum: 1, description: "Seconds from the start after which the job becomes a ticket of its own" }),
+    }),
+    callers: ["tools"],
+    structuredOutputSchema: obj({ jobId: str(), ticket: opt(str()) }),
+    async execute(args, api, context) {
+      const runtime = runtimeOf();
+      const handoverAtMs = args.startedAtMs + args.limitSeconds * 1000;
+      const jobId = await api.commit(
+        async (tx) =>
+          openJobIn(tx, {
+            command: args.command,
+            process: { pid: args.pid, startedAt: args.startedAt, out: args.out, exit: args.exit },
+            owner: { kind: "main" },
+            origin: await originOf(tx, api.conversationId),
+            startedAtMs: args.startedAtMs,
+            handoverAtMs,
+          }),
+        context,
+      );
+      await api.createTask(tasks.Job, { jobId }, { ownership: { kind: "conversation" }, background: true }, context);
+      // Already past the threshold when the call let go: the same handover the watch phase would make a second later,
+      // made here so the result can name the Ticket a person is about to see a start notice for.
+      const handed = runtime.now() >= handoverAtMs ? await handoverJob(runtime, jobId, async (id) => id) : undefined;
+      const ticket = handed?.kind === "ticket" ? await shownId(runtime, handed.ticketId) : undefined;
+      return { output: [{ type: "text", text: ticket === undefined ? jobId : `${jobId} ${ticket}` }], structuredOutput: { jobId, ...(ticket === undefined ? {} : { ticket }) } };
+    },
+  });
+
   return {
-    main: defineExtension({ name: CORE_EXTENSION_NAMES.main, tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketTool, findTicketsTool, readHealthTool], tasks: [tasks.Ticket, tasks.Latch] }),
+    main: defineExtension({
+      name: CORE_EXTENSION_NAMES.main,
+      tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketTool, findTicketsTool, readHealthTool, shellJobOpenTool],
+      tasks: [tasks.Ticket, tasks.Latch, tasks.Job],
+    }),
     executor: defineExtension({ name: CORE_EXTENSION_NAMES.executor, tools: [reportTool, progressTool] }),
   };
 }
