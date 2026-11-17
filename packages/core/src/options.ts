@@ -117,13 +117,18 @@ export interface PivotCoreOptions {
   readonly migrateIdentity?: Readonly<Record<string, IdentityResolution>>;
 }
 
-// The settings a running core can change without a restart: the models, the thinking level and the built-in Executor's turn
-// limit. A given field replaces the current value; an absent one changes nothing.
+// The settings a running core can change without a restart: the models, the thinking level, the built-in Executor's turn
+// limit and the host's prompt layers. A given field replaces the current value; an absent one changes nothing.
 export interface LiveSettings {
   readonly mainModel?: ModelRef;
   readonly executorModel?: ModelRef;
   readonly thinkingLevel?: ModelThinkingLevel;
   readonly maxTurns?: number;
+  // Main's composed layers. Written to the Main Session at once, so its next turn carries them; an empty string drops them.
+  readonly mainPromptSuffix?: string;
+  // The Executors' composed layers. Read at each Assignment, so a Ticket that starts after the change gets them and a
+  // running Executor conversation keeps the text it was opened with.
+  readonly executorPromptSuffix?: string;
 }
 
 export interface PivotCore {

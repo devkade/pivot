@@ -133,6 +133,16 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     if (Object.keys(change).length > 0) await root.configure(change, CTX);
   }
 
+  const mainPromptText = (): string => appendPrompt(options.mainPrompt ?? MAIN_PROMPT, options.mainPromptSuffix);
+
+  // Writes Main's instructions only when the composed text differs from the stored one, so a reload that changes
+  // nothing writes nothing. Durable applies `agent` only when it creates the conversation, so this is the one way an
+  // edited prompt file reaches a Main Session that already exists.
+  async function applyMainPrompt(root: Runtime["root"]): Promise<void> {
+    const text = mainPromptText();
+    if ((await root.agent(CTX)).instructions !== text) await root.configure({ instructions: text }, CTX);
+  }
+
   async function reconfigure(live: LiveSettings): Promise<void> {
     if (live.maxTurns !== undefined && (!Number.isInteger(live.maxTurns) || live.maxTurns < 1)) {
       throw new RangeError("maxTurns must be an integer of 1 or more");
@@ -141,8 +151,14 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     if (live.executorModel) options.executorModel = live.executorModel;
     if (live.thinkingLevel) options.thinkingLevel = live.thinkingLevel;
     if (live.maxTurns !== undefined && options.builtinExecutor) options.builtinExecutor = { ...options.builtinExecutor, maxTurns: live.maxTurns };
+    // ticket-task.ts reads `options.executorPromptSuffix` at each Assignment, so this reaches Tickets that start later.
+    if (live.mainPromptSuffix !== undefined) options.mainPromptSuffix = live.mainPromptSuffix;
+    if (live.executorPromptSuffix !== undefined) options.executorPromptSuffix = live.executorPromptSuffix;
     const running = shared.current;
-    if (running) await applyMainSettings(running.root);
+    if (running) {
+      await applyMainSettings(running.root);
+      if (live.mainPromptSuffix !== undefined) await applyMainPrompt(running.root);
+    }
   }
 
   async function open(input: { storage: Storage; registry: RegistryReader }): Promise<RunningPivot> {
@@ -195,7 +211,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       },
       CTX,
     );
-    const mainPrompt = appendPrompt(options.mainPrompt ?? MAIN_PROMPT, options.mainPromptSuffix);
+    const mainPrompt = mainPromptText();
     const root = await harness.root(CTX, {
       agent: {
         model: options.mainModel,
@@ -207,7 +223,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     });
     // root() applies `agent` only when it creates the conversation, so a reopened root keeps the text it was made with.
     // Re-apply the prompt on every open, but only when they differ, so a restart that changes nothing writes nothing.
-    if ((await root.agent(CTX)).instructions !== mainPrompt) await root.configure({ instructions: mainPrompt }, CTX);
+    await applyMainPrompt(root);
     // Durable applies `cwd` only when it creates the conversation; a home that existed before Main had tools keeps none.
     if (options.mainWorkDir !== undefined && (await root.agent(CTX)).cwd !== options.mainWorkDir) {
       await root.configure({ cwd: options.mainWorkDir }, CTX);
