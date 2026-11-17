@@ -91,6 +91,7 @@ Optional keys in `config.json`. Leave one out and the default stays. Every key b
 | `runtime.compaction.backgroundTokens` | Background compaction starts this far below the threshold; 0 turns it off | 32768 | automatic swap |
 | `timeZone` | IANA zone the times in text a person or a model reads are shown in (read tools, `status`, Watchdog notices); state, logs and the person's JSON stay UTC | `UTC` | automatic swap |
 | `extensions.<messenger>.settings.catchUpMaxPerThread` | Messages one catch-up reads per channel or thread | 500 | automatic swap |
+| `extensions.tool-bash.settings.mainCommandSeconds` | Seconds one shell command may hold Main before it is stopped (a longer explicit timeout is refused); Executors are not limited; 0 turns it off | 30 | automatic swap |
 | `server.enabled` | Serve the HTTP API and the webhook routes from the host itself. False: nothing binds a port | true | automatic swap |
 | `server.port` | Local port the host's server listens on | an ephemeral port chosen at startup, or 4780 when `server.tailscale.enabled` is true | supervisor restart |
 | `server.tailscale.enabled` | Publish the server on this machine's tailnet over Tailscale Serve (HTTPS, tailnet only, never Funnel) | false | supervisor restart |
