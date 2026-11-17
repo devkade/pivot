@@ -176,9 +176,9 @@ test("S1a: a piece of work handed over in Discord comes back as a result, exactl
     assert.equal(late.reported, false);
     assert.equal(execFaux.state.callCount, callsBefore, "no model call after the seal");
 
-    // 6. Main relays the Report with reply into the Ticket thread: the result once, Receipt sent. The turn that opened
-    // the Ticket now also posts its closing text ("ok") in the channel, so the reply is the third send, not the second.
-    await telemetry.waitEnded("pivot.outbox.send", 3);
+    // 6. Main relays the Report with reply into the Ticket thread: the result once, Receipt sent. The turn that
+    // opened the Ticket ends with plain text ("ok") that core never posts, so the reply is the second send.
+    await telemetry.waitEnded("pivot.outbox.send", 2);
     const posted = discord.botMessages(thread);
     assert.equal(posted.at(-1)?.content, RESULT);
     assert.equal(posted.filter((m) => m.content === RESULT).length, 1, "the result is posted exactly once");

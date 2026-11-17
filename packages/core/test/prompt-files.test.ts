@@ -15,8 +15,8 @@ const sha = (text: string): string => createHash("sha256").update(text).digest("
 // commit, so a wording change is always a visible, intended edit. Recompute with `node -e` over the exported constants.
 const PINNED = {
   // 11: the retry_ticket tool is gone; the failed-Report bullet now points at deliver like any completed ticket.
-  // 12 (2026-11-13): opening a Ticket no longer silences the answer; the final-text rule names only `reply`.
-  main: "3e00476d6af85d147853cca0ef63786dfbdd1ec903cccc2d98ddaf77311266e9",
+  // 13: core never posts a Main run's final text; `reply` is the only way an answer or a Report's result is delivered.
+  main: "fe8c3437cc5e1db268e9e1b5e097c021224c602e77f7fed00deffb812461d3c4",
   executor: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
@@ -26,7 +26,7 @@ const PINNED = {
 const TOOL_PINS: Record<string, string> = {
   create_ticket: "7f3ece23432368f8424424fb03d8b6371c8db1b185fc7a2aeec02b121f6da3fa",
   deliver: "01d6c8408b294b35a151dc627005bf5a749a298a55970ba03f6d0f388f7a0b51",
-  reply: "73e7e26cb9afa9913cda531626a95d919df38705835a676d982d7693cf4e7252",
+  reply: "e862933c37e354909f0ca01033769c44fa89c7e5bed80a3cf0ea745f4c6dde73",
   stop_ticket: "32512efcbad7fb4a1c6afe26193254aee7f03af95605082e4e67e17ede33f010",
   read_ticket: "70e575420eba98f6a7899caa542af403823564be63d1672b5097f224130b4b5e",
   find_tickets: "a45e7779d8aa1b9a100c33c28e0490400c4c2192450e90127ddc31060783bb32",
@@ -66,7 +66,10 @@ test("every model-facing tool description is exactly the pinned wording and come
   const extensions = createCoreExtensions(() => {
     throw new Error("not called");
   }, {} as never);
-  const tools = [...(extensions.main as unknown as { tools: { name: string; description: string }[] }).tools, ...(extensions.executor as unknown as { tools: { name: string; description: string }[] }).tools];
+  type Listed = { name: string; description: string; callers?: readonly string[] };
+  const all = [...(extensions.main as unknown as { tools: Listed[] }).tools, ...(extensions.executor as unknown as { tools: Listed[] }).tools];
+  // A tool only other tools may call (`shell_job_open`) is never read by a model, so it has no pinned wording.
+  const tools = all.filter((tool) => tool.callers === undefined || tool.callers.includes("model"));
   assert.deepEqual(tools.map((tool) => tool.name).sort(), Object.keys(TOOL_PINS).sort());
   for (const tool of tools) assert.equal(sha(tool.description), TOOL_PINS[tool.name], `${tool.name} description`);
   const files = readdirSync(new URL("../prompts/tools/", import.meta.url)).sort();
@@ -99,6 +102,8 @@ const CARD_PINS: Record<string, string> = {
   answerText: "83319f89a5a335d30faffda7c810b9778069b6789baf4655cf31346246578b6b",
   progressText: "07c7df6c2f960207e12c73d883d8879ba22b2e63e7add0f0b83e92219a390a50",
   progressTextBlocker: "6e44abdb29813d7cf54ff439ce6d0bfeb00a70951cdac5466de319284b5e7ff2",
+  // The sentence placed after a mid-transcript instructions update in Main's request (instructions-notice.ts).
+  instructionsUpdated: "076a30805f60526b522b1d8241bdcd31fe97bb374b25952b8ac774c787cd257f",
   // 07: the line every Executor's instructions gain naming its own Ticket's directory (verify-pivot 20261112-172741).
   workDir: "3b751af2575dc2252c8bf2e3c24bf915b7e645bfa20dd94079a281bee1b58463",
 };
@@ -124,6 +129,7 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
     // S10: a heartbeat's words, with elapsed time and a blocker.
     progressText: messages.progressText({ step: "running the checks", detail: "npm test" }, 6 * 60_000),
     progressTextBlocker: messages.progressText({ step: "waiting for CI", detail: "gh run watch", blocker: "the runner" }, 40 * 60_000),
+    instructionsUpdated: messages.instructionsUpdatedText(),
     workDir: messages.workDirText("/agent/tickets/abc123"),
   };
   for (const [name, text] of Object.entries(rendered)) assert.equal(sha(text), CARD_PINS[name], name);
@@ -135,7 +141,7 @@ test("parseSections keys each section by its heading and trims the text; a repea
   assert.throws(() => parseSections("## a\n\n## b\ntwo\n", "x.md"), /is empty/);
 });
 
-test("cards.md loads with the twelve sections the messages use", () => {
-  assert.equal(Object.keys(readSections("cards.md")).length, 12);
+test("cards.md loads with the thirteen sections the messages use", () => {
+  assert.equal(Object.keys(readSections("cards.md")).length, 13);
   assert.throws(() => readSections("no-such-file.md"));
 });

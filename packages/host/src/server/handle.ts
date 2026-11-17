@@ -104,6 +104,17 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
       return json({ items, total, counts, asOf });
     }
 
+    case "jobs":
+      return json({ items: await need().jobs() });
+
+    case "kill-job":
+      await need().killJob({ jobId: request.jobId });
+      return json({ ok: true });
+
+    case "abort":
+      await need().abortMain();
+      return json({ ok: true });
+
     case "history": {
       const { conversation, before, limit } = request;
       return json(await need().entries({ conversation, ...(limit === undefined ? {} : { limit }), ...(before === undefined ? {} : { before }) }));

@@ -1,6 +1,7 @@
 import { defineDoc, defineDocFamily } from "@earendil-works/pi-durable";
 import type { JsonObject } from "@earendil-works/pi-durable";
 import type { EntryId } from "@pivot/extension-api";
+import type { JobOrigin, JobOwner, JobProcess, JobState } from "./jobs.ts";
 
 const CHECKPOINT_AFTER_DELTAS = 8;
 const checkpointWhen = (_value: unknown, _ops: unknown, info: { readonly deltasSinceBase: number }): boolean =>
@@ -231,5 +232,57 @@ export const AssignmentCountDoc = defineDocFamily<{ latest: number }, null>({
   scope: "session",
   family: true,
   initial: () => ({ latest: 0 }),
+  checkpointWhen,
+});
+
+export type JobRecordValue = {
+  // "" on a document nobody wrote: a family read of an unknown id creates the seed, so this is how absence reads.
+  id: string;
+  command: string;
+  process: JobProcess;
+  owner: JobOwner;
+  origin: JobOrigin;
+  startedAtMs: number;
+  // Main only: when the job must become a Ticket. Null once it has an owner no threshold applies to.
+  handoverAtMs: number | null;
+  state: JobState;
+  // Where the end of the job was announced, so a rerun of the deliver phase never announces it twice.
+  deliveredTo?: JobDelivery;
+};
+
+/** Who was told the job ended. `nobody`: the owner was gone, or the end was the Ticket's own (nothing to announce). */
+export type JobDelivery = { kind: "main" } | { kind: "ticket"; ticketId: string } | { kind: "nobody" };
+
+// One background shell job (`.scratch/main-never-blocks/issues/02`). Session scope, because a job outlives the run and
+// the conversation that started it: Main's jobs move to a Ticket.
+export const JobDoc = defineDocFamily<JobRecordValue, null>({
+  kind: "pivot.job",
+  version: 1,
+  scope: "session",
+  family: true,
+  initial: () => ({
+    id: "",
+    command: "",
+    process: { pid: 0, startedAt: "", out: "", exit: "" },
+    owner: { kind: "main" },
+    origin: { kind: "none" },
+    startedAtMs: 0,
+    handoverAtMs: null,
+    state: { kind: "running" },
+  }),
+  checkpointWhen,
+});
+
+// `dropped`: ended jobs that fell out of `recent` and whose output files are still on disk; the job task deletes them.
+// Optional because an index written before it existed has none.
+export type JobIndexState = { seq: number; running: string[]; recent: string[]; dropped?: string[] };
+
+// The job id counter and the ids of the running jobs. A document family cannot be scanned (see OutboxDoc above), so
+// every reader that asks "which jobs run now" reads this list.
+export const JobIndexDoc = defineDoc<JobIndexState>({
+  kind: "pivot.jobs",
+  version: 1,
+  scope: "session",
+  initial: () => ({ seq: 0, running: [], recent: [] }),
   checkpointWhen,
 });

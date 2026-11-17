@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createFakeMessenger } from "@pivot/extension-api/testing";
 import { ticketIdOf } from "../../src/ids.ts";
 import { call, observedTelemetry, parseReport, parseTrigger, say, scripted, SOURCE, startPivot } from "../kit.ts";
 import {
+  armedBy,
   assertRecovered,
   crashAt,
   execThatReports,
   fell,
+  fellArmed,
+  homeChannelEmpty,
   mainThatRelays,
   profileExecutor,
   RESULT_TEXT,
@@ -47,6 +51,45 @@ test("an aborted Ticket is not started again after a reopen", TEST_OPTIONS, asyn
     assert.equal((await second.core.read({ kind: "ticket", ticketId }))?.stage, "stopped");
     assert.deepEqual(await second.core.read({ kind: "open-tickets" }), []);
     assert.equal(messenger.posts(messenger.openedThreads[0]!.threadKey).length, posts, "no new message");
+  } finally {
+    await second.stop();
+  }
+});
+
+// CP-T2: the e2e twin (packages/e2e/test/recovery/terminal.kill.test.ts) SIGKILLs right after the abort's terminal
+// commit, with the Executor's model call still live. The clean test above only closes with `first.stop()`, never a
+// true crash (phase4-check.md); this one arms the storage once the abort's commit is durable, so every later commit
+// (including Recovery's own) rejects, exactly what `crashAt`/`fell` do for a named failpoint.
+test("an abort that crashes right after its terminal commit is not started again, posts nothing new, and leaves no open Ticket or pending Receipt", TEST_OPTIONS, async () => {
+  const main = scripted(() => say("ok"));
+  // Held for good: the Executor's model call is still in flight when the abort lands, as CP-T2's `holdExec` scenario requires.
+  const exec = scripted(() => new Promise<AssistantMessage>(() => {}));
+  const { extension, conversations, whenStarted } = profileExecutor({ submit: true });
+  let messenger = createFakeMessenger();
+  const base = new MemoryStorage();
+  const { storage, arm } = armedBy(base);
+  const telemetry = observedTelemetry();
+
+  const first = await startPivot({ main, exec, executor: extension, messenger, storage, telemetry });
+  const trigger = await messenger.emit({ text: "quiet", addressed: false });
+  const ticketId = ticketIdOf(SOURCE, trigger.triggerId, 0);
+  await first.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
+  await whenStarted(1);
+  assert.equal(conversations.length, 1, "the Assignment was started once before the abort");
+  await first.probe.abortTicket(ticketId);
+  await telemetry.waitFor(async () => (await first.core.read({ kind: "ticket", ticketId }))?.stage === "stopped", "the abort's terminal commit to land");
+  arm();
+  const posts = messenger.posts(messenger.openedThreads[0]!.threadKey).length;
+  await fellArmed(first, Promise.resolve());
+
+  const second = await startPivot({ main, exec, executor: extension, messenger: messenger.restart(), storage: shield(base) });
+  try {
+    assert.equal(conversations.length, 1, "extension.start was not called again for the aborted Ticket (I5)");
+    assert.equal((await second.core.read({ kind: "ticket", ticketId }))?.stage, "stopped");
+    assert.deepEqual(await second.core.read({ kind: "open-tickets" }), [], "the aborted Ticket is not open");
+    assert.deepEqual(await second.probe.pendingReceipts(), []);
+    assert.equal(messenger.posts(messenger.openedThreads[0]!.threadKey).length, posts, "no new message after the crash");
+    homeChannelEmpty(second.messenger as FakeMessenger);
   } finally {
     await second.stop();
   }
@@ -159,6 +202,58 @@ test("a Completed Ticket is not started again by any later open", TEST_OPTIONS, 
     assert.equal(conversations.length, started, "extension.start was not called again");
     const pass = second.inner.getSpans().find((span) => span.name === "pivot.recovery");
     assert.equal(pass?.attributes?.assignments, 0);
+  } finally {
+    await reopened.stop();
+  }
+});
+
+// RL-below: the e2e twin (packages/e2e/test/recovery/restart-limit.kill.test.ts, "below the limit the Ticket still
+// completes") kills the same Ticket twice at settle.before-seal with a restart limit of 3, two kills short of the
+// limit, and expects a plain completion with no fault note. The test above ("ends faulted") only proves the boundary
+// at or past the limit; this proves a Ticket crashed more than once, but still below it, converges normally.
+test("a Ticket cut off twice below the restart limit still completes with full invariants", TEST_OPTIONS, async () => {
+  const LIMIT = 3;
+  const main = mainThatRelays();
+  const exec = execThatReports();
+  const { extension, conversations } = profileExecutor({ submit: true });
+  const base = new MemoryStorage();
+  let messenger: FakeMessenger = createFakeMessenger();
+
+  const firstCrash = crashAt("settle.before-seal");
+  const first = await startPivot({ main, exec, executor: extension, messenger, storage: firstCrash.wrap(base), testHooks: firstCrash.hooks, restartLimit: LIMIT });
+  void messenger.emit({ text: "please write hello.txt" }).catch(() => undefined);
+  await fell(first, firstCrash);
+
+  for (let kill = 1; kill < LIMIT - 1; kill++) {
+    messenger = messenger.restart();
+    const crash = crashAt("settle.before-seal");
+    const opened = await startPivot({ main, exec, executor: extension, messenger, storage: crash.wrap(base), testHooks: crash.hooks, restartLimit: LIMIT }).then(
+      (started) => ({ started }),
+      (error: unknown) => ({ error }),
+    );
+    if ("error" in opened) {
+      await crash.hit;
+      continue;
+    }
+    await fell(opened.started, crash);
+  }
+
+  const telemetry = observedTelemetry();
+  const reopened = await startPivot({ main, exec, executor: extension, messenger: messenger.restart(), storage: shield(base), telemetry, restartLimit: LIMIT });
+  try {
+    await assertRecovered({
+      pivot: reopened,
+      messenger: reopened.messenger as FakeMessenger,
+      telemetry,
+      storage: base,
+      conversations,
+      main,
+      exec,
+      reopen: () => Promise.reject(new Error("not used")),
+    });
+    const posts = reopened.messenger.posts(reopened.messenger.openedThreads[0]!.threadKey);
+    assert.ok(!posts.some((post) => post.text.startsWith("Sorry")), "below the limit, Main was never told about a fault");
+    assert.equal(await faultedTickets(base), 0, "no Ticket ends faulted below the limit");
   } finally {
     await reopened.stop();
   }

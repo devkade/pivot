@@ -1,0 +1,255 @@
+// Background shell jobs end to end (`.scratch/main-never-blocks/issues/02`): a command Main runs never holds Main, it
+// keeps running after the call lets go of it, and its end reaches whoever owns it by then.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Started } from "./kit.ts";
+import { call, say, scripted, startPivot, withTimeout, type Last } from "./kit.ts";
+import { profileExecutor } from "./recovery-kit.ts";
+
+const TEST_OPTIONS = { timeout: 60_000 };
+const LIMIT_SECONDS = 2;
+
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const kill = (pid: number): void => {
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    // already gone
+  }
+};
+
+// Main runs the command a Trigger card spells as `RUN <command>` and says "ok" to everything else, so what a test reads
+// is what reached Main, never a decision Main made. Only a Trigger card counts: a Ticket's own start notice quotes the
+// brief, which carries the person's message and would otherwise start the command a second time.
+function mainThatRuns() {
+  return scripted((last: Last) => {
+    const run = last.role === "user" && last.text.startsWith("[trigger ") ? /RUN (.+)$/m.exec(last.text) : null;
+    if (run) return call("bash", { command: run[1]! });
+    return say("ok");
+  });
+}
+
+async function startJobs(options: { readonly storage?: Started["storage"]; readonly limitSeconds?: number } = {}) {
+  const executor = profileExecutor({ submit: true });
+  const exec = scripted(() => say("working"));
+  const main = mainThatRuns();
+  const pivot = await startPivot({
+    main,
+    exec,
+    executor: executor.extension,
+    codingTools: [{ tool: "bash", scope: "main", mainCommandSeconds: options.limitSeconds ?? LIMIT_SECONDS }],
+    ...(options.storage === undefined ? {} : { storage: options.storage }),
+  });
+  return { pivot, executor, exec, main };
+}
+
+const until = async (holds: () => Promise<boolean>, what: string, ms = 20_000): Promise<void> => {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    if (await holds()) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`timed out waiting for ${what}`);
+};
+
+const runningJob = async (pivot: Started) => (await pivot.core.jobs()).find((job) => job.state.kind === "running");
+
+test("JB1: a Trigger queued during Main's command detaches it at once, and Main answers the Trigger while it runs", TEST_OPTIONS, async () => {
+  const { pivot, main } = await startJobs();
+  try {
+    const first = pivot.messenger.emit({ text: "RUN sleep 30", addressed: true });
+    await until(async () => (await runningJob(pivot)) !== undefined, "the command to start");
+    const job = (await runningJob(pivot))!;
+
+    const sent = Date.now();
+    await pivot.messenger.emit({ text: "the next thing", addressed: true });
+    await until(async () => main.calls.some((item) => item.text.includes("the next thing")), "Main to see the second message");
+    const took = Date.now() - sent;
+
+    assert.ok(took < 15_000, `Main answered the second message ${took} ms after it was sent, without waiting for the command`);
+    assert.ok(alive(job.pid), "the command is still running");
+    await first;
+    kill(job.pid);
+  } finally {
+    await pivot.stop();
+  }
+});
+
+test("JB2: a job past the limit becomes a Ticket of its own, and its Executor is told when it finishes", TEST_OPTIONS, async () => {
+  const { pivot, executor, exec } = await startJobs();
+  try {
+    await pivot.messenger.emit({ text: `RUN echo job-output-here; sleep ${LIMIT_SECONDS + 3}`, addressed: true });
+    await withTimeout(executor.whenStarted(1), "the handover's Ticket to start its Executor");
+
+    const brief = executor.starts[0]!.brief;
+    assert.match(brief, /RUN echo job-output-here/, "the brief carries the person's own message");
+    assert.match(brief, /do not run it again/);
+    assert.match(brief, /Job j1 is already running this command/);
+
+    await until(async () => exec.calls.some((item) => item.text.includes("[job j1 finished]")), "the Executor to be told the job finished");
+    const told = exec.calls.find((item) => item.text.includes("[job j1 finished]"))!.text;
+    assert.match(told, /exit 0/);
+    assert.match(told, /job-output-here/, "the output comes with the end");
+
+    await until(async () => (await pivot.core.jobs())[0]?.state.kind === "finished", "the record to say the job finished");
+    const [job] = await pivot.core.jobs();
+    assert.deepEqual(job?.state, { kind: "finished", exitCode: 0 });
+    assert.equal(job?.owner.kind, "ticket");
+  } finally {
+    await pivot.stop();
+  }
+});
+
+test("JB3: a job that finishes before the limit after it was detached reports to Main", TEST_OPTIONS, async () => {
+  const { pivot, main } = await startJobs();
+  try {
+    await pivot.messenger.emit({ text: "RUN sleep 1; echo done-in-time", addressed: true });
+    // The command is under the limit, so only a queued message can detach it: that is what the second post does.
+    await pivot.messenger.emit({ text: "and something else", addressed: true });
+    await until(async () => main.calls.some((item) => item.text.includes("[job j1 finished]")), "Main to be told the job finished");
+    const told = main.calls.find((item) => item.text.includes("[job j1 finished]"))!.text;
+    assert.match(told, /exit 0/);
+    assert.match(told, /done-in-time/);
+    assert.match(told, /asked in thread \S+; tell the person there with reply/, "Main is told where the person asked");
+    assert.equal((await pivot.core.jobs()).every((job) => job.owner.kind === "main"), true, "a job under the limit never changes owner");
+  } finally {
+    await pivot.stop();
+  }
+});
+
+test("JB4: a Ticket that ends kills the job it owns", TEST_OPTIONS, async () => {
+  const { pivot, executor } = await startJobs();
+  try {
+    await pivot.messenger.emit({ text: "RUN sleep 120", addressed: true });
+    await withTimeout(executor.whenStarted(1), "the handover's Ticket to start");
+    const job = (await runningJob(pivot))!;
+    assert.ok(alive(job.pid), "the job runs while its Ticket is open");
+
+    await pivot.core.stop({ ticketId: executor.starts[0]!.ticketId });
+    await until(async () => !alive(job.pid), "the job's process group to be killed with its Ticket");
+    const [record] = await pivot.core.jobs();
+    assert.equal(record?.state.kind, "killed");
+  } finally {
+    await pivot.stop();
+  }
+});
+
+test("JB5: a job survives a reopen of the Harness and is delivered after it", TEST_OPTIONS, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-jobs-"));
+  const path = join(dir, "jobs.sqlite");
+  // A limit no test command reaches, so what is measured here is the restart and not the handover.
+  const options = { limitSeconds: 600 };
+  let pid = 0;
+  {
+    const { pivot } = await startJobs({ ...options, storage: await openNodeSqliteStorage(path) });
+    try {
+      await pivot.messenger.emit({ text: "RUN sleep 3; echo survived-the-restart", addressed: true });
+      await pivot.messenger.emit({ text: "detach it", addressed: true });
+      await until(async () => (await runningJob(pivot)) !== undefined, "the job record");
+      pid = (await runningJob(pivot))!.pid;
+    } finally {
+      await pivot.stop();
+    }
+  }
+  assert.ok(alive(pid), "the process group outlives the Pivot that started it");
+  const { pivot, main } = await startJobs({ ...options, storage: await openNodeSqliteStorage(path) });
+  try {
+    await until(async () => main.calls.some((item) => item.text.includes("[job j1 finished]")), "the reopened Pivot to deliver the job");
+    assert.match(main.calls.find((item) => item.text.includes("[job j1 finished]"))!.text, /survived-the-restart/);
+  } finally {
+    kill(pid);
+    await pivot.stop();
+  }
+});
+
+test("JB6: abortMain stops the run and leaves the queue, which is answered next", TEST_OPTIONS, async () => {
+  // The hold is cut by the request's own abort signal, which is what abortMain reaches: a held faux model that
+  // ignored it would never end, and the test would be measuring the fixture.
+  const main = scripted(async (last: Last, _index, options) => {
+    if (last.role === "user" && last.text.includes("hold me")) {
+      await new Promise<void>((resolve) => options?.signal?.addEventListener("abort", () => resolve(), { once: true }));
+    }
+    return say("ok");
+  });
+  const pivot = await startPivot({ main, executor: profileExecutor({ submit: true }).extension });
+  try {
+    await pivot.messenger.emit({ text: "hold me", addressed: true });
+    await withTimeout(main.whenCalls(1), "Main's held run");
+    await pivot.messenger.emit({ text: "answer me after the abort", addressed: true });
+
+    await pivot.core.abortMain();
+    await until(async () => main.calls.some((item) => item.text.includes("answer me after the abort")), "the queued message to be answered");
+  } finally {
+    await pivot.stop();
+  }
+});
+
+test("JB7: killJob stops a running job's process group", TEST_OPTIONS, async () => {
+  const { pivot, main } = await startJobs();
+  try {
+    await pivot.messenger.emit({ text: "RUN sleep 60", addressed: true });
+    await pivot.messenger.emit({ text: "detach it", addressed: true });
+    await until(async () => (await runningJob(pivot)) !== undefined, "the job record");
+    const job = (await runningJob(pivot))!;
+
+    await pivot.core.killJob({ jobId: job.id });
+    await until(async () => !alive(job.pid), "the process group to be gone");
+    const [record] = await pivot.core.jobs();
+    assert.equal(record?.state.kind, "killed");
+    await pivot.core.killJob({ jobId: job.id });
+  } finally {
+    await pivot.stop();
+  }
+});
+
+test("JB8: a command under the limit reaches Main as an ordinary result and opens no job", TEST_OPTIONS, async () => {
+  const { pivot, main } = await startJobs();
+  try {
+    await pivot.messenger.emit({ text: "RUN echo quick-answer", addressed: true });
+    await until(async () => main.calls.some((item) => item.text.includes("quick-answer")), "the command's output");
+    assert.deepEqual(await pivot.core.jobs(), [], "nothing is recorded for a command that finished in its call");
+  } finally {
+    await pivot.stop();
+  }
+});
+
+test("JB9: only a live process group leader other than Pivot can be recorded or killed as a job", async () => {
+  const { spawn } = await import("node:child_process");
+  const { isJobGroupLeader, processStartedAt } = await import("../src/jobs.ts");
+  const files = { out: "/dev/null", exit: "/dev/null" };
+  const self = { pid: process.pid, startedAt: (await processStartedAt(process.pid)) ?? "", ...files };
+  assert.equal(await isJobGroupLeader(self), false, "Pivot's own pid is refused");
+  const child = spawn("/bin/sleep", ["5"], { detached: true, stdio: "ignore" });
+  try {
+    const leader = { pid: child.pid!, startedAt: (await processStartedAt(child.pid!)) ?? "", ...files };
+    assert.equal(await isJobGroupLeader(leader), true, "a detached child leads its own group");
+    assert.equal(await isJobGroupLeader({ ...leader, startedAt: "Thu Jan  1 00:00:00 1970" }), false, "a start time that does not match is a reused pid");
+  } finally {
+    child.kill("SIGKILL");
+  }
+});
+
+test("JB10: an ended job that falls out of the recent list is queued for its files to be deleted", async () => {
+  const { JOBS_KEPT, retire } = await import("../src/jobs.ts");
+  const index: { running: string[]; recent: string[]; dropped?: string[] } = { running: [], recent: [] };
+  for (let n = 1; n <= JOBS_KEPT + 2; n += 1) {
+    index.running.push(`j${n}`);
+    retire(index, `j${n}`);
+  }
+  assert.equal(index.recent.length, JOBS_KEPT);
+  assert.deepEqual(index.dropped, ["j1", "j2"], "the two oldest ended jobs leave the list and wait for their files to go");
+  retire(index, `j${JOBS_KEPT + 2}`);
+  assert.deepEqual(index.dropped, ["j1", "j2"], "retiring the same job again drops nothing more");
+});

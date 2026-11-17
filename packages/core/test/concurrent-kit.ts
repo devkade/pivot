@@ -9,6 +9,7 @@ import type { FailpointName, PivotTestHooks } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import {
   call,
+  conversationOf,
   ctx,
   deferred,
   observedTelemetry,
@@ -50,8 +51,8 @@ export function mainForAsks(options: MainOptions = {}): Scripted {
     if (report) return call("reply", { threadKey: report.thread, text: report.body });
     const fault = /^\[fault ticket (\S+)\] reply in thread (\S+)/.exec(last.text);
     if (fault) return call("reply", { threadKey: fault[2]!, text: `FAULT:${ticketIdFrom(fault[1]!)}` });
-    // A turn that only opened a Ticket ends silent: its text would otherwise reach the source thread as a second
-    // answer (main-answer.ts), and these scenarios count the replies they script.
+    // A turn that only opened a Ticket ends silent: core never posts the closing text, and these scenarios count
+    // the replies they script.
     return say("");
   });
 }
@@ -75,6 +76,7 @@ export interface ExecByBrief extends Scripted {
 export function execByBrief(names: readonly string[]): ExecByBrief {
   const entries = new Map(names.map((name) => [name, { calls: 0, gate: deferred(), waiters: [] as (() => void)[] }]));
   const calls: Last[] = [];
+  const conversations: Last[][] = [];
   const waiters: { count: number; resolve: () => void }[] = [];
   const entryOf = (name: string) => {
     const entry = entries.get(name);
@@ -83,6 +85,7 @@ export function execByBrief(names: readonly string[]): ExecByBrief {
   };
   return {
     calls,
+    conversations,
     factory: async (context, streamOptions) => {
       const messages = context.messages;
       const brief = messages.find((message) => message.role === "user");
@@ -90,6 +93,7 @@ export function execByBrief(names: readonly string[]): ExecByBrief {
       const entry = entryOf(name);
       const last = messages.findLast((message) => (message.role as string) !== "system");
       calls.push({ role: last?.role ?? "none", text: last ? textOf(last) : "" });
+      conversations.push(conversationOf(messages));
       entry.calls += 1;
       for (const waiter of entry.waiters.splice(0)) waiter();
       for (const waiter of waiters) if (calls.length >= waiter.count) waiter.resolve();

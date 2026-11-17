@@ -17,6 +17,9 @@ import { fauxModels, say, scripted } from "./kit.ts";
 const SECRET = "webhook-secret-for-the-test";
 const ENTRY = entryId("forge");
 
+// What the job routes did, for the test to read back.
+const jobCalls: string[] = [];
+
 // Only what the routes under test call; anything else fails loudly rather than silently answering.
 function fakeCore(): ConsoleCore {
   const unexpected = (name: string) => () => Promise.reject(new Error(`the test core has no ${name}`));
@@ -29,6 +32,9 @@ function fakeCore(): ConsoleCore {
     entries: async () => ({ items: [], next: undefined }),
     watchEntries: async (_input: unknown, _listener: unknown) => ({ stop: async () => undefined, closed: new Promise<void>(() => undefined) }),
     receive: async () => ({ result: "accepted" }),
+    jobs: async () => [{ id: "j1", command: "sleep 60", owner: { kind: "main" }, state: { kind: "running" }, startedAtMs: 1000, out: "/tmp/j1.out", pid: 4242 }],
+    killJob: async (input: { jobId: string }) => void jobCalls.push(`kill ${input.jobId}`),
+    abortMain: async () => void jobCalls.push("abortMain"),
     setAgent: unexpected("setAgent"),
   } as unknown as ConsoleCore;
 }
@@ -109,6 +115,21 @@ test("the server answers a person's reads on loopback and refuses a write with n
     assert.equal((await send(server.port, "/api/nope", { headers: loopback(server) })).status, 404);
     assert.equal((await send(server.port, "/api/health", { headers: { host: "rebind.example" } })).status, 403, "a Host that is not the loopback authority");
     assert.equal((await send(server.port, "/api/health", { headers: loopback(server, { "x-forwarded-for": "100.64.0.2" }) })).status, 403, "a forwarded request on a local-only door");
+  });
+});
+
+test("the job routes read the jobs, kill one and stop Main, each as a person's write", async () => {
+  jobCalls.length = 0;
+  await withServer({}, async (server) => {
+    const listed = await send(server.port, "/api/jobs", { headers: loopback(server) });
+    assert.equal(listed.status, 200);
+    assert.equal((listed.json() as { items: { id: string }[] }).items[0]?.id, "j1");
+
+    const origin = { "content-type": "application/json", origin: `http://127.0.0.1:${server.port}` };
+    assert.equal((await send(server.port, "/api/jobs/j1/kill", { method: "POST", headers: loopback(server, { "content-type": "application/json" }), body: "{}" })).status, 403, "a write with no Origin");
+    assert.equal((await send(server.port, "/api/jobs/j1/kill", { method: "POST", headers: loopback(server, origin), body: "{}" })).status, 200);
+    assert.equal((await send(server.port, "/api/abort", { method: "POST", headers: loopback(server, origin), body: JSON.stringify({ target: "main" }) })).status, 200);
+    assert.deepEqual(jobCalls, ["kill j1", "abortMain"]);
   });
 });
 

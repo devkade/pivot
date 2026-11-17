@@ -132,7 +132,7 @@ function recording(route: (index: number, last: { readonly role: string; readonl
     const text = typeof content === "string" ? content : (content ?? []).flatMap((part) => (part.type === "text" ? [part.text ?? ""] : [])).join("");
     return route(requests.length - 1, { role: last?.role ?? "none", text });
   };
-  return { script: { calls: [], factory, whenCalls: async () => {} } as Scripted, requests };
+  return { script: { calls: [], conversations: [], factory, whenCalls: async () => {} } as Scripted, requests };
 }
 
 test("read hands a large image to the processor: one image in the result, no error text", OPTIONS, async () => {

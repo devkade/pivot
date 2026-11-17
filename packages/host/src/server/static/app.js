@@ -3,6 +3,7 @@
 import { buildRows, cacheHitRate, contextTone, contextUsePercent, formatContext, formatCost, formatPrice, formatUsage, nextLevel, shortModel, TICKET_SECTION } from "./model.js";
 import { el, renderRows } from "./transcript.js";
 import { mountExtensions } from "./extensions.js";
+import { mountJobs } from "./jobs.js";
 
 const els = {
   nav: document.getElementById("navItems"),
@@ -20,6 +21,7 @@ const els = {
   targetChip: document.getElementById("targetChip"),
   working: document.getElementById("working"),
   workingText: document.getElementById("workingText"),
+  stopMain: document.getElementById("stopMain"),
   toBottom: document.getElementById("toBottom"),
   agentBar: document.getElementById("agentBar"),
   modelToggle: document.getElementById("modelToggle"),
@@ -189,6 +191,8 @@ function renderTranscript() {
   const ticket = state.view.kind === "ticket" ? state.tickets.find((item) => item.ticketId === state.view.id) : undefined;
   els.working.hidden = !(working || ticket?.status === "working");
   els.workingText.textContent = working ? "working\u2026" : "the ticket is working\u2026";
+  // Only Main's own run can be stopped from here, and only while it runs; a Ticket is stopped with stop_ticket.
+  els.stopMain.hidden = !(working && state.view.kind === "main");
   els.loadOlder.hidden = state.view.kind === "all" || conversationOf(state.view).exhausted;
   if (atBottom) scrollToBottom();
   updateToBottom();
@@ -522,7 +526,10 @@ function autosize() {
 
 // The right panel's sections. Each owns its own markup inside #panelBody and returns a refresh; the shell only shows,
 // hides and keeps them current, so a visualization can sit beside the settings without touching this file.
-const PANEL_SECTIONS = [{ id: "extensions", mount: (box) => mountExtensions(box, api) }];
+const PANEL_SECTIONS = [
+  { id: "jobs", mount: (box) => mountJobs(box, api) },
+  { id: "extensions", mount: (box) => mountExtensions(box, api) },
+];
 const panelSections = PANEL_SECTIONS.map((section) => {
   const box = document.createElement("section");
   box.className = "panel-section";
@@ -579,6 +586,12 @@ els.input.addEventListener("input", () => {
 els.targetChip.addEventListener("click", () => {
   state.target = state.target === "ticket" ? "main" : "ticket";
   renderComposerMeta();
+});
+els.stopMain.addEventListener("click", () => {
+  els.stopMain.disabled = true;
+  void api("/api/abort", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ target: "main" }) })
+    .catch((failure) => (els.error.textContent = failure.message ?? String(failure)))
+    .finally(() => (els.stopMain.disabled = false));
 });
 els.panelToggle.addEventListener("click", () => setPanelOpen(!state.panelOpen));
 els.panelClose.addEventListener("click", () => setPanelOpen(false));

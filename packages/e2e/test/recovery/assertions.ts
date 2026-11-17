@@ -41,10 +41,6 @@ export interface AskSpec {
 export interface InvariantOptions {
   // The Write asks the person made; default is the single hello.txt ask.
   readonly asks?: readonly AskSpec[];
-  // false when the Report came from the extension (its evidence is not the shell's output).
-  readonly shellEvidence?: boolean;
-  // true when every Ticket was already terminal before the first recover started (CP-Z2): no Assignment is started there.
-  readonly terminalBeforeRecover?: boolean;
 }
 
 export const isRecoverTag = (tag: string): boolean => tag.startsWith("recover");
@@ -87,7 +83,7 @@ export function assertInvariants(ctx: Loaded, options: InvariantOptions = {}): v
     assert.equal(ticket.stage, "completed");
     assert.equal(ticket.assignments, 1, "one Assignment");
     assert.equal(ticket.outcome?.text, resultFor(ask.file));
-    if (options.shellEvidence !== false) assert.ok(ticket.outcome?.evidence?.includes(`printed: ${ask.content}`), "the evidence is what the shell printed");
+    assert.ok(ticket.outcome?.evidence?.includes(`printed: ${ask.content}`), "the evidence is what the shell printed");
     assert.equal(ticket.ack, "sent", "the acknowledgement Receipt is sent");
     assert.ok(ticket.seal, "the Ticket was probed for the seal");
     assert.equal(ticket.seal.status, "unanswered", "a sealed conversation does not answer (I4)");
@@ -118,5 +114,4 @@ export function assertInvariants(ctx: Loaded, options: InvariantOptions = {}): v
     }
   }
   assert.equal(starts.filter((e) => e.tag === "recover2").length, 0, "a Completed Ticket is never started again (I5)");
-  if (options.terminalBeforeRecover) assert.equal(starts.filter((e) => isRecoverTag(e.tag)).length, 0, "an Ended Ticket is not started in a recover (I5)");
 }

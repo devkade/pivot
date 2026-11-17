@@ -1,13 +1,26 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { createFakeMessenger } from "@pivot/extension-api/testing";
 import { rep, viewOf, waitStatus } from "../attention-kit.ts";
 import { askFor, mainForAsks, resultOf, textsIn } from "../concurrent-kit.ts";
 import { CoreError } from "../../src/errors.ts";
 import { parseCandidates } from "../follow-format.ts";
-import { countIn, deliverInput, periodsSettled, post } from "../follow-kit.ts";
-import { observedTelemetry, say, SOURCE, startPivot, withTimeout, type ObservedTelemetry, type Started } from "../kit.ts";
-import { TEST_OPTIONS } from "../recovery-kit.ts";
-import { latestReportIs, stopExecutor, type StopExecutor } from "../stop-kit.ts";
+import { countIn, deliverInput, newTicket, periodsSettled, post } from "../follow-kit.ts";
+import { deferred, observedTelemetry, say, SOURCE, startPivot, withTimeout, type ObservedTelemetry, type Started } from "../kit.ts";
+import { assertExactPosts, assertMainNoDuplicates, crashAt, fell, homeChannelEmpty, shield, TEST_OPTIONS } from "../recovery-kit.ts";
+import {
+  ackFor,
+  assertQuietStopReopen,
+  gatedExec,
+  latestReportIs,
+  startStopPivot,
+  stopExecutor,
+  type StopExecutor,
+  type StopRecovered,
+  type StopWorld,
+} from "../stop-kit.ts";
+import { mainForFollowUps } from "../follow-kit.ts";
 import { mainForStops, perCallExec, type CallPlan, type MainStops, type PerCallExec } from "../stop-main-kit.ts";
 import { shownAs } from "../kit.ts";
 
@@ -172,4 +185,78 @@ test("CS5: stop B and retry C at the same time: both done, numbers and states in
     assert.equal(views.c.assignments, 2);
     assert.equal(views.c.outcome?.text, resultOf("C"));
   });
+});
+
+// KS9 (e2e: stop-two, stop.after-intent-commit#1, one Ticket sealed before the crash and stopped mid-run): the
+// process dies right after the intent commit of a stop while a second Ticket's Executor model call is in flight.
+// `rt.lock(ticketId, ...)` scopes `stop`'s intent commit to the targeted Ticket (`src/stop.ts`), so the crash and
+// its recovery must not touch the untouched neighbour: it stays completed, sealed, its result posted once, no
+// extra `extension.start`, no extra post in its own thread.
+test("KS9: a stop crashed while a neighbour Ticket is mid-run: the neighbour completes once, sealed, result posted once, no cross effect", TEST_OPTIONS, async () => {
+  const hold = deferred();
+  const crash = crashAt("stop.after-intent-commit", 1);
+  const main = mainForFollowUps();
+  // Each completed Assignment takes two model calls (brief -> report tool call; toolResult -> "finished"): the
+  // neighbour's full first period is calls 0 and 1, so the stopped Ticket's own first call is call 2, held here.
+  const exec = gatedExec({ from: { index: 2, until: hold.promise } });
+  const executor = stopExecutor();
+  const base = new MemoryStorage();
+  const platform = createFakeMessenger();
+  const telemetry = observedTelemetry();
+  const first = await startStopPivot({ main, exec, executor: executor.extension, messenger: platform, storage: crash.wrap(base), testHooks: crash.hooks, telemetry });
+  const world: StopWorld = { pivot: first, main, exec, executor, telemetry };
+
+  const neighbour = await newTicket(first, () => exec.whenCalls(1));
+  await telemetry.waitFor(periodsSettled(first, neighbour.ticketId, 1), "the neighbour's period to seal and complete");
+  const neighbourPostsBefore = first.messenger.posts(neighbour.startThread).map((post) => post.text);
+
+  const stopped = await newTicket(first, () => exec.whenCalls(3));
+  void first.core.stop({ ticketId: stopped.ticketId }).catch(() => undefined);
+  await fell(first, crash);
+
+  const startsBeforeCrash = executor.starts.length;
+  const stopsBeforeCrash = executor.stops.length;
+  const deliveriesBeforeCrash = executor.deliveries.length;
+  let next = platform;
+  const reopen = async (): Promise<StopRecovered> => {
+    next = next.restart();
+    const reopenedTelemetry = observedTelemetry();
+    const pivot = await startStopPivot({ main, exec, executor: executor.extension, messenger: next, storage: shield(base), telemetry: reopenedTelemetry });
+    return {
+      storage: base,
+      main,
+      exec,
+      executor,
+      ticketId: stopped.ticketId,
+      startThread: stopped.startThread,
+      callsBeforeCrash: exec.calls.length,
+      startsBeforeCrash,
+      stopsBeforeCrash,
+      deliveriesBeforeCrash,
+      release: () => hold.resolve(),
+      pivot,
+      messenger: next,
+      telemetry: reopenedTelemetry,
+      reopen,
+    };
+  };
+  let recovered = await reopen();
+  try {
+    await recovered.telemetry.waitFor(async () => (await recovered.pivot.probe.periods(stopped.ticketId)).at(-1)?.status === "stopped", "the stopped Ticket to end stopped");
+    assert.equal(await recovered.pivot.probe.sealed(stopped.ticketId), true, "the stopped Ticket's lane is sealed");
+    assertExactPosts(recovered, stopped.startThread, [ackFor(stopped.ticketId)]);
+
+    // The neighbour: already completed and sealed before the crash, so Recovery, finishing the unrelated stop,
+    // never touches it.
+    assert.equal((await recovered.pivot.core.read({ kind: "ticket", ticketId: neighbour.ticketId }))?.stage, "completed", "the neighbour stays completed");
+    assert.equal(executor.starts.filter((assignment) => assignment.ticketId === neighbour.ticketId).length, 1, "the neighbour was started once, never again");
+    assert.deepEqual(recovered.pivot.messenger.posts(neighbour.startThread).map((post) => post.text), neighbourPostsBefore, "the neighbour's thread got nothing across the crash");
+    homeChannelEmpty(recovered.pivot.messenger);
+    assertMainNoDuplicates(main);
+
+    recovered = await assertQuietStopReopen(recovered);
+  } finally {
+    hold.resolve();
+    await recovered.pivot.stop();
+  }
 });

@@ -166,12 +166,13 @@ if (process.argv[1] !== undefined && existsSync(process.argv[1]) && resolve(proc
     if (!crashChanged) console.log(`crash and Recovery tests skipped: no change to ${PERIOD_FILES.length} period files, the extension API or their kits`);
     process.exit(0);
   }
-  if (files.length > 0 && !args.includes("--dev")) {
+  if (files.length > 0) {
     const result = spawnSync(process.execPath, ["--test", ...files], { stdio: "inherit", cwd: ROOT });
     if ((result.status ?? 1) !== 0) process.exit(result.status ?? 1);
   }
+  // --dev runs the e2e selection after the unit one, against the same base.
   if (args.includes("--dev")) {
-    const e2e = spawnSync(process.execPath, [join(ROOT, "scripts", "e2e-affected.ts")], { stdio: "inherit", cwd: ROOT });
+    const e2e = spawnSync(process.execPath, [join(ROOT, "scripts", "e2e-affected.ts"), ...(base === undefined ? [] : ["--base", base])], { stdio: "inherit", cwd: ROOT });
     process.exit(e2e.status ?? 1);
   }
 }

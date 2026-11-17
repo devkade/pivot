@@ -75,5 +75,4 @@ export function assertCompactStory(ctx: CompactionContext, options: { readonly f
   assert.equal(ctx.compaction.health.status, "ok", "the compaction entry is ok at the end");
 }
 
-export const compactedEvents = (ctx: CompactionContext) => ctx.compactionEvents.flatMap((e) => (e.t === "compacted" ? [e] : []));
 export const healthEvents = (ctx: CompactionContext) => ctx.compactionEvents.flatMap((e) => (e.t === "health" ? [e] : []));
