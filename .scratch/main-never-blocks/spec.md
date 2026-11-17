@@ -57,7 +57,7 @@ A + B with E as the safety net, plus a way to stop Main from the page:
 - **Stop from the page.** Cancel one tool call, or abort Main's current run, both keeping the queue.
 
 Not chosen: a Main subagent (a Ticket already is Main's background unit); a Watchdog that aborts Main (last resort).
-Handing a job to a Ticket (`create_ticket` adopting it) is part of 02: it is how Main's jobs end.
+Handing a job to a Ticket is part of 02: it is how Main's jobs end.
 
 ## Decision: one process, one storage (the owner, 2026-11-16)
 
@@ -81,8 +81,9 @@ gain this problem does not need. So:
     will be detached is known only after it started. It shows live output by reading the file.
 - Handing a job from Main to a Ticket is a change of owner inside one process: the job record and its waiting task
   move under the Ticket's task; the process is untouched (01, points 1 and 2).
-- Main owns no job past its turn: a job Main detached is handed to a Ticket (`create_ticket` adopting it) or killed
-  when the turn ends. This is the end Main's jobs lacked, and it is not a duration.
+- Main owns a job for at most 30 seconds from the command's start (the owner, 2026-11-16): a command still running
+  then is handed to a new Ticket automatically, with a brief built from the person's message and the command; one
+  that ends sooner reports to Main. Main decides nothing about it. This is the end Main's jobs lacked.
 - External Executors keep the existing `ExecutorExtension` interface; how one reaches Pivot from another process is
   decided when the first one is built, not here.
 
