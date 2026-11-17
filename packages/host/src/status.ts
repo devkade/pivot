@@ -65,6 +65,12 @@ export function formatStatus(status: PivotStatus, path: string, timeZone: string
   lines.push(`open tickets (${status.open.length}):`, ...status.open.flatMap(ticket));
   lines.push(`recent finished tickets (${status.recent.length}):`, ...status.recent.flatMap(ticket));
 
+  lines.push(`running shell jobs (${status.jobs.length}):`);
+  for (const job of status.jobs) {
+    const owner = job.owner.kind === "main" ? "main" : `ticket ${job.owner.ticketId}`;
+    lines.push(`  ${job.id}  ${owner}; pid ${job.pid}; started ${at(job.startedAtMs)}; output ${job.out}`, `    ${quoted(job.command)}`);
+  }
+
   lines.push(`pending receipts (${status.pendingReceipts.length}):`);
   for (const receipt of status.pendingReceipts) {
     lines.push(`  ${receipt.messageId}  thread ${receipt.threadKey}; attempts ${receipt.attempts}; created ${at(receipt.createdAt)}; last attempt ${at(receipt.lastAttemptAt)}`);
