@@ -18,8 +18,8 @@ Not mapped yet: the host's page — on main since `4127612` and `d0b3d0d`, and i
 Checked 2026-11-16 against main's `b0c3477`. Nothing here is verified by a run, and the recipes above describe main only; re-read these when they merge and drive the journey each one touches.
 
 - `feat/executor-note` (`720b267`): a `note` from an Executor reaches the Ticket's thread as its own post before the result, with Main's rule for it in `prompts/main.md`. The branch already adds its own row to the table above (`66914d1`), so the merge brings the journey: do not add it here.
-- `feat/person-language` (`13acf85`): the start notice's line comes from `config.json` `language`, and `ko` renders `작업을 시작합니다: <title> (티켓 <id>)` — every recipe's `^On it:` regex would match nothing, so a run whose copied settings carry `language: ko` needs a Korean ack regex. `create_ticket` also takes a `slug` (the ack regex already tolerates `(?:[a-z0-9-]+-)?`), and a Korean title with no slug gives the bare id (also tolerated); the thread's name is truncated on grapheme boundaries at Discord's 100 characters.
-- Both sit on a base before `b0c3477`, so their merge needs the "Last driven" rows re-read rather than copied.
+- `feat/person-language` (`d3e9325`, merged with main): `create_ticket` takes a `slug`, the same name in English, which is what the id's readable half shows (the ack regex already tolerates `(?:[a-z0-9-]+-)?`), and a Korean title with no slug gives the bare id (also tolerated). The start notice stays the English `On it:` line: the operator dropped the `language` setting the branch first carried, so every recipe's regex still matches. The thread's name is the title as written, cut on grapheme boundaries at Discord's 100 characters.
+- Both branches carry main at the time of writing (`f70626d`, `d3e9325`), so their "Last driven" rows describe today's surfaces: re-read them rather than copy, and update them by driving the journey.
 
 ## Baseline preconditions
 
