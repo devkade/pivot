@@ -1,0 +1,171 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import type { Models } from "@earendil-works/pi-ai";
+import { createModels } from "@earendil-works/pi-ai/models";
+import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
+import type { LiveSettings } from "@pivot/core";
+import { loadPivotConfig } from "../src/config.ts";
+import { buildModels } from "../src/models.ts";
+import { createModelsPanel, ModelChangeError, type ModelsApplied } from "../src/models-panel.ts";
+
+const root = await mkdtemp(join(tmpdir(), "pivot-models-panel-"));
+after(() => rm(root, { recursive: true, force: true }));
+
+// Pi's registry, as the boot has it: two models per role, so a choice can move.
+function registry(): Models {
+  const models = createModels();
+  models.setProvider(fauxProvider({ provider: "faux-main", api: "faux-main", models: [{ id: "main-1" }, { id: "main-2" }] }).provider);
+  models.setProvider(fauxProvider({ provider: "faux-exec", api: "faux-exec", models: [{ id: "exec-1" }, { id: "exec-2" }] }).provider);
+  return models;
+}
+
+const models = registry();
+
+// Hand-written on purpose: the panel rewrites the file in its own shape, and a change that writes nothing must not.
+const FILE = `{
+  "version": 1,
+  "instance": "inst",
+  "models": {
+    "main": { "provider": "faux-main", "model": "main-1" },
+    "executor": { "provider": "faux-exec", "model": "exec-1" },
+    "thinkingLevel": "medium"
+  },
+  "extensions": {}
+}
+`;
+
+let counter = 0;
+async function setup(options: { readonly content?: string; readonly effective?: () => LiveSettings | undefined } = {}) {
+  const dir = join(root, `d${counter++}`);
+  await mkdir(dir, { recursive: true });
+  const path = join(dir, "config.json");
+  await writeFile(path, options.content ?? FILE, { mode: 0o600 });
+  const applied: LiveSettings[] = [];
+  // What the running Pivot resolved, updated the way main.ts's own reconfigure updates it.
+  let running: LiveSettings | undefined;
+  const panel = createModelsPanel({
+    path,
+    backupDir: join(dir, "backups"),
+    // The boot's and check-config's own check, as main.ts wires it.
+    validate: async (candidate) => void (await buildModels(await loadPivotConfig({ path: candidate }), models)),
+    apply: async (live): Promise<Exclude<ModelsApplied, "unchanged">> => {
+      applied.push(live);
+      running = { ...(running ?? {}), ...live };
+      return "live";
+    },
+    ...(options.effective === undefined ? { effective: () => running } : { effective: options.effective }),
+    now: () => new Date("2026-11-17T01:02:03.000Z"),
+  });
+  return { dir, path, panel, applied };
+}
+
+test("the view lists both roles as the file holds them, naming the file and whether the running Pivot resolved them", async () => {
+  const { path, panel } = await setup({
+    effective: () => ({ mainModel: { provider: "faux-main", modelId: "main-1" }, executorModel: { provider: "faux-exec", modelId: "exec-1" }, thinkingLevel: "medium" }),
+  });
+  assert.deepEqual(await panel.list(), [
+    { role: "main", model: { provider: "faux-main", model: "main-1" }, thinkingLevel: "medium", source: "settings", path, inEffect: true },
+    { role: "executor", model: { provider: "faux-exec", model: "exec-1" }, source: "settings", path, inEffect: true },
+  ]);
+});
+
+test("nothing running yet: the rows say the choice is the file's and has not been resolved", async () => {
+  const { panel } = await setup();
+  assert.deepEqual(
+    (await panel.list()).map((row) => row.inEffect),
+    [false, false],
+  );
+});
+
+test("choosing Main's model writes models.main, keeps every other key, backs the old file up and applies the live settings", async () => {
+  const { dir, path, panel, applied } = await setup();
+  const result = await panel.set("main", { model: { provider: "faux-main", model: "main-2" } });
+  assert.equal(result.applied, "live");
+  assert.deepEqual(result.row, { role: "main", model: { provider: "faux-main", model: "main-2" }, thinkingLevel: "medium", source: "settings", path, inEffect: true }, "the row a caller gets back says the running Pivot took it");
+
+  const written = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
+  assert.deepEqual(written.models, { main: { provider: "faux-main", model: "main-2" }, executor: { provider: "faux-exec", model: "exec-1" }, thinkingLevel: "medium" }, "the Executor and the level are untouched");
+  assert.equal(written.instance, "inst");
+  assert.deepEqual(written.extensions, {}, "nothing outside models is the panel's to edit");
+
+  assert.deepEqual(await readdir(join(dir, "backups")), ["config-2026-11-17T01-02-03.000Z.json"]);
+  assert.equal(await readFile(join(dir, "backups", "config-2026-11-17T01-02-03.000Z.json"), "utf8"), FILE, "the backup is the file that was there");
+
+  assert.deepEqual(applied, [
+    { mainModel: { provider: "faux-main", modelId: "main-2" }, executorModel: { provider: "faux-exec", modelId: "exec-1" }, thinkingLevel: "medium" },
+  ]);
+});
+
+test("choosing the Executor's model touches models.executor alone", async () => {
+  const { path, panel, applied } = await setup();
+  const result = await panel.set("executor", { model: { provider: "faux-exec", model: "exec-2" } });
+  assert.deepEqual(result.row.model, { provider: "faux-exec", model: "exec-2" });
+  assert.deepEqual((JSON.parse(await readFile(path, "utf8")) as { models: unknown }).models, {
+    main: { provider: "faux-main", model: "main-1" },
+    executor: { provider: "faux-exec", model: "exec-2" },
+    thinkingLevel: "medium",
+  });
+  assert.deepEqual(applied[0]?.executorModel, { provider: "faux-exec", modelId: "exec-2" });
+});
+
+test("Main's thinking level is written, and null drops the key so the host's own default applies again", async () => {
+  const { path, panel } = await setup();
+  await panel.set("main", { model: { provider: "faux-main", model: "main-1" }, thinkingLevel: "high" });
+  assert.equal((JSON.parse(await readFile(path, "utf8")) as { models: { thinkingLevel?: string } }).models.thinkingLevel, "high");
+  const cleared = await panel.set("main", { model: { provider: "faux-main", model: "main-1" }, thinkingLevel: null });
+  assert.equal(cleared.row.thinkingLevel, undefined);
+  assert.equal(Object.hasOwn((JSON.parse(await readFile(path, "utf8")) as { models: object }).models, "thinkingLevel"), false);
+});
+
+test("a choice the file already holds touches nothing: same bytes, no backup, nothing applied", async () => {
+  const { dir, path, panel, applied } = await setup();
+  const result = await panel.set("main", { model: { provider: "faux-main", model: "main-1" } });
+  assert.equal(result.applied, "unchanged");
+  assert.equal(await readFile(path, "utf8"), FILE);
+  assert.deepEqual(applied, []);
+  await assert.rejects(readdir(join(dir, "backups")), "no backups directory was even made");
+});
+
+test("a model the boot would refuse is not written: the file and the backups stay, and the error names the real file", async () => {
+  const { dir, path, panel, applied } = await setup();
+  await assert.rejects(
+    panel.set("main", { model: { provider: "faux-main", model: "main-9" } }),
+    (error: unknown) =>
+      error instanceof ModelChangeError &&
+      error.code === "invalid_input" &&
+      /the change was not written/.test(error.message) &&
+      /models\.main\.model/.test(error.message) &&
+      error.message.includes(path) &&
+      !error.message.includes(".models-"),
+  );
+  assert.equal(await readFile(path, "utf8"), FILE, "the file is the one that was there");
+  assert.deepEqual(applied, [], "nothing was applied to a running Pivot");
+  await assert.rejects(readdir(join(dir, "backups")));
+});
+
+test("a provider the registry does not know, and an Executor level, are refused before anything is written", async () => {
+  const { path, panel } = await setup();
+  await assert.rejects(panel.set("main", { model: { provider: "nowhere", model: "x" } }), (error: unknown) => error instanceof ModelChangeError && /models\.main\.provider/.test(error.message));
+  await assert.rejects(
+    panel.set("executor", { model: { provider: "faux-exec", model: "exec-2" }, thinkingLevel: "high" }),
+    (error: unknown) => error instanceof ModelChangeError && /executors\.builtin\.thinking/.test(error.message),
+  );
+  assert.equal(await readFile(path, "utf8"), FILE);
+});
+
+test("a write that cannot be backed up leaves the file as it was and no candidate behind", async () => {
+  const { dir, path, panel } = await setup();
+  // A file where the backups directory should be: mkdir fails after the candidate passed the check.
+  await writeFile(join(dir, "backups"), "not a directory");
+  await assert.rejects(panel.set("main", { model: { provider: "faux-main", model: "main-2" } }));
+  assert.equal(await readFile(path, "utf8"), FILE);
+  assert.deepEqual((await readdir(dir)).sort(), ["backups", "config.json"], "no candidate file is left");
+});
+
+test("a models section that does not load is refused instead of half-shown", async () => {
+  const { panel } = await setup({ content: JSON.stringify({ version: 1, instance: "inst", models: { main: { provider: "faux-main", model: "main-1" } }, extensions: {} }) });
+  await assert.rejects(panel.list(), (error: unknown) => error instanceof ModelChangeError && /models do not load/.test(error.message));
+});

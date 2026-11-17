@@ -8,6 +8,7 @@ const STATIC_FILES: Readonly<Record<string, string>> = {
   "jobs.js": "text/javascript; charset=utf-8",
   "markdown.js": "text/javascript; charset=utf-8",
   "model.js": "text/javascript; charset=utf-8",
+  "models.js": "text/javascript; charset=utf-8",
   "tools.js": "text/javascript; charset=utf-8",
   "transcript.js": "text/javascript; charset=utf-8",
 };

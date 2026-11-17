@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { request as httpRequest, type IncomingMessage } from "node:http";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,7 +11,8 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { startPivotHost } from "../src/assemble.ts";
 import { startHostServer, type HostServer, type HostServerOptions } from "../src/server/index.ts";
 import { EntryChangeError } from "../src/entries-panel.ts";
-import { fauxModels, say, scripted } from "./kit.ts";
+import { ModelChangeError } from "../src/models-panel.ts";
+import { fauxModels, loopback, say, scripted, send } from "./kit.ts";
 
 const SECRET = "webhook-secret-for-the-test";
 const ENTRY = entryId("forge");
@@ -55,39 +55,6 @@ async function withServer(options: Partial<HostServerOptions>, body: (server: Ho
     await server.close();
   }
 }
-
-const loopback = (server: HostServer, extra: Record<string, string> = {}): Record<string, string> => ({ host: `127.0.0.1:${server.port}`, ...extra });
-
-interface Answer {
-  readonly status: number;
-  readonly headers: Record<string, string | string[] | undefined>;
-  readonly text: string;
-  json(): unknown;
-  close?(): void;
-}
-
-// node:http, not fetch: fetch owns the Host header, and these tests are about what a Host header may claim.
-function send(port: number, path: string, options: { readonly method?: string; readonly headers?: Record<string, string>; readonly body?: string; readonly stream?: boolean } = {}): Promise<Answer> {
-  return new Promise((resolve, reject) => {
-    const req = httpRequest({ host: "127.0.0.1", port, path, method: options.method ?? "GET", headers: options.headers ?? {}, setHost: false }, (res: IncomingMessage) => {
-      const answer = (text: string): Answer => ({ status: res.statusCode ?? 0, headers: res.headers, text, json: () => JSON.parse(text) as unknown });
-      if (options.stream === true) {
-        // Left open: the stream bound is only observable while the first stream is still live.
-        res.on("data", () => undefined);
-        resolve({ ...answer(""), close: () => res.destroy() });
-        return;
-      }
-      let text = "";
-      res.setEncoding("utf8");
-      res.on("data", (chunk: string) => (text += chunk));
-      res.on("end", () => resolve(answer(text)));
-    });
-    req.on("error", reject);
-    if (options.body !== undefined) req.write(options.body);
-    req.end();
-  });
-}
-
 
 test("the server answers a person's reads on loopback and refuses a write with no Origin", async () => {
   await withServer({}, async (server) => {
@@ -333,5 +300,46 @@ test("the Extensions routes reach the panel, a change needs an Origin, and a ref
   });
   await withServer({}, async (server) => {
     assert.equal((await send(server.port, "/api/entries", { headers: loopback(server) })).status, 503, "a server with no settings file has no panel");
+  });
+});
+
+test("the Models routes reach the panel, a change needs an Origin, and a refused model is a 400 that changed nothing", async () => {
+  const calls: unknown[] = [];
+  const row = (role: "main" | "executor", model: string) => ({ role, model: { provider: "faux-main", model }, source: "settings" as const, path: "/bot/config.json", inEffect: true });
+  const roles = {
+    list: async () => [row("main", "main-1"), { ...row("executor", "exec-1"), source: "settings" as const }],
+    set: async (role: "main" | "executor", change: unknown) => {
+      calls.push([role, change]);
+      const chosen = (change as { model: { model: string } }).model.model;
+      if (chosen === "main-9") throw new ModelChangeError("invalid_input", "the change was not written: models.main.model: the chosen model is not defined for the provider");
+      return { row: row(role, chosen), applied: "live" as const };
+    },
+  };
+  await withServer({ roles }, async (server) => {
+    const list = await send(server.port, "/api/models", { headers: loopback(server) });
+    assert.equal(list.status, 200);
+    assert.deepEqual((list.json() as { roles: { role: string }[] }).roles.map((item) => item.role), ["main", "executor"]);
+    const body = JSON.stringify({ role: "main", model: { provider: "faux-main", model: "main-2" } });
+    const noOrigin = await send(server.port, "/api/models", { method: "POST", headers: loopback(server, { "content-type": "application/json" }), body });
+    assert.equal(noOrigin.status, 403, "writing the settings file is a write: no Origin, no change");
+    const origin = { "content-type": "application/json", origin: `http://127.0.0.1:${server.port}` };
+    const changed = await send(server.port, "/api/models", { method: "POST", headers: loopback(server, origin), body });
+    assert.equal(changed.status, 200);
+    assert.equal((changed.json() as { applied: string }).applied, "live");
+    assert.equal((changed.json() as { row: { model: { model: string } } }).row.model.model, "main-2");
+    const refused = await send(
+      server.port,
+      "/api/models",
+      { method: "POST", headers: loopback(server, origin), body: JSON.stringify({ role: "main", model: { provider: "faux-main", model: "main-9" } }) },
+    );
+    assert.equal(refused.status, 400);
+    assert.match((refused.json() as { message: string }).message, /not written/);
+    assert.deepEqual(calls, [
+      ["main", { model: { provider: "faux-main", model: "main-2" } }],
+      ["main", { model: { provider: "faux-main", model: "main-9" } }],
+    ]);
+  });
+  await withServer({}, async (server) => {
+    assert.equal((await send(server.port, "/api/models", { headers: loopback(server) })).status, 503, "a server with no settings file has no Models view");
   });
 });

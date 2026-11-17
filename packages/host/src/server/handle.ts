@@ -2,6 +2,7 @@ import { clampThinkingLevel, getSupportedThinkingLevels, type Models } from "@ea
 import type { ConsoleCore, ConversationRef } from "@pivot/core";
 import { entryId, threadKey, type EntryId, type PublicReply, type WebhookRequest, type WebhookTrigger } from "@pivot/extension-api";
 import { EntryChangeError, type EntriesPanel } from "../entries-panel.ts";
+import { ModelChangeError, type ModelsPanel } from "../models-panel.ts";
 import { SOURCE_EXTENSION, SOURCE_HOME_THREAD } from "./source.ts";
 import { BOUNDS, OPEN_STATUSES, RequestError, type Request } from "./request.ts";
 
@@ -31,6 +32,8 @@ export interface HandleDeps {
   readonly now?: () => number;
   // The Extensions panel over the settings file. Absent: the routes answer `unavailable` (a test server, no file).
   readonly entries?: EntriesPanel;
+  // The Models view over the same file (models-panel.ts). Absent: `/api/models` answers `unavailable`.
+  readonly roles?: ModelsPanel;
 }
 
 const json = (body: unknown, status = 200): Reply => ({ kind: "json", status, body });
@@ -140,6 +143,22 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
 
     case "agent":
       return json((await need().read({ kind: "agent", conversation: request.conversation })) ?? null);
+
+    // Main's and the Executor's model as the settings file holds them: the value every start applies.
+    case "models": {
+      if (deps.roles === undefined) throw new RequestError("unavailable", "this server has no settings file to show");
+      return json({ roles: await deps.roles.list() });
+    }
+
+    case "model": {
+      if (deps.roles === undefined) throw new RequestError("unavailable", "this server has no settings file to change");
+      try {
+        return json(await deps.roles.set(request.role, { model: request.model, ...(request.thinkingLevel === undefined ? {} : { thinkingLevel: request.thinkingLevel }) }));
+      } catch (error) {
+        if (error instanceof ModelChangeError) throw new RequestError(error.code, error.message);
+        throw error;
+      }
+    }
 
     case "configure": {
       const { conversation, model, thinkingLevel } = request;

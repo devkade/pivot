@@ -9,6 +9,7 @@ import { admit, allowed, type Door, type Headers } from "./admit.ts";
 import { assetOf } from "./assets.ts";
 import { handle, type HandleDeps, type ServerIdentity } from "./handle.ts";
 import type { EntriesPanel } from "../entries-panel.ts";
+import type { ModelsPanel } from "../models-panel.ts";
 import { BOUNDS, parseRequest, statusOf, webhookRequest, type ApiError, type Request } from "./request.ts";
 import { openStream } from "./stream.ts";
 import { mountWebhooks } from "./webhooks.ts";
@@ -42,6 +43,8 @@ export interface HostServerOptions {
   readonly access?: () => unknown;
   // The Extensions panel (entries-panel.ts). Absent: GET/POST /api/entries answer `unavailable`.
   readonly entries?: EntriesPanel;
+  // The Models view over the same settings file (models-panel.ts). Absent: GET/POST /api/models answer `unavailable`.
+  readonly roles?: ModelsPanel;
   readonly log?: (line: string) => void;
 }
 
@@ -105,6 +108,7 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
     access: options.access ?? ((): unknown => ({ state: "off" })),
     ...(options.emit === undefined ? {} : { emit: options.emit }),
     ...(options.entries === undefined ? {} : { entries: options.entries }),
+    ...(options.roles === undefined ? {} : { roles: options.roles }),
   };
   let streams = 0;
 
