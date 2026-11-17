@@ -41,14 +41,16 @@ export function handoverBrief(input: { readonly jobId: string; readonly text: st
 }
 
 /** The message the owner reads when the job ends. */
-export function endText(id: string, state: JobState, tail: string, out: string): string {
+export function endText(id: string, state: JobState, tail: string, out: string, askedIn?: string): string {
   const head =
     state.kind === "finished"
       ? `[job ${id} finished] exit ${state.exitCode}`
       : state.kind === "killed"
         ? `[job ${id} killed] ${state.reason}`
         : `[job ${id} lost] the process is gone and wrote no exit code`;
-  return `${head}\n${tail}\nfull output: ${out}`;
+  // Main answers a job's end with reply, and this is not an addressed message: name the thread the person asked in.
+  const where = askedIn === undefined || askedIn === "" ? [] : [`asked in thread ${askedIn}; tell the person there with reply`];
+  return [head, tail, `full output: ${out}`, ...where].join("\n");
 }
 
 const sleep = (rt: { setTimer(callback: () => void, delayMs: number): () => void }, ms: number): Promise<void> =>
@@ -153,7 +155,8 @@ export function createJobTask(runtimeOf: () => Runtime) {
           await rt.commit(() => terminal, context);
           return;
         }
-        const text = endText(id, record.state, await readTail(record.process.out), record.process.out);
+        const askedIn = record.owner.kind === "main" && record.origin.kind === "trigger" ? record.origin.threadKey : undefined;
+        const text = endText(id, record.state, await readTail(record.process.out), record.process.out, askedIn);
         const silent = record.state.kind === "killed" && record.state.reason === KILLED_BY_TICKET_END;
         let delivered: JobDelivery = { kind: "nobody" };
         if (!silent && record.owner.kind === "main") {

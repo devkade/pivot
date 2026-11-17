@@ -122,6 +122,7 @@ test("JB3: a job that finishes before the limit after it was detached reports to
     const told = main.calls.find((item) => item.text.includes("[job j1 finished]"))!.text;
     assert.match(told, /exit 0/);
     assert.match(told, /done-in-time/);
+    assert.match(told, /asked in thread \S+; tell the person there with reply/, "Main is told where the person asked");
     assert.equal((await pivot.core.jobs()).every((job) => job.owner.kind === "main"), true, "a job under the limit never changes owner");
   } finally {
     await pivot.stop();

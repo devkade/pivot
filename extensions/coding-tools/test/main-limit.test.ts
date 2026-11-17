@@ -122,6 +122,12 @@ test("in Main, a command within the limit returns its output and leaves no files
   assert.deepEqual(after, before, "the output and exit files of a finished command are deleted");
 });
 
+test("in Main, the command runs in bash, as the tool's name says", async () => {
+  const { text, isError } = await runBash({ role: "main", args: { command: "shopt -oq posix; echo posix-mode=$?" }, mainCommandSeconds: 5 });
+  assert.equal(isError, false, text);
+  assert.match(text, /posix-mode=1/, "bash itself, not bash running as /bin/sh in POSIX mode");
+});
+
 test("in Main, a nonzero exit is still an error result", async () => {
   const { text, isError } = await runBash({ role: "main", args: { command: "echo nope; exit 3" }, mainCommandSeconds: 5 });
   assert.equal(isError, true);

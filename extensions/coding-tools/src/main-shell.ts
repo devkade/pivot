@@ -5,7 +5,7 @@
 // Only Main's calls come here. An Executor's command stays on Durable's own bash tool: detaching one would end the
 // Executor's run without a Report.
 import { execFileSync, spawn } from "node:child_process";
-import { closeSync, mkdirSync, openSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync } from "node:fs";
 import { open, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -15,6 +15,8 @@ import { agentRole } from "@pivot/extension-api";
 
 /** The tool-only core tool that records a job and gives it an owner and an end. */
 const SHELL_JOB_OPEN = "shell_job_open";
+
+const BASH = existsSync("/bin/bash") ? "/bin/bash" : "bash";
 
 /** How often the runner reads new output and looks for the exit file. */
 const POLL_MS = 100;
@@ -158,7 +160,9 @@ function start(command: string, where: { readonly cwd: string; readonly jobsDir:
   const exit = join(where.jobsDir, `${id}.exit`);
   const fd = openSync(out, "a");
   try {
-    const child = spawn("/bin/sh", ["-c", '"$0" -c "$1"; printf %s "$?" > "$2"', "/bin/sh", command, exit], {
+    // The inner shell is bash, as the tool's name and Durable's own bash promise; `/bin/sh` would reject `[[`, arrays and
+    // `source` that the model writes for bash.
+    const child = spawn("/bin/sh", ["-c", '"$0" -c "$1"; printf %s "$?" > "$2"', BASH, command, exit], {
       cwd: where.cwd,
       env: where.env,
       detached: true,
