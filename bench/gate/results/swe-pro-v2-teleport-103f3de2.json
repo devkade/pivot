@@ -1,0 +1,24 @@
+{
+ "name": "swe-pro-v2-teleport-103f3de2",
+ "kind": "harbor",
+ "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_gravitational__teleport-b5d8169fc0a5e43fee2616c905c6d32164654dc6",
+ "workdir": "/app",
+ "oracle": 1,
+ "oracle_seconds": 486.0,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/swe-pro-v2-teleport-103f3de2__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/swe-pro-v2-teleport-103f3de2__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/swe-pro-v2-teleport-103f3de2__oracle/swe-pro-v2-teleport-103f3de2__UU4WBnV"
+ },
+ "nop": 0,
+ "nop_seconds": 155.6,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/swe-pro-v2-teleport-103f3de2__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/swe-pro-v2-teleport-103f3de2__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/swe-pro-v2-teleport-103f3de2__nop/swe-pro-v2-teleport-103f3de2__o4SfxeG"
+ }
+}

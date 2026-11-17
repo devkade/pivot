@@ -1,0 +1,20 @@
+{
+ "name": "swe-pro-v2-tutanota-376d4f29",
+ "kind": "harbor",
+ "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_tutao__tutanota-f3ffe17af6e8ab007e8d461355057ad237846d9d-vbc0d9ba8f0071fbe982809910959a6ff8884dbbf",
+ "workdir": "/app",
+ "oracle": 0,
+ "oracle_seconds": 422.0,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/swe-pro-v2-tutanota-376d4f29__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/swe-pro-v2-tutanota-376d4f29__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/swe-pro-v2-tutanota-376d4f29__oracle/swe-pro-v2-tutanota-376d4f29__LiNNkjA"
+ },
+ "nop": null,
+ "nop_seconds": null,
+ "nop_detail": {
+  "skipped": "oracle did not score 1"
+ }
+}

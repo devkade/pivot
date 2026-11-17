@@ -1038,6 +1038,17 @@
   "notes": ""
  },
  {
+  "name": "swe-pro-v2-flipt-266e5e14",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_flipt-io__flipt-756f00f79ba8abf9fe53f3c6c818123b42eb7355",
+  "workdir": "/app",
+  "oracle": 1,
+  "nop": 0,
+  "oracle_seconds": 145.1,
+  "nop_seconds": 120.0,
+  "notes": ""
+ },
+ {
   "name": "swe-pro-v2-flipt-324b9ed5",
   "kind": "harbor",
   "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_flipt-io__flipt-b68b8960b8a08540d5198d78c665a7eb0bea4008",
@@ -1060,6 +1071,17 @@
   "notes": ""
  },
  {
+  "name": "swe-pro-v2-navidrome-257ccc5f",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_navidrome__navidrome-3853c3318f67b41a9e4cb768618315ff77846fdb",
+  "workdir": "/app",
+  "oracle": 1,
+  "nop": 0,
+  "oracle_seconds": 319.8,
+  "nop_seconds": 243.0,
+  "notes": ""
+ },
+ {
   "name": "swe-pro-v2-navidrome-2f90fc9b",
   "kind": "harbor",
   "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_navidrome__navidrome-0130c6dc13438b48cf0fdfab08a89e357b5517c9",
@@ -1068,6 +1090,17 @@
   "nop": 0,
   "oracle_seconds": 231.0,
   "nop_seconds": 225.9,
+  "notes": ""
+ },
+ {
+  "name": "swe-pro-v2-navidrome-8a56584a",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_navidrome__navidrome-8383527aaba1ae8fa9765e995a71a86c129ef626",
+  "workdir": "/app",
+  "oracle": 1,
+  "nop": 0,
+  "oracle_seconds": 364.6,
+  "nop_seconds": 234.8,
   "notes": ""
  },
  {
@@ -1093,6 +1126,50 @@
   "notes": ""
  },
  {
+  "name": "swe-pro-v2-openlibrary-1e32ae3e",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_internetarchive__openlibrary-08ac40d050a64e1d2646ece4959af0c42bf6b7b5-v0f5aece3601a5b4419f7ccec1dbda2071be28ee4",
+  "workdir": "/app",
+  "oracle": 1,
+  "nop": 0,
+  "oracle_seconds": 254.6,
+  "nop_seconds": 140.9,
+  "notes": ""
+ },
+ {
+  "name": "swe-pro-v2-openlibrary-4a17636a",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_internetarchive__openlibrary-bdba0af0f6cbaca8b5fc3be2a3080f38156d9c92-ve8c8d62a2b60610a3c4631f5f23ed866bada9818",
+  "workdir": "/app",
+  "oracle": 1,
+  "nop": 0,
+  "oracle_seconds": 194.2,
+  "nop_seconds": 86.3,
+  "notes": ""
+ },
+ {
+  "name": "swe-pro-v2-openlibrary-facafbe7",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_internetarchive__openlibrary-5069b09e5f64428dce59b33455c8bb17fe577070-v8717e18970bcdc4e0d2cea3b1527752b21e74866",
+  "workdir": "/app",
+  "oracle": 1,
+  "nop": 0,
+  "oracle_seconds": 367.9,
+  "nop_seconds": 198.0,
+  "notes": ""
+ },
+ {
+  "name": "swe-pro-v2-qutebrowser-0df09852",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_qutebrowser__qutebrowser-54bcdc1eefa86cc20790973d6997b60c3bba884c-v2ef375ac784985212b1805e1d0431dc8f1b3c171",
+  "workdir": "/app",
+  "oracle": 1,
+  "nop": 0,
+  "oracle_seconds": 187.6,
+  "nop_seconds": 98.6,
+  "notes": ""
+ },
+ {
   "name": "swe-pro-v2-qutebrowser-71451483",
   "kind": "harbor",
   "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_qutebrowser__qutebrowser-01d1d1494411380d97cac14614a829d3a69cecaf-v2ef375ac784985212b1805e1d0431dc8f1b3c171",
@@ -1101,6 +1178,127 @@
   "nop": 0,
   "oracle_seconds": 74.2,
   "nop_seconds": 71.6,
+  "notes": ""
+ },
+ {
+  "name": "swe-pro-v2-qutebrowser-c41f152f",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_qutebrowser__qutebrowser-5cef49ff3074f9eab1da6937a141a39a20828502-v02ad04386d5238fe2d1a1be450df257370de4b6a",
+  "workdir": "/app",
+  "oracle": 1,
+  "nop": 0,
+  "oracle_seconds": 229.8,
+  "nop_seconds": 109.2,
+  "notes": ""
+ },
+ {
+  "name": "swe-pro-v2-teleport-103f3de2",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_gravitational__teleport-b5d8169fc0a5e43fee2616c905c6d32164654dc6",
+  "workdir": "/app",
+  "oracle": 1,
+  "nop": 0,
+  "oracle_seconds": 486.0,
+  "nop_seconds": 155.6,
+  "notes": ""
+ },
+ {
+  "name": "swe-pro-v2-teleport-79f7d4b1",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_gravitational__teleport-59d39dee5a8a66e5b8a18a9085a199d369b1fba8-v626ec2a48416b10a88641359a169d99e935ff037",
+  "workdir": "/app",
+  "oracle": 1,
+  "nop": 0,
+  "oracle_seconds": 319.4,
+  "nop_seconds": 154.1,
+  "notes": ""
+ },
+ {
+  "name": "swe-pro-v2-teleport-a51596d8",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_gravitational__teleport-6eaaf3a27e64f4ef4ef855bd35d7ec338cf17460-v626ec2a48416b10a88641359a169d99e935ff037",
+  "workdir": "/app",
+  "oracle": 1,
+  "nop": 0,
+  "oracle_seconds": 280.9,
+  "nop_seconds": 139.5,
+  "notes": ""
+ },
+ {
+  "name": "swe-pro-v2-tutanota-376d4f29",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_tutao__tutanota-f3ffe17af6e8ab007e8d461355057ad237846d9d-vbc0d9ba8f0071fbe982809910959a6ff8884dbbf",
+  "workdir": "/app",
+  "oracle": 0,
+  "nop": null,
+  "oracle_seconds": 422.0,
+  "nop_seconds": null,
+  "notes": "oracle=0; nop=None; log=/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/swe-pro-v2-tutanota-376d4f29__oracle.log"
+ },
+ {
+  "name": "swe-pro-v2-tutanota-a834bd49",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_tutao__tutanota-f373ac3808deefce8183dad8d16729839cc330c1-v2939aa9f4356f0dc9f523ee5ce19d09e08ab979b",
+  "workdir": "/app",
+  "oracle": 1,
+  "nop": 0,
+  "oracle_seconds": 406.9,
+  "nop_seconds": 224.4,
+  "notes": ""
+ },
+ {
+  "name": "swe-pro-v2-vuls-43b46cb3",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_future-architect__vuls-b8db2e0b74f60cb7d45f710f255e061f054b6afc",
+  "workdir": "/app",
+  "oracle": 1,
+  "nop": 0,
+  "oracle_seconds": 347.9,
+  "nop_seconds": 144.5,
+  "notes": ""
+ },
+ {
+  "name": "swe-pro-v2-vuls-514eb714",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_future-architect__vuls-d576b6c6c15e56c47cc3e26f5878867677d4a9ea",
+  "workdir": "/app",
+  "oracle": 1,
+  "nop": 0,
+  "oracle_seconds": 299.9,
+  "nop_seconds": 163.6,
+  "notes": ""
+ },
+ {
+  "name": "swe-pro-v2-vuls-bfe0db77",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_future-architect__vuls-ad2edbb8448e2c41a097f1c0b52696c0f6c5924d",
+  "workdir": "/app",
+  "oracle": 1,
+  "nop": 0,
+  "oracle_seconds": 232.2,
+  "nop_seconds": 153.0,
+  "notes": ""
+ },
+ {
+  "name": "swe-pro-v2-webclients-8b68951e",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_protonmail__webclients-ac23d1efa1a6ab7e62724779317ba44c28d78cfd",
+  "workdir": "/app",
+  "oracle": 1,
+  "nop": 0,
+  "oracle_seconds": 1266.6,
+  "nop_seconds": 508.3,
+  "notes": ""
+ },
+ {
+  "name": "swe-pro-v2-webclients-94dc494b",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_protonmail__webclients-d494a66038112b239a381f49b3914caf8d2ef3b4",
+  "workdir": "/app",
+  "oracle": 1,
+  "nop": 0,
+  "oracle_seconds": 1141.6,
+  "nop_seconds": 548.5,
   "notes": ""
  },
  {
