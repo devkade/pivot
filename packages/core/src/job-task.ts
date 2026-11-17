@@ -40,6 +40,12 @@ export function handoverBrief(input: { readonly jobId: string; readonly text: st
   ].join("\n");
 }
 
+/** The title a person sees on the start notice: the job and its command, not the first line of their message. */
+export function jobTitle(jobId: string, command: string): string {
+  const oneLine = command.replace(/\s+/g, " ").trim();
+  return `Job ${jobId}: ${oneLine.length > 60 ? `${oneLine.slice(0, 57)}...` : oneLine}`;
+}
+
 /** The message the owner reads when the job ends. */
 export function endText(id: string, state: JobState, tail: string, out: string, askedIn?: string): string {
   const head =
@@ -72,7 +78,7 @@ export async function handoverJob(runtime: Runtime, jobId: string, remember: (ti
   const origin = record.origin;
   if (origin.kind !== "trigger") {
     // Nothing a person said to build a brief from, and a job with no end is a leak: stop it and tell Main.
-    killGroup(record.process.pid);
+    await killGroup(record.process);
     await runtime.harness.commit(async (tx) => {
       (await tx.doc(JobDoc, jobId, null)).state = { kind: "killed", reason: "no person's message to start a ticket from" };
       retire(await tx.doc(JobIndexDoc), jobId);
@@ -86,7 +92,7 @@ export async function handoverJob(runtime: Runtime, jobId: string, remember: (ti
   // The index is part of a Ticket's identity: a repeat of the same (trigger, index) returns the Ticket that already
   // exists, so the first index that is really created is this job's own Ticket.
   for (let index = 1; index <= HANDOVER_INDEX_LIMIT && ticketId === undefined; index += 1) {
-    const result = await runtime.api.createTicket({ source: parsed.source, triggerId: parsed.triggerId, index, brief });
+    const result = await runtime.api.createTicket({ source: parsed.source, triggerId: parsed.triggerId, index, brief, title: jobTitle(jobId, record.command) });
     if (result.created) ticketId = result.ticketId;
   }
   if (ticketId === undefined) throw new Error(`job ${jobId}: no free ticket index under ${HANDOVER_INDEX_LIMIT}`);

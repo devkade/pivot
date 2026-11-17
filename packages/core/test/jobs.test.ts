@@ -224,3 +224,19 @@ test("JB8: a command under the limit reaches Main as an ordinary result and open
     await pivot.stop();
   }
 });
+
+test("JB9: only a live process group leader other than Pivot can be recorded or killed as a job", async () => {
+  const { spawn } = await import("node:child_process");
+  const { isJobGroupLeader, processStartedAt } = await import("../src/jobs.ts");
+  const files = { out: "/dev/null", exit: "/dev/null" };
+  const self = { pid: process.pid, startedAt: (await processStartedAt(process.pid)) ?? "", ...files };
+  assert.equal(await isJobGroupLeader(self), false, "Pivot's own pid is refused");
+  const child = spawn("/bin/sleep", ["5"], { detached: true, stdio: "ignore" });
+  try {
+    const leader = { pid: child.pid!, startedAt: (await processStartedAt(child.pid!)) ?? "", ...files };
+    assert.equal(await isJobGroupLeader(leader), true, "a detached child leads its own group");
+    assert.equal(await isJobGroupLeader({ ...leader, startedAt: "Thu Jan  1 00:00:00 1970" }), false, "a start time that does not match is a reused pid");
+  } finally {
+    child.kill("SIGKILL");
+  }
+});

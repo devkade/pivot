@@ -68,12 +68,32 @@ export async function groupAlive(process: JobProcess): Promise<boolean> {
   return (await processStartedAt(process.pid)) === process.startedAt;
 }
 
-/** SIGKILL to the whole process group, so the command's own children go too. A group that is already gone is a no-op. */
-export function killGroup(pid: number): void {
+/**
+ * Whether `job` names a process the shell runner could have started: alive with the recorded start time, leading its own
+ * process group, and not Pivot itself. `shell_job_open` is reachable from codemode scripts too, so a recorded pid is
+ * never trusted to be safe to kill on its word.
+ */
+export async function isJobGroupLeader(job: JobProcess): Promise<boolean> {
+  if (job.pid <= 1 || job.pid === process.pid) return false;
+  if (!(await groupAlive(job))) return false;
   try {
-    process.kill(-pid, "SIGKILL");
+    const { stdout } = await run("ps", ["-o", "pgid=", "-p", String(job.pid)]);
+    return Number.parseInt(stdout.trim(), 10) === job.pid;
   } catch {
-    // the group ended on its own between the read and this call; that is the state the caller wanted
+    return false;
+  }
+}
+
+/**
+ * SIGKILL to the whole process group, so the command's own children go too, but only while the recorded process is
+ * still the one that was started: a reused pid belongs to someone else. A group that is already gone is a no-op.
+ */
+export async function killGroup(job: JobProcess): Promise<void> {
+  if (!(await isJobGroupLeader(job))) return;
+  try {
+    process.kill(-job.pid, "SIGKILL");
+  } catch {
+    // the group ended on its own between the check and this call; that is the state the caller wanted
   }
 }
 
@@ -174,27 +194,27 @@ export async function killJob(rt: Runtime, id: string, reason: string): Promise<
     if (record.state.kind !== "running") return undefined;
     record.state = { kind: "killed", reason };
     retire(await tx.doc(JobIndexDoc), id);
-    return record.process.pid;
+    return { ...record.process };
   }, CTX);
-  if (pid !== undefined) killGroup(pid);
+  if (pid !== undefined) await killGroup(pid);
 }
 
 /** A Ticket that ends takes its running jobs with it (issue 02, "Ended by its owner"). Idempotent. */
 export async function killJobsOfTicket(rt: Runtime, ticketId: string): Promise<void> {
   const pids = await rt.harness.commit(async (tx) => {
     const index = await tx.doc(JobIndexDoc);
-    const killed: number[] = [];
+    const killed: JobProcess[] = [];
     for (const id of [...index.running]) {
       const record = await tx.doc(JobDoc, id, null);
       if (record.id === "" || record.state.kind !== "running") continue;
       if (record.owner.kind !== "ticket" || record.owner.ticketId !== ticketId) continue;
       record.state = { kind: "killed", reason: KILLED_BY_TICKET_END };
       retire(index, id);
-      killed.push(record.process.pid);
+      killed.push({ ...record.process });
     }
     return killed;
   }, CTX);
-  for (const pid of pids) killGroup(pid);
+  for (const job of pids) await killGroup(job);
 }
 
 /** The Executor conversation of a Ticket's newest period, or null when it has none (ended, or never started one). */
