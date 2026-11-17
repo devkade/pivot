@@ -224,3 +224,32 @@ test("JB8: a command under the limit reaches Main as an ordinary result and open
     await pivot.stop();
   }
 });
+
+test("JB9: only a live process group leader other than Pivot can be recorded or killed as a job", async () => {
+  const { spawn } = await import("node:child_process");
+  const { isJobGroupLeader, processStartedAt } = await import("../src/jobs.ts");
+  const files = { out: "/dev/null", exit: "/dev/null" };
+  const self = { pid: process.pid, startedAt: (await processStartedAt(process.pid)) ?? "", ...files };
+  assert.equal(await isJobGroupLeader(self), false, "Pivot's own pid is refused");
+  const child = spawn("/bin/sleep", ["5"], { detached: true, stdio: "ignore" });
+  try {
+    const leader = { pid: child.pid!, startedAt: (await processStartedAt(child.pid!)) ?? "", ...files };
+    assert.equal(await isJobGroupLeader(leader), true, "a detached child leads its own group");
+    assert.equal(await isJobGroupLeader({ ...leader, startedAt: "Thu Jan  1 00:00:00 1970" }), false, "a start time that does not match is a reused pid");
+  } finally {
+    child.kill("SIGKILL");
+  }
+});
+
+test("JB10: an ended job that falls out of the recent list is queued for its files to be deleted", async () => {
+  const { JOBS_KEPT, retire } = await import("../src/jobs.ts");
+  const index: { running: string[]; recent: string[]; dropped?: string[] } = { running: [], recent: [] };
+  for (let n = 1; n <= JOBS_KEPT + 2; n += 1) {
+    index.running.push(`j${n}`);
+    retire(index, `j${n}`);
+  }
+  assert.equal(index.recent.length, JOBS_KEPT);
+  assert.deepEqual(index.dropped, ["j1", "j2"], "the two oldest ended jobs leave the list and wait for their files to go");
+  retire(index, `j${JOBS_KEPT + 2}`);
+  assert.deepEqual(index.dropped, ["j1", "j2"], "retiring the same job again drops nothing more");
+});

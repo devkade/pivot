@@ -135,12 +135,15 @@ async function runInMain(
   );
   const result = opened.structuredOutput as { jobId: string; ticket?: string } | undefined;
   const jobId = result?.jobId ?? "the command";
+  // Main kept probing for 17 s after a detach in verify-pivot run 20261117-141547 while a person's message waited; the
+  // result says plainly that there is nothing to check and the next message comes first.
+  const next = "Do not look for it or wait on it: end your turn now, and answer the next message.";
   const text =
     result?.ticket !== undefined
-      ? `Job ${jobId} was still running after ${limit} s and moved to ticket ${result.ticket}; Pivot posts the start notice there.`
+      ? `Job ${jobId} was still running after ${limit} s and moved to ticket ${result.ticket}; Pivot posts the start notice there and the ticket reports the result. ${next}`
       : stop.kind === "arrival"
-        ? `Job ${jobId} continues in the background; its result arrives as a message (after ${limit} s it moves to a ticket).`
-        : `Job ${jobId} continues in the background; its result arrives as a message.`;
+        ? `Job ${jobId} keeps running in the background. If it ends within ${limit} s of its start its result arrives as a message; otherwise it moves to a ticket of its own. ${next}`
+        : `Job ${jobId} keeps running in the background; its result arrives as a message. ${next}`;
   return {
     output: [{ type: "text", text: `${api.retainedOutput().text}\n${text}` }],
     structuredOutput: { output: api.retainedOutput().text, truncated: api.retainedOutput().truncated, exitCode: -1, fullOutputPath: job.out },

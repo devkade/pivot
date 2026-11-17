@@ -153,7 +153,8 @@ test("in Main, a message queued during the command frees the call at once", asyn
   opened.length = 0;
   const { text, ms } = await runBash({ role: "main", args: { command: "sleep 20" }, mainCommandSeconds: 60, queueAfterMs: 300 });
   assert.ok(ms < 6000, `the call let go after ${ms} ms, not 20 s`);
-  assert.match(text, /continues in the background/);
+  assert.match(text, /keeps running in the background/);
+  assert.match(text, /end your turn now, and answer the next message/, "the result tells Main to stop and take the next message");
   assert.equal(opened.length, 1);
   assert.ok(alive(opened[0]!.pid), "the process keeps running");
   process.kill(-opened[0]!.pid, "SIGKILL");

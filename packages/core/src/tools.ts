@@ -4,7 +4,7 @@ import { arr, bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema"
 import { CORE_EXTENSION_NAMES, threadKey } from "@pivot/extension-api";
 import { CoreError } from "./errors.ts";
 import { handoverJob, type JobTask } from "./job-task.ts";
-import { openJobIn, type JobOrigin } from "./jobs.ts";
+import { isJobGroupLeader, openJobIn, type JobOrigin } from "./jobs.ts";
 import { parseTriggerRef } from "./ids.ts";
 import { resolveLegacyExtension } from "./migrate-identity.ts";
 import { titleOf } from "./messages.ts";
@@ -337,12 +337,14 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     structuredOutputSchema: obj({ jobId: str(), ticket: opt(str()) }),
     async execute(args, api, context) {
       const runtime = runtimeOf();
+      const job = { pid: args.pid, startedAt: args.startedAt, out: args.out, exit: args.exit };
+      if (!(await isJobGroupLeader(job))) return text(`Refused: pid ${args.pid} is not a running process group the shell runner started.`, true);
       const handoverAtMs = args.startedAtMs + args.limitSeconds * 1000;
       const jobId = await api.commit(
         async (tx) =>
           openJobIn(tx, {
             command: args.command,
-            process: { pid: args.pid, startedAt: args.startedAt, out: args.out, exit: args.exit },
+            process: job,
             owner: { kind: "main" },
             origin: await originOf(tx, api.conversationId),
             startedAtMs: args.startedAtMs,
