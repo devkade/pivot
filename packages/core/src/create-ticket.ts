@@ -61,7 +61,7 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
       model: [
         {
           role: "user",
-          content: `[ticket ${displayIdOf(ticket.ticketId, ticket.slug)} created from ${triggerRefOf(ticket.source, ticket.triggerId)}; its thread is ${ticket.startThread}] ${title}${announced ? "" : `\n${ackText(displayIdOf(ticket.ticketId, ticket.slug), title, rt.language)} (recorded here only: this source has no messenger)`}`,
+          content: `[ticket ${displayIdOf(ticket.ticketId, ticket.slug)} created from ${triggerRefOf(ticket.source, ticket.triggerId)}; its thread is ${ticket.startThread}] ${title}${announced ? "" : `\n${ackText(displayIdOf(ticket.ticketId, ticket.slug), title)} (recorded here only: this source has no messenger)`}`,
           timestamp: rt.now(),
         },
       ],
@@ -99,7 +99,7 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
   if (announced) {
     const receipt = await tx.doc(ReceiptDoc, ackMessageId(ticket.ticketId), null);
     receipt.threadKey = ticket.startThread;
-    receipt.text = ackText(displayIdOf(ticket.ticketId, ticket.slug), title, rt.language);
+    receipt.text = ackText(displayIdOf(ticket.ticketId, ticket.slug), title);
     receipt.status = "pending";
     receipt.attempts = 0;
     receipt.updatedAt = rt.now();

@@ -28,8 +28,11 @@ Continue it with what the person wrote, check it yourself, and report again.
 ## plain-answer
 answer in plain text in this conversation
 
-## answer-channel
-the text you end your turn with is sent there, once; use the reply tool for another thread, or to send something before your turn ends
+## reply-channel
+call the reply tool; text you write here is not delivered
+
+## instructions-updated
+Your instructions were just replaced. The new instance context quoted below holds from now on, even where your earlier replies in this conversation followed the old instructions.
 
 ## work-dir
 Put every file this Ticket creates in this directory, under a relative path. An absolute path or one that reaches outside it is wrong even where nothing refuses it.

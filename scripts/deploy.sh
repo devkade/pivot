@@ -62,7 +62,8 @@ if [[ -f "$config" ]]; then cp -p "$config" "$backup/config.json"; fi
 # service is never left stopped on exit 78. It is idempotent, and --settings-only touches no state, so it is safe with
 # the service still up; check-config below reads the rewritten file.
 npm run migrate -w @pivot/host -- --settings-only
-npm run check
+# A deploy runs every kill test, not only the merge set: the nightly soak runs on what was pushed, which may not be this.
+PIVOT_KILL_SET=all npm run check
 npm run check-config -w @pivot/host
 
 if [[ -f "$db" ]]; then sqlite3 "$db" ".backup '$backup/pivot.sqlite'"; fi

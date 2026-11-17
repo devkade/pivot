@@ -10,10 +10,10 @@ export type { TriggerAPI } from "./trigger-api.ts";
 export type { ChannelAPI, SendAttempt } from "./channel-api.ts";
 export { verifyHmac, verifySecret, WEBHOOK_BODY_BYTES, WEBHOOK_MAX_HEADERS } from "./webhook-api.ts";
 export type { DoorRoute, PublicReply, PublicRoute, VerifiedSender, WebhookAPI, WebhookRequest, WebhookRoute, WebhookTrigger } from "./webhook-api.ts";
+export { agentRole, CORE_EXTENSION_NAMES } from "./agent-api.ts";
 export type { AgentAPI, SubagentSpec } from "./agent-api.ts";
 export type { Binding, CompletionJudge, CompletionVerdict, StartJudge } from "./judges.ts";
 export { DEFAULT_TIME_ZONE, formatTime, isTimeZone } from "./time.ts";
-export { baseLanguageOf, DEFAULT_LANGUAGE } from "./language.ts";
 export { definePivotExtensionDefinition } from "./definition.ts";
 export type { CheckResult, HostServices, MessengerRef, PivotExtensionDefinition } from "./definition.ts";
 export type {

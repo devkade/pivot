@@ -78,15 +78,17 @@ test("one telemetry context is shared by the core and the Harness", { timeout: 3
   assert.ok([...names].some((name) => !name.startsWith("pivot.")), `Harness spans recorded in the same context: ${[...names].join(", ")}`);
 });
 
-test("a Main run's final text reaches the person through the host, with no second model call", { timeout: 30_000 }, async () => {
-  const main = scripted((last) => (parseTrigger(last.text) ? say("two") : say("")));
+test("a Main run's text does not reach the person through the host; only its own reply call posts", { timeout: 30_000 }, async () => {
   const { config, messenger } = setup();
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    return trigger ? call("reply", { threadKey: messenger.channel, text: "two" }) : say("");
+  });
   const host = await startPivotHost({ ...config, ...fauxModels(main) });
   try {
     await messenger.emit({ text: "how many?" });
     for (let i = 0; i < 100 && messenger.posts(messenger.channel).length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 20));
     assert.deepEqual(messenger.posts(messenger.channel).map((post) => post.text), ["two"]);
-    assert.equal(main.calls.length, 1, "nothing nudged the model");
   } finally {
     await host.close();
   }

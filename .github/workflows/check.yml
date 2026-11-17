@@ -54,6 +54,7 @@ jobs:
         shard: [1, 2, 3, 4]
     env:
       PIVOT_KILL_REPEATS: "1"
+      PIVOT_KILL_SET: merge
       NODE_COMPILE_CACHE: /tmp/node-compile-cache
     steps:
       - uses: actions/checkout@v4

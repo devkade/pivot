@@ -95,6 +95,13 @@ const PAGE = 100;
 const DEFAULT_MAX_PER_THREAD = 500;
 const DEFAULT_RETRY_MS = 5000;
 const DEFAULT_NONCE_WINDOW_MS = 120_000;
+// Discord refuses a message whose content is over 2000 characters (HTTP 400, "Invalid Form Body"). The platform's size
+// limit is the messenger's: the core says "send this text to this thread" and hears one answer for the whole text.
+export const DISCORD_TEXT_MAX = 2000;
+// Under the limit, and low enough that a chunk never has to be trimmed to fit.
+export const CHUNK_MAX_CHARS = 1900;
+// Where a line longer than the limit is cut: at the last space, while that keeps at least this share of the chunk.
+const CHUNK_MIN_FILL_SHARE = 0.6;
 // Put on a message addressed to Pivot as soon as it is taken in, so the sender sees it was seen.
 export const ACK_EMOJI = "\u{1F440}";
 // Clock skew allowed between the core's attempt time and Discord's message time in the in-doubt history lookup.
@@ -117,6 +124,54 @@ function channelOf(key: ThreadKey): string {
 // Discord accepts a nonce of at most 25 characters; the same messageId always yields the same nonce.
 export function nonceFor(messageId: string): string {
   return createHash("sha256").update(messageId).digest("hex").slice(0, 25);
+}
+
+// The nonce of one chunk of a message. Chunk 0 keeps the whole message's nonce, so a Receipt that was already in doubt
+// before a text was ever split still dedupes on exactly the value its earlier attempt posted with.
+export function chunkNonce(messageId: string, index: number): string {
+  return index === 0 ? nonceFor(messageId) : nonceFor(`${messageId}#${index}`);
+}
+
+// A line longer than the limit still has to go out: cut at the last space when that keeps most of the chunk (so a long
+// paragraph breaks between words), else hard at the limit (a URL, a table row, a blob with no space left).
+function cutAt(text: string, limit: number): number {
+  const space = text.slice(0, limit).lastIndexOf(" ");
+  return space + 1 >= Math.floor(limit * CHUNK_MIN_FILL_SHARE) ? space + 1 : limit;
+}
+
+/**
+ * The pieces one text goes out in, in order, each at most `limit` characters. Lines are the unit: a chunk ends at a line
+ * break, and only a single line longer than the limit is cut. Newlines at a chunk's edges are dropped, so a chunk never
+ * starts a message with a blank line and its text is exactly what was posted (what the next attempt compares against).
+ * Nothing but newlines at the edges is dropped: the text a person reads is the text Main wrote.
+ */
+export function splitText(text: string, limit: number = CHUNK_MAX_CHARS): string[] {
+  if (limit <= 0) throw new RangeError(`splitText: limit ${limit} must be positive`);
+  if (text.length <= limit) return [text];
+  const chunks: string[] = [];
+  let current = "";
+  const take = (line: string): void => {
+    if (current.length + line.length <= limit) {
+      current += line;
+      return;
+    }
+    if (current !== "") {
+      chunks.push(current);
+      current = "";
+    }
+    let rest = line;
+    while (rest.length > limit) {
+      const cut = cutAt(rest, limit);
+      chunks.push(rest.slice(0, cut));
+      rest = rest.slice(cut);
+    }
+    current = rest;
+  };
+  // A line with its own line break, so joining the chunks gives the text back.
+  for (const line of text.match(/[^\n]*\n|[^\n]+$/g) ?? []) take(line);
+  if (current !== "") chunks.push(current);
+  const trimmed = chunks.map((chunk) => chunk.replace(/^\n+|\n+$/g, ""));
+  return trimmed.filter((chunk) => chunk !== "");
 }
 
 function laterThan(id: string, than: string | undefined): boolean {
@@ -218,20 +273,31 @@ export function createDiscordMessenger(
     return botUserId !== undefined && event.author.id === botUserId;
   }
 
-  async function findOwnMessage(channelId: string, text: string, since: number): Promise<string | undefined> {
+  // Which chunks of one message already landed: the thread is read once and each of Pivot's messages is matched to the
+  // earliest chunk not yet accounted for, so a repeated text pairs with the right index and a chunk whose post failed is
+  // never taken for its neighbour.
+  async function findOwnChunks(channelId: string, chunks: readonly string[], since: number): Promise<Map<number, string>> {
     if (botUserId === undefined) throw new Error("discord messenger: cannot verify an earlier send before start");
+    const landed = new Map<number, string>();
+    let from = 0;
     let after = snowflakeAt(since);
     for (let read = 0; read < maxPerThread; ) {
       const limit = Math.min(PAGE, maxPerThread - read);
       const page = await transport.getMessagesAfter(channelId, after, limit);
       for (const message of page) {
-        if (message.author.id === botUserId && message.content === text) return message.id;
+        if (message.author.id === botUserId) {
+          const index = chunks.findIndex((chunk, at) => at >= from && !landed.has(at) && chunk === message.content);
+          if (index >= 0) {
+            landed.set(index, message.id);
+            from = index + 1;
+          }
+        }
         after = message.id;
       }
       read += page.length;
       if (page.length < limit) break;
     }
-    return undefined;
+    return landed;
   }
 
   const extension: DiscordMessenger = {
@@ -392,22 +458,28 @@ export function createDiscordMessenger(
     async send(key, text, messageId, attempt?: SendAttempt) {
       if (sentIds.has(messageId)) return "sent";
       const channelId = channelOf(key);
+      const chunks = splitText(text);
       try {
         const earlier = attempt?.earlierAttemptAt;
-        // Inside the window the nonce dedupes a landed attempt; after it, look for our own message in the thread.
-        // A failed lookup throws: never post blind.
-        if (earlier !== undefined && now() - earlier > nonceWindowMs) {
-          const found = await findOwnMessage(channelId, text, earlier - LOOKUP_SKEW_MS);
-          if (found !== undefined) {
-            botMessageIds.add(found);
-            sentIds.add(messageId);
-            return "sent";
+        // Inside the window each chunk's nonce dedupes a landed chunk; after it, look for our own messages in the thread,
+        // chunk by chunk. A failed lookup throws: never post blind.
+        const landed =
+          earlier !== undefined && now() - earlier > nonceWindowMs
+            ? await findOwnChunks(channelId, chunks, earlier - LOOKUP_SKEW_MS)
+            : new Map<number, string>();
+        const replyTo = replyTarget.get(channelId);
+        for (const [index, chunk] of chunks.entries()) {
+          const already = landed.get(index);
+          if (already !== undefined) {
+            botMessageIds.add(already);
+            continue;
           }
+          // Only the answer's first chunk is a reply to the person's message; the rest are plain messages after it.
+          const posted = await transport.sendMessage(channelId, chunk, chunkNonce(messageId, index), index === 0 ? replyTo : undefined);
+          botMessageIds.add(posted.id);
         }
-        const posted = await transport.sendMessage(channelId, text, nonceFor(messageId), replyTarget.get(channelId));
         // One reply per call: later posts for the same request (progress, notices) are plain messages.
         replyTarget.delete(channelId);
-        botMessageIds.add(posted.id);
       } catch (error) {
         if (error instanceof DiscordGoneError) return "gone";
         throw error;

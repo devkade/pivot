@@ -20,9 +20,6 @@ export interface Runtime {
   readonly harness: Harness;
   // The zone the read tools render times in; always set on a running core (falls back to UTC).
   readonly timeZone: string;
-  // The language of the fixed notices a person reads in a Thread (`config.json` `language`); always set on a running core
-  // (falls back to English). What Main and Executors read stays English whatever this is.
-  readonly language: string;
   readonly root: Conversation;
   readonly options: PivotCoreOptions;
   readonly now: () => number;

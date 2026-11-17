@@ -16,7 +16,8 @@ import { AGENT_DIR, BOT_DIR, PID_PATH, paths, SKILLS_DIR, STATE_DIR, STORAGE_PAT
 import { openSqliteStorage } from "./storage.ts";
 import { serverIdentityOf } from "./server/identity.ts";
 import { extensionModules } from "./extension-modules.ts";
-import { reloadLive } from "./reload.ts";
+import { liveOf, reloadLive } from "./reload.ts";
+import { startHotReload, type HotReload } from "./hot-reload.ts";
 import { isSupervisorMessage, type ChildMessage, type ReloadResult } from "./supervisor-protocol.ts";
 import { authorityFromEnv } from "./tailnet.ts";
 import { openTelemetry } from "./telemetry.ts";
@@ -153,7 +154,6 @@ const prepared = await preparePivotHost({
     : {}),
   ...(config.main.codemode ? { mainCodemode: true, mainCodemodeInlineBudget: config.main.codemodeInlineBudget ?? 0 } : {}),
   timeZone: config.timeZone,
-  language: config.language,
   ...(config.runtime.restartLimit === undefined ? {} : { restartLimit: config.runtime.restartLimit }),
   ...(config.runtime.compaction === undefined ? {} : { compaction: config.runtime.compaction }),
   onEvent: (event) => log(lifecycleLine(event)),
@@ -172,6 +172,7 @@ log(`pivot: prepared (${listenPort === null ? "no server" : `serving on 127.0.0.
 send({ type: "prepared", listenPort });
 
 let host: PivotHost | undefined;
+let hotReload: HotReload | undefined;
 let stopping = false;
 async function releasePidFile(): Promise<void> {
   const holder = await readFile(PID_PATH, "utf8").catch(() => undefined);
@@ -183,6 +184,7 @@ async function shutdown(signal: string, onReleased?: () => void): Promise<void> 
   if (stopping) return;
   stopping = true;
   log(`pivot: ${signal}, closing`);
+  await hotReload?.close();
   try {
     await (host === undefined ? prepared.close() : host.close());
   } finally {
@@ -191,8 +193,14 @@ async function shutdown(signal: string, onReleased?: () => void): Promise<void> 
     await telemetry.close();
   }
 }
-// SIGHUP re-reads the settings file and applies the live part: models, thinking level, executors.maxTurns.
+// SIGHUP re-reads the settings file and applies the live part: models, thinking level, executors.maxTurns. The file
+// watcher (hot-reload.ts) applies the same part by itself; both go through this one chain, so two edits never interleave.
 let reloading: Promise<unknown> = Promise.resolve();
+function reconfigure(live: Parameters<PivotHost["reconfigure"]>[0]): Promise<void> {
+  const applied = reloading.then(() => host?.reconfigure(live) ?? Promise.resolve());
+  reloading = applied.catch(() => undefined);
+  return applied;
+}
 process.on("SIGHUP", () => {
   reloading = reloading.then(() =>
     reloadLive({ path: config.path, startedRoot, models: models.models, apply: (live) => host?.reconfigure(live) ?? Promise.resolve(), log }),
@@ -240,6 +248,31 @@ host = await prepared.go();
 // and removed only while it still names this process: during a swap the next generation writes its own before the
 // previous one has exited, so a blind remove would erase the live generation's.
 await writeFile(PID_PATH, String(process.pid));
+
+// From here a change to a prompt file or to the settings file applies by itself: the prompt layers are recomposed and
+// handed to the running core, and the live settings are applied the way SIGHUP applies them. A key only a new process
+// applies asks the supervisor for one, which is the same request the page's Extensions panel makes.
+hotReload = startHotReload({
+  configPath: config.path,
+  botDir: BOT_DIR,
+  agentDir: AGENT_DIR,
+  startedRoot,
+  models: models.models,
+  prompts,
+  promptSource: { instance: config.instance, models: config.models, prompts: config.prompts, timeZone: config.timeZone },
+  startedLive: liveOf(config.models, config.builtin?.maxTurns),
+  reconfigure,
+  restartNeeded: (keys) => {
+    const reason = `the settings file changed keys only a new process applies (${keys.join(", ")})`;
+    if (!supervised) {
+      log(`pivot: ${reason}; restart Pivot to apply them`);
+      return;
+    }
+    log(`pivot: ${reason}; asking the supervisor for a new process`);
+    send({ type: "swap-requested", reason });
+  },
+  log,
+});
 
 try {
   await host.done;

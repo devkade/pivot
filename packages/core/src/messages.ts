@@ -1,4 +1,4 @@
-import { baseLanguageOf, DEFAULT_LANGUAGE, type Trigger } from "@pivot/extension-api";
+import type { Trigger } from "@pivot/extension-api";
 import { triggerRefOf } from "./ids.ts";
 import { readPrompt, readSections } from "./prompt-files.ts";
 
@@ -14,22 +14,6 @@ const card = (key: string): string => {
   if (text === undefined) throw new Error(`cards.md has no section "${key}"`);
   return text;
 };
-
-// The fixed lines a person reads in a Ticket's Thread, by base language (`ko-KR` and `ko` are both `ko`). Only text a person
-// reads belongs here: every card and notice Main and the Executors read stays English, because those are instructions to a
-// model and one language is what its measured prompt is written in. A language with no line falls back to English, so a
-// value this build does not know renders exactly what the instance always showed.
-interface PersonNotices {
-  // The start notice: what the person is told once a Ticket exists and its Thread is open.
-  readonly ack: (displayId: string, title: string) => string;
-}
-
-const NOTICES: Record<string, PersonNotices> = {
-  en: { ack: (displayId, title) => `On it: ${title} (ticket ${displayId})` },
-  ko: { ack: (displayId, title) => `작업을 시작합니다: ${title} (티켓 ${displayId})` },
-};
-
-const noticesOf = (language: string): PersonNotices => NOTICES[baseLanguageOf(language)] ?? NOTICES[DEFAULT_LANGUAGE]!;
 
 // Appended after a role's core prompt: the core text is never replaced, only extended.
 export function appendPrompt(base: string, suffix: string | undefined): string {
@@ -50,17 +34,17 @@ export function answerHow(threadKey: string, hasChannel: boolean): string {
   return hasChannel ? `reply in thread ${threadKey}` : card("plain-answer");
 }
 
-// The answer line of a card Main reads for a person's message. With a channel it says where the run's final text goes
-// (main-answer.ts): the rule sits next to the message, which is where a rule held on pivot-dev's flash model when the
-// same rule in main.md did not. Without a channel the answer stays in Main's conversation, as before.
+// The answer line of a card Main reads for a person's message: call the reply tool in the named thread, or answer in
+// plain text when the source has no messenger. The rule sits next to the message, which is where it held on
+// pivot-dev's flash model when the same rule in main.md alone did not.
 export function answerLine(threadKey: string, hasChannel: boolean): string {
-  return hasChannel ? `answer: in thread ${threadKey} (${card("answer-channel")})` : `answer: ${card("plain-answer")}`;
+  return hasChannel ? `answer: in thread ${threadKey} (${card("reply-channel")})` : `answer: ${card("plain-answer")}`;
 }
 
-// `displayId`: `<slug>-<ticketId>`, or the bare id for a Ticket whose title left no slug (slug.ts). `language`: the
-// instance's own (`config.json` `language`); absent, the English line every instance showed before.
-export function ackText(displayId: string, title: string, language: string = DEFAULT_LANGUAGE): string {
-  return noticesOf(language).ack(displayId, title);
+// `displayId`: `<slug>-<ticketId>`, or the bare id for a Ticket whose title left no slug (slug.ts). The line is English
+// whether or not the title is: only the title and the thread's name are the person's own language.
+export function ackText(displayId: string, title: string): string {
+  return `On it: ${title} (ticket ${displayId})`;
 }
 
 export function faultText(displayId: string, thread: string, title: string, hasChannel = true): string {
@@ -139,6 +123,12 @@ export function retryText(report: { readonly text: string } | null | undefined):
     `You reported: ${report?.text ?? "(no text)"}`,
     card("retry-failed-tail"),
   ].join("\n");
+}
+
+// Placed right after a mid-transcript instructions update in Main's request (instructions-notice.ts). Without it a model
+// keeps following the old text it answered by earlier in the same conversation.
+export function instructionsUpdatedText(): string {
+  return card("instructions-updated");
 }
 
 export function retryFaultText(): string {

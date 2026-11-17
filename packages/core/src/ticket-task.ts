@@ -1,10 +1,11 @@
 import { configure, defineTask } from "@earendil-works/pi-durable";
 import type { AgentChange, ConversationId, ModelRef, RegistrySnapshot, TaskId } from "@earendil-works/pi-durable";
-import { profilePrompt, type Assignment, type ExecutorAgentProfile } from "@pivot/extension-api";
+import { CORE_EXTENSION_NAMES, profilePrompt, type Assignment, type ExecutorAgentProfile } from "@pivot/extension-api";
 import { assignmentOf, startAssignment } from "./assignment.ts";
 import { driveDeliveries } from "./deliver.ts";
 import { TicketStateDoc, TicketThreadsDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
+import { killJobsOfTicket } from "./jobs.ts";
 import { appendPrompt, workDirText } from "./messages.ts";
 import type { Runtime, TicketTask } from "./runtime-context.ts";
 import type { TicketCheckpoint, TicketInput, TicketResult } from "./ticket-types.ts";
@@ -16,7 +17,7 @@ const EXECUTOR_RECHECK_MS = 30_000;
 function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: ExecutorAgentProfile, model: ModelRef): AgentChange {
   // A name the person wrote in config but nothing registered (a disabled extension, a typo) is skipped with a warning:
   // refusing here would take down every Ticket, and the missing capability is a state the Health board can show (B2).
-  const extensions = ["pivot.core.executor", ...profile.extensions].flatMap((name) => {
+  const extensions = [CORE_EXTENSION_NAMES.executor, ...profile.extensions].flatMap((name) => {
     const extension = registry.extension(name);
     if (extension) return [extension];
     console.warn(`pivot: Executor extension "${name}" is not installed; the Ticket runs without it`);
@@ -140,12 +141,15 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
           };
         }, context);
         await runtime.failpoint("settle.after-seal");
+        // A Ticket that ended owns nothing any more: its running jobs would have no one to report to (issue 02).
+        await killJobsOfTicket(runtime, task.input.ticketId);
         await runtime.spans.close(task.input.ticketId, completed ? "completed" : "aborted");
         if (completed) runtime.emit({ kind: "ticket-finished", ticketId: task.input.ticketId, outcome: dropped ? "dropped" : "completed" });
       },
     },
     abort: async (task, rt, context) => {
       await rt.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context);
+      await killJobsOfTicket(runtimeOf(), task.input.ticketId);
       await runtimeOf().spans.close(task.input.ticketId, "aborted");
     },
   });

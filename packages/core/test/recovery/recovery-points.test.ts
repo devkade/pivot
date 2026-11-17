@@ -62,6 +62,76 @@ test("a second open changes nothing and never starts the finished Ticket again (
   }
 });
 
+// e2e's K-S3 (CP-S3): a crash right after the Executor's first submission commits must not regenerate the first
+// user turn more than once more. `exec.calls` is cumulative across the crashed and the recovered open; a text seen
+// by more than two non-toolResult calls would mean Recovery resubmitted the same brief a second extra time.
+test("crash at exec.after-submit#1: the first user turn ran at most twice", TEST_OPTIONS, async () => {
+  const recovered = await crashAndReopen("exec.after-submit", 1);
+  try {
+    await assertRecovered(recovered);
+    const firstTurns = recovered.exec.calls.filter((call) => call.role !== "toolResult");
+    assert.ok(firstTurns.length <= 2, `the first user turn ran ${firstTurns.length} times; at most the cut-off generation and its resumption`);
+  } finally {
+    await recovered.pivot.stop();
+  }
+});
+
+// e2e's cascade (packages/e2e/test/recovery/cascade.kill.test.ts): four different failpoints chained across
+// successive opens of the same Ticket, below the default restart limit, then one clean open finishes the story.
+// On the "swapped" chain the middle pair trades places, as the e2e test does on its odd repeats.
+const CASCADE_CHAIN = ["create.after-commit", "outbox.after-send", "exec.after-submit", "report.after-commit"] as const;
+const CASCADE_SWAPPED = [CASCADE_CHAIN[0], CASCADE_CHAIN[2], CASCADE_CHAIN[1], CASCADE_CHAIN[3]] as const;
+
+for (const chain of [CASCADE_CHAIN, CASCADE_SWAPPED]) {
+  test(`cascade: crashes chained at ${chain.join(" > ")}, then a clean recover, complete the story`, TEST_OPTIONS, async () => {
+    const main = mainThatRelays();
+    const exec = execThatReports();
+    const { extension, conversations } = profileExecutor({ submit: true });
+    let platform = createFakeMessenger();
+    const base = new MemoryStorage();
+
+    let crash = crashAt(chain[0]);
+    let pivot = await startPivot({ main, exec, executor: extension, messenger: platform, storage: crash.wrap(base), testHooks: crash.hooks });
+    void platform.emit({ text: "please write hello.txt" }).catch(() => undefined);
+    await fell(pivot, crash);
+
+    for (const point of chain.slice(1)) {
+      platform = platform.restart();
+      crash = crashAt(point);
+      // A point this far into the story can be reached by Recovery's own catch-up before `startPivot` resolves (the
+      // ticket is already mid-flight), in which case the crash surfaces as a rejection of `startPivot` itself, not as
+      // a running session that later fails: both are the same injected kill, just caught where it actually lands.
+      try {
+        pivot = await startPivot({ main, exec, executor: extension, messenger: platform, storage: crash.wrap(base), testHooks: crash.hooks });
+        await fell(pivot, crash);
+      } catch (error) {
+        await crash.hit;
+        assert.equal((error as Error).message, "storage lost (injected crash)", `startPivot rejected for a reason other than the injected crash at ${point}`);
+      }
+    }
+
+    platform = platform.restart();
+    const telemetry = observedTelemetry();
+    const startsBeforeCrash = conversations.length;
+    pivot = await startPivot({ main, exec, executor: extension, messenger: platform, storage: shield(base), telemetry });
+    try {
+      await assertRecovered({
+        pivot,
+        messenger: platform,
+        telemetry,
+        storage: base,
+        conversations,
+        main,
+        exec,
+        startsBeforeCrash,
+        reopen: () => Promise.reject(new Error("not used")),
+      });
+    } finally {
+      await pivot.stop();
+    }
+  });
+}
+
 test("a crash inside Recovery (recovery.after-assignments) is just another crash: the next open finishes the story", TEST_OPTIONS, async () => {
   const main = mainThatRelays();
   const exec = execThatReports();

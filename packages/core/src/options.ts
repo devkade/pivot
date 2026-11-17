@@ -110,10 +110,6 @@ export interface PivotCoreOptions {
   // The zone the read tools render times in (`read_health`, `read_ticket`, `find_tickets`). Absent or
   // "UTC": ISO 8601 UTC exactly as before. The compaction snapshot stays UTC either way.
   readonly timeZone?: string;
-  // The language of the fixed notices a person reads in a Thread (`config.json` `language`), such as the start notice. Absent
-  // or "en": the English line every instance showed before, byte for byte. A language with no line falls back to English;
-  // what Main and the Executors read is English whatever this setting is.
-  readonly language?: string;
   // The host's resolved map from a stored package name to the entry id it is now (compose.ts), read and validated at
   // that boundary. `open()` runs the one-time identity migration (migrate-identity.ts) against it before every open;
   // `parseTriggerRef` reads the same map to accept a legacy `extension:instance:triggerId` the model may still quote
@@ -121,13 +117,18 @@ export interface PivotCoreOptions {
   readonly migrateIdentity?: Readonly<Record<string, IdentityResolution>>;
 }
 
-// The settings a running core can change without a restart: the models, the thinking level and the built-in Executor's turn
-// limit. A given field replaces the current value; an absent one changes nothing.
+// The settings a running core can change without a restart: the models, the thinking level, the built-in Executor's turn
+// limit and the host's prompt layers. A given field replaces the current value; an absent one changes nothing.
 export interface LiveSettings {
   readonly mainModel?: ModelRef;
   readonly executorModel?: ModelRef;
   readonly thinkingLevel?: ModelThinkingLevel;
   readonly maxTurns?: number;
+  // Main's composed layers. Written to the Main Session at once, so its next turn carries them; an empty string drops them.
+  readonly mainPromptSuffix?: string;
+  // The Executors' composed layers. Read at each Assignment, so a Ticket that starts after the change gets them and a
+  // running Executor conversation keeps the text it was opened with.
+  readonly executorPromptSuffix?: string;
 }
 
 export interface PivotCore {

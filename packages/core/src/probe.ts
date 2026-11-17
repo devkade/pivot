@@ -66,6 +66,9 @@ export function createProbe(rt: Runtime): PivotProbe {
     async mainIdle() {
       await rt.root.waitForIdle(CTX);
     },
+    active() {
+      return rt.harness.wake().active;
+    },
     async compactMain() {
       await rt.harness.waitForTask(await rt.root.compact(undefined, CTX), CTX);
     },

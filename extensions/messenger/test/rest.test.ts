@@ -121,6 +121,26 @@ describe("discord REST helpers", () => {
     assert.deepEqual(await rest.getChannel("t1"), { id: "t1", parentId: "c1", ownerId: "bot" });
   });
 
+  it("keeps the field detail Discord nests under errors, so a refusal says why", async () => {
+    // The 400 that lost 8 answers in the dev state (2026-11-13): the top-level message says nothing usable.
+    const { rest } = stub([
+      {
+        status: 400,
+        body: {
+          code: 50035,
+          message: "Invalid Form Body",
+          errors: { content: { _errors: [{ code: "BASE_TYPE_MAX_LENGTH", message: "Must be 2000 or fewer in length" }] } },
+        },
+      },
+    ]);
+    await assert.rejects(rest.sendMessage("c", "x".repeat(2440), "n"), (error: unknown) => {
+      assert.ok(error instanceof DiscordHttpError);
+      assert.equal(error.status, 400);
+      assert.equal(error.message, "Invalid Form Body: Must be 2000 or fewer in length");
+      return true;
+    });
+  });
+
   it("snowflakeAt puts the time in the high bits and clamps before the Discord epoch", () => {
     assert.equal(snowflakeAt(DISCORD_EPOCH_MS), "0");
     assert.equal(snowflakeAt(0), "0");

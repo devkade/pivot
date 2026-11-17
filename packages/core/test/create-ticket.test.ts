@@ -196,24 +196,13 @@ test("C16: a Korean title with no slug keeps the bare id, in the notice and in t
   });
 });
 
-test("C17: a Korean instance posts the Korean start notice, and the ticket id inside is unchanged", OPTIONS, async () => {
-  const telemetry = observedTelemetry();
-  await withPivot({ main: mainThatStartsWork(), executor: createFakeExecutor(), telemetry, language: "ko" }, async ({ core, messenger }) => {
-    const trigger = await messenger.emit({ text: "quiet", addressed: false });
-    const result = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "정리한다", title: "정리한다", slug: "tidy up" });
-    await telemetry.waitEnded("pivot.outbox.send");
-    const ack = messenger.sent.find((message) => message.messageId.startsWith("ack:"));
-    assert.equal(ack?.text, `작업을 시작합니다: 정리한다 (티켓 tidy-up-${result.ticketId})`);
-  });
-});
-
-test("C18: no language setting posts exactly the English start notice, byte for byte", OPTIONS, async () => {
+test("C17: the start notice is the English line, byte for byte, whatever language the title is in", OPTIONS, async () => {
   const telemetry = observedTelemetry();
   await withPivot({ main: mainThatStartsWork(), executor: createFakeExecutor(), telemetry }, async ({ core, messenger }) => {
     const trigger = await messenger.emit({ text: "quiet", addressed: false });
     const result = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "tidy up", title: "Tidy up" });
     await telemetry.waitEnded("pivot.outbox.send");
     const ack = messenger.sent.find((message) => message.messageId.startsWith("ack:"));
-    assert.equal(ack?.text, `On it: Tidy up (ticket tidy-up-${result.ticketId})`, "the English line, exactly as before the language setting");
+    assert.equal(ack?.text, `On it: Tidy up (ticket tidy-up-${result.ticketId})`, "the one start notice this build has");
   });
 });

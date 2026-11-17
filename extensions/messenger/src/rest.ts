@@ -28,6 +28,21 @@ export class DiscordHttpError extends Error {
   }
 }
 
+// Discord's top-level `message` is often just "Invalid Form Body": the reason a field was refused is in `errors`, keyed by
+// field and nesting `_errors`. The first such message is worth keeping, so a failure says "Must be 2000 or fewer in
+// length" instead of nothing a person can act on.
+function refusalOf(errors: unknown, depth = 0): string | undefined {
+  if (depth > 3 || errors === null || typeof errors !== "object") return undefined;
+  const node = errors as { message?: unknown; _errors?: unknown };
+  if (typeof node.message === "string" && node.message !== "") return node.message;
+  const nested = Array.isArray(node._errors) ? node._errors : Object.values(node);
+  for (const child of nested) {
+    const found = refusalOf(child, depth + 1);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
 interface RawMessage {
   id: string;
   channel_id: string;
@@ -73,9 +88,11 @@ export function createDiscordRest(options: DiscordRestOptions) {
       let code: number | undefined;
       let message = `HTTP ${response.status}`;
       try {
-        const err = (await response.json()) as { code?: number; message?: string };
+        const err = (await response.json()) as { code?: number; message?: string; errors?: unknown };
         code = err.code;
-        if (err.message) message = err.message;
+        const refusal = refusalOf(err.errors);
+        if (err.message) message = refusal !== undefined ? `${err.message}: ${refusal}` : err.message;
+        else if (refusal !== undefined) message = refusal;
       } catch {
         // A non-JSON error body still carries the status.
       }
