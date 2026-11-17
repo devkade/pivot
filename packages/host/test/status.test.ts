@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { before, after, test } from "node:test";
 import { formatStatus, readStatusOf, StatusError } from "../src/status.ts";
 import { withTimeout } from "./kit.ts";
-import { populate, runScript, type Populated } from "./operator-kit.ts";
+import { populate, runScript, type Populated } from "./person-kit.ts";
 
 const OPTIONS = { timeout: 60_000 };
 const dir = await mkdtemp(join(tmpdir(), "pivot-status-test-"));
@@ -33,6 +33,7 @@ test("status: open and recent Tickets, pending Receipts and the last Trigger per
   assert.equal(status.counts.working, 1);
   assert.equal(status.counts.completed, 1);
   assert.deepEqual(status.pendingReceipts.map((receipt) => [receipt.messageId, receipt.attempts]), [[`ack:${fixture.open}`, 1]]);
+  assert.deepEqual(status.failedReceipts, [], "no answer was given up on in this run");
   assert.equal(status.threads.total, 1);
   const [thread] = status.threads.latest;
   assert.equal(thread?.triggerId, fixture.chatter);
@@ -43,7 +44,8 @@ test("status: open and recent Tickets, pending Receipts and the last Trigger per
   assert.match(text, new RegExp(`${fixture.open}  open/working  "`));
   assert.match(text, new RegExp(`${fixture.completed}  completed/completed  "`));
   assert.match(text, new RegExp(`ack:${fixture.open}  thread \\S+; attempts 1;`));
-  assert.match(text, new RegExp(`trigger ${fixture.chatter} from \\S+:\\S+; \\S+; addressed no; filtered`));
+  assert.match(text, /undelivered answers \(0\):/);
+  assert.match(text, new RegExp(`trigger ${fixture.chatter} from \\S+; \\S+; addressed no; filtered`));
 });
 
 test("status: a configured zone prints every time on that wall clock, the same instants", OPTIONS, async () => {

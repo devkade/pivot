@@ -1,18 +1,17 @@
-import type { RunOutcome } from "@pivot/plugin-sdk";
+import type { RunOutcome } from "@pivot/extension-api";
 
 // Closed list of awaited points in the core. They are no-ops unless `PivotCoreOptions.testHooks.failpoint` is set; a test
 // (or the SIGKILL harness) acts at the exact program point and never at a time.
 export const FAILPOINTS = [
   "receive.before-commit",
   "receive.after-commit",
-  "receive.after-fanout-commit",
+  "receive.after-handover-commit",
   "create.after-open-thread",
   "create.after-commit",
   "deliver.before-commit",
   "deliver.after-wait",
   "deliver.after-commit",
   "deliver.after-handoff",
-  "handback.after-commit",
   "ticket.before-start-commit",
   "ticket.after-start-commit",
   "exec.after-submit",
@@ -33,7 +32,6 @@ export const FAILPOINTS = [
   "outbox.after-send",
   "outbox.after-status-commit",
   "recovery.after-assignments",
-  "recovery.after-release",
   "compaction.before-summary",
   "compaction.after-summary",
 ] as const;
@@ -63,8 +61,14 @@ export interface PivotProbe {
   sealed(ticketId: string): Promise<boolean>;
   // Every period of the Ticket, oldest first.
   periods(ticketId: string): Promise<readonly PeriodView[]>;
+  // P7's progress latch: when an accepted progress Report last arrived for the Ticket's open period, if any.
+  lastProgressAt(ticketId: string): Promise<number | undefined>;
   // The Main Session has no queued or running turn.
   mainIdle(): Promise<void>;
+  // Durable's own view of whether this open still needs a running process (pi-durable's `Harness.wake().active`): some
+  // task can run now or is running, or a reconcile pass (such as open's recovery) has not landed yet. Test-hook surface
+  // only; nothing in production calls this.
+  active(): boolean;
   // Compacts the Main Session now (reason "manual") and waits for the compaction task to settle. @slice S8
   compactMain(): Promise<void>;
   // The Main Session's model context: the summary text when its head is a compaction entry, the message count and the characters.
@@ -73,13 +77,14 @@ export interface PivotProbe {
   mainCompactions(): Promise<number>;
   // The messages of the Main Session's model context, oldest first, as role and text.
   mainMessages(): Promise<readonly { readonly role: string; readonly text: string }[]>;
-  // The Main Session's stored `instructions`: the core text, plus `mainInstructionsSuffix` when set.
-  mainInstructions(): Promise<string | undefined>;
+  // The Main Session's stored text (Durable's `instructions` field): the core prompt, plus `mainPromptSuffix` when set.
+  mainPrompt(): Promise<string | undefined>;
   // The Main Session's stored model, thinking level, and the Ticket Executor conversation's stored model and turn limit.
   mainSettings(): Promise<{ readonly model?: string; readonly thinkingLevel?: string }>;
   executorSettings(ticketId: string): Promise<{ readonly model?: string; readonly maxTurns?: number }>;
-  // The Ticket's Executor conversation's stored `instructions`: the profile's text, plus `executorInstructionsSuffix`.
-  executorInstructions(ticketId: string): Promise<string | undefined>;
+  // The Ticket's Executor conversation's stored text (Durable's `instructions` field): the profile's prompt, plus
+  // `executorPromptSuffix`.
+  executorPrompt(ticketId: string): Promise<string | undefined>;
 }
 
 interface PeriodView {

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Storage } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { createFakeExecutor, createFakeMessenger } from "@pivot/plugin-sdk/testing";
+import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
 import { CoreError } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import { call, observedTelemetry, parseTrigger, say, scripted, SOURCE, startPivot, withPivot, withTimeout } from "./kit.ts";
@@ -37,7 +37,7 @@ test("createTicket repeated through the tool, the host and a replayed Trigger yi
     const sentinel = await messenger.emit({ text: "hello" });
     await withTimeout(main.whenCalls(3), "the sentinel's Main call");
     const relayed = main.calls.flatMap((last) => parseTrigger(last.text)?.ref ?? []);
-    assert.deepEqual(relayed, [`fake-messenger:test:${trigger.triggerId}`, `fake-messenger:test:${sentinel.triggerId}`]);
+    assert.deepEqual(relayed, [`fake-messenger:${trigger.triggerId}`, `fake-messenger:${sentinel.triggerId}`]);
 
     assert.equal((await core.read({ kind: "open-tickets" })).length, 1);
     assert.equal(messenger.openedThreads.length, 1);

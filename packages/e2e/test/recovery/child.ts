@@ -2,8 +2,8 @@
 // persistent fake transport, the built-in Executor and faux models. A kill is process.kill(SIGKILL) at an exact
 // program point (a core failpoint, a model call, or a point of the person's script), never at a time.
 //
-//   node child.ts --dir <dir> --phase run|recover --scenario <name> [--tag <label>] [--restart-limit <n>] [--hold-exec]
-//   env PIVOT_KILL_AT=<failpoint>#<hit> | main.call:<n> | exec.call:<n> | quiescent | after-abort
+//   node child.ts --dir <dir> --phase run|recover --scenario <name> [--tag <label>] [--restart-limit <n>]
+//   env PIVOT_KILL_AT=<failpoint>#<hit> | main.call:<n> | exec.call:<n> | quiescent
 //
 // Exit codes: 0 reached quiescence and closed gracefully; 3 reached quiescence but the armed kill point was never hit; 1 error.
 import { appendFileSync, writeFileSync } from "node:fs";
@@ -15,10 +15,11 @@ import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import { startPivotHost, type PivotProbe, type PivotTestHooks } from "@pivot/host";
-import { createDiscordMessenger, DISCORD_PLUGIN_NAME } from "@pivot/plugin-messenger";
+import { createDiscordMessenger, discordSurfaceOf, DISCORD_EXTENSION_NAME } from "@pivot/extension-messenger";
 import { builtinExecutorExtension, createBuiltinExecutor } from "@pivot/core";
-import { threadKey, type ExecutorContext, type ExecutorPlugin } from "@pivot/plugin-sdk";
-import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
+import { bashEntry } from "../bash-tool.ts";
+import { threadKey, type ExecutorContext, type ExecutorExtension } from "@pivot/extension-api";
+import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { appendAttentionEvent, readAttentionEvents, type AttentionResult } from "../attention/events.ts";
 import { appendCompactionEvent, type CompactionResult } from "../compaction/events.ts";
 import { parseCards } from "../follow/cards.ts";
@@ -46,7 +47,6 @@ import {
   OLD_TEXT,
   STATUS_TEXT,
   execRouter,
-  explainFor,
   faultReplyFor,
   followAckFor,
   followExecRouter,
@@ -55,7 +55,6 @@ import {
   GUILD_ID,
   isAnswerMessage,
   isFollowMessage,
-  linkTextFor,
   mainRouter,
   questionFor,
   RELAY_QUESTION,
@@ -67,7 +66,6 @@ import {
   FAILED_TEXT,
   isRetryMessage,
   isStopMessage,
-  retryAckFor,
   retryExecRouter,
   RETRY_TEXT,
   stopConfirmFor,
@@ -84,14 +82,12 @@ const { values } = parseArgs({
     scenario: { type: "string" },
     tag: { type: "string" },
     "restart-limit": { type: "string" },
-    "hold-exec": { type: "boolean" },
   },
 });
 const dir = values.dir ?? fail("--dir is required");
 const phase = values.phase === "run" || values.phase === "recover" ? values.phase : fail("--phase must be run or recover");
 const scenario: Scenario = SCENARIOS[values.scenario ?? ""] ?? fail(`unknown scenario ${values.scenario}`);
 const tag = values.tag ?? phase;
-const holdExec = values["hold-exec"] === true || scenario.holdExec === true;
 const restartLimit = values["restart-limit"] !== undefined ? Number(values["restart-limit"]) : undefined;
 
 function fail(message: string): never {
@@ -102,11 +98,11 @@ function fail(message: string): never {
 type KillSpec =
   | { readonly kind: "failpoint"; readonly name: string; readonly hit: number }
   | { readonly kind: "model"; readonly model: "main" | "exec"; readonly n: number }
-  | { readonly kind: "play"; readonly at: "quiescent" | "after-abort" | "compacted" };
+  | { readonly kind: "play"; readonly at: "quiescent" };
 
 function parseKill(text: string | undefined): KillSpec | undefined {
   if (!text) return undefined;
-  if (text === "quiescent" || text === "after-abort" || text === "compacted") return { kind: "play", at: text };
+  if (text === "quiescent") return { kind: "play", at: text };
   const model = /^(main|exec)\.call:(\d+)$/.exec(text);
   if (model) return { kind: "model", model: model[1] as "main" | "exec", n: Number(model[2]) };
   const failpoint = /^([a-z.-]+)#(\d+)$/.exec(text);
@@ -174,7 +170,6 @@ const discord = createPersistentDiscord(discordPath(dir), {
 
 let mainCalls = 0;
 let execCalls = 0;
-const mainSeen = new Set<string>();
 
 const refsOf = (messages: readonly Msg[]) => ({
   triggers: messages.flatMap((m) => (m.role === "user" ? [parseTrigger(m.text)?.ref ?? ""] : [])).filter((ref) => ref !== ""),
@@ -184,7 +179,6 @@ const refsOf = (messages: readonly Msg[]) => ({
 const main = scripted(async (messages): Promise<AssistantMessage> => {
   const n = (mainCalls += 1);
   const { triggers, reports } = refsOf(messages);
-  for (const ref of triggers) mainSeen.add(ref.slice(ref.lastIndexOf(":") + 1));
   const last = messages.at(-1)!;
   record({ t: "main.call", n, triggers, reports, toolResult: last.role === "toolResult" ? last.text : null });
   const relay = scenario.attention && last.role === "user" ? parseReport(last.text) : undefined;
@@ -210,16 +204,11 @@ const main = scripted(async (messages): Promise<AssistantMessage> => {
 });
 
 let heldCalled = false;
-let releaseGate!: () => void;
-const gateReleased = new Promise<void>((resolve) => {
-  releaseGate = resolve;
-});
 const heldGate = {
   held: () => {
     heldCalled = true;
     poke();
   },
-  released: gateReleased,
 };
 const execScript = scenario.compact
   ? compactExecRouter
@@ -230,8 +219,8 @@ const execScript = scenario.compact
     : scenario.attention
   ? attentionExecRouter(scenario.attention, () => appendAttentionEvent(dir, tag, { t: "exec.idle" }))
   : scenario.followExec
-    ? followExecRouter(scenario.play === "follow-live" && phase === "run" ? heldGate : undefined)
-    : execRouter(scenario, holdExec, phase, heldGate.held);
+    ? followExecRouter()
+    : execRouter(scenario, phase, heldGate.held);
 const exec = scripted(async (messages, signal): Promise<AssistantMessage> => {
   const n = (execCalls += 1);
   record({ t: "exec.call", n, users: messages.filter((m) => m.role === "user").length, results: messages.filter((m) => m.role === "toolResult").length });
@@ -261,7 +250,6 @@ function compactModels() {
 const models = scenario.compact ? compactModels() : fauxModels(main, exec).config;
 
 const base = observedTelemetry();
-const endedSpans = new Map<string, number>();
 const telemetry: TelemetryContext = {
   get metrics() {
     return base.metrics;
@@ -274,48 +262,19 @@ const telemetry: TelemetryContext = {
       try {
         return await callback(span);
       } finally {
-        endedSpans.set(options.name, (endedSpans.get(options.name) ?? 0) + 1);
         poke();
       }
     });
   },
 };
 
-const settleHold = scenario.play === "follow-wait";
-let settleHeld = false;
-let releaseSettle!: () => void;
-const settleReleased = new Promise<void>((resolve) => {
-  releaseSettle = resolve;
-});
-
 let probe: PivotProbe | undefined;
-let receiveFailed = false;
 const testHooks: PivotTestHooks = {
   async failpoint(name, hit) {
     record({ t: "failpoint", name, hit });
     recordStop({ t: "failpoint", name, hit });
     poke();
-    if (scenario.receiveFailsOnce && name === "receive.before-commit" && !receiveFailed) {
-      receiveFailed = true;
-      throw new Error("injected receive failure");
-    }
-    if (name === "deliver.after-handoff") releaseGate();
     if (name === "report.after-commit" || name === "report.after-attention-commit" || name === "deliver.after-commit") await recordStatus(name);
-    if (settleHold && phase === "run") {
-      if (name === "settle.before-seal" && hit === 1) {
-        settleHeld = true;
-        poke();
-        await settleReleased;
-      }
-      // Releases the held seal only after deliver's first commit is queued: the hook returns, the microtasks that issue
-      // that commit drain, and this later commit of the single writer completes after it.
-      if (name === "deliver.before-commit" && hit === 1) {
-        const [ask] = writeAsks();
-        const ticketId = ask ? await startedTicket(ask.id) : undefined;
-        if (ticketId === undefined) throw new Error("no Ticket to release the held seal for");
-        setImmediate(() => void theProbe().periods(ticketId).then(releaseSettle));
-      }
-    }
     if (kill?.kind === "failpoint" && kill.name === name && kill.hit === hit) await killSelf(`${name}#${hit}`);
   },
   onOpen(p) {
@@ -323,7 +282,7 @@ const testHooks: PivotTestHooks = {
   },
 };
 
-// Counts the runs the plugin submitted and the runs that ended, so quiescence can tell an Executor that is still going from
+// Counts the runs the extension submitted and the runs that ended, so quiescence can tell an Executor that is still going from
 // one that has ended its run and waits for the person.
 let runsSubmitted = 0;
 let runsEnded = 0;
@@ -347,12 +306,13 @@ function tracked(context: ExecutorContext): ExecutorContext {
   };
 }
 
-const executorConfig = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
+const bash = bashEntry(join(dir, "home"));
+const executorConfig = { workRoot: join(dir, "work"), agentHome: join(dir, "home"), agentExtensions: bash.agentExtensions };
 const builtin = createBuiltinExecutor(executorConfig);
-const executor: ExecutorPlugin = {
+const executor: ExecutorExtension = {
   ...builtin,
   async start(assignment, context) {
-    record({ t: "plugin.start", ticketId: assignment.ticketId });
+    record({ t: "extension.start", ticketId: assignment.ticketId });
     appendFollowEvent(dir, tag, {
       t: "start",
       ticketId: assignment.ticketId,
@@ -361,14 +321,7 @@ const executor: ExecutorPlugin = {
       sealed: await probe!.sealed(assignment.ticketId),
     });
     recordStop({ t: "start", ticketId: assignment.ticketId, number: assignment.number, reason: assignment.reason });
-    const started = await builtin.start(assignment, tracked(context));
-    if (scenario.pluginReports) {
-      const file = WRITE_ASK.exec(assignment.brief)?.[1] ?? "unknown";
-      void context.core
-        .report({ ticketId: assignment.ticketId, state: "ready", text: resultFor(file), evidence: "reported by the plugin" })
-        .catch((error: unknown) => console.error("child: plugin report failed", error));
-    }
-    return started;
+    return builtin.start(assignment, tracked(context));
   },
   async deliver(ticketId, input, context, delivery) {
     appendFollowEvent(dir, tag, { t: "deliver", ticketId, key: delivery.key });
@@ -377,17 +330,13 @@ const executor: ExecutorPlugin = {
   },
 };
 
-// A rejected receive marks its thread behind and asks for a retry; this scenario releases the retry by hand so the
-// order of the two notes is decided by the script, not by a timer.
-const retries: (() => void)[] = [];
 const messenger = createDiscordMessenger(
   {
-    instance: SOURCE.instance,
+    entry: SOURCE.entry,
     guildId: GUILD_ID,
     channelId: CHANNEL_ID,
     getToken: async () => "discord-token-placeholder-kill",
     nonceWindowMs: discord.state().nonceWindowMs,
-    ...(scenario.receiveFailsOnce ? { catchUp: { schedule: (fn: () => void) => void retries.push(fn) } } : {}),
   },
   discord,
 );
@@ -396,13 +345,14 @@ const host = await startPivotHost({
   ...models,
   openStorage: () => openNodeSqliteStorage(join(dir, "pivot.sqlite")),
   telemetry,
-  plugins: [
-    { name: "@pivot/plugin-messenger", facet: definePivotPluginFacet(messenger) },
-    { name: "test-executor", facet: definePivotPluginFacet(executor, { durable: builtinExecutorExtension(executorConfig) }) },
+  extensions: [
+    { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(discordSurfaceOf(messenger), { entryId: messenger.name }) },
+    { name: "test-executor", facet: definePivotExtensionFacet(executor, { entryId: executor.name, durable: builtinExecutorExtension(executorConfig) }) },
+    bash.facet,
   ],
-  executors: { test: { plugin: builtin.name } },
+  executors: { test: { extension: builtin.name } },
   defaultExecutor: "test",
-  messengers: [DISCORD_PLUGIN_NAME],
+  messengers: [DISCORD_EXTENSION_NAME],
   testHooks,
   ...(restartLimit !== undefined ? { restartLimit } : {}),
   loop: { onFailure: (error, attempt) => console.error(`child: session failed on attempt ${attempt}`, error instanceof Error ? error.message : error) },
@@ -456,51 +406,6 @@ async function faultsDone(): Promise<boolean> {
   return (await theProbe().pendingReceipts()).length === 0;
 }
 
-// What Main has been shown in any process: a recover that has nothing left to relay makes no Main call of its own.
-const mainSeenEver = (): Set<string> => {
-  const seen = new Set(mainSeen);
-  for (const e of readEvents(dir)) if (e.t === "main.call") for (const ref of e.triggers) seen.add(ref.slice(ref.lastIndexOf(":") + 1));
-  return seen;
-};
-
-async function notesDone(): Promise<boolean> {
-  const notes = personMessages();
-  if (notes.length === 0) return false;
-  const seen = mainSeenEver();
-  for (const note of notes) {
-    const disposition = await core().read({ kind: "disposition", source: SOURCE, triggerId: note.id });
-    if (disposition?.kind !== "main-session" || !seen.has(note.id)) return false;
-  }
-  return true;
-}
-
-async function abortedDone(): Promise<boolean> {
-  const asks = writeAsks();
-  if (asks.length === 0) return false;
-  const acked = asks.every((ask) => threadBotTexts(ask.id)?.some((text) => text.startsWith("On it:")) === true);
-  return acked && (await theProbe().pendingReceipts()).length === 0;
-}
-
-// S3 two-abort: every ask's Ticket is either completed with its result in its thread or stopped, and the completed ones
-// are sealed.
-async function mixedDone(): Promise<boolean> {
-  const asks = writeAsks();
-  if (asks.length === 0) return false;
-  let completed = 0;
-  for (const ask of asks) {
-    const ticketId = await startedTicket(ask.id);
-    if (ticketId === undefined) return false;
-    const stage = (await core().read({ kind: "ticket", ticketId }))?.stage;
-    if ((await core().read({ kind: "receipt", messageId: `ack:${ticketId}` }))?.status !== "sent") return false;
-    if (stage === "completed") {
-      const file = WRITE_ASK.exec(ask.content)![1]!;
-      if (!threadBotTexts(ask.id)?.includes(resultFor(file))) return false;
-      completed += 1;
-    } else if (stage !== "stopped") return false;
-  }
-  return sealedTickets() >= completed && (await theProbe().pendingReceipts()).length === 0;
-}
-
 const channelStates = () => Object.entries(discord.state().channels);
 
 // Every follow-up or link message the person posted, in whichever channel or thread.
@@ -527,21 +432,6 @@ async function followedDone(): Promise<boolean> {
   }
   if ((await theProbe().periods(ticketId)).some((period) => period.status === "open")) return false;
   return (await theProbe().sealed(ticketId)) && (await theProbe().pendingReceipts()).length === 0;
-}
-
-// S4: the Ticket is Stopped and every follow-up was answered with the explanation, never delivered.
-async function stoppedFollowDone(): Promise<boolean> {
-  const [ask] = writeAsks();
-  const follows = followMessages();
-  if (!ask || follows.length === 0) return false;
-  const ticketId = await startedTicket(ask.id);
-  if (ticketId === undefined || (await core().read({ kind: "ticket", ticketId }))?.stage !== "stopped") return false;
-  for (const follow of follows) {
-    const disposition = await core().read({ kind: "disposition", source: SOURCE, triggerId: follow.id });
-    if (disposition?.kind !== "main-session" || disposition.delivered.length > 0) return false;
-    if (!threadBotTexts(follow.channelId)?.includes(explainFor(ticketId))) return false;
-  }
-  return (await theProbe().pendingReceipts()).length === 0;
 }
 
 const answerMessages = () =>
@@ -628,7 +518,8 @@ async function stoppedDone(): Promise<boolean> {
   return sealedTickets() >= completed && (await theProbe().pendingReceipts()).length === 0;
 }
 
-// S6: the first run failed, the person asked for a retry, Main acknowledged it, and the second run's result is in the thread.
+// S6: the first run failed, the person asked for a retry (the core's retry path is called directly, not through
+// Main; the retry_ticket tool is gone), and the second run's result is in the thread.
 async function retriedDone(): Promise<boolean> {
   const [ask] = writeAsks();
   const retries = retryMessages();
@@ -637,7 +528,7 @@ async function retriedDone(): Promise<boolean> {
   if (ticketId === undefined) return false;
   const texts = threadBotTexts(ask.id) ?? [];
   const file = WRITE_ASK.exec(ask.content)![1]!;
-  if (!texts.includes(FAILED_TEXT) || !texts.includes(retryAckFor(ticketId)) || !texts.includes(resultFor(file))) return false;
+  if (!texts.includes(FAILED_TEXT) || !texts.includes(resultFor(file))) return false;
   if ((await core().read({ kind: "ticket", ticketId }))?.stage !== "completed") return false;
   if ((await core().read({ kind: "receipt", messageId: `ack:${ticketId}` }))?.status !== "sent") return false;
   for (const retry of retries) {
@@ -648,17 +539,27 @@ async function retriedDone(): Promise<boolean> {
   return sealedTickets() >= 1 && (await theProbe().sealed(ticketId)) && (await theProbe().pendingReceipts()).length === 0;
 }
 
+// S6: the person's RETRY_TEXT still arrives as a Trigger (Main does nothing with it, the tool is gone), and this
+// drives core.retry directly for the Ticket on the candidate card, the call a future stall decider would make. Runs
+// once per process (the run, after the ask, and every recover): core.retry is idempotent, so a repeat after a kill or
+// after the retry already finished is a no-op.
+async function retryIfNeeded(): Promise<void> {
+  if (!scenario.retry || retryMessages().length === 0) return;
+  const [ask] = writeAsks();
+  const ticketId = ask ? await startedTicket(ask.id) : undefined;
+  if (ticketId === undefined) return;
+  const stage = (await core().read({ kind: "ticket", ticketId }))?.stage;
+  if (stage === "completed" || stage === "stopped" || stage === "dropped") return;
+  await core().retry({ ticketId });
+}
+
 const QUIESCENCE: Record<Scenario["quiescence"], () => Promise<boolean>> = {
   stopped: stoppedDone,
   "completed-after-retry": retriedDone,
   attention: attentionDone("attention"),
   blocked: attentionDone("blocked"),
   followed: followedDone,
-  "stopped-follow": stoppedFollowDone,
-  mixed: mixedDone,
   tickets: ticketsDone,
-  notes: notesDone,
-  aborted: abortedDone,
   settled: async () => (await ticketsDone()) || (await faultsDone()),
   compacted: compactedDone,
 };
@@ -708,8 +609,6 @@ async function playCompact(): Promise<void> {
     await until(fillerAnswered(FILLER_AFTER), "the reply after a failed compaction");
   }
   await theProbe().mainIdle();
-  appendCompactionEvent(dir, tag, { t: "compacted", compactions: await theProbe().mainCompactions() });
-  if (kill?.kind === "play" && kill.at === "compacted") await killSelf("compacted");
   await postOnce(STATUS_TEXT);
   await until(async () => botSaid((content) => content.startsWith("status:")), "the status reply");
   await postOnce(OLD_TEXT);
@@ -721,71 +620,12 @@ async function play(): Promise<void> {
     case "asks":
       for (const ask of scenario.asks) await discord.post(CHANNEL_ID, ask);
       return;
-    case "gateway-drop":
-      discord.dropGateway(true);
-      for (const ask of scenario.asks) await discord.post(CHANNEL_ID, ask);
-      discord.dropGateway(false);
-      return;
-    case "receive-fails-once": {
-      const [first, second] = scenario.asks as readonly [string, string];
-      await discord.post(CHANNEL_ID, first);
-      await until(async () => retries.length > 0, "the rejected receive to ask for a retry");
-      await discord.post(CHANNEL_ID, second);
-      for (const retry of retries.splice(0)) retry();
-      return;
-    }
-    case "abort-then-kill": {
-      for (const ask of scenario.asks) await discord.post(CHANNEL_ID, ask);
-      await until(abortedDone, "the acknowledgement");
-      await until(async () => execCalls > 0, "the Executor to start");
-      const [open] = await core().read({ kind: "open-tickets" });
-      if (!open) throw new Error("no open Ticket to abort");
-      await theProbe().abortTicket(open.ticketId);
-      // abortTask returns before the Ticket's abort handler commits terminal; the handler ends the Ticket span last.
-      await until(async () => (endedSpans.get("pivot.ticket") ?? 0) > 0, "the abort to commit");
-      if (kill?.kind === "play" && kill.at === "after-abort") await killSelf("after-abort");
-      return;
-    }
     case "follow": {
       for (const ask of scenario.asks) await discord.post(CHANNEL_ID, ask);
       await until(ticketsDone, "the first result");
       await discord.post(writeAsks()[0]!.id, FOLLOW_TEXT);
       return;
     }
-    case "follow-live": {
-      for (const ask of scenario.asks) await discord.post(CHANNEL_ID, ask);
-      await until(async () => heldCalled, "the held Executor's first model call");
-      await discord.post(writeAsks()[0]!.id, FOLLOW_TEXT);
-      return;
-    }
-    case "follow-wait": {
-      for (const ask of scenario.asks) await discord.post(CHANNEL_ID, ask);
-      await until(async () => settleHeld, "the first period to reach its seal");
-      await discord.post(writeAsks()[0]!.id, FOLLOW_TEXT);
-      return;
-    }
-    case "link": {
-      for (const ask of scenario.asks) await discord.post(CHANNEL_ID, ask);
-      await until(ticketsDone, "the first result");
-      const root = await discord.post(CHANNEL_ID, "TOPIC: a different conversation", { addressed: false });
-      const side = await discord.createThreadFromMessage(CHANNEL_ID, root.id, "side conversation");
-      await discord.post(side.id, linkTextFor(writeAsks()[0]!.id));
-      return;
-    }
-    case "stopped": {
-      for (const ask of scenario.asks) await discord.post(CHANNEL_ID, ask);
-      await until(abortedDone, "the acknowledgement");
-      await until(async () => execCalls > 0, "the Executor to start");
-      const [open] = await core().read({ kind: "open-tickets" });
-      if (!open) throw new Error("no open Ticket to abort");
-      await theProbe().abortTicket(open.ticketId);
-      await until(async () => (await core().read({ kind: "ticket", ticketId: open.ticketId }))?.stage === "stopped", "the abort to commit");
-      await discord.post(writeAsks()[0]!.id, FOLLOW_TEXT);
-      return;
-    }
-    case "attention-away":
-      if (phase === "run") for (const ask of scenario.asks) await discord.post(CHANNEL_ID, ask);
-      return;
     case "stop": {
       for (const ask of scenario.asks) await discord.post(CHANNEL_ID, ask);
       await until(async () => heldCalled, "the held Executor's model call");
@@ -829,17 +669,6 @@ async function play(): Promise<void> {
       }
       if (!away) await discord.post(writeAsks()[0]!.id, ANSWER_TEXT);
       return;
-    }
-    case "abort-held": {
-      for (const ask of scenario.asks) await discord.post(CHANNEL_ID, ask);
-      await until(async () => heldCalled, "the held Executor's first model call");
-      const heldAsk = writeAsks().find((m) => WRITE_ASK.exec(m.content)?.[1] === scenario.holdFor);
-      const ticketId = heldAsk ? await startedTicket(heldAsk.id) : undefined;
-      if (ticketId === undefined) throw new Error("no Ticket for the held ask");
-      await theProbe().abortTicket(ticketId);
-      // The Ticket reads stopped once the abort handler's terminal commit is durable; the abort's span end pokes the wait.
-      await until(async () => (await core().read({ kind: "ticket", ticketId }))?.stage === "stopped", "the abort to commit");
-      if (kill?.kind === "play" && kill.at === "after-abort") await killSelf("after-abort");
     }
   }
 }
@@ -972,6 +801,7 @@ async function finish(code: number): Promise<never> {
 try {
   if (scenario.compact) appendCompactionEvent(dir, tag, { t: "health", at: "open", ...(await compactionHealth()) });
   if (phase === "run" || scenario.attention || scenario.compact) await play();
+  await retryIfNeeded();
   await quiescent();
   await recordStatus("quiescent");
   if (scenario.compact) appendCompactionEvent(dir, tag, { t: "health", at: "quiescent", ...(await compactionHealth()) });

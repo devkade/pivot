@@ -1,14 +1,10 @@
 // The plain text the Main Session's read tools return (S8 contract, section 1.3). Pure functions: the same input always gives
-// the same text, every output is bounded, and the line prefixes are machine-consumed by tests (`test/read-format.ts`).
-import { DEFAULT_TIME_ZONE, formatTime } from "@pivot/plugin-sdk";
+// the same text, lists are bounded (a Ticket's own texts are not), and the line prefixes are machine-consumed by tests (`test/read-format.ts`).
+import { DEFAULT_TIME_ZONE, formatTime } from "@pivot/extension-api";
 import type { HealthBoardEntry, TicketPage, TicketSummary, TicketView } from "./api.ts";
 import { CARD_TEXT_MAX } from "./messages.ts";
 
 export const TOOL_OUTPUT_MAX = 6000;
-const DETAIL_TEXT_MAX = 1200;
-const DETAIL_QUESTION_MAX = 400;
-const DETAIL_REPORT_MAX = 800;
-const DETAIL_EVIDENCE_MAX = 400;
 const TOOL_THREADS_MAX = 6;
 const HEALTH_LINES_MAX = 40;
 const HEALTH_DETAIL_MAX = 160;
@@ -16,6 +12,9 @@ const ITEM_QUESTIONS_MAX = 3;
 const DETAIL_QUESTIONS_MAX = 8;
 // Room kept for the `truncated:` and `next:` lines of a list.
 const TAIL_RESERVE = 200;
+
+/** One line: whitespace collapsed, nothing cut. A field of `read_ticket` stays on its own line. */
+const flat = (text: string): string => text.replace(/\s+/g, " ").trim();
 
 /** One line: whitespace collapsed, cut to `max` characters with `...`. */
 export function clip(text: string, max: number): string {
@@ -26,7 +25,7 @@ export function clip(text: string, max: number): string {
 /**
  * ISO 8601 of a time in milliseconds since the Unix epoch on `timeZone`'s wall clock (`2026-11-10T02:26:47.000Z` in UTC,
  * `2026-11-10T11:26:47.000+09:00` in Asia/Seoul). The default zone is UTC, so a caller that names none renders what it
- * always did; the text Main and the operator read passes the instance's zone, and the compaction snapshot keeps UTC.
+ * always did; the text Main and the person read passes the instance's zone, and the compaction snapshot keeps UTC.
  */
 export function isoOf(ms: number, timeZone: string = DEFAULT_TIME_ZONE): string {
   return formatTime(ms, timeZone);
@@ -44,7 +43,7 @@ const cursorOf = (item: TicketSummary): string => `${item.updatedAt}:${item.tick
 
 function summaryBlock(item: TicketSummary, timeZone: string): string {
   const lines = [
-    `ticket ${item.ticketId} (${item.status}) "${item.title}"`,
+    `ticket ${item.displayId} (${item.status}) "${item.title}"`,
     `  threads: ${threadsText(item.startThread, item.threads)}`,
     `  started: ${isoOf(item.startedAt, timeZone)}; updated: ${isoOf(item.updatedAt, timeZone)}; assignments: ${item.assignments}`,
   ];
@@ -56,7 +55,7 @@ function summaryBlock(item: TicketSummary, timeZone: string): string {
   return lines.join("\n");
 }
 
-/** The text of `list_tickets` and `find_tickets`: header, counts, whole blocks while they fit, then `next:` when anything is left. */
+/** The text of `find_tickets`: header, counts, whole blocks while they fit, then `next:` when anything is left. */
 export function formatPage(page: TicketPage, timeZone: string = DEFAULT_TIME_ZONE): string {
   const counts = `counts: ${Object.entries(page.counts)
     .map(([status, count]) => `${status} ${count}`)
@@ -79,34 +78,31 @@ export function formatPage(page: TicketPage, timeZone: string = DEFAULT_TIME_ZON
   return lines.join("\n");
 }
 
-/** The text of `read_ticket`: one Ticket in detail, at most `TOOL_OUTPUT_MAX` characters. */
+/**
+ * The text of `read_ticket`: one Ticket in detail, its own texts whole, one line per field. Main asked for this one Ticket, and it already
+ * read each report whole when it arrived, so a cut here would only hide what it saw before. Only the number of
+ * questions is bounded.
+ */
 export function formatTicket(view: TicketView, timeZone: string = DEFAULT_TIME_ZONE): string {
   const head = [
-    `ticket ${view.ticketId} (${view.status}) "${view.title}"`,
+    `ticket ${view.displayId} (${view.status}) "${view.title}"`,
     `stage: ${view.stage}`,
     `threads: ${threadsText(view.startThread, view.threads)}`,
     `started: ${isoOf(view.startedAt, timeZone)}; updated: ${isoOf(view.updatedAt, timeZone)}; assignments: ${view.assignments}`,
-    `brief: ${clip(view.brief, DETAIL_TEXT_MAX)}`,
+    `brief: ${flat(view.brief)}`,
   ];
   if (view.latestReport) {
-    head.push(`latest report: ${view.latestReport.state} at ${isoOf(view.latestReport.receivedAt, timeZone)}: ${clip(view.latestReport.text, DETAIL_REPORT_MAX)}`);
+    head.push(`latest report: ${view.latestReport.state} at ${isoOf(view.latestReport.receivedAt, timeZone)}: ${flat(view.latestReport.text)}`);
   }
   const evidence = view.latestReport?.evidence ?? view.outcome?.evidence;
-  if (evidence !== undefined) head.push(`evidence: ${clip(evidence, DETAIL_EVIDENCE_MAX)}`);
-  if (view.outcome) head.push(`outcome: ${view.outcome.state} at ${isoOf(view.outcome.endedAt, timeZone)}: ${clip(view.outcome.text, DETAIL_TEXT_MAX)}`);
+  if (evidence !== undefined) head.push(`evidence: ${flat(evidence)}`);
+  if (view.outcome) head.push(`outcome: ${view.outcome.state} at ${isoOf(view.outcome.endedAt, timeZone)}: ${flat(view.outcome.text)}`);
 
   const questions = view.questions
     .slice(0, DETAIL_QUESTIONS_MAX)
-    .map((question) => `question: ${question.id} (${question.blocking ? "blocking" : "non-blocking"}) asked ${isoOf(question.askedAt, timeZone)}: ${clip(question.text, DETAIL_QUESTION_MAX)}`);
-  let used = head.join("\n").length;
-  let shown = 0;
-  for (const line of questions) {
-    if (used + line.length + 1 > TOOL_OUTPUT_MAX - 40) break;
-    used += line.length + 1;
-    shown += 1;
-  }
-  const left = view.questions.length - shown;
-  return [...head, ...questions.slice(0, shown), ...(left > 0 ? [`+${left} more questions`] : [])].join("\n");
+    .map((question) => `question: ${question.id} (${question.blocking ? "blocking" : "non-blocking"}) asked ${isoOf(question.askedAt, timeZone)}: ${flat(question.text)}`);
+  const left = view.questions.length - questions.length;
+  return [...head, ...questions, ...(left > 0 ? [`+${left} more questions`] : [])].join("\n");
 }
 
 const HEALTH_RANK = { down: 0, degraded: 1, ok: 2 } as const;

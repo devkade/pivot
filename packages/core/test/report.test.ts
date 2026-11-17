@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createFakeExecutor } from "@pivot/plugin-sdk/testing";
+import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { CoreError } from "../src/index.ts";
 import { observedTelemetry, parseReport, say, scripted, SOURCE, withPivot, withTimeout } from "./kit.ts";
 

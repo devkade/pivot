@@ -8,23 +8,27 @@
   },
   "workspaces": [
     "packages/*",
-    "plugins/*"
+    "extensions/*"
   ],
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --test 'packages/*/test/**/*.test.ts' 'plugins/*/test/**/*.test.ts' 'scripts/**/*.test.ts'",
-    "test:unit": "node --test 'packages/{core,host,plugin-sdk}/test/**/*.test.ts' 'plugins/*/test/**/*.test.ts' 'scripts/**/*.test.ts'",
-    "test:e2e": "node --test 'packages/e2e/test/**/*.test.ts'",
+    "test": "node scripts/test-unit.ts && npm run test:e2e",
+    "test:unit": "node scripts/test-unit.ts",
+    "test:e2e": "NODE_COMPILE_CACHE=${NODE_COMPILE_CACHE:-${TMPDIR:-/tmp}/pivot-node-compile-cache} node --test 'packages/e2e/test/**/*.test.ts'",
+    "test:e2e:affected": "node scripts/e2e-affected.ts",
     "check:deps": "node scripts/check-deps.ts",
-    "start": "node packages/host/src/main.ts",
-    "start:dev": "PIVOT_HOME=$HOME/.pivot-dev node packages/host/src/main.ts",
-    "check": "npm run typecheck && npm run check:deps && npm run check:stale-paths && PIVOT_KILL_REPEATS=${PIVOT_KILL_REPEATS:-1} NODE_COMPILE_CACHE=${NODE_COMPILE_CACHE:-${TMPDIR:-/tmp}/pivot-node-compile-cache} npm test",
-    "check:soak": "PIVOT_KILL_REPEATS=5 npm run check",
+    "start": "node packages/host/src/supervisor-cli.ts",
+    "start:dev": "PIVOT_HOME=$HOME/.pivot-dev node packages/host/src/supervisor-cli.ts",
+    "start:direct": "node packages/host/src/main.ts",
+    "check": "npm run typecheck && npm run check:deps && npm run check:stale-paths && PIVOT_KILL_REPEATS=${PIVOT_KILL_REPEATS:-1} PIVOT_KILL_SET=${PIVOT_KILL_SET:-merge} NODE_COMPILE_CACHE=${NODE_COMPILE_CACHE:-${TMPDIR:-/tmp}/pivot-node-compile-cache} npm test",
+    "check:soak": "PIVOT_KILL_REPEATS=5 PIVOT_KILL_SET=all npm run check",
     "check:fast": "npm run typecheck && npm run check:deps && npm run check:stale-paths && npm run test:unit",
+    "check:dev": "npm run typecheck && npm run check:deps && npm run check:stale-paths && node scripts/affected.ts --dev",
     "check:stale-paths": "node scripts/check-stale-paths.ts",
     "issues": "node scripts/issues.ts",
     "issues:frontier": "node scripts/issues.ts --frontier",
-    "issues:blockers": "node scripts/issues.ts --blockers"
+    "issues:blockers": "node scripts/issues.ts --blockers",
+    "check:changed": "npm run typecheck && npm run check:deps && npm run check:stale-paths && node scripts/affected.ts"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

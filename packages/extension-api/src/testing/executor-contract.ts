@@ -1,0 +1,300 @@
+import assert from "node:assert/strict";
+import type { ExecutorContext, ExecutorCore } from "../context.ts";
+import { profilePrompt, type ExecutorAPI } from "../executor.ts";
+import { definePivotExtension } from "../extension.ts";
+import type { Report } from "../report.ts";
+import { makeAssignment } from "./builders.ts";
+import { deferred, registerContract, type ContractCase } from "./contract.ts";
+import { createMemoryClaimStore, type ReportDraft, type ScriptOptions } from "./fake-executor.ts";
+
+// What a test needs to steer the executor behind an adapter. For the fake it scripts reports; for the Durable Executor
+// it scripts the faux model's tool calls.
+export interface ExecutorDriver {
+  // The next run for the Ticket (its `start`, then each `deliver`) ends with these Reports, in order.
+  script(ticketId: string, reports: readonly ReportDraft[], options?: ScriptOptions): void;
+  // Resolves when every started run has reported everything or was stopped.
+  settle(): Promise<void>;
+}
+
+export interface ExecutorContractAdapter {
+  readonly extension: ExecutorAPI;
+  readonly driver: ExecutorDriver;
+  // Builds the context handed to the extension for one Ticket; default names a fake workDir and claim store under it. An
+  // adapter whose extension drives the core's conversation supplies one with a conversation handle.
+  contextFor?(core: ExecutorCore, ticketId: string): ExecutorContext;
+  // A new extension object over the same backing state (the core's conversation, or wherever the executor runs), as after
+  // a crash or an in-process reopen: the old object's memory is gone. Omit it when the adapter cannot model that.
+  restart?(): Promise<ExecutorAPI>;
+  dispose?(): Promise<void> | void;
+}
+
+export type MakeExecutorAdapter = () => ExecutorContractAdapter | Promise<ExecutorContractAdapter>;
+
+// A fake root every test shares, named only so a path reads like a real one; no case depends on the directory existing.
+const FAKE_WORK_ROOT = "/fake/agent/tickets";
+
+async function inAdapter(
+  makeAdapter: MakeExecutorAdapter,
+  body: (adapter: ExecutorContractAdapter, context: ExecutorContext, reports: Report[]) => Promise<void>,
+): Promise<void> {
+  const adapter = await makeAdapter();
+  const reports: Report[] = [];
+  const core: ExecutorCore = {
+    async report(report) {
+      reports.push(report);
+    },
+    async progress() {
+      return "relayed";
+    },
+  };
+  const ticketId = "t1";
+  const context = adapter.contextFor?.(core, ticketId) ?? {
+    core,
+    workDir: `${FAKE_WORK_ROOT}/${ticketId}`,
+    ticketId,
+    claim: createMemoryClaimStore(),
+  };
+  try {
+    await body(adapter, context, reports);
+  } finally {
+    await adapter.dispose?.();
+  }
+}
+
+
+export function executorContractCases(makeAdapter: MakeExecutorAdapter): readonly ContractCase[] {
+  const ready: ReportDraft = { state: "ready", text: "done", evidence: "checked" };
+  return [
+    {
+      name: "is an executor extension with a name and a description",
+      async run() {
+        const { extension } = await makeAdapter();
+        assert.equal(extension.kind, "executor");
+        assert.equal(definePivotExtension(extension), extension);
+        assert.ok(extension.description.trim() !== "", "Main reads the description to choose an Executor");
+      },
+    },
+    {
+      name: "names a count limit of Tickets the core may start on it at once",
+      async run() {
+        const { extension } = await makeAdapter();
+        assert.ok(Number.isFinite(extension.maxSessions) || extension.maxSessions === Number.POSITIVE_INFINITY, "maxSessions is a count, counted by the core, never by the extension");
+        assert.ok(extension.maxSessions > 0, "a limit of zero could never start a Ticket");
+      },
+    },
+    {
+      name: "every call gets a work directory and an id for its own Ticket, named only through this context",
+      run: () =>
+        inAdapter(makeAdapter, async (_adapter, context) => {
+          assert.equal(typeof context.workDir, "string");
+          assert.ok(context.workDir.length > 0, "an Executor without a workDir has nowhere safe to write");
+          assert.equal(context.ticketId, "t1");
+        }),
+    },
+    {
+      name: "a claim needs a summary and either an artifact or a command; an empty one is refused",
+      run: () =>
+        inAdapter(makeAdapter, async (_adapter, context) => {
+          await assert.rejects(context.claim.put({ assignment: 1, evidence: { summary: "" }, at: 0 }), "a claim with no summary carries nothing a person could read");
+          await assert.rejects(
+            context.claim.put({ assignment: 1, evidence: { summary: "done" }, at: 0 }),
+            "a claim with neither an artifact nor a command carries nothing a person could check",
+          );
+          assert.equal(await context.claim.read(1), undefined);
+          await context.claim.put({ assignment: 1, evidence: { summary: "done", command: { run: "test", result: "pass" } }, at: 0 });
+          assert.equal((await context.claim.read(1))?.evidence.summary, "done");
+        }),
+    },
+    {
+      name: "a progress signal resolves to relayed, throttled or ignored and never throws",
+      run: () =>
+        inAdapter(makeAdapter, async (_adapter, context) => {
+          const outcome = await context.core.progress({ step: "checking the build" });
+          assert.ok(["relayed", "throttled", "ignored"].includes(outcome));
+        }),
+    },
+    {
+      name: "reconcile, if the extension has one, resolves for an empty list of open Tickets",
+      async run() {
+        const { extension } = await makeAdapter();
+        if (!extension.reconcile) return { skip: "this extension has no pane to reconcile" };
+        await extension.reconcile({ openTickets: [], workDirOf: (ticketId) => `${FAKE_WORK_ROOT}/${ticketId}` });
+      },
+    },
+    {
+      name: "is either a conversation executor (a complete agentProfile) or an external one (no agentProfile, no conversation)",
+      async run() {
+        const { extension } = await makeAdapter();
+        const profile = extension.agentProfile?.(makeAssignment({ ticketId: "t1" }));
+        if (extension.agentProfile === undefined) {
+          assert.equal(profile, undefined, "an external executor declares no profile, so the core makes it no conversation");
+          return;
+        }
+        assert.ok(profile, "a conversation executor returns a profile for an Assignment");
+        assert.ok(profilePrompt(profile).trim() !== "", "a profile says how the session works");
+        assert.ok(profile.workDir !== "", "a profile names the work directory");
+      },
+    },
+    {
+      name: "start resolves while the run is still going and Ready arrives later through core.report",
+      run: () =>
+        inAdapter(makeAdapter, async (adapter, context, reports) => {
+          const gate = deferred();
+          adapter.driver.script("t1", [ready], { gate: gate.promise });
+          await adapter.extension.start(makeAssignment({ ticketId: "t1" }), context);
+          assert.deepEqual(reports, []);
+          gate.resolve();
+          await adapter.driver.settle();
+          assert.deepEqual(reports, [{ ticketId: "t1", ...ready }]);
+        }),
+    },
+    {
+      name: "tags every Report with the Ticket of its Assignment",
+      run: () =>
+        inAdapter(makeAdapter, async (adapter, context, reports) => {
+          adapter.driver.script("t1", [{ state: "ready", text: "one" }]);
+          adapter.driver.script("t2", [{ state: "ready", text: "two" }]);
+          await adapter.extension.start(makeAssignment({ ticketId: "t1", brief: "first" }), context);
+          await adapter.extension.start(makeAssignment({ ticketId: "t2", brief: "second" }), context);
+          await adapter.driver.settle();
+          const byTicket = new Map(reports.map((r) => [r.ticketId, r.text]));
+          assert.equal(reports.length, 2);
+          assert.equal(byTicket.get("t1"), "one");
+          assert.equal(byTicket.get("t2"), "two");
+        }),
+    },
+    {
+      name: "deliver runs the session again and its Reports arrive",
+      run: () =>
+        inAdapter(makeAdapter, async (adapter, context, reports) => {
+          adapter.driver.script("t1", [{ state: "progress", text: "halfway" }]);
+          adapter.driver.script("t1", [ready]);
+          await adapter.extension.start(makeAssignment({ ticketId: "t1" }), context);
+          await adapter.driver.settle();
+          assert.deepEqual(reports.map((r) => r.state), ["progress"]);
+          await adapter.extension.deliver("t1", "also check the tests", context, { key: "d1" });
+          await adapter.driver.settle();
+          assert.deepEqual(reports.map((r) => r.state), ["progress", "ready"]);
+          assert.ok(reports.every((r) => r.ticketId === "t1"));
+        }),
+    },
+    {
+      name: "starting the same Assignment again does not run it twice",
+      run: () =>
+        inAdapter(makeAdapter, async (adapter, context, reports) => {
+          adapter.driver.script("t1", [ready]);
+          adapter.driver.script("t1", [ready]);
+          const assignment = makeAssignment({ ticketId: "t1" });
+          await adapter.extension.start(assignment, context);
+          await adapter.extension.start(assignment, context);
+          await adapter.driver.settle();
+          assert.equal(reports.filter((r) => r.state === "ready").length, 1);
+        }),
+    },
+    {
+      name: "start called again for the same Assignment on a new extension object runs it once and re-attaches",
+      run: () =>
+        inAdapter(makeAdapter, async (adapter, context, reports) => {
+          const restart = adapter.restart;
+          if (!restart) return;
+          const gate = deferred();
+          adapter.driver.script("t1", [ready], { gate: gate.promise });
+          adapter.driver.script("t1", [ready]);
+          const assignment = makeAssignment({ ticketId: "t1" });
+          await adapter.extension.start(assignment, context);
+          const reopened = await restart.call(adapter);
+          await reopened.start(assignment, context);
+          gate.resolve();
+          await adapter.driver.settle();
+          assert.deepEqual(reports, [{ ticketId: "t1", ...ready }]);
+        }),
+    },
+    {
+      name: "deliver with the same key twice runs the delivery once",
+      run: () =>
+        inAdapter(makeAdapter, async (adapter, context, reports) => {
+          adapter.driver.script("t1", [{ state: "progress", text: "halfway" }]);
+          adapter.driver.script("t1", [ready]);
+          adapter.driver.script("t1", [ready]);
+          await adapter.extension.start(makeAssignment({ ticketId: "t1" }), context);
+          await adapter.driver.settle();
+          await adapter.extension.deliver("t1", "again", context, { key: "d1" });
+          await adapter.extension.deliver("t1", "again", context, { key: "d1" });
+          await adapter.driver.settle();
+          assert.deepEqual(reports.map((r) => r.state), ["progress", "ready"]);
+        }),
+    },
+    {
+      name: "start with a higher number for the same Ticket is a new Assignment, start with the same number again is not",
+      run: () =>
+        inAdapter(makeAdapter, async (adapter, context, reports) => {
+          adapter.driver.script("t1", [{ state: "ready", text: "one" }]);
+          adapter.driver.script("t1", [{ state: "ready", text: "two" }]);
+          adapter.driver.script("t1", [{ state: "ready", text: "three" }]);
+          await adapter.extension.start(makeAssignment({ ticketId: "t1", number: 1 }), context);
+          await adapter.driver.settle();
+          const second = makeAssignment({ ticketId: "t1", number: 2, reason: "resume", brief: "go on" });
+          await adapter.extension.start(second, context);
+          await adapter.extension.start(second, context);
+          await adapter.driver.settle();
+          assert.deepEqual(reports.map((r) => r.text), ["one", "two"]);
+        }),
+    },
+    {
+      name: "deliver after a restart (new extension object) with the same key does not run twice",
+      run: () =>
+        inAdapter(makeAdapter, async (adapter, context, reports) => {
+          const restart = adapter.restart;
+          if (!restart) return;
+          adapter.driver.script("t1", [{ state: "progress", text: "halfway" }]);
+          adapter.driver.script("t1", [ready]);
+          adapter.driver.script("t1", [ready]);
+          await adapter.extension.start(makeAssignment({ ticketId: "t1" }), context);
+          await adapter.driver.settle();
+          await adapter.extension.deliver("t1", "again", context, { key: "d1" });
+          const reopened = await restart.call(adapter);
+          await reopened.deliver("t1", "again", context, { key: "d1" });
+          await adapter.driver.settle();
+          assert.deepEqual(reports.map((r) => r.state), ["progress", "ready"]);
+        }),
+    },
+    {
+      name: "deliver never injects into a run that is still going: it waits, and both runs report in order",
+      run: () =>
+        inAdapter(makeAdapter, async (adapter, context, reports) => {
+          const { extension } = adapter;
+          // A conversation executor steers into the running turn on purpose (whenBusy "steer"), so this is the pane's rule.
+          if (extension.agentProfile !== undefined) return;
+          const gate = deferred();
+          const text = (): string[] => reports.map((r) => r.text);
+          adapter.driver.script("t1", [{ state: "progress", text: "first" }], { gate: gate.promise });
+          adapter.driver.script("t1", [{ state: "ready", text: "second" }]);
+          await extension.start(makeAssignment({ ticketId: "t1" }), context);
+          await extension.deliver("t1", "more", context, { key: "d1" });
+          assert.deepEqual(text(), [], "nothing of the delivery reaches the core while the first run is still going");
+          gate.resolve();
+          await adapter.driver.settle();
+          assert.deepEqual(text(), ["first", "second"], "the delivery runs after the run in flight, never over it");
+        }),
+    },
+    {
+      name: "no Report begins after stop resolves, and stop is idempotent",
+      run: () =>
+        inAdapter(makeAdapter, async (adapter, context, reports) => {
+          const gate = deferred();
+          adapter.driver.script("t1", [ready], { gate: gate.promise });
+          await adapter.extension.start(makeAssignment({ ticketId: "t1" }), context);
+          await adapter.extension.stop("t1", context);
+          await adapter.extension.stop("t1", context);
+          gate.resolve();
+          await adapter.driver.settle();
+          assert.deepEqual(reports, []);
+          await adapter.extension.stop("never-started", context);
+        }),
+    },
+  ];
+}
+
+export function runExecutorContract(makeAdapter: MakeExecutorAdapter, name = "executor contract"): void {
+  registerContract(name, executorContractCases(makeAdapter));
+}

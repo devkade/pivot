@@ -32,7 +32,7 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 ALL_INVARIANTS="TypeOK StoppedNeverResumes NoExecutorCallAfterStopIntent NoRelayAfterStop StopLeavesQuiet StopSealsLane ResultRelayedOnce OnePeriodOpen EndedLaneSealed DecidedPeriodCanEnd"
-PROBES="ProbeStoppedResumedPeriod ProbeCrashAfterStopIntent ProbeRecoveryFinishedStop ProbeLiveDeliveryDriven ProbeResumedPeriodCompleted ProbeRecoveryAbortsLatch ProbeStopWhileStartPending ProbeDeliverLockedOutByStop ProbeStopTimedOutThenDelivered"
+PROBES="ProbeLimitedStartRefused ProbeRetryStart ProbeStoppedResumedPeriod ProbeCrashAfterStopIntent ProbeRecoveryFinishedStop ProbeLiveDeliveryDriven ProbeResumedPeriodCompleted ProbeRecoveryAbortsLatch ProbeStopWhileStartPending ProbeDeliverLockedOutByStop ProbeStopTimedOutThenDelivered ProbeStopBetweenStartCheckAndCall"
 
 # cfg NAME "Const=VALUE ..." "Inv1 Inv2"   writes $WORK/NAME.cfg
 cfg() {
@@ -64,14 +64,18 @@ check() {
 
 run_all() {
   echo "Properties (fixed bounds: MaxP=3 MaxCrashes=2 MaxStops=2)"
-  echo "-- the current code: every property holds"
+  echo "-- the current code: every property holds (finding F2 fixed, 1bc5aee)"
   check safety-current-code pass "" "$ALL_INVARIANTS"
+  echo "-- finding F2: without the re-check that sits with no await before executor.start, a stop lands between them"
+  check no-start-recheck fail:NoExecutorCallAfterStopIntent "StartRechecksStop=FALSE" "$ALL_INVARIANTS"
+  check no-both-start-checks fail:NoExecutorCallAfterStopIntent "StartAssignChecksStop=FALSE StartRechecksStop=FALSE" "$ALL_INVARIANTS"
   echo "-- finding F1 (fixed): without the start-commit guard in report.ts, a late Report leaves a period that can never end"
   check f1-guard-removed fail:DecidedPeriodCanEnd "ReportNeedsStartCommit=FALSE" "DecidedPeriodCanEnd"
   check f1-needs-late-reports pass "ReportNeedsStartCommit=FALSE LateReports=FALSE" "$ALL_INVARIANTS"
   echo "-- each guard of the code removed in turn: the property it protects must fail"
+  check no-retry-stop-check fail:NoExecutorCallAfterStopIntent "StartAssignChecksStop=FALSE" "NoExecutorCallAfterStopIntent"
   check no-start-commit-check fail:StopSealsLane "StartCommitChecksStop=FALSE StopConverges=FALSE" "$ALL_INVARIANTS"
-  check no-start-assign-check fail:NoExecutorCallAfterStopIntent "StartAssignChecksStop=FALSE" "$ALL_INVARIANTS"
+  check no-start-assign-check fail:NoExecutorCallAfterStopIntent "StartAssignChecksStop=FALSE StartRechecksStop=FALSE" "$ALL_INVARIANTS"
   check no-report-stopping-check fail:NoRelayAfterStop "ReportChecksStopping=FALSE" "$ALL_INVARIANTS"
   check no-deliver-and-drive-stop-checks fail:NoExecutorCallAfterStopIntent "DriveChecksStop=FALSE DeliverChecksStopping=FALSE" "$ALL_INVARIANTS"
   check no-drive-stop-check-alone fail:NoExecutorCallAfterStopIntent "DriveChecksStop=FALSE" "$ALL_INVARIANTS"

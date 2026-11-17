@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { createInterface } from "node:readline/promises";
-import type { SetupChoice } from "@pivot/plugin-sdk";
+import type { SetupChoice } from "@pivot/extension-api";
 import { configPath } from "./config.ts";
 import { runSetup } from "./setup.ts";
 

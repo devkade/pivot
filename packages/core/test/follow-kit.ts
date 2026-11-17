@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import type { Message } from "@earendil-works/pi-ai";
 import type { Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { createFakeMessenger, type FakeMessenger } from "@pivot/plugin-sdk/testing";
+import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import type { FailpointName } from "../src/index.ts";
-import { threadKey } from "@pivot/plugin-sdk";
-import type { Trigger } from "@pivot/plugin-sdk";
+import { threadKey, type Assignment } from "@pivot/extension-api";
+import type { Trigger } from "@pivot/extension-api";
 import type { DeliverInput } from "../src/api.ts";
+import { ackText, titleOf } from "../src/messages.ts";
 import { parseCandidates } from "./follow-format.ts";
 import {
   call,
@@ -17,6 +18,7 @@ import {
   parseTrigger,
   say,
   scripted,
+  shownAs,
   SOURCE,
   startPivot,
   type Last,
@@ -26,7 +28,7 @@ import {
   type Started,
   withTimeout,
 } from "./kit.ts";
-import { crashAt, fell, profileExecutor, shield } from "./recovery-kit.ts";
+import { crashAt, fell, homeChannelEmpty, profileExecutor, shield } from "./recovery-kit.ts";
 
 export const RESULT1 = "result one";
 export const RESULT2 = "result two";
@@ -112,12 +114,20 @@ export function mainForFollowUps(): Scripted {
       if (ask) return deliverTo(ask[2]!, ask[1] !== undefined);
       if (message.startsWith("NEW:")) return call("create_ticket", { triggerRef: trigger.ref, brief: message });
       if (message.startsWith("QUICK:")) return call("reply", { threadKey: trigger.thread, text: "noted" });
-      return say("ok");
+      // Anything else: answer the trigger's own thread directly, with reply (core never posts the closing text itself).
+      return call("reply", { threadKey: trigger.thread, text: "ok" });
     }
     const fault = /^\[fault ticket (\S+)\] reply in thread (\S+)/.exec(last.text);
     if (fault) return call("reply", { threadKey: fault[2]!, text: FAULT_APOLOGY });
     const report = parseReport(last.text);
-    if (report) return call("reply", { threadKey: report.thread, text: report.body });
+    if (report) {
+      // e2e's followMainRouter (scenarios.ts) answers where the person wrote last, not always the Report's own start
+      // thread: report.ts carries that as a "latest message from <thread>" line whenever a delivery or a Resume has
+      // a threadKey. KF13's gap (phase4-check.md) was this kit always replying in the start thread; an attaching
+      // follow-up's second result now lands in the attached thread, matching e2e.
+      const latest = /latest message from (\S+)/.exec(last.text);
+      return call("reply", { threadKey: latest?.[1] ?? report.thread, text: report.body });
+    }
     return say("ok");
   });
 }
@@ -188,7 +198,7 @@ export async function reopenUntilFaulted(loop: FaultLoop): Promise<FakeMessenger
     const opened = await startPivot({
       main: loop.main,
       exec: loop.exec,
-      executor: loop.executor.plugin,
+      executor: loop.executor.extension,
       messenger,
       storage: crash.wrap(loop.base),
       testHooks: crash.hooks,
@@ -233,7 +243,7 @@ export interface FollowRecovered {
   readonly executor: ReturnType<typeof profileExecutor>;
   readonly ticketId: string;
   readonly startThread: string;
-  // plugin.start calls made before the process died.
+  // extension.start calls made before the process died.
   readonly startsBeforeCrash: number;
   reopen(): Promise<FollowRecovered>;
 }
@@ -244,7 +254,14 @@ export interface FollowRecovered {
 //   attach   as resume, but the message is in another thread that links the ticket
 //   wait     the ready result is recorded, the run is still finishing, then the follow-up arrives
 //   stopped  the ticket was aborted, then Main is asked to deliver anyway
-export async function crashFollowUp(point: FailpointName, hit: number, variant: Variant): Promise<FollowRecovered> {
+export async function crashFollowUp(
+  point: FailpointName,
+  hit: number,
+  variant: Variant,
+  // Extra crashes suffered by successive recovery opens before the final clean one, each a (point, hit) pair local
+  // to that open (KF11: a second kill inside the recovery open itself, e2e's `recoverKills`).
+  recoverKills: readonly (readonly [FailpointName, number])[] = [],
+): Promise<FollowRecovered> {
   const hold = deferred();
   const gates: Record<number, Promise<void>> = variant === "live" || variant === "stopped" ? { 0: hold.promise } : variant === "wait" ? { 1: hold.promise } : {};
   const main = mainForFollowUps();
@@ -260,7 +277,7 @@ export async function crashFollowUp(point: FailpointName, hit: number, variant: 
       await crash.hooks.failpoint!.call(crash.hooks, name, count);
     },
   };
-  const first = await startPivot({ main, exec, executor: executor.plugin, messenger, storage: crash.wrap(base), testHooks, telemetry });
+  const first = await startPivot({ main, exec, executor: executor.extension, messenger, storage: crash.wrap(base), testHooks, telemetry });
   const { ticketId, startThread } = await newTicket(first, () => executor.whenStarted(1));
   if (variant === "live") await withTimeout(exec.whenCalls(1), "the first run, held at the gate");
   if (variant === "wait") await withTimeout(exec.whenCalls(2), "the closing request, held at the gate");
@@ -285,10 +302,98 @@ export async function crashFollowUp(point: FailpointName, hit: number, variant: 
 
   const open = async (platform: FakeMessenger): Promise<FollowRecovered> => {
     const reopened = observedTelemetry();
-    const pivot = await startPivot({ main, exec, executor: executor.plugin, messenger: platform, storage: shield(base), telemetry: reopened });
+    const pivot = await startPivot({ main, exec, executor: executor.extension, messenger: platform, storage: shield(base), telemetry: reopened });
+    executor.setSealedCheck(() => pivot.probe.sealed(ticketId));
     return { pivot, messenger: platform, telemetry: reopened, storage: base, main, exec, executor, ticketId, startThread, startsBeforeCrash, reopen: () => open(platform.restart()) };
   };
-  return open(messenger.restart());
+
+  // Each recover-kill opens over the same storage, dies at its own point, then hands the next one (or the final
+  // clean open) a freshly restarted platform, exactly as a real second SIGKILL would. The point fires inside
+  // Recovery's own catch-up work, synchronous with the open itself (stop-kit.ts's `reopen(crash)` does the same),
+  // so the open rejects outright instead of returning a session that later fails.
+  let platform = messenger.restart();
+  for (const [recoverPoint, recoverHit] of recoverKills) {
+    const recoverCrash = crashAt(recoverPoint, recoverHit);
+    const recoverTelemetry = observedTelemetry();
+    await assert.rejects(
+      startPivot({ main, exec, executor: executor.extension, messenger: platform, storage: recoverCrash.wrap(base), testHooks: recoverCrash.hooks, telemetry: recoverTelemetry }),
+      "the recover-kill point rejected the open",
+    );
+    await withTimeout(recoverCrash.hit, "the recover-kill point to actually fire");
+    platform = platform.restart();
+  }
+  return open(platform);
+}
+
+// Cumulative, caller-named counts across every open of this story, for `assertQuietReopen` (design doc G1): Main and
+// Executor Scripted calls, extension starts, deliveries. The executor arrays are already cumulative across opens
+// (review finding 2); a fresh open's own faux provider is not, which is why `main.calls` and `exec.calls` are read
+// from the Scripted objects the story reuses across opens, not from `pivot.mainFaux`/`execFaux`.
+export const followCounters = (recovered: FollowRecovered) => (): Record<string, number> => ({
+  mainCalls: recovered.main.calls.length,
+  execCalls: recovered.exec.calls.length,
+  starts: recovered.executor.starts.length,
+  deliveries: recovered.executor.deliveries.length,
+});
+
+// The exact bot texts this story leaves, derived from the story and not from a run (e2e assertFollow,
+// packages/e2e/test/follow/assertions.ts:83 to :112). `live`'s first result can land before or after the crash
+// (FR1 to FR3 crash at deliver.* points, before the first period settles), so it alone is read from the run instead
+// of fixed, and bounded to 0 or 1 either way; every other variant's count is a fact of the story's script.
+export function assertFollowPosts(recovered: FollowRecovered, variant: Variant): void {
+  const { pivot, ticketId, startThread } = recovered;
+  const ack = ackText(shownAs(ticketId, "work"), titleOf("work"));
+  homeChannelEmpty(pivot.messenger);
+
+  if (variant === "stopped") {
+    assert.deepEqual(postedTexts(pivot, startThread).sort(), [ack, ACK].sort(), "a stopped ticket leaves the ack and the refusal's acknowledgement, nothing else");
+    return;
+  }
+  if (variant === "attach") {
+    // report.ts's "latest message from <thread>" line names the attached thread once the follow-up's resume has a
+    // threadKey, and Main now answers there (matching e2e's KF13): the first result predates the attach and stays
+    // in the start thread, the second result and the attach's own acknowledgement land in the attached thread.
+    assert.deepEqual(postedTexts(pivot, startThread).sort(), [ack, RESULT1].sort(), "the start thread keeps the ack and the first result, nothing else");
+    assert.deepEqual(postedTexts(pivot, OTHER_THREAD).sort(), [ACK, RESULT2].sort(), "the attached thread holds exactly the acknowledgement and the second result");
+    return;
+  }
+  const posts = postedTexts(pivot, startThread);
+  const result1Count = countIn(posts, RESULT1);
+  assert.ok(result1Count <= 1, "the first result posts at most once");
+  if (variant !== "live") assert.equal(result1Count, 1, `${variant} settles the first period before the follow-up arrives, so the first result posts once`);
+  const expected = [ack, ACK, RESULT2, ...(result1Count === 1 ? [RESULT1] : [])].sort();
+  assert.deepEqual(posts.sort(), expected, "no other bot message in the start thread");
+}
+
+// resume, attach and wait carry the follow-up in the resumed period's brief, not as a delivery (e2e assertFollow,
+// assertions.ts:163, "a Resume carries the message in its brief, not as a delivery"); a stopped ticket's deliver is
+// refused before it reaches the extension. Only `live` delivers, and FR3 (crash at deliver.after-handoff) replays the
+// same key: the at-least-once contract, not a count, is what a correct core guarantees (design doc review finding 5).
+export function assertFollowDeliveries(recovered: FollowRecovered, variant: Variant): void {
+  const { executor } = recovered;
+  if (variant !== "live") {
+    assert.equal(executor.deliveries.length, 0, `${variant} resumes through a new period, not a delivery`);
+    return;
+  }
+  const keys = new Set(executor.deliveries.map((delivery) => delivery.key));
+  assert.equal(keys.size, 1, `live delivers under one distinct key; saw ${[...keys]}`);
+}
+
+// e2e's "the conversation is unsealed whenever a period is open (I11)" (assertions.ts:163): every resume start's
+// conversation must not be sealed at the moment `extension.start` is called with it.
+export function assertUnsealedAtResume(recovered: FollowRecovered): void {
+  const { executor } = recovered;
+  for (const [index, assignment] of executor.starts.entries()) {
+    if (assignment.reason === "resume") assert.equal(executor.sealedAtStart[index], false, `Assignment ${assignment.number} started sealed`);
+  }
+}
+
+// e2e's per-process "extension.start ran N times for Assignment X" (assertions.ts:163): within one open's own slice
+// of the cumulative starts array, an Assignment number starts at most once.
+export function assertStartsOncePerOpen(starts: readonly Assignment[]): void {
+  const seen = new Map<number, number>();
+  for (const assignment of starts) seen.set(assignment.number, (seen.get(assignment.number) ?? 0) + 1);
+  for (const [number, count] of seen) assert.ok(count <= 1, `extension.start ran ${count} times for Assignment ${number} in one open`);
 }
 
 export interface FollowWorld {
@@ -299,7 +404,7 @@ export interface FollowWorld {
   readonly telemetry: ObservedTelemetry;
 }
 
-export type FollowOptions = ExecOptions & Pick<StartConfig, "onReport" | "resumeWaitMs" | "testHooks" | "restartLimit" | "routing">;
+export type FollowOptions = ExecOptions & Pick<StartConfig, "onReport" | "resumeWaitMs" | "testHooks" | "restartLimit">;
 
 export async function withFollow(options: FollowOptions, body: (world: FollowWorld) => Promise<void>): Promise<void> {
   const main = mainForFollowUps();
@@ -309,13 +414,12 @@ export async function withFollow(options: FollowOptions, body: (world: FollowWor
   const pivot = await startPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     telemetry,
     ...(options.onReport ? { onReport: options.onReport } : {}),
     ...(options.resumeWaitMs === undefined ? {} : { resumeWaitMs: options.resumeWaitMs }),
     ...(options.testHooks ? { testHooks: options.testHooks } : {}),
     ...(options.restartLimit === undefined ? {} : { restartLimit: options.restartLimit }),
-    ...(options.routing ? { routing: options.routing } : {}),
   });
   try {
     await body({ pivot, main, exec, executor, telemetry });

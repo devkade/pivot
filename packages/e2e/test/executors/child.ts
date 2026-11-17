@@ -5,7 +5,7 @@
 // the external Executor), never at a time.
 //
 //   node child.ts --dir <dir> --phase run|recover --scenario executors [--tag <label>]
-//   env PIVOT_KILL_AT=<failpoint>#<hit> | ext.start#<n> | ext.deliver#<n> | ext.stop#<n> | quiescent
+//   env PIVOT_KILL_AT=<failpoint>#<hit> | ext.start#<n> | ext.deliver#<n> | ext.stop#<n>
 //
 // Exit codes: 0 reached quiescence and closed gracefully; 3 reached quiescence but the armed kill point was never hit; 1 error.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -13,11 +13,11 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { startPivotHost, type PivotProbe, type PivotTestHooks } from "@pivot/host";
-import { threadKey, type ExecutorPlugin, type Trigger } from "@pivot/plugin-sdk";
-import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
+import { threadKey, type ExecutorExtension, type Trigger } from "@pivot/extension-api";
+import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { call, fauxModels, parseTrigger, say, scripted } from "../kit.ts";
 import { appendEvent, resultPath, type EventInput } from "../recovery/events.ts";
-import { EXTERNAL_ID, EXTERNAL_PLUGIN, FIRST_TRIGGER, PROGRESS_TEXT, SECOND_TRIGGER, SOURCE } from "./shared.ts";
+import { EXTERNAL_ID, EXTERNAL_EXTENSION, FIRST_TRIGGER, PROGRESS_TEXT, SECOND_TRIGGER, SOURCE } from "./shared.ts";
 
 const { values } = parseArgs({ options: { dir: { type: "string" }, phase: { type: "string" }, scenario: { type: "string" }, tag: { type: "string" } } });
 const dir = values.dir ?? fail("--dir is required");
@@ -29,11 +29,10 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-type KillSpec = { readonly kind: "failpoint"; readonly name: string; readonly hit: number } | { readonly kind: "quiescent" };
+type KillSpec = { readonly kind: "failpoint"; readonly name: string; readonly hit: number };
 
 function parseKill(text: string | undefined): KillSpec | undefined {
   if (!text) return undefined;
-  if (text === "quiescent") return { kind: "quiescent" };
   const point = /^([a-z.-]+)#(\d+)$/.exec(text);
   if (point) return { kind: "failpoint", name: point[1]!, hit: Number(point[2]) };
   return fail(`bad PIVOT_KILL_AT ${text}`);
@@ -121,9 +120,9 @@ async function atExternal(point: keyof typeof pointHits): Promise<void> {
   if (kill?.kind === "failpoint" && kill.name === name && kill.hit === hit) await killSelf(`${name}#${hit}`);
 }
 
-const external: ExecutorPlugin = {
+const external: ExecutorExtension = {
   kind: "executor",
-  name: EXTERNAL_PLUGIN,
+  name: EXTERNAL_EXTENSION,
   description: "An agent that runs outside Pivot and reports itself.",
   async start(assignment, context) {
     remember({ t: "start", ticketId: assignment.ticketId, number: assignment.number });
@@ -144,11 +143,11 @@ const external: ExecutorPlugin = {
 };
 
 let probe: PivotProbe | undefined;
+// Every remaining kill point names an ext.* point, handled by atExternal; a core failpoint here is recorded but never killed.
 const testHooks: PivotTestHooks = {
   async failpoint(name, hit) {
     record({ t: "failpoint", name, hit });
     poke();
-    if (kill?.kind === "failpoint" && kill.name === name && kill.hit === hit) await killSelf(`${name}#${hit}`);
   },
   onOpen(p) {
     probe = p;
@@ -160,8 +159,8 @@ const workRoot = join(dir, "work");
 const host = await startPivotHost({
   ...fauxModels(main, exec).config,
   openStorage: () => openNodeSqliteStorage(join(dir, "pivot.sqlite")),
-  plugins: [{ name: "test-external", facet: definePivotPluginFacet(external) }],
-  executors: { [EXTERNAL_ID]: { plugin: EXTERNAL_PLUGIN } },
+  extensions: [{ name: "test-external", facet: definePivotExtensionFacet(external, { entryId: external.name }) }],
+  executors: { [EXTERNAL_ID]: { extension: EXTERNAL_EXTENSION } },
   messengers: [],
   builtinExecutor: { workRoot, agentHome: join(dir, "home") },
   testHooks,
@@ -262,7 +261,6 @@ try {
   await until(done, "the Ticket to be stopped and Main to have heard the report");
   record({ t: "quiescent" });
   console.log("quiescent");
-  if (kill?.kind === "quiescent") await killSelf("quiescent");
   await finish(kill !== undefined ? 3 : 0);
 } catch (error) {
   console.error("child: failed:", error instanceof Error ? (error.stack ?? error.message) : error);

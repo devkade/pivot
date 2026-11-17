@@ -15,8 +15,11 @@ major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
 
 # Workspace links must point into this checkout, or the unit timings measure another tree (a worktree without its own
 # npm ci resolves @pivot/* to the main checkout).
-for pkg in core host plugin-sdk; do
-  link=node_modules/@pivot/$pkg
+for link in node_modules/@pivot/*; do
+  pkg=${link#node_modules/@pivot/}
+  # A link to a directory that no longer exists comes from package-lock.json naming a deleted workspace: npm ci makes it
+  # again, and nothing imports it, so it spoils no number.
+  if [ -L "$link" ] && [ ! -e "$link" ]; then warn "$link points at a deleted workspace: package-lock.json still lists it"; continue; fi
   if [ ! -e "$link" ]; then bad "$link missing: run npm ci"; continue; fi
   target=$(cd "$link" && pwd -P)
   case "$target" in "$(pwd -P)"/*) ok "@pivot/$pkg -> this checkout" ;; *) bad "@pivot/$pkg resolves to $target, not this checkout: run npm ci here" ;; esac

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { LiveState, TaskId } from "@earendil-works/pi-durable";
-import type { HealthEntry } from "@pivot/plugin-sdk";
+import type { HealthEntry } from "@pivot/extension-api";
 import { mainCompactionEntry } from "../src/read.ts";
 import { T0, withReads } from "./read-kit.ts";
 import { TEST_OPTIONS } from "./recovery-kit.ts";

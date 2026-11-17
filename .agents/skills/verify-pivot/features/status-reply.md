@@ -1,10 +1,10 @@
 # Ask what is going on
 
-A person asks Pivot about the state of the work. The Main Session answers: `list_tickets` covers the **live** Tickets (working, attention, blocked, idle, faulted) by title and open questions; a finished Ticket is named with `find_tickets`, and `list_tickets` alone only gives a count of finished work. No Ticket is created and no Executor runs.
+A person asks Pivot about the state of the work. The Main Session answers: `find_tickets` with no arguments covers the **live** Tickets (working, attention, blocked, idle, faulted) by title and open questions; a finished Ticket is named by searching with `find_tickets`, and the unfiltered listing alone only gives a count of finished work. No Ticket is created and no Executor runs.
 
 ## Sub-features
 
-- `status-list` answers about live Tickets from `list_tickets` and names finished work through `find_tickets` (a `list_tickets` count is not a name).
+- `status-list` answers about live Tickets from an unfiltered `find_tickets` and names finished work through a `find_tickets` search (a count is not a name).
 - `status-no-ticket` creates no Ticket, ack or thread for a question.
 
 ## How to get to it (user POV)
@@ -19,9 +19,9 @@ Preconditions:
 - Baseline from `README.md`. At least one Ticket exists in this run: run `new-ticket.md` first, so the answer has something to name.
 
 - **Ask.** Run `Q=$($S/say.sh "What are you working on right now, and what did you finish?")`.
-- **Answer.** The reply goes in the channel as a Discord reply to `$Q` (no thread opens: `messages.ts "$Q"` fails, as it should). Wait in the **channel**, not on `$Q`: `$S/wait-for.sh 1567571108138319872 . --after "$Q" --timeout 180`. Pivot's answer names the earlier Ticket by its title (`Write hello.txt`); on a weak model it can take several minutes (run `20261110-112818`: about 5.5 minutes, so a 180 s wait timed out before the answer).
+- **Answer.** The reply goes in the channel as a Discord reply to `$Q` (no thread opens: `messages.ts "$Q"` fails, as it should). Wait in the **channel**, not on `$Q`: `$S/wait-for.sh 1567571108138319872 . --after "$Q" --timeout 180`. Pivot's answer names the earlier Ticket by the title its ack showed (the model's `create_ticket` title, so take it from the ack rather than expecting `Write hello.txt` word for word); on a weak model it can take minutes (run `20261110-112818`: about 3.5 minutes, so a 180 s wait timed out before the answer; run `20261113-032205`: 4 s).
 - **No Ticket.** In the channel there is no `On it:` post for `$Q`, and `messages.ts "$Q"` finds no thread.
-- **Proof.** Run `$S/transcript.sh 1567571108138319872 status` and `$S/spans.sh`, then `$S/stop.sh`. `spans.txt` has `pivot.receive`/`pivot.route` for the question, no new `ack:` send, and no new `pivot.ticket` span.
+- **Proof.** Run `$S/transcript.sh 1567571108138319872 status` and `$S/spans.sh`, then `$S/stop.sh`. `spans.txt` has `pivot.receive`/`pivot.route` for the question, `pivot.main-answer` with `"triggerRef":"discord:<Q>"` (the answer is Main's final text, posted with no `reply` call), one `pivot.outbox.send` for that answer (`messageId` `r_...`), no new `ack:` send, and no new `pivot.ticket` span.
 
 ## Gotchas
 

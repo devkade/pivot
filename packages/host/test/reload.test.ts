@@ -15,7 +15,7 @@ const models = {
 } as unknown as Models;
 
 const file = (over: Record<string, unknown> = {}, models: object = { main: { provider: "p", model: "a" }, executor: { provider: "p", model: "a" } }) =>
-  JSON.stringify({ version: 1, instance: "t", models, plugins: {}, ...over });
+  JSON.stringify({ version: 1, instance: "t", models, extensions: {}, ...over });
 
 async function setup(body: (ctx: { path: string; applied: LiveSettings[]; lines: string[]; reload: () => Promise<boolean> }) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), "pivot-reload-"));
@@ -64,10 +64,10 @@ test("a model the running Pivot does not know, or without a credential, is rejec
 
 test("keys only a restart applies are named, and the live part is still applied", async () => {
   await setup(async ({ path, applied, lines, reload }) => {
-    await writeFile(path, file({ routing: { fanout: true }, instance: "t2" }));
+    await writeFile(path, file({ server: { enabled: false }, instance: "t2" }));
     assert.equal(await reload(), true);
     assert.equal(applied.length, 1);
-    assert.match(lines.join("\n"), /only a restart applies them: (routing, instance|instance, routing)/);
+    assert.match(lines.join("\n"), /only a restart applies them: (server, instance|instance, server)/);
   });
 });
 

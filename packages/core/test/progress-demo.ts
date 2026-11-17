@@ -4,7 +4,7 @@
 // stores and relays them, the Main Session answers each relay in the Ticket's thread, and the script prints the thread and
 // what the core has stored for the Ticket. The same scripted Main and Executor the tests use stand in for the models; the
 // code on the path (the progress tool, the Report commit, the throttle, the outbox) is the product's.
-import type { ExecutorConversation, ExecutorPlugin } from "@pivot/plugin-sdk";
+import type { ExecutorConversation, ExecutorExtension } from "@pivot/extension-api";
 import { ticketIdOf } from "../src/ids.ts";
 import { call, parseReport, parseTrigger, say, scripted, SOURCE, withPivot } from "./kit.ts";
 
@@ -20,11 +20,11 @@ async function waitFor(what: string, done: () => boolean): Promise<void> {
 }
 
 function profileExecutor() {
-  const plugin: ExecutorPlugin = {
+  const extension: ExecutorExtension = {
     kind: "executor",
     name: "demo-executor",
     description: "A demo executor.",
-    agentProfile: () => ({ extensions: [], instructions: "Do the work, check it, report ready.", workDir: "/tmp/pivot-progress-demo" }),
+    agentProfile: () => ({ extensions: [], prompt: "Do the work, check it, report ready.", workDir: "/tmp/pivot-progress-demo" }),
     async start(assignment, context) {
       const conversation = context.conversation as ExecutorConversation;
       await conversation.submit(assignment.brief, "assign:1");
@@ -32,7 +32,7 @@ function profileExecutor() {
     async deliver() {},
     async stop() {},
   };
-  return plugin;
+  return extension;
 }
 
 // Main: one Ticket per trigger, and every Report (a heartbeat included) is posted in the thread the report names.
@@ -90,7 +90,7 @@ await withPivot({ main, exec, executor: profileExecutor(), now: () => clock.t },
   console.log("\n== what each dropped heartbeat told the Executor Session ==");
   for (const entry of exec.calls) if (entry.text.includes("progress not relayed")) console.log(`  ${entry.text}`);
 
-  console.log("\n== list_tickets, the Main Session's surface ==");
+  console.log("\n== find_tickets, the Main Session's surface ==");
   const page = await core.read({ kind: "tickets" });
   for (const item of page.items) console.log(`  ${item.ticketId} (${item.status}) "${item.title}"\n    latest: ${item.latest}`);
 

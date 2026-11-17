@@ -1,11 +1,11 @@
-import type { Trigger } from "@pivot/plugin-sdk";
+import type { Trigger } from "@pivot/extension-api";
 import { triggerRefOf } from "./ids.ts";
-import { readInstruction, readSections } from "./instruction-files.ts";
+import { readPrompt, readSections } from "./prompt-files.ts";
 
 export const MAX_CANDIDATE_CARDS = 8;
 export const CARD_TEXT_MAX = 160;
 
-export const MAIN_INSTRUCTIONS = readInstruction("main.md");
+export const MAIN_PROMPT = readPrompt("main.md");
 
 // The fixed directive sentences of the cards and notices Main and Executors read; the values that vary stay in code.
 const CARDS = readSections("cards.md");
@@ -15,26 +15,40 @@ const card = (key: string): string => {
   return text;
 };
 
-// Appended after a role's core instructions: the core text is never replaced, only extended.
-export function appendInstructions(base: string, suffix: string | undefined): string {
+// Appended after a role's core prompt: the core text is never replaced, only extended.
+export function appendPrompt(base: string, suffix: string | undefined): string {
   return suffix === undefined || suffix.length === 0 ? base : `${base}\n\n${suffix}`;
 }
 
 
-// How Main answers a person: the reply tool in the thread when the source has a messenger, plain text otherwise.
-const PLAIN_ANSWER = "answer in plain text in this conversation";
-
-export function answerHow(threadKey: string, hasMessenger: boolean): string {
-  return hasMessenger ? `reply in thread ${threadKey}` : PLAIN_ANSWER;
+// Told to every Executor, builtin or external: the one line naming this Ticket's own directory (not the shared work
+// root every Ticket's sits under). verify-pivot run 20261112-172741 found the built-in Executor writing a file into the
+// work root because nothing in the text it reads named its own Ticket's directory; `agentChangeFor` appends this per
+// Ticket, since the work root is fixed at host startup but each Ticket's directory is only known once it is assigned.
+export function workDirText(workDir: string): string {
+  return `Your Ticket's work directory is ${workDir}. ${card("work-dir")}`;
 }
 
-export function ackText(ticketId: string, title: string): string {
-  return `On it: ${title} (ticket ${ticketId})`;
+// How Main answers a person: the reply tool in the thread when the source has a channel, plain text otherwise.
+export function answerHow(threadKey: string, hasChannel: boolean): string {
+  return hasChannel ? `reply in thread ${threadKey}` : card("plain-answer");
 }
 
-export function faultText(ticketId: string, thread: string, title: string, hasMessenger = true): string {
+// The answer line of a card Main reads for a person's message: call the reply tool in the named thread, or answer in
+// plain text when the source has no messenger. The rule sits next to the message, which is where it held on
+// pivot-dev's flash model when the same rule in main.md alone did not.
+export function answerLine(threadKey: string, hasChannel: boolean): string {
+  return hasChannel ? `answer: in thread ${threadKey} (${card("reply-channel")})` : `answer: ${card("plain-answer")}`;
+}
+
+// `displayId`: `<slug>-<ticketId>`, or the bare id for a Ticket whose title left no slug (slug.ts).
+export function ackText(displayId: string, title: string): string {
+  return `On it: ${title} (ticket ${displayId})`;
+}
+
+export function faultText(displayId: string, thread: string, title: string, hasChannel = true): string {
   return [
-    `[fault ticket ${ticketId}] ${answerHow(thread, hasMessenger)}`,
+    `[fault ticket ${displayId}] ${answerHow(thread, hasChannel)}`,
     card("fault"),
     `title: ${title}`,
   ].join("\n");
@@ -56,14 +70,15 @@ export function progressText(
   return `${parts.join(" — ")}${elapsedMs >= 60_000 ? ` (for ${Math.floor(elapsedMs / 60_000)}m)` : ""}`;
 }
 
-// F2b: the notice Main gets when fan-out hands a Trigger straight to a Ticket's Executor. Not a decision card like the
-// ordinary relay: Main may only stop the ticket (create_ticket and deliver refuse it), so there is no candidate block.
-export function fanoutNoticeText(trigger: Trigger, ticketId: string, reason: string): string {
+// The notice Main gets when the user types straight into a Ticket's Executor (`receive`'s `deliverTo`). Not a decision card
+// like the ordinary relay: Main may only stop the ticket (create_ticket and deliver refuse it), so there is no candidate
+// block. The wording and its card were fan-out's, which said the same thing; no model-facing sentence changed.
+export function handoverNoticeText(trigger: Trigger, ticketId: string, reason: string): string {
   const ref = triggerRefOf(trigger.source, trigger.triggerId);
   return [
     `[trigger ${ref}] from ${trigger.author.name ?? trigger.author.id} in thread ${trigger.threadKeys[0]}`,
     `ticket ${ticketId} took it: ${reason}`,
-    card("fanout-action"),
+    card("handover-action"),
   ].join("\n");
 }
 
@@ -90,6 +105,12 @@ export function retryText(report: { readonly text: string } | null | undefined):
     `You reported: ${report?.text ?? "(no text)"}`,
     card("retry-failed-tail"),
   ].join("\n");
+}
+
+// Placed right after a mid-transcript instructions update in Main's request (instructions-notice.ts). Without it a model
+// keeps following the old text it answered by earlier in the same conversation.
+export function instructionsUpdatedText(): string {
+  return card("instructions-updated");
 }
 
 export function retryFaultText(): string {

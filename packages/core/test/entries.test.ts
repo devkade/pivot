@@ -4,14 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Storage } from "@earendil-works/pi-durable";
+import { fauxAssistantMessage, fauxText, fauxThinking, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { CoreError, type ConversationEntry } from "../src/index.ts";
-import { ENTRY_ARGS_MAX } from "../src/entries.ts";
 import { ticketIdOf } from "../src/ids.ts";
-import { call, CONSOLE_SOURCE, consoleTrigger, deferred, mainThatAnswersInText, observedTelemetry, say, scripted, withPivot, withTimeout, workDirEnv } from "./kit.ts";
+import { call, CONSOLE_SOURCE, consoleTrigger, deferred, mainThatAnswersInText, observedTelemetry, parseTrigger, say, scripted, withPivot, withTimeout, workDirEnv } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
-const LONG = "x".repeat(1000);
+// Longer than the 8000 characters entries used to cut at (the 2026-11-13 bug): it must come back whole.
+const LONG = "x".repeat(9000);
 
 async function inTempDir(body: (dir: string) => Promise<void>): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "pivot-entries-"));
@@ -83,7 +84,9 @@ test("entries pages a conversation newest first and a Ticket's Executor conversa
       const executor = await core.entries({ conversation: { ticketId }, limit: 200 });
       const report = executor.items.find((entry) => entry.kind === "tool_call" && entry.tool === "report");
       assert.ok(report, "the Executor's report call is in its conversation");
-      assert.ok(report.args !== undefined && report.args.length <= ENTRY_ARGS_MAX && report.args.endsWith("..."), "args are cut to a fixed length");
+      assert.ok(report.args !== undefined && report.args.includes(LONG), "args hold a 9000-character report whole");
+      const mainReport = all.items.find((entry) => entry.kind === "report");
+      assert.ok(mainReport?.text.includes(LONG), "Main's report entry holds the 9000-character text whole, not cut at 8000");
       assert.ok(executor.items.some((entry) => entry.kind === "trigger" && entry.text.includes("write hello.txt")), "the brief is the Executor's first input");
       assert.ok(executor.items.some((entry) => entry.kind === "assistant" && entry.text === "finished"));
     });
@@ -172,10 +175,78 @@ test("watchEntries replays after an entry, then delivers new entries in order, a
   });
 });
 
+test("an assistant turn renders its thinking, and a tool call pairs with its result by call id", OPTIONS, async () => {
+  const huge = "b".repeat(6000);
+  const main = scripted((_last, index) => {
+    if (index === 0) return fauxAssistantMessage([fauxThinking("weighing the options"), fauxText("on it"), fauxToolCall("create_ticket", { brief: huge })], { stopReason: "toolUse" });
+    return fauxAssistantMessage([{ ...fauxThinking(""), redacted: true }, fauxText("done")]);
+  });
+  await withPivot({ main, messengerless: true, builtin: { workRoot: "unused", agentHome: "unused" } }, async ({ core, probe }) => {
+    await core.receive(consoleTrigger("t1", "hello"));
+    await probe.mainIdle();
+    const items = (await core.entries({ conversation: "main", limit: 200 })).items;
+
+    const thinking = items.filter((entry) => entry.kind === "thinking");
+    assert.deepEqual(thinking.map((entry) => entry.text), ["(redacted)", "weighing the options"], "newest first: a redacted part says so instead of showing nothing");
+    const answer = items.find((entry) => entry.kind === "assistant" && entry.text === "on it")!;
+    const first = thinking.at(-1)!;
+    assert.equal(first.id.split(".")[0], answer.id.split(".")[0], "the parts of one turn share its entry id");
+    assert.notEqual(first.id, answer.id);
+
+    const toolCall = items.find((entry) => entry.kind === "tool_call")!;
+    const result = items.find((entry) => entry.kind === "tool_result")!;
+    assert.ok(toolCall.callId !== undefined && toolCall.callId.length > 0, "a call carries the model's call id");
+    assert.equal(result.callId, toolCall.callId, "its result carries the same id");
+    assert.equal(result.isError, true, "a create_ticket with a 6000-character brief fails, and the failure shows");
+    assert.ok(toolCall.args!.length > 6000 && !toolCall.args!.endsWith("..."), "a 6000-character brief's args come back whole");
+    assert.equal(items.find((entry) => entry.kind === "assistant" && entry.text === "done")!.isError, undefined, "isError is absent unless the tool failed");
+  });
+});
+
 test("a watch ends when Pivot closes", OPTIONS, async () => {
   let closed: Promise<void> | undefined;
   await withPivot({ main: scripted(() => say("ok")), messengerless: true, builtin: { workRoot: "unused", agentHome: "unused" } }, async ({ core }) => {
     closed = (await core.watchEntries({ conversation: "main" }, () => {})).closed;
   });
   await withTimeout(closed!, "the watch to end with Pivot");
+});
+
+test("an assistant entry names the model, the thinking level and the tokens it used; a thinking part names its model", OPTIONS, async () => {
+  const RESULT = "hello.txt written";
+  const main = scripted((last) => {
+    if (last.role === "toolResult") return say("started");
+    const trigger = parseTrigger(last.text);
+    const content = trigger
+      ? { content: [fauxThinking("weighing it"), fauxToolCall("create_ticket", { triggerRef: trigger.ref, brief: "write hello.txt containing hi" })], options: { stopReason: "toolUse" as const } }
+      : { content: [fauxText(`The result: ${RESULT}`)], options: {} };
+    return fauxAssistantMessage(content.content, content.options);
+  });
+  await inTempDir(async (dir) => {
+    const telemetry = observedTelemetry();
+    const ticketId = ticketIdOf(CONSOLE_SOURCE, "m1", 0);
+    await withPivot({ main, exec: builtinExec(), builtin: { workRoot: join(dir, "work"), agentHome: join(dir, "home") }, env: workDirEnv, telemetry, messengerless: true }, async ({ core, probe }) => {
+      await core.receive(consoleTrigger("m1", "please write hello.txt"));
+      await telemetry.waitEnded("pivot.ticket");
+      await probe.mainIdle();
+
+      const items = (await core.entries({ conversation: "main", limit: 200 })).items;
+      const answer = items.find((entry) => entry.kind === "assistant" && entry.text === `The result: ${RESULT}`)!;
+      assert.equal(answer.model, "faux-main/main-1");
+      assert.equal(answer.thinkingLevel, "medium");
+      const usage = answer.usage!;
+      assert.deepEqual(Object.keys(usage).sort(), ["cacheRead", "cacheWrite", "cost", "input", "output", "totalTokens"]);
+      assert.equal(usage.totalTokens, usage.input + usage.output + usage.cacheRead + usage.cacheWrite, "the turn's own token counts");
+      assert.ok(Number.isFinite(usage.cost) && usage.cost >= 0, "and what they cost");
+      const thinking = items.find((entry) => entry.kind === "thinking" && entry.text === "weighing it")!;
+      assert.equal(thinking.model, "faux-main/main-1", "a thinking block names the model that produced it");
+      assert.equal(thinking.usage, undefined, "only the model, no tokens of its own");
+      assert.equal(items.find((entry) => entry.kind === "tool_call" && entry.tool === "create_ticket")!.usage, undefined, "a tool call carries no usage either");
+
+      const executor = await core.entries({ conversation: { ticketId }, limit: 200 });
+      const said = executor.items.find((entry) => entry.kind === "assistant" && entry.text === "finished")!;
+      assert.equal(said.model, "faux-exec/exec-1", "the Executor's own conversation names its model");
+      assert.equal(said.thinkingLevel, "medium");
+      assert.equal(typeof said.usage?.totalTokens, "number", "and reports its own tokens");
+    });
+  });
 });

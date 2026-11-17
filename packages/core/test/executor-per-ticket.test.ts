@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import type { Assignment } from "@pivot/plugin-sdk";
-import { createFakeExecutor, type FakeExecutor } from "@pivot/plugin-sdk/testing";
+import type { Assignment, ExecutorExtension } from "@pivot/extension-api";
+import { createFakeExecutor, type FakeExecutor } from "@pivot/extension-api/testing";
 import { CoreError } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import {
@@ -58,7 +58,9 @@ test("deliver and stop reach the Executor the Ticket is on, not the default", OP
   const alpha = observed("alpha");
   const beta = observed("beta");
   const telemetry = observedTelemetry();
-  await withPivot({ main: mainThatAnswersInText(), telemetry, executors: { alpha: alpha.executor, beta: beta.executor }, defaultExecutor: "alpha", messengerless: true }, async ({ core }) => {
+  // A Main that answers in text only: this test drives createTicket itself, and a Main that opened a Ticket of its own
+  // on the default Executor would race the assertions below (it did, once the merge changed the timing).
+  await withPivot({ main: scripted(() => say("ok")), telemetry, executors: { alpha: alpha.executor, beta: beta.executor }, defaultExecutor: "alpha", messengerless: true }, async ({ core }) => {
     await core.receive(triggerOf("m1", "work"));
     await core.createTicket({ source: SOURCE, triggerId: "m1", brief: "on beta", executor: "beta" });
     await beta.firstStart();
@@ -209,4 +211,128 @@ test("a Ticket whose Executor is not available waits, shows in health, and runs 
   } finally {
     await again.stop();
   }
+});
+
+// X1 (packages/e2e/test/executors/executors.kill.test.ts, child.ts): a crash at `create.after-commit#1` with the
+// Ticket on an external Executor (no `agentProfile`, so the core gives it no conversation and the default Executor
+// never runs), carried through the deliver and stop tail the e2e child drives after a kill: a second Trigger
+// delivered to the same Ticket, then a stop. The external Executor's own effects are plain records (the crash here is
+// the core's own commit failing, not the extension's call, so the extension needs no crash awareness of its own,
+// unlike `external-executor-recovery.test.ts`'s G6 kit).
+const PROGRESS_TEXT = "on it, external";
+
+interface ExternalEffect {
+  readonly kind: "start" | "deliver" | "stop";
+  readonly ticketId: string;
+  readonly number?: number;
+  readonly key?: string;
+}
+
+function trackingExternalExecutor() {
+  const effects: ExternalEffect[] = [];
+  const reported: number[] = [];
+  const extension: ExecutorExtension = {
+    kind: "executor",
+    name: "x1-external",
+    description: "An external Executor that reports progress once and never completes on its own.",
+    async start(assignment, context) {
+      effects.push({ kind: "start", ticketId: assignment.ticketId, number: assignment.number });
+      await context.core.report({ ticketId: assignment.ticketId, state: "progress", text: PROGRESS_TEXT });
+      reported.push(assignment.number);
+    },
+    async deliver(ticketId, _input, _context, delivery) {
+      effects.push({ kind: "deliver", ticketId, key: delivery.key });
+    },
+    async stop(ticketId) {
+      effects.push({ kind: "stop", ticketId });
+    },
+  };
+  return { extension, effects, reported };
+}
+
+// Creates the Ticket on "external" the first time it sees a Trigger card and only then; a later Trigger card (the
+// follow-up e2e's `drive()` delivers directly, not through Main) just gets "ok", the way the e2e child's own Main
+// script only calls `create_ticket` for the Trigger whose text asks for the work.
+function mainForX1() {
+  let created = false;
+  return scripted((last) => {
+    if (last.role === "toolResult") return say("started");
+    const trigger = parseTrigger(last.text);
+    if (trigger) {
+      if (created) return say("ok");
+      created = true;
+      return call("create_ticket", { triggerRef: trigger.ref, brief: "do the work on the external agent", executor: "external" });
+    }
+    if (last.text.startsWith("[report ticket ")) return say("noted");
+    return say("ok");
+  });
+}
+
+test("X1: a crash at create.after-commit#1 with an external Executor, carried through the deliver and stop tail: Main's cards, no duplicate ref, and the default Executor never ran", OPTIONS, async () => {
+  const main = mainForX1();
+  const dflt = observed("default");
+  const external = trackingExternalExecutor();
+  const storage = new MemoryStorage();
+  const crash = crashAt("create.after-commit");
+  const telemetry = observedTelemetry();
+  const ticketId = idOf("m1");
+
+  const first = await startPivot({
+    main,
+    telemetry,
+    storage: crash.wrap(storage),
+    testHooks: crash.hooks,
+    executors: { default: dflt.executor, external: external.extension },
+    defaultExecutor: "default",
+    messengerless: true,
+  });
+  await first.core.receive(triggerOf("m1", "please do the work on ext")).catch(() => undefined);
+  await fell(first, crash);
+  assert.equal(external.effects.length, 0, "the crash landed before the external Executor was ever invoked");
+  assert.deepEqual(dflt.executor.started, [], "the default Executor was never asked either");
+
+  const pivot = await startPivot({
+    main,
+    telemetry,
+    storage: shield(storage),
+    executors: { default: dflt.executor, external: external.extension },
+    defaultExecutor: "default",
+    messengerless: true,
+  });
+  await telemetry.waitFor(async () => external.reported.includes(1), "the external Executor to report progress");
+
+  await pivot.core.receive(triggerOf("m2", "one more thing for the same work"));
+  await pivot.core.deliver({ ticketId, source: SOURCE, triggerId: "m2" }).catch(() => undefined);
+  await telemetry.waitFor(async () => external.effects.some((effect) => effect.kind === "deliver"), "the delivery to reach the external Executor");
+
+  await pivot.core.stop({ ticketId });
+  await telemetry.waitFor(async () => (await pivot.core.read({ kind: "ticket", ticketId }))?.stage === "stopped", "the Ticket to stop");
+  await pivot.probe.mainIdle();
+
+  const view = await pivot.core.read({ kind: "ticket", ticketId });
+  assert.equal(view?.stage, "stopped", "the Ticket was stopped");
+  assert.equal(view?.outcome, undefined, "no result invented for a stopped Ticket");
+
+  assert.deepEqual([...new Set(external.effects.map((effect) => effect.ticketId))], [ticketId], "every call into the external Executor was for this Ticket");
+  assert.deepEqual([...new Set(external.effects.filter((effect) => effect.kind === "start").map((effect) => effect.number))], [1], "the external Executor was started for Assignment 1");
+  assert.equal(external.effects.filter((effect) => effect.kind === "deliver").length, 1, "the delivery reached the external Executor once");
+  assert.match(external.effects.find((effect) => effect.kind === "deliver")?.key ?? "", /^trigger:/, "under the delivery key of the second Trigger");
+  assert.equal(external.effects.filter((effect) => effect.kind === "stop").length, 1, "the stop reached the external Executor");
+  assert.deepEqual(external.reported, [1], "the external Executor reported itself");
+  assert.deepEqual(dflt.executor.started, [], "the default Executor never ran this Ticket, in any process");
+
+  const messages = await pivot.probe.mainMessages();
+  const triggerCards = messages.filter((m) => m.role === "user" && m.text.startsWith("[trigger "));
+  assert.equal(triggerCards.length, 2, "both Triggers reached Main once; the stop adds nothing");
+  const ref = (triggerId: string) => `${SOURCE.entry}:${triggerId}`;
+  const refsOf = triggerCards.map((m) => parseTrigger(m.text)?.ref);
+  assert.deepEqual(refsOf, [ref("m1"), ref("m2")], "one card per Trigger, in order, no release card");
+  assert.equal(new Set(refsOf).size, refsOf.length, "no Trigger reached Main twice");
+  assert.equal(messages.filter((m) => m.role === "user" && m.text.startsWith("[ticket ")).length, 1, "the Ticket's creation is one entry in the Main conversation");
+  assert.equal(messages.filter((m) => m.role === "user" && m.text.startsWith("[report ticket ")).length, 1, `the external Executor's report ("${PROGRESS_TEXT}") reached Main once`);
+
+  assert.deepEqual(await pivot.probe.pendingReceipts(), [], "no Receipt is pending");
+  assert.equal(await pivot.core.read({ kind: "receipt", messageId: `ack:${ticketId}` }), undefined, "no ack Receipt exists (messengerless, as the e2e child's own two-Executor host runs with no messenger)");
+
+  await pivot.stop();
 });

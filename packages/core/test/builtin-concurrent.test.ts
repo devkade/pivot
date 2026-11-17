@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createFakeExecutorConversation, makeAssignment } from "@pivot/plugin-sdk/testing";
-import type { ExecutorContext, PluginCore, Report } from "@pivot/plugin-sdk";
+import { createFakeExecutorConversation, makeAssignment } from "@pivot/extension-api/testing";
+import type { ExecutorContext, ExecutorCore, Report } from "@pivot/extension-api";
 import { BUILTIN_EXTENSION_NAME, createBuiltinExecutor } from "../src/builtin-executor.ts";
 
 const WAIT_MS = 2000;
@@ -21,15 +21,24 @@ function within<T>(promise: Promise<T>, label: string): Promise<T> {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+const NO_CLAIMS = { read: async () => undefined, put: async () => {} };
+
 function makeCore(onReport?: (report: Report) => void) {
   const reports: Report[] = [];
-  const core: PluginCore = {
+  const core: ExecutorCore = {
     async report(report: Report) {
       reports.push(report);
       onReport?.(report);
     },
+    async progress() {
+      return "relayed";
+    },
   };
   return { core, reports };
+}
+
+function contextOf(core: ExecutorCore, ticketId: string, conversation: ExecutorContext["conversation"]): ExecutorContext {
+  return { core, workDir: `/w/${ticketId}`, ticketId, claim: { read: async () => undefined, put: async () => {} }, conversation };
 }
 
 function readyReport(ticketId: string): Report {
@@ -49,12 +58,10 @@ test("PE1: two Tickets on one executor keep their nudges, reports, work director
     await core.report(readyReport("b"));
     return { status: "answered", reported: true };
   });
-  const context = (conversation: typeof convA): ExecutorContext => ({ core, conversation });
-
-  await executor.start(makeAssignment({ ticketId: "a" }), context(convA));
-  await executor.start(makeAssignment({ ticketId: "b" }), context(convB));
+  await executor.start(makeAssignment({ ticketId: "a" }), contextOf(core, "a", convA));
+  await executor.start(makeAssignment({ ticketId: "b" }), contextOf(core, "b", convB));
   await within(aFailed.promise, "a's failed Report");
-  await executor.stop("a", { core });
+  await executor.stop("a", contextOf(core, "a", undefined));
   bRelease.open();
   await executor.whenIdle();
 
@@ -85,8 +92,8 @@ test("PE2: an aborted run ends its loop with no nudge and no Report while anothe
     return { status: "answered", reported: true };
   });
 
-  await executor.start(makeAssignment({ ticketId: "b" }), { core, conversation: convB });
-  await executor.start(makeAssignment({ ticketId: "a" }), { core, conversation: convA });
+  await executor.start(makeAssignment({ ticketId: "b" }), { core, workDir: "/w/b", ticketId: "b", claim: NO_CLAIMS, conversation: convB });
+  await executor.start(makeAssignment({ ticketId: "a" }), { core, workDir: "/w/a", ticketId: "a", claim: NO_CLAIMS, conversation: convA });
   bRelease.open();
   await within(executor.whenIdle(), "both loops to settle");
 
@@ -113,15 +120,15 @@ test("PE3: concurrent starts run both loops; a repeat start is a no-op and a new
   });
 
   await Promise.all([
-    executor.start(makeAssignment({ ticketId: "a" }), { core, conversation: convA1 }),
-    executor.start(makeAssignment({ ticketId: "b" }), { core, conversation: convB }),
+    executor.start(makeAssignment({ ticketId: "a" }), { core, workDir: "/w/a", ticketId: "a", claim: NO_CLAIMS, conversation: convA1 }),
+    executor.start(makeAssignment({ ticketId: "b" }), { core, workDir: "/w/b", ticketId: "b", claim: NO_CLAIMS, conversation: convB }),
   ]);
   assert.deepEqual(convA1.submissions.map((s) => s.submissionKey), ["assign:1"]);
 
-  await executor.start(makeAssignment({ ticketId: "a" }), { core, conversation: convA1 });
+  await executor.start(makeAssignment({ ticketId: "a" }), { core, workDir: "/w/a", ticketId: "a", claim: NO_CLAIMS, conversation: convA1 });
   assert.deepEqual(convA1.submissions.map((s) => s.submissionKey), ["assign:1"]);
 
-  await executor.start(makeAssignment({ ticketId: "a" }), { core, conversation: convA2 });
+  await executor.start(makeAssignment({ ticketId: "a" }), { core, workDir: "/w/a", ticketId: "a", claim: NO_CLAIMS, conversation: convA2 });
   assert.deepEqual(convA2.submissions.map((s) => s.submissionKey), ["assign:1"]);
 
   oldA.open();

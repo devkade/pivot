@@ -1,1 +1,0 @@
-List the tickets that are not finished, with their status and any open question, plus counts of every status including the finished ones. Use it to answer 'what is the status', before answering from memory: your earlier messages may have been compacted.

@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { threadKey } from "@pivot/plugin-sdk";
+import { threadKey } from "@pivot/extension-api";
 import { CoreError } from "../src/errors.ts";
 import type { TicketPage, TicketStatus } from "../src/index.ts";
 import { CARD_TEXT_MAX } from "../src/messages.ts";
 import { LIVE_STATUSES } from "../src/search.ts";
 import { QUESTION } from "./attention-kit.ts";
 import { periodsSettled } from "./follow-kit.ts";
+import { SOURCE } from "./kit.ts";
 import { OTHER_THREAD, T0, ticketsOf, withReads, type ReadWorld } from "./read-kit.ts";
 import { TEST_OPTIONS } from "./recovery-kit.ts";
 
@@ -270,7 +271,7 @@ test("RT9: a Resume keeps the id, brings the status back and advances updatedAt 
 
     clock.set(T0 + 5000);
     const trigger = await world.pivot.messenger.emit({ text: "one more thing", inThread: threadKey(startThread), addressed: true });
-    const resumed = await pivot.core.deliver({ ticketId, source: { plugin: "fake-messenger", instance: "test" }, triggerId: trigger.triggerId });
+    const resumed = await pivot.core.deliver({ ticketId, source: SOURCE, triggerId: trigger.triggerId });
     assert.deepEqual(resumed, { result: "resumed", ticketId, attached: false });
     await telemetry.waitFor(async () => (await viewOf(world, ticketId)).assignments === 2, "the second Assignment");
 
@@ -314,7 +315,7 @@ test("RT11: 120 Tickets: a text search and a thread search return the right ids"
       const brief = index % 40 === 7 ? `bulk ${index} needle${index}` : `bulk ${index}`;
       world.kinds.set(brief, "working");
       const trigger = await pivot.messenger.emit({ text: `start ${brief}`, addressed: false });
-      const { ticketId, startThread } = await pivot.core.createTicket({ source: { plugin: "fake-messenger", instance: "test" }, triggerId: trigger.triggerId, brief });
+      const { ticketId, startThread } = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief });
       if (index % 40 === 7) wanted.set(brief, { ticketId, startThread });
     }
     const all = await ticketsOf(pivot, { limit: 25 });

@@ -1,4 +1,8 @@
 export type {
+  AgentChangeInput,
+  AgentSettings,
+  ConsoleCore,
+  ConsoleEntryPoint,
   ConversationEntry,
   ConversationRef,
   Core,
@@ -12,10 +16,6 @@ export type {
   EntriesQuery,
   EntryKind,
   EntryWatch,
-  FanOutCore,
-  FanOutEntryPoint,
-  HandbackInput,
-  HandbackResult,
   HealthBoardEntry,
   ProgressInput,
   ProgressResult,
@@ -55,12 +55,16 @@ export { CoreError } from "./errors.ts";
 export type { PivotEvent } from "./events.ts";
 export { FAILPOINTS } from "./failpoints.ts";
 export type { FailpointName, PivotProbe, PivotTestHooks } from "./failpoints.ts";
-export { BUILTIN_EXECUTOR_ID, builtinExecutorExtension, builtinExecutorInstructions, createBuiltinExecutor } from "./builtin-executor.ts";
+export { BUILTIN_EXECUTOR_ID, builtinExecutorExtension, builtinExecutorPrompt, createBuiltinExecutor } from "./builtin-executor.ts";
 export type { BuiltinExecutor } from "./builtin-executor.ts";
 export { createPivotCore } from "./runtime.ts";
+// The readable half of a Ticket id (`<slug>-<ticketId>`): the slug rules, and the parse back to the bare key.
+export { displayIdOf, SLUG_MAX, SLUG_WORDS_MAX, slugOf, slugOfTicket, ticketIdFrom } from "./slug.ts";
+export { IdentityMigrationError } from "./migrate-identity.ts";
+export type { IdentityResolution } from "./migrate-identity.ts";
 export { readStatus } from "./status.ts";
 export { watchdogReaderOf } from "./watchdogs.ts";
-export type { PendingReceipt, PivotStatus, StatusOptions, ThreadLastTrigger } from "./status.ts";
+export type { FailedReceipt, PendingReceipt, PivotStatus, StatusOptions, ThreadLastTrigger } from "./status.ts";
 export type { BuiltinExecutorOptions, ExecutorEntryOptions, LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./runtime.ts";
 
 export const CORE_PACKAGE_NAME = "@pivot/core";

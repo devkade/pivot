@@ -2,9 +2,29 @@ import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
 import { InMemoryTelemetryContext, type SpanOptions, type TelemetryContext, type TelemetrySpan } from "@earendil-works/pi-telemetry";
-import { withTimeout } from "./discord-fake.ts";
+import { ticketIdFrom } from "@pivot/core";
 
 export type Msg = { readonly role: string; readonly text: string };
+
+export function withTimeout<T>(promise: Promise<T>, what: string, ms = 20_000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+// Polls a synchronous predicate (a fake's in-memory state, no change event to await) until it holds or the timeout fires.
+export function pollUntil(predicate: () => boolean, what: string, ms = 20_000): Promise<void> {
+  if (predicate()) return Promise.resolve();
+  let timer: ReturnType<typeof setInterval>;
+  const poll = new Promise<void>((resolve) => {
+    timer = setInterval(() => {
+      if (predicate()) resolve();
+    }, 10);
+  }).finally(() => clearInterval(timer));
+  return withTimeout(poll, what, ms);
+}
 
 function textOf(message: Message): string {
   const content = message.content as string | { type: string; text?: string }[];
@@ -22,7 +42,8 @@ export function parseTrigger(text: string): { ref: string; thread: string; body:
 }
 export function parseReport(text: string): { ticketId: string; thread: string; body: string } | undefined {
   const match = /^\[report ticket (\S+)\] state: \w+; reply in thread (\S+)\n([^\n]*)/.exec(text);
-  return match ? { ticketId: match[1]!, thread: match[2]!, body: match[3]! } : undefined;
+  // The header shows `<slug>-<ticketId>`; the bare id is what the core and the assertions name.
+  return match ? { ticketId: ticketIdFrom(match[1]!), thread: match[2]!, body: match[3]! } : undefined;
 }
 
 export interface Scripted {

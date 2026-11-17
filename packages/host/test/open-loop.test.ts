@@ -6,9 +6,9 @@ import { after, test } from "node:test";
 import type { Storage } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { RunningPivot } from "@pivot/core";
-import { OperatorError } from "@pivot/plugin-sdk";
-import { createFakeExecutor, createFakeMessenger } from "@pivot/plugin-sdk/testing";
-import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
+import { PersonError } from "@pivot/extension-api";
+import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
+import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { startPivotHost } from "../src/assemble.ts";
 import { describeFailure, runPivot } from "../src/open-loop.ts";
 import { deferred, fauxModels, say, scripted, withTimeout } from "./kit.ts";
@@ -17,7 +17,7 @@ const dir = await mkdtemp(join(tmpdir(), "pivot-reopen-"));
 after(() => rm(dir, { recursive: true, force: true }));
 
 function fakeRunning(end: Awaited<RunningPivot["closed"]>): RunningPivot {
-  return { core: undefined as never, closed: Promise.resolve(end), close: async () => {} };
+  return { core: undefined as never, closed: Promise.resolve(end), close: async () => {}, restartSources: async () => {} };
 }
 
 test("closed ends the loop; failed reopens with a bounded, doubling backoff", async () => {
@@ -116,11 +116,11 @@ test("a failed session reopens the same SQLite file; replays and resubmits relay
         },
       );
     },
-    plugins: [
-      { name: "@pivot/test-messenger", facet: definePivotPluginFacet(messenger) },
-      { name: "@pivot/test-executor", facet: definePivotPluginFacet(executor) },
+    extensions: [
+      { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) },
+      { name: "@pivot/test-executor", facet: definePivotExtensionFacet(executor, { entryId: executor.name }) },
     ],
-    executors: { test: { plugin: executor.name } },
+    executors: { test: { extension: executor.name } },
     defaultExecutor: "test",
     messengers: [messenger.name],
     loop: {
@@ -163,8 +163,8 @@ test("a failed session reopens the same SQLite file; replays and resubmits relay
   await host.done;
 });
 
-test("describeFailure logs an OperatorError's message and any other error by name only", () => {
-  assert.equal(describeFailure(new OperatorError("register the bot")), "register the bot");
+test("describeFailure logs an PersonError's message and any other error by name only", () => {
+  assert.equal(describeFailure(new PersonError("register the bot")), "register the bot");
   assert.equal(describeFailure(new TypeError("secret-bearing text")), "TypeError");
   assert.equal(describeFailure("a string"), "error");
 });

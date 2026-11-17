@@ -1,0 +1,87 @@
+import { existsSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { backup, DatabaseSync } from "node:sqlite";
+import type { Storage } from "@earendil-works/pi-durable";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+
+// The one file that opens pivot.sqlite (check:deps B3'): the host's live write handle (main.ts), the read-only
+// snapshot a diagnostic takes before it opens its own copy (status.ts), and the raw queries migrate.ts runs while no
+// host is live. Nothing outside this file imports node:sqlite or Durable's sqlite storage.
+
+const BUSY_TIMEOUT_MS = 5_000;
+
+export function openSqliteStorage(path: string): Promise<Storage> {
+  return openNodeSqliteStorage(path);
+}
+
+// Reads the database through a read-only connection and copies a consistent snapshot of it into a private temp
+// directory. Durable's own open path runs a write transaction (schema check) and its close path checkpoints the WAL,
+// so neither may touch the live file; the snapshot is a database no one else uses, and it is deleted when the read ends.
+export async function withSnapshot<T>(path: string, body: (snapshotPath: string) => Promise<T>): Promise<T> {
+  if (!existsSync(path)) throw new Error(`${path} does not exist; Pivot has not stored anything here yet`);
+  const dir = await mkdtemp(join(tmpdir(), "pivot-status-"));
+  try {
+    const source = (() => {
+      try {
+        return new DatabaseSync(path, { readOnly: true, timeout: BUSY_TIMEOUT_MS });
+      } catch {
+        throw new Error(`${path} cannot be opened for reading`);
+      }
+    })();
+    const snapshot = join(dir, "snapshot.sqlite");
+    try {
+      await backup(source, snapshot);
+    } catch {
+      throw new Error(`${path} cannot be read (it may be damaged or not a Pivot database)`);
+    } finally {
+      source.close();
+    }
+    return await body(snapshot);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+// A database still in WAL mode keeps its schema and rows in <name>-wal until a checkpoint: opening it read-only sees an
+// empty main file, so every count would be vacuous and every copy incomplete. Called only while no host runs (migrate.ts
+// refuses otherwise), so the checkpoint can be taken with a writable handle and the file is complete before anything moves.
+export async function checkpointDatabase(path: string): Promise<void> {
+  const db = new DatabaseSync(path);
+  try {
+    db.exec("pragma wal_checkpoint(truncate)");
+  } finally {
+    db.close();
+  }
+}
+
+// The online backup API, not a file copy: the source may still have a WAL beside it, and a copy of the main file alone
+// would lose what the WAL holds (withSnapshot, for the same reason).
+export async function backupDatabase(source: string, destination: string): Promise<void> {
+  const db = new DatabaseSync(source, { readOnly: true });
+  try {
+    await backup(db, destination);
+  } finally {
+    db.close();
+  }
+}
+
+// A backup is worth nothing until it is shown to be a complete copy: integrity first, then every table's row count.
+export function databaseCounts(path: string): Record<string, number> {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    const integrity = db.prepare("pragma integrity_check").get() as Record<string, unknown>;
+    const verdict = Object.values(integrity)[0];
+    if (verdict !== "ok") throw new Error(`${path}: integrity_check said ${String(verdict)}`);
+    const tables = db.prepare("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' order by name").all() as { name: string }[];
+    const counts: Record<string, number> = {};
+    for (const { name } of tables) {
+      const row = db.prepare(`select count(*) as n from "${name.replace(/"/g, '""')}"`).get() as { n: number };
+      counts[name] = Number(row.n);
+    }
+    return counts;
+  } finally {
+    db.close();
+  }
+}

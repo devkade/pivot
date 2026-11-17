@@ -1,4 +1,4 @@
-// The public interface of the Pivot core: eight entry points, only glossary terms.
+// The public interface of the Pivot core: its entry points, only glossary terms.
 //
 // Nothing here names a Durable task id, latch, request id, conversation id, or document layout. Those stay inside the
 // core implementation, so a Durable API change edits the core only.
@@ -11,9 +11,10 @@
 //   that retries cannot mistake it for a failure.
 // - A call that cannot be answered rejects with a `CoreError`. `retryable` says whether the same call may be repeated
 //   unchanged; every entry point is safe to repeat (see its idempotency note).
-import type { HealthEntry, Report, ReportState, SourceInstance, ThreadKey, Trigger } from "@pivot/plugin-sdk";
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
+import type { HealthEntry, Report, ReportState, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
 
-/** The deterministic id of a Ticket: `key(source instance, start Trigger id, index)`. */
+/** The deterministic id of a Ticket: `key(source instance, start Trigger id, index)`. 16 hex characters; the key of every record, task, Receipt, Thread subscription and work directory. Text a person reads shows `<slug>-<ticketId>` (`displayId`); the tools accept either form. */
 export type TicketId = string;
 
 export type CoreErrorCode =
@@ -29,13 +30,7 @@ export type CoreErrorCode =
   | "no_messenger"
   /** The Ticket was Stopped by a person and never resumes (S6). Not retryable. */
   | "ticket_stopped"
-  /** `handback` named a Ticket that already handed this Trigger back once with a different reason (fan-out experiment). Not retryable. */
-  | "already_handed_back"
-  /** `handback` named a Trigger a period of that Ticket was handed and then reported on; it is settled, not the Ticket's to give back (fan-out experiment). Not retryable. */
-  | "trigger_reported"
-  /** `handback` was called with `routing.fanout` off (fan-out experiment, not a numbered milestone slice). Not retryable. */
-  | "fanout_off"
-  /** `createTicket` or `deliver` named a Trigger a Ticket already holds under fan-out; only `stop` may act on it (fan-out experiment). Not retryable. */
+  /** `createTicket` or `deliver` named a Trigger the user typed straight into another Ticket (`ReceiveOptions.deliverTo`); only `stop` may act on it. Not retryable. */
   | "trigger_owned"
   /** Storage failed or Pivot is closing or reopening (Recovery). Retryable with the same input. */
   | "unavailable";
@@ -64,8 +59,18 @@ export type Disposition =
       readonly started: readonly TicketId[];
       readonly delivered: readonly TicketId[];
     }
-  /** Reserved for Fan-out; not produced before the 2nd milestone. */
+  /** Handed straight to this Ticket because the user typed into its Executor (`ReceiveOptions.deliverTo`). */
   | { readonly kind: "ticket"; readonly ticketId: TicketId };
+
+/** How `receive` hands a Trigger on (S1a), plus the person's direct route to one Ticket. */
+export interface ReceiveOptions {
+  /**
+   * Hands the Trigger to this Ticket instead of relaying it to the Main Session. An ended Ticket resumes, exactly like
+   * `deliver`; a Stopped one refuses with `ticket_stopped`. The Trigger is recorded as any other, so a repeat is a
+   * `duplicate`, and Main gets one passive entry naming the Ticket instead of a turn.
+   */
+  readonly deliverTo?: TicketId;
+}
 
 /** @slice S1a */
 export interface ReceiveResult {
@@ -73,6 +78,12 @@ export interface ReceiveResult {
   readonly result: "accepted" | "duplicate";
   /** The Disposition now on record: the new one, or the original one for a duplicate. */
   readonly disposition: Disposition;
+  /**
+   * Present when this call handed the Trigger to a Ticket (fan-out's choice, or `deliverTo`): `delivered` for a Ticket that
+   * was open, `resumed` for one that had ended and came back. On a repeat it is the recorded delivery's result, so a
+   * retrying caller gets the same answer without a second hand-over.
+   */
+  readonly delivery?: DeliverResult["result"];
 }
 
 /** @slice S1a */
@@ -145,13 +156,16 @@ export interface Receipt {
   readonly threadKey: ThreadKey;
   readonly text: string;
   /**
-   * `pending`: recorded but the Channel has not confirmed it (a failed send; reconciled in S2).
+   * `pending`: recorded but the Channel has not confirmed it (a failed send; the outbox retries it).
    * `sent`: the Channel confirmed it. `gone`: the Thread no longer exists; sending stops.
+   * `failed`: every attempt was used (OUTBOX_MAX_ATTEMPTS) and none landed; this answer reached no one and never will.
    */
-  readonly status: "pending" | "sent" | "gone";
+  readonly status: "pending" | "sent" | "gone" | "failed";
   readonly attempts: number;
   /** Milliseconds since the Unix epoch. */
   readonly updatedAt: number;
+  /** The Channel's own words about the last failed send; present once a send has failed, cleared when one lands. */
+  readonly lastError?: string;
 }
 
 /** @slice S1a */
@@ -230,21 +244,6 @@ export type RetryResult =
   /** The Ticket is not in a state a retry applies to (working, waiting for a person, ended): nothing changed. */
   | { readonly result: "not_retryable"; readonly ticketId: TicketId; readonly status: TicketStatus };
 
-/** @slice F2 (fan-out experiment) */
-export interface HandbackInput {
-  /** The Ticket returning the Trigger; the core must have delivered this Trigger to it already. */
-  readonly ticketId: TicketId;
-  readonly source: SourceInstance;
-  readonly triggerId: string;
-  /** One sentence: why this Trigger is outside the Ticket's work. */
-  readonly reason: string;
-}
-
-/** @slice F2 (fan-out experiment) */
-export interface HandbackResult {
-  readonly ticketId: TicketId;
-}
-
 /** The glossary outcomes plus `open` for a Ticket that has not ended. */
 export type TicketStage = "open" | "completed" | "dropped" | "stopped";
 
@@ -266,6 +265,11 @@ export interface QuestionView {
 /** @slice S1a */
 export interface TicketView {
   readonly ticketId: TicketId;
+  /**
+   * What a person reads: `<slug>-<ticketId>`, or `ticketId` alone when the title left no slug (a Korean title, say). The
+   * slug is stored when the Ticket is created and never recomputed, so this names one Ticket for good. @slice S8
+   */
+  readonly displayId: string;
   readonly stage: TicketStage;
   /** @slice S5 */
   readonly status: TicketStatus;
@@ -298,6 +302,8 @@ export interface TicketView {
 /** One Ticket in a `tickets` page: bounded text only (free text is clipped to 160 characters). @slice S8 */
 export interface TicketSummary {
   readonly ticketId: TicketId;
+  /** `<slug>-<ticketId>`, or `ticketId` alone when the title left no slug. */
+  readonly displayId: string;
   /** `titleOf(brief)`, at most 80 characters. */
   readonly title: string;
   readonly status: TicketStatus;
@@ -344,7 +350,7 @@ export interface ThreadView {
   readonly tickets: readonly TicketId[];
 }
 
-/** One Health board entry; `key` is namespaced by the plugin name (`<plugin>/<entry key>`). */
+/** One Health board entry; `key` is namespaced by the extension name (`<extension>/<entry key>`). */
 export type HealthBoardEntry = HealthEntry;
 
 export type ReadQuery =
@@ -358,10 +364,12 @@ export type ReadQuery =
   | { readonly kind: "thread"; readonly threadKey: ThreadKey }
   /** One outgoing message's Receipt. @slice S1a */
   | { readonly kind: "receipt"; readonly messageId: string }
-  /** The Health board: every plugin's current entries. @slice S1a */
+  /** The Health board: every extension's current entries. @slice S1a */
   | { readonly kind: "health" }
   /** A bounded page of Tickets of any stage, filtered and ordered by newest activity. @slice S8 */
-  | { readonly kind: "tickets"; readonly where?: TicketsWhere; readonly limit?: number; readonly cursor?: string };
+  | { readonly kind: "tickets"; readonly where?: TicketsWhere; readonly limit?: number; readonly cursor?: string }
+  /** What one conversation's next request would ask for; `undefined` for a Ticket whose Executor conversation does not exist yet (as `entries`). @slice S10 */
+  | { readonly kind: "agent"; readonly conversation: ConversationRef };
 
 /** The answer type of each query. A missing record is `undefined`; `read` never creates anything and never throws for absence. */
 export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket" }
@@ -378,13 +386,52 @@ export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket
             ? readonly HealthBoardEntry[]
             : Q extends { readonly kind: "tickets" }
               ? TicketPage
-              : never;
+              : Q extends { readonly kind: "agent" }
+                ? AgentSettings | undefined
+                : never;
+
+/** One background shell job: a command a shell tool started that outlived its call. @slice S11 */
+export interface JobSummary {
+  /** `j1`, `j2`, ... unique within one Pivot home. */
+  readonly id: string;
+  readonly command: string;
+  /** Main until the job's threshold hands it to a Ticket of its own; then that Ticket, for good. */
+  readonly owner: { readonly kind: "main" } | { readonly kind: "ticket"; readonly ticketId: TicketId };
+  /** `lost`: the process group is gone and wrote no exit code. */
+  readonly state:
+    | { readonly kind: "running" }
+    | { readonly kind: "finished"; readonly exitCode: number }
+    | { readonly kind: "killed"; readonly reason: string }
+    | { readonly kind: "lost" };
+  /** Milliseconds since the Unix epoch. */
+  readonly startedAtMs: number;
+  /** The file the command's output goes to; it outlives Pivot and is deleted with the record. */
+  readonly out: string;
+  readonly pid: number;
+}
 
 /** The conversation of the Main Session, or the Executor conversation of a Ticket (resolved from the Ticket's task; ended Tickets included). @slice S9 */
 export type ConversationRef = "main" | { readonly ticketId: TicketId };
 
+/** What a conversation's next request would ask for. @slice S10 */
+export interface AgentSettings {
+  /** Absent when the conversation has no model of its own: a sealed Executor conversation, or one cleared with `null`. */
+  readonly model?: { readonly provider: string; readonly model: string };
+  /** The level Durable resolved: `off` when the conversation stores none. */
+  readonly thinkingLevel: ModelThinkingLevel;
+}
+
+/** A change to one conversation's agent. @slice S10 */
+export interface AgentChangeInput {
+  readonly conversation: ConversationRef;
+  /** Absent changes nothing; `null` clears it, so the conversation follows the host's model for its next Assignment. */
+  readonly model?: { readonly provider: string; readonly model: string } | null;
+  /** Absent changes nothing; `null` clears it. */
+  readonly thinkingLevel?: ModelThinkingLevel | null;
+}
+
 /** What a rendered entry is: the Trigger or input that started a turn, text the model said, a tool call, its result, a Report relay, or a note of the core or the context. @slice S9 */
-export type EntryKind = "trigger" | "assistant" | "tool_call" | "tool_result" | "report" | "system";
+export type EntryKind = "trigger" | "assistant" | "thinking" | "tool_call" | "tool_result" | "report" | "system";
 
 /**
  * One rendered line of a conversation. One stored entry can render to several (an assistant turn with text and tool calls).
@@ -399,8 +446,26 @@ export interface ConversationEntry {
   readonly text: string;
   /** `tool_call` and `tool_result` only: the tool's name. */
   readonly tool?: string;
-  /** `tool_call` only: the arguments as JSON, cut to a fixed length. */
+  /** `tool_call` only: the arguments as JSON, whole. */
   readonly args?: string;
+  /** `tool_call` and `tool_result` only: the model's id for the call, so a reader pairs a call with its result. */
+  readonly callId?: string;
+  /** `tool_result` only, and only when the tool failed. */
+  readonly isError?: boolean;
+  /** `assistant` and `thinking` only: the model that produced the entry, as `"<provider>/<model>"`. A redacted thinking block still came from one. */
+  readonly model?: string;
+  /** `assistant` only: the thinking level the request asked for. */
+  readonly thinkingLevel?: ModelThinkingLevel;
+  /** `assistant` only: the tokens the turn reported and what they cost. */
+  readonly usage?: {
+    readonly input: number;
+    readonly output: number;
+    readonly cacheRead: number;
+    readonly cacheWrite: number;
+    readonly totalTokens: number;
+    /** `cost.total`: what the provider billed, or the catalogue's estimate of it. */
+    readonly cost: number;
+  };
 }
 
 /** @slice S9 */
@@ -436,17 +501,22 @@ export interface EntryWatch {
 
 export interface Core {
   /**
-   * A Source plugin hands over one Trigger. Dedupes by (source instance, triggerId), records the Trigger, updates its
+   * A Source extension hands over one Trigger. Dedupes by (source instance, triggerId), records the Trigger, updates its
    * Threads (every key in `threadKeys`, the first primary), records the Disposition, and, unless filtered, relays the
-   * Trigger to the Main Session. Resolves once that is durably committed: the plugin may then advance its read cursor.
+   * Trigger to the Main Session. Resolves once that is durably committed: the extension may then advance its read cursor.
    * It does not wait for the Main Session's turn, so a slow turn never holds up a Source.
    *
+   * With `deliverTo` the Trigger goes to that Ticket's Executor Session instead: no filter decision and no relay, a
+   * hand-over through `deliver` (so an ended Ticket resumes and a Stopped one refuses), and one passive entry in the Main
+   * conversation naming the Ticket. Resolves once the hand-over is recorded, which is after the first commit.
+   *
    * Idempotent: repeating a Trigger returns `duplicate` with the original Disposition and relays nothing (reconnect
-   * catch-up replays history, so duplicates are the normal path). Rejects `invalid_input`, `unavailable`.
+   * catch-up replays history, so duplicates are the normal path). Rejects `invalid_input`, `unknown_ticket`,
+   * `ticket_stopped` (both `deliverTo` only, and before anything is recorded), `unavailable`.
    *
    * @slice S1a
    */
-  receive(trigger: Trigger): Promise<ReceiveResult>;
+  receive(trigger: Trigger, options?: ReceiveOptions): Promise<ReceiveResult>;
 
   /**
    * Starts a Ticket for a received Trigger. The Ticket's id is deterministic, so this is the idempotency key. In order:
@@ -457,7 +527,7 @@ export interface Core {
    *
    * Idempotent: repeating it for the same (source, triggerId, index) returns `created: false` with the same ticketId and
    * does nothing else, however the calls interleave. Rejects `invalid_input`, `unknown_trigger`,
-   * `trigger_owned` (fan-out experiment: a Ticket already holds this Trigger), `unavailable`.
+   * `trigger_owned` (a Ticket already holds this Trigger), `unavailable`.
    *
    * @slice S1a
    */
@@ -469,9 +539,8 @@ export interface Core {
    * Thread is also subscribed, in the same commit. When the previous period has recorded its result but not settled
    * yet, the call waits for it (bounded); on timeout it rejects `unavailable`, and repeating it is safe. Idempotent per
    * (ticketId, source, triggerId), `attached` included: a repeat delivers nothing new. With `answers` the named open
-   * questions close in the same commit (S5). Rejects `unknown_ticket`,
-   * `unknown_trigger`, `invalid_input`, `ticket_stopped`,
-   * `trigger_owned` (fan-out experiment: a different Ticket holds this Trigger), `unavailable`.
+   * questions close in the same commit (S5). Rejects `unknown_ticket`, `unknown_trigger`, `invalid_input`,
+   * `ticket_stopped`, `trigger_owned` (a different Ticket holds this Trigger), `unavailable`.
    *
    * @slice S4
    */
@@ -522,7 +591,7 @@ export interface Core {
   /**
    * A person stops a Ticket for good. One commit decides it: it flags the open period as stopping and seals the Executor
    * conversation, so no model request starts after it and no Report, delivery or retry is accepted. Then, in this order:
-   * the Executor plugin's `stop`, `Conversation.abort` on the Executor conversation (a resumed Ticket's conversation
+   * the Executor extension's `stop`, `Conversation.abort` on the Executor conversation (a resumed Ticket's conversation
    * belongs to its first, ended period), `abortTask` on the open period, and a bounded wait for the task to end. Stopped
    * never resumes. A crash in between is finished by Recovery from the flag.
    *
@@ -543,27 +612,6 @@ export interface Core {
    * @slice S6
    */
   retry(input: RetryInput): Promise<RetryResult>;
-
-  /**
-   * An Executor Session returns a Trigger its Ticket was handed but that is outside its work, with a one-sentence
-   * reason. The core records the reason beside the delivery record it cancels (`TriggerState.delivered`) and removes the
-   * delivery ledger entry it cancels, then writes a `main-session` Disposition with the candidates the ordinary routing
-   * path would find, carrying forward whatever Tickets that Disposition already named as started or delivered, so the
-   * Trigger reaches the Main Session again without losing track of who else it reached. Fan-out hands a Trigger to at
-   * most one live Ticket (F0), so there is always exactly one Ticket to hand back from. Refuses `fanout_off` unless
-   * `routing.fanout` is on: off is today's Pivot, unchanged, and handback is this experiment's.
-   *
-   * Idempotent: the record and the Disposition are written in one commit under the same per-Ticket lock `deliver` takes,
-   * so a crash before it lands repeats nothing, and a `replay: "safe"` rerun with the same ticketId, Trigger and reason
-   * returns the recorded result instead of erroring. A second, distinct handback call (a different reason) for the same
-   * Ticket and Trigger is `already_handed_back`. A Trigger a period of this Ticket was handed and then reported on is
-   * `trigger_reported`: that run settled it, so handing it to the Main Session now would put it in two places (F4e).
-   * Rejects `invalid_input` (malformed input, or the Trigger was never delivered to this Ticket), `unknown_trigger`,
-   * `already_handed_back`, `trigger_reported`, `fanout_off`, `unavailable`.
-   *
-   * @slice F2 (fan-out experiment)
-   */
-  handback(input: HandbackInput): Promise<HandbackResult>;
 
   /**
    * Reads recorded state. No side effects, never creates records, safe to repeat. Absence is `undefined` (or an empty
@@ -590,6 +638,40 @@ export interface Core {
    * @slice S9
    */
   watchEntries(input: WatchEntriesInput, listener: (entries: readonly ConversationEntry[]) => void): Promise<EntryWatch>;
+
+  /**
+   * Sets the model and thinking level of one conversation's next request. Only the fields given change, `null` clears a
+   * field, and an unknown model is the host's to refuse (the core has no registry). Durable applies an agent only when it
+   * creates a conversation, so this writes the stored `pi.agent` explicitly; what a later open re-applies on top is the
+   * host's setting (the Main Session's model and level every open, a Ticket's model at each period's start), and an
+   * Executor's thinking level this call set survives both.
+   *
+   * Idempotent. Rejects `invalid_input`, `unknown_ticket`, `unavailable` (also for a Ticket whose Executor conversation
+   * does not exist yet).
+   *
+   * @slice S10
+   */
+  setAgent(input: AgentChangeInput): Promise<AgentSettings>;
+
+  /**
+   * Stops the Main Session's current run and keeps its queue: every queued Trigger and Report stays and is answered by
+   * the run this starts on them. Ticket tasks are background and keep running. Idempotent, and a no-op when Main is
+   * idle. Rejects `unavailable`.
+   *
+   * @slice S11
+   */
+  abortMain(): Promise<void>;
+
+  /** Every background shell job still running, then the recent ones, newest first. Reads only. @slice S11 */
+  jobs(): Promise<readonly JobSummary[]>;
+
+  /**
+   * Kills one job's process group. A job that already ended is left as it is, so repeating the call is safe. Rejects
+   * `invalid_input` for an unknown id, `unavailable`.
+   *
+   * @slice S11
+   */
+  killJob(input: { readonly jobId: string }): Promise<void>;
 }
 
 /** The entry points S1a implements. The rest stay type-only until their slice. */
@@ -617,7 +699,7 @@ export type S10EntryPoint = S9EntryPoint | "progress";
 
 export type S10Core = Pick<Core, S10EntryPoint>;
 
-/** S10's entry points plus `handback` (the fan-out experiment's F2, not a numbered milestone slice). */
-export type FanOutEntryPoint = S10EntryPoint | "handback";
+/** What the host's HTTP server uses: S10's entry points plus `setAgent`, and the job and Main controls the page drives. */
+export type ConsoleEntryPoint = S10EntryPoint | "setAgent" | "abortMain" | "jobs" | "killJob";
 
-export type FanOutCore = Pick<Core, FanOutEntryPoint>;
+export type ConsoleCore = Pick<Core, ConsoleEntryPoint>;

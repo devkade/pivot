@@ -1,0 +1,147 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
+import { test } from "node:test";
+import { builtinExecutorPrompt, createBuiltinExecutor } from "../src/builtin-executor.ts";
+import { NUDGE_TEXT, SELF_CHECK_TEXT } from "../src/builtin-self-check.ts";
+import { parseSections, readPrompt, readSections } from "../src/prompt-files.ts";
+import * as messages from "../src/messages.ts";
+import { MAIN_PROMPT } from "../src/messages.ts";
+import { createCoreExtensions } from "../src/tools.ts";
+
+const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
+
+// The core's wording was measured. A change to prompts/*.md must change these hashes in the same
+// commit, so a wording change is always a visible, intended edit. Recompute with `node -e` over the exported constants.
+const PINNED = {
+  // 11: the retry_ticket tool is gone; the failed-Report bullet now points at deliver like any completed ticket.
+  // 13: core never posts a Main run's final text; `reply` is the only way an answer or a Report's result is delivered.
+  main: "fe8c3437cc5e1db268e9e1b5e097c021224c602e77f7fed00deffb812461d3c4",
+  executor: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
+  selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
+  nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
+  executorDescription: "3e28a2f9f58a51ef995f324d2276444657d0c772dc7a927d38e85fec3347fb20",
+};
+
+const TOOL_PINS: Record<string, string> = {
+  create_ticket: "7f3ece23432368f8424424fb03d8b6371c8db1b185fc7a2aeec02b121f6da3fa",
+  deliver: "01d6c8408b294b35a151dc627005bf5a749a298a55970ba03f6d0f388f7a0b51",
+  reply: "e862933c37e354909f0ca01033769c44fa89c7e5bed80a3cf0ea745f4c6dde73",
+  stop_ticket: "32512efcbad7fb4a1c6afe26193254aee7f03af95605082e4e67e17ede33f010",
+  read_ticket: "70e575420eba98f6a7899caa542af403823564be63d1672b5097f224130b4b5e",
+  find_tickets: "a45e7779d8aa1b9a100c33c28e0490400c4c2192450e90127ddc31060783bb32",
+  read_health: "067ea58c111b651ebf38dfedce63951da03681a823084bf75abcc93eb9e03950",
+  report: "fe676965943f7484a88a1d57b99522071cfe83a69f126ad6cd20f58a3134ae2e",
+  progress: "2d5548bbbdb5de1662b1343be86a0300fc344658ca91435a198e78dee9bfe6e9",
+};
+
+test("the core's prompt texts are exactly the pinned wording", () => {
+  assert.equal(sha(MAIN_PROMPT), PINNED.main);
+  assert.equal(sha(builtinExecutorPrompt()), PINNED.executor);
+  assert.equal(sha(SELF_CHECK_TEXT), PINNED.selfCheck);
+});
+
+// The nudge of the self-check loop and the description Main chooses an Executor by are prompt text like the rest: in a file,
+// pinned, and read from that file rather than written beside it.
+test("the self-check nudge and the built-in Executor's description are pinned wording from prompts/", () => {
+  assert.equal(sha(NUDGE_TEXT), PINNED.nudge);
+  assert.equal(NUDGE_TEXT, readPrompt("self-check-nudge.md"));
+  const extension = createBuiltinExecutor({ workRoot: "/tmp/pivot-test-work", agentHome: "/tmp/pivot-test-home" });
+  assert.equal(sha(extension.description), PINNED.executorDescription);
+  assert.equal(extension.description, readPrompt("executor-description.md"));
+});
+
+test("every prompts/*.md file ends with one newline, has no carriage return and no trailing blank line", () => {
+  const dir = new URL("../prompts/", import.meta.url);
+  const names = readdirSync(dir).filter((name) => name.endsWith(".md"));
+  assert.deepEqual(names.sort(), ["cards.md", "executor-description.md", "executor.md", "main.md", "self-check-nudge.md", "self-check.md"]);
+  for (const name of names) {
+    const text = readFileSync(new URL(name, dir), "utf8");
+    assert.ok(text.endsWith("\n") && !text.endsWith("\n\n"), `${name} ends with exactly one newline`);
+    assert.ok(!text.includes("\r"), `${name} has no carriage return`);
+  }
+});
+
+test("every model-facing tool description is exactly the pinned wording and comes from prompts/tools/", () => {
+  const extensions = createCoreExtensions(() => {
+    throw new Error("not called");
+  }, {} as never);
+  type Listed = { name: string; description: string; callers?: readonly string[] };
+  const all = [...(extensions.main as unknown as { tools: Listed[] }).tools, ...(extensions.executor as unknown as { tools: Listed[] }).tools];
+  // A tool only other tools may call (`shell_job_open`) is never read by a model, so it has no pinned wording.
+  const tools = all.filter((tool) => tool.callers === undefined || tool.callers.includes("model"));
+  assert.deepEqual(tools.map((tool) => tool.name).sort(), Object.keys(TOOL_PINS).sort());
+  for (const tool of tools) assert.equal(sha(tool.description), TOOL_PINS[tool.name], `${tool.name} description`);
+  const files = readdirSync(new URL("../prompts/tools/", import.meta.url)).sort();
+  assert.deepEqual(files, Object.keys(TOOL_PINS).map((name) => `${name}.md`).sort());
+  for (const file of files) {
+    const text = readFileSync(new URL(`../prompts/tools/${file}`, import.meta.url), "utf8");
+    assert.ok(text.endsWith("\n") && !text.endsWith("\n\n") && !text.includes("\r"), `${file} ends with exactly one newline, no carriage return`);
+  }
+});
+
+const CARD_PINS: Record<string, string> = {
+  faultMsg: "d16a8b94b9fab77fa8f2141d2ee59bf5cbab56c15bae6c4b491c9205749ec2af",
+  faultPlain: "cf6af00618e97b0d97de36d03d335fb77c21899e6f4233110902951bd5b06c59",
+  // 02: the triggerRef shape shown to Main dropped the deployment instance (`entry:triggerId`, not
+  // `extension:instance:triggerId`); the handover notice's rendered ref text changed, so this pin moved with it.
+  handoverNotice: "8b1799ac844d01facd6def69f019944b33dc552a095552239c58b45379d03cf8",
+  retryText: "26df74c7b297a610037b01674ce41aa06fe1d59611fbb222ced27f2f47296ca2",
+  retryTextNone: "8597c14f0600bead1048c5be244aca70dc23c2ce6af7fedd4059ab9d47812ac7",
+  retryFault: "cabe350a092363a5f69e100390713a29ac796a0f4d5ed89d9e472f10a09a2672",
+  retrySwitch: "bbb718665251c1772bd78d885d455b1cb08f62fb508ac9291b5ad1a333457712",
+  retrySwitchNone: "0faa2f57b91cc453fb6d57893042662ded25383648b699de275ecfedc007d52a",
+  // 11: executors-choice no longer mentions retry_ticket.
+  executorsLine: "a153deba4a6425015e0894a82aeb31b5b6d6cb2876dba433d05b88c3f7ac3647",
+  openQuestions: "94d263ab939f8d3351d38e17d5b7b35e5dc29ffdd7ada0aa2cbf3853eeac4a3b",
+  // 02: `deliveryText`'s embedded triggerRef shed the deployment instance (`entry:triggerId`), so every pin that
+  // renders it through `resumeText` or `answerText` moved with it.
+  resumeCompleted: "8e9c208ed83708f0aab14d36ab31fad5db8b2c4939b2c429ca9a524a47257678",
+  resumeDropped: "40aed24b52470db4eb8638f66922f79dcb1460fb58808575276a010f418442bb",
+  resumeFaulted: "db760ac135540cd114fe370c03f61ca4e93cecc76958b8f2600018a8f8a79481",
+  answerText: "83319f89a5a335d30faffda7c810b9778069b6789baf4655cf31346246578b6b",
+  progressText: "07c7df6c2f960207e12c73d883d8879ba22b2e63e7add0f0b83e92219a390a50",
+  progressTextBlocker: "6e44abdb29813d7cf54ff439ce6d0bfeb00a70951cdac5466de319284b5e7ff2",
+  // The sentence placed after a mid-transcript instructions update in Main's request (instructions-notice.ts).
+  instructionsUpdated: "076a30805f60526b522b1d8241bdcd31fe97bb374b25952b8ac774c787cd257f",
+  // 07: the line every Executor's instructions gain naming its own Ticket's directory (verify-pivot 20261112-172741).
+  workDir: "3b751af2575dc2252c8bf2e3c24bf915b7e645bfa20dd94079a281bee1b58463",
+};
+
+test("the cards and notices Main and Executors read are exactly the pinned wording, with their values filled in", () => {
+  const trigger = { source: { entry: "p" }, triggerId: "t1", threadKeys: ["p:thread"], author: { id: "u1", name: "Ann" }, text: "hello there", addressed: true, receivedAt: 0, raw: {} } as never;
+  const questions = [{ id: "q1", text: "which  file?" }, { id: "q2", text: "ok?" }];
+  const rendered: Record<string, string> = {
+    faultMsg: messages.faultText("abc", "p:thread", "Title"),
+    faultPlain: messages.faultText("abc", "p:thread", "Title", false),
+    handoverNotice: messages.handoverNoticeText(trigger, "abc", "it fits"),
+    retryText: messages.retryText({ text: "boom" }),
+    retryTextNone: messages.retryText(undefined),
+    retryFault: messages.retryFaultText(),
+    retrySwitch: messages.retrySwitchText("do x", "it failed"),
+    retrySwitchNone: messages.retrySwitchText("do x", undefined),
+    executorsLine: messages.executorsLine([{ id: "a", description: "first" }, { id: "b", description: "second" }], "b"),
+    openQuestions: messages.openQuestionsLine(questions),
+    resumeCompleted: messages.resumeText(trigger, "completed"),
+    resumeDropped: messages.resumeText(trigger, "dropped"),
+    resumeFaulted: messages.resumeText(trigger, "faulted"),
+    answerText: messages.answerText(trigger, questions),
+    // S10: a heartbeat's words, with elapsed time and a blocker.
+    progressText: messages.progressText({ step: "running the checks", detail: "npm test" }, 6 * 60_000),
+    progressTextBlocker: messages.progressText({ step: "waiting for CI", detail: "gh run watch", blocker: "the runner" }, 40 * 60_000),
+    instructionsUpdated: messages.instructionsUpdatedText(),
+    workDir: messages.workDirText("/agent/tickets/abc123"),
+  };
+  for (const [name, text] of Object.entries(rendered)) assert.equal(sha(text), CARD_PINS[name], name);
+});
+
+test("parseSections keys each section by its heading and trims the text; a repeated or empty section fails", () => {
+  assert.deepEqual(parseSections("## a\n one \n\n## b\ntwo\nlines\n", "x.md"), { a: "one", b: "two\nlines" });
+  assert.throws(() => parseSections("## a\none\n## a\ntwo\n", "x.md"), /appears twice/);
+  assert.throws(() => parseSections("## a\n\n## b\ntwo\n", "x.md"), /is empty/);
+});
+
+test("cards.md loads with the thirteen sections the messages use", () => {
+  assert.equal(Object.keys(readSections("cards.md")).length, 13);
+  assert.throws(() => readSections("no-such-file.md"));
+});

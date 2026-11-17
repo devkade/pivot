@@ -35,13 +35,13 @@ test("codemode on: Main's script can call a read tool, and its result comes back
   const dir = mkdtempSync(join(tmpdir(), "pivot-main-codemode-"));
   try {
     const main = scripted((last, index) => {
-      if (index === 0) return call("codemode", { code: "const r = await tools.list_tickets({}); return r;" });
+      if (index === 0) return call("codemode", { code: "const r = await tools.find_tickets({}); return r;" });
       if (last.role === "toolResult") return say(`script returned ${last.text.slice(0, 60)}`);
       return say("answered");
     });
     const telemetry = observedTelemetry();
     await withPivot(
-      { main, builtin: { workRoot: join(dir, "work"), agentHome: join(dir, "home") }, env: workDirEnv, telemetry, messengerless: true, mainCodemode: true },
+      { main, builtin: { workRoot: join(dir, "work"), agentHome: join(dir, "home") }, env: workDirEnv, telemetry, messengerless: true, codingTools: [{ tool: "codemode", scope: "main" }] },
       async ({ core, probe }) => {
         await core.receive(consoleTrigger("m1", "list the tickets"));
         await settle(1_200);

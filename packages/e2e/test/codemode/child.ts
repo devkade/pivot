@@ -1,4 +1,4 @@
-// The process the codemode SIGKILL test kills: the real host assembly on SQLite with no plugin, the built-in Executor
+// The process the codemode SIGKILL test kills: the real host assembly on SQLite with no extension, the built-in Executor
 // with codemode on, and one Ticket whose Executor runs a script. The kill is the script's own second nested call
 // (`kill -9 $PPID`), so the process dies mid-script, after two of the three tool calls.
 //
@@ -11,8 +11,9 @@ import { parseArgs } from "node:util";
 import { DatabaseSync } from "node:sqlite";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { startPivotHost, type PivotProbe, type PivotTestHooks } from "@pivot/host";
-import { threadKey } from "@pivot/plugin-sdk";
+import { threadKey } from "@pivot/extension-api";
 import { call, fauxModels, parseTrigger, say, scripted } from "../kit.ts";
+import { bashEntry, codingToolEntry } from "../bash-tool.ts";
 import { appendEvent, resultPath, type EventInput } from "../recovery/events.ts";
 import { RESULT_TEXT, SCRIPT, SOURCE, TRIGGER_ID } from "./shared.ts";
 
@@ -106,13 +107,21 @@ const testHooks: PivotTestHooks = {
 const theProbe = (): PivotProbe => probe ?? fail("no probe: onOpen did not run");
 
 const workRoot = join(dir, "work");
+const bash = bashEntry(join(dir, "home"));
+// codemode and read are entries of @pivot/coding-tools now; the off scenario runs without the codemode entry.
+const codemodeEntry = off ? undefined : codingToolEntry("codemode", join(dir, "home"));
+const readEntry = codingToolEntry("read", join(dir, "home"));
 const storagePath = join(dir, "pivot.sqlite");
 const host = await startPivotHost({
   ...fauxModels(main, exec).config,
   openStorage: () => openNodeSqliteStorage(storagePath),
-  plugins: [],
+  extensions: [bash.facet, readEntry.facet, ...(codemodeEntry === undefined ? [] : [codemodeEntry.facet])],
   messengers: [],
-  builtinExecutor: { workRoot, agentHome: join(dir, "home"), codemode: true },
+  builtinExecutor: {
+    workRoot,
+    agentHome: join(dir, "home"),
+    agentExtensions: [...bash.agentExtensions, readEntry.name, ...(codemodeEntry === undefined ? [] : [codemodeEntry.name])],
+  },
   testHooks,
   loop: { onFailure: (error, attempt) => console.error(`child: session failed on attempt ${attempt}`, error instanceof Error ? error.message : error) },
 });

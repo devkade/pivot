@@ -1,13 +1,13 @@
 import { writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { ATTACH_POINTS } from "@pivot/extension-api";
 import {
   CONFIG_VERSION,
   executorsSchema,
-  instructionsSchema,
+  promptsSchema,
   modelChoice,
   modelsSchema,
-  operatorSchema,
-  routingSchema,
+  serverSchema,
   runtimeSchema,
   timeZoneSchema,
   type LoadedEntry,
@@ -17,12 +17,19 @@ export const CONFIG_SCHEMA_FILE = "config.schema.json";
 
 const entryShape = (packageSchema: object, settingsSchema: object): object => ({
   type: "object",
-  properties: { package: packageSchema, settings: settingsSchema, description: { type: "string", minLength: 1 }, model: modelChoice },
+  properties: {
+    package: packageSchema,
+    settings: settingsSchema,
+    description: { type: "string", minLength: 1 },
+    model: modelChoice,
+    enabled: { type: "boolean" },
+    provides: { type: "array", items: { enum: [...ATTACH_POINTS] }, minItems: 1 },
+  },
   required: ["package", "settings"],
   additionalProperties: false,
 });
 
-// The editor schema of the settings file: the root shape, plus each installed plugin's own settings schema under its entry.
+// The editor schema of the settings file: the root shape, plus each installed extension's own settings schema under its entry.
 export function configJsonSchema(entries: readonly LoadedEntry[]): object {
   return {
     $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -33,12 +40,13 @@ export function configJsonSchema(entries: readonly LoadedEntry[]): object {
       instance: { type: "string", minLength: 1 },
       models: modelsSchema,
       executors: executorsSchema,
-      operator: operatorSchema,
-      routing: routingSchema,
+      server: serverSchema,
       runtime: runtimeSchema,
-      instructions: instructionsSchema,
+      prompts: promptsSchema,
+      // The deprecated name: still in the editor schema so an older settings file validates, gone in the next release.
+      instructions: promptsSchema,
       timeZone: timeZoneSchema,
-      plugins: {
+      extensions: {
         type: "object",
         properties: Object.fromEntries(
           entries.map((entry) => [entry.entryId, entryShape({ const: entry.packageName }, entry.definition.settingsSchema)]),
@@ -46,7 +54,7 @@ export function configJsonSchema(entries: readonly LoadedEntry[]): object {
         additionalProperties: entryShape({ type: "string", minLength: 1 }, { type: "object" }),
       },
     },
-    required: ["version", "instance", "models", "plugins"],
+    required: ["version", "instance", "models", "extensions"],
     additionalProperties: false,
   };
 }

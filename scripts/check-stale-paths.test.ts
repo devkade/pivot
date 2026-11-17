@@ -26,6 +26,12 @@ test("a document that still sends state to bot/ is reported, with its line", () 
   assert.equal(offenders[0]?.rule, "S1");
 });
 
+test("S1 catches operator.sock under bot/state, not only the flat bot/ path", () => {
+  const { offenders } = scan([{ path: "docs/how.md", text: "test -S \"$RUN/pivot/bot/state/operator.sock\"\n" }]);
+  assert.equal(offenders.length, 1);
+  assert.equal(offenders[0]?.rule, "S1");
+});
+
 test("each rule fires on its own token, once per line even when several match", () => {
   const text = ["moved to bot/state", "a Ticket works in agent/work/42", "Main reads SOUL.md and MAIN.md", "the log is bot/logs/pivot.out.log"].join("\n");
   const rules = scan([{ path: "notes.md", text }]).offenders.map((offender) => offender.rule);
@@ -38,7 +44,7 @@ test("the files that are about the old layout are allowed: the record, the migra
     "packages/host/src/migrate.ts",
     "packages/host/src/home-layout.ts",
     "packages/host/test/migrate.test.ts",
-    ".agents/skills/verify-pivot/fixtures/instructions/bot/AGENTS.md",
+    ".agents/skills/verify-pivot/fixtures/prompts/bot/AGENTS.md",
     "scripts/check-stale-paths.ts",
   ];
   const files = paths.map((path) => ({ path, text: "bot/pivot.sqlite, agent/work, SOUL.md, MAIN.md, EXECUTOR.md" }));

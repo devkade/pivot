@@ -8,7 +8,7 @@ import { AssignmentCountDoc, TicketStateDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { retryFaultText, retrySwitchText, retryText, SWITCHED_RESULT_TEXT } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
-import { pluginStop, releaseStranded, type Released } from "./stop.ts";
+import { extensionStop } from "./stop.ts";
 import { checkpointOf, endedOf, inputOf, laneIn, periodsIn, resultOf } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
@@ -22,7 +22,6 @@ type Outcome =
       readonly number: number;
       // The open period a switch ended: its latch is aborted so it settles, and its Executor is told to stop.
       readonly ended?: { readonly taskId: number; readonly latch: number; readonly input: TicketInput; readonly lane: number | null };
-      readonly released?: readonly Released[];
     }
   | {
       readonly kind: "open";
@@ -88,10 +87,6 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
           const lane = await laneIn(tx, latest);
           const counter = await tx.doc(AssignmentCountDoc, ticketId, null);
           const base = Math.max(previous.base + state.assignments, counter.latest);
-          // This period ends without a Report of its own and the new one starts from the brief alone, so what it still
-          // holds goes back to Main to be decided again, in this same commit, exactly as a stop does (F4f). Gated the
-          // same way the rest of fan-out is, and before the first write, since the sweep reads tables.
-          const released = rt.options.routing?.fanout === true ? await releaseStranded(tx, rt, ticketId, state, previous) : [];
           state.result = { state: "dropped", text: SWITCHED_RESULT_TEXT, evidence: null, at: rt.now() };
           const taskId = await tx.createTask(
             rt.ticketTask,
@@ -108,7 +103,7 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
           );
           (await tx.doc(TicketStateDoc, taskId)).reportSeq = periods.length * REPORT_SEQ_STRIDE;
           counter.latest = base + 1;
-          return { kind: "period", number: base + 1, released, ended: { taskId: latest.id as number, latch: checkpoint.latch, input: previous, lane } };
+          return { kind: "period", number: base + 1, ended: { taskId: latest.id as number, latch: checkpoint.latch, input: previous, lane } };
         }
         const last = state.retries?.at(-1);
         if (last && last.afterReportSeq === state.reportSeq) return { kind: "repeat", number: last.number };
@@ -133,14 +128,11 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
         case "repeat":
           return { result: "retried", ticketId, assignment: outcome.number };
         case "period":
-          for (const item of outcome.released ?? []) {
-            rt.emit({ kind: "disposition", source: item.source, triggerId: item.triggerId, outcome: "handback", ticketIds: [ticketId] });
-          }
           await rt.failpoint("retry.after-commit");
           if (outcome.ended) {
             await rt.harness.abortTask(outcome.ended.latch as TaskId, CTX);
-            const stays = rt.executors.of(outcome.ended.input)?.plugin === rt.executors.of({ executor: requested })?.plugin;
-            if (!stays) await pluginStop(rt, { ticketId, taskId: outcome.ended.taskId, input: outcome.ended.input }, (outcome.ended.lane ?? null) as ConversationId | null);
+            const stays = rt.executors.of(outcome.ended.input)?.extension === rt.executors.of({ executor: requested })?.extension;
+            if (!stays) await extensionStop(rt, { ticketId, taskId: outcome.ended.taskId, input: outcome.ended.input }, (outcome.ended.lane ?? null) as ConversationId | null);
           }
           return { result: "retried", ticketId, assignment: outcome.number };
         case "open":

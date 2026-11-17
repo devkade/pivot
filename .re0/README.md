@@ -21,3 +21,11 @@
 | Batty (`jeffton/batty`) | [batty.md](research/batty.md) |
 | Dori (`~/.dori`, `dori-superagent`) | [dori.md](research/dori.md) |
 | Ultimate (`HazAT/ultimate`) | [ultimate.md](research/ultimate.md) |
+
+## 외부 글 메모 (research/)
+
+구현이 아니라 외부 글을 읽고 Pivot과 대조한 메모. 읽은 범위와 실행하지 않은 것은 각 메모 앞머리에 적는다.
+
+| 글 | 메모 |
+| ---- | ---- |
+| Anthropic, "Building always-on agents" (William Hu, 2026-11-13) | [always-on-agents-anthropic.md](research/always-on-agents-anthropic.md) |

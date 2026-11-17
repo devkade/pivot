@@ -4,9 +4,9 @@
 import { appendFileSync, readFileSync } from "node:fs";
 
 export type FollowEvent = { readonly pid: number; readonly tag: string } & (
-  // Every plugin.start call, with the Assignment's reason and number and whether the conversation was sealed at that moment.
+  // Every extension.start call, with the Assignment's reason and number and whether the conversation was sealed at that moment.
   | { readonly t: "start"; readonly ticketId: string; readonly reason: string; readonly number: number; readonly sealed: boolean }
-  // Every plugin.deliver call (the core's delivery key).
+  // Every extension.deliver call (the core's delivery key).
   | { readonly t: "deliver"; readonly ticketId: string; readonly key: string }
   // Every Executor model call: the texts of all user turns the model was shown.
   | { readonly t: "exec.users"; readonly n: number; readonly users: readonly string[] }

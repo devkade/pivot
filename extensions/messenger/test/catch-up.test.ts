@@ -1,0 +1,140 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { entryId, type ExtensionHandle, type Receive, type Trigger } from "@pivot/extension-api";
+import { createMemoryCursors, type MemoryCursors } from "@pivot/extension-api/testing";
+import { createDiscordMessenger, discordThreadKey } from "../src/index.ts";
+import { BOT_ID, CHANNEL_ID, createFakeTransport, TEST_CONFIG, testConfig, type FakeTransport } from "./fake-transport.ts";
+
+// The messenger's own Trigger source is the entry id it is configured with (TEST_CONFIG.entry), not its package's name.
+const SOURCE = { entry: entryId(TEST_CONFIG.entry) };
+
+// Plays the core: a Trigger moves the cursor only once receive took it.
+async function startOn(transport: FakeTransport, cursors: MemoryCursors, receive: Receive, config = testConfig()) {
+  const extension = createDiscordMessenger(config, transport);
+  const handle = (await extension.start(async (t) => {
+    await receive(t);
+    cursors.record(t);
+  }, { core: { report: async () => {} }, cursors })) as ExtensionHandle;
+  await extension.whenIdle();
+  return { extension, handle };
+}
+
+describe("discord messenger catch-up", () => {
+  it("seeds an empty channel at 0 and an occupied one at its newest message", async () => {
+    const empty = createFakeTransport();
+    const c1 = createMemoryCursors();
+    await (await startOn(empty, c1, async () => {})).handle.stop();
+    assert.equal(c1.get(SOURCE, discordThreadKey(CHANNEL_ID)), "0");
+
+    const busy = createFakeTransport();
+    const old = await busy.post(CHANNEL_ID, { content: "old" });
+    const c2 = createMemoryCursors();
+    const seen: string[] = [];
+    await (await startOn(busy, c2, async (t) => void seen.push(t.text))).handle.stop();
+    assert.equal(c2.get(SOURCE, discordThreadKey(CHANNEL_ID)), old.id);
+    assert.deepEqual(seen, []);
+  });
+
+  it("after a restart catches up the channel and a Pivot thread seeded from its start, and the follow-up is addressed", async () => {
+    const transport = createFakeTransport();
+    const cursors = createMemoryCursors();
+    const seen: Trigger[] = [];
+    const first = await startOn(transport, cursors, async (t) => void seen.push(t));
+    await transport.post(CHANNEL_ID, { content: "ask", mentions: [BOT_ID] });
+    const key = await first.extension.openThread!(seen[0]!, "Ticket");
+    // The core seeds a new Ticket thread with "" (from the start of the Thread).
+    await cursors.seed(SOURCE, key, "");
+    await first.handle.stop();
+
+    const threadId = key.slice("discord:".length);
+    await transport.post(threadId, { content: "follow-up while down" });
+    await transport.post(CHANNEL_ID, { content: "new ask while down", mentions: [BOT_ID] });
+    const second = await startOn(transport, cursors, async (t) => void seen.push(t));
+    await second.handle.stop();
+
+    const texts = seen.map((t) => t.text);
+    assert.deepEqual(texts.slice().sort(), ["ask", "follow-up while down", "new ask while down"].sort());
+    const followUp = seen.find((t) => t.text === "follow-up while down")!;
+    assert.equal(followUp.threadKeys[0], key);
+    // A new extension object has no memory of the thread: the owner id says it is Pivot's.
+    assert.equal(followUp.addressed, true);
+  });
+
+  it("pages through more than one page up to maxPerThread", async () => {
+    const transport = createFakeTransport();
+    const cursors = createMemoryCursors();
+    const seen: string[] = [];
+    await (await startOn(transport, cursors, async () => {})).handle.stop();
+    for (let i = 0; i < 130; i++) await transport.post(CHANNEL_ID, { content: `m${i}` });
+    const readsBefore = transport.historyReads.length;
+    await (await startOn(transport, cursors, async (t) => void seen.push(t.text), testConfig({ catchUp: { schedule: queueMicrotask, maxPerThread: 120 } }))).handle.stop();
+    assert.equal(seen.length, 120);
+    assert.equal(seen[0], "m0");
+    assert.equal(seen[119], "m119");
+    const reads = transport.historyReads.slice(readsBefore).filter((r) => r.channelId === CHANNEL_ID).map((r) => r.limit);
+    assert.deepEqual(reads, [100, 20]);
+  });
+
+  it("skips a thread that is gone and still catches up the rest", async () => {
+    const transport = createFakeTransport();
+    const cursors = createMemoryCursors();
+    await (await startOn(transport, cursors, async () => {})).handle.stop();
+    transport.addChannel("777", CHANNEL_ID);
+    await cursors.seed(SOURCE, discordThreadKey("777"), "");
+    transport.deleteChannel("777");
+    await transport.post(CHANNEL_ID, { content: "later" });
+    const seen: string[] = [];
+    await (await startOn(transport, cursors, async (t) => void seen.push(t.text))).handle.stop();
+    assert.deepEqual(seen, ["later"]);
+  });
+
+  it("a reconnect catches up what the gateway dropped, once", async () => {
+    const transport = createFakeTransport();
+    const cursors = createMemoryCursors();
+    const seen: string[] = [];
+    const { extension, handle } = await startOn(transport, cursors, async (t) => void seen.push(t.text));
+    transport.dropGatewayEvents(true);
+    transport.handlers!.connection("error", "reset");
+    await transport.post(CHANNEL_ID, { content: "dropped" });
+    transport.dropGatewayEvents(false);
+    transport.handlers!.connection("connected");
+    await extension.whenIdle();
+    transport.handlers!.connection("connected");
+    await extension.whenIdle();
+    await handle.stop();
+    assert.deepEqual(seen, ["dropped"]);
+  });
+
+  it("a rejected message holds its thread behind until it is taken, then later ones follow in order", async () => {
+    const transport = createFakeTransport();
+    const cursors = createMemoryCursors();
+    // A retry scheduled by the test itself: the thread stays behind until the test fires it.
+    const pending: (() => void)[] = [];
+    const config = testConfig({ catchUp: { schedule: (fn) => void pending.push(fn) } });
+    const taken: string[] = [];
+    let fail = true;
+    const errors: unknown[] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => void errors.push(args);
+    try {
+      const { extension, handle } = await startOn(transport, cursors, async (t) => {
+        if (fail && t.text === "m1") throw new Error("core unavailable");
+        taken.push(t.text);
+      }, config);
+      await transport.post(CHANNEL_ID, { content: "m1" });
+      await transport.post(CHANNEL_ID, { content: "m2" });
+      assert.deepEqual(taken, []);
+      assert.equal(extension.health().find((e) => e.key === "catch-up")!.status, "degraded");
+      fail = false;
+      assert.equal(pending.length, 1);
+      pending.shift()!();
+      await extension.whenIdle();
+      assert.deepEqual(taken, ["m1", "m2"]);
+      assert.equal(extension.health().find((e) => e.key === "catch-up")!.status, "ok");
+      await handle.stop();
+    } finally {
+      console.error = original;
+    }
+    assert.equal(errors.length, 1);
+  });
+});

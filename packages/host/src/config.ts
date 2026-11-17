@@ -2,15 +2,24 @@ import { readFile } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { arr, bool, compile, int, lit, map, obj, oneOf, opt, str, unknown, type Static, type ValidationError } from "@earendil-works/pi-schema";
 import { BUILTIN_EXECUTOR_ID } from "@pivot/core";
-import { DEFAULT_TIME_ZONE, isTimeZone } from "@pivot/plugin-sdk";
-import { definePivotPluginDefinition, type PivotPluginDefinition } from "@pivot/plugin-sdk";
+import { ATTACH_POINTS, DEFAULT_TIME_ZONE, isEntryId, isTimeZone } from "@pivot/extension-api";
+import { definePivotExtensionDefinition, type AttachPoint, type PivotExtensionDefinition } from "@pivot/extension-api";
+import { isDefaultAgentEntry, withDefaultAgentEntries } from "./agent-entries.ts";
+import { MIGRATE_COMMAND } from "./home-layout.ts";
 import { CONFIG_PATH } from "./paths.ts";
+import { DEFAULT_MAX_PENDING as DEFAULT_SERVER_MAX_PENDING } from "./proxy.ts";
+import { DEFAULT_TAILNET_PORT, publicPortOf } from "./tailnet.ts";
 
 export const CONFIG_VERSION = 1;
 // sysexits EX_CONFIG: the process manager sees a configuration failure, not a crash.
 export const CONFIG_EXIT_CODE = 78;
 
-export type ConfigErrorCode = "missing" | "unreadable" | "malformed" | "invalid" | "package" | "definition" | "secret_property" | "plugin" | "instructions" | "layout";
+export type ConfigErrorCode = "missing" | "unreadable" | "malformed" | "invalid" | "package" | "definition" | "secret_property" | "extension" | "prompts" | "layout";
+
+// Identity is the entry id (02): reserved so a settings entry can never collide with a synthetic source the core itself
+// emits for its own Triggers (the server's own "user", since 03). `BUILTIN_EXECUTOR_ID` is reserved too, checked
+// separately above so its refusal keeps naming the built-in Executor.
+const RESERVED_ENTRY_IDS: ReadonlySet<string> = new Set(["user"]);
 
 // Messages name the file or the JSON path and the problem, never a value from the file.
 export class ConfigError extends Error {
@@ -25,10 +34,16 @@ export class ConfigError extends Error {
 export interface LoadedEntry {
   readonly entryId: string;
   readonly packageName: string;
-  readonly definition: PivotPluginDefinition;
+  readonly definition: PivotExtensionDefinition;
+  // `extensions.<entryId>.provides`. Absent: compose.ts takes every attach point `create` returned. Present:
+  // only these; naming one `create` did not return is a ConfigError at compose time (structure 01 answer 10).
+  readonly provides?: readonly AttachPoint[];
   // Validated against the definition's settingsSchema; this entry's slice only.
   readonly settings: unknown;
-  // Executor entries only: what Main reads to choose this Executor (default: the plugin's own), and the model its Tickets use
+  // `extensions.<entryId>.enabled`. Absent or true: this entry composes as before (P11). false: it composes nothing;
+  // compose.ts filters it out before building anything.
+  readonly enabled?: boolean;
+  // Executor entries only: what Main reads to choose this Executor (default: the extension's own), and the model its Tickets use
   // (default: models.executor).
   readonly description?: string;
   readonly model?: ModelChoice;
@@ -45,24 +60,28 @@ export interface LoadedConfig {
   // `main.codemode`: codemode in the Main Session (the experiment of .scratch/codemode/issues/02). Default off.
   readonly main: { readonly codemode: boolean; readonly codemodeInlineBudget?: number };
   readonly models: ModelsConfig;
-  // The operator socket server. On unless the file says `"operator": {"enabled": false}`.
-  readonly operator: { readonly enabled: boolean };
-  // Fan-out (F1). `fanout` true: a follow-up in a Thread exactly one live Ticket subscribes reaches that Ticket's
-  // Executor directly, no Main Session turn. Default false: today's behaviour.
-  readonly routing: { readonly fanout: boolean };
+  // The host's own HTTP server: the API, the push slot and the person's page.
+  readonly server: ServerConfig;
+  // `home.channel`: validated against the composed attach points at compose time (compose.ts), the way `executors.default` is.
+  readonly home?: { readonly channel?: string };
   // `runtime`: tuning that only a restart applies. Absent keys are absent here: the core and Durable keep their defaults.
   readonly runtime: Static<typeof runtimeSchema>;
-  // Instruction layers: each directory's AGENTS.md becomes an Executor instruction layer. Default: none.
-  readonly instructions: { readonly projects: readonly string[] };
+  // Prompt layers: each directory's AGENTS.md becomes an Executor prompt layer. Default: none. In the settings file this is
+  // `prompts`; the older key `instructions` is still read as a deprecated alias.
+  readonly prompts: { readonly projects: readonly string[] };
   // The zone every time in text a person or a model reads is rendered on (read tools, `status`, Watchdog notices).
-  // Machine-readable times (state documents, logs, the operator's JSON) stay UTC. Default: UTC, unchanged text.
+  // Machine-readable times (state documents, logs, the person's JSON) stay UTC. Default: UTC, unchanged text.
   readonly timeZone: string;
 }
+
+// Everything the prompt layers are composed from (prompts.ts), and nothing an extension package has to be imported
+// for: a reload reads this off the settings file alone.
+export type PromptSource = Pick<LoadedConfig, "instance" | "models" | "prompts" | "timeZone">;
 
 export interface LoadConfigOptions {
   readonly path?: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
-  // The specifier is data (the config's `package`), so the host reaches plugins only through this.
+  // The specifier is data (the config's `package`), so the host reaches extensions only through this.
   readonly importPackage?: (specifier: string) => Promise<unknown>;
 }
 
@@ -73,7 +92,8 @@ export function configPath(env: Readonly<Record<string, string | undefined>> = p
 
 const SECRET_PROPERTY = /^(token|secret|password|apikey)$/;
 
-const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+/** The thinking levels a settings file and a person's request may name, in Pi's own order. */
+export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 // A model choice names a provider and a model of Pi's registry: pi-ai's built-in providers and Pi's models.json.
 export const modelChoice = obj({ provider: str({ minLength: 1 }), model: str({ minLength: 1 }) });
 // thinkingLevel is a tunable: omitted, it is "medium".
@@ -128,16 +148,60 @@ export interface BuiltinExecutorConfig {
   readonly codemodeInlineBudget?: number;
 }
 
-export const operatorSchema = obj({ enabled: opt(bool()) });
-
-// The Main Session's own settings. `codemode` is the experiment of .scratch/codemode/issues/02, off by default.
-const mainSchema = obj({
-  codemode: opt(obj({ enabled: opt(bool()), inlineBudget: opt(int({ minimum: 0 })) })),
+// `home.channel`: the entry that answers for a new Thread when its own source has none (issue 05). Absent: the single
+// channel entry if there is exactly one, else no fallback, so such a Thread answers in plain text in Main.
+export const homeSchema = obj({
+  channel: opt(str({ minLength: 1, description: "The entry that answers when a Trigger's own source has no channel. Default: the single channel entry, else none." })),
 });
 
-// Fan-out (F1 of the v3-superagent-fanout experiment). Absent `fanout`, or the whole block absent: off, today's
-// behaviour byte for byte.
-export const routingSchema = obj({ fanout: opt(bool()) });
+export const DEFAULT_SERVER_MAX_STREAMS = 32;
+
+// `server`: the one HTTP server the host runs. `port` is the public port, bound by the supervisor's proxy (structure
+// 10); absent means an ephemeral port, so two Pivots on one machine never collide. Pin it to reach the same port
+// every restart.
+export const serverSchema = obj({
+  enabled: opt(bool({ description: "Serve the HTTP API and the webhook routes. Default true. False: nothing listens on the port." })),
+  port: opt(
+    int({
+      minimum: 1,
+      maximum: 65535,
+      description: `Local port the server listens on. Default: an ephemeral port chosen at startup, or ${DEFAULT_TAILNET_PORT} when server.tailscale.enabled is true.`,
+    }),
+  ),
+  tailscale: opt(
+    obj({
+      enabled: opt(bool({ description: "Publish the server on this machine's tailnet over Tailscale Serve (HTTPS, tailnet only, never Funnel). Default false." })),
+      allow: opt(
+        arr(str({ minLength: 1 }), { minItems: 1, description: "Tailscale logins that may reach Pivot from the tailnet. Default: the machine owner's login." }),
+      ),
+    }),
+  ),
+  maxStreams: opt(int({ minimum: 1, description: `Live follow streams at once; over it a follow answers 429. Default ${DEFAULT_SERVER_MAX_STREAMS}.` })),
+  maxPending: opt(
+    int({
+      minimum: 1,
+      description: `Connections the supervisor holds on the public port while a generation is swapping or restarting; past it the oldest is answered 503. Default ${DEFAULT_SERVER_MAX_PENDING}.`,
+    }),
+  ),
+});
+
+export interface ServerConfig {
+  readonly enabled: boolean;
+  readonly port?: number;
+  // `server.tailscale`: off unless `enabled` is true. The supervisor creates the Serve mapping (supervisor-cli.ts);
+  // a generation only learns the authority it must check (main.ts).
+  readonly tailscale?: { readonly enabled: boolean; readonly allow?: readonly string[] };
+  readonly maxStreams?: number;
+  readonly maxPending?: number;
+}
+
+// The Main Session's own settings. `codemode` is the experiment of .scratch/codemode/issues/02, off by default.
+// `replyGuard` is the removed reply guard: it is still in the schema so a file that sets it gets the refusal below
+// naming the migration command, instead of the generic "unknown key".
+const mainSchema = obj({
+  codemode: opt(obj({ enabled: opt(bool()), inlineBudget: opt(int({ minimum: 0 })) })),
+  replyGuard: opt(obj({ enabled: opt(bool({ description: "Removed: a Main run's final text is delivered by itself." })) })),
+});
 
 // Runtime tuning. Every key is optional and omitted means the Durable default (restartLimit 5; compaction enabled, reserveTokens
 // 16384, keepRecentTokens 20000, backgroundTokens 32768). Only a restart applies a change. Counts and token sizes only: no durations.
@@ -153,22 +217,26 @@ export const runtimeSchema = obj({
   ),
 });
 
-// Instruction layers. Each entry must be an absolute path, checked after the schema (pi-schema has no path
+// Prompt layers. Each entry must be an absolute path, checked after the schema (pi-schema has no path
 // format), so the file-not-found case from a relative path never masquerades as a missing project.
-export const instructionsSchema = obj({ projects: opt(arr(str({ minLength: 1 }))) });
+export const promptsSchema = obj({ projects: opt(arr(str({ minLength: 1 }))) });
 
 // The zone text times are shown in. An IANA name such as "Asia/Seoul"; pi-schema has no enum of them, so the loader
-// checks it with Intl after the schema (like instructions.projects' absolute-path check).
+// checks it with Intl after the schema (like prompts.projects' absolute-path check).
 export const timeZoneSchema = str({
   minLength: 1,
   description: `Zone every time in text a person or a model reads is shown in, as an IANA name (e.g. Asia/Seoul). Machine-readable times stay UTC. Default ${DEFAULT_TIME_ZONE}.`,
 });
 
-const pluginEntrySchema = obj({
+const extensionEntrySchema = obj({
   package: str({ minLength: 1 }),
   settings: unknown(),
   description: opt(str({ minLength: 1 })),
   model: opt(modelChoice),
+  enabled: opt(bool({ description: "Whether this entry composes. Default true." })),
+  provides: opt(
+    arr(oneOf(ATTACH_POINTS), { minItems: 1, description: "Which of the package's attach points this entry binds. Default: every one `create` returns." }),
+  ),
 });
 
 const rootSchema = obj({
@@ -178,21 +246,36 @@ const rootSchema = obj({
   models: modelsSchema,
   executors: opt(executorsSchema),
   main: opt(mainSchema),
-  operator: opt(operatorSchema),
-  routing: opt(routingSchema),
+  server: opt(serverSchema),
+  home: opt(homeSchema),
   runtime: opt(runtimeSchema),
-  instructions: opt(instructionsSchema),
+  prompts: opt(promptsSchema),
+  // The name `prompts` replaced. Still accepted so a settings file written before the rename starts unchanged; `prompts` and
+  // `instructions` together are refused rather than one silently winning.
+  instructions: opt(promptsSchema),
   timeZone: opt(timeZoneSchema),
-  plugins: map(pluginEntrySchema),
+  extensions: map(extensionEntrySchema),
 });
 const validateRoot = compile(rootSchema);
 
 // pi-schema cannot enumerate IANA names, so the loader checks the setting with Intl after the schema, as it does for
-// instructions.projects' absolute paths.
+// prompts.projects' absolute paths.
 function timeZoneOf(root: Static<typeof rootSchema>, path: string): string {
   const timeZone = root.timeZone ?? DEFAULT_TIME_ZONE;
   if (!isTimeZone(timeZone)) throw new ConfigError("invalid", `Settings file ${path} is invalid:\ntimeZone: not an IANA time zone name`);
   return timeZone;
+}
+
+// `prompts` is the section's name; `instructions` is the alias it replaced, still read so a settings file written before
+// the rename starts unchanged. Both together are refused rather than one silently winning, and the old name is announced on
+// every load, so a person knows to rename it.
+function promptsSectionOf(root: Static<typeof rootSchema>, path: string): "prompts" | "instructions" | undefined {
+  if (root.prompts !== undefined && root.instructions !== undefined) {
+    throw new ConfigError("invalid", `Settings file ${path} is invalid:\nprompts: given together with the deprecated instructions; keep prompts and delete instructions`);
+  }
+  if (root.instructions === undefined) return root.prompts === undefined ? undefined : "prompts";
+  console.warn(`pivot: settings file ${path}: "instructions" is deprecated; rename it to "prompts"`);
+  return "instructions";
 }
 
 function jsonPath(pointer: string): string {
@@ -259,6 +342,10 @@ async function readRoot(path: string): Promise<unknown> {
   if (typeof root === "object" && root !== null && !Array.isArray(root) && "providers" in root) {
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\nproviders: model providers now come from Pi's models.json; delete this section`);
   }
+  // A settings file written before extensions were called that; the same shape under a new key, so the migration rewrites it.
+  if (typeof root === "object" && root !== null && !Array.isArray(root) && "plugins" in root) {
+    throw new ConfigError("invalid", `Settings file ${path} is invalid:\nplugins: renamed to "extensions"; run \`npm run migrate -w @pivot/host\` to rewrite it`);
+  }
   return root;
 }
 
@@ -284,25 +371,33 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
   if (!validateRoot.check(root)) {
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${issues(validateRoot.errors(root), "")}`);
   }
-  const projects = root.instructions?.projects ?? [];
-  for (const [index, project] of projects.entries()) {
-    if (!isAbsolute(project)) {
-      throw new ConfigError("invalid", `Settings file ${path} is invalid:\ninstructions.projects.${index}: must be an absolute path`);
-    }
+  const promptSource = promptSourceOf(root, path);
+  // The host's own agent entries join the file's before anything is imported, so a settings file that names none still
+  // gets today's tools and `enabled: false` on one of them is the way to drop one (agent-entries.ts).
+  const entries = await loadExtensionEntries(withDefaultAgentEntries(root.extensions), path, importPackage);
+  if (root.main?.replyGuard !== undefined) {
+    throw new ConfigError(
+      "invalid",
+      `Settings file ${path} is invalid:
+main.replyGuard: removed; a Main run's final text is now delivered to the message it answers; run \`${MIGRATE_COMMAND} -- --settings-only\` to delete the key`,
+    );
   }
-  const timeZone = timeZoneOf(root, path);
-  const entries = await loadPluginEntries(root.plugins, path, importPackage);
   if (root.executors?.maxTurns !== undefined) {
     throw new ConfigError(
       "invalid",
       `Settings file ${path} is invalid:\nexecutors.maxTurns: moved under executors.builtin in the role-split layout; run \`npm run migrate -w @pivot/host\` to rewrite it`,
     );
   }
+  // `defaultExecutor` naming no executor entry is caught at compose time now (compose.ts knows the attach points
+  // `create` actually returned); only a name absent from "extensions" entirely is caught here.
   const defaultExecutor = root.executors?.default;
-  if (defaultExecutor !== undefined && defaultExecutor !== BUILTIN_EXECUTOR_ID && !entries.some((entry) => entry.entryId === defaultExecutor && entry.definition.kind === "executor")) {
-    throw new ConfigError("invalid", `Settings file ${path} is invalid:\nexecutors.default: names no executor entry in "plugins"`);
+  if (defaultExecutor !== undefined && defaultExecutor !== BUILTIN_EXECUTOR_ID && !entries.some((entry) => entry.entryId === defaultExecutor)) {
+    throw new ConfigError("invalid", `Settings file ${path} is invalid:\nexecutors.default: names no executor entry in "extensions"`);
   }
   const builtin = builtinConfigOf(root.executors?.builtin);
+  // The fixed default port with the tailnet on, so `https://<dns>:<port>` survives a restart; the supervisor reads
+  // the same rule off the raw JSON, because the port it binds is the one Serve names.
+  const serverPort = publicPortOf(root.server);
   return {
     path,
     instance: root.instance,
@@ -313,31 +408,51 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
       codemode: root.main?.codemode?.enabled ?? false,
       ...(root.main?.codemode?.inlineBudget === undefined ? {} : { codemodeInlineBudget: root.main.codemode.inlineBudget }),
     },
-    models: root.models,
-    operator: { enabled: root.operator?.enabled ?? true },
-    routing: { fanout: root.routing?.fanout ?? false },
+    models: promptSource.models,
+    server: {
+      enabled: root.server?.enabled ?? true,
+      ...(serverPort === undefined ? {} : { port: serverPort }),
+      ...(root.server?.tailscale === undefined
+        ? {}
+        : {
+            tailscale: {
+              enabled: root.server.tailscale.enabled ?? false,
+              ...(root.server.tailscale.allow === undefined ? {} : { allow: root.server.tailscale.allow }),
+            },
+          }),
+      ...(root.server?.maxStreams === undefined ? {} : { maxStreams: root.server.maxStreams }),
+      ...(root.server?.maxPending === undefined ? {} : { maxPending: root.server.maxPending }),
+    },
+    ...(root.home?.channel === undefined ? {} : { home: { channel: root.home.channel } }),
     runtime: root.runtime ?? {},
-    instructions: { projects },
-    timeZone,
+    prompts: promptSource.prompts,
+    timeZone: promptSource.timeZone,
   };
 }
 
-// The zone alone, checked against the root schema without importing a plugin: enough for `status`, whose whole job is to
-// print times, and for anything else that only needs the display zone.
-export async function loadTimeZone(path: string = configPath()): Promise<string> {
-  const root = await readRoot(path);
-  if (!validateRoot.check(root)) {
-    throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${issues(validateRoot.errors(root), "")}`);
+// The prompt layers' own inputs, validated here at the boundary: the project directories must be absolute, the zone
+// must be one Intl knows. Both loadPivotConfig and a reload read them the same way, so an edited file composes the
+// same text a restart would.
+function promptSourceOf(root: Static<typeof rootSchema>, path: string): PromptSource {
+  const sectionName = promptsSectionOf(root, path);
+  const projects = sectionName === undefined ? [] : (root[sectionName]?.projects ?? []);
+  for (const [index, project] of projects.entries()) {
+    if (!isAbsolute(project)) {
+      throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${sectionName}.projects.${index}: must be an absolute path`);
+    }
   }
-  return timeZoneOf(root, path);
+  return { instance: root.instance, models: root.models, prompts: { projects }, timeZone: timeZoneOf(root, path) };
 }
 
-// What a reload reads: the whole file checked against the root schema, without importing a plugin or building anything.
+// What a reload reads: the whole file checked against the root schema, without importing an extension or building anything.
 // `restartKeys` lists the top-level keys whose value differs from `previous`'s and that only a restart applies.
 export interface LiveConfig {
   readonly models: ModelsConfig;
   readonly maxTurns?: number;
   readonly restartKeys: readonly string[];
+  // What the prompt layers are composed from now: the models the environment layer names and the project directories
+  // whose AGENTS.md the Executor quotes. A reload recomposes the prompts from this, and follows the new files.
+  readonly promptSource: PromptSource;
 }
 
 const LIVE_KEYS = new Set(["models", "$schema"]);
@@ -365,6 +480,7 @@ export async function loadLiveConfig(path: string, previousRoot: Readonly<Record
     models: root.models,
     ...(root.executors?.builtin?.maxTurns === undefined ? {} : { maxTurns: root.executors.builtin.maxTurns }),
     restartKeys,
+    promptSource: promptSourceOf(root, path),
   };
 }
 
@@ -374,36 +490,44 @@ export async function readConfigRoot(path: string): Promise<Record<string, unkno
 }
 
 // Imports each entry's package and validates its settings slice against the schema the package supplies.
-export async function loadPluginEntries(
-  plugins: Readonly<Record<string, { readonly package: string; readonly settings: unknown; readonly description?: string; readonly model?: ModelChoice }>>,
+export async function loadExtensionEntries(
+  extensions: Readonly<
+    Record<
+      string,
+      { readonly package: string; readonly settings: unknown; readonly description?: string; readonly model?: ModelChoice; readonly enabled?: boolean; readonly provides?: readonly AttachPoint[] }
+    >
+  >,
   path: string,
   importPackage: (specifier: string) => Promise<unknown>,
 ): Promise<LoadedEntry[]> {
   const entries: LoadedEntry[] = [];
-  for (const [entryId, entry] of Object.entries(plugins)) {
-    const where = `plugins.${entryId}`;
+  for (const [entryId, entry] of Object.entries(extensions)) {
+    const where = `extensions.${entryId}`;
     if (entryId === BUILTIN_EXECUTOR_ID) {
       throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${where}: the id "${entryId}" is reserved for the built-in Executor`);
     }
+    if (RESERVED_ENTRY_IDS.has(entryId)) {
+      throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${where}: the id "${entryId}" is reserved`);
+    }
+    if (!isEntryId(entryId)) {
+      throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${where}: entry ids are lowercase letters, digits and dashes`);
+    }
     let loaded: unknown;
     try {
-      loaded = await importPackage(entry.package);
+      loaded = await (isDefaultAgentEntry(entryId, entry.package) ? import(entry.package) : importPackage(entry.package));
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       throw new ConfigError("package", `${where}.package: cannot import "${entry.package}"${typeof code === "string" ? ` (${code})` : ""}`);
     }
-    const exported = (loaded as { pivotPlugin?: unknown } | null)?.pivotPlugin;
+    const exported = (loaded as { pivotExtension?: unknown } | null)?.pivotExtension;
     if (exported === undefined) {
-      throw new ConfigError("package", `${where}.package: "${entry.package}" exports no pivotPlugin`);
+      throw new ConfigError("package", `${where}.package: "${entry.package}" exports no pivotExtension`);
     }
-    let definition: PivotPluginDefinition;
+    let definition: PivotExtensionDefinition;
     try {
-      definition = definePivotPluginDefinition(exported as PivotPluginDefinition);
+      definition = definePivotExtensionDefinition(exported as PivotExtensionDefinition);
     } catch (error) {
-      throw new ConfigError("definition", `${where}.package: ${error instanceof Error ? error.message : "invalid plugin definition"}`);
-    }
-    if (definition.kind !== "executor" && (entry.description !== undefined || entry.model !== undefined)) {
-      throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${where}: only an executor entry takes a description or a model`);
+      throw new ConfigError("definition", `${where}.package: ${error instanceof Error ? error.message : "invalid extension definition"}`);
     }
     const secret = secretProperty(definition.settingsSchema);
     if (secret !== undefined) {
@@ -426,8 +550,10 @@ export async function loadPluginEntries(
       packageName: entry.package,
       definition,
       settings: entry.settings,
+      ...(entry.enabled === undefined ? {} : { enabled: entry.enabled }),
       ...(entry.description === undefined ? {} : { description: entry.description }),
       ...(entry.model === undefined ? {} : { model: entry.model }),
+      ...(entry.provides === undefined ? {} : { provides: entry.provides }),
     });
   }
   return entries;

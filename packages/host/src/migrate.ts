@@ -1,10 +1,9 @@
 import { homedir } from "node:os";
-import { connect } from "node:net";
 import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { backup, DatabaseSync } from "node:sqlite";
 import { MIGRATE_COMMAND, legacyFilesOf } from "./home-layout.ts";
-import { executorInstructionsPathOf, executorSkillsDirOf, pivotPaths, stateDirOf, ticketWorkRoot } from "./paths.ts";
+import { executorPromptFileOf, executorSkillsDirOf, pidFileOf, pivotPaths, stateDirOf, ticketWorkRoot } from "./paths.ts";
+import { backupDatabase, checkpointDatabase, databaseCounts } from "./storage.ts";
 
 // Moves a home from the flat layout to the role split, in one command. There is no period in which both
 // layouts work (Q1 of .scratch/layout/decisions.md), so the old files are gone when this returns:
@@ -13,14 +12,20 @@ import { executorInstructionsPathOf, executorSkillsDirOf, pivotPaths, stateDirOf
 //   bot/EXECUTOR.md                                           ->  agent/AGENTS.md
 //   agent/                                                    ->  mode 0700, with agent/.agents/skills/ created empty
 // agent/work/<id> stays where it is: an existing Ticket holds its own stored cwd and keeps using it.
+// `operator.sock` named below is the old flat layout's path, from a pre-split install; the host does not open a
+// socket at all any more (structure 11), so a live host's own liveness check reads its PID file instead (isHostRunning).
 
 export interface MigrateDeps {
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly home?: string;
-  // A host on this home would write while we move its database, so a live operator socket refuses the migration.
-  readonly isHostRunning?: (socketPath: string) => Promise<boolean>;
+  // A host on this home would write while we move its database, so a live host refuses the migration.
+  readonly isHostRunning?: (pidPath: string) => Promise<boolean>;
   // The backup directory's name; injected so a test does not depend on the clock.
   readonly stamp?: string;
+  // Rewrite the settings keys that moved and stop there. Nothing under the home is read or moved, so this is the one
+  // mode that is safe while a host runs on it: scripts/deploy.sh uses it between `npm ci` and check-config, with the
+  // service still up.
+  readonly settingsOnly?: boolean;
   readonly log: (line: string) => void;
   readonly error: (line: string) => void;
 }
@@ -45,47 +50,7 @@ async function movePath(from: string, to: string): Promise<void> {
   }
 }
 
-// A database still in WAL mode keeps its schema and rows in <name>-wal until a checkpoint: opening it read-only sees an
-// empty main file, so every count would be vacuous and every copy incomplete. No host runs here (runMigrate refused
-// otherwise), so the checkpoint can be taken with a writable handle and the file is complete before anything moves.
-async function checkpointDatabase(path: string): Promise<void> {
-  const db = new DatabaseSync(path);
-  try {
-    db.exec("pragma wal_checkpoint(truncate)");
-  } finally {
-    db.close();
-  }
-}
-
-// The online backup API, not a file copy: the source may still have a WAL beside it, and a copy of the main file alone
-// would lose what the WAL holds (status.ts snapshots for the same reason).
-async function backupDatabase(source: string, destination: string): Promise<void> {
-  const db = new DatabaseSync(source, { readOnly: true });
-  try {
-    await backup(db, destination);
-  } finally {
-    db.close();
-  }
-}
-
-// A backup is worth nothing until it is shown to be a complete copy: integrity first, then every table's row count.
-export function databaseCounts(path: string): Record<string, number> {
-  const db = new DatabaseSync(path, { readOnly: true });
-  try {
-    const integrity = db.prepare("pragma integrity_check").get() as Record<string, unknown>;
-    const verdict = Object.values(integrity)[0];
-    if (verdict !== "ok") throw new Error(`${path}: integrity_check said ${String(verdict)}`);
-    const tables = db.prepare("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' order by name").all() as { name: string }[];
-    const counts: Record<string, number> = {};
-    for (const { name } of tables) {
-      const row = db.prepare(`select count(*) as n from "${name.replace(/"/g, '""')}"`).get() as { n: number };
-      counts[name] = Number(row.n);
-    }
-    return counts;
-  } finally {
-    db.close();
-  }
-}
+export { databaseCounts } from "./storage.ts";
 
 function describeCounts(counts: Readonly<Record<string, number>>): string {
   const parts = Object.entries(counts).map(([table, n]) => `${table} ${n}`);
@@ -98,23 +63,29 @@ function sameCounts(a: Readonly<Record<string, number>>, b: Readonly<Record<stri
   return true;
 }
 
-// The old files' text under a heading that names each one, so the operator sees where every paragraph came from.
-function mergeInstructionFiles(files: readonly { readonly path: string; readonly name: string; readonly text: string }[]): string {
+// The old files' text under a heading that names each one, so the person sees where every paragraph came from.
+function mergePromptFiles(files: readonly { readonly path: string; readonly name: string; readonly text: string }[]): string {
   return files.map(({ name, text }) => `# From ${name}\n\n${text.trim()}\n`).join("\n");
 }
 
-function probeOperatorSocket(socketPath: string, timeoutMs = 1_000): Promise<boolean> {
-  return new Promise((done) => {
-    const socket = connect(socketPath);
-    const finish = (running: boolean): void => {
-      socket.destroy();
-      done(running);
-    };
-    socket.setTimeout(timeoutMs);
-    socket.once("connect", () => finish(true));
-    socket.once("timeout", () => finish(false));
-    socket.once("error", () => finish(false));
-  });
+// A host writes its PID to this file on open and removes it on a clean close (main.ts). A file naming a pid no
+// process holds is a crash's leftover, not a live host, so it is checked against the process table, not just read.
+async function probePidFile(pidPath: string): Promise<boolean> {
+  let text: string;
+  try {
+    text = await readFile(pidPath, "utf8");
+  } catch {
+    return false;
+  }
+  const pid = Number(text.trim());
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // ESRCH: no such process, a crash's leftover file. EPERM: a process exists, owned by someone else; treat it as live.
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
 }
 
 export async function runMigrate(deps: MigrateDeps): Promise<number> {
@@ -129,14 +100,16 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     return 0;
   }
 
-  const socketPath = join(botDir, "operator.sock");
-  if (await (deps.isHostRunning ?? probeOperatorSocket)(socketPath)) {
-    deps.error(`refusing: a Pivot host is running on ${paths.homeDir} (its operator socket answers at ${socketPath}); stop it first`);
+  const pidPath = pidFileOf(stateDir);
+  if (!deps.settingsOnly && (await (deps.isHostRunning ?? probePidFile)(pidPath))) {
+    deps.error(`refusing: a Pivot host is running on ${paths.homeDir} (its PID file says so at ${pidPath}); stop it first`);
     return 1;
   }
 
-  // `executors.maxTurns` moved under `executors.builtin` (builtin-executor issue 04). The rewrite is independent of the
-  // layout, so it runs even on an already-migrated home: a home that only has the old key still needs this command.
+  // Settings keys that moved or were removed: `executors.maxTurns` under `executors.builtin` (builtin-executor issue 04),
+  // `plugins` to `extensions`, and `main.replyGuard`, which is gone. Every rewrite is independent of the layout, so they
+  // run even on an already-migrated home: a home that only has an old key still needs this command. One write keeps the
+  // file's shape when several apply.
   const configPath = join(botDir, "config.json");
   let undoConfig: string | undefined;
   if (await exists(configPath)) {
@@ -145,33 +118,114 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     try {
       root = JSON.parse(text) as Record<string, unknown>;
     } catch {
-      deps.error(`${configPath} is not valid JSON; the settings key was left as it is`);
+      deps.error(`${configPath} is not valid JSON; the settings keys were left as they are`);
     }
-    const executors = (root?.executors ?? undefined) as Record<string, unknown> | undefined;
-    if (executors !== undefined && executors.maxTurns !== undefined) {
+    if (root?.plugins !== undefined && root.extensions !== undefined) {
+      deps.error(`refusing: ${configPath} has both "plugins" and "extensions"; merge them into "extensions" by hand, then run the migration again`);
+      return 1;
+    }
+    let next = root;
+    const moved: string[] = [];
+    const executors = (next?.executors ?? undefined) as Record<string, unknown> | undefined;
+    if (next !== undefined && executors !== undefined && executors.maxTurns !== undefined) {
       const builtin = (executors.builtin ?? {}) as Record<string, unknown>;
-      const next = {
-        ...root!,
-        executors: { ...executors, builtin: { maxTurns: executors.maxTurns, ...builtin } },
-      };
+      next = { ...next, executors: { ...executors, builtin: { maxTurns: executors.maxTurns, ...builtin } } };
       delete (next.executors as Record<string, unknown>).maxTurns;
-      await writeFile(configPath, `${JSON.stringify(next, null, 2)}
-`);
-      undoConfig = `restore ${configPath} (executors.builtin.maxTurns moved back to executors.maxTurns)`;
-      log("step 0  moved executors.maxTurns to executors.builtin.maxTurns in bot/config.json");
+      moved.push("moved executors.maxTurns to executors.builtin.maxTurns");
     }
+    // The Executor's skills are an entry now (`.scratch/agent-entries/issues/01`): `executors.builtin.skills` moves to
+    // `extensions.skills.settings`, where the package's own schema validates it. Keys the entry does not name are left out.
+    const builtinSkills = ((next?.executors as Record<string, unknown> | undefined)?.builtin as Record<string, unknown> | undefined)?.skills;
+    if (next !== undefined && builtinSkills !== undefined && typeof builtinSkills === "object") {
+      const executorsNow = { ...(next.executors as Record<string, unknown>) };
+      const builtinNow = { ...(executorsNow.builtin as Record<string, unknown>) };
+      delete builtinNow.skills;
+      const entriesNow = { ...((next.extensions ?? {}) as Record<string, unknown>) };
+      const existing = (entriesNow.skills ?? {}) as Record<string, unknown>;
+      entriesNow.skills = {
+        package: "@pivot/agent-skills",
+        settings: { ...(builtinSkills as Record<string, unknown>), ...((existing.settings ?? {}) as Record<string, unknown>) },
+        ...(existing.package === undefined ? {} : { package: existing.package }),
+      };
+      next = { ...next, executors: { ...executorsNow, builtin: builtinNow }, extensions: entriesNow } as Record<string, unknown>;
+      moved.push("moved executors.builtin.skills to extensions.skills.settings");
+    }
+    if (next?.plugins !== undefined) {
+      // Renamed in place, so the entries keep the order the person wrote them in.
+      next = Object.fromEntries(Object.entries(next).map(([key, value]) => (key === "plugins" ? ["extensions", value] : [key, value])));
+      moved.push('renamed "plugins" to "extensions"');
+    }
+    // Pivot's own extension packages were renamed with the word. An entry outside the @pivot scope is someone else's
+    // package name and is never touched.
+    const entries = (next?.extensions ?? undefined) as Record<string, { package?: unknown }> | undefined;
+    const renamedPackages: string[] = [];
+    if (entries !== undefined) {
+      for (const entry of Object.values(entries)) {
+        if (typeof entry?.package !== "string" || !entry.package.startsWith("@pivot/plugin-")) continue;
+        const renamed = entry.package.replace("@pivot/plugin-", "@pivot/extension-");
+        renamedPackages.push(`${entry.package} -> ${renamed}`);
+        entry.package = renamed;
+      }
+    }
+    if (renamedPackages.length > 0) moved.push(`renamed ${renamedPackages.join(", ")}`);
+    // `main.replyGuard` is gone: core never delivers a Main run's final text itself, so the guard the key configured
+    // has no replacement to toggle. A main block that held nothing else goes with it.
+    const mainSettings = (next?.main ?? undefined) as Record<string, unknown> | undefined;
+    if (mainSettings !== undefined && mainSettings.replyGuard !== undefined) {
+      const rest = { ...mainSettings };
+      delete rest.replyGuard;
+      const withMain = { ...next, main: rest } as Record<string, unknown>;
+      if (Object.keys(rest).length === 0) delete withMain.main;
+      next = withMain;
+      moved.push("deleted main.replyGuard");
+    }
+    // The deleted socket's own toggle and the deleted console process's settings are unknown root keys now (structure 11).
+    // The console's two keys that the one server took over move rather than go: its Tailscale block and its port are
+    // now `server.tailscale` and `server.port`. A `server` key the person already wrote wins over the console's.
+    const asRecord = next as Record<string, unknown> | undefined;
+    const hadOperatorKey = asRecord?.operator !== undefined;
+    const consoleSettings = asRecord?.console as Record<string, unknown> | undefined;
+    if (hadOperatorKey || consoleSettings !== undefined) {
+      const rest = { ...asRecord };
+      delete rest.operator;
+      delete rest.console;
+      const server = { ...((rest.server ?? {}) as Record<string, unknown>) };
+      const carried: string[] = [];
+      for (const [from, to] of [
+        ["tailscale", "tailscale"],
+        ["port", "port"],
+      ] as const) {
+        if (consoleSettings?.[from] === undefined || server[to] !== undefined) continue;
+        server[to] = consoleSettings[from];
+        carried.push(`console.${from} to server.${to}`);
+      }
+      if (carried.length > 0) rest.server = server;
+      next = rest;
+      const names = [...(hadOperatorKey ? ["the deleted socket's settings"] : []), ...(consoleSettings === undefined ? [] : ["the deleted console's settings"])];
+      moved.push(`${carried.length === 0 ? "" : `moved ${carried.join(" and ")}; `}dropped ${names.join(" and ")}`);
+    }
+    if (moved.length > 0) {
+      await writeFile(configPath, `${JSON.stringify(next, null, 2)}\n`);
+      undoConfig = `restore ${configPath} (${moved.join("; ")})`;
+      log(`step 0  ${moved.join(" and ")} in bot/config.json`);
+    }
+  }
+
+  if (deps.settingsOnly === true) {
+    log(undoConfig === undefined ? `${paths.homeDir}: no settings key to rewrite` : `${paths.homeDir}: the settings keys were rewritten; the layout was left as it is`);
+    return 0;
   }
 
   const legacy = await legacyFilesOf(botDir);
   if (legacy.length === 0) {
-    log(`${paths.homeDir} is already in the current layout; ${undoConfig === undefined ? "nothing to change" : "only the settings key was moved"}`);
+    log(`${paths.homeDir} is already in the current layout; ${undoConfig === undefined ? "nothing to change" : "only the settings keys were rewritten"}`);
     return 0;
   }
 
-  // Pre-flight, before anything moves. A target that already exists is the operator's own text and is never appended to
+  // Pre-flight, before anything moves. A target that already exists is the person's own text and is never appended to
   // behind their back; a state file that is both old and new leaves no way to tell which one holds the work.
   const mainTarget = join(botDir, "AGENTS.md");
-  const executorTarget = executorInstructionsPathOf(agentDir);
+  const executorTarget = executorPromptFileOf(agentDir);
   const mainSources = [
     { path: join(botDir, "SOUL.md"), name: "SOUL.md" },
     { path: join(botDir, "MAIN.md"), name: "MAIN.md" },
@@ -262,11 +316,11 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
   for (const name of databases) {
     did(`checked bot/state/${name} (${describeCounts(databaseCounts(join(stateDir, name)))})`);
   }
-  // The socket is not moved: a host recreates it where the new layout expects it.
+  // A leftover from a pre-structure-11 install: the host no longer opens a socket at all, so this file is never moved.
   const staleSocket = join(botDir, "operator.sock");
   if (await exists(staleSocket)) {
     await rm(staleSocket, { force: true });
-    did("removed the stale bot/operator.sock (a host recreates it in bot/state when it starts)");
+    did("removed the stale bot/operator.sock (today's host opens no socket)");
   }
 
   // 3. One instruction file per role, each paragraph under a heading that names the file it came from.
@@ -277,7 +331,7 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     const loaded: { path: string; name: string; text: string }[] = [];
     for (const source of sources) if (await exists(source.path)) loaded.push({ ...source, text: await readFile(source.path, "utf8") });
     if (loaded.length === 0) continue;
-    await writeFile(target, mergeInstructionFiles(loaded), { mode: 0o600 });
+    await writeFile(target, mergePromptFiles(loaded), { mode: 0o600 });
     for (const { path } of loaded) await rm(path, { force: true });
     const restore = loaded.map(({ name }) => `cp ${join(instructionBackup, name)} ${join(target, "..", name)}`).join(" && ");
     did(`wrote ${target} from ${loaded.map((l) => l.name).join(" and ")}`, `${restore} && rm ${target}`);
@@ -296,7 +350,7 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     did(`created ${skillsDir} (empty; an Executor finds it by searching up from its Ticket directory)`, `rm -rf ${skillsDir}`);
   }
 
-  // 5. What the operator has to do by hand.
+  // 5. What the person has to do by hand.
   if (paths.homeDir === join(home, ".pivot")) {
     log("note  this is the default (prod) home: reinstall the LaunchAgent so its log paths follow, npm run launchd -w @pivot/host -- install --yes");
   }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createFakeExecutor } from "@pivot/plugin-sdk/testing";
+import { createFakeExecutor } from "@pivot/extension-api/testing";
 import type { PivotCore, S1aCore } from "../src/index.ts";
 import { say, scripted, withPivot } from "./kit.ts";
 

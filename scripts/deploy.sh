@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Deploy a release tag to the prod instance (the default ~/.pivot, run by the ai.pivot.bot LaunchAgent).
 # Run it from the prod checkout, never from a dev worktree:   scripts/deploy.sh <tag>
-# Steps: checkout tag, npm ci, check, check-config, back up pivot.sqlite, restart, confirm the host opened.
-# Any failure rolls back to the previous commit and, if the service was restarted, restores the database backup.
+# Steps: checkout tag, npm ci, back up the settings file and migrate its keys, check, check-config, back up
+# pivot.sqlite, restart, confirm the host opened.
+# Any failure rolls back to the previous commit, restores the settings file and, if the service was restarted, the
+# database backup.
 set -euo pipefail
 
 tag="${1:-}"
@@ -16,8 +18,12 @@ domain="gui/$(id -u)"
 plist="$HOME/Library/LaunchAgents/$label.plist"
 bot="$HOME/.pivot/bot"
 db="$bot/state/pivot.sqlite"
+config="$bot/config.json"
 log="$bot/state/logs/pivot.out.log"
 backup="$HOME/.pivot/bot/state/backups/$(date +%Y%m%d-%H%M%S)"
+# The supervisor applies changes to this checkout as they land; while this file exists it only notes them, so the switch
+# below (checkout, npm ci) is never applied half done. The restart at the end runs the new tag as a whole.
+pause="$bot/state/supervisor.paused"
 
 [[ -z "$(git status --porcelain)" ]] || { echo "refusing: the prod checkout has local changes" >&2; exit 1; }
 [[ -f "$plist" ]] || { echo "refusing: $plist is missing; run 'npm run launchd -w @pivot/host -- install --yes' first" >&2; exit 1; }
@@ -29,6 +35,8 @@ rollback() {
   echo "deploy failed; rolling back to ${previous:0:12}" >&2
   git checkout --quiet "$previous"
   npm ci --silent
+  # The settings file is the person's own: the previous release reads the keys it had before the migration.
+  if [[ -f "$backup/config.json" ]]; then cp -p "$backup/config.json" "$config"; fi
   if [[ $restarted == 1 ]]; then
     launchctl bootout "$domain/$label" 2>/dev/null || true
     if [[ -f "$backup/pivot.sqlite" ]]; then
@@ -37,18 +45,27 @@ rollback() {
     fi
     launchctl bootstrap "$domain" "$plist"
   fi
+  rm -f "$pause"
   echo "rolled back; the service runs ${previous:0:12}" >&2
 }
 trap 'rollback' ERR
 
 git fetch --tags --quiet
 git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null || { trap - ERR; echo "no tag $tag" >&2; exit 1; }
+mkdir -p "$bot/state"
+touch "$pause"
 git checkout --quiet "tags/$tag"
 npm ci --silent
-npm run check
+mkdir -p "$backup"
+if [[ -f "$config" ]]; then cp -p "$config" "$backup/config.json"; fi
+# Settings keys that moved are rewritten before anything reads the file, so new code never meets an old key and the
+# service is never left stopped on exit 78. It is idempotent, and --settings-only touches no state, so it is safe with
+# the service still up; check-config below reads the rewritten file.
+npm run migrate -w @pivot/host -- --settings-only
+# A deploy runs every kill test, not only the merge set: the nightly soak runs on what was pushed, which may not be this.
+PIVOT_KILL_SET=all npm run check
 npm run check-config -w @pivot/host
 
-mkdir -p "$backup"
 if [[ -f "$db" ]]; then sqlite3 "$db" ".backup '$backup/pivot.sqlite'"; fi
 echo "database backup: $backup"
 
@@ -60,6 +77,7 @@ open_timeout="${PIVOT_DEPLOY_OPEN_TIMEOUT:-60}"
 for _ in $(seq 1 "$open_timeout"); do
   if tail -n +"$((start_lines + 1))" "$log" 2>/dev/null | grep -q "pivot: open (attempt"; then
     trap - ERR
+    rm -f "$pause"
     npm run status -w @pivot/host
     echo "deployed $tag ($(git rev-parse --short HEAD)); previous ${previous:0:12}; backup $backup"
     exit 0

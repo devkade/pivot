@@ -14,12 +14,13 @@ import { parseArgs } from "node:util";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { startPivotHost, type PivotProbe, type PivotTestHooks } from "@pivot/host";
-import { createDiscordMessenger, DISCORD_PLUGIN_NAME } from "@pivot/plugin-messenger";
+import { createDiscordMessenger, discordSurfaceOf, DISCORD_EXTENSION_NAME } from "@pivot/extension-messenger";
 import { builtinExecutorExtension, createBuiltinExecutor } from "@pivot/core";
-import type { Clock, Trigger } from "@pivot/plugin-sdk";
-import { definePivotPluginFacet } from "@pivot/plugin-sdk/chord";
-import { ACK_MESSAGE_PREFIX, createWatchdog, DEFAULT_WATCHDOG_CONFIG, type TickSummary, type Watchdog } from "@pivot/plugin-watchdog";
-import { createManualClock } from "@pivot/plugin-watchdog/testing";
+import { bashEntry } from "../bash-tool.ts";
+import type { Clock, Trigger } from "@pivot/extension-api";
+import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
+import { ACK_MESSAGE_PREFIX, createWatchdog, DEFAULT_WATCHDOG_CONFIG, type TickSummary, type Watchdog } from "@pivot/extension-watchdog";
+import { createManualClock } from "@pivot/extension-watchdog/testing";
 import { call, fauxModels, parseReport, parseTrigger, say, scripted, type Msg } from "../kit.ts";
 import { BOT_ID, CHANNEL_ID, createPersistentDiscord, PERSON_ID, type DiscordCall } from "../recovery/discord-persistent.ts";
 import { appendEvent, callsPath, discordPath, resultPath, type ChildResult, type EventInput, type TicketResult } from "../recovery/events.ts";
@@ -170,11 +171,12 @@ const testHooks: PivotTestHooks = {
   },
 };
 
-const executorConfig = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
+const bash = bashEntry(join(dir, "home"));
+const executorConfig = { workRoot: join(dir, "work"), agentHome: join(dir, "home"), agentExtensions: bash.agentExtensions };
 const builtin = createBuiltinExecutor(executorConfig);
 const messenger = createDiscordMessenger(
   {
-    instance: SOURCE.instance,
+    entry: SOURCE.entry,
     guildId: GUILD_ID,
     channelId: CHANNEL_ID,
     getToken: async () => "discord-token-placeholder-kill",
@@ -199,20 +201,21 @@ async function hook(at: keyof typeof hookHits): Promise<void> {
 const host = await startPivotHost({
   ...models,
   openStorage: () => openNodeSqliteStorage(join(dir, "pivot.sqlite")),
-  plugins: [
-    { name: "@pivot/plugin-messenger", facet: definePivotPluginFacet(messenger) },
-    { name: "test-executor", facet: definePivotPluginFacet(builtin, { durable: builtinExecutorExtension(executorConfig) }) },
+  extensions: [
+    { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(discordSurfaceOf(messenger), { entryId: messenger.name }) },
+    { name: "test-executor", facet: definePivotExtensionFacet(builtin, { entryId: builtin.name, durable: builtinExecutorExtension(executorConfig) }) },
+    bash.facet,
   ],
-  executors: { test: { plugin: builtin.name } },
+  executors: { test: { extension: builtin.name } },
   defaultExecutor: "test",
-  messengers: [DISCORD_PLUGIN_NAME],
+  messengers: [DISCORD_EXTENSION_NAME],
   testHooks,
   watchdogs: [
     (reader) => {
       const inner = createWatchdog({
         reader,
         clock,
-        config: { instance: WATCHDOG_INSTANCE },
+        config: { entry: WATCHDOG_INSTANCE },
         onEvent: (event) =>
           recordWatchdog({
             t: "watchdog.event",
@@ -243,7 +246,7 @@ const host = await startPivotHost({
       const original = core.receive.bind(core);
       core.receive = async (trigger) => {
         const outcome = await original(trigger);
-        if (trigger.source.plugin === WATCHDOG_SOURCE.plugin) recordWatchdog({ t: "receive", id: trigger.triggerId, result: outcome.result });
+        if (trigger.source.entry === WATCHDOG_SOURCE.entry) recordWatchdog({ t: "receive", id: trigger.triggerId, result: outcome.result });
         return outcome;
       };
     },

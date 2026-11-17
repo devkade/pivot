@@ -1,9 +1,9 @@
 import type { Conversation, Harness, Task } from "@earendil-works/pi-durable";
 import type { ConversationId } from "@earendil-works/pi-durable";
-import type { MessengerPlugin } from "@pivot/plugin-sdk";
-import type { PivotPluginTable } from "@pivot/plugin-sdk/chord";
+import type { ChannelAPI, TriggerAPI } from "@pivot/extension-api";
+import type { PivotExtensionTable } from "@pivot/extension-api/chord";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
-import type { FanOutCore } from "./api.ts";
+import type { ConsoleCore } from "./api.ts";
 import type { PivotEvent } from "./events.ts";
 import type { ExecutorSet } from "./executors.ts";
 import type { FailpointName } from "./failpoints.ts";
@@ -27,17 +27,23 @@ export interface Runtime {
   readonly spans: TicketSpans;
   readonly ticketTask: TicketTask;
   failpoint(name: FailpointName): Promise<void>;
-  readonly api: FanOutCore;
-  // Delivery ledger entries handed to the plugin since this open, as `<taskId>:<key>`. Empty after a reopen, so Recovery
-  // re-drives every entry of the open period (the plugin dedupes by key).
+  readonly api: ConsoleCore;
+  // Delivery ledger entries handed to the extension since this open, as `<taskId>:<key>`. Empty after a reopen, so Recovery
+  // re-drives every entry of the open period (the extension dedupes by key).
   readonly driven: Set<string>;
-  // Ticket tasks whose Assignment reached `plugin.start` since this open: only then may a delivery reach the plugin.
+  // Ticket tasks whose Assignment reached `extension.start` since this open: only then may a delivery reach the extension.
   readonly started: Set<number>;
   // Forwards a non-fatal failure outside a task to `PivotCoreOptions.onReport`.
   reportExtension(error: unknown): void;
   emit(event: PivotEvent): void;
-  pluginTable(): PivotPluginTable;
-  messenger(name: string): MessengerPlugin | undefined;
+  extensionTable(): PivotExtensionTable;
+  // Replaces `rt.messenger(name)` (issue 04): a Trigger and a Channel are two separate interfaces now, so the core
+  // reaches each apart instead of through one fused messenger.
+  trigger(name: string): TriggerAPI | undefined;
+  channel(name: string): ChannelAPI | undefined;
+  // The entry a new Thread answers through when its own source has none (`composed.homeChannel`, issue 05): `config.home.channel`
+  // if the settings file names one, else the single channel entry, else undefined, a report and not a failure.
+  homeChannel(): string | undefined;
   readonly executors: ExecutorSet;
   lock<T>(key: string, body: () => Promise<T>): Promise<T>;
   ticketOfConversation(id: ConversationId): Promise<string | undefined>;

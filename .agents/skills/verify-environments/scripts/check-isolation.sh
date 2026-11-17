@@ -2,7 +2,7 @@
 # Drive PIVOT_HOME against the running sandbox host (launch.sh first). Writes evidence/isolation.txt; exit 1 on any FAIL.
 source "$(dirname "$0")/env.sh"
 RUN="$(resolve_run)"
-# Every command below reads the sandbox Pi that launch.sh wrote, never the operator's ~/.pi/agent.
+# Every command below reads the sandbox Pi that launch.sh wrote, never the person's ~/.pi/agent.
 export PI_CODING_AGENT_DIR="$RUN/pi"
 EV="$RUN/evidence"
 pid="$(run_pid "$RUN")"
@@ -26,7 +26,7 @@ has() { grep -q -- "$2" "$EV/$1.txt"; }
   # 2. State landed under the sandbox.
   assert "pivot.sqlite is under <PIVOT_HOME>/bot/state" test -f "$RUN/pivot/bot/state/pivot.sqlite"
   assert "telemetry.sqlite is under <PIVOT_HOME>/bot/state" test -f "$RUN/pivot/bot/state/telemetry.sqlite"
-  assert "operator.sock is under <PIVOT_HOME>/bot/state" test -S "$RUN/pivot/bot/state/operator.sock"
+  assert "pivot.pid is under <PIVOT_HOME>/bot/state" test -f "$RUN/pivot/bot/state/pivot.pid"
 
   # 3. Prod gained and lost no names, and gained no verification directory.
   { echo "## $PROD_BOT"; ls -1 "$PROD_BOT" 2>/dev/null || true; echo "## $PROD_AGENT"; ls -1 "$PROD_AGENT" 2>/dev/null || true; } > "$EV/prod-after.txt"

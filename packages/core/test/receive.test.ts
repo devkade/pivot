@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createFakeExecutor } from "@pivot/plugin-sdk/testing";
+import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { call, observedTelemetry, parseTrigger, say, scripted, SOURCE, withPivot, withTimeout } from "./kit.ts";
 
 const OPTIONS = { timeout: 20_000 };
@@ -18,7 +18,7 @@ test("receive dedupes by source and triggerId: one relay, one Main model call", 
     const sentinel = await messenger.emit({ text: "sentinel" });
     await withTimeout(main.whenCalls(2), "the sentinel's Main call");
     const relayed = main.calls.map((last) => parseTrigger(last.text)?.ref);
-    assert.deepEqual(relayed, [`fake-messenger:test:${first.triggerId}`, `fake-messenger:test:${sentinel.triggerId}`]);
+    assert.deepEqual(relayed, [`fake-messenger:${first.triggerId}`, `fake-messenger:${sentinel.triggerId}`]);
     assert.equal(main.calls.length, 2);
   });
 });

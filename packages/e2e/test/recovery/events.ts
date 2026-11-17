@@ -5,7 +5,7 @@ export type ChildEvent = { readonly pid: number; readonly tag: string } & (
   | { readonly t: "process-start"; readonly phase: string; readonly killAt: string | null }
   | { readonly t: "ready" }
   | { readonly t: "failpoint"; readonly name: string; readonly hit: number }
-  | { readonly t: "plugin.start"; readonly ticketId: string }
+  | { readonly t: "extension.start"; readonly ticketId: string }
   | {
       readonly t: "main.call";
       readonly n: number;
@@ -16,8 +16,6 @@ export type ChildEvent = { readonly pid: number; readonly tag: string } & (
     }
   | { readonly t: "exec.call"; readonly n: number; readonly users: number; readonly results: number }
   | { readonly t: "quiescent" }
-  | { readonly t: "operator.socket"; readonly stale: boolean }
-  | { readonly t: "operator.said"; readonly result: string }
   | { readonly t: "kill"; readonly at: string }
 );
 

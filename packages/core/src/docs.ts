@@ -1,5 +1,7 @@
 import { defineDoc, defineDocFamily } from "@earendil-works/pi-durable";
 import type { JsonObject } from "@earendil-works/pi-durable";
+import type { EntryId } from "@pivot/extension-api";
+import type { JobOrigin, JobOwner, JobProcess, JobState } from "./jobs.ts";
 
 const CHECKPOINT_AFTER_DELTAS = 8;
 const checkpointWhen = (_value: unknown, _ops: unknown, info: { readonly deltasSinceBase: number }): boolean =>
@@ -8,11 +10,12 @@ const checkpointWhen = (_value: unknown, _ops: unknown, info: { readonly deltasS
 export type DispositionState =
   | { kind: "filtered" }
   | { kind: "main-session"; candidates: string[]; started: string[]; delivered: string[] }
+  // The user typed into this Ticket's Executor (`receive`'s `deliverTo`); Main never saw the Trigger as a message to route.
   | { kind: "ticket"; ticketId: string };
 
 export type TriggerState = {
   received: boolean;
-  source: { plugin: string; instance: string };
+  source: { entry: EntryId };
   triggerId: string;
   threadKeys: string[];
   author: { id: string; name: string | null };
@@ -21,22 +24,11 @@ export type TriggerState = {
   addressed: boolean;
   raw: JsonObject;
   disposition: DispositionState | null;
-  // Threads the text pointed at when it was received (the messenger's extractReferences), own Threads removed.
+  // Threads the text pointed at when it was received (the trigger's references), own Threads removed.
   references: string[];
   // Tickets this Trigger was delivered to. Records written before S4 lack the field, so readers default it to [].
   // `answers` (S5): the question ids that delivery closed; present only when the delivery named some.
-  // `handback` (fan-out F2): set once this Ticket returns the Trigger, beside the delivery record it cancels; its
-  // presence is the once-only guard, so a second handback for the same Ticket has nothing new to check.
-  delivered: { ticketId: string; result: "delivered" | "resumed"; attached: boolean; answers?: string[]; handback?: { reason: string; at: number } }[];
-  // Fan-out's terminal fact about this Trigger, written once and never cleared (F4e). A period of the Ticket fan-out
-  // handed it to was handed it and then ended on its own Report, so no site may give it back to the Main Session any
-  // more. It does not say a question was answered. Nothing links a Report to a delivery (`deliveries[].answers` holds
-  // the question ids a delivery closed), so "the period that held it ended on its own Report" is the strongest fact
-  // these records can carry. Written by the commit that records that Report (`report.ts`), for the period's delivery
-  // ledger and for the Trigger its own `TicketInput.resume` carries; the seal that follows can be lost to a fault and
-  // this fact must not be (F4g). Absent on a version-1 stored doc, and on every Trigger Main routed itself; absent
-  // means not set.
-  reported?: { ticketId: string; at: number };
+  delivered: { ticketId: string; result: "delivered" | "resumed"; attached: boolean; answers?: string[] }[];
 };
 
 export const TriggerDoc = defineDocFamily<TriggerState, null>({
@@ -44,13 +36,12 @@ export const TriggerDoc = defineDocFamily<TriggerState, null>({
   version: 2,
   scope: "session",
   family: true,
-  // v1 -> v2: `reported` (F4e) did not exist yet, and absent is exactly what "no period reported on it" reads as, so a
-  // v1 value needs no backfill. The function itself is what pi-durable needs to accept the older stored version at all
-  // (`checkRecordVersion`): without it every Trigger written before this row throws on its next read.
-  migrate: (value, fromVersion) => (fromVersion < 2 ? { ...(value as TriggerState) } : (value as TriggerState)),
+  // v2 added the fan-out experiment's `reported`, which this version no longer writes or reads. The function is what
+  // pi-durable needs to accept a stored v1 document at all (`checkRecordVersion`).
+  migrate: (value) => ({ ...(value as TriggerState) }),
   initial: () => ({
     received: false,
-    source: { plugin: "", instance: "" },
+    source: { entry: "" as EntryId },
     triggerId: "",
     threadKeys: [],
     author: { id: "", name: null },
@@ -69,7 +60,11 @@ type Subscription = { ticketId: string; kind: "start" | "attached"; at: number }
 
 export type ThreadState = {
   threadKey: string;
-  plugin: string;
+  entry: EntryId;
+  // The entry that answers in this Thread, when it differs from `entry` (issue 05): who took a Thread and who may
+  // answer in it are separate facts. Absent on every row written before this field existed and on a Thread that
+  // never diverged, which is why `threadChannelOf` below reads an absent value as `entry`: no migration is needed.
+  channel?: EntryId;
   subscriptions: Subscription[];
   lastTriggerId: string;
 };
@@ -81,19 +76,29 @@ export const ThreadDoc = defineDocFamily<ThreadState, null>({
   version: 1,
   scope: "session",
   family: true,
-  initial: () => ({ threadKey: "", plugin: "", subscriptions: [], lastTriggerId: "" }),
+  initial: () => ({ threadKey: "", entry: "" as EntryId, subscriptions: [], lastTriggerId: "" }),
   checkpointWhen,
 });
+
+// The entry a Channel lookup should use for this Thread: its own recorded answerer, else the entry that took it. The
+// single place this fallback is decided, so every reader (reply, outbox, deliver, recovery, status) agrees.
+export function threadChannelOf(thread: Pick<ThreadState, "entry" | "channel">): EntryId {
+  return thread.channel ?? thread.entry;
+}
 
 export type ReceiptState = {
   threadKey: string;
   text: string;
-  status: "pending" | "sent" | "gone";
+  // `failed`: no attempt will be made again (OUTBOX_MAX_ATTEMPTS); nothing in this Receipt will ever reach the Thread.
+  status: "pending" | "sent" | "gone" | "failed";
   // Attempts started (committed before the send), not attempts that failed.
   attempts: number;
   updatedAt: number;
   createdAt: number;
   lastAttemptAt: number;
+  // Why the last send failed, as the Channel worded it. Absent on a Receipt that never failed, and on rows written
+  // before this field existed (no migration: absent reads as "no error recorded").
+  lastError?: string;
 };
 
 export const ReceiptDoc = defineDocFamily<ReceiptState, null>({
@@ -105,22 +110,26 @@ export const ReceiptDoc = defineDocFamily<ReceiptState, null>({
   checkpointWhen,
 });
 
-export type OutboxState = { pending: string[] };
+export type OutboxState = { pending: string[]; failed?: string[] };
 
-// The messageIds of Receipts still pending. Durable cannot scan a document family, so the sweeper reads this list.
+// The messageIds of Receipts still pending. Durable cannot scan a document family, so the sweeper reads this list. The
+// newest `failed` Receipts are listed beside it: they are never attempted again, but the health board has to be able to
+// show an answer that never arrived (a family cannot be scanned for it either). Old ones fall off: the board is the
+// present, and a person reads about a lost answer while it still matters.
+export const OUTBOX_FAILED_KEPT = 5;
+
 export const OutboxDoc = defineDoc<OutboxState>({
   kind: "pivot.outbox",
   version: 1,
   scope: "session",
-  initial: () => ({ pending: [] }),
+  initial: () => ({ pending: [], failed: [] }),
   checkpointWhen,
 });
 
 type SourceThreadState = { after: string; at: number };
 
 export type SourceState = {
-  plugin: string;
-  instance: string;
+  entry: EntryId;
   threads: Record<string, SourceThreadState>;
 };
 
@@ -131,21 +140,12 @@ export const SourceDoc = defineDocFamily<SourceState, null>({
   version: 1,
   scope: "session",
   family: true,
-  initial: () => ({ plugin: "", instance: "", threads: {} }),
+  initial: () => ({ entry: "" as EntryId, threads: {} }),
   checkpointWhen,
 });
 
 export type TicketThreadsState = {
   threads: { threadKey: string; kind: "start" | "attached"; at: number }[];
-  // F3b's reverse index (fanout only): a Trigger key for every Ticket fan-out has started or finished handing over.
-  // `receive.ts`'s fan-out commit pushes the key in the same commit as the Disposition that names this Ticket, before
-  // `deliver` ever runs, so a crash between the two (F4b) can never leave a Disposition with no index entry; `deliver`
-  // itself still mirrors the push (idempotent) for the ordinary case. Pruned by the same `releaseRecord` that clears
-  // the `TicketStateDoc.deliveries` entry once one exists. Session scope, so it survives the terminal seal a faulted
-  // period's task-scoped ledger does not: Recovery reads it to find what a no-Report end, or a crashed hand-over, left
-  // unroutable. Absent on a version-1 stored doc (written before this row existed); `migrate` below backfills it to []
-  // so every reader can trust the field is always present.
-  pending: string[];
 };
 
 // Every Thread a Ticket is subscribed to, the Start Thread first. The Ticket-side twin of ThreadDoc.subscriptions.
@@ -154,10 +154,10 @@ export const TicketThreadsDoc = defineDocFamily<TicketThreadsState, null>({
   version: 2,
   scope: "session",
   family: true,
-  initial: () => ({ threads: [], pending: [] }),
-  // v1 -> v2: `pending` (F3b) did not exist yet; a v1 stored value is read here exactly once, backfilled, and written
-  // back at v2 by whatever commit touches the document next.
-  migrate: (value, fromVersion) => (fromVersion < 2 ? { threads: (value as Partial<TicketThreadsState>).threads ?? [], pending: [] } : (value as TicketThreadsState)),
+  initial: () => ({ threads: [] }),
+  // v2 added the fan-out experiment's `pending` index, which this version no longer writes or reads: a stored value of
+  // either version is read down to the Threads alone, and the next commit that touches the document writes it back so.
+  migrate: (value) => ({ threads: (value as Partial<TicketThreadsState>).threads ?? [] }),
   checkpointWhen,
 });
 
@@ -186,9 +186,8 @@ export type TicketStateValue = {
   latestReport: StoredReport | null;
   reportSeq: number;
   // How this period ended: its own Report, or `retry`'s synthetic `dropped` result when a switch ends it so the Ticket
-  // can move to another Executor. Nothing reads which: the terminal fact about the inputs a period was handed is
-  // written by the Report's own commit (F4g, handback.ts's markReported), so a result this period never reported
-  // writes none of it. A record stored with the `switched` flag F4f added carries a field no reader asks for.
+  // can move to another Executor. Nothing reads which. A record stored with the `switched` flag F4f added carries a
+  // field no reader asks for.
   result: { state: "ready" | "dropped"; text: string; evidence: string | null; at: number } | null;
   assignments: number;
   // null: no question was ever asked in this period. Records written before S5 hold null and lack `idle`.
@@ -211,10 +210,10 @@ export type TicketStateValue = {
   // relayed text carries elapsed time, so it cannot be compared) and `at` is when it was relayed (S10). Task scope, so a
   // new period starts with no throttle memory. Absent until the first relayed heartbeat.
   latestProgress?: { content: string; at: number };
-  // Set when a release (`handback` or F3's stop) cancels the Trigger whose text this period's own `TicketInput.resume`
-  // carries: that text is immutable once the period was created, so `assignmentOf` reads this flag instead of the input
-  // to stop a reopen or Recovery from re-handing it. Absent otherwise, read as false.
-  resumeSuppressed?: boolean;
+  // P7's progress signal: when an accepted progress Report last arrived, monotonic, so a repeat changes nothing. Distinct
+  // from the newest Report's time, because a stall is a silent Executor, not a Ticket that stopped answering. Absent
+  // until the first accepted progress.
+  lastProgressAt?: number;
 };
 
 export const TicketStateDoc = defineDoc<TicketStateValue>({
@@ -233,5 +232,57 @@ export const AssignmentCountDoc = defineDocFamily<{ latest: number }, null>({
   scope: "session",
   family: true,
   initial: () => ({ latest: 0 }),
+  checkpointWhen,
+});
+
+export type JobRecordValue = {
+  // "" on a document nobody wrote: a family read of an unknown id creates the seed, so this is how absence reads.
+  id: string;
+  command: string;
+  process: JobProcess;
+  owner: JobOwner;
+  origin: JobOrigin;
+  startedAtMs: number;
+  // Main only: when the job must become a Ticket. Null once it has an owner no threshold applies to.
+  handoverAtMs: number | null;
+  state: JobState;
+  // Where the end of the job was announced, so a rerun of the deliver phase never announces it twice.
+  deliveredTo?: JobDelivery;
+};
+
+/** Who was told the job ended. `nobody`: the owner was gone, or the end was the Ticket's own (nothing to announce). */
+export type JobDelivery = { kind: "main" } | { kind: "ticket"; ticketId: string } | { kind: "nobody" };
+
+// One background shell job (`.scratch/main-never-blocks/issues/02`). Session scope, because a job outlives the run and
+// the conversation that started it: Main's jobs move to a Ticket.
+export const JobDoc = defineDocFamily<JobRecordValue, null>({
+  kind: "pivot.job",
+  version: 1,
+  scope: "session",
+  family: true,
+  initial: () => ({
+    id: "",
+    command: "",
+    process: { pid: 0, startedAt: "", out: "", exit: "" },
+    owner: { kind: "main" },
+    origin: { kind: "none" },
+    startedAtMs: 0,
+    handoverAtMs: null,
+    state: { kind: "running" },
+  }),
+  checkpointWhen,
+});
+
+// `dropped`: ended jobs that fell out of `recent` and whose output files are still on disk; the job task deletes them.
+// Optional because an index written before it existed has none.
+export type JobIndexState = { seq: number; running: string[]; recent: string[]; dropped?: string[] };
+
+// The job id counter and the ids of the running jobs. A document family cannot be scanned (see OutboxDoc above), so
+// every reader that asks "which jobs run now" reads this list.
+export const JobIndexDoc = defineDoc<JobIndexState>({
+  kind: "pivot.jobs",
+  version: 1,
+  scope: "session",
+  initial: () => ({ seq: 0, running: [], recent: [] }),
   checkpointWhen,
 });

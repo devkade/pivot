@@ -1,99 +1,62 @@
-import { join } from "node:path";
-import { defineExtension, section, type Extension } from "@earendil-works/pi-durable";
-import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
-import { createBashTool, createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
-import { CodemodeSandbox } from "@earendil-works/pi-codemode";
+import { isAbsolute, join, normalize, sep } from "node:path";
+import { defineExtension, section, wrapTool, type Extension, type ToolRegistration } from "@earendil-works/pi-durable";
+import { createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import {
   type Assignment,
   type ExecutorAgentProfile,
+  type ExecutorAPI,
   type ExecutorContext,
   type ExecutorConversation,
-  type ExecutorPlugin,
-} from "@pivot/plugin-sdk";
-import { shellEnv } from "./builtin-env.ts";
-import { readInstruction } from "./instruction-files.ts";
+} from "@pivot/extension-api";
+import { readPrompt } from "./prompt-files.ts";
 import { runSelfCheck, SELF_CHECK_SECTION_KEY, SELF_CHECK_TEXT } from "./builtin-self-check.ts";
 import type { BuiltinExecutorOptions } from "./options.ts";
 
 // The core's own Execution capability: an Executor Session in the core's Harness with the coding tools, the
-// filtered shell environment (builtin-env.ts) and one work directory per Ticket. It is an ExecutorPlugin without being a plugin:
+// filtered shell environment (builtin-env.ts) and one work directory per Ticket. It is an ExecutorExtension without being an extension:
 // nothing loads it, the core uses it when no Executor entry is configured. The host passes every path in.
 
 const BUILTIN_EXECUTOR_NAME = "pivot.builtin-executor";
 export const BUILTIN_EXTENSION_NAME = "pivot.core.builtin-executor";
-// The codemode extension, installed only when the switch is on, so an off instance has no `codemode` tool at all. The
-// name is the library's own: `createCodemodeExtension` names itself "codemode", and the profile must name it exactly.
-const BUILTIN_CODEMODE_EXTENSION_NAME = "codemode";
-export const SKILLS_SECTION_KEY = "skills";
 // The Experiment's sandbox: QuickJS in a worker thread, with a 256 MB memory ceiling (Pots' choice, `.scratch/codemode`).
 export const CODEMODE_MEMORY_LIMIT_BYTES = 256 * 1024 * 1024;
 const BUILTIN_DEFAULT_MAX_TURNS = 120;
 // The id a Ticket stores for the built-in Executor. Executor entries cannot take it (the core refuses it at creation).
 export const BUILTIN_EXECUTOR_ID = "builtin";
-const BUILTIN_EXECUTOR_DESCRIPTION =
-  "Pivot's own coding Executor: a model session with a shell and file tools in a work directory of its own per Ticket. Good for general software and file work that needs no outside agent.";
+const BUILTIN_EXECUTOR_DESCRIPTION = readPrompt("executor-description.md");
 
-export interface BuiltinExecutor extends ExecutorPlugin {
+export interface BuiltinExecutor extends ExecutorAPI {
   // Resolves when no self-check loop is running. For tests and shutdown; the core does not need it.
   whenIdle(): Promise<void>;
 }
 
-const INSTRUCTIONS = `${readInstruction("executor.md")}\n\n${SELF_CHECK_TEXT}`;
+// The built-in Executor runs in-process conversations, not OS panes or processes, so nothing here caps them; a very
+// large number stands in for "no limit" without making `maxSessions` optional on the contract.
+const BUILTIN_DEFAULT_MAX_SESSIONS = Number.POSITIVE_INFINITY;
 
-// F5b (.re0/iteration/v3-superagent-fanout/ab-real-wording.md): with `routing.fanout` on, the real Executor model
-// absorbed every cancel and thanks-or-status follow-up because the only handback framing it saw read as a topic
-// test ("not part of this ticket's work"), and those follow-ups are plainly about the Ticket even though only Main
-// can act on them. Naming the four categories directly reached 24/24 correct on that measurement's fixture
-// Executor. Appended only when fanout is on; off, INSTRUCTIONS is unchanged, byte for byte.
-export const FANOUT_HANDBACK_SENTENCE = readInstruction("fanout-handback.md");
+const PROMPT = `${readPrompt("executor.md")}\n\n${SELF_CHECK_TEXT}`;
 
 // The text the built-in Executor's agentProfile hands its conversation. Exported so an eval can measure this exact
 // text, not a copy of it.
-export function builtinExecutorInstructions(fanout: boolean): string {
-  return fanout ? `${INSTRUCTIONS}\n${FANOUT_HANDBACK_SENTENCE}` : INSTRUCTIONS;
+export function builtinExecutorPrompt(): string {
+  return PROMPT;
 }
 
 // The tools and prompt sections of the built-in Executor; the Ticket's conversation selects it by name through agentProfile.
 export function builtinExecutorExtension(options: BuiltinExecutorOptions): Extension {
   return defineExtension({
     name: BUILTIN_EXTENSION_NAME,
-    tools: [
-      createBashTool({
-        prepare(execution) {
-          execution.inheritEnv = false;
-          execution.env = shellEnv(process.env, options);
-        },
-      }),
-      // With the host's image processor, a large screenshot reaches the model at a size it accepts (issue 02).
-      createReadTool(options.images === undefined ? undefined : { images: options.images }),
-      createWriteTool(),
-      createEditTool(),
-    ],
-    sections: [
-      section(SELF_CHECK_SECTION_KEY, () => SELF_CHECK_TEXT),
-      // Rendered before every request, so a skill added while a Ticket runs reaches it at that Ticket's next request.
-      ...(options.skills === undefined ? [] : [section(SKILLS_SECTION_KEY, () => options.skills!())]),
-    ],
+    // The coding tools are entries now (`@pivot/coding-tools`); the core's own bundle keeps the self-check section, so a
+    // Pivot with no tool entry still has an Executor and a prompt.
+    sections: [section(SELF_CHECK_SECTION_KEY, () => SELF_CHECK_TEXT)],
   }) as Extension;
 }
 
-// codemode (`.scratch/codemode/issues/01`): the model writes a script that calls the session's own tools, and only the
-// script's result comes back. It is a separate extension with a separate tool, so installing it cannot change the tool
-// list or prompt of an instance with the switch off.
-export function builtinCodemodeExtension(options: { readonly inlineBudget?: number } = {}): Extension {
-  return createCodemodeExtension({
-    sandbox: new CodemodeSandbox({ memoryLimitBytes: CODEMODE_MEMORY_LIMIT_BYTES }),
-    models: false,
-    ...(options.inlineBudget === undefined ? {} : { inlineBudget: options.inlineBudget }),
-  });
-}
 
 // Every extension the built-in Executor's profile names, in order: its own first, then the experiment's.
 export function builtinExecutorExtensions(options: BuiltinExecutorOptions): Extension[] {
-  return [
-    builtinExecutorExtension(options),
-    ...(options.codemode === true ? [builtinCodemodeExtension({ ...(options.codemodeInlineBudget === undefined ? {} : { inlineBudget: options.codemodeInlineBudget }) })] : []),
-  ];
+  // The coding tools and codemode are entries now (`@pivot/coding-tools`); the core's bundle is its section alone.
+  return [builtinExecutorExtension(options)];
 }
 
 function assignmentInput(assignment: Assignment): string {
@@ -130,16 +93,18 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinE
     kind: "executor",
     name: BUILTIN_EXECUTOR_NAME,
     description: BUILTIN_EXECUTOR_DESCRIPTION,
+    maxSessions: options.maxSessions ?? BUILTIN_DEFAULT_MAX_SESSIONS,
 
     agentProfile(assignment): ExecutorAgentProfile {
       return {
-        // The built-in one first, then whatever the operator named, then the experiment's.
+        // The agent entries first, so their tools keep the order the settings file declares them in and the core's own
+        // bundle follows, as it did when it held them all; then whatever the person named, then the experiment's.
         extensions: [
+          ...(options.agentExtensions ?? []),
           BUILTIN_EXTENSION_NAME,
           ...(options.extensions ?? []),
-          ...(options.codemode === true ? [BUILTIN_CODEMODE_EXTENSION_NAME] : []),
         ],
-        instructions: builtinExecutorInstructions(options.fanout === true),
+        prompt: builtinExecutorPrompt(),
         workDir: join(options.workRoot, assignment.ticketId),
         maxTurns: options.maxTurns ?? BUILTIN_DEFAULT_MAX_TURNS,
         ...(options.thinkingLevel === undefined ? {} : { thinkingLevel: options.thinkingLevel }),

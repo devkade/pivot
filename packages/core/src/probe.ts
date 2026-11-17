@@ -3,7 +3,7 @@ import { AgentDoc, CompactionEntry } from "@earendil-works/pi-durable";
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import type { PivotProbe } from "./failpoints.ts";
 import { CTX } from "./ctx.ts";
-import { OutboxDoc } from "./docs.ts";
+import { OutboxDoc, TicketStateDoc } from "./docs.ts";
 import { submitToExecutor } from "./executor-context.ts";
 import { sweepOutbox } from "./recovery.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -59,8 +59,15 @@ export function createProbe(rt: Runtime): PivotProbe {
         status: endedOf(record) ?? ("open" as const),
       }));
     },
+    async lastProgressAt(ticketId) {
+      const record = await taskOf(ticketId);
+      return (await rt.harness.snapshot(TicketStateDoc, record.id, CTX))?.lastProgressAt;
+    },
     async mainIdle() {
       await rt.root.waitForIdle(CTX);
+    },
+    active() {
+      return rt.harness.wake().active;
     },
     async compactMain() {
       await rt.harness.waitForTask(await rt.root.compact(undefined, CTX), CTX);
@@ -81,7 +88,7 @@ export function createProbe(rt: Runtime): PivotProbe {
       const view = await rt.root.context(CTX);
       return view.messages.map((message) => ({ role: message.role as string, text: textOf(message) }));
     },
-    async mainInstructions() {
+    async mainPrompt() {
       return (await rt.harness.snapshot(AgentDoc, rt.root.id, CTX))?.instructions;
     },
     async mainSettings() {
@@ -98,7 +105,7 @@ export function createProbe(rt: Runtime): PivotProbe {
         ...(agent?.maxTurns === undefined ? {} : { maxTurns: agent.maxTurns }),
       };
     },
-    async executorInstructions(ticketId) {
+    async executorPrompt(ticketId) {
       return (await rt.harness.snapshot(AgentDoc, await laneOf(ticketId), CTX))?.instructions;
     },
     async mainCompactions() {

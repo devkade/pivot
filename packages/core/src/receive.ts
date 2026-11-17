@@ -1,15 +1,16 @@
-import type { JsonObject } from "@earendil-works/pi-durable";
-import type { Disposition, ReceiveResult } from "./api.ts";
-import type { MessengerPlugin, Trigger } from "@pivot/plugin-sdk";
+import type { JsonObject, TaskId, Tx } from "@earendil-works/pi-durable";
+import type { Disposition, ReceiveOptions, ReceiveResult } from "./api.ts";
+import type { Trigger } from "@pivot/extension-api";
 import { attachableOf, candidateLines, candidatesIn, referencesOf, type Candidate, type Found } from "./candidates.ts";
 import { CTX } from "./ctx.ts";
 import { deliver, deliverLanded } from "./deliver.ts";
-import { type DispositionState, ThreadDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
+import { type DispositionState, ThreadDoc, TicketStateDoc, TriggerDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
-import { answerHow, executorsLine, fanoutNoticeText } from "./messages.ts";
+import { answerLine, executorsLine, handoverNoticeText } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { upsertCursor } from "./source-cursors.ts";
+import { endedOf, periodsIn } from "./ticket-lookup.ts";
 
 const nonEmpty = (value: unknown): value is string => typeof value === "string" && value !== "";
 
@@ -17,8 +18,7 @@ function validate(trigger: Trigger): void {
   const ok =
     typeof trigger === "object" &&
     trigger !== null &&
-    nonEmpty(trigger.source?.plugin) &&
-    nonEmpty(trigger.source?.instance) &&
+    nonEmpty(trigger.source?.entry) &&
     nonEmpty(trigger.triggerId) &&
     Array.isArray(trigger.threadKeys) &&
     trigger.threadKeys.length > 0 &&
@@ -41,20 +41,18 @@ export function toDisposition(state: DispositionState): Disposition {
   };
 }
 
-// Exported for F3's release: a Ticket that gives a Trigger back without a reason (end, stop, a refused Resume) submits
-// the same ordinary candidate card a fresh relay would, not a handback's reasoned one.
 export function executorsCard(rt: Runtime): string | undefined {
   const available = rt.executors.available();
   return available.length < 2 ? undefined : executorsLine(available, rt.executors.defaultId);
 }
 
-export function relayText(trigger: Trigger, candidates: readonly Candidate[], canAttach: boolean, hasMessenger: boolean, executors: string | undefined): string {
+export function relayText(trigger: Trigger, candidates: readonly Candidate[], canAttach: boolean, hasChannel: boolean, executors: string | undefined): string {
   const ref = triggerRefOf(trigger.source, trigger.triggerId);
   const [primary, ...others] = trigger.threadKeys;
   const lines = [
     `[trigger ${ref}] from ${trigger.author.name ?? trigger.author.id} in thread ${primary}`,
     `addressed to Pivot: ${trigger.addressed ? "yes" : "no"}`,
-    `answer: ${answerHow(primary, hasMessenger)}`,
+    answerLine(primary, hasChannel),
   ];
   if (others.length > 0) lines.push(`also in threads: ${others.join(", ")}`);
   if (executors !== undefined) lines.push(executors);
@@ -63,74 +61,64 @@ export function relayText(trigger: Trigger, candidates: readonly Candidate[], ca
   return lines.join("\n");
 }
 
-// The only routing rule fan-out has today (see fanoutOwnerOf), named for the notice Main reads about it.
-const FANOUT_REASON = "its own thread subscribes exactly one open ticket";
+// The user typed straight into a Ticket's Executor: Main reads one notice saying which Ticket holds the Trigger and that only a
+// stop can still act on it. The wording was fan-out's, which said the same thing; fan-out itself is gone.
+const HANDOVER_REASON = "the user typed straight into its Executor";
 
-// Fan-out may only take a Trigger whose own Threads (not a reference) subscribe exactly one open Ticket: with none or
-// more than one, a Thread alone does not decide whose work the message is, so it stays Main's call, as today.
-function fanoutOwnerOf(rt: Runtime, candidates: readonly Candidate[]): string | undefined {
-  if (rt.options.routing?.fanout !== true) return undefined;
-  const subscribed = candidates.filter((candidate) => candidate.stage === "open" && candidate.vias.some((via) => via !== "reference"));
-  return subscribed.length === 1 ? subscribed[0]!.ticketId : undefined;
-}
-
-// The Ticket fan-out picked refused the hand-over after the first commit (stopped, gone, or its Executor unavailable): a
-// person's message must still reach somebody, so this writes the same main-session Disposition and relay the ordinary
-// path would have, in a second commit.
-async function fallbackToMain(
-  rt: Runtime,
-  trigger: Trigger,
-  key: string,
-  candidates: readonly Candidate[],
-  canAttach: boolean,
-  messenger: MessengerPlugin | undefined,
-): Promise<Disposition> {
-  const candidateIds = candidates.map((candidate) => candidate.ticketId);
-  return rt.harness.commit(async (tx) => {
-    const doc = await tx.doc(TriggerDoc, key, null);
-    doc.disposition = { kind: "main-session", candidates: candidateIds, started: [], delivered: [] };
-    await rt.root.submit(tx, {
-      type: "input",
-      content: relayText(trigger, candidates, canAttach, messenger !== undefined, executorsCard(rt)),
-      requestId: `relay:${key}`,
-      whenBusy: "followUp",
+// Outside the commit that recorded the hand-over, and outside the catch around `deliver`: the hand-over already landed, so a
+// problem writing this notice must never read as the Ticket refusing it. A `type: "write"` entry settles without a run
+// (F2b), so Main is told who holds the Trigger without ever costing it a turn, and the requestId dedupes a notice a repeat
+// of the same Trigger would otherwise send twice. Its own entry kind, because the person did not say this to Main.
+async function submitNotice(rt: Runtime, trigger: Trigger, key: string, ticketId: string): Promise<void> {
+  await rt.root.submit(
+    {
+      type: "write",
+      requestId: `user-notice:${key}`,
       entry: {
-        kind: "pivot.trigger",
-        data: {
-          triggerRef: triggerRefOf(trigger.source, trigger.triggerId),
-          threadKey: trigger.threadKeys[0],
-          text: trigger.text,
-        },
+        kind: "pivot.user-input",
+        data: { triggerRef: triggerRefOf(trigger.source, trigger.triggerId), threadKey: trigger.threadKeys[0], text: trigger.text },
+        model: [{ role: "user", content: handoverNoticeText(trigger, ticketId, HANDOVER_REASON), timestamp: rt.now() }],
       },
-    });
-    return { kind: "main-session", candidates: candidateIds, started: [], delivered: [] };
-  }, CTX);
+    },
+    CTX,
+  );
 }
 
-export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
+// Refuses a `deliverTo` hand-over this Ticket cannot take, inside the commit that would otherwise record it, before that
+// commit's first write: a Stopped Ticket never resumes, so recording a Disposition that names it would point at nobody.
+async function assertHandoverTarget(tx: Tx, ticketId: string): Promise<void> {
+  const latest = (await periodsIn(tx, ticketId)).at(-1);
+  if (!latest) throw new CoreError("unknown_ticket", `receive: no Ticket ${ticketId}`);
+  const ended = endedOf(latest);
+  if (ended === "stopped") throw new CoreError("ticket_stopped", `receive: Ticket ${ticketId} was stopped and never resumes`);
+  const state = ended === undefined ? await tx.doc(TicketStateDoc, latest.id as TaskId) : undefined;
+  if (state?.stopping === true) throw new CoreError("ticket_stopped", `receive: Ticket ${ticketId} was stopped and never resumes`);
+}
+
+export function receive(rt: Runtime, trigger: Trigger, options: ReceiveOptions = {}): Promise<ReceiveResult> {
   validate(trigger);
+  const deliverTo = options.deliverTo;
   return rt.telemetry.startSpan(
-    { name: "pivot.receive", attributes: { plugin: trigger.source.plugin, instance: trigger.source.instance } },
+    { name: "pivot.receive", attributes: { entry: trigger.source.entry } },
     async (span) => {
       const key = triggerKeyOf(trigger.source, trigger.triggerId);
       await rt.failpoint("receive.before-commit");
-      const messenger = rt.messenger(trigger.source.plugin);
-      const references = referencesOf(messenger, trigger);
-      const canAttach = attachableOf(messenger, trigger.threadKeys[0]);
+      const triggerApi = rt.trigger(trigger.source.entry);
+      const channel = rt.channel(trigger.source.entry);
+      const references = referencesOf(triggerApi, trigger);
+      const canAttach = attachableOf(channel, trigger.threadKeys[0]);
       // tx.doc creates a missing document, so only Threads that already exist are read inside the commit.
       const referenced: string[] = [];
       for (const referenceKey of references) {
         const known = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(referenceKey), CTX);
         if (known && known.subscriptions.length > 0) referenced.push(referenceKey);
       }
-      // Set only on the fan-out branch below, and only read by the fallback if `deliver` then refuses: the candidates
-      // the commit saw, for the relay text a fallback to the Main Session would have sent in the first place.
-      let fanoutCandidates: Candidate[] | undefined;
       const result = await rt.harness.commit(async (tx): Promise<ReceiveResult> => {
         const doc = await tx.doc(TriggerDoc, key, null);
         if (doc.received) {
           const stored = doc.disposition ?? { kind: "filtered" as const };
-          return { result: "duplicate", disposition: toDisposition(stored as DispositionState) };
+          const recorded = deliverTo === undefined ? undefined : (doc.delivered ?? []).find((entry) => entry.ticketId === deliverTo)?.result;
+          return { result: "duplicate", disposition: toDisposition(stored as DispositionState), ...(recorded === undefined ? {} : { delivery: recorded }) };
         }
 
         return rt.telemetry.startSpan({ name: "pivot.route", attributes: { addressed: trigger.addressed } }, async (route) => {
@@ -140,10 +128,12 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
           const referenceThreads = [];
           for (const referenceKey of referenced) referenceThreads.push(await tx.doc(ThreadDoc, threadDocKeyOf(referenceKey), null));
 
+          if (deliverTo !== undefined) await assertHandoverTarget(tx, deliverTo);
+
           const primaryHasSubscriptions = (threads[0]?.subscriptions.length ?? 0) > 0;
-          const filtered = !trigger.addressed && !primaryHasSubscriptions;
+          const filtered = deliverTo === undefined && !trigger.addressed && !primaryHasSubscriptions;
           let candidates: Candidate[] = [];
-          if (!filtered) {
+          if (deliverTo === undefined && !filtered) {
             const found: Found[] = [];
             for (const thread of threads) {
               for (const { ticketId, kind, at } of thread.subscriptions) {
@@ -160,14 +150,14 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
             const thread = threads[position]!;
             if (thread.threadKey === "") {
               thread.threadKey = threadKey;
-              thread.plugin = trigger.source.plugin;
+              thread.entry = trigger.source.entry;
             }
             thread.lastTriggerId = trigger.triggerId;
             await upsertCursor(tx, trigger.source, threadKey, trigger.triggerId, rt.now());
           }
 
           doc.received = true;
-          doc.source = { plugin: trigger.source.plugin, instance: trigger.source.instance };
+          doc.source = { entry: trigger.source.entry };
           doc.triggerId = trigger.triggerId;
           doc.threadKeys = [...trigger.threadKeys];
           doc.author = { id: trigger.author.id, name: trigger.author.name ?? null };
@@ -183,17 +173,12 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
             return { result: "accepted", disposition: { kind: "filtered", reason: "unaddressed" } };
           }
 
-          const fanoutTicketId = fanoutOwnerOf(rt, candidates);
-          if (fanoutTicketId !== undefined) {
-            fanoutCandidates = candidates;
-            doc.disposition = { kind: "ticket", ticketId: fanoutTicketId };
-            // F4b: named in the same commit as the Disposition above, before `deliver` (called after this commit returns)
-            // ever runs, so a crash in between leaves both or neither, never a Disposition with no way for Recovery to
-            // find it (TicketThreadsDoc is a family, not scannable on its own; see completeFanoutHandovers).
-            const pending = (await tx.doc(TicketThreadsDoc, fanoutTicketId, null)).pending;
-            if (!pending.includes(key)) pending.push(key);
-            route.setAttributes({ disposition: "ticket", candidates: candidates.length });
-            return { result: "accepted", disposition: { kind: "ticket", ticketId: fanoutTicketId } };
+          if (deliverTo !== undefined) {
+            // `deliver` runs after this commit returns. A crash in between leaves this Disposition with no delivery; the
+            // caller's retry with the same triggerId is a duplicate, and the duplicate path below runs `deliver` again.
+            doc.disposition = { kind: "ticket", ticketId: deliverTo };
+            route.setAttributes({ disposition: "ticket", candidates: 0 });
+            return { result: "accepted", disposition: { kind: "ticket", ticketId: deliverTo } };
           }
 
           const candidateIds = candidates.map((candidate) => candidate.ticketId);
@@ -201,7 +186,7 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
           route.setAttributes({ disposition: "main-session", candidates: candidates.length });
           await rt.root.submit(tx, {
             type: "input",
-            content: relayText(trigger, candidates, canAttach, messenger !== undefined, executorsCard(rt)),
+            content: relayText(trigger, candidates, canAttach, channel !== undefined, executorsCard(rt)),
             requestId: `relay:${key}`,
             whenBusy: "followUp",
             entry: {
@@ -218,53 +203,29 @@ export function receive(rt: Runtime, trigger: Trigger): Promise<ReceiveResult> {
       }, CTX);
 
       let finalResult = result;
-      const fanoutTicketId = result.disposition.kind === "ticket" ? result.disposition.ticketId : undefined;
-      if (fanoutTicketId !== undefined) {
-        await rt.failpoint("receive.after-fanout-commit");
-        let handedOver = false;
+      const handoverTicketId = result.disposition.kind === "ticket" ? result.disposition.ticketId : undefined;
+      // Only the Ticket `deliverTo` named: a repeat whose recorded Disposition names another Ticket is a plain duplicate.
+      if (handoverTicketId !== undefined && deliverTo === handoverTicketId) {
+        await rt.failpoint("receive.after-handover-commit");
         try {
-          // Also on a duplicate: the disposition is stored by one commit and the hand-over runs after it, so a crash in
-          // between leaves a Trigger with a Ticket's disposition and no delivery. `deliver` records what it handed to
+          // Also on a duplicate: the Disposition is stored by one commit and the hand-over runs after it, so a crash in
+          // between leaves a Trigger with a Ticket's Disposition and no delivery. `deliver` records what it handed to
           // which Ticket, so this call completes a missing hand-over and leaves a completed one alone.
-          await deliver(rt, { ticketId: fanoutTicketId, source: trigger.source, triggerId: trigger.triggerId });
-          handedOver = true;
+          const handed = await deliver(rt, { ticketId: handoverTicketId, source: trigger.source, triggerId: trigger.triggerId });
+          finalResult = { ...finalResult, delivery: handed.result };
         } catch (error) {
           if (!(error instanceof CoreError)) throw error;
           // F4c/F4d: `deliver` commits the ledger entry before it ever hands the text to the Executor, so a CoreError
-          // here can land on either side of that commit. `deliverLanded` (deliver.ts) tells them apart; a landed
-          // commit stays the Ticket's, for the open period's own ledger replay, same as completeFanoutHandovers's own
-          // reconciliation of a crashed hand-over (recovery.ts).
-          if (await deliverLanded(rt, key, fanoutTicketId)) {
-            handedOver = true;
-          } else if (result.result === "accepted") {
-            // The Ticket fan-out picked would not take it after all: a person's message must not disappear, so it goes
-            // through the ordinary path instead, exactly as if no live Ticket had matched.
-            const disposition = await fallbackToMain(rt, trigger, key, fanoutCandidates ?? [], canAttach, messenger);
-            finalResult = { result: "accepted", disposition };
-          }
+          // here can land on either side of that commit. `deliverLanded` (deliver.ts) tells them apart.
+          const landed = await deliverLanded(rt, key, handoverTicketId);
+          if (landed === undefined) throw error;
+          finalResult = { ...finalResult, delivery: landed };
         }
-        // Outside the catch above: the hand-over already landed, so a problem writing this notice must never read as the
-        // Ticket refusing it and send a second hand-over through fallbackToMain. A `type: "write"` entry settles without a
-        // run (F2b), so Main is told who holds the Trigger without ever costing it a turn, and the requestId dedupes a
-        // notice this same crash-replay path would otherwise send twice.
-        if (handedOver) {
-          await rt.root.submit(
-            {
-              type: "write",
-              requestId: `fanout-notice:${key}`,
-              entry: {
-                kind: "pivot.trigger",
-                data: { triggerRef: triggerRefOf(trigger.source, trigger.triggerId), threadKey: trigger.threadKeys[0], text: trigger.text },
-                model: [{ role: "user", content: fanoutNoticeText(trigger, fanoutTicketId, FANOUT_REASON), timestamp: rt.now() }],
-              },
-            },
-            CTX,
-          );
-        }
+        await submitNotice(rt, trigger, key, handoverTicketId);
       }
 
       span.setAttributes({ result: finalResult.result, disposition: finalResult.disposition.kind });
-      const source = { plugin: trigger.source.plugin, instance: trigger.source.instance };
+      const source = { entry: trigger.source.entry };
       rt.emit({ kind: "trigger-received", source, triggerId: trigger.triggerId, addressed: trigger.addressed, duplicate: finalResult.result === "duplicate" });
       if (finalResult.result === "accepted") {
         const { disposition } = finalResult;

@@ -19,8 +19,10 @@ export interface StaleRule {
 export const RULES: readonly StaleRule[] = [
   {
     name: "S1",
-    pattern: /\bbot\/(?:pivot\.sqlite|telemetry\.sqlite|operator\.sock|logs)\b/,
-    reason: "machine-written state lives in bot/state since the role split",
+    // operator.sock never existed under bot/state: the host opened no socket since issue 11, so the name is stale
+    // at any depth under bot/, not only the flat pre-split path the other three names are.
+    pattern: /\bbot\/(?:pivot\.sqlite|telemetry\.sqlite|logs)\b|\bbot\/(?:state\/)?operator\.sock\b/,
+    reason: "machine-written state lives in bot/state since the role split; operator.sock does not exist at any path",
   },
   {
     name: "S2",
@@ -53,10 +55,10 @@ export const ALLOWED: readonly { readonly prefix: string; readonly reason: strin
   { prefix: "packages/host/src/home-layout.ts", reason: "the guard that names the old files" },
   { prefix: "packages/host/src/migrate.ts", reason: "the migration that moves them" },
   { prefix: "packages/host/test/", reason: "tests build both the old and the new layout" },
-  { prefix: "packages/core/test/", reason: "fixtures still quote the old instruction files" },
+  { prefix: "packages/core/test/", reason: "fixtures still quote the old prompt files" },
   { prefix: ".agents/skills/verify-pivot/fixtures/", reason: "the headings the migration writes into AGENTS.md" },
   { prefix: ".agents/skills/verify-pivot/features/new-ticket.md", reason: "the legacy note on a Ticket's cwd" },
-  { prefix: ".agents/skills/verify-pivot/features/instructions.md", reason: "the note that the fixture headings come from the migration" },
+  { prefix: ".agents/skills/verify-pivot/features/prompts.md", reason: "the note that the fixture headings come from the migration" },
   { prefix: ".agents/skills/verify-pivot/SKILL.md", reason: "the legacy work directory stop.sh copies if present" },
   { prefix: ".agents/skills/verify-pivot/scripts/stop.sh", reason: "it copies a legacy agent/work if a run has one" },
   { prefix: ".agents/skills/verify-environments/features/pivot-home.md", reason: "describes the old-layout guard" },

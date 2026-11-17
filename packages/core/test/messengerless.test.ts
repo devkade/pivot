@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { threadKey } from "@pivot/plugin-sdk";
-import { createFakeExecutor } from "@pivot/plugin-sdk/testing";
+import { threadKey } from "@pivot/extension-api";
+import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { CoreError } from "../src/index.ts";
 import { ackMessageId, ticketIdOf } from "../src/ids.ts";
-import { call, CONSOLE_SOURCE as SOURCE, CONSOLE_THREAD as THREAD, consoleTrigger as triggerOf, mainThatAnswersInText, observedTelemetry, parseTrigger, say, scripted, withPivot } from "./kit.ts";
+import { call, CONSOLE_SOURCE as SOURCE, CONSOLE_THREAD as THREAD, consoleTrigger as triggerOf, mainThatAnswersInText, observedTelemetry, parseTrigger, say, scripted, shownAs, withPivot } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
 test("a Trigger from a source without a messenger runs a Ticket and its result is answered in the Main conversation with no Receipt", OPTIONS, async () => {
@@ -23,7 +23,7 @@ test("a Trigger from a source without a messenger runs a Ticket and its result i
     assert.doesNotMatch(main.calls[0]!.text, /reply in thread/);
 
     const messages = await probe.mainMessages();
-    const created = messages.find((message) => message.text.startsWith(`[ticket ${ticketId} created`));
+    const created = messages.find((message) => message.text.startsWith(`[ticket ${shownAs(ticketId, "write hello.txt containing hi")} created`));
     assert.ok(created, "the Ticket's creation is a core entry in the Main conversation");
     assert.ok(created.text.includes(`its thread is console:t-${ticketId}]`), "the thread key is core-made");
     assert.ok(created.text.includes("On it:"), "the ack is that entry");
@@ -80,11 +80,11 @@ test("reply to a thread whose source has no messenger is refused and leaves no R
   });
 });
 
-test("a source with a messenger still gets the reply-in-thread card", OPTIONS, async () => {
+test("a source with a messenger gets the in-thread answer card", OPTIONS, async () => {
   const main = scripted((last) => (parseTrigger(last.text) ? say("ok") : say("ok")));
   await withPivot({ main, executor: createFakeExecutor() }, async ({ messenger, probe }) => {
     await messenger.emit({ text: "hello" });
     await probe.mainIdle();
-    assert.match(main.calls[0]!.text, new RegExp(`answer: reply in thread ${messenger.channel}`));
+    assert.match(main.calls[0]!.text, new RegExp(`answer: in thread ${messenger.channel} \\(`));
   });
 });

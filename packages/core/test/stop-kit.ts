@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { createHost } from "@earendil-works/chord/next";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
@@ -5,14 +6,15 @@ import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { registryReader } from "@earendil-works/pi-durable";
 import type { Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import type { Assignment, ExecutorContext, ExecutorPlugin, ExecutorRun } from "@pivot/plugin-sdk";
-import { DurableExtensions, definePivotPluginFacet, PivotPlugins } from "@pivot/plugin-sdk/chord";
-import { createFakeMessenger, type FakeMessenger } from "@pivot/plugin-sdk/testing";
+import type { Assignment, ExecutorContext, ExecutorExtension, ExecutorRun } from "@pivot/extension-api";
+import { DurableExtensions, definePivotExtensionFacet, PivotExtensions } from "@pivot/extension-api/chord";
+import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import { createPivotCore } from "../src/index.ts";
 import type { FailpointName, PivotProbe, PivotTestHooks, RunningPivot } from "../src/index.ts";
 import { rep, type ReportArgs } from "./attention-kit.ts";
 import {
   deliverInput,
+  FAULT_APOLOGY,
   FOLLOW_MARKER,
   mainForFollowUps,
   newTicket,
@@ -23,8 +25,25 @@ import {
   RESULT2,
   userTexts,
 } from "./follow-kit.ts";
-import { call, ctx, deferred, lastOf, observedTelemetry, say, SOURCE, withTimeout, type Last, type ObservedTelemetry, type Scripted, type Started } from "./kit.ts";
-import { crashAt, fell, profileExecutor, shield, TICKET_ID, type Crash } from "./recovery-kit.ts";
+import {
+  call,
+  conversationOf,
+  ctx,
+  deferred,
+  lastOf,
+  observedTelemetry,
+  quiesce,
+  say,
+  shownAs,
+  SOURCE,
+  trackStop,
+  withTimeout,
+  type Last,
+  type ObservedTelemetry,
+  type Scripted,
+  type Started,
+} from "./kit.ts";
+import { assertMainNoDuplicates, assertQuietReopen, crashAt, fell, profileExecutor, shield, TICKET_ID, type Crash } from "./recovery-kit.ts";
 
 export { RESULT1, RESULT2 };
 export const RETRY_RESULT = "fixed after the retry";
@@ -114,6 +133,7 @@ const untilAborted = (gate: Promise<void>, signal: AbortSignal | undefined): Pro
 // signal would make a stop wait for the test to release it.
 export function gatedExec(options: GatedOptions = {}): GatedExec {
   const calls: Last[] = [];
+  const conversations: Last[][] = [];
   const requests: string[][] = [];
   const callWaiters: { count: number; resolve: () => void }[] = [];
   const returnWaiters: { count: number; resolve: () => void }[] = [];
@@ -121,11 +141,13 @@ export function gatedExec(options: GatedOptions = {}): GatedExec {
   const plan = options.plan ?? readyPlan;
   return {
     calls,
+    conversations,
     requests,
     factory: async (context, streamOptions) => {
       const last = lastOf(context.messages);
       const index = calls.length;
       calls.push(last);
+      conversations.push(conversationOf(context.messages));
       requests.push(userTexts(context.messages));
       for (const waiter of callWaiters) if (calls.length >= waiter.count) waiter.resolve();
       const gate = options.gates?.[index] ?? (options.from && index >= options.from.index ? options.from.until : undefined);
@@ -178,26 +200,26 @@ export function stopExecutor(): StopExecutor {
       },
     };
   };
-  const plugin: ExecutorPlugin = {
-    ...base.plugin,
+  const extension: ExecutorExtension = {
+    ...base.extension,
     async start(assignment, context) {
       const failure = failures.shift();
       if (failure) throw failure;
       for (const waiter of waiters) if (waiter.predicate(assignment)) waiter.resolve(assignment);
-      await base.plugin.start(assignment, tracked(context));
+      await base.extension.start(assignment, tracked(context));
     },
     async deliver(ticketId, input, context, delivery) {
-      await base.plugin.deliver(ticketId, input, tracked(context), delivery);
+      await base.extension.deliver(ticketId, input, tracked(context), delivery);
     },
     async stop(ticketId, context) {
       stops.push(ticketId);
       base.order.push("stop");
-      await base.plugin.stop(ticketId, context);
+      await base.extension.stop(ticketId, context);
     },
   };
   return {
     ...base,
-    plugin,
+    extension,
     stops,
     runs,
     submissions,
@@ -215,7 +237,7 @@ export function stopExecutor(): StopExecutor {
 export interface StopStart {
   readonly main: Scripted;
   readonly exec: Scripted;
-  readonly executor: ExecutorPlugin;
+  readonly executor: ExecutorExtension;
   readonly messenger?: FakeMessenger;
   readonly storage?: Storage;
   readonly telemetry?: ObservedTelemetry;
@@ -244,7 +266,7 @@ export async function startStopPivot(config: StopStart): Promise<Started> {
     models,
     mainModel: { provider: "faux-main", modelId: "main-1" },
     executorModel: { provider: "faux-exec", modelId: "exec-1" },
-    executors: { test: { plugin: config.executor.name } },
+    executors: { test: { extension: config.executor.name } },
     defaultExecutor: "test",
     messengers: [messenger.name],
     ...(config.telemetry ? { telemetry: config.telemetry } : {}),
@@ -260,13 +282,13 @@ export async function startStopPivot(config: StopStart): Promise<Started> {
   const report = await host.load(
     [
       { name: "@pivot/core", facet: core.facet },
-      { name: "@pivot/test-messenger", facet: definePivotPluginFacet(messenger as never) },
-      { name: "@pivot/test-executor", facet: definePivotPluginFacet(config.executor) },
+      { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger as never, { entryId: (messenger as { name: string }).name }) },
+      { name: "@pivot/test-executor", facet: definePivotExtensionFacet(config.executor, { entryId: config.executor.name }) },
     ],
     ctx,
   );
   if (report.failed.length > 0) throw new Error(`facets failed to load: ${JSON.stringify(report.failed)}`);
-  await host.registry(PivotPlugins, ctx);
+  await host.registry(PivotExtensions, ctx);
   const registry = registryReader(await host.registry(DurableExtensions, ctx), ctx);
   const storage = config.storage ?? new MemoryStorage();
   const running: RunningPivot = await core.open({ storage, registry });
@@ -281,10 +303,10 @@ export async function startStopPivot(config: StopStart): Promise<Started> {
     execFaux,
     storage,
     hostErrors,
-    async stop(): Promise<void> {
+    stop: trackStop(async () => {
       await running.close();
       await host.close(ctx);
-    },
+    }),
   } as unknown as Started;
 }
 
@@ -312,7 +334,7 @@ export async function withStop(options: WorldOptions, body: (world: StopWorld) =
   const pivot = await startStopPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     telemetry,
     ...(options.holds ? { testHooks: hooksOf(...options.holds) } : {}),
     ...(options.stopWaitMs === undefined ? {} : { stopWaitMs: options.stopWaitMs }),
@@ -379,6 +401,7 @@ export type CrashVariant = "open" | "resume" | "failed" | "faulted";
 
 export interface Crashed {
   readonly storage: Storage;
+  readonly main: Scripted;
   readonly exec: GatedExec;
   readonly executor: StopExecutor;
   readonly ticketId: string;
@@ -434,7 +457,7 @@ export async function faultedTicket(options: { readonly retried?: boolean; reado
   const first = await startStopPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     messenger,
     storage: crash.wrap(base),
     testHooks: crash.hooks,
@@ -463,7 +486,7 @@ export async function faultedTicket(options: { readonly retried?: boolean; reado
       const pivot = await startStopPivot({
         main,
         exec,
-        executor: executor.plugin,
+        executor: executor.extension,
         messenger,
         storage: next ? next.wrap(base) : shield(base),
         ...(next ? { testHooks: next.hooks } : {}),
@@ -512,7 +535,7 @@ export async function playCrash(play: CrashPlay): Promise<Crashed> {
     base = new MemoryStorage();
     platform = createFakeMessenger();
     const telemetry = observedTelemetry();
-    first = await startStopPivot({ main, exec, executor: executor.plugin, messenger: platform, storage: crash.wrap(base), testHooks: crash.hooks, telemetry });
+    first = await startStopPivot({ main, exec, executor: executor.extension, messenger: platform, storage: crash.wrap(base), testHooks: crash.hooks, telemetry });
     const world: StopWorld = { pivot: first, main, exec, executor, telemetry };
     if (play.variant === "resume") ({ ticketId, startThread } = await resumedTicket(world));
     else {
@@ -526,6 +549,7 @@ export async function playCrash(play: CrashPlay): Promise<Crashed> {
 
   const crashed = {
     storage: base,
+    main,
     exec,
     executor,
     ticketId,
@@ -543,7 +567,7 @@ export async function playCrash(play: CrashPlay): Promise<Crashed> {
     const pivot = await startStopPivot({
       main,
       exec,
-      executor: executor.plugin,
+      executor: executor.extension,
       messenger: next,
       storage: again ? again.wrap(base) : shield(base),
       ...(again ? { testHooks: again.hooks } : {}),
@@ -553,4 +577,40 @@ export async function playCrash(play: CrashPlay): Promise<Crashed> {
     return { ...crashed, reopen, pivot, messenger: next, telemetry };
   };
   return { ...crashed, reopen };
+}
+
+// The ack a Ticket gets at creation, posted by the core itself, not by Main: `messages.ts`'s `ackText(displayId, title)`
+// with `title` the brief's first line. `openTicket` and `resumedTicket` create with the fixed brief "work";
+// `faultedTicket` creates through Main's create_ticket tool with the Trigger's own text as the brief.
+export const ackFor = (ticketId: string, title = "work"): string => `On it: ${title} (ticket ${shownAs(ticketId, title)})`;
+
+export { assertExactPosts, homeChannelEmpty } from "./recovery-kit.ts";
+
+// e2e's `follow.periods[ticketId]?.map((p) => [p.reason, p.hasPrev, p.status])`: the full period shape, not only the
+// newest period's status.
+export async function assertPeriods(world: { readonly pivot: Started }, ticketId: string, expected: readonly (readonly [string, boolean, string])[]): Promise<void> {
+  const periods = await world.pivot.probe.periods(ticketId);
+  assert.deepEqual(
+    periods.map((period) => [period.reason, period.hasPrev, period.status]),
+    expected,
+    "periods of the Ticket",
+  );
+}
+
+// Cumulative, caller-named counts a quiet reopen must move by zero (review finding 2: per-open faux call counts
+// restart at 0, so only cumulative sources, including extension starts and stops, are comparable across opens).
+export function stopCounters(recovered: Pick<StopRecovered, "main" | "exec" | "executor">): Record<string, number> {
+  return {
+    mainCalls: recovered.main.calls.length,
+    execCalls: recovered.exec.calls.length,
+    starts: recovered.executor.starts.length,
+    stops: recovered.executor.stops.length,
+    deliveries: recovered.executor.deliveries.length,
+  };
+}
+
+// Opt-in after a QX story settled: one more clean open must change no platform post, no core read, and move none of
+// the cumulative counters, extension starts and stops included.
+export function assertQuietStopReopen(recovered: StopRecovered): Promise<StopRecovered> {
+  return assertQuietReopen(recovered, () => stopCounters(recovered), recovered.ticketId);
 }

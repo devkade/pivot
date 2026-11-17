@@ -1,12 +1,15 @@
 import { LiveDoc, type LiveState, type TaskId } from "@earendil-works/pi-durable";
-import { threadKey as makeThreadKey } from "@pivot/plugin-sdk";
+import { threadKey as makeThreadKey } from "@pivot/extension-api";
 import type { Disposition, HealthBoardEntry, ReadQuery, ReadResult, TicketView } from "./api.ts";
+import { readAgentSettings } from "./agent-settings.ts";
 import { questionViews, statusOf } from "./attention.ts";
+import { validConversationRef } from "./conversations.ts";
 import { CTX } from "./ctx.ts";
-import { ReceiptDoc, ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
+import { OutboxDoc, ReceiptDoc, ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf, triggerKeyOf } from "./ids.ts";
 import { titleOf } from "./messages.ts";
+import { displayIdOf, slugOfTicket } from "./slug.ts";
 import { toReceipt } from "./outbox.ts";
 import { toDisposition } from "./receive.ts";
 import type { ReadRuntime, Runtime } from "./runtime-context.ts";
@@ -24,6 +27,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord): Promise
   const known = [startedAt, resumedAt, ...(attached?.threads.map((thread) => thread.at) ?? [])];
   const base = {
     ticketId: input.ticketId,
+    displayId: displayIdOf(input.ticketId, slugOfTicket(input)),
     start: { source: { ...input.source }, triggerId: input.triggerId, index: input.index },
     startThread: makeThreadKey(input.startThread),
     threads: attached && attached.threads.length > 0 ? attached.threads.map((thread) => makeThreadKey(thread.threadKey)) : [makeThreadKey(input.startThread)],
@@ -114,13 +118,34 @@ async function waitingExecutors(rt: Runtime): Promise<readonly HealthBoardEntry[
   }));
 }
 
+// Answers the core recorded and no Channel ever accepted: one entry each, so Main's `read_health` shows Main an answer it
+// believes it sent, with the Thread, the size and the Channel's last error, and Main can send it again in pieces.
+async function undeliveredAnswers(rt: Runtime): Promise<readonly HealthBoardEntry[]> {
+  const outbox = await rt.harness.snapshot(OutboxDoc, CTX);
+  const entries: HealthBoardEntry[] = [];
+  for (const messageId of outbox?.failed ?? []) {
+    const receipt = await rt.harness.snapshot(ReceiptDoc, messageId, CTX);
+    if (!receipt || receipt.status !== "failed") continue;
+    entries.push({
+      key: `core/answer-not-delivered:${messageId}`,
+      status: "degraded",
+      detail: clip(
+        `answer not delivered: thread ${receipt.threadKey}, ${receipt.text.length} chars, last error ${receipt.lastError ?? "not recorded"}`,
+        HEALTH_DETAIL_MAX,
+      ),
+      updatedAt: receipt.updatedAt,
+    });
+  }
+  return entries;
+}
+
 async function healthBoard(rt: Runtime): Promise<readonly HealthBoardEntry[]> {
   const parts: [string, readonly HealthBoardEntry[]][] = [];
-  for (const [name, entry] of rt.pluginTable()) {
+  for (const [name, entry] of rt.extensionTable()) {
     parts.push([name, (entry.value.health?.() ?? []).map((health) => ({ ...health, key: `${name}/${health.key}` }))]);
   }
   const live = await rt.harness.snapshot(LiveDoc, rt.root.id, CTX);
-  parts.push(["core", [mainCompactionEntry(live, rt.now()), ...(await waitingExecutors(rt))]]);
+  parts.push(["core", [mainCompactionEntry(live, rt.now()), ...(await undeliveredAnswers(rt)), ...(await waitingExecutors(rt))]]);
   return parts.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).flatMap(([, entries]) => entries);
 }
 
@@ -158,6 +183,8 @@ async function readAny(rt: Runtime, query: ReadQuery): Promise<unknown> {
       return healthBoard(rt);
     case "tickets":
       return searchTickets(rt, query);
+    case "agent":
+      return readAgentSettings(rt, validConversationRef(query.conversation, "read"));
     default:
       throw new CoreError("invalid_input", "read: unknown query kind");
   }

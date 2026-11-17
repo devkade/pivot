@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Message } from "@earendil-works/pi-ai";
-import { threadKey } from "@pivot/plugin-sdk";
+import { threadKey } from "@pivot/extension-api";
 import type { TicketSummary } from "../src/api.ts";
 import { digestOf, DIGEST_MAX, DIGEST_TEXT_MAX, renderSummary, SUMMARY_ENDED_MAX, SUMMARY_MAX_CHARS, SUMMARY_OPEN_MAX } from "../src/compaction.ts";
 import { faultText } from "../src/messages.ts";
 import { clip } from "../src/view-text.ts";
 import { BLOCKING_QUESTION, resultFor } from "./attention-kit.ts";
 import { COMPACTING, fillerText, parseSummary, SUMMARY_TEXT, withCompaction, type CompactionWorld } from "./compaction-kit.ts";
-import { parseTrigger } from "./kit.ts";
+import { parseTrigger, relayNames } from "./kit.ts";
 import { TEST_OPTIONS } from "./recovery-kit.ts";
 
 const ALPHA = "alpha blocked job";
@@ -85,6 +85,7 @@ const ITEM_TIME = 1_700_000_000_000;
 function item(index: number, extra: Partial<TicketSummary> = {}): TicketSummary {
   return {
     ticketId: `tkt-${String(index).padStart(4, "0")}`,
+    displayId: `tkt-${String(index).padStart(4, "0")}`,
     title: `t${index}`,
     status: "working",
     stage: "open",
@@ -149,11 +150,13 @@ test("CP5: digestOf turns the real relay formats into exact lines and ignores ev
     await world.post(fillerText(1));
     const relays = world.main.calls.map((last) => last.text).filter((text) => text.startsWith("[trigger ") || text.startsWith("[report ticket "));
     const triggerRelay = relays.find((text) => text.includes(fillerText(1)));
-    const reportRelay = relays.find((text) => text.startsWith(`[report ticket ${a.ticketId}]`));
+    const reportRelay = relays.find((text) => relayNames(text, a.ticketId));
     assert.ok(triggerRelay && reportRelay);
-    const fault = faultText(a.ticketId, a.startThread, ALPHA);
+    // The digest carries exactly what the relay showed: the id a person reads, `<slug>-<ticketId>`.
+    const shown = /^\[report ticket (\S+)\]/.exec(reportRelay)![1]!;
+    const fault = faultText(shown, a.startThread, ALPHA);
     const previous = `The conversation history before this point was compacted into the following summary:\n\n<summary>\npivot-state asof=x\ndigest:\n· report old-1 ready: earlier\nnote: n\n</summary>`;
-    const huge = `[trigger fake-messenger:test:big] from Someone in thread fake:thread:x\n\n${"z".repeat(1_000_000)}`;
+    const huge = `[trigger fake-messenger:big] from Someone in thread fake:thread:x\n\n${"z".repeat(1_000_000)}`;
 
     const lines = digestOf([
       userMessage(previous),
@@ -171,9 +174,9 @@ test("CP5: digestOf turns the real relay formats into exact lines and ignores ev
     assert.deepEqual(lines, [
       "· report old-1 ready: earlier",
       `· trigger ${trigger.ref} ${author} @${trigger.thread}: ${clip(fillerText(1), DIGEST_TEXT_MAX)}`,
-      `· report ${a.ticketId} ${reportState}: ${clip(reportBody, DIGEST_TEXT_MAX)}`,
-      `· fault ${a.ticketId}`,
-      `· trigger fake-messenger:test:big Someone @fake:thread:x: ${"z".repeat(DIGEST_TEXT_MAX - 3)}...`,
+      `· report ${shown} ${reportState}: ${clip(reportBody, DIGEST_TEXT_MAX)}`,
+      `· fault ${shown}`,
+      `· trigger fake-messenger:big Someone @fake:thread:x: ${"z".repeat(DIGEST_TEXT_MAX - 3)}...`,
     ]);
     assert.equal(digestOf(Array.from({ length: 50 }, (_, index) => userMessage(faultText(`tkt-${index}`, threadKey("th"), "t")))).length, DIGEST_MAX);
   });

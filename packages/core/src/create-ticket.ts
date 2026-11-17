@@ -1,5 +1,5 @@
-import type { Trigger, ThreadKey } from "@pivot/plugin-sdk";
-import { threadKey as makeThreadKey } from "@pivot/plugin-sdk";
+import type { Trigger, ThreadKey } from "@pivot/extension-api";
+import { threadKey as makeThreadKey } from "@pivot/extension-api";
 import type { Tx } from "@earendil-works/pi-durable";
 import type { CreateTicketInput, CreateTicketResult } from "./api.ts";
 import { CTX } from "./ctx.ts";
@@ -13,9 +13,11 @@ import {
   TriggerDoc,
   type TriggerState,
 } from "./docs.ts";
+import type { ChannelAPI } from "@pivot/extension-api";
 import { CoreError } from "./errors.ts";
 import { ackMessageId, sourceKeyOf, threadDocKeyOf, ticketIdOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { ackText, titleOf } from "./messages.ts";
+import { displayIdOf, slugOf } from "./slug.ts";
 import { deliverReceipt } from "./outbox.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { findTicketIn, inputOf } from "./ticket-lookup.ts";
@@ -24,7 +26,7 @@ import type { TicketInput } from "./ticket-types.ts";
 export function triggerFromState(state: Readonly<TriggerState>): Trigger {
   const keys = state.threadKeys.map((key) => makeThreadKey(key));
   return {
-    source: { plugin: state.source.plugin, instance: state.source.instance },
+    source: { entry: state.source.entry },
     triggerId: state.triggerId,
     threadKeys: keys as [ThreadKey, ...ThreadKey[]],
     author: state.author.name === null ? { id: state.author.id } : { id: state.author.id, name: state.author.name },
@@ -42,7 +44,7 @@ type Created = { readonly created: boolean; readonly startThread: string };
 // `announced`: the source has a messenger, so the start notice is a Receipt the outbox sends. Without one, the notice is
 // the core's own entry in the Main conversation (the same `pivot.ticket-created` write that records the Ticket), and no
 // Receipt exists: nothing could ever send it. pi-durable 1.5.0 needs no new mechanism for this.
-async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: string, announced: boolean): Promise<Created> {
+async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: string, announced: boolean, answerEntry: string | undefined): Promise<Created> {
   const existing = await findTicketIn(tx, ticket.ticketId);
   if (existing) return { created: false, startThread: inputOf(existing).startThread };
 
@@ -59,7 +61,7 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
       model: [
         {
           role: "user",
-          content: `[ticket ${ticket.ticketId} created from ${triggerRefOf(ticket.source, ticket.triggerId)}; its thread is ${ticket.startThread}] ${title}${announced ? "" : `\n${ackText(ticket.ticketId, title)} (recorded here only: this source has no messenger)`}`,
+          content: `[ticket ${displayIdOf(ticket.ticketId, ticket.slug)} created from ${triggerRefOf(ticket.source, ticket.triggerId)}; its thread is ${ticket.startThread}] ${title}${announced ? "" : `\n${ackText(displayIdOf(ticket.ticketId, ticket.slug), title)} (recorded here only: this source has no messenger)`}`,
           timestamp: rt.now(),
         },
       ],
@@ -76,15 +78,17 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
   const thread = await tx.doc(ThreadDoc, threadDocKeyOf(ticket.startThread), null);
   if (thread.threadKey === "") {
     thread.threadKey = ticket.startThread;
-    thread.plugin = trigger.source.plugin;
+    thread.entry = trigger.source.entry;
+    // Who took this Thread (the Trigger's own entry) and who may answer in it (issue 05) are recorded apart: only
+    // written when they actually differ, so a Thread answered by its own entry stores nothing extra.
+    if (answerEntry !== undefined && answerEntry !== trigger.source.entry) thread.channel = answerEntry as typeof thread.entry;
   }
   thread.subscriptions.push({ ticketId: ticket.ticketId, kind: "start", at: rt.now() });
   (await tx.doc(TicketThreadsDoc, ticket.ticketId, null)).threads.push({ threadKey: ticket.startThread, kind: "start", at: rt.now() });
 
   const cursors = await tx.doc(SourceDoc, sourceKeyOf(ticket.source), null);
-  if (cursors.plugin === "") {
-    cursors.plugin = ticket.source.plugin;
-    cursors.instance = ticket.source.instance;
+  if (cursors.entry === "") {
+    cursors.entry = ticket.source.entry;
   }
   cursors.threads ??= {};
   if (cursors.threads[ticket.startThread] === undefined) cursors.threads[ticket.startThread] = { after: "", at: rt.now() };
@@ -95,7 +99,7 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
   if (announced) {
     const receipt = await tx.doc(ReceiptDoc, ackMessageId(ticket.ticketId), null);
     receipt.threadKey = ticket.startThread;
-    receipt.text = ackText(ticket.ticketId, title);
+    receipt.text = ackText(displayIdOf(ticket.ticketId, ticket.slug), title);
     receipt.status = "pending";
     receipt.attempts = 0;
     receipt.updatedAt = rt.now();
@@ -108,10 +112,8 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
 export async function createTicket(rt: Runtime, input: CreateTicketInput): Promise<CreateTicketResult> {
   const index = input?.index ?? 0;
   if (
-    typeof input?.source?.plugin !== "string" ||
-    input.source.plugin === "" ||
-    typeof input.source.instance !== "string" ||
-    input.source.instance === "" ||
+    typeof input?.source?.entry !== "string" ||
+    input.source.entry === "" ||
     typeof input.triggerId !== "string" ||
     input.triggerId === "" ||
     !Number.isInteger(index) ||
@@ -123,7 +125,12 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
     throw new CoreError("invalid_input", "createTicket: source, triggerId, a non-empty brief and a non-negative index are required");
   }
   const ticketId = ticketIdOf(input.source, input.triggerId, index);
-  const messenger = rt.messenger(input.source.plugin);
+  const sourceChannel = rt.channel(input.source.entry);
+  // The source itself cannot answer: fall back to the home channel (issue 05), so a Ticket opened from a trigger-only
+  // entry (a GitHub webhook) is still answered somewhere, through whichever entry `composed.homeChannel` names.
+  const homeEntry = sourceChannel === undefined ? rt.homeChannel() : undefined;
+  const answerEntry = sourceChannel !== undefined ? input.source.entry : homeEntry;
+  const channel: ChannelAPI | undefined = sourceChannel ?? (homeEntry === undefined ? undefined : rt.channel(homeEntry));
 
   return rt.lock(ticketId, async () => {
     const existing = await rt.harness.commit(async (tx) => {
@@ -131,7 +138,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
       return record ? inputOf(record).startThread : undefined;
     }, CTX);
     if (existing !== undefined) {
-      if (messenger) await deliverReceipt(rt, ackMessageId(ticketId));
+      if (channel) await deliverReceipt(rt, ackMessageId(ticketId));
       return { ticketId, created: false, startThread: makeThreadKey(existing) };
     }
 
@@ -141,19 +148,22 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
     if (!stored || !stored.received) {
       throw new CoreError("unknown_trigger", "createTicket: the Trigger was never received; deliver it through receive first");
     }
-    // Fan-out's own hand-over never reaches this path (it drives the existing Ticket through `deliver`), so a Disposition
-    // of kind "ticket" here always means Main is trying to take owned work as a new Ticket; it must only be able to stop it.
+    // A Disposition of kind "ticket" means the user typed this Trigger straight into that Ticket (`receive`'s `deliverTo`),
+    // so Main taking it as a new Ticket would split one message between two; it may only stop the holder.
     if (stored.disposition !== null && stored.disposition.kind === "ticket") {
-      throw new CoreError("trigger_owned", `createTicket: ticket ${stored.disposition.ticketId} already holds this Trigger (fan-out); only stop_ticket can act on it`);
+      throw new CoreError("trigger_owned", `createTicket: ticket ${stored.disposition.ticketId} already holds this Trigger; only stop_ticket can act on it`);
     }
     const trigger = triggerFromState(stored);
     const title = input.title?.trim() || titleOf(input.brief);
+    // Worked out once, here, from the title this Ticket is created with (an explicit `title` included, which nothing else
+    // stores), and carried by every later period through `...previous` in deliver and retry.
+    const slug = slugOf(title);
 
-    // A source without a messenger cannot open a thread: the core makes the Ticket's thread key itself.
-    let startThread: string = messenger ? trigger.threadKeys[0] : `${trigger.source.plugin}:t-${ticketId}`;
-    if (messenger?.openThread) {
+    // Neither the source nor a home channel can answer: the core makes the Ticket's thread key itself.
+    let startThread: string = channel ? trigger.threadKeys[0] : `${trigger.source.entry}:t-${ticketId}`;
+    if (channel?.openThread) {
       try {
-        startThread = await messenger.openThread(trigger, title);
+        startThread = await channel.openThread(trigger, title);
       } catch (error) {
         throw new CoreError("unavailable", `createTicket: the messenger could not open a thread: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
       }
@@ -168,11 +178,12 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
           rt,
           {
             ticketId,
-            source: { plugin: input.source.plugin, instance: input.source.instance },
+            source: { entry: input.source.entry },
             triggerId: input.triggerId,
             index,
             startThread,
             brief: input.brief,
+            slug,
             executor,
             prev: null,
             lane: null,
@@ -180,17 +191,18 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
             resume: null,
           },
           title,
-          messenger !== undefined,
+          channel !== undefined,
+          answerEntry,
         ),
       CTX,
     );
     if (created.created) {
-      const source = { plugin: input.source.plugin, instance: input.source.instance };
+      const source = { entry: input.source.entry };
       rt.emit({ kind: "disposition", source, triggerId: input.triggerId, outcome: "started", ticketIds: [ticketId] });
       rt.emit({ kind: "ticket-opened", ticketId, startThread: makeThreadKey(created.startThread) });
       await rt.failpoint("create.after-commit");
     }
-    if (messenger) await deliverReceipt(rt, ackMessageId(ticketId));
+    if (channel) await deliverReceipt(rt, ackMessageId(ticketId));
     return { ticketId, created: created.created, startThread: makeThreadKey(created.startThread) };
   });
 }

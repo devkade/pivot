@@ -1,0 +1,64 @@
+export const EXTENSION_SDK_PACKAGE_NAME = "@pivot/extension-api";
+
+export { systemClock } from "./clock.ts";
+export type { Clock } from "./clock.ts";
+export { entryId, isEntryId } from "./entry.ts";
+export type { EntryId } from "./entry.ts";
+export { ATTACH_POINTS } from "./attach-points.ts";
+export type { AttachPoint, ExtensionAPIs } from "./attach-points.ts";
+export type { TriggerAPI } from "./trigger-api.ts";
+export type { ChannelAPI, SendAttempt } from "./channel-api.ts";
+export { verifyHmac, verifySecret, WEBHOOK_BODY_BYTES, WEBHOOK_MAX_HEADERS } from "./webhook-api.ts";
+export type { DoorRoute, PublicReply, PublicRoute, VerifiedSender, WebhookAPI, WebhookRequest, WebhookRoute, WebhookTrigger } from "./webhook-api.ts";
+export { agentRole, CORE_EXTENSION_NAMES } from "./agent-api.ts";
+export type { AgentAPI, SubagentSpec } from "./agent-api.ts";
+export type { Binding, CompletionJudge, CompletionVerdict, StartJudge } from "./judges.ts";
+export { DEFAULT_TIME_ZONE, formatTime, isTimeZone } from "./time.ts";
+export { definePivotExtensionDefinition } from "./definition.ts";
+export type { CheckResult, HostServices, MessengerRef, PivotExtensionDefinition } from "./definition.ts";
+export type {
+  ExecutorContext,
+  ExecutorCore,
+  ExtensionContext,
+  ExtensionCore,
+  SourceContext,
+  SourceCursors,
+  ThreadCursor,
+} from "./context.ts";
+export { checkEvidence, profilePrompt, ticketPath } from "./executor.ts";
+export type {
+  AssignmentProgress,
+  Claim,
+  ClaimStore,
+  Evidence,
+  ExecutorAPI,
+  ExecutorAgentProfile,
+  ExecutorConversation,
+  ExecutorRun,
+  ProgressOutcome,
+  RunOutcome,
+  RunStatus,
+  ThinkingLevel,
+  TicketPath,
+} from "./executor.ts";
+export type { HealthEntry, HealthStatus } from "./health.ts";
+export { PersonError } from "./person-error.ts";
+export type { ExtensionSetup, SetupChoice, SetupContext, SetupResult } from "./setup.ts";
+export { contributePivotExtension, definePivotExtension } from "./extension.ts";
+export type {
+  Delivery,
+  ExecutorExtension,
+  PivotExtension,
+  PivotExtensionContribution,
+  PivotExtensionKind,
+  ExtensionHandle,
+  SourceExtension,
+  StartResult,
+  SurfaceExtension,
+  WatchdogExtension,
+} from "./extension.ts";
+export type { Assignment, AssignmentReason, Report, ReportState } from "./report.ts";
+export { threadKey } from "./thread.ts";
+export type { ThreadKey } from "./thread.ts";
+export type { Author, Receive, SourceInstance, Trigger } from "./trigger.ts";
+export type { ReceiptSnapshot, TicketSnapshot, WatchdogFactory, WatchdogReader } from "./watchdog-reader.ts";

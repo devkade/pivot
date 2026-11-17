@@ -3,10 +3,11 @@ import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import type { CompactionSettings, HarnessOptions, ModelRef, RegistryReader, Storage } from "@earendil-works/pi-durable";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import type { Facet, Principal } from "@earendil-works/chord/next";
-import type { WatchdogFactory } from "@pivot/plugin-sdk";
-import type { FanOutCore } from "./api.ts";
+import type { WatchdogFactory } from "@pivot/extension-api";
+import type { ConsoleCore } from "./api.ts";
 import type { PivotEvent } from "./events.ts";
 import type { PivotTestHooks } from "./failpoints.ts";
+import type { IdentityResolution } from "./migrate-identity.ts";
 
 // What the built-in Executor needs; the host derives every value. Nothing here is a default of the core.
 export interface BuiltinExecutorOptions {
@@ -14,12 +15,7 @@ export interface BuiltinExecutorOptions {
   readonly workRoot: string;
   // HOME of every Executor shell.
   readonly agentHome: string;
-  // Process environment keys passed to shells beyond PATH, HOME, LANG, TMPDIR.
-  readonly extraEnv?: readonly string[];
   readonly maxTurns?: number;
-  // `routing.fanout`, passed through at construction (off is unchanged, byte for byte). True appends the
-  // fan-out handback sentence to the Executor's instructions (.re0/iteration/v3-superagent-fanout/ab-real-wording.md).
-  readonly fanout?: boolean;
   // Overrides `executorModel` for Tickets on the built-in Executor (`executors.builtin.model`). A Ticket's stored model
   // is what a Resume configures, so this is the only place the choice is made.
   readonly model?: ModelRef;
@@ -28,28 +24,34 @@ export interface BuiltinExecutorOptions {
   // The image processor `read` hands to Durable's image support; the host creates it once per process
   // (`executors.builtin.images`). Undefined: a large image is not downscaled.
   readonly images?: ImageProcessor;
-  // A skill section rendered before every request. The host loads the files and formats the text, so the core reads no
-  // files and the section follows a skill added while a Ticket runs (`executors.builtin.skills`).
-  readonly skills?: () => Promise<string | undefined>;
   // Durable extensions to add to the built-in Executor's profile, after its own (`executors.builtin.extensions`).
   readonly extensions?: readonly string[];
+  // The Durable extensions of the agent entries scoped to the Executor, named in settings order; they come before the
+  // core's own bundle in the profile. The host composes them (compose.ts); the core only names them.
+  readonly agentExtensions?: readonly string[];
   // The codemode experiment (`executors.builtin.codemode`): off is unchanged, byte for byte.
   readonly codemode?: boolean;
   // Estimated tokens (characters / 4) the codemode section may spend re-declaring tools for scripts. 0 lists none and
   // leaves scripts to `searchTools()`/`ALL_TOOLS`; Durable's own default is 3000. Pivot's flat six-tool set fits in 1 000,
   // so listing them twice is what costs ~680 tokens a request.
   readonly codemodeInlineBudget?: number;
+  // The built-in Executor runs in-process conversations, not OS panes, so it has no natural ceiling of its own; absent,
+  // it accepts any number of concurrent Tickets (`executors.builtin.maxSessions`).
+  readonly maxSessions?: number;
 }
 
-// One configured Executor plugin, addressed by an id the host chooses (the entry id in the settings file). The id is what a
-// Ticket stores; it is never a plugin name the core looks for, and it can never be BUILTIN_EXECUTOR_ID.
+// One configured Executor extension, addressed by an id the host chooses (the entry id in the settings file). The id is what a
+// Ticket stores; it is never an extension name the core looks for, and it can never be BUILTIN_EXECUTOR_ID.
 export interface ExecutorEntryOptions {
-  // The Executor plugin's name in the plugin table.
-  readonly plugin: string;
-  // Overrides the plugin's own description in what Main sees.
+  // The Executor extension's name in the extension table.
+  readonly extension: string;
+  // Overrides the extension's own description in what Main sees.
   readonly description?: string;
   // Overrides `executorModel` for Tickets on this Executor.
   readonly model?: ModelRef;
+  // P7's count limit, read off the extension's own `ExecutorAPI.maxSessions` at compose time (host/compose.ts); counted by
+  // the core, never enforced here. Carried for a later ticket's `mayStart` to read.
+  readonly maxSessions?: number;
 }
 
 export interface PivotCoreOptions {
@@ -66,16 +68,26 @@ export interface PivotCoreOptions {
   defaultExecutor?: string;
   // The built-in Executor, always available under BUILTIN_EXECUTOR_ID when this is given. The host derives every value.
   builtinExecutor?: BuiltinExecutorOptions;
+  // The Main Session's working directory. Main now holds coding tools (`@pivot/agent-entries` 02), and a conversation's
+  // cwd is what a write is confined to; the host passes the agent home. Absent: Main has no environment and a path tool
+  // refuses everything.
+  mainWorkDir?: string;
   messengers: readonly string[];
+  // `composed.homeChannel` (issue 05): the entry a new Thread answers through when its own source has none. Absent:
+  // such a Thread keeps answering in plain text in Main, exactly as today.
+  homeChannel?: string;
+  // The Durable extensions of the agent entries scoped to Main, named in settings order and resolved in the registry at
+  // open. Empty or absent: Main's bundle is the core's own, byte for byte as before.
+  mainExtensions?: readonly string[];
   // Built and started per open with a scoped read of the core API and a read-only SourceContext.
   watchdogs?: readonly WatchdogFactory[];
   // Receives a Watchdog that failed to build, start or stop. Absent: reported through `onReport` as an extension error.
   onWatchdogError?: (error: unknown) => void;
   env?: HarnessOptions["env"];
-  mainInstructions?: string;
-  // Appended after the Main or Executor core text, never replacing it: the host's instruction layers.
-  mainInstructionsSuffix?: string;
-  executorInstructionsSuffix?: string;
+  mainPrompt?: string;
+  // Appended after the Main or Executor core text, never replacing it: the host's prompt layers.
+  mainPromptSuffix?: string;
+  executorPromptSuffix?: string;
   testHooks?: PivotTestHooks;
   restartLimit?: number;
   // Durable's compaction policy for the Main Session (`settings.compaction`). Absent: Durable's defaults. @slice S8
@@ -85,32 +97,38 @@ export interface PivotCoreOptions {
   resumeWaitMs?: number;
   // How long `stop` waits for the Ticket task to end before it rejects `unavailable` (default STOP_WAIT_MS).
   stopWaitMs?: number;
-  // Receives non-fatal failures: Durable's own reports, and a plugin that threw in `deliver` outside a task.
+  // Receives non-fatal failures: Durable's own reports, and an extension that threw in `deliver` outside a task.
   onReport?: HarnessOptions["onReport"];
   // Receives one PivotEvent per lifecycle step, after the step is committed. A listener that throws is ignored.
   onEvent?: (event: PivotEvent) => void;
-  // Fan-out (F1 of the v3-superagent-fanout experiment), off by default. `fanout: true`: `receive` hands a follow-up
-  // straight to the one live Ticket its Thread subscribes, instead of relaying to the Main Session. Absent, or
-  // `fanout` absent or false: today's behaviour, byte for byte.
-  readonly routing?: { readonly fanout?: boolean };
   // codemode in the Main Session (`.scratch/codemode/issues/02`), off by default (the Executor's is on). Main has no work
   // tools, so a script there can only compose the core's own tool list; the Router and completion rules still hold because every call a
   // script makes is a call through the same tool execution API, with the same Receipts and the same deterministic ids.
   readonly mainCodemode?: boolean;
   // The Main Session's codemode section budget; 0 lists no declarations.
   readonly mainCodemodeInlineBudget?: number;
-  // The zone the read tools render times in (`read_health`, `list_tickets`, `read_ticket`, `find_tickets`). Absent or
+  // The zone the read tools render times in (`read_health`, `read_ticket`, `find_tickets`). Absent or
   // "UTC": ISO 8601 UTC exactly as before. The compaction snapshot stays UTC either way.
   readonly timeZone?: string;
+  // The host's resolved map from a stored package name to the entry id it is now (compose.ts), read and validated at
+  // that boundary. `open()` runs the one-time identity migration (migrate-identity.ts) against it before every open;
+  // `parseTriggerRef` reads the same map to accept a legacy `extension:instance:triggerId` the model may still quote
+  // from before the migration (03). Absent: treated as `{}`, so only the person's own rename still applies.
+  readonly migrateIdentity?: Readonly<Record<string, IdentityResolution>>;
 }
 
-// The settings a running core can change without a restart: the models, the thinking level and the built-in Executor's turn
-// limit. A given field replaces the current value; an absent one changes nothing.
+// The settings a running core can change without a restart: the models, the thinking level, the built-in Executor's turn
+// limit and the host's prompt layers. A given field replaces the current value; an absent one changes nothing.
 export interface LiveSettings {
   readonly mainModel?: ModelRef;
   readonly executorModel?: ModelRef;
   readonly thinkingLevel?: ModelThinkingLevel;
   readonly maxTurns?: number;
+  // Main's composed layers. Written to the Main Session at once, so its next turn carries them; an empty string drops them.
+  readonly mainPromptSuffix?: string;
+  // The Executors' composed layers. Read at each Assignment, so a Ticket that starts after the change gets them and a
+  // running Executor conversation keeps the text it was opened with.
+  readonly executorPromptSuffix?: string;
 }
 
 export interface PivotCore {
@@ -122,7 +140,11 @@ export interface PivotCore {
 }
 
 export interface RunningPivot {
-  readonly core: FanOutCore;
+  readonly core: ConsoleCore;
   readonly closed: Promise<{ kind: "closed" } | { kind: "failed"; error: unknown }>;
   close(): Promise<void>;
+  // After an extension hot reload: stops every messenger and Watchdog this open started, then starts the messengers from
+  // the extension table as it is now and the Watchdogs from `watchdogs` (absent: the factories it started with). The
+  // Harness, Main and running Tickets are untouched; an Executor is looked up in the table at each use already.
+  restartSources(input?: { readonly watchdogs?: readonly WatchdogFactory[] }): Promise<void>;
 }

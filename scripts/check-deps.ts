@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-export type Rule = "B1" | "B2" | "B3" | "B4" | "B5" | "B6" | "B7" | "B9" | "B10";
+export type Rule = "B1" | "B2" | "B3" | "B3'" | "B4" | "B5" | "B6" | "B7" | "B9" | "B10" | "B11" | "B12" | "B13" | "B14" | "B15";
 export interface Offender {
   readonly file: string;
   readonly line: number;
@@ -17,14 +17,14 @@ export interface CheckResult {
   readonly scanned: number;
 }
 
-const ALLOWED_BARE: RegExp[] = [/^@pivot\/plugin-sdk(\/|$)/, /^@earendil-works\//, /^node:/];
+const ALLOWED_BARE: RegExp[] = [/^@pivot\/extension-api(\/|$)/, /^@pivot\/agent-kit(\/|$)/, /^@earendil-works\//, /^node:/];
 
-// agent-messenger is pinned by the Discord messenger plugin alone (contract S1a section 7, point 2).
+// agent-messenger is pinned by the Discord messenger extension alone (contract S1a section 7, point 2).
 const MESSENGER_ONLY: RegExp[] = [/^agent-messenger(\/|$)/];
 
 const SPEC_RE = /\b(?:from|import|require)\s*\(?\s*["']([^"'\n]+)["']/g;
-// Any @pivot/plugin-* except the SDK, which core and the host may use.
-const PLUGIN_PACKAGE_RE = /@pivot\/plugin-(?!sdk(?:\/|$))/;
+// Any @pivot/extension-* except the extension API, which core and the host may use.
+const EXTENSION_PACKAGE_RE = /@pivot\/extension-(?!api(?:\/|$))/;
 const PLATFORM_WORD_RE = /discord|slack|telegram/i;
 const SNOWFLAKE_RE = /\b\d{17,20}\b/;
 const INSTANCE_LITERAL_RE = /\binstance\s*:\s*(["'`])(?!\1)/;
@@ -32,6 +32,33 @@ const INSTANCE_LITERAL_RE = /\binstance\s*:\s*(["'`])(?!\1)/;
 const CREDENTIAL_KEY_LITERAL_RE =
   /(?:\b\w*(?:cred|store|auth)\w*\s*\.\s*(?:read|modify|delete)|\.\s*(?:getAuth|getProvider|getModel|checkAuth|getAvailable))\s*\(\s*["'`]/i;
 const PROVIDER_ID_LITERAL_RE = /(?:\bprovider(?:Id)?\s*:|\bcreateProvider\s*(?:<[^>]*>)?\s*\(\s*\{\s*id\s*:)\s*["'`](?!["'`])/;
+
+// B15: a tool package's name promises its tool's name (issue 13's answer): `@pivot/tool-<name>` defines the tool `<name>`
+// and nothing else. The name the kit reads is the first `name:` of the `defineTool({...})` call in its entry file.
+// `@pivot/coding-tools` is the one package that serves several tools, one entry each; its promise is that an entry's id
+// names its tool, which a host test checks (`agent-entries.test.ts`, "a coding tool's entry id names its tool").
+const TOOL_PACKAGE_RE = /^@pivot\/tool-(.+)$/;
+const DEFINE_TOOL_NAME_RE = /defineTool\s*(?:<[^>]*>)?\s*\(\s*\{[\s\S]*?name:\s*"([^"]+)"/;
+const DEFINE_TOOL_NAME_ALL_RE = /defineTool\s*(?:<[^>]*>)?\s*\(\s*\{[\s\S]*?name:\s*"([^"]+)"/g;
+
+// B3': the files naming node:sqlite or Durable's sqlite storage, the only ways to open pivot.sqlite. One file wraps
+// both: the host's live write handle, the read-only snapshot a diagnostic takes, and migrate.ts's raw queries.
+const SQLITE_SPEC_RE = /^node:sqlite$|^@earendil-works\/pi-durable\/storage\/sqlite\/node$/;
+const SQLITE_ALLOWED = join("packages", "host", "src", "storage.ts");
+
+// B11: the literal "operator" as a stored source id; migrate-identity.ts's one-time rewrite of a pre-03 row is the
+// only place it may still appear (01, answer 3; ticket 12 finishes the rename).
+const OPERATOR_LITERAL_ALLOWED = join("packages", "core", "src", "migrate-identity.ts");
+
+// B12: the supervisor stays small and judgment-free (01, answer 5): these files import only node:* or each other.
+const SUPERVISOR_FILES = new Set(["supervisor.ts", "supervisor-protocol.ts", "proxy.ts", "tailnet.ts"]);
+
+// B13: the period tools stay in the core's reserved bundles (issue 13's answer); retry_ticket is not one of them
+// since its deletion (01, answer 2; structure 11).
+const PERIOD_TOOL_NAMES = new Set(["create_ticket", "deliver", "reply", "stop_ticket", "read_ticket", "find_tickets", "read_health", "report", "progress"]);
+
+// B14: the /webhooks/ prefix a webhook route is mounted under; server/webhooks.ts is the only file that spells it.
+const WEBHOOK_PREFIX_ALLOWED = join("packages", "host", "src", "server", "webhooks.ts");
 
 // B9: outside packages/core/src, Pivot state is reached only through the core API: no document family, no transaction doc, no Harness commit, no import of the core's document module.
 const PIVOT_STATE_WRITE_RE = /\bdefineDoc(?:Family)?\b|\btx\s*\.\s*doc\s*\(|\bharness\s*\.\s*commit\s*\(/g;
@@ -155,7 +182,7 @@ async function subdirs(dir: string): Promise<string[]> {
   }
 }
 
-type Area = "core" | "sdk" | "host" | "plugin" | "other";
+type Area = "core" | "api" | "host" | "extension" | "other";
 
 function lineOf(text: string, index: number): number {
   return text.slice(0, index).split("\n").length;
@@ -190,12 +217,12 @@ function isTestSupport(file: string): boolean {
 export async function checkTree(root: string): Promise<CheckResult> {
   const offenders: Offender[] = [];
   const seen = new Set<string>();
-  const messengerDir = join(root, "plugins", "messenger");
+  const messengerDir = join(root, "extensions", "messenger");
   const add = (file: string, text: string, index: number, rule: Rule, reason: string, spec?: string): void =>
     void offenders.push({ file: relative(root, file), line: lineOf(text, index), rule, reason, ...(spec !== undefined ? { spec } : {}) });
 
-  // B3: plugin packages and the SDK import only the SDK and host packages.
-  const importDirs = [...(await subdirs(join(root, "plugins"))), join(root, "packages", "plugin-sdk")];
+  // B3: extension packages and the extension API import only their allowed packages.
+  const importDirs = [...(await subdirs(join(root, "extensions"))), join(root, "packages", "extension-api")];
   for (const pkgDir of importDirs) {
     for (const file of await listTsFiles(pkgDir)) {
       seen.add(file);
@@ -208,32 +235,101 @@ export async function checkTree(root: string): Promise<CheckResult> {
     }
   }
 
+  // B12: the supervisor stays small (01, answer 5): supervisor.ts, supervisor-protocol.ts and proxy.ts import only node:* or
+  // each other, never a config, settings or core module that would let judgment creep in.
+  for (const pkgDir of await subdirs(join(root, "packages"))) {
+    for (const file of await listTsFiles(join(pkgDir, "src"))) {
+      if (!SUPERVISOR_FILES.has(file.split(sep).pop() ?? "")) continue;
+      seen.add(file);
+      const { code } = lex(await readFile(file, "utf8"));
+      for (const m of code.matchAll(SPEC_RE)) {
+        const spec = m[1] ?? "";
+        if (spec.startsWith("node:")) continue;
+        if ((spec.startsWith(".") || spec.startsWith("/")) && SUPERVISOR_FILES.has(spec.split("/").pop() ?? "")) continue;
+        add(file, code, m.index ?? 0, "B12", "the supervisor imports only node:* and its own files", spec);
+      }
+    }
+  }
+
+  // B15: every @pivot/tool-* package defines the tool its name promises.
+  for (const pkgDir of await subdirs(join(root, "extensions"))) {
+    let manifest: { name?: string };
+    try {
+      manifest = JSON.parse(await readFile(join(pkgDir, "package.json"), "utf8")) as { name?: string };
+    } catch {
+      continue;
+    }
+    const promised = TOOL_PACKAGE_RE.exec(manifest.name ?? "")?.[1];
+    if (promised === undefined) continue;
+    const entry = join(pkgDir, "src", "index.ts");
+    let source: string;
+    try {
+      source = (await readFile(entry, "utf8")).toString();
+    } catch {
+      offenders.push({ file: relative(root, entry), line: 1, rule: "B15", reason: `${manifest.name} has no src/index.ts to define the tool "${promised}"` });
+      continue;
+    }
+    const { code } = lex(source);
+    const defined = DEFINE_TOOL_NAME_RE.exec(code)?.[1];
+    if (defined !== promised) {
+      offenders.push({
+        file: relative(root, entry),
+        line: 1,
+        rule: "B15",
+        reason: `${manifest.name} must defineTool the tool "${promised}", not ${defined === undefined ? "none" : `"${defined}"`}`,
+      });
+    }
+  }
+
   const srcDirs: { dir: string; area: Area }[] = [];
   for (const pkg of await subdirs(join(root, "packages"))) {
     const name = pkg.split(sep).pop();
-    const area: Area = name === "core" ? "core" : name === "plugin-sdk" ? "sdk" : name === "host" ? "host" : "other";
+    const area: Area = name === "core" ? "core" : name === "extension-api" ? "api" : name === "host" ? "host" : "other";
     srcDirs.push({ dir: join(pkg, "src"), area });
   }
-  for (const pkg of await subdirs(join(root, "plugins"))) srcDirs.push({ dir: join(pkg, "src"), area: "plugin" });
+  for (const pkg of await subdirs(join(root, "extensions"))) srcDirs.push({ dir: join(pkg, "src"), area: "extension" });
 
   for (const { dir, area } of srcDirs) {
     for (const file of await listTsFiles(dir)) {
       seen.add(file);
       const { code, strings } = lex(await readFile(file, "utf8"));
       const support = isTestSupport(file);
-      if (area === "core" || area === "sdk") {
+      if (area === "core" || area === "api") {
         for (const s of strings) {
-          if (PLUGIN_PACKAGE_RE.test(s.value)) add(file, code, s.index, "B1", "names a plugin package", s.value);
+          if (EXTENSION_PACKAGE_RE.test(s.value)) add(file, code, s.index, "B1", "names an extension package", s.value);
         }
       }
       if (area === "host") {
         for (const m of code.matchAll(SPEC_RE)) {
           const spec = m[1] ?? "";
-          if (PLUGIN_PACKAGE_RE.test(spec)) add(file, code, m.index ?? 0, "B2", "imports a plugin package by name", spec);
+          if (EXTENSION_PACKAGE_RE.test(spec)) add(file, code, m.index ?? 0, "B2", "imports an extension package by name", spec);
+          // B3': only the one storage module may open pivot.sqlite.
+          if (SQLITE_SPEC_RE.test(spec) && relative(root, file) !== SQLITE_ALLOWED) {
+            add(file, code, m.index ?? 0, "B3'", "opens pivot.sqlite outside the one storage module (packages/host/src/storage.ts)", spec);
+          }
         }
         for (const pattern of [CREDENTIAL_KEY_LITERAL_RE, PROVIDER_ID_LITERAL_RE]) {
           const hit = pattern.exec(code);
           if (hit) add(file, code, hit.index, "B7", "a literal auth.json key or provider id; ids come only from config.json");
+        }
+      }
+      // B11: the literal "operator" as a source id, outside the core's one-time rewrite of a pre-03 row.
+      if (relative(root, file) !== OPERATOR_LITERAL_ALLOWED) {
+        for (const s of strings) {
+          if (s.value === "operator") add(file, code, s.index, "B11", 'the literal "operator" as a source id lives only in packages/core/src/migrate-identity.ts');
+        }
+      }
+      // B14: the /webhooks/ prefix is spelled in one file.
+      if (relative(root, file) !== WEBHOOK_PREFIX_ALLOWED) {
+        for (const s of strings) {
+          if (s.value === "/webhooks/") add(file, code, s.index, "B14", "the /webhooks/ prefix is spelled only in packages/host/src/server/webhooks.ts");
+        }
+      }
+      // B13: a period tool's name is reserved to the core's own bundles; no extension package may define one.
+      if (area === "extension") {
+        for (const m of code.matchAll(DEFINE_TOOL_NAME_ALL_RE)) {
+          const name = m[1] ?? "";
+          if (PERIOD_TOOL_NAMES.has(name)) add(file, code, m.index ?? 0, "B13", `defines "${name}", a period tool reserved to the core`);
         }
       }
       if (area !== "core") {
@@ -253,9 +349,9 @@ export async function checkTree(root: string): Promise<CheckResult> {
         const instance = INSTANCE_LITERAL_RE.exec(code);
         if (instance) add(file, code, instance.index, "B6", "instance set to a string literal; it comes from the settings file");
       }
-      if (area === "core" || area === "sdk" || area === "host") {
+      if (area === "core" || area === "api" || area === "host") {
         const word = PLATFORM_WORD_RE.exec(code);
-        if (word) add(file, code, word.index, "B5", `platform word "${word[0]}" outside the messenger plugin`);
+        if (word) add(file, code, word.index, "B5", `platform word "${word[0]}" outside the messenger extension`);
       }
     }
   }

@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { buildModels, composeFromConfig, loadPivotConfig, openPiModels, startPivotHost } from "@pivot/host";
-import type { Trigger } from "@pivot/plugin-sdk";
+import type { Trigger } from "@pivot/extension-api";
 
 const WAIT_MS = 10 * 60_000;
 
@@ -42,10 +42,10 @@ const firstTrigger = new Promise<Trigger>((resolve) => {
 const composed = composeFromConfig({
   config,
   agentDir: scratch,
-  wrapMessenger: (_entryId, messenger) => ({
-    ...messenger,
+  wrapTrigger: (_entryId, trigger) => ({
+    ...trigger,
     start: (receive, context) =>
-      messenger.start(async (trigger) => {
+      trigger.start(async (trigger) => {
         await receive(trigger);
         if (trigger.addressed) resolveFirst(trigger);
       }, context),
@@ -55,7 +55,7 @@ const composed = composeFromConfig({
 const host = await startPivotHost({
   ...models,
   openStorage: () => openNodeSqliteStorage(join(scratch, "pivot.sqlite")),
-  plugins: composed.plugins,
+  extensions: composed.extensions,
   executors: composed.executors,
   ...(composed.defaultExecutor ? { defaultExecutor: composed.defaultExecutor } : {}),
   messengers: composed.messengers,

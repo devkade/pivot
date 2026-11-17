@@ -13,7 +13,7 @@ import {
   withCluster,
   type ProfileExecutorOptions,
 } from "./concurrent-kit.ts";
-import { parseReport } from "./kit.ts";
+import { parseReport, relayNames } from "./kit.ts";
 import { fell } from "./recovery-kit.ts";
 
 const FAILED_A = "FAILED:a";
@@ -77,7 +77,7 @@ test("CX2: a start that throws fails that Ticket only; the other Ticket runs and
     assert.deepEqual(textsIn(pivot.messenger, b.thread).slice(1), [resultOf("b")]);
     assert.equal(textsIn(pivot.messenger, b.thread).length, 2);
     assert.equal(
-      cluster.main.calls.filter((last) => last.text.startsWith(`[report ticket ${a.ticketId}]`)).length,
+      cluster.main.calls.filter((last) => relayNames(last.text, a.ticketId)).length,
       1,
       "a's failure was relayed once",
     );
@@ -108,7 +108,7 @@ test("CX3: a start that throws during Recovery does not stop the pass; the other
     assert.equal(cluster.executor.startsOf(a.ticketId).length, 1);
     assert.equal(cluster.executor.startsOf(b.ticketId).length, 1);
     assert.equal((await pivot.core.read({ kind: "ticket", ticketId: a.ticketId }))?.latestReport?.state, "failed");
-    assert.equal(cluster.main.calls.filter((last) => last.text.startsWith(`[report ticket ${a.ticketId}]`)).length, 1, "a's failure was relayed once");
+    assert.equal(cluster.main.calls.filter((last) => relayNames(last.text, a.ticketId)).length, 1, "a's failure was relayed once");
     const threadB = (await pivot.core.read({ kind: "ticket", ticketId: b.ticketId }))!.startThread;
     assert.deepEqual(textsIn(pivot.messenger, threadB).slice(1), [resultOf("b")]);
     assert.equal(textsIn(pivot.messenger, threadB).length, 2);

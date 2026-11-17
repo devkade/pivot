@@ -1,19 +1,29 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
-import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { startPivotHost } from "./assemble.ts";
+import { preparePivotHost, ReloadNeedsRestart, type PivotHost } from "./assemble.ts";
+import { agentBundles, type AgentBundles } from "./agent-entries.ts";
 import { composeFromConfig, type Composed } from "./compose.ts";
 import { CONFIG_EXIT_CODE, ConfigError, loadPivotConfig, readConfigRoot, type LoadedConfig } from "./config.ts";
 import { buildModels, openPiModels, type HostModels } from "./models.ts";
-import { loadInstructionsFromConfig, type LoadedInstructions } from "./instructions.ts";
+import { loadPromptsFromConfig, type LoadedPrompts } from "./prompts.ts";
 import { assertLayoutCurrent } from "./home-layout.ts";
 import { lifecycleLine } from "./lifecycle-log.ts";
 import { describeFailure } from "./open-loop.ts";
-import { AGENT_DIR, BOT_DIR, OPERATOR_SOCKET_PATH, SKILLS_DIR, STATE_DIR, STORAGE_PATH } from "./paths.ts";
-import { formatSkillsForPrompt, loadSkills } from "./skills.ts";
-import { reloadLive } from "./reload.ts";
+import { createEntriesPanel } from "./entries-panel.ts";
+import { AGENT_DIR, BOT_DIR, PID_PATH, paths, SKILLS_DIR, STATE_DIR, STORAGE_PATH } from "./paths.ts";
+import { openSqliteStorage } from "./storage.ts";
+import { serverIdentityOf } from "./server/identity.ts";
+import { extensionModules } from "./extension-modules.ts";
+import { liveOf, reloadLive } from "./reload.ts";
+import { startHotReload, type HotReload } from "./hot-reload.ts";
+import { isSupervisorMessage, type ChildMessage, type ReloadResult } from "./supervisor-protocol.ts";
+import { authorityFromEnv } from "./tailnet.ts";
 import { openTelemetry } from "./telemetry.ts";
 
+// The page structure 11 moved from the deleted console package, served by this server like every other static allowlist.
+const STATIC_DIR = fileURLToPath(new URL("./server/static/", import.meta.url));
 const log = (line: string): void => console.log(`${new Date().toISOString()} ${line}`);
 const logError = (line: string): void => console.error(`${new Date().toISOString()} ${line}`);
 
@@ -61,69 +71,208 @@ try {
 } catch (error) {
   logError(`pivot: the image processor could not start (${error instanceof Error ? error.name : "error"}); read passes images through unchanged`);
 }
-const skills = async (): Promise<string | undefined> =>
-  formatSkillsForPrompt((await loadSkills({ agentSkillsDir: SKILLS_DIR, ...(config.builtin?.skills === undefined ? {} : { config: config.builtin.skills }) })).skills);
+const compose = (from: LoadedConfig): Composed => composeFromConfig({ config: from, agentDir: AGENT_DIR, ...(images === undefined ? {} : { images }) });
 let composed: Composed;
+let bundles: AgentBundles;
 try {
-  composed = composeFromConfig({ config, agentDir: AGENT_DIR, skills, ...(images === undefined ? {} : { images }) });
+  composed = compose(config);
+  // Refuses a tool, task or prompt-section name two entries both contribute, before anything opens.
+  bundles = agentBundles(composed.agents);
 } catch (error) {
   exitOnConfigError(error);
 }
-let instructions: LoadedInstructions;
+let prompts: LoadedPrompts;
 try {
-  instructions = await loadInstructionsFromConfig(config, { botDir: BOT_DIR, agentDir: AGENT_DIR });
+  prompts = await loadPromptsFromConfig(config, { botDir: BOT_DIR, agentDir: AGENT_DIR });
 } catch (error) {
   exitOnConfigError(error);
 }
 const startedRoot = await readConfigRoot(config.path);
 const telemetry = await openTelemetry();
 
-const host = await startPivotHost({
-  openStorage: () => openNodeSqliteStorage(STORAGE_PATH),
+// Under the supervisor (supervisor.ts) this process has an IPC channel: it reports what it has prepared and when
+// Pivot is open, opens the database when the supervisor says `go`, releases it on `release`, and reloads the
+// extension code on request. Run directly, there is no channel: nothing is sent and nothing is waited for.
+const supervised = process.send !== undefined;
+const send = (message: ChildMessage): void => {
+  if (process.send && process.connected) process.send(message);
+};
+const modules = extensionModules();
+for (const entry of config.entries) modules.mark(entry.packageName);
+const publicPort = Number(process.env.PIVOT_PUBLIC_PORT) || undefined;
+// The supervisor publishes the tailnet (supervisor-cli.ts) and hands this generation the authority it created. With
+// one, the door takes a remote request whose Host, login and Origin match it, and the same loopback requests as
+// before; without one, loopback alone. Running main.ts directly there is no supervisor and so no tailnet.
+const authority = authorityFromEnv();
+if (authority === undefined && config.server.tailscale?.enabled === true)
+  log("pivot: server.tailscale is on, but the tailnet is published by the supervisor; `npm start` serves it, start:direct does not");
+
+const prepared = await preparePivotHost({
+  openStorage: () => openSqliteStorage(STORAGE_PATH),
   ...models,
   telemetry: telemetry.context,
-  plugins: composed.plugins,
+  extensions: composed.extensions,
   executors: composed.executors,
   ...(composed.defaultExecutor ? { defaultExecutor: composed.defaultExecutor } : {}),
-  builtinExecutor: composed.builtinExecutor,
+  builtinExecutor: { ...composed.builtinExecutor, ...(bundles.executor.length === 0 ? {} : { agentExtensions: bundles.executor }) },
   messengers: composed.messengers,
+  ...(bundles.main.length === 0 ? {} : { mainExtensions: bundles.main }),
   watchdogs: composed.watchdogs,
-  ...(instructions.main ? { mainInstructionsSuffix: instructions.main } : {}),
-  ...(instructions.executor ? { executorInstructionsSuffix: instructions.executor } : {}),
-  ...(config.operator.enabled ? { operator: { socketPath: OPERATOR_SOCKET_PATH, instance: config.instance } } : {}),
-  routing: config.routing,
+  migrateIdentity: composed.identity,
+  ...(prompts.main ? { mainPromptSuffix: prompts.main } : {}),
+  ...(prompts.executor ? { executorPromptSuffix: prompts.executor } : {}),
+  // `server.enabled: false`: no server object, so nothing binds a port at all (structure 01, answer 4b).
+  ...(config.server.enabled
+    ? {
+        server: {
+          identity: serverIdentityOf(paths, config.instance),
+          // What a person's Host header must name: the public port. Under the supervisor that port is the proxy's
+          // (PIVOT_PUBLIC_PORT) and this process binds a loopback port of its own that only the proxy connects to.
+          door: authority === undefined ? { kind: "loopback" as const, port: publicPort ?? config.server.port ?? 0 } : { kind: "tailnet" as const, ...authority },
+          access: () => (authority === undefined ? { state: "off" } : { state: "ready", url: `https://${authority.dns}:${authority.port}`, allow: authority.allow }),
+          webhooks: composed.webhooks,
+          staticDir: STATIC_DIR,
+          // The page's Extensions panel edits this settings file. A change is checked the way this boot checked the
+          // file (load, compose, the agent bundles) and applies through a new process: the supervisor's swap, or the
+          // next start when no supervisor runs this one.
+          entries: createEntriesPanel({
+            path: config.path,
+            backupDir: join(STATE_DIR, "backups"),
+            validate: async (path) => void agentBundles(compose(await loadPivotConfig({ path })).agents),
+            apply: (reason) => {
+              if (!supervised) return "restart";
+              log(`pivot: ${reason}; asking the supervisor for a new process`);
+              send({ type: "swap-requested", reason });
+              return "swapping";
+            },
+          }),
+          ...(supervised || config.server.port === undefined ? {} : { port: config.server.port }),
+          ...(config.server.maxStreams === undefined ? {} : { maxStreams: config.server.maxStreams }),
+          log,
+        },
+      }
+    : {}),
   ...(config.main.codemode ? { mainCodemode: true, mainCodemodeInlineBudget: config.main.codemodeInlineBudget ?? 0 } : {}),
   timeZone: config.timeZone,
   ...(config.runtime.restartLimit === undefined ? {} : { restartLimit: config.runtime.restartLimit }),
   ...(config.runtime.compaction === undefined ? {} : { compaction: config.runtime.compaction }),
   onEvent: (event) => log(lifecycleLine(event)),
   loop: {
-    onOpen: (_running, attempt) => log(`pivot: open (attempt ${attempt})`),
+    onOpen: (_running, attempt) => {
+      log(`pivot: open (attempt ${attempt})`);
+      send({ type: "ready", listenPort });
+    },
     onFailure: (error, attempt, delayMs) =>
       logError(`pivot: session failed on attempt ${attempt} (${describeFailure(error)}); reopening in ${delayMs} ms`),
   },
 });
 
+const listenPort = prepared.serverPort ?? null;
+log(`pivot: prepared (${listenPort === null ? "no server" : `serving on 127.0.0.1:${listenPort}`})`);
+send({ type: "prepared", listenPort });
+
+let host: PivotHost | undefined;
+let hotReload: HotReload | undefined;
 let stopping = false;
-async function shutdown(signal: string): Promise<void> {
+async function releasePidFile(): Promise<void> {
+  const holder = await readFile(PID_PATH, "utf8").catch(() => undefined);
+  if (holder === String(process.pid)) await rm(PID_PATH, { force: true });
+}
+// `released` goes out between closing the core and the rest of the teardown: the database is free from that moment,
+// which is the only thing the next generation waits for.
+async function shutdown(signal: string, onReleased?: () => void): Promise<void> {
   if (stopping) return;
   stopping = true;
   log(`pivot: ${signal}, closing`);
+  await hotReload?.close();
   try {
-    await host.close();
+    await (host === undefined ? prepared.close() : host.close());
   } finally {
+    onReleased?.();
+    await releasePidFile();
     await telemetry.close();
   }
 }
-// SIGHUP re-reads the settings file and applies the live part: models, thinking level, executors.maxTurns.
+// SIGHUP re-reads the settings file and applies the live part: models, thinking level, executors.maxTurns. The file
+// watcher (hot-reload.ts) applies the same part by itself; both go through this one chain, so two edits never interleave.
 let reloading: Promise<unknown> = Promise.resolve();
+function reconfigure(live: Parameters<PivotHost["reconfigure"]>[0]): Promise<void> {
+  const applied = reloading.then(() => host?.reconfigure(live) ?? Promise.resolve());
+  reloading = applied.catch(() => undefined);
+  return applied;
+}
 process.on("SIGHUP", () => {
   reloading = reloading.then(() =>
-    reloadLive({ path: config.path, startedRoot, models: models.models, apply: (live) => host.reconfigure(live), log }),
+    reloadLive({ path: config.path, startedRoot, models: models.models, apply: (live) => host?.reconfigure(live) ?? Promise.resolve(), log }),
   );
+});
+// The extension packages' code again, under the same settings file read anew: the facets swap and the messengers and
+// Watchdogs restart on the new objects, while Main and running Tickets keep going.
+async function reloadExtensions(): Promise<Pick<ReloadResult, "outcome" | "detail">> {
+  modules.bump();
+  try {
+    const next = await loadPivotConfig();
+    for (const entry of next.entries) modules.mark(entry.packageName);
+    const set = compose(next);
+    if (host === undefined) throw new ReloadNeedsRestart("Pivot has not opened yet");
+    await host.reloadExtensions({ extensions: set.extensions, messengers: set.messengers, executors: set.executors, watchdogs: set.watchdogs });
+    log(`pivot: extensions reloaded (${set.extensions.map((extension) => extension.name).join(", ") || "none"})`);
+    return { outcome: "reloaded" };
+  } catch (error) {
+    const detail = error instanceof ConfigError || error instanceof ReloadNeedsRestart ? error.message : describeFailure(error);
+    const outcome = error instanceof ReloadNeedsRestart ? "restart" : "failed";
+    logError(`pivot: extension reload ${outcome === "restart" ? "needs a restart" : "failed, the previous extensions keep running"}: ${detail}`);
+    return { outcome, detail };
+  }
+}
+let reloadingExtensions: Promise<unknown> = Promise.resolve();
+let go!: () => void;
+const told = new Promise<void>((resolve) => (go = resolve));
+process.on("message", (message: unknown) => {
+  if (!isSupervisorMessage(message)) return;
+  if (message.type === "go") return go();
+  if (message.type === "release") {
+    void shutdown("releasing the database to the next generation", () => send({ type: "released" })).then(() => process.exit(0));
+    return;
+  }
+  reloadingExtensions = reloadingExtensions.then(async () => send({ type: "reload-result", id: message.id, ...(await reloadExtensions()) }));
 });
 process.once("SIGINT", () => void shutdown("SIGINT").then(() => process.exit(0)));
 process.once("SIGTERM", () => void shutdown("SIGTERM").then(() => process.exit(0)));
+
+// The one place storage opens, and the supervisor holds it back until the previous generation has let go.
+if (supervised) await told;
+if (stopping) process.exit(0);
+host = await prepared.go();
+// migrate.ts reads this to tell whether a host holds this home's database. Written only once this generation holds it,
+// and removed only while it still names this process: during a swap the next generation writes its own before the
+// previous one has exited, so a blind remove would erase the live generation's.
+await writeFile(PID_PATH, String(process.pid));
+
+// From here a change to a prompt file or to the settings file applies by itself: the prompt layers are recomposed and
+// handed to the running core, and the live settings are applied the way SIGHUP applies them. A key only a new process
+// applies asks the supervisor for one, which is the same request the page's Extensions panel makes.
+hotReload = startHotReload({
+  configPath: config.path,
+  botDir: BOT_DIR,
+  agentDir: AGENT_DIR,
+  startedRoot,
+  models: models.models,
+  prompts,
+  promptSource: { instance: config.instance, models: config.models, prompts: config.prompts, timeZone: config.timeZone },
+  startedLive: liveOf(config.models, config.builtin?.maxTurns),
+  reconfigure,
+  restartNeeded: (keys) => {
+    const reason = `the settings file changed keys only a new process applies (${keys.join(", ")})`;
+    if (!supervised) {
+      log(`pivot: ${reason}; restart Pivot to apply them`);
+      return;
+    }
+    log(`pivot: ${reason}; asking the supervisor for a new process`);
+    send({ type: "swap-requested", reason });
+  },
+  log,
+});
 
 try {
   await host.done;

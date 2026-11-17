@@ -1,0 +1,38 @@
+## fault
+The Executor Session of this ticket was cut off by too many restarts and will not run again. Tell the person the work did not finish.
+
+## handover-action
+the only action here is stop_ticket: create_ticket and deliver refuse this Trigger while it is owned
+
+## retry-failed-head
+Your last attempt on this ticket ended with a report of failure.
+
+## retry-failed-tail
+Find the cause, fix it, check your work yourself and report again.
+
+## retry-fault
+Your earlier session on this ticket was cut off by too many restarts. Continue the work from where it stands, check it yourself and report again.
+
+## retry-switch-head
+Another Executor worked on this ticket before you and could not finish it. Do the work from the start, check it yourself and report.
+
+## executors-choice
+executors (pass an id as the executor of create_ticket only when the person names one or the work clearly fits it; otherwise omit it)
+
+## open-questions
+Open questions still waiting for an answer
+
+## resume-continue
+Continue it with what the person wrote, check it yourself, and report again.
+
+## plain-answer
+answer in plain text in this conversation
+
+## reply-channel
+call the reply tool; text you write here is not delivered
+
+## instructions-updated
+Your instructions were just replaced. The new instance context quoted below holds from now on, even where your earlier replies in this conversation followed the old instructions.
+
+## work-dir
+Put every file this Ticket creates in this directory, under a relative path. An absolute path or one that reaches outside it is wrong even where nothing refuses it.

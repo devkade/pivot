@@ -1,0 +1,1 @@
+Send text to a person in a messenger thread. Use the thread key shown in the message or report. Each call posts once. Text you write in this conversation is never delivered; this is the only way an answer reaches a person or a report's result reaches the thread the card names.

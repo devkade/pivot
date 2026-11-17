@@ -1,0 +1,59 @@
+// The IPC messages between the supervisor (supervisor.ts) and the Pivot process it runs (main.ts). Without a supervisor
+// main.ts has no IPC channel, sends nothing and starts straight away.
+//
+// A swap overlaps, so a generation reports two facts rather than one: `prepared` (its settings loaded, its extensions
+// composed, its webhook routes mounted and its port bound, with no database touched) and `ready` (the database open).
+// Between them the supervisor asks the old generation to `release` and waits for `released`, so exactly one generation
+// ever holds pivot.sqlite.
+
+// Child to supervisor.
+export type ChildMessage =
+  // Everything this generation can fail at without the database is done. `listenPort` is the loopback port it bound,
+  // or null when it serves nothing (`server.enabled: false`).
+  | { readonly type: "prepared"; readonly listenPort: number | null }
+  // Pivot opened. Re-sent on a reopen after a failed session, so it states a fact rather than an event.
+  | { readonly type: "ready"; readonly listenPort: number | null }
+  // The database is closed; this generation holds nothing. The process exits right after.
+  | { readonly type: "released" }
+  // The settings this generation composed from were changed on purpose (the page's Extensions panel): start a new
+  // generation the way a core change does. `reason` is safe to log: it names an entry id and what changed, no value.
+  | { readonly type: "swap-requested"; readonly reason: string }
+  | ReloadResult;
+
+// The answer to a reload request. `restart`: the change needs a new process (assemble.ts ReloadNeedsRestart). `failed`:
+// the previous extensions keep running. `detail` is safe to log: it names no settings value.
+export interface ReloadResult {
+  readonly type: "reload-result";
+  readonly id: number;
+  readonly outcome: "reloaded" | "restart" | "failed";
+  readonly detail?: string;
+}
+
+// Supervisor to child.
+export type SupervisorMessage =
+  // Load the extension packages' code again and restart the messengers and Watchdogs on it.
+  | { readonly type: "reload-extensions"; readonly id: number }
+  // Open the database and serve: sent only once the previous generation has released it.
+  | { readonly type: "go" }
+  // Close the database for the next generation, answer `released` and exit.
+  | { readonly type: "release" };
+
+export function isSupervisorMessage(value: unknown): value is SupervisorMessage {
+  const message = value as { type?: unknown; id?: unknown } | null;
+  if (typeof message !== "object" || message === null) return false;
+  if (message.type === "go" || message.type === "release") return true;
+  return message.type === "reload-extensions" && typeof message.id === "number";
+}
+
+export function isChildMessage(value: unknown): value is ChildMessage {
+  const message = value as { type?: unknown; id?: unknown; outcome?: unknown; listenPort?: unknown } | null;
+  if (typeof message !== "object" || message === null) return false;
+  if (message.type === "prepared" || message.type === "ready") return typeof message.listenPort === "number" || message.listenPort === null;
+  if (message.type === "released") return true;
+  if (message.type === "swap-requested") return typeof (message as { reason?: unknown }).reason === "string";
+  return (
+    message.type === "reload-result" &&
+    typeof message.id === "number" &&
+    (message.outcome === "reloaded" || message.outcome === "restart" || message.outcome === "failed")
+  );
+}

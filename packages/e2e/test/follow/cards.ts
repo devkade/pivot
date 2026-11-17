@@ -1,5 +1,7 @@
 // The candidate block of a Trigger relay (S4 contract section 2.2) as the scripted Main reads it. Only the fixed,
 // machine-consumed fields are read; no prose is matched.
+import { ticketIdFrom } from "@pivot/core";
+
 export interface Card {
   readonly ticketId: string;
   readonly stage: string;
@@ -21,7 +23,7 @@ export function parseCards(relayText: string): Card[] {
     if (line === "") break;
     const card = CARD.exec(line);
     if (card) {
-      cards.push({ ticketId: card[1]!, stage: card[2]!, via: [], delivery: "", attach: undefined });
+      cards.push({ ticketId: ticketIdFrom(card[1]!), stage: card[2]!, via: [], delivery: "", attach: undefined });
       continue;
     }
     const attribute = ATTRIBUTE.exec(line);

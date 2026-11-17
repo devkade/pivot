@@ -17,19 +17,15 @@ The single long-lived session inside the Router that handles every interaction w
 _Avoid_: Lead, lead agent, orchestrator, Router (when meaning only the Main Session)
 
 **Executor**:
-What runs a Ticket's Assignments. Pivot always has its Built-in Executor and may have more from plugins; each Ticket runs on one chosen Executor and keeps it across restarts.
+What runs a Ticket's Assignments. Pivot always has its Built-in Executor and may have more from extensions; each Ticket runs on one chosen Executor and keeps it across restarts.
 _Avoid_: execution layer, lane runner
 
 **Built-in Executor**:
-The Executor Pivot carries itself, used when no other Executor is chosen. With it, Pivot runs Tickets with no plugin installed.
+The Executor Pivot carries itself, used when no other Executor is chosen. With it, Pivot runs Tickets with no extension installed.
 
 **Capability**:
-Something Pivot can do only when a plugin or Pivot itself provides it, such as carrying text to a Thread or running an Assignment. When a capability is missing, Pivot shows it as a state instead of failing; with no way to carry text to a Thread, the Main Session answers in its own conversation.
+Something Pivot can do only when an extension or Pivot itself provides it, such as carrying text to a Thread or running an Assignment. When a capability is missing, Pivot shows it as a state instead of failing; with no way to carry text to a Thread, the Main Session answers in its own conversation.
 _Avoid_: feature flag, permission
-
-**Operator server**:
-The local door through which the person running Pivot talks to the Main Session and watches its conversations without a messenger. What is said there is a Trigger like any other.
-_Avoid_: console, admin API
 
 **Executor Session**:
 An isolated session that runs one Ticket. It receives the inputs the Router hands it, checks for itself whether the work is complete, and sends Reports.
@@ -38,28 +34,43 @@ _Avoid_: lane, lane agent, lane supervisor, worker
 **Subagent**:
 A sub-agent an Executor Session splits work off to. It reports only to its own Executor Session.
 
-**Plugin**:
-A replaceable unit that adds a Capability to Pivot: a Source, a Channel, an Executor, a Watchdog, or a retention policy. Plugins are installed and selected by name, swapping one never changes the core, and Pivot runs with none.
-_Avoid_: Pi plugin, extension, 확장 (when it would blur with Pi's Durable extensions or coding-agent extensions)
+**Extension**:
+A replaceable unit that fills one or more Attach points and so adds a Capability to Pivot. Extensions are installed and selected by name, swapping one never changes the core, and Pivot runs with none. One extension may fill several attach points: the Discord messenger is inbound and outbound at once.
+_Avoid_: extension, 플러그인
+
+**Attach point**:
+Where an Extension attaches to Pivot. There are five, named in code by `ATTACH_POINTS`/`AttachPoint`, one per entry in `extensions.<id>.provides`. **Trigger**: turning outside input into Triggers for the Router (a messenger's receiving side). **Channel**: carrying Pivot's text out (a messenger's sending side). **Webhook**: a route on Pivot's server an outside system POSTs to. **Executor**: running a Ticket's work. **Agent**: tools, prompt sections and subagents for Main or an Executor. Beside them sit two judgement places with one judge each: the start judge (does an unaddressed message start work) and the completion judge (has a bound outside object finished). The interface an extension implements at an attach point is named `<Point>API` (`TriggerAPI`, `WebhookAPI`); a judge is `<Decision>Judge` (`StartJudge`, `CompletionJudge`); what an entry's `create` returns, one or more of the five plus the judges, is `ExtensionAPIs`. The split into five lands with structure issues 04, 06, 07 and 08; today's code still has the fused messenger (`TriggerAPI`/`ChannelAPI` alias the same object).
+_Avoid_: slot, hook, role
+
+**Durable extension**:
+pi-durable's own term for a bundle of tools, tasks and prompt sections an extension contributes at the agent attach point. It names the library API only (`defineExtension`, the `DurableExtensions` Chord token); everywhere else the word Extension means Pivot's own unit.
 
 **Entry**:
-One plugin's line in the settings file: an id, the package that provides the plugin, and its settings. Other entries refer to it by that id (a Watchdog's `notify`).
-_Avoid_: plugin id, instance (that word names a Source's instance)
+One extension's line in the settings file: an id, the package that provides the extension, and its settings. Other entries refer to it by that id (a Watchdog's `notify`).
+_Avoid_: extension id, instance (that word names a Source's instance)
 
 **Settings**:
-The deployment values in `~/.pivot/bot/config.json`, and within an Entry its `settings` slice, which the plugin's own schema validates. A setting never holds a secret: a messenger names its bot by ID, and a model choice names a provider whose key is in `auth.json`.
+The deployment values in `~/.pivot/bot/config.json`, and within an Entry its `settings` slice, which the extension's own schema validates. A setting never holds a secret: a messenger names its bot by ID, and a model choice names a provider whose key is in `auth.json`.
 _Avoid_: config (when it would blur with Pi's config), environment variables
 
-**Instruction layer**:
-One piece of the instructions Main or an Executor Session starts with. The core's own text is the first layer and is never replaced; the host appends an environment layer it generates, the role's own `AGENTS.md` (`bot/AGENTS.md` for Main, `agent/AGENTS.md` for an Executor) and the `AGENTS.md` of named project directories. The core takes the appended layers as one string per role (`mainInstructionsSuffix`, `executorInstructionsSuffix`).
-_Avoid_: Prompt file, System prompt override
+**Prompt**:
+The text Pivot writes for a model to read before it acts: the core's own Main and Executor texts, every tool description, and the sentence cards Main and the Executors read. Each one is a prose file under `packages/core/prompts/` (the Watchdog's notice sentence under `extensions/watchdog/prompts/`), pinned by hash in the test that also says which text reaches which role, so wording never sits as a string literal inside code.
+_Avoid_: system prompt, instruction, instruction file
+
+**Prompt layer**:
+One piece of the prompt Main or an Executor Session starts with, written by the person rather than by Pivot. The core's own prompt text is the first layer and is never replaced; the host appends an environment layer it generates, the role's own `AGENTS.md` (`bot/AGENTS.md` for Main, `agent/AGENTS.md` for an Executor) and the `AGENTS.md` of named project directories. The core takes the appended layers as one string per role (`mainPromptSuffix`, `executorPromptSuffix`).
+_Avoid_: instruction layer, prompt file, system prompt override
 
 **Provider credential**:
 A model provider's login or key, kept by Pi: in `~/.pi/agent/auth.json` under the provider's id, or as an `apiKey` in Pi's `models.json`. Pivot stores none; a messenger's token stays in agent-messenger.
-_Avoid_: token (for a messenger bot's secret), plugin credential
+_Avoid_: token (for a messenger bot's secret), extension credential
+
+**Sidecar**:
+An Extension that runs as its own process beside Pivot instead of inside it: the supervisor starts it next to Pivot and restarts it, so it outlives a Pivot crash, and it reaches Pivot only through the server, like any other client. An extension that runs inside Pivot's process, at an Attach point, is the default and needs no word (where one is needed: attached). Sidecar names where an extension runs, never what it does: the Watchdog is a sidecar, and its name stays Watchdog.
+_Avoid_: package extension, function extension, tool extension (Tool and agent function already mean other things)
 
 **Watchdog**:
-The capability that watches whether Pivot is running properly and whether work has silently stalled.
+A Sidecar agent session, beside Pivot's process and started by its supervisor, that watches whether Pivot is running properly and whether work has silently stalled, judges with a model, files issues, recovers infrastructure and tells the person. It survives Pivot's death; the supervisor restarts mechanically and never judges.
 
 **Health board**:
 The observation surface built by each part of Pivot writing its status into its own entry only.
@@ -83,6 +94,10 @@ _Avoid_: conversation (when it could be confused with the Main Session conversat
 The write side of a Thread. Acknowledgements, replies, results, and notices go out through it.
 _Avoid_: outbox (when meaning the Channel)
 
+**Receipt**:
+The record of one outgoing message through a Channel: the text, the Thread, the attempts, and its status. `pending` means the Channel has not confirmed it and the outbox will retry; `sent` and `gone` are final; `failed` means every attempt was used and the answer reached no one, which the Health board reports as `core/answer-not-delivered:<messageId>`.
+_Avoid_: message (when naming the record), delivery record
+
 **Disposition**:
 The record of how one Trigger was handled: whether it was filtered, sent to the Main Session, or delivered to a Ticket.
 
@@ -91,6 +106,10 @@ The record of how one Trigger was handled: whether it was filtered, sent to the 
 **Ticket**:
 One piece of work a person handed over. After it ends, it can be resumed when a person speaks again in its Thread.
 _Avoid_: lane, job, task, 작업 (when naming the unit)
+
+**Ticket display id**:
+The readable form of a Ticket's id: the first two words of the title, kebab-cased, then the id, such as `ideate-operations-f672de30a9f95887`. The slug is worked out once, when the Ticket is created, and stored on its record, so editing a title later never renames a Ticket someone already mentioned. A title with no ASCII letters at all (Korean, say) leaves the bare id, rather than a transliteration. Everything a person or the Main Session reads shows this form, and the tools take either it or the bare id; records, tasks, Receipts, Thread keys and work directories keep the bare id. Pinned by `packages/core/test/slug.test.ts` and `packages/core/test/read-ids.test.ts`.
+_Avoid_: ticket name (that is the title), id (unqualified, when the display id is meant)
 
 **Assignment**:
 One attempt by the Executor to run a Ticket. A new one starts when the Ticket is first handed over, retried, or resumed.

@@ -1,7 +1,10 @@
 import type { PivotEvent } from "@pivot/core";
 
-const sourceOf = (source: { readonly plugin: string; readonly instance: string }): string => `${source.plugin}:${source.instance}`;
+const sourceOf = (source: { readonly entry: string }): string => source.entry;
 const idsOf = (ids: readonly string[]): string => (ids.length === 0 ? "none" : ids.join(","));
+const ERROR_MAX = 120;
+// A Channel's error reaches this line as one word-safe field: no newlines, nothing unbounded, and no message text.
+const errorOf = (error: string): string => error.replace(/\s+/g, " ").trim().slice(0, ERROR_MAX);
 
 // One `pivot:` line per lifecycle event. Ids, thread keys and counts only: no message text, settings or credentials.
 export function lifecycleLine(event: PivotEvent): string {
@@ -18,7 +21,7 @@ export function lifecycleLine(event: PivotEvent): string {
     case "ticket-opened":
       return `pivot: ticket opened ticket=${event.ticketId} thread=${event.startThread}`;
     case "receipt":
-      return `pivot: receipt ${event.result} message=${event.messageId} thread=${event.threadKey} attempts=${event.attempts}`;
+      return `pivot: receipt ${event.result} message=${event.messageId} thread=${event.threadKey} attempts=${event.attempts}${event.error !== undefined ? ` error=${errorOf(event.error)}` : ""}${event.final === true ? " final" : ""}`;
     case "ticket-finished":
       return `pivot: ticket finished ticket=${event.ticketId} outcome=${event.outcome}`;
   }

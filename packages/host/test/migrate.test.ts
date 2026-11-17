@@ -11,7 +11,7 @@ after(() => rm(dir, { recursive: true, force: true }));
 
 let counter = 0;
 
-// A deployment as the old layout left it: state in bot/ itself, one instruction file per layer, work under agent/work.
+// A deployment as the old layout left it: state in bot/ itself, one prompt file per layer, work under agent/work.
 async function oldHome(options: { readonly databases?: boolean } = {}): Promise<string> {
   const homeDir = join(dir, `home-${counter++}`);
   await mkdir(join(homeDir, "bot", "logs"), { recursive: true });
@@ -132,9 +132,27 @@ test("migrate: refuses while a host runs on the home, and changes nothing", asyn
   assert.equal(await exists(join(homeDir, "bot", "state")), false);
 });
 
+test("migrate: the default liveness probe reads bot/state/pivot.pid, and ignores a stale one left by a crash", async () => {
+  const runDefault = (homeDir: string) =>
+    runMigrate({ env: { PIVOT_HOME: homeDir }, home: homeDir, stamp: "2026-11-09T00-00-00-000Z", log: () => undefined, error: () => undefined });
+
+  const live = await oldHome();
+  await mkdir(join(live, "bot", "state"), { recursive: true });
+  await writeFile(join(live, "bot", "state", "pivot.pid"), String(process.pid));
+  assert.equal(await runDefault(live), 1, "this process's own pid reads as a live host");
+  assert.equal(await exists(join(live, "bot", "state")), true, "nothing was moved");
+
+  const stale = await oldHome();
+  await mkdir(join(stale, "bot", "state"), { recursive: true });
+  // A pid no live process holds: a crash's leftover, not a live host (ESRCH).
+  await writeFile(join(stale, "bot", "state", "pivot.pid"), "999999999");
+  assert.equal(await runDefault(stale), 0, "a stale pid file never refuses the migration");
+  assert.equal(await exists(join(stale, "bot", "state", "pivot.sqlite")), true, "the migration ran");
+});
+
 test("migrate: refuses when a target AGENTS.md already exists beside the old files, before moving anything", async () => {
   const homeDir = await oldHome();
-  await writeFile(join(homeDir, "bot", "AGENTS.md"), "the operator's own text\n");
+  await writeFile(join(homeDir, "bot", "AGENTS.md"), "the person's own text\n");
   const { code, out } = await migrate(homeDir);
   assert.equal(code, 1);
   assert.match(out, /refusing: .*AGENTS\.md already exists beside/);
@@ -153,18 +171,138 @@ test("migrate: executors.maxTurns moves under executors.builtin in config.json, 
   assert.match(out, /moved executors\.maxTurns to executors\.builtin\.maxTurns/);
 });
 
+test("migrate: main.replyGuard is deleted, with --settings-only leaving the layout alone", async () => {
+  const homeDir = await oldHome();
+  const configPath = join(homeDir, "bot", "config.json");
+  await writeFile(configPath, `${JSON.stringify({ version: 1, instance: "t", main: { replyGuard: { enabled: false }, codemode: { enabled: true } } }, null, 2)}\n`);
+  const lines: string[] = [];
+  const code = await runMigrate({ env: { PIVOT_HOME: homeDir }, home: homeDir, settingsOnly: true, isHostRunning: async () => false, log: (line) => lines.push(line), error: (line) => lines.push(line) });
+  assert.equal(code, 0, lines.join("\n"));
+  const next = JSON.parse(await readFile(configPath, "utf8")) as { main: Record<string, unknown> };
+  assert.deepEqual(next.main, { codemode: { enabled: true } }, "only replyGuard is gone");
+  assert.match(lines.join("\n"), /deleted main\.replyGuard/);
+  assert.equal(await readFile(join(homeDir, "bot", "SOUL.md"), "utf8"), "be kind\n", "--settings-only moved no file");
+});
+
+test("migrate --settings-only: drops operator and console, the deleted socket's and console's own keys (structure 11)", async () => {
+  const homeDir = await oldHome();
+  const configPath = join(homeDir, "bot", "config.json");
+  await writeFile(configPath, `${JSON.stringify({ version: 1, instance: "t", operator: { enabled: false }, console: { port: 4780 }, main: { codemode: { enabled: true } } }, null, 2)}\n`);
+  const lines: string[] = [];
+  const code = await runMigrate({ env: { PIVOT_HOME: homeDir }, home: homeDir, settingsOnly: true, isHostRunning: async () => false, log: (line) => lines.push(line), error: (line) => lines.push(line) });
+  assert.equal(code, 0, lines.join("\n"));
+  const next = JSON.parse(await readFile(configPath, "utf8")) as Record<string, unknown>;
+  assert.equal("operator" in next, false);
+  assert.equal("console" in next, false);
+  assert.deepEqual(next.main, { codemode: { enabled: true } }, "an unrelated key is untouched");
+  assert.deepEqual(next.server, { port: 4780 }, "the console's port is the one server's port now");
+  assert.match(lines.join("\n"), /dropped the deleted socket's settings and the deleted console's settings/);
+});
+
+test("migrate --settings-only: the console's tailnet and port become server.tailscale and server.port, and a server key already written wins", async () => {
+  const homeDir = await oldHome();
+  const configPath = join(homeDir, "bot", "config.json");
+  const console_ = { port: 4780, tailscale: { enabled: true, allow: ["alice@example.com"] }, launchd: { label: "gone" } };
+  await writeFile(configPath, `${JSON.stringify({ version: 1, instance: "t", console: console_ }, null, 2)}\n`);
+  const lines: string[] = [];
+  assert.equal(await runMigrate({ env: { PIVOT_HOME: homeDir }, home: homeDir, settingsOnly: true, isHostRunning: async () => false, log: (line) => lines.push(line), error: (line) => lines.push(line) }), 0, lines.join("\n"));
+  const next = JSON.parse(await readFile(configPath, "utf8")) as Record<string, unknown>;
+  assert.equal("console" in next, false);
+  assert.deepEqual(next.server, { tailscale: { enabled: true, allow: ["alice@example.com"] }, port: 4780 });
+  assert.match(lines.join("\n"), /moved console\.tailscale to server\.tailscale and console\.port to server\.port/);
+
+  const kept = await oldHome();
+  const keptPath = join(kept, "bot", "config.json");
+  await writeFile(keptPath, `${JSON.stringify({ version: 1, instance: "t", console: console_, server: { port: 5000 } }, null, 2)}\n`);
+  const keptLines: string[] = [];
+  assert.equal(await runMigrate({ env: { PIVOT_HOME: kept }, home: kept, settingsOnly: true, isHostRunning: async () => false, log: (line) => keptLines.push(line), error: (line) => keptLines.push(line) }), 0, keptLines.join("\n"));
+  const keptNext = JSON.parse(await readFile(keptPath, "utf8")) as { server?: unknown };
+  assert.deepEqual(keptNext.server, { port: 5000, tailscale: { enabled: true, allow: ["alice@example.com"] } }, "the person's own port stays");
+});
+
+test("migrate: a main block that held only replyGuard is removed with it", async () => {
+  const homeDir = await oldHome();
+  const configPath = join(homeDir, "bot", "config.json");
+  await writeFile(configPath, `${JSON.stringify({ version: 1, instance: "t", main: { replyGuard: { enabled: true } } }, null, 2)}\n`);
+  const { code, out } = await migrate(homeDir);
+  assert.equal(code, 0, out);
+  const next = JSON.parse(await readFile(configPath, "utf8")) as Record<string, unknown>;
+  assert.equal("main" in next, false);
+});
+
 test("migrate: a home that is already current but still has the old settings key is fixed without touching its layout", async () => {
   const homeDir = join(dir, `settings-only-${counter++}`);
   await mkdir(join(homeDir, "bot", "state"), { recursive: true });
-  await writeFile(join(homeDir, "bot", "AGENTS.md"), "the operator's text\n");
+  await writeFile(join(homeDir, "bot", "AGENTS.md"), "the person's text\n");
   const configPath = join(homeDir, "bot", "config.json");
   await writeFile(configPath, JSON.stringify({ version: 1, instance: "t", executors: { maxTurns: 7 } }));
   const { code, out } = await migrate(homeDir);
   assert.equal(code, 0, out);
-  assert.match(out, /only the settings key was moved/);
+  assert.match(out, /only the settings keys were rewritten/);
   const next = JSON.parse(await readFile(configPath, "utf8")) as { executors: Record<string, unknown> };
   assert.deepEqual(next.executors, { builtin: { maxTurns: 7 } });
-  assert.equal(await readFile(join(homeDir, "bot", "AGENTS.md"), "utf8"), "the operator's text\n", "the operator's file is untouched");
+  assert.equal(await readFile(join(homeDir, "bot", "AGENTS.md"), "utf8"), "the person's text\n", "the person's file is untouched");
+});
+
+test("migrate: the plugins key becomes extensions, keeping the entries and their order, and a second run changes nothing", async () => {
+  const homeDir = join(dir, `settings-key-${counter++}`);
+  await mkdir(join(homeDir, "bot", "state"), { recursive: true });
+  const configPath = join(homeDir, "bot", "config.json");
+  const file = {
+    version: 1,
+    instance: "t",
+    plugins: { chat: { package: "@pivot/plugin-messenger", settings: { botId: "1" } }, watch: { package: "other-plugin-pack", settings: {} } },
+    timeZone: "Asia/Seoul",
+  };
+  await writeFile(configPath, `${JSON.stringify(file, null, 2)}\n`);
+
+  const first = await migrate(homeDir);
+  assert.equal(first.code, 0, first.out);
+  assert.match(first.out, /renamed "plugins" to "extensions"/);
+  const next = JSON.parse(await readFile(configPath, "utf8")) as Record<string, unknown>;
+  assert.deepEqual(Object.keys(next), ["version", "instance", "extensions", "timeZone"], "the key is renamed in place");
+  assert.deepEqual(next.extensions, {
+    chat: { package: "@pivot/extension-messenger", settings: { botId: "1" } },
+    watch: { package: "other-plugin-pack", settings: {} },
+  });
+  assert.match(first.out, /@pivot\/plugin-messenger -> @pivot\/extension-messenger/);
+
+  const written = await readFile(configPath, "utf8");
+  const second = await migrate(homeDir);
+  assert.equal(second.code, 0, second.out);
+  assert.equal(await readFile(configPath, "utf8"), written, "the second run changes nothing");
+});
+
+test("migrate --settings-only: rewrites the key while a host runs, and leaves the old layout where it is", async () => {
+  const homeDir = await oldHome();
+  const configPath = join(homeDir, "bot", "config.json");
+  await writeFile(configPath, `${JSON.stringify({ version: 1, instance: "t", plugins: { chat: { package: "p", settings: {} } } }, null, 2)}\n`);
+  const lines: string[] = [];
+  const code = await runMigrate({
+    env: { PIVOT_HOME: homeDir },
+    home: homeDir,
+    settingsOnly: true,
+    isHostRunning: async () => true,
+    log: (line) => lines.push(line),
+    error: (line) => lines.push(line),
+  });
+  assert.equal(code, 0, lines.join("\n"));
+  const next = JSON.parse(await readFile(configPath, "utf8")) as Record<string, unknown>;
+  assert.ok(next.extensions, "the key was rewritten with the host up");
+  await stat(join(homeDir, "bot", "pivot.sqlite"));
+  await stat(join(homeDir, "bot", "SOUL.md"));
+});
+
+test("migrate: a settings file with both keys is refused, naming both, and nothing is written", async () => {
+  const homeDir = join(dir, `both-keys-${counter++}`);
+  await mkdir(join(homeDir, "bot", "state"), { recursive: true });
+  const configPath = join(homeDir, "bot", "config.json");
+  const file = { version: 1, instance: "t", plugins: { a: { package: "p", settings: {} } }, extensions: { b: { package: "p", settings: {} } } };
+  await writeFile(configPath, `${JSON.stringify(file, null, 2)}\n`);
+  const { code, out } = await migrate(homeDir);
+  assert.equal(code, 1);
+  assert.match(out, /both "plugins" and "extensions"/);
+  assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")), file);
 });
 
 test("migrate: a home with no bot/ is nothing to migrate", async () => {
@@ -175,7 +313,7 @@ test("migrate: a home with no bot/ is nothing to migrate", async () => {
   assert.match(out, /nothing to migrate/);
 });
 
-test("migrate: on the default home it tells the operator to reinstall the LaunchAgent", async () => {
+test("migrate: on the default home it tells the person to reinstall the LaunchAgent", async () => {
   const home = join(dir, `prod-${counter++}`);
   const homeDir = join(home, ".pivot");
   await mkdir(join(homeDir, "bot"), { recursive: true });

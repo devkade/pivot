@@ -10,43 +10,49 @@ import {
   StorageRequestError,
 } from "@earendil-works/pi-durable";
 import { NOOP_TELEMETRY_CONTEXT } from "@earendil-works/pi-telemetry";
-import type { MessengerPlugin, PluginHandle, SourceContext, Trigger } from "@pivot/plugin-sdk";
-import { DEFAULT_TIME_ZONE, threadKey as makeThreadKey } from "@pivot/plugin-sdk";
-import { DurableExtensions, PivotPlugins } from "@pivot/plugin-sdk/chord";
-import type { PivotPluginTable } from "@pivot/plugin-sdk/chord";
-import type { FanOutCore, ReadQuery, S4Core } from "./api.ts";
+import type { ExtensionHandle, SourceContext, Trigger, WatchdogFactory } from "@pivot/extension-api";
+import { DEFAULT_TIME_ZONE, threadKey as makeThreadKey } from "@pivot/extension-api";
+import { DurableExtensions, PivotExtensions } from "@pivot/extension-api/chord";
+import type { PivotExtensionTable } from "@pivot/extension-api/chord";
+import type { ConsoleCore, ReadQuery, S4Core } from "./api.ts";
 import { createTicket } from "./create-ticket.ts";
 import { createCompactionHook } from "./compaction.ts";
 import { CTX } from "./ctx.ts";
 import { deliver } from "./deliver.ts";
 import { CoreError } from "./errors.ts";
-import { handback } from "./handback.ts";
+import { abortMain } from "./abort-main.ts";
 import { createFailpoint } from "./failpoints.ts";
-import { appendInstructions, MAIN_INSTRUCTIONS } from "./messages.ts";
+import { createJobTask } from "./job-task.ts";
+import { killJob, listJobs } from "./jobs.ts";
+import { createInstructionsNoticeHook } from "./instructions-notice.ts";
+import { appendPrompt, MAIN_PROMPT } from "./messages.ts";
 import type { LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
 import { createProbe } from "./probe.ts";
+import { setAgent } from "./agent-settings.ts";
 import { readEntries, watchEntries } from "./entries.ts";
 import { read } from "./read.ts";
 import { receive } from "./receive.ts";
-import { completeFanoutHandovers, noticeFaulted, recoverAssignments, startOutboxSweeper } from "./recovery.ts";
+import { noticeFaulted, recoverAssignments, startOutboxSweeper } from "./recovery.ts";
+import { reconcileExecutors } from "./executor-sessions.ts";
 import { reply } from "./reply.ts";
 import { progress } from "./progress.ts";
 import { report } from "./report.ts";
 import { retry } from "./retry.ts";
 import type { Runtime } from "./runtime-context.ts";
+import { migrateIdentity } from "./migrate-identity.ts";
 import { listCursors, seedCursor } from "./source-cursors.ts";
 import { stop } from "./stop.ts";
 import { createTicketSpans } from "./telemetry.ts";
 import { createTicketTasks } from "./ticket-task.ts";
 import { startWatchdogs } from "./watchdogs.ts";
-import { builtinCodemodeExtension, builtinExecutorExtensions, createBuiltinExecutor } from "./builtin-executor.ts";
+import { builtinExecutorExtensions, createBuiltinExecutor } from "./builtin-executor.ts";
 import { checkExecutorOptions, createExecutorSet } from "./executors.ts";
 import type { TicketInput } from "./ticket-types.ts";
 import { createCoreExtensions } from "./tools.ts";
 
 export type { BuiltinExecutorOptions, ExecutorEntryOptions, LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
 
-type Shared = { current?: Runtime; table?: PivotPluginTable };
+type Shared = { current?: Runtime; table?: PivotExtensionTable };
 
 function translate(error: unknown, ended: boolean): unknown {
   if (error instanceof CoreError) return error;
@@ -69,38 +75,37 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
   const builtin =
     options.builtinExecutor !== undefined
       ? {
-          // `fanout` reaches the built-in Executor's own options here, the one place both `routing` and
-          // `builtinExecutor` are already in scope (off leaves BuiltinExecutorOptions, and so the
-          // Executor's instructions, unchanged).
           // `maxTurns` is read at each Assignment, so `reconfigure` reaches Tickets that start later.
-          plugin: createBuiltinExecutor({
+          extension: createBuiltinExecutor({
             ...options.builtinExecutor,
             get maxTurns() {
               return options.builtinExecutor?.maxTurns;
             },
-            fanout: options.routing?.fanout === true,
           }),
           extensions: builtinExecutorExtensions(options.builtinExecutor),
         }
       : undefined;
 
-  const tasks = createTicketTasks(currentRuntime);
+  const tasks = { ...createTicketTasks(currentRuntime), Job: createJobTask(currentRuntime) };
   const extensions = createCoreExtensions(currentRuntime, tasks);
   // Same extension name as before, so a root created by an earlier build already selects it (S8 contract, 3.6).
-  const mainExtension = defineExtension({ ...extensions.main, hooks: [...(extensions.main.hooks ?? []), createCompactionHook(currentRuntime)] });
-  // The Main Session's codemode extension, when the experiment is on. Its sandbox and memory limit are the Executor's.
-  const mainCodemode =
-    options.mainCodemode === true
-      ? builtinCodemodeExtension({ ...(options.mainCodemodeInlineBudget === undefined ? {} : { inlineBudget: options.mainCodemodeInlineBudget }) })
-      : undefined;
+  const mainExtension = defineExtension({ ...extensions.main, hooks: [
+      ...(extensions.main.hooks ?? []),
+      createCompactionHook(currentRuntime),
+      createInstructionsNoticeHook(),
+    ],
+  });
+  // Main's codemode is an agent entry of `@pivot/coding-tools` now (`.scratch/agent-entries/issues/02`); the core's
+  // Main bundle carries no tool of its own.
+  const mainCodemode = undefined;
 
   const facet: Facet<Principal> = defineFacet((host) => {
-    host.serve(PivotPlugins, {
+    host.serve(PivotExtensions, {
       compose: (table, context) => {
-        const composed: PivotPluginTable = new Map(
+        const composed: PivotExtensionTable = new Map(
           keyedEntries(table, (value) => value, context.report)
             .entries()
-            .map(([name, item]) => [name, { plugin: item.plugin, value: item.value }]),
+            .map(([name, item]) => [name, { extension: item.plugin, value: item.value }]),
         );
         shared.table = composed;
         return composed;
@@ -133,6 +138,16 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     if (Object.keys(change).length > 0) await root.configure(change, CTX);
   }
 
+  const mainPromptText = (): string => appendPrompt(options.mainPrompt ?? MAIN_PROMPT, options.mainPromptSuffix);
+
+  // Writes Main's instructions only when the composed text differs from the stored one, so a reload that changes
+  // nothing writes nothing. Durable applies `agent` only when it creates the conversation, so this is the one way an
+  // edited prompt file reaches a Main Session that already exists.
+  async function applyMainPrompt(root: Runtime["root"]): Promise<void> {
+    const text = mainPromptText();
+    if ((await root.agent(CTX)).instructions !== text) await root.configure({ instructions: text }, CTX);
+  }
+
   async function reconfigure(live: LiveSettings): Promise<void> {
     if (live.maxTurns !== undefined && (!Number.isInteger(live.maxTurns) || live.maxTurns < 1)) {
       throw new RangeError("maxTurns must be an integer of 1 or more");
@@ -141,25 +156,44 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     if (live.executorModel) options.executorModel = live.executorModel;
     if (live.thinkingLevel) options.thinkingLevel = live.thinkingLevel;
     if (live.maxTurns !== undefined && options.builtinExecutor) options.builtinExecutor = { ...options.builtinExecutor, maxTurns: live.maxTurns };
+    // ticket-task.ts reads `options.executorPromptSuffix` at each Assignment, so this reaches Tickets that start later.
+    if (live.mainPromptSuffix !== undefined) options.mainPromptSuffix = live.mainPromptSuffix;
+    if (live.executorPromptSuffix !== undefined) options.executorPromptSuffix = live.executorPromptSuffix;
     const running = shared.current;
-    if (running) await applyMainSettings(running.root);
+    if (running) {
+      await applyMainSettings(running.root);
+      if (live.mainPromptSuffix !== undefined) await applyMainPrompt(running.root);
+    }
   }
 
   async function open(input: { storage: Storage; registry: RegistryReader }): Promise<RunningPivot> {
     const table = shared.table;
     if (!table) {
-      throw new Error("The Pivot plugin table is not composed yet: read host.registry(PivotPlugins) before opening the core");
+      throw new Error("The Pivot extension table is not composed yet: read host.registry(PivotExtensions) before opening the core");
     }
     for (const [id, entry] of Object.entries(options.executors ?? {})) {
-      if (table.get(entry.plugin)?.value.kind !== "executor") throw new Error(`The executor plugin "${entry.plugin}" of entry "${id}" is not loaded`);
+      if (table.get(entry.extension)?.value.kind !== "executor") throw new Error(`The executor extension "${entry.extension}" of entry "${id}" is not loaded`);
     }
     for (const name of options.messengers) {
-      if (table.get(name)?.value.kind !== "messenger") throw new Error(`The messenger plugin "${name}" is not loaded`);
+      const value = table.get(name)?.value;
+      if (value?.kind !== "surface" || value.triggerApi === undefined) throw new Error(`The messenger extension "${name}" is not loaded`);
     }
     if (!input.registry.snapshot().extension(mainExtension.name)) {
       throw new Error("The registry lacks the pivot.core extension: load the core facet into the Chord host");
     }
+    // Main's bundle: the core's own, the codemode experiment when it is on, then the agent entries scoped to Main, in
+    // settings order. With no such entry the array is what it has always been.
+    const mainBundle = [
+      mainExtension,
+      ...(mainCodemode === undefined ? [] : [mainCodemode]),
+      ...(options.mainExtensions ?? []).map((name) => {
+        const extension = input.registry.snapshot().extension(name);
+        if (!extension) throw new Error(`The agent extension "${name}" is not loaded`);
+        return extension;
+      }),
+    ];
 
+    await migrateIdentity(input.storage, options.migrateIdentity ?? {});
     const now = options.now ?? Date.now;
     const telemetry = options.telemetry ?? NOOP_TELEMETRY_CONTEXT;
     const settings =
@@ -182,18 +216,30 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       },
       CTX,
     );
-    const mainInstructions = appendInstructions(options.mainInstructions ?? MAIN_INSTRUCTIONS, options.mainInstructionsSuffix);
+    const mainPrompt = mainPromptText();
     const root = await harness.root(CTX, {
       agent: {
         model: options.mainModel,
         thinkingLevel: options.thinkingLevel ?? "medium",
-        extensions: mainCodemode === undefined ? [mainExtension] : [mainExtension, mainCodemode],
-        instructions: mainInstructions,
+        extensions: mainBundle,
+        instructions: mainPrompt,
+        ...(options.mainWorkDir === undefined ? {} : { cwd: options.mainWorkDir }),
       },
     });
     // root() applies `agent` only when it creates the conversation, so a reopened root keeps the text it was made with.
-    // Re-apply the instructions on every open, but only when they differ, so a restart that changes nothing writes nothing.
-    if ((await root.agent(CTX)).instructions !== mainInstructions) await root.configure({ instructions: mainInstructions }, CTX);
+    // Re-apply the prompt on every open, but only when they differ, so a restart that changes nothing writes nothing.
+    await applyMainPrompt(root);
+    // Durable applies `cwd` only when it creates the conversation; a home that existed before Main had tools keeps none.
+    if (options.mainWorkDir !== undefined && (await root.agent(CTX)).cwd !== options.mainWorkDir) {
+      await root.configure({ cwd: options.mainWorkDir }, CTX);
+    }
+    // Durable applies `agent` only when it creates the conversation, so an agent entry added or removed after the root
+    // exists reaches Main only here. Written only when the selection actually differs.
+    const storedExtensions = (await root.agent(CTX)).extensions;
+    const bundleNames = mainBundle.map((extension) => extension.name);
+    if (Array.isArray(storedExtensions) && storedExtensions.join("\u0000") !== bundleNames.join("\u0000")) {
+      await root.configure({ extensions: mainBundle }, CTX);
+    }
     // The model and thinking level are stored the same way, so a reopened root would keep the ones it was made with: apply the settings.
     await applyMainSettings(root);
 
@@ -230,12 +276,19 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
           // a log listener that throws must not change the outcome of the step it reports on
         }
       },
-      pluginTable: () => shared.table ?? table,
-      messenger(name) {
-        const plugin = this.pluginTable().get(name)?.value;
-        return plugin?.kind === "messenger" ? (plugin as MessengerPlugin) : undefined;
+      extensionTable: () => shared.table ?? table,
+      trigger(name) {
+        const extension = this.extensionTable().get(name)?.value;
+        return extension?.kind === "surface" ? extension.triggerApi : undefined;
       },
-      executors: createExecutorSet(options, builtin?.plugin, () => shared.table ?? table),
+      channel(name) {
+        const extension = this.extensionTable().get(name)?.value;
+        return extension?.kind === "surface" ? extension.channelApi : undefined;
+      },
+      homeChannel() {
+        return options.homeChannel;
+      },
+      executors: createExecutorSet(options, builtin?.extension, () => shared.table ?? table),
       lock(key, body) {
         const run = (tails.get(key) ?? Promise.resolve()).then(body);
         const tail = run.then(
@@ -279,8 +332,8 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         new Promise<boolean>((resolve) => setImmediate(() => resolve(false))),
       ]);
     }
-    const api: FanOutCore = {
-      receive: (trigger) => guarded(async () => receive(runtime, trigger)),
+    const api: ConsoleCore = {
+      receive: (trigger, options) => guarded(async () => receive(runtime, trigger, options)),
       createTicket: (request) => guarded(() => createTicket(runtime, request)),
       deliver: (request) => guarded(() => deliver(runtime, request)),
       reply: (request) => guarded(() => reply(runtime, request)),
@@ -291,23 +344,27 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       read: <Q extends ReadQuery>(query: Q) => guarded(() => read(runtime, query)),
       entries: (query) => guarded(() => readEntries(runtime, query)),
       watchEntries: (input, listener) => guarded(() => watchEntries(runtime, input, listener)),
-      handback: (request) => guarded(() => handback(runtime, request)),
+      setAgent: (input) => guarded(() => setAgent(runtime, input)),
+      abortMain: () => guarded(() => abortMain(runtime)),
+      jobs: () => guarded(() => listJobs(runtime)),
+      killJob: (input) => guarded(() => killJob(runtime, input.jobId, "a person stopped it from the page")),
     };
 
     shared.current = runtime;
-    const handles: PluginHandle[] = [];
-    let pluginsStopped: Promise<void> | undefined;
-    const stopPlugins = (): Promise<void> => {
-      pluginsStopped ??= (async () => {
-        for (const handle of handles.splice(0)) {
-          try {
-            await handle.stop();
-          } catch {
-            // a plugin that cannot stop must not keep Pivot from closing
-          }
+    const handles: ExtensionHandle[] = [];
+    const stopHandles = async (): Promise<void> => {
+      for (const handle of handles.splice(0)) {
+        try {
+          await handle.stop();
+        } catch {
+          // an extension that cannot stop must not keep Pivot from closing, nor a reload from starting its successor
         }
-      })();
-      return pluginsStopped;
+      }
+    };
+    let extensionsStopped: Promise<void> | undefined;
+    const stopExtensions = (): Promise<void> => {
+      extensionsStopped ??= stopHandles();
+      return extensionsStopped;
     };
 
     let sweeper: { stop(): Promise<void> } | undefined;
@@ -318,7 +375,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     const closed = harness.closed.then(async (end) => {
       flags.ended = true;
       await stopSweeper();
-      await stopPlugins();
+      await stopExtensions();
       await runtime.spans.closeAll();
       if (shared.current === runtime) shared.current = undefined;
       return end.kind === "closed" ? ({ kind: "closed" } as const) : ({ kind: "failed", error: end.error } as const);
@@ -333,58 +390,81 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       cursors: {
         list: (source) =>
           guarded(async () => {
-            if (source.plugin !== name) throw new CoreError("invalid_input", `cursors: the source ${source.plugin} is not the plugin ${name}`);
+            if (source.entry !== name) throw new CoreError("invalid_input", `cursors: the source ${source.entry} is not the entry ${name}`);
             return (await listCursors(runtime, source)).map((cursor) => ({ threadKey: makeThreadKey(cursor.threadKey), after: cursor.after }));
           }),
         seed: (source, threadKey, after) =>
           guarded(async () => {
-            if (source.plugin !== name) throw new CoreError("invalid_input", `cursors: the source ${source.plugin} is not the plugin ${name}`);
+            if (source.entry !== name) throw new CoreError("invalid_input", `cursors: the source ${source.entry} is not the entry ${name}`);
             await seedCursor(runtime, source, threadKey, after);
           }),
       },
     });
+
+    // Starts each configured messenger from the extension table as it is now: at open, and again after an extension reload.
+    async function startMessengers(): Promise<void> {
+      for (const name of options.messengers) {
+        const trigger = runtime.trigger(name);
+        if (!trigger) continue;
+        const handle = await trigger.start(async (trigger: Trigger) => {
+          await api.receive(trigger);
+        }, contextFor(name));
+        if (handle) handles.push(handle);
+      }
+    }
 
     options.testHooks?.onOpen?.(createProbe(runtime));
     harness.resume();
     try {
       await recoverAssignments(runtime);
       await runtime.failpoint("recovery.after-assignments");
-      // F4b: before any plugin can hand the core a live Trigger, finish every fan-out hand-over a crash interrupted
-      // between receive.ts's fan-out commit and deliver's own; see completeFanoutHandovers's own comment.
-      await completeFanoutHandovers(runtime);
-      for (const name of options.messengers) {
-        const messenger = runtime.messenger(name);
-        if (!messenger) continue;
-        const handle = await messenger.start(async (trigger: Trigger) => {
-          await api.receive(trigger);
-        }, contextFor(name));
-        if (handle) handles.push(handle);
-      }
+      // P6: before any Trigger can start new work, kill a pane the dead generation left alive.
+      await reconcileExecutors(runtime, runtime.reportExtension);
+      await startMessengers();
       sweeper = startOutboxSweeper(runtime);
       await noticeFaulted(runtime);
     } catch (error) {
       await stopSweeper();
-      await stopPlugins();
+      await stopExtensions();
       await harness.close(CTX);
       await closed;
       throw error;
     }
-    startWatchdogs({
-      core: api,
-      closed,
-      factories: options.watchdogs ?? [],
-      onError: options.onWatchdogError ?? runtime.reportExtension,
-    });
+    const watchdogsFrom = (factories: readonly WatchdogFactory[]) =>
+      startWatchdogs({ core: api, closed, factories, onError: options.onWatchdogError ?? runtime.reportExtension });
+    let watchdogs = watchdogsFrom(options.watchdogs ?? []);
+
+    // Reloads run one at a time; close waits for the one in flight, so no handle it starts outlives the session.
+    let restarting: Promise<void> = Promise.resolve();
+    const restartSources = (input: { readonly watchdogs?: readonly WatchdogFactory[] } = {}): Promise<void> => {
+      const run = restarting.then(async () => {
+        if (flags.closing || flags.ended) throw new CoreError("unavailable", "Pivot is closing");
+        await watchdogs.stop();
+        await stopHandles();
+        await startMessengers();
+        // The session ended while they started: its own stop has already run, so stop what this reload started.
+        if (flags.ended) {
+          await stopHandles();
+          throw new CoreError("unavailable", "Pivot closed during the reload");
+        }
+        if (input.watchdogs) options.watchdogs = input.watchdogs;
+        watchdogs = watchdogsFrom(options.watchdogs ?? []);
+      });
+      restarting = run.catch(() => undefined);
+      return run;
+    };
 
     let closing: Promise<void> | undefined;
     return {
       core: api,
       closed,
+      restartSources,
       close() {
         flags.closing = true;
         closing ??= (async () => {
+          await restarting;
           await stopSweeper();
-          await stopPlugins();
+          await stopExtensions();
           try {
             await harness.close(CTX);
           } catch (error) {

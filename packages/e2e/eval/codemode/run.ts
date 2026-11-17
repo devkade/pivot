@@ -160,12 +160,17 @@ console.log(`codemode A/B (${setName} set): ${tickets.map((t) => t.id).join(", "
 // provider sends (description + JSON schema) and the prompt section that re-declares every callable tool for scripts.
 if (args.values.explain) {
   const { builtinExecutorExtensions } = await import("../../../core/src/builtin-executor.ts");
+  const { pivotExtension: bashPackage } = await import("@pivot/coding-tools");
+  const { createFakeHostServices } = await import("@pivot/extension-api/testing");
+  // `bash` is its own entry now, so the Executor's callable set is the entry's tool plus the core's own bundle.
+  const bash = bashPackage.create({}, createFakeHostServices({ agentHome: "/h" })).agent!.durable;
   const off = builtinExecutorExtensions({ workRoot: "/w", agentHome: "/h" });
+  const callable = [...(bash.tools ?? []), ...(off[0]!.tools ?? [])];
   const on = builtinExecutorExtensions({ workRoot: "/w", agentHome: "/h", codemode: true });
   const codemodeTool = (on[1]!.tools ?? [])[0]!;
   const toolJson = JSON.stringify({ name: codemodeTool.name, description: codemodeTool.description, parameters: codemodeTool.parameters });
   const section = (on[1]!.sections ?? [])[0]!;
-  const text = String(await section.render({ agent: { callable: off[0]!.tools ?? [] } } as never, {} as never));
+  const text = String(await section.render({ agent: { callable } } as never, {} as never));
   const blocks = [...text.matchAll(/^### `([^`]+)`[\s\S]*?(?=^### |^$)/gm)].map((match) => ({ name: match[1]!, chars: match[0]!.length }));
   console.log(`\nthe codemode tool declaration: ${toolJson.length} chars (${codemodeTool.description.length} of them the description)`);
   console.log(`the codemode prompt section: ${text.length} chars, re-declaring ${blocks.length} tools:`);

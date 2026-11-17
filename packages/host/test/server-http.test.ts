@@ -1,0 +1,337 @@
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { request as httpRequest, type IncomingMessage } from "node:http";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import type { Models } from "@earendil-works/pi-ai";
+import type { ConsoleCore } from "@pivot/core";
+import { entryId, threadKey, verifyHmac, type WebhookAPI, type WebhookTrigger } from "@pivot/extension-api";
+import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { startPivotHost } from "../src/assemble.ts";
+import { startHostServer, type HostServer, type HostServerOptions } from "../src/server/index.ts";
+import { EntryChangeError } from "../src/entries-panel.ts";
+import { fauxModels, say, scripted } from "./kit.ts";
+
+const SECRET = "webhook-secret-for-the-test";
+const ENTRY = entryId("forge");
+
+// What the job routes did, for the test to read back.
+const jobCalls: string[] = [];
+
+// Only what the routes under test call; anything else fails loudly rather than silently answering.
+function fakeCore(): ConsoleCore {
+  const unexpected = (name: string) => () => Promise.reject(new Error(`the test core has no ${name}`));
+  return {
+    read: async (query: { kind: string }) => {
+      if (query.kind === "health") return [];
+      if (query.kind === "tickets") return { items: [], total: 0, counts: {}, asOf: 0 };
+      return undefined;
+    },
+    entries: async () => ({ items: [], next: undefined }),
+    watchEntries: async (_input: unknown, _listener: unknown) => ({ stop: async () => undefined, closed: new Promise<void>(() => undefined) }),
+    receive: async () => ({ result: "accepted" }),
+    jobs: async () => [{ id: "j1", command: "sleep 60", owner: { kind: "main" }, state: { kind: "running" }, startedAtMs: 1000, out: "/tmp/j1.out", pid: 4242 }],
+    killJob: async (input: { jobId: string }) => void jobCalls.push(`kill ${input.jobId}`),
+    abortMain: async () => void jobCalls.push("abortMain"),
+    setAgent: unexpected("setAgent"),
+  } as unknown as ConsoleCore;
+}
+
+const fakeModels = (): Models => ({ getAvailable: async () => [], getModel: () => undefined }) as unknown as Models;
+
+async function withServer(options: Partial<HostServerOptions>, body: (server: HostServer, url: (path: string) => string) => Promise<void>): Promise<void> {
+  const server = await startHostServer({
+    core: () => fakeCore(),
+    models: fakeModels,
+    identity: { instance: "test", home: "~", defaultHome: true },
+    door: { kind: "loopback", port: 0 },
+    ...options,
+  });
+  try {
+    await body(server, (path) => `http://127.0.0.1:${server.port}${path}`);
+  } finally {
+    await server.close();
+  }
+}
+
+const loopback = (server: HostServer, extra: Record<string, string> = {}): Record<string, string> => ({ host: `127.0.0.1:${server.port}`, ...extra });
+
+interface Answer {
+  readonly status: number;
+  readonly headers: Record<string, string | string[] | undefined>;
+  readonly text: string;
+  json(): unknown;
+  close?(): void;
+}
+
+// node:http, not fetch: fetch owns the Host header, and these tests are about what a Host header may claim.
+function send(port: number, path: string, options: { readonly method?: string; readonly headers?: Record<string, string>; readonly body?: string; readonly stream?: boolean } = {}): Promise<Answer> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest({ host: "127.0.0.1", port, path, method: options.method ?? "GET", headers: options.headers ?? {}, setHost: false }, (res: IncomingMessage) => {
+      const answer = (text: string): Answer => ({ status: res.statusCode ?? 0, headers: res.headers, text, json: () => JSON.parse(text) as unknown });
+      if (options.stream === true) {
+        // Left open: the stream bound is only observable while the first stream is still live.
+        res.on("data", () => undefined);
+        resolve({ ...answer(""), close: () => res.destroy() });
+        return;
+      }
+      let text = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk: string) => (text += chunk));
+      res.on("end", () => resolve(answer(text)));
+    });
+    req.on("error", reject);
+    if (options.body !== undefined) req.write(options.body);
+    req.end();
+  });
+}
+
+
+test("the server answers a person's reads on loopback and refuses a write with no Origin", async () => {
+  await withServer({}, async (server) => {
+    const health = await send(server.port, "/api/health", { headers: loopback(server) });
+    assert.equal(health.status, 200);
+    assert.deepEqual(health.json(), { entries: [] });
+
+    const access = await send(server.port, "/api/access", { headers: loopback(server) });
+    assert.deepEqual(access.json(), { state: "off", identity: { instance: "test", home: "~", defaultHome: true } });
+
+    const body = JSON.stringify({ text: "hi", clientMessageId: "m1" });
+    const noOrigin = await send(server.port, "/api/say", { method: "POST", headers: loopback(server, { "content-type": "application/json" }), body });
+    assert.equal(noOrigin.status, 403);
+    assert.equal((noOrigin.json() as { error: string }).error, "forbidden");
+
+    const origin = { "content-type": "application/json", origin: `http://127.0.0.1:${server.port}` };
+    const withOrigin = await send(server.port, "/api/say", { method: "POST", headers: loopback(server, origin), body });
+    assert.equal(withOrigin.status, 200);
+    assert.deepEqual(withOrigin.json(), { result: "accepted" });
+
+    const bad = await send(server.port, "/api/say", { method: "POST", headers: loopback(server, origin), body: JSON.stringify({ clientMessageId: "m1" }) });
+    assert.equal(bad.status, 400);
+    assert.equal((bad.json() as { error: string }).error, "invalid_input");
+
+    assert.equal((await send(server.port, "/api/nope", { headers: loopback(server) })).status, 404);
+    assert.equal((await send(server.port, "/api/health", { headers: { host: "rebind.example" } })).status, 403, "a Host that is not the loopback authority");
+    assert.equal((await send(server.port, "/api/health", { headers: loopback(server, { "x-forwarded-for": "100.64.0.2" }) })).status, 403, "a forwarded request on a local-only door");
+  });
+});
+
+test("the job routes read the jobs, kill one and stop Main, each as a person's write", async () => {
+  jobCalls.length = 0;
+  await withServer({}, async (server) => {
+    const listed = await send(server.port, "/api/jobs", { headers: loopback(server) });
+    assert.equal(listed.status, 200);
+    assert.equal((listed.json() as { items: { id: string }[] }).items[0]?.id, "j1");
+
+    const origin = { "content-type": "application/json", origin: `http://127.0.0.1:${server.port}` };
+    assert.equal((await send(server.port, "/api/jobs/j1/kill", { method: "POST", headers: loopback(server, { "content-type": "application/json" }), body: "{}" })).status, 403, "a write with no Origin");
+    assert.equal((await send(server.port, "/api/jobs/j1/kill", { method: "POST", headers: loopback(server, origin), body: "{}" })).status, 200);
+    assert.equal((await send(server.port, "/api/abort", { method: "POST", headers: loopback(server, origin), body: JSON.stringify({ target: "main" }) })).status, 200);
+    assert.deepEqual(jobCalls, ["kill j1", "abortMain"]);
+  });
+});
+
+test("the page is the allowlist and nothing else", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-assets-"));
+  await writeFile(join(dir, "index.html"), "<!doctype html><title>pivot</title>");
+  await writeFile(join(dir, "secret.txt"), "not served");
+  try {
+    await withServer({ staticDir: dir }, async (server) => {
+      const page = await send(server.port, "/", { headers: loopback(server) });
+      assert.equal(page.status, 200);
+      assert.equal(page.headers["content-type"], "text/html; charset=utf-8");
+      assert.match(page.text, /pivot/);
+      assert.equal((await send(server.port, "/secret.txt", { headers: loopback(server) })).status, 404);
+      assert.equal((await send(server.port, "/style.css", { headers: loopback(server) })).status, 404, "allowed by name, absent on disk");
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a webhook route is mounted under its entry, verifies its own sender and emits a Trigger", async () => {
+  const emitted: WebhookTrigger[] = [];
+  const webhook: WebhookAPI = {
+    kind: "webhook",
+    routes: [
+      {
+        trust: "public",
+        path: "/issue",
+        methods: ["POST"],
+        async handle(request) {
+          const sender = verifyHmac(request.raw, request.headers["x-signature"], SECRET);
+          if (sender === undefined) return { status: 401, body: { error: "bad signature" } };
+          const payload = JSON.parse(Buffer.from(request.raw).toString("utf8")) as { title: string };
+          await request.emit?.({
+            triggerId: `issue-${payload.title}`,
+            threadKeys: [threadKey("forge:issues")],
+            author: { id: "forge" },
+            text: payload.title,
+            addressed: true,
+            receivedAt: 0,
+            raw: {},
+          });
+          return { status: 202, verified: sender, body: { taken: true } };
+        },
+      },
+      { trust: "door", path: "/debug", methods: ["GET"], handle: async () => ({ status: 200, body: { ok: true } }) },
+    ],
+  };
+
+  await withServer({ webhooks: new Map([[ENTRY, webhook]]), emit: async (_entry, trigger) => void emitted.push(trigger) }, async (server) => {
+    assert.deepEqual(server.webhookPaths, ["/webhooks/forge/issue", "/webhooks/forge/debug"]);
+
+    const body = JSON.stringify({ title: "a crash on boot" });
+    const signature = `sha256=${createHmac("sha256", SECRET).update(body).digest("hex")}`;
+    const signed = await send(server.port, "/webhooks/forge/issue", { method: "POST", headers: loopback(server, { "x-signature": signature }), body });
+    assert.equal(signed.status, 202);
+    assert.deepEqual(signed.json(), { taken: true });
+    assert.equal(emitted.length, 1);
+    assert.equal(emitted[0]!.text, "a crash on boot");
+
+    const unsigned = await send(server.port, "/webhooks/forge/issue", { method: "POST", headers: loopback(server), body });
+    assert.equal(unsigned.status, 401, "no signature, no 2xx");
+    assert.equal(emitted.length, 1, "and no Trigger");
+
+    const tampered = await send(server.port, "/webhooks/forge/issue", { method: "POST", headers: loopback(server, { "x-signature": signature }), body: JSON.stringify({ title: "changed" }) });
+    assert.equal(tampered.status, 401, "the signature is over the bytes the sender signed");
+
+    assert.equal((await send(server.port, "/webhooks/forge/issue", { headers: loopback(server) })).status, 405, "a method the route does not serve");
+    assert.equal((await send(server.port, "/webhooks/forge/missing", { method: "POST", headers: loopback(server), body })).status, 404);
+    assert.equal((await send(server.port, "/webhooks/other/issue", { method: "POST", headers: loopback(server), body })).status, 404, "another entry's namespace");
+    assert.equal((await send(server.port, "/webhooks/forge/debug", { headers: loopback(server) })).status, 200, "a door route from the door");
+  });
+});
+
+test("a Funnel door serves a public webhook route and refuses every person route", async () => {
+  const verified = verifyHmac(new Uint8Array(), `sha256=${createHmac("sha256", SECRET).update("").digest("hex")}`, SECRET)!;
+  const webhook: WebhookAPI = {
+    kind: "webhook",
+    routes: [
+      { trust: "public", path: "/push", methods: ["POST"], handle: async () => ({ status: 200, verified, body: { ok: true } }) },
+      { trust: "door", path: "/inside", methods: ["POST"], handle: async () => ({ status: 200, body: { ok: true } }) },
+    ],
+  };
+  await withServer({ door: { kind: "funnel", dns: "box.tail.ts.net" }, webhooks: new Map([[ENTRY, webhook]]) }, async (server) => {
+    const funnel = { host: "box.tail.ts.net", "x-forwarded-for": "203.0.113.5" };
+    assert.equal((await send(server.port, "/webhooks/forge/push", { method: "POST", headers: funnel, body: "" })).status, 200);
+    assert.equal((await send(server.port, "/webhooks/forge/inside", { method: "POST", headers: funnel, body: "" })).status, 404, "a door-only route does not exist out here");
+    assert.equal((await send(server.port, "/api/health", { headers: funnel })).status, 403, "a person route is not reachable over Funnel");
+    assert.equal((await send(server.port, "/api/tickets", { headers: funnel })).status, 403);
+    assert.equal((await send(server.port, "/", { headers: funnel })).status, 403, "not even the page");
+    assert.equal((await send(server.port, "/webhooks/forge/push", { method: "POST", headers: { host: "evil.example" }, body: "" })).status, 403, "another authority");
+  });
+});
+
+test("a tailnet door serves an allowed login over the published authority, and nothing else", async () => {
+  const dns = "fox.tailnet-abc.ts.net";
+  const port = 4780;
+  const allowed = "alice@example.com";
+  await withServer({ door: { kind: "tailnet", dns, port, allow: [allowed] }, access: () => ({ state: "ready", url: `https://${dns}:${port}`, allow: [allowed] }) }, async (server) => {
+    // Serve sets the forwarding and identity headers itself; a client cannot put them there through the tailnet.
+    const remote = { host: `${dns}:${port}`, "x-forwarded-for": "100.64.0.5", "x-forwarded-proto": "https" };
+
+    const admitted = await send(server.port, "/api/health", { headers: { ...remote, "tailscale-user-login": allowed } });
+    assert.equal(admitted.status, 200);
+    const access = await send(server.port, "/api/access", { headers: { ...remote, "tailscale-user-login": allowed } });
+    assert.deepEqual(access.json(), { state: "ready", url: `https://${dns}:${port}`, allow: [allowed], identity: { instance: "test", home: "~", defaultHome: true } });
+
+    assert.equal((await send(server.port, "/api/health", { headers: { ...remote, "tailscale-user-login": "mallory@example.com" } })).status, 403, "a login outside the allowlist");
+    assert.equal((await send(server.port, "/api/health", { headers: remote })).status, 403, "no login at all");
+    assert.equal((await send(server.port, "/api/health", { headers: { ...remote, host: `other.ts.net:${port}`, "tailscale-user-login": allowed } })).status, 403, "another authority");
+    assert.equal(
+      (await send(server.port, "/api/health", { headers: { ...remote, host: `127.0.0.1:${port}`, "tailscale-user-login": allowed } })).status,
+      403,
+      "a forwarded request claiming the loopback authority is not local",
+    );
+
+    const body = JSON.stringify({ text: "from the phone", clientMessageId: "m1" });
+    const write = { ...remote, "tailscale-user-login": allowed, "content-type": "application/json" };
+    assert.equal((await send(server.port, "/api/say", { method: "POST", headers: { ...write, origin: `http://127.0.0.1:${port}` }, body })).status, 403, "a loopback Origin on the tailnet authority");
+    assert.equal((await send(server.port, "/api/say", { method: "POST", headers: { ...write, origin: `https://${dns}:${port}` }, body })).status, 200);
+
+    const local = await send(server.port, "/api/health", { headers: { host: `127.0.0.1:${port}` } });
+    assert.equal(local.status, 200, "the same door still serves loopback, which is what the supervisor's proxy sends");
+  });
+});
+
+test("a public route that answers 2xx without verifying its sender is a server fault, not an answer", async () => {
+  const webhook: WebhookAPI = {
+    kind: "webhook",
+    routes: [{ trust: "public", path: "/sloppy", methods: ["POST"], handle: async () => ({ status: 200, body: { ok: true } }) as never }],
+  };
+  await withServer({ webhooks: new Map([[ENTRY, webhook]]) }, async (server) => {
+    const answer = await send(server.port, "/webhooks/forge/sloppy", { method: "POST", headers: loopback(server), body: "" });
+    assert.equal(answer.status, 500);
+    assert.equal((answer.json() as { error: string }).error, "internal");
+  });
+});
+
+test("a follow stream opens as SSE and is bounded by maxStreams", async () => {
+  await withServer({ maxStreams: 1 }, async (server) => {
+    const first = await send(server.port, "/api/follow?conversation=main", { headers: loopback(server), stream: true });
+    assert.equal(first.status, 200);
+    assert.equal(first.headers["content-type"], "text/event-stream");
+    const second = await send(server.port, "/api/follow?conversation=main", { headers: loopback(server), stream: true });
+    assert.equal(second.status, 429, "the second stream is over the bound");
+    first.close?.();
+    second.close?.();
+  });
+});
+
+test("no core open: every request that needs one answers unavailable, and access still answers", async () => {
+  await withServer({ core: () => undefined }, async (server) => {
+    const health = await send(server.port, "/api/health", { headers: loopback(server) });
+    assert.equal(health.status, 503);
+    assert.equal((health.json() as { error: string }).error, "unavailable");
+    assert.equal((await send(server.port, "/api/access", { headers: loopback(server) })).status, 200, "access needs no core");
+  });
+});
+
+test("a host assembled with no server config listens nowhere: that is what server.enabled false means", async () => {
+  const main = scripted(() => say("ok"));
+  const host = await startPivotHost({
+    ...fauxModels(main),
+    openStorage: async () => new MemoryStorage(),
+    extensions: [],
+    messengers: [],
+    builtinExecutor: { workRoot: join(tmpdir(), "pivot-noserver-work"), agentHome: join(tmpdir(), "pivot-noserver-home") },
+  });
+  try {
+    assert.equal(host.serverPort, undefined, "nothing bound a port");
+  } finally {
+    await host.close();
+  }
+});
+
+test("the Extensions routes reach the panel, a change needs an Origin, and a refused change is a 400 with the reason", async () => {
+  const calls: unknown[] = [];
+  const entries = {
+    list: async () => [{ id: "tool-read", package: "@pivot/coding-tools", enabled: true, scope: "both" as const, scopes: ["both", "main", "executor"] as const, builtin: true }],
+    set: async (id: string, change: unknown) => {
+      calls.push([id, change]);
+      if (id === "nope") throw new EntryChangeError("not_found", "no extension entry nope");
+      return { entry: { id, package: "@pivot/coding-tools", enabled: true, scope: "main" as const, scopes: ["both", "main", "executor"] as const, builtin: false }, applied: "swapping" as const };
+    },
+  };
+  await withServer({ entries }, async (server) => {
+    const list = await send(server.port, "/api/entries", { headers: loopback(server) });
+    assert.equal(list.status, 200);
+    assert.equal((list.json() as { items: { id: string }[] }).items[0]?.id, "tool-read");
+    const body = JSON.stringify({ scope: "main" });
+    const noOrigin = await send(server.port, "/api/entries/tool-read", { method: "POST", headers: loopback(server, { "content-type": "application/json" }), body });
+    assert.equal(noOrigin.status, 403, "changing the settings file is a write: no Origin, no change");
+    const origin = { "content-type": "application/json", origin: `http://127.0.0.1:${server.port}` };
+    const changed = await send(server.port, "/api/entries/tool-read", { method: "POST", headers: loopback(server, origin), body });
+    assert.equal(changed.status, 200);
+    assert.equal((changed.json() as { applied: string }).applied, "swapping");
+    const missing = await send(server.port, "/api/entries/nope", { method: "POST", headers: loopback(server, origin), body });
+    assert.equal(missing.status, 404);
+    assert.deepEqual(calls, [["tool-read", { scope: "main" }], ["nope", { scope: "main" }]]);
+  });
+  await withServer({}, async (server) => {
+    assert.equal((await send(server.port, "/api/entries", { headers: loopback(server) })).status, 503, "a server with no settings file has no panel");
+  });
+});

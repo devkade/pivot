@@ -3,12 +3,13 @@ import type { Message } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import type { Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import type { Assignment, ExecutorContext, ExecutorConversation, ExecutorPlugin, ThreadKey } from "@pivot/plugin-sdk";
-import { createFakeMessenger, type FakeMessenger } from "@pivot/plugin-sdk/testing";
+import type { Assignment, ExecutorContext, ExecutorConversation, ExecutorExtension, ThreadKey } from "@pivot/extension-api";
+import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import type { FailpointName, PivotTestHooks } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import {
   call,
+  conversationOf,
   ctx,
   deferred,
   observedTelemetry,
@@ -25,6 +26,7 @@ import {
   type Started,
 } from "./kit.ts";
 import { fell, shield, type Crash } from "./recovery-kit.ts";
+import { ticketIdFrom } from "../src/slug.ts";
 
 export const TEST_OPTIONS = { timeout: 90_000 };
 
@@ -48,8 +50,10 @@ export function mainForAsks(options: MainOptions = {}): Scripted {
     const report = parseReport(last.text);
     if (report) return call("reply", { threadKey: report.thread, text: report.body });
     const fault = /^\[fault ticket (\S+)\] reply in thread (\S+)/.exec(last.text);
-    if (fault) return call("reply", { threadKey: fault[2]!, text: `FAULT:${fault[1]}` });
-    return say("ok");
+    if (fault) return call("reply", { threadKey: fault[2]!, text: `FAULT:${ticketIdFrom(fault[1]!)}` });
+    // A turn that only opened a Ticket ends silent: core never posts the closing text, and these scenarios count
+    // the replies they script.
+    return say("");
   });
 }
 
@@ -72,6 +76,7 @@ export interface ExecByBrief extends Scripted {
 export function execByBrief(names: readonly string[]): ExecByBrief {
   const entries = new Map(names.map((name) => [name, { calls: 0, gate: deferred(), waiters: [] as (() => void)[] }]));
   const calls: Last[] = [];
+  const conversations: Last[][] = [];
   const waiters: { count: number; resolve: () => void }[] = [];
   const entryOf = (name: string) => {
     const entry = entries.get(name);
@@ -80,6 +85,7 @@ export function execByBrief(names: readonly string[]): ExecByBrief {
   };
   return {
     calls,
+    conversations,
     factory: async (context, streamOptions) => {
       const messages = context.messages;
       const brief = messages.find((message) => message.role === "user");
@@ -87,6 +93,7 @@ export function execByBrief(names: readonly string[]): ExecByBrief {
       const entry = entryOf(name);
       const last = messages.findLast((message) => (message.role as string) !== "system");
       calls.push({ role: last?.role ?? "none", text: last ? textOf(last) : "" });
+      conversations.push(conversationOf(messages));
       entry.calls += 1;
       for (const waiter of entry.waiters.splice(0)) waiter();
       for (const waiter of waiters) if (calls.length >= waiter.count) waiter.resolve();
@@ -141,14 +148,14 @@ export function profileExecutorPerTicket(options: ProfileExecutorOptions = {}) {
   const workDirs = new Map<string, string>();
   const failing: { match: (brief: string) => boolean; remaining: number }[] = [];
   const waiters: { count: number; resolve: () => void }[] = [];
-  const plugin: ExecutorPlugin = {
+  const extension: ExecutorExtension = {
     kind: "executor",
     name: "profile-executor",
     description: "A test executor.",
     agentProfile: (assignment) => {
       const workDir = `/tmp/pivot-core-test/${assignment.ticketId}`;
       workDirs.set(assignment.ticketId, workDir);
-      return { extensions: [], instructions: "Do the work, check it, report ready.", workDir };
+      return { extensions: [], prompt: "Do the work, check it, report ready.", workDir };
     },
     async start(assignment, context) {
       const conversation = context.conversation;
@@ -167,7 +174,7 @@ export function profileExecutorPerTicket(options: ProfileExecutorOptions = {}) {
     async stop() {},
   };
   return {
-    plugin,
+    extension,
     starts,
     workDirs,
     startsOf: (ticketId: string) => starts.filter((start) => start.ticketId === ticketId),
@@ -177,7 +184,7 @@ export function profileExecutorPerTicket(options: ProfileExecutorOptions = {}) {
     whenStarted: (count: number): Promise<void> =>
       starts.length >= count
         ? Promise.resolve()
-        : withTimeout(new Promise<void>((resolve) => waiters.push({ count, resolve })), `plugin.start call ${count}`, 15_000),
+        : withTimeout(new Promise<void>((resolve) => waiters.push({ count, resolve })), `extension.start call ${count}`, 15_000),
   };
 }
 
@@ -342,7 +349,7 @@ export interface World {
   readonly telemetry: ObservedTelemetry;
 }
 
-// One MemoryStorage, one Main script, one Executor script and one executor plugin shared by every open of a story.
+// One MemoryStorage, one Main script, one Executor script and one executor extension shared by every open of a story.
 export function createCluster(names: readonly string[], options: ClusterOptions = {}) {
   const main = options.main ?? mainForAsks();
   const exec = execByBrief(names);
@@ -364,7 +371,7 @@ export function createCluster(names: readonly string[], options: ClusterOptions 
       const pivot = await startPivot({
         main,
         exec,
-        executor: executor.plugin,
+        executor: executor.extension,
         messenger,
         storage: crash ? crash.wrap(base) : shield(base),
         telemetry,

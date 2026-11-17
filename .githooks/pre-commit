@@ -1,4 +1,6 @@
 #!/bin/sh
 # Fast checks only; the full suite (npm run check) runs in CI.
-# check:fast is typecheck + check:deps + check:stale-paths + the unit tests: a commit that breaks a test or a path should not pass.
-npm run check:fast
+# check:changed is typecheck + check:deps + check:stale-paths (0.8 s over the whole tree) and the unit tests of the
+# packages the change reaches. A commit that breaks a test or a path still fails; a commit that touches one extension no
+# longer runs the other 1 000 tests. The full run is CI (push and nightly) and scripts/deploy.sh.
+npm run check:changed

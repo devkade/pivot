@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { createFakeMessenger, type FakeMessenger } from "@pivot/plugin-sdk/testing";
+import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import { CoreError } from "../src/errors.ts";
 import {
   countIn,
@@ -32,7 +32,7 @@ test("SP1: a stopped ticket refuses messages, writes nothing, and still refuses 
   const base = new MemoryStorage();
   const messenger = createFakeMessenger();
   const telemetry = observedTelemetry();
-  const first = await startPivot({ main, exec, executor: executor.plugin, messenger, storage: shield(base), telemetry });
+  const first = await startPivot({ main, exec, executor: executor.extension, messenger, storage: shield(base), telemetry });
   let second: Started | undefined;
   try {
     const { ticketId, startThread } = await newTicket(first, () => executor.whenStarted(1));
@@ -59,7 +59,7 @@ test("SP1: a stopped ticket refuses messages, writes nothing, and still refuses 
     await nothingWritten(first);
 
     await first.stop();
-    second = await startPivot({ main, exec, executor: executor.plugin, messenger: messenger.restart(), storage: shield(base) });
+    second = await startPivot({ main, exec, executor: executor.extension, messenger: messenger.restart(), storage: shield(base) });
     await stopped(second.core.deliver(deliverInput(ticketId, trigger)));
     await nothingWritten(second);
   } finally {
@@ -115,14 +115,14 @@ test("FT1: a ticket that ended by a fault resumes on a follow-up; its fault note
   let messenger: FakeMessenger = createFakeMessenger();
 
   const firstCrash = crashAt("settle.before-seal");
-  const first = await startPivot({ main, exec, executor: executor.plugin, messenger, storage: firstCrash.wrap(base), testHooks: firstCrash.hooks, restartLimit: LIMIT });
+  const first = await startPivot({ main, exec, executor: executor.extension, messenger, storage: firstCrash.wrap(base), testHooks: firstCrash.hooks, restartLimit: LIMIT });
   void messenger.emit({ text: "NEW: write hello.txt" }).catch(() => undefined);
   await fell(first, firstCrash);
   messenger = await reopenUntilFaulted({ main, exec, executor, base, messenger, restartLimit: LIMIT, kills: 1, faults: 1 });
 
   const startThread = messenger.openedThreads[0]!.threadKey;
   const telemetry = observedTelemetry();
-  const final = await startPivot({ main, exec, executor: executor.plugin, messenger: messenger.restart(), storage: shield(base), restartLimit: LIMIT, telemetry });
+  const final = await startPivot({ main, exec, executor: executor.extension, messenger: messenger.restart(), storage: shield(base), restartLimit: LIMIT, telemetry });
   try {
     const ticketId = ((await final.core.read({ kind: "disposition", source: SOURCE, triggerId: "msg-1" })) as unknown as { started: string[] }).started[0]!;
     assert.deepEqual(await final.probe.periods(ticketId), [{ reason: "start", hasPrev: false, status: "faulted" }]);

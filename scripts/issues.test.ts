@@ -38,7 +38,7 @@ test("an issue is open until it is resolved or wontfix, and a wontfix or missing
     ".scratch/b/issues/01-dead.md": issue("Dead", "wontfix"),
     ".scratch/b/issues/02-stuck.md": issue("Stuck", "needs-triage", "b/01"),
     ".scratch/c/issues/01-lost.md": issue("Lost", "needs-triage", "c/09"),
-    ".scratch/d/issues/01-later.md": issue("Later", "needs-triage", undefined, "Deferred: the operator decided not yet.\n"),
+    ".scratch/d/issues/01-later.md": issue("Later", "needs-triage", undefined, "Deferred: the person decided not yet.\n"),
     ".scratch/d/spec.md": "# Spec\nStatus: needs-triage\n",
   });
   const issues = await loadIssues(root);

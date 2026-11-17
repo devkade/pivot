@@ -1,0 +1,152 @@
+import { execFile, fork } from "node:child_process";
+import { existsSync, readFileSync, watch } from "node:fs";
+import { join, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { CONFIG_PATH, SUPERVISOR_PAUSE_PATH } from "./paths.ts";
+import { createPortProxy, type PortProxy } from "./proxy.ts";
+import { createSupervisor, type ChildProcess } from "./supervisor.ts";
+import { isChildMessage } from "./supervisor-protocol.ts";
+import { publicPortOf, startTailnet, TAILNET_ENV, tailnetSettingsOf, type TailnetHandle, type TailnetSettings } from "./tailnet.ts";
+
+// What launchd (and `npm start`) runs: the supervisor around main.ts. See supervisor.ts for what it does.
+const REPO = fileURLToPath(new URL("../../../", import.meta.url));
+const MAIN = fileURLToPath(new URL("./main.ts", import.meta.url));
+
+const stamp = (line: string): string => `${new Date().toISOString()} ${line}`;
+
+function run(command: string, args: readonly string[]): Promise<{ ok: boolean; output: string }> {
+  return new Promise((resolve) => {
+    execFile(command, [...args], { cwd: REPO, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) =>
+      resolve({ ok: error === null, output: `${stdout}${stderr}` }),
+    );
+  });
+}
+
+// The `server.*` keys the supervisor itself needs, read as plain JSON: config.ts validates the file for the
+// process that uses it, and the supervisor imports nothing that changes with the API (check-deps B12). A file it
+// cannot read leaves the defaults, and the child exits 78 on it a moment later with the real message.
+// The port rule is tailnet.ts's, the one config.ts's loader asks too, so the port Serve names and the port the
+// settings mean can never disagree.
+function serverSettings(path: string): { enabled: boolean; port: number; maxPending?: number; tailscale: TailnetSettings } {
+  try {
+    const server = (JSON.parse(readFileSync(path, "utf8")) as { server?: Record<string, unknown> }).server ?? {};
+    return {
+      enabled: server.enabled !== false,
+      port: publicPortOf(server) ?? 0,
+      ...(typeof server.maxPending === "number" ? { maxPending: server.maxPending } : {}),
+      tailscale: tailnetSettingsOf(server),
+    };
+  } catch {
+    return { enabled: true, port: 0, tailscale: { enabled: false } };
+  }
+}
+
+const CONFIG_FILE = process.env.PIVOT_CONFIG || CONFIG_PATH;
+const settings = serverSettings(CONFIG_FILE);
+
+// Keys among `settings` that have changed on disk since this process started: only a supervisor restart re-reads
+// them. Compared at the moment of a swap, so a settings click or a core change surfaces what it cannot apply.
+function restartOnlySettingsChanged(): string[] {
+  const now = serverSettings(CONFIG_FILE);
+  const changed: string[] = [];
+  if (now.port !== settings.port) changed.push("server.port");
+  if (now.maxPending !== settings.maxPending) changed.push("server.maxPending");
+  if (now.tailscale.enabled !== settings.tailscale.enabled) changed.push("server.tailscale.enabled");
+  if (JSON.stringify(now.tailscale.allow) !== JSON.stringify(settings.tailscale.allow)) changed.push("server.tailscale.allow");
+  return changed;
+}
+let proxy: PortProxy | undefined;
+if (settings.enabled) {
+  try {
+    proxy = await createPortProxy({
+      port: settings.port,
+      ...(settings.maxPending === undefined ? {} : { maxPending: settings.maxPending }),
+      log: (line) => console.log(stamp(line)),
+      logError: (line) => console.error(stamp(line)),
+    });
+  } catch (error) {
+    console.error(stamp(`pivot-supervisor: the public port could not be bound: ${error instanceof Error ? error.message : String(error)}`));
+    process.exit(78);
+  }
+}
+
+// Published once the proxy holds the port, because Serve points at that port and the proxy outlives every generation.
+// A failure keeps its hint in the log and leaves Pivot serving on loopback; it never stops the start.
+const tailnet: TailnetHandle | undefined =
+  proxy === undefined
+    ? undefined
+    : await startTailnet({
+        enabled: settings.tailscale.enabled,
+        ...(settings.tailscale.allow === undefined ? {} : { allow: settings.tailscale.allow }),
+        port: proxy.port,
+        log: (line) => console.log(stamp(line)),
+      });
+
+function spawnMain(): ChildProcess {
+  // The public port is the supervisor's; a generation binds a loopback port of its own that only the proxy connects to.
+  const child = fork(MAIN, [], {
+    cwd: REPO,
+    stdio: ["ignore", "inherit", "inherit", "ipc"],
+    ...(proxy === undefined
+      ? {}
+      : {
+          env: {
+            ...process.env,
+            PIVOT_PUBLIC_PORT: String(proxy.port),
+            ...(tailnet?.authority === undefined ? {} : { [TAILNET_ENV]: JSON.stringify(tailnet.authority) }),
+          },
+        }),
+  });
+  const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) =>
+    child.once("exit", (code, signal) => resolve({ code, signal })),
+  );
+  return {
+    send: (message) => {
+      if (child.connected) child.send(message);
+    },
+    kill: (signal) => {
+      if (child.exitCode === null && child.signalCode === null) child.kill(signal);
+    },
+    exited,
+    onMessage: (listener) => child.on("message", (message: unknown) => isChildMessage(message) && listener(message)),
+  };
+}
+
+const supervisor = createSupervisor({
+  spawn: spawnMain,
+  ...(proxy === undefined ? {} : { proxy }),
+  async gate() {
+    const types = await run(process.execPath, [join(REPO, "node_modules/typescript/bin/tsc"), "-p", "tsconfig.json"]);
+    if (!types.ok) return { ok: false, output: `type check failed:\n${types.output}` };
+    const config = await run(process.execPath, [join(REPO, "packages/host/src/check-config-cli.ts")]);
+    return config.ok ? { ok: true, output: "" } : { ok: false, output: `check-config failed:\n${config.output}` };
+  },
+  paused: () => existsSync(SUPERVISOR_PAUSE_PATH),
+  restartOnlySettingsChanged,
+  delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref()),
+  log: (line) => console.log(stamp(line)),
+  logError: (line) => console.error(stamp(line)),
+});
+
+const watcher = watch(REPO, { recursive: true }, (_event, file) => {
+  if (file) supervisor.changed(relative(REPO, join(REPO, file.toString())).split(sep).join("/"));
+});
+watcher.on("error", (error) => console.error(stamp(`pivot-supervisor: the file watcher failed (${error.name}); changes are no longer applied`)));
+
+let stopping = false;
+async function shutdown(signal: string): Promise<void> {
+  if (stopping) return;
+  stopping = true;
+  console.log(stamp(`pivot-supervisor: ${signal}, closing`));
+  watcher.close();
+  await supervisor.stop();
+  await tailnet?.close();
+  await proxy?.close();
+  process.exit(0);
+}
+process.once("SIGTERM", () => void shutdown("SIGTERM"));
+process.once("SIGINT", () => void shutdown("SIGINT"));
+// The settings reload (models, thinking level, maxTurns) is main.ts's own; pass it on.
+process.on("SIGHUP", () => supervisor.signal("SIGHUP"));
+
+supervisor.start();

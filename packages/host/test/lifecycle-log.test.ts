@@ -3,8 +3,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { entryId } from "@pivot/extension-api";
 import { lifecycleLine } from "../src/lifecycle-log.ts";
-import { ASK, CHATTER, populate, RESULT } from "./operator-kit.ts";
+import { ASK, CHATTER, populate, RESULT } from "./person-kit.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "pivot-lifecycle-"));
 after(() => rm(dir, { recursive: true, force: true }));
@@ -14,9 +15,9 @@ test("lifecycle lines: a real host run logs each step with ids only", { timeout:
   const lines = log.lines;
 
   const inOrder = [
-    /^pivot: trigger received source=\S+:\S+ trigger=\S+ addressed=yes$/,
-    /^pivot: disposition source=\S+:\S+ trigger=\S+ main-session candidates=none$/,
-    new RegExp(`^pivot: disposition source=\\S+:\\S+ trigger=\\S+ started tickets=${completed}$`),
+    /^pivot: trigger received source=\S+ trigger=\S+ addressed=yes$/,
+    /^pivot: disposition source=\S+ trigger=\S+ main-session candidates=none$/,
+    new RegExp(`^pivot: disposition source=\\S+ trigger=\\S+ started tickets=${completed}$`),
     new RegExp(`^pivot: ticket opened ticket=${completed} thread=\\S+$`),
     new RegExp(`^pivot: receipt sent message=ack:${completed} thread=\\S+ attempts=1$`),
     new RegExp(`^pivot: ticket finished ticket=${completed} outcome=completed$`),
@@ -28,26 +29,33 @@ test("lifecycle lines: a real host run logs each step with ids only", { timeout:
     from = at + 1;
   }
 
-  assert.ok(lines.some((line) => new RegExp(`^pivot: receipt failed message=ack:${open} thread=\\S+ attempts=1$`).test(line)), "the failed acknowledgement is logged");
-  assert.ok(lines.some((line) => new RegExp(`^pivot: disposition source=\\S+:\\S+ trigger=${chatter} filtered$`).test(line)), "the unaddressed message is logged as filtered");
+  assert.ok(
+    lines.some((line) => new RegExp(`^pivot: receipt failed message=ack:${open} thread=\\S+ attempts=1 error=.+$`).test(line)),
+    "the failed acknowledgement is logged with the messenger's reason",
+  );
+  assert.ok(lines.some((line) => new RegExp(`^pivot: disposition source=\\S+ trigger=${chatter} filtered$`).test(line)), "the unaddressed message is logged as filtered");
   assert.ok(lines.every((line) => line.startsWith("pivot: ")));
   for (const text of [ASK, RESULT, CHATTER]) assert.ok(!lines.some((line) => line.includes(text)), "no message text in any line");
 });
 
 test("lifecycle lines: every event kind has a one-line format", () => {
-  const source = { plugin: "chat", instance: "main" };
+  const source = { entry: entryId("chat") };
   const lines = [
     lifecycleLine({ kind: "trigger-received", source, triggerId: "t1", addressed: false, duplicate: true }),
     lifecycleLine({ kind: "disposition", source, triggerId: "t1", outcome: "delivered", ticketIds: ["k1"] }),
     lifecycleLine({ kind: "disposition", source, triggerId: "t1", outcome: "resumed", ticketIds: ["k1"] }),
     lifecycleLine({ kind: "receipt", messageId: "m1", threadKey: "chat:1" as never, result: "gone", attempts: 3 }),
+    lifecycleLine({ kind: "receipt", messageId: "m2", threadKey: "chat:1" as never, result: "failed", attempts: 2, error: "Invalid Form Body:\nMust be 2000 or fewer in length" }),
+    lifecycleLine({ kind: "receipt", messageId: "m2", threadKey: "chat:1" as never, result: "failed", attempts: 8, error: "Invalid Form Body", final: true }),
     lifecycleLine({ kind: "ticket-finished", ticketId: "k1", outcome: "stopped" }),
   ];
   assert.deepEqual(lines, [
-    "pivot: trigger received source=chat:main trigger=t1 addressed=no duplicate",
-    "pivot: disposition source=chat:main trigger=t1 delivered tickets=k1",
-    "pivot: disposition source=chat:main trigger=t1 resumed tickets=k1",
+    "pivot: trigger received source=chat trigger=t1 addressed=no duplicate",
+    "pivot: disposition source=chat trigger=t1 delivered tickets=k1",
+    "pivot: disposition source=chat trigger=t1 resumed tickets=k1",
     "pivot: receipt gone message=m1 thread=chat:1 attempts=3",
+    "pivot: receipt failed message=m2 thread=chat:1 attempts=2 error=Invalid Form Body: Must be 2000 or fewer in length",
+    "pivot: receipt failed message=m2 thread=chat:1 attempts=8 error=Invalid Form Body final",
     "pivot: ticket finished ticket=k1 outcome=stopped",
   ]);
 });

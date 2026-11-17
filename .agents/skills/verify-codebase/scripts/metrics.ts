@@ -12,9 +12,10 @@
 //
 // Exit 0: report written and every branch it ran passed. 1: a branch it ran failed (the report still says which). 2: bad use.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus, homedir, loadavg, tmpdir } from "node:os";
 import { dirname, join, normalize, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 const { values } = parseArgs({
@@ -48,18 +49,27 @@ const codeLines = (text: string): number => text.split("\n").filter((line) => li
 
 // ---- 1. Size by area -------------------------------------------------------------------------------------------
 // An area is where a file sits and what it is for; a file belongs to the first pattern it matches.
+// Per-package areas come from the workspace directories themselves (packages/*, extensions/*), not a hand-kept
+// list, so a new package shows up here the day it exists, the same way issue 01 reads the workspaces for tests.
+// e2e has no src/ of its own (test/, eval/, live/ instead) and keeps its own static entries below.
+function packageAreas(baseDir: "packages" | "extensions"): (readonly [string, RegExp])[] {
+  return readdirSync(baseDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort()
+    .filter((pkg) => !(baseDir === "packages" && pkg === "e2e"))
+    .flatMap((pkg) => {
+      const dir = `${baseDir}/${pkg}`;
+      const entries: (readonly [string, RegExp])[] = [];
+      if (existsSync(`${dir}/src`)) entries.push([`${pkg} src`, new RegExp(`^${dir}/src/.*\\.ts$`)]);
+      if (existsSync(`${dir}/prompts`)) entries.push([`${pkg} prompts (model-facing prose)`, new RegExp(`^${dir}/prompts/.*\\.md$`)]);
+      if (existsSync(`${dir}/test`)) entries.push([`${pkg} test`, new RegExp(`^${dir}/test/.*\\.ts$`)]);
+      return entries;
+    });
+}
 const AREAS: readonly (readonly [string, RegExp])[] = [
-  ["core src", /^packages\/core\/src\/.*\.ts$/],
-  ["core instructions (model-facing prose)", /^packages\/core\/instructions\/.*\.md$/],
-  ["core test", /^packages\/core\/test\/.*\.ts$/],
-  ["host src", /^packages\/host\/src\/.*\.ts$/],
-  ["host test", /^packages\/host\/test\/.*\.ts$/],
-  ["plugin-sdk src", /^packages\/plugin-sdk\/src\/.*\.ts$/],
-  ["plugin-sdk test", /^packages\/plugin-sdk\/test\/.*\.ts$/],
-  ["messenger src", /^plugins\/messenger\/src\/.*\.ts$/],
-  ["messenger test", /^plugins\/messenger\/test\/.*\.ts$/],
-  ["watchdog src", /^plugins\/watchdog\/src\/.*\.ts$/],
-  ["watchdog test", /^plugins\/watchdog\/test\/.*\.ts$/],
+  ...packageAreas("packages"),
+  ...packageAreas("extensions"),
   ["e2e test", /^packages\/e2e\/test\/.*\.ts$/],
   ["e2e eval", /^packages\/e2e\/(eval|live)\/.*\.ts$/],
   ["repo scripts", /^scripts\/.*\.(ts|sh)$/],
@@ -76,7 +86,7 @@ for (const path of files) {
   const lines = codeLines(read(path));
   areas[index]!.files += 1;
   areas[index]!.lines += lines;
-  if (/^(packages|plugins)\/[^/]+\/src\/.*\.ts$/.test(path)) srcFiles.push({ path, lines });
+  if (/^(packages|extensions)\/[^/]+\/src\/.*\.ts$/.test(path)) srcFiles.push({ path, lines });
 }
 const sum = (pick: (a: Area) => boolean): number => areas.filter(pick).reduce((n, a) => n + a.lines, 0);
 const srcLines = sum((a) => a.name.endsWith(" src"));
@@ -87,7 +97,7 @@ const testLines = sum((a) => a.name.endsWith(" test"));
 // site is `name(` in another src file, not `x.name(` (a spread `...name(` counts). Good enough to rank; a dynamic or aliased call is missed.
 const srcSet = new Set(srcFiles.map((f) => f.path));
 const packageEntry = new Map<string, string>();
-for (const dir of ["packages", "plugins"]) {
+for (const dir of ["packages", "extensions"]) {
   for (const path of srcSet) {
     const match = new RegExp(`^${dir}/([^/]+)/src/index\\.ts$`).exec(path);
     if (!match) continue;
@@ -96,7 +106,8 @@ for (const dir of ["packages", "plugins"]) {
   }
 }
 const packageOf = (path: string): string => path.split("/").slice(0, 2).join("/");
-// Group 1 is "type" for `import type` / `export type`: such an edge vanishes at runtime, so a cycle made only of them is harmless.
+// Group 1 is "type" for `import type` / `export type`: such an edge vanishes at runtime, so a cycle made only of them is
+// harmless. So does an import whose every named specifier is `type X`.
 const IMPORT = /(?:import|export)\s+(type\s)?[^;]*?from\s+["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g;
 const edges = new Map<string, Set<string>>();
 const valueEdges = new Map<string, Set<string>>();
@@ -110,7 +121,10 @@ for (const path of srcSet) {
     else if (packageEntry.has(spec)) target = packageEntry.get(spec);
     if (target === undefined || !srcSet.has(target) || target === path) continue;
     targets.add(target);
-    if (match[1] === undefined) values.add(target);
+    // `import { type A, type B } from` erases at runtime like `import type`; one plain specifier keeps the edge.
+    const named = /\{([^}]*)\}/.exec(match[0])?.[1];
+    const inlineTypesOnly = named !== undefined && !/^\s*\w+\s*,/.test(match[0].replace(/^(?:import|export)\s+/, "")) && named.split(",").map((part) => part.trim()).filter(Boolean).every((part) => part.startsWith("type "));
+    if (match[1] === undefined && !inlineTypesOnly) values.add(target);
   }
   edges.set(path, targets);
   valueEdges.set(path, values);
@@ -163,7 +177,7 @@ const typeOnlyCycles = cyclesOf(edges).filter((c) => !cycles.some((v) => c.every
 // Exported functions and their call sites in other src files (tests excluded, so "0" means only tests or nothing call it).
 const EXPORTED_FN = /^export\s+(?:async\s+)?function\s+([A-Za-z_$][\w$]*)|^export\s+const\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?\(/gm;
 const srcText = new Map([...srcSet].map((p) => [p, read(p)]));
-const testText = files.filter((p) => /^(packages|plugins)\/[^/]+\/(test|eval|live)\/.*\.ts$/.test(p) && existsSync(p)).map(read).join("\n");
+const testText = files.filter((p) => /^(packages|extensions)\/[^/]+\/(test|eval|live)\/.*\.ts$/.test(p) && existsSync(p)).map(read).join("\n");
 const functions: { name: string; file: string; callers: number; sites: number; ownSites: number; inTests: boolean }[] = [];
 for (const [file, text] of srcText) {
   for (const match of text.matchAll(EXPORTED_FN)) {
@@ -197,25 +211,51 @@ interface Branch {
   notRun?: string;
 }
 const unit = (glob: string): readonly string[] => ["node", "--test", glob];
+// The unit areas are the ones `npm run test:unit` runs (scripts/test-unit.ts reads them from the workspaces), so a new
+// package with a test directory gets a row without an edit here. What each area touches is known only for these.
+const { unitAreas } = (await import(pathToFileURL(join(root, "scripts", "test-unit.ts")).href)) as {
+  unitAreas: (root: string) => readonly { readonly dir: string; readonly files: readonly string[] }[];
+};
+const TOUCHES: Readonly<Record<string, string>> = {
+  "packages/core": "in-process core on MemoryStorage, fake extensions, faux models",
+  "packages/host": "host assembly, real SQLite files, fake extensions",
+  "packages/extension-api": "contracts against the SDK's own fakes",
+  "extensions/messenger": "messenger against a fake Discord transport",
+  "extensions/watchdog": "Watchdog against fake reads",
+  "extensions/coding-tools": "the coding tools on a real temp directory, and the agent contract",
+  "extensions/agent-skills": "the skills section over a temp skills directory, and the agent contract",
+  scripts: "the repo's own check scripts",
+};
+const areaName = (dir: string): string => (dir === "scripts" ? "scripts" : dir.split("/").pop()!);
+const UNIT_CI = "PR: the areas its change reaches (scripts/affected.ts); push: all";
+const checkDepsRules = /Rule = ([^;]+);/.exec(readFileSync(join(root, "scripts", "check-deps.ts"), "utf8"))?.[1]?.match(/"B[^"]+"/g) ?? [];
 const branches: Branch[] = [
   { id: "typecheck", command: "npm run typecheck", touches: "types only", inCi: "every PR", run: { mode: "fast", argv: ["npm", "run", "-s", "typecheck"] } },
-  { id: "check:deps", command: "npm run check:deps", touches: "source text (boundary rules B1-B10)", inCi: "every PR", run: { mode: "fast", argv: ["npm", "run", "-s", "check:deps"] } },
+  {
+    id: "check:deps",
+    command: "npm run check:deps",
+    touches: `source text (boundary rules ${checkDepsRules.length > 0 ? `${checkDepsRules[0]!.slice(1, -1)}-${checkDepsRules.at(-1)!.slice(1, -1)}` : "B*"})`,
+    inCi: "every PR",
+    run: { mode: "fast", argv: ["npm", "run", "-s", "check:deps"] },
+  },
   { id: "check:stale-paths", command: "npm run check:stale-paths", touches: "source and doc text (S1-S4)", inCi: "every PR", run: { mode: "fast", argv: ["npm", "run", "-s", "check:stale-paths"] } },
-  { id: "unit:core", command: "node --test 'packages/core/test/**/*.test.ts'", touches: "in-process core on MemoryStorage, fake plugins, faux models", inCi: "every PR", run: { mode: "fast", argv: unit("packages/core/test/**/*.test.ts") } },
-  { id: "unit:host", command: "node --test 'packages/host/test/**/*.test.ts'", touches: "host assembly, real SQLite files, fake plugins", inCi: "every PR", run: { mode: "fast", argv: unit("packages/host/test/**/*.test.ts") } },
-  { id: "unit:plugin-sdk", command: "node --test 'packages/plugin-sdk/test/**/*.test.ts'", touches: "contracts against the SDK's own fakes", inCi: "every PR", run: { mode: "fast", argv: unit("packages/plugin-sdk/test/**/*.test.ts") } },
-  { id: "unit:messenger", command: "node --test 'plugins/messenger/test/**/*.test.ts'", touches: "messenger against a fake Discord transport", inCi: "every PR", run: { mode: "fast", argv: unit("plugins/messenger/test/**/*.test.ts") } },
-  { id: "unit:watchdog", command: "node --test 'plugins/watchdog/test/**/*.test.ts'", touches: "Watchdog against fake reads", inCi: "every PR", run: { mode: "fast", argv: unit("plugins/watchdog/test/**/*.test.ts") } },
-  { id: "unit:scripts", command: "node --test 'scripts/**/*.test.ts'", touches: "the repo's own check scripts", inCi: "every PR", run: { mode: "fast", argv: unit("scripts/**/*.test.ts") } },
+  ...unitAreas(root).map(
+    (area): Branch => ({
+      id: `unit:${areaName(area.dir)}`,
+      command: area.dir === "scripts" ? "node --test 'scripts/**/*.test.ts'" : `node --test '${area.dir}/test/**/*.test.ts'`,
+      touches: TOUCHES[area.dir] ?? "the package's own tests",
+      inCi: UNIT_CI,
+      run: { mode: "fast", argv: ["node", "--test", ...area.files] },
+    }),
+  ),
   {
     id: "e2e",
     command: "PIVOT_KILL_REPEATS=1 npm run test:e2e",
     touches: "real child processes, real SIGKILL and SQLite; fake Discord, scripted models",
-    inCi: "every PR at 1 repeat; nightly soak at 5",
+    inCi: "every PR at 1 repeat, in 4 shards; nightly soak at 5",
     run: { mode: "full", argv: unit("packages/e2e/test/**/*.test.ts"), env: { PIVOT_KILL_REPEATS: "1", NODE_COMPILE_CACHE: join(tmpdir(), "pivot-node-compile-cache") } },
   },
   { id: "tla:ticket-periods", command: "verification/ticket-periods/run.sh (skill verify-ticket-periods)", touches: "TLC over a hand-written model of the code", inCi: "no", notRun: "needs a Java runtime and TLC; run by hand" },
-  { id: "tla:fanout", command: "verification/fanout/run.sh", touches: "TLC over a hand-written model of fan-out", inCi: "no", notRun: "needs a Java runtime and TLC; run by hand" },
   { id: "evals", command: "node packages/e2e/eval/<name>/run.ts", touches: "real model calls on designer-written scenes; routing also adapts CLINC150 and MultiWOZ", inCi: "no", notRun: "spends model budget; run by hand" },
   { id: "verify-pivot", command: "skill verify-pivot", touches: "real Discord, real models, real host", inCi: "no", notRun: "posts to Discord; a person runs it" },
   { id: "verify-environments", command: "skill verify-environments", touches: "sandbox host, deploy.sh against a throwaway remote", inCi: "no", notRun: "run by hand after path or deploy changes" },
@@ -251,15 +291,10 @@ const loadAfter = loadavg()[0]!;
 // Test cases per area, counted from source so the static report has them even with --tests none.
 const caseCount = (prefix: RegExp): number =>
   files.filter((p) => prefix.test(p) && p.endsWith(".ts") && existsSync(p)).reduce((n, p) => n + (read(p).match(/^\s*(?:test|it)\(/gm)?.length ?? 0), 0);
-const declaredCases = {
-  core: caseCount(/^packages\/core\/test\//),
-  host: caseCount(/^packages\/host\/test\//),
-  "plugin-sdk": caseCount(/^packages\/plugin-sdk\/test\//),
-  messenger: caseCount(/^plugins\/messenger\/test\//),
-  watchdog: caseCount(/^plugins\/watchdog\/test\//),
-  e2e: caseCount(/^packages\/e2e\/test\//),
-  scripts: caseCount(/^scripts\//),
-};
+const declaredCases: Record<string, number> = Object.fromEntries([
+  ...unitAreas(root).map((area) => [areaName(area.dir), caseCount(area.dir === "scripts" ? /^scripts\// : new RegExp(`^${area.dir}/test/`))]),
+  ["e2e", caseCount(/^packages\/e2e\/test\//)],
+]);
 
 // ---- Write ------------------------------------------------------------------------------------------------------
 const isTesting = (file: string): boolean => /\/testing(\/|\.ts$)/.test(file);

@@ -13,10 +13,16 @@ const loaded = await loadPivotConfig({ path: samplePath });
 const validate = compile(configJsonSchema(loaded.entries));
 
 describe("the sample settings file", () => {
-  it("passes the strict loader with the real plugin packages", () => {
-    assert.deepEqual(loaded.entries.map((e) => [e.entryId, e.packageName, e.definition.kind]), [
-      ["discord", "@pivot/plugin-messenger", "messenger"],
-      ["watchdog", "@pivot/plugin-watchdog", "watchdog"],
+  it("passes the strict loader with the real extension packages", () => {
+    assert.deepEqual(loaded.entries.map((e) => [e.entryId, e.packageName]), [
+      ["discord", "@pivot/extension-messenger"],
+      ["watchdog", "@pivot/extension-watchdog"],
+      ["tool-bash", "@pivot/coding-tools"],
+      ["tool-read", "@pivot/coding-tools"],
+      ["tool-write", "@pivot/coding-tools"],
+      ["tool-edit", "@pivot/coding-tools"],
+      ["tool-codemode", "@pivot/coding-tools"],
+      ["skills", "@pivot/agent-skills"],
     ]);
   });
 
@@ -45,9 +51,9 @@ describe("the generated editor schema", () => {
       return copy;
     };
     assert.equal(validate.check(mutate((c) => (c.extra = 1))), false);
-    assert.equal(validate.check(mutate((c) => (c.plugins.discord.package = "@pivot/plugin-other"))), false);
-    assert.equal(validate.check(mutate((c) => (c.plugins.discord.settings.channelId = 5))), false);
-    assert.equal(validate.check(mutate((c) => (c.plugins.discord.settings.unknown = "x"))), false);
+    assert.equal(validate.check(mutate((c) => (c.extensions.discord.package = "@pivot/extension-other"))), false);
+    assert.equal(validate.check(mutate((c) => (c.extensions.discord.settings.channelId = 5))), false);
+    assert.equal(validate.check(mutate((c) => (c.extensions.discord.settings.unknown = "x"))), false);
     assert.equal(validate.check(mutate((c) => delete c.instance)), false);
     assert.equal(validate.check(mutate((c) => delete c.models)), false);
     assert.equal(validate.check(mutate((c) => (c.providers = {}))), false, "providers is no longer a settings key");
@@ -60,8 +66,8 @@ describe("the generated editor schema", () => {
       return copy;
     };
     assert.equal(validate.check(mutate((c) => (c.executors = { default: "coder" }))), true);
-    assert.equal(validate.check(mutate((c) => (c.plugins.discord.description = "Says what it is for."))), true);
-    assert.equal(validate.check(mutate((c) => (c.plugins.discord.model = { provider: "p", model: "m" }))), true);
+    assert.equal(validate.check(mutate((c) => (c.extensions.discord.description = "Says what it is for."))), true);
+    assert.equal(validate.check(mutate((c) => (c.extensions.discord.model = { provider: "p", model: "m" }))), true);
     // `default` is optional so a file can set only `maxTurns`; an empty block just means the built-in Executor.
     assert.equal(validate.check(mutate((c) => (c.executors = {}))), true);
     assert.equal(validate.check(mutate((c) => (c.executors = { maxTurns: 200 }))), true);
@@ -71,36 +77,48 @@ describe("the generated editor schema", () => {
     assert.equal(validate.check(mutate((c) => (c.runtime = { stopWaitMs: 1 }))), false);
     assert.equal(validate.check(mutate((c) => (c.executors = { default: "" }))), false);
     assert.equal(validate.check(mutate((c) => (c.executors = { default: "a", other: 1 }))), false);
-    assert.equal(validate.check(mutate((c) => (c.plugins.discord.description = ""))), false);
+    assert.equal(validate.check(mutate((c) => (c.extensions.discord.description = ""))), false);
   });
 
-  it("accepts an entry for a plugin that is not installed yet, so setup can add one", () => {
+  it("accepts an entry for an extension that is not installed yet, so setup can add one", () => {
     const copy = structuredClone(sample);
-    copy.plugins.another = { package: "@pivot/plugin-new", settings: { anything: true } };
+    copy.extensions.another = { package: "@pivot/extension-new", settings: { anything: true } };
     assert.equal(validate.check(copy), true);
   });
 
-  it("accepts instructions.projects as a list of strings and rejects a malformed one", () => {
+  it("rejects console and operator: the console process and the operator socket are gone (structure 11)", () => {
     const mutate = (change: (copy: Record<string, any>) => void): unknown => {
       const copy = structuredClone(sample);
       change(copy);
       return copy;
     };
-    assert.equal(validate.check(mutate((c) => (c.instructions = { projects: ["/a/repo"] }))), true);
-    assert.equal(validate.check(mutate((c) => (c.instructions = {}))), true);
-    assert.equal(validate.check(mutate((c) => (c.instructions = { projects: [1] }))), false);
+    assert.equal(validate.check(mutate((c) => (c.console = { port: 5050 }))), false);
+    assert.equal(validate.check(mutate((c) => (c.operator = { enabled: false }))), false);
+  });
+
+  it("accepts prompts.projects and the deprecated instructions.projects as a list of strings and rejects a malformed one", () => {
+    const mutate = (change: (copy: Record<string, any>) => void): unknown => {
+      const copy = structuredClone(sample);
+      change(copy);
+      return copy;
+    };
+    for (const key of ["prompts", "instructions"]) {
+      assert.equal(validate.check(mutate((c) => (c[key] = { projects: ["/a/repo"] }))), true);
+      assert.equal(validate.check(mutate((c) => (c[key] = {}))), true);
+      assert.equal(validate.check(mutate((c) => (c[key] = { projects: [1] }))), false);
+      assert.equal(validate.check(mutate((c) => (c[key] = { projects: [], extra: 1 }))), false);
+    }
   });
 
   it("accepts a timeZone string and rejects a non-string or an unknown key beside it", () => {
-    const mutate = (change: (copy: Record<string, any>) => void): unknown => {
+    const zone = (change: (copy: Record<string, any>) => void): unknown => {
       const copy = structuredClone(sample);
       change(copy);
       return copy;
     };
-    assert.equal(validate.check(mutate((c) => (c.timeZone = "Asia/Seoul"))), true);
+    assert.equal(validate.check(zone((c) => (c.timeZone = "Asia/Seoul"))), true);
     assert.equal(validate.check(sample), true, "omitting it stays valid: the default is UTC");
-    assert.equal(validate.check(mutate((c) => (c.timeZone = 9))), false);
-    assert.equal(validate.check(mutate((c) => (c.timeZone = ""))), false);
-    assert.equal(validate.check(mutate((c) => (c.instructions = { projects: [], extra: 1 }))), false);
+    assert.equal(validate.check(zone((c) => (c.timeZone = 9))), false);
+    assert.equal(validate.check(zone((c) => (c.timeZone = ""))), false);
   });
 });

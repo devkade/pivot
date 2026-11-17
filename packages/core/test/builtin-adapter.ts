@@ -1,15 +1,19 @@
-import { createFakeExecutorConversation, type ReportDraft, type ScriptOptions } from "@pivot/plugin-sdk/testing";
-import type { ExecutorContext, ExecutorPlugin, PluginCore, RunOutcome } from "@pivot/plugin-sdk";
+import { createFakeExecutorConversation, createMemoryClaimStore, type ReportDraft, type ScriptOptions } from "@pivot/extension-api/testing";
+import type { ExecutorAPI, ExecutorContext, ExecutorCore, RunOutcome } from "@pivot/extension-api";
 import { createBuiltinExecutor, type BuiltinExecutor } from "../src/builtin-executor.ts";
+
+function fakeContext(core: ExecutorCore, ticketId: string, conversation?: ExecutorContext["conversation"]): ExecutorContext {
+  return { core, workDir: `/tmp/pivot-work/${ticketId}`, ticketId, claim: createMemoryClaimStore(), ...(conversation === undefined ? {} : { conversation }) };
+}
 
 interface Script {
   readonly reports: readonly ReportDraft[];
   readonly gate?: Promise<void>;
 }
 
-// Plays the core around the plugin: one conversation per Ticket (the core hands each call the Ticket's context), each run
+// Plays the core around the extension: one conversation per Ticket (the core hands each call the Ticket's context), each run
 // takes the next scripted Reports and sends them through core.report as the model's `report` tool would. `stop` aborts
-// the Ticket's conversation, as the core does before it calls plugin.stop.
+// the Ticket's conversation, as the core does before it calls extension.stop.
 export function makeBuiltinAdapter() {
   const newExecutor = () => createBuiltinExecutor({ workRoot: "/tmp/pivot-work", agentHome: "/tmp/pivot-home" });
   const executor: BuiltinExecutor = newExecutor();
@@ -18,7 +22,7 @@ export function makeBuiltinAdapter() {
   const aborted = new Set<string>();
   const running = new Set<Promise<RunOutcome>>();
   const conversations = new Map<string, ReturnType<typeof createFakeExecutorConversation>>();
-  let core: PluginCore | undefined;
+  let core: ExecutorCore | undefined;
 
   function conversationFor(ticketId: string) {
     let conversation = conversations.get(ticketId);
@@ -48,11 +52,12 @@ export function makeBuiltinAdapter() {
     return conversations.get(ticketId)!;
   }
 
-  const contextFor = (ticketId: string, base: ExecutorContext): ExecutorContext => ({ core: base.core, conversation: conversationFor(ticketId) });
-  const wrap = (executor: BuiltinExecutor): ExecutorPlugin => ({
+  const contextFor = (ticketId: string, base: ExecutorContext): ExecutorContext => fakeContext(base.core, ticketId, conversationFor(ticketId));
+  const wrap = (executor: BuiltinExecutor): ExecutorAPI => ({
     kind: "executor",
     name: executor.name,
     description: executor.description,
+    maxSessions: executor.maxSessions,
     agentProfile: (assignment) => executor.agentProfile!(assignment),
     start: (assignment, context) => executor.start(assignment, contextFor(assignment.ticketId, context)),
     deliver: (ticketId, input, context, delivery) => executor.deliver(ticketId, input, contextFor(ticketId, context), delivery),
@@ -61,20 +66,20 @@ export function makeBuiltinAdapter() {
       await executor.stop(ticketId, contextFor(ticketId, context));
     },
   });
-  const plugin = wrap(executor);
+  const extension = wrap(executor);
   return {
-    plugin,
+    extension,
     executor,
-    // A new plugin object over the same conversations, as after a crash: its memory is empty.
-    async restart(): Promise<ExecutorPlugin> {
+    // A new extension object over the same conversations, as after a crash: its memory is empty.
+    async restart(): Promise<ExecutorAPI> {
       const next = newExecutor();
       executors.push(next);
       return wrap(next);
     },
     conversationFor,
-    contextFor: (c: PluginCore): ExecutorContext => {
+    contextFor: (c: ExecutorCore, ticketId = "t1"): ExecutorContext => {
       core = c;
-      return { core: c };
+      return fakeContext(c, ticketId);
     },
     driver: {
       script(ticketId: string, reports: readonly ReportDraft[], options?: ScriptOptions) {

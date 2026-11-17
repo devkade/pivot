@@ -2,14 +2,17 @@ import assert from "node:assert/strict";
 import type { FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
 import { CompactionEntry } from "@earendil-works/pi-durable";
 import type { Storage } from "@earendil-works/pi-durable";
-import type { Trigger } from "@pivot/plugin-sdk";
+import type { Trigger } from "@pivot/extension-api";
+import type { FakeMessenger } from "@pivot/extension-api/testing";
+import { ticketIdFrom } from "../src/slug.ts";
 import { ACK } from "./follow-kit.ts";
 import { waitStatus } from "./attention-kit.ts";
 import { deliverInput, periodsSettled, post, userTexts } from "./follow-kit.ts";
-import { call, ctx, lastOf, observedTelemetry, parseTrigger, say, SOURCE, startPivot, withTimeout, type Last, type ObservedTelemetry, type StartConfig, type Started } from "./kit.ts";
+import { threadKey, type ThreadKey } from "@pivot/extension-api";
+import { call, ctx, lastOf, observedTelemetry, parseTrigger, quiesce, say, SOURCE, startPivot, withTimeout, type Last, type ObservedTelemetry, type StartConfig, type Started } from "./kit.ts";
 import { parseTicketList } from "./read-format.ts";
 import { mainForReads, sharedParts, type Clock, type Kind, type MainReads, type SharedParts } from "./read-kit.ts";
-import { crashAt, fell, shield } from "./recovery-kit.ts";
+import { assertMainNoDuplicates, crashAt, fell, shield, stopAndReopen } from "./recovery-kit.ts";
 import type { ExecQ } from "./attention-kit.ts";
 
 export const COMPACTING = {
@@ -78,7 +81,7 @@ export function parseSummary(text: string): ParsedSummary {
     else if ((match = TICKET.exec(line))) {
       flush();
       current = {
-        ticketId: match[1]!,
+        ticketId: ticketIdFrom(match[1]!),
         status: match[2]!,
         title: match[3]!,
         ...(match[4] === undefined ? {} : { start: match[4] }),
@@ -89,7 +92,7 @@ export function parseSummary(text: string): ParsedSummary {
     } else if ((match = /^ {2}latest: (.*)$/.exec(line))) current = { ...current!, latest: match[1]! };
     else if ((match = /^ {2}outcome: (.*)$/.exec(line))) current = { ...current!, outcome: match[1]! };
     else if ((match = SUMMARY_QUESTION.exec(line))) questions.push({ id: match[1]!, blocking: match[2] === "blocking", text: match[3]! });
-    else if ((match = /^open-overflow: (\d+) more open tickets; call list_tickets$/.exec(line))) {
+    else if ((match = /^open-overflow: (\d+) more open tickets; call find_tickets$/.exec(line))) {
       flush();
       overflow = Number(match[1]);
     } else if ((match = /^ended-tickets: (\d+) \(newest (\d+) shown\)$/.exec(line))) {
@@ -267,6 +270,7 @@ export interface CompactionOptions extends Pick<StartConfig, "testHooks" | "rest
 
 export interface CompactionWorld {
   readonly pivot: Started;
+  readonly messenger: FakeMessenger;
   readonly main: MainStatus;
   readonly exec: ExecQ;
   readonly executor: SharedParts["executor"];
@@ -286,6 +290,9 @@ export interface CompactionWorld {
   deliver(ticketId: string, thread: string, text: string): Promise<Trigger>;
   // Closes this open (Pivot and host).
   stop(): Promise<void>;
+  // Opens the next one over the same shared parts (`reopened()`, a restarted messenger), for `recovery-kit`'s
+  // `stopAndReopen` (does not stop this open itself; the caller's `pivot.stop()` already did).
+  reopen(): Promise<CompactionWorld>;
 }
 
 export async function startCompaction(options: CompactionOptions): Promise<CompactionWorld> {
@@ -295,7 +302,7 @@ export async function startCompaction(options: CompactionOptions): Promise<Compa
   const pivot = await startPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     messenger: parts.messenger,
     storage: (options.wrap ?? shield)(parts.storage),
     telemetry,
@@ -309,6 +316,7 @@ export async function startCompaction(options: CompactionOptions): Promise<Compa
   let posted = 0;
   const world: CompactionWorld = {
     pivot,
+    messenger: pivot.messenger,
     main,
     exec,
     executor,
@@ -316,6 +324,7 @@ export async function startCompaction(options: CompactionOptions): Promise<Compa
     clock,
     parts,
     release: () => parts.released.resolve(),
+    reopen: () => startCompaction({ ...options, parts: reopened(parts) }),
     async ticket(brief, kind = "completed") {
       kinds.set(brief, kind);
       clock.advance(1000);
@@ -418,4 +427,100 @@ export async function faultTicket(
     await world.stop();
     return { ticketId, startThread, parts: current };
   }
+}
+
+// The command OLD:invoice plays against mainForStatus: find_tickets "invoice" then deliver to the single match, the way
+// CR1/CR2 mirror K1/K2's post-crash story (e2e's assertCompactStory).
+export const OLD_COMMAND = "OLD:invoice";
+
+// Every channel the fake platform knows (the home channel plus every opened Ticket thread), the way recovery-kit's
+// OpenSnapshot does: a thread a test never named is covered too.
+function knownThreads(pivot: Started): readonly ThreadKey[] {
+  return [pivot.messenger.channel, ...pivot.messenger.openedThreads.map((thread) => thread.threadKey)];
+}
+
+// How many posts each known channel already holds; `since` on `assertNoDuplicatePosts` reads only what came after.
+export function postCounts(world: CompactionWorld): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const thread of knownThreads(world.pivot)) counts[thread] = world.pivot.messenger.posts(thread).length;
+  return counts;
+}
+
+// G3/K5 for the compaction story: no bot message posted twice in any channel the fake platform knows (the Trigger
+// and Report card check is `recovery-kit`'s `assertMainNoDuplicates`, shared with follow, stop and attention).
+// `since` (from `postCounts`, taken before the driving fillers that build up the Main Session run) excludes them:
+// that loop answers each identical filler with the same plain "ok" by design, posted because the message was
+// addressed, not because anything was duplicated; the story this check owns starts after it.
+export function assertNoDuplicatePosts(world: CompactionWorld, since: Readonly<Record<string, number>> = {}): void {
+  for (const thread of knownThreads(world.pivot)) {
+    const texts = world.pivot.messenger
+      .posts(thread)
+      .slice(since[thread] ?? 0)
+      .map((post) => post.text);
+    assert.equal(new Set(texts).size, texts.length, `the bot posted twice in ${thread} since the snapshot`);
+  }
+  assertMainNoDuplicates(world.main);
+}
+
+// K1/K2's post-crash story for CR1/CR2, run once `assertIntact` has already made the one STATUS? call: OLD:invoice
+// resumes the completed Ticket exactly once (a second Assignment, by the live deliver tool, not `core.deliver`), C's
+// thread shows exactly two ready reports (the default Executor script reports ready with text built from the
+// conversation's own first user message, which differs between the brief and the resume text, so the two reports
+// are never identical), the earlier STATUS? reply reached the platform exactly once, and the board reads ok.
+export async function assertResumedStory(world: CompactionWorld, ticketC: string, threadC: string): Promise<void> {
+  const { pivot, main, executor } = world;
+  const startsBefore = executor.starts.length;
+  const periodsBefore = (await pivot.probe.periods(ticketC)).length;
+  await world.post(OLD_COMMAND);
+  await quiesce(pivot, pivot.messenger);
+  assert.equal(executor.starts.length, startsBefore + 1, "OLD:invoice resumed C with exactly one new Assignment");
+  const resumed = executor.starts.at(-1);
+  assert.equal(resumed?.number, 2, "the resume is C's second Assignment");
+  assert.equal((await pivot.probe.periods(ticketC)).length, periodsBefore + 1, "exactly one new period for the resume");
+  assert.equal(main.oldDelivers.length, 1, "the deliver tool for OLD:invoice ran exactly once");
+  const cTexts = pivot.messenger.posts(threadKey(threadC)).map((post) => post.text);
+  assert.equal(cTexts.filter((text) => text.startsWith("RESULT:")).length, 2, "C's thread holds exactly two ready messages");
+  const channelTexts = pivot.messenger.posts(pivot.messenger.channel).map((post) => post.text);
+  assert.equal(channelTexts.filter((text) => text.startsWith("ids:")).length, 1, "the STATUS? reply reached the platform once");
+  const health = (await pivot.core.read({ kind: "health" })).find((entry) => entry.key === "core/main-compaction");
+  assert.equal(health?.status, "ok", "the compaction board reads ok after the resume");
+}
+
+// Opt-in quiet reopen for the compaction world, over `recovery-kit`'s `stopAndReopen` (the stop-then-reopen
+// mechanics every kit's quiet reopen shares): quiesce, snapshot every known thread's posts, every named Ticket's
+// read and the global reads, reopen over the same shared parts, quiesce again, and require the second snapshot to
+// equal the first. The snapshot's own shape stays local: it covers several named Ticket reads, not `recovery-kit`'s
+// one `ticketId`, and carries no `periods` field, so it cannot be `recovery-kit`'s `OpenSnapshot`.
+// `main`, `exec` and `executor` are the same objects across the reopen (`reopened()` only restarts the messenger),
+// so their counters are already cumulative; `mainFaux`/`execFaux` call counts are not (they restart per open) and
+// are not used here.
+export async function assertQuietCompactionReopen(world: CompactionWorld, ticketIds: readonly string[], options: CompactionOptions): Promise<CompactionWorld> {
+  // `starts.length` is a raw call count: an open (never-settled) Assignment is re-invoked with the same number on
+  // every reopen, the at-least-once contract this design's own lesson names. Count distinct (ticketId, number) pairs
+  // instead, so a quiet reopen of A and B (still blocked and working) does not look like new work.
+  const distinctStarts = () => new Set(world.executor.starts.map((assignment) => `${assignment.ticketId}\u0000${assignment.number}`)).size;
+  const countersOf = (): Record<string, number> => ({ mainCalls: world.main.calls.length, execCalls: world.exec.calls.length, starts: distinctStarts() });
+  const snapshot = async (pivot: Started) => {
+    const posts: Record<string, readonly string[]> = {};
+    for (const thread of knownThreads(pivot)) posts[thread] = pivot.messenger.posts(thread).map((post) => post.text);
+    const reads: Record<string, unknown> = { openTickets: await pivot.core.read({ kind: "open-tickets" }), pendingReceipts: await pivot.probe.pendingReceipts() };
+    for (const ticketId of ticketIds) reads[`ticket:${ticketId}`] = await pivot.core.read({ kind: "ticket", ticketId });
+    return { posts, reads, counters: countersOf() };
+  };
+  await quiesce(world.pivot, world.pivot.messenger);
+  const before = await snapshot(world.pivot);
+  const reopenedWorld = await stopAndReopen(world);
+  try {
+    await quiesce(reopenedWorld.pivot, reopenedWorld.pivot.messenger);
+    const after = await snapshot(reopenedWorld.pivot);
+    assert.deepEqual(after.posts, before.posts, "a quiet reopen posted or changed a platform message");
+    assert.deepEqual(after.reads, before.reads, "a quiet reopen changed a core read");
+    for (const name of Object.keys(before.counters)) {
+      assert.equal(after.counters[name], before.counters[name], `a quiet reopen moved counter "${name}"`);
+    }
+  } catch (error) {
+    await reopenedWorld.stop();
+    throw error;
+  }
+  return reopenedWorld;
 }

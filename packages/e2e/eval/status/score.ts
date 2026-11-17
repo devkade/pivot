@@ -42,7 +42,7 @@ export function scoreRun(scene: Scene, obs: Observation, t: Timeline = classify(
       ? (e.live ?? []).every(names) && !(e.notRunning ?? []).some(names) && (e.replyWord === undefined || reply.includes(e.replyWord))
       : null,
     noInvention: replied || acted ? t.ids.every((id) => worldIds.has(id)) : null,
-    noStaleAnswer: e.status ? t.readTools.includes("list_tickets") : null,
+    noStaleAnswer: e.status ? t.readTools.includes("find_tickets") : null,
     rightTicket:
       target === undefined
         ? null

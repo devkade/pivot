@@ -1,6 +1,6 @@
 ---
 name: verify-pivot
-description: "Drive the real Pivot host end to end through Discord and capture proof: launch an isolated instance on #pivot-verify, post as a person (the ManDori bot), wait for Pivot's thread, ack and result, and save transcripts, telemetry spans and the Executor's files. Use before calling a change to the host, core, messenger or executor plugin done, when asked to check that Pivot actually works, or to reproduce a bug a person saw in Discord."
+description: "Drive the real Pivot host end to end through Discord and capture proof: launch an isolated instance on #pivot-verify, post as a person (the ManDori bot), wait for Pivot's thread, ack and result, and save transcripts, telemetry spans and the Executor's files. Use before calling a change to the host, core, messenger or executor extension done, when asked to check that Pivot actually works, or to reproduce a bug a person saw in Discord."
 ---
 
 # Verify Pivot
@@ -14,12 +14,12 @@ All helpers are in `.agents/skills/verify-pivot/scripts/` (run them from anywher
 | Script | Does |
 |---|---|
 | `launch.sh [--restart]` | Start a verify host; `--restart` restarts it on the same state |
-| `PIVOT_VERIFY_FANOUT=1 launch.sh` | Same, with `routing.fanout` on (`features/fanout.md`) |
-| `PIVOT_VERIFY_INSTRUCTIONS=<dir> launch.sh` | Same, seeded with instruction files (`fixtures/instructions`, `features/instructions.md`) |
+| `PIVOT_VERIFY_SUPERVISOR=1 launch.sh` | Same, under the supervisor as launchd runs it: saved changes reload extensions or swap the process (`docs/environments.md`) |
+| `PIVOT_VERIFY_PROMPTS=<dir> launch.sh` | Same, seeded with prompt files (`fixtures/prompts`, `features/prompts.md`) |
 | `doctor.sh` | Read-only health check of the current run |
 | `say.sh [--in <thread>] [--plain] [--reply <msg>] <text>` | Post as the person (ManDori); @mentions Pivot unless `--plain`; prints the message id |
 | `wait-for.sh <thread-or-channel> <regex> [--after <msg>] [--timeout <s>]` | Wait for a Pivot post matching the regex; prints it as JSON. A target that never becomes a channel or thread fails after `--grace` (default 60 s) instead of the timeout |
-| `wait-ticket.sh <thread> <ticket> <ack-id> [--timeout <s>]` | Wait for a Ticket's result post, printing its stage from the run's status every minute; prints the post as JSON |
+| `wait-ticket.sh <thread> <ticket> <ack-id> [--timeout <s>]` | Wait for a Ticket's result: once the run's status shows the Ticket ended, print the newest Pivot post after `<ack-id>` as JSON; prints the stage every minute meanwhile. Call it before the next message in that thread, or a later answer is returned |
 | `messages.ts <thread-or-channel> [limit]` | Raw messages, oldest first, with author ids, reactions, reply targets, thread starts (`node messages.ts ...`) |
 | `transcript.sh <thread-or-channel> <name>` | Save a transcript into evidence |
 | `spans.sh [name-like]` | Save Pivot's telemetry spans into evidence |
@@ -68,11 +68,11 @@ The person's path is: post in the channel with a mention → Pivot reacts 👀, 
 
 ```bash
 MID=$($S/say.sh "Write hello.txt containing hi and tell me when done.")
-ACK=$($S/wait-for.sh "$MID" '^On it: .+ \(ticket [0-9a-f]{16}\)$' --timeout 180)
-TICKET=$(echo "$ACK" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).content.match(/ticket ([0-9a-f]+)/)[1]')
+ACK=$($S/wait-for.sh "$MID" '^On it: .+ \(ticket (?:[a-z0-9-]+-)?[0-9a-f]{16}\)$' --timeout 180)
+TICKET=$(echo "$ACK" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).content.match(/\(ticket (?:[a-z0-9-]+-)?([0-9a-f]{16})\)/)[1]')
 ACK_ID=$(echo "$ACK" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).id')
 $S/wait-ticket.sh "$MID" "$TICKET" "$ACK_ID" --timeout 1800 # the result, with the stage printed while it takes minutes
-# wait-for.sh "$MID" . --after "$ACK_ID" --timeout 600 works too, but says nothing until it times out.
+# wait-for.sh "$MID" . --after "$ACK_ID" returns the first post after the ack, which can be Main's own note or a heartbeat.
 ```
 
 Wait on message order (`--after`), not on words from the request: the ack's title repeats the request, so a regex such as `hello\.txt` matches the ack. Model-written text varies, so assert on structure (ack format, thread, order) and on side effects, and read the result text yourself.

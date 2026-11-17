@@ -16,9 +16,9 @@
   "executors": {
     "default": "builtin"
   },
-  "plugins": {
+  "extensions": {
     "discord": {
-      "package": "@pivot/plugin-messenger",
+      "package": "@pivot/extension-messenger",
       "settings": {
         "botId": "<id of the bot user, registered in agent-messenger>",
         "guildId": "<id of the server>",
@@ -26,13 +26,10 @@
       }
     },
     "watchdog": {
-      "package": "@pivot/plugin-watchdog",
+      "package": "@pivot/extension-watchdog",
       "settings": {
         "notify": "discord"
       }
     }
-  },
-  "operator": {
-    "enabled": true
   }
 }

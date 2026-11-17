@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import type { Storage } from "@earendil-works/pi-durable";
-import { threadKey, type Trigger } from "@pivot/plugin-sdk";
-import { createFakeExecutor, createFakeMessenger, type FakeMessenger } from "@pivot/plugin-sdk/testing";
+import { threadKey, type Trigger } from "@pivot/extension-api";
+import { createFakeExecutor, createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import { triggerRefOf } from "../src/ids.ts";
 import { parseCandidates } from "./follow-format.ts";
 import {
@@ -143,12 +143,12 @@ test("CD2: a Ticket that ended by a fault is a faulted card that resumes", TEST_
     return say("ok");
   });
   const exec = execThatReports();
-  const { plugin } = profileExecutor({ submit: true });
+  const { extension } = profileExecutor({ submit: true });
   const base = new MemoryStorage();
   let messenger: FakeMessenger = createFakeMessenger();
 
   const firstCrash = crashAt("settle.before-seal");
-  const first = await startPivot({ main, exec, executor: plugin, messenger, storage: firstCrash.wrap(base), testHooks: firstCrash.hooks, restartLimit: LIMIT });
+  const first = await startPivot({ main, exec, executor: extension, messenger, storage: firstCrash.wrap(base), testHooks: firstCrash.hooks, restartLimit: LIMIT });
   void messenger.emit({ text: "please write hello.txt" }).catch(() => undefined);
   await fell(first, firstCrash);
 
@@ -157,7 +157,7 @@ test("CD2: a Ticket that ended by a fault is a faulted card that resumes", TEST_
     messenger = messenger.restart();
     const crash = crashAt("settle.before-seal");
     const telemetry = observedTelemetry();
-    const opened = await startPivot({ main, exec, executor: plugin, messenger, storage: crash.wrap(base), testHooks: crash.hooks, restartLimit: LIMIT, telemetry }).then(
+    const opened = await startPivot({ main, exec, executor: extension, messenger, storage: crash.wrap(base), testHooks: crash.hooks, restartLimit: LIMIT, telemetry }).then(
       (started) => ({ started }),
       (error: unknown) => ({ error }),
     );
@@ -241,14 +241,14 @@ test("CD5: a post that links a Ticket's Thread makes it a reference candidate, a
   });
 });
 
-test("CD5: a messenger without extractReferences gives no reference candidates, and one that throws still delivers", TEST_OPTIONS, async () => {
+test("CD5: a messenger without references gives no reference candidates, and one that throws still delivers", TEST_OPTIONS, async () => {
   for (const kind of ["missing", "throws"] as const) {
     const { main, relayOf } = watchedMain();
     const tracked = trackedExecutor();
     const messenger = createFakeMessenger();
-    if (kind === "missing") delete (messenger as { extractReferences?: unknown }).extractReferences;
-    else (messenger as { extractReferences: unknown }).extractReferences = () => {
-      throw new Error("extractReferences failed");
+    if (kind === "missing") delete (messenger as { references?: unknown }).references;
+    else (messenger as { references: unknown }).references = () => {
+      throw new Error("references failed");
     };
     await withPivot({ main, executor: tracked.executor, messenger }, async (pivot) => {
       const { startThread } = await newTicket(pivot, tracked);

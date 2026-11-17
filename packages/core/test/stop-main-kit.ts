@@ -2,21 +2,22 @@ import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { resultOf } from "./concurrent-kit.ts";
 import { mainForFollowUps } from "./follow-kit.ts";
-import { call, deferred, lastOf, observedTelemetry, parseReport, parseTrigger, say, withTimeout, type Last, type ObservedTelemetry, type Scripted, type Started } from "./kit.ts";
+import { call, conversationOf, deferred, lastOf, observedTelemetry, parseReport, parseTrigger, say, withTimeout, type Last, type ObservedTelemetry, type Scripted, type Started } from "./kit.ts";
 import { gatedExec, hooksOf, startStopPivot, stopExecutor, type GatedExec, type StopExecutor, type WorldOptions } from "./stop-kit.ts";
+import { ticketIdFrom } from "../src/slug.ts";
 
 const messageOf = (relay: string): string => relay.slice(relay.indexOf("\n\n") + 2);
 
-export type StopTool = "stop_ticket" | "retry_ticket";
+export type StopTool = "stop_ticket";
 
-// The whole decision table for the two tools: a person's message `STOP:<id>` or `RETRY:<id>`. Nothing else (a Report,
-// a fault, a timer or Watchdog Trigger) ever maps to stop_ticket or retry_ticket.
+// The whole decision table for the one tool: a person's message `STOP:<id>`. Nothing else (a Report, a fault, a timer
+// or Watchdog Trigger) ever maps to stop_ticket.
 export function decide(relayText: string): { readonly tool: StopTool; readonly ticketId: string; readonly thread: string } | undefined {
   const trigger = parseTrigger(relayText);
   if (!trigger) return undefined;
-  const match = /^(STOP|RETRY):(\S*)/.exec(messageOf(relayText));
+  const match = /^STOP:(\S*)/.exec(messageOf(relayText));
   if (!match) return undefined;
-  return { tool: match[1] === "STOP" ? "stop_ticket" : "retry_ticket", ticketId: match[2]!, thread: trigger.thread };
+  return { tool: "stop_ticket", ticketId: match[1]!, thread: trigger.thread };
 }
 
 export interface ToolResultSeen {
@@ -41,16 +42,21 @@ export interface MainStopsOptions {
   readonly fallback?: Scripted;
 }
 
-export const replyTextFor = (tool: StopTool, ticketId: string): string => `${tool === "stop_ticket" ? "STOPPED" : "RETRIED"}:${ticketId}`;
+export const replyTextFor = (_tool: StopTool, ticketId: string): string => `STOPPED:${ticketId}`;
 
-// The tool result's ticket id (`ticket <id> ...`), or the id Main asked about when the result is an error.
-const ticketOfResult = (text: string, asked: string): string => /^ticket (\S+) /.exec(text)?.[1] ?? asked;
+// The tool result's ticket id (`ticket <slug>-<id> ...`, so the bare id is taken out), or the id Main asked about when the
+// result is an error.
+const ticketOfResult = (text: string, asked: string): string => {
+  const shown = /^ticket (\S+) /.exec(text)?.[1];
+  return shown === undefined ? asked : ticketIdFrom(shown);
+};
 
-// Scripted Main: `STOP:<id>` calls stop_ticket then reply with the result's ticket id; `RETRY:<id>` likewise with
-// retry_ticket; everything else (a relayed `failed` Report included) behaves as mainForFollowUps.
+// Scripted Main: `STOP:<id>` calls stop_ticket then reply with the result's ticket id; everything else (a relayed
+// `failed` Report included) behaves as mainForFollowUps.
 export function mainForStops(options: MainStopsOptions = {}): MainStops {
   const fallback = options.fallback ?? mainForFollowUps();
   const calls: Last[] = [];
+  const conversations: Last[][] = [];
   const results: ToolResultSeen[] = [];
   const decisions: MainStops["decisions"] = [];
   const waiters: { count: number; resolve: () => void }[] = [];
@@ -58,12 +64,14 @@ export function mainForStops(options: MainStopsOptions = {}): MainStops {
   let replies: { threadKey: string; text: string }[] = [];
   return {
     calls,
+    conversations,
     results,
     decisions,
     factory: async (...args) => {
       const [context] = args;
       const last = lastOf(context.messages);
       calls.push(last);
+      conversations.push(conversationOf(context.messages));
       for (const waiter of waiters) if (calls.length >= waiter.count) waiter.resolve();
       const message = context.messages.at(-1) as (Message & { toolName?: string; isError?: boolean }) | undefined;
       if (last.role === "toolResult" && pending && message?.toolName === pending.tool) {
@@ -119,6 +127,7 @@ export function perCallExec(names: readonly string[], plans: Readonly<Record<str
     names.map((name) => [name, { calls: 0, opened: false, gates: new Map<number, ReturnType<typeof deferred<void>>>(), waiters: [] as { index: number; resolve: () => void }[] }]),
   );
   const calls: Last[] = [];
+  const conversations: Last[][] = [];
   const entryOf = (name: string) => {
     const entry = entries.get(name);
     if (!entry) throw new Error(`perCallExec: no plan for "${name}"`);
@@ -131,9 +140,11 @@ export function perCallExec(names: readonly string[], plans: Readonly<Record<str
   };
   return {
     calls,
+    conversations,
     factory: async (context, streamOptions) => {
       const last = lastOf(context.messages);
       calls.push(last);
+      conversations.push(conversationOf(context.messages));
       const name = context.messages.map((message) => /do (\S+)/.exec(textOf(message))?.[1]).find((found) => found !== undefined && entries.has(found)) ?? "";
       const entry = entryOf(name);
       const index = entry.calls++;
@@ -195,7 +206,7 @@ export async function withMainStops(
   const pivot = await startStopPivot({
     main,
     exec,
-    executor: executor.plugin,
+    executor: executor.extension,
     telemetry,
     ...(options.holds ? { testHooks: hooksOf(...options.holds) } : {}),
     ...(options.stopWaitMs === undefined ? {} : { stopWaitMs: options.stopWaitMs }),

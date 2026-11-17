@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Report } from "@pivot/plugin-sdk";
-import { createFakeExecutor } from "@pivot/plugin-sdk/testing";
+import type { Report } from "@pivot/extension-api";
+import { createFakeExecutor } from "@pivot/extension-api/testing";
 import type { FailpointName, TicketView } from "../src/index.ts";
 import { CoreError } from "../src/index.ts";
 import { parseReportLines } from "./follow-format.ts";

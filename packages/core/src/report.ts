@@ -1,12 +1,13 @@
 import type { TaskId } from "@earendil-works/pi-durable";
-import type { Report, ReportState } from "@pivot/plugin-sdk";
+import type { Report, ReportState } from "@pivot/extension-api";
 import type { ReportResult, TicketStage } from "./api.ts";
 import { applyReport, checkReportFields, sameReport, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
 import { TicketStateDoc, TicketThreadsDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
-import { markReported } from "./handback.ts";
 import { answerHow, titleOf } from "./messages.ts";
+import { recordProgress } from "./progress-latch.ts";
+import { displayIdOf, slugOfTicket } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { checkpointOf, findTicketIn, inputOf, isEnded, stageOf } from "./ticket-lookup.ts";
 
@@ -25,7 +26,7 @@ const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 const endedStage = (state: "ready" | "dropped"): TicketStage => (state === "dropped" ? "dropped" : "completed");
 
 // A Report the core's own progress tool sends: `heartbeat` marks it so the self-check's "did this run report?" stays false
-// (S10). No plugin can set it: the SDK's Report has no such field, and Core.report takes a Report.
+// (S10). No extension can set it: the extension API's Report has no such field, and Core.report takes a Report.
 export type ReportInput = Report & { readonly heartbeat?: boolean };
 
 export async function report(rt: Runtime, input: ReportInput): Promise<ReportResult> {
@@ -66,13 +67,11 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     if (recorded === null && sameReport(latest, input)) return { kind: "ignored", stage: "open" };
 
     const now = rt.now();
-    // The terminal fact about every Trigger fan-out handed this run: this commit is what the fact means, and the seal
-    // that follows it can be lost to a fault (F4g, handback.ts's markReported). Before the first write to `state`,
-    // and gated the same way the rest of fan-out is: off, this reads and writes nothing.
-    if (ending !== undefined && rt.options.routing?.fanout === true) await markReported(tx, inputOf(record), state, now);
     const seq = state.reportSeq + 1;
     const effect = applyReport(state, input, seq, now);
     state.reportSeq = seq;
+    // P7's progress signal, moved by the accepted commit that records the Report, never by a skipped or ignored one.
+    if (input.state === "progress") state.lastProgressAt = recordProgress(state, now);
     state.latestReport = {
       state: input.state,
       text: input.text,
@@ -106,7 +105,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     await rt.root.submit(tx, {
       type: "input",
       content: [
-        `[report ticket ${input.ticketId}] state: ${input.state}; ${answerHow(startThread, rt.messenger(inputOf(record).source.plugin) !== undefined)}`,
+        `[report ticket ${displayIdOf(input.ticketId, slugOfTicket(inputOf(record)))}] state: ${input.state}; ${answerHow(startThread, rt.channel(inputOf(record).source.entry) !== undefined)}`,
         input.text,
         ...(evidence === null ? [] : [`evidence: ${evidence}`]),
         ...questionLines,

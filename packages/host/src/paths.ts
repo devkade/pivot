@@ -16,14 +16,14 @@ export function pivotPaths(env: Readonly<Record<string, string | undefined>>, ho
   return { homeDir, botDir: join(homeDir, "bot"), agentDir: join(homeDir, "agent") };
 }
 
-// The role split: bot/ is Main's side and holds what the operator wrote by hand, agent/ is the Executors'
-// side. Machine-written files sit under bot/state, so a listing of bot/ shows only the operator's own files.
+// The role split: bot/ is Main's side and holds what the person wrote by hand, agent/ is the Executors'
+// side. Machine-written files sit under bot/state, so a listing of bot/ shows only the person's own files.
 export function stateDirOf(botDir: string): string {
   return join(botDir, "state");
 }
 
 // Where a Ticket's Executor works. The one definition: compose.ts gives it to the built-in Executor and
-// instructions.ts states it in the environment layer, so the two can never disagree.
+// prompts.ts states it in the environment layer, so the two can never disagree.
 export function ticketWorkRoot(agentDir: string): string {
   return join(agentDir, "tickets");
 }
@@ -38,15 +38,22 @@ export function executorSkillsDirOf(agentDir: string): string {
   return join(agentDir, ".agents", "skills");
 }
 
-export function mainInstructionsPathOf(botDir: string): string {
+// Written while a host holds this state directory open (main.ts) and removed on a clean close; migrate.ts reads it
+// instead of probing the deleted socket, which the host no longer opens (structure 11).
+export function pidFileOf(stateDir: string): string {
+  return join(stateDir, "pivot.pid");
+}
+
+export function mainPromptFileOf(botDir: string): string {
   return join(botDir, "AGENTS.md");
 }
 
-export function executorInstructionsPathOf(agentDir: string): string {
+export function executorPromptFileOf(agentDir: string): string {
   return join(agentDir, "AGENTS.md");
 }
 
-const paths = pivotPaths(process.env);
+// This process's own home layout, exported so the server can name which Pivot a client reached.
+export const paths = pivotPaths(process.env);
 
 export const BOT_DIR = paths.botDir;
 export const AGENT_DIR = paths.agentDir;
@@ -58,7 +65,10 @@ export const CONFIG_PATH = join(BOT_DIR, "config.json");
 
 export const STORAGE_PATH = join(STATE_DIR, "pivot.sqlite");
 export const TELEMETRY_PATH = join(STATE_DIR, "telemetry.sqlite");
-export const OPERATOR_SOCKET_PATH = join(STATE_DIR, "operator.sock");
+export const PID_PATH = pidFileOf(STATE_DIR);
+// While this file exists the supervisor sees changes to the checkout but does not apply them: scripts/deploy.sh writes it
+// around the switch to a release tag, so a half-checked-out tree is never applied.
+export const SUPERVISOR_PAUSE_PATH = join(STATE_DIR, "supervisor.paused");
 // The per-user LaunchAgent (launchd does not create LOG_DIR, so install creates it). Only the default instance (prod) has one.
 export const LOG_DIR = join(STATE_DIR, "logs");
 
