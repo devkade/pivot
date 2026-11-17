@@ -25,8 +25,10 @@ def spec_path(name: str) -> Path:
     return GATE / "specs" / f"{name}.json"
 
 
-def build(name: str, kind: str, src: str, workdir: str) -> Path:
-    spec = {"name": f"gate-{name}", "items": [{"name": "item-1", "kind": kind, "src": src, "workdir": workdir}]}
+def build(name: str, kind: str, src: str, workdir: str, extra: dict | None = None) -> Path:
+    # `extra` is the rest of the gated list's entry (outputs, extra_dirs, dockerfile_after_from, verifier_env): the item is
+    # gated exactly as a run will build it.
+    spec = {"name": f"gate-{name}", "items": [{**(extra or {}), "name": "item-1", "kind": kind, "src": src, "workdir": workdir}]}
     spec_path(name).write_text(json.dumps(spec, indent=1) + "\n", encoding="utf-8")
     out = GATE / "bundles" / name
     subprocess.run([sys.executable, str(GEN), str(spec_path(name)), str(out)], check=True)
@@ -77,9 +79,9 @@ def _read_reward(job: Path) -> dict:
     return {"reward": rewards, "verifier_errors": missing, "trial": trial_dir}
 
 
-def gate(name: str, kind: str, src: str, workdir: str, skip_nop_on_oracle_fail: bool = False) -> dict:
-    build(name, kind, src, workdir)
-    out = {"name": name, "kind": kind, "src": src, "workdir": workdir}
+def gate(name: str, kind: str, src: str, workdir: str, skip_nop_on_oracle_fail: bool = False, extra: dict | None = None) -> dict:
+    build(name, kind, src, workdir, extra)
+    out = {"name": name, "kind": kind, "src": src, "workdir": workdir, **(extra or {})}
     for agent in ("oracle", "nop"):
         if agent == "nop" and skip_nop_on_oracle_fail and out.get("oracle") != 1:
             # A nop run cannot add information once the oracle already misses: the item is dropped either way.

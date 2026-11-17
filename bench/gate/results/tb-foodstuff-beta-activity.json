@@ -1,24 +1,24 @@
 {
  "name": "tb-foodstuff-beta-activity",
  "kind": "harbor",
- "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/foodstuff-beta-activity",
+ "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/foodstuff-beta-activity",
  "workdir": "/app",
  "oracle": 1,
- "oracle_seconds": 97.4,
+ "oracle_seconds": 112.3,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
   "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-foodstuff-beta-activity__oracle",
   "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-foodstuff-beta-activity__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-foodstuff-beta-activity__oracle/tb-foodstuff-beta-activity__6PBLwsU"
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-foodstuff-beta-activity__oracle/tb-foodstuff-beta-activity__9dUDGUK"
  },
  "nop": 0,
- "nop_seconds": 66.1,
+ "nop_seconds": 69.6,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
   "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-foodstuff-beta-activity__nop",
   "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-foodstuff-beta-activity__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-foodstuff-beta-activity__nop/tb-foodstuff-beta-activity__cfMVLwq"
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-foodstuff-beta-activity__nop/tb-foodstuff-beta-activity__5nhsuoc"
  }
 }

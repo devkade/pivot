@@ -1,0 +1,24 @@
+{
+ "name": "sb-exoplanet-detection-period",
+ "kind": "skillsbench",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/exoplanet-detection-period",
+ "workdir": "/root",
+ "oracle": 1,
+ "oracle_seconds": 183.1,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-exoplanet-detection-period__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-exoplanet-detection-period__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-exoplanet-detection-period__oracle/sb-exoplanet-detection-period__8cesNPA"
+ },
+ "nop": 0,
+ "nop_seconds": 71.1,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-exoplanet-detection-period__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-exoplanet-detection-period__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-exoplanet-detection-period__nop/sb-exoplanet-detection-period__8wTmZ5z"
+ }
+}

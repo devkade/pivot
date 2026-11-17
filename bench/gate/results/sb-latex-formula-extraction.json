@@ -1,0 +1,24 @@
+{
+ "name": "sb-latex-formula-extraction",
+ "kind": "skillsbench",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/latex-formula-extraction",
+ "workdir": "/root",
+ "oracle": 1,
+ "oracle_seconds": 1259.8,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-latex-formula-extraction__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-latex-formula-extraction__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-latex-formula-extraction__oracle/sb-latex-formula-extraction__FmmB6Pi"
+ },
+ "nop": 0,
+ "nop_seconds": 253.6,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-latex-formula-extraction__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-latex-formula-extraction__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-latex-formula-extraction__nop/sb-latex-formula-extraction__565CfyT"
+ }
+}

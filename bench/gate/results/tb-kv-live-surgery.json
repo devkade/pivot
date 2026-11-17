@@ -1,0 +1,20 @@
+{
+ "name": "tb-kv-live-surgery",
+ "kind": "harbor",
+ "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/kv-live-surgery",
+ "workdir": "/results",
+ "oracle": null,
+ "oracle_seconds": 3600.0,
+ "oracle_detail": {
+  "rc": -9,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-kv-live-surgery__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-kv-live-surgery__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-kv-live-surgery__oracle/tb-kv-live-surgery__wot2nDw"
+ },
+ "nop": null,
+ "nop_seconds": null,
+ "nop_detail": {
+  "skipped": "oracle did not score 1"
+ }
+}

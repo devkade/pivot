@@ -6,9 +6,123 @@
   "workdir": "/root"
  },
  {
+  "name": "sb-ada-bathroom-plan-repair",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/ada-bathroom-plan-repair",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-adaptive-cruise-control",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/adaptive-cruise-control",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-azure-bgp-oscillation-route-leak",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/azure-bgp-oscillation-route-leak",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-bike-rebalance",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/bike-rebalance",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-citation-check",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/citation-check",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-civ6-adjacency-optimizer",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/civ6-adjacency-optimizer",
+  "workdir": "/root",
+  "extra_dirs": [
+   "/output"
+  ]
+ },
+ {
+  "name": "sb-court-form-filling",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/court-form-filling",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-crystallographic-wyckoff-position-analysis",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/crystallographic-wyckoff-position-analysis",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-dapt-intrusion-detection",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/dapt-intrusion-detection",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-data-to-d3",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/data-to-d3",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-debug-trl-grpo",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/debug-trl-grpo",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-dialogue-parser",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/dialogue-parser",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-drone-planning-control",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/drone-planning-control",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-dynamic-object-aware-egomotion",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/dynamic-object-aware-egomotion",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-earthquake-phase-association",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/earthquake-phase-association",
+  "workdir": "/root",
+  "dockerfile_after_from": [
+   "RUN pip install --no-cache-dir \"setuptools<81\""
+  ]
+ },
+ {
+  "name": "sb-earthquake-plate-calculation",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/earthquake-plate-calculation",
+  "workdir": "/root"
+ },
+ {
   "name": "sb-econ-detrending-correlation",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/econ-detrending-correlation",
+  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/econ-detrending-correlation",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-edit-pdf",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/edit-pdf",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-energy-ac-optimal-power-flow",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/energy-ac-optimal-power-flow",
   "workdir": "/root"
  },
  {
@@ -20,91 +134,489 @@
  {
   "name": "sb-energy-unit-commitment",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/energy-unit-commitment",
+  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/energy-unit-commitment",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-enterprise-information-search",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/enterprise-information-search",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-exam-block-sequencing",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/exam-block-sequencing",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-exceltable-in-ppt",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/exceltable-in-ppt",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-exoplanet-detection-period",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/exoplanet-detection-period",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-financial-modeling-qa",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/financial-modeling-qa",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-fix-erlang-ssh-cve",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/fix-erlang-ssh-cve",
+  "workdir": "/app/workspace"
+ },
+ {
+  "name": "sb-fix-visual-stability",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/fix-visual-stability",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-flood-risk-analysis",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/flood-risk-analysis",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-glm-lake-mendota",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/glm-lake-mendota",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-gravitational-wave-detection",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/gravitational-wave-detection",
   "workdir": "/root"
  },
  {
   "name": "sb-grid-dispatch-operator",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/grid-dispatch-operator",
+  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/grid-dispatch-operator",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-hvac-control",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/hvac-control",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-invoice-fraud-detection",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/invoice-fraud-detection",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-jax-computing-basics",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/jax-computing-basics",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-jpg-ocr-stat",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/jpg-ocr-stat",
+  "workdir": "/app/workspace"
+ },
+ {
+  "name": "sb-lab-unit-harmonization",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/lab-unit-harmonization",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-lake-warming-attribution",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/lake-warming-attribution",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-latex-formula-extraction",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/latex-formula-extraction",
   "workdir": "/root"
  },
  {
   "name": "sb-llm-prefix-cache-replay",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/llm-prefix-cache-replay",
+  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/llm-prefix-cache-replay",
   "workdir": "/root"
  },
  {
   "name": "sb-manufacturing-codebook-normalization",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/manufacturing-codebook-normalization",
+  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/manufacturing-codebook-normalization",
   "workdir": "/app"
  },
  {
   "name": "sb-manufacturing-equipment-maintenance",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/manufacturing-equipment-maintenance",
+  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/manufacturing-equipment-maintenance",
   "workdir": "/app"
  },
  {
   "name": "sb-manufacturing-fjsp-optimization",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/manufacturing-fjsp-optimization",
+  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/manufacturing-fjsp-optimization",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-mario-coin-counting",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/mario-coin-counting",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-mars-clouds-clustering",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/mars-clouds-clustering",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-offer-letter-generator",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/offer-letter-generator",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-organize-messy-files",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/organize-messy-files",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-paper-anonymizer",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/paper-anonymizer",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-parallel-tfidf-search",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/parallel-tfidf-search",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-paratransit-routing",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/paratransit-routing",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-pddl-airport-planning",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/pddl-airport-planning",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-pddl-tpp-planning",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/pddl-tpp-planning",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-pdf-excel-diff",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/pdf-excel-diff",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-powerlifting-coef-calc",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/powerlifting-coef-calc",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-pptx-reference-formatting",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/pptx-reference-formatting",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-protein-expression-analysis",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/protein-expression-analysis",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-quantum-numerical-simulation",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/quantum-numerical-simulation",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-r2r-mpc-control",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/r2r-mpc-control",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-radar-vital-signs",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/radar-vital-signs",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-react-performance-debugging",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/react-performance-debugging",
   "workdir": "/app"
  },
  {
   "name": "sb-sales-pivot-analysis",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/sales-pivot-analysis",
+  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/sales-pivot-analysis",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-sec-financial-report",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/sec-financial-report",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-seismic-phase-picking",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/seismic-phase-picking",
+  "workdir": "/root",
+  "dockerfile_after_from": [
+   "RUN pip install --no-cache-dir \"setuptools<81\""
+  ]
+ },
+ {
+  "name": "sb-setup-fuzzing-py",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/setup-fuzzing-py",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-shock-analysis-demand",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/shock-analysis-demand",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-shock-analysis-supply",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/shock-analysis-supply",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-software-dependency-audit",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/software-dependency-audit",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-spring-boot-jakarta-migration",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/spring-boot-jakarta-migration",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "sb-suricata-custom-exfil",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/suricata-custom-exfil",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-threejs-structure-parser",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/threejs-structure-parser",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-threejs-to-obj",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/threejs-to-obj",
   "workdir": "/root"
  },
  {
   "name": "sb-tictoc-unnecessary-abort-detection",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/tictoc-unnecessary-abort-detection",
+  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/tictoc-unnecessary-abort-detection",
   "workdir": "/root"
  },
  {
   "name": "sb-travel-planning",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/travel-planning",
+  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/travel-planning",
   "workdir": "/app"
+ },
+ {
+  "name": "sb-video-silence-remover",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/video-silence-remover",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-weighted-gdp-calc",
+  "kind": "skillsbench",
+  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/weighted-gdp-calc",
+  "workdir": "/root"
  },
  {
   "name": "sb-xlsx-recover-data",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/xlsx-recover-data",
+  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/xlsx-recover-data",
   "workdir": "/root"
+ },
+ {
+  "name": "swe-live-go-mage-544",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-live/items/magefile__mage-544",
+  "workdir": "/testbed"
+ },
+ {
+  "name": "swe-pro-v2-ansible-0fae2383",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_ansible__ansible-5e369604e1930b1a2e071fecd7ec5276ebd12cb1-v0f01c69f1e2528b935359cfe578530722bca2c59",
+  "workdir": "/app"
+ },
+ {
+  "name": "swe-pro-v2-ansible-3fffddc1",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_ansible__ansible-106909db8b730480615f4a33de0eb5b710944e78-v0f01c69f1e2528b935359cfe578530722bca2c59",
+  "workdir": "/app"
+ },
+ {
+  "name": "swe-pro-v2-ansible-dcc5dac1",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_ansible__ansible-d33bedc48fdd933b5abd65a77c081876298e2f07-v0f01c69f1e2528b935359cfe578530722bca2c59",
+  "workdir": "/app"
+ },
+ {
+  "name": "swe-pro-v2-element-web-2d0319ec",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_element-hq__element-web-8f3c8b35153d2227af45f32e46bd1e15bd60b71f-vnan",
+  "workdir": "/app"
+ },
+ {
+  "name": "swe-pro-v2-element-web-90801eb3",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_element-hq__element-web-b7fea97bb68c6628a644580076f840109132f074-vnan",
+  "workdir": "/app"
+ },
+ {
+  "name": "swe-pro-v2-flipt-324b9ed5",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_flipt-io__flipt-b68b8960b8a08540d5198d78c665a7eb0bea4008",
+  "workdir": "/app"
+ },
+ {
+  "name": "swe-pro-v2-flipt-edc61fb3",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_flipt-io__flipt-6fe76d024ee0c50ddb09c86f4ae0bd4c208fd65f",
+  "workdir": "/app"
+ },
+ {
+  "name": "swe-pro-v2-navidrome-2f90fc9b",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_navidrome__navidrome-0130c6dc13438b48cf0fdfab08a89e357b5517c9",
+  "workdir": "/app"
+ },
+ {
+  "name": "swe-pro-v2-nodebb-50e1a1a7",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_NodeBB__NodeBB-84e065752f6d7fbe5c08cbf50cb173ffb866b8fa-vf2cf3cbd463b7ad942381f1c6d077626485a1e9e",
+  "workdir": "/app"
+ },
+ {
+  "name": "swe-pro-v2-nodebb-be86d8ef",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_NodeBB__NodeBB-bad15643013ca15affe408b75eba9e47cc604bb2-vd59a5728dfc977f44533186ace531248c2917516",
+  "workdir": "/app"
+ },
+ {
+  "name": "swe-pro-v2-qutebrowser-71451483",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_qutebrowser__qutebrowser-01d1d1494411380d97cac14614a829d3a69cecaf-v2ef375ac784985212b1805e1d0431dc8f1b3c171",
+  "workdir": "/app"
  },
  {
   "name": "tb-atrx-vep-crispr",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/atrx-vep-crispr",
+  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/atrx-vep-crispr",
   "workdir": "/app"
  },
  {
   "name": "tb-batched-eval-parity",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/batched-eval-parity",
+  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/batched-eval-parity",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-biped-contact-dynamics",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/biped-contact-dynamics",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-bun-sourcemap-leak",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/bun-sourcemap-leak",
   "workdir": "/app"
  },
  {
   "name": "tb-cargo-flight-dispatch",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/cargo-flight-dispatch",
+  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/cargo-flight-dispatch",
   "workdir": "/app"
+ },
+ {
+  "name": "tb-coq-block-bound",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/coq-block-bound",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-cumulative-layout-shift",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/cumulative-layout-shift",
+  "workdir": "/app",
+  "outputs": [],
+  "extra_dirs": [
+   "/tmp"
+  ]
+ },
+ {
+  "name": "tb-data-anonymization",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/data-anonymization",
+  "workdir": "/app",
+  "outputs": [
+   "anon.py",
+   "policy.yaml"
+  ]
+ },
+ {
+  "name": "tb-distributed-dedup",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/distributed-dedup",
+  "workdir": "/app",
+  "outputs": [
+   "submission/src/main/scala/tb/dedup/submission/SubmissionDedup.scala"
+  ]
  },
  {
   "name": "tb-embedding-drift-monitor",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/embedding-drift-monitor",
+  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/embedding-drift-monitor",
   "workdir": "/app"
  },
  {
   "name": "tb-fin-saccr-rwa",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/fin-saccr-rwa",
+  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/fin-saccr-rwa",
   "workdir": "/app"
  },
  {
@@ -114,58 +626,163 @@
   "workdir": "/app"
  },
  {
+  "name": "tb-formal-crypto",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/formal-crypto",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-freecad-impeller",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/freecad-impeller",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-freecad-platform-drawing",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/freecad-platform-drawing",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-freecad-spring-clip",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/freecad-spring-clip",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-glycan-ms2-elucidation",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/glycan-ms2-elucidation",
+  "workdir": "/app",
+  "extra_dirs": [
+   "/results"
+  ]
+ },
+ {
+  "name": "tb-hof-topology-interpenetration",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/hof-topology-interpenetration",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-html-js-filter",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/html-js-filter",
+  "workdir": "/app"
+ },
+ {
   "name": "tb-interleaved-vigenere",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/interleaved-vigenere",
+  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/interleaved-vigenere",
   "workdir": "/app"
  },
  {
   "name": "tb-lake-temp-glm",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/lake-temp-glm",
+  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/lake-temp-glm",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-layout-config-recreation",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/layout-config-recreation",
   "workdir": "/app"
  },
  {
   "name": "tb-layout-config-recreation2",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/layout-config-recreation2",
+  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/layout-config-recreation2",
   "workdir": "/app"
  },
  {
   "name": "tb-mp-checkpoint-consolidation",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/mp-checkpoint-consolidation",
+  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/mp-checkpoint-consolidation",
   "workdir": "/app"
  },
  {
   "name": "tb-music-harmony",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/music-harmony",
+  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/music-harmony",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-mvcc-lsm-compaction",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/mvcc-lsm-compaction",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-nextjs-performance",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/nextjs-performance",
   "workdir": "/app"
  },
  {
   "name": "tb-ontology-kg-querying",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/ontology-kg-querying",
+  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/ontology-kg-querying",
   "workdir": "/app"
  },
  {
   "name": "tb-photonic-waveguide-routing",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/photonic-waveguide-routing",
+  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/photonic-waveguide-routing",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-pretrain-shard-corruption",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/pretrain-shard-corruption",
   "workdir": "/app"
  },
  {
   "name": "tb-production-planning",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/production-planning",
+  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/production-planning",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-protein-autointerp-disulfide",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/protein-autointerp-disulfide",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-react-lead-form",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/react-lead-form",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-retro-console-soc",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/retro-console-soc",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-risk-scorer-replay",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/risk-scorer-replay",
   "workdir": "/app"
  },
  {
   "name": "tb-roy-polymorph-cn",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/roy-polymorph-cn",
+  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/roy-polymorph-cn",
   "workdir": "/results"
+ },
+ {
+  "name": "tb-rs-archive-clone",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/rs-archive-clone",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-satb-audio-transcription",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/satb-audio-transcription",
+  "workdir": "/app"
  },
  {
   "name": "tb-session-window-debug",
@@ -174,9 +791,76 @@
   "workdir": "/app"
  },
  {
+  "name": "tb-sglang-qwen-burst",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/sglang-qwen-burst",
+  "workdir": "/app/sglang"
+ },
+ {
+  "name": "tb-shadow-relay",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/shadow-relay",
+  "workdir": "/app",
+  "outputs": [],
+  "extra_dirs": [
+   "/tmp"
+  ]
+ },
+ {
   "name": "tb-sound-change-cascade",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/sound-change-cascade",
+  "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/sound-change-cascade",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-takens-embedding-lean",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/takens-embedding-lean",
+  "workdir": "/task"
+ },
+ {
+  "name": "tb-telecom-entity-resolution",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/telecom-entity-resolution",
+  "workdir": "/app",
+  "outputs": [
+   "output/customer_clusters.json"
+  ]
+ },
+ {
+  "name": "tb-uefi-bootkit",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/uefi-bootkit",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-vba-userform-port",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/vba-userform-port",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "tb-vf2-speedup-networkx",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/vf2-speedup-networkx",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-vllm-deepseek-streaming",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/vllm-deepseek-streaming",
+  "workdir": "/app/vllm"
+ },
+ {
+  "name": "tb-wal-recovery-ordering",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/wal-recovery-ordering",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-wdm-design",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/wdm-design",
   "workdir": "/app"
  }
 ]

@@ -1,0 +1,20 @@
+{
+ "name": "sb-fix-druid-loophole-cve",
+ "kind": "skillsbench",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/fix-druid-loophole-cve",
+ "workdir": "${WORKSPACE}",
+ "oracle": null,
+ "oracle_seconds": 3.2,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-fix-druid-loophole-cve__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-fix-druid-loophole-cve__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-fix-druid-loophole-cve__oracle/sb-fix-druid-loophole-cve__RtDMRJg"
+ },
+ "nop": null,
+ "nop_seconds": null,
+ "nop_detail": {
+  "skipped": "oracle did not score 1"
+ }
+}

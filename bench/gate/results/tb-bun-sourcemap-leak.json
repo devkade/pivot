@@ -1,0 +1,24 @@
+{
+ "name": "tb-bun-sourcemap-leak",
+ "kind": "harbor",
+ "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/bun-sourcemap-leak",
+ "workdir": "/app",
+ "oracle": 1,
+ "oracle_seconds": 134.0,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-bun-sourcemap-leak__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-bun-sourcemap-leak__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-bun-sourcemap-leak__oracle/tb-bun-sourcemap-leak__UbyteUL"
+ },
+ "nop": 0,
+ "nop_seconds": 65.1,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-bun-sourcemap-leak__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-bun-sourcemap-leak__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-bun-sourcemap-leak__nop/tb-bun-sourcemap-leak__crRH3KD"
+ }
+}

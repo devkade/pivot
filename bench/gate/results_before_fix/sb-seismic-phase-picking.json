@@ -1,0 +1,20 @@
+{
+ "name": "sb-seismic-phase-picking",
+ "kind": "skillsbench",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/seismic-phase-picking",
+ "workdir": "/root",
+ "oracle": null,
+ "oracle_seconds": 389.9,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-seismic-phase-picking__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-seismic-phase-picking__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-seismic-phase-picking__oracle/sb-seismic-phase-picking__9Ho4jQL"
+ },
+ "nop": null,
+ "nop_seconds": null,
+ "nop_detail": {
+  "skipped": "oracle did not score 1"
+ }
+}

@@ -1,0 +1,20 @@
+{
+ "name": "tb-freight-dispatch-shift",
+ "kind": "harbor",
+ "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/freight-dispatch-shift",
+ "workdir": "/workspace",
+ "oracle": 0.0,
+ "oracle_seconds": 153.6,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-freight-dispatch-shift__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-freight-dispatch-shift__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-freight-dispatch-shift__oracle/tb-freight-dispatch-shift__oNztBN9"
+ },
+ "nop": null,
+ "nop_seconds": null,
+ "nop_detail": {
+  "skipped": "oracle did not score 1"
+ }
+}

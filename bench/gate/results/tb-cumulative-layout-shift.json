@@ -1,0 +1,30 @@
+{
+ "name": "tb-cumulative-layout-shift",
+ "kind": "harbor",
+ "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/cumulative-layout-shift",
+ "workdir": "/app",
+ "extra_dirs": [
+  "/tmp"
+ ],
+ "outputs": [],
+ "oracle": 1,
+ "oracle_seconds": 823.7,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-cumulative-layout-shift__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-cumulative-layout-shift__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-cumulative-layout-shift__oracle/tb-cumulative-layout-shift__d4PxhWX"
+ },
+ "nop": 0,
+ "nop_seconds": 134.8,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [
+   "item-1"
+  ],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-cumulative-layout-shift__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-cumulative-layout-shift__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-cumulative-layout-shift__nop/tb-cumulative-layout-shift__UYynstk"
+ }
+}

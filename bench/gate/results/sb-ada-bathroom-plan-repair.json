@@ -1,0 +1,24 @@
+{
+ "name": "sb-ada-bathroom-plan-repair",
+ "kind": "skillsbench",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/ada-bathroom-plan-repair",
+ "workdir": "/root",
+ "oracle": 1,
+ "oracle_seconds": 81.9,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-ada-bathroom-plan-repair__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-ada-bathroom-plan-repair__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-ada-bathroom-plan-repair__oracle/sb-ada-bathroom-plan-repair__B3kWvxV"
+ },
+ "nop": 0,
+ "nop_seconds": 57.2,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-ada-bathroom-plan-repair__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-ada-bathroom-plan-repair__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-ada-bathroom-plan-repair__nop/sb-ada-bathroom-plan-repair__LDYnbvt"
+ }
+}

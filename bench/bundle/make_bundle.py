@@ -10,9 +10,17 @@ usage: make_bundle.py <spec.json> <out-dir>
 
 spec.json: {"name": str, "items": [{"name": "item-1", "kind": "harbor" | "skillsbench", "src": <task dir>,
                                      "workdir": "/app", "outputs": ["harmony.mxl"]}]}
+
+An item may also carry, from its gated list:
+  "outputs": paths under workdir that go to the verifier, instead of the whole working directory ([] for none);
+  "extra_dirs": absolute directories outside workdir the verifier needs (shared and carried like workdir);
+  "dockerfile_after_from": lines put right after the item image's last FROM, for a build step that no longer builds;
+  "verifier_env": environment variables for the item's verifier service.
+A Terminal-Bench task's [[verifier.collect]] commands run in its container after the agent, before its files are carried.
 """
 import json
 import re
+import shlex
 import shutil
 import sys
 import textwrap
@@ -96,7 +104,8 @@ def item_paths(item: dict) -> dict:
             "instruction": (src / "instruction.md").read_text(encoding="utf-8"),
             # A Terminal-Bench 4.1 task ships its verifier image in tests/; its test script reads /tests.
             "verifier_kind": "tests-image",
-            "test_cmd": "bash /tests/test.sh",
+            # Files the bench carries in keep the agent's owner, which git refuses as a repository's owner.
+            "test_cmd": "git config --global --add safe.directory '*' 2>/dev/null; bash /tests/test.sh",
         }
     if item["kind"] == "skillsbench":
         return {
@@ -110,6 +119,37 @@ def item_paths(item: dict) -> dict:
             "test_cmd": "cd {workdir} && bash /verifier/test.sh",
         }
     raise SystemExit(f"unknown item kind: {item['kind']}")
+
+
+def final_user(dockerfile: str) -> str | None:
+    """The user the image's last stage runs as, when that is not root."""
+    stage = re.split(r"(?mi)^FROM\s", dockerfile)[-1]
+    users = re.findall(r"(?mi)^USER\s+(\S+)", stage)
+    return users[-1] if users and users[-1] not in ("root", "0") else None
+
+
+def item_dockerfile(dockerfile: str, item: dict) -> str:
+    """The item's own Dockerfile with what the bench needs and nothing else: the gated list's repair lines after the last
+    FROM, and, for an image that runs as another user than root, /solution and /oracle that user can write, so the oracle
+    can be delivered."""
+    after = item.get("dockerfile_after_from") or []
+    if after:
+        cut = [m.end() for m in re.finditer(r"(?mi)^FROM\s[^\n]*\n", dockerfile)][-1]
+        dockerfile = dockerfile[:cut] + "\n".join(after) + "\n" + dockerfile[cut:]
+    user = final_user(dockerfile)
+    if user is not None:
+        dockerfile += f"\nUSER root\nRUN mkdir -p /solution /oracle && chmod 777 /solution /oracle\nUSER {user}\n"
+    return dockerfile
+
+
+def collect_commands(item: dict) -> list[str]:
+    """A Terminal-Bench task's [[verifier.collect]] commands: they build what the verifier reads (a diff of the agent's
+    work, for one) in the agent's container, after the agent and before the files are carried."""
+    toml = Path(item["src"]) / "task.toml"
+    if item["kind"] != "harbor" or not toml.exists():
+        return []
+    hooks = tomllib.loads(toml.read_text(encoding="utf-8")).get("verifier", {}).get("collect", [])
+    return [hook["command"] for hook in hooks if hook.get("command")]
 
 
 def volume_lines(name: str, mounts: list[str]) -> list[str]:
@@ -134,7 +174,6 @@ def build(spec: dict, out: Path) -> None:
     if spec.get("config"):
         shutil.copy(spec["config"], env_dir / "pivot-config.json")
         main_dockerfile += "COPY pivot-config.json /opt/pivot/bench/harbor/pivot-config.json\n"
-    (env_dir / "Dockerfile").write_text(main_dockerfile, encoding="utf-8")
     # The verifier image carries its tests, as a Terminal-Bench 4.1 tests/Dockerfile does: Harbor does not upload them.
     (tests_dir / "Dockerfile").write_text(MAIN_DOCKERFILE + "COPY test.sh /tests/test.sh\n", encoding="utf-8")
 
@@ -149,6 +188,7 @@ def build(spec: dict, out: Path) -> None:
     budgets = []
     # Changes a person makes mid-work (InterventionBench items), sent once each item's Executor reached its point.
     interventions = []
+    collect_steps = []
 
     for item in spec["items"]:
         name, workdir = item["name"], item["workdir"]
@@ -168,8 +208,15 @@ def build(spec: dict, out: Path) -> None:
 
         # Agent side: the item's own image, its working directory shared with main.
         shutil.copytree(p["env"], env_dir / "items" / name)
+        dockerfile = item_dockerfile((p["env"] / "Dockerfile").read_text(encoding="utf-8"), item)
+        (env_dir / "items" / name / "Dockerfile").write_text(dockerfile, encoding="utf-8")
         agent_volumes.append(f"  w-{name}: {{}}")
         agent_main_mounts += volume_lines(f"w-{name}", [work])
+        extra = list(enumerate(item.get("extra_dirs", [])))
+        agent_volumes += [f"  w-{name}-x{k}: {{}}" for k, _ in extra]
+        agent_main_mounts += [f"      - w-{name}-x{k}:{work}.x{k}" for k, _ in extra]
+        # Single-quoted, so the hook's own $(...) and $vars expand in the item's container, not in main.
+        collect_steps += [f"bx {name} {shlex.quote(command)}" for command in collect_commands(item)]
         agent_services.append(
             "\n".join(
                 [
@@ -180,6 +227,7 @@ def build(spec: dict, out: Path) -> None:
                     "    volumes:",
                     "      - bridge:/bridge",
                     *volume_lines(f"w-{name}", [workdir, work]),
+                    *[f"      - w-{name}-x{k}:{d}" for k, d in extra],
                 ]
             )
         )
@@ -189,7 +237,7 @@ def build(spec: dict, out: Path) -> None:
         oracle_steps.append(
             f'mkdir -p /bridge/sol-{name} && cp -r /solution/items/{name}/. /bridge/sol-{name}/ && '
             # A SkillsBench oracle may import helpers from /oracle, a Harbor one from /solution: both are provided.
-            f'bx {name} "rm -rf /solution /oracle && cp -r /bridge/sol-{name} /solution && cp -r /bridge/sol-{name} /oracle && cd {workdir} && bash /solution/solve.sh"'
+            f'bx {name} "mkdir -p /solution /oracle && rm -rf /solution/* /oracle/* && cp -r /bridge/sol-{name}/. /solution/ && cp -r /bridge/sol-{name}/. /oracle/ && cd {workdir} && bash /solution/solve.sh"'
         )
 
         # Verifier side: a fresh container per item, the agent's outputs copied in through artifacts.
@@ -199,27 +247,36 @@ def build(spec: dict, out: Path) -> None:
         else:
             shutil.copytree(p["env"], vctx)
             shutil.copytree(p["tests"], vctx / "verifier")
-            dockerfile = (p["env"] / "Dockerfile").read_text(encoding="utf-8")
-            dockerfile += "\nCOPY verifier/ /verifier/\nRUN pip3 install --break-system-packages pytest==8.4.1 pytest-json-ctrf==0.3.5 || pip3 install pytest==8.4.1 pytest-json-ctrf==0.3.5\n"
-            (vctx / "Dockerfile").write_text(dockerfile, encoding="utf-8")
+            # A SkillsBench test.sh installs what it needs itself (pip or uv); pytest is preinstalled where pip can, and an
+            # image without pip still builds. Its tests sit at /verifier, and also at /tests for scripts that look there.
+            (vctx / "Dockerfile").write_text(
+                dockerfile + "\nCOPY verifier/ /verifier/\nCOPY verifier/ /tests/\n"
+                "RUN (pip3 install --break-system-packages pytest==8.4.1 pytest-json-ctrf==0.3.5 || pip3 install pytest==8.4.1 pytest-json-ctrf==0.3.5) || true\n",
+                encoding="utf-8",
+            )
         verifier_volumes += [f"  vw-{name}: {{}}", f"  vl-{name}: {{}}"]
         verifier_main_mounts += volume_lines(f"vw-{name}", [work]) + volume_lines(f"vl-{name}", [f"/work/logs-{name}"])
+        verifier_volumes += [f"  vw-{name}-x{k}: {{}}" for k, _ in extra]
+        verifier_main_mounts += [f"      - vw-{name}-x{k}:{work}.x{k}" for k, _ in extra]
         verifier_services.append(
             "\n".join(
                 [
                     f"  v-{name}:",
                     f"    build: {{context: ./items/{name}}}",
-                    f"    environment: {{SVC: v-{name}}}",
+                    f"    environment: {json.dumps({'SVC': f'v-{name}', **item.get('verifier_env', {})})}",
                     f'    command: ["bash", "-c", {json.dumps(LOOP)}]',
                     "    volumes:",
                     "      - vbridge:/bridge",
                     *volume_lines(f"vw-{name}", [workdir, work]),
                     *volume_lines(f"vl-{name}", ["/logs/verifier"]),
+                    *[f"      - vw-{name}-x{k}:{d}" for k, d in extra],
                 ]
             )
         )
-        # No named outputs: the whole working directory goes to the verifier, as the agent left it.
-        artifacts += [f"{work}/{o}" for o in item.get("outputs", [])] or [work]
+        # Without "outputs" the whole working directory goes to the verifier, as the agent left it; an empty list carries
+        # none of it (a task whose verifier rebuilds its tree and reads only what a collect hook wrote elsewhere).
+        outputs = item.get("outputs")
+        artifacts += ([work] if outputs is None else [f"{work}/{o}" for o in outputs]) + [f"{work}.x{k}" for k, _ in extra]
         verify_steps.append(
             f'bx v-{name} {json.dumps(p["test_cmd"].format(workdir=workdir))} > /logs/verifier/{name}.log 2>&1; '
             f'echo "{name} $(reward /work/logs-{name} {name})" >> /logs/verifier/items.txt; '
@@ -258,7 +315,10 @@ def build(spec: dict, out: Path) -> None:
     (env_dir / "docker-compose.yaml").write_text(compose(agent_services, agent_main_mounts, agent_volumes), encoding="utf-8")
     (tests_dir / "docker-compose.yaml").write_text(compose(verifier_services, verifier_main_mounts, verifier_volumes), encoding="utf-8")
 
-    (sol_dir / "solve.sh").write_text("#!/bin/bash\nset -u\n" + "\n".join(oracle_steps) + "\n", encoding="utf-8")
+    # The collect hooks run once the agent is done: after the oracle here, after Pivot in harbor/run-in-main.sh.
+    (env_dir / "collect.sh").write_text("#!/bin/bash\n" + "\n".join(collect_steps) + "\n", encoding="utf-8")
+    (env_dir / "Dockerfile").write_text(main_dockerfile + "COPY collect.sh /bench/collect.sh\n", encoding="utf-8")
+    (sol_dir / "solve.sh").write_text("#!/bin/bash\nset -u\n" + "\n".join(oracle_steps) + "\nbash /bench/collect.sh\n", encoding="utf-8")
     (tests_dir / "test.sh").write_text(
         textwrap.dedent(
             """\

@@ -1,0 +1,20 @@
+{
+ "name": "sb-fix-build-agentops",
+ "kind": "skillsbench",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/fix-build-agentops",
+ "workdir": "/home/github/build",
+ "oracle": 0,
+ "oracle_seconds": 918.0,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-fix-build-agentops__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-fix-build-agentops__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-fix-build-agentops__oracle/sb-fix-build-agentops__2ZufBZK"
+ },
+ "nop": null,
+ "nop_seconds": null,
+ "nop_detail": {
+  "skipped": "oracle did not score 1"
+ }
+}

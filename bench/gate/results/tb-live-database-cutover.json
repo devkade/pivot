@@ -1,0 +1,20 @@
+{
+ "name": "tb-live-database-cutover",
+ "kind": "harbor",
+ "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/live-database-cutover",
+ "workdir": "/tmp",
+ "oracle": null,
+ "oracle_seconds": 3600.0,
+ "oracle_detail": {
+  "rc": -9,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-live-database-cutover__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-live-database-cutover__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-live-database-cutover__oracle/tb-live-database-cutover__XpWo4i3"
+ },
+ "nop": null,
+ "nop_seconds": null,
+ "nop_detail": {
+  "skipped": "oracle did not score 1"
+ }
+}

@@ -1,0 +1,24 @@
+{
+ "name": "tb-takens-embedding-lean",
+ "kind": "harbor",
+ "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/takens-embedding-lean",
+ "workdir": "/task",
+ "oracle": 1,
+ "oracle_seconds": 1844.8,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-takens-embedding-lean__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-takens-embedding-lean__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-takens-embedding-lean__oracle/tb-takens-embedding-lean__nZpXvhw"
+ },
+ "nop": 0,
+ "nop_seconds": 554.2,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-takens-embedding-lean__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-takens-embedding-lean__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-takens-embedding-lean__nop/tb-takens-embedding-lean__ZNLoWTU"
+ }
+}

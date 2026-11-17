@@ -1,0 +1,24 @@
+{
+ "name": "sb-data-to-d3",
+ "kind": "skillsbench",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/data-to-d3",
+ "workdir": "/root",
+ "oracle": 1,
+ "oracle_seconds": 294.2,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-data-to-d3__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-data-to-d3__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-data-to-d3__oracle/sb-data-to-d3__inS9awR"
+ },
+ "nop": 0,
+ "nop_seconds": 85.7,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-data-to-d3__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-data-to-d3__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-data-to-d3__nop/sb-data-to-d3__2ZVbDsp"
+ }
+}

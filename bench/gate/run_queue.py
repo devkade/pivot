@@ -76,7 +76,8 @@ def main():
                 return
             started = time.time()
             try:
-                res = gate.gate(item["name"], item["kind"], item["src"], item["workdir"], skip_nop_on_oracle_fail=True)
+                extra = {k: v for k, v in item.items() if k not in ("name", "kind", "src", "workdir")}
+                res = gate.gate(item["name"], item["kind"], item["src"], item["workdir"], skip_nop_on_oracle_fail=True, extra=extra)
                 verdict = "PASS" if res["oracle"] == 1 and res["nop"] == 0 else "FAIL"
             except Exception as exc:  # noqa: BLE001 - one candidate must not stop the queue
                 verdict = f"ERROR {exc}"

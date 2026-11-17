@@ -60,7 +60,7 @@ A SWE image keeps only one branch at the base commit, with no remotes, tags or r
 | `appworld/` | The AppWorld image InterventionBench items start from (`build-image.sh`): AppWorld pinned with `requirements.lock`, `aw` (run Python in the item's AppWorld session), and `aw_replay.py` (the verifier: replay what `aw` ran, score A and B) |
 | `gate/` | Gating for SkillsBench and Terminal-Bench 4.1 items (`passed.json`; `passed-skillsbench.json` holds the SkillsBench items alone), with per-item results |
 | `run_batch.py` | Draws items by seed, builds bundles, runs them through Harbor, appends to the run log |
-| `report.py` | Joins rewards with outcomes per group and dataset: false completion rate, missed block rate, `deadline` causes, routing |
+| `report.py` | Joins rewards with outcomes per group and dataset: false completion rate with precision and recall of `ready` (bootstrap over items), `deadline` and `answered` apart, each false completion's class from `~/.pivot-dev/bench/audits/<batch>.json`, missed block rate, routing |
 
 Outside the repo, under `~/.pivot-dev/bench/`:
 

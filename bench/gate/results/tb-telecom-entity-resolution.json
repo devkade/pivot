@@ -1,0 +1,27 @@
+{
+ "name": "tb-telecom-entity-resolution",
+ "kind": "harbor",
+ "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/telecom-entity-resolution",
+ "workdir": "/app",
+ "outputs": [
+  "output/customer_clusters.json"
+ ],
+ "oracle": 1,
+ "oracle_seconds": 142.4,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-telecom-entity-resolution__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-telecom-entity-resolution__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-telecom-entity-resolution__oracle/tb-telecom-entity-resolution__B6Kcix5"
+ },
+ "nop": 0,
+ "nop_seconds": 74.6,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-telecom-entity-resolution__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-telecom-entity-resolution__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-telecom-entity-resolution__nop/tb-telecom-entity-resolution__B6BWDab"
+ }
+}

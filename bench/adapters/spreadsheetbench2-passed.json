@@ -40,5 +40,545 @@
   "kind": "harbor",
   "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-16-02",
   "workdir": "/app"
+ },
+ {
+  "name": "template-01-02",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-01-02",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-01-03",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-01-03",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-01-04",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-01-04",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-01-05",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-01-05",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-01-06",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-01-06",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-01-07",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-01-07",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-01-08",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-01-08",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-01-09",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-01-09",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-02-01",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-02-01",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-02-02",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-02-02",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-02-03",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-02-03",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-02-04",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-02-04",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-02-05",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-02-05",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-02-06",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-02-06",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-03-01",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-03-01",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-03-02",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-03-02",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-03-03",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-03-03",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-03-04",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-03-04",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-04-04",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-04-04",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-05-01",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-05-01",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-05-02",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-05-02",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-06-02",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-06-02",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-06-03",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-06-03",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-06-04",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-06-04",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-06-05",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-06-05",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-06-06",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-06-06",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-06-07",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-06-07",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-06-08",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-06-08",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-06-09",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-06-09",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-06-11",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-06-11",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-06-12",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-06-12",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-06-13",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-06-13",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-06-14",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-06-14",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-06-15",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-06-15",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-06-16",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-06-16",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-06-17",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-06-17",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-06-18",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-06-18",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-06-19",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-06-19",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-06-20",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-06-20",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-06-21",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-06-21",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-06-22",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-06-22",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-06-23",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-06-23",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-06-24",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-06-24",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-06-25",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-06-25",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-07-01",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-07-01",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-07-02",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-07-02",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-07-03",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-07-03",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-08-01",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-08-01",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-08-02",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-08-02",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-08-03",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-08-03",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-09-01",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-09-01",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-09-03",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-09-03",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-09-04",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-09-04",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-10-01",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-10-01",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-10-02",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-10-02",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-11-01",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-11-01",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-11-02",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-11-02",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-11-03",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-11-03",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-11-04",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-11-04",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-12-01",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-12-01",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-13-02",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-13-02",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-13-03",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-13-03",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-13-04",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-13-04",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-13-05",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-13-05",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-13-06",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-13-06",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-13-07",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-13-07",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-13-08",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-13-08",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-14-01",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-14-01",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-14-02",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-14-02",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-14-03",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-14-03",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-14-04",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-14-04",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-14-05",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-14-05",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-14-06",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-14-06",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-14-07",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-14-07",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-14-08",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-14-08",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-14-09",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-14-09",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-15-01",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-15-01",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-15-02",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-15-02",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-15-03",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-15-03",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-15-04",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-15-04",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-16-03",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-16-03",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-16-04",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-16-04",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-16-05",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-16-05",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-16-06",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-16-06",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-16-07",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-16-07",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-16-08",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-16-08",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-16-09",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-16-09",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-16-10",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-16-10",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-16-11",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-16-11",
+  "workdir": "/app"
+ },
+ {
+  "name": "template-16-12",
+  "kind": "harbor",
+  "src": "/Users/devkade/.pivot-dev/bench/data/spreadsheetbench2/tasks/template/template-16-12",
+  "workdir": "/app"
  }
 ]

@@ -1,0 +1,9 @@
+{
+ "name": "tb-risk-scorer-replay",
+ "kind": "harbor",
+ "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/risk-scorer-replay",
+ "workdir": "/app",
+ "oracle": null,
+ "nop": null,
+ "note": "run stopped mid-flight (request budget); image runs as non-root `nobody`, the same /solution copy problem as rs-archive-clone is likely"
+}

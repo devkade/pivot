@@ -1,0 +1,24 @@
+{
+ "name": "sb-powerlifting-coef-calc",
+ "kind": "skillsbench",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/powerlifting-coef-calc",
+ "workdir": "/root",
+ "oracle": 1,
+ "oracle_seconds": 303.0,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-powerlifting-coef-calc__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-powerlifting-coef-calc__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-powerlifting-coef-calc__oracle/sb-powerlifting-coef-calc__zziahVK"
+ },
+ "nop": 0,
+ "nop_seconds": 96.6,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-powerlifting-coef-calc__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-powerlifting-coef-calc__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-powerlifting-coef-calc__nop/sb-powerlifting-coef-calc__dzt4rKS"
+ }
+}

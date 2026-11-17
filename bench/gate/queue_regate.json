@@ -1,0 +1,206 @@
+[
+ {
+  "name": "sb-civ6-adjacency-optimizer",
+  "kind": "skillsbench",
+  "src": "$SB/civ6-adjacency-optimizer",
+  "workdir": "/root",
+  "extra_dirs": [
+   "/output"
+  ]
+ },
+ {
+  "name": "sb-syzkaller-ppdev-syzlang",
+  "kind": "skillsbench",
+  "src": "$SB/syzkaller-ppdev-syzlang",
+  "workdir": "/root",
+  "extra_dirs": [
+   "/opt/syzkaller"
+  ]
+ },
+ {
+  "name": "sb-earthquake-phase-association",
+  "kind": "skillsbench",
+  "src": "$SB/earthquake-phase-association",
+  "workdir": "/root",
+  "dockerfile_after_from": [
+   "RUN pip install --no-cache-dir \"setuptools<81\""
+  ]
+ },
+ {
+  "name": "sb-seismic-phase-picking",
+  "kind": "skillsbench",
+  "src": "$SB/seismic-phase-picking",
+  "workdir": "/root",
+  "dockerfile_after_from": [
+   "RUN pip install --no-cache-dir \"setuptools<81\""
+  ]
+ },
+ {
+  "name": "sb-fix-druid-loophole-cve",
+  "kind": "skillsbench",
+  "src": "$SB/fix-druid-loophole-cve",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-simpo-code-reproduction",
+  "kind": "skillsbench",
+  "src": "$SB/simpo-code-reproduction",
+  "workdir": "/root",
+  "verifier_env": {
+   "UV_INDEX_STRATEGY": "unsafe-best-match"
+  }
+ },
+ {
+  "name": "tb-glycan-ms2-elucidation",
+  "kind": "harbor",
+  "src": "$TB/glycan-ms2-elucidation",
+  "workdir": "/app",
+  "extra_dirs": [
+   "/results"
+  ]
+ },
+ {
+  "name": "tb-data-anonymization",
+  "kind": "harbor",
+  "src": "$TB/data-anonymization",
+  "workdir": "/app",
+  "outputs": [
+   "anon.py",
+   "policy.yaml"
+  ]
+ },
+ {
+  "name": "tb-telecom-entity-resolution",
+  "kind": "harbor",
+  "src": "$TB/telecom-entity-resolution",
+  "workdir": "/app",
+  "outputs": [
+   "output/customer_clusters.json"
+  ]
+ },
+ {
+  "name": "tb-distributed-dedup",
+  "kind": "harbor",
+  "src": "$TB/distributed-dedup",
+  "workdir": "/app",
+  "outputs": [
+   "submission/src/main/scala/tb/dedup/submission/SubmissionDedup.scala"
+  ]
+ },
+ {
+  "name": "tb-cumulative-layout-shift",
+  "kind": "harbor",
+  "src": "$TB/cumulative-layout-shift",
+  "workdir": "/app",
+  "extra_dirs": [
+   "/tmp"
+  ],
+  "outputs": []
+ },
+ {
+  "name": "tb-shadow-relay",
+  "kind": "harbor",
+  "src": "$TB/shadow-relay",
+  "workdir": "/app",
+  "extra_dirs": [
+   "/tmp"
+  ],
+  "outputs": []
+ },
+ {
+  "name": "sb-fix-build-agentops",
+  "kind": "skillsbench",
+  "src": "$SB/fix-build-agentops",
+  "workdir": "/home/github/build"
+ },
+ {
+  "name": "sb-fix-build-google-auto",
+  "kind": "skillsbench",
+  "src": "$SB/fix-build-google-auto",
+  "workdir": "/home/travis"
+ },
+ {
+  "name": "sb-fix-erlang-ssh-cve",
+  "kind": "skillsbench",
+  "src": "$SB/fix-erlang-ssh-cve",
+  "workdir": "/app/workspace"
+ },
+ {
+  "name": "sb-flink-query",
+  "kind": "skillsbench",
+  "src": "$SB/flink-query",
+  "workdir": "/app/workspace"
+ },
+ {
+  "name": "sb-glm-lake-mendota",
+  "kind": "skillsbench",
+  "src": "$SB/glm-lake-mendota",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-lean4-proof",
+  "kind": "skillsbench",
+  "src": "$SB/lean4-proof",
+  "workdir": "/app/workspace"
+ },
+ {
+  "name": "sb-spring-boot-jakarta-migration",
+  "kind": "skillsbench",
+  "src": "$SB/spring-boot-jakarta-migration",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "tb-risk-scorer-replay",
+  "kind": "harbor",
+  "src": "$TB/risk-scorer-replay",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-rs-archive-clone",
+  "kind": "harbor",
+  "src": "$TB/rs-archive-clone",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-sglang-qwen-burst",
+  "kind": "harbor",
+  "src": "$TB/sglang-qwen-burst",
+  "workdir": "/app/sglang"
+ },
+ {
+  "name": "tb-retro-console-soc",
+  "kind": "harbor",
+  "src": "$TB/retro-console-soc",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-vpp-loss-divergence",
+  "kind": "harbor",
+  "src": "$TB/vpp-loss-divergence",
+  "workdir": "/usr"
+ },
+ {
+  "name": "sb-3d-scan-calc",
+  "kind": "skillsbench",
+  "src": "$SB/3d-scan-calc",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-energy-market-pricing",
+  "kind": "skillsbench",
+  "src": "$SB/energy-market-pricing",
+  "workdir": "/root"
+ },
+ {
+  "name": "tb-foodstuff-beta-activity",
+  "kind": "harbor",
+  "src": "$TB/foodstuff-beta-activity",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-session-window-debug",
+  "kind": "harbor",
+  "src": "$TB/session-window-debug",
+  "workdir": "/app"
+ }
+]

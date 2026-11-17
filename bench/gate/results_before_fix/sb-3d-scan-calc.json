@@ -1,0 +1,24 @@
+{
+ "name": "sb-3d-scan-calc",
+ "kind": "skillsbench",
+ "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/3d-scan-calc",
+ "workdir": "/root",
+ "oracle": 1,
+ "oracle_seconds": 57.9,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-3d-scan-calc__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-3d-scan-calc__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-3d-scan-calc__oracle/sb-3d-scan-calc__CNkvAZ5"
+ },
+ "nop": 0,
+ "nop_seconds": 55.8,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-3d-scan-calc__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-3d-scan-calc__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-3d-scan-calc__nop/sb-3d-scan-calc__aT5QzTL"
+ }
+}

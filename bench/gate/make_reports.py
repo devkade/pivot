@@ -50,6 +50,8 @@ def rows(dirname: str) -> list[dict]:
                 "kind": res["kind"],
                 "src": res["src"],
                 "workdir": res["workdir"],
+                # The rest of the entry the bundle generator reads, kept so a run builds the item as it was gated.
+                **{k: res[k] for k in ("outputs", "extra_dirs", "dockerfile_after_from", "verifier_env") if k in res},
                 "oracle": norm(res.get("oracle")),
                 "nop": norm(res.get("nop")),
                 "oracle_seconds": res.get("oracle_seconds"),
@@ -69,7 +71,8 @@ def main() -> None:
         r["notes"] = "; ".join(b for b in ("pre-patch bundle, re-gate pending", r["notes"]) if b)
     results = final + prepatch
     (GATE / "candidates.json").write_text(json.dumps(results, indent=1) + "\n", encoding="utf-8")
-    passed = [{"name": r["name"], "kind": r["kind"], "src": r["src"], "workdir": r["workdir"]} for r in results if r["oracle"] == 1 and r["nop"] == 0]
+    keep = ("name", "kind", "src", "workdir", "outputs", "extra_dirs", "dockerfile_after_from", "verifier_env")
+    passed = [{k: r[k] for k in keep if k in r} for r in results if r["oracle"] == 1 and r["nop"] == 0]
     (GATE / "passed.json").write_text(json.dumps(passed, indent=1) + "\n", encoding="utf-8")
     print(f"{len(results)} candidates, {len(passed)} passed")
     for r in results:

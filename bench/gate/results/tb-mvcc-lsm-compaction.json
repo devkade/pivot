@@ -1,0 +1,24 @@
+{
+ "name": "tb-mvcc-lsm-compaction",
+ "kind": "harbor",
+ "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/mvcc-lsm-compaction",
+ "workdir": "/app",
+ "oracle": 1,
+ "oracle_seconds": 272.5,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-mvcc-lsm-compaction__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-mvcc-lsm-compaction__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-mvcc-lsm-compaction__oracle/tb-mvcc-lsm-compaction__nLG5QGW"
+ },
+ "nop": 0,
+ "nop_seconds": 208.7,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-mvcc-lsm-compaction__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-mvcc-lsm-compaction__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-mvcc-lsm-compaction__nop/tb-mvcc-lsm-compaction__5bXfY2k"
+ }
+}

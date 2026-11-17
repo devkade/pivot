@@ -1,0 +1,22 @@
+{
+ "name": "tb-shadow-relay",
+ "kind": "harbor",
+ "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/shadow-relay",
+ "workdir": "/tmp",
+ "oracle": 0,
+ "oracle_seconds": 109.6,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [
+   "item-1"
+  ],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-shadow-relay__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-shadow-relay__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-shadow-relay__oracle/tb-shadow-relay__R4MEiRR"
+ },
+ "nop": null,
+ "nop_seconds": null,
+ "nop_detail": {
+  "skipped": "oracle did not score 1"
+ }
+}

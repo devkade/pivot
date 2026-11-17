@@ -17,3 +17,8 @@ node bench/pivot-run.ts \
   --home /pivot-home \
   --out "$out" \
   "${limits[@]}"
+# Once the session is over: the items' own collect hooks (make_bundle.py writes them; a bundle without any has an empty
+# script), so what a verifier reads is built from the work as Pivot left it.
+status=$?
+bash /bench/collect.sh
+exit $status

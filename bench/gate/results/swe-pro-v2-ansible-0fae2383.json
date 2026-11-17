@@ -1,0 +1,24 @@
+{
+ "name": "swe-pro-v2-ansible-0fae2383",
+ "kind": "harbor",
+ "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_ansible__ansible-5e369604e1930b1a2e071fecd7ec5276ebd12cb1-v0f01c69f1e2528b935359cfe578530722bca2c59",
+ "workdir": "/app",
+ "oracle": 1,
+ "oracle_seconds": 369.9,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/swe-pro-v2-ansible-0fae2383__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/swe-pro-v2-ansible-0fae2383__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/swe-pro-v2-ansible-0fae2383__oracle/swe-pro-v2-ansible-0fae2383__qqcbwVd"
+ },
+ "nop": 0,
+ "nop_seconds": 249.2,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/swe-pro-v2-ansible-0fae2383__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/swe-pro-v2-ansible-0fae2383__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/swe-pro-v2-ansible-0fae2383__nop/swe-pro-v2-ansible-0fae2383__d6SGKLb"
+ }
+}

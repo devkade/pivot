@@ -1,0 +1,27 @@
+{
+ "name": "sb-seismic-phase-picking",
+ "kind": "skillsbench",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/seismic-phase-picking",
+ "workdir": "/root",
+ "dockerfile_after_from": [
+  "RUN pip install --no-cache-dir \"setuptools<81\""
+ ],
+ "oracle": 1,
+ "oracle_seconds": 720.0,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-seismic-phase-picking__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-seismic-phase-picking__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-seismic-phase-picking__oracle/sb-seismic-phase-picking__MJQRHZm"
+ },
+ "nop": 0,
+ "nop_seconds": 140.2,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-seismic-phase-picking__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-seismic-phase-picking__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-seismic-phase-picking__nop/sb-seismic-phase-picking__Mxop5Gr"
+ }
+}

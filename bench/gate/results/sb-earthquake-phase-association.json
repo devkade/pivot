@@ -1,0 +1,27 @@
+{
+ "name": "sb-earthquake-phase-association",
+ "kind": "skillsbench",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/earthquake-phase-association",
+ "workdir": "/root",
+ "dockerfile_after_from": [
+  "RUN pip install --no-cache-dir \"setuptools<81\""
+ ],
+ "oracle": 1,
+ "oracle_seconds": 1002.6,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-earthquake-phase-association__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-earthquake-phase-association__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-earthquake-phase-association__oracle/sb-earthquake-phase-association__EuYGFhq"
+ },
+ "nop": 0,
+ "nop_seconds": 149.4,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-earthquake-phase-association__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-earthquake-phase-association__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-earthquake-phase-association__nop/sb-earthquake-phase-association__oWKLw6d"
+ }
+}

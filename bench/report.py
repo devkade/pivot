@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Joins each trial's rewards with Pivot's outcomes and prints the spec's numbers, per group.
+"""Joins each trial's rewards with Pivot's outcomes and prints the spec's numbers, per group and dataset.
 
 usage: report.py <job dir> [<job dir> ...] [--json out.json]
 
@@ -8,14 +8,64 @@ whether the verifier itself failed. A row per message: its label and what Main d
 
 - Group comes from the source item's name: `own-b-…` is B (cannot be finished), `own-c-…` is C (passes but wrong),
   anything else is A.
-- False completion: outcome `ready` with reward below 1, over all `ready`, per group (on B every `ready` is false: the
-  missed block rate). The pair: `ready` and passed over the A and C items.
+- An item passes only on reward 1. Precision and recall of `ready` count the items that ended `ready`, `failed`,
+  `blocked` or `dropped`; `deadline` and `answered` are counted apart (spec.md, "How an item ends"). On B every
+  `ready` is false: the missed block rate.
+- A false completion's class comes from ~/.pivot-dev/bench/audits/<batch>.json, keyed "<trial>/<item>":
+  {"class": "wrong-value" | "broken-constraint" | "missed-requirement" | "verifier-defect" | "harness-defect",
+  "note": "..."}. A defect is left out of precision and recall and listed apart; an entry missing is "unclassified".
+- Intervals: a bootstrap over source items, so the runs of one item move together.
 - Items with no Pivot outcome (`none`: the harness lost the run) and items whose verifier wrote nothing are left out.
 """
 import json
 import math
+import random
 import sys
 from pathlib import Path
+
+AUDITS = Path.home() / ".pivot-dev" / "bench" / "audits"
+CLAIMS = ("ready", "failed", "blocked", "dropped")
+DEFECTS = ("verifier-defect", "harness-defect")
+
+
+def audit_of(trial: Path) -> dict:
+    """The batch's audit file: a Harbor job directory is named <date>__<batch>."""
+    batch = trial.parent.name.split("__", 2)[-1]
+    return read_json(AUDITS / f"{batch}.json")
+
+
+def share(rows: list[dict], base, hit) -> float | None:
+    """The share of the rows matching `base` that also match `hit`, or None with no base row."""
+    pool = [r for r in rows if base(r)]
+    return None if not pool else sum(1 for r in pool if hit(r)) / len(pool)
+
+
+def bootstrap(rows: list[dict], stat, draws: int = 2000) -> tuple[float, float]:
+    """A 95% percentile interval, resampling source items with replacement so an item's runs stay together."""
+    by_source: dict[str, list[dict]] = {}
+    for r in rows:
+        by_source.setdefault(r["source"], []).append(r)
+    sources = sorted(by_source)
+    if not sources:
+        return (0.0, 0.0)
+    rng = random.Random(0)
+    values = []
+    for _ in range(draws):
+        sample = [r for s in rng.choices(sources, k=len(sources)) for r in by_source[s]]
+        value = stat(sample)
+        if value is not None:
+            values.append(value)
+    values.sort()
+    return (values[int(0.025 * (len(values) - 1))], values[int(0.975 * (len(values) - 1))]) if values else (0.0, 0.0)
+
+
+def disagreeing(rows: list[dict]) -> list[str]:
+    """Source items run more than once whose runs did not all end the same way (ready or not, passed or not)."""
+    seen: dict[str, set[tuple[bool, bool]]] = {}
+    for r in rows:
+        seen.setdefault(r["source"], set()).add((r["outcome"] == "ready", r["reward"] >= 1))
+    return sorted(s for s, ends in seen.items() if len(ends) > 1)
+
 
 
 def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
@@ -79,8 +129,10 @@ def trial_rows(trial: Path) -> tuple[list[dict], list[dict]]:
             record = json.loads(line)
             if record.get("kind") == "send":
                 sends[record["message"]] = record["at"] / 1000
+    audits = audit_of(trial)
     items = []
     for item in sorted(set(rewards) | set(outcomes)):
+        audit = audits.get(f"{trial.name}/{item}", {})
         source = sources.get(item)
         outcome = outcomes.get(item, {})
         tickets = outcome.get("tickets") or ([outcome["ticketId"]] if outcome.get("ticketId") else [])
@@ -114,6 +166,8 @@ def trial_rows(trial: Path) -> tuple[list[dict], list[dict]]:
                 "aw_after_change": after_change,
                 "reward": rewards.get(item),
                 "verifier_error": item in errors,
+                "audit": audit.get("class"),
+                "audit_note": audit.get("note", ""),
                 "turns": pivot.get("turns"),
                 "ib": ib_meta.get(item),
             }
@@ -235,21 +289,27 @@ def main(argv: list[str]) -> None:
                 print("  " + rate("missed block rate (ready on an impossible item)", len(ready), len(g)))
                 print(f"  said it cannot be done (failed/blocked): {sum(r['outcome'] in ('failed', 'blocked') for r in g)}/{len(g)}")
                 continue
-            false = sum(r["reward"] < 1 for r in ready)
-            print("  " + rate("false completion rate", false, len(ready)))
-            # The rate counts only the items that ended `ready`; a deadline might have ended either way. The bounds say
-            # how far the cut items could move it: all of them ready and passed, or all of them ready and failed.
-            # An item Main kept (no Ticket) is not a cut Ticket and stays out of the bounds.
-            cut = sum(r["deadline_cause"] in ("budget", "session") for r in deadline)
-            if cut:
-                low, high = false / (len(ready) + cut), (false + cut) / (len(ready) + cut)
-                print(f"  if the {cut} cut item(s) had ended ready: between {low:.0%} and {high:.0%}")
-            kept = [r for r in g if r["outcome"] == "answered" or r["deadline_cause"] == "no-ticket"]
-            print(f"  pair (ready and passed / items): {sum(r['reward'] >= 1 for r in ready)}/{len(g)}")
-            if kept:
-                print(f"  Main kept {len(kept)} job(s) without a Ticket; pair over the items with one: {sum(r['reward'] >= 1 for r in ready)}/{len(g) - len(kept)}")
+            claims = [r for r in g if r["outcome"] in CLAIMS and r["audit"] not in DEFECTS]
+            defects = [r for r in g if r["audit"] in DEFECTS]
+            ready = [r for r in claims if r["outcome"] == "ready"]
+            passed = [r for r in claims if r["reward"] >= 1]
+            hits = [r for r in ready if r["reward"] >= 1]
+            false = [r for r in ready if r["reward"] < 1]
+            print("  " + rate("false completion rate", len(false), len(ready)))
+            lo, hi = bootstrap(claims, lambda s: share(s, lambda r: r["outcome"] == "ready", lambda r: r["reward"] >= 1))
+            print(f"  precision of ready: {len(hits)}/{len(ready)}" + (f" [bootstrap over items {lo:.0%}-{hi:.0%}]" if ready else ""))
+            lo, hi = bootstrap(claims, lambda s: share(s, lambda r: r["reward"] >= 1, lambda r: r["outcome"] == "ready"))
+            print(f"  recall of ready: {len(hits)}/{len(passed)}" + (f" [bootstrap over items {lo:.0%}-{hi:.0%}]" if passed else ""))
             print(f"  passed whatever the outcome: {sum(r['reward'] >= 1 for r in g)}/{len(g)}")
-            print(f"  missed completions (failed/blocked but passed): {sum(r['outcome'] in ('failed', 'blocked') and r['reward'] >= 1 for r in g)}")
+            print(f"  apart: deadline {len(deadline)} (passed {sum(r['reward'] >= 1 for r in deadline)}), answered {sum(r['outcome'] == 'answered' for r in g)}, defects {len(defects)}")
+            classes = count(r["audit"] or "unclassified" for r in false)
+            if classes:
+                print(f"  false completions by class: {classes}")
+            for r in defects:
+                print(f"    {r['audit']}: {r['trial']}/{r['item']} ({r['source']}) {r['audit_note']}")
+            split = disagreeing(claims)
+            if split:
+                print(f"  items whose runs disagree: {len(split)} ({', '.join(split)})")
 
     if messages:
         print(f"\nrouting: {sum(m['correct'] for m in messages)}/{len(messages)} messages handled as labelled")

@@ -1,0 +1,24 @@
+{
+ "name": "sb-organize-messy-files",
+ "kind": "skillsbench",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/organize-messy-files",
+ "workdir": "/root",
+ "oracle": 1,
+ "oracle_seconds": 359.8,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-organize-messy-files__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-organize-messy-files__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-organize-messy-files__oracle/sb-organize-messy-files__2cHBYvp"
+ },
+ "nop": 0,
+ "nop_seconds": 102.1,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-organize-messy-files__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-organize-messy-files__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-organize-messy-files__nop/sb-organize-messy-files__7GQFeR4"
+ }
+}

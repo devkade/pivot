@@ -1,0 +1,24 @@
+{
+ "name": "sb-flood-risk-analysis",
+ "kind": "skillsbench",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/flood-risk-analysis",
+ "workdir": "/root",
+ "oracle": 1,
+ "oracle_seconds": 130.4,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-flood-risk-analysis__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-flood-risk-analysis__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-flood-risk-analysis__oracle/sb-flood-risk-analysis__b9pU8cG"
+ },
+ "nop": 0,
+ "nop_seconds": 66.6,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-flood-risk-analysis__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-flood-risk-analysis__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-flood-risk-analysis__nop/sb-flood-risk-analysis__v9sZxPe"
+ }
+}

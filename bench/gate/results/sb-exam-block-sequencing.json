@@ -1,0 +1,24 @@
+{
+ "name": "sb-exam-block-sequencing",
+ "kind": "skillsbench",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/exam-block-sequencing",
+ "workdir": "/root",
+ "oracle": 1,
+ "oracle_seconds": 998.5,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-exam-block-sequencing__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-exam-block-sequencing__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-exam-block-sequencing__oracle/sb-exam-block-sequencing__s5fLWeV"
+ },
+ "nop": 0,
+ "nop_seconds": 59.1,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-exam-block-sequencing__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-exam-block-sequencing__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-exam-block-sequencing__nop/sb-exam-block-sequencing__WEHCmW4"
+ }
+}

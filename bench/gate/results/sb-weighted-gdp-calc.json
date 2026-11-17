@@ -1,0 +1,24 @@
+{
+ "name": "sb-weighted-gdp-calc",
+ "kind": "skillsbench",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/weighted-gdp-calc",
+ "workdir": "/root",
+ "oracle": 1,
+ "oracle_seconds": 107.7,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-weighted-gdp-calc__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-weighted-gdp-calc__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-weighted-gdp-calc__oracle/sb-weighted-gdp-calc__ocxUoix"
+ },
+ "nop": 0,
+ "nop_seconds": 100.9,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-weighted-gdp-calc__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-weighted-gdp-calc__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-weighted-gdp-calc__nop/sb-weighted-gdp-calc__7P3xpfi"
+ }
+}

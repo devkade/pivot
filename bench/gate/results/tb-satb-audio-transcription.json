@@ -1,0 +1,24 @@
+{
+ "name": "tb-satb-audio-transcription",
+ "kind": "harbor",
+ "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/satb-audio-transcription",
+ "workdir": "/app",
+ "oracle": 1,
+ "oracle_seconds": 217.1,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-satb-audio-transcription__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-satb-audio-transcription__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-satb-audio-transcription__oracle/tb-satb-audio-transcription__BCQqXWm"
+ },
+ "nop": 0,
+ "nop_seconds": 66.5,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-satb-audio-transcription__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-satb-audio-transcription__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-satb-audio-transcription__nop/tb-satb-audio-transcription__nAFYT8D"
+ }
+}

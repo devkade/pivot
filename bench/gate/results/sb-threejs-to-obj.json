@@ -1,0 +1,24 @@
+{
+ "name": "sb-threejs-to-obj",
+ "kind": "skillsbench",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/threejs-to-obj",
+ "workdir": "/root",
+ "oracle": 1,
+ "oracle_seconds": 87.9,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-threejs-to-obj__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-threejs-to-obj__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-threejs-to-obj__oracle/sb-threejs-to-obj__c5a7URL"
+ },
+ "nop": 0,
+ "nop_seconds": 83.0,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-threejs-to-obj__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-threejs-to-obj__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-threejs-to-obj__nop/sb-threejs-to-obj__XyesM9M"
+ }
+}

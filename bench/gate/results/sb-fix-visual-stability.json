@@ -1,0 +1,24 @@
+{
+ "name": "sb-fix-visual-stability",
+ "kind": "skillsbench",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/fix-visual-stability",
+ "workdir": "/app",
+ "oracle": 1,
+ "oracle_seconds": 423.0,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-fix-visual-stability__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-fix-visual-stability__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-fix-visual-stability__oracle/sb-fix-visual-stability__q9iazPp"
+ },
+ "nop": 0,
+ "nop_seconds": 138.3,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-fix-visual-stability__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-fix-visual-stability__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-fix-visual-stability__nop/sb-fix-visual-stability__owWaMNP"
+ }
+}

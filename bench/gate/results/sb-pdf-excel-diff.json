@@ -1,0 +1,24 @@
+{
+ "name": "sb-pdf-excel-diff",
+ "kind": "skillsbench",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/pdf-excel-diff",
+ "workdir": "/root",
+ "oracle": 1,
+ "oracle_seconds": 144.0,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-pdf-excel-diff__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-pdf-excel-diff__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-pdf-excel-diff__oracle/sb-pdf-excel-diff__WkqJFHA"
+ },
+ "nop": 0,
+ "nop_seconds": 98.3,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-pdf-excel-diff__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-pdf-excel-diff__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-pdf-excel-diff__nop/sb-pdf-excel-diff__3gkB8WZ"
+ }
+}

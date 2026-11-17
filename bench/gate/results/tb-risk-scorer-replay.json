@@ -1,9 +1,24 @@
 {
  "name": "tb-risk-scorer-replay",
  "kind": "harbor",
- "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/risk-scorer-replay",
+ "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/risk-scorer-replay",
  "workdir": "/app",
- "oracle": null,
- "nop": null,
- "note": "run stopped mid-flight (request budget); image runs as non-root `nobody`, the same /solution copy problem as rs-archive-clone is likely"
+ "oracle": 1,
+ "oracle_seconds": 105.5,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-risk-scorer-replay__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-risk-scorer-replay__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-risk-scorer-replay__oracle/tb-risk-scorer-replay__t8aYdaG"
+ },
+ "nop": 0,
+ "nop_seconds": 67.1,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-risk-scorer-replay__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-risk-scorer-replay__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-risk-scorer-replay__nop/tb-risk-scorer-replay__9t2qwxE"
+ }
 }

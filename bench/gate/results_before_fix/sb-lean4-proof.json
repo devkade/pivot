@@ -1,0 +1,20 @@
+{
+ "name": "sb-lean4-proof",
+ "kind": "skillsbench",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/lean4-proof",
+ "workdir": "/app/workspace",
+ "oracle": null,
+ "oracle_seconds": 524.4,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-lean4-proof__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-lean4-proof__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-lean4-proof__oracle/sb-lean4-proof__XQ3k2DJ"
+ },
+ "nop": null,
+ "nop_seconds": null,
+ "nop_detail": {
+  "skipped": "oracle did not score 1"
+ }
+}

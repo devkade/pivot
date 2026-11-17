@@ -1,0 +1,20 @@
+{
+ "name": "tb-telecom-entity-resolution",
+ "kind": "harbor",
+ "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/telecom-entity-resolution",
+ "workdir": "/app",
+ "oracle": 0,
+ "oracle_seconds": 256.1,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-telecom-entity-resolution__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-telecom-entity-resolution__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-telecom-entity-resolution__oracle/tb-telecom-entity-resolution__oWqouJz"
+ },
+ "nop": null,
+ "nop_seconds": null,
+ "nop_detail": {
+  "skipped": "oracle did not score 1"
+ }
+}

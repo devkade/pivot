@@ -1,0 +1,24 @@
+{
+ "name": "tb-formal-crypto",
+ "kind": "harbor",
+ "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/formal-crypto",
+ "workdir": "/app",
+ "oracle": 1,
+ "oracle_seconds": 1181.4,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-formal-crypto__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-formal-crypto__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-formal-crypto__oracle/tb-formal-crypto__qucXeK2"
+ },
+ "nop": 0,
+ "nop_seconds": 359.8,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-formal-crypto__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-formal-crypto__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-formal-crypto__nop/tb-formal-crypto__w4sXTdS"
+ }
+}

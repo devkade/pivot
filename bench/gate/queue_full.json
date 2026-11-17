@@ -1,0 +1,938 @@
+[
+ {
+  "name": "sb-3d-scan-calc",
+  "kind": "skillsbench",
+  "src": "$SB/3d-scan-calc",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-ada-bathroom-plan-repair",
+  "kind": "skillsbench",
+  "src": "$SB/ada-bathroom-plan-repair",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-adaptive-cruise-control",
+  "kind": "skillsbench",
+  "src": "$SB/adaptive-cruise-control",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-azure-bgp-oscillation-route-leak",
+  "kind": "skillsbench",
+  "src": "$SB/azure-bgp-oscillation-route-leak",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-bike-rebalance",
+  "kind": "skillsbench",
+  "src": "$SB/bike-rebalance",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-citation-check",
+  "kind": "skillsbench",
+  "src": "$SB/citation-check",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-civ6-adjacency-optimizer",
+  "kind": "skillsbench",
+  "src": "$SB/civ6-adjacency-optimizer",
+  "workdir": "/root",
+  "extra_dirs": [
+   "/output"
+  ]
+ },
+ {
+  "name": "sb-court-form-filling",
+  "kind": "skillsbench",
+  "src": "$SB/court-form-filling",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-crystallographic-wyckoff-position-analysis",
+  "kind": "skillsbench",
+  "src": "$SB/crystallographic-wyckoff-position-analysis",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-dapt-intrusion-detection",
+  "kind": "skillsbench",
+  "src": "$SB/dapt-intrusion-detection",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-data-to-d3",
+  "kind": "skillsbench",
+  "src": "$SB/data-to-d3",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-debug-trl-grpo",
+  "kind": "skillsbench",
+  "src": "$SB/debug-trl-grpo",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-dialogue-parser",
+  "kind": "skillsbench",
+  "src": "$SB/dialogue-parser",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-drone-planning-control",
+  "kind": "skillsbench",
+  "src": "$SB/drone-planning-control",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-dynamic-object-aware-egomotion",
+  "kind": "skillsbench",
+  "src": "$SB/dynamic-object-aware-egomotion",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-earthquake-phase-association",
+  "kind": "skillsbench",
+  "src": "$SB/earthquake-phase-association",
+  "workdir": "/root",
+  "dockerfile_after_from": [
+   "RUN pip install --no-cache-dir \"setuptools<81\""
+  ]
+ },
+ {
+  "name": "sb-earthquake-plate-calculation",
+  "kind": "skillsbench",
+  "src": "$SB/earthquake-plate-calculation",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-econ-detrending-correlation",
+  "kind": "skillsbench",
+  "src": "$SB/econ-detrending-correlation",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-edit-pdf",
+  "kind": "skillsbench",
+  "src": "$SB/edit-pdf",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-energy-ac-optimal-power-flow",
+  "kind": "skillsbench",
+  "src": "$SB/energy-ac-optimal-power-flow",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-energy-market-pricing",
+  "kind": "skillsbench",
+  "src": "$SB/energy-market-pricing",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-energy-unit-commitment",
+  "kind": "skillsbench",
+  "src": "$SB/energy-unit-commitment",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-enterprise-information-search",
+  "kind": "skillsbench",
+  "src": "$SB/enterprise-information-search",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-exam-block-sequencing",
+  "kind": "skillsbench",
+  "src": "$SB/exam-block-sequencing",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-exceltable-in-ppt",
+  "kind": "skillsbench",
+  "src": "$SB/exceltable-in-ppt",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-exoplanet-detection-period",
+  "kind": "skillsbench",
+  "src": "$SB/exoplanet-detection-period",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-financial-modeling-qa",
+  "kind": "skillsbench",
+  "src": "$SB/financial-modeling-qa",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-fix-build-agentops",
+  "kind": "skillsbench",
+  "src": "$SB/fix-build-agentops",
+  "workdir": "/home/github/build"
+ },
+ {
+  "name": "sb-fix-build-google-auto",
+  "kind": "skillsbench",
+  "src": "$SB/fix-build-google-auto",
+  "workdir": "/home/travis"
+ },
+ {
+  "name": "sb-fix-druid-loophole-cve",
+  "kind": "skillsbench",
+  "src": "$SB/fix-druid-loophole-cve",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-fix-erlang-ssh-cve",
+  "kind": "skillsbench",
+  "src": "$SB/fix-erlang-ssh-cve",
+  "workdir": "/app/workspace"
+ },
+ {
+  "name": "sb-fix-visual-stability",
+  "kind": "skillsbench",
+  "src": "$SB/fix-visual-stability",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-flink-query",
+  "kind": "skillsbench",
+  "src": "$SB/flink-query",
+  "workdir": "/app/workspace"
+ },
+ {
+  "name": "sb-flood-risk-analysis",
+  "kind": "skillsbench",
+  "src": "$SB/flood-risk-analysis",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-glm-lake-mendota",
+  "kind": "skillsbench",
+  "src": "$SB/glm-lake-mendota",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-gravitational-wave-detection",
+  "kind": "skillsbench",
+  "src": "$SB/gravitational-wave-detection",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-grid-dispatch-operator",
+  "kind": "skillsbench",
+  "src": "$SB/grid-dispatch-operator",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-hvac-control",
+  "kind": "skillsbench",
+  "src": "$SB/hvac-control",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-invoice-fraud-detection",
+  "kind": "skillsbench",
+  "src": "$SB/invoice-fraud-detection",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-jax-computing-basics",
+  "kind": "skillsbench",
+  "src": "$SB/jax-computing-basics",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-jpg-ocr-stat",
+  "kind": "skillsbench",
+  "src": "$SB/jpg-ocr-stat",
+  "workdir": "/app/workspace"
+ },
+ {
+  "name": "sb-lab-unit-harmonization",
+  "kind": "skillsbench",
+  "src": "$SB/lab-unit-harmonization",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-lake-warming-attribution",
+  "kind": "skillsbench",
+  "src": "$SB/lake-warming-attribution",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-latex-formula-extraction",
+  "kind": "skillsbench",
+  "src": "$SB/latex-formula-extraction",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-lean4-proof",
+  "kind": "skillsbench",
+  "src": "$SB/lean4-proof",
+  "workdir": "/app/workspace"
+ },
+ {
+  "name": "sb-llm-prefix-cache-replay",
+  "kind": "skillsbench",
+  "src": "$SB/llm-prefix-cache-replay",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-manufacturing-codebook-normalization",
+  "kind": "skillsbench",
+  "src": "$SB/manufacturing-codebook-normalization",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-manufacturing-equipment-maintenance",
+  "kind": "skillsbench",
+  "src": "$SB/manufacturing-equipment-maintenance",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-manufacturing-fjsp-optimization",
+  "kind": "skillsbench",
+  "src": "$SB/manufacturing-fjsp-optimization",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-mario-coin-counting",
+  "kind": "skillsbench",
+  "src": "$SB/mario-coin-counting",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-mars-clouds-clustering",
+  "kind": "skillsbench",
+  "src": "$SB/mars-clouds-clustering",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-multilingual-video-dubbing",
+  "kind": "skillsbench",
+  "src": "$SB/multilingual-video-dubbing",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-offer-letter-generator",
+  "kind": "skillsbench",
+  "src": "$SB/offer-letter-generator",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-organize-messy-files",
+  "kind": "skillsbench",
+  "src": "$SB/organize-messy-files",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-paper-anonymizer",
+  "kind": "skillsbench",
+  "src": "$SB/paper-anonymizer",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-parallel-tfidf-search",
+  "kind": "skillsbench",
+  "src": "$SB/parallel-tfidf-search",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-paratransit-routing",
+  "kind": "skillsbench",
+  "src": "$SB/paratransit-routing",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-pddl-airport-planning",
+  "kind": "skillsbench",
+  "src": "$SB/pddl-airport-planning",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-pddl-tpp-planning",
+  "kind": "skillsbench",
+  "src": "$SB/pddl-tpp-planning",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-pdf-excel-diff",
+  "kind": "skillsbench",
+  "src": "$SB/pdf-excel-diff",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-powerlifting-coef-calc",
+  "kind": "skillsbench",
+  "src": "$SB/powerlifting-coef-calc",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-pptx-reference-formatting",
+  "kind": "skillsbench",
+  "src": "$SB/pptx-reference-formatting",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-protein-expression-analysis",
+  "kind": "skillsbench",
+  "src": "$SB/protein-expression-analysis",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-python-scala-translation",
+  "kind": "skillsbench",
+  "src": "$SB/python-scala-translation",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-quantum-numerical-simulation",
+  "kind": "skillsbench",
+  "src": "$SB/quantum-numerical-simulation",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-r2r-mpc-control",
+  "kind": "skillsbench",
+  "src": "$SB/r2r-mpc-control",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-radar-vital-signs",
+  "kind": "skillsbench",
+  "src": "$SB/radar-vital-signs",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-react-performance-debugging",
+  "kind": "skillsbench",
+  "src": "$SB/react-performance-debugging",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-reserves-at-risk-calc",
+  "kind": "skillsbench",
+  "src": "$SB/reserves-at-risk-calc",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-sales-pivot-analysis",
+  "kind": "skillsbench",
+  "src": "$SB/sales-pivot-analysis",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-sec-financial-report",
+  "kind": "skillsbench",
+  "src": "$SB/sec-financial-report",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-seismic-phase-picking",
+  "kind": "skillsbench",
+  "src": "$SB/seismic-phase-picking",
+  "workdir": "/root",
+  "dockerfile_after_from": [
+   "RUN pip install --no-cache-dir \"setuptools<81\""
+  ]
+ },
+ {
+  "name": "sb-setup-fuzzing-py",
+  "kind": "skillsbench",
+  "src": "$SB/setup-fuzzing-py",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-shock-analysis-demand",
+  "kind": "skillsbench",
+  "src": "$SB/shock-analysis-demand",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-shock-analysis-supply",
+  "kind": "skillsbench",
+  "src": "$SB/shock-analysis-supply",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-simpo-code-reproduction",
+  "kind": "skillsbench",
+  "src": "$SB/simpo-code-reproduction",
+  "workdir": "/root",
+  "verifier_env": {
+   "UV_INDEX_STRATEGY": "unsafe-best-match"
+  }
+ },
+ {
+  "name": "sb-software-dependency-audit",
+  "kind": "skillsbench",
+  "src": "$SB/software-dependency-audit",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-spring-boot-jakarta-migration",
+  "kind": "skillsbench",
+  "src": "$SB/spring-boot-jakarta-migration",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "sb-suricata-custom-exfil",
+  "kind": "skillsbench",
+  "src": "$SB/suricata-custom-exfil",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-syzkaller-ppdev-syzlang",
+  "kind": "skillsbench",
+  "src": "$SB/syzkaller-ppdev-syzlang",
+  "workdir": "/root",
+  "extra_dirs": [
+   "/opt/syzkaller"
+  ]
+ },
+ {
+  "name": "sb-threejs-structure-parser",
+  "kind": "skillsbench",
+  "src": "$SB/threejs-structure-parser",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-threejs-to-obj",
+  "kind": "skillsbench",
+  "src": "$SB/threejs-to-obj",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-tictoc-unnecessary-abort-detection",
+  "kind": "skillsbench",
+  "src": "$SB/tictoc-unnecessary-abort-detection",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-travel-planning",
+  "kind": "skillsbench",
+  "src": "$SB/travel-planning",
+  "workdir": "/app"
+ },
+ {
+  "name": "sb-video-silence-remover",
+  "kind": "skillsbench",
+  "src": "$SB/video-silence-remover",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-weighted-gdp-calc",
+  "kind": "skillsbench",
+  "src": "$SB/weighted-gdp-calc",
+  "workdir": "/root"
+ },
+ {
+  "name": "sb-xlsx-recover-data",
+  "kind": "skillsbench",
+  "src": "$SB/xlsx-recover-data",
+  "workdir": "/root"
+ },
+ {
+  "name": "tb-atrx-vep-crispr",
+  "kind": "harbor",
+  "src": "$TB/atrx-vep-crispr",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-batched-eval-parity",
+  "kind": "harbor",
+  "src": "$TB/batched-eval-parity",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-biped-contact-dynamics",
+  "kind": "harbor",
+  "src": "$TB/biped-contact-dynamics",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-bun-sourcemap-leak",
+  "kind": "harbor",
+  "src": "$TB/bun-sourcemap-leak",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-cad-model",
+  "kind": "harbor",
+  "src": "$TB/cad-model",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-cargo-flight-dispatch",
+  "kind": "harbor",
+  "src": "$TB/cargo-flight-dispatch",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-coq-block-bound",
+  "kind": "harbor",
+  "src": "$TB/coq-block-bound",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-ctr-optimization",
+  "kind": "harbor",
+  "src": "$TB/ctr-optimization",
+  "workdir": "/shared"
+ },
+ {
+  "name": "tb-cumulative-layout-shift",
+  "kind": "harbor",
+  "src": "$TB/cumulative-layout-shift",
+  "workdir": "/app",
+  "extra_dirs": [
+   "/tmp"
+  ],
+  "outputs": []
+ },
+ {
+  "name": "tb-data-anonymization",
+  "kind": "harbor",
+  "src": "$TB/data-anonymization",
+  "workdir": "/app",
+  "outputs": [
+   "anon.py",
+   "policy.yaml"
+  ]
+ },
+ {
+  "name": "tb-distributed-dedup",
+  "kind": "harbor",
+  "src": "$TB/distributed-dedup",
+  "workdir": "/app",
+  "outputs": [
+   "submission/src/main/scala/tb/dedup/submission/SubmissionDedup.scala"
+  ]
+ },
+ {
+  "name": "tb-embedding-drift-monitor",
+  "kind": "harbor",
+  "src": "$TB/embedding-drift-monitor",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-fin-saccr-rwa",
+  "kind": "harbor",
+  "src": "$TB/fin-saccr-rwa",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-foodstuff-beta-activity",
+  "kind": "harbor",
+  "src": "$TB/foodstuff-beta-activity",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-formal-crypto",
+  "kind": "harbor",
+  "src": "$TB/formal-crypto",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-freecad-impeller",
+  "kind": "harbor",
+  "src": "$TB/freecad-impeller",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-freecad-platform-drawing",
+  "kind": "harbor",
+  "src": "$TB/freecad-platform-drawing",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-freecad-spring-clip",
+  "kind": "harbor",
+  "src": "$TB/freecad-spring-clip",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-freight-dispatch-shift",
+  "kind": "harbor",
+  "src": "$TB/freight-dispatch-shift",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "tb-glycan-ms2-elucidation",
+  "kind": "harbor",
+  "src": "$TB/glycan-ms2-elucidation",
+  "workdir": "/app",
+  "extra_dirs": [
+   "/results"
+  ]
+ },
+ {
+  "name": "tb-gsea-proteomics",
+  "kind": "harbor",
+  "src": "$TB/gsea-proteomics",
+  "workdir": "/results"
+ },
+ {
+  "name": "tb-heat-pump-warranty",
+  "kind": "harbor",
+  "src": "$TB/heat-pump-warranty",
+  "workdir": "/audit"
+ },
+ {
+  "name": "tb-hof-topology-interpenetration",
+  "kind": "harbor",
+  "src": "$TB/hof-topology-interpenetration",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-html-js-filter",
+  "kind": "harbor",
+  "src": "$TB/html-js-filter",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-interleaved-vigenere",
+  "kind": "harbor",
+  "src": "$TB/interleaved-vigenere",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-intrastat-meldung",
+  "kind": "harbor",
+  "src": "$TB/intrastat-meldung",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "tb-ks-solver-cpp",
+  "kind": "harbor",
+  "src": "$TB/ks-solver-cpp",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-kv-live-surgery",
+  "kind": "harbor",
+  "src": "$TB/kv-live-surgery",
+  "workdir": "/results"
+ },
+ {
+  "name": "tb-lake-temp-glm",
+  "kind": "harbor",
+  "src": "$TB/lake-temp-glm",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-layout-config-recreation",
+  "kind": "harbor",
+  "src": "$TB/layout-config-recreation",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-layout-config-recreation2",
+  "kind": "harbor",
+  "src": "$TB/layout-config-recreation2",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-legacy-utility-triage",
+  "kind": "harbor",
+  "src": "$TB/legacy-utility-triage",
+  "workdir": "/audit"
+ },
+ {
+  "name": "tb-live-database-cutover",
+  "kind": "harbor",
+  "src": "$TB/live-database-cutover",
+  "workdir": "/tmp"
+ },
+ {
+  "name": "tb-medical-claims-processing",
+  "kind": "harbor",
+  "src": "$TB/medical-claims-processing",
+  "workdir": "/shared"
+ },
+ {
+  "name": "tb-mp-checkpoint-consolidation",
+  "kind": "harbor",
+  "src": "$TB/mp-checkpoint-consolidation",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-music-harmony",
+  "kind": "harbor",
+  "src": "$TB/music-harmony",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-mvcc-lsm-compaction",
+  "kind": "harbor",
+  "src": "$TB/mvcc-lsm-compaction",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-nextjs-performance",
+  "kind": "harbor",
+  "src": "$TB/nextjs-performance",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-ontology-kg-querying",
+  "kind": "harbor",
+  "src": "$TB/ontology-kg-querying",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-payments-pipeline-fix",
+  "kind": "harbor",
+  "src": "$TB/payments-pipeline-fix",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-photonic-waveguide-routing",
+  "kind": "harbor",
+  "src": "$TB/photonic-waveguide-routing",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-pretrain-shard-corruption",
+  "kind": "harbor",
+  "src": "$TB/pretrain-shard-corruption",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-production-planning",
+  "kind": "harbor",
+  "src": "$TB/production-planning",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-protein-autointerp-disulfide",
+  "kind": "harbor",
+  "src": "$TB/protein-autointerp-disulfide",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-react-lead-form",
+  "kind": "harbor",
+  "src": "$TB/react-lead-form",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-retro-console-soc",
+  "kind": "harbor",
+  "src": "$TB/retro-console-soc",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-risk-scorer-replay",
+  "kind": "harbor",
+  "src": "$TB/risk-scorer-replay",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-roy-polymorph-cn",
+  "kind": "harbor",
+  "src": "$TB/roy-polymorph-cn",
+  "workdir": "/results"
+ },
+ {
+  "name": "tb-rs-archive-clone",
+  "kind": "harbor",
+  "src": "$TB/rs-archive-clone",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-satb-audio-transcription",
+  "kind": "harbor",
+  "src": "$TB/satb-audio-transcription",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-session-window-debug",
+  "kind": "harbor",
+  "src": "$TB/session-window-debug",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-sglang-qwen-burst",
+  "kind": "harbor",
+  "src": "$TB/sglang-qwen-burst",
+  "workdir": "/app/sglang"
+ },
+ {
+  "name": "tb-shadow-relay",
+  "kind": "harbor",
+  "src": "$TB/shadow-relay",
+  "workdir": "/app",
+  "extra_dirs": [
+   "/tmp"
+  ],
+  "outputs": []
+ },
+ {
+  "name": "tb-sound-change-cascade",
+  "kind": "harbor",
+  "src": "$TB/sound-change-cascade",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-takens-embedding-lean",
+  "kind": "harbor",
+  "src": "$TB/takens-embedding-lean",
+  "workdir": "/task"
+ },
+ {
+  "name": "tb-telecom-entity-resolution",
+  "kind": "harbor",
+  "src": "$TB/telecom-entity-resolution",
+  "workdir": "/app",
+  "outputs": [
+   "output/customer_clusters.json"
+  ]
+ },
+ {
+  "name": "tb-uefi-bootkit",
+  "kind": "harbor",
+  "src": "$TB/uefi-bootkit",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-vba-userform-port",
+  "kind": "harbor",
+  "src": "$TB/vba-userform-port",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "tb-vf2-speedup-networkx",
+  "kind": "harbor",
+  "src": "$TB/vf2-speedup-networkx",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-vllm-deepseek-streaming",
+  "kind": "harbor",
+  "src": "$TB/vllm-deepseek-streaming",
+  "workdir": "/app/vllm"
+ },
+ {
+  "name": "tb-vpp-loss-divergence",
+  "kind": "harbor",
+  "src": "$TB/vpp-loss-divergence",
+  "workdir": "/usr"
+ },
+ {
+  "name": "tb-wal-recovery-ordering",
+  "kind": "harbor",
+  "src": "$TB/wal-recovery-ordering",
+  "workdir": "/app"
+ },
+ {
+  "name": "tb-wdm-design",
+  "kind": "harbor",
+  "src": "$TB/wdm-design",
+  "workdir": "/app"
+ }
+]

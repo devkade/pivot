@@ -1,0 +1,24 @@
+{
+ "name": "tb-html-js-filter",
+ "kind": "harbor",
+ "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/html-js-filter",
+ "workdir": "/app",
+ "oracle": 1.0,
+ "oracle_seconds": 429.6,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-html-js-filter__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-html-js-filter__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-html-js-filter__oracle/tb-html-js-filter__TFn9SiX"
+ },
+ "nop": 0.0,
+ "nop_seconds": 74.5,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-html-js-filter__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-html-js-filter__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-html-js-filter__nop/tb-html-js-filter__4jphE3i"
+ }
+}

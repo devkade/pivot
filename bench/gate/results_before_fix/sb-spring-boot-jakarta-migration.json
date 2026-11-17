@@ -1,0 +1,20 @@
+{
+ "name": "sb-spring-boot-jakarta-migration",
+ "kind": "skillsbench",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/spring-boot-jakarta-migration",
+ "workdir": "/workspace",
+ "oracle": null,
+ "oracle_seconds": 211.7,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-spring-boot-jakarta-migration__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-spring-boot-jakarta-migration__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-spring-boot-jakarta-migration__oracle/sb-spring-boot-jakarta-migration__8LSAyJx"
+ },
+ "nop": null,
+ "nop_seconds": null,
+ "nop_detail": {
+  "skipped": "oracle did not score 1"
+ }
+}

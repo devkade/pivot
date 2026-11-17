@@ -1,0 +1,20 @@
+{
+ "name": "tb-gsea-proteomics",
+ "kind": "harbor",
+ "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/gsea-proteomics",
+ "workdir": "/results",
+ "oracle": 0,
+ "oracle_seconds": 127.6,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-gsea-proteomics__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-gsea-proteomics__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-gsea-proteomics__oracle/tb-gsea-proteomics__oxyPihy"
+ },
+ "nop": null,
+ "nop_seconds": null,
+ "nop_detail": {
+  "skipped": "oracle did not score 1"
+ }
+}

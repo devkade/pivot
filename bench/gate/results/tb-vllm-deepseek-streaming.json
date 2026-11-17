@@ -1,0 +1,24 @@
+{
+ "name": "tb-vllm-deepseek-streaming",
+ "kind": "harbor",
+ "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/vllm-deepseek-streaming",
+ "workdir": "/app/vllm",
+ "oracle": 1,
+ "oracle_seconds": 274.0,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-vllm-deepseek-streaming__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-vllm-deepseek-streaming__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-vllm-deepseek-streaming__oracle/tb-vllm-deepseek-streaming__x6eJH6Y"
+ },
+ "nop": 0,
+ "nop_seconds": 110.4,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-vllm-deepseek-streaming__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-vllm-deepseek-streaming__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-vllm-deepseek-streaming__nop/tb-vllm-deepseek-streaming__rVZL2wQ"
+ }
+}

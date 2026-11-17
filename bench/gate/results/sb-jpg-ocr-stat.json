@@ -1,0 +1,24 @@
+{
+ "name": "sb-jpg-ocr-stat",
+ "kind": "skillsbench",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/jpg-ocr-stat",
+ "workdir": "/app/workspace",
+ "oracle": 1,
+ "oracle_seconds": 210.8,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-jpg-ocr-stat__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-jpg-ocr-stat__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-jpg-ocr-stat__oracle/sb-jpg-ocr-stat__QcNPPoH"
+ },
+ "nop": 0,
+ "nop_seconds": 72.7,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-jpg-ocr-stat__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-jpg-ocr-stat__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-jpg-ocr-stat__nop/sb-jpg-ocr-stat__6grMyv6"
+ }
+}

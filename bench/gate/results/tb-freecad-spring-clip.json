@@ -1,0 +1,24 @@
+{
+ "name": "tb-freecad-spring-clip",
+ "kind": "harbor",
+ "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/freecad-spring-clip",
+ "workdir": "/app",
+ "oracle": 1.0,
+ "oracle_seconds": 152.2,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-freecad-spring-clip__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-freecad-spring-clip__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-freecad-spring-clip__oracle/tb-freecad-spring-clip__KwfVPmz"
+ },
+ "nop": 0.0,
+ "nop_seconds": 102.3,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-freecad-spring-clip__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-freecad-spring-clip__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-freecad-spring-clip__nop/tb-freecad-spring-clip__ZkoTAtm"
+ }
+}

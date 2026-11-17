@@ -1,0 +1,24 @@
+{
+ "name": "tb-coq-block-bound",
+ "kind": "harbor",
+ "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/coq-block-bound",
+ "workdir": "/app",
+ "oracle": 1,
+ "oracle_seconds": 708.1,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-coq-block-bound__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-coq-block-bound__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-coq-block-bound__oracle/tb-coq-block-bound__kotanCU"
+ },
+ "nop": 0,
+ "nop_seconds": 109.2,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-coq-block-bound__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-coq-block-bound__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-coq-block-bound__nop/tb-coq-block-bound__4Uffyde"
+ }
+}

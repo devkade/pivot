@@ -1,0 +1,24 @@
+{
+ "name": "sb-jax-computing-basics",
+ "kind": "skillsbench",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/jax-computing-basics",
+ "workdir": "/app",
+ "oracle": 1,
+ "oracle_seconds": 160.7,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-jax-computing-basics__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-jax-computing-basics__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-jax-computing-basics__oracle/sb-jax-computing-basics__4qAkU3L"
+ },
+ "nop": 0,
+ "nop_seconds": 79.9,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-jax-computing-basics__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-jax-computing-basics__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-jax-computing-basics__nop/sb-jax-computing-basics__JBNseF2"
+ }
+}

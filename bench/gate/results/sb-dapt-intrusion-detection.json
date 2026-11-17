@@ -1,0 +1,24 @@
+{
+ "name": "sb-dapt-intrusion-detection",
+ "kind": "skillsbench",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/dapt-intrusion-detection",
+ "workdir": "/root",
+ "oracle": 1,
+ "oracle_seconds": 207.1,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-dapt-intrusion-detection__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-dapt-intrusion-detection__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-dapt-intrusion-detection__oracle/sb-dapt-intrusion-detection__4qmcsQc"
+ },
+ "nop": 0,
+ "nop_seconds": 76.9,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-dapt-intrusion-detection__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-dapt-intrusion-detection__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-dapt-intrusion-detection__nop/sb-dapt-intrusion-detection__f4jimDp"
+ }
+}

@@ -1,24 +1,24 @@
 {
  "name": "sb-energy-market-pricing",
  "kind": "skillsbench",
- "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/sb/tasks/energy-market-pricing",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/energy-market-pricing",
  "workdir": "/root",
  "oracle": 1,
- "oracle_seconds": 183.1,
+ "oracle_seconds": 339.5,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
   "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-energy-market-pricing__oracle",
   "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-energy-market-pricing__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-energy-market-pricing__oracle/sb-energy-market-pricing__29efgRJ"
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-energy-market-pricing__oracle/sb-energy-market-pricing__8Nf2gU8"
  },
  "nop": 0,
- "nop_seconds": 97.5,
+ "nop_seconds": 105.0,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
   "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-energy-market-pricing__nop",
   "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-energy-market-pricing__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-energy-market-pricing__nop/sb-energy-market-pricing__vZ99jnG"
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-energy-market-pricing__nop/sb-energy-market-pricing__3Wd58ss"
  }
 }

@@ -1,0 +1,24 @@
+{
+ "name": "sb-earthquake-plate-calculation",
+ "kind": "skillsbench",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/earthquake-plate-calculation",
+ "workdir": "/root",
+ "oracle": 1,
+ "oracle_seconds": 127.7,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-earthquake-plate-calculation__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-earthquake-plate-calculation__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-earthquake-plate-calculation__oracle/sb-earthquake-plate-calculation__gYwTWum"
+ },
+ "nop": 0,
+ "nop_seconds": 79.5,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-earthquake-plate-calculation__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-earthquake-plate-calculation__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-earthquake-plate-calculation__nop/sb-earthquake-plate-calculation__P5SPYmM"
+ }
+}

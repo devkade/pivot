@@ -1,0 +1,24 @@
+{
+ "name": "sb-paratransit-routing",
+ "kind": "skillsbench",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/paratransit-routing",
+ "workdir": "/root",
+ "oracle": 1,
+ "oracle_seconds": 682.7,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-paratransit-routing__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-paratransit-routing__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-paratransit-routing__oracle/sb-paratransit-routing__7HBCPPx"
+ },
+ "nop": 0,
+ "nop_seconds": 58.9,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-paratransit-routing__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-paratransit-routing__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-paratransit-routing__nop/sb-paratransit-routing__ESc5REw"
+ }
+}

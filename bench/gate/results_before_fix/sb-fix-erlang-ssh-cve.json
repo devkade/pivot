@@ -1,0 +1,20 @@
+{
+ "name": "sb-fix-erlang-ssh-cve",
+ "kind": "skillsbench",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/fix-erlang-ssh-cve",
+ "workdir": "/app/workspace",
+ "oracle": null,
+ "oracle_seconds": 151.0,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-fix-erlang-ssh-cve__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-fix-erlang-ssh-cve__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-fix-erlang-ssh-cve__oracle/sb-fix-erlang-ssh-cve__4sRH22p"
+ },
+ "nop": null,
+ "nop_seconds": null,
+ "nop_detail": {
+  "skipped": "oracle did not score 1"
+ }
+}

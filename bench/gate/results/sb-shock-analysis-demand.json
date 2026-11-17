@@ -1,0 +1,24 @@
+{
+ "name": "sb-shock-analysis-demand",
+ "kind": "skillsbench",
+ "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/shock-analysis-demand",
+ "workdir": "/root",
+ "oracle": 1,
+ "oracle_seconds": 341.0,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-shock-analysis-demand__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-shock-analysis-demand__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-shock-analysis-demand__oracle/sb-shock-analysis-demand__MbwQHYn"
+ },
+ "nop": 0,
+ "nop_seconds": 95.3,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-shock-analysis-demand__nop",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-shock-analysis-demand__nop.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-shock-analysis-demand__nop/sb-shock-analysis-demand__ENZehtW"
+ }
+}

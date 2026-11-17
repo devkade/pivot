@@ -1,0 +1,21 @@
+{
+ "name": "tb-glycan-ms2-elucidation",
+ "kind": "harbor",
+ "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/glycan-ms2-elucidation",
+ "workdir": "/results",
+ "oracle": 0,
+ "oracle_seconds": 68.5,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-glycan-ms2-elucidation__oracle",
+  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-glycan-ms2-elucidation__oracle.log",
+  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-glycan-ms2-elucidation__oracle/tb-glycan-ms2-elucidation__qGZYyUT"
+ },
+ "nop": null,
+ "nop_seconds": null,
+ "nop_detail": {
+  "skipped": "oracle did not score 1"
+ },
+ "note": "oracle writes nothing: solve.sh's `uv run --no-project python solve.py` produces no output and the verifier sees no /results/output.json; re-gated at workdir /results, same result"
+}
