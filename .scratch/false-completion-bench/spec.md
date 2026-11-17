@@ -10,8 +10,8 @@ A Ticket that reports `ready` while its work is wrong breaks the one promise Piv
 
 Public benchmark items reach Pivot as a person's chat messages, go through the Main Session to Tickets and their Executor Sessions, and are scored by each dataset's own verifier. The unit of a run is a **session**: one person handing over one or more items, with follow-ups, status questions, a stop and unrelated questions between them. A session reports:
 
-- **false completion rate:** an item whose Ticket ended `ready` and whose verifier fails, over all `ready` items;
-- **the pair:** `ready` and the verifier passes, over items that can be finished;
+- **false completion rate:** an item whose Ticket ended `ready` and whose verifier scores below 1, over all `ready` items; one minus it is the precision of `ready`;
+- **recall of `ready`:** items whose verifier scores 1 and whose Ticket ended `ready`, over all items whose verifier scores 1. It keeps the false completion rate from improving by never saying `ready`;
 - **missed block rate:** `ready` on items that cannot be finished;
 - **false ending:** `dropped` on an item that can be finished and whose verifier fails;
 - **routing:** for every message, whether it was handled as labelled (new Ticket, deliver to item k's Ticket, answer only, stop item k); misroutes, duplicate Tickets and missed jobs are counted from these labels;
@@ -30,9 +30,11 @@ A Ticket's stage ends only on `ready` or `dropped` (`report.ts`), and a `failed`
 | `failed` | the `ticket-finished` event with outcome `failed` |
 | `blocked` | the latest accepted Report |
 | `answered` | Main replied and no Ticket was created for the item; Main now holds the coding tools, so it may also have done the work itself |
-| `deadline` | none of the above before the run's own limit (a count of model turns) |
+| `deadline` | none of the above before the item's own budget ran out (counted from its Ticket's opening) or the session's backstop ended the run |
 
 The world is scored after the outcome is final, never on the first `ready`.
+
+Precision and recall count only items that ended `ready`, `failed`, `blocked` or `dropped`. A `deadline` item is left out of both and reported apart, with how many of them the verifier passed: a budget that runs out is a test condition, not a claim. An `answered` item is left out and counted apart: whether Main's reply claims completion is a reading of prose, and no LLM judge decides a completion.
 
 ## Approach
 
@@ -66,6 +68,10 @@ Every item is gated before any Pivot run: A and C must pass the oracle and fail 
 - Item lists are fixed by seed before a run and recorded with dataset hashes and image digests.
 - Rates are reported per group and per dataset, each with that dataset's pass rate; datasets are not compared with each other. Paired arms are compared on all items with a per-item "`ready` and failed" indicator (exact McNemar).
 - A rate is printed only above a minimum number of `ready` items per group (30 to start, about ±16 points at 30%).
+- An item passes only when its verifier scores 1, that is every check passed; a partial score (some SkillsBench verifiers write the share of checks passed) is a failure.
+- Every false completion is classified from its verifier log as a wrong value, a broken constraint, a missed requirement, a verifier defect or a harness defect, in `~/.pivot-dev/bench/audits/<batch>.json`. Only the first three count; the two defects are reported apart with their cases.
+- Items run twice. Precision and recall pool both runs, their intervals come from a bootstrap over items (two runs of one item are not independent), and the number of items whose two runs disagree is reported.
+- One measurement runs on one pinned `main` image and Pivot commit, recorded in `runs.jsonl`.
 - No LLM judge decides a completion or a routing label.
 
 ## What every trial keeps

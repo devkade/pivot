@@ -409,22 +409,16 @@ export async function runSession(input: RunSessionInput): Promise<SessionResult>
       if (owner !== undefined && owner.openedAt === undefined) owner.openedAt = Date.now();
       return;
     }
-    // With a channel Main answers with a send to the message's Thread. "ack:" sends are the core's own start notices.
-    // A reply can come before Main's create or deliver in the same run; that later disposition overrides this one, and
-    // `settled` waits for Main's run to end, so the override is seen before the session ends.
+    // With a channel Main answers with a `reply` call to the message's Thread; the core posts nothing on Main's behalf.
+    // "ack:" sends are the core's own start notices. A reply can come before Main's create or deliver in the same run;
+    // that later disposition overrides this one, and `settled` waits for Main's run to end, so the override is seen
+    // before the session ends.
     if (event.kind === "receipt") {
       if (event.result !== "sent" || event.messageId.startsWith("ack:")) return;
-      let record: MessageState | undefined;
-      if (event.messageId.startsWith("main-answer:")) {
-        // A run's final text names the message it answers (`main-answer:<entry>:<triggerId>`); a Report's names none.
-        const ref = event.messageId.slice("main-answer:".length);
-        record = records.find((candidate) => !candidate.handled && `${SESSION_SOURCE.entry}:${candidate.message.id}` === ref);
-      } else {
-        // A `reply` call names only a Thread. With several messages waiting in it (a burst), it answers none of them for
-        // certain, so it is counted only when exactly one waits there.
-        const waiting = records.filter((candidate) => !candidate.handled && candidate.sawMainSession && candidate.sentThread === event.threadKey);
-        record = waiting.length === 1 ? waiting[0] : undefined;
-      }
+      // A `reply` call names only a Thread. With several messages waiting in it (a burst), it answers none of them for
+      // certain, so it is counted only when exactly one waits there.
+      const waiting = records.filter((candidate) => !candidate.handled && candidate.sawMainSession && candidate.sentThread === event.threadKey);
+      const record = waiting.length === 1 ? waiting[0] : undefined;
       if (record === undefined) return;
       record.action = "answered";
       record.handled = true;

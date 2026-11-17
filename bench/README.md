@@ -83,13 +83,14 @@ Benchmark data never goes into the repo: the datasets carry a "never in training
 
 ## Steps
 
-1. **Build the `main` image** from this checkout (untracked files included):
+1. **Build the `main` image**, from this checkout (untracked files included) while working on the bench, or from a Pivot release tag and a bench commit for a measurement:
 
    ```sh
-   bash bench/harbor/build-main-image.sh        # tags pivot-bench-main:<commit>-<hash> and :latest
+   bash bench/harbor/build-main-image.sh                   # tags pivot-bench-main:<commit>-<hash> and :latest
+   bash bench/harbor/build-main-image.sh v0.1.0 <commit>   # tags pivot-bench-main:v0.1.0-bench-<commit>
    ```
 
-   Rebuild after any change to Pivot, `pivot-run.ts`, `runner/` or `harbor/`.
+   A measurement's numbers belong to the release tag; the bench commit is the instrument, kept out of the tag. Pass the image with `run_batch.py --main-image`. Rebuild after any change to Pivot, `pivot-run.ts`, `runner/` or `harbor/`.
 
 2. **Build items** with an adapter, or use a gated list that already exists:
 

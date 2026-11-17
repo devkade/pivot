@@ -51,6 +51,7 @@ function court(source: Router | Scripted, beforeTurn?: (index: number) => Promis
     let calls = 0;
     return {
       calls: target.calls,
+      conversations: target.conversations,
       whenCalls: (count) => target.whenCalls(count),
       factory: async (context, options, state, model) => {
         await gate?.(calls++);
@@ -359,7 +360,10 @@ test("a reply sent before the Ticket opens does not end the session early", OPTI
 test("with a channel, a job Main only answers ends as answered", OPTIONS, async () => {
   const exec = createFakeExecutor({ name: "bench-exec" });
   const bus = eventBus();
-  const { counter, scripts } = court(() => say("I cannot do that from here."));
+  const { counter, scripts } = court((last) => {
+    const trigger = parseTrigger(last.text);
+    return trigger === undefined ? say("ok") : call("reply", { threadKey: trigger.thread, text: "I cannot do that from here." });
+  });
   const script: SessionScript = {
     items: [{ id: "one", workDir: "/tmp/bench-item-one" }],
     messages: [{ id: "a1", item: "one", thread: "thread-1", text: "do item one", label: "new" }],
