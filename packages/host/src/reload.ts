@@ -1,6 +1,6 @@
 import type { Models } from "@earendil-works/pi-ai";
 import type { LiveSettings } from "@pivot/core";
-import { ConfigError, loadLiveConfig, type ModelChoice } from "./config.ts";
+import { ConfigError, loadLiveConfig, type ModelChoice, type PromptSource } from "./config.ts";
 import { DEFAULT_THINKING_LEVEL } from "./models.ts";
 
 export interface ReloadInput {
@@ -21,29 +21,44 @@ async function checkChoice(models: Models, label: string, choice: ModelChoice): 
   return auth === undefined ? `${label}: the provider "${choice.provider}" has no credential in Pi` : undefined;
 }
 
-// Re-reads the settings file and applies the live part (nothing else is re-read). A bad file or an unknown
-// model changes nothing and returns false, so a half-written edit cannot take a running Pivot down.
+// What a reload of the settings file changed: the keys only a new process applies, and the prompt layers' inputs as
+// they are now (the models the environment layer names, the project directories to follow).
+export interface LiveReload {
+  readonly restartKeys: readonly string[];
+  readonly promptSource: PromptSource;
+}
+
+// Re-reads the settings file and applies the live part (nothing else is re-read). Throws when the file is invalid or
+// names a model the running Pivot does not know, having changed nothing: the caller decides what to say about it.
+export async function applyLive(input: ReloadInput): Promise<LiveReload> {
+  const next = await loadLiveConfig(input.path, input.startedRoot);
+  const problems = (
+    await Promise.all([checkChoice(input.models, "models.main", next.models.main), checkChoice(input.models, "models.executor", next.models.executor)])
+  ).filter((problem): problem is string => problem !== undefined);
+  if (problems.length > 0) throw new ConfigError("invalid", problems.join("; "));
+  const live: LiveSettings = {
+    mainModel: { provider: next.models.main.provider, modelId: next.models.main.model },
+    executorModel: { provider: next.models.executor.provider, modelId: next.models.executor.model },
+    thinkingLevel: next.models.thinkingLevel ?? DEFAULT_THINKING_LEVEL,
+    ...(next.maxTurns === undefined ? {} : { maxTurns: next.maxTurns }),
+  };
+  await input.apply(live);
+  input.log(
+    `pivot: reload applied main=${live.mainModel!.provider}/${live.mainModel!.modelId} executor=${live.executorModel!.provider}/${live.executorModel!.modelId} thinking=${live.thinkingLevel}${live.maxTurns === undefined ? "" : ` maxTurns=${live.maxTurns}`}`,
+  );
+  return { restartKeys: next.restartKeys, promptSource: next.promptSource };
+}
+
+// SIGHUP's path: the same apply, with the failure and the restart keys turned into one log line each. A bad file or an
+// unknown model changes nothing and returns false, so a half-written edit cannot take a running Pivot down.
 export async function reloadLive(input: ReloadInput): Promise<boolean> {
   try {
-    const next = await loadLiveConfig(input.path, input.startedRoot);
-    const problems = (
-      await Promise.all([checkChoice(input.models, "models.main", next.models.main), checkChoice(input.models, "models.executor", next.models.executor)])
-    ).filter((problem): problem is string => problem !== undefined);
-    if (problems.length > 0) throw new ConfigError("invalid", problems.join("; "));
-    const live: LiveSettings = {
-      mainModel: { provider: next.models.main.provider, modelId: next.models.main.model },
-      executorModel: { provider: next.models.executor.provider, modelId: next.models.executor.model },
-      thinkingLevel: next.models.thinkingLevel ?? DEFAULT_THINKING_LEVEL,
-      ...(next.maxTurns === undefined ? {} : { maxTurns: next.maxTurns }),
-    };
-    await input.apply(live);
-    input.log(
-      `pivot: reload applied main=${live.mainModel!.provider}/${live.mainModel!.modelId} executor=${live.executorModel!.provider}/${live.executorModel!.modelId} thinking=${live.thinkingLevel}${live.maxTurns === undefined ? "" : ` maxTurns=${live.maxTurns}`}`,
-    );
-    if (next.restartKeys.length > 0) input.log(`pivot: reload: changed but only a restart applies them: ${next.restartKeys.join(", ")}`);
+    const { restartKeys } = await applyLive(input);
+    if (restartKeys.length > 0) input.log(`pivot: reload: changed but only a restart applies them: ${restartKeys.join(", ")}`);
     return true;
   } catch (error) {
     input.log(`pivot: reload rejected, nothing changed: ${error instanceof Error ? error.message : "unknown error"}`);
     return false;
   }
 }
+
