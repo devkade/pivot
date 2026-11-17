@@ -8,6 +8,7 @@ import { CTX } from "./ctx.ts";
 import { JobDoc, JobIndexDoc, type JobDelivery } from "./docs.ts";
 import { parseTriggerRef } from "./ids.ts";
 import {
+  deleteDroppedFiles,
   groupAlive,
   KILLED_BY_TICKET_END,
   killGroup,
@@ -186,6 +187,8 @@ export function createJobTask(runtimeOf: () => Runtime) {
             delivered = { kind: "ticket", ticketId: record.owner.ticketId };
           }
         }
+        // Before the terminal commit: a crash between the two reruns this phase, and a repeat finds nothing to delete.
+        await deleteDroppedFiles(runtime);
         await rt.commit(async (tx) => {
           (await tx.doc(JobDoc, id, null)).deliveredTo = delivered;
           return terminal;
