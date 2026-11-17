@@ -1,4 +1,5 @@
 import type { HealthEntry } from "./health.ts";
+import type { TextLimit } from "./text.ts";
 import type { ThreadKey } from "./thread.ts";
 import type { Trigger } from "./trigger.ts";
 
@@ -14,6 +15,10 @@ export interface SendAttempt {
 export interface ChannelAPI {
   // See TriggerAPI.name: identity migration and the health board's label only.
   readonly name?: string;
+  // How much text this Channel carries in one message, and the unit the platform counts it in. The core does not split
+  // or trim: `send` still takes the whole text, and a Channel that cannot carry it cuts it with `splitText` and keeps
+  // its own send loop (the nonces, the in-doubt lookup) so exactly-once delivery holds piece by piece.
+  readonly textLimit: TextLimit;
   // `messageId` is stable per outgoing message so a retry after Recovery does not post twice. "gone": the Thread no
   // longer exists. When `attempt.earlierAttemptAt` is set the extension must first establish whether that attempt
   // landed and answer "sent" without posting if it did. If it cannot establish that, it throws; it never posts blind.

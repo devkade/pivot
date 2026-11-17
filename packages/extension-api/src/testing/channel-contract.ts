@@ -2,6 +2,7 @@
 // The inbound half is trigger-contract.ts; both share surface-driver.ts.
 import assert from "node:assert/strict";
 import { createMemoryCursors, registerContract, type ContractCase } from "./contract.ts";
+import { textLength } from "../text.ts";
 import { inSession, startExtension, type MakeSurfaceAdapter } from "./surface-driver.ts";
 
 export type { MakeSurfaceAdapter as MakeChannelAdapter, SurfaceContractAdapter as ChannelContractAdapter, SurfaceDriver as ChannelDriver } from "./surface-driver.ts";
@@ -26,6 +27,44 @@ export function channelContractCases(makeAdapter: MakeSurfaceAdapter): readonly 
           assert.deepEqual((await adapter.driver.posts(thread)).map((p) => p.text), ["hello"]);
           assert.equal(await adapter.extension.send(thread, "again", "m-2"), "sent");
           assert.deepEqual((await adapter.driver.posts(thread)).map((p) => p.text), ["hello", "again"]);
+        }),
+    },
+    {
+      name: "a text over the declared limit is split into pieces within it, and a partial post is a failure",
+      run: () =>
+        inSession(makeAdapter, async ({ adapter }) => {
+          const { driver, extension } = adapter;
+          const { max, unit } = extension.textLimit;
+          assert.ok(Number.isInteger(max) && max > 0, `declared text limit ${max} is not a positive count`);
+          const thread = driver.channelThread();
+          // Three times the limit on one unbroken line: every piece has to come from a hard cut, and nothing is dropped.
+          const text = "x".repeat(max * 3);
+          assert.equal(await extension.send(thread, text, "over-long"), "sent");
+          const pieces = (await driver.posts(thread)).map((post) => post.text);
+          assert.ok(pieces.length >= 3, `${pieces.length} pieces for three times the limit`);
+          // One piece more than the arithmetic minimum is allowed: a Channel may cut under its declared limit to keep a
+          // safety margin (the Discord messenger keeps 100 code points). A Channel that posts a line per message, or
+          // ignores its limit, still fails here.
+          assert.ok(pieces.length <= Math.ceil(textLength(text, unit) / max) + 1, `${pieces.length} pieces is more than the text needs`);
+          for (const piece of pieces) assert.ok(textLength(piece, unit) <= max, `a piece of ${textLength(piece, unit)} ${unit} is over ${max}`);
+          assert.equal(pieces.join(""), text, "the pieces carry the text in order, nothing dropped");
+
+          // The same messageId again posts none of them twice.
+          assert.equal(await extension.send(thread, text, "over-long"), "sent");
+          assert.equal((await driver.posts(thread)).length, pieces.length, "a repeated messageId posted nothing");
+
+          // The first piece lands and the second fails: `send` answers a throw, never "sent", because the text is not
+          // in the Thread. The Receipt retries; a Channel that answered "sent" would lose the rest of the answer.
+          driver.failPost(2);
+          await assert.rejects(extension.send(thread, text, "partial"));
+          // Read as numbers: `posts` hands back the platform's own list, which grows with the next send.
+          const afterPartial = (await driver.posts(thread)).length;
+          assert.ok(afterPartial > pieces.length, "the first piece landed before the failure");
+          assert.ok(afterPartial < pieces.length * 2, "and the rest did not");
+
+          // The failure left nothing behind: the next attempt with a new messageId posts the whole text again.
+          assert.equal(await extension.send(thread, text, "after-failure"), "sent");
+          assert.equal((await driver.posts(thread)).length, afterPartial + pieces.length);
         }),
     },
     {

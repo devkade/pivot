@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { ExtensionHandle } from "@pivot/extension-api";
+import { splitText, textLength, type ExtensionHandle } from "@pivot/extension-api";
 import { createMemoryCursors } from "@pivot/extension-api/testing";
-import { CHUNK_MAX_CHARS, chunkNonce, createDiscordMessenger, DISCORD_TEXT_MAX, discordThreadKey, splitText } from "../src/index.ts";
+import { chunkNonce, createDiscordMessenger, DISCORD_CHUNK_LIMIT, DISCORD_TEXT_LIMIT, discordThreadKey } from "../src/index.ts";
 import { BOT_ID, CHANNEL_ID, createFakeTransport, testConfig, type FakeTransport } from "./fake-transport.ts";
 
 // Discord refuses a message over 2000 characters ("Invalid Form Body", 8 rejected answers in the dev state of
@@ -36,7 +36,10 @@ describe("discord messenger splits a text over the platform limit", () => {
     assert.equal(await extension.send(thread, text, "r_long"), "sent");
     assert.equal(transport.sends.length, 3, "5000 characters do not fit in two messages of 1900");
     assert.equal(botTexts(transport).join("\n"), text, "the messages put the answer back together, in order");
-    for (const sent of transport.sends) assert.ok(sent.text.length <= CHUNK_MAX_CHARS, `${sent.text.length} is over the chunk limit`);
+    for (const sent of transport.sends) {
+      const size = textLength(sent.text, DISCORD_CHUNK_LIMIT.unit);
+      assert.ok(size <= DISCORD_CHUNK_LIMIT.max, `${size} ${DISCORD_CHUNK_LIMIT.unit} is over the chunk limit`);
+    }
     assert.deepEqual(
       transport.sends.map((sent) => sent.nonce),
       [chunkNonce("r_long", 0), chunkNonce("r_long", 1), chunkNonce("r_long", 2)],
@@ -75,7 +78,7 @@ describe("discord messenger splits a text over the platform limit", () => {
     const at = transport.now() - 1_000;
     transport.sendMessage = post;
     assert.equal(await extension.send(thread, text, "r_partial", { earlierAttemptAt: at }), "sent");
-    assert.deepEqual(botTexts(transport), splitText(text), "every chunk once, in order, nothing duplicated");
+    assert.deepEqual(botTexts(transport), splitText(text, DISCORD_CHUNK_LIMIT), "every chunk once, in order, nothing duplicated");
     await handle.stop();
   });
 
@@ -84,7 +87,7 @@ describe("discord messenger splits a text over the platform limit", () => {
     const { extension, handle } = await startOn(transport);
     const text = longAnswer();
     const at = transport.now() - 10 * 60_000;
-    const chunks = splitText(text);
+    const chunks = splitText(text, DISCORD_CHUNK_LIMIT);
     // Chunks 1 and 3 landed in an earlier life of the process; chunk 2 never did.
     await transport.sendMessage(CHANNEL_ID, chunks[0]!, chunkNonce("r_gap", 0));
     await transport.sendMessage(CHANNEL_ID, chunks[2]!, chunkNonce("r_gap", 2));
@@ -111,33 +114,12 @@ describe("discord messenger splits a text over the platform limit", () => {
     await handle.stop();
   });
 
-  it("S6: the limit sits under Discord's, and a split piece never starts with a blank line", () => {
-    assert.ok(CHUNK_MAX_CHARS < DISCORD_TEXT_MAX);
-    const text = "a\n\n\nb\n";
-    assert.deepEqual(splitText(text), ["a\n\n\nb\n"], "under the limit nothing is changed");
-    const packed = Array.from({ length: 30 }, (_, index) => `line ${index}`).join("\n");
-    const pieces = splitText(packed, 40);
-    assert.ok(pieces.length > 1);
-    for (const piece of pieces) {
-      assert.ok(piece.length <= 40);
-      assert.ok(!piece.startsWith("\n"));
-      assert.ok(!piece.endsWith("\n"));
-    }
-    assert.equal(pieces.join("\n"), packed, "line boundaries only: the text comes back");
-  });
-
-  it("S7: one line longer than the limit is cut, between words when it can be", () => {
-    const words = Array.from({ length: 400 }, () => "word").join(" ");
-    const pieces = splitText(words, 200);
-    assert.ok(pieces.every((piece) => piece.length <= 200));
-    for (const piece of pieces) assert.ok(!piece.startsWith(" "), "a piece starts on a word");
-    assert.equal(pieces.join("").replace(/ +/g, " "), words, "no words were cut in half");
-
-    // No space to break at (a URL or a blob): the hard cut is the only way out, and nothing is dropped.
-    const blob = "y".repeat(500);
-    const cut = splitText(blob, 200);
-    assert.deepEqual(cut.map((piece) => piece.length), [200, 200, 100]);
-    assert.equal(cut.join(""), blob);
-    assert.throws(() => splitText("xy", 0), RangeError);
+  it("S6: the messenger declares Discord's measured limit, and cuts 100 code points under it", () => {
+    // Measured against the live API on 2026-11-17: 2000 code points are accepted and 2001 refused, for emoji, combining
+    // marks, ZWJ sequences and Hangul jamo alike — so the unit is code points, not UTF-16 units or bytes.
+    assert.deepEqual(DISCORD_TEXT_LIMIT, { max: 2000, unit: "code-points" });
+    assert.equal(DISCORD_CHUNK_LIMIT.unit, "code-points");
+    assert.ok(DISCORD_CHUNK_LIMIT.max < DISCORD_TEXT_LIMIT.max, "a piece is cut under the platform limit");
+    assert.equal(DISCORD_TEXT_LIMIT.max - DISCORD_CHUNK_LIMIT.max, 100);
   });
 });

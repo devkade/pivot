@@ -52,6 +52,10 @@ runChannelContract(
   () => createFakeMessengerAdapter({ openThreads: false }),
   "fake messenger without openThread passes the channel contract",
 );
+runChannelContract(
+  () => createFakeMessengerAdapter({ textLimit: { max: 40, unit: "code-points" } }),
+  "fake messenger with a small limit passes the channel contract",
+);
 runExecutorContract(() => createFakeExecutorAdapter(), "fake executor passes the executor contract");
 runWebhookContract(() => createFakeWebhookAdapter(), "fake webhook passes the webhook contract");
 runAgentContract(() => createFakeAgentAdapter(), "fake agent passes the agent contract");
@@ -61,6 +65,18 @@ test("fake messenger records sends once per messageId and keeps the thread histo
   await fake.send(fake.channel, "hi", "m1");
   await fake.send(fake.channel, "hi", "m1");
   assert.deepEqual(fake.sent, [{ threadKey: fake.channel, text: "hi", messageId: "m1" }]);
+});
+
+test("fake messenger declares a limit and posts a longer text as pieces within it", async () => {
+  const fake = createFakeMessenger({ textLimit: { max: 10, unit: "code-points" } });
+  assert.deepEqual(fake.textLimit, { max: 10, unit: "code-points" });
+  const text = "x".repeat(25);
+  await fake.send(fake.channel, text, "long");
+  assert.deepEqual(
+    fake.posts(fake.channel).map((post) => post.text),
+    ["x".repeat(10), "x".repeat(10), "x".repeat(5)],
+  );
+  assert.deepEqual(fake.sent, [{ threadKey: fake.channel, text, messageId: "long" }], "one send, its text whole");
 });
 
 test("fake messenger opens a thread per start Trigger and records it", async () => {

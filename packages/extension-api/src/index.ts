@@ -8,6 +8,8 @@ export { ATTACH_POINTS } from "./attach-points.ts";
 export type { AttachPoint, ExtensionAPIs } from "./attach-points.ts";
 export type { TriggerAPI } from "./trigger-api.ts";
 export type { ChannelAPI, SendAttempt } from "./channel-api.ts";
+export { splitText, textLength } from "./text.ts";
+export type { TextLimit, TextUnit } from "./text.ts";
 export { verifyHmac, verifySecret, WEBHOOK_BODY_BYTES, WEBHOOK_MAX_HEADERS } from "./webhook-api.ts";
 export type { DoorRoute, PublicReply, PublicRoute, VerifiedSender, WebhookAPI, WebhookRequest, WebhookRoute, WebhookTrigger } from "./webhook-api.ts";
 export { agentRole, CORE_EXTENSION_NAMES } from "./agent-api.ts";
