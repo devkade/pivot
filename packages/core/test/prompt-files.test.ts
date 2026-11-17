@@ -100,7 +100,7 @@ const CARD_PINS: Record<string, string> = {
   progressText: "07c7df6c2f960207e12c73d883d8879ba22b2e63e7add0f0b83e92219a390a50",
   progressTextBlocker: "6e44abdb29813d7cf54ff439ce6d0bfeb00a70951cdac5466de319284b5e7ff2",
   // The sentence placed after a mid-transcript instructions update in Main's request (instructions-notice.ts).
-  instructionsUpdated: "167fe24a4e19402cd9ed35270e9070ad2745ec9473e6a833ccb7e05b32758c93",
+  instructionsUpdated: "076a30805f60526b522b1d8241bdcd31fe97bb374b25952b8ac774c787cd257f",
   // 07: the line every Executor's instructions gain naming its own Ticket's directory (verify-pivot 20261112-172741).
   workDir: "3b751af2575dc2252c8bf2e3c24bf915b7e645bfa20dd94079a281bee1b58463",
 };

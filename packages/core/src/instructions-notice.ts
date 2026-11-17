@@ -5,7 +5,9 @@
 // line to the person's message that the update came with, telling the model which text now holds. A user line, not a
 // system one, and appended rather than a message of its own so the message the model answers stays last. Replaying a
 // real dev conversation on the dev Main model (deepseek-v4.1-flash, .scratch/hot-reload/notice-eval.md): no notice
-// followed the new text 10 of 20 times, the notice as system text 1 of 10, appended to the person's message 20 of 20.
+// followed the new text 10 of 20 times, the notice as system text 1 of 10, appended to the person's message 20 of 20 on one
+// model id; on the id the dev instance actually runs (opencode-go/deepseek-v4.1-flash) the sentence alone moved 3 of 10
+// and the sentence plus the new instance context quoted under it 10 of 10, so the notice carries the new text.
 //
 // `beforeRequest` only: the notice belongs to one request's messages, is never stored, and is rendered identically on
 // every later request, so history stays as it is and the provider's prompt cache prefix does not move.
@@ -24,14 +26,25 @@ function isInstructionsUpdate(message: Message, index: number): message is Syste
   return typeof message.sections?.[INSTRUCTIONS_SECTION] === "string";
 }
 
+// The part of the instructions Pivot composes from the instance's own files (host prompts.ts `composeLayers`), which is
+// what a person edits; the core's own text above it does not change while the Session lives.
+const INSTANCE_CONTEXT = "# Instance context";
+
+function instanceContextOf(instructions: string): string | undefined {
+  const at = instructions.indexOf(INSTANCE_CONTEXT);
+  if (at < 0) return undefined;
+  return instructions.slice(at).replace(/\s*<\/instructions>\s*$/, "").trimEnd();
+}
+
 export function withInstructionsNotice(messages: readonly Message[]): readonly Message[] {
   if (!messages.some(isInstructionsUpdate)) return messages;
-  const line = `\n\n[pivot] ${instructionsUpdatedText()}`;
   const next = [...messages];
   messages.forEach((message, index) => {
     if (!isInstructionsUpdate(message, index)) return;
     const at = next.findLastIndex((candidate, k) => k < index && candidate.role === "user");
     if (at < 0) return;
+    const context = instanceContextOf((message as SystemMessage).sections?.[INSTRUCTIONS_SECTION] as string);
+    const line = `\n\n[pivot] ${instructionsUpdatedText()}${context === undefined ? "" : `\n\n${context}`}`;
     const user = next[at] as UserMessage;
     next[at] = { ...user, content: typeof user.content === "string" ? user.content + line : [...user.content, { type: "text", text: line }] };
   });

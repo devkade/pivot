@@ -38,7 +38,7 @@ function recording(router: (last: Last, index: number) => AssistantMessage): Rec
 const textAll = (message: Message): string =>
   typeof message.content === "string" ? message.content : (message.content as { type: string; text?: string }[]).map((p) => p.text ?? "").join("");
 function noticesIn(messages: Message[]): { index: number; after: Message | undefined }[] {
-  return messages.flatMap((message, index) => (message.role === "user" && textAll(message).endsWith(`[pivot] ${NOTICE}`) ? [{ index, after: messages[index + 1] }] : []));
+  return messages.flatMap((message, index) => (message.role === "user" && textAll(message).includes(`[pivot] ${NOTICE}\n\n# Instance context\n\n## Main role\nend every answer with MANGO`) ? [{ index, after: messages[index + 1] }] : []));
 }
 
 const instructionsOf = (message: Message | undefined): string | null | undefined =>
@@ -78,7 +78,7 @@ test("Main's requests carry the notice right after an instructions update, on ev
         builtin: { workRoot: join(dir, "work"), agentHome: join(dir, "home") },
         env: workDirEnv,
         messengerless: true,
-        mainPromptSuffix: "end every answer with PINEAPPLE",
+        mainPromptSuffix: "# Instance context\n\n## Main role\nend every answer with PINEAPPLE",
       },
       async (pivot) => {
         await pivot.core.receive(consoleTrigger("m1", "first job"));
@@ -87,7 +87,7 @@ test("Main's requests carry the notice right after an instructions update, on ev
         assert.ok(beforeReload > 0, "Main was asked at least once");
         for (const messages of main.requests) assert.deepEqual(noticesIn(messages), [], "no notice before any instructions update");
 
-        await pivot.pivot.reconfigure({ mainPromptSuffix: "end every answer with MANGO" });
+        await pivot.pivot.reconfigure({ mainPromptSuffix: "# Instance context\n\n## Main role\nend every answer with MANGO" });
         await pivot.core.receive(consoleTrigger("m2", "second job"));
         await quiesce(pivot);
 

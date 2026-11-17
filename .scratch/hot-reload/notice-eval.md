@@ -99,3 +99,18 @@ does for this model (supportsMidConvoSystemMessages false), the real tool set, t
 Chosen: append to the person's message (the model still answers the message it was asked, it stays last). What limits
 it: one conversation, one model, one rule change, N=10 to 20; the system-notice arm made things worse, so position
 matters more than wording here.
+
+## On the model the dev instance runs (2026-11-17)
+
+The replays above ran on opencodex/combo/deepseek-v4.1-flash (the prod config's id, loaded by mistake). A live verify run
+on 3168436 still answered with the old rule 5 of 5, and the provider payload it sent was right (one leading system
+message carrying only MANGO, the notice on the person's message). Replaying that run's conversation faithfully (system
+entries kept where Durable put them, pi-ai folding them itself) on opencodex/opencode-go/deepseek-v4.1-flash:
+
+| Arm | Followed MANGO |
+|---|---|
+| no notice | 0/10, 0/20 |
+| the notice sentence appended to the person's message (3168436) | 3/10 |
+| the sentence plus the new instance context quoted under it | 10/10, then 19/20 (1 neither) |
+
+So the notice quotes the instance context (the part of the instructions Pivot composes from the files a person edits).
