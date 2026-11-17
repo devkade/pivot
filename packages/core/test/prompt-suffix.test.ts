@@ -64,6 +64,39 @@ test("mainPromptSuffix and executorPromptSuffix are appended after the core text
   });
 });
 
+test("reconfigure moves Main's prompt at once and reaches the next Ticket's Executor, not the one already running", OPTIONS, async () => {
+  await inTempDir(async (dir) => {
+    const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
+    const first = ticketIdOf(CONSOLE_SOURCE, "m1", 0);
+    const second = ticketIdOf(CONSOLE_SOURCE, "m2", 0);
+    await withPivot(
+      { main: mainThatAnswersInText(), builtin, env: workDirEnv, messengerless: true, mainPromptSuffix: "before", executorPromptSuffix: "executor before" },
+      async ({ core, pivot, probe }) => {
+        await core.receive(consoleTrigger("m1", "first job"));
+        await probe.mainIdle();
+        assert.equal(await probe.mainPrompt(), `${MAIN_PROMPT}\n\nbefore`);
+        await pivot.reconfigure({ mainPromptSuffix: "after", executorPromptSuffix: "executor after" });
+        assert.equal(await probe.mainPrompt(), `${MAIN_PROMPT}\n\nafter`);
+        await core.receive(consoleTrigger("m2", "second job"));
+        await probe.mainIdle();
+        const executorText = async (ticketId: string): Promise<string> => (await probe.executorPrompt(ticketId)) ?? "";
+        assert.match(await executorText(second), /executor after$/);
+        assert.match(await executorText(first), /executor before$/);
+      },
+    );
+  });
+});
+
+test("reconfigure without prompt fields leaves the stored prompts byte for byte", OPTIONS, async () => {
+  await inTempDir(async (dir) => {
+    const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
+    await withPivot({ main: mainThatAnswersInText(), builtin, messengerless: true, mainPromptSuffix: "kept" }, async ({ pivot, probe }) => {
+      await pivot.reconfigure({ thinkingLevel: "high" });
+      assert.equal(await probe.mainPrompt(), `${MAIN_PROMPT}\n\nkept`);
+    });
+  });
+});
+
 test("Main's prompt follows the suffix of the latest open: an edited role file reaches Main after a restart", OPTIONS, async () => {
   await inTempDir(async (dir) => {
     const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };

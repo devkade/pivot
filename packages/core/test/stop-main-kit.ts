@@ -2,7 +2,7 @@ import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { resultOf } from "./concurrent-kit.ts";
 import { mainForFollowUps } from "./follow-kit.ts";
-import { call, deferred, lastOf, observedTelemetry, parseReport, parseTrigger, say, withTimeout, type Last, type ObservedTelemetry, type Scripted, type Started } from "./kit.ts";
+import { call, conversationOf, deferred, lastOf, observedTelemetry, parseReport, parseTrigger, say, withTimeout, type Last, type ObservedTelemetry, type Scripted, type Started } from "./kit.ts";
 import { gatedExec, hooksOf, startStopPivot, stopExecutor, type GatedExec, type StopExecutor, type WorldOptions } from "./stop-kit.ts";
 import { ticketIdFrom } from "../src/slug.ts";
 
@@ -56,6 +56,7 @@ const ticketOfResult = (text: string, asked: string): string => {
 export function mainForStops(options: MainStopsOptions = {}): MainStops {
   const fallback = options.fallback ?? mainForFollowUps();
   const calls: Last[] = [];
+  const conversations: Last[][] = [];
   const results: ToolResultSeen[] = [];
   const decisions: MainStops["decisions"] = [];
   const waiters: { count: number; resolve: () => void }[] = [];
@@ -63,12 +64,14 @@ export function mainForStops(options: MainStopsOptions = {}): MainStops {
   let replies: { threadKey: string; text: string }[] = [];
   return {
     calls,
+    conversations,
     results,
     decisions,
     factory: async (...args) => {
       const [context] = args;
       const last = lastOf(context.messages);
       calls.push(last);
+      conversations.push(conversationOf(context.messages));
       for (const waiter of waiters) if (calls.length >= waiter.count) waiter.resolve();
       const message = context.messages.at(-1) as (Message & { toolName?: string; isError?: boolean }) | undefined;
       if (last.role === "toolResult" && pending && message?.toolName === pending.tool) {
@@ -124,6 +127,7 @@ export function perCallExec(names: readonly string[], plans: Readonly<Record<str
     names.map((name) => [name, { calls: 0, opened: false, gates: new Map<number, ReturnType<typeof deferred<void>>>(), waiters: [] as { index: number; resolve: () => void }[] }]),
   );
   const calls: Last[] = [];
+  const conversations: Last[][] = [];
   const entryOf = (name: string) => {
     const entry = entries.get(name);
     if (!entry) throw new Error(`perCallExec: no plan for "${name}"`);
@@ -136,9 +140,11 @@ export function perCallExec(names: readonly string[], plans: Readonly<Record<str
   };
   return {
     calls,
+    conversations,
     factory: async (context, streamOptions) => {
       const last = lastOf(context.messages);
       calls.push(last);
+      conversations.push(conversationOf(context.messages));
       const name = context.messages.map((message) => /do (\S+)/.exec(textOf(message))?.[1]).find((found) => found !== undefined && entries.has(found)) ?? "";
       const entry = entryOf(name);
       const index = entry.calls++;

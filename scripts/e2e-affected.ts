@@ -127,6 +127,7 @@ function main(argv: readonly string[]): number {
   const env = {
     ...process.env,
     PIVOT_KILL_REPEATS: process.env.PIVOT_KILL_REPEATS ?? "1",
+    PIVOT_KILL_SET: process.env.PIVOT_KILL_SET ?? "merge",
     NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE ?? join(tmpdir(), "pivot-node-compile-cache"),
   };
   return spawnSync(process.execPath, ["--test", ...files], { cwd: repoRoot, env, stdio: "inherit" }).status ?? 1;

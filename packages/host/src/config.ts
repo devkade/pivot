@@ -74,6 +74,10 @@ export interface LoadedConfig {
   readonly timeZone: string;
 }
 
+// Everything the prompt layers are composed from (prompts.ts), and nothing an extension package has to be imported
+// for: a reload reads this off the settings file alone.
+export type PromptSource = Pick<LoadedConfig, "instance" | "models" | "prompts" | "timeZone">;
+
 export interface LoadConfigOptions {
   readonly path?: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
@@ -367,14 +371,7 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
   if (!validateRoot.check(root)) {
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${issues(validateRoot.errors(root), "")}`);
   }
-  const sectionName = promptsSectionOf(root, path);
-  const projects = sectionName === undefined ? [] : (root[sectionName]?.projects ?? []);
-  for (const [index, project] of projects.entries()) {
-    if (!isAbsolute(project)) {
-      throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${sectionName}.projects.${index}: must be an absolute path`);
-    }
-  }
-  const timeZone = timeZoneOf(root, path);
+  const promptSource = promptSourceOf(root, path);
   // The host's own agent entries join the file's before anything is imported, so a settings file that names none still
   // gets today's tools and `enabled: false` on one of them is the way to drop one (agent-entries.ts).
   const entries = await loadExtensionEntries(withDefaultAgentEntries(root.extensions), path, importPackage);
@@ -411,7 +408,7 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
       codemode: root.main?.codemode?.enabled ?? false,
       ...(root.main?.codemode?.inlineBudget === undefined ? {} : { codemodeInlineBudget: root.main.codemode.inlineBudget }),
     },
-    models: root.models,
+    models: promptSource.models,
     server: {
       enabled: root.server?.enabled ?? true,
       ...(serverPort === undefined ? {} : { port: serverPort }),
@@ -428,9 +425,23 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
     },
     ...(root.home?.channel === undefined ? {} : { home: { channel: root.home.channel } }),
     runtime: root.runtime ?? {},
-    prompts: { projects },
-    timeZone,
+    prompts: promptSource.prompts,
+    timeZone: promptSource.timeZone,
   };
+}
+
+// The prompt layers' own inputs, validated here at the boundary: the project directories must be absolute, the zone
+// must be one Intl knows. Both loadPivotConfig and a reload read them the same way, so an edited file composes the
+// same text a restart would.
+function promptSourceOf(root: Static<typeof rootSchema>, path: string): PromptSource {
+  const sectionName = promptsSectionOf(root, path);
+  const projects = sectionName === undefined ? [] : (root[sectionName]?.projects ?? []);
+  for (const [index, project] of projects.entries()) {
+    if (!isAbsolute(project)) {
+      throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${sectionName}.projects.${index}: must be an absolute path`);
+    }
+  }
+  return { instance: root.instance, models: root.models, prompts: { projects }, timeZone: timeZoneOf(root, path) };
 }
 
 // What a reload reads: the whole file checked against the root schema, without importing an extension or building anything.
@@ -439,6 +450,9 @@ export interface LiveConfig {
   readonly models: ModelsConfig;
   readonly maxTurns?: number;
   readonly restartKeys: readonly string[];
+  // What the prompt layers are composed from now: the models the environment layer names and the project directories
+  // whose AGENTS.md the Executor quotes. A reload recomposes the prompts from this, and follows the new files.
+  readonly promptSource: PromptSource;
 }
 
 const LIVE_KEYS = new Set(["models", "$schema"]);
@@ -466,6 +480,7 @@ export async function loadLiveConfig(path: string, previousRoot: Readonly<Record
     models: root.models,
     ...(root.executors?.builtin?.maxTurns === undefined ? {} : { maxTurns: root.executors.builtin.maxTurns }),
     restartKeys,
+    promptSource: promptSourceOf(root, path),
   };
 }
 

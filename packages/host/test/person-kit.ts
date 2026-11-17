@@ -76,8 +76,8 @@ export async function populate(path: string, extra: { readonly onEvent?: (event:
     if (trigger && last.text.includes(ASK)) return call("create_ticket", { triggerRef: trigger.ref, brief: ASK });
     const report = REPORT.exec(last.text);
     if (report) return call("reply", { threadKey: report[2]!, text: report[3]! });
-    // A turn that only opened a Ticket ends silent: its closing text would post to the source thread as another
-    // Receipt (main-answer.ts), and the fixture waits on "the first non-ack Receipt" as the relayed result.
+    // A turn that only opened a Ticket ends silent: core never posts the closing text, and the fixture waits on
+    // "the first non-ack Receipt" as the relayed result.
     return say("");
   });
   const host = await startPivotHost({

@@ -23,3 +23,18 @@ export interface AgentAPI {
   // `scope: "executor"` only: a subagent lives inside an Executor.
   readonly subagents?: readonly SubagentSpec[];
 }
+
+// The core's own Durable extension in each role's bundle. An entry with `scope: "both"` gets one object for both roles;
+// one that must behave differently in Main tells the roles apart at run time by which of these the calling
+// conversation selects (`api.agent(context)` in a tool).
+export const CORE_EXTENSION_NAMES = { main: "pivot.core", executor: "pivot.core.executor" } as const;
+
+// "main" or "executor" for a conversation that selects the core's extension of that role; undefined for one that
+// selects neither (a test Harness, a conversation outside Pivot).
+export function agentRole(agent: { readonly extensions: readonly { readonly name: string }[] }): "main" | "executor" | undefined {
+  for (const extension of agent.extensions) {
+    if (extension.name === CORE_EXTENSION_NAMES.main) return "main";
+    if (extension.name === CORE_EXTENSION_NAMES.executor) return "executor";
+  }
+  return undefined;
+}
