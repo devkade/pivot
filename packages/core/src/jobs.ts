@@ -154,10 +154,27 @@ export async function openJobIn(tx: Parameters<Parameters<Runtime["harness"]["co
 }
 
 /** Moves a job out of the running list and into the recent one, bounded. Idempotent. */
-export function retire(index: { running: string[]; recent: string[] }, id: string): void {
+export function retire(index: { running: string[]; recent: string[]; dropped?: string[] }, id: string): void {
   index.running = index.running.filter((item) => item !== id);
   if (!index.recent.includes(id)) index.recent.unshift(id);
+  const overflow = index.recent.slice(JOBS_KEPT);
   index.recent = index.recent.slice(0, JOBS_KEPT);
+  if (overflow.length > 0) index.dropped = [...(index.dropped ?? []), ...overflow];
+}
+
+/** Deletes the output and exit files of the jobs that fell out of the recent list. Idempotent: a repeat finds none. */
+export async function deleteDroppedFiles(rt: Runtime): Promise<void> {
+  const paths = await rt.harness.commit(async (tx) => {
+    const index = await tx.doc(JobIndexDoc);
+    const files: string[] = [];
+    for (const id of index.dropped ?? []) {
+      const record = await tx.doc(JobDoc, id, null);
+      if (record.id !== "") files.push(record.process.out, record.process.exit);
+    }
+    index.dropped = [];
+    return files;
+  }, CTX);
+  await Promise.all(paths.map((path) => rm(path, { force: true })));
 }
 
 export const viewOf = (record: JobRecordValue): JobView => ({

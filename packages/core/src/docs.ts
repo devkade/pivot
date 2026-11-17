@@ -273,7 +273,9 @@ export const JobDoc = defineDocFamily<JobRecordValue, null>({
   checkpointWhen,
 });
 
-export type JobIndexState = { seq: number; running: string[]; recent: string[] };
+// `dropped`: ended jobs that fell out of `recent` and whose output files are still on disk; the job task deletes them.
+// Optional because an index written before it existed has none.
+export type JobIndexState = { seq: number; running: string[]; recent: string[]; dropped?: string[] };
 
 // The job id counter and the ids of the running jobs. A document family cannot be scanned (see OutboxDoc above), so
 // every reader that asks "which jobs run now" reads this list.

@@ -240,3 +240,16 @@ test("JB9: only a live process group leader other than Pivot can be recorded or 
     child.kill("SIGKILL");
   }
 });
+
+test("JB10: an ended job that falls out of the recent list is queued for its files to be deleted", async () => {
+  const { JOBS_KEPT, retire } = await import("../src/jobs.ts");
+  const index: { running: string[]; recent: string[]; dropped?: string[] } = { running: [], recent: [] };
+  for (let n = 1; n <= JOBS_KEPT + 2; n += 1) {
+    index.running.push(`j${n}`);
+    retire(index, `j${n}`);
+  }
+  assert.equal(index.recent.length, JOBS_KEPT);
+  assert.deepEqual(index.dropped, ["j1", "j2"], "the two oldest ended jobs leave the list and wait for their files to go");
+  retire(index, `j${JOBS_KEPT + 2}`);
+  assert.deepEqual(index.dropped, ["j1", "j2"], "retiring the same job again drops nothing more");
+});

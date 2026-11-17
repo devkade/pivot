@@ -22,6 +22,15 @@ for old in "$VERIFY_ROOT"/*/; do
   pid="$(run_pid "${old%/}")"
   if [[ -n "$pid" ]]; then echo "refusing: verify run ${old%/} is still running (pid $pid); stop it with stop.sh" >&2; exit 1; fi
 done
+# A run started under another root watches the same channel too: an Executor's shell has its own HOME, so its runs
+# land under its Ticket's directory (seen 2026-11-17: a host from a pivot-dev Ticket answered this channel's messages
+# beside ours). Any live host whose PIVOT_HOME is a verify run counts.
+for pid in $(pgrep -f "packages/host/src/(main|supervisor-cli)\.ts"); do
+  home="$(ps eww -p "$pid" -o command= 2>/dev/null | tr ' ' '\n' | sed -n 's/^PIVOT_HOME=//p' | head -1)"
+  case "$home" in
+    */verify/*/pivot) echo "refusing: verify host pid $pid ($home) is still running and watches the same channel; stop it first" >&2; exit 1;;
+  esac
+done
 
 if [[ $restart == 1 ]]; then
   RUN="$(resolve_run)"
