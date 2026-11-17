@@ -68,7 +68,7 @@ The person's path is: post in the channel with a mention → Pivot reacts 👀, 
 
 Two behaviours in main change what the person sees, so read the thread, not one post:
 
-- A turn that opens a Ticket no longer swallows its own explanation (`47a5a4e`): the run's final text goes to every addressed thread that has not already got it, so a request that also asks a question gets the ack in the new thread **and** the explanation in the channel. That is the answer rule, not a result leaking out of a thread; the negative check is about a second `On it` or a result in the channel.
+- Core never posts on Main's behalf (`8caa427`): a Main turn's own text reaches nobody, so a request that also asks a question gets the ack in the new thread and no explanation beside it. The ack is `create_ticket`'s own start notice; every answer, result and question a person is meant to read is a `reply` call in the thread the card names (the card's `reply-channel` section says so). A second `On it` and a result in the channel are still the negative check.
 - A result longer than Discord's 2,000-character limit arrives as several posts (`264f83d`: the messenger cuts a text at 1,900 characters on line boundaries and sends the pieces in order, one Receipt, one `pivot.outbox.send` span). `wait-ticket.sh` prints the newest post, so on a long answer it prints the last piece: read `transcript-<name>.txt` for the whole result.
 
 ```bash
@@ -96,7 +96,7 @@ Everything goes into `<run>/evidence/` and survives `stop.sh`:
 | `host.log` | Host stdout/stderr, crash and restart markers |
 | `actions.jsonl` | Every message the person posted (`say.sh`), with id and time |
 | `transcript-<name>.{json,txt}` | The thread or channel as Discord shows it: authors, 👀 reactions, reply targets, thread owner (`transcript.sh`) |
-| `spans.txt` | `pivot.receive`, `pivot.route`, `pivot.outbox.send` (`ack:<ticket>`), `pivot.main-answer` (a turn's final text reaching a thread), `pivot.ticket` (with `outcome`), `pivot.deliver`, `pivot.stop`, `pivot.recovery` (`spans.sh`) |
+| `spans.txt` | `pivot.receive`, `pivot.route`, `pivot.outbox.send` (`ack:<ticket>`), `pivot.ticket` (with `outcome`), `pivot.deliver`, `pivot.stop`, `pivot.recovery` (`spans.sh`) |
 | `state/` | `pivot.sqlite` and `telemetry.sqlite` copied at stop |
 | `work/<ticketId>/` | The Executor's working directory, copied at stop: the side effects |
 
