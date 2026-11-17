@@ -2,9 +2,28 @@
 
 Status: ready-for-agent
 Type: task
-Blocked by: 01, 04
+Blocked by: 04
 
 **From:** Kade's point 3 — "the answer path should be unified".
+
+**Update (2026-11-17): the target shrank to one writer.** `8caa427` ("core never posts a Main run's final text on its
+own", on `main`) deleted `packages/core/src/main-answer.ts` and its `afterRun` registration, so the four deciders in the
+table below are two:
+
+- `packages/core/src/tools.ts:115` — Main's `reply` call, keyed per call by issue 06 (`tool:<taskId>:<callId>`).
+- `packages/core/src/create-ticket.ts:100-107` — the ack writer, keyed `ack:<ticketId>`, which issue 04 removes.
+
+Issue 01 is resolved (`47a5a4e`, then superseded by `8caa427`), so the blocker line names 04 only.
+
+**Where the code is:** the deletion is on `main`; no branch carries the rest. `grep -rn "api.reply({" packages/core/src`
+already lists `tools.ts` alone, so acceptance 5's guard would pass today and would keep passing once 04 removes the ack —
+it is a check to add, not a change to make.
+
+**What is left:** land 04 (the ack writer and its Receipt, plus the Watchdog decision), then say in one place that `reply`
+is the only writer. The `answer.ts` module, `placesOwed` and the six-row matrix in **Target shape** describe the automatic
+answer path this issue was written to unify, and that path no longer exists — acceptance 1-4 and 6 must be rewritten to
+the current shape (a cell for a run that ends in text and calls nothing posting nothing, a Report relay answered by
+`reply`, and the guard) rather than implemented as written.
 
 ## Problem
 

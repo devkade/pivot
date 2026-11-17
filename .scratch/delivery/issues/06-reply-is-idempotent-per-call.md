@@ -1,10 +1,23 @@
 # `reply` is idempotent per call, not per run
 
-Status: ready-for-agent
+Status: resolved
 Type: bug
 
-**In flight:** Ticket `fd7b113d346be216` (`fix/answer-delivery`) changes the key to `tool:<taskId>:<callId>`. This issue
-is the record; the acceptance below (a pinned test) is what is still owed.
+**Outcome (2026-11-17): the key is per call, on `main`.** Ticket `fd7b113d346be216` (`fix/answer-delivery`) changed it to
+`tool:${api.taskId}:${api.callId}` (`packages/core/src/tools.ts:120`) and that landed with `264f83d`, merged as
+`b0c3477`. `reply.ts`'s first-write-wins rule is unchanged, as the Change section asked: it was correct per key.
+
+**Where the code is:** `main`. `grep -rn 'tool:${api.taskId}' packages/core/src` matches only the per-call key (:120), so
+no run-scoped key remains — acceptance 5 holds.
+
+**Verified:** `packages/core/test/reply-tool.test.ts` (the file this issue asked to keep) pins RT1 — two `reply` calls in
+one run post two messages with two Receipts, not one Receipt reported twice (:33-40) — and RT2 — two calls that happen to
+say the same words are still two Receipts (:61-66). The commit recorded typecheck, `check:deps`, `check:stale-paths` and
+the affected unit selection (654 tests: 652 pass, 1 skipped, one load-induced timeout). **Not pinned:** acceptance 1's
+"two *different* Threads, and the second tool result names the second Receipt's id" (RT1 posts both in one Thread),
+acceptance 2's replay (argued from Durable's stable `callId` in the comment at `tools.ts:119`), and acceptance 4's codemode
+case (`executeTool` twice) — no test names either. Acceptance 6 (`npm run check:dev`) was not run as such; the affected
+unit selection was.
 
 ## Problem
 

@@ -1,11 +1,33 @@
 # `create_ticket` is not an answer
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 
 **From:** Kade's point 1 — "`create_ticket` should not count as answering".
-**In flight:** Ticket `0ca04c6a26f34c24` (`fix/main-answer-unified`) implements this. This issue is the record and the
-acceptance; check its branch before starting anything.
+
+**Outcome (2026-11-17): a Ticket's ack suppresses nothing, on `main`.** Two commits, both on `main`, in this order:
+
+1. `47a5a4e` (Ticket `0ca04c6a26f34c24`, `fix/main-answer-unified`) made "this Thread already got this run's text" the
+   only suppression: the `triggerRef`/`answeredTriggers` set and `create_ticket`'s membership of `ANSWERED_BY_TOOL` were
+   deleted, so an explanation and a Ticket's ack both posted, each in its own Thread.
+2. `8caa427` ("core never posts a Main run's final text on its own", a later operator decision) removed the automatic
+   answer path entirely: `packages/core/src/main-answer.ts`, its `afterRun` registration and the `pivot.main-answer` span
+   are gone, and Main answers only by calling `reply`. The rule this issue asked for is superseded rather than undone: a
+   Ticket's ack cannot silence a turn's text because no turn's text is posted automatically.
+
+**Where the code is:** `main`. `grep -rn 'answeredTriggers\|ANSWERED_BY_TOOL' packages/core/src` is empty and
+`packages/core/src/main-answer.ts` does not exist.
+
+**Verified:** `47a5a4e` added `main-answer.test.ts` MA10 (create_ticket plus text posted ack and text, once each), MA11
+(create_ticket with empty text posted only the ack), MA12 (a `reply` in the trigger's Thread posted once), MA13 (a Report
+relay still landed in the Ticket's Thread), and recorded typecheck, `check:deps`, `check:stale-paths`, the affected unit
+selection (557 tests, one failure that fails on `main` before it) and `s1a.e2e.test.ts`. `8caa427` replaced that file with
+`packages/core/test/main-reply.test.ts` (MR1 a run that ends in text and calls nothing posts nothing, MR2 a `reply` posts
+once, MR3 a Report relay answered with `reply` posts once, MR4 a turn that only opens a Ticket posts only the ack, MR5 a
+messengerless source) — acceptance 1 and 2 below are MR2/MR4 — and recorded 1056 unit tests (1034 pass, 0 fail, 22 skip)
+and the full e2e suite (132 pass, 0 fail). Acceptance 5 still holds: `s1a.e2e.test.ts:136` counts acks by `On it:`.
+
+The acceptance and consequence notes below are kept as the record of what was asked and checked, not as remaining work.
 
 ## Problem
 

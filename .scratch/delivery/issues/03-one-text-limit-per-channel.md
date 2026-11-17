@@ -5,9 +5,18 @@ Type: task
 
 **From:** Kade's points 4, 5 and 6 — "the 2000-character rejection must be solved", "splitting long messages is the right
 approach", "this is not Discord-only, so whatever we build must be general".
-**Half in flight:** Ticket `fd7b113d346be216` (`fix/answer-delivery`) adds `splitText`, `chunkNonce` and a chunk-aware
-`findOwnChunks` **inside** `extensions/messenger`. That is the right algorithm in the wrong, Discord-shaped place. This
-issue declares the limit on the seam and moves the algorithm to shared code.
+**Where the code is (2026-11-17): half landed, on `main`.** Ticket `fd7b113d346be216` (`fix/answer-delivery`, merge
+`b0c3477`) put `CHUNK_MAX_CHARS = 1900` and `splitText` inside `extensions/messenger/src/index.ts:102`, `:148`, with
+`extensions/messenger/test/split-send.test.ts`. That is the right algorithm in the wrong, Discord-shaped place, and it is
+what shipped: an answer too long for one message is now split instead of rejected. Nothing of the seam half exists on any
+branch — `packages/extension-api/src/channel-api.ts` has no `textLimit` field, `packages/extension-api/src/text.ts` does
+not exist, the fake does not split, and `channel-contract.ts` has no over-long case.
+
+**What remains, then:** declare `{ max, unit }` on `ChannelAPI`, hoist `splitText` to `packages/extension-api/src/text.ts`,
+make the messenger declare `{ max: 2000, unit: "code-points" }` and keep only its send loop, teach the fake the same split
+with a rejection over the declared limit, add the contract case, and add the bounded `429`/`retry_after` handling in
+`extensions/messenger/src/rest.ts`. The Discord-only version is live, so this is a generalisation, not a hole: one
+Channel's limit works, and a second messenger would reinvent the split.
 
 ## Problem
 

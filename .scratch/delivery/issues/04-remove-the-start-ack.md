@@ -1,10 +1,26 @@
 # Remove the "On it: …" start ack
 
-Status: needs-triage
+Status: ready-for-human
 Type: task
 Blocked by: 02
 
 **From:** Kade's point 2 — "the 'On it: …' ack is effectively unnecessary and can go".
+
+**Unblocked (2026-11-17):** issue 02 is resolved and on `main` (`264f83d`, merge `b0c3477`), so a failed delivery now ends
+visibly and the ack is no longer the only Receipt a person can watch. The blocker line above is history.
+
+**Waiting on Kade, one decision.** The Watchdog's "a Ticket's start notice never went out" finding is the only real
+dependency on the ack's identity: `extensions/watchdog/src/watchdog.ts:76` reads `receipt("ack:<ticketId>")` for every open
+Ticket and `:91` passes those receipts to `detectPendingReceipts` with `ACK_MESSAGE_PREFIX = "ack:"`
+(`extensions/watchdog/src/reader.ts:2`). Delete that finding, or repoint it at **any** Receipt still `pending` past its
+backoff budget — which needs one new read (a list of pending Receipts) and would keep attempts 1-7 visible, since issue 02
+only surfaces the final failure. The recommendation in the Decision below stands: repoint. Nothing else in the issue needs
+a person; the rest is mechanical and the file list below is still accurate.
+
+**Where the code is:** nothing of this change is written anywhere. The ack is on `main`: `ackText`
+(`packages/core/src/messages.ts:45`), `ackMessageId` (`packages/core/src/ids.ts:57`), the ack Receipt and its two re-deliveries
+(`packages/core/src/create-ticket.ts:100-107`, `:141`, `:205`), and the tests and `verify-pivot` skill lines listed below
+still count `On it:`.
 
 ## Problem
 
