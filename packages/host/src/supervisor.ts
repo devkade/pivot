@@ -16,6 +16,23 @@ import type { ChildMessage, SupervisorMessage } from "./supervisor-protocol.ts";
 
 export type ChangeKind = "extension" | "core";
 
+// The supervisor's own code: supervisor-cli.ts and every file it imports. A swap only restarts the child
+// (main.ts); this code keeps running in the supervisor process until the supervisor itself restarts.
+const SUPERVISOR_OWN_FILES = new Set([
+  "packages/host/src/supervisor-cli.ts",
+  "packages/host/src/supervisor.ts",
+  "packages/host/src/supervisor-protocol.ts",
+  "packages/host/src/proxy.ts",
+  "packages/host/src/tailnet.ts",
+  "packages/host/src/paths.ts",
+]);
+
+export function isSupervisorOwnFile(path: string): boolean {
+  return SUPERVISOR_OWN_FILES.has(path);
+}
+
+const SUPERVISOR_RESTART_HINT = "restart the supervisor (launchctl kickstart -k, or Ctrl-C and npm run start:dev)";
+
 // What a path (relative to the repository root, `/`-separated) changes. Undefined: nothing the host runs.
 export function classifyChange(path: string): ChangeKind | undefined {
   const parts = path.split("/");
@@ -56,6 +73,10 @@ export interface SupervisorDeps {
   delay(ms: number): Promise<void>;
   log(line: string): void;
   logError(line: string): void;
+  // Keys among the settings only the supervisor reads (server.tailscale.*, server.port, server.maxPending) that
+  // differ right now from what the supervisor started with. Checked at the moment of a swap, since only a
+  // supervisor restart picks them up. Absent: nothing to check against.
+  restartOnlySettingsChanged?(): readonly string[];
 }
 
 // Fixed by the code, not tunables: how long a burst of saves is gathered, how long a closing process may take before it is
@@ -114,7 +135,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
   let failedBoots = 0;
   let stopped = false;
   let waitingForChange = false;
-  let pending: { extension: boolean; core: boolean } = { extension: false, core: false };
+  let pending: { extension: boolean; core: boolean; ownCode: boolean } = { extension: false, core: false, ownCode: false };
   let settle: Promise<void> | undefined;
   let work: Promise<void> = Promise.resolve();
   let reloadId = 0;
@@ -257,6 +278,9 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
 
   async function swap(reason: string): Promise<void> {
     deps.log(`pivot-supervisor: ${reason}; swapping the process`);
+    const stale = deps.restartOnlySettingsChanged?.() ?? [];
+    if (stale.length > 0)
+      deps.log(`pivot-supervisor: ${stale.join(", ")} changed; only a supervisor restart applies ${stale.length === 1 ? "it" : "them"}`);
     const old = running;
     // Nothing is serving, so there is nothing to overlap with: start one and hold the port until it opens.
     if (old === undefined || !old.ready) {
@@ -320,9 +344,10 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
 
   async function apply(): Promise<void> {
     const change = pending;
-    pending = { extension: false, core: false };
+    pending = { extension: false, core: false, ownCode: false };
     if (!change.extension && !change.core) return;
     if (stopped) return;
+    if (change.ownCode) deps.log(`pivot-supervisor: its own code changed; ${SUPERVISOR_RESTART_HINT} to apply it`);
     if (deps.paused()) {
       deps.log("pivot-supervisor: a change arrived while deploy holds the pause marker; not applying it");
       return;
@@ -353,6 +378,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       const kind = classifyChange(path);
       if (kind === undefined || stopped) return;
       pending[kind] = true;
+      if (isSupervisorOwnFile(path)) pending.ownCode = true;
       if (settle) return;
       settle = deps.delay(SETTLE_MS).then(() => {
         settle = undefined;
