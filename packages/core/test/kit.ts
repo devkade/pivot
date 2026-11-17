@@ -101,19 +101,19 @@ export interface Scripted {
   whenCalls(count: number): Promise<void>;
 }
 
-export function scripted(router: (last: Last, index: number) => AssistantMessage | Promise<AssistantMessage>): Scripted {
+export function scripted(router: (last: Last, index: number, options: { readonly signal?: AbortSignal } | undefined) => AssistantMessage | Promise<AssistantMessage>): Scripted {
   const calls: Last[] = [];
   const conversations: Last[][] = [];
   const waiters: { count: number; resolve: () => void }[] = [];
   return {
     calls,
     conversations,
-    factory: async (context) => {
+    factory: async (context, options) => {
       const last = lastOf(context.messages);
       calls.push(last);
       conversations.push(conversationOf(context.messages));
       for (const waiter of waiters) if (calls.length >= waiter.count) waiter.resolve();
-      return router(last, calls.length - 1);
+      return router(last, calls.length - 1, options);
     },
     whenCalls(count) {
       if (calls.length >= count) return Promise.resolve();
@@ -289,7 +289,13 @@ export interface StartConfig {
   readonly mainAgent?: Extension;
   // Coding-tool entries to install beside the built-in Executor's own bundle: each is `@pivot/coding-tools`'s tool,
   // wired the way main.ts wires a settings entry (agent-entries.ts). `scope` decides which bundle gets it.
-  readonly codingTools?: readonly { readonly tool: "bash" | "read" | "write" | "edit" | "codemode"; readonly scope?: "main" | "executor" | "both"; readonly inlineBudget?: number }[];
+  readonly codingTools?: readonly {
+    readonly tool: "bash" | "read" | "write" | "edit" | "codemode";
+    readonly scope?: "main" | "executor" | "both";
+    readonly inlineBudget?: number;
+    // bash only: how long a command may hold Main before it keeps running as a background job. Tests use 1 to 2 seconds.
+    readonly mainCommandSeconds?: number;
+  }[];
   readonly telemetry?: TelemetryContext;
   readonly testHooks?: Omit<PivotTestHooks, "onOpen">;
   readonly restartLimit?: number;
@@ -313,6 +319,8 @@ export interface StartConfig {
   readonly thinkingLevel?: "low" | "medium" | "high";
   // The host's resolved map a stored package name now reads as (03's identity migration, migrate-identity.ts).
   readonly migrateIdentity?: Readonly<Record<string, IdentityResolution>>;
+  // The deployment name, which decides where a background shell job's files live. Default "test".
+  readonly instance?: string;
 }
 
 const repeat = <T>(item: T, count = 200): T[] => Array.from({ length: count }, () => item);
@@ -351,10 +359,15 @@ export async function startPivot(config: StartConfig) {
   execFaux.setResponses(repeat((config.exec ?? failingExecutorScript()).factory));
 
   const agentHome = config.builtin?.agentHome ?? "/tmp/pivot-test-home";
-  const toolEntry = (tool: string, scope: string, inlineBudget?: number): Extension =>
+  const toolEntry = (tool: string, scope: string, inlineBudget?: number, mainCommandSeconds?: number): Extension =>
     codingTools.create(
-      { tool: tool as never, scope: scope as never, ...(inlineBudget === undefined ? {} : { inlineBudget: String(inlineBudget) }) },
-      createFakeHostServices({ agentHome }),
+      {
+        tool: tool as never,
+        scope: scope as never,
+        ...(inlineBudget === undefined ? {} : { inlineBudget: String(inlineBudget) }),
+        ...(mainCommandSeconds === undefined ? {} : { mainCommandSeconds }),
+      },
+      createFakeHostServices({ agentHome, instance: config.instance ?? "test" }),
     ).agent!.durable;
   const bashExtension = toolEntry("bash", "executor");
   // Every coding-tool entry this test installs, for the bundle that asked for it.
@@ -362,7 +375,7 @@ export async function startPivot(config: StartConfig) {
     (config.codingTools ?? [])
       .filter((entry) => (entry.scope ?? "executor") === scope || (entry.scope ?? "executor") === "both")
       // The durable extension's own name, as `agentBundles` reads it from the registry: codemode names itself "codemode".
-      .map((entry) => ({ tool: entry.tool, name: toolEntry(entry.tool, entry.scope ?? "executor", entry.inlineBudget).name }));
+      .map((entry) => ({ tool: entry.tool, name: toolEntry(entry.tool, entry.scope ?? "executor", entry.inlineBudget, entry.mainCommandSeconds).name }));
   const entries: Record<string, ExecutorExtension> = { ...(config.executor ? { [TEST_EXECUTOR_ID]: config.executor } : {}), ...config.executors };
   const core = createPivotCore({
     models,
@@ -408,7 +421,7 @@ export async function startPivot(config: StartConfig) {
       ...(config.builtin ? [{ name: "@pivot/coding-tools__tool-bash", facet: defineAgentFacet(bashExtension) }] : []),
       ...(config.codingTools ?? []).map((entry) => ({
         name: `@pivot/coding-tools__tool-${entry.tool}`,
-        facet: defineAgentFacet(toolEntry(entry.tool, entry.scope ?? "executor", entry.inlineBudget)),
+        facet: defineAgentFacet(toolEntry(entry.tool, entry.scope ?? "executor", entry.inlineBudget, entry.mainCommandSeconds)),
       })),
       ...(config.mainAgent === undefined ? [] : [{ name: `@pivot/test-main-agent__agent`, facet: defineAgentFacet(config.mainAgent) }]),
       ...(config.messengerless ? [] : [{ name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) }]),

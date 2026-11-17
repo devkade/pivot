@@ -350,7 +350,9 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           }),
         context,
       );
-      await api.createTask(tasks.Job, { jobId }, { ownership: { kind: "conversation" }, background: true }, context);
+      // Never abandoned on a restart (the default for a tool that is not replay-safe): re-adopting the process from
+      // its record after a restart is the whole restart story of a job.
+      await api.createTask(tasks.Job, { jobId }, { ownership: { kind: "conversation" }, background: true, abandonOnRestart: false }, context);
       // Already past the threshold when the call let go: the same handover the watch phase would make a second later,
       // made here so the result can name the Ticket a person is about to see a start notice for.
       const handed = runtime.now() >= handoverAtMs ? await handoverJob(runtime, jobId, async (id) => id) : undefined;

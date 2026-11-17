@@ -121,7 +121,10 @@ export function createJobTask(runtimeOf: () => Runtime) {
             exitCode !== undefined ? { kind: "finished", exitCode } : (await groupAlive(record.process)) ? undefined : { kind: "lost" };
           if (ended !== undefined) {
             await rt.commit(async (tx) => {
-              (await tx.doc(JobDoc, id, null)).state = ended;
+              const stored = await tx.doc(JobDoc, id, null);
+              // A kill decided between the read and this commit (a Ticket ending, a person on the page) wins: it knows
+              // why the group is gone, and this phase only inferred it.
+              if (stored.state.kind === "running") stored.state = ended;
               retire(await tx.doc(JobIndexDoc), id);
               return { status: "running", checkpoint: { phase: "deliver" } };
             }, context);

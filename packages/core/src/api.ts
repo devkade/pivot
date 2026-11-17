@@ -390,6 +390,26 @@ export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket
                 ? AgentSettings | undefined
                 : never;
 
+/** One background shell job: a command a shell tool started that outlived its call. @slice S11 */
+export interface JobSummary {
+  /** `j1`, `j2`, ... unique within one Pivot home. */
+  readonly id: string;
+  readonly command: string;
+  /** Main until the job's threshold hands it to a Ticket of its own; then that Ticket, for good. */
+  readonly owner: { readonly kind: "main" } | { readonly kind: "ticket"; readonly ticketId: TicketId };
+  /** `lost`: the process group is gone and wrote no exit code. */
+  readonly state:
+    | { readonly kind: "running" }
+    | { readonly kind: "finished"; readonly exitCode: number }
+    | { readonly kind: "killed"; readonly reason: string }
+    | { readonly kind: "lost" };
+  /** Milliseconds since the Unix epoch. */
+  readonly startedAtMs: number;
+  /** The file the command's output goes to; it outlives Pivot and is deleted with the record. */
+  readonly out: string;
+  readonly pid: number;
+}
+
 /** The conversation of the Main Session, or the Executor conversation of a Ticket (resolved from the Ticket's task; ended Tickets included). @slice S9 */
 export type ConversationRef = "main" | { readonly ticketId: TicketId };
 
@@ -632,6 +652,26 @@ export interface Core {
    * @slice S10
    */
   setAgent(input: AgentChangeInput): Promise<AgentSettings>;
+
+  /**
+   * Stops the Main Session's current run and keeps its queue: every queued Trigger and Report stays and is answered by
+   * the run this starts on them. Ticket tasks are background and keep running. Idempotent, and a no-op when Main is
+   * idle. Rejects `unavailable`.
+   *
+   * @slice S11
+   */
+  abortMain(): Promise<void>;
+
+  /** Every background shell job still running, then the recent ones, newest first. Reads only. @slice S11 */
+  jobs(): Promise<readonly JobSummary[]>;
+
+  /**
+   * Kills one job's process group. A job that already ended is left as it is, so repeating the call is safe. Rejects
+   * `invalid_input` for an unknown id, `unavailable`.
+   *
+   * @slice S11
+   */
+  killJob(input: { readonly jobId: string }): Promise<void>;
 }
 
 /** The entry points S1a implements. The rest stay type-only until their slice. */
@@ -659,7 +699,7 @@ export type S10EntryPoint = S9EntryPoint | "progress";
 
 export type S10Core = Pick<Core, S10EntryPoint>;
 
-/** What the host's HTTP server uses: S10's entry points plus `setAgent`, which no slice before the console needed. */
-export type ConsoleEntryPoint = S10EntryPoint | "setAgent";
+/** What the host's HTTP server uses: S10's entry points plus `setAgent`, and the job and Main controls the page drives. */
+export type ConsoleEntryPoint = S10EntryPoint | "setAgent" | "abortMain" | "jobs" | "killJob";
 
 export type ConsoleCore = Pick<Core, ConsoleEntryPoint>;

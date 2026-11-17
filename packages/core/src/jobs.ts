@@ -158,7 +158,9 @@ export async function listJobs(rt: Runtime): Promise<readonly JobView[]> {
     const views: JobView[] = [];
     for (const id of ids) {
       const record = await tx.doc(JobDoc, id, null);
-      if (record.id !== "") views.push(viewOf(record));
+      // Copied out of the document's draft: the draft's overlay stops working once the commit settles, and these views
+      // are read by a caller long after that.
+      if (record.id !== "") views.push(viewOf(JSON.parse(JSON.stringify(record)) as JobRecordValue));
     }
     return views;
   }, CTX);

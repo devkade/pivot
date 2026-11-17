@@ -20,8 +20,10 @@ import { createCompactionHook } from "./compaction.ts";
 import { CTX } from "./ctx.ts";
 import { deliver } from "./deliver.ts";
 import { CoreError } from "./errors.ts";
+import { abortMain } from "./abort-main.ts";
 import { createFailpoint } from "./failpoints.ts";
 import { createJobTask } from "./job-task.ts";
+import { killJob, listJobs } from "./jobs.ts";
 import { createInstructionsNoticeHook } from "./instructions-notice.ts";
 import { appendPrompt, MAIN_PROMPT } from "./messages.ts";
 import type { LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
@@ -343,6 +345,9 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       entries: (query) => guarded(() => readEntries(runtime, query)),
       watchEntries: (input, listener) => guarded(() => watchEntries(runtime, input, listener)),
       setAgent: (input) => guarded(() => setAgent(runtime, input)),
+      abortMain: () => guarded(() => abortMain(runtime)),
+      jobs: () => guarded(() => listJobs(runtime)),
+      killJob: (input) => guarded(() => killJob(runtime, input.jobId, "a person stopped it from the page")),
     };
 
     shared.current = runtime;
