@@ -56,8 +56,17 @@ Left out: SpreadsheetBench 2 Debugging (all 100 items share one open-ended instr
 5. Gate every item: oracle passes and `nop` fails. Fix what fails because of the harness (the two Terminal-Bench images that run as a non-root user); drop what fails because of the item. The gate runs no model and does not depend on the Pivot version.
 6. Show the gated counts per dataset before any model run.
 7. Run in this order: Template and SkillsBench, then the SWE-Bench Pro sample, then Terminal-Bench on its own (its 8-hour budgets take most of the time).
-8. Classify every false completion into the audit file.
-9. Report with `bench/report.py`, extended for recall, the bootstrap, the audit file and the `deadline`/`answered` counts; write what the run concluded, with the tag and the bench commit, into `.re0/iteration/v4-measurement/`.
+8. Check the results (below), then report with `bench/report.py`; write what the run concluded, with the tag and the bench commit, into `.re0/iteration/v4-measurement/`.
+
+## Checking the results
+
+A number is reported only with the checks behind it:
+
+- **The instrument, once:** a control that reports `ready` without working scores a 100% false completion rate on A items; `bench/check_outcomes.py` recomputes every item's outcome from the trial's own records (Pivot's status reader on `pivot.sqlite`, the last Report, the runner's budget-stop notes) and must agree with `result.json`; a few scores are reproduced by running the verifier again on the carried outputs.
+- **Every false completion** is classified from its Report, verifier log and outputs into `~/.pivot-dev/bench/audits/<batch>.json` (wrong value, broken constraint, missed requirement, verifier defect, harness defect); a second reader rechecks a fifth of them, and a disagreement goes to the person.
+- **Every pass** must come from a verifier that ran real checks (no all-skipped run); a sample is read against the instruction for a pass the verifier gave too easily.
+- **Every `deadline`** gets a cause from its transcript (slow work, wandering, a stuck command, the harness) in `<batch>.deadline.json`; harness causes mean the item reruns.
+- **Two runs:** items whose runs disagree are read first.
 
 ## Size
 

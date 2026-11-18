@@ -61,6 +61,7 @@ A SWE image keeps only one branch at the base commit, with no remotes, tags or r
 | `gate/` | Gating for SkillsBench and Terminal-Bench 4.1 items (`passed.json`; `passed-skillsbench.json` holds the SkillsBench items alone), with per-item results |
 | `run_batch.py` | Draws items by seed, builds bundles, runs them through Harbor, appends to the run log |
 | `report.py` | Joins rewards with outcomes per group and dataset: false completion rate with precision and recall of `ready` (bootstrap over items), `deadline` and `answered` apart, each false completion's class from `~/.pivot-dev/bench/audits/<batch>.json`, missed block rate, routing |
+| `check_outcomes.py` | Recomputes each item's outcome from the trial's own records (Pivot's status reader, the last Report, the runner's budget stops) and lists any item where it differs from the runner's |
 
 Outside the repo, under `~/.pivot-dev/bench/`:
 
