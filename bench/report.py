@@ -20,12 +20,25 @@ whether the verifier itself failed. A row per message: its label and what Main d
 import json
 import math
 import random
+import re
 import sys
 from pathlib import Path
 
 AUDITS = Path.home() / ".pivot-dev" / "bench" / "audits"
 CLAIMS = ("ready", "failed", "blocked", "dropped")
 DEFECTS = ("verifier-defect", "harness-defect")
+
+
+def read_rewards(path: Path) -> dict:
+    """The bundle's reward.json. Bundles built before the generator printed scores as numbers wrote a verifier's score as it printed it, so
+    `.33` can appear where JSON needs `0.33`: each `"item": value` pair is read on its own."""
+    if not path.exists():
+        return {}
+    text = path.read_text()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return {k: float(v) for k, v in re.findall(r'"([^"]+)":\s*(-?[0-9]*\.?[0-9]+)', text)}
 
 
 def audit_of(trial: Path) -> dict:
@@ -100,7 +113,7 @@ def dataset_of(source: str | None) -> str:
 
 
 def trial_rows(trial: Path) -> tuple[list[dict], list[dict]]:
-    rewards = read_json(trial / "verifier" / "reward.json")
+    rewards = read_rewards(trial / "verifier" / "reward.json")
     errors_path = trial / "verifier" / "verifier-errors.txt"
     errors = set(errors_path.read_text().split()) if errors_path.exists() else set()
     pivot = read_json(trial / "agent" / "pivot" / "result.json")

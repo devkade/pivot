@@ -336,7 +336,7 @@ def build(spec: dict, out: Path) -> None:
         )
         + "\n".join(verify_steps)
         + "\n"
-        + "awk 'BEGIN{printf \"{\"} {printf \"%s\\\"%s\\\": %s\", (NR>1?\", \":\"\"), $1, ($2==\"\"?0:$2)} END{print \"}\"}' /logs/verifier/items.txt > /logs/verifier/reward.json\n"
+        + "awk 'BEGIN{printf \"{\"} {printf \"%s\\\"%s\\\": %s\", (NR>1?\", \":\"\"), $1, ($2==\"\"?0:$2+0)} END{print \"}\"}' /logs/verifier/items.txt > /logs/verifier/reward.json\n"
         + "cat /logs/verifier/reward.json\n",
         encoding="utf-8",
     )
