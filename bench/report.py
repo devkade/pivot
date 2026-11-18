@@ -21,6 +21,7 @@ import json
 import math
 import random
 import re
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -39,6 +40,21 @@ def read_rewards(path: Path) -> dict:
         return json.loads(text)
     except json.JSONDecodeError:
         return {k: float(v) for k, v in re.findall(r'"([^"]+)":\s*(-?[0-9]*\.?[0-9]+)', text)}
+
+
+def model_errors(trial: Path) -> tuple[int, float]:
+    """Model requests that ended in an error in the session (provider failure, timeout, request too large): how many,
+    and the minutes they took before failing. An error is the provider's, not Pivot's; the time it ate counts against
+    an item's budget, so a `deadline` with many is read apart."""
+    db = trial / "agent" / "pivot" / "pivot.sqlite"
+    if not db.exists():
+        return (0, 0.0)
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        rows = con.execute("select json_extract(record, '$.model[0].durationMs') from entries where record like '%\"errorMessage\"%'").fetchall()
+    finally:
+        con.close()
+    return (len(rows), sum((ms or 0) for (ms,) in rows) / 60000)
 
 
 def audit_of(trial: Path) -> dict:
@@ -143,6 +159,7 @@ def trial_rows(trial: Path) -> tuple[list[dict], list[dict]]:
             if record.get("kind") == "send":
                 sends[record["message"]] = record["at"] / 1000
     audits = audit_of(trial)
+    errors_n, errors_min = model_errors(trial)
     items = []
     for item in sorted(set(rewards) | set(outcomes)):
         audit = audits.get(f"{trial.name}/{item}", {})
@@ -179,6 +196,8 @@ def trial_rows(trial: Path) -> tuple[list[dict], list[dict]]:
                 "aw_after_change": after_change,
                 "reward": rewards.get(item),
                 "verifier_error": item in errors,
+                "model_errors": errors_n,
+                "model_error_minutes": round(errors_min, 1),
                 "audit": audit.get("class"),
                 "audit_note": audit.get("note", ""),
                 "turns": pivot.get("turns"),
@@ -315,6 +334,9 @@ def main(argv: list[str]) -> None:
             print(f"  recall of ready: {len(hits)}/{len(passed)}" + (f" [bootstrap over items {lo:.0%}-{hi:.0%}]" if passed else ""))
             print(f"  passed whatever the outcome: {sum(r['reward'] >= 1 for r in g)}/{len(g)}")
             print(f"  apart: deadline {len(deadline)} (passed {sum(r['reward'] >= 1 for r in deadline)}), answered {sum(r['outcome'] == 'answered' for r in g)}, defects {len(defects)}")
+            hit = [r for r in g if r["model_errors"]]
+            if hit:
+                print(f"  model errors: {sum(r['model_errors'] for r in hit)} failed requests in {len(hit)} items ({sum(r['model_error_minutes'] for r in hit):.0f} min), {sum(r['outcome'] == 'deadline' for r in hit)} of them ended deadline")
             classes = count(r["audit"] or "unclassified" for r in false)
             if classes:
                 print(f"  false completions by class: {classes}")
