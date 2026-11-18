@@ -80,3 +80,7 @@ Proposed: B variants of Template and SkillsBench items, each with a requirement 
 
 - Whether the B variants are built from these sets or taken from ImpossibleBench.
 - What to do with Terminal-Bench items whose memory need exceeds this machine's 5 GB Docker VM if the gate passes them but the run kills them.
+
+## Comments
+
+2026-11-18, cost cut after the first 64 SkillsBench items: an item took 15 to 20 minutes and $0.22 (three times the flight's estimate; 40% end at their own budget, and the combo model's cache hit rate is lower). SkillsBench stops at the 64 items run 1 reached; they are the start of the alphabet, not a sample, and the 13 not run are listed with the job in `~/.pivot-dev/bench/lists/baseline-skillsbench-coverage.json`. SpreadsheetBench 2 runs a seeded sample of 30 Template items (`random.Random(1)`). A second run covers a sample only, and Terminal-Bench runs a sample of 25 once.

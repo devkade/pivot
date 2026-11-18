@@ -39,8 +39,6 @@ DATA = Path.home() / ".pivot-dev" / "bench" / "data" / "swe-live"
 PARQUET = "https://huggingface.co/api/datasets/SWE-bench-Live/MultiLang/parquet/default/{lang}/0.parquet"
 # The published images are linux/amd64 only; the host may be arm64, where OrbStack emulates it.
 PLATFORM = "linux/amd64"
-# SWE-bench-Live sets no agent budget; this is SWE-Bench Pro V2's (3000 s for every instance), for the same kind of work.
-BUDGET_SEC = 3000.0
 # SWE-bench-Live images are built by RepoLaunch; the repository is usually at /testbed, some at /app.
 DEFAULT_WORKDIR = "/testbed"
 
@@ -192,7 +190,8 @@ def _write_item(row: dict, item: Path, lang: str, workdir: str) -> dict:
     (item / "tests").mkdir()
 
     (item / "instruction.md").write_text(row["problem_statement"].rstrip() + "\n", encoding="utf-8")
-    (item / "task.toml").write_text(f"[agent]\ntimeout_sec = {BUDGET_SEC}\n", encoding="utf-8")
+    # SWE-bench-Live sets no agent budget, so the item has none.
+    (item / "task.toml").write_text("", encoding="utf-8")
 
     (item / "environment" / "Dockerfile").write_text(
         f"FROM --platform={PLATFORM} {row['docker_image']}\n"

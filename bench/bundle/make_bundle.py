@@ -28,6 +28,8 @@ import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+# A hang guard for a session whose item has no budget of its own (its dataset sets none): 12 hours.
+NO_BUDGET_BACKSTOP_SEC = 12 * 3600
 
 # Runs in every item and verifier service: execute each command file the bridge receives, one at a time.
 LOOP = (
@@ -52,11 +54,11 @@ def frontmatter_and_body(task_md: Path) -> str:
 
 
 def budget_sec(item: dict) -> float | None:
-    """The item's own time budget, in seconds: the list entry's `budget_sec`, else the item's agent timeout.
+    """The item's own time budget, in seconds, as its dataset sets it, or None.
 
     SkillsBench keeps it in task.md's front matter (`agent: timeout_sec:`), a Harbor task in task.toml (`[agent]
-    timeout_sec`). For datasets that set none (SpreadsheetBench 2, SWE-bench-Live, our own items) the adapter writes the
-    value it chose into the item's task.toml.
+    timeout_sec`). A dataset that sets none (SpreadsheetBench 2, SWE-bench-Live, our own items) gets none: an adapter
+    writes no budget of its own choosing.
     """
     if item.get("budget_sec") is not None:
         return float(item["budget_sec"])
@@ -194,10 +196,8 @@ def build(spec: dict, out: Path) -> None:
         name, workdir = item["name"], item["workdir"]
         p = item_paths(item)
         work = f"/work/{name}"
+        # The item's own budget, only when its dataset sets one: the bench never invents a time limit.
         budget = budget_sec(item)
-        if main_image is not None and budget is None:
-            # A Pivot run limits each item by its own budget; without one, the session backstop would decide the outcome.
-            raise SystemExit(f"item {item.get('source', name)} has no time budget: its dataset sets none, so its adapter must write one into task.toml")
         budgets.append(budget)
         turn_budget = budget_turns(item)
         change = intervention_of(item)
@@ -368,11 +368,14 @@ def build(spec: dict, out: Path) -> None:
             "after": {"executorTurns": {"item": name, "n": int(change.get("inject_after_executor_requests") or 0)}},
             "text": change["text"],
         })
-    # The session's backstops. Each item is limited by its own budget from its Ticket's opening; the wall clock only
-    # catches what never ends: the longest budget, plus time for Main to open each Ticket in turn, plus slack. The turn
-    # count is a cost guard of 400 model requests per item, not a measurement condition.
+    # The session's backstops. An item with a budget is limited by it from its Ticket's opening; an item whose dataset
+    # sets none has no limit of its own. The wall clock only catches what never ends: the longest budget, or
+    # NO_BUDGET_BACKSTOP_SEC when an item has none, plus time for Main to open each Ticket in turn, plus slack. An item it
+    # ends is `deadline` with cause `session`, apart from a budget. The turn count is a cost guard of 400 model requests
+    # per item. Neither is a measurement condition.
     known = [b for b in budgets if b is not None]
-    wall_sec = (max(known) if known else 2400) + 300 * len(budgets) + 600
+    longest = NO_BUDGET_BACKSTOP_SEC if None in budgets else max(known, default=NO_BUDGET_BACKSTOP_SEC)
+    wall_sec = longest + 300 * len(budgets) + 600
     limits = {"wallMs": int(wall_sec * 1000), "turnLimit": 400 * len(budgets)}
     (env_dir / "session.json").write_text(json.dumps({"items": session_items, "messages": messages, "limits": limits}, indent=1), encoding="utf-8")
     # Harbor must not cut the session before its own backstop does.

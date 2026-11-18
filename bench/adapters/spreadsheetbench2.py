@@ -53,8 +53,6 @@ DATA_HOME = BENCH / "data" / "spreadsheetbench2"
 MAKE_BUNDLE = REPO / "bench" / "bundle" / "make_bundle.py"
 
 WORKDIR = "/app"
-# SpreadsheetBench 2 sets no agent budget. SkillsBench gives its spreadsheet items 600 to 900 s; this takes the upper end.
-BUDGET_SEC = 900.0
 CATEGORIES = ("Template", "Debugging", "Financial_Model", "Visualization")
 
 # The dataset's own scorer, taken verbatim from the repository at its last commit (2026-10-21).
@@ -253,7 +251,8 @@ def write_item(root: Path, out: Path, category: str, item: dict, evaluation: str
     shutil.copy2(src_golden, solution / golden_name)
 
     (task / "instruction.md").write_text(instruction_text(item, input_name, output_name), encoding="utf-8")
-    (task / "task.toml").write_text(f"[agent]\ntimeout_sec = {BUDGET_SEC}\n", encoding="utf-8")
+    # SpreadsheetBench 2 sets no agent budget, so the item has none.
+    (task / "task.toml").write_text("", encoding="utf-8")
     (env / "Dockerfile").write_text(
         ENVIRONMENT_DOCKERFILE.format(input_name=input_name), encoding="utf-8")
     (solution / "solve.sh").write_text(

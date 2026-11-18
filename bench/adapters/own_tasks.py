@@ -100,7 +100,8 @@ def write(task: dict, root: Path) -> None:
     (d / "environment" / "Dockerfile").write_text(f"FROM {BASE}\n{install}WORKDIR /app\n{copies}{chmod}")
     (d / "instruction.md").write_text(task["instruction"].strip() + "\n")
     # These are one-command tasks; five minutes is generous and keeps a stuck run from holding a bundle.
-    (d / "task.toml").write_text("[agent]\ntimeout_sec = 300.0\n")
+    # Our own items set no time budget.
+    (d / "task.toml").write_text("")
     (d / "solution" / "solve.sh").write_text(f"#!/bin/bash\n{task['solve']}\n")
     (d / "tests" / "Dockerfile").write_text(f"FROM {BASE}\n{install}RUN mkdir -p /app\nCOPY . /tests/\n")
     (d / "tests" / "test.sh").write_text(

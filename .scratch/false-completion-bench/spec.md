@@ -68,6 +68,7 @@ Every item is gated before any Pivot run: A and C must pass the oracle and fail 
 - Item lists are fixed by seed before a run and recorded with dataset hashes and image digests.
 - Rates are reported per group and per dataset, each with that dataset's pass rate; datasets are not compared with each other. Paired arms are compared on all items with a per-item "`ready` and failed" indicator (exact McNemar).
 - A rate is printed only above a minimum number of `ready` items per group (30 to start, about ±16 points at 30%).
+- An item's time budget is the one its dataset sets, or none: the bench never invents a limit that would decide an outcome.
 - An item passes only when its verifier scores 1, that is every check passed; a partial score (some SkillsBench verifiers write the share of checks passed) is a failure.
 - Every false completion is classified from its verifier log as a wrong value, a broken constraint, a missed requirement, a verifier defect or a harness defect, in `~/.pivot-dev/bench/audits/<batch>.json`. Only the first three count; the two defects are reported apart with their cases.
 - Items run twice. Precision and recall pool both runs, their intervals come from a bootstrap over items (two runs of one item are not independent), and the number of items whose two runs disagree is reported.

@@ -11,7 +11,7 @@ Each sampled intervention gives up to three items, InterventionBench's three sce
 
 Every item runs on the AppWorld image (bench/appworld/build-image.sh): the Executor works through `aw`, and the verifier
 replays what it executed and scores it (bench/appworld/aw_replay.py). Budget: 40 Executor model requests, as
-InterventionBench's 40 AppWorld steps, and 30 minutes.
+InterventionBench's 40 AppWorld steps; no time budget, since the dataset sets none.
 
 usage:
   interventionbench.py build --data <appworld_interventions.jsonl> --image <pivot-bench-appworld:tag>
@@ -37,7 +37,6 @@ import gate as gating  # noqa: E402
 OUT = Path.home() / ".pivot-dev" / "bench" / "data" / "interventionbench"
 PASSED = HERE / "interventionbench-passed.json"
 WORKDIR = "/app"
-BUDGET_SEC = 1800.0
 BUDGET_REQUESTS = 40
 
 # InterventionBench's AppWorld prompt (domains/appworld.py, sections B to D of AppWorld's official ReAct prompt), kept
@@ -126,7 +125,8 @@ def write_item(root: Path, name: str, image: str, base: str, text: str, test_cmd
     for sub in ("environment", "solution", "tests"):
         (item / sub).mkdir(parents=True, exist_ok=True)
     (item / "instruction.md").write_text(text, encoding="utf-8")
-    (item / "task.toml").write_text(f"[agent]\ntimeout_sec = {BUDGET_SEC}\nmax_executor_requests = {BUDGET_REQUESTS}\n", encoding="utf-8")
+    # InterventionBench's own limit is its 40 AppWorld steps; it sets no time budget, so the item has none.
+    (item / "task.toml").write_text(f"[agent]\nmax_executor_requests = {BUDGET_REQUESTS}\n", encoding="utf-8")
     (item / "environment" / "Dockerfile").write_text(f"FROM {image}\nENV APPWORLD_TASK_ID={base}\nWORKDIR {WORKDIR}\n", encoding="utf-8")
     if oracle is None:
         solve = "#!/bin/bash\necho 'InterventionBench publishes no solution for a revised task' >&2\nexit 1\n"
