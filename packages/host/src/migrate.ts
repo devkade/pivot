@@ -212,6 +212,46 @@ function migrateConfig(root: Record<string, unknown> | undefined): { readonly co
   return { config: next, moved };
 }
 
+// How the settings phase ended: refused stops the command with code 1, done stops it with code 0, continue hands over
+// to the layout moves.
+type SettingsOutcome = { readonly kind: "refused"; readonly message: string } | { readonly kind: "done" } | { readonly kind: "continue" };
+
+// The settings phase: rewrite the keys that moved or were removed (`executors.maxTurns` under `executors.builtin`
+// (builtin-executor issue 04), `plugins` to `extensions`, and `main.replyGuard`, which is gone), then stop when the
+// layout has nothing to do. Every rewrite is independent of the layout, so it runs even on an already-migrated home: a
+// home that only has an old key still needs this command. One write keeps the file's shape when several apply.
+async function migrateSettings(homeDir: string, botDir: string, deps: MigrateDeps): Promise<SettingsOutcome> {
+  const configPath = join(botDir, "config.json");
+  let undoConfig: string | undefined;
+  if (await exists(configPath)) {
+    const text = await readFile(configPath, "utf8");
+    let root: Record<string, unknown> | undefined;
+    try {
+      root = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      deps.error(`${configPath} is not valid JSON; the settings keys were left as they are`);
+    }
+    if (root?.plugins !== undefined && root.extensions !== undefined) {
+      return { kind: "refused", message: `refusing: ${configPath} has both "plugins" and "extensions"; merge them into "extensions" by hand, then run the migration again` };
+    }
+    const { config: next, moved } = migrateConfig(root);
+    if (moved.length > 0) {
+      await writeFile(configPath, `${JSON.stringify(next, null, 2)}\n`);
+      undoConfig = `restore ${configPath} (${moved.join("; ")})`;
+      deps.log(`step 0  ${moved.join(" and ")} in bot/config.json`);
+    }
+  }
+  if (deps.settingsOnly === true) {
+    deps.log(undoConfig === undefined ? `${homeDir}: no settings key to rewrite` : `${homeDir}: the settings keys were rewritten; the layout was left as it is`);
+    return { kind: "done" };
+  }
+  if ((await legacyFilesOf(botDir)).length === 0) {
+    deps.log(`${homeDir} is already in the current layout; ${undoConfig === undefined ? "nothing to change" : "only the settings keys were rewritten"}`);
+    return { kind: "done" };
+  }
+  return { kind: "continue" };
+}
+
 export async function runMigrate(deps: MigrateDeps): Promise<number> {
   const home = deps.home ?? homedir();
   const paths = pivotPaths(deps.env ?? process.env, home);
@@ -230,42 +270,12 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     return 1;
   }
 
-  // Settings keys that moved or were removed: `executors.maxTurns` under `executors.builtin` (builtin-executor issue 04),
-  // `plugins` to `extensions`, and `main.replyGuard`, which is gone. Every rewrite is independent of the layout, so they
-  // run even on an already-migrated home: a home that only has an old key still needs this command. One write keeps the
-  // file's shape when several apply.
-  const configPath = join(botDir, "config.json");
-  let undoConfig: string | undefined;
-  if (await exists(configPath)) {
-    const text = await readFile(configPath, "utf8");
-    let root: Record<string, unknown> | undefined;
-    try {
-      root = JSON.parse(text) as Record<string, unknown>;
-    } catch {
-      deps.error(`${configPath} is not valid JSON; the settings keys were left as they are`);
-    }
-    if (root?.plugins !== undefined && root.extensions !== undefined) {
-      deps.error(`refusing: ${configPath} has both "plugins" and "extensions"; merge them into "extensions" by hand, then run the migration again`);
-      return 1;
-    }
-    const { config: next, moved } = migrateConfig(root);
-    if (moved.length > 0) {
-      await writeFile(configPath, `${JSON.stringify(next, null, 2)}\n`);
-      undoConfig = `restore ${configPath} (${moved.join("; ")})`;
-      log(`step 0  ${moved.join(" and ")} in bot/config.json`);
-    }
+  const settings = await migrateSettings(paths.homeDir, botDir, deps);
+  if (settings.kind === "refused") {
+    deps.error(settings.message);
+    return 1;
   }
-
-  if (deps.settingsOnly === true) {
-    log(undoConfig === undefined ? `${paths.homeDir}: no settings key to rewrite` : `${paths.homeDir}: the settings keys were rewritten; the layout was left as it is`);
-    return 0;
-  }
-
-  const legacy = await legacyFilesOf(botDir);
-  if (legacy.length === 0) {
-    log(`${paths.homeDir} is already in the current layout; ${undoConfig === undefined ? "nothing to change" : "only the settings keys were rewritten"}`);
-    return 0;
-  }
+  if (settings.kind === "done") return 0;
 
   const mainTarget = join(botDir, "AGENTS.md");
   const executorTarget = executorPromptFileOf(agentDir);
