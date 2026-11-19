@@ -381,6 +381,11 @@ details.tool { border: 1px solid color-mix(in oklab, var(--border) 80%, transpar
 .ext-toggle input:disabled { cursor: default; }
 .ext-toggle input:focus-visible + .ext-switch { outline: 2px solid var(--brand); outline-offset: 2px; }
 
+/* The Models view: the same rows as the Extensions view, with one select per role. */
+.model-select { background: var(--card); border: 1px solid var(--input); border-radius: var(--radius-md); color: var(--fg); font: 11.5px var(--sans); padding: 4px 6px; max-width: 10.5rem; }
+.model-select:disabled { cursor: default; opacity: 0.6; }
+.model-select:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
 /* The right panel: settings and visualization (Ultimate's `panels` region). The left sidebar holds sessions only. */
 #panel {
   width: 22rem;

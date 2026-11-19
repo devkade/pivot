@@ -12,6 +12,8 @@ import { assertLayoutCurrent } from "./home-layout.ts";
 import { lifecycleLine } from "./lifecycle-log.ts";
 import { describeFailure } from "./open-loop.ts";
 import { createEntriesPanel } from "./entries-panel.ts";
+import { createModelsPanel } from "./models-panel.ts";
+import { createSettingsFile } from "./settings-file.ts";
 import { AGENT_DIR, BOT_DIR, PID_PATH, paths, SKILLS_DIR, STATE_DIR, STORAGE_PATH } from "./paths.ts";
 import { openSqliteStorage } from "./storage.ts";
 import { serverIdentityOf } from "./server/identity.ts";
@@ -107,6 +109,15 @@ const authority = authorityFromEnv();
 if (authority === undefined && config.server.tailscale?.enabled === true)
   log("pivot: server.tailscale is on, but the tailnet is published by the supervisor; `npm start` serves it, start:direct does not");
 
+// What the running Pivot resolved from the settings file (the models, the thinking level, the turn limit), for the
+// page's Models view: undefined until the first open, then kept equal to what a SIGHUP reload and the page itself apply.
+type Live = Parameters<PivotHost["reconfigure"]>[0];
+
+// The one writer of the settings file for both page panels, so an entry change and a model change made together queue
+// behind each other instead of each writing back the file it read before the other's change.
+const settingsFile = createSettingsFile({ path: config.path, backupDir: join(STATE_DIR, "backups") });
+let effective: Live | undefined;
+
 const prepared = await preparePivotHost({
   openStorage: () => openSqliteStorage(STORAGE_PATH),
   ...models,
@@ -136,8 +147,7 @@ const prepared = await preparePivotHost({
           // file (load, compose, the agent bundles) and applies through a new process: the supervisor's swap, or the
           // next start when no supervisor runs this one.
           entries: createEntriesPanel({
-            path: config.path,
-            backupDir: join(STATE_DIR, "backups"),
+            settings: settingsFile,
             validate: async (path) => void agentBundles(compose(await loadPivotConfig({ path })).agents),
             apply: (reason) => {
               if (!supervised) return "restart";
@@ -145,6 +155,20 @@ const prepared = await preparePivotHost({
               send({ type: "swap-requested", reason });
               return "swapping";
             },
+          }),
+          // The page's Models view: Main's model and the Executor's, written into this same settings file so the next
+          // start applies the person's choice instead of the value the file held before. A change is checked the way a
+          // boot and `check-config` check it, and applied at once through the reconfigure a reload uses.
+          roles: createModelsPanel({
+            settings: settingsFile,
+            validate: async (path) => void (await buildModels(await loadPivotConfig({ path }), models.models)),
+            apply: async (live) => {
+              // Nothing is open yet: the file is written and this process's own start reads it.
+              if (host === undefined) return "restart";
+              await reconfigure(live);
+              return "live";
+            },
+            effective: () => effective,
           }),
           ...(supervised || config.server.port === undefined ? {} : { port: config.server.port }),
           ...(config.server.maxStreams === undefined ? {} : { maxStreams: config.server.maxStreams }),
@@ -196,8 +220,13 @@ async function shutdown(signal: string, onReleased?: () => void): Promise<void> 
 // SIGHUP re-reads the settings file and applies the live part: models, thinking level, executors.maxTurns. The file
 // watcher (hot-reload.ts) applies the same part by itself; both go through this one chain, so two edits never interleave.
 let reloading: Promise<unknown> = Promise.resolve();
-function reconfigure(live: Parameters<PivotHost["reconfigure"]>[0]): Promise<void> {
-  const applied = reloading.then(() => host?.reconfigure(live) ?? Promise.resolve());
+function reconfigure(live: Live): Promise<void> {
+  const applied = reloading.then(async () => {
+    if (host === undefined) return;
+    await host.reconfigure(live);
+    // The page reads this back to say whether a saved choice is the one running now.
+    effective = { ...(effective ?? {}), ...live };
+  });
   reloading = applied.catch(() => undefined);
   return applied;
 }
@@ -244,6 +273,7 @@ process.once("SIGTERM", () => void shutdown("SIGTERM").then(() => process.exit(0
 if (supervised) await told;
 if (stopping) process.exit(0);
 host = await prepared.go();
+effective = liveOf(config.models, config.builtin?.maxTurns);
 // migrate.ts reads this to tell whether a host holds this home's database. Written only once this generation holds it,
 // and removed only while it still names this process: during a swap the next generation writes its own before the
 // previous one has exited, so a blind remove would erase the live generation's.

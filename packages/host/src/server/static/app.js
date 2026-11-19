@@ -4,6 +4,7 @@ import { buildRows, cacheHitRate, contextTone, contextUsePercent, formatContext,
 import { el, renderRows } from "./transcript.js";
 import { mountExtensions } from "./extensions.js";
 import { mountJobs } from "./jobs.js";
+import { mountModels } from "./models.js";
 
 const els = {
   nav: document.getElementById("navItems"),
@@ -436,21 +437,40 @@ function setOpenPicker(which) {
 }
 
 // Refreshed from the host's answer, never assumed: a level the model does not support comes back clamped.
+// Main's model and thinking level are the host's settings, not one conversation's: they go through /api/models into the
+// settings file, so a restart keeps the choice (a start applies `models.main` over whatever Durable stored). A Ticket's
+// pick stays its own period's, which is what a start phase sets and a seal clears.
 async function applyAgentChange(change) {
+  const forMain = state.view.kind === "main";
   try {
-    const settings = await api("/api/agent", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ conversation: conversationParam(state.view), ...change }),
-    });
-    state.agent = { ...state.agent, settings };
+    if (forMain) {
+      const model = change.model ?? state.agent?.settings?.model;
+      if (!model) throw new Error("this conversation has no model to change");
+      await api("/api/models", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ role: "main", model, ...(change.thinkingLevel === undefined ? {} : { thinkingLevel: change.thinkingLevel }) }),
+      });
+    } else {
+      const settings = await api("/api/agent", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ conversation: conversationParam(state.view), ...change }),
+      });
+      state.agent = { ...state.agent, settings };
+    }
   } catch (error) {
     els.error.textContent = error.message ?? String(error);
   }
   setOpenPicker(undefined);
-  renderModelPicker();
-  renderThinkingPicker();
-  renderStatus();
+  if (forMain) await refreshAgent();
+  else {
+    renderModelPicker();
+    renderThinkingPicker();
+    renderStatus();
+  }
+  // The Models view names the same choice; a change made from the toolbar is not left looking absent there.
+  if (state.panelOpen) void refreshPanel();
 }
 
 async function refreshAgent() {
@@ -528,6 +548,7 @@ function autosize() {
 // hides and keeps them current, so a visualization can sit beside the settings without touching this file.
 const PANEL_SECTIONS = [
   { id: "jobs", mount: (box) => mountJobs(box, api) },
+  { id: "models", mount: (box) => mountModels(box, api) },
   { id: "extensions", mount: (box) => mountExtensions(box, api) },
 ];
 const panelSections = PANEL_SECTIONS.map((section) => {
