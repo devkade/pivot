@@ -22,6 +22,31 @@ a person; the rest is mechanical and the file list below is still accurate.
 (`packages/core/src/create-ticket.ts:100-107`, `:141`, `:205`), and the tests and `verify-pivot` skill lines listed below
 still count `On it:`.
 
+## Decided 2026-11-20 (Kade)
+
+The branch `fix/no-start-ack` (WIP, 2026-11-17, 77 commits behind) is kept as design reference only; the work is
+rebuilt on current `main`. Four calls, made with today's `main` in view (a `note` in `progress`, a heartbeat every 15
+minutes, a thread named in the person's language, core never posting a Main run's text):
+
+1. **The start is Main's sentence, with the core as a safety net.** After `create_ticket`, Main says one line in the
+   person's language in the new thread (`reply`), which is nearly free: it is already mid-turn. `main.md`'s "Do not tell
+   the person that new work has started" is replaced by that instruction. The held opening line stays as the safety net
+   for a Main turn that answers nothing (the 2026-11-19 loop, bug
+   [2026-11-19-main-loops-and-a-report-never-lands](../../bugs/2026-11-19-main-loops-and-a-report-never-lands.md)): it is
+   still the branch's held Receipt, dropped as soon as the thread has any post, sent by the core after the delay.
+2. **The Ticket id is not shown** in normal traffic: Main names the Ticket by its title (`main.md` already says to), and
+   `npm run status` and the page carry the id. Only the fallback line carries it.
+3. **The Watchdog's "start notice never went out" finding is deleted** with its tests. Watching every pending Receipt
+   belongs to the Sidecar redesign: a new item in
+   [watchdog/01](../../watchdog/issues/01-no-turn-limit-and-who-stops-a-runaway.md). Building the new read into the
+   in-process extension, which `structure/14` deletes, would be thrown away.
+4. **The fallback waits 60 seconds** (`OPEN_NOTICE_DELAY_MS`), kept as a constant: a normal Main turn took about 30 s on
+   the verify host, and a wall-clock threshold a person thinks in is the one kind of duration AGENTS.md allows as a
+   tunable; as a constant here.
+
+Wording the model reads moves with 1, so its pins move in the same commit: `prompts/main.md` (the start line replaces
+"do not tell"), and `messages.ts`'s fallback text. Nothing in `cards.md`.
+
 ## Problem
 
 Every Ticket posts one message that says nothing a person did not already know:
