@@ -5,8 +5,17 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ## Unreleased
 
+### Added
+
+- An Executor can send news mid-work through `progress`'s `note` field (the brief's premise is wrong, a partial
+  result is usable, the work will take far longer, a risky step is next). It reaches the Ticket's thread at once through
+  Main, never counts as the result, and is bounded to 12 per period and 600 characters (`935227a`; verify run
+  `20261119-172015`).
+
 ### Changed
 
+- A heartbeat reaches the thread at most once every fifteen minutes, as an interim report, instead of every three; a
+  note restarts that window (`935227a`).
 - With no `timeZone` in `config.json`, times a person or a model reads follow the machine's own zone instead of UTC. A
   written name, `"UTC"` included, still wins; state, logs and JSON stay UTC. Prod, which sets no zone, moves to `+09:00`
   on its next start (`f46d33e`).
