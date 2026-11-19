@@ -7,12 +7,12 @@
 // has its own shut/open pair, independent of any run.
 //
 // Two rules the shapes below hold to, because a fold that breaks either one is a bug and not a style:
-// - a run's counts line, its error and its newest thought excerpt are drawn at *every* level, so folding never hides
-//   an error or makes thinking look like it did not happen;
-// - a thought is never drawn as a bare label: its summary always carries the excerpt.
+// - a run's counts line and its error are drawn at *every* level, so folding never hides an error, and the count
+//   (`2 thoughts`) says thinking happened;
+// - a thought's text is drawn only once it is opened: a shut thought is a label and its size, never an excerpt.
 
 import { renderMarkdown } from "./markdown.js";
-import { defaultLevel, excerpt, formatUsage, shortModel } from "./model.js";
+import { defaultLevel, formatUsage, shortModel } from "./model.js";
 import { clipBody, prettyArgs } from "./tools.js";
 
 const ICONS = { running: "\u25cc", done: "\u2713", error: "\u2717" };
@@ -98,13 +98,18 @@ function toolCard(item, open, options = {}) {
   return card;
 }
 
-/** A thought inside a run: `∵ 412 chars — "first line…"`, the excerpt always, the whole text one click away. */
+/** A shut thought's head: `› ∵ thinking · 412 chars`. The text is in the body, drawn only when opened. */
+function thoughtHead(chars, at) {
+  const head = el("summary", "thought-head");
+  head.append(el("span", "chevron", "\u203a"), el("span", "status status-thinking", "\u2235"), el("span", "thought-label", "thinking"), el("span", "thought-count", `${chars.toLocaleString()} chars`), stamp(at));
+  return head;
+}
+
+/** A thought inside a run: its label and size, the whole text one click away. */
 function thoughtLine(item, open, options = {}) {
   const box = el("details", "thought");
   remember(box, item, open, options);
-  const head = el("summary", "thought-head");
-  head.append(el("span", "chevron", "\u203a"), el("span", "status status-thinking", "\u2235"), el("span", "thought-count", `${item.text.trim().length.toLocaleString()} chars`), el("span", "thought-excerpt", `\u201c${excerpt(item.text)}\u201d`), stamp(item.at));
-  box.append(head, el("div", "thought-body", item.text));
+  box.append(thoughtHead(item.text.trim().length, item.at), el("div", "thought-body", item.text));
   return box;
 }
 
@@ -116,7 +121,7 @@ function errorLine(summary) {
 }
 
 function stepsRow(row, level, options) {
-  const summary = row.summary ?? { steps: row.items.length, tools: 0, errors: 0, thoughts: 0, thoughtChars: 0, lastThought: "", lastProgress: "", error: undefined };
+  const summary = row.summary ?? { steps: row.items.length, tools: 0, errors: 0, thoughts: 0, thoughtChars: 0, lastProgress: "", error: undefined };
   const running = row.id === options.runningRowId;
   const box = el("div", `steps level-${level}`);
   box.setAttribute("data-row-key", row.key ?? row.id);
@@ -132,14 +137,8 @@ function stepsRow(row, level, options) {
   box.append(head);
 
   if (level === "folded") {
-    // The folded body is the summary the design measured: what the run thought, and how far the run's own heartbeat
-    // got. Neither is a claim of work in progress, so neither may be drawn as one.
-    if (summary.thoughts > 0 && summary.lastThought) {
-      const line = el("div", "step-thought");
-      line.append(el("span", "status status-thinking", "\u2235"), el("span", "thought-excerpt", `\u201c${summary.lastThought}\u201d`));
-      if (summary.thoughts > 1) line.append(el("span", "step-note", `+${summary.thoughts - 1} more thought${summary.thoughts === 2 ? "" : "s"}`));
-      box.append(line);
-    }
+    // The folded body is how far the run's own heartbeat got, which is not a claim of work in progress, so it is not
+    // drawn as one. What the run thought stays behind the open: the counts line already says it thought.
     if (summary.lastProgress) {
       const line = el("div", "step-progress");
       line.append(el("span", "step-dot", "\u25cf"), el("span", "thought-excerpt", `last: \u201c${summary.lastProgress}\u201d`));
@@ -163,15 +162,14 @@ function stepsRow(row, level, options) {
   return box;
 }
 
-/** A turn that only thought: one row, its excerpt always visible, its whole text one click away. The click sets the
+/** A turn that only thought: one row, its label and size, its whole text one click away. The click sets the
  * row's level rather than only opening the element, because a re-render (every streamed entry is one) would close it
  * again and the fold would look like it undid itself. */
 function thoughtRow(row, level, options) {
   const box = el("details", `thought thought-row`);
   box.open = level === "lines";
   box.setAttribute("data-row-key", row.key ?? row.id);
-  const head = el("summary", "thought-head");
-  head.append(el("span", "chevron", "\u203a"), el("span", "status status-thinking", "\u2235"), el("span", "thought-count", `${(row.chars ?? row.text.length).toLocaleString()} chars`), el("span", "thought-excerpt", `\u201c${excerpt(row.text)}\u201d`), stamp(row.at));
+  const head = thoughtHead(row.chars ?? row.text.length, row.at);
   head.addEventListener("click", (event) => {
     event.preventDefault();
     options.onToggle?.(row.key ?? row.id, row.role, "thought");

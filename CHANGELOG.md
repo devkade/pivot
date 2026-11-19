@@ -14,6 +14,8 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ### Changed
 
+- In the console, a run starts folded for an Executor as it does for Main, and a folded run or a shut thought
+  shows no thinking text: the run's line counts its thoughts, and a thought's text appears only when it is opened.
 - A heartbeat reaches the thread at most once every fifteen minutes, as an interim report, instead of every three; a
   note restarts that window (`935227a`).
 - With no `timeZone` in `config.json`, times a person or a model reads follow the machine's own zone instead of UTC. A

@@ -5,7 +5,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildRows, defaultLevel, entry, excerpt, toggleFold, reportBody, reportState, runOf, type Row } from "./console-kit.ts";
+import { buildRows, defaultLevel, entry, toggleFold, reportBody, reportState, runOf, type Row } from "./console-kit.ts";
 
 /** One turn: a thought, then three tool calls, the last of which failed. */
 const TURN = [
@@ -18,7 +18,7 @@ const TURN = [
   entry({ id: "4", kind: "tool_result", tool: "bash", callId: "c3", isError: true, text: "Error: no such table: entries\n  at Database.prepare" }),
 ];
 
-test("one run is one row, and its summary counts every item, names the error and keeps the newest thought", () => {
+test("one run is one row, and its summary counts every item and names the error", () => {
   const { rows, working } = buildRows(TURN, { role: "main" });
   assert.equal(rows.length, 1);
   const run = runOf(rows);
@@ -29,15 +29,14 @@ test("one run is one row, and its summary counts every item, names the error and
   );
   assert.equal(run.summary.error?.tool, "bash", "the failed tool is named");
   assert.equal(run.summary.error?.line, "Error: no such table: entries", "and its first output line, not a bare count");
-  assert.equal(run.summary.lastThought, "Let me check the fold rules again");
   assert.equal(working, false, "every call has its result");
 });
 
-test("Main folds and an Executor shows lines: the same entries, two levels, every step kept", () => {
+test("Main and an Executor both start folded, and a run holds every step whatever its level", () => {
   const main = runOf(buildRows(TURN, { role: "main" }).rows);
   const executor = runOf(buildRows(TURN, { role: "executor" }).rows);
   assert.equal(defaultLevel("steps", "main"), "folded");
-  assert.equal(defaultLevel("steps", "executor"), "lines");
+  assert.equal(defaultLevel("steps", "executor"), "folded");
   // Folding decides how it is drawn, never what the row holds: an Executor's view has every step, in order.
   assert.deepEqual(
     executor.items.map((item) => (item.kind === "thinking" ? "thought" : item.tool)),
@@ -69,7 +68,7 @@ test("a whitespace-only thinking part is not a thought: no row, no count", () =>
   assert.equal(runOf(withBlank.rows).summary.thoughts, 1, "the blank part is not counted beside the real one");
 });
 
-test("a turn that only thought is one row carrying all of it, with an excerpt instead of a bare label", () => {
+test("a turn that only thought is one row carrying all of it", () => {
   const { rows } = buildRows([entry({ id: "5.0", kind: "thinking", text: "first line\nsecond line" }), entry({ id: "5.1", kind: "thinking", text: "third line" })], { role: "main" });
   assert.equal(rows.length, 1);
   const row = rows[0]!;
@@ -77,7 +76,6 @@ test("a turn that only thought is one row carrying all of it, with an excerpt in
   assert.match(row.text ?? "", /first line/);
   assert.match(row.text ?? "", /third line/, "the whole thought is in the row, not just its first part");
   assert.equal(row.chars, (row.text ?? "").length);
-  assert.equal(excerpt(row.text ?? ""), "first line");
 });
 
 test("an error deep inside a long run stays in the summary, which a preview window used to hide", () => {
@@ -106,7 +104,7 @@ test("work in progress is claimed only by the newest unanswered call", () => {
 
 test("a run's default level is its role's, a thought row's default is always shut", () => {
   assert.equal(defaultLevel("steps", "main"), "folded");
-  assert.equal(defaultLevel("steps", "executor"), "lines");
+  assert.equal(defaultLevel("steps", "executor"), "folded", "an Executor's run starts shut too, and opens with a click");
   assert.equal(defaultLevel("steps", "unknown"), "folded", "an unknown role starts shut");
   assert.equal(defaultLevel("thought", "executor"), "folded", "a thought row always starts shut, whatever its role");
   assert.equal(defaultLevel("thinking", "executor"), "folded", "the legacy kind too");

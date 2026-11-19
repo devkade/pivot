@@ -11,11 +11,9 @@ const STEP_KINDS = new Set(["tool_call", "tool_result", "thinking"]);
 /** The two levels a run can be drawn at, coarsest first. A thought row has its own shut/open pair; see `defaultLevel`. */
 export const FOLD_LEVELS = ["folded", "lines"];
 
-/** What each role's runs fold to: Main summarises, an Executor's work is shown line by line. Not user-configurable. */
-export const ROLE_DEFAULTS = { main: "folded", executor: "lines" };
+/** What each role's runs fold to: every role starts shut, and a run opens with a click. Not user-configurable. */
+export const ROLE_DEFAULTS = { main: "folded", executor: "folded" };
 
-/** One character budget for every excerpt the fold shows, so a summary line cannot grow into the thing it replaced. */
-const EXCERPT_MAX = 100;
 const ERROR_LINE_MAX = 120;
 
 export const isFoldLevel = (level) => FOLD_LEVELS.includes(level);
@@ -33,11 +31,6 @@ export function defaultLevel(kind, role) {
   return "folded";
 }
 
-/** The first non-empty line, cut at `max` with an ellipsis: an excerpt is never a blank line and never a bare label. */
-export function excerpt(text, max = EXCERPT_MAX) {
-  const line = (typeof text === "string" ? text : "").split("\n").map((piece) => piece.trim()).find((piece) => piece !== "") ?? "";
-  return line.length > max ? `${line.slice(0, max - 1)}\u2026` : line;
-}
 
 /** `ready` | `progress` | … from a report's `[report ticket …] state: ready; …` line; undefined for any other text. */
 export function reportState(text) {
@@ -161,7 +154,7 @@ function firstLineOf(text) {
 }
 
 /** What a folded run line says: counts from every item in the run (never from a preview window), the first error by
- * name and its first output line, the newest thought's excerpt and the newest progress step. */
+ * name and its first output line, and the newest progress step. A thought's text is not on it: it shows only when opened. */
 function summarize(items) {
   const tools = items.filter((item) => item.kind === "tool");
   const thoughts = items.filter((item) => item.kind === "thinking");
@@ -173,7 +166,6 @@ function summarize(items) {
     errors: errors.length,
     thoughts: thoughts.length,
     thoughtChars: thoughts.reduce((total, item) => total + item.text.length, 0),
-    lastThought: thoughts.length === 0 ? "" : excerpt(thoughts.at(-1).text),
     lastProgress: progress?.summary ?? "",
     error: errors.length === 0 ? undefined : { tool: errors[0].tool, line: firstLineOf(errors[0].result?.text) },
   };
@@ -230,7 +222,7 @@ export function buildRows(entries, options = {}) {
     if (items.length === 0) {
       // every part was blank: nothing to draw and nothing to count
     } else if (tools.length === 0) {
-      // A turn that only thought is one row carrying all of it: a fold then has one thing to count and excerpt,
+      // A turn that only thought is one row carrying all of it: a fold then has one thing to count and open,
       // instead of one bare label per part.
       const text = items.map((item) => item.text.trim()).join("\n\n");
       rows.push({ kind: "thought", id: run[0].id, at: run[0].at, text, chars: text.length, tag: run[0].tag, role });

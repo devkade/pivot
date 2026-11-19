@@ -19,7 +19,7 @@ const TURN = [
   entry({ id: "4", kind: "tool_result", tool: "bash", callId: "c3", isError: true, text: "Error: no such table: entries\n  at Database.prepare" }),
 ];
 
-test("Main folded: one line per run, and it still says the counts, the error and the newest thought", () => {
+test("Main folded: one line per run, and it still says the counts and the error, but no thought's text", () => {
   const { root, rows } = draw(TURN);
   assert.equal(rows.length, 1);
   assert.equal(tagged(root, "steps-body").length, 0, "a folded run builds no body at all");
@@ -27,14 +27,22 @@ test("Main folded: one line per run, and it still says the counts, the error and
   assert.match(head.textContent, /4 steps · 3 tools · 1 thought/, "the counts are on the line, not only in a preview");
   assert.match(head.textContent, /1 error in bash/, "the error is named at the collapsed level");
   assert.match(head.textContent, /Error: no such table: entries/, "and its own first output line, so it is never only a count");
-  assert.match(only(root, "step-thought").textContent, /Let me check the fold rules again/, "one thought excerpt is always shown");
+  assert.doesNotMatch(root.textContent, /Let me check the fold rules/, "a folded run shows no thought's text");
   assert.equal(head.getAttribute("aria-expanded"), "false");
   assert.equal(head.getAttribute("data-row-key"), undefined, "the key belongs to the run, not its head");
   assert.equal(only(root, "steps").getAttribute("data-row-key"), "1.0");
 });
 
-test("Executor lines: every step in order, a thought as a real excerpt, an error open by default", () => {
+test("an Executor's run starts folded too: one line, no body, until a click opens it", () => {
   const { root } = draw(TURN, { role: "executor" });
+  assert.equal(tagged(root, "steps-body").length, 0, "a folded run builds no body at all");
+  assert.equal(only(root, "steps-head").getAttribute("aria-expanded"), "false");
+  assert.match(only(root, "steps-head").textContent, /4 steps · 3 tools · 1 thought/);
+  assert.match(only(root, "steps-head").textContent, /1 error in bash/, "the error is still named while shut");
+});
+
+test("an opened Executor run: every step in order, a thought shut with its text behind the open, an error open by default", () => {
+  const { root } = draw(TURN, { role: "executor", level: "lines" });
   const body = only(root, "steps-body");
   const cards = tagged(body, "tool");
   assert.equal(cards.length, 3, "one card per tool call");
@@ -47,7 +55,8 @@ test("Executor lines: every step in order, a thought as a real excerpt, an error
   assert.equal(tagged(cards[2]!, "tool-section").some((section) => section.className.includes("error")), true);
 
   const thought = only(body, "thought");
-  assert.match(only(thought, "thought-excerpt").textContent, /Let me check the fold rules again/, "the excerpt is the summary text");
+  assert.doesNotMatch(only(thought, "thought-head").textContent, /Let me check the fold rules/, "a shut thought's head carries no text");
+  assert.match(only(thought, "thought-head").textContent, /thinking/);
   assert.equal(thought.open, false);
   assert.match(only(thought, "thought-body").textContent, /second line of the same thought/, "the whole text is one click away");
 
@@ -58,19 +67,21 @@ test("Executor lines: every step in order, a thought as a real excerpt, an error
 });
 
 test("at lines, every card and thought inside a run starts shut except an errored card", () => {
-  const { root } = draw(TURN, { role: "executor" });
+  const { root } = draw(TURN, { role: "executor", level: "lines" });
   const cards = tagged(root, "tool");
   assert.deepEqual(cards.map((card) => card.open), [false, false, true], "only the errored card opens on its own");
   assert.equal(only(root, "thought").open, false, "a thought inside the run starts shut too");
 });
 
-test("a thought is never a bare label, at any level", () => {
+test("a shut thought row says it is thinking and how long, and shows its text only when opened", () => {
   const thoughtOnly = [entry({ id: "5.0", kind: "thinking", text: "I should read the fold rules first" })];
   for (const role of ["main", "executor"]) {
     const { root } = draw(thoughtOnly, { role });
     const head = only(root, "thought-head");
-    assert.match(head.textContent, /I should read the fold rules first/, `the excerpt survives role ${role}`);
-    assert.doesNotMatch(head.textContent.trim(), /^[›∵\s]*\d[\d,]* chars$/, "no row is only a char count");
+    assert.doesNotMatch(head.textContent, /I should read the fold rules first/, `a shut head carries no text, role ${role}`);
+    assert.match(head.textContent, /thinking\s*34 chars/, "the head is a label and its size, not a bare count");
+    assert.equal(only(root, "thought-row").open, false);
+    assert.match(only(root, "thought-body").textContent, /I should read the fold rules first/, "the text is one click away");
   }
 });
 
@@ -87,7 +98,7 @@ test("a run bigger than any preview keeps every step at lines, and hides none of
     many.push(entry({ id: `${100 + index}.1`, kind: "tool_call", tool: "bash", callId: `c${index}`, args: JSON.stringify({ command: `step ${index}` }) }));
     many.push(entry({ id: `${200 + index}`, kind: "tool_result", tool: "bash", callId: `c${index}`, text: index === 2 ? "the third failed" : "ok", ...(index === 2 ? { isError: true } : {}) }));
   }
-  const lines = draw(many, { role: "executor" });
+  const lines = draw(many, { role: "executor", level: "lines" });
   assert.equal(tagged(lines.root, "tool").length, 30, "every step, not the last eight");
   assert.equal(tagged(lines.root, "tool").filter((card) => card.open).length, 1, "only the failing card is open");
 
@@ -175,7 +186,7 @@ test("a run that ended is never drawn as working", () => {
 test("a 12 kB output shows its head and offers the rest, and the button is the whole of it", () => {
   const big = "x".repeat(12_352);
   const entries = [entry({ id: "1.1", kind: "tool_call", tool: "bash", callId: "c1", args: JSON.stringify({ command: "cat big" }) }), entry({ id: "2", kind: "tool_result", tool: "bash", callId: "c1", text: big })];
-  const { root } = draw(entries, { role: "executor" });
+  const { root } = draw(entries, { role: "executor", level: "lines" });
   const card = only(root, "tool");
   const output = tagged(card, "tool-section").find((section) => section.textContent.startsWith("Output"));
   assert.notEqual(output, undefined);
@@ -189,7 +200,7 @@ test("a 12 kB output shows its head and offers the rest, and the button is the w
 });
 
 test("a short output grows no button", () => {
-  assert.equal(tagged(draw(TURN, { role: "executor" }).root, "show-all").length, 0);
+  assert.equal(tagged(draw(TURN, { role: "executor", level: "lines" }).root, "show-all").length, 0);
 });
 
 test("the progress heartbeat rides on the folded line and is pinned at lines", () => {
@@ -201,7 +212,7 @@ test("the progress heartbeat rides on the folded line and is pinned at lines", (
   ];
   const folded = draw(entries);
   assert.match(only(folded.root, "step-progress").textContent, /last: “Checking the DB for thinking parts”/);
-  const lines = draw(entries, { role: "executor" });
+  const lines = draw(entries, { role: "executor", level: "lines" });
   const body = only(lines.root, "steps-body");
   assert.equal(body.children[0]?.className.includes("pinned"), true, "the heartbeat sits directly under the run line");
   assert.equal(tagged(lines.root, "tool").length, 2, "and is not drawn twice");
@@ -233,14 +244,14 @@ test("the error phrase on a run's line is one unbreakable label, apart from the 
 
 test("a card or thought opened by hand inside a run is drawn open again on the next redraw, and shut stays shut", () => {
   const reported: string[] = [];
-  const first = draw(TURN, { role: "executor", onCard: (id, open) => reported.push(`${id}:${open}`) });
+  const first = draw(TURN, { role: "executor", level: "lines", onCard: (id, open) => reported.push(`${id}:${open}`) });
   const card = tagged(first.root, "tool").find((node) => node.textContent.includes("read"))!;
   card.open = true;
   for (const listener of card.listeners.get("toggle") ?? []) listener({});
   assert.deepEqual(reported, ["1.2:true"], "opening a card reports its item id");
 
   // What app.js keeps from that report, handed back on the redraw a streamed entry causes.
-  const again = draw(TURN, { role: "executor", cards: new Map([["1.2", true], ["1.3", false], ["1.0", true]]) });
+  const again = draw(TURN, { role: "executor", level: "lines", cards: new Map([["1.2", true], ["1.3", false], ["1.0", true]]) });
   const tools = tagged(again.root, "tool");
   assert.equal(tools.find((node) => node.textContent.includes("read"))!.open, true, "the hand-opened card is open again");
   assert.equal(tools.find((node) => classes(node.className).includes("tool-error"))!.open, false, "an errored card the person shut stays shut");

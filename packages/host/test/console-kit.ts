@@ -58,7 +58,6 @@ export interface RunSummary {
   readonly errors: number;
   readonly thoughts: number;
   readonly thoughtChars: number;
-  readonly lastThought: string;
   readonly lastProgress: string;
   readonly error?: { readonly tool: string; readonly line: string };
 }
@@ -97,7 +96,6 @@ export const ROLE_DEFAULTS = model.ROLE_DEFAULTS as Levels;
 export const FOLD_LEVELS = model.FOLD_LEVELS as readonly string[];
 
 export const buildRows = model.buildRows as unknown as (entries: readonly Entry[], options?: { readonly role?: string }) => Folded;
-export const excerpt = model.excerpt as unknown as (text: string, max?: number) => string;
 export const defaultLevel = model.defaultLevel as unknown as (kind: string, role?: string) => string;
 export const toggleFold = model.toggleFold as unknown as (level: string) => string;
 export const reportState = model.reportState as unknown as (text: unknown) => string | undefined;
@@ -257,6 +255,8 @@ export interface DrawOptions {
   readonly cards?: Map<string, boolean>;
   readonly onCard?: (id: string, open: boolean) => void;
   readonly role?: string;
+  /** Draw every row at this level, as if each had been clicked to it. */
+  readonly level?: "folded" | "lines";
 }
 
 export interface Drawn {
@@ -270,7 +270,7 @@ export interface Drawn {
 export function draw(entries: readonly Entry[], options: DrawOptions = {}): Drawn {
   const folded = buildRows(entries, { role: options.role ?? "main" });
   const root = (transcript.renderRows as unknown as (rows: readonly Row[], settings: unknown) => Fake)(folded.rows, {
-    overrides: options.overrides ?? new Map(),
+    overrides: options.overrides ?? new Map(options.level === undefined ? [] : folded.rows.map((row) => [row.key ?? row.id, options.level])),
     runningRowId: options.runningRowId ?? folded.runningRowId,
     onToggle: options.onToggle ?? (() => undefined),
     cards: options.cards ?? new Map(),
