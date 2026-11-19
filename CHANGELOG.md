@@ -15,7 +15,7 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 ### Changed
 
 - The host's and the supervisor's log lines are stamped on the machine's own clock with its offset
-  (`2026-11-19T22:33:48.450+09:00`) instead of UTC (`…Z`); state and JSON stay UTC.
+  (`2026-11-19T22:33:48.450+09:00`) instead of UTC (`…Z`); state and JSON stay UTC (`5a04221`).
 - In the console, a run starts folded for an Executor as it does for Main, and a folded run or a shut thought
   shows no thinking text: the run's line counts its thoughts, and a thought's text appears only when it is opened (`3d4a7b2`).
 - A heartbeat reaches the thread at most once every fifteen minutes, as an interim report, instead of every three; a
