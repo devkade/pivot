@@ -89,7 +89,7 @@ test("S10-progress: a step is relayed, a repeating or too-soon step is dropped, 
       return call("progress", { step: "running the checks", detail: "npm test" });
     }
     if (call_ === 3) {
-      clock.t += 5 * MIN;
+      clock.t += 15 * MIN;
       return call("progress", { step: "running the checks", detail: "npm test" });
     }
     if (call_ === 4) {
@@ -110,7 +110,7 @@ test("S10-progress: a step is relayed, a repeating or too-soon step is dropped, 
     const [ack, first, second, result] = messenger.posts(thread);
     assert.ok(ack?.messageId?.startsWith("ack:"), "the ack opens the new thread");
     assert.equal(first?.text, "reading the brief", "the first heartbeat is relayed at once");
-    assert.equal(second?.text, "running the checks — npm test (for 6m)", "the next relayed step carries the Assignment's elapsed time");
+    assert.equal(second?.text, "running the checks — npm test (for 16m)", "the next relayed step carries the Assignment's elapsed time");
     assert.equal(result?.text, "checks pass", "the result still arrives, exactly once");
     assert.equal(messenger.posts(thread).length, 4, "two heartbeats were relayed: the too-soon and the unchanged ones were dropped");
 
@@ -118,12 +118,12 @@ test("S10-progress: a step is relayed, a repeating or too-soon step is dropped, 
     const heartbeats = main.calls.map((entry) => entry.text).filter((text) => relayNames(text, ticketId) && text.includes("] state: progress"));
     assert.equal(heartbeats.length, 2);
     assert.ok(heartbeats[0]!.includes("\nreading the brief\n"), "the heartbeat's own words reach Main");
-    assert.ok(heartbeats[1]!.includes("\nrunning the checks — npm test (for 6m)\n"));
+    assert.ok(heartbeats[1]!.includes("\nrunning the checks — npm test (for 16m)\n"));
 
     // What the Executor Session was told, so a model learns the throttle instead of hammering it.
     const skipped = exec.calls.filter((entry) => entry.text.includes("progress not relayed"));
     assert.equal(skipped.length, 2);
-    assert.ok(skipped[0]!.text.includes("a heartbeat or a note went out less than a few minutes ago"));
+    assert.ok(skipped[0]!.text.includes("a heartbeat or a note went out less than fifteen minutes ago"));
     assert.ok(skipped[1]!.text.includes("that is the step the last heartbeat gave"));
 
     const view = await core.read({ kind: "ticket", ticketId });
@@ -166,7 +166,7 @@ test("S10-input: a heartbeat needs a ticket and a step", OPTIONS, async () => {
 
 test("S11-note: news is relayed at once, is refused when it repeats, and never becomes the result", OPTIONS, async () => {
   const main = mainThatRelays();
-  // The Assignment starts at T0. The heartbeat window is five minutes; every news report here comes well inside one, so a
+  // The Assignment starts at T0. The heartbeat window is fifteen minutes; every news report here comes well inside one, so a
   // relay that arrives proves the window does not apply to a call that carries news.
   const clock = { t: Date.now() };
   let call_ = 0;
@@ -218,7 +218,7 @@ test("S11-note: news is relayed at once, is refused when it repeats, and never b
   });
 });
 
-test("S11-window: a relayed note restarts the heartbeat's window, so no heartbeat follows it within five minutes", OPTIONS, async () => {
+test("S11-window: a relayed note restarts the heartbeat's window, so no heartbeat follows it within fifteen minutes", OPTIONS, async () => {
   const main = mainThatRelays();
   // No heartbeat before the note, so without the restart the heartbeat a minute later would go out at once.
   const clock = { t: Date.now() };
@@ -232,7 +232,7 @@ test("S11-window: a relayed note restarts the heartbeat's window, so no heartbea
       return call("progress", { step: "verifying hello.txt" });
     }
     if (call_ === 3) {
-      clock.t += 4 * MIN;
+      clock.t += 14 * MIN;
       return call("progress", { step: "verifying hello.txt" });
     }
     return call("report", { state: "ready", text: "wrote hello.txt", evidence: "cat hello.txt printed hi" });
@@ -248,13 +248,13 @@ test("S11-window: a relayed note restarts the heartbeat's window, so no heartbea
     const [ack, note, heartbeat, result] = messenger.posts(thread);
     assert.ok(ack?.messageId?.startsWith("ack:"));
     assert.equal(note?.text, "Note from the Executor, not a result: a partial result is ready: hello.txt exists");
-    assert.equal(heartbeat?.text, "verifying hello.txt (for 5m)", "the heartbeat waits for the window the note started, then goes out");
+    assert.equal(heartbeat?.text, "verifying hello.txt (for 15m)", "the heartbeat waits for the window the note started, then goes out");
     assert.equal(result?.text, "wrote hello.txt");
     assert.equal(messenger.posts(thread).length, 4, "the heartbeat one minute after the note was held back");
 
     const held = exec.calls.filter((entry) => entry.text.includes("progress not relayed"));
     assert.equal(held.length, 1);
-    assert.ok(held[0]!.text.includes("a heartbeat or a note went out less than a few minutes ago"));
+    assert.ok(held[0]!.text.includes("a heartbeat or a note went out less than fifteen minutes ago"));
   });
 });
 

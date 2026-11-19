@@ -37,7 +37,7 @@ const TOOL_PINS: Record<string, string> = {
   report: "fe676965943f7484a88a1d57b99522071cfe83a69f126ad6cd20f58a3134ae2e",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
-  progress: "89d2718ef7dcbebe4765c2fceed3c2b9f50c4ae7e8ebfd3faf83322bfbcf5a5d",
+  progress: "de18bc0d17568b2682d153f87da8270f0aa92a98c68424fa2b7a7bfba2027416",
 };
 
 test("the core's prompt texts are exactly the pinned wording", () => {

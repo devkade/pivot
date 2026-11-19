@@ -321,7 +321,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         if (result.result === "capped") return text(`note not relayed: this ticket already sent its ${result.cap} notes; report when the step is done`);
         if (result.result === "ignored") return text("progress not relayed: the ticket ended or its stop was decided");
         const minutes = Math.max(1, Math.ceil(result.waitMs / 60_000));
-        const why = result.reason === "unchanged" ? "that is the step the last heartbeat gave" : "a heartbeat or a note went out less than a few minutes ago";
+        const why = result.reason === "unchanged" ? "that is the step the last heartbeat gave" : "a heartbeat or a note went out less than fifteen minutes ago";
         return text(`progress not relayed: ${why}; keep working and call it again in about ${minutes}m, or report when the step is done`);
       } catch (error) {
         return failure(error);

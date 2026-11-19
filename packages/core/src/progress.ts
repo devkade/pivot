@@ -12,12 +12,12 @@ import { clip } from "./view-text.ts";
 // A heartbeat's throttle (S10): at most one heartbeat reaches the Main Session in this window, and only when what it says
 // changed. It is a constant and not a setting on purpose: Pivot's settings carry counts and sizes, never timings
 // (docs/environments.md), and how often a Ticket may speak is a property of the loop, not of a deployment.
-export const PROGRESS_RELAY_INTERVAL_MS = 5 * 60_000;
+export const PROGRESS_RELAY_INTERVAL_MS = 15 * 60_000;
 export const PROGRESS_STEP_MAX = 120;
 export const PROGRESS_DETAIL_MAX = 160;
 
 // A call that carries news is not throttled the way a heartbeat is: it exists for the moment the Executor learns something
-// the person should hear, and a five-minute window would hold exactly the news that matters. What bounds it instead is a
+// the person should hear, and a fifteen-minute window would hold exactly the news that matters. What bounds it instead is a
 // cap per period, high enough for a handful of real turns in a long Ticket and low enough that a session cannot turn a
 // thread into a log, and the length of the text: the tool's schema declares it, `progress` checks the same constant again,
 // and nothing anywhere trims a note to fit.
