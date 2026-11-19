@@ -58,8 +58,7 @@ export function mountJobs(box, api) {
   function render() {
     const now = Date.now();
     const frag = document.createDocumentFragment();
-    frag.append(el("h2", "panel-heading", "Shell jobs"));
-    frag.append(el("p", "ext-lead", "Commands still running after the call that started them. A job Main owns moves to a ticket of its own."));
+        frag.append(el("p", "ext-lead", "Commands still running after the call that started them. A job Main owns moves to a ticket of its own."));
     if (error) frag.append(el("p", "ext-error", error));
     if (items.length === 0) frag.append(el("p", "ext-note", "no jobs"));
     for (const job of items) frag.append(row(job, now));

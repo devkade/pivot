@@ -136,7 +136,6 @@ export function mountModels(box, api) {
 
   function render() {
     const frag = document.createDocumentFragment();
-    frag.append(el("h2", "panel-heading", "Models"));
     frag.append(
       el(
         "p",

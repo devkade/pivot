@@ -34,6 +34,7 @@ const els = {
   agentLevels: document.getElementById("agentLevels"),
   status: document.getElementById("status"),
   panel: document.getElementById("panel"),
+  panelTabs: document.getElementById("panelTabs"),
   panelBody: document.getElementById("panelBody"),
   panelToggle: document.getElementById("panelToggle"),
   panelClose: document.getElementById("panelClose"),
@@ -651,20 +652,52 @@ function autosize() {
   els.input.style.height = `${Math.min(els.input.scrollHeight, 320)}px`;
 }
 
-// The right panel's sections. Each owns its own markup inside #panelBody and returns a refresh; the shell only shows,
-// hides and keeps them current, so a visualization can sit beside the settings without touching this file.
+// The right panel's sections, one tab each. Each owns its own markup inside #panelBody and returns a refresh; the shell
+// only shows, hides and keeps them current, so a visualization can sit beside the settings without touching this file.
+//
+// One section is shown at a time and read from the host when its tab is chosen (and on every open): the tabs keep a
+// person's place in a long section, and a section nobody is looking at no longer asks for its list.
 const PANEL_SECTIONS = [
-  { id: "jobs", mount: (box) => mountJobs(box, api) },
-  { id: "models", mount: (box) => mountModels(box, api) },
-  { id: "extensions", mount: (box) => mountExtensions(box, api) },
+  { id: "jobs", label: "Jobs", mount: (box) => mountJobs(box, api) },
+  { id: "models", label: "Models", mount: (box) => mountModels(box, api) },
+  { id: "extensions", label: "Extensions", mount: (box) => mountExtensions(box, api) },
 ];
+const PANEL_TAB_KEY = "pivot.panel.tab";
 const panelSections = PANEL_SECTIONS.map((section) => {
   const box = document.createElement("section");
   box.className = "panel-section";
   box.id = `panel-${section.id}`;
+  box.setAttribute("role", "tabpanel");
+  box.setAttribute("aria-labelledby", `panel-tab-${section.id}`);
   els.panelBody.append(box);
-  return { id: section.id, refresh: section.mount(box) };
+  return { id: section.id, label: section.label, box, refresh: section.mount(box) };
 });
+// The tab from the last visit, or the first when nothing (or a tab since removed) was remembered.
+const panelTab = (id) => panelSections.find((section) => section.id === id) ?? panelSections[0];
+state.panelTab = panelTab(localStorage.getItem(PANEL_TAB_KEY) ?? "").id;
+
+/** Draws the tab strip and shows only the chosen section. */
+function renderPanelTabs() {
+  els.panelTabs.replaceChildren(...panelSections.map((section) => {
+    const tab = el("button", `panel-tab${state.panelTab === section.id ? " active" : ""}`, section.label);
+    tab.type = "button";
+    tab.id = `panel-tab-${section.id}`;
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-selected", String(state.panelTab === section.id));
+    tab.addEventListener("click", () => selectPanelTab(section.id));
+    return tab;
+  }));
+  for (const section of panelSections) section.box.hidden = section.id !== state.panelTab;
+}
+
+function selectPanelTab(id) {
+  const chosen = panelTab(id).id;
+  if (chosen === state.panelTab) return;
+  state.panelTab = chosen;
+  localStorage.setItem(PANEL_TAB_KEY, chosen);
+  renderPanelTabs();
+  void refreshPanel();
+}
 
 function applyPanelState() {
   els.panel.hidden = !state.panelOpen;
@@ -681,7 +714,8 @@ const setPanelOpen = (open) => {
 
 async function refreshPanel() {
   if (!state.panelOpen) return;
-  for (const section of panelSections) await section.refresh();
+  renderPanelTabs();
+  await panelSections.find((section) => section.id === state.panelTab)?.refresh();
 }
 
 async function selectView(view) {

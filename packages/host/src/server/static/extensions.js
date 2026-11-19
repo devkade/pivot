@@ -78,7 +78,6 @@ export function mountExtensions(box, api) {
 
   function render() {
     const frag = document.createDocumentFragment();
-    frag.append(el("h2", "panel-heading", "Extensions"));
     frag.append(el("p", "ext-lead", "Saved to the settings file after a start's own check; Main and the Executor pick it up when the new process opens."));
     if (note) frag.append(el("p", "ext-note", note));
     if (error) frag.append(el("p", "ext-error", error));

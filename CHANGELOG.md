@@ -17,6 +17,8 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ### Changed
 
+- The console's right panel is split into tabs (Jobs, Models, Extensions), one shown at a time and read from the
+  host when its tab is chosen; the chosen tab is kept between visits.
 - In the console, the model and thinking buttons sit in the input's own footer, left of the hint and send, and
   Cmd+Shift+/ (Ctrl+Shift+/ off a Mac) or a click on the hint opens a searchable sheet of the page's shortcuts (`27ae81f`;
   `console-shortcuts.test.ts`, driven on dev's console).
