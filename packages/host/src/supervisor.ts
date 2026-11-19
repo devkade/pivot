@@ -123,6 +123,9 @@ export interface Supervisor {
   // Stops the process and resolves once it is gone. Nothing restarts after this.
   stop(): Promise<void>;
   signal(signal: NodeJS.Signals): void;
+  // Something only a new generation picks up changed in the supervisor (the tailnet came up late): swap after the
+  // gate, as a generation's own ask does. With nothing running, the next start picks it up anyway.
+  requestSwap(reason: string): void;
   // Settles when the change and restart work queued so far has run; for tests.
   idle(): Promise<void>;
 }
@@ -393,6 +396,9 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     },
     signal(signal) {
       running?.child.kill(signal);
+    },
+    requestSwap(reason) {
+      if (running !== undefined && !stopped) void queue(() => requestedSwap(reason));
     },
     async idle() {
       for (;;) {
