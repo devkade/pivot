@@ -191,3 +191,43 @@ describe("check:deps lexer", () => {
     assert.deepEqual(strings.map((s) => s.value), ["x // not a comment", "t ${1 / 2}"]);
   });
 });
+
+const CYCLE_CLEAN = {
+  "packages/core/src/a.ts": 'import { b } from "./b.ts";\nexport const a = (): string => b;\n',
+  "packages/core/src/b.ts": 'import type { T } from "./a.ts";\nexport const b = "b";\nexport type T = string;\n',
+};
+
+describe("B16: no runtime import cycle over value imports", () => {
+  it("a two-module value cycle fails, on both files", async () => {
+    const rules = await rulesOf({
+      ...CYCLE_CLEAN,
+      "packages/core/src/b.ts": 'import { a } from "./a.ts";\nexport const b = a;\n',
+    });
+    assert.deepEqual(rules, ["B16", "B16"]);
+  });
+
+  it("a type-only cycle passes, since it vanishes at runtime", async () => {
+    assert.deepEqual(await rulesOf(CYCLE_CLEAN), []);
+  });
+
+  it("a three-module cycle fails, and a cross-package cycle fails", async () => {
+    assert.deepEqual(
+      await rulesOf({
+        ...CYCLE_CLEAN,
+        "extensions/watchdog/src/x.ts": 'import { y } from "./y.ts";\nexport const x = y;\n',
+        "extensions/watchdog/src/y.ts": 'import { z } from "./z.ts";\nexport const y = z;\n',
+        "extensions/watchdog/src/z.ts": 'import { x } from "./x.ts";\nexport const z = x;\n',
+      }),
+      ["B16", "B16", "B16"],
+    );
+  });
+
+  it("a self-import is no cycle", async () => {
+    assert.deepEqual(await rulesOf({ ...CYCLE_CLEAN, "packages/core/src/c.ts": 'import "./c.ts";\nexport const c = 1;\n' }), []);
+  });
+
+  it("the real tree has no runtime cycle", async () => {
+    const { offenders } = await checkTree(repoRoot);
+    assert.deepEqual(offenders.filter((o) => o.rule === "B16"), []);
+  });
+});
