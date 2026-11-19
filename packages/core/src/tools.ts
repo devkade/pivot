@@ -100,7 +100,11 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ...(args.index === undefined ? {} : { index: args.index }),
           ...(args.executor === undefined ? {} : { executor: args.executor }),
         });
-        return text(`ticket ${await shownId(runtime, result.ticketId)} ${result.created ? "created" : "already existed"}; its thread is ${result.startThread}; title ${JSON.stringify(args.title ?? titleOf(args.brief))}`);
+        // The one line that tells Main what to do next rides the tool result, where the model reads it at the moment it
+        // acts, as the trigger card's own `answer:` line does. A run of prompt text alone was not enough to rely on: see
+        // `.scratch/delivery/issues/04`. Nothing was posted in that thread yet.
+        const line = `ticket ${await shownId(runtime, result.ticketId)} ${result.created ? "created" : "already existed"}; its thread is ${result.startThread}; title ${JSON.stringify(args.title ?? titleOf(args.brief))}`;
+        return text(`${line}\nnext: nothing has been posted in ${result.startThread} yet. Reply there now, in the person's language, with one short line naming the work by its title and saying you have started it. Do not wait for the executor; a silent thread is the failure this line prevents.`);
       } catch (error) {
         return triggerFailure(error, args.triggerRef);
       }

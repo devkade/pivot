@@ -97,6 +97,30 @@ test("a triggerRef with a literal entry: prefix is refused with the shape to cop
   });
 });
 
+test("create_ticket's result tells Main to say the one start line in the new thread, as the trigger card does", OPTIONS, async () => {
+  // Issue 04: nothing is posted at creation, so the tool result carries what to do next. Checked on the text Main reads,
+  // because a rule that lives only in main.md was not reliable for a small model.
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger && last.text.endsWith("do the thing")) return call("create_ticket", { triggerRef: trigger.ref, brief: "the thing", title: "hello work" });
+    return say("ok");
+  });
+  const telemetry = observedTelemetry();
+  await withPivot({ main, executor: createFakeExecutor(), telemetry }, async ({ messenger }) => {
+    await messenger.emit({ text: "do the thing" });
+    await withTimeout(main.whenCalls(2), "the call after create_ticket returned");
+    await withTimeout(new Promise((resolve) => setTimeout(resolve, 100)), "the tool result to settle");
+    // Every message any call saw: the tool result may arrive beside the `ticket-created` entry rather than as the last one.
+    const seen = main.conversations.flat().map((message) => message.text);
+
+    const result = seen.find((text) => text.startsWith("ticket ") && text.includes("next: nothing has been posted"));
+    assert.ok(result, "the tool's own result reaches Main");
+    assert.match(result, /its thread is fake:thread:msg-1;/);
+    assert.match(result, /\nnext: nothing has been posted in \S+ yet\. Reply there now, in the person's language/);
+    assert.match(result, /one short line naming the work by its title/, "the line names the work, not the id");
+  });
+});
+
 test("both tools that take a triggerRef show its shape by a made-up example", () => {
   const main = createCoreExtensions(() => {
     throw new Error("not called");

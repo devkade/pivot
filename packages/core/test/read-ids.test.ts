@@ -133,7 +133,7 @@ test("RI3: after a reopen on the same storage the ids, titles, question ids and 
   });
 });
 
-test("RI4: the create_ticket result keeps its old prefix and ends with title \"<title>\" equal to the Ticket's title", TEST_OPTIONS, async () => {
+test("RI4: the create_ticket result keeps its old prefix, ends with title \"<title>\", then says to reply in the new thread", TEST_OPTIONS, async () => {
   await withReads({}, async (world) => {
     const { pivot, main, telemetry } = world;
     const brief = "NEW: Name this ticket";
@@ -142,7 +142,7 @@ test("RI4: the create_ticket result keeps its old prefix and ends with title \"<
     const result = await main.whenResult((text) => text.startsWith("ticket "));
     const old = /^ticket (\S+) created; its thread is (\S+?);/.exec(result);
     assert.ok(old, "the earlier prefix parses as before");
-    const full = /^ticket (\S+) created; its thread is (\S+); title (".*")$/.exec(result);
+    const full = /^ticket (\S+) created; its thread is (\S+); title (".*")\nnext: nothing has been posted in \S+ yet\. Reply there now/.exec(result);
     assert.ok(full, result);
     assert.equal(full[1], `new-name-${ticketIdFrom(full[1]!)}`, "the result's id is the title's slug plus the id");
     const view = await pivot.core.read({ kind: "ticket", ticketId: ticketIdFrom(full[1]!) });
