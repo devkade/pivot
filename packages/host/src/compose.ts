@@ -19,7 +19,8 @@ import {
   type WebhookAPI,
 } from "@pivot/extension-api";
 import { defineAgentFacet, definePivotExtensionFacet } from "@pivot/extension-api/chord";
-import { ConfigError, type LoadedConfig, type LoadedEntry } from "./config.ts";
+import { type LoadedConfig, type LoadedEntry } from "./config.ts";
+import { ConfigError } from "./config-error.ts";
 import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import type { BuiltinExecutorConfig } from "./config.ts";
 import type { NamedFacet } from "./registry.ts";

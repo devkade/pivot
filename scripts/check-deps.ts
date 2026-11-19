@@ -1,10 +1,11 @@
+import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-export type Rule = "B1" | "B2" | "B3" | "B3'" | "B4" | "B5" | "B6" | "B7" | "B9" | "B10" | "B11" | "B12" | "B13" | "B14" | "B15";
+export type Rule = "B1" | "B2" | "B3" | "B3'" | "B4" | "B5" | "B6" | "B7" | "B9" | "B10" | "B11" | "B12" | "B13" | "B14" | "B15" | "B16";
 export interface Offender {
   readonly file: string;
   readonly line: number;
@@ -214,6 +215,93 @@ function isTestSupport(file: string): boolean {
   return parts.includes("testing") || parts[parts.length - 1] === "testing.ts";
 }
 
+// B16: no runtime import cycle. A cycle of value imports makes load order decide which module sees an unset binding;
+// a type-only cycle vanishes at runtime, so it is allowed. Modules are joined across packages, through the relative
+// specifier a source file writes and the @pivot/<pkg> entry its package.json names.
+interface ImportGraph {
+  readonly edges: Map<string, Set<string>>;
+  readonly sites: Map<string, { file: string; line: number }>;
+}
+
+async function importGraph(root: string): Promise<ImportGraph> {
+  const entries = new Map<string, string>();
+  const packages = [...(await subdirs(join(root, "packages"))), ...(await subdirs(join(root, "extensions")))];
+  for (const pkgDir of packages) {
+    try {
+      const manifest = JSON.parse(await readFile(join(pkgDir, "package.json"), "utf8")) as { name?: string };
+      if (manifest.name !== undefined) entries.set(manifest.name, join(pkgDir, "src", "index.ts"));
+    } catch {}
+  }
+  const edges = new Map<string, Set<string>>();
+  const sites = new Map<string, { file: string; line: number }>();
+  const TYPE_ONLY = /^import\s+type\b/;
+  const resolveSpec = (file: string, spec: string): string | undefined => {
+    if (spec.startsWith(".")) {
+      const base = resolve(dirname(file), spec);
+      for (const candidate of [base, base.replace(/\.ts$/, "") + ".ts", join(base, "index.ts")]) {
+        if (candidate.endsWith(".ts") && !candidate.includes(`${sep}node_modules${sep}`) && existsSync(candidate)) return candidate;
+      }
+      return undefined;
+    }
+    return entries.get(spec);
+  };
+  for (const pkgDir of packages) {
+    for (const file of await listTsFiles(join(pkgDir, "src"))) {
+      const source = await readFile(file, "utf8");
+      const { code } = lex(source);
+      const targets = edges.get(file) ?? new Set<string>();
+      edges.set(file, targets);
+      for (const m of code.matchAll(SPEC_RE)) {
+        const start = m.index ?? 0;
+        const lineStart = code.lastIndexOf("\n", start) + 1;
+        const lineEnd = code.indexOf("\n", start);
+        const statement = code.slice(lineStart, lineEnd < 0 ? code.length : lineEnd);
+        if (TYPE_ONLY.test(statement.trim())) continue;
+        const target = resolveSpec(file, m[1] ?? "");
+        if (target === undefined || target === file) continue;
+        targets.add(target);
+        const key = `${file}\u0000${target}`;
+        if (!sites.has(key)) sites.set(key, { file, line: lineOf(code, start) });
+      }
+    }
+  }
+  return { edges, sites };
+}
+
+// Tarjan's strongly connected components: every component of two or more modules is one cycle.
+function cyclesIn({ edges }: ImportGraph): string[][] {
+  const index = new Map<string, number>();
+  const low = new Map<string, number>();
+  const stack: string[] = [];
+  const onStack = new Set<string>();
+  const found: string[][] = [];
+  let counter = 0;
+  const visit = (v: string): void => {
+    index.set(v, counter);
+    low.set(v, counter);
+    counter += 1;
+    stack.push(v);
+    onStack.add(v);
+    for (const w of edges.get(v) ?? []) {
+      if (!index.has(w)) {
+        visit(w);
+        low.set(v, Math.min(low.get(v)!, low.get(w)!));
+      } else if (onStack.has(w)) low.set(v, Math.min(low.get(v)!, index.get(w)!));
+    }
+    if (low.get(v) !== index.get(v)) return;
+    const component: string[] = [];
+    let w: string;
+    do {
+      w = stack.pop()!;
+      onStack.delete(w);
+      component.push(w);
+    } while (w !== v);
+    if (component.length > 1) found.push(component.sort());
+  };
+  for (const v of edges.keys()) if (!index.has(v)) visit(v);
+  return found;
+}
+
 export async function checkTree(root: string): Promise<CheckResult> {
   const offenders: Offender[] = [];
   const seen = new Set<string>();
@@ -353,6 +441,22 @@ export async function checkTree(root: string): Promise<CheckResult> {
         const word = PLATFORM_WORD_RE.exec(code);
         if (word) add(file, code, word.index, "B5", `platform word "${word[0]}" outside the messenger extension`);
       }
+    }
+  }
+  // B16: a runtime import cycle, reported on every module of the cycle at the line that closes it.
+  const graph = await importGraph(root);
+  for (const component of cyclesIn(graph)) {
+    const members = new Set(component);
+    const shown = component.map((module) => relative(root, module)).join(" <-> ");
+    for (const module of component) {
+      const back = [...(graph.edges.get(module) ?? [])].find((target) => members.has(target));
+      const site = graph.sites.get(`${module}\u0000${back ?? ""}`);
+      offenders.push({
+        file: relative(root, module),
+        line: site?.line ?? 1,
+        rule: "B16",
+        reason: `a runtime import cycle; the load order decides which module sees an unset binding: ${shown}`,
+      });
     }
   }
   return { offenders, scanned: seen.size };

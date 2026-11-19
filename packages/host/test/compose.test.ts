@@ -14,7 +14,8 @@ import { createFakeMessenger } from "@pivot/extension-api/testing";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createHost } from "@earendil-works/chord/next";
 import { composeFromConfig } from "../src/compose.ts";
-import { ConfigError, type LoadedConfig, type LoadedEntry } from "../src/config.ts";
+import { type LoadedConfig, type LoadedEntry } from "../src/config.ts";
+import { ConfigError } from "../src/config-error.ts";
 
 const emptySchema = obj({});
 const watchdogExtension: WatchdogExtension = definePivotExtension({ kind: "watchdog", name: "wd", start: async () => {} });

@@ -7,7 +7,7 @@
 // boot runs) reads that copy, the previous file is copied to the backups directory, and one rename replaces the file.
 import { chmod, copyFile, mkdir, open, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { ConfigError } from "./config.ts";
+import { ConfigError } from "./config-error.ts";
 
 export type SettingsRoot = Record<string, unknown>;
 

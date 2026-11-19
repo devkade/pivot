@@ -1,7 +1,8 @@
 import type { ModelThinkingLevel, Models } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { ModelRef } from "@earendil-works/pi-durable";
-import { ConfigError, type LoadedConfig } from "./config.ts";
+import { type LoadedConfig } from "./config.ts";
+import { ConfigError } from "./config-error.ts";
 import { withRequestTelemetry } from "./model-telemetry.ts";
 
 export const DEFAULT_THINKING_LEVEL: ModelThinkingLevel = "medium";

@@ -51,9 +51,110 @@ function publicReply(reply: PublicReply): Reply {
   return json(reply.body ?? null, reply.status);
 }
 
+type Need = () => ConsoleCore;
+
+async function handleConfigure(request: Extract<Request, { kind: "configure" }>, deps: HandleDeps, need: Need): Promise<Reply> {
+  const { conversation, model, thinkingLevel } = request;
+  const core = need();
+  const registry = deps.models();
+  if (model !== undefined && model !== null && registry.getModel(model.provider, model.model) === undefined) {
+    throw new RequestError("invalid_input", "model must name a provider and a model Pi's registry knows");
+  }
+  // What the request leaves in effect: its own model, else the one the conversation uses now. No model either way
+  // leaves nothing to clamp to, and the level is stored as asked.
+  let clamped = thinkingLevel;
+  if (thinkingLevel !== undefined && thinkingLevel !== null) {
+    const effective = model === undefined ? (await core.read({ kind: "agent", conversation }))?.model : (model ?? undefined);
+    const supported = effective === undefined ? undefined : registry.getModel(effective.provider, effective.model);
+    if (supported !== undefined) clamped = clampThinkingLevel(supported, thinkingLevel);
+  }
+  return json(
+    await core.setAgent({
+      conversation,
+      ...(model === undefined ? {} : { model }),
+      ...(clamped === undefined ? {} : { thinkingLevel: clamped }),
+    }),
+  );
+}
+
+async function handleSay(request: Extract<Request, { kind: "say" }>, need: Need, now: () => number): Promise<Reply> {
+  const core = need();
+  let thread: string = SOURCE_HOME_THREAD;
+  if (request.ticketId !== undefined) {
+    const view = await core.read({ kind: "ticket", ticketId: request.ticketId });
+    if (view === undefined) throw new RequestError("unknown_ticket", `no Ticket ${request.ticketId}`);
+    if (view.start.source.entry !== SOURCE_EXTENSION) throw new RequestError("invalid_input", `Ticket ${request.ticketId} was not started by the user`);
+    thread = view.startThread;
+  }
+  return json(
+    await core.receive({
+      source: { entry: entryId(SOURCE_EXTENSION) },
+      triggerId: request.clientMessageId,
+      threadKeys: [threadKey(thread)],
+      author: { id: SOURCE_EXTENSION },
+      text: request.text,
+      addressed: true,
+      receivedAt: now(),
+      raw: {},
+    }),
+  );
+}
+
+// The user's own route into a Ticket's Executor: no Main turn in between. A Ticket the user did not start is still
+// fair game, unlike `say`, where Main would answer in a thread it does not own.
+async function handleDeliver(request: Extract<Request, { kind: "deliver" }>, need: Need, now: () => number): Promise<Reply> {
+  const core = need();
+  const before = await core.read({ kind: "ticket", ticketId: request.ticketId });
+  if (before === undefined) throw new RequestError("unknown_ticket", `no Ticket ${request.ticketId}`);
+  const received = await core.receive(
+    {
+      source: { entry: entryId(SOURCE_EXTENSION) },
+      triggerId: request.clientMessageId,
+      threadKeys: [threadKey(before.startThread)],
+      author: { id: SOURCE_EXTENSION },
+      text: request.text,
+      addressed: true,
+      receivedAt: now(),
+      raw: {},
+    },
+    { deliverTo: request.ticketId },
+  );
+  const after = await core.read({ kind: "ticket", ticketId: request.ticketId });
+  return json({ ...received, ticketId: request.ticketId, status: (after ?? before).status });
+}
+
+async function handleAgents(request: Extract<Request, { kind: "agents" }>, deps: HandleDeps, need: Need): Promise<Reply> {
+  const catalogue = {
+    items: (await deps.models().getAvailable()).map((model) => ({
+      provider: model.provider,
+      model: model.id,
+      contextWindow: model.contextWindow,
+      thinkingLevels: getSupportedThinkingLevels(model),
+      cost: { input: model.cost.input, output: model.cost.output },
+    })),
+  };
+  // The socket asks for the catalogue alone; the page asks for one conversation's settings beside it, in one round trip.
+  if (request.conversation === undefined) return json(catalogue);
+  return json({ settings: (await need().read({ kind: "agent", conversation: request.conversation })) ?? null, catalogue });
+}
+
+async function handleWebhook(request: Extract<Request, { kind: "webhook" }>, deps: HandleDeps): Promise<Reply> {
+  const { route, entry } = request;
+  const emit = deps.emit;
+  const call: WebhookRequest = {
+    ...headersOf(request),
+    ...(emit === undefined ? {} : { emit: (trigger: WebhookTrigger) => emit(entry, trigger) }),
+  };
+  if (route.trust === "door") {
+    const reply = await route.handle(call);
+    return json(reply.body ?? null, reply.status);
+  }
+  return publicReply(await route.handle(call));
+}
+
 export async function handle(request: Request, deps: HandleDeps): Promise<Reply> {
   const now = deps.now ?? Date.now;
-  const need = (): ConsoleCore => {
+  const need: Need = () => {
     const core = deps.core();
     if (core === undefined) throw new RequestError("unavailable", "Pivot is not open");
     return core;
@@ -126,20 +227,8 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
     case "follow":
       return { kind: "stream", conversation: request.conversation, ...(request.after === undefined ? {} : { after: request.after }) };
 
-    case "agents": {
-      const catalogue = {
-        items: (await deps.models().getAvailable()).map((model) => ({
-          provider: model.provider,
-          model: model.id,
-          contextWindow: model.contextWindow,
-          thinkingLevels: getSupportedThinkingLevels(model),
-          cost: { input: model.cost.input, output: model.cost.output },
-        })),
-      };
-      // The socket asks for the catalogue alone; the page asks for one conversation's settings beside it, in one round trip.
-      if (request.conversation === undefined) return json(catalogue);
-      return json({ settings: (await need().read({ kind: "agent", conversation: request.conversation })) ?? null, catalogue });
-    }
+    case "agents":
+      return handleAgents(request, deps, need);
 
     case "agent":
       return json((await need().read({ kind: "agent", conversation: request.conversation })) ?? null);
@@ -160,88 +249,16 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
       }
     }
 
-    case "configure": {
-      const { conversation, model, thinkingLevel } = request;
-      const core = need();
-      const registry = deps.models();
-      if (model !== undefined && model !== null && registry.getModel(model.provider, model.model) === undefined) {
-        throw new RequestError("invalid_input", "model must name a provider and a model Pi's registry knows");
-      }
-      // What the request leaves in effect: its own model, else the one the conversation uses now. No model either way
-      // leaves nothing to clamp to, and the level is stored as asked.
-      let clamped = thinkingLevel;
-      if (thinkingLevel !== undefined && thinkingLevel !== null) {
-        const effective = model === undefined ? (await core.read({ kind: "agent", conversation }))?.model : (model ?? undefined);
-        const supported = effective === undefined ? undefined : registry.getModel(effective.provider, effective.model);
-        if (supported !== undefined) clamped = clampThinkingLevel(supported, thinkingLevel);
-      }
-      return json(
-        await core.setAgent({
-          conversation,
-          ...(model === undefined ? {} : { model }),
-          ...(clamped === undefined ? {} : { thinkingLevel: clamped }),
-        }),
-      );
-    }
+    case "configure":
+      return handleConfigure(request, deps, need);
 
-    case "say": {
-      const core = need();
-      let thread: string = SOURCE_HOME_THREAD;
-      if (request.ticketId !== undefined) {
-        const view = await core.read({ kind: "ticket", ticketId: request.ticketId });
-        if (view === undefined) throw new RequestError("unknown_ticket", `no Ticket ${request.ticketId}`);
-        if (view.start.source.entry !== SOURCE_EXTENSION) throw new RequestError("invalid_input", `Ticket ${request.ticketId} was not started by the user`);
-        thread = view.startThread;
-      }
-      return json(
-        await core.receive({
-          source: { entry: entryId(SOURCE_EXTENSION) },
-          triggerId: request.clientMessageId,
-          threadKeys: [threadKey(thread)],
-          author: { id: SOURCE_EXTENSION },
-          text: request.text,
-          addressed: true,
-          receivedAt: now(),
-          raw: {},
-        }),
-      );
-    }
+    case "say":
+      return handleSay(request, need, now);
 
-    // The user's own route into a Ticket's Executor: no Main turn in between. A Ticket the user did not start is still
-    // fair game, unlike `say`, where Main would answer in a thread it does not own.
-    case "deliver": {
-      const core = need();
-      const before = await core.read({ kind: "ticket", ticketId: request.ticketId });
-      if (before === undefined) throw new RequestError("unknown_ticket", `no Ticket ${request.ticketId}`);
-      const received = await core.receive(
-        {
-          source: { entry: entryId(SOURCE_EXTENSION) },
-          triggerId: request.clientMessageId,
-          threadKeys: [threadKey(before.startThread)],
-          author: { id: SOURCE_EXTENSION },
-          text: request.text,
-          addressed: true,
-          receivedAt: now(),
-          raw: {},
-        },
-        { deliverTo: request.ticketId },
-      );
-      const after = await core.read({ kind: "ticket", ticketId: request.ticketId });
-      return json({ ...received, ticketId: request.ticketId, status: (after ?? before).status });
-    }
+    case "deliver":
+      return handleDeliver(request, need, now);
 
-    case "webhook": {
-      const { route, entry } = request;
-      const emit = deps.emit;
-      const call: WebhookRequest = {
-        ...headersOf(request),
-        ...(emit === undefined ? {} : { emit: (trigger: WebhookTrigger) => emit(entry, trigger) }),
-      };
-      if (route.trust === "door") {
-        const reply = await route.handle(call);
-        return json(reply.body ?? null, reply.status);
-      }
-      return publicReply(await route.handle(call));
-    }
+    case "webhook":
+      return handleWebhook(request, deps);
   }
 }

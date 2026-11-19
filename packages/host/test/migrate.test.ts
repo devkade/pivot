@@ -59,6 +59,46 @@ const exists = async (path: string): Promise<boolean> => {
 };
 const mode = async (path: string): Promise<string> => ((await stat(path)).mode & 0o777).toString(8);
 
+test("migrate: prints the undo lines in exact, newest-first order for a full move", async () => {
+  const homeDir = await oldHome();
+  const botDir = join(homeDir, "bot");
+  const agentDir = join(homeDir, "agent");
+  const stateDir = join(botDir, "state");
+  const backupDir = join(stateDir, "backups", "2026-11-09T00-00-00-000Z");
+  const instructionBackup = join(backupDir, "instructions");
+  const { code, lines } = await migrate(homeDir);
+  assert.equal(code, 0, lines.join("\n"));
+
+  assert.deepEqual(lines.slice(0, 12), [
+    "step 1  backed up pivot.sqlite to bot/state/backups/2026-11-09T00-00-00-000Z/ (document_revisions 2, documents 3)",
+    "step 2  backed up telemetry.sqlite to bot/state/backups/2026-11-09T00-00-00-000Z/ (spans 1)",
+    "step 3  moved bot/pivot.sqlite to bot/state/pivot.sqlite",
+    "step 4  moved bot/telemetry.sqlite to bot/state/telemetry.sqlite",
+    "step 5  moved bot/logs to bot/state/logs",
+    "step 6  checked bot/state/pivot.sqlite (document_revisions 2, documents 3)",
+    "step 7  checked bot/state/telemetry.sqlite (spans 1)",
+    "step 8  removed the stale bot/operator.sock (today's host opens no socket)",
+    `step 9  wrote ${join(botDir, "AGENTS.md")} from SOUL.md and MAIN.md`,
+    `step 10  wrote ${join(agentDir, "AGENTS.md")} from EXECUTOR.md`,
+    "step 11  set agent/ to mode 0700",
+    `step 12  created ${join(agentDir, ".agents", "skills")} (empty; an Executor finds it by searching up from its Ticket directory)`,
+  ]);
+  assert.equal(lines[12], `note  ${join(agentDir, "tickets")} is where new Tickets run; agent/work/ is left alone, because an existing Ticket keeps its stored cwd`);
+  assert.equal(lines[13], "done  12 steps");
+  assert.equal(lines[14], "undo (newest first):");
+  assert.deepEqual(lines.slice(15), [
+    `  rm -rf ${join(agentDir, ".agents", "skills")}`,
+    `  chmod 755 ${agentDir}`,
+    `  cp ${join(instructionBackup, "EXECUTOR.md")} ${join(agentDir, "EXECUTOR.md")} && rm ${join(agentDir, "AGENTS.md")}`,
+    `  cp ${join(instructionBackup, "SOUL.md")} ${join(botDir, "SOUL.md")} && cp ${join(instructionBackup, "MAIN.md")} ${join(botDir, "MAIN.md")} && rm ${join(botDir, "AGENTS.md")}`,
+    `  mv ${join(stateDir, "logs")} ${join(botDir, "logs")}`,
+    `  mv ${join(stateDir, "telemetry.sqlite")} ${join(botDir, "telemetry.sqlite")}`,
+    `  mv ${join(stateDir, "pivot.sqlite")} ${join(botDir, "pivot.sqlite")}`,
+    `  rm -rf ${backupDir}`,
+    "this migration is idempotent: run `npm run migrate -w @pivot/host` again and it reports that there is nothing to change",
+  ]);
+});
+
 test("migrate: moves state to bot/state, keeps every row, and writes one AGENTS.md per role", async () => {
   const homeDir = await oldHome();
   const botDir = join(homeDir, "bot");
