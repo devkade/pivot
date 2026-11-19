@@ -166,7 +166,7 @@ test("S10-input: a heartbeat needs a ticket and a step", OPTIONS, async () => {
 
 test("S11-note: news is relayed at once, is refused when it repeats, and never becomes the result", OPTIONS, async () => {
   const main = mainThatRelays();
-  // The Assignment starts at T0. The heartbeat window is three minutes; every news report here comes well inside one, so a
+  // The Assignment starts at T0. The heartbeat window is five minutes; every news report here comes well inside one, so a
   // relay that arrives proves the window does not apply to a call that carries news.
   const clock = { t: Date.now() };
   let call_ = 0;
@@ -218,7 +218,7 @@ test("S11-note: news is relayed at once, is refused when it repeats, and never b
   });
 });
 
-test("S11-window: a relayed note restarts the heartbeat's window, so no heartbeat follows it within three minutes", OPTIONS, async () => {
+test("S11-window: a relayed note restarts the heartbeat's window, so no heartbeat follows it within five minutes", OPTIONS, async () => {
   const main = mainThatRelays();
   // No heartbeat before the note, so without the restart the heartbeat a minute later would go out at once.
   const clock = { t: Date.now() };
@@ -232,7 +232,7 @@ test("S11-window: a relayed note restarts the heartbeat's window, so no heartbea
       return call("progress", { step: "verifying hello.txt" });
     }
     if (call_ === 3) {
-      clock.t += 3 * MIN;
+      clock.t += 4 * MIN;
       return call("progress", { step: "verifying hello.txt" });
     }
     return call("report", { state: "ready", text: "wrote hello.txt", evidence: "cat hello.txt printed hi" });
@@ -248,7 +248,7 @@ test("S11-window: a relayed note restarts the heartbeat's window, so no heartbea
     const [ack, note, heartbeat, result] = messenger.posts(thread);
     assert.ok(ack?.messageId?.startsWith("ack:"));
     assert.equal(note?.text, "Note from the Executor, not a result: a partial result is ready: hello.txt exists");
-    assert.equal(heartbeat?.text, "verifying hello.txt (for 4m)", "the heartbeat waits for the window the note started, then goes out");
+    assert.equal(heartbeat?.text, "verifying hello.txt (for 5m)", "the heartbeat waits for the window the note started, then goes out");
     assert.equal(result?.text, "wrote hello.txt");
     assert.equal(messenger.posts(thread).length, 4, "the heartbeat one minute after the note was held back");
 
