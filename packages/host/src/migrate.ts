@@ -68,6 +68,43 @@ function mergePromptFiles(files: readonly { readonly path: string; readonly name
   return files.map(({ name, text }) => `# From ${name}\n\n${text.trim()}\n`).join("\n");
 }
 
+async function present(sources: readonly { readonly path: string }[]): Promise<string[]> {
+  const found: string[] = [];
+  for (const { path } of sources) if (await exists(path)) found.push(path);
+  return found;
+}
+
+// The refusal checks that must pass before anything moves. A target that already exists is the person's own text and is
+// never appended to behind their back; a state file that is both old and new leaves no way to tell which one holds the
+// work. The first failure is final, so at most one message comes back.
+async function preflightRefusals(params: {
+  readonly mainTarget: string;
+  readonly executorTarget: string;
+  readonly mainSources: readonly { readonly path: string; readonly name: string }[];
+  readonly executorSources: readonly { readonly path: string; readonly name: string }[];
+  readonly botDir: string;
+  readonly stateDir: string;
+  readonly candidates: readonly string[];
+}): Promise<string[]> {
+  const { mainTarget, executorTarget, mainSources, executorSources, botDir, stateDir, candidates } = params;
+  for (const [target, sources] of [
+    [mainTarget, mainSources],
+    [executorTarget, executorSources],
+  ] as const) {
+    if (!(await exists(target))) continue;
+    const beside = await present(sources);
+    if (beside.length === 0) continue;
+    return [`refusing: ${target} already exists beside ${beside.join(", ")}; merge them by hand, then run the migration again`];
+  }
+  for (const name of candidates) {
+    if (!(await exists(join(botDir, name)))) continue;
+    if (!(await exists(join(stateDir, name)))) continue;
+    if (name.endsWith("-wal") || name.endsWith("-shm")) continue;
+    return [`refusing: both bot/${name} and bot/state/${name} exist; nothing was moved. Compare them and remove the one to drop`];
+  }
+  return [];
+}
+
 // A host writes its PID to this file on open and removes it on a clean close (main.ts). A file naming a pid no
 // process holds is a crash's leftover, not a live host, so it is checked against the process table, not just read.
 async function probePidFile(pidPath: string): Promise<boolean> {
@@ -230,8 +267,6 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     return 0;
   }
 
-  // Pre-flight, before anything moves. A target that already exists is the person's own text and is never appended to
-  // behind their back; a state file that is both old and new leaves no way to tell which one holds the work.
   const mainTarget = join(botDir, "AGENTS.md");
   const executorTarget = executorPromptFileOf(agentDir);
   const mainSources = [
@@ -239,31 +274,13 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     { path: join(botDir, "MAIN.md"), name: "MAIN.md" },
   ];
   const executorSources = [{ path: join(botDir, "EXECUTOR.md"), name: "EXECUTOR.md" }];
-
-  const present = async (sources: readonly { readonly path: string }[]): Promise<string[]> => {
-    const found: string[] = [];
-    for (const { path } of sources) if (await exists(path)) found.push(path);
-    return found;
-  };
-  for (const [target, sources] of [
-    [mainTarget, mainSources],
-    [executorTarget, executorSources],
-  ] as const) {
-    if (!(await exists(target))) continue;
-    const beside = await present(sources);
-    if (beside.length === 0) continue;
-    deps.error(`refusing: ${target} already exists beside ${beside.join(", ")}; merge them by hand, then run the migration again`);
-    return 1;
-  }
-
   // Every name the old layout may hold. The list is re-read at move time: a checkpoint or a read can create or remove a
   // -wal or -shm, and moving a stale list either misses a side file or fails on one that is gone.
   const candidates = ["pivot.sqlite", "pivot.sqlite-wal", "pivot.sqlite-shm", "telemetry.sqlite", "telemetry.sqlite-wal", "telemetry.sqlite-shm", "logs"];
-  for (const name of candidates) {
-    if (!(await exists(join(botDir, name)))) continue;
-    if (!(await exists(join(stateDir, name)))) continue;
-    if (name.endsWith("-wal") || name.endsWith("-shm")) continue;
-    deps.error(`refusing: both bot/${name} and bot/state/${name} exist; nothing was moved. Compare them and remove the one to drop`);
+
+  const refusals = await preflightRefusals({ mainTarget, executorTarget, mainSources, executorSources, botDir, stateDir, candidates });
+  if (refusals.length > 0) {
+    for (const refusal of refusals) deps.error(refusal);
     return 1;
   }
 
