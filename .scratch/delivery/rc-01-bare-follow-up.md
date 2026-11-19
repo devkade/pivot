@@ -1,11 +1,11 @@
 # Routing cases: a bare follow-up resumed the wrong referent
 
-Status: **an evidence record, not a decision.** Recorded 2026-11-16 on the dev instance `pivot-dev`, reconstructed from a
+Status: **an evidence record, not a decision.** The work it calls for is [issue 07](issues/07-deliver-carries-a-mandate.md); the design is [mandate-design.md](mandate-design.md). Recorded 2026-11-16 on the dev instance `pivot-dev`, reconstructed from a
 read-only copy of `~/.pivot-dev/bot/state/pivot.sqlite`. No prompt, source file or Executor changed because of it. The
 incident is RC-01; the schema below is what the next case fills in, so a benchmark or a check can read the cases instead
 of re-reading this prose.
 
-Read this with [metrics-design.md](metrics-design.md): RC-01 is one labelled specimen of **M12(c)** (the same Trigger
+Read this with [metrics-design.md](../../.re0/iteration/v3-superagent-fanout/metrics-design.md): RC-01 is one labelled specimen of **M12(c)** (the same Trigger
 handled by two or more) and of **M9** (context sufficiency: the Executor asked nothing before a large, unrequested
 change), and it is the first case where the *routing decision* was right and the *delivered text* was not.
 
