@@ -3,6 +3,7 @@
 Reach for the doc that answers the question:
 
 - Term or concept (Ticket, Router, Executor): `GLOSSARY.md`.
+- What changed for a person, release by release: `CHANGELOG.md` (add a line under Unreleased with a person-visible change; a release tag moves it under a version).
 - Why a decision was made: `git log` on the files involved (commit messages carry the reasons). The decision records this repo kept until 2026-11-10 are at the `adr-archive` tag.
 - Structure and which dependency does what (durable, chord, telemetry): `docs/architecture/overview.md`.
 - Scope and slices: `docs/roadmap.md`. Open work and what blocks it: `npm run issues` (and `npm run issues:frontier` for what can start now).

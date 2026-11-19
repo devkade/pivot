@@ -1,0 +1,71 @@
+# Changelog
+
+What changed for a person running Pivot, release by release. Each line names the commit that carries it; the commit
+message says why and which tests or runs stand behind it. Releases are git tags (`scripts/deploy.sh <tag>` deploys one).
+
+## Unreleased
+
+### Changed
+
+- With no `timeZone` in `config.json`, times a person or a model reads follow the machine's own zone instead of UTC. A
+  written name, `"UTC"` included, still wins; state, logs and JSON stay UTC. Prod, which sets no zone, moves to `+09:00`
+  on its next start (`f46d33e`).
+
+### Fixed
+
+- Model requests record `pi.ai.request` spans and the `pi.ai.tokens` and `pi.ai.cost` metrics again; they had stopped
+  on 2026-11-10 when the host started handing Durable pi-coding-agent's `ModelRuntime` (`690dd80`; seen live in verify
+  run `20261119-133518`).
+
+### Tests and verification
+
+- The display zone is tested on every surface that shows a time: `read_health`, `npm run status`, Watchdog notices and
+  the settings schema (`bdc525a`).
+- The verify-pivot recipes expect `reply`-only answers (no `pivot.main-answer` span), answers split at 1,900 characters
+  and Receipts that end `failed`; verify-ticket-periods is synced to `b0c3477` and states its real run time (`7dc794d`).
+  The restart-recovery and follow-up journeys passed on these recipes in run `20261119-133518`.
+- Delivery issue 02's acceptance 6, a send Discord refuses, is recorded as verified live by run `20261117-135739`
+  (`aadea3b`).
+
+## 0.1.0 — 2026-11-17
+
+The first versioned release: `main` at `06089bb`. Nothing before it was versioned, so this entry describes what 0.1.0
+holds, not every step on the way.
+
+### Requests and Tickets
+
+- A person @mentions Pivot in a Discord channel; Pivot reacts 👀, the Main Session decides to answer, open a Ticket or
+  hand the message to an existing one, and a new Ticket gets its own thread and an `On it: <title> (ticket <slug-id>)`
+  line (`1ca381b`, `9aefea1`).
+- Each Ticket runs in its own Executor Session, the built-in one by default; several Executor entries can be configured
+  and one is chosen per Ticket (`71e440e`, `ae63fba`).
+- A follow-up in a Ticket's thread is delivered to the open Ticket or resumes a finished one under the same id
+  (`1ca381b`).
+- An Executor can ask a question or say it is blocked, and the person's answer reaches it (`a5b9c30`); a Ticket can be
+  stopped and retried (`db51c5e`); a progress heartbeat shows while an Executor works (`98d7260`).
+- Every answer a person reads is a `reply` call; core never posts a Main run's own text (`928bd05`). An answer longer
+  than Discord allows is split at 1,900 characters, and a send that fails 8 times ends `failed` and is listed by
+  `npm run status` and `read_health` (`b0c3477`).
+- Main holds the coding tools too. A shell command holds Main for at most 30 s, then keeps running as a background shell
+  job that the page can list and kill (`84dc769`, `55d0fdb`, `b4068b5`, `a5511b7`).
+
+### Running it
+
+- One settings file, `config.json`, with path-named errors and exit 78 on a bad one; `npm run check-config` checks it
+  offline and `npm run status` reads state without writing (`c58006b`).
+- Model providers and logins are Pi's own (`~/.pi/agent/auth.json`, `models.json`) (`780d345`).
+- One `AGENTS.md` per role, Main and Executor, plus project `AGENTS.md` files and a generated environment section
+  (`df55353`); prompt files and `config.json` apply while Pivot runs (`f0e11c1`).
+- Times in text a person or a model reads can be shown in a configured zone (`98d7260`).
+- One HTTP server serves the page (sessions on the left, settings and the Extensions panel on the right) and the API,
+  published on the tailnet when `server.tailscale.enabled` is set (`9b239b6`, `ea315c2`, `11ae6ca`). A swap starts the next
+  process before the old one lets go of the database (`508cfb2`).
+- Recovery after a crash: open Tickets continue, messages posted while Pivot was down are caught up, and committed sends
+  go out exactly once (`b2bf592`).
+- A Watchdog raises notices for a stalled Ticket, a lost connection and a stuck Receipt (`d3c3df0`, `bad78de`); Main's
+  context is compacted without losing open work (`5371714`).
+
+### Removed
+
+- Fan-out routing and handback (`9f2bf80`), the Unix-socket operator server and the separate console process
+  (`1bf3cb2`), and the three per-layer prompt files that one `AGENTS.md` per role replaced (`df55353`).
