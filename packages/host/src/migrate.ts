@@ -88,6 +88,93 @@ async function probePidFile(pidPath: string): Promise<boolean> {
   }
 }
 
+// The five settings-key moves config.json may need, collapsed to one pure rewrite: a maxTurns move, a skills move, the
+// plugins-to-extensions rename with its package renames, a replyGuard delete, and the socket/console drop. No I/O here;
+// the caller decides whether to write the result and what to log.
+function migrateConfig(root: Record<string, unknown> | undefined): { readonly config: Record<string, unknown> | undefined; readonly moved: readonly string[] } {
+  let next = root;
+  const moved: string[] = [];
+  const executors = (next?.executors ?? undefined) as Record<string, unknown> | undefined;
+  if (next !== undefined && executors !== undefined && executors.maxTurns !== undefined) {
+    const builtin = (executors.builtin ?? {}) as Record<string, unknown>;
+    next = { ...next, executors: { ...executors, builtin: { maxTurns: executors.maxTurns, ...builtin } } };
+    delete (next.executors as Record<string, unknown>).maxTurns;
+    moved.push("moved executors.maxTurns to executors.builtin.maxTurns");
+  }
+  // The Executor's skills are an entry now (`.scratch/agent-entries/issues/01`): `executors.builtin.skills` moves to
+  // `extensions.skills.settings`, where the package's own schema validates it. Keys the entry does not name are left out.
+  const builtinSkills = ((next?.executors as Record<string, unknown> | undefined)?.builtin as Record<string, unknown> | undefined)?.skills;
+  if (next !== undefined && builtinSkills !== undefined && typeof builtinSkills === "object") {
+    const executorsNow = { ...(next.executors as Record<string, unknown>) };
+    const builtinNow = { ...(executorsNow.builtin as Record<string, unknown>) };
+    delete builtinNow.skills;
+    const entriesNow = { ...((next.extensions ?? {}) as Record<string, unknown>) };
+    const existing = (entriesNow.skills ?? {}) as Record<string, unknown>;
+    entriesNow.skills = {
+      package: "@pivot/agent-skills",
+      settings: { ...(builtinSkills as Record<string, unknown>), ...((existing.settings ?? {}) as Record<string, unknown>) },
+      ...(existing.package === undefined ? {} : { package: existing.package }),
+    };
+    next = { ...next, executors: { ...executorsNow, builtin: builtinNow }, extensions: entriesNow } as Record<string, unknown>;
+    moved.push("moved executors.builtin.skills to extensions.skills.settings");
+  }
+  if (next?.plugins !== undefined) {
+    // Renamed in place, so the entries keep the order the person wrote them in.
+    next = Object.fromEntries(Object.entries(next).map(([key, value]) => (key === "plugins" ? ["extensions", value] : [key, value])));
+    moved.push('renamed "plugins" to "extensions"');
+  }
+  // Pivot's own extension packages were renamed with the word. An entry outside the @pivot scope is someone else's
+  // package name and is never touched.
+  const entries = (next?.extensions ?? undefined) as Record<string, { package?: unknown }> | undefined;
+  const renamedPackages: string[] = [];
+  if (entries !== undefined) {
+    for (const entry of Object.values(entries)) {
+      if (typeof entry?.package !== "string" || !entry.package.startsWith("@pivot/plugin-")) continue;
+      const renamed = entry.package.replace("@pivot/plugin-", "@pivot/extension-");
+      renamedPackages.push(`${entry.package} -> ${renamed}`);
+      entry.package = renamed;
+    }
+  }
+  if (renamedPackages.length > 0) moved.push(`renamed ${renamedPackages.join(", ")}`);
+  // `main.replyGuard` is gone: core never delivers a Main run's final text itself, so the guard the key configured
+  // has no replacement to toggle. A main block that held nothing else goes with it.
+  const mainSettings = (next?.main ?? undefined) as Record<string, unknown> | undefined;
+  if (mainSettings !== undefined && mainSettings.replyGuard !== undefined) {
+    const rest = { ...mainSettings };
+    delete rest.replyGuard;
+    const withMain = { ...next, main: rest } as Record<string, unknown>;
+    if (Object.keys(rest).length === 0) delete withMain.main;
+    next = withMain;
+    moved.push("deleted main.replyGuard");
+  }
+  // The deleted socket's own toggle and the deleted console process's settings are unknown root keys now (structure 11).
+  // The console's two keys that the one server took over move rather than go: its Tailscale block and its port are
+  // now `server.tailscale` and `server.port`. A `server` key the person already wrote wins over the console's.
+  const asRecord = next as Record<string, unknown> | undefined;
+  const hadOperatorKey = asRecord?.operator !== undefined;
+  const consoleSettings = asRecord?.console as Record<string, unknown> | undefined;
+  if (hadOperatorKey || consoleSettings !== undefined) {
+    const rest = { ...asRecord };
+    delete rest.operator;
+    delete rest.console;
+    const server = { ...((rest.server ?? {}) as Record<string, unknown>) };
+    const carried: string[] = [];
+    for (const [from, to] of [
+      ["tailscale", "tailscale"],
+      ["port", "port"],
+    ] as const) {
+      if (consoleSettings?.[from] === undefined || server[to] !== undefined) continue;
+      server[to] = consoleSettings[from];
+      carried.push(`console.${from} to server.${to}`);
+    }
+    if (carried.length > 0) rest.server = server;
+    next = rest;
+    const names = [...(hadOperatorKey ? ["the deleted socket's settings"] : []), ...(consoleSettings === undefined ? [] : ["the deleted console's settings"])];
+    moved.push(`${carried.length === 0 ? "" : `moved ${carried.join(" and ")}; `}dropped ${names.join(" and ")}`);
+  }
+  return { config: next, moved };
+}
+
 export async function runMigrate(deps: MigrateDeps): Promise<number> {
   const home = deps.home ?? homedir();
   const paths = pivotPaths(deps.env ?? process.env, home);
@@ -124,86 +211,7 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
       deps.error(`refusing: ${configPath} has both "plugins" and "extensions"; merge them into "extensions" by hand, then run the migration again`);
       return 1;
     }
-    let next = root;
-    const moved: string[] = [];
-    const executors = (next?.executors ?? undefined) as Record<string, unknown> | undefined;
-    if (next !== undefined && executors !== undefined && executors.maxTurns !== undefined) {
-      const builtin = (executors.builtin ?? {}) as Record<string, unknown>;
-      next = { ...next, executors: { ...executors, builtin: { maxTurns: executors.maxTurns, ...builtin } } };
-      delete (next.executors as Record<string, unknown>).maxTurns;
-      moved.push("moved executors.maxTurns to executors.builtin.maxTurns");
-    }
-    // The Executor's skills are an entry now (`.scratch/agent-entries/issues/01`): `executors.builtin.skills` moves to
-    // `extensions.skills.settings`, where the package's own schema validates it. Keys the entry does not name are left out.
-    const builtinSkills = ((next?.executors as Record<string, unknown> | undefined)?.builtin as Record<string, unknown> | undefined)?.skills;
-    if (next !== undefined && builtinSkills !== undefined && typeof builtinSkills === "object") {
-      const executorsNow = { ...(next.executors as Record<string, unknown>) };
-      const builtinNow = { ...(executorsNow.builtin as Record<string, unknown>) };
-      delete builtinNow.skills;
-      const entriesNow = { ...((next.extensions ?? {}) as Record<string, unknown>) };
-      const existing = (entriesNow.skills ?? {}) as Record<string, unknown>;
-      entriesNow.skills = {
-        package: "@pivot/agent-skills",
-        settings: { ...(builtinSkills as Record<string, unknown>), ...((existing.settings ?? {}) as Record<string, unknown>) },
-        ...(existing.package === undefined ? {} : { package: existing.package }),
-      };
-      next = { ...next, executors: { ...executorsNow, builtin: builtinNow }, extensions: entriesNow } as Record<string, unknown>;
-      moved.push("moved executors.builtin.skills to extensions.skills.settings");
-    }
-    if (next?.plugins !== undefined) {
-      // Renamed in place, so the entries keep the order the person wrote them in.
-      next = Object.fromEntries(Object.entries(next).map(([key, value]) => (key === "plugins" ? ["extensions", value] : [key, value])));
-      moved.push('renamed "plugins" to "extensions"');
-    }
-    // Pivot's own extension packages were renamed with the word. An entry outside the @pivot scope is someone else's
-    // package name and is never touched.
-    const entries = (next?.extensions ?? undefined) as Record<string, { package?: unknown }> | undefined;
-    const renamedPackages: string[] = [];
-    if (entries !== undefined) {
-      for (const entry of Object.values(entries)) {
-        if (typeof entry?.package !== "string" || !entry.package.startsWith("@pivot/plugin-")) continue;
-        const renamed = entry.package.replace("@pivot/plugin-", "@pivot/extension-");
-        renamedPackages.push(`${entry.package} -> ${renamed}`);
-        entry.package = renamed;
-      }
-    }
-    if (renamedPackages.length > 0) moved.push(`renamed ${renamedPackages.join(", ")}`);
-    // `main.replyGuard` is gone: core never delivers a Main run's final text itself, so the guard the key configured
-    // has no replacement to toggle. A main block that held nothing else goes with it.
-    const mainSettings = (next?.main ?? undefined) as Record<string, unknown> | undefined;
-    if (mainSettings !== undefined && mainSettings.replyGuard !== undefined) {
-      const rest = { ...mainSettings };
-      delete rest.replyGuard;
-      const withMain = { ...next, main: rest } as Record<string, unknown>;
-      if (Object.keys(rest).length === 0) delete withMain.main;
-      next = withMain;
-      moved.push("deleted main.replyGuard");
-    }
-    // The deleted socket's own toggle and the deleted console process's settings are unknown root keys now (structure 11).
-    // The console's two keys that the one server took over move rather than go: its Tailscale block and its port are
-    // now `server.tailscale` and `server.port`. A `server` key the person already wrote wins over the console's.
-    const asRecord = next as Record<string, unknown> | undefined;
-    const hadOperatorKey = asRecord?.operator !== undefined;
-    const consoleSettings = asRecord?.console as Record<string, unknown> | undefined;
-    if (hadOperatorKey || consoleSettings !== undefined) {
-      const rest = { ...asRecord };
-      delete rest.operator;
-      delete rest.console;
-      const server = { ...((rest.server ?? {}) as Record<string, unknown>) };
-      const carried: string[] = [];
-      for (const [from, to] of [
-        ["tailscale", "tailscale"],
-        ["port", "port"],
-      ] as const) {
-        if (consoleSettings?.[from] === undefined || server[to] !== undefined) continue;
-        server[to] = consoleSettings[from];
-        carried.push(`console.${from} to server.${to}`);
-      }
-      if (carried.length > 0) rest.server = server;
-      next = rest;
-      const names = [...(hadOperatorKey ? ["the deleted socket's settings"] : []), ...(consoleSettings === undefined ? [] : ["the deleted console's settings"])];
-      moved.push(`${carried.length === 0 ? "" : `moved ${carried.join(" and ")}; `}dropped ${names.join(" and ")}`);
-    }
+    const { config: next, moved } = migrateConfig(root);
     if (moved.length > 0) {
       await writeFile(configPath, `${JSON.stringify(next, null, 2)}\n`);
       undoConfig = `restore ${configPath} (${moved.join("; ")})`;
