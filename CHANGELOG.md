@@ -30,6 +30,9 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ### Fixed
 
+- A Ticket whose run sent a `progress` Report and was then cut off (turn limit, model error) no longer waits for ever
+  with nothing running: the run counts as reported only when it says how it ended or asks the person a question, so it
+  is nudged, and a cut-off run is continued up to three times before it reports `failed` (`4fbad8f`).
 - A model picked on the page (Main's or the Executor's) is written to `config.json` and survives a restart; it
   used to be one conversation's setting that the next start overwrote. The Extensions panel and the Models view now
   write the file through one queue, so changes made together never undo each other (`3e45f8c`; verify run
