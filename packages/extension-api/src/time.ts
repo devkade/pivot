@@ -1,7 +1,7 @@
 // Rendering an instant for a person: the instant written on one zone's wall clock, with that zone's numeric offset, so
 // every time stays a single whitespace-free token and the reader can tell which clock it is on (`2026-11-10T11:26:47.000+09:00`).
-// Machine-readable state (the compaction snapshot, the person's JSON) and logs keep UTC; only the text a person or a
-// model reads is rendered this way.
+// Machine-readable state (the compaction snapshot, the person's JSON) keeps UTC; only the text a person or a model
+// reads is rendered this way. The host's log lines carry their own stamp on the machine's zone (host `log-stamp.ts`).
 
 export const DEFAULT_TIME_ZONE = "UTC";
 

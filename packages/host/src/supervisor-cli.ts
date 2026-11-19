@@ -6,13 +6,14 @@ import { CONFIG_PATH, SUPERVISOR_PAUSE_PATH } from "./paths.ts";
 import { createPortProxy, type PortProxy } from "./proxy.ts";
 import { createSupervisor, type ChildProcess } from "./supervisor.ts";
 import { isChildMessage } from "./supervisor-protocol.ts";
+import { logStamp } from "./log-stamp.ts";
 import { publicPortOf, startTailnet, TAILNET_ENV, tailnetSettingsOf, type TailnetHandle, type TailnetSettings } from "./tailnet.ts";
 
 // What launchd (and `npm start`) runs: the supervisor around main.ts. See supervisor.ts for what it does.
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
 const MAIN = fileURLToPath(new URL("./main.ts", import.meta.url));
 
-const stamp = (line: string): string => `${new Date().toISOString()} ${line}`;
+const stamp = (line: string): string => `${logStamp()} ${line}`;
 
 function run(command: string, args: readonly string[]): Promise<{ ok: boolean; output: string }> {
   return new Promise((resolve) => {

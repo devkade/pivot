@@ -10,6 +10,7 @@ import { buildModels, openPiModels, type HostModels } from "./models.ts";
 import { loadPromptsFromConfig, type LoadedPrompts } from "./prompts.ts";
 import { assertLayoutCurrent } from "./home-layout.ts";
 import { lifecycleLine } from "./lifecycle-log.ts";
+import { logStamp } from "./log-stamp.ts";
 import { describeFailure } from "./open-loop.ts";
 import { createEntriesPanel } from "./entries-panel.ts";
 import { createModelsPanel } from "./models-panel.ts";
@@ -26,8 +27,8 @@ import { openTelemetry } from "./telemetry.ts";
 
 // The page structure 11 moved from the deleted console package, served by this server like every other static allowlist.
 const STATIC_DIR = fileURLToPath(new URL("./server/static/", import.meta.url));
-const log = (line: string): void => console.log(`${new Date().toISOString()} ${line}`);
-const logError = (line: string): void => console.error(`${new Date().toISOString()} ${line}`);
+const log = (line: string): void => console.log(`${logStamp()} ${line}`);
+const logError = (line: string): void => console.error(`${logStamp()} ${line}`);
 
 function exitOnUncaught(kind: string, error: unknown): void {
   logError(`pivot: ${kind} (${error instanceof Error ? error.name : "non-Error value"}); exiting`);
