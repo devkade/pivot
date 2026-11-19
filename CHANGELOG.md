@@ -10,6 +10,10 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 - With no `timeZone` in `config.json`, times a person or a model reads follow the machine's own zone instead of UTC. A
   written name, `"UTC"` included, still wins; state, logs and JSON stay UTC. Prod, which sets no zone, moves to `+09:00`
   on its next start (`f46d33e`).
+- The page folds a run of steps to one line that still names its counts, its first error and its newest thought; one
+  click on that line opens it to one row per step and the next shuts it. Main starts shut, an Executor open; cards and
+  thoughts open on their own and stay open while the run streams. The three-level control and the `f` key are gone
+  (`7264bdf`; verify run `20261119-151431`).
 
 ### Fixed
 
