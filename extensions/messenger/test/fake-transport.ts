@@ -30,6 +30,8 @@ export interface FakeTransport extends DiscordTransport {
   deleteChannel(id: string): void;
   messagesIn(channelId: string): readonly DiscordMessageEvent[];
   failNextSend(error: Error): void;
+  // The `n`th message posted from now on throws, as a 5xx would: a long text's first piece lands and the second fails.
+  failPost(n: number): void;
   failNextHistory(error: Error): void;
   // Events are recorded on the platform but not delivered to the extension (a dropped gateway).
   dropGatewayEvents(on: boolean): void;
@@ -48,6 +50,7 @@ export function createFakeTransport(): FakeTransport {
   let seq = 1000;
   let clock = 1_700_000_000_000;
   let nextSendError: Error | undefined;
+  let postFailureAt: number | undefined;
   let nextHistoryError: Error | undefined;
   let dropping = false;
   const historyReads: FakeTransport["historyReads"] = [];
@@ -102,6 +105,13 @@ export function createFakeTransport(): FakeTransport {
         const error = nextSendError;
         nextSendError = undefined;
         throw error;
+      }
+      if (postFailureAt !== undefined) {
+        postFailureAt -= 1;
+        if (postFailureAt <= 0) {
+          postFailureAt = undefined;
+          throw new Error("fake Discord: send failed");
+        }
       }
       const target = channel(channelId);
       sends.push({ channelId, text, nonce, ...(replyToMessageId !== undefined ? { replyTo: replyToMessageId } : {}) });
@@ -186,6 +196,10 @@ export function createFakeTransport(): FakeTransport {
       nextSendError = error;
     },
 
+    failPost(n) {
+      postFailureAt = n;
+    },
+
     failNextHistory(error) {
       nextHistoryError = error;
     },
@@ -245,6 +259,9 @@ export function adapterOnFakeTransport(): SurfaceContractAdapter & { transport: 
       },
       async deleteThread(key) {
         transport.deleteChannel(channelIdOf(key));
+      },
+      failPost(n) {
+        transport.failPost(n);
       },
       async posts(key) {
         return transport.messagesIn(channelIdOf(key)).filter((m) => m.author.id === BOT_ID).map((m) => ({ text: m.content }));

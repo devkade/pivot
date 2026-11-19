@@ -91,7 +91,7 @@ A time-ordered stream of Triggers that a Source groups together, such as a Disco
 _Avoid_: conversation (when it could be confused with the Main Session conversation), channel, topic
 
 **Channel**:
-The write side of a Thread. Acknowledgements, replies, results, and notices go out through it.
+The write side of a Thread. Acknowledgements, replies, results, and notices go out through it. A Channel declares its `textLimit` — `{ max, unit }`, how much text one message carries and in which unit the platform counts it (code units, code points, bytes) — and cuts a longer text with the shared `splitText`; the core always hands over the whole text, and the Channel keeps its own send loop, nonces and in-doubt lookup.
 _Avoid_: outbox (when meaning the Channel)
 
 **Receipt**:
