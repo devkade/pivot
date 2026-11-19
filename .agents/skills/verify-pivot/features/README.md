@@ -15,10 +15,10 @@ Not mapped yet: the host's page — on main since `4127612` and `d0b3d0d`, and i
 
 ## Branches not on main
 
-Checked 2026-11-16 against main's `b0c3477`. Nothing here is verified by a run, and the recipes above describe main only; re-read these when they merge and drive the journey each one touches.
-
-- `feat/person-language` (`d3e9325`, merged with main): `create_ticket` takes a `slug`, the same name in English, which is what the id's readable half shows (the ack regex already tolerates `(?:[a-z0-9-]+-)?`), and a Korean title with no slug gives the bare id (also tolerated). The start notice stays the English `On it:` line: the operator dropped the `language` setting the branch first carried, so every recipe's regex still matches. The thread's name is the title as written, cut on grapheme boundaries at Discord's 100 characters.
-- `feat/person-language` carries main at the time of writing (`d3e9325`), so its "Last driven" rows describe today's surfaces: re-read them rather than copy, and update them by driving the journey. `feat/executor-note` is on main since `935227a`; its journey is in the new-ticket row above.
+None that change a journey here, as of 2026-11-20. `feat/executor-note` is on main since `935227a` (its journey is in the
+new-ticket row) and `feat/person-language` since `74b0e72`: a Korean request gets a thread named in Korean and an ack
+whose id has an English slug (`On it: 로그인 폼 버그 수정 (ticket login-bug-<16 hex>)`, verify runs `20261120-005734` and
+`20261120-013717`); the ack regex already tolerates the slug.
 
 ## Baseline preconditions
 

@@ -7,6 +7,9 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ### Added
 
+- A Ticket's thread is named in the person's own language, and its id keeps a readable English slug that Main passes
+  as `create_ticket`'s `slug` (`로그인 폼 버그 수정` → `login-bug-<id>`); a title with no English and no slug shows the bare
+  id as before (`74b0e72`; verify runs `20261120-005734`, `20261120-013717`).
 - An Executor can send news mid-work through `progress`'s `note` field (the brief's premise is wrong, a partial
   result is usable, the work will take far longer, a risky step is next). It reaches the Ticket's thread at once through
   Main, never counts as the result, and is bounded to 12 per period and 600 characters (`935227a`; verify run
@@ -35,6 +38,9 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ### Fixed
 
+- Main no longer fails its first `create_ticket` by sending `entry:<id>`: the triggerRef's shape is shown by example,
+  and an unknown one is answered with what to copy instead of a pointer to a `receive` tool that does not exist
+  (`b263167`; 2 of 3 runs failed first before, 0 of 3 after).
 - A Ticket whose run sent a `progress` Report and was then cut off (turn limit, model error) no longer waits for ever
   with nothing running: the run counts as reported only when it says how it ended or asks the person a question, so it
   is nudged, and a cut-off run is continued up to three times before it reports `failed` (`4fbad8f`).
