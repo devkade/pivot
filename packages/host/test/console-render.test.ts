@@ -217,3 +217,10 @@ test("a report is never folded, and a failed one carries the error tone", () => 
   assert.equal(reports[1]!.className.includes("report-failed"), true);
   assert.equal(tagged(reports[1]!, "chip").some((chip) => chip.className.includes("chip-failed")), true);
 });
+
+test("an answer's time and model line are one footer line, not two", () => {
+  const { root } = draw([entry({ id: "7.0", kind: "assistant", text: "done", model: "faux/main-1", thinkingLevel: "medium" })]);
+  const foot = only(root, "row-foot");
+  assert.deepEqual(foot.children.map((child) => child.tagName.toLowerCase()), ["time", "span"], "the time, then the model line, side by side");
+  assert.match(only(root, "meta").textContent, /main-1 · thinking medium/);
+});

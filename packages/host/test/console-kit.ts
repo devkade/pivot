@@ -21,6 +21,8 @@ export interface Entry {
   readonly isError?: boolean;
   readonly role?: string;
   readonly tag?: string;
+  readonly model?: string;
+  readonly thinkingLevel?: string;
 }
 
 export interface ResultItem {

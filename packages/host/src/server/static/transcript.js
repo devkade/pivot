@@ -219,9 +219,12 @@ function renderRow(row, options) {
     const box = el("div", "row assistant");
     const prose = el("div", "prose");
     prose.innerHTML = renderMarkdown(row.text);
-    box.append(prose, stamp(row.at));
+    // The time and the model line are one quiet footer: a row is a column, so two siblings would take two lines.
+    const foot = el("div", "row-foot");
+    foot.append(stamp(row.at));
     const meta = assistantMeta(row);
-    if (meta) box.append(el("span", "ts meta", meta));
+    if (meta) foot.append(el("span", "ts meta", meta));
+    box.append(prose, foot);
     return tagged(box, row);
   }
   const box = el("div", `row quiet ${row.kind}`);

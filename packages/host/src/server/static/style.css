@@ -273,6 +273,9 @@ body.non-default-home #identity { border-bottom-color: var(--warning); }
 /* Timestamps: dim at a pointer and brighter on hover, always readable on touch. Hidden until hover made a row's time
    unreachable, and following a live run the times are the one thing that says when a step happened. */
 .ts { font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--muted-fg) 60%, transparent); opacity: 0.7; transition: opacity 120ms ease; margin-left: 8px; flex: none; }
+.row-foot { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 6px; }
+.row-foot .ts { margin-left: 0; }
+.row-foot .meta::before { content: "\00b7"; margin-right: 6px; }
 .row:hover .ts, .tool:hover .ts, .thought:hover .ts, .steps:hover .ts { opacity: 1; }
 @media (hover: none) { .ts { opacity: 1; } }
 
