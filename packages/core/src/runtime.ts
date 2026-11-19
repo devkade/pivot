@@ -4,6 +4,7 @@ import type { ConversationId, RegistryReader, Storage } from "@earendil-works/pi
 import {
   createRegistry,
   defineExtension,
+  type Extension,
   Harness,
   ReadOnlySession,
   SessionFailed,
@@ -61,6 +62,47 @@ function translate(error: unknown, ended: boolean): unknown {
     return new CoreError("unavailable", `Pivot is unavailable: ${message}`, { cause: error });
   }
   return error;
+}
+
+function createApi(
+  runtime: Runtime,
+  flags: { closing: boolean; ended: boolean },
+  harness: Harness,
+): { api: ConsoleCore; guarded: <T>(body: () => Promise<T>) => Promise<T> } {
+  async function guarded<T>(body: () => Promise<T>): Promise<T> {
+    if (flags.closing) throw new CoreError("unavailable", "Pivot is closing");
+    try {
+      return await body();
+    } catch (error) {
+      if (error instanceof CoreError) throw error;
+      throw translate(error, flags.ended || (await sessionEnded()));
+    }
+  }
+  // A failed commit rejects its caller first; the session's end follows within the same turn of the event loop.
+  async function sessionEnded(): Promise<boolean> {
+    return Promise.race([
+      harness.closed.then(() => true),
+      new Promise<boolean>((resolve) => setImmediate(() => resolve(false))),
+    ]);
+  }
+  const api: ConsoleCore = {
+    receive: (trigger, options) => guarded(async () => receive(runtime, trigger, options)),
+    createTicket: (request) => guarded(() => createTicket(runtime, request)),
+    deliver: (request) => guarded(() => deliver(runtime, request)),
+    reply: (request) => guarded(() => reply(runtime, request)),
+    report: (request) => guarded(() => report(runtime, request)),
+    progress: (request) => guarded(() => progress(runtime, request)),
+    stop: (request) => guarded(() => stop(runtime, request)),
+    retry: (request) => guarded(() => retry(runtime, request)),
+    read: <Q extends ReadQuery>(query: Q) => guarded(() => read(runtime, query)),
+    entries: (query) => guarded(() => readEntries(runtime, query)),
+    watchEntries: (input, listener) => guarded(() => watchEntries(runtime, input, listener)),
+    setAgent: (input) => guarded(() => setAgent(runtime, input)),
+    abortMain: () => guarded(() => abortMain(runtime)),
+    jobs: () => guarded(() => listJobs(runtime)),
+    killJob: (input) => guarded(() => killJob(runtime, input.jobId, "a person stopped it from the page")),
+  };
+  return { api, guarded };
 }
 
 export function createPivotCore(options: PivotCoreOptions): PivotCore {
@@ -143,6 +185,25 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     if ((await root.agent(CTX)).instructions !== text) await root.configure({ instructions: text }, CTX);
   }
 
+  // root() applies `agent` only when it creates the conversation, so a reopened root keeps the prompt, `cwd`, bundle
+  // and model it was made with: re-apply them on every open, each only when it differs, so a restart that changes
+  // nothing writes nothing.
+  async function reconcileRoot(root: Runtime["root"], mainBundle: readonly Extension[]): Promise<void> {
+    await applyMainPrompt(root);
+    // Durable applies `cwd` only when it creates the conversation; a home that existed before Main had tools keeps none.
+    if (options.mainWorkDir !== undefined && (await root.agent(CTX)).cwd !== options.mainWorkDir) {
+      await root.configure({ cwd: options.mainWorkDir }, CTX);
+    }
+    // Durable applies `agent` only when it creates the conversation, so an agent entry added or removed after the root
+    // exists reaches Main only here. Written only when the selection actually differs.
+    const storedExtensions = (await root.agent(CTX)).extensions;
+    const bundleNames = mainBundle.map((extension) => extension.name);
+    if (Array.isArray(storedExtensions) && storedExtensions.join("\u0000") !== bundleNames.join("\u0000")) {
+      await root.configure({ extensions: mainBundle }, CTX);
+    }
+    await applyMainSettings(root);
+  }
+
   async function reconfigure(live: LiveSettings): Promise<void> {
     if (live.maxTurns !== undefined && (!Number.isInteger(live.maxTurns) || live.maxTurns < 1)) {
       throw new RangeError("maxTurns must be an integer of 1 or more");
@@ -220,22 +281,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         ...(options.mainWorkDir === undefined ? {} : { cwd: options.mainWorkDir }),
       },
     });
-    // root() applies `agent` only when it creates the conversation, so a reopened root keeps the text it was made with.
-    // Re-apply the prompt on every open, but only when they differ, so a restart that changes nothing writes nothing.
-    await applyMainPrompt(root);
-    // Durable applies `cwd` only when it creates the conversation; a home that existed before Main had tools keeps none.
-    if (options.mainWorkDir !== undefined && (await root.agent(CTX)).cwd !== options.mainWorkDir) {
-      await root.configure({ cwd: options.mainWorkDir }, CTX);
-    }
-    // Durable applies `agent` only when it creates the conversation, so an agent entry added or removed after the root
-    // exists reaches Main only here. Written only when the selection actually differs.
-    const storedExtensions = (await root.agent(CTX)).extensions;
-    const bundleNames = mainBundle.map((extension) => extension.name);
-    if (Array.isArray(storedExtensions) && storedExtensions.join("\u0000") !== bundleNames.join("\u0000")) {
-      await root.configure({ extensions: mainBundle }, CTX);
-    }
-    // The model and thinking level are stored the same way, so a reopened root would keep the ones it was made with: apply the settings.
-    await applyMainSettings(root);
+    await reconcileRoot(root, mainBundle);
 
     const flags = { closing: false, ended: false };
     const tails = new Map<string, Promise<void>>();
@@ -309,40 +355,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         return ticketId;
       },
     };
-
-    async function guarded<T>(body: () => Promise<T>): Promise<T> {
-      if (flags.closing) throw new CoreError("unavailable", "Pivot is closing");
-      try {
-        return await body();
-      } catch (error) {
-        if (error instanceof CoreError) throw error;
-        throw translate(error, flags.ended || (await sessionEnded()));
-      }
-    }
-    // A failed commit rejects its caller first; the session's end follows within the same turn of the event loop.
-    async function sessionEnded(): Promise<boolean> {
-      return Promise.race([
-        harness.closed.then(() => true),
-        new Promise<boolean>((resolve) => setImmediate(() => resolve(false))),
-      ]);
-    }
-    const api: ConsoleCore = {
-      receive: (trigger, options) => guarded(async () => receive(runtime, trigger, options)),
-      createTicket: (request) => guarded(() => createTicket(runtime, request)),
-      deliver: (request) => guarded(() => deliver(runtime, request)),
-      reply: (request) => guarded(() => reply(runtime, request)),
-      report: (request) => guarded(() => report(runtime, request)),
-      progress: (request) => guarded(() => progress(runtime, request)),
-      stop: (request) => guarded(() => stop(runtime, request)),
-      retry: (request) => guarded(() => retry(runtime, request)),
-      read: <Q extends ReadQuery>(query: Q) => guarded(() => read(runtime, query)),
-      entries: (query) => guarded(() => readEntries(runtime, query)),
-      watchEntries: (input, listener) => guarded(() => watchEntries(runtime, input, listener)),
-      setAgent: (input) => guarded(() => setAgent(runtime, input)),
-      abortMain: () => guarded(() => abortMain(runtime)),
-      jobs: () => guarded(() => listJobs(runtime)),
-      killJob: (input) => guarded(() => killJob(runtime, input.jobId, "a person stopped it from the page")),
-    };
+    const { api, guarded } = createApi(runtime, flags, harness);
 
     shared.current = runtime;
     const handles: ExtensionHandle[] = [];
