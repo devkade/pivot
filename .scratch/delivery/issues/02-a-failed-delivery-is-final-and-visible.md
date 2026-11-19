@@ -23,9 +23,38 @@ reason (:111); the health entry reads `answer not delivered: thread fake:channel
 failed` (:119); `gone` is final and leaves the outbox index (:50-59). `packages/host/test/lifecycle-log.test.ts` and
 `packages/host/test/status.test.ts` came with the same commit, and it recorded typecheck, `check:deps`,
 `check:stale-paths` and the affected unit selection (654 tests: 652 pass, 1 skipped, one load-induced timeout that passes
-alone). **Acceptance 6 — the live journey with the bot's Send Messages permission denied — was not run; it is untested.**
+alone). **Acceptance 6 — the live journey — is verified below (2026-11-17).**
 Acceptance 3's boundary rejection is `docs.ts`'s state read; acceptance 4's 40k-character message bound is asserted in
 `recovery-outbox.test.ts`, not against a real Discord error body.
+
+**Acceptance 6 — the live journey — verified on 2026-11-17** (verify run `20261117-135739`, host on `#pivot-verify`, dev
+bot, own `PIVOT_HOME`, code `da9ff54`). Discord refused the send with `403 Missing Access`; the Receipt
+`r_d9d1cd51092a2c53f10562` failed 8 times over 17 minutes and the state shows all of it:
+
+- lifecycle: `pivot: receipt failed message=r_d9d1cd51092a2c53f10562 thread=discord:1572113188504211507 attempts=8
+error=Missing Access final` — Discord's own words, `final` on the last one;
+- `npm run status`: `undelivered answers (1): r_d9d1cd51092a2c53f10562 thread discord:1572113188504211507; 274 chars;
+attempts 8; … last error "Missing Access"`, and `pending receipts (0)`;
+- `read_health` (asked in the channel): `core/answer-not-delivered:r_d9d1cd51092a2c53f10562 status=degraded, thread
+discord:1572113188504211507, 274 chars, last error "Missing Access"`;
+- no restart is needed for any of it; after a SIGKILL + restart the sweeper's first pass reported
+`{"afterOpen":true,"sent":0,"gone":0,"failed":0}` and the Receipt stayed `failed` at 8 attempts;
+- once the refusal was lifted, the next answer landed in the same thread (`receipt sent … attempts=1`) and the failed
+Receipt neither blocked nor duplicated it — no second attempt, no second copy of the lost text.
+
+How the refusal was produced, and why it is not "Send Messages removed": no bot token on this Mac holds `MANAGE_ROLES` or
+`MANAGE_CHANNELS` (`PUT /channels/1567571108138319872/permissions/…` → `403 Missing Permissions`), so a channel overwrite
+cannot be written from an Executor. The test thread was instead a private thread whose owner (the driver bot) **removed
+the bot from the thread** after the ack: every send then returned `403 Missing Access` (code 50001), which is the same
+permission-refusal path and is reversible (re-adding the bot restored sends). The observability this issue asked for is
+therefore confirmed against a real platform refusal, but not yet against a `SEND_MESSAGES` overwrite; a person who can
+edit the channel could run that one variant — it exercises nothing the removed-membership refusal did not.
+
+Evidence kept in the journey Ticket's directory (`0e96e9f7773ceec5`): `verify/20261117-135739/evidence/`
+(`host.log`, `spans.txt`, both transcripts, `state/`, `work/9ebd9b4fe06a2e2b/hello.txt`) and `cap/findings.md` with the
+timeline. One side effect: probing left an old run-`20261113` public thread (`1570504039282643064`) archived **and
+locked**, and a locked thread needs `MANAGE_THREADS` to unlock — no message was lost (its transcript is in that run's
+evidence), but a person has to unlock it.
 
 ## Problem
 
@@ -81,6 +110,10 @@ shape hid a lost result for a day (`.scratch/bugs/2026-11-12-result-never-reache
    since `404` and "gone" share the error path in `extensions/messenger/src/rest.ts:74-83`.)
 6. One live journey: deny the messenger permission to post in a test channel (`verify-pivot`'s `new-ticket.md` flow with
    the bot's Send Messages removed), and show the health board entry, the `final` lifecycle line and the failed Receipt.
+   **Verified 2026-11-17** by run `20261117-135739` (see above): `403 Missing Access` on every attempt, `final` on the
+   terminal line, the `core/answer-not-delivered` entry, and 8 attempts then no retry, before and after a restart. The
+   refusal was the driver removing the bot from the test thread, not a `SEND_MESSAGES` overwrite, because no bot token
+   here can write one.
 
 ## Dependencies
 
