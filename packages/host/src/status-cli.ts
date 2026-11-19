@@ -1,17 +1,16 @@
-import { DEFAULT_TIME_ZONE } from "@pivot/extension-api";
-import { loadPivotConfig } from "./config.ts";
+import { loadPivotConfig, systemTimeZone } from "./config.ts";
 import { STORAGE_PATH } from "./paths.ts";
 import { formatStatus, readStatusOf, StatusError, type StatusServer } from "./status.ts";
 
 // The zone `status` prints times in, and whether the HTTP server runs. A settings file that cannot be read is not this
-// command's job to report: the host's own check-config names the problem, and status still answers, in UTC, which is
-// what it always did.
+// command's job to report: the host's own check-config names the problem, and status still answers, on the machine's
+// zone, the default an unset `timeZone` has too.
 async function configured(): Promise<{ readonly timeZone: string; readonly server?: StatusServer }> {
   try {
     const config = await loadPivotConfig();
     return { timeZone: config.timeZone, server: config.server };
   } catch {
-    return { timeZone: DEFAULT_TIME_ZONE };
+    return { timeZone: systemTimeZone() };
   }
 }
 

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { obj, opt, str, int } from "@earendil-works/pi-schema";
 import { definePivotExtension, definePivotExtensionDefinition } from "@pivot/extension-api";
-import { CONFIG_EXIT_CODE, ConfigError, configPath, loadLiveConfig, loadPivotConfig } from "../src/config.ts";
+import { CONFIG_EXIT_CODE, ConfigError, configPath, loadLiveConfig, loadPivotConfig, systemTimeZone } from "../src/config.ts";
 import { CONFIG_PATH } from "../src/paths.ts";
 
 const SECRET = "value-that-must-never-be-echoed-0123456789";
@@ -376,12 +376,28 @@ test("a relative prompts.projects entry is rejected, naming its index under the 
   assert.match((await rejection(loadPivotConfig({ path: legacy, importPackage }))).message, /instructions\.projects\.0: must be an absolute path/);
 });
 
-test("timeZone defaults to UTC, keeps an IANA name and rejects anything Intl does not know", async () => {
-  assert.equal((await loadPivotConfig({ path: await write(valid()), importPackage })).timeZone, "UTC");
+test("timeZone defaults to the machine's zone, keeps an IANA name and rejects anything Intl does not know", async () => {
+  assert.equal((await loadPivotConfig({ path: await write(valid()), importPackage })).timeZone, systemTimeZone());
+  assert.equal((await loadPivotConfig({ path: await write(valid({ timeZone: "UTC" })), importPackage })).timeZone, "UTC", "UTC stays reachable by name");
   assert.equal((await loadPivotConfig({ path: await write(valid({ timeZone: "Asia/Seoul" })), importPackage })).timeZone, "Asia/Seoul");
   const error = await rejection(loadPivotConfig({ path: await write(valid({ timeZone: "Mars/Olympus" })), importPackage }));
   assert.equal(error.code, "invalid");
   assert.match(error.message, /timeZone: not an IANA time zone name/);
+});
+
+test("an unset timeZone follows the OS zone the process runs in", async () => {
+  const before = process.env.TZ;
+  try {
+    for (const zone of ["America/New_York", "Asia/Seoul", "UTC"]) {
+      // Node re-reads the zone when TZ is assigned, as the OS setting reaches a freshly started host.
+      process.env.TZ = zone;
+      assert.equal(systemTimeZone(), zone);
+      assert.equal((await loadPivotConfig({ path: await write(valid()), importPackage })).timeZone, zone);
+    }
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  }
 });
 
 test("instructions rejects an unknown key", async () => {

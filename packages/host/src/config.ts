@@ -225,7 +225,7 @@ export const promptsSchema = obj({ projects: opt(arr(str({ minLength: 1 }))) });
 // checks it with Intl after the schema (like prompts.projects' absolute-path check).
 export const timeZoneSchema = str({
   minLength: 1,
-  description: `Zone every time in text a person or a model reads is shown in, as an IANA name (e.g. Asia/Seoul). Machine-readable times stay UTC. Default ${DEFAULT_TIME_ZONE}.`,
+  description: `Zone every time in text a person or a model reads is shown in, as an IANA name (e.g. Asia/Seoul). Machine-readable times stay UTC. Default: the machine's own zone (${DEFAULT_TIME_ZONE} when the OS names none).`,
 });
 
 const extensionEntrySchema = obj({
@@ -258,10 +258,17 @@ const rootSchema = obj({
 });
 const validateRoot = compile(rootSchema);
 
+// The zone the machine runs in, which is the clock the person beside it reads; an unset `timeZone` follows it so a
+// deployment shows local times without a setting. UTC when the runtime names no zone it can render.
+export function systemTimeZone(): string {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return zone !== undefined && isTimeZone(zone) ? zone : DEFAULT_TIME_ZONE;
+}
+
 // pi-schema cannot enumerate IANA names, so the loader checks the setting with Intl after the schema, as it does for
 // prompts.projects' absolute paths.
 function timeZoneOf(root: Static<typeof rootSchema>, path: string): string {
-  const timeZone = root.timeZone ?? DEFAULT_TIME_ZONE;
+  const timeZone = root.timeZone ?? systemTimeZone();
   if (!isTimeZone(timeZone)) throw new ConfigError("invalid", `Settings file ${path} is invalid:\ntimeZone: not an IANA time zone name`);
   return timeZone;
 }
