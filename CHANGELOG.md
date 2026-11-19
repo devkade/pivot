@@ -14,6 +14,9 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ### Changed
 
+- After a reboot the tailnet comes up on its own: when Tailscale is not up yet as the supervisor starts, the supervisor
+  tries again every 30 s and swaps in a process that serves the tailnet once it is, instead of answering 403
+  "this door serves loopback only" until the next restart (`packages/host/test/tailnet.test.ts`).
 - The host's and the supervisor's log lines are stamped on the machine's own clock with its offset
   (`2026-11-19T22:33:48.450+09:00`) instead of UTC (`…Z`); state and JSON stay UTC (`5a04221`).
 - In the console, a run starts folded for an Executor as it does for Main, and a folded run or a shut thought

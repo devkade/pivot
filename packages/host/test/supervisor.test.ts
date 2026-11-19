@@ -432,3 +432,22 @@ test("a generation that asks for a swap (the page changed its settings) gets one
   assert.equal(failing.children.length, 1, "code that fails the gate does not ride in on a settings change");
   assert.ok(failing.lines.some((line) => line.startsWith("ERR") && line.includes("fails the gate")));
 });
+
+test("the supervisor's own swap request (the tailnet came up late) swaps after the gate, and does nothing once stopped", async () => {
+  const h = harness();
+  h.supervisor.start();
+  h.children[0]!.open(5001);
+  h.supervisor.requestSwap("the tailnet is up");
+  await h.flush();
+  assert.equal(h.children.length, 2, "the next generation starts, and reads the authority the supervisor now holds");
+  assert.equal(h.gates(), 1);
+  assert.ok(h.lines.some((line) => line.includes("the tailnet is up; swapping the process")));
+
+  const stopped = harness();
+  stopped.supervisor.start();
+  stopped.children[0]!.open(5001);
+  await stopped.supervisor.stop();
+  stopped.supervisor.requestSwap("the tailnet is up");
+  await stopped.supervisor.idle();
+  assert.equal(stopped.children.length, 1);
+});

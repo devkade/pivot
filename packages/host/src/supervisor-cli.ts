@@ -7,7 +7,7 @@ import { createPortProxy, type PortProxy } from "./proxy.ts";
 import { createSupervisor, type ChildProcess } from "./supervisor.ts";
 import { isChildMessage } from "./supervisor-protocol.ts";
 import { logStamp } from "./log-stamp.ts";
-import { publicPortOf, startTailnet, TAILNET_ENV, tailnetSettingsOf, type TailnetHandle, type TailnetSettings } from "./tailnet.ts";
+import { keepTailnet, publicPortOf, TAILNET_ENV, tailnetSettingsOf, type TailnetKeeper, type TailnetSettings } from "./tailnet.ts";
 
 // What launchd (and `npm start`) runs: the supervisor around main.ts. See supervisor.ts for what it does.
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
@@ -72,15 +72,19 @@ if (settings.enabled) {
 }
 
 // Published once the proxy holds the port, because Serve points at that port and the proxy outlives every generation.
-// A failure keeps its hint in the log and leaves Pivot serving on loopback; it never stops the start.
-const tailnet: TailnetHandle | undefined =
+// A failure keeps its hint in the log and leaves Pivot serving on loopback; it never stops the start. One Tailscale
+// clears on its own (after a reboot it starts later than this agent) is tried again, and the generation serving by
+// then is swapped for one that carries the authority.
+const tailnet: TailnetKeeper | undefined =
   proxy === undefined
     ? undefined
-    : await startTailnet({
+    : await keepTailnet({
         enabled: settings.tailscale.enabled,
         ...(settings.tailscale.allow === undefined ? {} : { allow: settings.tailscale.allow }),
         port: proxy.port,
         log: (line) => console.log(stamp(line)),
+        delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref()),
+        onReady: () => supervisor.requestSwap("the tailnet is up"),
       });
 
 function spawnMain(): ChildProcess {
@@ -94,7 +98,7 @@ function spawnMain(): ChildProcess {
           env: {
             ...process.env,
             PIVOT_PUBLIC_PORT: String(proxy.port),
-            ...(tailnet?.authority === undefined ? {} : { [TAILNET_ENV]: JSON.stringify(tailnet.authority) }),
+            ...(tailnet?.current.authority === undefined ? {} : { [TAILNET_ENV]: JSON.stringify(tailnet.current.authority) }),
           },
         }),
   });

@@ -133,7 +133,11 @@ http://127.0.0.1:<port>` maps `https://<dns>:<port>` onto it, and the supervisor
 only while Serve still points at us. A mapping it did not create (a foreign target, Funnel, a raw TCP port, more than
 one handler) is never replaced or removed; the start logs the conflict and Pivot keeps serving on loopback. So does
 every other failure (Tailscale not installed, not running, no HTTPS certificates, no operator rights): each logs its
-hint and nothing stops.
+hint and nothing stops. Tailscale not running yet, or its CLI failing, is tried again every 30 s (`TAILNET_RETRY_MS`)
+until it is up, because after a reboot macOS starts the Tailscale app later than the supervisor's LaunchAgent; the
+same failure line is logged once, and once the mapping is up the serving generation is swapped (after the gate) for
+one that carries the authority. A failure only a person can fix (not installed, no HTTPS certificates, a conflicting
+mapping) is not tried again.
 
 The supervisor passes the authority it created to each generation (`PIVOT_TAILNET`), and the generation's server
 admits a request only when its `Host` is `<dns>:<port>`, its `Tailscale-User-Login` (set by Serve, never by a client)
