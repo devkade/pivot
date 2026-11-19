@@ -248,6 +248,39 @@ test("a follow stream opens as SSE and is bounded by maxStreams", async () => {
   });
 });
 
+test("say and deliver refuse a Ticket that is missing or was not started by the user", async () => {
+  const tickets: Record<string, { start: { source: { entry: string } }; startThread: string }> = {
+    forge1: { start: { source: { entry: "forge" } }, startThread: "forge:t-forge1" },
+  };
+  const core = {
+    ...fakeCore(),
+    read: async (query: { kind: string; ticketId?: string }) => {
+      if (query.kind === "ticket") return tickets[query.ticketId!];
+      if (query.kind === "health") return [];
+      return undefined;
+    },
+  } as unknown as ConsoleCore;
+  await withServer({ core: () => core }, async (server) => {
+    const origin = { "content-type": "application/json", origin: `http://127.0.0.1:${server.port}` };
+    const post = (path: string, body: unknown) => send(server.port, path, { method: "POST", headers: loopback(server, origin), body: JSON.stringify(body) });
+
+    const sayMissing = await post("/api/say", { text: "hi", clientMessageId: "m1", ticketId: "nope" });
+    assert.equal(sayMissing.status, 404);
+    assert.equal((sayMissing.json() as { error: string }).error, "unknown_ticket");
+
+    const sayOther = await post("/api/say", { text: "hi", clientMessageId: "m2", ticketId: "forge1" });
+    assert.equal(sayOther.status, 400);
+    assert.equal((sayOther.json() as { error: string }).error, "invalid_input", "Main would answer in a thread it does not own");
+
+    const deliverMissing = await post("/api/deliver", { text: "hi", clientMessageId: "m3", ticketId: "nope" });
+    assert.equal(deliverMissing.status, 404);
+    assert.equal((deliverMissing.json() as { error: string }).error, "unknown_ticket");
+
+    const deliverOther = await post("/api/deliver", { text: "hi", clientMessageId: "m4", ticketId: "forge1" });
+    assert.equal(deliverOther.status, 200, "deliver reaches a Ticket the user did not start");
+  });
+});
+
 test("no core open: every request that needs one answers unavailable, and access still answers", async () => {
   await withServer({ core: () => undefined }, async (server) => {
     const health = await send(server.port, "/api/health", { headers: loopback(server) });
