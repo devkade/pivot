@@ -5,6 +5,7 @@ import { el, renderRows } from "./transcript.js";
 import { mountExtensions } from "./extensions.js";
 import { mountJobs } from "./jobs.js";
 import { mountModels } from "./models.js";
+import { isSheetKey, modKey, renderShortcuts } from "./shortcuts.js";
 
 const els = {
   nav: document.getElementById("navItems"),
@@ -40,6 +41,9 @@ const els = {
   input: document.getElementById("input"),
   send: document.getElementById("send"),
   error: document.getElementById("error"),
+  shortcuts: document.getElementById("shortcuts"),
+  shortcutsQuery: document.getElementById("shortcutsQuery"),
+  shortcutsList: document.getElementById("shortcutsList"),
 };
 
 // Where the right panel's open state lives between visits.
@@ -565,7 +569,40 @@ async function refreshAgent() {
 // thinking level, like Pi; the browser's own focus shift is prevented only when there is a level to cycle to.
 const isTyping = (target) => target instanceof HTMLElement && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
 
+// The shortcuts sheet: Cmd+Shift+/ (Ctrl+Shift+/ off a Mac) or the hint under the input opens it, the same key, Esc or a
+// click outside closes it. Focus goes back to where it was, the input when nothing else had it.
+let focusBeforeSheet;
+function setShortcutsOpen(open) {
+  if (open === !els.shortcuts.hidden) return;
+  els.shortcuts.hidden = !open;
+  if (open) {
+    focusBeforeSheet = document.activeElement;
+    els.shortcutsQuery.value = "";
+    renderShortcuts(els.shortcutsList, "");
+    els.shortcutsQuery.focus();
+  } else {
+    (focusBeforeSheet instanceof HTMLElement && focusBeforeSheet !== document.body ? focusBeforeSheet : els.input).focus();
+  }
+}
+els.shortcutsQuery.addEventListener("input", () => renderShortcuts(els.shortcutsList, els.shortcutsQuery.value));
+els.shortcuts.addEventListener("pointerdown", (event) => {
+  if (event.target === els.shortcuts) setShortcutsOpen(false);
+});
+els.hints.addEventListener("click", () => setShortcutsOpen(true));
+
 document.addEventListener("keydown", (event) => {
+  if (isSheetKey(event)) {
+    event.preventDefault();
+    setShortcutsOpen(els.shortcuts.hidden);
+    return;
+  }
+  if (!els.shortcuts.hidden) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setShortcutsOpen(false);
+    }
+    return;
+  }
   if (event.key === "Escape") {
     if (state.openPicker !== undefined) {
       event.preventDefault();
@@ -597,8 +634,8 @@ function renderComposerMeta() {
   els.targetChip.hidden = !ticket;
   if (ticket) els.targetChip.textContent = state.target === "ticket" ? "\u2192 Main" : "\u2192 this ticket";
   const destination = !ticket ? "to Main" : state.target === "ticket" ? "to this ticket" : "to Main";
-  const thinkingHint = state.view.kind === "all" ? "" : " \u00b7 \u21e7\u21e5 thinking";
-  els.hints.textContent = `\u21b5 send \u00b7 \u21e7\u21b5 newline \u00b7 ${destination}${thinkingHint}`;
+  // The rest of the keys live in the shortcuts sheet; the hint names its key and opens it on a click.
+  els.hints.textContent = `\u21b5 send ${destination} \u00b7 ${modKey()}\u21e7/ shortcuts`;
   els.input.placeholder = !ticket ? "Message Main" : state.target === "ticket" ? "Message this ticket's Executor" : "Message Main about this ticket";
 }
 
