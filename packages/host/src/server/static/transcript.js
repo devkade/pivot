@@ -1,8 +1,10 @@
 // Draws the rows the model built, and nothing else: every fold decision arrives as a level, so this file never decides
 // what a person may see, only how it looks at the level it was given.
 //
-// The three levels are `FOLD_LEVELS` in model.js. A row's level is its own override, else its role's level. A folded
-// row builds no body at all — which is also why folding a 94-step run stops building 94 cards.
+// A run is shut or open, as in Ultimate's console (`FOLD_LEVELS` in model.js). A row's level is its own override, else
+// its default (`defaultLevel`). A shut run builds no body at all — which is also why shutting a 94-step run stops
+// building 94 cards. Cards and thoughts inside an open run start shut too (an errored card stays open); a thought row
+// has its own shut/open pair, independent of any run.
 //
 // Two rules the shapes below hold to, because a fold that breaks either one is a bug and not a style:
 // - a run's counts line, its error and its newest thought excerpt are drawn at *every* level, so folding never hides
@@ -10,7 +12,7 @@
 // - a thought is never drawn as a bare label: its summary always carries the excerpt.
 
 import { renderMarkdown } from "./markdown.js";
-import { excerpt, formatUsage, levelForRole, shortModel } from "./model.js";
+import { defaultLevel, excerpt, formatUsage, shortModel } from "./model.js";
 import { clipBody, prettyArgs } from "./tools.js";
 
 const ICONS = { running: "\u25cc", done: "\u2713", error: "\u2717" };
@@ -134,15 +136,16 @@ function stepsRow(row, level, options) {
     return box;
   }
 
-  const open = level === "open";
+  // At lines, every card and thought inside starts shut: an errored card stays open (`toolCard` enforces that), so an
+  // open run never hides the one thing a person opened it to find.
   const body = el("div", "steps-body");
   // The progress heartbeat is a tool call, so it would otherwise be one of a hundred lines: it is pinned under the
   // run's own line instead of sitting in step order.
   const progress = row.items.filter((item) => item.kind === "tool" && item.tool === "progress").at(-1);
-  if (progress) body.append(toolCard(progress, open, { pinned: true }));
+  if (progress) body.append(toolCard(progress, false, { pinned: true }));
   for (const item of row.items) {
     if (item === progress) continue;
-    body.append(item.kind === "thinking" ? thoughtLine(item, open) : toolCard(item, open));
+    body.append(item.kind === "thinking" ? thoughtLine(item, false) : toolCard(item, false));
   }
   box.append(body);
   return box;
@@ -153,7 +156,7 @@ function stepsRow(row, level, options) {
  * again and the fold would look like it undid itself. */
 function thoughtRow(row, level, options) {
   const box = el("details", `thought thought-row`);
-  box.open = level === "open";
+  box.open = level === "lines";
   box.setAttribute("data-row-key", row.key ?? row.id);
   const head = el("summary", "thought-head");
   head.append(el("span", "chevron", "\u203a"), el("span", "status status-thinking", "\u2235"), el("span", "thought-count", `${(row.chars ?? row.text.length).toLocaleString()} chars`), el("span", "thought-excerpt", `\u201c${excerpt(row.text)}\u201d`), stamp(row.at));
@@ -197,7 +200,7 @@ function reportRow(row) {
 }
 
 function renderRow(row, options) {
-  const level = options.overrides?.get(row.key ?? row.id) ?? levelForRole(row.role, options.levels);
+  const level = options.overrides?.get(row.key ?? row.id) ?? defaultLevel(row.kind, row.role);
   if (row.kind === "steps") return stepsRow(row, level, options);
   if (row.kind === "thought") return thoughtRow(row, level, options);
   if (row.kind === "thinking") {
@@ -230,7 +233,6 @@ function renderRow(row, options) {
  * Replaces the transcript's rows.
  *
  * `options`:
- * - `levels` — `{ main, executor }`, the role defaults;
  * - `overrides` — a `Map` of row key to level, this session's manual expansions;
  * - `runningRowId` — the one run that may be labelled working;
  * - `onToggle` — called with a row's key, role and kind (`steps` or `thought`) when its own line is clicked or activated.

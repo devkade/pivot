@@ -8,10 +8,10 @@ import { toolSummary } from "./tools.js";
 
 const STEP_KINDS = new Set(["tool_call", "tool_result", "thinking"]);
 
-/** The three levels a run or a thought can be drawn at, coarsest first. Nothing else is a level. */
-export const FOLD_LEVELS = ["folded", "lines", "open"];
+/** The two levels a run can be drawn at, coarsest first. A thought row has its own shut/open pair; see `defaultLevel`. */
+export const FOLD_LEVELS = ["folded", "lines"];
 
-/** What each role folds to until a person says otherwise: Main summarises, an Executor's work is shown line by line. */
+/** What each role's runs fold to: Main summarises, an Executor's work is shown line by line. Not user-configurable. */
 export const ROLE_DEFAULTS = { main: "folded", executor: "lines" };
 
 /** One character budget for every excerpt the fold shows, so a summary line cannot grow into the thing it replaced. */
@@ -20,39 +20,18 @@ const ERROR_LINE_MAX = 120;
 
 export const isFoldLevel = (level) => FOLD_LEVELS.includes(level);
 
-/** The next level in the cycle, and the first for a level the list does not hold. */
-export function nextFold(level) {
-  const at = FOLD_LEVELS.indexOf(level);
-  return FOLD_LEVELS[(at + 1) % FOLD_LEVELS.length];
+/** What a click on a run's own line does: shut opens to `lines`, anything else shuts. Only two states, as in Ultimate's
+ * console; cards and thoughts inside open individually and are not part of this toggle. */
+export function toggleFold(level) {
+  return level === "folded" ? "lines" : "folded";
 }
 
-/** What a click on one row's own line does: it opens a shut row and shuts an open one, never stepping to a level that
- * draws the row the same or opens what the person did not click. A run opens to `lines` (one row per step, each thought
- * still shut) and shuts to `folded`. A thought row draws shut at `folded` and `lines` alike, so it opens to `open` and
- * shuts to `folded`. `open` for a run (every body drawn) is the whole conversation's choice: the topbar or `f`. */
-export function toggleFold(kind, level) {
-  if (kind === "steps") return level === "folded" ? "lines" : "folded";
-  return level === "open" ? "folded" : "open";
+/** The level a row is drawn at before any click. A run (`steps`) follows its role's default; an unknown role starts
+ * shut. A standalone thought row (`thought`, and the legacy `thinking` kind) always starts shut. */
+export function defaultLevel(kind, role) {
+  if (kind === "steps") return ROLE_DEFAULTS[role] ?? "folded";
+  return "folded";
 }
-
-/** The level a row of `role` is drawn at: a stored choice, else the role's default, else the coarsest level. */
-export function levelForRole(role, levels) {
-  const chosen = levels?.[role];
-  return isFoldLevel(chosen) ? chosen : (ROLE_DEFAULTS[role] ?? FOLD_LEVELS[0]);
-}
-
-/** `"main:folded,executor:lines"` as the two role defaults. A malformed or partial value falls back per role, so a
- * hand-edited key can never leave a role without a level. */
-export function parseFoldDefaults(text) {
-  const levels = { ...ROLE_DEFAULTS };
-  for (const part of (typeof text === "string" ? text : "").split(",")) {
-    const [role, level] = part.split(":").map((piece) => piece.trim());
-    if (role && isFoldLevel(level) && Object.hasOwn(levels, role)) levels[role] = level;
-  }
-  return levels;
-}
-
-export const formatFoldDefaults = (levels) => Object.keys(ROLE_DEFAULTS).map((role) => `${role}:${levelForRole(role, levels)}`).join(",");
 
 /** The first non-empty line, cut at `max` with an ellipsis: an excerpt is never a blank line and never a bare label. */
 export function excerpt(text, max = EXCERPT_MAX) {

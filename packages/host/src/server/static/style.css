@@ -158,8 +158,8 @@ body.non-default-home #identity { border-bottom-color: var(--warning); }
 #title { color: var(--fg); font-family: var(--sans); font-size: 13px; font-weight: 600; letter-spacing: -0.01em; }
 #title:empty { display: none; }
 #health { font-family: var(--sans); font-size: 12px; }
-/* The health line is the one thing in the topbar allowed to shrink: it lists the longest strings and the fold control,
-   the title and the tailnet URL must keep their width. */
+/* The health line is the one thing in the topbar allowed to shrink: it lists the longest strings, the title and the
+   tailnet URL must keep their width. */
 #health { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 auto; }
 #tailnet { margin-left: auto; color: var(--brand); font-family: var(--mono); font-size: 11px; }
 #tailnet button { margin-left: 6px; background: var(--muted); color: var(--fg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 1px 6px; font-size: 10px; cursor: pointer; }
@@ -168,15 +168,7 @@ body.non-default-home #identity { border-bottom-color: var(--warning); }
 #conn.down { color: var(--warning); }
 #conn.down .dot { background: var(--warning); animation: pulse-dot 1.2s infinite; }
 
-/* How the shown conversation is folded. A segmented control, because the three levels are one choice, not three
-   toggles; it sits beside the title it acts on and never shrinks away. */
-#foldControl { display: inline-flex; flex: none; border: 1px solid color-mix(in oklab, var(--border) 80%, transparent); border-radius: var(--radius-md); overflow: hidden; }
-#foldControl[hidden] { display: none; }
-#foldControl button { background: none; border: none; color: var(--muted-fg); font: 11px var(--mono); padding: 2px 7px; cursor: pointer; transition: background-color 120ms ease, color 120ms ease; }
-#foldControl button + button { border-left: 1px solid color-mix(in oklab, var(--border) 80%, transparent); }
-#foldControl button:hover { background: var(--accent); color: var(--fg); }
-#foldControl button.active { background: var(--accent); color: var(--brand); }
-#foldControl button:focus-visible, .fold-option:focus-visible, .steps-head:focus-visible, .tool-head:focus-visible, .thought-head:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.steps-head:focus-visible, .tool-head:focus-visible, .thought-head:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 
 #scroller { flex: 1; overflow-y: auto; }
 #column { max-width: 46rem; margin: 0 auto; padding: 1.25rem 0.75rem 2.5rem; display: flex; flex-direction: column; gap: 14px; }
@@ -296,8 +288,8 @@ details.thought { border-left: 2px solid color-mix(in oklab, var(--border) 70%, 
 .chevron { display: inline-block; flex: none; font-size: 12px; color: var(--muted-fg); transition: transform 120ms ease; }
 details[open] > summary .chevron, .chevron.open { transform: rotate(90deg); }
 
-/* Steps. The head is the counts line and it is drawn at all three levels, so folding a run is visibly a summary and
-   never a disappearance; a run's errors ride on it, so no level can hide one. */
+/* Steps. The head is the counts line and it is drawn at both levels, so shutting a run is visibly a summary and never
+   a disappearance; a run's errors ride on it, so no level can hide one. */
 .steps { display: flex; flex-direction: column; gap: 3px; }
 .steps-head { display: flex; align-items: baseline; gap: 7px; background: none; border: none; border-radius: var(--radius-sm); padding: 2px 4px 2px 0; color: color-mix(in srgb, var(--muted-fg) 85%, transparent); font-family: var(--mono); font-size: 11.5px; font-variant-numeric: tabular-nums; cursor: pointer; text-align: left; min-width: 0; }
 .steps-head:hover { color: var(--fg); }
@@ -378,16 +370,6 @@ details.tool.pinned { border-left: 2px solid color-mix(in srgb, var(--brand) 55%
 #send:disabled { opacity: 0.6; cursor: default; }
 #send.sending { animation: spin 1s linear infinite; }
 
-/* The Display section of the right panel: one row per role, one segmented control per row. */
-.fold-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0; }
-.fold-role { font-size: 12.5px; color: var(--fg); }
-.fold-group { display: inline-flex; border: 1px solid var(--input); border-radius: var(--radius-md); overflow: hidden; }
-.fold-option { background: none; border: none; color: var(--muted-fg); font: 11px var(--mono); padding: 3px 8px; cursor: pointer; }
-.fold-option + .fold-option { border-left: 1px solid var(--input); }
-.fold-option:hover { background: var(--accent); color: var(--fg); }
-.fold-option.active { background: var(--accent); color: var(--brand); }
-.fold-hint { margin: 10px 0 0; font-size: 11.5px; line-height: 1.5; color: color-mix(in srgb, var(--muted-fg) 85%, transparent); }
-
 @media (max-width: 48rem) {
   body { flex-direction: column; }
   #sidebar { width: auto; flex-direction: row; align-items: center; gap: 8px; border-right: none; border-bottom: 1px solid var(--border); overflow-x: auto; padding-top: env(safe-area-inset-top); }
@@ -400,8 +382,8 @@ details.tool.pinned { border-left: 2px solid color-mix(in srgb, var(--brand) 55%
   .nav-item .nav-title { max-width: 9rem; }
   .nav-section { display: none; }
   #column { padding-left: 0.75rem; padding-right: 0.75rem; }
-  /* The topbar keeps its height on a narrow screen: the fold control and the health line scroll sideways rather than
-     pushing the connection dot off the edge. */
+  /* The topbar keeps its height on a narrow screen: the health line scrolls sideways rather than pushing the
+     connection dot off the edge. */
   #topbar { gap: 8px; padding: 0 10px; }
   #health { display: none; }
   /* Full-bleed cards used to widen a card on a narrow screen; a card inside a run is already indented, so the bleed

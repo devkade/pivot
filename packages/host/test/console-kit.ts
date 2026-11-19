@@ -96,11 +96,8 @@ export const FOLD_LEVELS = model.FOLD_LEVELS as readonly string[];
 
 export const buildRows = model.buildRows as unknown as (entries: readonly Entry[], options?: { readonly role?: string }) => Folded;
 export const excerpt = model.excerpt as unknown as (text: string, max?: number) => string;
-export const levelForRole = model.levelForRole as unknown as (role: string, levels?: Levels) => string;
-export const nextFold = model.nextFold as unknown as (level: string) => string;
-export const toggleFold = model.toggleFold as unknown as (kind: string, level: string) => string;
-export const parseFoldDefaults = model.parseFoldDefaults as unknown as (text: unknown) => Levels;
-export const formatFoldDefaults = model.formatFoldDefaults as unknown as (levels: Levels) => string;
+export const defaultLevel = model.defaultLevel as unknown as (kind: string, role?: string) => string;
+export const toggleFold = model.toggleFold as unknown as (level: string) => string;
 export const reportState = model.reportState as unknown as (text: unknown) => string | undefined;
 export const reportBody = model.reportBody as unknown as (text: unknown) => string;
 
@@ -252,7 +249,6 @@ export function only(root: Fake, name: string): Fake {
 }
 
 export interface DrawOptions {
-  readonly levels?: Levels;
   readonly overrides?: Map<string, string>;
   readonly runningRowId?: string;
   readonly onToggle?: (id: string, role: string | undefined, kind: string) => void;
@@ -270,7 +266,6 @@ export interface Drawn {
 export function draw(entries: readonly Entry[], options: DrawOptions = {}): Drawn {
   const folded = buildRows(entries, { role: options.role ?? "main" });
   const root = (transcript.renderRows as unknown as (rows: readonly Row[], settings: unknown) => Fake)(folded.rows, {
-    levels: options.levels ?? ROLE_DEFAULTS,
     overrides: options.overrides ?? new Map(),
     runningRowId: options.runningRowId ?? folded.runningRowId,
     onToggle: options.onToggle ?? (() => undefined),

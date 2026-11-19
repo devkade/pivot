@@ -5,7 +5,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildRows, entry, excerpt, FOLD_LEVELS, formatFoldDefaults, levelForRole, nextFold, parseFoldDefaults, toggleFold, reportBody, reportState, ROLE_DEFAULTS, runOf, type Row } from "./console-kit.ts";
+import { buildRows, defaultLevel, entry, excerpt, toggleFold, reportBody, reportState, runOf, type Row } from "./console-kit.ts";
 
 /** One turn: a thought, then three tool calls, the last of which failed. */
 const TURN = [
@@ -36,8 +36,8 @@ test("one run is one row, and its summary counts every item, names the error and
 test("Main folds and an Executor shows lines: the same entries, two levels, every step kept", () => {
   const main = runOf(buildRows(TURN, { role: "main" }).rows);
   const executor = runOf(buildRows(TURN, { role: "executor" }).rows);
-  assert.equal(levelForRole("main", ROLE_DEFAULTS), "folded");
-  assert.equal(levelForRole("executor", ROLE_DEFAULTS), "lines");
+  assert.equal(defaultLevel("steps", "main"), "folded");
+  assert.equal(defaultLevel("steps", "executor"), "lines");
   // Folding decides how it is drawn, never what the row holds: an Executor's view has every step, in order.
   assert.deepEqual(
     executor.items.map((item) => (item.kind === "thinking" ? "thought" : item.tool)),
@@ -104,36 +104,19 @@ test("work in progress is claimed only by the newest unanswered call", () => {
   assert.equal(ended.runningRowId, undefined);
 });
 
-test("a level is a policy: the role default, then the conversation's choice, then one row's own", () => {
-  assert.equal(levelForRole("main", ROLE_DEFAULTS), "folded");
-  assert.equal(levelForRole("executor", ROLE_DEFAULTS), "lines");
-  assert.equal(levelForRole("executor", { main: "open", executor: "open" }), "open", "a conversation choice beats the default");
-  assert.equal(levelForRole("main", { main: "nonsense" }), "folded", "an unknown value falls back, never to a blank");
-  assert.equal(levelForRole("unknown", { main: "open" }), "folded");
-  assert.deepEqual(FOLD_LEVELS.map((level) => nextFold(level)), ["lines", "open", "folded"]);
-  assert.equal(nextFold("nonsense"), "folded");
+test("a run's default level is its role's, a thought row's default is always shut", () => {
+  assert.equal(defaultLevel("steps", "main"), "folded");
+  assert.equal(defaultLevel("steps", "executor"), "lines");
+  assert.equal(defaultLevel("steps", "unknown"), "folded", "an unknown role starts shut");
+  assert.equal(defaultLevel("thought", "executor"), "folded", "a thought row always starts shut, whatever its role");
+  assert.equal(defaultLevel("thinking", "executor"), "folded", "the legacy kind too");
 });
 
-test("a row's own line opens and shuts it: one click each way, never a level that opens what was not clicked", () => {
-  // A run: open shows one row per step with each thought still shut; the next click shuts the run. Before, the second
-  // click went on to `open` and unfolded the thought inside the run, and only a third click shut it.
-  assert.equal(toggleFold("steps", "folded"), "lines");
-  assert.equal(toggleFold("steps", "lines"), "folded");
-  assert.equal(toggleFold("steps", "open"), "folded", "a run the topbar opened fully shuts on its own line too");
-  // A thought row draws shut at folded and lines alike, so a click there must open it, not step to a level that looks the same.
-  assert.equal(toggleFold("thought", "folded"), "open");
-  assert.equal(toggleFold("thought", "lines"), "open");
-  assert.equal(toggleFold("thought", "open"), "folded");
-});
-
-test("the stored defaults are read back exactly, and a damaged value leaves the defaults in place", () => {
-  assert.equal(formatFoldDefaults({ main: "folded", executor: "lines" }), "main:folded,executor:lines");
-  assert.deepEqual(parseFoldDefaults("main:folded,executor:lines"), { main: "folded", executor: "lines" });
-  assert.deepEqual(parseFoldDefaults("main:open"), { main: "open", executor: "lines" }, "a partial value keeps the other role");
-  assert.deepEqual(parseFoldDefaults("main:banana,executor:"), { main: "folded", executor: "lines" });
-  assert.deepEqual(parseFoldDefaults(""), { main: "folded", executor: "lines" });
-  assert.deepEqual(parseFoldDefaults(null), { main: "folded", executor: "lines" });
-  assert.equal(formatFoldDefaults(parseFoldDefaults("executor:open")), "main:folded,executor:open");
+test("toggleFold flips between the two states, one click each way: a run and a thought row both use it", () => {
+  // Before, a second click on an open run went on to a third level and unfolded the thought inside the run instead of
+  // shutting the run; `console-render.test.ts` drives this through the DOM to guard the regression itself.
+  assert.equal(toggleFold("folded"), "lines");
+  assert.equal(toggleFold("lines"), "folded");
 });
 
 test("a report's state comes from its header, and what was written is the body", () => {
