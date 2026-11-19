@@ -2,6 +2,7 @@ import type { ModelThinkingLevel, Models } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { ModelRef } from "@earendil-works/pi-durable";
 import { ConfigError, type LoadedConfig } from "./config.ts";
+import { withRequestTelemetry } from "./model-telemetry.ts";
 
 export const DEFAULT_THINKING_LEVEL: ModelThinkingLevel = "medium";
 
@@ -60,7 +61,9 @@ export async function buildModels(config: Pick<LoadedConfig, "path" | "models"> 
   if (problems.length > 0) throw new ConfigError("invalid", `Settings file ${config.path} is invalid:\n${problems.join("\n")}`);
 
   return {
-    models,
+    // Wrapped once here, where every host path takes its models: Durable calls `streamSimple`/`completeSimple` and the
+    // deferred poll on this object, and pi-coding-agent's `ModelRuntime` opens no `pi.ai.request` span itself.
+    models: withRequestTelemetry(models),
     mainModel: { provider: config.models.main.provider, modelId: config.models.main.model },
     executorModel: { provider: config.models.executor.provider, modelId: config.models.executor.model },
     thinkingLevel: config.models.thinkingLevel ?? DEFAULT_THINKING_LEVEL,
