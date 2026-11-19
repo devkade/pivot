@@ -41,7 +41,8 @@ export function answerLine(threadKey: string, hasChannel: boolean): string {
   return hasChannel ? `answer: in thread ${threadKey} (${card("reply-channel")})` : `answer: ${card("plain-answer")}`;
 }
 
-// `displayId`: `<slug>-<ticketId>`, or the bare id for a Ticket whose title left no slug (slug.ts).
+// `displayId`: `<slug>-<ticketId>`, or the bare id for a Ticket whose title left no slug (slug.ts). The line is English
+// whether or not the title is: only the title and the thread's name are the person's own language.
 export function ackText(displayId: string, title: string): string {
   return `On it: ${title} (ticket ${displayId})`;
 }
@@ -54,9 +55,26 @@ export function faultText(displayId: string, thread: string, title: string, hasC
   ].join("\n");
 }
 
+// Grapheme clusters are what a reader sees as one character: a base and its combining marks, an emoji and its modifiers.
+const SEGMENTER = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+// Cut to `max` UTF-16 units without splitting a character: an emoji is two units and a cut between them is not text anyone
+// can read, while a Korean syllable is one and is never touched.
+function cutGrapheme(text: string, max: number): string {
+  if (text.length <= max) return text;
+  let cut = "";
+  for (const { segment } of SEGMENTER.segment(text)) {
+    if (cut.length + segment.length > max) break;
+    cut += segment;
+  }
+  return cut === "" ? [...text][0] ?? "" : cut;
+}
+
+// The title a person reads for a Ticket: the brief's first line, at most 80 characters. The cut keeps whole characters,
+// because the title is also what a messenger names the Ticket's thread after (`openThread`).
 export function titleOf(brief: string): string {
   const line = (brief.split("\n")[0] ?? "").trim();
-  return line.length > 80 ? `${line.slice(0, 77)}...` : line;
+  return line.length > 80 ? `${cutGrapheme(line, 77)}...` : line;
 }
 
 // The text of one heartbeat (S10), the words a person reads in the ticket's thread. Elapsed time is outside the content the

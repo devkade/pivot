@@ -80,7 +80,8 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     parameters: obj({
       triggerRef: str({ description: `The triggerRef shown on the message, ${TRIGGER_REF_SHAPE}` }),
       brief: str({ description: "What the Executor Session must do, complete enough to work from alone" }),
-      title: opt(str({ description: "Short name for the ticket thread" })),
+      title: opt(str({ description: "Short name for the ticket thread and for the person; write it in the person's own language" })),
+      slug: opt(str({ description: "The same name in English, two keywords, when the title is not English" })),
       index: opt(int({ minimum: 0, description: "Separates several tickets from one message; default 0" })),
       executor: opt(str({ description: "The id of the Executor to run it on, from the executors line of the trigger card; omit for the default" })),
     }),
@@ -95,6 +96,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           triggerId: parsed.triggerId,
           brief: args.brief,
           ...(args.title === undefined ? {} : { title: args.title }),
+          ...(args.slug === undefined ? {} : { slug: args.slug }),
           ...(args.index === undefined ? {} : { index: args.index }),
           ...(args.executor === undefined ? {} : { executor: args.executor }),
         });

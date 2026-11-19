@@ -24,6 +24,7 @@ import { createAgentMessengerTransport } from "./agent-messenger-transport.ts";
 import { agentMessengerTokenSource, type BotTokenSource } from "./bot-token.ts";
 import { snowflakeAt } from "./rest.ts";
 import { messengerSettings, type MessengerSettings } from "./settings.ts";
+import { threadNameOf } from "./thread-name.ts";
 import {
   DiscordGoneError,
   type ConnectionState,
@@ -92,7 +93,6 @@ export interface DiscordMessenger extends TriggerAPI, ChannelAPI {
 
 const KEY_PREFIX = "discord:";
 const DEFAULT_CONTEXT_LIMIT = 50;
-const THREAD_NAME_MAX = 100;
 const PAGE = 100;
 const DEFAULT_MAX_PER_THREAD = 500;
 const DEFAULT_RETRY_MS = 5000;
@@ -459,7 +459,8 @@ export function createDiscordMessenger(
       // Only a top-level message in the watched channel gets a new thread. A message already in a thread starts its
       // Ticket there: Discord cannot start a thread from a message inside a thread.
       if (!isTop(channelId)) return trigger.threadKeys[0];
-      const name = (title.trim() || "Pivot").slice(0, THREAD_NAME_MAX);
+      // The title is the person's own language: it is the name as written, only cut to what Discord accepts (thread-name.ts).
+      const name = threadNameOf(title);
       const thread = await transport.createThreadFromMessage(channelId, trigger.triggerId, name);
       openedThreads.set(trigger.triggerId, thread.id);
       return discordThreadKey(thread.id);

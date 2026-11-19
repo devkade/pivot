@@ -17,7 +17,7 @@ import type { ChannelAPI } from "@pivot/extension-api";
 import { CoreError } from "./errors.ts";
 import { ackMessageId, sourceKeyOf, threadDocKeyOf, ticketIdOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { ackText, titleOf } from "./messages.ts";
-import { displayIdOf, slugOf } from "./slug.ts";
+import { displayIdOf, slugFor } from "./slug.ts";
 import { deliverReceipt } from "./outbox.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { findTicketIn, inputOf } from "./ticket-lookup.ts";
@@ -120,7 +120,8 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
     index < 0 ||
     typeof input.brief !== "string" ||
     input.brief.trim() === "" ||
-    (input.title !== undefined && typeof input.title !== "string")
+    (input.title !== undefined && typeof input.title !== "string") ||
+    (input.slug !== undefined && typeof input.slug !== "string")
   ) {
     throw new CoreError("invalid_input", "createTicket: source, triggerId, a non-empty brief and a non-negative index are required");
   }
@@ -154,10 +155,12 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
       throw new CoreError("trigger_owned", `createTicket: ticket ${stored.disposition.ticketId} already holds this Trigger; only stop_ticket can act on it`);
     }
     const trigger = triggerFromState(stored);
+    // The title is the messenger's thread name and is written in the person's language; the slug is the readable half of the
+    // id and is English, from the English name Main passes when the title is not English. Both are worked out once, here,
+    // from what this Ticket is created with (neither is stored anywhere else), and the slug is carried by every later period
+    // through `...previous` in deliver and retry.
     const title = input.title?.trim() || titleOf(input.brief);
-    // Worked out once, here, from the title this Ticket is created with (an explicit `title` included, which nothing else
-    // stores), and carried by every later period through `...previous` in deliver and retry.
-    const slug = slugOf(title);
+    const slug = slugFor(title, input.slug);
 
     // Neither the source nor a home channel can answer: the core makes the Ticket's thread key itself.
     let startThread: string = channel ? trigger.threadKeys[0] : `${trigger.source.entry}:t-${ticketId}`;

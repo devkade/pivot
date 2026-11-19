@@ -191,3 +191,58 @@ async function rollbackScenario(file: string): Promise<void> {
     await reopened.stop();
   }
 }
+
+// The title is the person's language and names the thread; the id's readable half is English, from the English name Main
+// passes. Before `slug`, a Korean title left no slug at all and the Ticket showed as a bare hex id.
+test("C15: a Korean title names the thread while the English slug names the Ticket", OPTIONS, async () => {
+  const telemetry = observedTelemetry();
+  await withPivot({ main: mainThatStartsWork(), executor: createFakeExecutor(), telemetry }, async ({ core, messenger }) => {
+    const trigger = await messenger.emit({ text: "quiet", addressed: false });
+    const result = await core.createTicket({
+      source: SOURCE,
+      triggerId: trigger.triggerId,
+      brief: "스레드 제목을 사람의 언어로 정리\n본문은 무엇이든 된다",
+      title: "스레드 제목 정리",
+      slug: "thread title tidy",
+    });
+    await telemetry.waitEnded("pivot.outbox.send");
+
+    assert.equal(messenger.openedThreads.length, 1);
+    assert.equal(messenger.openedThreads[0]!.title, "스레드 제목 정리", "the messenger names the thread with the title as written");
+
+    const shown = `thread-title-${result.ticketId}`;
+    const ack = messenger.sent.find((message) => message.messageId.startsWith("ack:"));
+    assert.equal(ack?.text, `On it: 스레드 제목 정리 (ticket ${shown})`, "the start notice carries the Korean title and the English slug");
+
+    const view = await core.read({ kind: "ticket", ticketId: result.ticketId });
+    assert.equal(view?.displayId, shown, "the listing and every card name it by the English slug");
+    assert.equal(view?.title, "스레드 제목을 사람의 언어로 정리", "the brief's first line is the title a listing shows, in the person's language");
+    const page = await core.read({ kind: "tickets" });
+    assert.equal(page.items[0]?.displayId, shown);
+  });
+});
+
+test("C16: a Korean title with no slug keeps the bare id, in the notice and in the listing", OPTIONS, async () => {
+  const telemetry = observedTelemetry();
+  await withPivot({ main: mainThatStartsWork(), executor: createFakeExecutor(), telemetry }, async ({ core, messenger }) => {
+    const trigger = await messenger.emit({ text: "quiet", addressed: false });
+    const result = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "스레드 제목 정리", title: "스레드 제목 정리" });
+    await telemetry.waitEnded("pivot.outbox.send");
+
+    const ack = messenger.sent.find((message) => message.messageId.startsWith("ack:"));
+    assert.equal(ack?.text, `On it: 스레드 제목 정리 (ticket ${result.ticketId})`, "no English name, no slug: the bare id");
+    assert.equal((await core.read({ kind: "ticket", ticketId: result.ticketId }))?.displayId, result.ticketId);
+    assert.equal(messenger.openedThreads[0]!.title, "스레드 제목 정리");
+  });
+});
+
+test("C17: the start notice is the English line, byte for byte, whatever language the title is in", OPTIONS, async () => {
+  const telemetry = observedTelemetry();
+  await withPivot({ main: mainThatStartsWork(), executor: createFakeExecutor(), telemetry }, async ({ core, messenger }) => {
+    const trigger = await messenger.emit({ text: "quiet", addressed: false });
+    const result = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "tidy up", title: "Tidy up" });
+    await telemetry.waitEnded("pivot.outbox.send");
+    const ack = messenger.sent.find((message) => message.messageId.startsWith("ack:"));
+    assert.equal(ack?.text, `On it: Tidy up (ticket tidy-up-${result.ticketId})`, "the one start notice this build has");
+  });
+});
