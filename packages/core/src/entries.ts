@@ -63,7 +63,9 @@ function renderEntry(entry: EntryRecord): ConversationEntry[] {
         if (part.text.length > 0) lines.push({ id: `${id}.${index}`, at, kind: "assistant", text: part.text, ...turn });
       } else if (part.type === "thinking") {
         const text = part.redacted === true ? "(redacted)" : part.thinking;
-        if (text.length > 0) lines.push({ id: `${id}.${index}`, at, kind: "thinking", text, model });
+        // A whitespace-only part is a provider artefact, not something that was thought: emitting it draws an empty
+        // `thinking` line and makes a count of thoughts wrong. The page applies the same rule for an older core.
+        if (text.trim().length > 0) lines.push({ id: `${id}.${index}`, at, kind: "thinking", text, model });
       } else if (part.type === "toolCall") {
         lines.push({ id: `${id}.${index}`, at, kind: "tool_call", text: "", tool: part.name, callId: part.id, args: JSON.stringify(part.arguments) });
       }

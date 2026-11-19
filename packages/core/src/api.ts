@@ -435,7 +435,9 @@ export type EntryKind = "trigger" | "assistant" | "thinking" | "tool_call" | "to
 
 /**
  * One rendered line of a conversation. One stored entry can render to several (an assistant turn with text and tool calls).
- * `text` and `args` are bounded: long text is cut with `...`. @slice S9
+ * `text` and `args` are **not** bounded by the core: a tool result can be twelve kilobytes, and the console's card is
+ * what clips it (and offers the rest). `args` is only cut when the harness cut it, and then it ends with `...`.
+ * @slice S9
  */
 export interface ConversationEntry {
   /** `<entry id>`, or `<entry id>.<part>` for the parts of an assistant turn. Ids grow with the conversation. */

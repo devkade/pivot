@@ -1,6 +1,6 @@
 // No build step: plain ES modules, loaded by index.html. One `state` object; every render reads it fresh.
 
-import { buildRows, cacheHitRate, contextTone, contextUsePercent, formatContext, formatCost, formatPrice, formatUsage, nextLevel, shortModel, TICKET_SECTION } from "./model.js";
+import { buildRows, cacheHitRate, contextTone, contextUsePercent, defaultLevel, formatContext, formatCost, formatPrice, formatUsage, nextLevel, shortModel, TICKET_SECTION, toggleFold } from "./model.js";
 import { el, renderRows } from "./transcript.js";
 import { mountExtensions } from "./extensions.js";
 import { mountJobs } from "./jobs.js";
@@ -44,14 +44,22 @@ const els = {
 
 // Where the right panel's open state lives between visits.
 const PANEL_OPEN_KEY = "pivot.panel.open";
+// Which role a conversation's entries belong to; the All view mixes both, so the role travels on the entry.
+const roleOfView = (view) => (view.kind === "main" ? "main" : "executor");
+// At most this many manual expansions are remembered; the oldest go first, so a long session cannot grow without end.
+const OVERRIDE_MAX = 200;
 
 const state = {
   view: { kind: "main" },
   tickets: [],
-  // keyed by viewKey(view): { entries: Map<id, entry>, oldest: string|undefined, exhausted: boolean }
+  // keyed by viewKey(view): { entries: Map<id, entry>, oldest: string|undefined, exhausted: boolean, loaded: boolean }
   conversations: new Map(),
   sources: [],
-  expanded: new Set(),
+  // Rows a person opened by hand, keyed `<viewKey>:<rowId>`, kept across a view switch within the session (a fold
+  // that undid itself on every switch is what this replaces).
+  rowOverrides: new Map(),
+  // Cards and thoughts inside runs opened or shut by hand (`cardsFor`), kept the same way.
+  cardOpen: new Map(),
   connected: true,
   sending: false,
   // "ticket": the composer reaches the shown Ticket's Executor through /api/deliver. "main": it reaches Main,
@@ -88,7 +96,7 @@ function conversationOf(view) {
   const key = viewKey(view);
   let conversation = state.conversations.get(key);
   if (!conversation) {
-    conversation = { entries: new Map(), oldest: undefined, exhausted: false };
+    conversation = { entries: new Map(), oldest: undefined, exhausted: false, loaded: false, error: undefined };
     state.conversations.set(key, conversation);
   }
   return conversation;
@@ -96,7 +104,9 @@ function conversationOf(view) {
 
 function addEntries(view, entries, tag) {
   const conversation = conversationOf(view);
-  for (const entry of entries) conversation.entries.set(entry.id, tag ? { ...entry, tag } : entry);
+  conversation.loaded = true;
+  conversation.error = undefined;
+  for (const entry of entries) conversation.entries.set(entry.id, { ...entry, role: roleOfView(view), ...(tag ? { tag } : {}) });
   if (viewKey(state.view) === viewKey(view) || state.view.kind === "all") {
     renderTranscript();
     if (viewKey(state.view) === viewKey(view)) renderStatus();
@@ -177,26 +187,88 @@ function renderSidebar() {
 
 function entriesOfView() {
   if (state.view.kind !== "all") return sortedEntries(conversationOf(state.view));
-  const main = sortedEntries(conversationOf({ kind: "main" })).map((entry) => ({ ...entry, tag: "main" }));
+  const main = sortedEntries(conversationOf({ kind: "main" })).map((entry) => ({ ...entry, tag: "main", role: "main" }));
   const tickets = openTickets().flatMap((ticket) =>
-    sortedEntries(conversationOf({ kind: "ticket", id: ticket.ticketId })).map((entry) => ({ ...entry, tag: `T-${ticket.ticketId}` })),
+    sortedEntries(conversationOf({ kind: "ticket", id: ticket.ticketId })).map((entry) => ({ ...entry, tag: `T-${ticket.ticketId}`, role: "executor" })),
   );
   return [...main, ...tickets].sort((a, b) => a.at - b.at);
 }
 
-function renderTranscript() {
+// The shown view's row overrides, as the plain `Map<rowId, level>` the renderer reads.
+
+function overridesFor(view) {
+  const prefix = `${viewKey(view)}:`;
+  const out = new Map();
+  for (const [key, level] of state.rowOverrides) if (key.startsWith(prefix)) out.set(key.slice(prefix.length), level);
+  return out;
+}
+
+// The cards and thoughts inside runs a person opened or shut by hand, keyed `<viewKey>:<itemId>`, so a redraw on the
+// next streamed entry draws them as they were left. Same bound as the row overrides.
+function cardsFor(view) {
+  const prefix = `${viewKey(view)}:`;
+  const out = new Map();
+  for (const [key, open] of state.cardOpen) if (key.startsWith(prefix)) out.set(key.slice(prefix.length), open);
+  return out;
+}
+
+function rememberCard(itemId, open) {
+  const key = `${viewKey(state.view)}:${itemId}`;
+  state.cardOpen.delete(key);
+  state.cardOpen.set(key, open);
+  while (state.cardOpen.size > OVERRIDE_MAX) state.cardOpen.delete(state.cardOpen.keys().next().value);
+}
+
+const rowSelector = (key) => `[data-row-key="${key}"]`;
+
+// Why the transcript is empty: it is loading, it is empty, or it could not be read. A blank page saying none of these
+// is the state this replaces.
+function placeholder() {
+  const conversation = conversationOf(state.view.kind === "all" ? { kind: "main" } : state.view);
+  if (conversation.error !== undefined) {
+    const node = el("div", "placeholder placeholder-error");
+    node.append(el("div", undefined, `could not load this conversation: ${conversation.error}`), el("div", "placeholder-note", "retrying…"));
+    return node;
+  }
+  // A Ticket with no Executor conversation yet is not an error: the Executor is created on its first message.
+  if (state.view.kind === "ticket" && !conversation.loaded) return el("div", "placeholder", "no Executor conversation yet");
+  return el("div", "placeholder", conversation.loaded ? "no entries yet" : "loading…");
+}
+
+/** Draws the transcript. `options.keepRow` is a row id whose place on screen must not move (a row just opened or
+ * closed), so a fold never scrolls the line the person was reading out from under them. */
+function renderTranscript(options = {}) {
   const box = els.scroller;
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
-  const { rows, working } = buildRows(entriesOfView());
-  els.rows.replaceChildren(renderRows(rows, state.expanded, toggleSteps));
+  const before = options.keepRow === undefined ? undefined : els.rows.querySelector(rowSelector(options.keepRow))?.getBoundingClientRect().top;
+  const { rows, working, runningRowId } = buildRows(entriesOfView());
+  els.rows.replaceChildren(renderRows(rows, { overrides: overridesFor(state.view), cards: cardsFor(state.view), runningRowId, onToggle: toggleRow, onCard: rememberCard }));
+  if (rows.length === 0) els.rows.append(placeholder());
+  const after = options.keepRow === undefined ? undefined : els.rows.querySelector(rowSelector(options.keepRow))?.getBoundingClientRect().top;
+  if (before !== undefined && after !== undefined) box.scrollTop += after - before;
+  else if (atBottom) scrollToBottom();
   const ticket = state.view.kind === "ticket" ? state.tickets.find((item) => item.ticketId === state.view.id) : undefined;
+  // Only a tool call with no result is work in progress, and the model says which run that is: a run that ended is
+  // never drawn as running.
   els.working.hidden = !(working || ticket?.status === "working");
-  els.workingText.textContent = working ? "working\u2026" : "the ticket is working\u2026";
+  els.workingText.textContent = working ? "working…" : "the ticket is working…";
   // Only Main's own run can be stopped from here, and only while it runs; a Ticket is stopped with stop_ticket.
   els.stopMain.hidden = !(working && state.view.kind === "main");
   els.loadOlder.hidden = state.view.kind === "all" || conversationOf(state.view).exhausted;
-  if (atBottom) scrollToBottom();
   updateToBottom();
+}
+
+/** One row's own line opens it or shuts it (`toggleFold`). Landing on the default drops the override, so a row the
+ * person put back is governed by the policy again. */
+function toggleRow(rowKey, role, kind) {
+  const key = `${viewKey(state.view)}:${rowKey}`;
+  const base = defaultLevel(kind === "thought" ? "thought" : "steps", role);
+  const current = state.rowOverrides.get(key) ?? base;
+  const next = toggleFold(current);
+  if (next === base) state.rowOverrides.delete(key);
+  else state.rowOverrides.set(key, next);
+  while (state.rowOverrides.size > OVERRIDE_MAX) state.rowOverrides.delete(state.rowOverrides.keys().next().value);
+  renderTranscript({ keepRow: rowKey });
 }
 
 function newestAssistant(view) {
@@ -231,12 +303,6 @@ function renderStatus() {
     `${hit.toFixed(1)}% cache hit \u00b7 cost $${usage.cost.toFixed(4)}`,
     ...(ctx === undefined ? [] : [`${ctx.toFixed(1)}% of ${contextWindow.toLocaleString()} tokens`]),
   ].join("\n");
-}
-
-function toggleSteps(id) {
-  if (state.expanded.has(id)) state.expanded.delete(id);
-  else state.expanded.add(id);
-  renderTranscript();
 }
 
 function scrollToBottom() {
@@ -289,7 +355,9 @@ function followConversation(view, tag) {
       if (page.next === undefined) conversation.exhausted = true;
     } catch (error) {
       if (holder.closed) return;
+      conversationOf(view).error = error.message ?? String(error);
       setConnected(false, error.message ?? String(error));
+      if (viewKey(state.view) === viewKey(view)) renderTranscript();
       setTimeout(() => void open(), RETRY_MS);
       return;
     }
@@ -495,6 +563,8 @@ async function refreshAgent() {
 
 // Escape closes whichever popover is open, same as a click outside it. Shift+Tab cycles the shown conversation's
 // thinking level, like Pi; the browser's own focus shift is prevented only when there is a level to cycle to.
+const isTyping = (target) => target instanceof HTMLElement && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     if (state.openPicker !== undefined) {
@@ -559,7 +629,6 @@ const panelSections = PANEL_SECTIONS.map((section) => {
   return { id: section.id, refresh: section.mount(box) };
 });
 
-// What the person sees for `state.panelOpen`, with nothing fetched.
 function applyPanelState() {
   els.panel.hidden = !state.panelOpen;
   els.panelToggle.setAttribute("aria-expanded", String(state.panelOpen));
@@ -584,7 +653,6 @@ async function selectView(view) {
   state.target = view.kind === "ticket" ? "ticket" : "main";
   setOpenPicker(undefined);
   closeSources();
-  state.expanded.clear();
   els.error.textContent = "";
   renderSidebar();
   renderTranscript();
