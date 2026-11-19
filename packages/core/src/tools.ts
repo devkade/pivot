@@ -51,6 +51,20 @@ function failure(error: unknown) {
   throw error;
 }
 
+// What a model reads about a triggerRef. "entry:triggerId" alone was read as a literal `entry:` prefix: on the verify host
+// on 2026-11-20 Main's first create_ticket sent `entry:<entry id>:<id>` in 2 of 3 runs. An example of the shape says that
+// `entry` is the place of the entry id the card shows. The example is made up, and names no platform (B5).
+const TRIGGER_REF_SHAPE = "entry:triggerId as the trigger card shows it (e.g. chat:1234567890)";
+
+// A Trigger the core never received, told to the model that named it. The core's own text points a caller at `receive`,
+// which is no tool, and Main went looking for one; the model is told to copy the ref from the card instead.
+function triggerFailure(error: unknown, ref: string) {
+  if (error instanceof CoreError && error.code === "unknown_trigger") {
+    return text(`unknown_trigger: no message ${JSON.stringify(ref)} was received; use the triggerRef shown on the trigger card, ${TRIGGER_REF_SHAPE}`, true);
+  }
+  return failure(error);
+}
+
 // The boundary for ticket ids, both ways round (slug.ts). A tool takes either form, `ticketIdFrom` pulls out the bare key
 // the core works with; a result names the Ticket as a person reads it, `<slug>-<ticketId>`, and falls back to the id it
 // was given when no Ticket answers.
@@ -64,7 +78,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     name: "create_ticket",
     description: readPrompt("tools/create_ticket.md"),
     parameters: obj({
-      triggerRef: str({ description: "The triggerRef shown on the message, entry:triggerId" }),
+      triggerRef: str({ description: `The triggerRef shown on the message, ${TRIGGER_REF_SHAPE}` }),
       brief: str({ description: "What the Executor Session must do, complete enough to work from alone" }),
       title: opt(str({ description: "Short name for the ticket thread" })),
       index: opt(int({ minimum: 0, description: "Separates several tickets from one message; default 0" })),
@@ -74,7 +88,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     async execute(args) {
       const runtime = runtimeOf();
       const parsed = parseTriggerRef(args.triggerRef, (name) => resolveLegacyExtension(name, runtime.options.migrateIdentity ?? {}));
-      if (!parsed) return text("invalid_input: triggerRef must look like entry:triggerId", true);
+      if (!parsed) return text(`invalid_input: triggerRef must look like ${TRIGGER_REF_SHAPE}`, true);
       try {
         const result = await runtime.api.createTicket({
           source: parsed.source,
@@ -86,7 +100,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         });
         return text(`ticket ${await shownId(runtime, result.ticketId)} ${result.created ? "created" : "already existed"}; its thread is ${result.startThread}; title ${JSON.stringify(args.title ?? titleOf(args.brief))}`);
       } catch (error) {
-        return failure(error);
+        return triggerFailure(error, args.triggerRef);
       }
     },
   });
@@ -95,7 +109,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     name: "deliver",
     description: readPrompt("tools/deliver.md"),
     parameters: obj({
-      triggerRef: str({ description: "The triggerRef of the message to hand over, entry:triggerId" }),
+      triggerRef: str({ description: `The triggerRef of the message to hand over, ${TRIGGER_REF_SHAPE}` }),
       ticketId: str({ description: "One of the candidate tickets shown with that message, as slug-id or its bare id" }),
       attachThread: opt(bool({ description: "Also follow the message's thread with this ticket; default false" })),
       answers: opt(
@@ -109,7 +123,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     async execute(args) {
       const runtime = runtimeOf();
       const parsed = parseTriggerRef(args.triggerRef, (name) => resolveLegacyExtension(name, runtime.options.migrateIdentity ?? {}));
-      if (!parsed) return text("invalid_input: triggerRef must look like entry:triggerId", true);
+      if (!parsed) return text(`invalid_input: triggerRef must look like ${TRIGGER_REF_SHAPE}`, true);
       try {
         const result = await runtime.api.deliver({
           ticketId: idOf(args.ticketId),
@@ -124,7 +138,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         if (result.result === "delivered") return text(`ticket ${shown} delivered${answered}${follows}`);
         return text(`ticket ${shown} resumed; it is open again${follows}`);
       } catch (error) {
-        return failure(error);
+        return triggerFailure(error, args.triggerRef);
       }
     },
   });

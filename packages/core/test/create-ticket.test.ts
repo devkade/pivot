@@ -8,6 +8,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
 import { CoreError } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
+import { createCoreExtensions } from "../src/tools.ts";
 import { call, observedTelemetry, parseTrigger, say, scripted, SOURCE, startPivot, withPivot, withTimeout } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
@@ -66,6 +67,45 @@ test("concurrent createTicket calls yield one Ticket and one thread", OPTIONS, a
     assert.equal(messenger.sent.filter((message) => message.messageId.startsWith("ack:")).length, 1);
     assert.equal((await core.read({ kind: "open-tickets" })).length, 1);
   });
+});
+
+test("a triggerRef with a literal entry: prefix is refused with the shape to copy, and the card's own ref then opens the Ticket", OPTIONS, async () => {
+  // What Main sent on the verify host: the description's `entry:` read as a prefix. The answer must name the shape, never
+  // send Main looking for a `receive` tool, and must not open a Ticket on a guess.
+  const results: string[] = [];
+  let ref = "";
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger && last.text.endsWith("do the thing")) {
+      ref = trigger.ref;
+      return call("create_ticket", { triggerRef: `entry:${trigger.ref}`, brief: "the thing" });
+    }
+    if (last.role === "toolResult" && results.length === 0) {
+      results.push(last.text);
+      return call("create_ticket", { triggerRef: ref, brief: "the thing" });
+    }
+    return say("ok");
+  });
+  const telemetry = observedTelemetry();
+  await withPivot({ main, executor: createFakeExecutor(), telemetry }, async ({ core, messenger }) => {
+    await messenger.emit({ text: "do the thing" });
+    await telemetry.waitEnded("pivot.outbox.send");
+    const [refused] = results;
+    assert.ok(refused?.startsWith("unknown_trigger: no message \"entry:fake-messenger:"), refused);
+    assert.match(refused!, /use the triggerRef shown on the trigger card, entry:triggerId as the trigger card shows it \(e\.g\. chat:1234567890\)$/);
+    assert.doesNotMatch(refused!, /\breceive\b/, "no tool named receive exists");
+    assert.equal((await core.read({ kind: "open-tickets" })).length, 1, "the card's own ref opened exactly one Ticket");
+  });
+});
+
+test("both tools that take a triggerRef show its shape by a made-up example", () => {
+  const main = createCoreExtensions(() => {
+    throw new Error("not called");
+  }, {} as never).main as unknown as { tools: { name: string; parameters: { properties?: Record<string, { description?: string }> } }[] };
+  for (const name of ["create_ticket", "deliver"]) {
+    const description = main.tools.find((tool) => tool.name === name)?.parameters.properties?.triggerRef?.description ?? "";
+    assert.match(description, /entry:triggerId as the trigger card shows it \(e\.g\. chat:1234567890\)$/, name);
+  }
 });
 
 test("createTicket for a Trigger that was never received rejects unknown_trigger", OPTIONS, async () => {
