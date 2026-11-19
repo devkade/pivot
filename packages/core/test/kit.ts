@@ -312,6 +312,8 @@ export interface StartConfig {
   // codemode in the Main Session (`.scratch/codemode/issues/02`). Absent: off.
   readonly mainCodemode?: boolean;
   readonly mainCodemodeInlineBudget?: number;
+  // The zone the read tools render times in; absent: UTC, the text every test asserted before the setting existed.
+  readonly timeZone?: string;
   // Prompt layers, appended after the core text; absent: unchanged, byte for byte.
   readonly mainPromptSuffix?: string;
   readonly executorPromptSuffix?: string;
@@ -397,6 +399,7 @@ export async function startPivot(config: StartConfig) {
       : { mainExtensions: [...(config.mainAgent === undefined ? [] : [config.mainAgent.name]), ...toolEntries("main").map((entry) => entry.name)] }),
     ...(config.telemetry ? { telemetry: config.telemetry } : {}),
     ...(config.restartLimit === undefined ? {} : { restartLimit: config.restartLimit }),
+    ...(config.timeZone === undefined ? {} : { timeZone: config.timeZone }),
     ...(config.watchdogs ? { watchdogs: config.watchdogs } : {}),
     ...(config.onWatchdogError ? { onWatchdogError: config.onWatchdogError } : {}),
     ...(config.compaction === undefined ? {} : { compaction: config.compaction }),
