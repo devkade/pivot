@@ -123,7 +123,7 @@ test("S10-progress: a step is relayed, a repeating or too-soon step is dropped, 
     // What the Executor Session was told, so a model learns the throttle instead of hammering it.
     const skipped = exec.calls.filter((entry) => entry.text.includes("progress not relayed"));
     assert.equal(skipped.length, 2);
-    assert.ok(skipped[0]!.text.includes("a heartbeat went out less than a few minutes ago"));
+    assert.ok(skipped[0]!.text.includes("a heartbeat or a note went out less than a few minutes ago"));
     assert.ok(skipped[1]!.text.includes("that is the step the last heartbeat gave"));
 
     const view = await core.read({ kind: "ticket", ticketId });
@@ -215,6 +215,46 @@ test("S11-note: news is relayed at once, is refused when it repeats, and never b
     assert.equal(view?.stage, "completed");
     assert.equal(view?.status, "completed");
     assert.equal(view?.outcome?.text, "wrote hello.txt");
+  });
+});
+
+test("S11-window: a relayed note restarts the heartbeat's window, so no heartbeat follows it within three minutes", OPTIONS, async () => {
+  const main = mainThatRelays();
+  // No heartbeat before the note, so without the restart the heartbeat a minute later would go out at once.
+  const clock = { t: Date.now() };
+  let call_ = 0;
+  const exec = scripted((last) => {
+    if (last.role === "toolResult" && last.text.startsWith("report ")) return say("finished");
+    call_ += 1;
+    if (call_ === 1) return call("progress", { step: "writing hello.txt", note: "a partial result is ready: hello.txt exists" });
+    if (call_ === 2) {
+      clock.t += MIN;
+      return call("progress", { step: "verifying hello.txt" });
+    }
+    if (call_ === 3) {
+      clock.t += 3 * MIN;
+      return call("progress", { step: "verifying hello.txt" });
+    }
+    return call("report", { state: "ready", text: "wrote hello.txt", evidence: "cat hello.txt printed hi" });
+  });
+  const { extension } = profileExecutor();
+  const telemetry = observedTelemetry();
+  await withPivot({ main, exec, executor: extension, telemetry, now: () => clock.t }, async ({ messenger }) => {
+    await messenger.emit({ text: "please write hello.txt" });
+    await telemetry.waitEnded("pivot.ticket");
+    await telemetry.waitEnded("pivot.outbox.send", 4);
+
+    const thread = messenger.openedThreads[0]!.threadKey;
+    const [ack, note, heartbeat, result] = messenger.posts(thread);
+    assert.ok(ack?.messageId?.startsWith("ack:"));
+    assert.equal(note?.text, "Note from the Executor, not a result: a partial result is ready: hello.txt exists");
+    assert.equal(heartbeat?.text, "verifying hello.txt (for 4m)", "the heartbeat waits for the window the note started, then goes out");
+    assert.equal(result?.text, "wrote hello.txt");
+    assert.equal(messenger.posts(thread).length, 4, "the heartbeat one minute after the note was held back");
+
+    const held = exec.calls.filter((entry) => entry.text.includes("progress not relayed"));
+    assert.equal(held.length, 1);
+    assert.ok(held[0]!.text.includes("a heartbeat or a note went out less than a few minutes ago"));
   });
 });
 

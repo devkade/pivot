@@ -113,8 +113,9 @@ async function heartbeat(rt: Runtime, input: ProgressInput): Promise<ProgressRes
 
 // The news form. The step stays required and is where the run is, not the news: it is validated like any other progress
 // call and is not relayed with the note line, because a news report is one thing for Main to pass on in one or two
-// sentences. A news report does not move the heartbeat's memory either: the person has not seen the step, so a heartbeat
-// repeating it later is still news to them.
+// sentences. A relayed note restarts the heartbeat's window: to the person it is a line in the thread like a heartbeat, so
+// a heartbeat right behind it would be two lines where one says the work is alive. Only the window's start moves; the
+// remembered content stays the last heartbeat's, because the person has not seen the note's step as a heartbeat.
 async function news(rt: Runtime, ticketId: string, note: string): Promise<ProgressResult> {
   const text = noteText(note);
 
@@ -140,7 +141,9 @@ async function news(rt: Runtime, ticketId: string, note: string): Promise<Progre
   // After the relay, never before it: a crash in between can spend one note of the cap twice, but no note that reached the
   // Main Session is ever forgotten by the count.
   await rt.harness.commit(async (tx) => {
-    (await tx.doc(TicketStateDoc, decision.taskId)).notes = decision.sent + 1;
+    const state = await tx.doc(TicketStateDoc, decision.taskId);
+    state.notes = decision.sent + 1;
+    state.latestProgress = { content: state.latestProgress?.content ?? "", at: now };
   }, CTX);
   return { result: "relayed", at: now };
 }
