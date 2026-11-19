@@ -1,6 +1,7 @@
 import type { Models } from "@earendil-works/pi-ai";
 import type { LiveSettings } from "@pivot/core";
-import { ConfigError, loadLiveConfig, type ModelChoice, type ModelsConfig, type PromptSource } from "./config.ts";
+import { loadLiveConfig, type ModelChoice, type ModelsConfig, type PromptSource } from "./config.ts";
+import { ConfigError } from "./config-error.ts";
 import { DEFAULT_THINKING_LEVEL } from "./models.ts";
 
 export interface ReloadInput {

@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { obj, opt, str, int } from "@earendil-works/pi-schema";
 import { definePivotExtension, definePivotExtensionDefinition } from "@pivot/extension-api";
-import { CONFIG_EXIT_CODE, ConfigError, configPath, loadLiveConfig, loadPivotConfig, systemTimeZone } from "../src/config.ts";
+import { CONFIG_EXIT_CODE, configPath, loadLiveConfig, loadPivotConfig, systemTimeZone } from "../src/config.ts";
+import { ConfigError } from "../src/config-error.ts";
 import { CONFIG_PATH } from "../src/paths.ts";
 
 const SECRET = "value-that-must-never-be-echoed-0123456789";

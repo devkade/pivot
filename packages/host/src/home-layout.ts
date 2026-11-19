@@ -1,6 +1,6 @@
 import { access } from "node:fs/promises";
 import { join } from "node:path";
-import { ConfigError } from "./config.ts";
+import { ConfigError } from "./config-error.ts";
 
 // The command the errors name. It is the `migrate` script of @pivot/host; when the single `pivot` entry lands
 // (.scratch/cli) it becomes `pivot migrate` and this string is the one line that changes.
