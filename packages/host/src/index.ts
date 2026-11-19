@@ -16,17 +16,16 @@ export { formatStatus, readStatusOf, StatusError } from "./status.ts";
 export {
   CONFIG_EXIT_CODE,
   CONFIG_VERSION,
-  ConfigError,
   configPath,
   loadPivotConfig,
   loadExtensionEntries,
   modelsSchema,
-  type ConfigErrorCode,
   type LoadConfigOptions,
   type LoadedConfig,
   type LoadedEntry,
   type ModelsConfig,
 } from "./config.ts";
+export { ConfigError, type ConfigErrorCode } from "./config-error.ts";
 export { HostSetupError, runSetup, type SetupDeps } from "./setup.ts";
 export { LOG_DIR, pivotPaths, stateDirOf, type PivotPaths } from "./paths.ts";
 export { buildModels, DEFAULT_THINKING_LEVEL, openPiModels, type HostModels, type PiModelPaths } from "./models.ts";

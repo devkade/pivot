@@ -5,6 +5,7 @@ import { BUILTIN_EXECUTOR_ID } from "@pivot/core";
 import { ATTACH_POINTS, DEFAULT_TIME_ZONE, isEntryId, isTimeZone } from "@pivot/extension-api";
 import { definePivotExtensionDefinition, type AttachPoint, type PivotExtensionDefinition } from "@pivot/extension-api";
 import { isDefaultAgentEntry, withDefaultAgentEntries } from "./agent-entries.ts";
+import { ConfigError, type ConfigErrorCode } from "./config-error.ts";
 import { MIGRATE_COMMAND } from "./home-layout.ts";
 import { CONFIG_PATH } from "./paths.ts";
 import { DEFAULT_MAX_PENDING as DEFAULT_SERVER_MAX_PENDING } from "./proxy.ts";
@@ -14,22 +15,10 @@ export const CONFIG_VERSION = 1;
 // sysexits EX_CONFIG: the process manager sees a configuration failure, not a crash.
 export const CONFIG_EXIT_CODE = 78;
 
-export type ConfigErrorCode = "missing" | "unreadable" | "malformed" | "invalid" | "package" | "definition" | "secret_property" | "extension" | "prompts" | "layout";
-
 // Identity is the entry id (02): reserved so a settings entry can never collide with a synthetic source the core itself
 // emits for its own Triggers (the server's own "user", since 03). `BUILTIN_EXECUTOR_ID` is reserved too, checked
 // separately above so its refusal keeps naming the built-in Executor.
 const RESERVED_ENTRY_IDS: ReadonlySet<string> = new Set(["user"]);
-
-// Messages name the file or the JSON path and the problem, never a value from the file.
-export class ConfigError extends Error {
-  readonly code: ConfigErrorCode;
-  constructor(code: ConfigErrorCode, message: string) {
-    super(message);
-    this.name = "ConfigError";
-    this.code = code;
-  }
-}
 
 export interface LoadedEntry {
   readonly entryId: string;

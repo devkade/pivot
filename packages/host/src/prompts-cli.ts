@@ -1,4 +1,5 @@
-import { CONFIG_EXIT_CODE, ConfigError, loadPivotConfig } from "./config.ts";
+import { CONFIG_EXIT_CODE, loadPivotConfig } from "./config.ts";
+import { ConfigError } from "./config-error.ts";
 import { loadPromptsFromConfig } from "./prompts.ts";
 import { AGENT_DIR, BOT_DIR, SKILLS_DIR } from "./paths.ts";
 import { describeSkills, loadSkills } from "@pivot/agent-skills";
