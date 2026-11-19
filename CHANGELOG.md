@@ -13,6 +13,10 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ### Fixed
 
+- A model picked on the page (Main's or the Executor's) is written to `config.json` and survives a restart; it
+  used to be one conversation's setting that the next start overwrote. The Extensions panel and the Models view now
+  write the file through one queue, so changes made together never undo each other (`3e45f8c`; verify run
+  `20261119-135310`).
 - Model requests record `pi.ai.request` spans and the `pi.ai.tokens` and `pi.ai.cost` metrics again; they had stopped
   on 2026-11-10 when the host started handing Durable pi-coding-agent's `ModelRuntime` (`690dd80`; seen live in verify
   run `20261119-133518`).
