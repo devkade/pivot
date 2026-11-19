@@ -15,8 +15,11 @@ const sha = (text: string): string => createHash("sha256").update(text).digest("
 // commit, so a wording change is always a visible, intended edit. Recompute with `node -e` over the exported constants.
 const PINNED = {
   // 11: the retry_ticket tool is gone; the failed-Report bullet now points at deliver like any completed ticket.
+  // 11: a news report is a `progress` Report Main is told to pass on as news, not as a sign of life. The note tool was
+  // folded into progress, so executor.md is main's text again and the news guidance is in that tool's description.
   // 13: core never posts a Main run's final text; `reply` is the only way an answer or a Report's result is delivered.
-  main: "fe8c3437cc5e1db268e9e1b5e097c021224c602e77f7fed00deffb812461d3c4",
+  // The merge keeps both: main.md's heartbeat bullet still carries 11's news sentence beside 13's reply-only rule.
+  main: "b7b9b872b5575f9db58f6bc9c8a6b7125beac211133fa5d789b9bee8404a793d",
   executor: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
@@ -32,7 +35,9 @@ const TOOL_PINS: Record<string, string> = {
   find_tickets: "a45e7779d8aa1b9a100c33c28e0490400c4c2192450e90127ddc31060783bb32",
   read_health: "067ea58c111b651ebf38dfedce63951da03681a823084bf75abcc93eb9e03950",
   report: "fe676965943f7484a88a1d57b99522071cfe83a69f126ad6cd20f58a3134ae2e",
-  progress: "2d5548bbbdb5de1662b1343be86a0300fc344658ca91435a198e78dee9bfe6e9",
+  // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
+  // where the model writes, so nothing trims a note to fit.
+  progress: "de18bc0d17568b2682d153f87da8270f0aa92a98c68424fa2b7a7bfba2027416",
 };
 
 test("the core's prompt texts are exactly the pinned wording", () => {
@@ -102,6 +107,8 @@ const CARD_PINS: Record<string, string> = {
   answerText: "83319f89a5a335d30faffda7c810b9778069b6789baf4655cf31346246578b6b",
   progressText: "07c7df6c2f960207e12c73d883d8879ba22b2e63e7add0f0b83e92219a390a50",
   progressTextBlocker: "6e44abdb29813d7cf54ff439ce6d0bfeb00a70951cdac5466de319284b5e7ff2",
+  // 11: a note's words, the line the Main Session passes on when a Report is marked a note rather than a heartbeat.
+  noteText: "b1bb694b78bdf8db70fec873f02dab7b9233bc10723ff2ac54878c32a11075da",
   // The sentence placed after a mid-transcript instructions update in Main's request (instructions-notice.ts).
   instructionsUpdated: "076a30805f60526b522b1d8241bdcd31fe97bb374b25952b8ac774c787cd257f",
   // 07: the line every Executor's instructions gain naming its own Ticket's directory (verify-pivot 20261112-172741).
@@ -129,6 +136,7 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
     // S10: a heartbeat's words, with elapsed time and a blocker.
     progressText: messages.progressText({ step: "running the checks", detail: "npm test" }, 6 * 60_000),
     progressTextBlocker: messages.progressText({ step: "waiting for CI", detail: "gh run watch", blocker: "the runner" }, 40 * 60_000),
+    noteText: messages.noteText("the brief's premise was wrong"),
     instructionsUpdated: messages.instructionsUpdatedText(),
     workDir: messages.workDirText("/agent/tickets/abc123"),
   };

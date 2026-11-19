@@ -140,8 +140,8 @@ A status notice an Executor Session sends to the Main Session. Its state is one 
 _Avoid_: 중간 보고 (when used without this format)
 
 **Progress**:
-A heartbeat an Executor Session sends while it works: the step it is on, the command behind it, how long its Assignment has run, and what a long step waits on. It rides the Report relay as a Report with state `progress`, so the Main Session passes it on in the Ticket's Thread, and it answers nothing and ends nothing. At most one reaches the Thread every few minutes, and only when the step changed.
-_Avoid_: 중간 보고 (when it means a Report that decides something), status update
+What an Executor Session sends the Main Session while it works, through one `progress` tool. As a heartbeat it says the step it is on, the command behind it, how long its Assignment has run, and what a long step waits on: at most one reaches the Thread every fifteen minutes, as an interim report, and only when the step changed. With its optional `note` it is a news report — the brief's premise turned out wrong, a partial result is already usable, the work will take far longer than expected, a risky step is next — and that reaches the Thread at once, as something to pass on in one or two sentences, bounded to twelve per period and 600 characters, with the same words twice refused. Either form rides the Report relay as a Report with state `progress`, so the Main Session passes it on in the Ticket's Thread; it answers nothing, ends nothing, and never counts as the result.
+_Avoid_: 중간 보고 (when it means a Report that decides something), status update, memo (when it means a file the Ticket writes)
 
 **Ready**:
 The completion report an Executor Session sends after checking the work itself. Pivot does not judge it and ends the Ticket as Completed.

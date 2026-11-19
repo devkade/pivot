@@ -19,6 +19,8 @@ const BEFORE = {
   profile: ["pivot.core.builtin-executor"],
   tools: ["bash", "read", "write", "edit", "codemode"],
   sections: ["codemode", "skills", "pivot-self-check"],
+  // feat/executor-note first added a line to prompts/executor.md and then folded the note tool into progress, which left
+  // that file as main has it; this snapshot is the prompt with no agent entry installed, measured rather than fixed.
   promptSha256: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
 };
 

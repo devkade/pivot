@@ -5,7 +5,7 @@ import { applyReport, checkReportFields, sameReport, statusOf } from "./attentio
 import { CTX } from "./ctx.ts";
 import { TicketStateDoc, TicketThreadsDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
-import { answerHow, titleOf } from "./messages.ts";
+import { answerHow, NOTE_MARK, titleOf } from "./messages.ts";
 import { recordProgress } from "./progress-latch.ts";
 import { displayIdOf, slugOfTicket } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -25,9 +25,11 @@ const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 
 const endedStage = (state: "ready" | "dropped"): TicketStage => (state === "dropped" ? "dropped" : "completed");
 
-// A Report the core's own progress tool sends: `heartbeat` marks it so the self-check's "did this run report?" stays false
-// (S10). No extension can set it: the extension API's Report has no such field, and Core.report takes a Report.
-export type ReportInput = Report & { readonly heartbeat?: boolean };
+// A Report the core's own progress tool sends: `heartbeat` marks the heartbeat form so the self-check's "did this run
+// report?" stays false (S10), and `note` marks the news form of the same tool (S11): also not an outcome, and its relay line
+// says what it is. No extension can set either: the extension API's Report has no such field, and Core.report takes a
+// Report.
+export type ReportInput = Report & { readonly heartbeat?: boolean; readonly note?: boolean };
 
 export async function report(rt: Runtime, input: ReportInput): Promise<ReportResult> {
   if (
@@ -81,6 +83,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       blocking: input.blocking === true,
       withdraw: [...(input.withdraw ?? [])],
       ...(input.heartbeat === true ? { heartbeat: true } : {}),
+      ...(input.note === true ? { note: true } : {}),
     };
     if (ending !== undefined) state.result = { state: ending, text: input.text, evidence, at: now };
 
@@ -105,7 +108,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     await rt.root.submit(tx, {
       type: "input",
       content: [
-        `[report ticket ${displayIdOf(input.ticketId, slugOfTicket(inputOf(record)))}] state: ${input.state}; ${answerHow(startThread, rt.channel(inputOf(record).source.entry) !== undefined)}`,
+        `[report ticket ${displayIdOf(input.ticketId, slugOfTicket(inputOf(record)))}] state: ${input.state}${input.note === true ? NOTE_MARK : ""}; ${answerHow(startThread, rt.channel(inputOf(record).source.entry) !== undefined)}`,
         input.text,
         ...(evidence === null ? [] : [`evidence: ${evidence}`]),
         ...questionLines,

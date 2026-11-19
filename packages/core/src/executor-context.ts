@@ -58,10 +58,11 @@ async function reportedSince(rt: Runtime, ticketId: string, key: string, openAtS
     if (!record || isEnded(record)) return openAtSubmit;
     const state = await tx.doc(TicketStateDoc, record.id as TaskId);
     const first = state.submissions?.[key];
-    // A heartbeat (the progress tool) is not a claim about the run's outcome: a run that ends right after one still needs
-    // its nudge, or a session that says "testing" once would never be asked for a result. A `progress` Report an extension
-    // sends by hand carries no heartbeat mark and still counts.
-    return first !== undefined && state.reportSeq > first && state.latestReport?.heartbeat !== true;
+    // A heartbeat and a news report from the progress tool are not claims about the run's outcome: a run that ends right
+    // after one still needs its nudge, or a session that says "testing" once would never be asked for a result. A `progress`
+    // Report an extension sends by hand carries neither mark and still counts.
+    const notAnOutcome = state.latestReport?.heartbeat === true || state.latestReport?.note === true;
+    return first !== undefined && state.reportSeq > first && !notAnOutcome;
   }, CTX);
 }
 
