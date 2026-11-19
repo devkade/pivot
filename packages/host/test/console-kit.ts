@@ -254,6 +254,8 @@ export interface DrawOptions {
   readonly overrides?: Map<string, string>;
   readonly runningRowId?: string;
   readonly onToggle?: (id: string, role: string | undefined, kind: string) => void;
+  readonly cards?: Map<string, boolean>;
+  readonly onCard?: (id: string, open: boolean) => void;
   readonly role?: string;
 }
 
@@ -271,6 +273,8 @@ export function draw(entries: readonly Entry[], options: DrawOptions = {}): Draw
     overrides: options.overrides ?? new Map(),
     runningRowId: options.runningRowId ?? folded.runningRowId,
     onToggle: options.onToggle ?? (() => undefined),
+    cards: options.cards ?? new Map(),
+    onCard: options.onCard ?? (() => undefined),
   });
   return { rows: folded.rows, root, working: folded.working, runningRowId: folded.runningRowId };
 }

@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { defaultLevel, draw, entry, installDocument, only, tagged, toggleFold } from "./console-kit.ts";
+import { classes, defaultLevel, draw, entry, installDocument, only, tagged, toggleFold } from "./console-kit.ts";
 
 installDocument();
 
@@ -93,7 +93,8 @@ test("a run bigger than any preview keeps every step at lines, and hides none of
 
   const folded = draw(many, { role: "main" });
   const head = only(folded.root, "steps-head");
-  assert.match(head.textContent, /30 steps · 30 tools · 0 thoughts/);
+  assert.match(head.textContent, /30 steps · 30 tools/);
+  assert.doesNotMatch(head.textContent, /thought/, "a run with no thought does not say `0 thoughts`");
   assert.match(head.textContent, /1 error in bash/, "an error 28 items from the end is still named");
   assert.match(head.textContent, /the third failed/);
 });
@@ -223,4 +224,25 @@ test("an answer's time and model line are one footer line, not two", () => {
   const foot = only(root, "row-foot");
   assert.deepEqual(foot.children.map((child) => child.tagName.toLowerCase()), ["time", "span"], "the time, then the model line, side by side");
   assert.match(only(root, "meta").textContent, /main-1 · thinking medium/);
+});
+
+test("the error phrase on a run's line is one unbreakable label, apart from the output line that may be cut", () => {
+  const { root } = draw(TURN);
+  assert.equal(only(root, "steps-error-label").textContent, "1 error in bash");
+});
+
+test("a card or thought opened by hand inside a run is drawn open again on the next redraw, and shut stays shut", () => {
+  const reported: string[] = [];
+  const first = draw(TURN, { role: "executor", onCard: (id, open) => reported.push(`${id}:${open}`) });
+  const card = tagged(first.root, "tool").find((node) => node.textContent.includes("read"))!;
+  card.open = true;
+  for (const listener of card.listeners.get("toggle") ?? []) listener({});
+  assert.deepEqual(reported, ["1.2:true"], "opening a card reports its item id");
+
+  // What app.js keeps from that report, handed back on the redraw a streamed entry causes.
+  const again = draw(TURN, { role: "executor", cards: new Map([["1.2", true], ["1.3", false], ["1.0", true]]) });
+  const tools = tagged(again.root, "tool");
+  assert.equal(tools.find((node) => node.textContent.includes("read"))!.open, true, "the hand-opened card is open again");
+  assert.equal(tools.find((node) => classes(node.className).includes("tool-error"))!.open, false, "an errored card the person shut stays shut");
+  assert.equal(only(again.root, "thought").open, true, "a thought inside the run keeps its state too");
 });

@@ -57,6 +57,8 @@ const state = {
   // Rows a person opened by hand, keyed `<viewKey>:<rowId>`, kept across a view switch within the session (a fold
   // that undid itself on every switch is what this replaces).
   rowOverrides: new Map(),
+  // Cards and thoughts inside runs opened or shut by hand (`cardsFor`), kept the same way.
+  cardOpen: new Map(),
   connected: true,
   sending: false,
   // "ticket": the composer reaches the shown Ticket's Executor through /api/deliver. "main": it reaches Main,
@@ -200,6 +202,22 @@ function overridesFor(view) {
   return out;
 }
 
+// The cards and thoughts inside runs a person opened or shut by hand, keyed `<viewKey>:<itemId>`, so a redraw on the
+// next streamed entry draws them as they were left. Same bound as the row overrides.
+function cardsFor(view) {
+  const prefix = `${viewKey(view)}:`;
+  const out = new Map();
+  for (const [key, open] of state.cardOpen) if (key.startsWith(prefix)) out.set(key.slice(prefix.length), open);
+  return out;
+}
+
+function rememberCard(itemId, open) {
+  const key = `${viewKey(state.view)}:${itemId}`;
+  state.cardOpen.delete(key);
+  state.cardOpen.set(key, open);
+  while (state.cardOpen.size > OVERRIDE_MAX) state.cardOpen.delete(state.cardOpen.keys().next().value);
+}
+
 const rowSelector = (key) => `[data-row-key="${key}"]`;
 
 // Why the transcript is empty: it is loading, it is empty, or it could not be read. A blank page saying none of these
@@ -223,7 +241,7 @@ function renderTranscript(options = {}) {
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   const before = options.keepRow === undefined ? undefined : els.rows.querySelector(rowSelector(options.keepRow))?.getBoundingClientRect().top;
   const { rows, working, runningRowId } = buildRows(entriesOfView());
-  els.rows.replaceChildren(renderRows(rows, { overrides: overridesFor(state.view), runningRowId, onToggle: toggleRow }));
+  els.rows.replaceChildren(renderRows(rows, { overrides: overridesFor(state.view), cards: cardsFor(state.view), runningRowId, onToggle: toggleRow, onCard: rememberCard }));
   if (rows.length === 0) els.rows.append(placeholder());
   const after = options.keepRow === undefined ? undefined : els.rows.querySelector(rowSelector(options.keepRow))?.getBoundingClientRect().top;
   if (before !== undefined && after !== undefined) box.scrollTop += after - before;

@@ -299,6 +299,8 @@ details[open] > summary .chevron, .chevron.open { transform: rotate(90deg); }
 .steps-label { flex: none; white-space: nowrap; }
 .steps-label.working { color: var(--brand); }
 .steps-error { display: inline-flex; align-items: baseline; gap: 5px; min-width: 0; color: var(--error); }
+/* "1 error in bash" is one phrase: it never breaks; only the output line after it gives way, with an ellipsis. */
+.steps-error-label { flex: none; white-space: nowrap; }
 /* `max-width` is ignored on an inline element, and a nowrap inline is as wide as its text: the error line used to run
    past the column instead of ending in an ellipsis. */
 .steps-error code { display: inline-block; vertical-align: bottom; font-family: var(--mono); font-size: 11px; color: color-mix(in srgb, var(--error) 80%, var(--fg)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 24rem; }

@@ -40,9 +40,13 @@ function stamp(at) {
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
-/** `12 steps · 9 tools · 2 thoughts`: read off the run's own summary, never off a preview of it. */
+/** `12 steps · 9 tools · 2 thoughts`: read off the run's own summary, never off a preview of it. A kind with none is
+ * left out (`2 steps · 2 tools`, not `· 0 thoughts`); the step count always shows. */
 function countsText(summary) {
-  return [plural(summary.steps, "step"), plural(summary.tools, "tool"), plural(summary.thoughts, "thought")].join(" \u00b7 ");
+  const parts = [plural(summary.steps, "step")];
+  if (summary.tools > 0) parts.push(plural(summary.tools, "tool"));
+  if (summary.thoughts > 0) parts.push(plural(summary.thoughts, "thought"));
+  return parts.join(" \u00b7 ");
 }
 
 function section(label, body, tone) {
@@ -67,10 +71,18 @@ function bodySection(label, text, tone) {
   return box;
 }
 
+// A card or a thought inside a run is a <details> the person opens by hand. The transcript is redrawn on every streamed
+// entry, so its open state is kept outside the element (`options.cards`, keyed by the item id) and restored on each
+// draw; without it a card opened while a run streams shuts again on the next entry.
+function remember(box, item, open, options) {
+  box.open = options.cards?.get(item.id) ?? open;
+  box.addEventListener("toggle", () => options.onCard?.(item.id, box.open));
+}
+
 function toolCard(item, open, options = {}) {
   const card = el("details", `tool tool-${item.status}${options.pinned ? " pinned" : ""}`);
   // An error is never behind a second click: a folded run names it, and a drawn card opens on it.
-  card.open = open || item.status === "error";
+  remember(card, item, open || item.status === "error", options);
   const head = el("summary", "tool-head");
   head.append(el("span", `status status-${item.status}`, ICONS[item.status] ?? ICONS.done), el("span", "tool-name", item.tool), el("span", "tool-summary", item.summary), stamp(item.at), el("span", "chevron", "\u203a"));
   card.append(head);
@@ -87,9 +99,9 @@ function toolCard(item, open, options = {}) {
 }
 
 /** A thought inside a run: `∵ 412 chars — "first line…"`, the excerpt always, the whole text one click away. */
-function thoughtLine(item, open) {
+function thoughtLine(item, open, options = {}) {
   const box = el("details", "thought");
-  box.open = open;
+  remember(box, item, open, options);
   const head = el("summary", "thought-head");
   head.append(el("span", "chevron", "\u203a"), el("span", "status status-thinking", "\u2235"), el("span", "thought-count", `${item.text.trim().length.toLocaleString()} chars`), el("span", "thought-excerpt", `\u201c${excerpt(item.text)}\u201d`), stamp(item.at));
   box.append(head, el("div", "thought-body", item.text));
@@ -98,7 +110,7 @@ function thoughtLine(item, open) {
 
 function errorLine(summary) {
   const line = el("span", "steps-error");
-  line.append(el("span", "status status-error", ICONS.error), el("span", undefined, `${plural(summary.errors, "error")} in ${summary.error.tool}`));
+  line.append(el("span", "status status-error", ICONS.error), el("span", "steps-error-label", `${plural(summary.errors, "error")} in ${summary.error.tool}`));
   if (summary.error.line) line.append(el("code", undefined, summary.error.line));
   return line;
 }
@@ -142,10 +154,10 @@ function stepsRow(row, level, options) {
   // The progress heartbeat is a tool call, so it would otherwise be one of a hundred lines: it is pinned under the
   // run's own line instead of sitting in step order.
   const progress = row.items.filter((item) => item.kind === "tool" && item.tool === "progress").at(-1);
-  if (progress) body.append(toolCard(progress, false, { pinned: true }));
+  if (progress) body.append(toolCard(progress, false, { ...options, pinned: true }));
   for (const item of row.items) {
     if (item === progress) continue;
-    body.append(item.kind === "thinking" ? thoughtLine(item, false) : toolCard(item, false));
+    body.append(item.kind === "thinking" ? thoughtLine(item, false, options) : toolCard(item, false, options));
   }
   box.append(body);
   return box;
@@ -237,6 +249,8 @@ function renderRow(row, options) {
  *
  * `options`:
  * - `overrides` — a `Map` of row key to level, this session's manual expansions;
+ * - `cards` — a `Map` of item id to open, the cards and thoughts inside runs a person opened or shut by hand;
+ * - `onCard` — called with an item id and its open state when a person opens or shuts one;
  * - `runningRowId` — the one run that may be labelled working;
  * - `onToggle` — called with a row's key, role and kind (`steps` or `thought`) when its own line is clicked or activated.
  */
