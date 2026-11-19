@@ -1,3 +1,5 @@
 Hand a piece of work to an Executor Session. Pass the triggerRef of the message that asked for it and a self-contained brief. Repeating the call for the same triggerRef never creates a second ticket.
 
 `title` names the ticket's thread, which is what the person reads: write it in the language the person wrote in, in their own words and short enough to read at a glance. `slug` is the same name in English, two keywords such as `login bug`, and it is what the ticket's id shows: translate the title into it when the person did not write English, and leave it out when the title is already English. A ticket with no English title and no slug shows only its id.
+
+Once it returns, reply once in the new ticket's thread before you do anything else: one short line in the person's language naming the work by its title and saying you have started on it. Nothing has been posted in that thread yet, and it is not the thread the person wrote in; that line is how the person knows Pivot took the request. Do not put the ticket id in it, and do not wait for the Executor. When the trigger card says to answer in plain text, answer there instead.

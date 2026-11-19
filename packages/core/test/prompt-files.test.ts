@@ -21,7 +21,7 @@ const PINNED = {
   // The merge keeps both: main.md's heartbeat bullet still carries 11's news sentence beside 13's reply-only rule.
   // issue 04: creating a Ticket posts nothing, so Main says the one line in the new thread itself; the bullet that told it
   // not to is the instruction to do so now. Nothing else in main.md moved.
-  main: "a5e42a7a243f9b570b1476f22af6d956b7f6808404fcc5d166f61d5b8e8bdaa2",
+  main: "560e17d4d0fdb086e261f3d50534aec2f2b063cc7ccb7f090e97bce007e57175",
   executor: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
@@ -32,7 +32,7 @@ const PINNED = {
 
 const TOOL_PINS: Record<string, string> = {
   // The title is the person's language; the id's English words come from a translated `slug` Main passes.
-  create_ticket: "9e971792745176bf19f0ff0e0d9ec09519868549dccfc11b230841b7d561100f",
+  create_ticket: "5f61ac074c7b30132ef6d4b5cbedf5740e3ef0c15607b330071c3961db2ab3d9",
   deliver: "01d6c8408b294b35a151dc627005bf5a749a298a55970ba03f6d0f388f7a0b51",
   reply: "e862933c37e354909f0ca01033769c44fa89c7e5bed80a3cf0ea745f4c6dde73",
   stop_ticket: "32512efcbad7fb4a1c6afe26193254aee7f03af95605082e4e67e17ede33f010",
