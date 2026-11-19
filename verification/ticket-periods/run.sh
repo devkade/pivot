@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the TicketPeriods model checks and compares each result with what it must be.
-#   ./run.sh              every check (about a minute)
+#   ./run.sh              every check (27 TLC runs: minutes, more under load)
 #   ./run.sh trace NAME   print the full TLC output of one check, e.g. `./run.sh trace f1-current-code`
 # Exit 0 only when every check gives its expected result.
 set -euo pipefail

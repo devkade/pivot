@@ -218,7 +218,7 @@ const { unitAreas } = (await import(pathToFileURL(join(root, "scripts", "test-un
 };
 const TOUCHES: Readonly<Record<string, string>> = {
   "packages/core": "in-process core on MemoryStorage, fake extensions, faux models",
-  "packages/host": "host assembly, real SQLite files, fake extensions",
+  "packages/host": "host assembly, its HTTP server and the page's settings panel, real SQLite files, fake extensions",
   "packages/extension-api": "contracts against the SDK's own fakes",
   "extensions/messenger": "messenger against a fake Discord transport",
   "extensions/watchdog": "Watchdog against fake reads",

@@ -11,7 +11,15 @@ This directory is the maintained source for verifying what a person can do with 
 | Pivot dies mid-work and comes back | [restart-recovery.md](restart-recovery.md) | 2026-11-13: run `20261113-032205` (`e6258d1`) passed: `pivot.recovery` `assignments:1`, both Tickets completed with one ack each, `done.txt` and `other.txt` written; 2026-11-07: run `20261107-222030` (`57c7e12`, `routing.fanout` off) passed; 2026-11-10: run `20261110-101705` (`f5f7643`) passed (`pivot.recovery` `assignments:1`; the caught-up request acked once and completed after ~28 min on a weak model) |
 | Prompt layers: bot/AGENTS.md, agent/AGENTS.md, project AGENTS.md, environment section | [prompts.md](prompts.md) | 2026-11-13: run `20261113-033135` (`e6258d1`, seeded fixture) passed: composition per role, Main's reply with both canaries, both canary files in the Ticket's directory, the restart revision (exact conversation filter), the cap (exit 78, no content printed); 2026-11-09: run `20261109-011436` (`86de471`, restarts on `2af87a7`) passed; Main kept an old marker after an edit, see its Gotchas. 2026-11-10: run `20261110-104850` (`f5f7643`, seeded fixture) passed for the CLI blocks, Main's reply, the restart (stored revision) and the cap (exit 78); the Executor's canary files went outside its work directory on that model, see its Gotchas |
 
-Not mapped yet: the host's page (the console and its Extensions panel; it is HTTP, not Discord), Executor questions and answers (Attention, Blocked), retry after a failed Report, attaching a Ticket to another thread by link, several Tickets from one message, the Watchdog's notices in the channel, and `read_health`. Add a file when one of them is first verified.
+Not mapped yet: the host's page — on main since `4127612` and `d0b3d0d`, and its right-hand Extensions panel switches an entry on or off and picks its scope, writes the settings file after the boot's own check passes, and asks the supervisor for an overlapping swap; it is HTTP, not Discord, so it needs its own driver — Executor questions and answers (Attention, Blocked), retry after a failed Report, attaching a Ticket to another thread by link, several Tickets from one message, the Watchdog's notices in the channel, `read_health` (which now also lists `core/answer-not-delivered:<messageId>`), and an answer Discord refuses (`264f83d`: the Receipt ends `failed`, and `npm run status` and `read_health` name it instead of leaving it pending). Add a file when one of them is first verified.
+
+## Branches not on main
+
+Checked 2026-11-16 against main's `b0c3477`. Nothing here is verified by a run, and the recipes above describe main only; re-read these when they merge and drive the journey each one touches.
+
+- `feat/executor-note` (`720b267`): a `note` from an Executor reaches the Ticket's thread as its own post before the result, with Main's rule for it in `prompts/main.md`. The branch already adds its own row to the table above (`66914d1`), so the merge brings the journey: do not add it here.
+- `feat/person-language` (`d3e9325`, merged with main): `create_ticket` takes a `slug`, the same name in English, which is what the id's readable half shows (the ack regex already tolerates `(?:[a-z0-9-]+-)?`), and a Korean title with no slug gives the bare id (also tolerated). The start notice stays the English `On it:` line: the operator dropped the `language` setting the branch first carried, so every recipe's regex still matches. The thread's name is the title as written, cut on grapheme boundaries at Discord's 100 characters.
+- Both branches carry main at the time of writing (`f70626d`, `d3e9325`), so their "Last driven" rows describe today's surfaces: re-read them rather than copy, and update them by driving the journey.
 
 ## Baseline preconditions
 
@@ -25,7 +33,7 @@ Not mapped yet: the host's page (the console and its Extensions panel; it is HTT
 - The person speaks only through `$S/say.sh`. Pivot is observed only through `wait-for.sh`, `messages.ts`, `transcript.sh` and `spans.sh`.
 - A Ticket's thread id is the id of the person's message that asked for it (`$MID`).
 - Inside a Pivot thread, post with `--plain`: every message there is addressed to Pivot. A mention is not needed there, and using one hides a broken thread detection.
-- Wait by order (`--after <id>`), and match only Pivot's fixed texts with a regex: `On it: <title> (ticket <16 hex>)`. Everything else is written by a model, so read it yourself instead of matching words.
+- Wait by order (`--after <id>`), and match only Pivot's fixed texts with a regex: `On it: <title> (ticket <16 hex>)`. Everything else is written by a model, so read it yourself instead of matching words. A result longer than Discord's 1,900-character cut is several posts under one Receipt, so the transcript, not one post, is the proof.
 - Give Executor work that leaves a file under its working directory. That file is the side-effect proof (`evidence/work/<ticketId>/` after `stop.sh`).
 
 ## Proof and skip reporting
