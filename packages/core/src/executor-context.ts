@@ -6,7 +6,7 @@ import type { AssignmentProgress, ExecutorContext, ExecutorRun, ProgressOutcome,
 import type { ProgressResult } from "./api.ts";
 import { createFileClaimStore } from "./claim-store.ts";
 import { CTX } from "./ctx.ts";
-import { TicketStateDoc } from "./docs.ts";
+import { TicketStateDoc, type StoredReport } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { endedOf, findTicketIn, isEnded } from "./ticket-lookup.ts";
@@ -56,6 +56,15 @@ async function recordSubmission(rt: Runtime, ticketId: string, key: string): Pro
 // reports idle is deliberately waiting for a person, and a nudge would only force it to fail the Ticket.
 const REPORTED_STATES: ReadonlySet<string> = new Set(["ready", "failed", "dropped", "blocked", "idle"]);
 
+// A `progress` Report that asks the person a question also answers the run: the session handed a decision to a person and
+// is waiting, the Ticket reads `attention`, and Main asks. Nudging it would only push the session to report `failed`
+// before the person had a chance to answer (packages/e2e compaction K4 failed that way). A `progress` Report with no
+// question, a heartbeat or a note, still does not count.
+function endsRun(report: StoredReport): boolean {
+  if (REPORTED_STATES.has(report.state)) return true;
+  return report.state === "progress" && typeof report.question === "string" && report.question.trim() !== "";
+}
+
 // A Ticket that ended while the run was in flight has a retired document: it is complete, so the run reported.
 //
 // `reported` used to be "any Report since the submission", so a `report(state: progress)` counted as the run having done
@@ -72,7 +81,7 @@ async function reportedSince(rt: Runtime, ticketId: string, key: string, openAtS
     const state = await tx.doc(TicketStateDoc, record.id as TaskId);
     const first = state.submissions?.[key];
     const latest = state.latestReport;
-    return first !== undefined && state.reportSeq > first && latest !== null && REPORTED_STATES.has(latest.state);
+    return first !== undefined && state.reportSeq > first && latest !== null && endsRun(latest);
   }, CTX);
 }
 

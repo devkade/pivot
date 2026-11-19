@@ -111,24 +111,38 @@ test("MX3: idle then progress in one round: working", TEST_OPTIONS, async () => 
 
 // A `progress` Report is not a result, so a run that sent one and stopped is asked again (ticket 4d1a98966bb7e16e: that
 // assumption is what left a Ticket hanging). The question it opened survives until a Report ends the Ticket.
-test("MX5: a run that ends after only a progress Report is nudged once, and the result it then reports ends the Ticket", TEST_OPTIONS, async () => {
+test("MX5: a run that ends after a progress Report with a question is waiting for the person, and is not nudged", TEST_OPTIONS, async () => {
   const exec = execForQuestions(({ first }) => (first ? rep({ state: "progress", text: "did the easy part", question: QUESTION }) : undefined));
+  const executor = selfCheckExecutor();
+  await withAttention({ exec, executor }, async ({ pivot, main, ticket }) => {
+    const { ticketId } = await ticket();
+    await withTimeout(main.whenRelays(1), "the question relayed");
+    await executor.whenIdle();
+    await withTimeout(pivot.probe.mainIdle(), "Main to finish relaying");
+    assert.deepEqual(executor.nudges, [], "a question hands the decision to the person, so the run answered");
+    assert.equal(await statusOf(pivot, ticketId), "attention", "the Ticket waits on the person, visibly");
+    assert.deepEqual(
+      main.relays().map((relay) => [relay.body, relay.lines.questions.length]),
+      [["did the easy part", 1]],
+      "the question is relayed once, and no failed Report follows it",
+    );
+  });
+});
+
+test("MX5b: a run that ends after only a progress Report with no question is nudged once, and the result it then reports ends the Ticket", TEST_OPTIONS, async () => {
+  const exec = execForQuestions(({ first }) => (first ? rep({ state: "progress", text: "did the easy part" }) : undefined));
   const executor = selfCheckExecutor();
   await withAttention({ exec, executor }, async ({ pivot, main, telemetry, ticket }) => {
     const { ticketId } = await ticket();
     await withTimeout(exec.whenCalls(2), "the closing request");
     await executor.whenIdle();
     await withTimeout(pivot.probe.mainIdle(), "Main to finish relaying");
-    assert.deepEqual(executor.nudges, ["nudge:1:1"], "a progress Report leaves the run unreported, so the loop asks again");
+    assert.deepEqual(executor.nudges, ["nudge:1:1"], "a progress Report that asks nothing leaves the run unreported, so the loop asks again");
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the Ticket to complete and seal");
     assert.equal(await statusOf(pivot, ticketId), "completed");
     assert.deepEqual(
-      main.relays().map((relay) => [relay.body, relay.lines.questions.length]),
-      [
-        ["did the easy part", 1],
-        ["RESULT:work", 0],
-      ],
-      "the question is open in its own relay and closed by the Report that ends the Ticket",
+      main.relays().map((relay) => relay.body),
+      ["did the easy part", "RESULT:work"],
     );
   });
 });
