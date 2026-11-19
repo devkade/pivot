@@ -89,7 +89,7 @@ Optional keys in `config.json`. Leave one out and the default stays. Every key b
 | `runtime.compaction.reserveTokens` | Room kept free for the answer | 16384 | automatic swap |
 | `runtime.compaction.keepRecentTokens` | Recent context a summary keeps verbatim | 20000 | automatic swap |
 | `runtime.compaction.backgroundTokens` | Background compaction starts this far below the threshold; 0 turns it off | 32768 | automatic swap |
-| `timeZone` | IANA zone the times in text a person or a model reads are shown in (read tools, `status`, Watchdog notices); state, logs and the person's JSON stay UTC | `UTC` | automatic swap |
+| `timeZone` | IANA zone the times in text a person or a model reads are shown in (read tools, `status`, Watchdog notices); state, logs and the person's JSON stay UTC | the machine's zone (`UTC` when the OS names none) | automatic swap |
 | `extensions.<messenger>.settings.catchUpMaxPerThread` | Messages one catch-up reads per channel or thread | 500 | automatic swap |
 | `extensions.tool-bash.settings.mainCommandSeconds` | Seconds one shell command may hold Main; one still running then keeps running as a background shell job and moves to a ticket of its own (a longer explicit timeout is refused); Executors are not limited; 0 leaves Main on the plain tool | 30 | automatic swap |
 | `server.enabled` | Serve the HTTP API and the webhook routes from the host itself. False: nothing binds a port | true | automatic swap |

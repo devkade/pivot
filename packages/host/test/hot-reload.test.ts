@@ -11,7 +11,7 @@ import type { PivotProbe } from "@pivot/core";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { createFakeMessenger } from "@pivot/extension-api/testing";
 import { startPivotHost, workDirEnv, type PivotHost } from "../src/assemble.ts";
-import { readConfigRoot, type PromptSource } from "../src/config.ts";
+import { readConfigRoot, systemTimeZone, type PromptSource } from "../src/config.ts";
 import { startHotReload, type HotReload } from "../src/hot-reload.ts";
 import { liveOf } from "../src/reload.ts";
 import { loadPromptsFromConfig } from "../src/prompts.ts";
@@ -92,7 +92,8 @@ async function world(name: string, body: (world: World) => Promise<void>): Promi
   execFaux.setResponses(Array.from({ length: 200 }, () => async () => say("working")));
 
   const config = { instance: "t", models: { main: { provider: "faux-main", model: "main-1" }, executor: { provider: "faux-exec", model: "exec-1" } } };
-  const promptSource: PromptSource = { ...config, prompts: { projects: [] }, timeZone: "UTC" };
+  // The file sets no `timeZone`, so the host starts on the machine's zone, as a reload of the same file reads it.
+  const promptSource: PromptSource = { ...config, prompts: { projects: [] }, timeZone: systemTimeZone() };
   const prompts = await loadPromptsFromConfig(promptSource, { botDir, agentDir });
   const messenger = createFakeMessenger();
   let probe: PivotProbe | undefined;
