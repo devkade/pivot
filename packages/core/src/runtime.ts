@@ -95,10 +95,6 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       createInstructionsNoticeHook(),
     ],
   });
-  // Main's codemode is an agent entry of `@pivot/coding-tools` now (`.scratch/agent-entries/issues/02`); the core's
-  // Main bundle carries no tool of its own.
-  const mainCodemode = undefined;
-
   const facet: Facet<Principal> = defineFacet((host) => {
     host.serve(PivotExtensions, {
       compose: (table, context) => {
@@ -115,7 +111,6 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       compose: (table) => {
         const registry = createRegistry();
         registry.install(mainExtension);
-        if (mainCodemode) registry.install(mainCodemode);
         registry.install(extensions.executor);
         if (builtin) for (const extension of builtin.extensions) registry.install(extension);
         for (const entry of table) registry.install(entry.value);
@@ -181,11 +176,10 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     if (!input.registry.snapshot().extension(mainExtension.name)) {
       throw new Error("The registry lacks the pivot.core extension: load the core facet into the Chord host");
     }
-    // Main's bundle: the core's own, the codemode experiment when it is on, then the agent entries scoped to Main, in
-    // settings order. With no such entry the array is what it has always been.
+    // Main's bundle: the core's own, then the agent entries scoped to Main, in settings order. Main's codemode is an
+    // agent entry of `@pivot/coding-tools` now (`.scratch/agent-entries/issues/02`), so the core adds no tool of its own.
     const mainBundle = [
       mainExtension,
-      ...(mainCodemode === undefined ? [] : [mainCodemode]),
       ...(options.mainExtensions ?? []).map((name) => {
         const extension = input.registry.snapshot().extension(name);
         if (!extension) throw new Error(`The agent extension "${name}" is not loaded`);
