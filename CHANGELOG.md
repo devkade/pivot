@@ -18,7 +18,8 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 ### Changed
 
 - In the console, the model and thinking buttons sit in the input's own footer, left of the hint and send, and
-  Cmd+Shift+/ (Ctrl+Shift+/ off a Mac) or a click on the hint opens a searchable sheet of the page's shortcuts.
+  Cmd+Shift+/ (Ctrl+Shift+/ off a Mac) or a click on the hint opens a searchable sheet of the page's shortcuts (`27ae81f`;
+  `console-shortcuts.test.ts`, driven on dev's console).
 - After a reboot the tailnet comes up on its own: when Tailscale is not up yet as the supervisor starts, the supervisor
   tries again every 30 s and swaps in a process that serves the tailnet once it is, instead of answering 403
   "this door serves loopback only" until the next restart (`packages/host/test/tailnet.test.ts`).

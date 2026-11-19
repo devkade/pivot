@@ -1,6 +1,6 @@
-// The shortcuts sheet: one list of the keys the page answers, shown on Cmd+Shift+/ (Ctrl+Shift+/ off a Mac) instead of
-// spelled out under the input. The list names only keys app.js handles; a key added there is added here in the same
-// change, or the sheet promises something the page does not do.
+// The shortcuts sheet: one list of the keys the page answers, shown on Cmd+Shift+/ or Ctrl+Shift+/ instead of spelled out
+// under the input. The list names only keys app.js handles: console-shortcuts.test.ts fails when a listed key has no
+// handler there, so a key added to app.js is added here, with its handler pattern in that test, in the same change.
 
 import { el } from "./transcript.js";
 
@@ -15,7 +15,7 @@ export const SHORTCUTS = [
     { label: "New line", keys: ["\u21e7", "\u21b5"] },
   ] },
   { group: "Model", items: [
-    { label: "Cycle the thinking level", keys: ["\u21e7", "\u21e5"] },
+    { label: "Cycle the thinking level (in a conversation, not All)", keys: ["\u21e7", "\u21e5"] },
   ] },
   { group: "Panels", items: [
     { label: "Settings and panels", keys: ["mod", "."] },
@@ -25,8 +25,9 @@ export const SHORTCUTS = [
 ];
 
 /**
- * Cmd+Shift+/ (Ctrl+Shift+/ off a Mac). Shift turns "/" into "?" on a US layout and into other characters elsewhere,
- * so the physical key (`code`) decides, with `key` as the fallback for a browser that leaves `code` empty.
+ * Cmd+Shift+/ or Ctrl+Shift+/, either on any platform; only the drawn label follows the platform (`modKey`). Shift turns
+ * "/" into "?" on a US layout and into other characters elsewhere, so the physical key (`code`) decides, with `key` as
+ * the fallback for a browser that leaves `code` empty.
  */
 export function isSheetKey(event) {
   if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || event.altKey) return false;

@@ -37,7 +37,7 @@ test("the sheet lists only keys the page answers: each one appears in app.js's h
   const handled: Record<string, RegExp> = {
     Send: /event\.key === "Enter" && !event\.shiftKey/,
     "New line": /event\.key === "Enter" && !event\.shiftKey/,
-    "Cycle the thinking level": /event\.key !== "Tab" \|\| !event\.shiftKey/,
+    "Cycle the thinking level (in a conversation, not All)": /event\.key !== "Tab" \|\| !event\.shiftKey/,
     "Settings and panels": /event\.key === "\." && \(event\.metaKey \|\| event\.ctrlKey\)/,
     "Close a popover or the panel": /event\.key === "Escape"/,
     Shortcuts: /isSheetKey\(event\)/,
@@ -48,7 +48,7 @@ test("the sheet lists only keys the page answers: each one appears in app.js's h
 });
 
 test("a search keeps the matching rows, a group name keeps the whole group, and nothing matching says so", () => {
-  assert.deepEqual(filterShortcuts("THINK").map((group) => [group.group, group.items.map((item) => item.label)]), [["Model", ["Cycle the thinking level"]]]);
+  assert.deepEqual(filterShortcuts("THINK").map((group) => [group.group, group.items.map((item) => item.label)]), [["Model", ["Cycle the thinking level (in a conversation, not All)"]]]);
   assert.deepEqual(filterShortcuts("composer").map((group) => group.items.length), [2]);
   const empty = box();
   renderShortcuts(empty, "zzz", true);
