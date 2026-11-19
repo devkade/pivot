@@ -8,7 +8,8 @@ Each item is written as a `kind: "harbor"` task directory, the layout make_bundl
   solution/solve.sh         applies solution/gold_patch.diff (the oracle arm)
   solution/gold_patch.diff  row `patch` (never copied into environment/)
   tests/Dockerfile          FROM the same docker_image, COPY . /tests/
-  tests/test.sh             the release's verifier: restore test files, apply test_patch, run, score
+  tests/test.sh             moves HEAD back to base_commit, then runs release_test.sh
+  tests/release_test.sh     the release's verifier: restore test files, apply test_patch, run, score
   tests/run_script.sh       the release's per-instance test command
   tests/parser.py           the release's per-instance output parser
   tests/config.json         fail_to_pass / pass_to_pass / selected_test_files_to_run from the row
@@ -77,6 +78,13 @@ set -euo pipefail
 cd {workdir} 2>/dev/null || {{ echo "ERROR: {workdir} does not exist"; exit 1; }}
 
 git apply --verbose /solution/gold_patch.diff || patch --fuzz=5 -p1 -i /solution/gold_patch.diff
+"""
+
+VERIFY = """\
+#!/bin/bash
+cd {workdir}
+git reset -q --soft {base_commit} || {{ echo "ERROR: cannot move HEAD to the base commit"; exit 1; }}
+exec bash /tests/release_test.sh
 """
 
 # Cut the history at the base commit: the repository keeps everything up to base_commit (nothing is deleted),
@@ -203,9 +211,16 @@ def _write_item(row: dict, src: Path, item: Path, sums: dict[str, str]) -> dict:
         digest = sha256(released)
         if sums.get(f"tasks/{iid}/tests/{name}") != digest:
             raise SystemExit(f"{iid}: {name} does not match v2/SHA256SUMS")
-        (item / "tests" / name).write_bytes(released.read_bytes())
-    (item / "tests" / "test.sh").chmod(0o755)
-    (item / "tests" / "run_script.sh").chmod(0o755)
+        (item / "tests" / ("release_test.sh" if name == "test.sh" else name)).write_bytes(released.read_bytes())
+    # The release restores test files to HEAD, taking HEAD to be the base commit; its own harness grades the
+    # agent's diff against base, so a commit the agent made does not count. Here the agent's repository is
+    # carried whole, so a commit moves HEAD, the restore keeps the agent's test edits and test_patch no
+    # longer applies. Put HEAD back on the base; the working tree stays as the agent left it.
+    (item / "tests" / "test.sh").write_text(
+        VERIFY.format(workdir=workdir, base_commit=row["base_commit"]), encoding="utf-8"
+    )
+    for name in ("test.sh", "release_test.sh", "run_script.sh"):
+        (item / "tests" / name).chmod(0o755)
 
     # The graded lists: the release's config.json must agree with the row's columns.
     config = {
