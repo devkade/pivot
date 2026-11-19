@@ -17,6 +17,11 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ### Changed
 
+- Creating a Ticket posts nothing: the first line in its thread is Main's own, in the person's language, and the Ticket
+  id is no longer printed in normal traffic (it stays in `npm run status` and on the page). If a Main turn answers
+  nothing, the core writes one line 60 seconds later, `ticket <id> opened: <title>`, which the person sees only then
+  (`.scratch/delivery/issues/04-remove-the-start-ack.md`; `packages/core/test/opening-line.test.ts`,
+  `packages/e2e/test/messenger/s1a.e2e.test.ts`).
 - In the console, the model and thinking buttons sit in the input's own footer, left of the hint and send, and
   Cmd+Shift+/ (Ctrl+Shift+/ off a Mac) or a click on the hint opens a searchable sheet of the page's shortcuts (`27ae81f`;
   `console-shortcuts.test.ts`, driven on dev's console).
