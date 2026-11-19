@@ -9,6 +9,8 @@ function fakeContext(core: ExecutorCore, ticketId: string, conversation?: Execut
 interface Script {
   readonly reports: readonly ReportDraft[];
   readonly gate?: Promise<void>;
+  // How this run ends. Default: answered, `reported` true when it sent a Report.
+  readonly end?: { readonly status: "answered" | "unanswered" | "aborted"; readonly reason?: string };
 }
 
 // Plays the core around the extension: one conversation per Ticket (the core hands each call the Ticket's context), each run
@@ -35,9 +37,13 @@ export function makeBuiltinAdapter() {
         for (const draft of next?.reports ?? []) {
           if (aborted.has(ticketId)) return { status: "aborted", reported };
           await core!.report({ ticketId, ...draft });
-          reported = true;
+          // As the core's ledger does: a `progress` Report is a heartbeat about the work, never a claim about how the run
+          // ended, so it does not make the run reported.
+          if (draft.state !== "progress") reported = true;
         }
-        return { status: "answered", reported };
+        const end = next?.end ?? { status: "answered" as const };
+        if (end.status === "answered") return { status: "answered", reported };
+        return { status: end.status, reported, ...(end.reason === undefined ? {} : { reason: end.reason }) };
       });
       const submit = conversation.submit.bind(conversation);
       conversations.set(ticketId, Object.assign(conversation, {
@@ -82,9 +88,9 @@ export function makeBuiltinAdapter() {
       return fakeContext(c, ticketId);
     },
     driver: {
-      script(ticketId: string, reports: readonly ReportDraft[], options?: ScriptOptions) {
+      script(ticketId: string, reports: readonly ReportDraft[], options?: ScriptOptions & { readonly end?: Script["end"] }) {
         const queue = scripts.get(ticketId) ?? [];
-        queue.push({ reports, gate: options?.gate });
+        queue.push({ reports, gate: options?.gate, ...(options?.end === undefined ? {} : { end: options.end }) });
         scripts.set(ticketId, queue);
       },
       async settle() {

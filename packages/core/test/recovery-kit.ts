@@ -331,7 +331,7 @@ export async function assertRecovered(recovered: Recovered): Promise<void> {
 
   const calls = pivot.execFaux.state.callCount;
   const late = await pivot.probe.submitLate(TICKET_ID, "one more thing");
-  assert.deepEqual(late, { status: "unanswered", reported: false }, "a sealed Executor conversation stays sealed (I4)");
+  assert.deepEqual(late, { status: "unanswered", reported: false, reason: "no_model" }, "a sealed Executor conversation stays sealed (I4)");
   assert.equal(pivot.execFaux.state.callCount, calls, "the sealed conversation made no model call");
 }
 

@@ -9,12 +9,18 @@ export type RunStatus = "answered" | "unanswered" | "aborted";
 
 export interface RunOutcome {
   readonly status: RunStatus;
-  // True when a Report that answers (or fails) the run was accepted while this run was open. A `progress` heartbeat is not
-  // one: a run that says "testing" once and then ends without a result still needs its nudge. A run that ends answered
-  // without such a Report is the self-check's cue to nudge the session or report failed.
+  // True when a Report that answers (or fails) the run was accepted while this run was open. A `progress` Report is not
+  // one, with or without the progress tool's heartbeat mark: a run that says "testing" once and then ends without a
+  // result still needs its nudge. A run that ends answered without such a Report is the self-check's cue to nudge the
+  // session or report failed.
   readonly reported: boolean;
   // The session's last text, when it produced one.
   readonly text?: string;
+  // Why an `unanswered` run ended without an answer, in the Harness's own words: `turn_limit` (a tool round reached the
+  // conversation's `maxTurns`), `model_error`, `no_model`, `restart_limit`, and the rest. Absent when the core cannot say:
+  // an `aborted` run, or a submission that never reached a run. `turn_limit` and `model_error` are not the session's
+  // decision to stop, so the self-check continues such a run instead of nudging it.
+  readonly reason?: string;
 }
 
 export interface ExecutorRun {
