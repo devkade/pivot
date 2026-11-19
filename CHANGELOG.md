@@ -39,6 +39,10 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ### Fixed
 
+- The console's Models panel showed an empty list and "conversation must be main or a Ticket id": it asked
+  `/api/agents` with no conversation, a route that now requires one, and read the catalogue off the answer's top
+  level instead of `catalogue.items`. Its rows also stack, so a provider/model id is no longer cut to
+  "opencode-go/deepseek-…".
 - Main no longer fails its first `create_ticket` by sending `entry:<id>`: the triggerRef's shape is shown by example,
   and an unknown one is answered with what to copy instead of a pointer to a `receive` tool that does not exist
   (`b263167`; 2 of 3 runs failed first before, 0 of 3 after).

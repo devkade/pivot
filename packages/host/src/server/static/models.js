@@ -53,9 +53,11 @@ export function mountModels(box, api) {
 
   async function load() {
     try {
-      const [answer, agents] = await Promise.all([api("/api/models"), api("/api/agents")]);
+      // The catalogue is the host's, not a conversation's, but its route still asks which conversation is reading: "main"
+      // is the one a host-wide list is asked from.
+      const [answer, agents] = await Promise.all([api("/api/models"), api("/api/agents?conversation=main")]);
       roles = answer.roles;
-      catalogue = agents.items ?? [];
+      catalogue = agents.catalogue?.items ?? [];
     } catch (failure) {
       error = failure.message ?? String(failure);
     }
@@ -118,8 +120,10 @@ export function mountModels(box, api) {
     return select;
   }
 
+  // Its own class beside `ext-row`: a role's two controls are wider than an extension's switch, so this row stacks the
+  // name above them instead of squeezing both into one line (the Extensions rows keep theirs side by side).
   function row(item) {
-    const line = el("div", "ext-row");
+    const line = el("div", "ext-row model-row");
     const name = el("div", "ext-name");
     name.append(el("span", "ext-id", ROLES[item.role] ?? item.role), el("span", "ext-package", attribution(item)));
     const controls = el("div", "ext-controls");

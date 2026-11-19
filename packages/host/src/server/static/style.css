@@ -439,6 +439,14 @@ details.tool.pinned { border-left: 2px solid color-mix(in srgb, var(--brand) 55%
 .ext-toggle input:focus-visible + .ext-switch { outline: 2px solid var(--brand); outline-offset: 2px; }
 
 /* The Models view: the same rows as the Extensions view, with one select per role. */
+/* A role's row stacks: the name and where its value comes from, then the controls on their own line, the model as wide
+   as the panel and the level beside it. Side by side, a provider/model id was cut to "opencode-go/deepseek-…" and the
+   name to "Executor (new T…". */
+.model-row { flex-direction: column; align-items: stretch; gap: 6px; }
+.model-row .ext-name { flex-direction: row; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.model-row .ext-controls { flex-wrap: wrap; }
+.model-row .model-select { max-width: none; flex: 1 1 12rem; min-width: 0; }
+.model-row .model-select[aria-label$="thinking level"] { flex: 0 1 8rem; }
 .model-select { background: var(--card); border: 1px solid var(--input); border-radius: var(--radius-md); color: var(--fg); font: 11.5px var(--sans); padding: 4px 6px; max-width: 10.5rem; }
 .model-select:disabled { cursor: default; opacity: 0.6; }
 .model-select:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
