@@ -5,9 +5,9 @@ import { ThreadDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf } from "./ids.ts";
 import { CARD_TEXT_MAX } from "./messages.ts";
-import { ticketView } from "./read.ts";
 import type { ReadRuntime } from "./runtime-context.ts";
 import { inputOf, scanTickets, type TicketRecord } from "./ticket-lookup.ts";
+import { ticketView } from "./ticket-view.ts";
 import { clip } from "./view-text.ts";
 
 const LIST_DEFAULT_LIMIT = 10;
