@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pivot 아키텍처: 지금 · 수정 · 고려</title>
+<style>
+:root{color-scheme:dark light;--bg:oklch(.178 .003 270);--card:oklch(.2 .004 270);--muted:oklch(.235 .005 270);--fg:oklch(.87 .004 270);--muted-fg:oklch(.64 .01 270);--border:oklch(.275 .005 270);--brand:oklch(.75 .13 300);--success:oklch(.76 .14 155);--warning:oklch(.82 .13 80);--error:oklch(.7 .17 25);--sans:"Inter Variable",Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;--mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,monospace}
+@media (prefers-color-scheme:light){:root{--bg:oklch(.985 .002 270);--card:oklch(.97 .003 270);--muted:oklch(.945 .004 270);--fg:oklch(.22 .006 270);--muted-fg:oklch(.5 .012 270);--border:oklch(.9 .005 270);--brand:oklch(.52 .18 300);--success:oklch(.55 .14 155);--warning:oklch(.6 .14 70);--error:oklch(.56 .19 25)}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 var(--sans)}
+main{max-width:1180px;margin:0 auto;padding:28px 20px 60px}
+h1{font-size:20px;margin:0 0 4px}
+.sub{color:var(--muted-fg);margin:0 0 22px}
+.cols{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;align-items:start}
+@media (max-width:900px){.cols{grid-template-columns:1fr}}
+section{background:var(--card);border:1px solid var(--border);border-radius:.75rem;padding:16px}
+section>h2{font-size:15px;margin:0 0 2px;display:flex;gap:8px;align-items:center}
+section>p.lead{color:var(--muted-fg);margin:0 0 14px;font-size:13px}
+.dot{width:9px;height:9px;border-radius:50%}
+.layer{border:1px solid var(--border);border-radius:.5rem;padding:10px 12px;margin:0 0 8px;background:var(--bg)}
+.layer h3{font-size:13px;margin:0 0 4px}
+.layer ul{margin:0;padding-left:16px;font-size:12.5px}
+.layer li{margin:2px 0}
+.arrow{text-align:center;color:var(--muted-fg);font:12px var(--mono);margin:-2px 0 6px}
+.ghost{border-style:dashed;opacity:.85}
+code{font:12px var(--mono);background:var(--muted);padding:1px 4px;border-radius:.25rem;overflow-wrap:anywhere}
+.cols>section{min-width:0}
+body{overflow-wrap:anywhere}
+.tag{display:inline-block;font:11px var(--mono);padding:1px 6px;border-radius:999px;border:1px solid currentColor;margin-left:4px;vertical-align:1px}
+.ok{color:var(--success)}.warn{color:var(--warning)}.err{color:var(--error)}.br{color:var(--brand)}.mu{color:var(--muted-fg)}
+.item{border-left:3px solid var(--border);padding:6px 10px;margin:0 0 10px}
+.item.core{border-color:var(--error)}.item.light{border-color:var(--success)}.item.prompt{border-color:var(--warning)}
+.item b{font-size:13px}
+.item p{margin:3px 0 0;font-size:12.5px;color:var(--muted-fg)}
+table{width:100%;border-collapse:collapse;font-size:12.5px;margin:6px 0 4px}
+th,td{border-top:1px solid var(--border);padding:5px 6px;text-align:left;vertical-align:top}
+th{color:var(--muted-fg);font-weight:500}
+.q{background:var(--bg);border:1px solid var(--border);border-radius:.5rem;padding:10px 12px;margin:0 0 10px}
+.q h3{font-size:13px;margin:0 0 4px}
+.q p{margin:2px 0;font-size:12.5px}
+.rec{color:var(--brand);font-weight:600}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--muted-fg);margin:0 0 16px}
+.legend span{display:flex;align-items:center;gap:6px}
+.sw{width:12px;height:3px;border-radius:2px}
+.order{margin-top:18px;background:var(--card);border:1px solid var(--border);border-radius:.75rem;padding:14px 16px}
+.order h2{font-size:15px;margin:0 0 8px}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px}
+.step{border:1px solid var(--border);border-radius:.5rem;padding:6px 10px;background:var(--bg)}
+.step small{display:block;color:var(--muted-fg);font-size:11.5px}
+.to{color:var(--muted-fg)}
+</style>
+</head>
+<body>
+<main>
+<h1>Pivot 아키텍처: 지금 · 수정 · 고려</h1>
+<p class="sub">이슈 <code>.scratch/agent-manager-lessons/</code> 01-06을 코드와 <code>.scratch/structure/spec.md</code>(P6-P8)에 대응시킨 그림</p>
+
+<div class="legend">
+  <span><i class="sw" style="background:var(--error)"></i>core 변경 필요</span>
+  <span><i class="sw" style="background:var(--warning)"></i>프롬프트/계약만</span>
+  <span><i class="sw" style="background:var(--success)"></i>흡수·변경 없음</span>
+  <span><i class="sw" style="background:var(--muted-fg)"></i>점선 = 선언만 있고 실행 안 됨</span>
+</div>
+
+<div class="cols">
+
+<!-- 1. 지금 -->
+<section>
+  <h2><i class="dot" style="background:var(--success)"></i>1. 지금 상태</h2>
+  <p class="lead">코드에 실제로 있는 것</p>
+
+  <div class="layer">
+    <h3>사람 · Thread</h3>
+    <ul><li>Discord / <code>user</code> source</li><li>답은 언제나 사람의 Trigger (<code>deliver</code>가 <code>triggerId</code> 필수)</li></ul>
+  </div>
+  <div class="arrow">Trigger ↓ &nbsp; ↑ reply</div>
+  <div class="layer">
+    <h3>Router · Main Session</h3>
+    <ul><li>작업 도구 없음, <code>read</code>/<code>bash</code>는 결정됨</li><li>Report 카드 수신: <code>text</code> + <code>evidence:</code> 줄</li><li>Thread에 무엇을 전할지는 Main 판단</li></ul>
+  </div>
+  <div class="arrow">create_ticket / deliver ↓ &nbsp; ↑ report</div>
+  <div class="layer">
+    <h3>Executor Session (Ticket당 1개, built-in)</h3>
+    <ul>
+      <li>coding tools: <code>bash read write edit</code> + codemode</li>
+      <li><code>report(ready, text, evidence)</code>: evidence는 텍스트</li>
+      <li>self-check: Report 없이 끝나면 nudge <code>MAX_NUDGES=2</code> → failed</li>
+      <li>Attention: 열린 질문 최대 8개, blocking 플래그</li>
+    </ul>
+  </div>
+  <div class="layer ghost">
+    <h3 class="mu">Subagent <span class="tag mu">선언만</span></h3>
+    <ul class="mu"><li><code>AgentAPI.subagents</code>: 1단계, tools, <code>maxTurns</code></li><li>core·host 실행 없음, 쓰는 항목 없음</li></ul>
+  </div>
+  <div class="layer ghost">
+    <h3 class="mu">executor-mux (P6) <span class="tag mu">설계·fake만</span></h3>
+    <ul class="mu"><li>Rex pane 안의 Pi, claim 파일에 evidence</li></ul>
+  </div>
+  <div class="layer">
+    <h3>옆에서</h3>
+    <ul><li>Watchdog sidecar: 멈춤 감지 → 알림만</li><li>Durable(SQLite): 유일한 진실, Recovery</li><li>start phase: Executor 없으면 대기</li></ul>
+  </div>
+</section>
+
+<!-- 2. 수정 -->
+<section>
+  <h2><i class="dot" style="background:var(--brand)"></i>2. 수정할 부분</h2>
+  <p class="lead">이슈별로 실제로 바뀌는 곳</p>
+
+  <div class="item prompt"><b>01 Ready 증거</b> <span class="tag warn">계약</span>
+    <p>P7 "evidence 최소 형태"를 <b>ExecutorAPI 계약</b>으로 (built-in · mux 공통). Main 프롬프트: Ready 전달 시 evidence 함께. <code>main.md</code> 해시 핀 같이 수정.</p></div>
+
+  <div class="item core"><b>04 Executor 안 DAG</b> <span class="tag err">core</span>
+    <p>선행: <code>builtin-executor/05</code> 결정 → Subagent 실행 (Pots식: 자식 = 자기 Durable conversation, anchor task 소유, reporter가 답을 정확히 한 번, stop 전파, 동시 상한). 그 위에 DAG 규칙(프롬프트·스킬): 그래프 검증, 파일로 handoff, 검증 후 완료, 재시도 1회, 최종 검증 노드.</p></div>
+
+  <div class="item light"><b>02 반복 상한</b> <span class="tag ok">흡수</span>
+    <p>review 라운드는 core가 못 봄 → 04의 "노드당 재시도 1회 → Blocked"로 흡수. core tunable 없음.</p></div>
+
+  <div class="item core"><b>05 Main이 기술 질문에 답</b> <span class="tag err">core</span>
+    <p>새 경로: <b>작성자가 Main인 answer</b>, Disposition·status에 기록. Thread엔 "Main 답: …" 한 줄 (사람이 뒤집기 가능). <code>main.md</code>의 "never do the work yourself" 조정.</p></div>
+
+  <table>
+    <tr><th>위치</th><th>변경</th></tr>
+    <tr><td><code>extension-api/executor.ts</code></td><td>evidence 형태 (01)</td></tr>
+    <tr><td><code>core/builtin-executor.ts</code> 외</td><td>Subagent 실행 (04)</td></tr>
+    <tr><td><code>core/deliver.ts</code> 또는 새 API</td><td>Main 작성 answer (05)</td></tr>
+    <tr><td><code>prompts/main.md</code>, <code>executor.md</code></td><td>01·04·05 문구, 해시 핀</td></tr>
+  </table>
+</section>
+
+<!-- 3. 고려 -->
+<section>
+  <h2><i class="dot" style="background:var(--warning)"></i>3. 고려할 부분</h2>
+  <p class="lead">정해야 하는 갈림길</p>
+
+  <div class="q">
+    <h3>A. Subagent를 어디서? (04)</h3>
+    <table>
+      <tr><th></th><th>P8 built-in</th><th>P6 mux</th></tr>
+      <tr><td>core 변경</td><td class="err">있음</td><td class="ok">없음</td></tr>
+      <tr><td>재시작 후</td><td class="ok">Durable 보장</td><td class="warn">외부 에이전트 몫</td></tr>
+      <tr><td>DAG 도구</td><td class="warn">새로 만듦</td><td class="ok">omp agent()/mass-ulw</td></tr>
+      <tr><td>들여다보기</td><td>Thread</td><td>pane 직접</td></tr>
+    </table>
+    <p class="rec">추천: P8. Recovery 약속을 DAG 노드까지 지킴.</p>
+  </div>
+
+  <div class="q">
+    <h3>B. 사람의 ship 게이트는 어디에? (01)</h3>
+    <p>① Ready가 사람 확인을 기다림: Ticket 생애주기 변경</p>
+    <p>② <b>Completion binding</b>: Ticket을 PR(Followed Thread)에 묶고 머지가 끝냄</p>
+    <p class="rec">추천: ②. Ready는 판단 없이 유지, 결정은 머지에.</p>
+  </div>
+
+  <div class="q">
+    <h3>C. Main의 역할을 넓힐까? (05)</h3>
+    <p>기술 질문 vs 판단 질문의 경계, Main 오답 비용(Assignment 하나) vs 사람 주의 비용.</p>
+    <p class="rec">사람의 결정 필요. <code>e2e/eval/questions</code>로 측정 가능.</p>
+  </div>
+
+  <div class="q">
+    <h3>D. 보류 (03 · 06)</h3>
+    <p>03 Ticket 간 충돌: prod 실사례 먼저. 머지 순서는 GitHub merge queue 몫.</p>
+    <p>06 Ticket DAG: 04가 세션 하나로 감당 못 할 때. 대기는 30초 폴링이 아니라 앞 Ticket 종료 이벤트로.</p>
+  </div>
+</section>
+</div>
+
+<div class="order">
+  <h2>진행 순서</h2>
+  <div class="flow">
+    <div class="step">builtin-executor/05 결정<small>Subagent 여부 (A)</small></div><span class="to">→</span>
+    <div class="step">04 Subagent DAG<small>02 흡수</small></div><span class="to">‖</span>
+    <div class="step">01 evidence 계약<small>P7과 함께, 게이트는 B</small></div><span class="to">‖</span>
+    <div class="step">05 결정 대기<small>C</small></div><span class="to">→</span>
+    <div class="step mu">03 · 06<small>조건 충족 시</small></div>
+  </div>
+  <p class="sub" style="margin:10px 0 0">structure spec "Next"의 P1-P8 일괄 설계 패스에 입력으로 넣는다.</p>
+</div>
+</main>
+</body>
+</html>

@@ -1,0 +1,165 @@
+import assert from "node:assert/strict";
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { createRegistry, Harness } from "@earendil-works/pi-durable";
+import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { createModels } from "@earendil-works/pi-ai/models";
+import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
+import { createFakeHostServices } from "@pivot/extension-api/testing";
+import { delegateParameters, delegateTool, describeRoles, taskInputFor } from "../src/delegate.ts";
+import { pivotExtension } from "../src/index.ts";
+import { roleFromText } from "../src/roles.ts";
+
+const REVIEWER = roleFromText(
+  "---\nname: reviewer\ndescription: Judges a claim.\ntools: [read, bash]\nmaxTurns: 5\n---\nYou judge a claim.\n",
+  "reviewer",
+  "/x/reviewer.md",
+).role!;
+const SCOUT = roleFromText("---\nname: scout\ndescription: Finds one answer.\ntools: [read]\nmaxTurns: 3\n---\nScout it.\n", "scout", "/x/scout.md").role!;
+const LOADED = { roles: [REVIEWER, SCOUT], warnings: [] };
+
+test("describeRoles lists every role, and says so plainly when there are none", () => {
+  const described = describeRoles(LOADED);
+  assert.match(described, /- reviewer: Judges a claim\./);
+  assert.match(described, /- scout: Finds one answer\./);
+  assert.match(describeRoles({ roles: [], warnings: [] }), /No roles are configured/);
+});
+
+test("taskInputFor carries the acceptance and what changed, and omits them when absent", () => {
+  assert.equal(taskInputFor({ role: "reviewer", task: "judge it" }), "judge it");
+  assert.equal(
+    taskInputFor({ role: "reviewer", task: "judge it", acceptance: "green tests", changed: "src/a.ts" }),
+    "judge it\n\nAcceptance criteria:\ngreen tests\n\nWhat changed:\nsrc/a.ts",
+  );
+});
+
+test("an unknown role is refused and the available roles are named, so a typo cannot become a builder", async () => {
+  const tool = delegateTool({ roles: () => LOADED, removeExtensions: [] });
+  const execute = tool.execute as unknown as (args: unknown, api: never, ctx: unknown) => Promise<{ isError?: boolean; output: readonly { text?: string }[] }>;
+  const result = await execute({ role: "reviewr", task: "x" }, null as never, null);
+  assert.equal(result.isError, true);
+  assert.match(result.output[0]!.text ?? "", /Unknown role "reviewr"\. The roles are: reviewer, scout\./);
+});
+
+test("with no roles configured, delegate says there is nothing to run rather than failing obscurely", async () => {
+  const tool = delegateTool({ roles: () => ({ roles: [], warnings: [] }), removeExtensions: [] });
+  const execute = tool.execute as unknown as (args: unknown, api: never, ctx: unknown) => Promise<{ isError?: boolean; output: readonly { text?: string }[] }>;
+  const result = await execute({ role: "anything", task: "x" }, null as never, null);
+  assert.equal(result.isError, true);
+  assert.match(result.output[0]!.text ?? "", /No roles are configured/);
+});
+
+test("the tool declares itself replay-safe, which is what lets a rerun find the same child", () => {
+  const tool = delegateTool({ roles: () => LOADED, removeExtensions: [] });
+  assert.equal(tool.replay, "safe");
+  assert.deepEqual(Object.keys(delegateParameters.properties ?? {}).sort(), ["acceptance", "changed", "role", "task"]);
+});
+
+test("the entry is one executor-scoped agent with one tool, and builds no role when its directory is empty", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-subagent-"));
+  const apis = pivotExtension.create({ rolesDir: join(dir, "agents") }, createFakeHostServices({ entryId: "subagent", agentDir: dir }));
+  assert.equal(apis.agent?.scope, "executor");
+  assert.deepEqual((apis.agent?.durable.tools ?? []).map((tool) => tool.name), ["delegate"]);
+  // The render is what a conversation sees; with no roles it must contribute nothing at all.
+  const section = (apis.agent?.durable.sections ?? [])[0]!;
+  const rendered = await section.render({ agent: { tools: [{ name: "delegate" }] } } as never, {} as never);
+  assert.equal(rendered, undefined, "no roles means no prompt text");
+});
+
+test("the section names each role once the directory has one", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-subagent-roles-"));
+  await writeFile(join(dir, "reviewer.md"), "---\nname: reviewer\ndescription: Judges a claim.\ntools: [read]\n---\nJudge.\n");
+  const apis = pivotExtension.create({ rolesDir: dir }, createFakeHostServices({ entryId: "subagent", agentDir: dir }));
+  const section = (apis.agent?.durable.sections ?? [])[0]!;
+  const rendered = await section.render({ agent: { tools: [{ name: "delegate" }] } } as never, {} as never);
+  assert.match(String(rendered), /- reviewer: Judges a claim\./);
+});
+
+// A real Harness, because the claim under test is the harness's: a child created and configured from a role gets exactly
+// the role's tools, and cannot call the tool that ends its parent's Ticket.
+test("delegate runs a role child with exactly the role's tools, and the child cannot report", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-delegate-"));
+  const ctx = BACKGROUND_CONTEXT;
+  const models = createModels();
+  const faux = fauxProvider({});
+  models.setProvider(faux.provider);
+  const childSaw: string[] = [];
+  faux.setResponses([
+    () => fauxAssistantMessage([fauxToolCall("delegate", { role: "scout", task: "find the answer" })], { stopReason: "toolUse" }),
+    // The child's first turn: try to end the parent's Ticket. It must not have that tool.
+    () => fauxAssistantMessage([fauxToolCall("report", { state: "ready", text: "done" })], { stopReason: "toolUse" }),
+    (context) => {
+      for (const message of context.messages) {
+        if (message.role !== "toolResult") continue;
+        for (const part of message.content) if (part.type === "text") childSaw.push(part.text);
+      }
+      return fauxAssistantMessage([fauxText("child answer")]);
+    },
+    () => fauxAssistantMessage([fauxText("parent answer")]),
+  ]);
+  await writeFile(join(dir, "scout.md"), "---\nname: scout\ndescription: Finds one answer.\ntools: [read]\nmaxTurns: 4\n---\nScout it.\n");
+  const apis = pivotExtension.create({ rolesDir: dir }, createFakeHostServices({ entryId: "subagent", agentDir: dir }));
+  const extension = apis.agent!.durable;
+  const registry = createRegistry();
+  registry.install(extension);
+  const harness = await Harness.open(new MemoryStorage(), { models, registry, env: (target) => new NodeExecutionEnv({ cwd: target.cwd ?? dir }) }, ctx);
+  try {
+    const root = await harness.root(ctx, { agent: { model: { provider: "faux", modelId: "faux-1" }, extensions: [extension], cwd: dir } });
+    harness.resume();
+    await (await root.submit({ type: "input", content: "delegate it" }, ctx)).wait(ctx);
+    assert.ok(
+      childSaw.some((text) => /Tool report is not available/.test(text)),
+      `the child must not be able to report; it saw: ${JSON.stringify(childSaw)}`,
+    );
+    const conversations = await harness.commit((tx) => tx.scanConversations({ order: "ascending" }, 10), ctx);
+    const owned = conversations.items.filter((record) => record.owner !== undefined);
+    assert.equal(owned.length, 1, "exactly one child conversation exists, owned by the delegate call");
+    assert.notEqual(owned[0]!.id, root.id);
+  } finally {
+    await harness.close(ctx);
+  }
+});
+
+// The claim the design rests on, verified through the same query the tool makes: a child is found by the task id that
+// owns it, so a `replay: "safe"` rerun reuses it rather than spawning a second. The investigator confirmed the harness
+// persists and indexes `owner_task_id` on every storage backend and that a rerun keeps the same task id
+// (`types.d.ts:742-747`, `session/transaction.js:130-148`, `storage/sqlite/migrations.js:20-25`, `scheduler.js:210-241`).
+test("a child is found by the task id that owns it, which is what makes a rerun reuse it", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-delegate-reuse-"));
+  const ctx = BACKGROUND_CONTEXT;
+  const models = createModels();
+  const faux = fauxProvider({});
+  models.setProvider(faux.provider);
+  faux.setResponses([
+    () => fauxAssistantMessage([fauxToolCall("delegate", { role: "scout", task: "find" })], { stopReason: "toolUse" }),
+    () => fauxAssistantMessage([fauxText("child answer")]),
+    () => fauxAssistantMessage([fauxText("parent answer")]),
+  ]);
+  await writeFile(join(dir, "scout.md"), "---\nname: scout\ndescription: Finds one answer.\ntools: [read]\nmaxTurns: 4\n---\nScout it.\n");
+  const apis = pivotExtension.create({ rolesDir: dir }, createFakeHostServices({ entryId: "subagent", agentDir: dir }));
+  const extension = apis.agent!.durable;
+  const registry = createRegistry();
+  registry.install(extension);
+  const harness = await Harness.open(new MemoryStorage(), { models, registry, env: (target) => new NodeExecutionEnv({ cwd: target.cwd ?? dir }) }, ctx);
+  try {
+    const root = await harness.root(ctx, { agent: { model: { provider: "faux", modelId: "faux-1" }, extensions: [extension], cwd: dir } });
+    harness.resume();
+    await (await root.submit({ type: "input", content: "delegate it" }, ctx)).wait(ctx);
+    const found = await harness.commit(async (tx) => {
+      const owned = (await tx.scanConversations({ order: "ascending" }, 10)).items.find((record) => record.owner !== undefined);
+      if (owned === undefined) return { owned: 0, byOwner: 0, sameChild: false };
+      // Exactly the query the tool makes before creating a child.
+      const byOwner = await tx.scanConversations({ ownerTaskId: owned.owner!.taskId }, 1);
+      return { owned: 1, byOwner: byOwner.items.length, sameChild: byOwner.items[0]?.id === owned.id };
+    }, ctx);
+    assert.equal(found.owned, 1, "the call made exactly one child conversation");
+    assert.equal(found.byOwner, 1, "the query the tool makes on a rerun finds it");
+    assert.equal(found.sameChild, true, "and it is the same conversation, so no second child is created");
+  } finally {
+    await harness.close(ctx);
+  }
+});
