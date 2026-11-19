@@ -5,7 +5,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildRows, entry, excerpt, FOLD_LEVELS, formatFoldDefaults, levelForRole, nextFold, parseFoldDefaults, reportBody, reportState, ROLE_DEFAULTS, runOf, type Row } from "./console-kit.ts";
+import { buildRows, entry, excerpt, FOLD_LEVELS, formatFoldDefaults, levelForRole, nextFold, parseFoldDefaults, toggleFold, reportBody, reportState, ROLE_DEFAULTS, runOf, type Row } from "./console-kit.ts";
 
 /** One turn: a thought, then three tool calls, the last of which failed. */
 const TURN = [
@@ -112,6 +112,18 @@ test("a level is a policy: the role default, then the conversation's choice, the
   assert.equal(levelForRole("unknown", { main: "open" }), "folded");
   assert.deepEqual(FOLD_LEVELS.map((level) => nextFold(level)), ["lines", "open", "folded"]);
   assert.equal(nextFold("nonsense"), "folded");
+});
+
+test("a row's own line opens and shuts it: one click each way, never a level that opens what was not clicked", () => {
+  // A run: open shows one row per step with each thought still shut; the next click shuts the run. Before, the second
+  // click went on to `open` and unfolded the thought inside the run, and only a third click shut it.
+  assert.equal(toggleFold("steps", "folded"), "lines");
+  assert.equal(toggleFold("steps", "lines"), "folded");
+  assert.equal(toggleFold("steps", "open"), "folded", "a run the topbar opened fully shuts on its own line too");
+  // A thought row draws shut at folded and lines alike, so a click there must open it, not step to a level that looks the same.
+  assert.equal(toggleFold("thought", "folded"), "open");
+  assert.equal(toggleFold("thought", "lines"), "open");
+  assert.equal(toggleFold("thought", "open"), "folded");
 });
 
 test("the stored defaults are read back exactly, and a damaged value leaves the defaults in place", () => {

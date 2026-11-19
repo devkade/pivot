@@ -1,6 +1,6 @@
 // No build step: plain ES modules, loaded by index.html. One `state` object; every render reads it fresh.
 
-import { buildRows, cacheHitRate, contextTone, contextUsePercent, FOLD_LEVELS, formatContext, formatCost, formatFoldDefaults, formatPrice, formatUsage, isFoldLevel, levelForRole, nextFold, nextLevel, parseFoldDefaults, ROLE_DEFAULTS, shortModel, TICKET_SECTION } from "./model.js";
+import { buildRows, cacheHitRate, contextTone, contextUsePercent, FOLD_LEVELS, formatContext, formatCost, formatFoldDefaults, formatPrice, formatUsage, isFoldLevel, levelForRole, nextFold, nextLevel, parseFoldDefaults, ROLE_DEFAULTS, shortModel, TICKET_SECTION, toggleFold } from "./model.js";
 import { el, renderRows } from "./transcript.js";
 import { mountExtensions } from "./extensions.js";
 import { mountJobs } from "./jobs.js";
@@ -255,13 +255,13 @@ function renderTranscript(options = {}) {
   updateToBottom();
 }
 
-/** One row's own level, cycled: folded → lines → open → the role default. Landing on the default drops the
- * override, so a row the person put back is governed by the policy again. */
-function toggleRow(rowKey, role) {
+/** One row's own line opens it or shuts it (`toggleFold`). Landing on the default drops the override, so a row the
+ * person put back is governed by the policy again. */
+function toggleRow(rowKey, role, kind) {
   const key = `${viewKey(state.view)}:${rowKey}`;
   const levels = levelsFor(state.view);
   const current = state.rowOverrides.get(key) ?? levelForRole(role, levels);
-  const next = nextFold(current);
+  const next = toggleFold(kind, current);
   if (next === levelForRole(role, levels)) state.rowOverrides.delete(key);
   else state.rowOverrides.set(key, next);
   while (state.rowOverrides.size > OVERRIDE_MAX) state.rowOverrides.delete(state.rowOverrides.keys().next().value);

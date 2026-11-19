@@ -104,19 +104,19 @@ test("a run bigger than any preview keeps every step at lines, and hides none of
 test("a row's own level beats its role's, and its head flips that row alone", () => {
   const overrides = new Map([["1.0", "open"]]);
   const toggled: string[] = [];
-  const { root } = draw(TURN, { overrides, onToggle: (id) => toggled.push(id) });
+  const { root } = draw(TURN, { overrides, onToggle: (id, _role, kind) => toggled.push(`${id}:${kind}`) });
   assert.equal(only(root, "steps-body").children.length > 0, true, "the override opened this run");
   assert.equal(only(root, "thought").open, true);
   only(root, "steps-head").click();
-  assert.deepEqual(toggled, ["1.0"], "a click names exactly the row it belongs to");
+  assert.deepEqual(toggled, ["1.0:steps"], "a click names exactly the row it belongs to, and that it is a run");
 });
 
 test("a thought row's own line sets its level, rather than opening an element the next re-render would close", () => {
   const toggled: string[] = [];
-  const { root } = draw([entry({ id: "5.0", kind: "thinking", text: "a thought about the fold" })], { onToggle: (id) => toggled.push(id) });
+  const { root } = draw([entry({ id: "5.0", kind: "thinking", text: "a thought about the fold" })], { onToggle: (id, _role, kind) => toggled.push(`${id}:${kind}`) });
   const head = only(root, "thought-head");
   head.click();
-  assert.deepEqual(toggled, ["5.0"]);
+  assert.deepEqual(toggled, ["5.0:thought"]);
   assert.equal(head.defaultPrevented, true, "the native toggle is suppressed, so the level is the one source of truth");
 });
 

@@ -26,6 +26,15 @@ export function nextFold(level) {
   return FOLD_LEVELS[(at + 1) % FOLD_LEVELS.length];
 }
 
+/** What a click on one row's own line does: it opens a shut row and shuts an open one, never stepping to a level that
+ * draws the row the same or opens what the person did not click. A run opens to `lines` (one row per step, each thought
+ * still shut) and shuts to `folded`. A thought row draws shut at `folded` and `lines` alike, so it opens to `open` and
+ * shuts to `folded`. `open` for a run (every body drawn) is the whole conversation's choice: the topbar or `f`. */
+export function toggleFold(kind, level) {
+  if (kind === "steps") return level === "folded" ? "lines" : "folded";
+  return level === "open" ? "folded" : "open";
+}
+
 /** The level a row of `role` is drawn at: a stored choice, else the role's default, else the coarsest level. */
 export function levelForRole(role, levels) {
   const chosen = levels?.[role];

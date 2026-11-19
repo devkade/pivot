@@ -98,6 +98,7 @@ export const buildRows = model.buildRows as unknown as (entries: readonly Entry[
 export const excerpt = model.excerpt as unknown as (text: string, max?: number) => string;
 export const levelForRole = model.levelForRole as unknown as (role: string, levels?: Levels) => string;
 export const nextFold = model.nextFold as unknown as (level: string) => string;
+export const toggleFold = model.toggleFold as unknown as (kind: string, level: string) => string;
 export const parseFoldDefaults = model.parseFoldDefaults as unknown as (text: unknown) => Levels;
 export const formatFoldDefaults = model.formatFoldDefaults as unknown as (levels: Levels) => string;
 export const reportState = model.reportState as unknown as (text: unknown) => string | undefined;
@@ -254,7 +255,7 @@ export interface DrawOptions {
   readonly levels?: Levels;
   readonly overrides?: Map<string, string>;
   readonly runningRowId?: string;
-  readonly onToggle?: (id: string, role: string | undefined) => void;
+  readonly onToggle?: (id: string, role: string | undefined, kind: string) => void;
   readonly role?: string;
 }
 

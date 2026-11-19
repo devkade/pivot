@@ -114,7 +114,7 @@ function stepsRow(row, level, options) {
   head.append(el("span", `chevron${level === "folded" ? "" : " open"}`, "\u203a"), el("span", running ? "steps-label working" : "steps-label", `${running ? "working \u00b7 " : ""}${countsText(summary)}`));
   if (summary.errors > 0 && summary.error) head.append(errorLine(summary));
   head.append(stamp(row.at));
-  head.addEventListener("click", () => options.onToggle?.(row.key ?? row.id, row.role));
+  head.addEventListener("click", () => options.onToggle?.(row.key ?? row.id, row.role, "steps"));
   box.append(head);
 
   if (level === "folded") {
@@ -159,7 +159,7 @@ function thoughtRow(row, level, options) {
   head.append(el("span", "chevron", "\u203a"), el("span", "status status-thinking", "\u2235"), el("span", "thought-count", `${(row.chars ?? row.text.length).toLocaleString()} chars`), el("span", "thought-excerpt", `\u201c${excerpt(row.text)}\u201d`), stamp(row.at));
   head.addEventListener("click", (event) => {
     event.preventDefault();
-    options.onToggle?.(row.key ?? row.id, row.role);
+    options.onToggle?.(row.key ?? row.id, row.role, "thought");
   });
   box.append(head, el("div", "thought-body", row.text));
   return box;
@@ -233,7 +233,7 @@ function renderRow(row, options) {
  * - `levels` — `{ main, executor }`, the role defaults;
  * - `overrides` — a `Map` of row key to level, this session's manual expansions;
  * - `runningRowId` — the one run that may be labelled working;
- * - `onToggle` — called with a row's key and role when its own line is clicked or activated.
+ * - `onToggle` — called with a row's key, role and kind (`steps` or `thought`) when its own line is clicked or activated.
  */
 export function renderRows(rows, options = {}) {
   const frag = document.createDocumentFragment();
