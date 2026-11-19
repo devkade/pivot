@@ -1,6 +1,6 @@
-import type { HealthEntry, ReceiptSnapshot, TicketSnapshot } from "@pivot/extension-api";
+import type { HealthEntry, TicketSnapshot } from "@pivot/extension-api";
 
-export type FindingKind = "connection" | "stalled-ticket" | "receipt-pending";
+export type FindingKind = "connection" | "stalled-ticket";
 
 export interface Finding {
   readonly kind: FindingKind;
@@ -10,7 +10,6 @@ export interface Finding {
   readonly ticketId?: string;
   // What a person reads instead of the bare id: `<slug>-<ticketId>`. Absent when the finding has no Ticket view.
   readonly displayId?: string;
-  readonly messageId?: string;
   readonly base: number;
   readonly fields: Readonly<Record<string, string | number>>;
 }
@@ -32,11 +31,6 @@ export interface ConnectionContext extends Timing {
   readonly healthKeySuffixes: readonly string[];
   readonly connectionDownMs: number;
   readonly notifyThread?: string;
-}
-
-export interface ReceiptContext extends Timing {
-  readonly receiptPendingMs: number;
-  readonly ackPrefix: string;
 }
 
 export function firstSeenKey(ticket: TicketSnapshot): string {
@@ -85,26 +79,6 @@ export function detectConnection(board: readonly HealthEntry[], ctx: ConnectionC
       threadKey: ctx.notifyThread,
       base,
       fields: { entry: entry.key, status: entry.status, detail: entry.detail ?? "" },
-    });
-  }
-  return findings;
-}
-
-export function detectPendingReceipts(receipts: readonly ReceiptSnapshot[], ctx: ReceiptContext): Finding[] {
-  const findings: Finding[] = [];
-  for (const receipt of receipts) {
-    if (receipt.status !== "pending") continue;
-    const base = Math.max(receipt.updatedAt, ctx.startedAt);
-    if (ctx.now - base < ctx.receiptPendingMs) continue;
-    const ticketId = receipt.messageId.startsWith(ctx.ackPrefix) ? receipt.messageId.slice(ctx.ackPrefix.length) : undefined;
-    findings.push({
-      kind: "receipt-pending",
-      id: `receipt:${receipt.messageId}:${receipt.updatedAt}`,
-      threadKey: receipt.threadKey,
-      messageId: receipt.messageId,
-      ...(ticketId === undefined ? {} : { ticketId }),
-      base,
-      fields: { messageId: receipt.messageId, attempts: receipt.attempts, ...(ticketId === undefined ? {} : { ticketId }) },
     });
   }
   return findings;

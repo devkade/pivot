@@ -4,15 +4,13 @@ import {
   type HealthEntry,
   type ExtensionHandle,
   type Receive,
-  type ReceiptSnapshot,
   type SourceContext,
   type WatchdogExtension,
   type WatchdogReader,
 } from "@pivot/extension-api";
 import { resolveConfig, type WatchdogConfig } from "./config.ts";
-import { detectConnection, detectPendingReceipts, detectStalled, firstSeenKey, type Finding } from "./detect.ts";
+import { detectConnection, detectStalled, firstSeenKey, type Finding } from "./detect.ts";
 import { triggerOf } from "./notice.ts";
-import { ACK_MESSAGE_PREFIX } from "./reader.ts";
 
 export type WatchdogEvent =
   | { readonly type: "tick-done"; readonly findings: number; readonly raised: number; readonly deferred: number }
@@ -48,7 +46,7 @@ export interface Watchdog extends WatchdogExtension {
   health(): readonly HealthEntry[];
 }
 
-const KIND_ORDER = { connection: 0, "stalled-ticket": 1, "receipt-pending": 2 } as const;
+const KIND_ORDER = { connection: 0, "stalled-ticket": 1 } as const;
 
 export function createWatchdog(options: WatchdogOptions): Watchdog {
   const config = resolveConfig(options.config);
@@ -71,11 +69,6 @@ export function createWatchdog(options: WatchdogOptions): Watchdog {
     try {
       const board = await reader.health();
       const open = (await reader.openTickets()).filter((t) => config.watchStages.includes(t.stage));
-      const receipts: ReceiptSnapshot[] = [];
-      for (const ticket of open) {
-        const receipt = await reader.receipt(`${ACK_MESSAGE_PREFIX}${ticket.ticketId}`);
-        if (receipt !== undefined) receipts.push(receipt);
-      }
       const live = new Set<string>();
       for (const ticket of open) {
         if (ticket.latestReport !== undefined) continue;
@@ -88,7 +81,6 @@ export function createWatchdog(options: WatchdogOptions): Watchdog {
       findings = [
         ...detectConnection(board, { ...timing, ...config }),
         ...detectStalled(open, { ...timing, ...config, firstSeen }),
-        ...detectPendingReceipts(receipts, { ...timing, ...config, ackPrefix: ACK_MESSAGE_PREFIX }),
       ];
     } catch (error) {
       emit({ type: "read-failed", error });

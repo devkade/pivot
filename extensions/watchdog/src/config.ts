@@ -11,7 +11,6 @@ export interface WatchdogConfig {
   readonly stalledAfterMs: number;
   readonly healthKeySuffixes: readonly string[];
   readonly connectionDownMs: number;
-  readonly receiptPendingMs: number;
 }
 
 // Tunable policy only. `entry` and `timeZone` come from the host: the entry id and the deployment's time zone have no
@@ -24,10 +23,9 @@ export const DEFAULT_WATCHDOG_CONFIG: Omit<WatchdogConfig, "entry" | "timeZone">
   stalledAfterMs: 1_800_000,
   healthKeySuffixes: Object.freeze(["/connection"]),
   connectionDownMs: 120_000,
-  receiptPendingMs: 900_000,
 });
 
-const POSITIVE = ["tickMs", "maxNoticesPerTick", "stalledAfterMs", "connectionDownMs", "receiptPendingMs"] as const;
+const POSITIVE = ["tickMs", "maxNoticesPerTick", "stalledAfterMs", "connectionDownMs"] as const;
 
 export function resolveConfig(partial: Partial<WatchdogConfig> = {}): WatchdogConfig {
   const config = { ...DEFAULT_WATCHDOG_CONFIG, timeZone: "UTC", ...partial } as WatchdogConfig;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { addTicket, HOUR, MIN, noticeFields, rig, ticket } from "./helpers.ts";
+import { HOUR, MIN, noticeFields, rig } from "./helpers.ts";
 
 const DOWN = 120_000;
 const NOTIFY = "discord:chan";
@@ -47,31 +47,5 @@ describe("connection", () => {
     await wd.tick();
     assert.equal(r.receiveCalls(), 0);
     assert.ok(r.events.some((e) => e.type === "skipped-no-notify-thread"));
-  });
-});
-
-describe("receipt-pending", () => {
-  it("T7 only an old pending acknowledgement raises", async () => {
-    const r = rig();
-    const pendingMs = 900_000;
-    for (const id of ["P", "S", "R"]) addTicket(r, ticket(id));
-    const old = r.clock.now() - 2 * HOUR;
-    r.reader.receipts.set("ack:P", { messageId: "ack:P", threadKey: "discord:rt-P", status: "pending", attempts: 8, updatedAt: old });
-    r.reader.receipts.set("ack:S", { messageId: "ack:S", threadKey: "discord:rt-S", status: "sent", attempts: 1, updatedAt: old });
-    r.reader.threads.add("discord:rt-P");
-    r.reader.threads.add("discord:rt-S");
-    r.reader.threads.add("discord:rt-R");
-    const { wd } = await r.start();
-    await wd.tick();
-    r.clock.advance(pendingMs);
-    r.reader.receipts.set("ack:R", { messageId: "ack:R", threadKey: "discord:rt-R", status: "pending", attempts: 2, updatedAt: r.clock.now() - MIN });
-    await wd.tick();
-    assert.equal(r.rx.accepted.length, 1);
-    const t = r.rx.accepted[0]!;
-    assert.equal(t.triggerId, `receipt:ack:P:${old}`);
-    assert.deepEqual(t.threadKeys, ["discord:rt-P"]);
-    const f = noticeFields(t.text);
-    assert.equal(f.message, "ack:P");
-    assert.equal(f.ticket, "P");
   });
 });

@@ -13,7 +13,6 @@ export const watchdogSettings = obj({
   maxNoticesPerTick: positive("Notices raised in one look at most.", DEFAULTS.maxNoticesPerTick),
   stalledAfterMs: positive("How long an open Ticket may go without a Report before it counts as stalled.", DEFAULTS.stalledAfterMs),
   connectionDownMs: positive("How long a messenger connection may stay down before a notice.", DEFAULTS.connectionDownMs),
-  receiptPendingMs: positive("How long an acknowledgement may stay pending before a notice.", DEFAULTS.receiptPendingMs),
   watchStages: opt(arr(str(), { description: `Ticket stages the Watchdog watches. Default ${JSON.stringify(DEFAULTS.watchStages)}.` })),
   quietReportStates: opt(
     arr(str(), { description: `Report states that do not restart a stall clock. Default ${JSON.stringify(DEFAULTS.quietReportStates)}.` }),

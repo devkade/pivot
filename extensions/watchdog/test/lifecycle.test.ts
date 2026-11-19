@@ -54,14 +54,13 @@ describe("lifecycle", () => {
 });
 
 describe("read-only authority", () => {
-  it("T12 only the four reads and receive are ever used", async () => {
-    const keys: Record<keyof WatchdogReader, true> = { health: true, openTickets: true, thread: true, receipt: true };
+  it("T12 only the three reads and receive are ever used", async () => {
+    const keys: Partial<Record<keyof WatchdogReader, true>> = { health: true, openTickets: true, thread: true };
     const r = rig();
     const forbidden: string[] = [];
     addTicket(r, ticket("A"));
     r.reader.threads.add("discord:chan");
     r.reader.board = [{ key: "discord/connection", status: "down", updatedAt: r.clock.now() }];
-    r.reader.receipts.set("ack:A", { messageId: "ack:A", threadKey: "discord:t-A", status: "pending", attempts: 3, updatedAt: r.clock.now() });
     let calls = 0;
     const wd = createWatchdog({ reader: r.reader, clock: r.clock, config: { entry: "main", tickMs: 1e15, notifyThread: "discord:chan" } });
     await wd.start(async (t) => {
@@ -72,8 +71,8 @@ describe("read-only authority", () => {
     r.clock.advance(STALL);
     await wd.tick();
     assert.deepEqual(forbidden, []);
-    assert.equal(calls, 3);
-    assert.deepEqual(new Set(r.rx.accepted.map((t) => t.raw.kind)), new Set(["connection", "stalled-ticket", "receipt-pending"]));
+    assert.equal(calls, 2);
+    assert.deepEqual(new Set(r.rx.accepted.map((t) => t.raw.kind)), new Set(["connection", "stalled-ticket"]));
     assert.deepEqual(new Set(r.reader.calls), new Set(Object.keys(keys)));
   });
 });
