@@ -1,7 +1,8 @@
 import { access } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { DEFAULT_TIME_ZONE, entryId, PersonError, systemClock, type HostServices } from "@pivot/extension-api";
-import { ConfigError, configPath, loadPivotConfig, type LoadedConfig, type LoadedEntry } from "./config.ts";
+import { configPath, loadPivotConfig, type LoadedConfig, type LoadedEntry } from "./config.ts";
+import { ConfigError } from "./config-error.ts";
 import { loadPromptsFromConfig } from "./prompts.ts";
 import { buildModels, openPiModels, type PiModelPaths } from "./models.ts";
 import { agentHomeOf, AGENT_DIR, BOT_DIR, executorSkillsDirOf } from "./paths.ts";

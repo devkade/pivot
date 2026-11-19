@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { ConfigError } from "../src/config.ts";
+import { ConfigError } from "../src/config-error.ts";
 import { composeLayers, executorLayers, PROMPT_FILE_CAP, loadPrompts, loadPromptsFromConfig, mainLayers, type PromptLayer } from "../src/prompts.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "pivot-prompts-"));

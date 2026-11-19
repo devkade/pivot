@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ConfigError } from "../src/config.ts";
+import { ConfigError } from "../src/config-error.ts";
 
 test("ConfigError carries its code and message, and is an Error named ConfigError", () => {
   const error = new ConfigError("invalid", "Settings file /tmp/x is invalid:\nhome.channel: names no channel entry");
