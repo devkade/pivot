@@ -16,6 +16,7 @@ import { startPivotHost, type PivotHost } from "../src/assemble.ts";
 import { loadPivotConfig } from "../src/config.ts";
 import { buildModels } from "../src/models.ts";
 import { createModelsPanel, type ModelsApplied } from "../src/models-panel.ts";
+import { createSettingsFile } from "../src/settings-file.ts";
 import { loopback, send, withTimeout } from "./kit.ts";
 
 const OPTIONS = { timeout: 60_000 };
@@ -66,8 +67,7 @@ async function boot(rig: Rig): Promise<{ host: PivotHost; port: number }> {
   let effective: LiveSettings | undefined;
   let host: PivotHost | undefined;
   const panel = createModelsPanel({
-    path: rig.path,
-    backupDir: join(rig.dir, "backups"),
+    settings: createSettingsFile({ path: rig.path, backupDir: join(rig.dir, "backups") }),
     validate: async (candidate) => void (await buildModels(await loadPivotConfig({ path: candidate }), rig.models)),
     apply: async (live): Promise<Exclude<ModelsApplied, "unchanged">> => {
       if (host === undefined) return "restart";

@@ -13,6 +13,7 @@ import { lifecycleLine } from "./lifecycle-log.ts";
 import { describeFailure } from "./open-loop.ts";
 import { createEntriesPanel } from "./entries-panel.ts";
 import { createModelsPanel } from "./models-panel.ts";
+import { createSettingsFile } from "./settings-file.ts";
 import { AGENT_DIR, BOT_DIR, PID_PATH, paths, SKILLS_DIR, STATE_DIR, STORAGE_PATH } from "./paths.ts";
 import { openSqliteStorage } from "./storage.ts";
 import { serverIdentityOf } from "./server/identity.ts";
@@ -111,6 +112,10 @@ if (authority === undefined && config.server.tailscale?.enabled === true)
 // What the running Pivot resolved from the settings file (the models, the thinking level, the turn limit), for the
 // page's Models view: undefined until the first open, then kept equal to what a SIGHUP reload and the page itself apply.
 type Live = Parameters<PivotHost["reconfigure"]>[0];
+
+// The one writer of the settings file for both page panels, so an entry change and a model change made together queue
+// behind each other instead of each writing back the file it read before the other's change.
+const settingsFile = createSettingsFile({ path: config.path, backupDir: join(STATE_DIR, "backups") });
 let effective: Live | undefined;
 
 const prepared = await preparePivotHost({
@@ -142,8 +147,7 @@ const prepared = await preparePivotHost({
           // file (load, compose, the agent bundles) and applies through a new process: the supervisor's swap, or the
           // next start when no supervisor runs this one.
           entries: createEntriesPanel({
-            path: config.path,
-            backupDir: join(STATE_DIR, "backups"),
+            settings: settingsFile,
             validate: async (path) => void agentBundles(compose(await loadPivotConfig({ path })).agents),
             apply: (reason) => {
               if (!supervised) return "restart";
@@ -156,8 +160,7 @@ const prepared = await preparePivotHost({
           // start applies the person's choice instead of the value the file held before. A change is checked the way a
           // boot and `check-config` check it, and applied at once through the reconfigure a reload uses.
           roles: createModelsPanel({
-            path: config.path,
-            backupDir: join(STATE_DIR, "backups"),
+            settings: settingsFile,
             validate: async (path) => void (await buildModels(await loadPivotConfig({ path }), models.models)),
             apply: async (live) => {
               // Nothing is open yet: the file is written and this process's own start reads it.

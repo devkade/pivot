@@ -9,6 +9,7 @@ import { agentBundles } from "../src/agent-entries.ts";
 import { composeFromConfig } from "../src/compose.ts";
 import { loadPivotConfig } from "../src/config.ts";
 import { createEntriesPanel, EntryChangeError, type Applied } from "../src/entries-panel.ts";
+import { createSettingsFile } from "../src/settings-file.ts";
 
 const root = await mkdtemp(join(tmpdir(), "pivot-entries-panel-"));
 after(() => rm(root, { recursive: true, force: true }));
@@ -39,8 +40,7 @@ async function setup(content: string = JSON.stringify(FILE)) {
   await writeFile(path, content, { mode: 0o600 });
   const reasons: string[] = [];
   const panel = createEntriesPanel({
-    path,
-    backupDir: join(dir, "backups"),
+    settings: createSettingsFile({ path, backupDir: join(dir, "backups"), now: () => new Date("2026-11-13T01:02:03.000Z") }),
     importPackage,
     // The boot's own check, as main.ts wires it.
     validate: async (candidate) =>
@@ -49,7 +49,6 @@ async function setup(content: string = JSON.stringify(FILE)) {
       reasons.push(reason);
       return "swapping";
     },
-    now: () => new Date("2026-11-13T01:02:03.000Z"),
   });
   return { dir, path, panel, reasons };
 }
@@ -119,8 +118,7 @@ test("when the boot's check fails on the candidate, its message names the real f
   const { dir, path } = await setup();
   const before = await readFile(path, "utf8");
   const panel = createEntriesPanel({
-    path,
-    backupDir: join(dir, "backups"),
+    settings: createSettingsFile({ path, backupDir: join(dir, "backups") }),
     importPackage,
     validate: async (candidate) => {
       throw new Error(`Settings file ${candidate} is invalid: two entries contribute the tool "read"`);
@@ -141,7 +139,7 @@ test("a failure after the check (the backup cannot be made) leaves the file as i
   const { dir, path } = await setup();
   const before = await readFile(path, "utf8");
   await writeFile(join(dir, "not-a-dir"), "");
-  const panel = createEntriesPanel({ path, backupDir: join(dir, "not-a-dir", "backups"), importPackage, validate: async () => undefined, apply: () => assert.fail("nothing to apply") });
+  const panel = createEntriesPanel({ settings: createSettingsFile({ path, backupDir: join(dir, "not-a-dir", "backups") }), importPackage, validate: async () => undefined, apply: () => assert.fail("nothing to apply") });
   await assert.rejects(panel.set("room", { enabled: false }));
   assert.equal(await readFile(path, "utf8"), before);
   assert.deepEqual((await readdir(dir)).sort(), ["config.json", "not-a-dir"]);
@@ -151,7 +149,7 @@ test("a settings path that is a link: the file it names is changed, and the link
   const { dir, path } = await setup();
   const link = join(dir, "linked.json");
   await symlink(path, link);
-  const panel = createEntriesPanel({ path: link, backupDir: join(dir, "backups"), importPackage, validate: async () => undefined, apply: () => "swapping" });
+  const panel = createEntriesPanel({ settings: createSettingsFile({ path: link, backupDir: join(dir, "backups") }), importPackage, validate: async () => undefined, apply: () => "swapping" });
   await panel.set("room", { enabled: false });
   assert.ok((await lstat(link)).isSymbolicLink());
   assert.equal(JSON.parse(await readFile(path, "utf8")).extensions.room.enabled, false);

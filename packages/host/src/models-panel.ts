@@ -2,20 +2,19 @@
 // `models` section. Nothing else in the file is the panel's to edit, so a slip on the page can only name another model.
 //
 // A change is checked by the same check a boot and `check-config` run (the file loads and both roles resolve to a model
-// of Pi's registry with a credential), on a copy of the file, before the file itself is touched; the previous file is
-// copied to the backups directory first and the new one replaces it in one rename. The models are one of the settings a
+// of Pi's registry with a credential), on a copy of the file, before the file itself is touched, and is written through
+// the one settings writer the Extensions panel shares (settings-file.ts). The models are one of the settings a
 // running Pivot takes without a restart, so the change is applied at once through the caller's `apply` (main.ts wires it
 // to the same reconfigure a SIGHUP reload uses) instead of asking for a new process.
 //
 // There is no second store. The choice a person makes on the page *is* `models.main` / `models.executor`, which is what
 // every start applies to the Main Session and to new Tickets: console choice and settings file cannot disagree, so a
 // restart keeps the choice instead of reverting to a value the file held before.
-import { chmod, copyFile, mkdir, open, readFile, realpath, rename, rm, stat } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
 import type { LiveSettings } from "@pivot/core";
 import { compile } from "@earendil-works/pi-schema";
-import { ConfigError, modelsSchema, THINKING_LEVELS, type ModelChoice, type ModelsConfig } from "./config.ts";
+import { modelsSchema, THINKING_LEVELS, type ModelChoice, type ModelsConfig } from "./config.ts";
 import { liveOf } from "./reload.ts";
+import { SettingsRefused, type SettingsFile } from "./settings-file.ts";
 
 export const ROLES = ["main", "executor"] as const;
 export type Role = (typeof ROLES)[number];
@@ -61,8 +60,8 @@ export class ModelChangeError extends Error {
 }
 
 export interface ModelsPanelDeps {
-  readonly path: string;
-  readonly backupDir: string;
+  // The settings file and its one writer, shared with the Extensions panel so their edits never overwrite each other.
+  readonly settings: SettingsFile;
   // The check a boot and `check-config` run of a settings file at `path` (the loader, then the models against Pi's
   // registry). Throws on a file either would refuse.
   readonly validate: (path: string) => Promise<void>;
@@ -70,7 +69,6 @@ export interface ModelsPanelDeps {
   readonly apply: (live: LiveSettings) => Promise<Exclude<ModelsApplied, "unchanged">>;
   // What the running Pivot resolved from the file; absent before it opens, or when nothing runs.
   readonly effective?: () => LiveSettings | undefined;
-  readonly now?: () => Date;
 }
 
 type RawModels = { main?: ModelChoice; executor?: ModelChoice; thinkingLevel?: ThinkingLevel } & Record<string, unknown>;
@@ -95,18 +93,16 @@ function validate(role: unknown, change: unknown): void {
 }
 
 export function createModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
-  const now = deps.now ?? (() => new Date());
-  // One change at a time: two clicks never read the same file and both write it.
-  let queue: Promise<unknown> = Promise.resolve();
+  const file = deps.settings;
   const schema = compile(modelsSchema);
 
-  const readRoot = async (): Promise<RawRoot> => JSON.parse(await readFile(deps.path, "utf8")) as RawRoot;
+  const readRoot = async (): Promise<RawRoot> => (await file.read()) as RawRoot;
 
   // A file whose models do not parse is refused here rather than half-shown: nothing on this view could be trusted.
   function modelsOf(root: RawRoot): RawModels {
     const models = root.models;
     if (!schema.check(models)) {
-      throw new ModelChangeError("invalid_input", `the settings file's models do not load; fix ${deps.path} by hand or run check-config`);
+      throw new ModelChangeError("invalid_input", `the settings file's models do not load; fix ${file.path} by hand or run check-config`);
     }
     return models as RawModels;
   }
@@ -125,7 +121,7 @@ export function createModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
         model: { provider: model.provider, model: model.model },
         ...(role === "main" && models.thinkingLevel !== undefined ? { thinkingLevel: models.thinkingLevel } : {}),
         source: "settings" as const,
-        path: deps.path,
+        path: file.path,
         inEffect: inEffect(role, model),
       };
     });
@@ -150,40 +146,16 @@ export function createModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
       else nextModels.thinkingLevel = request.thinkingLevel;
     }
     const nextRoot: RawRoot = { ...root, models: nextModels };
-    const text = `${JSON.stringify(nextRoot, null, 2)}\n`;
-    // The file itself, not a link to it: the rename below replaces what it names.
-    const target = await realpath(deps.path);
-    const mode = (await stat(target)).mode & 0o777;
-    const candidate = join(dirname(target), `.${basename(target)}.models-${process.pid}.tmp`);
-    let written: RawRoot;
     try {
-      await rm(candidate, { force: true });
-      const handle = await open(candidate, "wx", mode);
-      try {
-        await handle.writeFile(text);
-        await handle.sync();
-      } finally {
-        await handle.close();
-      }
-      await chmod(candidate, mode);
-      try {
-        await deps.validate(candidate);
-      } catch (error) {
-        const detail = error instanceof ConfigError || error instanceof Error ? error.message.replaceAll(candidate, deps.path) : "the settings would not load";
-        throw new ModelChangeError("invalid_input", `the change was not written: ${detail}`);
-      }
-      await mkdir(deps.backupDir, { recursive: true, mode: 0o700 });
-      const stamp = now().toISOString().replaceAll(":", "-");
-      await copyFile(target, join(deps.backupDir, `config-${stamp}.json`));
-      await rename(candidate, target);
-      written = nextRoot;
-    } finally {
-      await rm(candidate, { force: true });
+      await file.replace(nextRoot, deps.validate);
+    } catch (error) {
+      if (error instanceof SettingsRefused) throw new ModelChangeError("invalid_input", `the change was not written: ${error.message}`);
+      throw error;
     }
     // Read after the apply below, so a row never says a choice is out of effect because the page answered first.
-    const row = (): RoleRow => rowsOf(written).find((candidateRow) => candidateRow.role === role)!;
+    const row = (): RoleRow => rowsOf(nextRoot).find((candidateRow) => candidateRow.role === role)!;
     // The live settings a reload of the written file would apply, so a reload and this click can never disagree.
-    const maxTurns = (written.executors as { builtin?: { maxTurns?: number } } | undefined)?.builtin?.maxTurns;
+    const maxTurns = (nextRoot.executors as { builtin?: { maxTurns?: number } } | undefined)?.builtin?.maxTurns;
     const live = liveOf(nextModels as ModelsConfig, maxTurns);
     try {
       const applied = await deps.apply(live);
@@ -191,16 +163,12 @@ export function createModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     } catch (error) {
       // The file is written and the next start will read it; saying "not applied" would be the lie, so it is named.
       const detail = error instanceof Error ? error.message : "unknown error";
-      return { row: row(), applied: "restart", warning: `saved to ${deps.path}, but the running Pivot did not take it: ${detail}` };
+      return { row: row(), applied: "restart", warning: `saved to ${file.path}, but the running Pivot did not take it: ${detail}` };
     }
   }
 
   return {
     list: async () => rowsOf(await readRoot()),
-    set(role, request) {
-      const run = queue.then(() => change(role, request));
-      queue = run.catch(() => undefined);
-      return run;
-    },
+    set: (role, request) => file.exclusive(() => change(role, request)),
   };
 }

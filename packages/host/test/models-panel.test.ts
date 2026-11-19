@@ -10,6 +10,7 @@ import type { LiveSettings } from "@pivot/core";
 import { loadPivotConfig } from "../src/config.ts";
 import { buildModels } from "../src/models.ts";
 import { createModelsPanel, ModelChangeError, type ModelsApplied } from "../src/models-panel.ts";
+import { createSettingsFile } from "../src/settings-file.ts";
 
 const root = await mkdtemp(join(tmpdir(), "pivot-models-panel-"));
 after(() => rm(root, { recursive: true, force: true }));
@@ -47,8 +48,7 @@ async function setup(options: { readonly content?: string; readonly effective?: 
   // What the running Pivot resolved, updated the way main.ts's own reconfigure updates it.
   let running: LiveSettings | undefined;
   const panel = createModelsPanel({
-    path,
-    backupDir: join(dir, "backups"),
+    settings: createSettingsFile({ path, backupDir: join(dir, "backups"), now: () => new Date("2026-11-17T01:02:03.000Z") }),
     // The boot's and check-config's own check, as main.ts wires it.
     validate: async (candidate) => void (await buildModels(await loadPivotConfig({ path: candidate }), models)),
     apply: async (live): Promise<Exclude<ModelsApplied, "unchanged">> => {
@@ -57,7 +57,6 @@ async function setup(options: { readonly content?: string; readonly effective?: 
       return "live";
     },
     ...(options.effective === undefined ? { effective: () => running } : { effective: options.effective }),
-    now: () => new Date("2026-11-17T01:02:03.000Z"),
   });
   return { dir, path, panel, applied };
 }
