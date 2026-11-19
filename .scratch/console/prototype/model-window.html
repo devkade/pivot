@@ -52,20 +52,22 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .foot { font: 11px var(--mono); color: var(--muted-fg); }
 .switch-line { display: flex; gap: 8px; align-items: center; font: 11px var(--mono); color: var(--muted-fg); }
 .switch-line::before, .switch-line::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
-.composer { padding: 0 14% 14px; }
-.toolbar { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; position: relative; }
-.tb-btn { display: inline-flex; gap: 6px; align-items: center; height: 24px; padding: 0 8px; border-radius: 6px; font: 11.5px var(--mono); color: var(--muted-fg); border: 1px solid transparent; }
+.composer { padding: 0 8% 14px; }
+.toolbar { display: flex; gap: 2px; align-items: center; position: relative; }
+.tb-btn { display: inline-flex; gap: 6px; align-items: center; height: 26px; padding: 0 8px; min-width: 0; white-space: nowrap; border-radius: 6px; font: 11.5px var(--mono); color: var(--muted-fg); border: 1px solid transparent; }
 .tb-btn:hover, .tb-btn.open { background: var(--accent); color: var(--fg); border-color: var(--border); }
 .tb-btn .role { font-family: var(--sans); color: var(--fg); }
 .tb-btn .price { color: color-mix(in oklab, var(--muted-fg) 70%, transparent); }
 .tb-btn.warn { color: var(--error); }
 .shell { border: 1px solid var(--input); border-radius: 12px; background: var(--card); padding: 10px 12px 8px; }
 .shell .ph { color: var(--muted-fg); }
-.shell .hints { display: flex; justify-content: space-between; margin-top: 14px; font: 11px var(--mono); color: color-mix(in oklab, var(--muted-fg) 80%, transparent); }
+.shell-foot { display: flex; gap: 8px; align-items: center; margin: 14px -4px 0; }
+.shell-foot .toolbar { margin: 0; flex: none; }
+.shell .hints { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; font: 11px var(--mono); color: color-mix(in oklab, var(--muted-fg) 70%, transparent); white-space: nowrap; }
 .send { width: 24px; height: 24px; border-radius: 50%; background: var(--brand); color: var(--brand-fg); display: grid; place-items: center; font-weight: 700; }
 
 /* 4. thinking menu */
-.menu { position: absolute; bottom: 30px; background: var(--popover); border: 1px solid var(--border); border-radius: 8px; padding: 4px; min-width: 11rem; box-shadow: 0 12px 32px oklch(0 0 0 / .45); z-index: 5; }
+.menu { white-space: nowrap; position: absolute; bottom: 32px; background: var(--popover); border: 1px solid var(--border); border-radius: 8px; padding: 4px; min-width: 11rem; box-shadow: 0 12px 32px oklch(0 0 0 / .45); z-index: 5; }
 .menu .mi { display: flex; gap: 8px; align-items: center; width: 100%; padding: 4px 8px; border-radius: 5px; font: 12px var(--mono); }
 .menu .mi:hover { background: var(--accent); }
 .menu .mi .chk { width: 13px; color: var(--brand); }
@@ -174,9 +176,9 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   <div class="grid">
     <div class="stack">
       <div>
-        <div class="frame-label">1 · Composer toolbar · 4 · thinking menu <span>click the level for its menu</span></div>
+        <div class="frame-label">1 · Composer · 4 · thinking menu <span>model and level sit in the input's own footer, as in Ultimate; click either</span></div>
         <div class="frame console">
-          <header><b>Main</b><span class="muted">· home thread</span><span style="margin-left:auto" class="muted mono">● live</span></header>
+          <header><button id="viewSwitch" class="tb-btn" style="color:var(--fg)" title="switch view (prototype: toggles Main / a Ticket)"></button><span style="margin-left:auto" class="muted mono">● live</span></header>
           <div class="transcript">
             <div class="bubble">이 영상 분석해줘</div>
             <div class="switch-line">model deepseek-v4.1-flash → claude-opus-5-5 · thinking medium</div>
@@ -184,8 +186,14 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
             <div class="foot">22:40 · claude-opus-5-5 · medium · 14 s</div>
           </div>
           <div class="composer">
-            <div class="toolbar" id="toolbar"></div>
-            <div class="shell"><div class="ph">Message Main</div><div class="hints"><span>↵ send · ⇧↵ newline · ⌘M model · ⇧⇥ thinking</span><span class="send">↑</span></div></div>
+            <div class="shell">
+              <div class="ph">Message Main</div>
+              <div class="shell-foot">
+                <div class="toolbar" id="toolbar"></div>
+                <span class="hints">↵ send · ⇧↵ newline</span>
+                <span class="send">↑</span>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -287,11 +295,11 @@ const ui = { target: "main", popRole: "executor", q: "", hl: 0, menu: null, note
 function renderToolbar() {
   const r = ROLES[ui.target], m = BY.get(r.model), hl = health(r.model);
   const tb = $("#toolbar"); tb.replaceChildren();
-  const modelBtn = h("button", { class: `tb-btn${hl.s === "failing" ? " warn" : ""}`, title: "⌘M", onclick: () => { $("#q").focus(); } },
+  const modelBtn = h("button", { class: `tb-btn${hl.s === "failing" ? " warn" : ""}`, title: "pick a model (⌘M)", onclick: () => { $("#q").focus(); } },
     h("span", { class: `dot ${hl.s}` }), h("span", { class: "role" }, r.label), m.id, h("span", { class: "price" }, fmtPx(m.px)), icon(I.chev));
-  const lvlBtn = h("button", { class: `tb-btn${ui.menu === "thinking" ? " open" : ""}`, title: "⇧⇥ cycles", onclick: () => { ui.menu = ui.menu === "thinking" ? null : "thinking"; renderToolbar(); } }, icon(I.brain), r.level, icon(I.chev));
-  const targetBtn = h("button", { class: "tb-btn", style: "margin-left:auto", title: "which role this view's toolbar sets", onclick: () => { ui.target = ui.target === "main" ? "executor" : "main"; ui.menu = null; renderAll(); } }, `view: ${ui.target === "main" ? "Main" : "Ticket youtube-7e5c99"}`);
-  tb.append(modelBtn, lvlBtn, targetBtn);
+  const lvlBtn = h("button", { class: `tb-btn${ui.menu === "thinking" ? " open" : ""}`, title: "thinking level (⇧⇥ cycles)", onclick: () => { ui.menu = ui.menu === "thinking" ? null : "thinking"; renderToolbar(); } }, icon(I.brain), r.level, icon(I.chev));
+  tb.append(modelBtn, lvlBtn);
+  $("#viewSwitch").textContent = ui.target === "main" ? "Main · home thread" : "Ticket youtube-7e5c99 · Executor";
   if (ui.menu === "thinking") {
     const menu = h("div", { class: "menu", style: "left: 0" }, h("div", { class: "mh" }, `${m.id} levels`),
       m.lv.map((l) => h("button", { class: `mi${l === r.level ? " cur" : ""}`, onclick: () => { r.level = l; ui.menu = null; renderAll(); } }, h("span", { class: "chk" }, l === r.level ? icon(I.check) : ""), l)),
@@ -407,6 +415,7 @@ function renderPanel() {
 }
 
 function renderAll() { renderToolbar(); renderPicker(); renderPop(); renderPanel(); }
+$("#viewSwitch").addEventListener("click", () => { ui.target = ui.target === "main" ? "executor" : "main"; ui.menu = null; renderAll(); });
 document.addEventListener("pointerdown", (e) => { if (ui.menu && !$("#toolbar").contains(e.target)) { ui.menu = null; renderToolbar(); } });
 renderAll();
 if (location.hash === "#thinking") { ui.menu = "thinking"; renderToolbar(); }
