@@ -236,7 +236,7 @@ async function collect() {
     ticketId: id,
     stage: view?.stage ?? null,
     pendingReceipts: await theProbe().pendingReceipts(),
-    ackReceipt: (await core().read({ kind: "receipt", messageId: `ack:${id}` }))?.status ?? null,
+    openingReceipt: (await core().read({ kind: "receipt", messageId: `open:${id}` }))?.status ?? null,
     workDirExists: existsSync(join(workRoot, id)),
     main: await mainTexts(),
     external: {

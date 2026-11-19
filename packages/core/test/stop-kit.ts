@@ -34,7 +34,6 @@ import {
   observedTelemetry,
   quiesce,
   say,
-  shownAs,
   SOURCE,
   trackStop,
   withTimeout,
@@ -367,10 +366,10 @@ export async function conversationCount(storage: Storage): Promise<number> {
   return page.items.length;
 }
 
-export async function openTicket(world: Pick<StopWorld, "pivot" | "executor" | "telemetry">, sends = 1) {
-  const opened = await newTicket(world.pivot, () => world.executor.whenStarted(1));
-  await world.telemetry.waitEnded("pivot.outbox.send", sends);
-  return opened;
+// Creating a Ticket posts nothing (issue 04), so the Executor's start is the only thing to wait for: it runs after the
+// start phase's commit, which is when the period exists.
+export async function openTicket(world: Pick<StopWorld, "pivot" | "executor" | "telemetry">) {
+  return newTicket(world.pivot, () => world.executor.whenStarted(1));
 }
 
 export async function createOnly(pivot: Started, text = "start work") {
@@ -391,7 +390,7 @@ export async function resume(pivot: Started, ticketId: string, startThread: stri
 export async function resumedTicket(world: StopWorld, at = 2) {
   const { ticketId, startThread } = await openTicket(world);
   await world.telemetry.waitFor(periodsSettled(world.pivot, ticketId, 1), "the first period to end and seal");
-  await world.telemetry.waitEnded("pivot.outbox.send", 2);
+  await world.telemetry.waitEnded("pivot.outbox.send");
   const trigger = await resume(world.pivot, ticketId, startThread);
   await world.exec.whenCalls(at + 1);
   return { ticketId, startThread, trigger };
@@ -578,11 +577,6 @@ export async function playCrash(play: CrashPlay): Promise<Crashed> {
   };
   return { ...crashed, reopen };
 }
-
-// The ack a Ticket gets at creation, posted by the core itself, not by Main: `messages.ts`'s `ackText(displayId, title)`
-// with `title` the brief's first line. `openTicket` and `resumedTicket` create with the fixed brief "work";
-// `faultedTicket` creates through Main's create_ticket tool with the Trigger's own text as the brief.
-export const ackFor = (ticketId: string, title = "work"): string => `On it: ${title} (ticket ${shownAs(ticketId, title)})`;
 
 export { assertExactPosts, homeChannelEmpty } from "./recovery-kit.ts";
 

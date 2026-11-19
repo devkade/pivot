@@ -19,7 +19,9 @@ const PINNED = {
   // folded into progress, so executor.md is main's text again and the news guidance is in that tool's description.
   // 13: core never posts a Main run's final text; `reply` is the only way an answer or a Report's result is delivered.
   // The merge keeps both: main.md's heartbeat bullet still carries 11's news sentence beside 13's reply-only rule.
-  main: "b7b9b872b5575f9db58f6bc9c8a6b7125beac211133fa5d789b9bee8404a793d",
+  // issue 04: creating a Ticket posts nothing, so Main says the one line in the new thread itself; the bullet that told it
+  // not to is the instruction to do so now. Nothing else in main.md moved.
+  main: "a5e42a7a243f9b570b1476f22af6d956b7f6808404fcc5d166f61d5b8e8bdaa2",
   executor: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",

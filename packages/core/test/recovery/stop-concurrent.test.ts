@@ -10,7 +10,6 @@ import { countIn, deliverInput, newTicket, periodsSettled, post } from "../follo
 import { deferred, observedTelemetry, say, SOURCE, startPivot, withTimeout, type ObservedTelemetry, type Started } from "../kit.ts";
 import { assertExactPosts, assertMainNoDuplicates, crashAt, fell, homeChannelEmpty, shield, TEST_OPTIONS } from "../recovery-kit.ts";
 import {
-  ackFor,
   assertQuietStopReopen,
   gatedExec,
   latestReportIs,
@@ -244,7 +243,7 @@ test("KS9: a stop crashed while a neighbour Ticket is mid-run: the neighbour com
   try {
     await recovered.telemetry.waitFor(async () => (await recovered.pivot.probe.periods(stopped.ticketId)).at(-1)?.status === "stopped", "the stopped Ticket to end stopped");
     assert.equal(await recovered.pivot.probe.sealed(stopped.ticketId), true, "the stopped Ticket's lane is sealed");
-    assertExactPosts(recovered, stopped.startThread, [ackFor(stopped.ticketId)]);
+    assertExactPosts(recovered, stopped.startThread, []);
 
     // The neighbour: already completed and sealed before the crash, so Recovery, finishing the unrelated stop,
     // never touches it.

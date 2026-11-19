@@ -6,8 +6,9 @@
 //   node packages/e2e/live/discord-live.ts
 //
 // A bot cannot address itself (the messenger drops its own messages), so a person posts the message: the script waits
-// for one addressed Trigger in the channel, then expects Pivot's thread with an ack and the result, and finally checks
-// that repeating the Trigger and createTicket creates nothing new. It never prints a credential.
+// for one addressed Trigger in the channel, then expects Pivot's thread with Main's one start line and the result (or the
+// core's fallback line if Main's turn answered nothing), and finally checks that repeating the Trigger and createTicket
+// creates nothing new. It never prints a credential.
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -77,9 +78,21 @@ try {
     })(),
     "a Ticket",
   );
-  const ack = await core.read({ kind: "receipt", messageId: `ack:${ticketId}` });
-  if (ack?.status !== "sent") fail(`ack receipt is ${ack?.status ?? "missing"}`);
-  console.log(`Ticket ${ticketId} opened; ack sent in ${ack.threadKey}`);
+  // Creating a Ticket posts nothing: Main says one line in the new Thread, and the core's held opening line is dropped
+  // `gone` once it does. A line the core had to send reads `sent` instead, which is the fallback, not the normal path.
+  const opening = await within(
+    (async () => {
+      for (;;) {
+        const receipt = await core.read({ kind: "receipt", messageId: `open:${ticketId}` });
+        if (receipt !== undefined && receipt.status !== "pending") return receipt;
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
+      }
+    })(),
+    "Main's start line or the core's fallback",
+  );
+  if (opening.status === "gone") console.log(`Ticket ${ticketId} opened; Main's start line is in ${opening.threadKey}`);
+  else if (opening.status === "sent") console.log(`Ticket ${ticketId} opened; Main answered nothing, so the core wrote the fallback line in ${opening.threadKey}`);
+  else fail(`the opening Receipt ended ${opening.status}`);
 
   const done = await within(
     (async () => {
@@ -93,7 +106,7 @@ try {
   );
   if (done.stage !== "completed") fail(`Ticket ended ${done.stage}`);
   console.log(`Ticket completed: ${done.outcome?.text ?? ""}`);
-  console.log("Check the thread in Discord: one ack, then the result.");
+  console.log("Check the thread in Discord: one start line, then the result.");
 
   const replay = await core.receive(trigger);
   if (replay.result !== "duplicate") fail(`replayed Trigger was ${replay.result}`);

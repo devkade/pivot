@@ -103,16 +103,15 @@ test("S10-progress: a step is relayed, a repeating or too-soon step is dropped, 
   await withPivot({ main, exec, executor: extension, telemetry, now: () => clock.t }, async ({ core, messenger, execFaux }) => {
     const trigger = await messenger.emit({ text: "please write hello.txt" });
     await telemetry.waitEnded("pivot.ticket");
-    await telemetry.waitEnded("pivot.outbox.send", 4);
+    await telemetry.waitEnded("pivot.outbox.send", 3);
 
     const ticketId = ticketIdOf(SOURCE, trigger.triggerId, 0);
     const thread = messenger.openedThreads[0]!.threadKey;
-    const [ack, first, second, result] = messenger.posts(thread);
-    assert.ok(ack?.messageId?.startsWith("ack:"), "the ack opens the new thread");
-    assert.equal(first?.text, "reading the brief", "the first heartbeat is relayed at once");
+    const [first, second, result] = messenger.posts(thread);
+    assert.equal(first?.text, "reading the brief", "the first heartbeat is relayed at once, and opens the new thread");
     assert.equal(second?.text, "running the checks — npm test (for 16m)", "the next relayed step carries the Assignment's elapsed time");
     assert.equal(result?.text, "checks pass", "the result still arrives, exactly once");
-    assert.equal(messenger.posts(thread).length, 4, "two heartbeats were relayed: the too-soon and the unchanged ones were dropped");
+    assert.equal(messenger.posts(thread).length, 3, "two heartbeats were relayed: the too-soon and the unchanged ones were dropped");
 
     // What the Main Session received: a `progress` Report, never a result.
     const heartbeats = main.calls.map((entry) => entry.text).filter((text) => relayNames(text, ticketId) && text.includes("] state: progress"));
@@ -189,16 +188,15 @@ test("S11-note: news is relayed at once, is refused when it repeats, and never b
   await withPivot({ main, exec, executor: extension, telemetry, now: () => clock.t }, async ({ core, messenger }) => {
     const trigger = await messenger.emit({ text: "please write hello.txt" });
     await telemetry.waitEnded("pivot.ticket");
-    await telemetry.waitEnded("pivot.outbox.send", 4);
+    await telemetry.waitEnded("pivot.outbox.send", 3);
 
     const ticketId = ticketIdOf(SOURCE, trigger.triggerId, 0);
     const thread = messenger.openedThreads[0]!.threadKey;
-    const [ack, first, second, result] = messenger.posts(thread);
-    assert.ok(ack?.messageId?.startsWith("ack:"), "the ack opens the new thread");
+    const [first, second, result] = messenger.posts(thread);
     assert.equal(first?.text, "Note from the Executor, not a result: the brief's premise is wrong: there is no config file to edit");
     assert.equal(second?.text, "Note from the Executor, not a result: a partial result is ready: hello.txt exists and reads hi");
     assert.equal(result?.text, "wrote hello.txt", "the result still arrives last");
-    assert.equal(messenger.posts(thread).length, 4, "both news reports were relayed inside one heartbeat window; the repeat was not");
+    assert.equal(messenger.posts(thread).length, 3, "both news reports were relayed inside one heartbeat window; the repeat was not");
 
     // What the Main Session received: a `progress` Report whose first line says it is a note, never a result.
     const notes = main.calls.map((entry) => entry.text).filter((text) => relayNames(text, ticketId) && text.includes("(a note from the executor, not a heartbeat)"));
@@ -242,15 +240,14 @@ test("S11-window: a relayed note restarts the heartbeat's window, so no heartbea
   await withPivot({ main, exec, executor: extension, telemetry, now: () => clock.t }, async ({ messenger }) => {
     await messenger.emit({ text: "please write hello.txt" });
     await telemetry.waitEnded("pivot.ticket");
-    await telemetry.waitEnded("pivot.outbox.send", 4);
+    await telemetry.waitEnded("pivot.outbox.send", 3);
 
     const thread = messenger.openedThreads[0]!.threadKey;
-    const [ack, note, heartbeat, result] = messenger.posts(thread);
-    assert.ok(ack?.messageId?.startsWith("ack:"));
+    const [note, heartbeat, result] = messenger.posts(thread);
     assert.equal(note?.text, "Note from the Executor, not a result: a partial result is ready: hello.txt exists");
     assert.equal(heartbeat?.text, "verifying hello.txt (for 15m)", "the heartbeat waits for the window the note started, then goes out");
     assert.equal(result?.text, "wrote hello.txt");
-    assert.equal(messenger.posts(thread).length, 4, "the heartbeat one minute after the note was held back");
+    assert.equal(messenger.posts(thread).length, 3, "the heartbeat one minute after the note was held back");
 
     const held = exec.calls.filter((entry) => entry.text.includes("progress not relayed"));
     assert.equal(held.length, 1);
@@ -278,7 +275,7 @@ test("S11-cap: news beyond the period's cap is refused, and news does not count 
   await withPivot({ main, exec, executor: extension, telemetry, now: () => clock.t }, async ({ core, messenger }) => {
     const trigger = await messenger.emit({ text: "please write hello.txt" });
     await telemetry.waitEnded("pivot.ticket");
-    await telemetry.waitEnded("pivot.outbox.send", NOTE_CAP + 2);
+    await telemetry.waitEnded("pivot.outbox.send", NOTE_CAP + 1);
 
     const ticketId = ticketIdOf(SOURCE, trigger.triggerId, 0);
     const thread = messenger.openedThreads[0]!.threadKey;
@@ -339,8 +336,6 @@ test("S11-limit: an over-long note is stopped at the boundary, before the tool r
     assert.ok(refusal.text.includes(`expected at most ${NOTE_MAX} characters`), "and the refusal names the declared limit");
 
     const posts = messenger.posts(messenger.openedThreads[0]!.threadKey).map((post) => post.text);
-    assert.equal(posts.length, 2, "the ack and the result, and no note line at all");
-    assert.ok(posts[0]!.startsWith("On it: "));
-    assert.equal(posts[1], "reported without the note");
+    assert.deepEqual(posts, ["reported without the note"], "the result only: no note line and no start post");
   });
 });

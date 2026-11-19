@@ -36,7 +36,7 @@ async function assertStopped(world: Open, ask: Asked): Promise<void> {
   assert.equal(state?.outcome, "aborted", `${ask.name}'s Ticket task ended aborted`);
   assert.equal(state?.latch?.outcome, "aborted", `${ask.name}'s latch ended aborted`);
   assert.equal((await world.pivot.core.read({ kind: "ticket", ticketId: ask.ticketId }))?.stage, "stopped");
-  assert.equal(textsIn(world.pivot.messenger, ask.thread).length, 1, `${ask.name}'s thread holds only its ack`);
+  assert.equal(textsIn(world.pivot.messenger, ask.thread).length, 0, `${ask.name}'s thread holds no start post and nothing since`);
   assert.ok(!reportedFor(world.cluster, ask), `nothing was relayed for ${ask.name}`);
   assert.equal(world.cluster.exec.callsOf(ask.name), 1, `${ask.name}'s Executor made no model call after the abort`);
   assert.equal(world.cluster.executor.startsOf(ask.ticketId).length, 1);
@@ -65,7 +65,7 @@ for (const position of [0, 1] as const) {
       await telemetry.waitEnded("pivot.ticket", 2);
 
       await assertStopped(world, target);
-      assert.deepEqual(textsIn(pivot.messenger, other.thread).slice(1), [resultOf(other.name)], "the other Ticket's result was posted once, in its own thread");
+      assert.deepEqual(textsIn(pivot.messenger, other.thread), [resultOf(other.name)], "the other Ticket's result was posted once, in its own thread, as its only post");
       assert.deepEqual(await pivot.core.read({ kind: "open-tickets" }), []);
       assert.deepEqual(await pivot.probe.pendingReceipts(), []);
       const outcomes = new Map(
@@ -95,7 +95,7 @@ test("CA2: Main keeps answering across an abort and the other Ticket's Report is
 
     cluster.exec.release("b");
     await settled(pivot, telemetry, [b]);
-    assert.deepEqual(textsIn(pivot.messenger, b.thread).slice(1), [resultOf("b")]);
+    assert.deepEqual(textsIn(pivot.messenger, b.thread), [resultOf("b")]);
     cluster.exec.release("a");
     await assertStopped(world, a);
   });
@@ -144,7 +144,7 @@ test("CA4: with every Ticket aborted Main still answers and can start a new Tick
     const c = await askFor(pivot, telemetry, "c");
     cluster.exec.release("c");
     await settled(pivot, telemetry, [c]);
-    assert.deepEqual(textsIn(pivot.messenger, c.thread).slice(1), [resultOf("c")]);
+    assert.deepEqual(textsIn(pivot.messenger, c.thread), [resultOf("c")]);
     await assertStopped(world, a);
     await assertStopped(world, b);
     assert.deepEqual(await pivot.probe.pendingReceipts(), []);
@@ -166,7 +166,7 @@ test("CA5: aborting two of five Tickets leaves the other three untouched", TEST_
     cluster.exec.releaseAll();
     await settled(pivot, telemetry, running);
     await telemetry.waitEnded("pivot.ticket", 5);
-    for (const ask of running) assert.deepEqual(textsIn(pivot.messenger, ask.thread).slice(1), [resultOf(ask.name)]);
+    for (const ask of running) assert.deepEqual(textsIn(pivot.messenger, ask.thread), [resultOf(ask.name)]);
     for (const ask of stopped) await assertStopped(world, ask);
     const outcomes = telemetry.inner
       .getSpans()

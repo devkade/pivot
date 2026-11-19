@@ -15,10 +15,9 @@ import {
 } from "./docs.ts";
 import type { ChannelAPI } from "@pivot/extension-api";
 import { CoreError } from "./errors.ts";
-import { ackMessageId, sourceKeyOf, threadDocKeyOf, ticketIdOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
-import { ackText, titleOf } from "./messages.ts";
+import { openingMessageId, sourceKeyOf, threadDocKeyOf, ticketIdOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
+import { openingText, titleOf } from "./messages.ts";
 import { displayIdOf, slugFor } from "./slug.ts";
-import { deliverReceipt } from "./outbox.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { findTicketIn, inputOf } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
@@ -41,10 +40,11 @@ type Created = { readonly created: boolean; readonly startThread: string };
 
 // One commit: the duplicate check comes first (a table read), then the note (an admission), then the task. A throw
 // anywhere rolls all of it back together.
-// `announced`: the source has a messenger, so the start notice is a Receipt the outbox sends. Without one, the notice is
-// the core's own entry in the Main conversation (the same `pivot.ticket-created` write that records the Ticket), and no
-// Receipt exists: nothing could ever send it. pi-durable 1.5.0 needs no new mechanism for this.
-async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: string, announced: boolean, answerEntry: string | undefined): Promise<Created> {
+// Creating a Ticket posts nothing and promises nothing. The `pivot.ticket-created` entry is Main's own record of what it
+// just did (the create_ticket tool result carries the same facts into the same turn, which is what Main answers from), and
+// the only message a Ticket's Thread may get on the core's behalf is the held opening line `hasChannel` controls: with no
+// messenger nothing could ever send one, so none is written (pi-durable 1.5.0 needs no new mechanism for this).
+async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: string, hasChannel: boolean, answerEntry: string | undefined): Promise<Created> {
   const existing = await findTicketIn(tx, ticket.ticketId);
   if (existing) return { created: false, startThread: inputOf(existing).startThread };
 
@@ -61,7 +61,7 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
       model: [
         {
           role: "user",
-          content: `[ticket ${displayIdOf(ticket.ticketId, ticket.slug)} created from ${triggerRefOf(ticket.source, ticket.triggerId)}; its thread is ${ticket.startThread}] ${title}${announced ? "" : `\n${ackText(displayIdOf(ticket.ticketId, ticket.slug), title)} (recorded here only: this source has no messenger)`}`,
+          content: `[ticket ${displayIdOf(ticket.ticketId, ticket.slug)} created from ${triggerRefOf(ticket.source, ticket.triggerId)}; its thread is ${ticket.startThread}] ${title}`,
           timestamp: rt.now(),
         },
       ],
@@ -96,15 +96,17 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
   const disposition = trigger.disposition;
   if (disposition !== null && disposition.kind === "main-session") disposition.started.push(ticket.ticketId);
 
-  if (announced) {
-    const receipt = await tx.doc(ReceiptDoc, ackMessageId(ticket.ticketId), null);
+  if (hasChannel) {
+    const messageId = openingMessageId(ticket.ticketId);
+    const receipt = await tx.doc(ReceiptDoc, messageId, null);
     receipt.threadKey = ticket.startThread;
-    receipt.text = ackText(displayIdOf(ticket.ticketId, ticket.slug), title);
+    receipt.text = openingText(displayIdOf(ticket.ticketId, ticket.slug), title);
     receipt.status = "pending";
     receipt.attempts = 0;
     receipt.updatedAt = rt.now();
     receipt.createdAt = rt.now();
-    (await tx.doc(OutboxDoc)).pending.push(ackMessageId(ticket.ticketId));
+    const outbox = await tx.doc(OutboxDoc);
+    outbox.opening = [...(outbox.opening ?? []).filter((id) => id !== messageId), messageId];
   }
   return { created: true, startThread: ticket.startThread };
 }
@@ -139,7 +141,8 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
       return record ? inputOf(record).startThread : undefined;
     }, CTX);
     if (existing !== undefined) {
-      if (channel) await deliverReceipt(rt, ackMessageId(ticketId));
+      // A repeat names the Thread and posts nothing: the Ticket's opening was decided when it was created, and posting
+      // it again here would be the very message this change removed.
       return { ticketId, created: false, startThread: makeThreadKey(existing) };
     }
 
@@ -205,7 +208,6 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
       rt.emit({ kind: "ticket-opened", ticketId, startThread: makeThreadKey(created.startThread) });
       await rt.failpoint("create.after-commit");
     }
-    if (channel) await deliverReceipt(rt, ackMessageId(ticketId));
     return { ticketId, created: created.created, startThread: makeThreadKey(created.startThread) };
   });
 }

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { threadKey } from "@pivot/extension-api";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { CoreError } from "../src/index.ts";
-import { ackMessageId, ticketIdOf } from "../src/ids.ts";
+import { ticketIdOf } from "../src/ids.ts";
 import { call, CONSOLE_SOURCE as SOURCE, CONSOLE_THREAD as THREAD, consoleTrigger as triggerOf, mainThatAnswersInText, observedTelemetry, parseTrigger, say, scripted, shownAs, withPivot } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
@@ -26,14 +26,14 @@ test("a Trigger from a source without a messenger runs a Ticket and its result i
     const created = messages.find((message) => message.text.startsWith(`[ticket ${shownAs(ticketId, "write hello.txt containing hi")} created`));
     assert.ok(created, "the Ticket's creation is a core entry in the Main conversation");
     assert.ok(created.text.includes(`its thread is console:t-${ticketId}]`), "the thread key is core-made");
-    assert.ok(created.text.includes("On it:"), "the ack is that entry");
+    assert.ok(!created.text.includes("\n"), "one line, the record of what Main did: nothing is posted and no opening line is even written");
     assert.ok(
       messages.some((message) => message.role === "assistant" && message.text.includes("The result: hello.txt written")),
       "the result text is in the Main conversation",
     );
 
     assert.deepEqual(await probe.pendingReceipts(), [], "no Receipt is pending");
-    assert.equal(await core.read({ kind: "receipt", messageId: ackMessageId(ticketId) }), undefined, "no ack Receipt exists");
+    assert.equal(await core.read({ kind: "receipt", messageId: `open:${ticketId}` }), undefined, "no opening Receipt exists");
     const view = await core.read({ kind: "ticket", ticketId });
     assert.equal(view?.stage, "completed");
     assert.equal(view?.outcome?.text, "hello.txt written");

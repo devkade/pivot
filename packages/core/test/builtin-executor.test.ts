@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ackMessageId, ticketIdOf } from "../src/ids.ts";
+import { ticketIdOf } from "../src/ids.ts";
 import { builtinExecutorPrompt } from "../src/builtin-executor.ts";
 import { call, CONSOLE_SOURCE, consoleTrigger, mainThatAnswersInText, observedTelemetry, say, scripted, withPivot, workDirEnv } from "./kit.ts";
 
@@ -63,7 +63,7 @@ test("with no extension at all, a Trigger runs a Ticket on the built-in Executor
         "the result text is in the Main conversation",
       );
       assert.deepEqual(await probe.pendingReceipts(), [], "no Receipt is pending");
-      assert.equal(await core.read({ kind: "receipt", messageId: ackMessageId(ticketId) }), undefined, "no ack Receipt exists");
+      assert.equal(await core.read({ kind: "receipt", messageId: `open:${ticketId}` }), undefined, "no opening Receipt exists");
 
       const view = await core.read({ kind: "ticket", ticketId });
       assert.equal(view?.stage, "completed");

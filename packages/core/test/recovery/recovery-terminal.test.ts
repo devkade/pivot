@@ -151,8 +151,7 @@ test("a Ticket cut off at the restart limit ends faulted: nothing duplicates on 
       await telemetry.waitFor(async () => messenger.posts(thread).some((post) => post.text.startsWith("Sorry")), "Main to tell the person");
       assert.ok(kills >= LIMIT && kills <= LIMIT + 1, "faulted after " + kills + " kills with restartLimit " + LIMIT);
       const posts = messenger.posts(thread);
-      assert.equal(posts.filter((post) => post.text.startsWith("On it:")).length, 1, "one acknowledgement on the way");
-      assert.equal(posts.filter((post) => post.text === RESULT_TEXT).length, 1, "one result on the way");
+      assert.equal(posts.filter((post) => post.text === RESULT_TEXT).length, 1, "one result on the way, and no start post");
       assert.equal(posts.filter((post) => post.text.startsWith("Sorry")).length, 1, "one tell-the-person message");
       assert.equal(main.calls.filter((last) => last.text.startsWith("[fault ticket")).length, 1, "one fault note");
       assert.deepEqual(await next.core.read({ kind: "open-tickets" }), [], "a faulted Ticket is out of open-tickets");
@@ -167,7 +166,7 @@ test("a Ticket cut off at the restart limit ends faulted: nothing duplicates on 
   try {
     await again.probe.sweepOutbox();
     assert.equal(main.calls.filter((last) => last.text.startsWith("[fault ticket")).length, 1, "a later open does not note the fault again");
-    assert.equal(messenger.posts(messenger.openedThreads[0]!.threadKey).length, 3, "ack, result and the one message about the fault; nothing else");
+    assert.equal(messenger.posts(messenger.openedThreads[0]!.threadKey).length, 2, "the result and the one message about the fault; nothing else");
   } finally {
     await again.stop();
   }

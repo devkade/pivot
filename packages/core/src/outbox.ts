@@ -83,6 +83,12 @@ export function deliverReceipt(rt: Runtime, messageId: string): Promise<Receipt>
             doc.lastError = failure;
           }
         }
+        // A message the Channel accepted is in the Thread: that is the fact `sweepOpenings` reads to decide that a new
+        // Ticket's silence is over. `gone` counts: the platform found its own message already there.
+        if (answer !== "failed") {
+          const thread = await tx.doc(ThreadDoc, threadDocKeyOf(doc.threadKey), null);
+          if (thread.threadKey !== "") thread.lastMessageAt = rt.now();
+        }
         return toReceipt(messageId, doc);
       }, CTX);
       rt.emit({
@@ -129,4 +135,76 @@ export function endFailedReceipt(rt: Runtime, messageId: string): Promise<Receip
     });
     return ended;
   });
+}
+
+// How long a newly created Ticket's Thread may stay without a message before the core writes the one line that says the
+// Ticket exists. Main's own reply normally lands seconds after `create_ticket`, and the Thread itself appeared under the
+// person's message the moment it opened; this is the length of silence that still counts as "nothing went wrong". It is a
+// wall-clock threshold a person thinks in, not a timeout inside a Ticket period. Tests set it through
+// `openNoticeDelayMs` so a sweep can be driven without waiting.
+export const OPEN_NOTICE_DELAY_MS = 60_000;
+
+export type OpeningCounts = { readonly sent: number; readonly dropped: number; readonly waiting: number };
+
+// Sends the opening line of a Ticket whose Thread is still silent `OPEN_NOTICE_DELAY_MS` after the Ticket opened, and
+// forgets the ones that are no longer needed. A creation writes a held Receipt (`create-ticket.ts`) instead of posting
+// anything; this runs inside the outbox sweep, so no Main run has to finish for it: a turn that answered nothing leaves
+// exactly this silence, and this fills it.
+// A line is dropped without sending when the Thread got a message meanwhile (`lastMessageAt`, which every accepted send
+// stamps, Main's reply included) or when the Receipt is no longer `pending` (the Ticket ended with its period, or the
+// fallback already went out).
+export function sweepOpenings(rt: Runtime): Promise<OpeningCounts> {
+  return rt.lock("openings", () =>
+    rt.telemetry.startSpan({ name: "pivot.outbox.opening" }, async (span) => {
+      const index = await rt.harness.snapshot(OutboxDoc, CTX);
+      const held = [...(index?.opening ?? [])];
+      const counts = { sent: 0, dropped: 0, waiting: 0 };
+      const delay = rt.options.openNoticeDelayMs ?? OPEN_NOTICE_DELAY_MS;
+      for (const messageId of held) {
+        const receipt = await rt.harness.snapshot(ReceiptDoc, messageId, CTX);
+        if (!receipt || receipt.status !== "pending") {
+          await releaseOpening(rt, messageId, undefined);
+          counts.dropped += 1;
+          continue;
+        }
+        const thread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(receipt.threadKey), CTX);
+        if ((thread?.lastMessageAt ?? 0) >= receipt.createdAt) {
+          await releaseOpening(rt, messageId, "gone");
+          counts.dropped += 1;
+          continue;
+        }
+        if (rt.now() - receipt.createdAt < delay) {
+          counts.waiting += 1;
+          continue;
+        }
+        await releaseOpening(rt, messageId, undefined, "queue");
+        rt.emit({ kind: "ticket-unanswered", ticketId: openingTicketOf(messageId), threadKey: makeThreadKey(receipt.threadKey) });
+        const delivered = await deliverReceipt(rt, messageId);
+        if (delivered.status === "sent" || delivered.status === "gone") counts.sent += 1;
+      }
+      span.setAttributes(counts);
+      return counts;
+    }),
+  );
+}
+
+// The messageId of an opening line is `open:<ticketId>` (ids.ts `openingMessageId`).
+const OPENING_PREFIX = "open:";
+const openingTicketOf = (messageId: string): string => messageId.slice(OPENING_PREFIX.length);
+
+// Takes one opening line out of the held list. `status`: end it without sending (`gone`); `queue`: hand it to the outbox
+// as an ordinary pending message; both absent: forget it, since its Receipt is no longer pending.
+function releaseOpening(rt: Runtime, messageId: string, status: "gone" | undefined, queue?: "queue"): Promise<void> {
+  return rt.harness.commit(async (tx) => {
+    const outbox = await tx.doc(OutboxDoc);
+    outbox.opening = (outbox.opening ?? []).filter((id) => id !== messageId);
+    if (status !== undefined) {
+      const doc = await tx.doc(ReceiptDoc, messageId, null);
+      if (doc.status === "pending") {
+        doc.status = status;
+        doc.updatedAt = rt.now();
+      }
+    }
+    if (queue !== undefined && !outbox.pending.includes(messageId)) outbox.pending.push(messageId);
+  }, CTX);
 }

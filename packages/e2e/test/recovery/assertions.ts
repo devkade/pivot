@@ -2,10 +2,8 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { BOT_ID, CHANNEL_ID, loadDiscordState, PERSON_ID, type DiscordCall, type DiscordState } from "./discord-persistent.ts";
 import { callsPath, discordPath, readEvents, resultPath, type ChildEvent, type ChildResult } from "./events.ts";
-import { askFor, HELLO, resultFor, SOURCE } from "./scenarios.ts";
+import { askFor, HELLO, resultFor, SOURCE, START_REPLY } from "./scenarios.ts";
 import { ticketIdFrom } from "@pivot/core";
-
-export const ACK_PREFIX = "On it:";
 
 export type CallRecord = DiscordCall & { readonly tag: string };
 
@@ -74,9 +72,7 @@ export function assertInvariants(ctx: Loaded, options: InvariantOptions = {}): v
       "exactly one thread, created from the start message",
     );
     const posted = (discord.channels[message.id]?.messages ?? []).filter((m) => m.author.id === BOT_ID).map((m) => m.content);
-    assert.equal(posted.filter((text) => text.startsWith(ACK_PREFIX)).length, 1, `one acknowledgement (I2); thread holds ${JSON.stringify(posted)}`);
-    assert.equal(posted.filter((text) => text === resultFor(ask.file)).length, 1, `one result message (I3); thread holds ${JSON.stringify(posted)}`);
-    assert.equal(posted.length, 2, `no other bot message; thread holds ${JSON.stringify(posted)}`);
+    assert.deepEqual(posted, [START_REPLY, resultFor(ask.file)], `Main's one line, then the result, and nothing else (I2, I3); thread holds ${JSON.stringify(posted)}`);
 
     const ticket = result.tickets.find((t) => t.startThread === `discord:${message.id}`);
     assert.ok(ticket, `a Ticket started in thread discord:${message.id}`);
@@ -84,7 +80,6 @@ export function assertInvariants(ctx: Loaded, options: InvariantOptions = {}): v
     assert.equal(ticket.assignments, 1, "one Assignment");
     assert.equal(ticket.outcome?.text, resultFor(ask.file));
     assert.ok(ticket.outcome?.evidence?.includes(`printed: ${ask.content}`), "the evidence is what the shell printed");
-    assert.equal(ticket.ack, "sent", "the acknowledgement Receipt is sent");
     assert.ok(ticket.seal, "the Ticket was probed for the seal");
     assert.equal(ticket.seal.status, "unanswered", "a sealed conversation does not answer (I4)");
     assert.equal(ticket.seal.reported, false);

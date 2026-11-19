@@ -12,12 +12,11 @@ import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/te
 import type { ExecutorExtension } from "@pivot/extension-api";
 import { call, deferred, observedTelemetry, parseReport, parseTrigger, quiesce, say, scripted, shownAs, startPivot, type Scripted, type Started } from "../kit.ts";
 import { armedBy, assertExactPosts, assertQuietReopen, fellArmed, RESULT_TEXT, shield, TEST_OPTIONS, TICKET_ID } from "../recovery-kit.ts";
-import { ackText } from "../../src/messages.ts";
 
-// The brief `mainThatRelays` gives `create_ticket`, and the ack it makes the core post at creation: shared by EX1-EX3
-// so each can assert the exact per-thread post list, the same shape X2/X3/X6 expect of a real SIGKILL at the same points.
+// The brief `mainThatRelays` gives `create_ticket`: shared by EX1-EX3 so each can assert the exact per-thread post list,
+// the same shape X2/X3/X6 expect of a real SIGKILL at the same points. Creating a Ticket posts nothing, so the only post
+// a thread gets is what Main replies with.
 const BRIEF = "write hello.txt containing hi";
-const ACK = ackText(shownAs(TICKET_ID, BRIEF), BRIEF);
 
 // `recovery-kit.ts`'s `mainThatRelays` calls `create_ticket` for every Trigger card it sees, which is wrong for EX2's
 // second (follow-up) Trigger: it would open a second Ticket instead of letting the explicit `core.deliver` below reach
@@ -135,7 +134,7 @@ test("EX1: a crash right after extension.start's own effect lands: the Ticket co
   assert.equal(main.calls.filter((call) => parseReport(call.text)?.body === RESULT_TEXT).length, 1, "Main got one report of the completed work");
   assert.equal(pivot.execFaux.state.callCount, 0, "the default built-in Executor never ran (no agent-profile conversation was ever used)");
   await quiesce(pivot, pivot.messenger);
-  assertExactPosts({ pivot, messenger: pivot.messenger }, startThread, [ACK, RESULT_TEXT]);
+  assertExactPosts({ pivot, messenger: pivot.messenger }, startThread, [RESULT_TEXT]);
 
   const counters = () => ({ mainCalls: main.calls.length, effects: kit.effects.length });
   const reopened = await assertQuietReopen(worldFrom(pivot, () => reopen(main, kit, messenger, base)), counters, TICKET_ID);
@@ -160,7 +159,7 @@ test("EX2: a crash right after extension.deliver's own effect lands: the Ticket 
   assert.equal(main.calls.filter((call) => parseReport(call.text)?.body === RESULT_TEXT).length, 1, "Main got one report of the completed work");
   assert.equal(pivot.execFaux.state.callCount, 0, "the default built-in Executor never ran");
   await quiesce(pivot, pivot.messenger);
-  assertExactPosts({ pivot, messenger: pivot.messenger }, startThread, [ACK, RESULT_TEXT]);
+  assertExactPosts({ pivot, messenger: pivot.messenger }, startThread, [RESULT_TEXT]);
 
   const counters = () => ({ mainCalls: main.calls.length, effects: kit.effects.length });
   const reopened = await assertQuietReopen(worldFrom(pivot, () => reopen(main, kit, messenger, base)), counters, TICKET_ID);
@@ -186,7 +185,7 @@ test("EX3: a crash right after extension.stop's own effect lands: the Ticket sto
   assert.equal(main.calls.filter((call) => call.text.startsWith("[trigger")).length, 1, "Main got one card for the one Trigger");
   assert.equal(main.calls.some((call) => parseReport(call.text) !== undefined), false, "a stopped Ticket never produces a report");
   assert.equal(pivot.execFaux.state.callCount, 0, "the default built-in Executor never ran");
-  assertExactPosts({ pivot, messenger: pivot.messenger }, startThread, [ACK]);
+  assertExactPosts({ pivot, messenger: pivot.messenger }, startThread, []);
 
   const counters = () => ({ mainCalls: main.calls.length, effects: kit.effects.length });
   const reopened = await assertQuietReopen(worldFrom(pivot, again), counters, TICKET_ID);

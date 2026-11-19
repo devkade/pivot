@@ -18,6 +18,7 @@ import {
   SOURCE,
   startPivot,
   withPivot,
+  whenStarted,
   withTimeout,
   type ObservedTelemetry,
   type Started,
@@ -48,7 +49,7 @@ function watchedMain() {
 async function openTicket(pivot: Started, telemetry: ObservedTelemetry, index: number) {
   const trigger = await pivot.messenger.emit({ text: `start ${index}`, addressed: false });
   const { ticketId, startThread } = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: `work ${index}` });
-  await telemetry.waitEnded("pivot.outbox.send", index + 1);
+  await whenStarted(telemetry, pivot, ticketId);
   return { ticketId, startThread };
 }
 
@@ -176,7 +177,6 @@ test("ST5: a reopen with an open question keeps status and questions and relays 
   const trigger = await first.messenger.emit({ text: "start", addressed: false });
   const { ticketId } = await first.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
   await executor.whenStarted(1);
-  await firstTelemetry.waitEnded("pivot.outbox.send");
   await first.core.report({ ticketId, state: "progress", text: "partial", question: "which format?" });
   await withTimeout(main.whenCalls(1), "the question's relay");
   const before = await first.core.read({ kind: "ticket", ticketId });

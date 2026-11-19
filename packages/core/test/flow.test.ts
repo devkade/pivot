@@ -65,13 +65,12 @@ test("a Ticket flows from a Trigger to a relayed result and a sealed Executor co
   await withPivot({ main, exec, executor: extension, telemetry }, async ({ core, messenger, execFaux }) => {
     const trigger = await messenger.emit({ text: "please write hello.txt" });
     await telemetry.waitEnded("pivot.ticket");
-    await telemetry.waitEnded("pivot.outbox.send", 2);
+    await telemetry.waitEnded("pivot.outbox.send");
 
     const ticketId = ticketIdOf(SOURCE, trigger.triggerId, 0);
     const thread = messenger.openedThreads[0]!.threadKey;
-    const [ack, result, ...rest] = messenger.posts(thread);
-    assert.ok(ack?.messageId?.startsWith("ack:"), "the ack opens the new thread");
-    assert.equal(result?.text, "hello.txt written");
+    const [result, ...rest] = messenger.posts(thread);
+    assert.equal(result?.text, "hello.txt written", "the result opens the thread: creating the Ticket posted nothing");
     assert.deepEqual(rest, [], "the result was posted exactly once");
 
     const view = await core.read({ kind: "ticket", ticketId });
@@ -81,7 +80,6 @@ test("a Ticket flows from a Trigger to a relayed result and a sealed Executor co
     assert.equal(view?.outcome?.evidence, "cat hello.txt printed hi");
     assert.deepEqual(await core.read({ kind: "open-tickets" }), []);
 
-    assert.equal((await core.read({ kind: "receipt", messageId: ack!.messageId! }))?.status, "sent");
     assert.equal((await core.read({ kind: "receipt", messageId: result!.messageId! }))?.status, "sent");
 
     const calls = execFaux.state.callCount;
@@ -100,7 +98,7 @@ test("telemetry sees receive, route, ticket and outbox spans", OPTIONS, async ()
   await withPivot({ main, executor, telemetry }, async ({ messenger }) => {
     await messenger.emit({ text: "do it" });
     await telemetry.waitEnded("pivot.ticket");
-    await telemetry.waitEnded("pivot.outbox.send", 2);
+    await telemetry.waitEnded("pivot.outbox.send");
     const names = new Set(telemetry.inner.getSpans().map((span) => span.name));
     for (const name of ["pivot.receive", "pivot.route", "pivot.ticket", "pivot.outbox.send"]) {
       assert.ok(names.has(name), `a ${name} span was recorded`);
@@ -116,7 +114,6 @@ test("without a reopen nothing re-enters the start phase: Recovery runs at open,
   const telemetry = observedTelemetry();
   await withPivot({ main, exec, executor: extension, telemetry }, async ({ core, messenger, execFaux }) => {
     const trigger = await messenger.emit({ text: "please write hello.txt" });
-    await telemetry.waitEnded("pivot.outbox.send");
     await withTimeout(main.whenCalls(2), "the Main Session's turn");
     const view = await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, trigger.triggerId, 0) });
     assert.equal(view?.stage, "open");

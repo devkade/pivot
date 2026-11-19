@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ACK_PREFIX, askMessage, loadContext, type Loaded } from "../recovery/assertions.ts";
+import { askMessage, loadContext, type Loaded } from "../recovery/assertions.ts";
+import { START_REPLY } from "../recovery/scenarios.ts";
 import { BOT_ID, CHANNEL_ID, PERSON_ID } from "../recovery/discord-persistent.ts";
 import type { ChildResult } from "../recovery/events.ts";
 import { ANSWER_TEXT, ASK_QUESTION, BLOCKED_TEXT, HELLO, isAnswerMessage, questionFor, resultFor, SOURCE, WORLD } from "../recovery/scenarios.ts";
@@ -108,7 +109,7 @@ function assertResolved(ctx: AttentionContext, kind: Kind): void {
   assert.deepEqual(result.pendingReceipts, [], "every Receipt is final");
 
   const texts = botTexts(ctx, askId);
-  assert.equal(count(texts, (t) => t.startsWith(ACK_PREFIX)), 1, `one acknowledgement; thread holds ${JSON.stringify(texts)}`);
+  assert.equal(count(texts, (t) => t === START_REPLY), 1, `Main's one start line; thread holds ${JSON.stringify(texts)}`);
   assert.equal(count(texts, (t) => t === askedText(kind)), 1, `the question once; thread holds ${JSON.stringify(texts)}`);
   assert.equal(count(texts, (t) => t === resultFor(WORLD.file)), 1, `the result once; thread holds ${JSON.stringify(texts)}`);
   assert.equal(texts.length, 3, `no other bot message; thread holds ${JSON.stringify(texts)}`);
@@ -117,7 +118,6 @@ function assertResolved(ctx: AttentionContext, kind: Kind): void {
   assert.equal(ticket.stage, "completed");
   assert.equal(ticket.outcome?.text, resultFor(WORLD.file));
   assert.ok(ticket.outcome?.evidence?.includes(`printed: ${WORLD.content}`), "the evidence is what the shell printed");
-  assert.equal(ticket.ack, "sent");
   assert.equal(ticket.assignments, 1, "the answer joined the open Ticket; no new Assignment");
   assert.equal(ticket.seal?.status, "unanswered", "a sealed conversation does not answer (I4)");
   assert.equal(ticket.seal?.reported, false);

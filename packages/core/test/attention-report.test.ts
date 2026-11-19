@@ -5,7 +5,7 @@ import { createFakeExecutor } from "@pivot/extension-api/testing";
 import type { FailpointName, TicketView } from "../src/index.ts";
 import { CoreError } from "../src/index.ts";
 import { parseReportLines } from "./follow-format.ts";
-import { observedTelemetry, parseReport, say, scripted, SOURCE, withPivot, withTimeout, type Started, type StartConfig } from "./kit.ts";
+import { observedTelemetry, parseReport, say, scripted, SOURCE, whenStarted, withPivot, withTimeout, type Started, type StartConfig } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
 const isInvalid = (error: unknown): boolean => error instanceof CoreError && error.code === "invalid_input";
@@ -26,8 +26,10 @@ interface World {
 
 async function startTicket(pivot: Started, telemetry: ReturnType<typeof observedTelemetry>, main: ReturnType<typeof scripted>, index = 0): Promise<World> {
   const trigger = await pivot.messenger.emit({ text: `quiet ${index}`, addressed: false });
+  // Creating a Ticket posts nothing and sends nothing: the Ticket exists when the call returns, and a Report is only
+  // accepted once its start phase has committed.
   const { ticketId } = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
-  await telemetry.waitEnded("pivot.outbox.send", index + 1);
+  await whenStarted(telemetry, pivot, ticketId);
   let sentinels = 0;
   const base = main.calls.length;
   const world: World = {

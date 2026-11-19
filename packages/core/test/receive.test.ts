@@ -38,7 +38,7 @@ test("an unaddressed Trigger is filtered unless its Thread has Subscriptions", O
     });
 
     await messenger.emit({ text: "start work" });
-    await telemetry.waitEnded("pivot.outbox.send");
+    await telemetry.waitFor(async () => (await core.read({ kind: "open-tickets" })).length === 1, "the Ticket");
     const [ticket] = await core.read({ kind: "open-tickets" });
     assert.ok(ticket, "the Main Session created a Ticket");
     const thread = messenger.openedThreads[0]!.threadKey;

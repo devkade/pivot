@@ -49,7 +49,6 @@ export interface TicketResult {
   readonly stage: string;
   readonly assignments: number;
   readonly outcome: { readonly text: string; readonly evidence: string | null } | null;
-  readonly ack: string | null;
   // The seal probe (I4): a late submit to the Executor conversation. null when the child did not probe.
   readonly seal: { readonly status: string; readonly reported: boolean; readonly execCallsUnchanged: boolean } | null;
 }

@@ -5,7 +5,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { ACK_PREFIX, assertInvariants, loadContext } from "./assertions.ts";
+import { assertInvariants, loadContext } from "./assertions.ts";
+import { START_REPLY } from "./scenarios.ts";
 import { CHANNEL_ID, PERSON_ID } from "./discord-persistent.ts";
 import { discordPath } from "./events.ts";
 import { expectExit, expectKilled, inFreshDir, recoverTwice, REPEATS, runChild } from "./harness.ts";
@@ -43,10 +44,10 @@ describe("SIGKILL restart limit", { concurrency: 2 }, () => {
           assert.ok(ticket, "the faulted Ticket is still readable");
           assert.deepEqual(ctx.result.openTickets, [], "a faulted Ticket is out of open-tickets");
           const posted = ctx.discord.channels[ask.id]!.messages.map((m) => m.content);
-          assert.equal(posted.filter((text) => text.startsWith(ACK_PREFIX)).length, 1, "one acknowledgement");
+          assert.equal(posted.filter((text) => text === START_REPLY).length, 1, "one start line");
           assert.equal(posted.filter((text) => text === resultFor(HELLO.file)).length, 1, "one result message");
           assert.equal(posted.filter((text) => text === faultReplyFor(ticket.ticketId)).length, 1, "Main's reply to the fault note appears once");
-          assert.equal(posted.length, 3, `nothing else was posted; thread holds ${JSON.stringify(posted)}`);
+          assert.equal(posted.length, 3, `the start line, the result and the fault reply, and nothing else; thread holds ${JSON.stringify(posted)}`);
 
           const platform = readFileSync(discordPath(dir), "utf8");
           expectKilled(await runChild({ dir, phase: "recover", scenario: SCENARIO, killAt: "recovery.after-assignments#1", restartLimit: LIMIT, tag: "recover-kill-after" }), "recovery.after-assignments#1");

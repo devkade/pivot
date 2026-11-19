@@ -11,7 +11,7 @@ const dir = await mkdtemp(join(tmpdir(), "pivot-lifecycle-"));
 after(() => rm(dir, { recursive: true, force: true }));
 
 test("lifecycle lines: a real host run logs each step with ids only", { timeout: 60_000 }, async () => {
-  const { log, completed, open, chatter } = await populate(join(dir, "pivot.sqlite"));
+  const { log, completed, pending, chatter } = await populate(join(dir, "pivot.sqlite"));
   const lines = log.lines;
 
   const inOrder = [
@@ -19,7 +19,7 @@ test("lifecycle lines: a real host run logs each step with ids only", { timeout:
     /^pivot: disposition source=\S+ trigger=\S+ main-session candidates=none$/,
     new RegExp(`^pivot: disposition source=\\S+ trigger=\\S+ started tickets=${completed}$`),
     new RegExp(`^pivot: ticket opened ticket=${completed} thread=\\S+$`),
-    new RegExp(`^pivot: receipt sent message=ack:${completed} thread=\\S+ attempts=1$`),
+    /^pivot: receipt sent message=r_\w+ thread=\S+ attempts=1$/,
     new RegExp(`^pivot: ticket finished ticket=${completed} outcome=completed$`),
   ];
   let from = 0;
@@ -30,8 +30,8 @@ test("lifecycle lines: a real host run logs each step with ids only", { timeout:
   }
 
   assert.ok(
-    lines.some((line) => new RegExp(`^pivot: receipt failed message=ack:${open} thread=\\S+ attempts=1 error=.+$`).test(line)),
-    "the failed acknowledgement is logged with the messenger's reason",
+    lines.some((line) => new RegExp(`^pivot: receipt failed message=${pending} thread=\\S+ attempts=1 error=.+$`).test(line)),
+    "the failed start line is logged with the messenger's reason",
   );
   assert.ok(lines.some((line) => new RegExp(`^pivot: disposition source=\\S+ trigger=${chatter} filtered$`).test(line)), "the unaddressed message is logged as filtered");
   assert.ok(lines.every((line) => line.startsWith("pivot: ")));

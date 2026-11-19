@@ -112,15 +112,24 @@ export const SCENARIOS: Readonly<Record<string, Scenario>> = {
   "compact-limit": { asks: COMPACT_ASKS.map((a) => askFor(a.file, a.content)), play: "compact", quiescence: "compacted", compact: true, compactRetry: true },
 };
 
-// The Main Session: hands work over, relays Reports and fault notes with reply, and ends everything else with empty text.
-// A run's final text answers the person's message it handled (1501745); empty text is the choice to stay silent, so the
-// scenarios count only the replies they script.
+// The line Main says in a new Ticket's Thread, the one post a Thread gets before its result (prompts/main.md: creating a
+// Ticket posts nothing, so Main starts the conversation). No id in it: only the core's fallback line carries that.
+export const START_REPLY = "on it, I will report back here";
+// The core's own record of the Ticket, written during the create_ticket call and landing after its tool result: the newest
+// message of the turn that opened one, and where a scripted Main reads the new Thread from.
+export const CREATED = /^\[ticket \S+ created from \S+; its thread is (\S+)\]/;
+
+// The Main Session: hands work over, says its one line in a new Ticket's thread, relays Reports and fault notes with
+// reply, and ends everything else with empty text. A run's final text answers the person's message it handled (1501745);
+// empty text is the choice to stay silent, so the scenarios count only the replies they script.
 export function mainRouter(messages: readonly Msg[]): AssistantMessage {
   const last = messages.at(-1)!;
   const report = parseReport(last.text);
   if (report) return call("reply", { threadKey: report.thread, text: report.body });
   const fault = parseFault(last.text);
   if (fault) return call("reply", { threadKey: fault.thread, text: faultReplyFor(fault.ticketId) });
+  const created = CREATED.exec(last.text);
+  if (created) return call("reply", { threadKey: created[1]!, text: START_REPLY });
   const trigger = last.role === "user" ? parseTrigger(last.text) : undefined;
   if (!trigger) return say("");
   const ask = trigger.body.split("\n").find((line) => WRITE_ASK.test(line));

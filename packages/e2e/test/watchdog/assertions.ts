@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { BOT_ID, CHANNEL_ID, loadDiscordState, type DiscordState } from "../recovery/discord-persistent.ts";
 import { discordPath, readEvents, resultPath, type ChildEvent, type ChildResult } from "../recovery/events.ts";
-import { ACK_PREFIX } from "../recovery/assertions.ts";
+import { START_REPLY } from "../recovery/scenarios.ts";
 import { MARKER, readWatchdogEvents, WATCHDOG_SOURCE, type WatchdogEvent, type WatchdogResult } from "./events.ts";
 import { ticketIdFrom } from "@pivot/core";
 
@@ -43,7 +43,6 @@ export function assertWatchdog(ctx: WatchdogContext, scenario: Scenario): void {
   assert.equal(found.stage, "open", "the Ticket is still open");
   assert.deepEqual(result.openTickets, [ticketId], "read open-tickets still lists the Ticket");
   assert.deepEqual(result.pendingReceipts, [], "no pending Receipt");
-  assert.equal(found.ack, "sent", "the acknowledgement Receipt is sent");
   assert.equal(found.raisedTick.raised.length, 1, "the Watchdog raised exactly one finding");
   assert.deepEqual(found.lastTick, { status: "done", raised: [] }, "the Watchdog's last tick is idle");
   if (scenario === "progress") assert.ok(found.latestReport !== null, "the Ticket reported progress before the stall");
@@ -57,7 +56,7 @@ export function assertWatchdog(ctx: WatchdogContext, scenario: Scenario): void {
 
   const posted = (discord.channels[threadId]?.messages ?? []).filter((m) => m.author.id === BOT_ID).map((m) => m.content);
   const isMarker = (text: string): boolean => text.startsWith(`${MARKER} stalled-ticket `) && ticketIdFrom(text.slice(`${MARKER} stalled-ticket `.length)) === ticketId;
-  assert.equal(posted.filter((text) => text.startsWith(ACK_PREFIX)).length, 1, `one acknowledgement; thread holds ${JSON.stringify(posted)}`);
+  assert.equal(posted.filter((text) => text === START_REPLY).length, 1, `Main's one start line; thread holds ${JSON.stringify(posted)}`);
   assert.equal(posted.filter(isMarker).length, 1, `the marker is in the Ticket thread exactly once; thread holds ${JSON.stringify(posted)}`);
   assert.equal(posted.length, 2, `no other bot message; thread holds ${JSON.stringify(posted)}`);
   const everyMarker = Object.values(discord.channels)

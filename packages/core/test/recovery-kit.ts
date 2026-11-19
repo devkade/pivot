@@ -5,7 +5,6 @@ import { threadKey, type Assignment, type ExecutorConversation, type ExecutorExt
 import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import type { FailpointName, PivotTestHooks } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
-import { ackText, titleOf } from "../src/messages.ts";
 import {
   call,
   ctx,
@@ -16,7 +15,6 @@ import {
   quiesce,
   say,
   scripted,
-  shownAs,
   SOURCE,
   startPivot,
   type ObservedTelemetry,
@@ -250,7 +248,7 @@ export function isSettled(pivot: Started, messenger: FakeMessenger, storage: Sto
     const opened = messenger.openedThreads[0];
     if (!opened) return false;
     const posts = messenger.posts(opened.threadKey);
-    if (!posts.some((post) => post.text === RESULT_TEXT) || !posts.some((post) => post.text.startsWith("On it:"))) return false;
+    if (!posts.some((post) => post.text === RESULT_TEXT)) return false;
     return (await pivot.probe.pendingReceipts()).length === 0;
   };
 }
@@ -302,18 +300,17 @@ export async function crashAndReopen(point: FailpointName, hit = 1): Promise<Rec
   return open(messenger.restart(), conversations.length);
 }
 
-// Invariants I1 to I5 and I7 after Recovery settled: one Ticket, one thread, one ack, one result, final Receipts,
+// Invariants I1 to I5 and I7 after Recovery settled: one Ticket, one thread, one result and no start post, final Receipts,
 // sealed; plus e2e's assertInvariants checks this story's own kills never asserted: nothing in the home channel (e2e
 // "the bot posted only inside Ticket threads"), no Trigger or Report reaching one Main call twice, and extension.start
 // bounded to one call per open for this open's own Assignment (e2e's per-process "extension.start ran N times").
 export async function assertRecovered(recovered: Recovered): Promise<void> {
   const { pivot, messenger, main } = recovered;
-  await recovered.telemetry.waitFor(isSettled(pivot, messenger, recovered.storage), "the Ticket to complete with its ack and result sent");
+  await recovered.telemetry.waitFor(isSettled(pivot, messenger, recovered.storage), "the Ticket to complete with its result sent");
 
   assert.equal(messenger.openedThreads.length, 1, "one thread per start message (I1)");
   const thread = messenger.openedThreads[0]!.threadKey;
-  const expectedAck = ackText(shownAs(TICKET_ID, BRIEF), titleOf(BRIEF));
-  assertExactPosts(recovered, thread, [expectedAck, RESULT_TEXT]);
+  assertExactPosts(recovered, thread, [RESULT_TEXT]);
   assertMainNoDuplicates(main);
 
   const inThisOpen = recovered.conversations.length - (recovered.startsBeforeCrash ?? 0);

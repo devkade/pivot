@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ACK_PREFIX, askMessage, callsIn, isRecoverTag, type Loaded } from "./assertions.ts";
+import { askMessage, callsIn, isRecoverTag, type CallRecord, type Loaded } from "./assertions.ts";
 import { HELLO, resultFor } from "./scenarios.ts";
 
 export interface PointContext {
@@ -23,12 +23,23 @@ export interface KillPoint {
 }
 
 const recoverCalls = (p: PointContext) => callsIn(p.ctx, isRecoverTag);
-const sendsOf = (p: PointContext, match: (text: string) => boolean, tags: (tag: string) => boolean = isRecoverTag) =>
-  callsIn(p.ctx, tags).flatMap((call) => (call.kind === "send" && match(call.text) ? [call] : []));
-const isAck = (text: string): boolean => text.startsWith(ACK_PREFIX);
+type Send = Extract<CallRecord, { kind: "send" }>;
+
+// A send into the Ticket's own Thread: its id is the person's message id, so the channel a send names says whether it
+// was that Thread's. A created Ticket posts nothing, so the first send of this story is Main's one line in it (or the
+// result), never a fixed acknowledgement line to match on.
+const inTicketThread = (match: (send: Send) => boolean, tags: (tag: string) => boolean = isRecoverTag) =>
+  (p: PointContext) =>
+    callsIn(p.ctx, tags).flatMap((call) => (call.kind === "send" && call.channelId === p.threadId && match(call) ? [call] : []));
+const sendsOf = (p: PointContext, match: (send: Send) => boolean, tags: (tag: string) => boolean = isRecoverTag) =>
+  inTicketThread(match, tags)(p);
+
+// The in-doubt send is the first one into the Ticket's Thread: Main's one start line, whose text nothing here knows.
+// The Thread's other send is the relayed result, which is never in doubt, so the predicates below look at everything but it.
+const notTheResult = (call: Send): boolean => call.text !== resultFor(HELLO.file);
 
 // The send was in doubt after the kill; the nonce (window open) must have answered the repost.
-function repostedByNonce(match: (text: string) => boolean): (p: PointContext) => void {
+function repostedByNonce(match: (send: Send) => boolean): (p: PointContext) => void {
   return (p) => {
     const sends = sendsOf(p, match);
     assert.ok(sends.some((s) => s.kind === "send" && s.result === "deduped"), "the in-doubt send reached the platform and was deduped by its nonce");
@@ -37,7 +48,7 @@ function repostedByNonce(match: (text: string) => boolean): (p: PointContext) =>
 }
 
 // The nonce window is closed: the extension must read the thread and find its own message instead of posting.
-function foundInHistory(match: (text: string) => boolean): (p: PointContext) => void {
+function foundInHistory(match: (send: Send) => boolean): (p: PointContext) => void {
   return (p) => {
     assert.equal(sendsOf(p, match).length, 0, "the extension did not post again");
     const lookups = recoverCalls(p).filter((call) => call.kind === "history" && call.channelId === p.threadId && BigInt(call.afterId) < BigInt(p.threadId));
@@ -54,7 +65,7 @@ function foundInHistory(match: (text: string) => boolean): (p: PointContext) => 
 // .scratch/ci-rules/delete-check.md has the evidence.
 export const KILL_POINTS: readonly KillPoint[] = [
   { id: "K-R2", row: "CP-R2", scenario: "single", killAt: "receive.after-commit#1" },
-  { id: "K-R3b", row: "CP-R3", scenario: "single", killAt: "main.call:3" },
+  { id: "K-R3b", row: "CP-R3", scenario: "single", killAt: "main.call:4" },
   {
     id: "K-E1",
     row: "CP-E1",
@@ -62,8 +73,8 @@ export const KILL_POINTS: readonly KillPoint[] = [
     killAt: "exec.call:2",
     extra: (p) => assert.equal(readFileSync(join(p.ctx.dir, "work", p.ticketId, HELLO.file), "utf8"), HELLO.content),
   },
-  { id: "K-O3a", row: "CP-O3", scenario: "single", killAt: "outbox.after-send#1", extra: repostedByNonce(isAck) },
-  { id: "K-O3c", row: "CP-O3", scenario: "single", killAt: "outbox.after-send#1", nonceWindowMs: 0, extra: foundInHistory(isAck) },
+  { id: "K-O3a", row: "CP-O3", scenario: "single", killAt: "outbox.after-send#1", extra: repostedByNonce(notTheResult) },
+  { id: "K-O3c", row: "CP-O3", scenario: "single", killAt: "outbox.after-send#1", nonceWindowMs: 0, extra: foundInHistory(notTheResult) },
 ];
 
 export function pointContext(ctx: Loaded): PointContext {

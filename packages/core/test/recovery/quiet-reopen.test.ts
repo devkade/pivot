@@ -11,7 +11,7 @@ const POINTS: readonly (readonly [FailpointName, number])[] = [
   ["ticket.after-start-commit", 1],
   ["report.after-commit", 1],
   ["settle.before-seal", 1],
-  ["outbox.after-send", 2],
+  ["outbox.after-send", 1],
   ["reply.after-receipt-commit", 1],
 ];
 

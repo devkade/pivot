@@ -19,12 +19,12 @@ import { builtinExecutorExtension, createBuiltinExecutor } from "@pivot/core";
 import { bashEntry } from "../bash-tool.ts";
 import type { Clock, Trigger } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
-import { ACK_MESSAGE_PREFIX, createWatchdog, DEFAULT_WATCHDOG_CONFIG, type TickSummary, type Watchdog } from "@pivot/extension-watchdog";
+import { createWatchdog, DEFAULT_WATCHDOG_CONFIG, type TickSummary, type Watchdog } from "@pivot/extension-watchdog";
 import { createManualClock } from "@pivot/extension-watchdog/testing";
 import { call, fauxModels, parseReport, parseTrigger, say, scripted, type Msg } from "../kit.ts";
 import { BOT_ID, CHANNEL_ID, createPersistentDiscord, PERSON_ID, type DiscordCall } from "../recovery/discord-persistent.ts";
 import { appendEvent, callsPath, discordPath, resultPath, type ChildResult, type EventInput, type TicketResult } from "../recovery/events.ts";
-import { askFor, GUILD_ID, HELLO, SOURCE, WRITE_ASK } from "../recovery/scenarios.ts";
+import { askFor, CREATED, GUILD_ID, HELLO, SOURCE, START_REPLY, WRITE_ASK } from "../recovery/scenarios.ts";
 import {
   appendWatchdogEvent,
   markerFor,
@@ -128,6 +128,9 @@ const main = scripted(async (messages): Promise<AssistantMessage> => {
   if (kill?.kind === "model" && kill.model === "main" && kill.n === n) await killSelf(`main.call:${n}`);
   if (last.role === "toolResult") return say("ok");
   if (parseReport(last.text)) return say("noted");
+  // Creating a Ticket posts nothing, so Main says the one line in its new Thread itself (prompts/main.md).
+  const created = CREATED.exec(last.text);
+  if (created) return call("reply", { threadKey: created[1]!, text: START_REPLY });
   const trigger = last.role === "user" ? parseTrigger(last.text) : undefined;
   if (!trigger) return say("ok");
   const lines = trigger.body.split("\n");
@@ -280,11 +283,11 @@ async function theTicket() {
   return view ? { ask, ticketId, view } : undefined;
 }
 
-// The Ticket is open, its acknowledgement is sent and, in the progress scenario, its Report is stored.
+// The Ticket is open and, in the progress scenario, its Report is stored. Creating it posted nothing, so there is no
+// start send to wait for.
 async function readyToStall(): Promise<boolean> {
   const ticket = await theTicket();
   if (!ticket || ticket.view.stage !== "open") return false;
-  if ((await core().read({ kind: "receipt", messageId: `${ACK_MESSAGE_PREFIX}${ticket.ticketId}` }))?.status !== "sent") return false;
   return scenario === "stalled" || ticket.view.latestReport !== undefined;
 }
 
@@ -322,7 +325,6 @@ async function play(): Promise<void> {
 
 async function collect(): Promise<ChildResult & { readonly watchdog: WatchdogResult }> {
   const ticket = (await theTicket()) ?? fail("no Ticket at quiescence");
-  const ack = await core().read({ kind: "receipt", messageId: `${ACK_MESSAGE_PREFIX}${ticket.ticketId}` });
   const dispositions: Record<string, string> = {};
   const ids = new Set<string>();
   for (const event of readWatchdogEvents(dir)) if (event.t === "tick") for (const id of event.raised) ids.add(id);
@@ -336,7 +338,6 @@ async function collect(): Promise<ChildResult & { readonly watchdog: WatchdogRes
     stage: ticket.view.stage,
     assignments: ticket.view.assignments,
     outcome: null,
-    ack: ack?.status ?? null,
     seal: null,
   };
   return {
@@ -348,7 +349,6 @@ async function collect(): Promise<ChildResult & { readonly watchdog: WatchdogRes
       ticketId: ticket.ticketId,
       startThread: ticket.view.startThread,
       stage: ticket.view.stage,
-      ack: ack?.status ?? null,
       latestReport: ticket.view.latestReport?.text ?? null,
       raisedTick: { status: raisedTick.status, raised: raisedTick.raised },
       lastTick: { status: lastTick.status, raised: lastTick.raised },

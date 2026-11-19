@@ -20,6 +20,12 @@ export type PivotEvent =
   /** A Ticket was created, in the Thread the messenger opened for it (or the Trigger's own). */
   | { readonly kind: "ticket-opened"; readonly ticketId: string; readonly startThread: ThreadKey }
   /**
+   * A Ticket's Thread was still silent `OPEN_NOTICE_DELAY_MS` after it opened, so the core wrote its held opening line
+   * (outbox.ts `sweepOpenings`). The Main turn that opened the Ticket never told the person: the answer that should
+   * have been a `reply` is missing, which is a fault of that turn, not the normal way a Ticket opens.
+   */
+  | { readonly kind: "ticket-unanswered"; readonly ticketId: string; readonly threadKey: ThreadKey }
+  /**
    * One send attempt of an outgoing message ended. `failed`: transient, the Receipt stays pending. `gone`: the Thread is
    * gone. `failed` with `final`: every attempt was used, so the Receipt is `failed` and nothing more of it will be sent.
    * `error` is the Channel's own last words about a failed send.

@@ -32,7 +32,6 @@ import {
 } from "../attention-kit.ts";
 import { post, postedTexts } from "../follow-kit.ts";
 import { observedTelemetry, quiesce, shownAs, SOURCE, startPivot, type Started, withTimeout } from "../kit.ts";
-import { ackText } from "../../src/messages.ts";
 import { assertExactPosts, assertMainNoDuplicates, assertQuietReopen, assertRecovered, crashAndReopen, homeChannelEmpty, shield, TEST_OPTIONS } from "../recovery-kit.ts";
 
 const postsOf = (recovered: AttentionRecovered): string[] => postedTexts(recovered.pivot, recovered.startThread);
@@ -81,7 +80,7 @@ function expectedPosts(recovered: AttentionRecovered, variant: AttentionVariant)
   const asking = askingVariant(variant);
   const body = asking ? ASK_BODY : BLOCK_BODY;
   const text = asking ? QUESTION : BLOCKING_QUESTION;
-  return [ackText(shownAs(recovered.ticketId, "work"), "work"), `${body}\n${askLine("q1", text)}`, ACK, resultFor("work")];
+  return [`${body}\n${askLine("q1", text)}`, ACK, resultFor("work")];
 }
 
 // A reopenable over a raw pivot/messenger pair for stories (QR10) that never built an `AttentionRecovered`-shaped

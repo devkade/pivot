@@ -58,7 +58,6 @@ export interface WatchdogResult {
   readonly ticketId: string;
   readonly startThread: string;
   readonly stage: string;
-  readonly ack: string | null;
   readonly latestReport: string | null;
   // The summary of the tick that raised the finding and of the tick after it, in this process.
   readonly raisedTick: { readonly status: string; readonly raised: readonly string[] };

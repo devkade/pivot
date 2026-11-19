@@ -15,7 +15,7 @@ import { startPivotHost, type PivotProbe } from "@pivot/host";
 import { entryId, threadKey, type Clock, type ExecutorContext, type ExecutorExtension, type SourceContext } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
-import { ACK_MESSAGE_PREFIX, createWatchdog, DEFAULT_WATCHDOG_CONFIG, type Watchdog, type WatchdogEvent } from "@pivot/extension-watchdog";
+import { createWatchdog, DEFAULT_WATCHDOG_CONFIG, type Watchdog, type WatchdogEvent } from "@pivot/extension-watchdog";
 import { createManualClock } from "@pivot/extension-watchdog/testing";
 import { withTimeout } from "../kit.ts";
 import { call, deferred, fauxModels, observedTelemetry, parseReport, parseTrigger, say, scripted } from "../kit.ts";
@@ -331,32 +331,6 @@ test("E-UNKNOWN: a notify thread nobody posted in is skipped and stays unbound",
     await s.helloReplies.reached(1, "Main to answer the person in the ghost thread");
     assert.deepEqual(s.messenger.posts(threadKey(ghost)).map((p) => p.text), ["hello back"], "the reply reached the messenger");
     assert.equal(s.notices.length, 0, "the Watchdog never reached Main");
-  } finally {
-    await s.close();
-  }
-});
-
-test("E-ACK: the acknowledgement Receipt is readable by its prefix and a stuck one is noticed", OPTIONS, async () => {
-  const s = await startStack();
-  try {
-    const first = await s.ask();
-    const receipt = await s.core().read({ kind: "receipt", messageId: `${ACK_MESSAGE_PREFIX}${first.ticketId}` });
-    assert.ok(receipt, "the ack Receipt exists under the Watchdog's prefix");
-
-    s.messenger.failNextSends(1);
-    const held = await s.ask("Write b.txt containing bb and tell me when done.");
-    const ack = await s.core().read({ kind: "receipt", messageId: `${ACK_MESSAGE_PREFIX}${held.ticketId}` });
-    assert.equal(ack?.status, "pending", "the held send leaves the ack pending");
-
-    assert.equal((await s.current().tick()).raised.length, 0);
-    s.manual.advance(DEFAULT_WATCHDOG_CONFIG.receiptPendingMs + SLACK_MS);
-    const summary = await s.current().tick();
-    const id = summary.raised.find((r) => r.startsWith(`receipt:${ACK_MESSAGE_PREFIX}${held.ticketId}:`));
-    assert.ok(id, `the receipt detector fired; raised ${summary.raised}`);
-    await s.noticeReplies.reached(1, "Main to answer the receipt notice");
-    assert.equal(s.notices[0]!.fields.kind, "receipt-pending");
-    assert.equal(s.notices[0]!.fields.message, `${ACK_MESSAGE_PREFIX}${held.ticketId}`);
-    assert.equal(s.markers(held.thread).length, 1, "the notice was answered in the Ticket's thread");
   } finally {
     await s.close();
   }

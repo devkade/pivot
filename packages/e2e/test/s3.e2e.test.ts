@@ -56,11 +56,18 @@ function gatedExecutors(contents: readonly string[]) {
   };
 }
 
+const START_REPLY = "on it, I will report back here";
+// The core's record of a new Ticket, written during create_ticket and landing after its tool result: where a scripted Main
+// reads the new Thread from, since creating a Ticket posts nothing (prompts/main.md).
+const CREATED = /^\[ticket \S+ created from \S+; its thread is (\S+)\]/;
+
 const main = () =>
   scripted((messages) => {
     const last = messages.at(-1)!;
     const report = parseReport(last.text);
     if (report) return call("reply", { threadKey: report.thread, text: report.body });
+    const created = CREATED.exec(last.text);
+    if (created) return call("reply", { threadKey: created[1]!, text: START_REPLY });
     const trigger = last.role === "user" ? parseTrigger(last.text) : undefined;
     if (trigger && WRITE.test(trigger.body)) return call("create_ticket", { triggerRef: trigger.ref, brief: trigger.body });
     return say("ok");
@@ -129,7 +136,6 @@ const core = (host: PivotHost) => {
   return running.core;
 };
 const texts = (discord: FakeDiscord, thread: string) => discord.botMessages(thread).map((m) => m.content);
-const isAck = (text: string) => text.startsWith("On it:");
 
 async function ticketOf(host: PivotHost, triggerId: string): Promise<string> {
   const disposition = await core(host).read({ kind: "disposition", source: SOURCE, triggerId });
@@ -154,7 +160,7 @@ async function runAll(asks: readonly { file: string; content: string }[]) {
     for (const ask of [...asks].reverse()) s3.release(ask.content);
 
     await telemetry.waitEnded("pivot.ticket", asks.length);
-    await discord.waitUntil(() => posted.every((m) => texts(discord, m.id).length === 2), "an ack and a result in every thread");
+    await discord.waitUntil(() => posted.every((m) => texts(discord, m.id).length === 2), "Main's start line and a result in every thread");
     assert.equal(new Set(posted.map((m) => m.id)).size, asks.length, "one thread per ask");
     assert.equal(discord.threadCreates.length, asks.length);
 
@@ -164,7 +170,7 @@ async function runAll(asks: readonly { file: string; content: string }[]) {
       const ticketId = await ticketOf(host, thread);
       ticketIds.add(ticketId);
       const posts = texts(discord, thread);
-      assert.ok(isAck(posts[0]!), `the thread opens with the ack; it holds ${JSON.stringify(posts)}`);
+      assert.equal(posts[0], START_REPLY, `the thread opens with Main's own line, not a core acknowledgement; it holds ${JSON.stringify(posts)}`);
       assert.equal(posts[1], resultFor(ask.content), "the thread's result is its own");
       for (const other of asks) if (other !== ask) assert.ok(!posts.includes(resultFor(other.content)), "no other Ticket's result in this thread");
 
@@ -205,6 +211,10 @@ test("ES2: aborting one Ticket stops its Executor and leaves the other running",
       { file: "b.txt", content: "two" },
     ]);
     await s3.whenFirstCalls(["one", "two"]);
+    await discord.waitUntil(
+      () => texts(discord, a!.id).length === 1 && texts(discord, b!.id).length === 1,
+      "Main's start line in both threads",
+    );
     const ticketA = await ticketOf(host, a!.id);
     const ticketB = await ticketOf(host, b!.id);
     assert.deepEqual(submissions.get(ticketA), ["assign:1"]);
@@ -222,12 +232,10 @@ test("ES2: aborting one Ticket stops its Executor and leaves the other running",
     assert.equal((await core(host).read({ kind: "ticket", ticketId: ticketA }))?.stage, "stopped");
     assert.deepEqual(submissions.get(ticketA), keysAtAbort, "no nudge or further submit to the aborted Ticket's conversation");
     const postsA = texts(discord, a!.id);
-    assert.equal(postsA.length, 1, `the aborted Ticket's thread holds only its ack; it holds ${JSON.stringify(postsA)}`);
-    assert.ok(isAck(postsA[0]!));
+    assert.deepEqual(postsA, [START_REPLY], `the aborted Ticket's thread holds only Main's start line; it holds ${JSON.stringify(postsA)}`);
 
     const postsB = texts(discord, b!.id);
-    assert.ok(isAck(postsB[0]!));
-    assert.equal(postsB[1], resultFor("two"));
+    assert.deepEqual(postsB, [START_REPLY, resultFor("two")], `Main's start line, then the result; thread holds ${JSON.stringify(postsB)}`);
     assert.equal((await core(host).read({ kind: "ticket", ticketId: ticketB }))?.stage, "completed");
     const outcomes = telemetry.inner
       .getSpans()

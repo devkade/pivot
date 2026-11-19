@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { ticketIdOf } from "../src/ids.ts";
-import { call, consoleTrigger, observedTelemetry, parseTrigger, say, scripted, SOURCE, withPivot } from "./kit.ts";
+import { call, consoleTrigger, observedTelemetry, parseTrigger, say, scripted, SOURCE, whenStarted, withPivot } from "./kit.ts";
 
 // Core never posts a Main run's final text on its own (the decision that replaced main-answer.ts, 6ad1af2..47a5a4e).
 // A person or a Report is answered only by the `reply` tool; the outbox Receipt it creates is the only thing these
-// tests see posted. `create_ticket`'s own start notice (a core entry, not a model answer) is unaffected.
+// tests see posted, because creating a Ticket posts nothing (issue 04: the opening line is held, outbox.ts).
 
 const OPTIONS = { timeout: 30_000 };
 
@@ -34,15 +34,17 @@ test("MR2: a run that calls reply posts once in that thread", OPTIONS, async () 
 });
 
 test("MR3: a Report relay whose Main calls reply posts the result once, in the Ticket's thread", OPTIONS, async () => {
+  const telemetry = observedTelemetry();
   const main = scripted((last) => {
     const report = /^\[report ticket \S+\] state: \w+; reply in thread (\S+)/.exec(last.text);
     if (report) return call("reply", { threadKey: report[1]!, text: "wrote hello.txt" });
     return say("");
   });
-  await withPivot({ main, executor: createFakeExecutor() }, async ({ messenger, probe, core }) => {
+  await withPivot({ main, executor: createFakeExecutor(), telemetry }, async ({ messenger, probe, core }) => {
     const trigger = await messenger.emit({ text: "write hello.txt" });
     await probe.mainIdle();
     const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "write hello.txt" });
+    await whenStarted(telemetry, { core }, ticketId);
     await core.report({ ticketId, state: "ready", text: "wrote hello.txt" });
     await probe.mainIdle();
     const ticket = await core.read({ kind: "ticket", ticketId });
@@ -54,7 +56,7 @@ test("MR3: a Report relay whose Main calls reply posts the result once, in the T
   });
 });
 
-test("MR4: a turn that only opens a Ticket posts only the ack in the Ticket's thread, whatever text it ends with", OPTIONS, async () => {
+test("MR4: a turn that only opens a Ticket posts nothing in the Ticket's thread, whatever text it ends with", OPTIONS, async () => {
   const main = scripted((last) => {
     const trigger = parseTrigger(last.text);
     if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: "write hello.txt" });
@@ -65,11 +67,8 @@ test("MR4: a turn that only opens a Ticket posts only the ack in the Ticket's th
     await probe.mainIdle();
     const ticket = await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, trigger.triggerId, 0) });
     assert.ok(ticket);
-    assert.deepEqual(
-      messenger.sent.map((message) => [message.threadKey, message.messageId.startsWith("ack:")]),
-      [[ticket.startThread, true]],
-      "only the ack was posted, in the Ticket's thread; the turn's closing text reached no one",
-    );
+    assert.deepEqual(messenger.sent, [], "nothing was posted: the thread's first line is Main's own reply, and this turn made none");
+    assert.equal((await core.read({ kind: "receipt", messageId: `open:${ticket.ticketId}` }))?.status, "pending", "the opening line is held for a silent Thread");
   });
 });
 

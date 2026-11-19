@@ -263,6 +263,13 @@ export function observedTelemetry(): ObservedTelemetry {
 
 export const failingExecutorScript = () => scripted(() => say("unused"));
 
+// A created Ticket exists before its start phase commits, and a Report that arrives in that window is ignored
+// (report.ts). Creating a Ticket posts nothing, so the start notice's send no longer implies "the start phase ran":
+// tests that act on a fresh Ticket wait on the Assignment count the start phase's own commit sets.
+export function whenStarted(telemetry: ObservedTelemetry, pivot: { readonly core: Started["core"] }, ticketId: string): Promise<void> {
+  return telemetry.waitFor(async () => (await pivot.core.read({ kind: "ticket", ticketId }))?.assignments === 1, "the Ticket's start phase to commit");
+}
+
 // The host's mapping (packages/host assemble.ts workDirEnv), which the core cannot import: a conversation's cwd becomes a local environment.
 export const workDirEnv: NonNullable<HarnessOptions["env"]> = async (target) => {
   if (!target.cwd) return undefined;
@@ -307,6 +314,8 @@ export interface StartConfig {
   readonly mainContextWindow?: number;
   readonly compaction?: CompactionSettings;
   readonly outboxSweepMs?: number;
+  // How long a new Ticket's Thread may stay silent before the core writes its held opening line (default 60 s).
+  readonly openNoticeDelayMs?: number;
   readonly resumeWaitMs?: number;
   readonly onReport?: (report: { readonly kind: string; readonly error: unknown }) => void;
   readonly onEvent?: (event: PivotEvent) => void;
@@ -407,6 +416,7 @@ export async function startPivot(config: StartConfig) {
     ...(config.compaction === undefined ? {} : { compaction: config.compaction }),
     ...(config.now ? { now: config.now } : {}),
     outboxSweepMs: config.outboxSweepMs ?? 0,
+    ...(config.openNoticeDelayMs === undefined ? {} : { openNoticeDelayMs: config.openNoticeDelayMs }),
     ...(config.resumeWaitMs === undefined ? {} : { resumeWaitMs: config.resumeWaitMs }),
     ...(config.onReport ? { onReport: config.onReport as never } : {}),
     ...(config.onEvent ? { onEvent: config.onEvent } : {}),

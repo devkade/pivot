@@ -93,6 +93,9 @@ export interface PivotCoreOptions {
   // Durable's compaction policy for the Main Session (`settings.compaction`). Absent: Durable's defaults. @slice S8
   compaction?: CompactionSettings;
   outboxSweepMs?: number;
+  // How long a newly created Ticket's Thread may stay silent before the core writes the held opening line (outbox.ts
+  // OPEN_NOTICE_DELAY_MS, default 60000). Main's own reply is what a person should see; this only bounds the silence.
+  openNoticeDelayMs?: number;
   // How long `deliver` waits for the previous period to settle before it rejects `unavailable` (default RESUME_WAIT_MS).
   resumeWaitMs?: number;
   // How long `stop` waits for the Ticket task to end before it rejects `unavailable` (default STOP_WAIT_MS).

@@ -41,10 +41,13 @@ export function answerLine(threadKey: string, hasChannel: boolean): string {
   return hasChannel ? `answer: in thread ${threadKey} (${card("reply-channel")})` : `answer: ${card("plain-answer")}`;
 }
 
-// `displayId`: `<slug>-<ticketId>`, or the bare id for a Ticket whose title left no slug (slug.ts). The line is English
-// whether or not the title is: only the title and the thread's name are the person's own language.
-export function ackText(displayId: string, title: string): string {
-  return `On it: ${title} (ticket ${displayId})`;
+// The one line the core may write into a new Ticket's Thread: the Ticket exists, and its id is in it, for a person
+// looking at a Thread nothing else reached (outbox.ts `sweepOpenings`). It is not a start notice posted on every Ticket:
+// the normal path is Main's own reply, and this goes out only after OPEN_NOTICE_DELAY_MS of silence, which means Main's
+// turn answered nothing. The id is here because that is the only fact the person is missing.
+// `displayId`: `<slug>-<ticketId>`, or the bare id for a Ticket whose title left no slug (slug.ts).
+export function openingText(displayId: string, title: string): string {
+  return `ticket ${displayId} opened: ${title}`;
 }
 
 export function faultText(displayId: string, thread: string, title: string, hasChannel = true): string {

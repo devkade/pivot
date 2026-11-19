@@ -40,8 +40,8 @@ test("CX1: one Executor reporting failed leaves the other Ticket and its thread 
       assert.equal(viewA?.stage, "open", "a failed Report does not end the Ticket");
       assert.equal(viewA?.latestReport?.state, "failed");
       assert.deepEqual((await pivot.core.read({ kind: "open-tickets" })).map((view) => view.ticketId), [a.ticketId]);
-      assert.deepEqual(textsIn(pivot.messenger, a.thread).slice(1), [FAILED_A]);
-      assert.deepEqual(textsIn(pivot.messenger, b.thread).slice(1), [resultOf("b")]);
+      assert.deepEqual(textsIn(pivot.messenger, a.thread), [FAILED_A]);
+      assert.deepEqual(textsIn(pivot.messenger, b.thread), [resultOf("b")]);
       assert.equal(cluster.exec.callsOf("a"), 0, "a never reached a model");
 
       const spans = telemetry.inner.getSpans().filter((span) => span.name === "pivot.ticket");
@@ -74,8 +74,7 @@ test("CX2: a start that throws fails that Ticket only; the other Ticket runs and
     assert.equal(viewA?.stage, "open");
     assert.equal(viewA?.latestReport?.state, "failed");
     assert.equal(cluster.executor.startsOf(a.ticketId).length, 1);
-    assert.deepEqual(textsIn(pivot.messenger, b.thread).slice(1), [resultOf("b")]);
-    assert.equal(textsIn(pivot.messenger, b.thread).length, 2);
+    assert.deepEqual(textsIn(pivot.messenger, b.thread), [resultOf("b")], "the result is b's only post: no start post");
     assert.equal(
       cluster.main.calls.filter((last) => relayNames(last.text, a.ticketId)).length,
       1,
@@ -110,8 +109,7 @@ test("CX3: a start that throws during Recovery does not stop the pass; the other
     assert.equal((await pivot.core.read({ kind: "ticket", ticketId: a.ticketId }))?.latestReport?.state, "failed");
     assert.equal(cluster.main.calls.filter((last) => relayNames(last.text, a.ticketId)).length, 1, "a's failure was relayed once");
     const threadB = (await pivot.core.read({ kind: "ticket", ticketId: b.ticketId }))!.startThread;
-    assert.deepEqual(textsIn(pivot.messenger, threadB).slice(1), [resultOf("b")]);
-    assert.equal(textsIn(pivot.messenger, threadB).length, 2);
+    assert.deepEqual(textsIn(pivot.messenger, threadB), [resultOf("b")], "the result is b's only post: no start post");
     assert.equal((await pivot.core.read({ kind: "ticket", ticketId: b.ticketId }))?.assignments, 1);
     assert.deepEqual(await pivot.probe.pendingReceipts(), []);
   } finally {

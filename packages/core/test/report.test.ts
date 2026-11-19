@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { CoreError } from "../src/index.ts";
-import { observedTelemetry, parseReport, say, scripted, SOURCE, withPivot, withTimeout } from "./kit.ts";
+import { observedTelemetry, parseReport, say, scripted, SOURCE, whenStarted, withPivot, withTimeout } from "./kit.ts";
 
 test("report records and relays states, ignores repeats and ends the Ticket only on the first ready", { timeout: 30_000 }, async () => {
   const main = scripted(() => say("ok"));
@@ -10,7 +10,7 @@ test("report records and relays states, ignores repeats and ends the Ticket only
   await withPivot({ main, executor: createFakeExecutor(), telemetry }, async ({ core, messenger }) => {
     const trigger = await messenger.emit({ text: "quiet", addressed: false });
     const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
-    await telemetry.waitEnded("pivot.outbox.send");
+    await whenStarted(telemetry, { core }, ticketId);
 
     await assert.rejects(
       core.report({ ticketId: "missing", state: "progress", text: "x" }),

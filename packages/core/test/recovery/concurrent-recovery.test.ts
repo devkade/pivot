@@ -131,10 +131,9 @@ test("CR5: at the restart limit both Tickets fault together and each gets exactl
     );
     for (const [index, ask] of [a, b].entries()) {
       const texts = textsIn(world.pivot.messenger, threads[index]!);
-      assert.equal(texts.filter((text) => text.startsWith("On it:")).length, 1, `${ask.name}: one acknowledgement`);
       assert.equal(texts.filter((text) => text === resultOf(ask.name)).length, 1, `${ask.name}: one result`);
-      assert.equal(texts.filter((text) => text === `FAULT:${ask.ticketId}`).length, 1, `${ask.name}: one reply to its own fault note`);
-      assert.equal(texts.length, 3);
+      assert.equal(texts.filter((text) => text === `FAULT:${ask.ticketId}`).length, 1, `${ask.name}: one reply to its own fault note, and no start post`);
+      assert.equal(texts.length, 2);
       assert.equal(faultNotes(cluster, ask), 1, `${ask.name}: one fault note`);
     }
     assert.deepEqual(await world.pivot.core.read({ kind: "open-tickets" }), [], "faulted Tickets are out of open-tickets");
@@ -222,8 +221,7 @@ test("KC5: an aborted Ticket stays stopped after a crash right after its abort, 
     assert.equal(viewB?.stage, "stopped");
     assert.equal(viewB?.outcome, undefined, "no result invented for the stopped Ticket");
     const held = textsIn(world.pivot.messenger, b.thread);
-    assert.equal(held.length, 1, `b's thread holds only its ack; it holds ${JSON.stringify(held)}`);
-    assert.ok(held[0]!.startsWith("On it:"));
+    assert.deepEqual(held, [], "b's thread holds nothing: no start post, and no result for a stopped Ticket");
     assert.equal(cluster.executor.startsOf(b.ticketId).length, 1, "b was never started again in a recover (I5)");
     for (const last of cluster.main.calls) {
       const report = parseReport(last.text);

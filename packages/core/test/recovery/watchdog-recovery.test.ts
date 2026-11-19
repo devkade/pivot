@@ -12,7 +12,7 @@ import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { entryId, threadKey, type Clock, type WatchdogFactory } from "@pivot/extension-api";
 import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
-import { ACK_MESSAGE_PREFIX, createWatchdog, DEFAULT_WATCHDOG_CONFIG, type Watchdog, type WatchdogEvent } from "@pivot/extension-watchdog";
+import { createWatchdog, DEFAULT_WATCHDOG_CONFIG, type Watchdog, type WatchdogEvent } from "@pivot/extension-watchdog";
 import { createManualClock, type ManualClock } from "@pivot/extension-watchdog/testing";
 import type { FailpointName } from "../../src/index.ts";
 import { call, observedTelemetry, parseTrigger, quiesce, say, scripted, startPivot, withTimeout, type ObservedTelemetry, type Scripted, type Started } from "../kit.ts";
@@ -21,9 +21,7 @@ import { assertMainNoDuplicates, assertQuietReopen, crashAt, fell, homeChannelEm
 const ASK = "please write hello.txt";
 const MARKER = "WD-MARKER";
 const WATCH_ENTRY = "watchdog-core-test";
-const ACK_PREFIX = "On it:";
 const STALL_MS = DEFAULT_WATCHDOG_CONFIG.stalledAfterMs + 60 * 60_000;
-const ACK_MESSAGE_ID = `${ACK_MESSAGE_PREFIX}${TICKET_ID}`;
 
 // The `key: value` lines of a notice body: the same shape the real Watchdog's `noticeText` writes
 // (extensions/watchdog/src/notice.ts). The header lines above it never match (they hold spaces before the colon),
@@ -72,10 +70,11 @@ interface WatchdogWorld {
   reopen(): Promise<WatchdogWorld>;
 }
 
+// An open Ticket is all this story waits for: creating it posts nothing (Main's script answers create_ticket with
+// "ok"), so there is no start send to watch for.
 async function readyToStall(pivot: Started): Promise<boolean> {
   const view = await pivot.core.read({ kind: "ticket", ticketId: TICKET_ID });
-  if (!view || view.stage !== "open") return false;
-  return (await pivot.core.read({ kind: "receipt", messageId: ACK_MESSAGE_ID }))?.status === "sent";
+  return view !== undefined && view.stage === "open";
 }
 
 // One idle tick, then the tick that raises or re-raises the finding (its own `raised` array, never thrown): the
@@ -176,7 +175,6 @@ async function assertWatchdogRecovered(world: WatchdogWorld): Promise<string> {
   assert.equal(view?.latestReport, undefined, "the Ticket never reported");
   assert.deepEqual((await world.pivot.core.read({ kind: "open-tickets" })).map((t) => t.ticketId), [TICKET_ID], "open-tickets still lists it");
   assert.deepEqual(await world.pivot.probe.pendingReceipts(), [], "no pending Receipt");
-  assert.equal((await world.pivot.core.read({ kind: "receipt", messageId: ACK_MESSAGE_ID }))?.status, "sent", "the acknowledgement Receipt is sent");
 
   const findingIds = world.events.flatMap((event) => (event.type === "raised" ? [event.id] : []));
   assert.ok(findingIds.length >= 1, "the Watchdog raised a finding");
@@ -192,9 +190,8 @@ async function assertWatchdogRecovered(world: WatchdogWorld): Promise<string> {
 
   const posted = world.messenger.posts(threadKey(world.startThread)).map((post) => post.text);
   const isMarker = (text: string) => text.startsWith(`${MARKER} stalled-ticket `);
-  assert.equal(posted.filter((text) => text.startsWith(ACK_PREFIX)).length, 1, `one acknowledgement; thread holds ${JSON.stringify(posted)}`);
   assert.equal(posted.filter(isMarker).length, 1, `the marker is in the Ticket thread exactly once; thread holds ${JSON.stringify(posted)}`);
-  assert.equal(posted.length, 2, `no other bot message; thread holds ${JSON.stringify(posted)}`);
+  assert.equal(posted.length, 1, `the marker only: no start post and no other bot message; thread holds ${JSON.stringify(posted)}`);
   homeChannelEmpty(world.messenger);
 
   const ref = `${WATCH_ENTRY}:${findingId}`;
@@ -239,8 +236,8 @@ test("W4: crash at reply.after-receipt-commit#1 (the notice's reply)", TEST_OPTI
   }
 });
 
-test("W5: crash at outbox.after-send#2 (sending the notice's reply)", TEST_OPTIONS, async () => {
-  let world = await playWatchdogStall("outbox.after-send", 2);
+test("W5: crash at outbox.after-send#1 (sending the notice's reply)", TEST_OPTIONS, async () => {
+  let world = await playWatchdogStall("outbox.after-send", 1);
   try {
     await driveRecovery(world);
     await assertWatchdogRecovered(world);

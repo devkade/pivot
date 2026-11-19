@@ -24,7 +24,7 @@ interface Result {
   readonly ticketId: string;
   readonly stage: string | null;
   readonly pendingReceipts: readonly string[];
-  readonly ackReceipt: string | null;
+  readonly openingReceipt: string | null;
   readonly workDirExists: boolean;
   readonly main: { readonly triggers: number; readonly triggerRefs: readonly string[]; readonly created: number; readonly reports: number };
   readonly external: {
@@ -56,7 +56,7 @@ function assertInvariants(dir: string, result: Result): void {
   // built-in Executor ran; the empty exec.call list above is.
   assert.equal(result.workDirExists, true, "the core made the Ticket's work directory");
   assert.deepEqual(result.pendingReceipts, [], "no Receipt is pending");
-  assert.equal(result.ackReceipt, null, "no ack Receipt exists");
+  assert.equal(result.openingReceipt, null, "no opening Receipt exists: this host runs with no messenger");
   // A stop relays nothing new, matching
   // today's Pivot. Both Triggers reach Main once each, from their own ordinary relays.
   assert.equal(result.main.triggers, 2, "both Triggers reached Main once; the stop adds nothing");

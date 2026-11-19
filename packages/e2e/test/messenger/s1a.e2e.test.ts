@@ -25,6 +25,11 @@ const SECRET = "pivot-e2e-secret-value";
 const ASK = "Write hello.txt containing hi and tell me when done.";
 const RESULT = "hello.txt written";
 const OPTIONS = { timeout: 120_000 };
+// The line Main says in a new Ticket's Thread (prompts/main.md): creating a Ticket posts nothing, so this is the only post
+// a Thread holds before its result.
+const START_LINE = "on it, I will report back here";
+// The core's record of a new Ticket, written during create_ticket and landing after its tool result.
+const CREATED = /^\[ticket \S+ created from \S+; its thread is (\S+)\]/;
 
 let dir: string;
 before(async () => {
@@ -45,6 +50,8 @@ function mainScript(hold: { seen: () => void; gate: Promise<void> }) {
     const last = messages.at(-1)!;
     const report = parseReport(last.text);
     if (report) return call("reply", { threadKey: report.thread, text: report.body });
+    const created = CREATED.exec(last.text);
+    if (created) return call("reply", { threadKey: created[1]!, text: START_LINE });
     const trigger = last.role === "user" ? parseTrigger(last.text) : undefined;
     if (!trigger) return say("ok");
     if (/Write|environment/.test(trigger.body)) return call("create_ticket", { triggerRef: trigger.ref, brief: trigger.body });
@@ -133,7 +140,7 @@ const core = (host: PivotHost) => {
   assert.ok(running, "Pivot is open");
   return running.core;
 };
-const acks = (discord: FakeDiscord, thread: string) => discord.botMessages(thread).filter((m) => m.content.startsWith("On it:"));
+const startLines = (discord: FakeDiscord, thread: string) => discord.botMessages(thread).filter((m) => m.content === START_LINE);
 
 test("S1a: a piece of work handed over in Discord comes back as a result, exactly once", OPTIONS, async () => {
   // 1. Start Pivot: fake Discord transport, built-in Executor in a temp work root, faux models, MemoryStorage.
@@ -146,8 +153,8 @@ test("S1a: a piece of work handed over in Discord comes back as a result, exactl
     const ask = await discord.post(CHANNEL_ID, ASK);
     const thread = ask.id; // the fake opens a thread under the message's own id, as Discord does
 
-    // 3. Main calls create_ticket: one Ticket, one thread from that message, one ack in it.
-    await discord.waitUntil(() => acks(discord, thread).length > 0, "the ack");
+    // 3. Main calls create_ticket, which posts nothing, and then says its one line in the new thread.
+    await discord.waitUntil(() => startLines(discord, thread).length > 0, "Main's start line");
     const open = await core(host).read({ kind: "open-tickets" });
     assert.equal(open.length, 1, "exactly one Ticket is open");
     const ticketId = open[0]!.ticketId;
@@ -155,7 +162,7 @@ test("S1a: a piece of work handed over in Discord comes back as a result, exactl
     assert.equal(disposition?.kind, "main-session");
     assert.ok(disposition?.kind === "main-session" && disposition.started.includes(ticketId), "the ticketId is in started");
     assert.deepEqual(discord.threadCreates, [{ channelId: CHANNEL_ID, messageId: ask.id }], "one thread opened from that message");
-    assert.equal(discord.botMessages(thread).length, 1, "the thread holds exactly one message, the ack");
+    assert.deepEqual(discord.botMessages(thread).map((m) => m.content), [START_LINE], "the thread holds exactly one message, Main's own line: creating the Ticket posted nothing");
     assert.equal(open[0]!.startThread, `discord:${thread}`);
 
     // 4. The Executor writes the file, checks it, reports ready.
@@ -176,8 +183,8 @@ test("S1a: a piece of work handed over in Discord comes back as a result, exactl
     assert.equal(late.reported, false);
     assert.equal(execFaux.state.callCount, callsBefore, "no model call after the seal");
 
-    // 6. Main relays the Report with reply into the Ticket thread: the result once, Receipt sent. The turn that
-    // opened the Ticket ends with plain text ("ok") that core never posts, so the reply is the second send.
+    // 6. Main relays the Report with reply into the Ticket thread: the result once, Receipt sent. Main's start line
+    // was the first send, so the result is the second one.
     await telemetry.waitEnded("pivot.outbox.send", 2);
     const posted = discord.botMessages(thread);
     assert.equal(posted.at(-1)?.content, RESULT);
@@ -185,7 +192,11 @@ test("S1a: a piece of work handed over in Discord comes back as a result, exactl
     const replied = main.calls.map((c) => /^message (r_\w+) is (\w+)/.exec(c.text)).findLast((m) => m !== null);
     assert.ok(replied, "the reply tool returned a Receipt");
     assert.equal((await core(host).read({ kind: "receipt", messageId: replied[1]! }))?.status, "sent");
-    assert.equal((await core(host).read({ kind: "receipt", messageId: `ack:${ticketId}` }))?.status, "sent");
+    assert.equal(
+      (await core(host).read({ kind: "receipt", messageId: `open:${ticketId}` }))?.status,
+      "pending",
+      "the core's opening line is still held and unsent: Main answered first, so the next sweep drops it",
+    );
 
     // 7. Idempotent repeats: reconnect catch-up replays the Trigger, and createTicket runs again.
     const mainCalls = main.calls.length;
@@ -193,7 +204,7 @@ test("S1a: a piece of work handed over in Discord comes back as a result, exactl
     const again = await core(host).createTicket({ source: SOURCE, triggerId: ask.id, brief: ASK });
     assert.deepEqual(again, { ticketId, created: false, startThread: threadKey(`discord:${thread}`) });
     assert.equal(discord.threadCreates.length, 1, "still one thread");
-    assert.equal(acks(discord, thread).length, 1, "still one ack");
+    assert.equal(startLines(discord, thread).length, 1, "still one start line");
     assert.deepEqual(await core(host).read({ kind: "disposition", source: SOURCE, triggerId: ask.id }), disposition, "Disposition unchanged");
     assert.equal(main.calls.length, mainCalls, "the duplicate started no Main turn");
     assert.deepEqual(await core(host).read({ kind: "open-tickets" }), [], "no second Ticket");
@@ -261,7 +272,7 @@ function failing(inner: Storage, shouldFail: (batches: unknown) => boolean): Sto
   });
 }
 
-test("S1a step 12: a failed storage session reopens, and replaying the Trigger makes no second Ticket or ack", OPTIONS, async () => {
+test("S1a step 12: a failed storage session reopens, and replaying the Trigger makes no second Ticket or start line", OPTIONS, async () => {
   const path = join(dir, "pivot.sqlite");
   let armed = false;
   const failed = deferred<unknown>();
@@ -296,7 +307,7 @@ test("S1a step 12: a failed storage session reopens, and replaying the Trigger m
     assert.equal(again.ticketId, ticket);
     assert.equal(again.created, false);
     assert.equal(discord.threadCreates.length, 1, "no second thread");
-    assert.equal(acks(discord, ask.id).length, 1, "no second ack");
+    assert.equal(startLines(discord, ask.id).length, 1, "no second start line");
     assert.equal((await core(host).read({ kind: "ticket", ticketId: ticket }))?.stage, "completed");
     assert.deepEqual(await core(host).read({ kind: "open-tickets" }), [], "no duplicate Ticket");
     assert.equal(main.calls.length, mainCalls, "the replay started no Main turn");

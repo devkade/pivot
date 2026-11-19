@@ -61,6 +61,7 @@ import {
   resultFor,
   SCENARIOS,
   SOURCE,
+  START_REPLY,
   WORLD,
   WRITE_ASK,
   FAILED_TEXT,
@@ -389,7 +390,7 @@ async function ticketsDone(): Promise<boolean> {
     const ticketId = await startedTicket(ask.id);
     if (ticketId === undefined) return false;
     if ((await core().read({ kind: "ticket", ticketId }))?.stage !== "completed") return false;
-    if ((await core().read({ kind: "receipt", messageId: `ack:${ticketId}` }))?.status !== "sent") return false;
+    if (!threadBotTexts(ask.id)?.includes(START_REPLY)) return false;
     const file = WRITE_ASK.exec(ask.content)![1]!;
     if (!threadBotTexts(ask.id)?.includes(resultFor(file))) return false;
   }
@@ -448,7 +449,7 @@ async function waitingDone(kind: "attention" | "blocked"): Promise<boolean> {
   const view = await core().read({ kind: "ticket", ticketId });
   if (view?.status !== kind || view.questions.length === 0) return false;
   if (!threadBotTexts(ask.id)?.includes(questionFor(kind === "attention" ? ASK_QUESTION : BLOCKED_TEXT))) return false;
-  if ((await core().read({ kind: "receipt", messageId: `ack:${ticketId}` }))?.status !== "sent") return false;
+  if (!threadBotTexts(ask.id)?.includes(START_REPLY)) return false;
   if (!readAttentionEvents(dir).some((e) => e.t === "exec.idle") || runsSubmitted !== runsEnded) return false;
   return (await theProbe().pendingReceipts()).length === 0;
 }
@@ -463,7 +464,7 @@ async function answeredDone(): Promise<boolean> {
   if (ticketId === undefined) return false;
   if (!threadBotTexts(ask.id)?.includes(resultFor(WORLD.file))) return false;
   if ((await core().read({ kind: "ticket", ticketId }))?.stage !== "completed") return false;
-  if ((await core().read({ kind: "receipt", messageId: `ack:${ticketId}` }))?.status !== "sent") return false;
+  if (!threadBotTexts(ask.id)?.includes(START_REPLY)) return false;
   for (const answer of answers) {
     const disposition = await core().read({ kind: "disposition", source: SOURCE, triggerId: answer.id });
     if (disposition?.kind !== "main-session" || !disposition.delivered.includes(ticketId)) return false;
@@ -497,7 +498,6 @@ async function stoppedDone(): Promise<boolean> {
     const ticketId = disposition?.kind === "main-session" ? disposition.started[0] : undefined;
     if (ticketId === undefined) return false;
     ticketOfAsk.set(ask.id, ticketId);
-    if ((await core().read({ kind: "receipt", messageId: `ack:${ticketId}` }))?.status !== "sent") return false;
     const stage = (await core().read({ kind: "ticket", ticketId }))?.stage;
     if (stage === "stopped") stopped += 1;
     else if (stage === "completed") {
@@ -530,7 +530,7 @@ async function retriedDone(): Promise<boolean> {
   const file = WRITE_ASK.exec(ask.content)![1]!;
   if (!texts.includes(FAILED_TEXT) || !texts.includes(resultFor(file))) return false;
   if ((await core().read({ kind: "ticket", ticketId }))?.stage !== "completed") return false;
-  if ((await core().read({ kind: "receipt", messageId: `ack:${ticketId}` }))?.status !== "sent") return false;
+  if (!texts.includes(START_REPLY)) return false;
   for (const retry of retries) {
     const disposition = await core().read({ kind: "disposition", source: SOURCE, triggerId: retry.id });
     if (disposition?.kind !== "main-session") return false;
@@ -765,7 +765,6 @@ async function collect(): Promise<
   for (const ticketId of [...ticketIds].sort()) {
     const view = await core().read({ kind: "ticket", ticketId });
     if (!view) throw new Error(`Ticket ${ticketId} is in a Disposition but unreadable`);
-    const ack = await core().read({ kind: "receipt", messageId: `ack:${ticketId}` });
     let seal: TicketResult["seal"] = null;
     if (view.stage === "completed") {
       const execCallsBefore = execCalls;
@@ -778,7 +777,6 @@ async function collect(): Promise<
       stage: view.stage,
       assignments: view.assignments,
       outcome: view.outcome ? { text: view.outcome.text, evidence: view.outcome.evidence ?? null } : null,
-      ack: ack?.status ?? null,
       seal,
     });
   }

@@ -22,7 +22,7 @@ import {
 const POINTS = FAILPOINTS.filter((name) => name !== "recovery.after-assignments" && name !== "receive.after-handover-commit");
 
 for (const point of POINTS) {
-  test("crash at " + point + "#1: Recovery leaves one Ticket, one ack, one result, sealed", TEST_OPTIONS, async () => {
+  test("crash at " + point + "#1: Recovery leaves one Ticket, one result, sealed", TEST_OPTIONS, async () => {
     const recovered = await crashAndReopen(point, 1);
     try {
       await assertRecovered(recovered);
@@ -32,17 +32,9 @@ for (const point of POINTS) {
   });
 }
 
-const SECOND_HITS: readonly FailpointName[] = ["outbox.after-attempt-commit", "outbox.after-send", "outbox.after-status-commit"];
-for (const point of SECOND_HITS) {
-  test("crash at " + point + "#2 (the result's Receipt): Recovery posts it once", TEST_OPTIONS, async () => {
-    const recovered = await crashAndReopen(point, 2);
-    try {
-      await assertRecovered(recovered);
-    } finally {
-      await recovered.pivot.stop();
-    }
-  });
-}
+// The outbox points used to need a second hit to land on the result's Receipt, because the first send was the start
+// notice. Creating a Ticket posts nothing now, so the result is the first send and the loop above already crashes
+// inside it (outbox.after-attempt-commit#1, outbox.after-send#1, outbox.after-status-commit#1).
 
 test("a second open changes nothing and never starts the finished Ticket again (I5)", TEST_OPTIONS, async () => {
   const recovered = await crashAndReopen("report.after-commit", 1);
@@ -79,8 +71,11 @@ test("crash at exec.after-submit#1: the first user turn ran at most twice", TEST
 // e2e's cascade (packages/e2e/test/recovery/cascade.kill.test.ts): four different failpoints chained across
 // successive opens of the same Ticket, below the default restart limit, then one clean open finishes the story.
 // On the "swapped" chain the middle pair trades places, as the e2e test does on its odd repeats.
-const CASCADE_CHAIN = ["create.after-commit", "outbox.after-send", "exec.after-submit", "report.after-commit"] as const;
-const CASCADE_SWAPPED = [CASCADE_CHAIN[0], CASCADE_CHAIN[2], CASCADE_CHAIN[1], CASCADE_CHAIN[3]] as const;
+// The order matters: the result is now the first send a story makes, so it comes after the report commit that relays
+// it. A send point before that commit is never reached in a later open (measured: `outbox.after-send` between
+// `exec.after-submit` and `report.after-commit` hangs on a point that never fires).
+const CASCADE_CHAIN = ["create.after-commit", "exec.after-submit", "report.after-commit", "outbox.after-send"] as const;
+const CASCADE_SWAPPED = [CASCADE_CHAIN[0], CASCADE_CHAIN[1], "outbox.after-attempt-commit", CASCADE_CHAIN[3]] as const;
 
 for (const chain of [CASCADE_CHAIN, CASCADE_SWAPPED]) {
   test(`cascade: crashes chained at ${chain.join(" > ")}, then a clean recover, complete the story`, TEST_OPTIONS, async () => {

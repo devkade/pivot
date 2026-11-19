@@ -58,7 +58,7 @@ async function assertRecovered(recovered: FollowRecovered, variant: Variant): Pr
 
   const posts = postedTexts(pivot, startThread);
   const resultPosts = postedTexts(pivot, resultThread);
-  assert.equal(countIn(posts, "On it:"), 1, "one acknowledgement");
+  assert.equal(countIn(posts, "On it:"), 0, "no start post: creating a Ticket posts nothing");
   if (variant === "stopped") {
     assert.equal(countIn(posts, RESULT2), 0);
     assert.equal(countIn(exec.requests.flat(), NEEDLE[variant]), 0, "the Executor never saw the message");

@@ -46,9 +46,7 @@ test("CF1: two Tickets run at once, each in its own thread, and neither sees the
       [b, a],
     ] as const) {
       const texts = textsIn(pivot.messenger, own.thread);
-      assert.equal(texts.length, 2);
-      assert.ok(texts[0]!.startsWith("On it:"));
-      assert.equal(texts[1], resultOf(own.name));
+      assert.deepEqual(texts, [resultOf(own.name)], "each thread holds its own result and nothing else");
       assert.ok(!texts.includes(resultOf(other.name)));
     }
 
@@ -94,15 +92,11 @@ test("CF2: five Tickets run at once and finish independently in reverse order", 
     assert.deepEqual(await pivot.probe.pendingReceipts(), [], "the outbox index is empty");
     await telemetry.waitEnded("pivot.ticket", 5);
     assert.equal(ticketSpans(telemetry).filter((span) => span.attributes?.outcome === "completed").length, 5);
-    let acks = 0;
     let replies = 0;
     for (const ask of asks) {
-      for (const post of pivot.messenger.posts(ask.thread)) {
-        if (post.messageId!.startsWith("ack:")) acks += 1;
-        if (post.messageId!.startsWith("r_")) replies += 1;
-      }
+      for (const post of pivot.messenger.posts(ask.thread)) if (post.messageId!.startsWith("r_")) replies += 1;
     }
-    assert.deepEqual([acks, replies], [5, 5]);
+    assert.equal(replies, 5, "one relayed result per Ticket, and no start post");
   });
 });
 
@@ -154,7 +148,7 @@ test("CF3: one Trigger can start two Tickets in one Main message; they share one
         return texts.includes(resultOf("a")) && texts.includes(resultOf("b"));
       });
       const texts = textsIn(pivot.messenger, threadA);
-      assert.equal(texts.filter((text) => text.startsWith("On it:")).length, 2);
+      assert.equal(texts.length, 2, "the two results and no start post");
       assert.equal(texts.filter((text) => text === resultOf("a")).length, 1);
       assert.equal(texts.filter((text) => text === resultOf("b")).length, 1);
     },
@@ -179,7 +173,7 @@ test("CF4: a slow Main turn never blocks a Ticket; the results wait in Main's qu
         return stages.every((stage) => stage === "completed");
       });
       assert.equal(cluster.main.calls.length, 5, "no report reached Main while its turn was held");
-      for (const ask of [a, b]) assert.equal(textsIn(pivot.messenger, ask.thread).length, 1, "only the ack so far");
+      for (const ask of [a, b]) assert.equal(textsIn(pivot.messenger, ask.thread).length, 0, "nothing posted yet: the results wait in Main's queue");
       assert.deepEqual(textsIn(pivot.messenger, pivot.messenger.channel), []);
 
       hold.resolve();
@@ -218,7 +212,7 @@ test("CF5: five receives and five createTicket calls at once lose no update", TE
 
     assert.deepEqual(await pivot.probe.pendingReceipts(), [], "no pending Receipt, no lost outbox update");
     for (const [index, result] of created.entries()) {
-      assert.equal((await pivot.core.read({ kind: "receipt", messageId: `ack:${result.ticketId}` }))?.status, "sent");
+      assert.equal((await pivot.core.read({ kind: "receipt", messageId: `open:${result.ticketId}` }))?.status, "pending", "the opening line waits; nothing was posted");
       assert.deepEqual((await pivot.core.read({ kind: "thread", threadKey: result.startThread }))?.tickets, [result.ticketId], "a thread subscribes its own Ticket only");
       const disposition = await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: triggers[index]!.triggerId });
       assert.deepEqual(disposition?.kind === "main-session" ? disposition.started : undefined, [result.ticketId]);

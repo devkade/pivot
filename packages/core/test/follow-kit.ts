@@ -7,7 +7,6 @@ import type { FailpointName } from "../src/index.ts";
 import { threadKey, type Assignment } from "@pivot/extension-api";
 import type { Trigger } from "@pivot/extension-api";
 import type { DeliverInput } from "../src/api.ts";
-import { ackText, titleOf } from "../src/messages.ts";
 import { parseCandidates } from "./follow-format.ts";
 import {
   call,
@@ -18,7 +17,6 @@ import {
   parseTrigger,
   say,
   scripted,
-  shownAs,
   SOURCE,
   startPivot,
   type Last,
@@ -341,19 +339,18 @@ export const followCounters = (recovered: FollowRecovered) => (): Record<string,
 // (FR1 to FR3 crash at deliver.* points, before the first period settles), so it alone is read from the run instead
 // of fixed, and bounded to 0 or 1 either way; every other variant's count is a fact of the story's script.
 export function assertFollowPosts(recovered: FollowRecovered, variant: Variant): void {
-  const { pivot, ticketId, startThread } = recovered;
-  const ack = ackText(shownAs(ticketId, "work"), titleOf("work"));
+  const { pivot, startThread } = recovered;
   homeChannelEmpty(pivot.messenger);
 
   if (variant === "stopped") {
-    assert.deepEqual(postedTexts(pivot, startThread).sort(), [ack, ACK].sort(), "a stopped ticket leaves the ack and the refusal's acknowledgement, nothing else");
+    assert.deepEqual(postedTexts(pivot, startThread).sort(), [ACK], "a stopped ticket leaves the refusal's acknowledgement and no start post");
     return;
   }
   if (variant === "attach") {
     // report.ts's "latest message from <thread>" line names the attached thread once the follow-up's resume has a
     // threadKey, and Main now answers there (matching e2e's KF13): the first result predates the attach and stays
     // in the start thread, the second result and the attach's own acknowledgement land in the attached thread.
-    assert.deepEqual(postedTexts(pivot, startThread).sort(), [ack, RESULT1].sort(), "the start thread keeps the ack and the first result, nothing else");
+    assert.deepEqual(postedTexts(pivot, startThread).sort(), [RESULT1], "the start thread keeps the first result and nothing else");
     assert.deepEqual(postedTexts(pivot, OTHER_THREAD).sort(), [ACK, RESULT2].sort(), "the attached thread holds exactly the acknowledgement and the second result");
     return;
   }
@@ -361,7 +358,7 @@ export function assertFollowPosts(recovered: FollowRecovered, variant: Variant):
   const result1Count = countIn(posts, RESULT1);
   assert.ok(result1Count <= 1, "the first result posts at most once");
   if (variant !== "live") assert.equal(result1Count, 1, `${variant} settles the first period before the follow-up arrives, so the first result posts once`);
-  const expected = [ack, ACK, RESULT2, ...(result1Count === 1 ? [RESULT1] : [])].sort();
+  const expected = [ACK, RESULT2, ...(result1Count === 1 ? [RESULT1] : [])].sort();
   assert.deepEqual(posts.sort(), expected, "no other bot message in the start thread");
 }
 

@@ -293,14 +293,14 @@ export const textsIn = (messenger: FakeMessenger, thread: ThreadKey): string[] =
 
 // Every Ask is Completed and sealed, its result posted, and no Receipt is pending.
 export function settled(pivot: Started, telemetry: ObservedTelemetry, asks: readonly Ask[]): Promise<void> {
-  return until(telemetry, `${asks.map((ask) => ask.name).join(", ")} to complete with ack and result sent`, async () => {
+  return until(telemetry, `${asks.map((ask) => ask.name).join(", ")} to complete with their results sent`, async () => {
     const states = await statuses(pivot.storage);
     for (const ask of asks) {
       if (states.get(ask.ticketId)?.status !== "terminal") return false;
       const view = await pivot.core.read({ kind: "ticket", ticketId: ask.ticketId });
       if (view?.stage !== "completed") return false;
       const posts = textsIn(pivot.messenger, view.startThread);
-      if (!posts.includes(resultOf(ask.name)) || !posts.some((text) => text.startsWith("On it:"))) return false;
+      if (!posts.includes(resultOf(ask.name))) return false;
     }
     return (await pivot.probe.pendingReceipts()).length === 0;
   });
@@ -315,9 +315,8 @@ export async function assertAllCompleted(pivot: Started, asks: readonly Ask[]): 
     const thread = await threadOf(pivot.core, ask.ticketId);
     threads.add(thread);
     const posts = messenger.posts(thread);
-    assert.equal(posts.filter((post) => post.text.startsWith("On it:")).length, 1, `${ask.name}: one acknowledgement (I2)`);
     assert.equal(posts.filter((post) => post.text === resultOf(ask.name)).length, 1, `${ask.name}: one result (I3)`);
-    assert.equal(posts.length, 2, `${ask.name}: no other bot message`);
+    assert.equal(posts.length, 1, `${ask.name}: no other bot message, and no start post (I2)`);
     const view = await pivot.core.read({ kind: "ticket", ticketId: ask.ticketId });
     assert.equal(view?.stage, "completed");
     assert.equal(view?.assignments, 1);
