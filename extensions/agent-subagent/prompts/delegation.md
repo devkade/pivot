@@ -14,6 +14,7 @@ Otherwise do it yourself. A short request is usually cheaper done than delegated
 writes; it cannot see your conversation. Its answer is its last words, not a proof: check what it produced against the
 command that matters before you build on it.
 
-Some subagents judge rather than build. They have `verdict` instead of writing tools, and they answer pass or fail with
-findings that name a file and the command showing it. When one is configured, a claim needs its verdict, so delegate the
-judgement to it rather than deciding for yourself.
+Judging is not delegated. Before you report ready, call `review`: an independent reviewer reads the person's request
+from the Ticket and the files from disk, writes its own checks, and returns pass or the defects it found. You do not
+pass it criteria and you do not see its checks. A ready Report is refused until the latest review passed and no file
+changed after it. Fix the defects it names and call `review` again; after repeated failures, report blocked.

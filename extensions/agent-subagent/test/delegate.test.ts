@@ -10,7 +10,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { createFakeHostServices } from "@pivot/extension-api/testing";
-import { delegateParameters, delegateTool, describeSubagents, taskInputFor } from "../src/delegate.ts";
+import { delegateParameters, delegateTool, describeSubagents } from "../src/delegate.ts";
 import { pivotExtension } from "../src/index.ts";
 import { subagentFromText } from "../src/subagents.ts";
 
@@ -27,14 +27,6 @@ test("describeSubagents lists every subagent, and says so plainly when there are
   assert.match(described, /- reviewer: Judges a claim\./);
   assert.match(described, /- scout: Finds one answer\./);
   assert.match(describeSubagents({ subagents: [], warnings: [] }), /No subagents are configured/);
-});
-
-test("taskInputFor carries the acceptance and what changed, and omits them when absent", () => {
-  assert.equal(taskInputFor({ subagent: "reviewer", task: "judge it" }), "judge it");
-  assert.equal(
-    taskInputFor({ subagent: "reviewer", task: "judge it", acceptance: "green tests", changed: "src/a.ts" }),
-    "judge it\n\nAcceptance criteria:\ngreen tests\n\nWhat changed:\nsrc/a.ts",
-  );
 });
 
 test("an unknown role is refused and the available roles are named, so a typo cannot become a builder", async () => {
@@ -56,29 +48,29 @@ test("with no roles configured, delegate says there is nothing to run rather tha
 test("the tool declares itself replay-safe, which is what lets a rerun find the same child", () => {
   const tool = delegateTool({ subagents: () => LOADED, removeExtensions: [] });
   assert.equal(tool.replay, "safe");
-  assert.deepEqual(Object.keys(delegateParameters.properties ?? {}).sort(), ["acceptance", "changed", "subagent", "task"]);
+  assert.deepEqual(Object.keys(delegateParameters.properties ?? {}).sort(), ["subagent", "task"]);
 });
 
-test("the entry is one executor-scoped agent offering delegate and verdict, and no subagent when its directory is empty", async () => {
+test("the entry offers delegate, review and verdict, and always tells the session to review before ready", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pivot-subagent-"));
   const apis = pivotExtension.create({ subagentsDir: join(dir, "agents") }, createFakeHostServices({ entryId: "subagent", agentDir: dir }));
   assert.equal(apis.agent?.scope, "executor");
-  // `verdict` is offered unconditionally: whether a caller may use it is decided by the ledger's child record, not by
-  // whether the tool is in the list, because `create` is synchronous and cannot see the loaded subagents.
-  assert.deepEqual((apis.agent?.durable.tools ?? []).map((tool) => tool.name), ["delegate", "verdict"]);
-  // The render is what a conversation sees; with no roles it must contribute nothing at all.
+  assert.deepEqual((apis.agent?.durable.tools ?? []).map((tool) => tool.name), ["delegate", "review", "verdict"]);
+  assert.deepEqual((apis.agent?.durable.wraps ?? []).map((wrap) => ("tool" in wrap ? wrap.tool : "")), ["report"]);
   const section = (apis.agent?.durable.sections ?? [])[0]!;
-  const rendered = await section.render({ agent: { tools: [{ name: "delegate" }] } } as never, {} as never);
-  assert.equal(rendered, undefined, "no roles means no prompt text");
+  const rendered = String(await section.render({ agent: { tools: [{ name: "delegate" }] } } as never, {} as never));
+  assert.match(rendered, /call `review`/);
 });
 
 test("the section names each role once the directory has one", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pivot-subagent-roles-"));
-  await writeFile(join(dir, "reviewer.md"), "---\nname: reviewer\ndescription: Judges a claim.\ntools: [read]\n---\nJudge.\n");
+  await writeFile(join(dir, "scout.md"), "---\nname: scout\ndescription: Finds one answer.\ntools: [read]\n---\nScout.\n");
+  await writeFile(join(dir, "judge.md"), "---\nname: judge\ndescription: Judges.\ntools: [read, verdict]\n---\nJudge.\n");
   const apis = pivotExtension.create({ subagentsDir: dir }, createFakeHostServices({ entryId: "subagent", agentDir: dir }));
   const section = (apis.agent?.durable.sections ?? [])[0]!;
-  const rendered = await section.render({ agent: { tools: [{ name: "delegate" }] } } as never, {} as never);
-  assert.match(String(rendered), /- reviewer: Judges a claim\./);
+  const rendered = String(await section.render({ agent: { tools: [{ name: "delegate" }] } } as never, {} as never));
+  assert.match(rendered, /- scout: Finds one answer\./);
+  assert.doesNotMatch(rendered, /- judge:/, "a judging subagent is not offered for delegation");
 });
 
 // A real Harness, because the claim under test is the harness's: a child created and configured from a role gets exactly

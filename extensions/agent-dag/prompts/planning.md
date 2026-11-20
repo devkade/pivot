@@ -15,5 +15,5 @@ record the result with `graph`. A child returning is not a node finishing; its v
 A node that fails gets one replacement. After that it is blocked, which holds only its descendants. Re-plan the blocked
 node if you can; otherwise report blocked naming it.
 
-When every node is verified, the graph still has not succeeded. Judge the whole brief against the person's request before
-you report ready.
+When every node is verified, the graph still has not succeeded: your verify commands are your own checks, not the
+person's. Call `review` before you report ready; it judges the whole request, not the nodes.

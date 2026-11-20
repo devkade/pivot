@@ -1,14 +1,11 @@
 import { configure, defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
-import { obj, str, opt, type Static } from "@earendil-works/pi-schema";
+import { obj, str, type Static } from "@earendil-works/pi-schema";
 import type { LoadedSubagents, LoadedSubagent } from "./subagents.ts";
-import { readLedger, recordChild } from "./ledger.ts";
 import { formatSubagentsForPrompt } from "./subagents.ts";
 
 export const delegateParameters = obj({
   subagent: str({ description: "Which subagent runs this: one named in this tool's description" }),
   task: str({ description: "The work, self-contained: what to do, which files to read and write, and what done looks like" }),
-  acceptance: opt(str({ description: "For a judging subagent: the criteria the work is judged against" })),
-  changed: opt(str({ description: "For a judging subagent: what changed, as paths or a diff, since the work started" })),
 });
 export type DelegateArgs = Static<typeof delegateParameters>;
 
@@ -16,14 +13,10 @@ export interface DelegatedChild {
   readonly conversationId: string;
   readonly subagent: string;
   readonly text: string;
-  readonly calledVerdict: boolean;
 }
 
-export function taskInputFor(args: DelegateArgs): string {
-  const parts = [args.task];
-  if (args.acceptance !== undefined) parts.push(`Acceptance criteria:\n${args.acceptance}`);
-  if (args.changed !== undefined) parts.push(`What changed:\n${args.changed}`);
-  return parts.join("\n\n");
+export function judges(subagent: LoadedSubagent): boolean {
+  return subagent.tools.includes("verdict");
 }
 
 export function selfExtensionName(packageName: string, entryId: string): string {
@@ -36,7 +29,7 @@ export interface DelegateDeps {
 }
 
 export function describeSubagents(loaded: LoadedSubagents): string {
-  const list = formatSubagentsForPrompt(loaded.subagents);
+  const list = formatSubagentsForPrompt(loaded.subagents.filter((entry) => !judges(entry)));
   const head = "Delegate one self-contained piece of work to a subagent and get its answer back.";
   return list === "" ? `${head}\n\nNo subagents are configured, so this tool has nothing to run.` : `${head}\n\n${list}`;
 }
@@ -66,9 +59,14 @@ export function delegateTool(deps: DelegateDeps): ToolRegistration {
         };
       }
 
+      if (judges(chosen)) {
+        return {
+          output: [{ type: "text", text: `${chosen.name} judges work, and judging is not delegated: call \`review\`, which builds the reviewer's input itself.` }],
+          isError: true,
+        };
+      }
+
       const missing: string[] = [];
-      const cwd = api.env?.cwd;
-      const before = cwd === undefined ? 0 : (await readLedger(cwd)).rounds;
       const child = await api.commit(async (tx) => {
         const existing = (await tx.scanConversations({ ownerTaskId: api.taskId }, 1)).items[0];
         if (existing !== undefined) return { id: existing.id, created: false };
@@ -96,29 +94,21 @@ export function delegateTool(deps: DelegateDeps): ToolRegistration {
         return { id: created.id, created: true };
       }, context);
 
-      if (child.created) {
-        if (cwd !== undefined) {
-          await recordChild(cwd, { conversationId: child.id, subagent: chosen.name, judging: chosen.tools.includes("verdict") });
-        }
-      }
       await api.details({ conversationId: child.id, subagent: chosen.name }, context);
 
       const handle = await api.conversation(child.id, context);
       if (handle === undefined) {
         return { output: [{ type: "text", text: `The ${chosen.name} child could not be opened.` }], isError: true };
       }
-      const request = { type: "input" as const, content: taskInputFor(args), requestId: `delegate:${child.id}` };
+      const request = { type: "input" as const, content: args.task, requestId: `delegate:${child.id}` };
       const settled = await (await handle.submit(request, context)).wait(context);
 
       const text = settledText(settled);
       const missingNote =
         missing.length === 0 ? "" : `\n\n(this Executor has no installed tool named ${missing.join(", ")}; check the role file's \`tools:\`)`;
-      const judging = chosen.tools.includes("verdict");
-      const verdicts = judging && cwd !== undefined ? (await readLedger(cwd)).rounds : 0;
-      const calledVerdict = judging && verdicts > before;
       return {
         output: [{ type: "text", text: (text === "" ? `${chosen.name} finished without an answer.` : text) + missingNote }],
-        structuredOutput: { conversationId: child.id, subagent: chosen.name, text, calledVerdict, ...(missing.length === 0 ? {} : { missingTools: missing }) },
+        structuredOutput: { conversationId: child.id, subagent: chosen.name, text, ...(missing.length === 0 ? {} : { missingTools: missing }) },
       };
     },
   });

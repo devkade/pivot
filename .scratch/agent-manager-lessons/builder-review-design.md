@@ -85,24 +85,26 @@ agents/scout.md        <another role, added later, with no code change>
 Both are **additive and optional**, so the extension-API change is a widening: an existing `SubagentSpec` without them
 means "the parent's prompt and model", which is today's behaviour, byte for byte.
 
-### One tool, not two
+### Two tools: `delegate` builds, `review` judges
 
-With roles as data, `review(...)` is not a separate tool: it is `delegate({ role: "reviewer", ... })`, and the
-`reviewer` role is the one whose `tools` list includes `verdict`. The gate hooks the role, not a tool name.
+An earlier draft made review a role of `delegate` (`delegate({ role: "reviewer", acceptance, changed })`). The owner
+ruled that out on 2026-11-20: review is mandatory, the reviewer is independent, and **the worker must not know what will
+be checked**. With `delegate`, the worker writes the reviewer's task and its acceptance criteria, so it knows the list and
+frames the judgement. So they are two tools:
 
-`delegate({ role, task, acceptance?, changed? })`:
+- `delegate({ subagent, task })` runs a building subagent. It refuses any subagent whose tools include `verdict` ("judging
+  is not delegated: call `review`"), and its description does not list them.
+- `review()` takes **no arguments**. It reads the request from the session's own transcript (`pi.user` entries, which
+  only Pivot writes), creates a reviewer child in the same work directory, and gives it the request and the directory,
+  nothing else. The reviewer writes its own checklist and keeps it; only `verdict`'s findings come back, phrased as
+  defects (`prompts/reviewer.md`, pinned).
 
-1. looks the role up in the loaded registry. **An unknown role is a tool error naming the roles that do exist**, not a
-   silent fallback to the parent's settings: a coordinator that mistypes `reviewr` must not get a builder in disguise;
-2. creates a task-owned child, which inherits the parent's agent;
-3. `configure`s it from the role: `tools: [...]` exactly, `instructions: <role prompt>`, `model` when the role names one,
-   `maxTurns` from the role;
-4. removes what no role may keep — `pivot.core.executor` (so a child can never `report`) and the subagent entry itself
-   (so no child can nest, one level, as P8 says);
-5. waits for the child, and returns its text plus whether it called `verdict`.
+The reviewer is the first subagent file whose tools include `verdict`, else a built-in one (`read`, `bash`, `verdict`,
+20 turns, `reviewerModel` or the Executor's model). So there is always a reviewer, and no configuration makes the gate
+inert.
 
-With an empty `agents/` there is no role to name, so `delegate` is present but has nothing to call: a coordinator then
-behaves as today, which is the state B0 measures.
+With an empty `agents/`, `delegate` has nothing to run and `review` still works: a coordinator then builds alone and is
+judged, which is run R of the bench.
 
 ### Is `builder` a subagent too? Not a required one
 
@@ -137,79 +139,38 @@ The coordinator's prompt therefore carries Ultimate's four conditions as a test,
 When all four hold, `delegate`; otherwise build it directly. This is prompt wording, so it is pinned by hash like the rest
 of the Executor prompt.
 
-### The parent can see `verdict`; the tool refuses
+### No ledger: the transcript is the record
 
-`verdict` and the `report` wrap live in the same entry, so the parent session can see `verdict` too, and a prompt rule
-would not stop it. The tool refuses instead: a `verdict` call fails unless the calling conversation is a child this tool
-created for a role whose `tools` include `verdict`. It can tell, because `ToolExecutionApi.conversationId` is available
-(`harness/types.d.ts:190`) and the created child ids are recorded with the role that made them. Only a child writes a
-verdict.
+The ledger file (`.pivot/review.json`) is gone, and a document was never possible (`check:deps` B9: Pivot state belongs
+to the core). A file in the work directory has the flaw that decided it: the worker has `bash` there, so it could write
+`pass` into its own ledger.
 
-### Entries: two, and the gate lives with the reviewer
+The record is the session's transcript instead. A `review` call's result is a `pi.tool-result` entry the harness writes,
+carrying `toolName`; the worker cannot author one. Its first line is `review <pass|fail> <digest>`, where `<digest>` is a
+sha256 over every file in the work directory except `.git`, `.pivot` and `node_modules`, taken after the reviewer
+finished.
 
-| Entry | Package | Provides | Default |
-|---|---|---|---|
-| `subagent` | `@pivot/subagent` | `delegate`, the role loader (`agents/*.md`), the role registry, **and the `report` wrap with its verdict ledger** | off |
-| `dag` | `@pivot/dag` | the `graph` tool and the DAG prompt section | off |
+- **A reviewer that changes the work fails the review.** The digest is taken before and after; a difference voids it.
+- **A reviewer that ends without a `verdict` fails the review.** Silence is not a pass.
+- **`verdict` called anywhere else counts for nothing.** The parent can see the tool, but only `review` reads verdicts,
+  and only from the child it created.
 
-**The wrap belongs to `subagent`, not to `dag`.** An earlier draft put it in `dag`, which gets the dependency backwards:
-the gate judges a *claim*, and a claim exists whether or not a DAG produced it. With the wrap in `dag`, "reviewer only,
-no DAG" could not be reviewed at all — and that is the owner's first comparison. So the gate ships with the capability
-that makes claims judgeable, and the DAG is only decomposition.
+### The gate
 
-The cost of this placement is stated plainly: `subagent` off means "no children **and** no gate", so the bench's
-baseline run (B0) is the only run without a wrap. That is correct, because a `ready` from a single-context session is
-exactly what the gate exists to weigh.
+The entry wraps `report` by name (`wrapTool` resolves at each request, `harness/agent.js:212-217`; the wrapper keeps the
+name, since a rename drops its target). There is no setting to turn it off: enabling the entry is the switch. On
+`ready`, it reads the transcript's `review` results:
 
-### The ledger and the three gates
+- none → refused: call `review`;
+- latest `fail`, fewer than `rounds` failures (default 3) → refused: fix the defects, review again;
+- latest `fail`, at the limit → refused: report `blocked`, naming the defects;
+- latest `pass`, but the digest now differs → refused: files changed after the review.
 
-The ledger is a **session-scoped document family keyed by `ticketId`**, not a task-scoped doc. This is forced, and
-Pivot already has the pattern: a task-scoped document is addressed by the *calling* task's id, so a verdict written by a
-child's tool would land where its parent cannot read it. `AssignmentCountDoc` is the confirmed precedent
-(`docs.ts:236-242`, read as `tx.doc(AssignmentCountDoc, ticketId, null)` from `deliver.ts` and `retry.ts`), and a
-session-scoped member is addressable from any task.
+Only `ready` is gated. `blocked`, `failed` and `dropped` claim nothing finished, and gating them would trap a session
+that honestly cannot go on. The core's `report.ts` is untouched; the core still judges nothing.
 
-```
-ReviewLedgerDoc = defineDocFamily<{ assignment: number; rounds: number; lastVerdict: "pass" | "fail" | null; findings: Finding[] }>({
-  kind: "pivot.review-ledger", version: 1, scope: "session", family: true, initial: () => ({...}),
-})
-```
-
-The `assignment` field inside the value is what makes rounds per-Assignment: a Resume starts a new Assignment, and the
-reader resets `rounds` when the recorded assignment differs from the current one. So a fix loop gets its full budget
-again after a person resumes the Ticket, and a retry does too.
-
-Three things read it.
-
-1. **`report` is wrapped, not rewritten.** The reviewing entry declares `wraps: [wrapTool(reportTool, ...)]`. Confirmed
-   mechanics, not assumed:
-   - the wrap resolves **by tool name** at each request, against whichever tool won the name
-     (`harness/agent.js:212-217`), so wrapping the core's `report` needs no reference to the core's tool object;
-   - it applies only where the wrapping extension is selected, which is the Executor's agent, so Main is untouched;
-   - a wrapper that **renames** drops its target, so the wrapper keeps the name `report`;
-   - `ToolExecutionApi` extends `DocumentReader` and carries `commit` (`harness/types.d.ts:183-215`), so the wrapper reads
-     the ledger inside `execute()` and decides on committed state.
-
-   The core's `report.ts` stays untouched and the core still judges nothing; the rule lives in the extension.
-   - `ready` while `lastVerdict === "fail"` and `rounds < K` is refused with the findings in the refusal, so the session
-     fixes them and calls `review` again rather than reporting.
-   - `ready` while `lastVerdict === "fail"` and `rounds >= K` is refused too, and the refusal says to report `blocked`
-     naming the findings. After the round budget a person decides; the session does not get to end it as done.
-   - `ready` with no review at all is refused when review is on for the Executor, with one line saying to call `review`.
-   - **`blocked` and `failed` are gated too**, and this is the hole that would otherwise undo the whole design. Without
-     it a session escapes the gate by reporting `blocked` at turn one, which ends the Assignment and moves the decision
-     to a person who has no verdict to read. The rule: `blocked` and `failed` are refused when `lastVerdict === "fail"`
-     and `rounds < K` (fix it first), and are accepted when no review was ever asked for *and* the report's text names
-     why the work could not proceed. `dropped` is not gated: dropping is the person's decision relayed, not the
-     session's claim of completion.
-   - `progress`, `idle` and `note` are never gated.
-2. **The round counter is structural.** `K` is counted from the ledger, not from the prompt: a session cannot argue its
-   way past it. `executors.builtin.review.rounds`, default 3 (Untangle's number), a count with its default in the schema
-   description and a row in `docs/environments.md`.
-3. **Evidence keeps its existing shape.** `report.evidence` is already free text the core stores and never judges
-   (`extension-api/src/report.ts:19-20`), and `Evidence`/`checkEvidence()` already exist and already refuse a claim
-   nobody could act on (`extension-api/src/executor.ts:97-111`). They are wired to `ClaimStore.put` only, which is the
-   multiplexer's path. The review gate adds a *reviewer's* verdict; it does not add a second evidence format.
+What the worker learns from a failed review is the defects, which it needs to fix the work. It never receives the
+checklist, but repeated failures do reveal what was checked, one defect at a time; the round limit bounds that.
 
 `ready` ending the Ticket as Completed is unchanged. What changes is that the session reaches it through a verdict.
 

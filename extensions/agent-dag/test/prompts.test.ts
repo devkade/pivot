@@ -6,7 +6,7 @@ import { DAG_SECTION } from "../src/index.ts";
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
 
 test("the planning prompt is exactly the pinned wording", () => {
-  assert.equal(sha(DAG_SECTION), "8acf81002bb00d075c1a543c2dab3d4f210fe59dc13918d4c56e86de2661eb73");
+  assert.equal(sha(DAG_SECTION), "125ede363582645433bfc7df45c8f1671061ad014e6dbfda463afd8cb61594f4");
 });
 
 test("the planning prompt says when not to plan, and that a child returning is not a node finishing", () => {
@@ -16,5 +16,5 @@ test("the planning prompt says when not to plan, and that a child returning is n
 
 test("the planning prompt keeps the two rules that the code also enforces", () => {
   assert.match(DAG_SECTION, /one replacement/);
-  assert.match(DAG_SECTION, /Judge the whole brief against the person's request/);
+  assert.match(DAG_SECTION, /Call `review` before you report ready/);
 });
