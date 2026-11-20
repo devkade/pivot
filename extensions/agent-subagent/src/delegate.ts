@@ -33,7 +33,6 @@ export function selfExtensionName(packageName: string, entryId: string): string 
 export interface DelegateDeps {
   subagents(): LoadedSubagents;
   removeExtensions: readonly string[];
-  judging?: ReadonlySet<string>;
 }
 
 export function describeSubagents(loaded: LoadedSubagents): string {
@@ -68,6 +67,8 @@ export function delegateTool(deps: DelegateDeps): ToolRegistration {
       }
 
       const missing: string[] = [];
+      const cwd = api.env?.cwd;
+      const before = cwd === undefined ? 0 : (await readLedger(cwd)).rounds;
       const child = await api.commit(async (tx) => {
         const existing = (await tx.scanConversations({ ownerTaskId: api.taskId }, 1)).items[0];
         if (existing !== undefined) return { id: existing.id, created: false };
@@ -96,7 +97,6 @@ export function delegateTool(deps: DelegateDeps): ToolRegistration {
       }, context);
 
       if (child.created) {
-        const cwd = api.env?.cwd;
         if (cwd !== undefined) {
           await recordChild(cwd, { conversationId: child.id, subagent: chosen.name, judging: chosen.tools.includes("verdict") });
         }
@@ -113,7 +113,9 @@ export function delegateTool(deps: DelegateDeps): ToolRegistration {
       const text = settledText(settled);
       const missingNote =
         missing.length === 0 ? "" : `\n\n(this Executor has no installed tool named ${missing.join(", ")}; check the role file's \`tools:\`)`;
-      const calledVerdict = deps.judging?.has(chosen.name) === true && settledCalledVerdict(settled);
+      const judging = chosen.tools.includes("verdict");
+      const verdicts = judging && cwd !== undefined ? (await readLedger(cwd)).rounds : 0;
+      const calledVerdict = judging && verdicts > before;
       return {
         output: [{ type: "text", text: (text === "" ? `${chosen.name} finished without an answer.` : text) + missingNote }],
         structuredOutput: { conversationId: child.id, subagent: chosen.name, text, calledVerdict, ...(missing.length === 0 ? {} : { missingTools: missing }) },
@@ -136,8 +138,3 @@ function settledText(settled: unknown): string {
   return "";
 }
 
-function settledCalledVerdict(settled: unknown): boolean {
-  const value = settled as { calledVerdict?: boolean; tools?: readonly string[] };
-  if (typeof value.calledVerdict === "boolean") return value.calledVerdict;
-  return Array.isArray(value.tools) && value.tools.includes("verdict");
-}

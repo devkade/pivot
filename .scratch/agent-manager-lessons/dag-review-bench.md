@@ -95,6 +95,26 @@ output, cacheRead, cacheWrite, prompt, cacheShare, wallMs, cost`), plus:
   `dagVerified < dagNodes` and `verified` true, and that combination is a finding, not an error.
 - `reviewRounds` and each verdict with its finding count.
 
+### Which condition a run was actually in
+
+A run's arm is what was *configured*; the condition is what the session *did*, and they are not the same. Told apart from
+two signals the code already leaves — `children` from `delegate`, and the node statuses in `.pivot/graph.json`:
+
+| condition | children | graph nodes | nodes verified |
+|---|---|---|---|
+| `baseline` | 0 | 0 | — |
+| `delegated` | > 0 | 0 | — |
+| `graph-unverified` | > 0 | > 0 | fewer than nodes |
+| `graph` | > 0 | > 0 | **every node** |
+
+The third row is the one worth having. "Nodes exist" is not "the DAG ran": a session that plans and then claims never
+verifies anything, and that is exactly the state the gate now refuses. Counting it as `graph` would credit the feature
+for a plan nobody executed. `graph-unverified` is also a finding in its own right — it means the planning prompt worked
+and the loop after it did not.
+
+`extensions/agent-dag/test/distinguish.test.ts` pins this classification, so the bench cannot drift from the gate's own
+reading of the file.
+
 Two derived numbers carry the findings, and both are reported or the report is half a result:
 
 - **silent** = `completed && !verified`: claimed done and wrong.
