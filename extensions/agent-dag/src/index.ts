@@ -49,7 +49,7 @@ export function describeGraph(graph: GraphValue): string {
   ].join("\n");
 }
 
-export function graphTool(workDir: string): ToolRegistration {
+export function graphTool(workDirOf: (api: { env?: { cwd: string } }) => string | undefined): ToolRegistration {
   return defineTool({
     name: "graph",
     description: [
@@ -61,7 +61,11 @@ export function graphTool(workDir: string): ToolRegistration {
     ].join(" "),
     parameters: graphParameters,
     replay: "unsafe",
-    async execute(args) {
+    async execute(args, api) {
+      const workDir = workDirOf(api as unknown as { env?: { cwd: string } });
+      if (workDir === undefined) {
+        return { output: [{ type: "text", text: "This conversation has no working directory, so it has no graph." }], isError: true };
+      }
       let text: string | undefined;
       try {
         text = await readGraphText(workDir);
@@ -148,6 +152,7 @@ export function graphTool(workDir: string): ToolRegistration {
 
 export const dagSettings = obj({
   graphSections: opt(bool({ description: "Add the section that tells the coordinator how to plan a graph. Default true; false leaves the tool and drops only the prompt text." })),
+  gate: opt(bool({ description: "Wrap `report` so a claim needs every node of the ticket's graph verified. Default true; false leaves the graph advisory." })),
 });
 export type DagSettings = Static<typeof dagSettings>;
 

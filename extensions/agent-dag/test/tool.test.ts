@@ -7,7 +7,7 @@ import { describeGraph, graphTool } from "../src/index.ts";
 import { readGraph } from "../src/graph.ts";
 
 const run = async (workDir: string, args: unknown) => {
-  const tool = graphTool(workDir);
+  const tool = graphTool(() => workDir);
   const execute = tool.execute as unknown as (a: unknown) => Promise<{ output: readonly { text?: string }[]; isError?: boolean }>;
   return { result: await execute(args), text: (await execute(args)).output[0]?.text ?? "" };
 };
