@@ -16,14 +16,15 @@ import { refusalText } from "../src/gate.ts";
 import { missingFindings } from "../src/verdict.ts";
 import { pivotExtension } from "../src/index.ts";
 
-const EMPTY: ReviewLedgerValue = { rounds: 0, lastVerdict: null, findings: [], reviewed: false };
+const EMPTY: ReviewLedgerValue = { rounds: 0, lastVerdict: null, findings: [], reviewed: false, children: [] };
 const FAILED_ONCE: ReviewLedgerValue = {
   rounds: 1,
   lastVerdict: "fail",
   findings: [{ file: "src/a.ts", line: 12, claim: "the count excludes the header", evidence: "`wc -l count.txt` printed 2" }],
   reviewed: true,
+  children: [],
 };
-const PASSED: ReviewLedgerValue = { rounds: 1, lastVerdict: "pass", findings: [], reviewed: true };
+const PASSED: ReviewLedgerValue = { rounds: 1, lastVerdict: "pass", findings: [], reviewed: true, children: [] };
 const EXHAUSTED: ReviewLedgerValue = { ...FAILED_ONCE, rounds: 3 };
 
 test("a claim with no review is refused, and the refusal says what to call", () => {
@@ -88,8 +89,10 @@ test("findingsLine names each finding with its location and evidence, and says s
   assert.match(findingsLine([]), /failed without naming a finding/);
 });
 
-// The claim that matters, through a real Harness and a stand-in for the core's `report` that shares its name: with the
-// gate on, a `ready` that no review has judged is refused; with it off, the core's own answer comes back untouched.
+// The claim that matters, through a real Harness. The `report` here is a **stand-in** that shares the core tool's name and
+// returns a fixed line: this proves the wrap intercepts by name and that an off entry lets the call through unchanged. It
+// does not prove anything about the core's own `report`, which this extension never sees (B10) and which the e2e layer is
+// where to exercise.
 async function reportThroughGate(gate: boolean): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "pivot-gate-"));
   const ctx = BACKGROUND_CONTEXT;
@@ -156,12 +159,23 @@ test("recording a verdict writes it, counts the round, and reads back", async ()
   assert.equal(recorded.rounds, 1);
   assert.equal(recorded.lastVerdict, "fail");
   assert.equal(recorded.reviewed, true);
+  // Asserted against literals, not against `recorded`: comparing the writer's own return value with its own reader would
+  // pass even if both were wrong the same way.
   const read = await readLedger(dir);
-  assert.deepEqual(read, recorded, "what was written is what reads back");
-  // A second verdict counts again, which is what bounds the loop.
-  const again = await recordVerdict(dir, "pass", []);
-  assert.equal(again.rounds, 2);
-  assert.equal(again.lastVerdict, "pass");
+  assert.deepEqual(read, {
+    rounds: 1,
+    lastVerdict: "fail",
+    findings: [{ file: "a.ts", claim: "wrong", evidence: "test failed" }],
+    reviewed: true,
+    children: [],
+  });
+  // Only a fail spends the budget. A pass is the outcome the budget exists to reach, so counting it would make a session
+  // that fixed three real problems fail on its fourth.
+  const passed = await recordVerdict(dir, "pass", []);
+  assert.equal(passed.rounds, 1, "a pass does not spend a round");
+  assert.equal(passed.lastVerdict, "pass");
+  const failedAgain = await recordVerdict(dir, "fail", [{ claim: "still wrong", evidence: "npm test exited 1" }]);
+  assert.equal(failedAgain.rounds, 2, "a second fail does");
 });
 
 test("a corrupt or half-written ledger reads as empty, so a claim is refused rather than granted", async () => {

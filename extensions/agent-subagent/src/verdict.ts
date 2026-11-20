@@ -6,7 +6,7 @@
 // refusal is the tool's own, decided from the calling conversation against the children it recorded.
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { arr, int, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
-import { recordVerdict, type Finding, type Verdict } from "./ledger.ts";
+import { isJudgingChild, readLedger, recordVerdict, type Finding, type Verdict } from "./ledger.ts";
 
 export const verdictParameters = obj({
   verdict: oneOf(["pass", "fail"] as const, { description: "pass: the work meets the acceptance criteria. fail: it does not" }),
@@ -47,10 +47,11 @@ export function verdictTool(): ToolRegistration {
           isError: true,
         };
       }
-      // A reviewer child's cwd is the Ticket's work directory, the same one its parent writes to, which is where the
-      // ledger lives. A conversation outside an Executor has no environment and therefore cannot deliver a verdict.
+      // A judging child's cwd is the Ticket's work directory, the same one its parent writes to. Having a directory is not
+      // enough: the parent has one too, so membership is read from the ledger `delegate` wrote when it made the child.
       const cwd = api.env?.cwd;
-      if (cwd === undefined) {
+      const ledgerNow = cwd === undefined ? undefined : await readLedger(cwd);
+      if (cwd === undefined || ledgerNow === undefined || !isJudgingChild(ledgerNow, api.conversationId)) {
         // Not a child this extension made. The message says who may deliver a verdict, because the caller is a model that
         // can act on it: a parent session reading this must delegate instead of judging its own work.
         return {

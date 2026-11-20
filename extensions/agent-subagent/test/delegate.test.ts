@@ -59,11 +59,13 @@ test("the tool declares itself replay-safe, which is what lets a rerun find the 
   assert.deepEqual(Object.keys(delegateParameters.properties ?? {}).sort(), ["acceptance", "changed", "role", "task"]);
 });
 
-test("the entry is one executor-scoped agent with one tool, and builds no role when its directory is empty", async () => {
+test("the entry is one executor-scoped agent offering delegate and verdict, and no subagent when its directory is empty", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pivot-subagent-"));
   const apis = pivotExtension.create({ subagentsDir: join(dir, "agents") }, createFakeHostServices({ entryId: "subagent", agentDir: dir }));
   assert.equal(apis.agent?.scope, "executor");
-  assert.deepEqual((apis.agent?.durable.tools ?? []).map((tool) => tool.name), ["delegate"]);
+  // `verdict` is offered unconditionally: whether a caller may use it is decided by the ledger's child record, not by
+  // whether the tool is in the list, because `create` is synchronous and cannot see the loaded subagents.
+  assert.deepEqual((apis.agent?.durable.tools ?? []).map((tool) => tool.name), ["delegate", "verdict"]);
   // The render is what a conversation sees; with no roles it must contribute nothing at all.
   const section = (apis.agent?.durable.sections ?? [])[0]!;
   const rendered = await section.render({ agent: { tools: [{ name: "delegate" }] } } as never, {} as never);

@@ -26,14 +26,16 @@ type Front = Record<string, string>;
 
 // Splits a file into its frontmatter fields and its body. Only `key: value` and `key: [a, b]` are read: a nested map is
 // not used by any field here, and refusing one would fail a file over a key nobody reads.
-export function parseFrontmatter(text: string): { readonly front: Front; readonly body: string } {
+export function parseFrontmatter(text: string): { readonly front: Front; readonly body: string; readonly unterminated?: true } {
   const source = text.startsWith("\uFEFF") ? text.slice(1) : text;
   const front: Front = {};
   if (!source.startsWith("---")) return { front, body: source };
   const firstNewline = source.indexOf("\n");
   if (firstNewline === -1) return { front, body: source };
   const end = source.indexOf("\n---", firstNewline);
-  if (end === -1) return { front, body: source };
+  // An opening fence with no closing one is a typo, not a file with no frontmatter: reporting it as `unterminated` is what
+  // lets the loader say so instead of shipping the fence and the `tools:` line into a child as its instructions.
+  if (end === -1) return { front, body: source, unterminated: true };
   const block = source.slice(firstNewline + 1, end);
   const afterClose = source.indexOf("\n", end + 1);
   const body = afterClose === -1 ? "" : source.slice(afterClose + 1);
@@ -75,7 +77,10 @@ export function subagentFromText(
   path: string,
 ): { readonly subagent?: LoadedSubagent; readonly warnings: readonly string[] } {
   const warnings: string[] = [];
-  const { front, body } = parseFrontmatter(text);
+  const { front, body, unterminated } = parseFrontmatter(text);
+  if (unterminated === true) {
+    return { warnings: [...warnings, `${path}: the frontmatter block is never closed with a second "---"; the whole file would have become the prompt, so it is skipped`] };
+  }
   const name = (front.name ?? "").trim() || fallbackName;
   if (name === "") {
     return { warnings: [...warnings, `${path}: a subagent needs a name (frontmatter "name:" or the file name)`] };

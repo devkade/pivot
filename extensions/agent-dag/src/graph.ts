@@ -40,7 +40,7 @@ export function graphPath(workDir: string): string {
   return join(workDir, ".pivot", "graph.json");
 }
 
-export type AuditProblem = { readonly kind: "duplicate" | "missing" | "cycle" | "write-conflict" | "no-verify" | "empty"; readonly detail: string };
+export type AuditProblem = { readonly kind: "duplicate" | "missing" | "cycle" | "write-conflict" | "no-verify" | "empty" | "empty-id"; readonly detail: string };
 
 // Every reason a plan may not be dispatched. Empty means it may.
 export function audit(nodes: readonly GraphNode[]): readonly AuditProblem[] {
@@ -53,7 +53,7 @@ export function audit(nodes: readonly GraphNode[]): readonly AuditProblem[] {
     if (count > 1) problems.push({ kind: "duplicate", detail: `node id "${id}" appears ${count} times` });
   }
   for (const node of nodes) {
-    if (node.id.trim() === "") problems.push({ kind: "duplicate", detail: "a node has an empty id" });
+    if (node.id.trim() === "") problems.push({ kind: "empty-id", detail: "a node has an empty id" });
     if (node.verify.trim() === "") problems.push({ kind: "no-verify", detail: `node "${node.id}" has no verify command, so nothing decides it is done` });
     for (const dependency of node.dependsOn) {
       if (!seen.has(dependency)) problems.push({ kind: "missing", detail: `node "${node.id}" depends on "${dependency}", which is not in the graph` });
@@ -109,8 +109,9 @@ function writeConflicts(nodes: readonly GraphNode[]): readonly AuditProblem[] {
   const problems: AuditProblem[] = [];
   for (const [path, ids] of owners) {
     if (ids.length < 2) continue;
-    // Already ordered: one of the pair reaches the other, so they cannot run at once.
-    const ordered = ids.some((a) => ids.some((b) => a !== b && reaches(nodes, a, b)));
+    // Legal only when the claimants form a **chain**: every pair ordered, so no two can run at once. "Some pair is
+    // ordered" was the first version and it let three claimants through on the strength of one edge between two of them.
+    const ordered = ids.every((a) => ids.every((b) => a === b || reaches(nodes, a, b) || reaches(nodes, b, a)));
     if (!ordered) {
       problems.push({ kind: "write-conflict", detail: `${ids.join(" and ")} both write "${path}" with no ordering edge between them` });
     }
@@ -150,13 +151,8 @@ export function blockedBy(graph: GraphValue, failedId: string): readonly string[
 }
 
 export async function readGraph(workDir: string): Promise<GraphValue> {
-  let raw: string;
-  try {
-    raw = await readFile(graphPath(workDir), "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { nodes: [] };
-    return { nodes: [] };
-  }
+  const raw = await readGraphText(workDir);
+  if (raw === undefined) return { nodes: [] };
   try {
     const parsed = JSON.parse(raw) as { nodes?: unknown };
     if (!Array.isArray(parsed.nodes)) return { nodes: [] };
@@ -169,6 +165,17 @@ export async function readGraph(workDir: string): Promise<GraphValue> {
   } catch {
     // A corrupt graph reads as empty, which means nothing is ready: the coordinator does not resume work it cannot read.
     return { nodes: [] };
+  }
+}
+
+// The file's text, or undefined when there is none to read. Kept apart from `readGraph` so a caller that must not silently
+// overwrite an unreadable graph can tell the two cases apart (`graphTool`'s `plan` does).
+export async function readGraphText(workDir: string): Promise<string | undefined> {
+  try {
+    return await readFile(graphPath(workDir), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
   }
 }
 
@@ -218,7 +225,12 @@ export function mergeDefinitions(current: GraphValue, definitions: readonly Grap
       if (node.status === "pending") continue;
       if ([...changed].some((id) => reaches(definitions, node.id, id)) && !changed.has(node.id)) {
         const index = nodes.findIndex((candidate) => candidate.id === node.id);
-        if (index !== -1) nodes[index] = { ...node, status: "pending", attempts: 0 };
+        // Drop `lastFailure` too: a node that starts over has no failure yet, and a pending node showing the previous
+        // attempt's output reads as a current one.
+        if (index !== -1) {
+          const { lastFailure: _dropped, ...rest } = node;
+          nodes[index] = { ...rest, status: "pending", attempts: 0 };
+        }
       }
     }
   }

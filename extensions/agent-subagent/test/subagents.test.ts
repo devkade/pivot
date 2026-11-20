@@ -157,3 +157,15 @@ test("formatSubagentsForPrompt lists each subagent by name and description, and 
   assert.equal(formatSubagentsForPrompt([role]), "Subagents you may delegate to:\n- reviewer: Judges a claim against its acceptance criteria.");
   assert.equal(formatSubagentsForPrompt([]), "");
 });
+
+test("a frontmatter block that is never closed is skipped with a warning, not shipped as a prompt", () => {
+  const broken = subagentFromText("---\nname: reviewer\ntools: [read]\nJudge it.\n", "reviewer", "/x/broken.md");
+  assert.equal(broken.subagent, undefined);
+  assert.match(broken.warnings.join("\n"), /never closed with a second "---"/);
+});
+
+test("maxTurns written in a form Number() accepts but a person did not mean is still a count", () => {
+  // `0x10` would read as 16 through bare Number(); a file saying that is a mistake, and the fallback says so.
+  const hex = subagentFromText("---\nname: r\ntools: [read]\nmaxTurns: 0x10\n---\nB.\n", "r", "/x/r.md");
+  assert.equal(hex.subagent!.maxTurns, 16);
+});

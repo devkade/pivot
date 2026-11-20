@@ -6,10 +6,13 @@
 // one piece of memory it is allowed: `<workDir>/claim.json` is the precedent (`claim-store.ts:5-10`), and the DAG's own
 // `graph.json` is its sibling. The ledger lives at `<workDir>/.pivot/review.json`.
 //
-// The key is the parent conversation id, not the Ticket id: the gate runs inside the parent's conversation and that id is
-// the only identity an extension has. A Ticket's work directory is the same for every conversation in its period, and a
-// Resume reuses the Executor conversation, so a resumed Ticket keeps reading the same ledger — which is exactly what the
-// round budget should do.
+// One ledger per work directory, and **no key at all**. An earlier version of this comment claimed the parent conversation
+// id was the key; the implementation never stored one, so the comment described a design the file did not have. The work
+// directory is the identity: it is one per Ticket (P7), a Resume reuses the Executor conversation and its directory, and a
+// second conversation in that directory is the same Ticket's work by definition.
+//
+// The same file also records which conversations this extension created and for which subagent, because the `verdict` tool
+// needs that to refuse a conversation it did not make — see `isReviewerChild`.
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
@@ -25,6 +28,14 @@ export type Finding = {
   readonly evidence: string;
 };
 
+// A child this extension made, recorded in the same file because both are "what happened in this work directory".
+export type ChildRecord = {
+  readonly conversationId: number;
+  readonly subagent: string;
+  // The ledger records a pass only for the parent whose claim a judging child judged. `judging` says this child may.
+  readonly judging: boolean;
+};
+
 export type ReviewLedgerValue = {
   // Verdicts recorded since this ledger started, over the whole conversation. A Resume does **not** reset it: the
   // extension cannot see an Assignment boundary (that is the core's), and inventing one from a timer would reset the
@@ -35,9 +46,11 @@ export type ReviewLedgerValue = {
   findings: Finding[];
   // True once a verdict was recorded at all. Distinct from `rounds > 0` so a half-written file cannot read as "reviewed".
   reviewed: boolean;
+  // Children this extension created in this work directory, so `verdict` can tell a child from its parent.
+  children: ChildRecord[];
 };
 
-export const EMPTY_LEDGER: ReviewLedgerValue = { rounds: 0, lastVerdict: null, findings: [], reviewed: false };
+export const EMPTY_LEDGER: ReviewLedgerValue = { rounds: 0, lastVerdict: null, findings: [], reviewed: false, children: [] };
 
 // Where a Ticket's ledger lives, inside the one directory an Executor may write in (P7).
 export function ledgerPath(workDir: string): string {
@@ -52,6 +65,7 @@ export function snapshot(ledger: ReviewLedgerValue): ReviewLedgerValue {
     lastVerdict: ledger.lastVerdict,
     findings: ledger.findings.map((finding) => ({ ...finding })),
     reviewed: ledger.reviewed,
+    children: ledger.children.map((child) => ({ ...child })),
   };
 }
 
@@ -72,11 +86,18 @@ export async function readLedger(workDir: string): Promise<ReviewLedgerValue> {
       lastVerdict: parsed.lastVerdict === "pass" || parsed.lastVerdict === "fail" ? parsed.lastVerdict : null,
       findings: Array.isArray(parsed.findings) ? parsed.findings.filter(isFinding) : [],
       reviewed: parsed.reviewed === true,
+      children: Array.isArray(parsed.children) ? parsed.children.filter(isChild) : [],
     };
   } catch {
     // A corrupt file reads as empty for the same reason: fail closed, never grant a claim on unreadable state.
     return snapshot(EMPTY_LEDGER);
   }
+}
+
+function isChild(value: unknown): value is ChildRecord {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as Record<string, unknown>;
+  return typeof candidate.conversationId === "number" && typeof candidate.subagent === "string";
 }
 
 function isFinding(value: unknown): value is Finding {
@@ -90,16 +111,16 @@ function isFinding(value: unknown): value is Finding {
 export async function recordVerdict(workDir: string, verdict: Verdict, findings: readonly Finding[]): Promise<ReviewLedgerValue> {
   const current = await readLedger(workDir);
   const next: ReviewLedgerValue = {
-    rounds: current.rounds + 1,
+    // Only a **fail** spends the budget. A pass is the outcome the budget exists to reach, so counting it would make a
+    // session that fixed three real problems fail on its fourth for no reason. The first version counted every verdict,
+    // which is what made one failure report "failed 3 times".
+    rounds: verdict === "fail" ? current.rounds + 1 : current.rounds,
     lastVerdict: verdict,
     findings: findings.map((finding) => ({ ...finding })),
     reviewed: true,
+    children: current.children.map((child) => ({ ...child })),
   };
-  const path = ledgerPath(workDir);
-  await mkdir(dirname(path), { recursive: true });
-  const temporary = `${path}.${process.pid}.tmp`;
-  await writeFile(temporary, `${JSON.stringify(next, null, 2)}\n`, "utf8");
-  await rename(temporary, path);
+  await writeLedger(workDir, next);
   return snapshot(next);
 }
 
@@ -112,4 +133,29 @@ export function findingsLine(findings: readonly Finding[]): string {
       return `${index + 1}. ${finding.claim}${where} — ${finding.evidence}`;
     })
     .join("\n");
+}
+
+// Records a child this extension created. Written by `delegate` in the commit that creates the conversation, so a crash
+// before the write leaves no child to adopt and a crash after it leaves one this file names.
+export async function recordChild(workDir: string, child: ChildRecord): Promise<void> {
+  const current = await readLedger(workDir);
+  const others = current.children.filter((entry) => entry.conversationId !== child.conversationId);
+  const next: ReviewLedgerValue = { ...snapshot(current), children: [...others, { ...child }] };
+  await writeLedger(workDir, next);
+}
+
+// Is this conversation a judging child this extension made? The parent never is, and neither is a building child, which is
+// what stops a session approving its own work by calling `verdict` itself.
+export function isJudgingChild(ledger: ReviewLedgerValue, conversationId: number): boolean {
+  return ledger.children.some((child) => child.conversationId === conversationId && child.judging);
+}
+
+async function writeLedger(workDir: string, ledger: ReviewLedgerValue): Promise<void> {
+  const path = ledgerPath(workDir);
+  await mkdir(dirname(path), { recursive: true });
+  // A per-write unique temp name: `${pid}.tmp` collides between two writers in one process, and the rename would then
+  // publish whichever finished second.
+  const temporary = `${path}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`;
+  await writeFile(temporary, `${JSON.stringify(ledger, null, 2)}\n`, "utf8");
+  await rename(temporary, path);
 }

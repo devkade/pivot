@@ -72,12 +72,44 @@ test("a node gets one replacement, then it is blocked and names what it holds", 
     ],
   });
   const first = await run(dir, { action: "record", node: "schema", status: "failed", failure: "validate: 2 errors" });
-  assert.match(first.text, /one replacement is left/);
+  assert.match(first.text, /one replacement is left/, "the first failure still has its replacement");
+  // The replacement attempt: `replace` spends it, and failing again is the end of the budget.
   const second = await run(dir, { action: "record", node: "schema", status: "failed", replace: true, failure: "validate: still 2 errors" });
   assert.match(second.text, /is blocked after its replacement/);
   assert.match(second.text, /only its descendants wait: api/, "the descendant is named");
-  // The whole graph is still listed (that is what status is for); what must not contain `docs` is the *holds* clause.
   assert.doesNotMatch(second.text, /only its descendants wait:[^.]*docs/, "the unrelated branch is not held");
+});
+
+test("a node cannot be verified while a dependency is not, so descendants cannot run out of order", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-dag-order-"));
+  await run(dir, {
+    action: "plan",
+    nodes: [
+      { id: "schema", task: "t", verify: "v" },
+      { id: "api", task: "t", verify: "v", dependsOn: ["schema"] },
+    ],
+  });
+  const early = await run(dir, { action: "record", node: "api", status: "verified" });
+  assert.equal(early.result.isError, true);
+  assert.match(early.text, /cannot be verified while schema is not/);
+});
+
+test("a verified node drops its old failure, so it does not read as currently broken", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-dag-clear-"));
+  await run(dir, { action: "plan", nodes: [{ id: "a", task: "t", verify: "v" }] });
+  await run(dir, { action: "record", node: "a", status: "failed", failure: "boom" });
+  const passed = await run(dir, { action: "record", node: "a", status: "verified", replace: true });
+  assert.doesNotMatch(passed.text, /last failure: boom/);
+});
+
+test("an unreadable graph is refused rather than replaced, so verified state is never silently lost", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-dag-corrupt-"));
+  const { mkdir, writeFile } = await import("node:fs/promises");
+  await mkdir(join(dir, ".pivot"), { recursive: true });
+  await writeFile(join(dir, ".pivot", "graph.json"), "{not json");
+  const result = await run(dir, { action: "plan", nodes: [{ id: "a", task: "t", verify: "v" }] });
+  assert.equal(result.result.isError, true);
+  assert.match(result.text, /not a plan this tool can read/);
 });
 
 test("describeGraph on an empty graph tells the coordinator what to do instead of showing nothing", () => {

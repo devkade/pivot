@@ -57,7 +57,10 @@ export const pivotExtension = definePivotExtensionDefinition<SubagentSettings>({
       removeExtensions: [selfExtensionName(PACKAGE_NAME, services.entryId)],
     });
     const verdict = verdictTool();
-    // A role judges when its file names `verdict`. That is the only switch: no role name is special.
+    // `verdict` is registered unconditionally. `create` is synchronous, so at build time the subagent set is still the
+    // empty placeholder: deciding from it froze the tool list to `[delegate]` and no child could ever judge. What actually
+    // protects the tool is not whether it is offered but who may call it — the ledger's child record, checked in `execute`
+    // — so the safe form is to always offer it and refuse the call.
     const judging = () => subagents().subagents.some((entry) => entry.tools.includes("verdict"));
     const gateOptions: GateOptions = { rounds: settings.rounds ?? 3, reviewConfigured: judging };
     // The wrap is declared only when the gate is on, so an off entry contributes no wrap at all and `report` is exactly
@@ -70,7 +73,7 @@ export const pivotExtension = definePivotExtensionDefinition<SubagentSettings>({
         scope: "executor",
         durable: defineExtension({
           name: "pivot.agent.subagent",
-          tools: judging() ? [tool, verdict] : [tool],
+          tools: [tool, verdict],
           ...(wraps.length === 0 ? {} : { wraps }),
           sections: [
             section(ROLES_SECTION_KEY, async (input: PromptInput) => {
@@ -79,10 +82,15 @@ export const pivotExtension = definePivotExtensionDefinition<SubagentSettings>({
               const canDelegate = (input.agent.tools ?? []).some((entry) => entry.name === "delegate");
               if (!canDelegate || current.subagents.length === 0) return undefined;
               const lines = current.subagents.map((entry) => `- ${entry.name}: ${entry.description}`);
+              // A warning is the only way a person learns their file was dropped or mis-set: without this line the loader's
+              // careful reporting reaches nobody.
+              const problems =
+                current.warnings.length === 0 ? [] : ["", "Subagent files that need attention:", ...current.warnings.map((warning) => `- ${warning}`)];
               return [
                 "Subagents you may delegate to with `delegate`. Delegate when the work is limited, independent, verifiable by a",
                 "command, and the hand-off costs less than doing it here; otherwise do it yourself.",
                 ...lines,
+                ...problems,
               ].join("\n");
             }),
           ],

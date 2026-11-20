@@ -9,6 +9,7 @@
 import { configure, defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { obj, str, opt, type Static } from "@earendil-works/pi-schema";
 import type { LoadedSubagents, LoadedSubagent } from "./subagents.ts";
+import { readLedger, recordChild } from "./ledger.ts";
 import { formatSubagentsForPrompt } from "./subagents.ts";
 
 // The tool's arguments. `acceptance` and `changed` are how a judging role is told what to judge and what to look at; a
@@ -124,6 +125,14 @@ export function delegateTool(deps: DelegateDeps): ToolRegistration {
         return { id: created.id, created: true };
       }, context);
 
+      // Record the child so `verdict` can tell it from its parent. Written only when the child was just created: a
+      // reused child from a rerun is already recorded, and rewriting it would be a second writer for no change.
+      if (child.created) {
+        const cwd = api.env?.cwd;
+        if (cwd !== undefined) {
+          await recordChild(cwd, { conversationId: child.id, subagent: chosen.name, judging: chosen.tools.includes("verdict") });
+        }
+      }
       await api.details({ conversationId: child.id, subagent: chosen.name }, context);
 
       const handle = await api.conversation(child.id, context);
