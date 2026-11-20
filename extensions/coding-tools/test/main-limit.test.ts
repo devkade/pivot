@@ -2,11 +2,11 @@
 // `mainCommandSeconds`, and one that outlives its call keeps running as a background job instead of being killed. The
 // job's owner and its end are the core's (`packages/core/test/jobs-*.test.ts`); what is checked here is the runner.
 import assert from "node:assert/strict";
-import { readdir } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createRegistry, defineExtension, defineTool, Harness } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
@@ -19,7 +19,10 @@ import { createFakeHostServices } from "@pivot/extension-api/testing";
 import { jobsDirOf, MAIN_COMMAND_SECONDS, pivotExtension } from "../src/index.ts";
 
 const ctx = BACKGROUND_CONTEXT;
-const INSTANCE = "main-limit-test";
+// One directory per test run: the runner writes its jobs under $TMPDIR/pivot-<instance>, so a shared name makes two
+// concurrent runs of this file delete each other's files and fail the "leaves no files" check below.
+const INSTANCE = `main-limit-test-${process.pid}`;
+after(() => rm(`${tmpdir()}/pivot-${INSTANCE}`, { recursive: true, force: true }));
 
 const alive = (pid: number): boolean => {
   try {
