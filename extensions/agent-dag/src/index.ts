@@ -1,4 +1,5 @@
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
+import { readFileSync } from "node:fs";
 import { arr, bool, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
 import { audit, blockedBy, mergeDefinitions, readGraph, readGraphText, readyNodes, writeGraph, type GraphNode, type GraphValue, type NodeStatus } from "./graph.ts";
 
@@ -156,17 +157,9 @@ export const dagSettings = obj({
 });
 export type DagSettings = Static<typeof dagSettings>;
 
-export const DAG_SECTION = [
-  "Large work: plan it as a graph with the `graph` tool before building anything.",
-  "Each node is a brief that stands alone, named in the graph, with a `verify` command that decides it is done.",
-  "A node's child returning is not completion; only its verify command passing is.",
-  "A node's brief must name the files it reads from its upstream nodes and the files it writes; an edge orders work but carries no context.",
-  "Start only what `graph` reports as ready, and record each node's outcome after its verify command has run.",
-  "A node gets one replacement. After that it is blocked, which holds only its descendants; unrelated branches keep going.",
-  "When every node is verified, judge the whole brief with the reviewer role before reporting ready: every node passing is not the graph succeeding.",
-].join("\n");
-
+export const DAG_SECTION = readFileSync(new URL("../prompts/planning.md", import.meta.url), "utf8").trim();
 export const DAG_SECTION_KEY = "dag-planning";
+
 
 function parsesToNodes(text: string): boolean {
   try {

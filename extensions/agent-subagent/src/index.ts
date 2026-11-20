@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { defineExtension, section, type PromptInput } from "@earendil-works/pi-durable";
 import { bool, int, obj, opt, str, type Static } from "@earendil-works/pi-schema";
 import { definePivotExtensionDefinition } from "@pivot/extension-api";
@@ -14,6 +15,8 @@ export { delegateTool, delegateParameters, describeSubagents, taskInputFor, type
 
 export const PACKAGE_NAME = "@pivot/agent-subagent";
 export const ROLES_SECTION_KEY = "agent-roles";
+export const DELEGATION_SECTION_KEY = "agent-delegation";
+export const DELEGATION_TEXT = readFileSync(new URL("../prompts/delegation.md", import.meta.url), "utf8").trim();
 
 export const subagentSettings = obj({
   subagentsDir: opt(str({ minLength: 1, description: "Directory of subagent files (`*.md`, one per subagent). Default: <agentDir>/agents, the Executor's own, which travels with the Ticket's agent home." })),
@@ -71,8 +74,8 @@ export const pivotExtension = definePivotExtensionDefinition<SubagentSettings>({
               const problems =
                 current.warnings.length === 0 ? [] : ["", "Subagent files that need attention:", ...current.warnings.map((warning) => `- ${warning}`)];
               return [
-                "Subagents you may delegate to with `delegate`. Delegate when the work is limited, independent, verifiable by a",
-                "command, and the hand-off costs less than doing it here; otherwise do it yourself.",
+                DELEGATION_TEXT,
+                "",
                 ...lines,
                 ...problems,
               ].join("\n");
