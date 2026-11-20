@@ -5,4 +5,4 @@ const apis = () => pivotExtension.create({}, createFakeHostServices({ entryId: "
 
 // One entry, executor scope: a subagent lives inside an Executor conversation and nowhere else (P8), which is the contract
 // case that checks `scope` against `subagents` and the tool names a role may call.
-runAgentContract(() => ({ extension: apis().agent!, packageName: "@pivot/agent-subagent" }), "subagent agent contract");
+runAgentContract(() => ({ extension: apis().agent!, packageName: "@pivot/agent-roles" }), "agent-roles contract");

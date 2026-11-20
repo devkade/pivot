@@ -17,7 +17,7 @@ export { gateWrap, refusalText, GATED_TOOL, type GateOptions } from "./gate.ts";
 export { readLedger, recordVerdict, findingsLine, ledgerPath, EMPTY_LEDGER, type Finding, type Verdict, type ReviewLedgerValue } from "./ledger.ts";
 export { delegateTool, delegateParameters, describeRoles, taskInputFor, type DelegatedChild, type DelegateArgs } from "./delegate.ts";
 
-export const PACKAGE_NAME = "@pivot/agent-subagent";
+export const PACKAGE_NAME = "@pivot/agent-roles";
 export const ROLES_SECTION_KEY = "agent-roles";
 
 export const subagentSettings = obj({

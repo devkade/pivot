@@ -17,6 +17,12 @@ export interface DefaultAgentEntry {
 // The coding tools are one package with one entry per tool (`.scratch/agent-entries/issues/02`): the same tool serves
 // Main and the Executor (`scope: "both"`), and `enabled: false` on one entry switches that tool off alone. An entry's id
 // names its tool, so the settings carry only the scope they differ in.
+//
+// `@pivot/agent-roles` is deliberately **not** in this table. A default entry is composed for every installation, and
+// the standard for an agent entry that is off is that the prompt, the tools and their order are byte for byte unchanged
+// (`agent-entries.test.ts`'s `BEFORE`). Adding it here changes that off state for everyone who never asked for a
+// subagent, so it is turned on the way any entry is: one line in the settings file,
+// `"subagent": { "package": "@pivot/agent-roles" }`.
 export const DEFAULT_AGENT_ENTRIES: Readonly<Record<string, DefaultAgentEntry>> = {
   "tool-bash": { package: "@pivot/coding-tools", settings: { scope: "both" } },
   "tool-read": { package: "@pivot/coding-tools", settings: { scope: "both" } },
