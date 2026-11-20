@@ -30,9 +30,9 @@ test("describeSubagents lists every subagent, and says so plainly when there are
 });
 
 test("taskInputFor carries the acceptance and what changed, and omits them when absent", () => {
-  assert.equal(taskInputFor({ role: "reviewer", task: "judge it" }), "judge it");
+  assert.equal(taskInputFor({ subagent: "reviewer", task: "judge it" }), "judge it");
   assert.equal(
-    taskInputFor({ role: "reviewer", task: "judge it", acceptance: "green tests", changed: "src/a.ts" }),
+    taskInputFor({ subagent: "reviewer", task: "judge it", acceptance: "green tests", changed: "src/a.ts" }),
     "judge it\n\nAcceptance criteria:\ngreen tests\n\nWhat changed:\nsrc/a.ts",
   );
 });
@@ -40,7 +40,7 @@ test("taskInputFor carries the acceptance and what changed, and omits them when 
 test("an unknown role is refused and the available roles are named, so a typo cannot become a builder", async () => {
   const tool = delegateTool({ subagents: () => LOADED, removeExtensions: [] });
   const execute = tool.execute as unknown as (args: unknown, api: never, ctx: unknown) => Promise<{ isError?: boolean; output: readonly { text?: string }[] }>;
-  const result = await execute({ role: "reviewr", task: "x" }, null as never, null);
+  const result = await execute({ subagent: "reviewr", task: "x" }, null as never, null);
   assert.equal(result.isError, true);
   assert.match(result.output[0]!.text ?? "", /Unknown subagent "reviewr"\. The subagents are: reviewer, scout\./);
 });
@@ -48,7 +48,7 @@ test("an unknown role is refused and the available roles are named, so a typo ca
 test("with no roles configured, delegate says there is nothing to run rather than failing obscurely", async () => {
   const tool = delegateTool({ subagents: () => ({ subagents: [], warnings: [] }), removeExtensions: [] });
   const execute = tool.execute as unknown as (args: unknown, api: never, ctx: unknown) => Promise<{ isError?: boolean; output: readonly { text?: string }[] }>;
-  const result = await execute({ role: "anything", task: "x" }, null as never, null);
+  const result = await execute({ subagent: "anything", task: "x" }, null as never, null);
   assert.equal(result.isError, true);
   assert.match(result.output[0]!.text ?? "", /No subagents are configured/);
 });
@@ -56,7 +56,7 @@ test("with no roles configured, delegate says there is nothing to run rather tha
 test("the tool declares itself replay-safe, which is what lets a rerun find the same child", () => {
   const tool = delegateTool({ subagents: () => LOADED, removeExtensions: [] });
   assert.equal(tool.replay, "safe");
-  assert.deepEqual(Object.keys(delegateParameters.properties ?? {}).sort(), ["acceptance", "changed", "role", "task"]);
+  assert.deepEqual(Object.keys(delegateParameters.properties ?? {}).sort(), ["acceptance", "changed", "subagent", "task"]);
 });
 
 test("the entry is one executor-scoped agent offering delegate and verdict, and no subagent when its directory is empty", async () => {
@@ -91,7 +91,7 @@ test("delegate runs a role child with exactly the role's tools, and the child ca
   models.setProvider(faux.provider);
   const childSaw: string[] = [];
   faux.setResponses([
-    () => fauxAssistantMessage([fauxToolCall("delegate", { role: "scout", task: "find the answer" })], { stopReason: "toolUse" }),
+    () => fauxAssistantMessage([fauxToolCall("delegate", { subagent: "scout", task: "find the answer" })], { stopReason: "toolUse" }),
     // The child's first turn: try to end the parent's Ticket. It must not have that tool.
     () => fauxAssistantMessage([fauxToolCall("report", { state: "ready", text: "done" })], { stopReason: "toolUse" }),
     (context) => {
@@ -137,7 +137,7 @@ test("a child is found by the task id that owns it, which is what makes a rerun 
   const faux = fauxProvider({});
   models.setProvider(faux.provider);
   faux.setResponses([
-    () => fauxAssistantMessage([fauxToolCall("delegate", { role: "scout", task: "find" })], { stopReason: "toolUse" }),
+    () => fauxAssistantMessage([fauxToolCall("delegate", { subagent: "scout", task: "find" })], { stopReason: "toolUse" }),
     () => fauxAssistantMessage([fauxText("child answer")]),
     () => fauxAssistantMessage([fauxText("parent answer")]),
   ]);

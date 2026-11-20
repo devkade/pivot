@@ -1,9 +1,3 @@
-// The `graph` tool: how a coordinator writes a plan, audits it, and records what a node's verify said. One tool with a
-// small set of actions rather than four tools, because every one of them edits the same file and the ordering between
-// them is what keeps a single writer (mass-ulw's "never create concurrent writers").
-//
-// The audit runs here and not in the prompt. A model writing a graph with a cycle, a missing dependency or two nodes
-// writing one file is a mistake a program catches for free, and `planning.md` says to reject those before dispatch.
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { arr, bool, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
 import { audit, blockedBy, mergeDefinitions, readGraph, readGraphText, readyNodes, writeGraph, type GraphNode, type GraphValue, type NodeStatus } from "./graph.ts";
@@ -38,13 +32,11 @@ function asNode(value: Static<typeof nodeSchema>): GraphNode {
   };
 }
 
-// One line per node, in graph order, with what is ready. This is what a coordinator reads to decide the next wave.
 export function describeGraph(graph: GraphValue): string {
   if (graph.nodes.length === 0) return "The graph is empty. Call `graph` with action \"plan\" and the node list first.";
   const ready = new Set(readyNodes(graph).map((node) => node.id));
   const lines = graph.nodes.map((node) => {
     const mark = node.status === "verified" ? "verified" : node.status === "blocked" ? "blocked" : ready.has(node.id) ? "ready" : node.status;
-    // The attempt number a person counts: a node never replaced is on attempt 1, one replacement means attempt 2.
     const attempts = ` (attempt ${node.attempts + 1})`;
     const failure = node.lastFailure === undefined ? "" : ` — last failure: ${node.lastFailure.split("\n")[0]}`;
     const blocked = node.status === "blocked" ? `; holds: ${blockedBy(graph, node.id).join(", ") || "nothing"}` : "";
@@ -68,11 +60,8 @@ export function graphTool(workDir: string): ToolRegistration {
       "\"record\" after its verify command has run.",
     ].join(" "),
     parameters: graphParameters,
-    // The graph is a file this tool rewrites in full, so a rerun after a crash must not replay a half-applied update.
     replay: "unsafe",
     async execute(args) {
-      // Read before deciding: a graph that exists but cannot be parsed must not be replaced by a fresh plan, which would
-      // silently drop every verified node and attempt count.
       let text: string | undefined;
       try {
         text = await readGraphText(workDir);
@@ -112,7 +101,6 @@ export function graphTool(workDir: string): ToolRegistration {
         return { output: [{ type: "text", text: describeGraph(graph) }], structuredOutput: { ok: true, text: describeGraph(graph) } };
       }
 
-      // record
       if (args.node === undefined || args.status === undefined) {
         return { output: [{ type: "text", text: "record needs a node id and a status." }], isError: true };
       }
@@ -122,8 +110,6 @@ export function graphTool(workDir: string): ToolRegistration {
       }
       const current = graph.nodes[index]!;
       const status: NodeStatus = args.status;
-      // A node cannot be verified before its dependencies are: that would release its descendants out of order, which is
-      // the one property `audit` and `dependsOn` exist to protect.
       if (status === "verified") {
         const verified = new Set(graph.nodes.filter((node) => node.status === "verified").map((node) => node.id));
         const unmet = current.dependsOn.filter((dependency) => !verified.has(dependency));
@@ -134,21 +120,15 @@ export function graphTool(workDir: string): ToolRegistration {
           };
         }
       }
-      // A blocked node is terminal for this graph attempt: it lost its replacement, and flipping it back to verified
-      // would release descendants that were held for a reason.
       if (current.status === "blocked" && status === "verified") {
         return { output: [{ type: "text", text: `"${current.id}" is blocked after its replacement. Re-plan it (action "plan") if it should be attempted again.` }], isError: true };
       }
-      // `attempts` counts replacements spent. A plain failure leaves the replacement unspent, so the coordinator may try
-      // again; `replace: true` spends it on this attempt, and if that attempt fails too the budget is gone. Two attempts
-      // in total, which is what "one replacement" means.
       const attempts = args.replace === true ? current.attempts + 1 : current.attempts;
       const exhausted = status === "failed" && attempts >= 1;
       const updated = {
         ...current,
         status: exhausted ? ("blocked" as NodeStatus) : status,
         attempts,
-        // A success clears the previous failure: a verified node showing an old one reads as currently broken.
         ...(status === "verified" ? { lastFailure: undefined } : args.failure === undefined ? {} : { lastFailure: args.failure }),
       };
       const nodes = [...graph.nodes];
@@ -171,8 +151,6 @@ export const dagSettings = obj({
 });
 export type DagSettings = Static<typeof dagSettings>;
 
-// The section a coordinator reads before planning: the rules mass-ulw states, in the words a model acts on. Kept short on
-// purpose — a long method section is the kind of prompt tax the codemode experiment measured and could not justify.
 export const DAG_SECTION = [
   "Large work: plan it as a graph with the `graph` tool before building anything.",
   "Each node is a brief that stands alone, named in the graph, with a `verify` command that decides it is done.",
@@ -185,8 +163,6 @@ export const DAG_SECTION = [
 
 export const DAG_SECTION_KEY = "dag-planning";
 
-// Whether the text is a plan this tool can read. Distinguishes "no file" from "a file nobody can use", which `readGraph`
-// deliberately folds together for readers that only need nodes.
 function parsesToNodes(text: string): boolean {
   try {
     const parsed = JSON.parse(text) as { nodes?: unknown };

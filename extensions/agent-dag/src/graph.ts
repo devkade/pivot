@@ -1,10 +1,3 @@
-// The DAG's state: a list of nodes in `<workDir>/.pivot/graph.json`, written by the coordinator and read back after a
-// restart. A file and not a document for the same reason the verdict ledger is (B9: Pivot state belongs to the core), and
-// `.pivot/` keeps it out of the Ticket's own output namespace so a brief that globs `*.json` cannot pick it up.
-//
-// What this module owns is the rule set mass-ulw states and the coordinator must obey before any node runs: unique ids,
-// known dependencies, no cycle, no two nodes writing one file without an ordering edge, and every node carrying a way to
-// verify it. The audit is deterministic — a model never decides whether its own plan is well formed.
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
@@ -12,21 +5,15 @@ export type NodeStatus = "pending" | "running" | "verified" | "failed" | "blocke
 
 export type GraphNode = {
   readonly id: string;
-  // The brief for a child: self-contained, naming the files it reads and writes.
   readonly task: string;
-  // Node ids that must be verified before this one may start. Ordering only: it carries no context between nodes.
   readonly dependsOn: readonly string[];
-  // Paths this node writes, relative to the Ticket's work directory. Two nodes claiming one path need an edge.
   readonly writes: readonly string[];
-  // The command that decides the node is done. A child returning is not completion; this passing is.
   readonly verify: string;
 };
 
 export type NodeState = GraphNode & {
   status: NodeStatus;
-  // Replacements spent. A node gets one: two attempts in total, then it blocks and holds only its descendants.
   attempts: number;
-  // The last verify output, so a blocked node can say what still fails without re-running anything.
   lastFailure?: string;
 };
 
@@ -42,7 +29,6 @@ export function graphPath(workDir: string): string {
 
 export type AuditProblem = { readonly kind: "duplicate" | "missing" | "cycle" | "write-conflict" | "no-verify" | "empty" | "empty-id"; readonly detail: string };
 
-// Every reason a plan may not be dispatched. Empty means it may.
 export function audit(nodes: readonly GraphNode[]): readonly AuditProblem[] {
   const problems: AuditProblem[] = [];
   if (nodes.length === 0) return [{ kind: "empty", detail: "the graph has no nodes" }];
@@ -65,8 +51,6 @@ export function audit(nodes: readonly GraphNode[]): readonly AuditProblem[] {
   return problems;
 }
 
-// A dependency edge that loops back makes every node on it unstartable. Found by depth-first colouring, and reported as
-// the path so a person can see which edge to cut.
 function cycles(nodes: readonly GraphNode[]): readonly AuditProblem[] {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const state = new Map<string, "visiting" | "done">();
@@ -95,8 +79,6 @@ function cycles(nodes: readonly GraphNode[]): readonly AuditProblem[] {
   return problems;
 }
 
-// Two nodes claiming one path may run at once and clobber each other. The fix mass-ulw names is an ordering edge, so the
-// audit reports the pair and lets the coordinator add one rather than inventing an order itself.
 function writeConflicts(nodes: readonly GraphNode[]): readonly AuditProblem[] {
   const owners = new Map<string, string[]>();
   for (const node of nodes) {
@@ -109,8 +91,6 @@ function writeConflicts(nodes: readonly GraphNode[]): readonly AuditProblem[] {
   const problems: AuditProblem[] = [];
   for (const [path, ids] of owners) {
     if (ids.length < 2) continue;
-    // Legal only when the claimants form a **chain**: every pair ordered, so no two can run at once. "Some pair is
-    // ordered" was the first version and it let three claimants through on the strength of one edge between two of them.
     const ordered = ids.every((a) => ids.every((b) => a === b || reaches(nodes, a, b) || reaches(nodes, b, a)));
     if (!ordered) {
       problems.push({ kind: "write-conflict", detail: `${ids.join(" and ")} both write "${path}" with no ordering edge between them` });
@@ -119,7 +99,6 @@ function writeConflicts(nodes: readonly GraphNode[]): readonly AuditProblem[] {
   return problems;
 }
 
-// Does `from` reach `to` along dependsOn edges?
 export function reaches(nodes: readonly GraphNode[], from: string, to: string): boolean {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const seen = new Set<string>();
@@ -134,18 +113,11 @@ export function reaches(nodes: readonly GraphNode[], from: string, to: string): 
   return false;
 }
 
-// Which nodes may start now: every dependency verified, and the node itself not started.
 export function readyNodes(graph: GraphValue): readonly NodeState[] {
   const verified = new Set(graph.nodes.filter((node) => node.status === "verified").map((node) => node.id));
   return graph.nodes.filter((node) => node.status === "pending" && node.dependsOn.every((id) => verified.has(id)));
 }
 
-// A node that failed holds only its descendants: everything downstream is blocked, unrelated branches stay eligible.
-//
-// "Downstream" is the reverse of `dependsOn`: `reaches(nodes, child, ancestor)` asks whether a node is downstream of
-// another, so a failed node's descendants are the nodes that reach *it*. A forward walk from the failed node would follow
-// the edges the wrong way and answer nothing, which is how the first version of this said "no descendants" for a graph
-// that plainly had one.
 export function blockedBy(graph: GraphValue, failedId: string): readonly string[] {
   return graph.nodes.filter((node) => node.id !== failedId && reaches(graph.nodes, node.id, failedId)).map((node) => node.id);
 }
@@ -163,13 +135,10 @@ export async function readGraph(workDir: string): Promise<GraphValue> {
     }
     return { nodes };
   } catch {
-    // A corrupt graph reads as empty, which means nothing is ready: the coordinator does not resume work it cannot read.
     return { nodes: [] };
   }
 }
 
-// The file's text, or undefined when there is none to read. Kept apart from `readGraph` so a caller that must not silently
-// overwrite an unreadable graph can tell the two cases apart (`graphTool`'s `plan` does).
 export async function readGraphText(workDir: string): Promise<string | undefined> {
   try {
     return await readFile(graphPath(workDir), "utf8");
@@ -198,8 +167,6 @@ function parseNode(value: unknown): NodeState | undefined {
   };
 }
 
-// Writes the whole graph, atomically. The coordinator is the only writer, and a rename means a crash leaves either the
-// previous graph or the new one.
 export async function writeGraph(workDir: string, graph: GraphValue): Promise<void> {
   const path = graphPath(workDir);
   await mkdir(dirname(path), { recursive: true });
@@ -208,8 +175,6 @@ export async function writeGraph(workDir: string, graph: GraphValue): Promise<vo
   await rename(temporary, path);
 }
 
-// Merges new node definitions into an existing graph, keeping the state of a node whose definition did not change. A
-// changed definition invalidates that node and its descendants (mass-ulw), which "keeping the rest" would silently undo.
 export function mergeDefinitions(current: GraphValue, definitions: readonly GraphNode[]): GraphValue {
   const before = new Map(current.nodes.map((node) => [node.id, node]));
   const changed = new Set<string>();
@@ -219,14 +184,11 @@ export function mergeDefinitions(current: GraphValue, definitions: readonly Grap
     if (existing !== undefined) changed.add(definition.id);
     return { ...definition, status: "pending", attempts: 0 };
   });
-  // Everything downstream of a changed node starts over too, because its upstream output is not what it was built on.
   if (changed.size > 0) {
     for (const node of nodes) {
       if (node.status === "pending") continue;
       if ([...changed].some((id) => reaches(definitions, node.id, id)) && !changed.has(node.id)) {
         const index = nodes.findIndex((candidate) => candidate.id === node.id);
-        // Drop `lastFailure` too: a node that starts over has no failure yet, and a pending node showing the previous
-        // attempt's output reads as a current one.
         if (index !== -1) {
           const { lastFailure: _dropped, ...rest } = node;
           nodes[index] = { ...rest, status: "pending", attempts: 0 };

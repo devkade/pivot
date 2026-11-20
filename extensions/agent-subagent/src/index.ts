@@ -1,8 +1,3 @@
-// The `subagent` entry: roles (`agents/*.md`) and the one `delegate` tool that runs them. One entry, `scope: "executor"`,
-// because a subagent lives inside an Executor conversation and nowhere else (P8, `agent-api.ts:23-24`).
-//
-// Off is today: an entry that is not composed contributes no tool, no section and no role, so the Executor's prompt and
-// tool list are the ones it had before this package existed.
 import { defineExtension, section, type PromptInput } from "@earendil-works/pi-durable";
 import { bool, int, obj, opt, str, type Static } from "@earendil-works/pi-schema";
 import { definePivotExtensionDefinition } from "@pivot/extension-api";
@@ -35,11 +30,9 @@ export const pivotExtension = definePivotExtensionDefinition<SubagentSettings>({
   create(settings, services) {
     const dir = settings.subagentsDir ?? `${services.agentDir}/agents`;
     const ceiling = settings.maxTurns ?? MAX_TURNS_CEILING;
-    // Loaded once per entry build and shared by the tool and its description, so both name the same set.
     let loaded: LoadedSubagents | undefined;
     const subagents = (): LoadedSubagents => {
       if (loaded !== undefined) return loaded;
-      // A synchronous placeholder while the first load runs: `create` is synchronous, and the loader is not.
       return (loaded = { subagents: [], warnings: [] });
     };
     const refresh = async (): Promise<LoadedSubagents> => {
@@ -57,14 +50,8 @@ export const pivotExtension = definePivotExtensionDefinition<SubagentSettings>({
       removeExtensions: [selfExtensionName(PACKAGE_NAME, services.entryId)],
     });
     const verdict = verdictTool();
-    // `verdict` is registered unconditionally. `create` is synchronous, so at build time the subagent set is still the
-    // empty placeholder: deciding from it froze the tool list to `[delegate]` and no child could ever judge. What actually
-    // protects the tool is not whether it is offered but who may call it — the ledger's child record, checked in `execute`
-    // — so the safe form is to always offer it and refuse the call.
     const judging = () => subagents().subagents.some((entry) => entry.tools.includes("verdict"));
     const gateOptions: GateOptions = { rounds: settings.rounds ?? 3, reviewConfigured: judging };
-    // The wrap is declared only when the gate is on, so an off entry contributes no wrap at all and `report` is exactly
-    // the core's tool.
     const wraps = settings.gate === true ? [gateWrap(gateOptions)] : [];
 
     return {
@@ -78,12 +65,9 @@ export const pivotExtension = definePivotExtensionDefinition<SubagentSettings>({
           sections: [
             section(ROLES_SECTION_KEY, async (input: PromptInput) => {
               const current = await refresh();
-              // Only a conversation that can actually call `delegate` is told about roles.
               const canDelegate = (input.agent.tools ?? []).some((entry) => entry.name === "delegate");
               if (!canDelegate || current.subagents.length === 0) return undefined;
               const lines = current.subagents.map((entry) => `- ${entry.name}: ${entry.description}`);
-              // A warning is the only way a person learns their file was dropped or mis-set: without this line the loader's
-              // careful reporting reaches nobody.
               const problems =
                 current.warnings.length === 0 ? [] : ["", "Subagent files that need attention:", ...current.warnings.map((warning) => `- ${warning}`)];
               return [
