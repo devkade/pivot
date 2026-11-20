@@ -8,8 +8,8 @@
 //   - nothing else. The role's `tools` list decides the rest, and `tools: [...]` enables exactly what it names.
 import { configure, defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { obj, str, opt, type Static } from "@earendil-works/pi-schema";
-import type { LoadedRoles, Role } from "./roles.ts";
-import { formatRolesForPrompt } from "./roles.ts";
+import type { LoadedSubagents, LoadedSubagent } from "./subagents.ts";
+import { formatSubagentsForPrompt } from "./subagents.ts";
 
 // The tool's arguments. `acceptance` and `changed` are how a judging role is told what to judge and what to look at; a
 // building role ignores them, which is why they are optional rather than required per role.
@@ -24,12 +24,12 @@ export type DelegateArgs = Static<typeof delegateParameters>;
 // What a coordinator gets back. `text` is the child's last words; `verdict` says whether it judged rather than built.
 export interface DelegatedChild {
   readonly conversationId: string;
-  readonly role: string;
+  readonly subagent: string;
   readonly text: string;
   readonly calledVerdict: boolean;
 }
 
-// The child's first input: the role prompt is its instructions, so this carries only the work.
+// The child's first input: the subagent's prompt is its instructions, so this carries only the work.
 export function taskInputFor(args: DelegateArgs): string {
   const parts = [args.task];
   if (args.acceptance !== undefined) parts.push(`Acceptance criteria:\n${args.acceptance}`);
@@ -44,21 +44,21 @@ export function selfExtensionName(packageName: string, entryId: string): string 
 }
 
 export interface DelegateDeps {
-  // The roles loaded at start. Passed as a function so a reload between calls is seen.
-  roles(): LoadedRoles;
+  // The subagents loaded at start. Passed as a function so a reload between calls is seen.
+  subagents(): LoadedSubagents;
   // The extension names removed from every child.
   removeExtensions: readonly string[];
-  // The role names that may judge, i.e. whose tools include `verdict`.
-  judgingRoles?: ReadonlySet<string>;
+  // The subagent names that may judge, i.e. whose tools include `verdict`.
+  judging?: ReadonlySet<string>;
 }
 
-// The extension the child gets instead of its parent's own: nothing to add, but the shape is kept explicit so a later
-// step (the reviewer entry) has one place to add to.
+// The tool a coordinator calls. Its description is the only place it learns which subagents exist, so the entry rebuilds
+// this tool when the set changes rather than rendering it per call: a description is fixed when a request is prepared.
 // What the coordinator reads: one line per role, because a tool's description is the only place it learns they exist.
-export function describeRoles(loaded: LoadedRoles): string {
-  const list = formatRolesForPrompt(loaded.roles);
-  const head = "Delegate one self-contained piece of work to a role and get its answer back.";
-  return list === "" ? `${head}\n\nNo roles are configured, so this tool has nothing to run.` : `${head}\n\n${list}`;
+export function describeSubagents(loaded: LoadedSubagents): string {
+  const list = formatSubagentsForPrompt(loaded.subagents);
+  const head = "Delegate one self-contained piece of work to a subagent and get its answer back.";
+  return list === "" ? `${head}\n\nNo subagents are configured, so this tool has nothing to run.` : `${head}\n\n${list}`;
 }
 
 export function delegateTool(deps: DelegateDeps): ToolRegistration {
@@ -66,23 +66,23 @@ export function delegateTool(deps: DelegateDeps): ToolRegistration {
     name: "delegate",
     // The description is the only place a coordinator learns which roles exist, so the entry rebuilds this tool when the
     // role set changes rather than rendering it per call: a tool's description is fixed when the request is prepared.
-    description: describeRoles(deps.roles()),
+    description: describeSubagents(deps.subagents()),
     parameters: delegateParameters,
     // A rerun after a crash finds the same child by its owner task id, so the work is not done twice.
     replay: "safe",
     async execute(args, api, context) {
-      const { roles } = deps.roles();
-      const role = roles.find((candidate) => candidate.name === args.role);
-      if (role === undefined) {
-        const known = roles.map((candidate) => candidate.name);
+      const { subagents } = deps.subagents();
+      const chosen = subagents.find((candidate) => candidate.name === args.role);
+      if (chosen === undefined) {
+        const known = subagents.map((candidate) => candidate.name);
         return {
           output: [
             {
               type: "text",
               text:
                 known.length === 0
-                  ? "No roles are configured on this Executor, so nothing can be delegated. Do the work yourself."
-                  : `Unknown role "${args.role}". The roles are: ${known.join(", ")}.`,
+                  ? "No subagents are configured on this Executor, so nothing can be delegated. Do the work yourself."
+                  : `Unknown subagent "${args.role}". The subagents are: ${known.join(", ")}.`,
             },
           ],
           isError: true,
@@ -100,7 +100,7 @@ export function delegateTool(deps: DelegateDeps): ToolRegistration {
         // names are resolved against the installed set. A name that resolves to nothing is a role typo: it is dropped
         // rather than silently enabling everything, and the tool reports it back.
         const installed = api.registry.tools();
-        const wanted = role.tools.flatMap((name) => {
+        const wanted = chosen.tools.flatMap((name) => {
           const found = installed.find((entry) => entry.tool.name === name);
           if (found === undefined) {
             missing.push(name);
@@ -116,19 +116,19 @@ export function delegateTool(deps: DelegateDeps): ToolRegistration {
         });
         await configure(tx, created.id, {
           tools: wanted,
-          ...(role.prompt === "" ? {} : { instructions: role.prompt }),
-          ...(role.model === undefined ? {} : { model: role.model }),
-          maxTurns: role.maxTurns,
+          ...(chosen.prompt === undefined ? {} : { instructions: chosen.prompt }),
+          ...(chosen.model === undefined ? {} : { model: chosen.model }),
+          maxTurns: chosen.maxTurns,
           extensions: removed.length === 0 ? undefined : { remove: removed },
         });
         return { id: created.id, created: true };
       }, context);
 
-      await api.details({ conversationId: child.id, role: role.name }, context);
+      await api.details({ conversationId: child.id, subagent: chosen.name }, context);
 
       const handle = await api.conversation(child.id, context);
       if (handle === undefined) {
-        return { output: [{ type: "text", text: `The ${role.name} child could not be opened.` }], isError: true };
+        return { output: [{ type: "text", text: `The ${chosen.name} child could not be opened.` }], isError: true };
       }
       // A fixed request id per child: a rerun after a crash reattaches to the submission instead of sending it twice.
       const request = { type: "input" as const, content: taskInputFor(args), requestId: `delegate:${child.id}` };
@@ -137,10 +137,10 @@ export function delegateTool(deps: DelegateDeps): ToolRegistration {
       const text = settledText(settled);
       const missingNote =
         missing.length === 0 ? "" : `\n\n(this Executor has no installed tool named ${missing.join(", ")}; check the role file's \`tools:\`)`;
-      const calledVerdict = deps.judgingRoles?.has(role.name) === true && settledCalledVerdict(settled);
+      const calledVerdict = deps.judging?.has(chosen.name) === true && settledCalledVerdict(settled);
       return {
-        output: [{ type: "text", text: (text === "" ? `${role.name} finished without an answer.` : text) + missingNote }],
-        structuredOutput: { conversationId: child.id, role: role.name, text, calledVerdict, ...(missing.length === 0 ? {} : { missingTools: missing }) },
+        output: [{ type: "text", text: (text === "" ? `${chosen.name} finished without an answer.` : text) + missingNote }],
+        structuredOutput: { conversationId: child.id, subagent: chosen.name, text, calledVerdict, ...(missing.length === 0 ? {} : { missingTools: missing }) },
       };
     },
   });

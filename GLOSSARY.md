@@ -32,7 +32,10 @@ An isolated session that runs one Ticket. It receives the inputs the Router hand
 _Avoid_: lane, lane agent, lane supervisor, worker
 
 **Subagent**:
-A sub-agent an Executor Session splits work off to. It reports only to its own Executor Session.
+A sub-agent an Executor Session splits work off to. It reports only to its own Executor Session. What one is told and what
+it may use is declared in `agents/<name>.md` as a `SubagentSpec`: a description, a tool list, a turn count, and optionally
+its own prompt and model. One level deep, and a child never holds the tool that ends its parent's Ticket.
+_Avoid_: role, agent role
 
 **Extension**:
 A replaceable unit that fills one or more Attach points and so adds a Capability to Pivot. Extensions are installed and selected by name, swapping one never changes the core, and Pivot runs with none. One extension may fill several attach points: the Discord messenger is inbound and outbound at once.

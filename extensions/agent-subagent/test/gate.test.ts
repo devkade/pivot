@@ -108,7 +108,7 @@ async function reportThroughGate(gate: boolean): Promise<string> {
     },
   ]);
   await writeFile(join(dir, "reviewer.md"), "---\nname: reviewer\ndescription: Judges.\ntools: [read, verdict]\nmaxTurns: 5\n---\nJudge.\n");
-  const apis = pivotExtension.create({ rolesDir: dir, gate, rounds: 3 }, createFakeHostServices({ entryId: "subagent", agentDir: dir }));
+  const apis = pivotExtension.create({ subagentsDir: dir, gate, rounds: 3 }, createFakeHostServices({ entryId: "subagent", agentDir: dir }));
   const extension = apis.agent!.durable;
   const report = defineTool({
     name: "report",

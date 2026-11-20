@@ -19,7 +19,7 @@ Two pieces are already written and verified in the worktree, so the plan starts 
 | `SubagentSpec` gained optional `prompt` and `model` | `packages/extension-api/src/agent-api.ts` | `npm run typecheck` |
 | The role loader: `agents/*.md` → `Role`, with warnings instead of failures | `extensions/agent-subagent/src/roles.ts` | `extensions/agent-subagent/test/roles.test.ts`, 14 tests |
 
-Their acceptance was the design's own: "a role file yields name, tools, maxTurns, prompt and model; a spec without the
+Their acceptance was the design's own: "a subagent file yields name, tools, maxTurns, prompt and model; a spec without the
 new fields behaves exactly as today; an empty directory loads nothing and starts nothing." All three hold.
 
 ## What the plan must not break
@@ -43,7 +43,7 @@ cheap to back out.
 - `extensions/agent-subagent/src/delegate.ts` (new): the tool.
 - `extensions/agent-subagent/src/index.ts` (new): the entry definition (`provides: ["agent"]`, `scope: "executor"`), the
   role directory from settings, and the prompt section listing the roles.
-- `extensions/agent-subagent/src/settings.ts` (new): `rolesDir` (default: `<agentDir>/agents`), `maxTurns` ceiling.
+- `extensions/agent-subagent/src/settings.ts` (new): `subagentsDir` (default: `<agentDir>/agents`), `maxTurns` ceiling.
 - `extensions/agent-subagent/test/delegate.test.ts` (new).
 
 **Design points that must hold, each with the reason**
@@ -64,7 +64,7 @@ cheap to back out.
 - A child that calls `report` gets "Tool report is not available".
 - A child's `tools` list is exactly the role's, and `delegate` is not among them.
 - An unknown role names the available ones.
-- With `rolesDir` pointing at an empty directory, `delegate` returns the "no roles" message and creates no conversation.
+- With `subagentsDir` pointing at an empty directory, `delegate` returns the "no roles" message and creates no conversation.
 
 **Risk that would send this slice back to the design:** if a task-owned conversation cannot be found by
 `scanConversations` after a restart in this harness version, the crash-safe claim is false and the design's step 5
@@ -127,7 +127,7 @@ design doc — that is the one place this plan would stop rather than adapt.
 - `extensions/agent-subagent/src/roles/reviewer.md` (new): the shipped default role, `tools: [read, bash, verdict]`.
 - `packages/host/src/config.ts` + `agent-entries.ts`: register the entry and its default settings, alongside
   `DEFAULT_AGENT_ENTRIES`'s existing rows.
-- `docs/environments.md`: the new tunables (`rolesDir`, `review.rounds`).
+- `docs/environments.md`: the new tunables (`subagentsDir`, `review.rounds`).
 - `packages/host/test/agent-entries.test.ts`: the off state still byte for byte.
 
 **Acceptance**
@@ -156,7 +156,7 @@ These came out of the design and a person decides them. None blocks slice 1.
 
 - `K` = 3 flat, or 2 for a short Ticket? The plan builds 3 as the default and leaves it a settings value.
 - On an exhausted budget: `blocked` (this plan) or `ready` with the divergence named?
-- `rolesDir`: `<agentDir>/agents` (this plan) or beside `skillsDir`?
+- `subagentsDir`: `<agentDir>/agents` (this plan) or beside `skillsDir`?
 
 ## What a reader should do next
 

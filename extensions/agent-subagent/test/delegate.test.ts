@@ -10,23 +10,23 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { createFakeHostServices } from "@pivot/extension-api/testing";
-import { delegateParameters, delegateTool, describeRoles, taskInputFor } from "../src/delegate.ts";
+import { delegateParameters, delegateTool, describeSubagents, taskInputFor } from "../src/delegate.ts";
 import { pivotExtension } from "../src/index.ts";
-import { roleFromText } from "../src/roles.ts";
+import { subagentFromText } from "../src/subagents.ts";
 
-const REVIEWER = roleFromText(
+const REVIEWER = subagentFromText(
   "---\nname: reviewer\ndescription: Judges a claim.\ntools: [read, bash]\nmaxTurns: 5\n---\nYou judge a claim.\n",
   "reviewer",
   "/x/reviewer.md",
-).role!;
-const SCOUT = roleFromText("---\nname: scout\ndescription: Finds one answer.\ntools: [read]\nmaxTurns: 3\n---\nScout it.\n", "scout", "/x/scout.md").role!;
-const LOADED = { roles: [REVIEWER, SCOUT], warnings: [] };
+).subagent!;
+const SCOUT = subagentFromText("---\nname: scout\ndescription: Finds one answer.\ntools: [read]\nmaxTurns: 3\n---\nScout it.\n", "scout", "/x/scout.md").subagent!;
+const LOADED = { subagents: [REVIEWER, SCOUT], warnings: [] };
 
-test("describeRoles lists every role, and says so plainly when there are none", () => {
-  const described = describeRoles(LOADED);
+test("describeSubagents lists every subagent, and says so plainly when there are none", () => {
+  const described = describeSubagents(LOADED);
   assert.match(described, /- reviewer: Judges a claim\./);
   assert.match(described, /- scout: Finds one answer\./);
-  assert.match(describeRoles({ roles: [], warnings: [] }), /No roles are configured/);
+  assert.match(describeSubagents({ subagents: [], warnings: [] }), /No subagents are configured/);
 });
 
 test("taskInputFor carries the acceptance and what changed, and omits them when absent", () => {
@@ -38,30 +38,30 @@ test("taskInputFor carries the acceptance and what changed, and omits them when 
 });
 
 test("an unknown role is refused and the available roles are named, so a typo cannot become a builder", async () => {
-  const tool = delegateTool({ roles: () => LOADED, removeExtensions: [] });
+  const tool = delegateTool({ subagents: () => LOADED, removeExtensions: [] });
   const execute = tool.execute as unknown as (args: unknown, api: never, ctx: unknown) => Promise<{ isError?: boolean; output: readonly { text?: string }[] }>;
   const result = await execute({ role: "reviewr", task: "x" }, null as never, null);
   assert.equal(result.isError, true);
-  assert.match(result.output[0]!.text ?? "", /Unknown role "reviewr"\. The roles are: reviewer, scout\./);
+  assert.match(result.output[0]!.text ?? "", /Unknown subagent "reviewr"\. The subagents are: reviewer, scout\./);
 });
 
 test("with no roles configured, delegate says there is nothing to run rather than failing obscurely", async () => {
-  const tool = delegateTool({ roles: () => ({ roles: [], warnings: [] }), removeExtensions: [] });
+  const tool = delegateTool({ subagents: () => ({ subagents: [], warnings: [] }), removeExtensions: [] });
   const execute = tool.execute as unknown as (args: unknown, api: never, ctx: unknown) => Promise<{ isError?: boolean; output: readonly { text?: string }[] }>;
   const result = await execute({ role: "anything", task: "x" }, null as never, null);
   assert.equal(result.isError, true);
-  assert.match(result.output[0]!.text ?? "", /No roles are configured/);
+  assert.match(result.output[0]!.text ?? "", /No subagents are configured/);
 });
 
 test("the tool declares itself replay-safe, which is what lets a rerun find the same child", () => {
-  const tool = delegateTool({ roles: () => LOADED, removeExtensions: [] });
+  const tool = delegateTool({ subagents: () => LOADED, removeExtensions: [] });
   assert.equal(tool.replay, "safe");
   assert.deepEqual(Object.keys(delegateParameters.properties ?? {}).sort(), ["acceptance", "changed", "role", "task"]);
 });
 
 test("the entry is one executor-scoped agent with one tool, and builds no role when its directory is empty", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pivot-subagent-"));
-  const apis = pivotExtension.create({ rolesDir: join(dir, "agents") }, createFakeHostServices({ entryId: "subagent", agentDir: dir }));
+  const apis = pivotExtension.create({ subagentsDir: join(dir, "agents") }, createFakeHostServices({ entryId: "subagent", agentDir: dir }));
   assert.equal(apis.agent?.scope, "executor");
   assert.deepEqual((apis.agent?.durable.tools ?? []).map((tool) => tool.name), ["delegate"]);
   // The render is what a conversation sees; with no roles it must contribute nothing at all.
@@ -73,7 +73,7 @@ test("the entry is one executor-scoped agent with one tool, and builds no role w
 test("the section names each role once the directory has one", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pivot-subagent-roles-"));
   await writeFile(join(dir, "reviewer.md"), "---\nname: reviewer\ndescription: Judges a claim.\ntools: [read]\n---\nJudge.\n");
-  const apis = pivotExtension.create({ rolesDir: dir }, createFakeHostServices({ entryId: "subagent", agentDir: dir }));
+  const apis = pivotExtension.create({ subagentsDir: dir }, createFakeHostServices({ entryId: "subagent", agentDir: dir }));
   const section = (apis.agent?.durable.sections ?? [])[0]!;
   const rendered = await section.render({ agent: { tools: [{ name: "delegate" }] } } as never, {} as never);
   assert.match(String(rendered), /- reviewer: Judges a claim\./);
@@ -102,7 +102,7 @@ test("delegate runs a role child with exactly the role's tools, and the child ca
     () => fauxAssistantMessage([fauxText("parent answer")]),
   ]);
   await writeFile(join(dir, "scout.md"), "---\nname: scout\ndescription: Finds one answer.\ntools: [read]\nmaxTurns: 4\n---\nScout it.\n");
-  const apis = pivotExtension.create({ rolesDir: dir }, createFakeHostServices({ entryId: "subagent", agentDir: dir }));
+  const apis = pivotExtension.create({ subagentsDir: dir }, createFakeHostServices({ entryId: "subagent", agentDir: dir }));
   const extension = apis.agent!.durable;
   const registry = createRegistry();
   registry.install(extension);
@@ -140,7 +140,7 @@ test("a child is found by the task id that owns it, which is what makes a rerun 
     () => fauxAssistantMessage([fauxText("parent answer")]),
   ]);
   await writeFile(join(dir, "scout.md"), "---\nname: scout\ndescription: Finds one answer.\ntools: [read]\nmaxTurns: 4\n---\nScout it.\n");
-  const apis = pivotExtension.create({ rolesDir: dir }, createFakeHostServices({ entryId: "subagent", agentDir: dir }));
+  const apis = pivotExtension.create({ subagentsDir: dir }, createFakeHostServices({ entryId: "subagent", agentDir: dir }));
   const extension = apis.agent!.durable;
   const registry = createRegistry();
   registry.install(extension);

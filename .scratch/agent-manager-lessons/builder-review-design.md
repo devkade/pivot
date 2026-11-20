@@ -49,9 +49,11 @@ A child that inherits its parent's agent also inherits **`pivot.core.executor`**
 (`packages/core/src/tools.ts:399`). An unmodified subagent can call `report({state: "ready"})` and end the Ticket that
 its parent is still working on. It also inherits whatever spawns children, so an unfiltered child can recurse.
 
-**Roles are data, not entries.** An earlier draft of this document hardcoded a `reviewer` entry with its own tools and
+**Subagents are data, not entries.** (Terminology: GLOSSARY's **Subagent** is the word. "Role" was used in earlier drafts of
+this file and is retired — it named the same fields as `SubagentSpec` and a second term for one thing is how two records
+start to drift.) An earlier draft of this document hardcoded a `reviewer` entry with its own tools and
 model, which is narrower than the contract already in the tree: `SubagentSpec`
-(`agent-api.ts:4-11`) carries `name`, `description`, `tools` and `maxTurns`, so a role is already a *declaration*.
+(`agent-api.ts:4-11`) carries `name`, `description`, `tools` and `maxTurns`, so a subagent is already a *declaration*.
 Ultimate settles the shape — its `agents/*.md` are frontmatter Markdown holding `name`, `resident`, `family` and a
 `tools` list, with worker, reviewer, watcher, scout and designer as siblings
 (`.re0/research/ultimate.md`, sections 1 and 2) — and Pivot already parses exactly this format for skills without a YAML
@@ -102,7 +104,7 @@ With roles as data, `review(...)` is not a separate tool: it is `delegate({ role
 With an empty `agents/` there is no role to name, so `delegate` is present but has nothing to call: a coordinator then
 behaves as today, which is the state B0 measures.
 
-### Is `builder` a role too? Not a required one
+### Is `builder` a subagent too? Not a required one
 
 The obvious symmetry — coordinator, builder, reviewer — is wrong for Pivot, and the reason is in Ultimate's own rule
 (`.re0/research/ultimate.md`, §2): "실행과 정찰은 위임하되 판단은 위임하지 않는다", with delegation allowed only when the work is
@@ -111,7 +113,7 @@ work here: fifteen completed Tickets, "each a short one-shot request (check a de
 setting); none waited on another". For that shape, delegating the build to a child costs a conversation and a context
 hand-off to save nothing.
 
-So `builder` is **a role that may exist, not one that must**:
+So `builder` is **a subagent that may exist, not one that must**:
 
 | State | Who writes | What the reviewer adds |
 |---|---|---|
@@ -331,7 +333,7 @@ Each step is checkable on its own, and each one leaves the off path byte for byt
 
 | Step | What lands | How it is checked |
 |---|---|---|
-| 1 | the role loader (`agents/*.md`, parsing with `parseSkillFile`'s dependency-free frontmatter reader) and `SubagentSpec` widened with optional `prompt` and `model`. **No role is required**: an empty `agents/` is a valid installation | a role file yields name, tools, maxTurns, prompt and model; a spec without the new fields behaves exactly as today; an empty directory loads nothing and starts nothing |
+| 1 | the subagent loader (`agents/*.md`, parsing with `parseSkillFile`'s dependency-free frontmatter reader) and `SubagentSpec` widened with optional `prompt` and `model`. **No role is required**: an empty `agents/` is a valid installation | a subagent file yields name, tools, maxTurns, prompt and model; a spec without the new fields behaves exactly as today; an empty directory loads nothing and starts nothing |
 | 2 | `delegate` in the `subagent` entry: one child, `replay: "safe"`, child found through `scanConversations({ ownerTaskId })`, `configure` from the role | a test where the harness kills the tool mid-call and the rerun reuses the same child id; a test that a child calling `report` is refused because the tool is not in its set |
 | 3 | `agents/reviewer.md`, `verdict`, and the refusal that keeps `verdict` to children | a scripted reviewer returning `fail` and one returning `pass`; a parent's `verdict` call refused; `write` absent from the reviewer's tool list |
 | 4 | `ReviewLedgerDoc` and the `report` wrap in the `subagent` entry, plus the round budget and the `blocked` escalation | with the entry off, the same `report` results as today and Main's bundle unchanged; round `K+1` refused; a session that keeps trying cannot reach `completed` |

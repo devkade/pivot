@@ -7,21 +7,21 @@ import { defineExtension, section, type PromptInput } from "@earendil-works/pi-d
 import { bool, int, obj, opt, str, type Static } from "@earendil-works/pi-schema";
 import { definePivotExtensionDefinition } from "@pivot/extension-api";
 import type { AgentAPI } from "@pivot/extension-api";
-import { delegateTool, selfExtensionName } from "./delegate.ts";
+import { delegateTool, describeSubagents, selfExtensionName } from "./delegate.ts";
 import { gateWrap, type GateOptions } from "./gate.ts";
 import { verdictTool } from "./verdict.ts";
-import { loadRoles, type LoadedRoles } from "./roles.ts";
+import { loadSubagents, type LoadedSubagents } from "./subagents.ts";
 
-export { loadRoles, parseRoleFile, specsOf, type LoadedRoles, type Role } from "./roles.ts";
+export { loadSubagents, parseFrontmatter, subagentFromText, type LoadedSubagent, type LoadedSubagents } from "./subagents.ts";
 export { gateWrap, refusalText, GATED_TOOL, type GateOptions } from "./gate.ts";
 export { readLedger, recordVerdict, findingsLine, ledgerPath, EMPTY_LEDGER, type Finding, type Verdict, type ReviewLedgerValue } from "./ledger.ts";
-export { delegateTool, delegateParameters, describeRoles, taskInputFor, type DelegatedChild, type DelegateArgs } from "./delegate.ts";
+export { delegateTool, delegateParameters, describeSubagents, taskInputFor, type DelegatedChild, type DelegateArgs } from "./delegate.ts";
 
-export const PACKAGE_NAME = "@pivot/agent-roles";
+export const PACKAGE_NAME = "@pivot/agent-subagent";
 export const ROLES_SECTION_KEY = "agent-roles";
 
 export const subagentSettings = obj({
-  rolesDir: opt(str({ minLength: 1, description: "Directory of role files. Default: <agentDir>/agents, the Executor's own, which travels with the Ticket's agent home." })),
+  subagentsDir: opt(str({ minLength: 1, description: "Directory of subagent files (`*.md`, one per subagent). Default: <agentDir>/agents, the Executor's own, which travels with the Ticket's agent home." })),
   maxTurns: opt(int({ minimum: 1, description: "Ceiling on any role's turn count, whatever its file says. Default 50: a role that asks for more is clamped, so a mistyped 2000 cannot run away." })),
   gate: opt(bool({ description: "Wrap `report` so a claim needs a passing review before it ends the Ticket. Default false: an off entry changes nothing. Only takes effect when at least one role names `verdict`." })),
   rounds: opt(int({ minimum: 1, description: "Failed reviews a session may collect before the gate demands a person (a blocked Report) instead of another attempt. Default 3." })),
@@ -33,19 +33,19 @@ const MAX_TURNS_CEILING = 50;
 export const pivotExtension = definePivotExtensionDefinition<SubagentSettings>({
   settingsSchema: subagentSettings,
   create(settings, services) {
-    const dir = settings.rolesDir ?? `${services.agentDir}/agents`;
+    const dir = settings.subagentsDir ?? `${services.agentDir}/agents`;
     const ceiling = settings.maxTurns ?? MAX_TURNS_CEILING;
     // Loaded once per entry build and shared by the tool and its description, so both name the same set.
-    let loaded: LoadedRoles | undefined;
-    const roles = (): LoadedRoles => {
+    let loaded: LoadedSubagents | undefined;
+    const subagents = (): LoadedSubagents => {
       if (loaded !== undefined) return loaded;
       // A synchronous placeholder while the first load runs: `create` is synchronous, and the loader is not.
-      return (loaded = { roles: [], warnings: [] });
+      return (loaded = { subagents: [], warnings: [] });
     };
-    const refresh = async (): Promise<LoadedRoles> => {
-      const next = await loadRoles(dir);
+    const refresh = async (): Promise<LoadedSubagents> => {
+      const next = await loadSubagents(dir);
       loaded = {
-        roles: next.roles.map((role) => ({ ...role, maxTurns: Math.min(role.maxTurns, ceiling) })),
+        subagents: next.subagents.map((entry) => ({ ...entry, maxTurns: Math.min(entry.maxTurns, ceiling) })),
         warnings: next.warnings,
       };
       return loaded;
@@ -53,12 +53,12 @@ export const pivotExtension = definePivotExtensionDefinition<SubagentSettings>({
     void refresh();
 
     const tool = delegateTool({
-      roles,
+      subagents,
       removeExtensions: [selfExtensionName(PACKAGE_NAME, services.entryId)],
     });
     const verdict = verdictTool();
     // A role judges when its file names `verdict`. That is the only switch: no role name is special.
-    const judging = () => roles().roles.some((role) => role.tools.includes("verdict"));
+    const judging = () => subagents().subagents.some((entry) => entry.tools.includes("verdict"));
     const gateOptions: GateOptions = { rounds: settings.rounds ?? 3, reviewConfigured: judging };
     // The wrap is declared only when the gate is on, so an off entry contributes no wrap at all and `report` is exactly
     // the core's tool.
@@ -77,10 +77,10 @@ export const pivotExtension = definePivotExtensionDefinition<SubagentSettings>({
               const current = await refresh();
               // Only a conversation that can actually call `delegate` is told about roles.
               const canDelegate = (input.agent.tools ?? []).some((entry) => entry.name === "delegate");
-              if (!canDelegate || current.roles.length === 0) return undefined;
-              const lines = current.roles.map((role) => `- ${role.name}: ${role.description}`);
+              if (!canDelegate || current.subagents.length === 0) return undefined;
+              const lines = current.subagents.map((entry) => `- ${entry.name}: ${entry.description}`);
               return [
-                "Roles you may delegate to with `delegate`. Delegate when the work is limited, independent, verifiable by a",
+                "Subagents you may delegate to with `delegate`. Delegate when the work is limited, independent, verifiable by a",
                 "command, and the hand-off costs less than doing it here; otherwise do it yourself.",
                 ...lines,
               ].join("\n");
