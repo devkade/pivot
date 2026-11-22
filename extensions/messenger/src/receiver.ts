@@ -1,0 +1,233 @@
+import type { ExtensionHandle, HealthEntry, HealthStatus, Receive, SourceContext, Trigger } from "@pivot/extension-api";
+import { channelOf, discordThreadKey, KEY_PREFIX } from "./keys.ts";
+import { readPagesAfter } from "./paging.ts";
+import { DiscordGoneError, type ConnectionState, type DiscordMessageEvent, type DiscordTransport, type TransportConnection } from "./transport.ts";
+
+// Put on a message addressed to Pivot as soon as it is taken in, so the sender sees it was seen.
+export const ACK_EMOJI = "\u{1F440}";
+
+function laterThan(id: string, than: string | undefined): boolean {
+  return than === undefined || BigInt(id) > BigInt(than);
+}
+
+// What the receiving half needs from the messenger: the sending half owns the bot's identity, the reply targets and the
+// address rules, because a post and an ingest both read them.
+export interface ReceiverDeps {
+  readonly source: Trigger["source"];
+  readonly transport: DiscordTransport;
+  readonly topChannels: readonly string[];
+  readonly maxPerThread: number;
+  readonly retryMs: number;
+  readonly schedule: (fn: () => void, ms: number) => void;
+  readonly now: () => number;
+  readonly expectedBotId: string | undefined;
+  readonly isOwn: (event: DiscordMessageEvent) => boolean;
+  readonly inScope: (channelId: string) => Promise<boolean>;
+  readonly toTrigger: (event: DiscordMessageEvent) => Promise<Trigger>;
+  // The connection is open as this bot.
+  readonly connected: (botUserId: string) => void;
+  // A message addressed to Pivot was taken: Pivot's next post in its channel replies to it.
+  readonly addressed: (channelId: string, messageId: string) => void;
+}
+
+export interface Receiver {
+  start(receive: Receive, context: SourceContext): Promise<ExtensionHandle>;
+  health(): readonly HealthEntry[];
+  // Resolves when every live event, catch-up and scheduled retry so far has been processed.
+  whenIdle(): Promise<void>;
+}
+
+// The receiving half of the messenger: the gateway connection, the ordered ingest queue, catch-up from the core's
+// cursors and the retry of a channel whose delivery was rejected.
+export function createReceiver(deps: ReceiverDeps): Receiver {
+  const { source, transport, topChannels, maxPerThread, retryMs, schedule, now, isOwn, inScope, toTrigger } = deps;
+  const isTop = (channelId: string): boolean => topChannels.includes(channelId);
+  let connection: { state: ConnectionState; detail?: string; at: number } = {
+    state: "disconnected",
+    detail: "not started",
+    at: now(),
+  };
+  // High-water mark per channel of what this object delivered: drops a message seen both live and in a catch-up. The
+  // persisted truth is the core's cursor (SourceContext.cursors).
+  const cursor = new Map<string, string>();
+  // Channels whose delivery the core rejected: live events for them are dropped until a catch-up from the cursor
+  // delivers in order again (CP-D3).
+  const behind = new Set<string>();
+  let catchUpAt = now();
+  let queue: Promise<void> = Promise.resolve();
+  const retries = new Set<Promise<void>>();
+
+  return {
+    async start(receive: Receive, context: SourceContext): Promise<ExtensionHandle> {
+      let active = true;
+      let started = false;
+      let dropped = false;
+      let open: TransportConnection | undefined;
+
+      function enqueue(task: () => Promise<void>): Promise<void> {
+        const next = queue.then(async () => {
+          if (active) await task();
+        });
+        queue = next.catch((error: unknown) =>
+          console.error("discord messenger: ingest failed:", error instanceof Error ? error.message : error),
+        );
+        return queue;
+      }
+
+      function markBehind(channelId: string): void {
+        if (behind.has(channelId)) return;
+        behind.add(channelId);
+        catchUpAt = now();
+        let done!: () => void;
+        const retry = new Promise<void>((resolve) => (done = resolve));
+        retries.add(retry);
+        schedule(() => {
+          void enqueue(() => catchUp(channelId)).finally(() => {
+            retries.delete(retry);
+            done();
+          });
+        }, retryMs);
+      }
+
+      // Best effort: a failed reaction or an unusable reply target never blocks delivery. Only top-level messages
+      // addressed in a Pivot thread or by mention/reply are marked; the reply target follows the same message.
+      async function acknowledge(event: DiscordMessageEvent): Promise<void> {
+        deps.addressed(event.channelId, event.id);
+        try {
+          await transport.addReaction(event.channelId, event.id, ACK_EMOJI);
+        } catch (error) {
+          console.error(`discord messenger: reaction failed for message ${event.id}:`, error instanceof Error ? error.message : error);
+        }
+      }
+
+      // false: the core rejected it; the channel is now behind and the caller stops reading it.
+      async function ingest(event: DiscordMessageEvent): Promise<boolean> {
+        const channelId = event.channelId;
+        if (isOwn(event) || event.author.id === open?.botUserId) return true;
+        if (!laterThan(event.id, cursor.get(channelId))) return true;
+        if (!(await inScope(channelId))) return true;
+        try {
+          const trigger = await toTrigger(event);
+          await receive(trigger);
+          if (trigger.addressed) await acknowledge(event);
+        } catch (error) {
+          console.error(`discord messenger: receive failed for message ${event.id}:`, error instanceof Error ? error.message : error);
+          markBehind(channelId);
+          return false;
+        }
+        cursor.set(channelId, event.id);
+        return true;
+      }
+
+      async function catchUpChannel(channelId: string, from: string): Promise<void> {
+        behind.delete(channelId);
+        const read = async (after: string, limit: number) => {
+          try {
+            return await transport.getMessagesAfter(channelId, after, limit);
+          } catch (error) {
+            if (error instanceof DiscordGoneError) return undefined;
+            console.error(`discord messenger: catch-up failed for channel ${channelId}:`, error instanceof Error ? error.message : error);
+            markBehind(channelId);
+            return undefined;
+          }
+        };
+        // "" is "from the start of the Thread": a thread's id is its start message id; the channel starts at 0.
+        const start = from !== "" ? from : isTop(channelId) ? "0" : channelId;
+        await readPagesAfter(read, start, maxPerThread, async (message) => active && (await ingest(message)));
+      }
+
+      // Every listed Thread, or only `only` (a retry). A channel with no listed cursor resumes from what this object
+      // delivered, else from its start.
+      async function catchUp(only?: string): Promise<void> {
+        const listed = await context.cursors.list(source);
+        const targets = new Map<string, string>();
+        for (const c of listed) if (c.threadKey.startsWith(KEY_PREFIX)) targets.set(channelOf(c.threadKey), c.after);
+        if (only !== undefined) {
+          await catchUpChannel(only, targets.get(only) ?? cursor.get(only) ?? "");
+        } else {
+          for (const top of topChannels) if (!targets.has(top)) targets.set(top, cursor.get(top) ?? "");
+          for (const [channelId, after] of targets) {
+            if (!active) return;
+            await catchUpChannel(channelId, after);
+          }
+        }
+        catchUpAt = now();
+      }
+
+      open = await transport.connect({
+        message(event) {
+          if (!active || isOwn(event) || event.author.id === open?.botUserId) return Promise.resolve();
+          return enqueue(async () => {
+            if (behind.has(event.channelId)) return;
+            await ingest(event);
+          });
+        },
+        connection(state, detail) {
+          connection = { state, ...(detail !== undefined ? { detail } : {}), at: now() };
+          if (!started || !active) return;
+          if (state !== "connected") {
+            dropped = true;
+          } else if (dropped) {
+            dropped = false;
+            void enqueue(() => catchUp());
+          }
+        },
+      });
+      if (deps.expectedBotId !== undefined && open.botUserId !== deps.expectedBotId) {
+        active = false;
+        await open.close();
+        throw new Error(`discord messenger: the token agent-messenger holds for bot ${deps.expectedBotId} belongs to a different bot`);
+      }
+      deps.connected(open.botUserId);
+      started = true;
+      // First start of each watched channel: seed it at its newest message so older history is not ingested (CP-D4);
+      // a channel added later is seeded the same way. start resolves after the catch-up, so what was posted while
+      // Pivot was down arrives before anything live.
+      await enqueue(async () => {
+        const listed = await context.cursors.list(source);
+        for (const top of topChannels) {
+          const channelKey = discordThreadKey(top);
+          if (listed.some((c) => c.threadKey === channelKey)) continue;
+          const [newest] = await transport.getMessages(top, 1);
+          await context.cursors.seed(source, channelKey, newest?.id ?? "0");
+        }
+        await catchUp();
+      });
+      return {
+        async stop() {
+          if (!active) return;
+          active = false;
+          await open?.close();
+        },
+      };
+    },
+
+    health(): readonly HealthEntry[] {
+      const status: HealthStatus =
+        connection.state === "connected" ? "ok" : connection.state === "error" ? "degraded" : "down";
+      return [
+        {
+          key: "connection",
+          status,
+          ...(connection.detail !== undefined ? { detail: connection.detail } : { detail: connection.state }),
+          updatedAt: connection.at,
+        },
+        {
+          key: "catch-up",
+          status: behind.size === 0 ? "ok" : "degraded",
+          detail: behind.size === 0 ? "caught up" : `${behind.size} thread(s) behind`,
+          updatedAt: catchUpAt,
+        },
+      ];
+    },
+
+    async whenIdle() {
+      for (;;) {
+        const q = queue;
+        await q;
+        if (retries.size > 0) await Promise.all([...retries]);
+        else if (q === queue) return;
+      }
+    },
+  };
+}

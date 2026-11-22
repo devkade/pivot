@@ -36,6 +36,16 @@ describe("discord messenger", () => {
     await handle.stop();
   });
 
+  it("pin: a channel watched through a thread parent (inScope) stays watched for a later message too", async () => {
+    const { transport, triggers, handle } = await started();
+    transport.addChannel("777", CHANNEL_ID);
+    await transport.post("777", { content: "first in thread" });
+    await transport.post("777", { content: "second in thread" });
+    assert.deepEqual(triggers.map((t) => t.text), ["first in thread", "second in thread"]);
+    assert.equal(triggers[0]!.threadKeys[0], discordThreadKey("777"));
+    await handle.stop();
+  });
+
   it("addressed: mention, reply to a bot message, reply to the bot author, or any message in a Pivot thread", async () => {
     const { transport, extension, triggers, handle } = await started();
     await transport.post(CHANNEL_ID, { content: "plain" });

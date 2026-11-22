@@ -105,6 +105,38 @@ describe("discord messenger catch-up", () => {
     assert.deepEqual(seen, ["dropped"]);
   });
 
+  it("pin: health() moves catch-up to degraded on a failed history read and back to ok once the retry succeeds", async () => {
+    const transport = createFakeTransport();
+    const cursors = createMemoryCursors();
+    const pending: (() => void)[] = [];
+    const config = testConfig({ catchUp: { schedule: (fn) => void pending.push(fn) } });
+    const seen: string[] = [];
+    const original = console.error;
+    console.error = () => {};
+    try {
+      const first = await startOn(transport, cursors, async (t) => void seen.push(t.text), config);
+      await first.handle.stop();
+
+      await transport.post(CHANNEL_ID, { content: "m1" });
+      transport.failNextHistory(new Error("fake Discord: 500"));
+      // Not startOn: its whenIdle waits for the scheduled retry, which this test runs by hand.
+      const extension = createDiscordMessenger(config, transport);
+      const handle = (await extension.start(async (t) => {
+        seen.push(t.text);
+        cursors.record(t);
+      }, { core: { report: async () => {} }, cursors })) as ExtensionHandle;
+      assert.equal(extension.health().find((e) => e.key === "catch-up")!.status, "degraded");
+      assert.equal(pending.length, 1);
+      pending.shift()!();
+      await extension.whenIdle();
+      assert.deepEqual(seen, ["m1"]);
+      assert.equal(extension.health().find((e) => e.key === "catch-up")!.status, "ok");
+      await handle.stop();
+    } finally {
+      console.error = original;
+    }
+  });
+
   it("a rejected message holds its thread behind until it is taken, then later ones follow in order", async () => {
     const transport = createFakeTransport();
     const cursors = createMemoryCursors();
