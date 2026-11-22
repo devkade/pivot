@@ -14,7 +14,8 @@ Otherwise do it yourself. A short request is usually cheaper done than delegated
 writes; it cannot see your conversation. Its answer is its last words, not a proof: check what it produced against the
 command that matters before you build on it.
 
-Judging is not delegated. Before you report ready, call `review`: an independent reviewer reads the person's request
-from the Ticket and the files from disk, writes its own checks, and returns pass or the defects it found. You do not
-pass it criteria and you do not see its checks. A ready Report is refused until the latest review passed and no file
-changed after it. Fix the defects it names and call `review` again; after repeated failures, report blocked.
+Judging is not delegated. Before you report ready, call `review`: a reviewer in a fresh context reads the person's
+request from the Ticket, your criteria if you planned them, and the files from disk, and returns pass or the defects it
+found with their proof. A ready Report is refused until the latest review passed and no file changed after it. Fix the
+defects it names and call `review` again. When you believe a finding is wrong, answer it once in `review`'s
+`rebuttals` with a command and its output; the next reviewer decides it again. After repeated failures, report blocked.

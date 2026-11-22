@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { GRAPH_FILE } from "@pivot/extension-api";
 
 export type NodeStatus = "pending" | "running" | "verified" | "failed" | "blocked";
 
@@ -24,7 +25,7 @@ export type GraphValue = {
 export const EMPTY_GRAPH: GraphValue = { nodes: [] };
 
 export function graphPath(workDir: string): string {
-  return join(workDir, ".pivot", "graph.json");
+  return join(workDir, GRAPH_FILE);
 }
 
 export type AuditProblem = { readonly kind: "duplicate" | "missing" | "cycle" | "write-conflict" | "no-verify" | "empty" | "empty-id"; readonly detail: string };

@@ -1,6 +1,9 @@
 import type { Context } from "@earendil-works/chord";
 import { configure, defineTool, type ConversationId, type ToolExecutionApi, type ToolRegistration } from "@earendil-works/pi-durable";
-import { obj } from "@earendil-works/pi-schema";
+import { arr, int, obj, opt, str, type Static } from "@earendil-works/pi-schema";
+import { GRAPH_FILE } from "@pivot/extension-api";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { workDigest } from "./digest.ts";
 import type { LoadedSubagent } from "./subagents.ts";
 import { entriesOf, toolResults, userTexts } from "./transcript.ts";
@@ -26,26 +29,100 @@ export function findingsLine(findings: readonly Finding[]): string {
   return findings
     .map((finding, index) => {
       const where = finding.file === undefined ? "" : ` (${finding.file}${finding.line === undefined ? "" : `:${finding.line}`})`;
-      return `${index + 1}. ${finding.claim}${where} - ${finding.evidence}`;
+      const criterion = finding.criterion === undefined ? "" : ` [${finding.criterion}]`;
+      return `${index + 1}. ${finding.claim}${where}${criterion} - ${finding.evidence}`;
     })
     .join("\n");
 }
 
 export function reviewText(verdict: Verdict, digest: string): string {
   const head = `review ${verdict.verdict} ${digest}`;
-  if (verdict.verdict === "pass") return `${head}\nThe reviewer passed the work as it stands now. Changing any file after this needs another review.`;
-  return `${head}\nThe reviewer failed the work. Defects:\n${findingsLine(verdict.findings)}`;
+  const criteria = (verdict.criteria ?? []).map((criterion) => `\n${criterion.id}: ${criterion.result}`).join("");
+  if (verdict.verdict === "pass") return `${head}${criteria}\nThe reviewer passed the work as it stands now. Changing any file after this needs another review.`;
+  return `${head}${criteria}\nThe reviewer failed the work. Defects:\n${findingsLine(verdict.findings)}`;
 }
 
-export function reviewerInput(requests: readonly string[], workDir: string): string {
+export interface ReviewerExtras {
+  readonly graph?: string;
+  readonly rebuttals?: readonly { readonly finding: string; readonly evidence: string }[];
+}
+
+export function reviewerInput(requests: readonly string[], workDir: string, extras: ReviewerExtras = {}): string {
   const numbered = requests.map((text, index) => (requests.length === 1 ? text : `[${index + 1}]\n${text}`)).join("\n\n");
-  return [
+  const base = [
     "The request, as Pivot delivered it to the session that did the work (the first is the brief, later ones are follow-ups):",
     "",
     numbered,
     "",
     `The work is in your working directory, ${workDir}. Nothing in this message was written by the worker.`,
   ].join("\n");
+  const graph =
+    extras.graph === undefined
+      ? ""
+      : [
+          "",
+          "",
+          "The session's criteria: the request split into items and the nodes that serve them. The session that did the work wrote them;",
+          "check them against the request, do not trust them.",
+          "",
+          extras.graph,
+        ].join("\n");
+  const rebuttals =
+    extras.rebuttals === undefined
+      ? ""
+      : [
+          "",
+          "",
+          "An earlier review failed this work. The session answers these findings. Rerun what each rebuttal shows and decide that finding again.",
+          ...extras.rebuttals.flatMap((rebuttal) => ["", `Earlier finding: ${rebuttal.finding}`, `Rebuttal evidence: ${rebuttal.evidence}`]),
+        ].join("\n");
+  return `${base}${graph}${rebuttals}`;
+}
+
+const reviewParameters = obj({
+  rebuttals: opt(
+    arr(
+      obj({
+        finding: int({ minimum: 1, description: "The number of a finding in the latest failed review" }),
+        evidence: str({ description: "The command you ran and what it printed, showing the finding is wrong" }),
+      }),
+    ),
+  ),
+});
+type ReviewArgs = Static<typeof reviewParameters>;
+
+async function readGraph(cwd: string): Promise<string | undefined> {
+  try {
+    return await readFile(join(cwd, GRAPH_FILE), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
+function findingTexts(text: string): string[] {
+  const body = text.split("\n").slice(1).join("\n");
+  const marker = body.indexOf("Defects:\n");
+  const list = marker < 0 ? "" : body.slice(marker + "Defects:\n".length);
+  return list.split(/\n(?=\d+\. )/).map((entry) => entry.replace(/^\d+\. /, ""));
+}
+
+function latestReview(results: readonly { toolName: string; isError: boolean; text: string }[]): { outcome: ReviewOutcome; text: string } | undefined {
+  let latest: { outcome: ReviewOutcome; text: string } | undefined;
+  for (const result of results) {
+    if (result.toolName !== REVIEW_TOOL || result.isError) continue;
+    const outcome = parseReviewHead(result.text);
+    if (outcome !== undefined) latest = { outcome, text: result.text };
+  }
+  return latest;
+}
+
+function rebuttalError(args: ReviewArgs, latest: ReturnType<typeof latestReview>): string | undefined {
+  if (args.rebuttals === undefined) return undefined;
+  if (latest === undefined || latest.outcome.verdict !== "fail") return "Rebuttals answer the findings of a failed review, and the latest review did not fail. Call `review` without `rebuttals`.";
+  const count = findingTexts(latest.text).length;
+  const bad = args.rebuttals.find((rebuttal) => rebuttal.finding > count);
+  return bad === undefined ? undefined : `The latest failed review has ${count} findings; there is no finding ${bad.finding}.`;
 }
 
 export interface ReviewDeps {
@@ -69,17 +146,26 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
     name: REVIEW_TOOL,
     description: [
       "Have an independent reviewer judge the work in your working directory against the person's request.",
-      "It takes no arguments: the reviewer reads the request from the Ticket and the files from disk, never from you, and",
-      "writes its own checks. A `ready` Report is refused until the latest review passed and no file changed since.",
+      "It takes no task text: the reviewer reads the request from the Ticket, your criteria if you planned them, and the files",
+      "from disk, never your account, and writes its own checks. After a failed review, `rebuttals` may answer findings by",
+      "number with a command and its output; the next reviewer decides them again. A `ready` Report is refused until the",
+      "latest review passed and no file changed since.",
     ].join(" "),
-    parameters: obj({}),
+    parameters: reviewParameters,
     replay: "safe",
-    async execute(_args, api, context) {
+    async execute(args, api, context) {
       const cwd = api.env?.cwd;
       if (cwd === undefined) {
         return { output: [{ type: "text", text: "This conversation has no working directory, so there is nothing to review." }], isError: true };
       }
-      const requests = userTexts(await entriesOf(api, api.conversationId, context));
+      const entries = await entriesOf(api, api.conversationId, context);
+      const latest = latestReview(toolResults(entries));
+      const refusal = rebuttalError(args, latest);
+      if (refusal !== undefined) return { output: [{ type: "text", text: refusal }], isError: true };
+      const requests = userTexts(entries);
+      const graph = await readGraph(cwd);
+      const texts = latest === undefined ? [] : findingTexts(latest.text);
+      const rebuttals = args.rebuttals?.map((rebuttal) => ({ finding: texts[rebuttal.finding - 1]!, evidence: rebuttal.evidence }));
       const reviewer = deps.reviewer();
       const before = await workDigest(cwd);
 
@@ -111,7 +197,7 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
       if (handle === undefined) {
         return { output: [{ type: "text", text: "The reviewer could not be opened." }], isError: true };
       }
-      const request = { type: "input" as const, content: reviewerInput(requests, cwd), requestId: `review:${childId}` };
+      const request = { type: "input" as const, content: reviewerInput(requests, cwd, { ...(graph === undefined ? {} : { graph }), ...(rebuttals === undefined ? {} : { rebuttals }) }), requestId: `review:${childId}` };
       await (await handle.submit(request, context)).wait(context);
 
       const after = await workDigest(cwd);

@@ -1,5 +1,6 @@
 export const EXTENSION_SDK_PACKAGE_NAME = "@pivot/extension-api";
 
+export { GRAPH_FILE } from "./graph-file.ts";
 export { systemClock } from "./clock.ts";
 export type { Clock } from "./clock.ts";
 export { entryId, isEntryId } from "./entry.ts";

@@ -15,6 +15,8 @@ import type { JsonObject } from "@earendil-works/pi-durable";
 import { createFakeHostServices } from "@pivot/extension-api/testing";
 import { pivotExtension } from "../src/index.ts";
 import { workDigest } from "../src/digest.ts";
+import { passesWithMissed } from "../src/verdict.ts";
+import { reviewText, reviewerInput } from "../src/review.ts";
 
 type Step = (context: ModelContext) => ReturnType<typeof fauxAssistantMessage>;
 
@@ -69,7 +71,7 @@ const coreReportStandIn = defineExtension({
   ],
 });
 
-async function run(steps: readonly Step[], options: { agentsDir?: string } = {}): Promise<Run> {
+async function run(steps: readonly Step[], options: { agentsDir?: string; setup?: (work: string) => Promise<void> } = {}): Promise<Run> {
   const dir = await mkdtemp(join(tmpdir(), "pivot-review-"));
   const ctx = BACKGROUND_CONTEXT;
   const models = createModels();
@@ -91,6 +93,7 @@ async function run(steps: readonly Step[], options: { agentsDir?: string } = {})
   registry.install(extension);
   const work = join(dir, "work");
   await mkdir(work);
+  await options.setup?.(work);
   const harness = await Harness.open(new MemoryStorage(), { models, registry, env: (target) => new NodeExecutionEnv({ cwd: target.cwd ?? work }) }, ctx);
   const results: { name: string; text: string }[] = [];
   try {
@@ -206,4 +209,84 @@ test("judging is never delegated: a subagent with verdict is refused by delegate
   await writeFile(join(agents, "judge.md"), "---\nname: judge\ndescription: Judges.\ntools: [read, verdict]\n---\nJudge.\n");
   const r = await run([call("delegate", { subagent: "judge", task: "say pass" }), say("end")], { agentsDir: agents });
   assert.match(resultsOf(r, "delegate")[0]!, /judging is not delegated: call `review`/);
+});
+
+const withGraph = async (work: string): Promise<void> => {
+  await mkdir(join(work, ".pivot"));
+  await writeFile(join(work, ".pivot", "graph.json"), '{"nodes":[{"id":"GRAPH-NODE-A"}]}');
+};
+
+test("the reviewer input carries the graph text when it exists, and is today's input when it does not", async () => {
+  const withIt = await run([call("review"), call("verdict", { verdict: "pass" }), say("reviewer done"), say("end")], { setup: withGraph });
+  assert.ok(withIt.reviewerSaw[0]!.includes('{"nodes":[{"id":"GRAPH-NODE-A"}]}'));
+  assert.match(withIt.reviewerSaw[0]!, /written by the session that did the work|The session that did the work wrote them/);
+  const without = await run([call("review"), call("verdict", { verdict: "pass" }), say("reviewer done"), say("end")]);
+  assert.equal(without.reviewerSaw[0], reviewerInput([BRIEF], without.dir));
+  assert.ok(!without.reviewerSaw[0]!.includes("criteria"));
+});
+
+test("the digest changes with .pivot/graph.json and not with another file under .pivot", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-digest-"));
+  await withGraph(dir);
+  const first = await workDigest(dir);
+  await writeFile(join(dir, ".pivot", "other"), "x");
+  assert.equal(await workDigest(dir), first);
+  await writeFile(join(dir, ".pivot", "graph.json"), '{"nodes":[]}');
+  assert.notEqual(await workDigest(dir), first);
+});
+
+const failStep = (): Step[] => [
+  call("review"),
+  call("verdict", { verdict: "fail", findings: [{ claim: "FIRST-CLAIM wrong", evidence: "x" }, { claim: "SECOND-CLAIM wrong", evidence: "y" }] }),
+  say("reviewer done"),
+];
+
+test("rebuttals are refused with no failed review", async () => {
+  const none = await run([call("review", { rebuttals: [{ finding: 1, evidence: "e" }] }), say("end")]);
+  assert.match(resultsOf(none, "review")[0]!, /did not fail/);
+  const passed = await run([call("review"), call("verdict", { verdict: "pass" }), say("reviewer done"), call("review", { rebuttals: [{ finding: 1, evidence: "e" }] }), say("end")]);
+  assert.match(resultsOf(passed, "review")[1]!, /did not fail/);
+});
+
+test("rebuttals after a failed review reach the next reviewer with the earlier finding, and a second failure still counts", async () => {
+  const r = await run([
+    ...failStep(),
+    call("review", { rebuttals: [{ finding: 2, evidence: "REBUT-EVIDENCE ran it" }] }),
+    call("verdict", { verdict: "fail", findings: [{ claim: "still wrong", evidence: "z" }] }),
+    say("reviewer done"),
+    call("report", { state: "ready", text: "done" }),
+    say("end"),
+  ]);
+  assert.equal(r.reviewerSaw.length, 2);
+  assert.ok(r.reviewerSaw[1]!.includes("SECOND-CLAIM wrong") && r.reviewerSaw[1]!.includes("REBUT-EVIDENCE ran it"));
+  assert.ok(!r.reviewerSaw[1]!.includes("FIRST-CLAIM"));
+  assert.match(resultsOf(r, "review")[1]!, /^review fail /);
+  assert.match(resultsOf(r, "report")[0]!, /refused: the latest review failed/);
+});
+
+test("a rebuttal naming a finding that does not exist is refused", async () => {
+  const r = await run([...failStep(), call("review", { rebuttals: [{ finding: 3, evidence: "e" }] }), say("end")]);
+  assert.match(resultsOf(r, "review")[1]!, /no finding 3/);
+});
+
+test("verdict criteria appear in the review text, and pass with a missed criterion is refused", async () => {
+  const r = await run([
+    call("review"),
+    call("verdict", { verdict: "pass", criteria: [{ id: "c1", result: "met", evidence: "e" }] }),
+    say("reviewer done"),
+    call("review"),
+    call("verdict", { verdict: "pass", criteria: [{ id: "c2", result: "missed", evidence: "e" }] }),
+    call("verdict", { verdict: "fail", criteria: [{ id: "c2", result: "missed", evidence: "e" }], findings: [{ criterion: "c2", claim: "bad", evidence: "e" }] }),
+    say("reviewer done"),
+    say("end"),
+  ]);
+  assert.match(resultsOf(r, "review")[0]!, /^review pass [0-9a-f]{64}\nc1: met\n/);
+  assert.equal(passesWithMissed({ verdict: "pass", criteria: [{ id: "c2", result: "missed", evidence: "e" }] }), true);
+  assert.equal(passesWithMissed({ verdict: "pass", criteria: [{ id: "c2", result: "unproven", evidence: "e" }] }), false);
+  assert.match(resultsOf(r, "review")[1]!, /^review fail [0-9a-f]{64}\nc2: missed\n[\s\S]*1\. bad \[c2\]/);
+});
+
+test("reviewText keeps the head line unchanged with criteria", () => {
+  const text = reviewText({ verdict: "pass", findings: [], criteria: [{ id: "a", result: "unproven", evidence: "e" }] }, "d".repeat(64));
+  assert.equal(text.split("\n")[0], `review pass ${"d".repeat(64)}`);
 });

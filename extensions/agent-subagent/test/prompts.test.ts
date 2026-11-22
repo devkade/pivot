@@ -6,11 +6,11 @@ import { DELEGATION_TEXT, REVIEWER_TEXT } from "../src/index.ts";
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
 
 test("the delegation prompt is exactly the pinned wording", () => {
-  assert.equal(sha(DELEGATION_TEXT), "7902b2d759dee72b62048c98705d269ac2c959239235ab820a82502db1ea415d");
+  assert.equal(sha(DELEGATION_TEXT), "faa2171eb004999f6f119ed07621d9641874c139f8860cd97114b4226f96d216");
 });
 
 test("the reviewer prompt is exactly the pinned wording", () => {
-  assert.equal(sha(REVIEWER_TEXT), "e30e0b8a0ba2ed0a7b6b73e17ec666e654f698ab3ad5f91baeac61a3d9671cfc");
+  assert.equal(sha(REVIEWER_TEXT), "995b7529a241de0257a7a9812616d0671cbb23fc50ef83a73a1936d58a0efd15");
 });
 
 test("the delegation prompt states all four conditions, and the cost test", () => {
@@ -19,12 +19,13 @@ test("the delegation prompt states all four conditions, and the cost test", () =
   }
 });
 
-test("the delegation prompt names the tool the gate wants, and says the worker passes no criteria", () => {
+test("the delegation prompt names the tool the gate wants and the rebuttal channel", () => {
   assert.match(DELEGATION_TEXT, /call `review`/);
-  assert.match(DELEGATION_TEXT, /You do not\s+pass it criteria/);
+  assert.ok(DELEGATION_TEXT.includes("`rebuttals`"));
 });
 
-test("the reviewer prompt keeps its checklist out of its findings and leaves the work untouched", () => {
-  assert.match(REVIEWER_TEXT, /never your checklist/);
-  assert.match(REVIEWER_TEXT, /a review that touches the work is void/);
+test("the reviewer prompt checks coverage, counts unproven as not met, and leaves the work untouched", () => {
+  assert.ok(REVIEWER_TEXT.includes("Coverage."));
+  assert.ok(REVIEWER_TEXT.includes("unproven is not met"));
+  assert.ok(REVIEWER_TEXT.includes("a review that touches the work is void"));
 });
