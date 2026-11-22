@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { MIGRATE_COMMAND, legacyFilesOf } from "./home-layout.ts";
 import { executorPromptFileOf, executorSkillsDirOf, pidFileOf, pivotPaths, stateDirOf, ticketWorkRoot } from "./paths.ts";
 import { backupDatabase, checkpointDatabase, databaseCounts } from "./storage.ts";
@@ -383,8 +383,10 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
   did("set agent/ to mode 0700", `chmod 755 ${agentDir}`);
   const skillsDir = executorSkillsDirOf(agentDir);
   if (!(await exists(skillsDir))) {
+    // The undo removes what this step created, so an agent/ the migration made can be removed after it.
+    const created = (await exists(dirname(skillsDir))) ? skillsDir : dirname(skillsDir);
     await mkdir(skillsDir, { recursive: true, mode: 0o700 });
-    did(`created ${skillsDir} (empty; an Executor finds it by searching up from its Ticket directory)`, `rm -rf ${skillsDir}`);
+    did(`created ${skillsDir} (empty; an Executor finds it by searching up from its Ticket directory)`, `rm -rf ${created}`);
   }
 
   // 5. What the person has to do by hand.

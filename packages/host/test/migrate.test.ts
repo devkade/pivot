@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { execSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
 import { databaseCounts, runMigrate } from "../src/migrate.ts";
@@ -87,7 +88,7 @@ test("migrate: prints the undo lines in exact, newest-first order for a full mov
   assert.equal(lines[13], "done  12 steps");
   assert.equal(lines[14], "undo (newest first):");
   assert.deepEqual(lines.slice(15), [
-    `  rm -rf ${join(agentDir, ".agents", "skills")}`,
+    `  rm -rf ${join(agentDir, ".agents")}`,
     `  chmod 755 ${agentDir}`,
     `  cp ${join(instructionBackup, "EXECUTOR.md")} ${join(botDir, "EXECUTOR.md")} && rm ${join(agentDir, "AGENTS.md")}`,
     `  cp ${join(instructionBackup, "SOUL.md")} ${join(botDir, "SOUL.md")} && cp ${join(instructionBackup, "MAIN.md")} ${join(botDir, "MAIN.md")} && rm ${join(botDir, "AGENTS.md")}`,
@@ -107,6 +108,19 @@ test("migrate: a home that never had agent/ gets it, with the Executors' prompt 
   assert.equal(await readFile(join(agentDir, "AGENTS.md"), "utf8").then((text) => text.includes("write clean code")), true);
   assert.equal(await mode(agentDir), "700");
   assert.ok(lines.includes(`  rmdir ${agentDir}`), "the undo removes the agent/ the migration created");
+});
+
+test("migrate: running the printed undo lines in order puts a home without agent/ back as it was", async () => {
+  const homeDir = await oldHome({ databases: false, agent: false });
+  const botDir = join(homeDir, "bot");
+  const { code, lines, out } = await migrate(homeDir);
+  assert.equal(code, 0, out);
+  const undo = lines.slice(lines.indexOf("undo (newest first):") + 1).filter((line) => line.startsWith("  ")).map((line) => line.trim());
+  for (const command of undo) execSync(command, { stdio: "pipe" });
+  assert.equal(await exists(join(homeDir, "agent")), false, "the agent/ the migration made is gone");
+  // The stale operator.sock is removed for good: today's host opens no socket, so the undo does not bring it back.
+  assert.deepEqual((await readdir(botDir)).filter((name) => name !== "state").sort(), ["EXECUTOR.md", "MAIN.md", "SOUL.md", "config.json", "logs"].sort());
+  assert.equal(await readFile(join(botDir, "EXECUTOR.md"), "utf8"), "write clean code\n");
 });
 
 test("migrate: following the undo lines puts every prompt file back where it was", async () => {
