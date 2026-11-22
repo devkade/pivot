@@ -12,17 +12,17 @@ after(() => rm(dir, { recursive: true, force: true }));
 let counter = 0;
 
 // A deployment as the old layout left it: state in bot/ itself, one prompt file per layer, work under agent/work.
-async function oldHome(options: { readonly databases?: boolean } = {}): Promise<string> {
+async function oldHome(options: { readonly databases?: boolean; readonly agent?: boolean } = {}): Promise<string> {
   const homeDir = join(dir, `home-${counter++}`);
   await mkdir(join(homeDir, "bot", "logs"), { recursive: true });
-  await mkdir(join(homeDir, "agent", "work", "t1"), { recursive: true });
+  if (options.agent !== false) await mkdir(join(homeDir, "agent", "work", "t1"), { recursive: true });
   await writeFile(join(homeDir, "bot", "config.json"), "{}\n");
   await writeFile(join(homeDir, "bot", "SOUL.md"), "be kind\n");
   await writeFile(join(homeDir, "bot", "MAIN.md"), "greet people\n");
   await writeFile(join(homeDir, "bot", "EXECUTOR.md"), "write clean code\n");
   await writeFile(join(homeDir, "bot", "logs", "pivot.out.log"), "pivot: open (attempt 1)\n");
   await writeFile(join(homeDir, "bot", "operator.sock"), "");
-  await writeFile(join(homeDir, "agent", "work", "t1", "hello.txt"), "the Ticket's own file\n");
+  if (options.agent !== false) await writeFile(join(homeDir, "agent", "work", "t1", "hello.txt"), "the Ticket's own file\n");
 
   if (options.databases === false) return homeDir;
   const state = new DatabaseSync(join(homeDir, "bot", "pivot.sqlite"));
@@ -89,7 +89,7 @@ test("migrate: prints the undo lines in exact, newest-first order for a full mov
   assert.deepEqual(lines.slice(15), [
     `  rm -rf ${join(agentDir, ".agents", "skills")}`,
     `  chmod 755 ${agentDir}`,
-    `  cp ${join(instructionBackup, "EXECUTOR.md")} ${join(agentDir, "EXECUTOR.md")} && rm ${join(agentDir, "AGENTS.md")}`,
+    `  cp ${join(instructionBackup, "EXECUTOR.md")} ${join(botDir, "EXECUTOR.md")} && rm ${join(agentDir, "AGENTS.md")}`,
     `  cp ${join(instructionBackup, "SOUL.md")} ${join(botDir, "SOUL.md")} && cp ${join(instructionBackup, "MAIN.md")} ${join(botDir, "MAIN.md")} && rm ${join(botDir, "AGENTS.md")}`,
     `  mv ${join(stateDir, "logs")} ${join(botDir, "logs")}`,
     `  mv ${join(stateDir, "telemetry.sqlite")} ${join(botDir, "telemetry.sqlite")}`,
@@ -97,6 +97,26 @@ test("migrate: prints the undo lines in exact, newest-first order for a full mov
     `  rm -rf ${backupDir}`,
     "this migration is idempotent: run `npm run migrate -w @pivot/host` again and it reports that there is nothing to change",
   ]);
+});
+
+test("migrate: a home that never had agent/ gets it, with the Executors' prompt file in it", async () => {
+  const homeDir = await oldHome({ agent: false });
+  const agentDir = join(homeDir, "agent");
+  const { code, lines, out } = await migrate(homeDir);
+  assert.equal(code, 0, out);
+  assert.equal(await readFile(join(agentDir, "AGENTS.md"), "utf8").then((text) => text.includes("write clean code")), true);
+  assert.equal(await mode(agentDir), "700");
+  assert.ok(lines.includes(`  rmdir ${agentDir}`), "the undo removes the agent/ the migration created");
+});
+
+test("migrate: following the undo lines puts every prompt file back where it was", async () => {
+  const homeDir = await oldHome({ databases: false });
+  const botDir = join(homeDir, "bot");
+  const { code, lines, out } = await migrate(homeDir);
+  assert.equal(code, 0, out);
+  const restores = lines.filter((line) => line.startsWith("  cp "));
+  const targets = restores.flatMap((line) => [...line.matchAll(/cp \S+ (\S+)/g)].map((m) => m[1]!));
+  assert.deepEqual(targets.sort(), [join(botDir, "EXECUTOR.md"), join(botDir, "MAIN.md"), join(botDir, "SOUL.md")].sort());
 });
 
 test("migrate: moves state to bot/state, keeps every row, and writes one AGENTS.md per role", async () => {

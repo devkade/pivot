@@ -358,6 +358,12 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     did("removed the stale bot/operator.sock (today's host opens no socket)");
   }
 
+  // The Executors' prompt file is written into agent/ below, so a home that never had one gets it first.
+  if (!(await exists(agentDir))) {
+    await mkdir(agentDir, { recursive: true, mode: 0o700 });
+    did("created agent/ (mode 0700)", `rmdir ${agentDir}`);
+  }
+
   // 3. One instruction file per role, each paragraph under a heading that names the file it came from.
   for (const [target, sources] of [
     [mainTarget, mainSources],
@@ -368,15 +374,11 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     if (loaded.length === 0) continue;
     await writeFile(target, mergePromptFiles(loaded), { mode: 0o600 });
     for (const { path } of loaded) await rm(path, { force: true });
-    const restore = loaded.map(({ name }) => `cp ${join(instructionBackup, name)} ${join(target, "..", name)}`).join(" && ");
+    const restore = loaded.map(({ path, name }) => `cp ${join(instructionBackup, name)} ${path}`).join(" && ");
     did(`wrote ${target} from ${loaded.map((l) => l.name).join(" and ")}`, `${restore} && rm ${target}`);
   }
 
   // 4. The Executors' side: mode 0700, and the skills directory the standard search finds from a Ticket's cwd.
-  if (!(await exists(agentDir))) {
-    await mkdir(agentDir, { recursive: true, mode: 0o700 });
-    did("created agent/ (mode 0700)", `rmdir ${agentDir}`);
-  }
   await chmod(agentDir, 0o700);
   did("set agent/ to mode 0700", `chmod 755 ${agentDir}`);
   const skillsDir = executorSkillsDirOf(agentDir);
