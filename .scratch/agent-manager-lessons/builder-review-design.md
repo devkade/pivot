@@ -1,27 +1,49 @@
-# Named agent roles inside one Ticket: a coordinator, a DAG of workers, and a reviewer
+# One Ticket's coordinator, builder, reviewer and criteria graph
 
 Status: needs-triage
 Type: design
 
 **From:** [spec](spec.md) lessons 2 and 4, [issues/02](issues/02-repeated-failure-limit.md),
 [issues/04](issues/04-executor-runs-a-subagent-dag.md), and the prerequisite
-[builtin-executor/05](../builtin-executor/issues/05-decide-subagents.md). Written 2026-11-20 after reading pi-durable's
-subagent contract, Pivot's current report path, and Ultimate's `agents/` shape (`.re0/research/ultimate.md`).
+[builtin-executor/05](../builtin-executor/issues/05-decide-subagents.md). First written 2026-11-20; rewritten as v1 on
+2026-11-22 after the owner's design review (grilling rounds and a review pass in the session of 2026-11-19).
 
-**Shape, in one sentence.** The Executor Session is the coordinator; roles (`worker`, `reviewer`, `scout`, …) are
-frontmatter Markdown files in `agents/`; one `delegate` tool runs any of them; the DAG and the verdict gate are
-capabilities a coordinator may have turned on. Two entries, one contract widening, no core change.
+**Shape, in one sentence.** The Executor Session is the coordinator; it turns the request into a graph of criteria,
+hands nodes to a builder, and is finished only when an independent reviewer's verdict, bound to the current content of
+the work directory, says pass. Builder and reviewer are subagents declared as frontmatter Markdown files in `agents/`; the graph check and the verdict gate
+are capabilities an entry turns on. No core change.
 
-## Why
+## Goal and scope
 
-An Executor Session checks its own work and reports Ready, and the core ends the Ticket Completed without judging
-(GLOSSARY: Ready). The only gate is prose the same session wrote about work it just did: nothing independent ever looks
-at it. The owner's question is how much of the false-completion rate that costs, and whether a reviewer plus a DAG of
-worker subagents pays for itself.
+This design is about **the Executor alone**: that it understands the request clearly, carries it out without leaving
+any part out, and raises its rate of correct results through review. Whether Main can trust a completion claim is a
+separate question, owned by Main together with the Executor, and is out of scope here.
 
-The second question — *who else might a Ticket need* — is answered by making the role a file rather than a feature. A
-Ticket that needs a scout, a designer or a research lane gets one by adding `agents/<name>.md`, with no entry, no
-package and no change to this design.
+Three aims, one mechanism each:
+
+| Aim | Mechanism | Who holds it |
+|---|---|---|
+| clear | understanding first: facts are looked up, only decisions are asked, all open questions in one round | prompt |
+| nothing left out | every item of the request maps to a node of the criteria graph | **code** (coverage check) |
+| correct | a reviewer judges the result against the criteria and its own risk probes, and the Executor is done only on its pass | **code** (verdict gate) |
+
+Review is a trade-off: it costs a conversation, a model and turns per round, and a reviewer can reject work that was
+right. The design tunes the trade-off with reviewer diversity (below) and a round limit, not by making review optional.
+
+## Principles
+
+These were borrowed from three outside method collections the owner works with. Pivot borrows the ideas; it calls
+none of those collections, reads none of their files, and copies none of their formats by name.
+
+- **Keep test.** Pivot code holds only what, if missing, would make the Executor leave something out or get it wrong
+  in a way a prompt cannot reliably prevent. Today that is two mechanisms: the graph coverage check, and the verdict gate (a pass bound to the content, with
+  a round limit).
+  How to understand, how to plan, and how to verify stay in prompts and in the target repository's own instructions.
+- **Add test.** A new mechanism enters only when the same failure was recorded twice, or when the bench measures a
+  difference. A quality aid that the bench shows changes nothing is removed.
+- **Discard test.** Existing code is judged layer by layer: apply the keep test first, and send only the layers where
+  it is disputed to an independent cold read. What proved itself (contracts, tests, gates, vocabulary, recorded
+  failures) carries forward; the rest moves to an `archive/` branch, never deleted.
 
 ## The mechanism already exists, unwired
 
@@ -49,14 +71,14 @@ A child that inherits its parent's agent also inherits **`pivot.core.executor`**
 (`packages/core/src/tools.ts:399`). An unmodified subagent can call `report({state: "ready"})` and end the Ticket that
 its parent is still working on. It also inherits whatever spawns children, so an unfiltered child can recurse.
 
-**Subagents are data, not entries.** (Terminology: GLOSSARY's **Subagent** is the word. "Role" was used in earlier drafts of
-this file and is retired — it named the same fields as `SubagentSpec` and a second term for one thing is how two records
-start to drift.) An earlier draft of this document hardcoded a `reviewer` entry with its own tools and
-model, which is narrower than the contract already in the tree: `SubagentSpec`
-(`agent-api.ts:4-11`) carries `name`, `description`, `tools` and `maxTurns`, so a subagent is already a *declaration*.
-Ultimate settles the shape — its `agents/*.md` are frontmatter Markdown holding `name`, `resident`, `family` and a
-`tools` list, with worker, reviewer, watcher, scout and designer as siblings
-(`.re0/research/ultimate.md`, sections 1 and 2) — and Pivot already parses exactly this format for skills without a YAML
+**Subagents are data, not entries.** (Terminology: GLOSSARY's **Subagent** is the word for a child and its file.
+"Coordinator", "builder" and "reviewer" name jobs: the coordinator is the Executor Session itself, and a builder or a
+reviewer is a subagent.) A hardcoded `reviewer` entry with its own tools and model would be narrower than the contract
+already in the tree: `SubagentSpec`
+(`agent-api.ts:9`) carries `name`, `description`, `tools` and `maxTurns`, so a subagent is already a *declaration*.
+The shape is a frontmatter Markdown file per role holding a name, a model family and a tools list, with worker,
+reviewer, watcher, scout and designer as siblings (prior art: Ultimate's `agents/*.md`, read in
+`.re0/research/ultimate.md`, sections 1 and 2), and Pivot already parses exactly this format for skills without a YAML
 dependency (`parseSkillFile`, `extensions/agent-skills/src/skills.ts:43-66`).
 
 So the design becomes:
@@ -67,7 +89,7 @@ agents/reviewer.md     ---
                        description: Judges a claim against its acceptance criteria.
                        tools: [read, bash, verdict]
                        maxTurns: 20
-                       model: opencodex/anthropic2/claude-sonnet-5-5   # optional
+                       model: <provider>/<model-id>   # optional
                        ---
                        <the reviewer's prompt: what to check, what a finding must carry>
 agents/scout.md        <another role, added later, with no code change>
@@ -85,96 +107,80 @@ agents/scout.md        <another role, added later, with no code change>
 Both are **additive and optional**, so the extension-API change is a widening: an existing `SubagentSpec` without them
 means "the parent's prompt and model", which is today's behaviour, byte for byte.
 
-### Two tools: `delegate` builds, `review` judges
+### Jobs: coordinator, builder, reviewer
 
-An earlier draft made review a role of `delegate` (`delegate({ role: "reviewer", acceptance, changed })`). The owner
-ruled that out on 2026-11-20: review is mandatory, the reviewer is independent, and **the worker must not know what will
-be checked**. With `delegate`, the worker writes the reviewer's task and its acceptance criteria, so it knows the list and
-frames the judgement. So they are two tools:
-
-- `delegate({ subagent, task })` runs a building subagent. It refuses any subagent whose tools include `verdict` ("judging
-  is not delegated: call `review`"), and its description does not list them.
-- `review()` takes **no arguments**. It reads the request from the session's own transcript (`pi.user` entries, which
-  only Pivot writes), creates a reviewer child in the same work directory, and gives it the request and the directory,
-  nothing else. The reviewer writes its own checklist and keeps it; only `verdict`'s findings come back, phrased as
-  defects (`prompts/reviewer.md`, pinned).
-
-The reviewer is the first subagent file whose tools include `verdict`, else a built-in one (`read`, `bash`, `verdict`,
-20 turns, `reviewerModel` or the Executor's model). So there is always a reviewer, and no configuration makes the gate
-inert.
-
-With an empty `agents/`, `delegate` has nothing to run and `review` still works: a coordinator then builds alone and is
-judged, which is run R of the bench.
-
-### Is `builder` a subagent too? Not a required one
-
-The obvious symmetry — coordinator, builder, reviewer — is wrong for Pivot, and the reason is in Ultimate's own rule
-(`.re0/research/ultimate.md`, §2): "실행과 정찰은 위임하되 판단은 위임하지 않는다", with delegation allowed only when the work is
-*limited, independent, verifiable, and pays*. All four rarely hold for a Pivot Ticket. Issue 04 measured the shape of real
-work here: fifteen completed Tickets, "each a short one-shot request (check a dev instance, summarise a link, change a
-setting); none waited on another". For that shape, delegating the build to a child costs a conversation and a context
-hand-off to save nothing.
-
-So `builder` is **a subagent that may exist, not one that must**:
-
-| State | Who writes | What the reviewer adds |
+| Job | Does | Does not |
 |---|---|---|
-| today | the coordinator | nothing — it judges itself |
-| reviewer on, no `builder` role | the coordinator | the claim is judged by a session that did not write it |
-| `agents/builder.md` present and the four conditions hold | a child | the claim is judged, and the judgement is not made in a context already full of the build |
+| **coordinator** (the Executor Session) | reads the request, looks up facts, asks the person's decisions in one round, writes the criteria graph, hands nodes to builders, runs the reject loop | build, judge |
+| **builder** | takes one node and its criteria, produces the change and its evidence | declare done |
+| **reviewer** | starts in a fresh context, judges the result against every criterion, adds its own risk probes, proves each finding by running it | see the builder's transcript or reasoning, write files |
 
-The middle row is why separation exists at all: the moment a reviewer judges, "different session" is already true, and a
-`builder` role adds nothing to that. What a `builder` role adds is **context relief** — a coordinator that would otherwise
-accumulate every file it read while building. That is a real cost, and it is exactly what a DAG provides per node, which
-is why the DAG does not need a `builder` role declared either: a node's child is the builder, because the node *is* the
-delegation unit.
+`delegate({ subagent, task })` runs a builder. It refuses any subagent whose tools include `verdict`, and its description
+does not list them. `review()` takes no task text: it builds the reviewer's input itself (the request from the
+session's `pi.user` entries, which only Pivot writes, the criteria graph, and the work directory) and creates the
+reviewer child. The reviewer is the first subagent file whose tools include `verdict`, else a built-in one (`read`,
+`bash`, `verdict`, 20 turns), so there is always a reviewer.
 
-The coordinator's prompt therefore carries Ultimate's four conditions as a test, not "always delegate":
+### Criteria are shared; independence comes from elsewhere
 
-- is the work limited enough to state in one assignment?
-- is it independent of what the coordinator still holds?
-- can its output be verified by a command rather than by reading prose?
-- does delegating save more than the hand-off costs?
+The builder sees every criterion, including what evidence each one expects. Hiding the definition of done would make
+the builder guess at it. The reviewer's independence comes from four things instead:
 
-When all four hold, `delegate`; otherwise build it directly. This is prompt wording, so it is pinned by hash like the rest
-of the Executor prompt.
+1. **Fresh context.** The reviewer never receives the builder's transcript, summary or reasoning, only the request, the
+   criteria and the files.
+2. **Probes derived after the fact.** The reviewer reads the result and derives its own risk probes from it (empty,
+   boundary, malformed, concurrent and failure paths where the change can reach them). Builder and reviewer run in
+   sequence, so the builder cannot know these probes in advance.
+3. **Proof by running.** A finding counts only with a command, its output and the criterion it breaks. A verdict without
+   an evidence path is inconclusive, and inconclusive is not a pass.
+4. **Model diversity**, as a tunable (next section).
+
+### Reviewer diversity, with or without a second provider
+
+A reviewer helps exactly as much as its errors differ from the builder's. Different model families are one way to get
+that, and the most expensive. In order, strongest effect first (an inference, to be measured by the bench):
+
+1. evidence from running something (tests, real calls, scripts): a non-model judge that shares no model's bias;
+2. a fresh context with no builder narrative;
+3. briefs split by lens (correctness, omission, adversarial input);
+4. a different model from the same provider, or a different reasoning level;
+5. a different model family.
+
+1 to 3 are always on. 4 and 5 are settings (`reviewerModel`), so a deployment with a single provider still runs the
+whole design. A same-family reviewer is allowed; agreement across models is read as coverage, not as proof of
+correctness.
 
 ### No ledger: the transcript is the record
 
-The ledger file (`.pivot/review.json`) is gone, and a document was never possible (`check:deps` B9: Pivot state belongs
-to the core). A file in the work directory has the flaw that decided it: the worker has `bash` there, so it could write
-`pass` into its own ledger.
-
-The record is the session's transcript instead. A `review` call's result is a `pi.tool-result` entry the harness writes,
-carrying `toolName`; the worker cannot author one. Its first line is `review <pass|fail> <digest>`, where `<digest>` is a
-sha256 over every file in the work directory except `.git`, `.pivot` and `node_modules`, taken after the reviewer
-finished.
+A file in the work directory cannot hold the verdict: the builder has `bash` there and could write `pass` into it. The
+record is the session's transcript. A `review` call's result is a `pi.tool-result` entry the harness writes, carrying
+`toolName`; no session can author one. Its first line is `review <pass|fail> <digest>`, where `<digest>` is a sha256 over
+every file in the work directory except `.git`, `node_modules` and the files under `.pivot` other than
+`.pivot/graph.json`, taken after the reviewer finished.
 
 - **A reviewer that changes the work fails the review.** The digest is taken before and after; a difference voids it.
 - **A reviewer that ends without a `verdict` fails the review.** Silence is not a pass.
-- **`verdict` called anywhere else counts for nothing.** The parent can see the tool, but only `review` reads verdicts,
-  and only from the child it created.
+- **`verdict` called anywhere else counts for nothing.** Only `review` reads verdicts, and only from the child it created.
 
 ### The gate
 
 The entry wraps `report` by name (`wrapTool` resolves at each request, `harness/agent.js:212-217`; the wrapper keeps the
-name, since a rename drops its target). There is no setting to turn it off: enabling the entry is the switch. On
-`ready`, it reads the transcript's `review` results:
+name, since a rename drops its target). Enabling the entry is the switch. On `ready`:
 
-- none → refused: call `review`;
-- latest `fail`, fewer than `rounds` failures (default 3) → refused: fix the defects, review again;
+- a request item no node serves → refused: the graph leaves part of the request out;
+- no `review` result → refused: call `review`;
+- latest `fail`, fewer than `rounds` failures (default 3, a count) → refused: fix the defects and review again;
 - latest `fail`, at the limit → refused: report `blocked`, naming the defects;
 - latest `pass`, but the digest now differs → refused: files changed after the review.
 
-Only `ready` is gated. `blocked`, `failed` and `dropped` claim nothing finished, and gating them would trap a session
-that honestly cannot go on. The core's `report.ts` is untouched; the core still judges nothing.
+**A wrong rejection gets one rebuttal.** When the builder believes a finding is wrong, it may answer it once with
+evidence (a command and its output). The coordinator passes it as `review({ rebuttals })`, the one argument `review`
+takes, one entry per finding; the next reviewer receives each finding with its rebuttal and decides it again. The
+rebuttal does not reset the round count.
 
-What the worker learns from a failed review is the defects, which it needs to fix the work. It never receives the
-checklist, but repeated failures do reveal what was checked, one defect at a time; the round limit bounds that.
+Only `ready` is gated. `blocked`, `failed` and `dropped` claim nothing finished. The core's `report.ts` is untouched.
 
-`ready` ending the Ticket as Completed is unchanged. What changes is that the session reaches it through a verdict.
-
-## Placement verdicts (scopechk, 2026-11-20)
+## Placement verdicts (scope check against Pivot's own sources, 2026-11-20)
 
 Read against Pivot's own sources. Two of the three questions were already answered by the tree, which changes what is
 left to decide.
@@ -214,13 +220,12 @@ The source says why, in its own comment: *"Writes are confined, reads are not: a
 put a file in the work root instead of the Ticket's directory, while reading outside it corrupts nothing and a person may
 name any file they can reach."*
 
-Two consequences, and the second corrects an error in an earlier draft of this document:
+Two consequences:
 
 1. `bash` is not confined at all (`index.ts:114-124` builds it without the wrap), so a shell command can write anywhere.
    Confinement is a guard on the write tools, not a sandbox.
-2. **`read` accepts absolute paths.** So a handoff may be absolute, exactly as `planning.md` demands: a producer writes
-   `nodes/api/out.json` relative to its own cwd, and a consumer reads it by the absolute path its assignment names. An
-   earlier draft claimed Pivot had to diverge to relative handoff paths; that was wrong, and no divergence is needed.
+2. **`read` accepts absolute paths.** So a graph handoff may name an absolute input path: a producer writes
+   `nodes/api/out.json` relative to its own cwd, and a consumer reads it by the absolute path its assignment names.
 
 That yields three candidates and one recommendation.
 
@@ -244,11 +249,11 @@ added.
 The child can still clobber the parent's graph: it shares the cwd and holds `write`. Three states, pick one and write it
 down:
 
-1. **Accept it.** The ledger is the parent's again at the next verify, and a clobbered graph shows up as a failed
-   `verify` on a node already marked `verified`. Cheapest, and the bench will show whether it happens.
+1. **Accept it.** `graph.json` is inside the review digest, so a graph a child rewrote after the review fails the
+   gate, and the coverage check runs on whatever the file holds at `ready`. Cheapest, and the bench will show whether it happens.
 2. **Give the child a subdirectory** `nodes/<id>/` as its cwd via `configure({ cwd })`, so the graph file is one level
-   up and `../` refuses it. Withdrawn, and the reason is not the one first written here: `read` takes absolute paths
-   (measured above), so a consumer could still read a sibling's output. The problem is the **producer** side — a child
+   up and `../` refuses it. Rejected: reading is not the problem, since `read` takes absolute paths (measured
+   above). The problem is the **producer** side — a child
    whose cwd is `nodes/schema/` cannot write to `nodes/api/` at all, because `write` refuses `../`. Every node would be
    sealed into its own directory and the shared files a DAG exists to pass along become unwritable.
 3. **Add `graph` to the parent's tool surface only** and keep it out of the child's `tools:` list. This is the honest
@@ -256,83 +261,91 @@ down:
    cannot be called. One more tool in the entry; no path trickery.
 
 Recommendation: 3, writing to `<workDir>/.pivot/graph.json`, because it also gives the parent a place to validate the
-graph (duplicate ids, cycles, parallel write conflicts) before dispatch, which `planning.md` demands anyway. 1 remains a legitimate fallback if 3 costs more than the
+graph (duplicate ids, cycles, parallel write conflicts) before dispatch, which a graph needs anyway. 1 remains a legitimate fallback if 3 costs more than the
 bench justifies.
 
-**No divergence from mass-ulw's handoff rule is needed.** Producers and consumers can both "name the exact absolute
-output file" and "the same literal input path", because the asymmetry in Pivot's tools supports it: a child writes
+**Handoffs need no special path rule.** A producer and its consumer can name one exact output file, because the asymmetry in Pivot's tools supports it: a child writes
 `nodes/api/out.json` relative to its cwd (`write` refuses absolute paths, which is what keeps a write inside the Ticket),
 and a consumer reads the absolute path its assignment names (`read` accepts absolute paths). The rule to write into a
 node's assignment is therefore: **produce with a relative path, consume with the absolute one.**
 
 Note also what option 3 does *not* buy: a child with `bash` can still rewrite `graph.json`. That is why the parent
-re-reads and re-audits the graph after every wave rather than trusting the file it wrote.
+re-reads and re-audits the graph before every hand-off rather than trusting the file it wrote.
 
-## Then the DAG, on the same primitive
+## The criteria graph
 
-Only after the two tools above hold. Issue 04's rules stay as written, and the subagent gives each node a clean context:
+The graph is how the coordinator understands the request, and its nodes are the criteria; there is no second list.
 
-- The parent writes nodes `{ id, task, dependsOn, writes, verify }` into `graph.json` in the Ticket's work directory, not
-  into the conversation, so a restarted Assignment reads it back (issue 04's open question). A **planner child** may
-  propose that array — it is a good use of a fresh context — but it *returns* the proposal and the parent commits it. The
-  file has exactly one writer, which is what keeps `planning.md`'s "never create concurrent writers" true.
-- A node is `delegate`d with a brief that stands alone; it is done when its `verify` command passes, not when the child
-  returns (mass-ulw's rule).
-- Two nodes naming the same file get an ordering edge. `writes` is declared, so the check is textual and cheap.
-- The final node is a `review` of the whole brief, not of one node.
+- The request is split into numbered items. Each node carries `id`, `serves` (the items it is for), `scenario` (inputs
+  and the observable result), `passCondition` (binary), `expectedEvidence` (what evidence shows it, and where), and
+  `dependsOn`.
+- The coordinator writes it through the parent-only `graph` tool to `<workDir>/.pivot/graph.json`. The tool rejects
+  duplicate ids, cycles, and a node without a pass condition. The gate rejects `ready` while any request item is served
+  by no node.
+- A criterion that cannot be written as a binary pass condition marks an unclear part of the request: the coordinator
+  asks the person, all such questions in one round. When the person cannot answer, the coordinator records an explicit
+  assumption on the node, and the report names it.
+- Changing a criterion after work began is a recorded change with a reason. Evidence already produced is not
+  relabelled to fit a new criterion.
+- Two nodes that write the same file get an ordering edge. A planner child may propose the graph, but only the
+  coordinator commits it, so the file has one writer.
 
-The DAG changes how work is split. It does not change how completion is decided: the same verdict gate closes it.
+How to split work and how to verify it are prompt guidance, not code. When the target repository carries its own
+verification instructions (scripts, documented checks, a verification guide), the reviewer uses them; when it does not,
+the reviewer checks each surface the change touches (HTTP, CLI, UI, files) directly and reports what it could not check.
+
+## Review granularity
+
+One final review of the whole result against every criterion is the default. A review per node is a bench axis, not a
+default: it costs a conversation per node, and whether it raises correctness enough to pay is unmeasured.
+
+## Bench
+
+The bench measures the Executor's own quality on the dev set of the `experiment/benchmark` branch (20 items from
+SpreadsheetBench 2, SkillsBench and SWE-Bench Pro):
+
+- **correct**: items whose dataset verifier gives reward 1;
+- **missed requirement**: wrong items whose audit classes the failure as a missed requirement.
+
+The ground truth is each dataset's own verifier, run after the agent phase in a fresh container, so no part of this
+system writes the answer; each item keeps its own time budget, so conditions get equal budgets. Reviewer only against
+today runs first, then criteria graph plus reviewer, one run each; reviewer diversity (rungs 4 and 5 above) after that.
+The plan, its noise threshold and its decision rules are in [dag-review-bench.md](dag-review-bench.md).
 
 ## Build order
 
-The shape is one entry per capability, all off by default, so the bench flips existing machinery rather than needing new
-config. **Both layers are built before the bench runs**: a bench cannot A/B a DAG that does not exist, so "build the
-DAG only if the bench says so" would be circular and is not this plan.
-
-Each step is checkable on its own, and each one leaves the off path byte for byte unchanged while the entry is off
+Each step is checkable on its own, and each leaves the off path byte for byte unchanged while its entry is off
 (AGENTS.md).
 
 | Step | What lands | How it is checked |
 |---|---|---|
-| 1 | the subagent loader (`agents/*.md`, parsing with `parseSkillFile`'s dependency-free frontmatter reader) and `SubagentSpec` widened with optional `prompt` and `model`. **No role is required**: an empty `agents/` is a valid installation | a subagent file yields name, tools, maxTurns, prompt and model; a spec without the new fields behaves exactly as today; an empty directory loads nothing and starts nothing |
-| 2 | `delegate` in the `subagent` entry: one child, `replay: "safe"`, child found through `scanConversations({ ownerTaskId })`, `configure` from the role | a test where the harness kills the tool mid-call and the rerun reuses the same child id; a test that a child calling `report` is refused because the tool is not in its set |
-| 3 | `agents/reviewer.md`, `verdict`, and the refusal that keeps `verdict` to children | a scripted reviewer returning `fail` and one returning `pass`; a parent's `verdict` call refused; `write` absent from the reviewer's tool list |
-| 4 | `ReviewLedgerDoc` and the `report` wrap in the `subagent` entry, plus the round budget and the `blocked` escalation | with the entry off, the same `report` results as today and Main's bundle unchanged; round `K+1` refused; a session that keeps trying cannot reach `completed` |
-| 5 | the `dag` entry: `graph` tool, `.pivot/graph.json`, the pre-dispatch audit, `verify` gating, one replacement per node, the final verification node | a straight-line graph reproduces B0's verified count; a failed node holds only its descendants; a re-run after a kill finds the same children |
-| 6 | the bench of [dag-review-bench.md](dag-review-bench.md) | `--dry` with the honest scripted session passes every verifier; the lazy session verifies 0/N and, with review on, never reaches `completed` |
-| 7 | whatever the bench's fixed rules say ships | the R-against-D comparison the rules name |
+| 1 | the subagent loader (`agents/*.md`, with `parseSkillFile`'s frontmatter reader) and `SubagentSpec` widened with optional `prompt` and `model` | a file yields name, tools, maxTurns, prompt and model; a spec without the new fields behaves as today; an empty `agents/` starts nothing |
+| 2 | `delegate`: one child, `replay: "safe"`, found again through `scanConversations({ ownerTaskId })` | a kill mid-call reruns into the same child id; a child calling `report` is refused |
+| 3 | the reviewer: `verdict`, `review()`, the refusal that keeps `verdict` to children, the digest | a scripted `fail` and `pass`; a parent's `verdict` refused; a reviewer that edits a file fails |
+| 4 | the `report` wrap: coverage check, round limit, rebuttal, `blocked` escalation | entry off gives today's `report` results; round `K+1` refused; an uncovered request item refuses `ready` |
+| 5 | the `graph` tool and `.pivot/graph.json` with its audit | a duplicate id, a cycle and a node without a pass condition are refused |
+| 6 | the bench image and runs R and D | off reproduces B0's prompt byte for byte; a lazy scripted session never reaches `completed` |
 
-`docs/environments.md` gets a row per tunable at step 4 (`review.rounds`), and the `report` wrap's refusal text is
-model-facing wording, so it is pinned by hash in the same commit (`packages/core/test/prompt-files.test.ts`). A role's
-prompt is not pinned by hash: it is the person's file, not the core's wording.
+`docs/environments.md` gets a row for `review.rounds` at step 4, and the `report` wrap's refusal text is model-facing
+wording, pinned by hash in the same commit (`packages/core/test/prompt-files.test.ts`).
 
 ## Cost, stated plainly
 
 Per Ticket with review on: at least one extra conversation, one extra model with its own prompt, and roughly one extra
-turn per round. On the codemode measurement shape (~1 100 tokens of prompt per request for a similar tool), a
-reviewed short Ticket likely doubles its token cost. That is why the round limit and the off switch matter, and why the
-DAG needs a measured case rather than an argument ([dag-review-bench.md](dag-review-bench.md)).
+turn per round. A reviewed short Ticket likely doubles its token cost (an estimate from the codemode prompt-size
+measurement, about 1 100 tokens per request for a similar tool). That is why the round limit and the off switch exist,
+and why the graph needs a measured case.
 
 ## Not built here
 
 - Nested subagents: one level, as the contract says.
 - Peer sessions talking to each other (spec's "Not taken").
-- A reviewer that runs the project's own test suite as the acceptance oracle. That is closer to the Completion binding
-  seam (`judges.ts`), and it belongs there, not in a subagent.
+- Whether Main can trust a completion claim: Main's concern, out of this design's scope.
 - Any core change. Everything above sits in Executor-scoped agent entries plus config.
-- **The `builtin-executor.ts`-behind-an-entry move.** The placement section names it as a prerequisite for a bench axis
-  the bench does not have; that reference is withdrawn. It is a real piece of work (`structure/08` already reserves
-  `extensions/executor-builtin` and it waits on issue 07), it is **outside this design**, and the bench of
-  [dag-review-bench.md](dag-review-bench.md) does not need it, because all three runs use the built-in Executor
-  unchanged.
+- Moving `builtin-executor.ts` behind an entry (`structure/08`, waiting on issue 07): outside this design, and the
+  bench does not need it.
 
 ## Open, for the owner
 
-- `K`: **3 is the working default** (Untangle's number, and the count issue 02 names), with 2 for a short Ticket as
-  the alternative. The number is a config value, so this is a default to confirm, not a design fork.
-- Does an exhausted round budget report `blocked`, or `ready` with the divergence named? This design says `blocked`.
-  The alternative keeps Ready unjudged and puts the decision in the person's hands through the report text.
-- Off switch shape: there is no new key. An agent entry is an `extensions` entry that `provides: ["agent"]`
-  (`config.ts:257`, `attach-points.ts:10`), so the switch is the one P11 already defines:
-  `extensions.<entryId>.enabled: false` composes nothing for it. Off must be byte for byte today, with a test per
-  capability (`agent-entries.test.ts`'s `BEFORE` constant is the precedent).
+- `rounds`: 3 is the working default; 2 for a short Ticket is the alternative. A config value, not a design fork.
+- Off switch: `extensions.<entryId>.enabled: false`, with a test per capability that off is byte for byte today.
