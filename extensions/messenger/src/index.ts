@@ -22,6 +22,7 @@ import { splitText } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { createAgentMessengerTransport } from "./agent-messenger-transport.ts";
 import { agentMessengerTokenSource, type BotTokenSource } from "./bot-token.ts";
+import { readPagesAfter } from "./paging.ts";
 import { snowflakeAt } from "./rest.ts";
 import { messengerSettings, type MessengerSettings } from "./settings.ts";
 import { threadNameOf } from "./thread-name.ts";
@@ -93,7 +94,6 @@ export interface DiscordMessenger extends TriggerAPI, ChannelAPI {
 
 const KEY_PREFIX = "discord:";
 const DEFAULT_CONTEXT_LIMIT = 50;
-const PAGE = 100;
 const DEFAULT_MAX_PER_THREAD = 500;
 const DEFAULT_RETRY_MS = 5000;
 const DEFAULT_NONCE_WINDOW_MS = 120_000;
@@ -242,23 +242,16 @@ export function createDiscordMessenger(
     if (botUserId === undefined) throw new Error("discord messenger: cannot verify an earlier send before start");
     const landed = new Map<number, string>();
     let from = 0;
-    let after = snowflakeAt(since);
-    for (let read = 0; read < maxPerThread; ) {
-      const limit = Math.min(PAGE, maxPerThread - read);
-      const page = await transport.getMessagesAfter(channelId, after, limit);
-      for (const message of page) {
-        if (message.author.id === botUserId) {
-          const index = chunks.findIndex((chunk, at) => at >= from && !landed.has(at) && chunk === message.content);
-          if (index >= 0) {
-            landed.set(index, message.id);
-            from = index + 1;
-          }
+    await readPagesAfter((after, limit) => transport.getMessagesAfter(channelId, after, limit), snowflakeAt(since), maxPerThread, (message) => {
+      if (message.author.id === botUserId) {
+        const index = chunks.findIndex((chunk, at) => at >= from && !landed.has(at) && chunk === message.content);
+        if (index >= 0) {
+          landed.set(index, message.id);
+          from = index + 1;
         }
-        after = message.id;
       }
-      read += page.length;
-      if (page.length < limit) break;
-    }
+      return true;
+    });
     return landed;
   }
 
@@ -330,27 +323,19 @@ export function createDiscordMessenger(
 
       async function catchUpChannel(channelId: string, from: string): Promise<void> {
         behind.delete(channelId);
-        // "" is "from the start of the Thread": a thread's id is its start message id; the channel starts at 0.
-        let after = from !== "" ? from : isTop(channelId) ? "0" : channelId;
-        for (let read = 0; read < maxPerThread; ) {
-          const limit = Math.min(PAGE, maxPerThread - read);
-          let page: readonly DiscordMessageEvent[];
+        const read = async (after: string, limit: number) => {
           try {
-            page = await transport.getMessagesAfter(channelId, after, limit);
+            return await transport.getMessagesAfter(channelId, after, limit);
           } catch (error) {
-            if (error instanceof DiscordGoneError) return;
+            if (error instanceof DiscordGoneError) return undefined;
             console.error(`discord messenger: catch-up failed for channel ${channelId}:`, error instanceof Error ? error.message : error);
             markBehind(channelId);
-            return;
+            return undefined;
           }
-          for (const message of page) {
-            if (!active) return;
-            if (!(await ingest(message))) return;
-            after = message.id;
-          }
-          read += page.length;
-          if (page.length < limit) break;
-        }
+        };
+        // "" is "from the start of the Thread": a thread's id is its start message id; the channel starts at 0.
+        const start = from !== "" ? from : isTop(channelId) ? "0" : channelId;
+        await readPagesAfter(read, start, maxPerThread, async (message) => active && (await ingest(message)));
       }
 
       // Every listed Thread, or only `only` (a retry). A channel with no listed cursor resumes from what this object
