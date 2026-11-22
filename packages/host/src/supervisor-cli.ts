@@ -56,6 +56,18 @@ function restartOnlySettingsChanged(): string[] {
   if (JSON.stringify(now.tailscale.allow) !== JSON.stringify(settings.tailscale.allow)) changed.push("server.tailscale.allow");
   return changed;
 }
+// A stop that arrives while the port and the tailnet are still being set up waits for them: the tailnet's first attempt
+// publishes the Serve mapping before keepTailnet resolves, and only the teardown below removes it. Node's default
+// SIGTERM would end the process with the mapping still published.
+let stopRequested: string | undefined;
+let stopNow: ((signal: string) => void) | undefined;
+const requestStop = (signal: string): void => {
+  if (stopNow !== undefined) stopNow(signal);
+  else stopRequested ??= signal;
+};
+process.once("SIGTERM", () => requestStop("SIGTERM"));
+process.once("SIGINT", () => requestStop("SIGINT"));
+
 let proxy: PortProxy | undefined;
 if (settings.enabled) {
   try {
@@ -149,9 +161,9 @@ async function shutdown(signal: string): Promise<void> {
   await proxy?.close();
   process.exit(0);
 }
-process.once("SIGTERM", () => void shutdown("SIGTERM"));
-process.once("SIGINT", () => void shutdown("SIGINT"));
+stopNow = (signal) => void shutdown(signal);
 // The settings reload (models, thinking level, maxTurns) is main.ts's own; pass it on.
 process.on("SIGHUP", () => supervisor.signal("SIGHUP"));
 
-supervisor.start();
+if (stopRequested !== undefined) void shutdown(stopRequested);
+else supervisor.start();

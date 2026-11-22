@@ -81,7 +81,7 @@ async function waitFor<T>(what: string, read: () => Promise<T | undefined>, time
     const value = await read();
     if (value !== undefined) return value;
     if (Date.now() > until) throw new Error(`timed out waiting for ${what}`);
-    await sleep(100);
+    await sleep(5);
   }
 }
 
