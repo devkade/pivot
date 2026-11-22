@@ -1,7 +1,7 @@
 // The public port on its own: a real TCP client, a real upstream server, and the supervisor's four verbs. Nothing
 // here opens a database or forks a process; the supervisor's own tests drive the sequence (supervisor.test.ts).
 import assert from "node:assert/strict";
-import { createServer, type Server } from "node:net";
+import { createServer, type Server, type Socket } from "node:net";
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { after, test } from "node:test";
 import { createPortProxy, type PortProxy } from "../src/proxy.ts";
@@ -86,6 +86,32 @@ test("a swap under load drops no request: every request in flight is answered by
     answers.some((answer) => answer.body === "served by generation 2"),
     "the held requests landed on the new generation",
   );
+});
+
+test("a request the departing generation took and closed unanswered reaches the next generation, not a reset", async () => {
+  const proxy = await proxyOn();
+  // What a server on its way out does to a connection whose request it has not parsed yet: closes it, writing nothing.
+  let took!: (socket: Socket) => void;
+  const tookRequest = new Promise<Socket>((resolve) => (took = resolve));
+  const departing: Server = createServer((socket) => {
+    socket.on("error", () => socket.destroy());
+    socket.once("data", () => took(socket));
+  });
+  const departingPort = await new Promise<number>((resolve) => departing.listen(0, "127.0.0.1", () => resolve((departing.address() as { port: number }).port)));
+  closers.push(() => new Promise<void>((resolve) => departing.close(() => resolve())));
+  proxy.activate(departingPort);
+
+  const answer = get(proxy.port);
+  const taken = await tookRequest;
+  proxy.hold();
+  departing.close();
+  taken.end();
+  const next = await generation("generation 2");
+  proxy.activate(next.port);
+
+  const answered = await answer;
+  assert.equal(answered.status, 200);
+  assert.equal(answered.body, "served by generation 2", "the request was sent again to the generation that holds the port now");
 });
 
 test("a dead generation's held request is answered rather than dropped", async () => {

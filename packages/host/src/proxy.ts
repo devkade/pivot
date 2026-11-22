@@ -21,6 +21,10 @@ type Route = { readonly kind: "up"; readonly port: number } | { readonly kind: "
 // which is what a page's own retry already handles.
 export const DEFAULT_MAX_PENDING = 64;
 
+// What the proxy keeps of a request it copied to a generation that has not answered yet, so a handover can send it
+// again. A larger request is not replayed: its client sees the handover as a reset, as before.
+const REPLAY_LIMIT_BYTES = 1024 * 1024;
+
 export interface PortProxy {
   // The port actually bound. It never changes while this process lives: a new `server.port` needs a supervisor restart.
   readonly port: number;
@@ -72,26 +76,62 @@ export async function createPortProxy(options: PortProxyOptions): Promise<PortPr
   const open = new Set<Socket>();
   let closing = false;
 
+  // A generation that is handing over closes the connections it has not started answering, and one of those can
+  // already hold a request the proxy copied to it. Until the first byte comes back, the proxy keeps what it copied:
+  // if the generation then closes having answered nothing, and the port has moved on, the connection goes to the
+  // next generation with those bytes sent again, instead of reaching the client as a reset.
+  const unanswered = new WeakMap<Socket, { readonly chunks: Buffer[]; ended: boolean }>();
+
   function pipeTo(socket: Socket, port: number): void {
     const upstream = connect(port, "127.0.0.1");
     open.add(upstream);
-    let answered = false;
+    const copied = unanswered.get(socket) ?? { chunks: [], ended: false };
+    unanswered.delete(socket);
+    let size = copied.chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+    let replayable = size <= REPLAY_LIMIT_BYTES;
+    let connected = false;
+    const keep = (chunk: Buffer): void => {
+      if (upstream.bytesRead > 0 || !replayable) return void socket.off("data", keep);
+      size += chunk.length;
+      if (size > REPLAY_LIMIT_BYTES) replayable = false;
+      else copied.chunks.push(chunk);
+    };
+    const ended = (): void => void (copied.ended = true);
     upstream.once("connect", () => {
-      answered = true;
+      connected = true;
+      for (const chunk of copied.chunks) upstream.write(chunk);
+      if (copied.ended) return void upstream.end();
+      socket.on("data", keep);
+      socket.once("end", ended);
       socket.resume();
       socket.pipe(upstream);
-      upstream.pipe(socket);
+      // Not `pipe`'s own end: a generation that ends without one byte back leaves the client to the close handler.
+      upstream.pipe(socket, { end: false });
+      upstream.once("end", () => {
+        if (upstream.bytesRead > 0) socket.end();
+      });
     });
-    // The generation died between `ready` and this connect: the request has been written to nobody, so it can still
-    // be answered rather than dropped.
-    upstream.once("error", () => {
-      if (!answered) answer(socket, { kind: "restarting" });
-      else socket.destroy();
-      upstream.destroy();
-    });
+    // The close below decides; an error always ends in one.
+    upstream.once("error", () => upstream.destroy());
     upstream.once("close", () => {
       open.delete(upstream);
-      socket.destroy();
+      socket.off("data", keep);
+      socket.off("end", ended);
+      if (socket.destroyed) return;
+      if (upstream.bytesRead > 0) return void socket.destroy();
+      // Nothing came back. The generation the port still names could not be reached: answer for it. It took the
+      // connection and closed it: it is the live one, so there is no one else to ask.
+      if (route.kind === "up" && route.port === port) {
+        if (!connected) answer(socket, { kind: "restarting" });
+        else socket.destroy();
+        return;
+      }
+      // The port has moved on since this connection was copied: what was sent goes again, to whoever holds it now.
+      if (!replayable) return void socket.destroy();
+      socket.unpipe(upstream);
+      socket.pause();
+      unanswered.set(socket, copied);
+      dispatch(socket);
     });
     socket.once("close", () => upstream.destroy());
   }
