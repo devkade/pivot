@@ -41,6 +41,14 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ### Fixed
 
+- A request that arrives while the supervisor swaps generations is answered by the next generation instead of being
+  reset ("socket hang up"): the proxy sends it again when the departing generation closed it unanswered (`3371fde`;
+  `proxy.test.ts`, the swap e2e 0 of 48 failed against 5 of 48 before).
+- Stopping the supervisor while it is still starting removes the tailnet's Serve mapping instead of leaving it
+  published (`5934e6a`; `supervisor-tailnet.test.ts`).
+- `npm run migrate -w @pivot/host`: a home with no `agent/` migrates instead of stopping on ENOENT, and running the
+  printed undo lines puts the old home back, the Executors' prompt file in the directory it came from and no `agent/`
+  the migration made (`66c9e2b`, `8440aaf`; `migrate.test.ts`).
 - The console's Models panel showed an empty list and "conversation must be main or a Ticket id": it asked
   `/api/agents` with no conversation, a route that now requires one, and read the catalogue off the answer's top
   level instead of `catalogue.items`. Its rows also stack, so a provider/model id is no longer cut to
