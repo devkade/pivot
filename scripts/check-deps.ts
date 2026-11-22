@@ -228,8 +228,16 @@ async function importGraph(root: string): Promise<ImportGraph> {
   const packages = [...(await subdirs(join(root, "packages"))), ...(await subdirs(join(root, "extensions")))];
   for (const pkgDir of packages) {
     try {
-      const manifest = JSON.parse(await readFile(join(pkgDir, "package.json"), "utf8")) as { name?: string };
-      if (manifest.name !== undefined) entries.set(manifest.name, join(pkgDir, "src", "index.ts"));
+      const manifest = JSON.parse(await readFile(join(pkgDir, "package.json"), "utf8")) as { name?: string; exports?: unknown };
+      if (manifest.name === undefined) continue;
+      // Every entry the package exports: "@pivot/x" and each "@pivot/x/<subpath>" resolve to their own file, so a cycle
+      // through a subpath import is a cycle too.
+      const exported = typeof manifest.exports === "object" && manifest.exports !== null ? Object.entries(manifest.exports) : [];
+      for (const [key, target] of exported) {
+        if (typeof target !== "string") continue;
+        entries.set(key === "." ? manifest.name : `${manifest.name}/${key.replace(/^\.\//, "")}`, join(pkgDir, target));
+      }
+      if (!entries.has(manifest.name)) entries.set(manifest.name, join(pkgDir, "src", "index.ts"));
     } catch {}
   }
   const edges = new Map<string, Set<string>>();

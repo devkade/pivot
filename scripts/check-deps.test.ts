@@ -222,6 +222,20 @@ describe("B16: no runtime import cycle over value imports", () => {
     );
   });
 
+  it("a cycle through a package's exported subpath fails too", async () => {
+    assert.deepEqual(
+      await rulesOf({
+        ...CYCLE_CLEAN,
+        "packages/kit/package.json": JSON.stringify({ name: "@pivot/kit", exports: { ".": "./src/index.ts", "./testing": "./src/testing.ts" } }),
+        "packages/kit/src/index.ts": 'export const kit = 1;\n',
+        "packages/kit/src/testing.ts": 'import { user } from "@pivot/user";\nexport const fake = user;\n',
+        "packages/user/package.json": JSON.stringify({ name: "@pivot/user" }),
+        "packages/user/src/index.ts": 'import { fake } from "@pivot/kit/testing";\nexport const user = fake;\n',
+      }),
+      ["B16", "B16"],
+    );
+  });
+
   it("a self-import is no cycle", async () => {
     assert.deepEqual(await rulesOf({ ...CYCLE_CLEAN, "packages/core/src/c.ts": 'import "./c.ts";\nexport const c = 1;\n' }), []);
   });
