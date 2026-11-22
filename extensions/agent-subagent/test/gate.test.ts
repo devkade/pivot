@@ -43,3 +43,10 @@ test("a verdict reads back only from its own prefix and shape", () => {
   assert.equal(parseVerdict(`${VERDICT_PREFIX}{"verdict":"maybe"}`), undefined);
   assert.equal(parseVerdict("pass"), undefined);
 });
+
+test("a failed review, a rebuttal run and a second failed review count two failures toward rounds", () => {
+  const history = reviewHistory([review("fail", D1), { toolName: "bash", isError: false, text: "the rebuttal evidence, run by the builder" }, review("fail", D2)]);
+  assert.equal(history.failures, 2);
+  assert.match(String(refusalText("ready", history, undefined, 2)), /Report blocked instead/);
+  assert.match(String(refusalText("ready", history, undefined, 3)), /latest review failed/);
+});

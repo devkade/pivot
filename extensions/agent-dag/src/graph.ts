@@ -2,49 +2,71 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { GRAPH_FILE } from "@pivot/extension-api";
 
-export type NodeStatus = "pending" | "running" | "verified" | "failed" | "blocked";
+export type Item = { readonly id: string; readonly text: string };
 
-export type GraphNode = {
+export type CriterionNode = {
   readonly id: string;
-  readonly task: string;
-  readonly dependsOn: readonly string[];
-  readonly writes: readonly string[];
-  readonly verify: string;
+  readonly serves: readonly string[];
+  readonly scenario: string;
+  readonly passCondition: string;
+  readonly expectedEvidence: string;
+  readonly dependsOn?: readonly string[];
+  readonly writes?: readonly string[];
+  readonly assumption?: string;
 };
 
-export type NodeState = GraphNode & {
-  status: NodeStatus;
-  attempts: number;
-  lastFailure?: string;
-};
+export type Change = { readonly reason: string };
 
 export type GraphValue = {
-  readonly nodes: readonly NodeState[];
+  readonly items: readonly Item[];
+  readonly nodes: readonly CriterionNode[];
+  readonly changes: readonly Change[];
 };
 
-export const EMPTY_GRAPH: GraphValue = { nodes: [] };
+export type GraphRead =
+  | { readonly kind: "none" }
+  | { readonly kind: "unreadable" }
+  | { readonly kind: "graph"; readonly graph: GraphValue };
+
+export type AuditProblem = {
+  readonly kind: "empty" | "duplicate" | "empty-id" | "missing" | "cycle" | "write-conflict" | "blank" | "no-serves" | "unknown-item" | "uncovered";
+  readonly detail: string;
+};
 
 export function graphPath(workDir: string): string {
   return join(workDir, GRAPH_FILE);
 }
 
-export type AuditProblem = { readonly kind: "duplicate" | "missing" | "cycle" | "write-conflict" | "no-verify" | "empty" | "empty-id"; readonly detail: string };
-
-export function audit(nodes: readonly GraphNode[]): readonly AuditProblem[] {
+export function audit(graph: Pick<GraphValue, "items" | "nodes">): readonly AuditProblem[] {
+  const { items, nodes } = graph;
   const problems: AuditProblem[] = [];
-  if (nodes.length === 0) return [{ kind: "empty", detail: "the graph has no nodes" }];
+  if (items.length === 0) problems.push({ kind: "empty", detail: "the graph has no items: split the request into numbered items first" });
 
-  const seen = new Map<string, number>();
-  for (const node of nodes) seen.set(node.id, (seen.get(node.id) ?? 0) + 1);
-  for (const [id, count] of seen) {
-    if (count > 1) problems.push({ kind: "duplicate", detail: `node id "${id}" appears ${count} times` });
+  problems.push(...duplicates("item", items.map((item) => item.id)));
+  problems.push(...duplicates("node", nodes.map((node) => node.id)));
+  const itemIds = new Set(items.map((item) => item.id));
+  const nodeIds = new Set(nodes.map((node) => node.id));
+
+  for (const item of items) {
+    if (item.id.trim() === "") problems.push({ kind: "empty-id", detail: "an item has an empty id" });
   }
   for (const node of nodes) {
     if (node.id.trim() === "") problems.push({ kind: "empty-id", detail: "a node has an empty id" });
-    if (node.verify.trim() === "") problems.push({ kind: "no-verify", detail: `node "${node.id}" has no verify command, so nothing decides it is done` });
-    for (const dependency of node.dependsOn) {
-      if (!seen.has(dependency)) problems.push({ kind: "missing", detail: `node "${node.id}" depends on "${dependency}", which is not in the graph` });
+    for (const field of ["scenario", "passCondition", "expectedEvidence"] as const) {
+      if (node[field].trim() === "") problems.push({ kind: "blank", detail: `node "${node.id}" has an empty ${field}` });
     }
+    if (node.serves.length === 0) problems.push({ kind: "no-serves", detail: `node "${node.id}" serves no item` });
+    for (const served of node.serves) {
+      if (!itemIds.has(served)) problems.push({ kind: "unknown-item", detail: `node "${node.id}" serves "${served}", which is not an item` });
+    }
+    for (const dependency of node.dependsOn ?? []) {
+      if (!nodeIds.has(dependency)) problems.push({ kind: "missing", detail: `node "${node.id}" depends on "${dependency}", which is not in the graph` });
+    }
+  }
+
+  const served = new Set(nodes.flatMap((node) => node.serves));
+  for (const item of items) {
+    if (!served.has(item.id)) problems.push({ kind: "uncovered", detail: `item "${item.id}" is served by no node` });
   }
 
   problems.push(...cycles(nodes));
@@ -52,7 +74,13 @@ export function audit(nodes: readonly GraphNode[]): readonly AuditProblem[] {
   return problems;
 }
 
-function cycles(nodes: readonly GraphNode[]): readonly AuditProblem[] {
+function duplicates(what: string, ids: readonly string[]): readonly AuditProblem[] {
+  const seen = new Map<string, number>();
+  for (const id of ids) seen.set(id, (seen.get(id) ?? 0) + 1);
+  return [...seen].filter(([, count]) => count > 1).map(([id, count]) => ({ kind: "duplicate" as const, detail: `${what} id "${id}" appears ${count} times` }));
+}
+
+function cycles(nodes: readonly CriterionNode[]): readonly AuditProblem[] {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const state = new Map<string, "visiting" | "done">();
   const problems: AuditProblem[] = [];
@@ -80,10 +108,10 @@ function cycles(nodes: readonly GraphNode[]): readonly AuditProblem[] {
   return problems;
 }
 
-function writeConflicts(nodes: readonly GraphNode[]): readonly AuditProblem[] {
+function writeConflicts(nodes: readonly CriterionNode[]): readonly AuditProblem[] {
   const owners = new Map<string, string[]>();
   for (const node of nodes) {
-    for (const path of node.writes) {
+    for (const path of node.writes ?? []) {
       const list = owners.get(path) ?? [];
       list.push(node.id);
       owners.set(path, list);
@@ -100,7 +128,7 @@ function writeConflicts(nodes: readonly GraphNode[]): readonly AuditProblem[] {
   return problems;
 }
 
-export function reaches(nodes: readonly GraphNode[], from: string, to: string): boolean {
+function reaches(nodes: readonly CriterionNode[], from: string, to: string): boolean {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const seen = new Set<string>();
   const stack = [...(byId.get(from)?.dependsOn ?? [])];
@@ -114,57 +142,68 @@ export function reaches(nodes: readonly GraphNode[], from: string, to: string): 
   return false;
 }
 
-export function readyNodes(graph: GraphValue): readonly NodeState[] {
-  const verified = new Set(graph.nodes.filter((node) => node.status === "verified").map((node) => node.id));
-  return graph.nodes.filter((node) => node.status === "pending" && node.dependsOn.every((id) => verified.has(id)));
-}
-
-export function blockedBy(graph: GraphValue, failedId: string): readonly string[] {
-  return graph.nodes.filter((node) => node.id !== failedId && reaches(graph.nodes, node.id, failedId)).map((node) => node.id);
-}
-
-export async function readGraph(workDir: string): Promise<GraphValue> {
-  const raw = await readGraphText(workDir);
-  if (raw === undefined) return { nodes: [] };
+export async function readGraph(workDir: string): Promise<GraphRead> {
+  let raw: string;
   try {
-    const parsed = JSON.parse(raw) as { nodes?: unknown };
-    if (!Array.isArray(parsed.nodes)) return { nodes: [] };
-    const nodes: NodeState[] = [];
-    for (const candidate of parsed.nodes) {
-      const node = parseNode(candidate);
-      if (node !== undefined) nodes.push(node);
-    }
-    return { nodes };
-  } catch {
-    return { nodes: [] };
-  }
-}
-
-export async function readGraphText(workDir: string): Promise<string | undefined> {
-  try {
-    return await readFile(graphPath(workDir), "utf8");
+    raw = await readFile(graphPath(workDir), "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { kind: "none" };
+    return { kind: "unreadable" };
   }
+  const graph = parseGraph(raw);
+  return graph === undefined ? { kind: "unreadable" } : { kind: "graph", graph };
 }
 
-function parseNode(value: unknown): NodeState | undefined {
-  if (typeof value !== "object" || value === null) return undefined;
-  const node = value as Record<string, unknown>;
-  if (typeof node.id !== "string" || typeof node.task !== "string" || typeof node.verify !== "string") return undefined;
-  const strings = (list: unknown): string[] => (Array.isArray(list) ? list.filter((item): item is string => typeof item === "string") : []);
-  const status: NodeStatus =
-    node.status === "running" || node.status === "verified" || node.status === "failed" || node.status === "blocked" ? node.status : "pending";
+export function parseGraph(text: string): GraphValue | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(parsed) || !Array.isArray(parsed.items) || !Array.isArray(parsed.nodes) || !Array.isArray(parsed.changes)) return undefined;
+  const items = parsed.items.map(parseItem);
+  const nodes = parsed.nodes.map(parseNode);
+  const changes = parsed.changes.map(parseChange);
+  if (items.includes(undefined) || nodes.includes(undefined) || changes.includes(undefined)) return undefined;
+  return { items: items as Item[], nodes: nodes as CriterionNode[], changes: changes as Change[] };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function strings(value: unknown): string[] | undefined {
+  return Array.isArray(value) && value.every((entry) => typeof entry === "string") ? value : undefined;
+}
+
+function parseItem(value: unknown): Item | undefined {
+  if (!isRecord(value) || typeof value.id !== "string" || typeof value.text !== "string") return undefined;
+  return { id: value.id, text: value.text };
+}
+
+function parseChange(value: unknown): Change | undefined {
+  if (!isRecord(value) || typeof value.reason !== "string") return undefined;
+  return { reason: value.reason };
+}
+
+function parseNode(value: unknown): CriterionNode | undefined {
+  if (!isRecord(value)) return undefined;
+  const serves = strings(value.serves);
+  const dependsOn = value.dependsOn === undefined ? [] : strings(value.dependsOn);
+  const writes = value.writes === undefined ? [] : strings(value.writes);
+  if (typeof value.id !== "string" || serves === undefined || dependsOn === undefined || writes === undefined) return undefined;
+  if (typeof value.scenario !== "string" || typeof value.passCondition !== "string" || typeof value.expectedEvidence !== "string") return undefined;
+  if (value.assumption !== undefined && typeof value.assumption !== "string") return undefined;
   return {
-    id: node.id,
-    task: node.task,
-    dependsOn: strings(node.dependsOn),
-    writes: strings(node.writes),
-    verify: node.verify,
-    status,
-    attempts: typeof node.attempts === "number" && Number.isSafeInteger(node.attempts) && node.attempts >= 0 ? node.attempts : 0,
-    ...(typeof node.lastFailure === "string" ? { lastFailure: node.lastFailure } : {}),
+    id: value.id,
+    serves,
+    scenario: value.scenario,
+    passCondition: value.passCondition,
+    expectedEvidence: value.expectedEvidence,
+    dependsOn,
+    writes,
+    ...(value.assumption === undefined ? {} : { assumption: value.assumption }),
   };
 }
 
@@ -172,41 +211,6 @@ export async function writeGraph(workDir: string, graph: GraphValue): Promise<vo
   const path = graphPath(workDir);
   await mkdir(dirname(path), { recursive: true });
   const temporary = `${path}.${process.pid}.tmp`;
-  await writeFile(temporary, `${JSON.stringify({ nodes: graph.nodes }, null, 2)}\n`, "utf8");
+  await writeFile(temporary, `${JSON.stringify({ items: graph.items, nodes: graph.nodes, changes: graph.changes }, null, 2)}\n`, "utf8");
   await rename(temporary, path);
-}
-
-export function mergeDefinitions(current: GraphValue, definitions: readonly GraphNode[]): GraphValue {
-  const before = new Map(current.nodes.map((node) => [node.id, node]));
-  const changed = new Set<string>();
-  const nodes: NodeState[] = definitions.map((definition) => {
-    const existing = before.get(definition.id);
-    if (existing !== undefined && sameDefinition(existing, definition)) return existing;
-    if (existing !== undefined) changed.add(definition.id);
-    return { ...definition, status: "pending", attempts: 0 };
-  });
-  if (changed.size > 0) {
-    for (const node of nodes) {
-      if (node.status === "pending") continue;
-      if ([...changed].some((id) => reaches(definitions, node.id, id)) && !changed.has(node.id)) {
-        const index = nodes.findIndex((candidate) => candidate.id === node.id);
-        if (index !== -1) {
-          const { lastFailure: _dropped, ...rest } = node;
-          nodes[index] = { ...rest, status: "pending", attempts: 0 };
-        }
-      }
-    }
-  }
-  return { nodes };
-}
-
-function sameDefinition(a: GraphNode, b: GraphNode): boolean {
-  return (
-    a.task === b.task &&
-    a.verify === b.verify &&
-    a.dependsOn.length === b.dependsOn.length &&
-    a.dependsOn.every((id, index) => id === b.dependsOn[index]) &&
-    a.writes.length === b.writes.length &&
-    a.writes.every((path, index) => path === b.writes[index])
-  );
 }

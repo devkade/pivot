@@ -14,7 +14,7 @@ import { createFakeHostServices } from "@pivot/extension-api/testing";
 import { pivotExtension } from "../src/entry.ts";
 import { writeGraph } from "../src/graph.ts";
 
-async function run(gate: boolean, plan: "verified" | "pending"): Promise<string> {
+async function run(gate: boolean, plan: "covered" | "uncovered"): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "dag-gate-"));
   const ctx = BACKGROUND_CONTEXT;
   const models = createModels();
@@ -32,7 +32,9 @@ async function run(gate: boolean, plan: "verified" | "pending"): Promise<string>
     },
   ]);
   await writeGraph(dir, {
-    nodes: [{ id: "schema", task: "t", dependsOn: [], writes: [], verify: "v", status: plan, attempts: 0 }],
+    items: plan === "covered" ? [{ id: "1", text: "a" }] : [{ id: "1", text: "a" }, { id: "2", text: "b" }],
+    nodes: [{ id: "schema", serves: ["1"], scenario: "s", passCondition: "p", expectedEvidence: "e" }],
+    changes: [],
   });
   const apis = pivotExtension.create({ gate }, createFakeHostServices({ entryId: "dag", agentDir: dir }));
   const extension = apis.agent!.durable;
@@ -59,14 +61,14 @@ async function run(gate: boolean, plan: "verified" | "pending"): Promise<string>
   }
 }
 
-test("with the gate on, a ready is refused while the graph has an unverified node", async () => {
-  assert.match(await run(true, "pending"), /graph is not finished \(not verified: schema\)/);
+test("with the gate on, a ready is refused while an item has no node", async () => {
+  assert.match(await run(true, "uncovered"), /item "2" is served by no node/);
 });
 
-test("with the gate on, a fully verified graph lets the claim through", async () => {
-  assert.equal(await run(true, "verified"), "accepted ready");
+test("with the gate on, a covered graph lets the claim through", async () => {
+  assert.equal(await run(true, "covered"), "accepted ready");
 });
 
 test("with the gate off, the graph is advice and the claim passes", async () => {
-  assert.equal(await run(false, "pending"), "accepted ready");
+  assert.equal(await run(false, "uncovered"), "accepted ready");
 });

@@ -34,7 +34,7 @@ budget per item without a separate rule.
 |---|---|---|---|
 | **B0** | off | off | done twice: `dev-v1-noise-a` 9/19 correct, `dev-v1-noise-b` 10/20 |
 | **R** | on | off | needs the design's steps 1 to 4 |
-| **D** | on | on | needs steps 1 to 5 |
+| **D** | on | on | needs steps 1 to 5, and a builder subagent file (`agents/builder.md`, tools `read, write, edit, bash`) in the bench config: `delegate` has no built-in builder |
 
 R and D need a bench image built from a commit that holds both this design and the `experiment/benchmark` branch.
 

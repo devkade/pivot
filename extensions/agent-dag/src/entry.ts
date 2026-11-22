@@ -4,7 +4,7 @@ import type { AgentAPI } from "@pivot/extension-api";
 import { dagSettings, DAG_SECTION, DAG_SECTION_KEY, graphTool, type DagSettings } from "./index.ts";
 import { graphGateWrap } from "./gate.ts";
 
-export { audit, blockedBy, EMPTY_GRAPH, graphPath, mergeDefinitions, readGraph, readyNodes, reaches, writeGraph, type GraphNode, type GraphValue, type NodeState, type NodeStatus } from "./graph.ts";
+export { audit, graphPath, parseGraph, readGraph, writeGraph, type AuditProblem, type Change, type CriterionNode, type GraphRead, type GraphValue, type Item } from "./graph.ts";
 export { describeGraph, graphTool, graphParameters, DAG_SECTION, DAG_SECTION_KEY, dagSettings, type DagSettings } from "./index.ts";
 
 export const pivotExtension = definePivotExtensionDefinition<DagSettings>({

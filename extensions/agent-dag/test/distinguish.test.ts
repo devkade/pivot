@@ -1,45 +1,51 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { readGraph, writeGraph, type NodeStatus } from "../src/graph.ts";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { test } from "node:test";
+import { audit, readGraph, writeGraph, type GraphValue } from "../src/graph.ts";
 
-type Plan = { nodes: number; verified: number };
+type Run = { reviewCalls: number; builderChildren: number; graph: GraphValue | undefined };
 
-export function planOf(statuses: readonly NodeStatus[]): Plan {
-  return { nodes: statuses.length, verified: statuses.filter((status) => status === "verified").length };
+export function conditionOf(run: Run): "baseline" | "reviewed" | "graph" {
+  if (run.reviewCalls === 0) return "baseline";
+  const { graph } = run;
+  const covered = graph !== undefined && graph.nodes.length > 0 && audit(graph).every((problem) => problem.kind !== "uncovered" && problem.kind !== "empty");
+  return covered && run.builderChildren > 0 ? "graph" : "reviewed";
 }
 
-export function condition(plan: Plan, children: number): "baseline" | "delegated" | "graph" | "graph-unverified" {
-  if (children === 0 && plan.nodes === 0) return "baseline";
-  if (plan.nodes === 0) return "delegated";
-  if (plan.verified !== plan.nodes) return "graph-unverified";
-  return "graph";
-}
-
-test("the four conditions are told apart by signals the code actually leaves", () => {
-  assert.equal(condition({ nodes: 0, verified: 0 }, 0), "baseline");
-  assert.equal(condition({ nodes: 0, verified: 0 }, 2), "delegated");
-  assert.equal(condition({ nodes: 3, verified: 3 }, 5), "graph");
-  assert.equal(condition({ nodes: 3, verified: 1 }, 5), "graph-unverified");
+const node = (id: string, serves: string[]) => ({ id, serves, scenario: "s", passCondition: "p", expectedEvidence: "e" });
+const graph = (serving: string[][]): GraphValue => ({
+  items: [{ id: "1", text: "a" }, { id: "2", text: "b" }],
+  nodes: serving.map((serves, index) => node(`n${index}`, serves)),
+  changes: [],
 });
 
-test("planning without verifying is not `graph`: that is the state the gate exists to refuse", () => {
-  assert.notEqual(condition({ nodes: 4, verified: 0 }, 4), "graph");
-  assert.equal(condition({ nodes: 4, verified: 4 }, 4), "graph");
+test("a run with no review and no builder is baseline", () => {
+  assert.equal(conditionOf({ reviewCalls: 0, builderChildren: 0, graph: undefined }), "baseline");
 });
 
-test("the plan is read from the same file the gate reads", async () => {
+test("a reviewer without builders or a graph is reviewed", () => {
+  assert.equal(conditionOf({ reviewCalls: 1, builderChildren: 0, graph: undefined }), "reviewed");
+});
+
+test("a configured graph arm whose session never wrote a graph counts as reviewed", () => {
+  assert.equal(conditionOf({ reviewCalls: 2, builderChildren: 3, graph: undefined }), "reviewed");
+  assert.equal(conditionOf({ reviewCalls: 2, builderChildren: 3, graph: { items: [], nodes: [], changes: [] } }), "reviewed");
+});
+
+test("a graph that leaves an item out is reviewed, not graph", () => {
+  assert.equal(conditionOf({ reviewCalls: 1, builderChildren: 2, graph: graph([["1"]]) }), "reviewed");
+});
+
+test("reviewer, builders and a graph covering every item is graph", () => {
+  assert.equal(conditionOf({ reviewCalls: 1, builderChildren: 2, graph: graph([["1"], ["2"]]) }), "graph");
+});
+
+test("the condition is read from the file the gate reads", async () => {
   const dir = await mkdtemp(join(tmpdir(), "distinguish-"));
-  await writeGraph(dir, {
-    nodes: [
-      { id: "a", task: "t", dependsOn: [], writes: [], verify: "v", status: "verified", attempts: 0 },
-      { id: "b", task: "t", dependsOn: [], writes: [], verify: "v", status: "pending", attempts: 0 },
-    ],
-  });
-  const graph = await readGraph(dir);
-  const plan = planOf(graph.nodes.map((node) => node.status));
-  assert.deepEqual(plan, { nodes: 2, verified: 1 });
-  assert.equal(condition(plan, 2), "graph-unverified");
+  await writeGraph(dir, graph([["1"], ["2"]]));
+  const read = await readGraph(dir);
+  assert.equal(read.kind, "graph");
+  assert.equal(conditionOf({ reviewCalls: 1, builderChildren: 1, graph: read.kind === "graph" ? read.graph : undefined }), "graph");
 });

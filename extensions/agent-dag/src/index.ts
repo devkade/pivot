@@ -1,171 +1,121 @@
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { readFileSync } from "node:fs";
 import { arr, bool, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
-import { audit, blockedBy, mergeDefinitions, readGraph, readGraphText, readyNodes, writeGraph, type GraphNode, type GraphValue, type NodeStatus } from "./graph.ts";
+import { audit, readGraph, writeGraph, type CriterionNode, type GraphValue } from "./graph.ts";
+
+const itemSchema = obj({
+  id: str({ description: "A short stable id, unique among items: `1`, `2`, `3`" }),
+  text: str({ description: "One thing the person asked for, in their words" }),
+});
 
 const nodeSchema = obj({
-  id: str({ description: "A short stable id, unique in the graph: `schema`, `api`, `ui`" }),
-  task: str({ description: "The brief for the child that builds it. Self-contained: what to do, which files to read and write, what done looks like" }),
-  dependsOn: opt(arr(str({ minLength: 1 }), { description: "Node ids that must be verified first. Ordering only: it carries no context between nodes" })),
+  id: str({ description: "A short stable id, unique among nodes: `schema`, `api`, `ui`" }),
+  serves: arr(str({ minLength: 1 }), { description: "Ids of the items this node is a criterion for; at least one" }),
+  scenario: str({ description: "The input and what must be observable" }),
+  passCondition: str({ description: "A condition that can fail" }),
+  expectedEvidence: str({ description: "The evidence that will show it, and where" }),
+  dependsOn: opt(arr(str({ minLength: 1 }), { description: "Node ids this one depends on. Ordering only: it carries no context between nodes" })),
   writes: opt(arr(str({ minLength: 1 }), { description: "Paths this node writes, relative to the work directory. Two nodes claiming one path need an ordering edge" })),
-  verify: str({ description: "The command that decides this node is done. A child returning is not completion; this passing is" }),
+  assumption: opt(str({ description: "An assumption made because the person could not answer; the report names it" })),
 });
 
 export const graphParameters = obj({
-  action: oneOf(["plan", "status", "record"] as const, {
-    description: "plan: replace the node definitions and audit them. status: read the graph and say which nodes are ready. record: write one node's outcome",
+  action: oneOf(["plan", "status"] as const, {
+    description: "plan: write the whole criteria graph and audit it. status: read the graph",
   }),
-  nodes: opt(arr(nodeSchema, { description: "plan only: the full node list. A definition that did not change keeps its state; a changed one and everything downstream start over" })),
-  node: opt(str({ description: "record only: the node id" })),
-  status: opt(oneOf(["verified", "failed"] as const, { description: "record only: what the node's verify command said" })),
-  failure: opt(str({ description: "record only: what the verify command printed when it failed, so a blocked node can name it without re-running" })),
-  replace: opt(bool({ description: "record only: spend this node's one replacement, so the next attempt is its last" })),
+  items: opt(arr(itemSchema, { description: "plan only: the full item list" })),
+  nodes: opt(arr(nodeSchema, { description: "plan only: the full node list" })),
+  reason: opt(str({ description: "plan only: why the criteria change. Required when a graph already exists" })),
 });
 export type GraphArgs = Static<typeof graphParameters>;
 
-function asNode(value: Static<typeof nodeSchema>): GraphNode {
+function asNode(value: Static<typeof nodeSchema>): CriterionNode {
   return {
     id: value.id,
-    task: value.task,
+    serves: value.serves,
+    scenario: value.scenario,
+    passCondition: value.passCondition,
+    expectedEvidence: value.expectedEvidence,
     dependsOn: value.dependsOn ?? [],
     writes: value.writes ?? [],
-    verify: value.verify,
+    ...(value.assumption === undefined ? {} : { assumption: value.assumption }),
   };
 }
 
 export function describeGraph(graph: GraphValue): string {
-  if (graph.nodes.length === 0) return "The graph is empty. Call `graph` with action \"plan\" and the node list first.";
-  const ready = new Set(readyNodes(graph).map((node) => node.id));
-  const lines = graph.nodes.map((node) => {
-    const mark = node.status === "verified" ? "verified" : node.status === "blocked" ? "blocked" : ready.has(node.id) ? "ready" : node.status;
-    const attempts = ` (attempt ${node.attempts + 1})`;
-    const failure = node.lastFailure === undefined ? "" : ` — last failure: ${node.lastFailure.split("\n")[0]}`;
-    const blocked = node.status === "blocked" ? `; holds: ${blockedBy(graph, node.id).join(", ") || "nothing"}` : "";
-    return `- ${node.id}: ${mark}${attempts}${blocked}${failure}`;
-  });
-  const readyIds = [...ready];
-  return [
-    `${graph.nodes.length} node(s); ${readyIds.length === 0 ? "nothing is ready" : `ready now: ${readyIds.join(", ")}`}.`,
-    ...lines,
-  ].join("\n");
+  if (graph.items.length === 0) return "The graph is empty. Call `graph` with action \"plan\", the items and the nodes first.";
+  const lines = [
+    `${graph.items.length} item(s), ${graph.nodes.length} node(s).`,
+    "Items:",
+    ...graph.items.map((item) => `- ${item.id}: ${item.text}`),
+    "Nodes:",
+    ...graph.nodes.map((node) => {
+      const after = (node.dependsOn ?? []).length === 0 ? "" : `; after ${(node.dependsOn ?? []).join(", ")}`;
+      const assumption = node.assumption === undefined ? "" : `; assumes: ${node.assumption}`;
+      return `- ${node.id}: serves ${node.serves.join(", ")}${after}${assumption}\n  scenario: ${node.scenario}\n  pass: ${node.passCondition}\n  evidence: ${node.expectedEvidence}`;
+    }),
+  ];
+  if (graph.changes.length > 0) lines.push("Changes:", ...graph.changes.map((change, index) => `${index + 1}. ${change.reason}`));
+  return lines.join("\n");
+}
+
+function refuse(text: string) {
+  return { output: [{ type: "text" as const, text }], isError: true };
 }
 
 export function graphTool(workDirOf: (api: { env?: { cwd: string } }) => string | undefined): ToolRegistration {
   return defineTool({
     name: "graph",
     description: [
-      "Keep the plan for this ticket as a graph of nodes, each built by a child of its own and each done only when its",
-      "verify command passes. Write the whole plan with action \"plan\" before dispatching anything; the audit refuses a",
-      "plan with duplicate ids, a missing dependency, a cycle, two nodes writing one path without an ordering edge, or a",
-      "node with no verify command. Read it with \"status\" to see what is ready, and record each node's outcome with",
-      "\"record\" after its verify command has run.",
+      "Keep the criteria for this ticket: numbered items (what the person asked for) and nodes (each a criterion: the",
+      "items it serves, a scenario, a pass condition, the expected evidence, the nodes it depends on). Write the whole",
+      "graph with action \"plan\"; the audit refuses duplicate ids, a missing dependency, a cycle, two nodes writing one",
+      "path without an ordering edge, an empty scenario, pass condition or evidence, and an item no node serves. Once a",
+      "graph exists, a new \"plan\" needs a `reason`, which is recorded as a change. Read it with \"status\". Nothing here",
+      "records completion; the reviewer judges each criterion.",
     ].join(" "),
     parameters: graphParameters,
     replay: "unsafe",
     async execute(args, api) {
       const workDir = workDirOf(api as unknown as { env?: { cwd: string } });
-      if (workDir === undefined) {
-        return { output: [{ type: "text", text: "This conversation has no working directory, so it has no graph." }], isError: true };
+      if (workDir === undefined) return refuse("This conversation has no working directory, so it has no graph.");
+      const read = await readGraph(workDir);
+      if (read.kind === "unreadable") {
+        return refuse("The graph file is not a criteria graph this tool can read; nothing was written. Fix or remove `.pivot/graph.json` first.");
       }
-      let text: string | undefined;
-      try {
-        text = await readGraphText(workDir);
-      } catch (error) {
-        return { output: [{ type: "text", text: `The graph file cannot be read (${(error as NodeJS.ErrnoException).code ?? "error"}); nothing was written.` }], isError: true };
-      }
-      if (text !== undefined && !parsesToNodes(text)) {
-        return {
-          output: [{ type: "text", text: "The graph file is not a plan this tool can read; nothing was written. Fix or remove `.pivot/graph.json` first." }],
-          isError: true,
-        };
-      }
-      const graph = await readGraph(workDir);
-      if (args.action === "plan") {
-        if (args.nodes === undefined || args.nodes.length === 0) {
-          return { output: [{ type: "text", text: "plan needs the node list: nothing was written." }], isError: true };
-        }
-        const definitions = args.nodes.map(asNode);
-        const problems = audit(definitions);
-        if (problems.length > 0) {
-          return {
-            output: [
-              {
-                type: "text",
-                text: [`The plan was not written. Fix these and call plan again:`, ...problems.map((problem) => `- ${problem.detail}`)].join("\n"),
-              },
-            ],
-            isError: true,
-          };
-        }
-        const next = mergeDefinitions(graph, definitions);
-        await writeGraph(workDir, next);
-        return { output: [{ type: "text", text: `Plan written.\n${describeGraph(next)}` }], structuredOutput: { ok: true, text: describeGraph(next) } };
-      }
+      const current = read.kind === "graph" ? read.graph : undefined;
 
       if (args.action === "status") {
-        return { output: [{ type: "text", text: describeGraph(graph) }], structuredOutput: { ok: true, text: describeGraph(graph) } };
+        const text = describeGraph(current ?? { items: [], nodes: [], changes: [] });
+        return { output: [{ type: "text", text }], structuredOutput: { ok: true, text } };
       }
 
-      if (args.node === undefined || args.status === undefined) {
-        return { output: [{ type: "text", text: "record needs a node id and a status." }], isError: true };
+      if (args.items === undefined || args.items.length === 0 || args.nodes === undefined || args.nodes.length === 0) {
+        return refuse("plan needs the whole items list and the whole nodes list: nothing was written.");
       }
-      const index = graph.nodes.findIndex((node) => node.id === args.node);
-      if (index === -1) {
-        return { output: [{ type: "text", text: `No node "${args.node}" in the graph. Call status to see them.` }], isError: true };
+      const reason = args.reason?.trim() ?? "";
+      if (current !== undefined && reason === "") {
+        return refuse("A graph already exists. Changing criteria needs a `reason`: nothing was written.");
       }
-      const current = graph.nodes[index]!;
-      const status: NodeStatus = args.status;
-      if (status === "verified") {
-        const verified = new Set(graph.nodes.filter((node) => node.status === "verified").map((node) => node.id));
-        const unmet = current.dependsOn.filter((dependency) => !verified.has(dependency));
-        if (unmet.length > 0) {
-          return {
-            output: [{ type: "text", text: `"${current.id}" cannot be verified while ${unmet.join(", ")} ${unmet.length === 1 ? "is" : "are"} not: record those first.` }],
-            isError: true,
-          };
-        }
+      const draft = { items: args.items.map((item) => ({ id: item.id, text: item.text })), nodes: args.nodes.map(asNode) };
+      const problems = audit(draft);
+      if (problems.length > 0) {
+        return refuse([`The plan was not written. Fix these and call plan again:`, ...problems.map((problem) => `- ${problem.detail}`)].join("\n"));
       }
-      if (current.status === "blocked" && status === "verified") {
-        return { output: [{ type: "text", text: `"${current.id}" is blocked after its replacement. Re-plan it (action "plan") if it should be attempted again.` }], isError: true };
-      }
-      const attempts = args.replace === true ? current.attempts + 1 : current.attempts;
-      const exhausted = status === "failed" && attempts >= 1;
-      const updated = {
-        ...current,
-        status: exhausted ? ("blocked" as NodeStatus) : status,
-        attempts,
-        ...(status === "verified" ? { lastFailure: undefined } : args.failure === undefined ? {} : { lastFailure: args.failure }),
-      };
-      const nodes = [...graph.nodes];
-      nodes[index] = updated;
-      const next: GraphValue = { nodes };
+      const changes = current === undefined ? [] : [...current.changes, { reason }];
+      const next: GraphValue = { ...draft, changes };
       await writeGraph(workDir, next);
-      const tail =
-        status === "failed"
-          ? exhausted
-            ? `\n"${current.id}" is blocked after its replacement; only its descendants wait: ${blockedBy(next, current.id).join(", ") || "none"}.`
-            : `\n"${current.id}" failed; one replacement is left. Call record again with replace: true for that attempt.`
-          : "";
-      return { output: [{ type: "text", text: `${describeGraph(next)}${tail}` }], structuredOutput: { ok: true, text: `${describeGraph(next)}${tail}` } };
+      const text = `Plan written.\n${describeGraph(next)}`;
+      return { output: [{ type: "text", text }], structuredOutput: { ok: true, text } };
     },
   });
 }
 
 export const dagSettings = obj({
-  graphSections: opt(bool({ description: "Add the section that tells the coordinator how to plan a graph. Default true; false leaves the tool and drops only the prompt text." })),
-  gate: opt(bool({ description: "Wrap `report` so a claim needs every node of the ticket's graph verified. Default true; false leaves the graph advisory." })),
+  graphSections: opt(bool({ description: "Add the section that tells the coordinator how to plan criteria. Default true; false leaves the tool and drops only the prompt text." })),
+  gate: opt(bool({ description: "Wrap `report` so a ready claim is refused when the ticket's graph is unreadable or leaves an item without a node. Default true; false leaves the graph advisory." })),
 });
 export type DagSettings = Static<typeof dagSettings>;
 
 export const DAG_SECTION = readFileSync(new URL("../prompts/planning.md", import.meta.url), "utf8").trim();
 export const DAG_SECTION_KEY = "dag-planning";
-
-
-function parsesToNodes(text: string): boolean {
-  try {
-    const parsed = JSON.parse(text) as { nodes?: unknown };
-    return Array.isArray(parsed.nodes);
-  } catch {
-    return false;
-  }
-}

@@ -3,129 +3,89 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { audit, blockedBy, EMPTY_GRAPH, graphPath, mergeDefinitions, readGraph, readyNodes, reaches, writeGraph, type GraphNode } from "../src/graph.ts";
+import { audit, graphPath, parseGraph, readGraph, writeGraph, type AuditProblem, type CriterionNode, type GraphValue, type Item } from "../src/graph.ts";
 
-const node = (id: string, extra: Partial<GraphNode> = {}): GraphNode => ({
+const item = (id: string): Item => ({ id, text: `ask ${id}` });
+const node = (id: string, extra: Partial<CriterionNode> = {}): CriterionNode => ({
   id,
-  task: `build ${id}`,
-  dependsOn: [],
-  writes: [],
-  verify: `test ${id}`,
+  serves: ["1"],
+  scenario: `scenario ${id}`,
+  passCondition: `pass ${id}`,
+  expectedEvidence: `evidence ${id}`,
   ...extra,
 });
+const graph = (nodes: CriterionNode[], items: Item[] = [item("1")]): GraphValue => ({ items, nodes, changes: [] });
+const kinds = (problems: readonly AuditProblem[]) => problems.map((problem) => problem.kind);
 
 test("a well-formed graph audits clean", () => {
   const nodes = [node("schema"), node("api", { dependsOn: ["schema"], writes: ["src/api.ts"] }), node("ui", { dependsOn: ["api"] })];
-  assert.deepEqual(audit(nodes), []);
+  assert.deepEqual(audit(graph(nodes)), []);
 });
 
-test("an empty graph is refused: there is nothing to dispatch", () => {
-  assert.deepEqual(
-    audit([]).map((problem) => problem.kind),
-    ["empty"],
-  );
+test("an empty items list is refused", () => {
+  assert.ok(kinds(audit(graph([], []))).includes("empty"));
 });
 
-test("a duplicate id is refused, and the count is named", () => {
-  const problems = audit([node("a"), node("a")]);
-  assert.ok(problems.some((problem) => problem.kind === "duplicate" && /appears 2 times/.test(problem.detail)));
+test("a duplicate item id and a duplicate node id are refused", () => {
+  assert.ok(audit(graph([node("a")], [item("1"), item("1")])).some((problem) => problem.kind === "duplicate" && /item id "1" appears 2 times/.test(problem.detail)));
+  assert.ok(audit(graph([node("a"), node("a")])).some((problem) => problem.kind === "duplicate" && /node id "a"/.test(problem.detail)));
 });
 
-test("a dependency on a node that is not in the graph is refused", () => {
-  const problems = audit([node("api", { dependsOn: ["schema"] })]);
+test("an empty item id and an empty node id are refused", () => {
+  assert.ok(kinds(audit(graph([node("a", { serves: [""] })], [item("")]))).includes("empty-id"));
+  assert.ok(kinds(audit(graph([node(" ")]))).includes("empty-id"));
+});
+
+test("a dependency on a missing node is refused", () => {
+  const problems = audit(graph([node("api", { dependsOn: ["schema"] })]));
   assert.ok(problems.some((problem) => problem.kind === "missing" && /depends on "schema"/.test(problem.detail)));
 });
 
-test("a cycle is refused and the loop is named as a path", () => {
-  const problems = audit([node("a", { dependsOn: ["b"] }), node("b", { dependsOn: ["a"] })]);
+test("a cycle is refused and the loop is named", () => {
+  const problems = audit(graph([node("a", { dependsOn: ["b"] }), node("b", { dependsOn: ["a"] })]));
   const cycle = problems.find((problem) => problem.kind === "cycle");
   assert.ok(cycle !== undefined);
   assert.match(cycle.detail, /a depends on|b depends on/);
 });
 
-test("two nodes writing one path with no ordering edge is refused, and an edge settles it", () => {
-  const clash = audit([node("a", { writes: ["shared.ts"] }), node("b", { writes: ["shared.ts"] })]);
+test("two nodes writing one path need an ordering edge", () => {
+  const clash = audit(graph([node("a", { writes: ["shared.ts"] }), node("b", { writes: ["shared.ts"] })]));
   assert.ok(clash.some((problem) => problem.kind === "write-conflict" && /shared\.ts/.test(problem.detail)));
-  // Give b a dependency on a: now they cannot run at once, so the plan is legal.
-  const ordered = audit([node("a", { writes: ["shared.ts"] }), node("b", { writes: ["shared.ts"], dependsOn: ["a"] })]);
-  assert.deepEqual(ordered, []);
+  assert.deepEqual(audit(graph([node("a", { writes: ["shared.ts"] }), node("b", { writes: ["shared.ts"], dependsOn: ["a"] })])), []);
 });
 
-test("a node with no verify command is refused: nothing would decide it is done", () => {
-  const problems = audit([node("a", { verify: "  " })]);
-  assert.ok(problems.some((problem) => problem.kind === "no-verify"));
+test("an empty scenario, pass condition or expected evidence is refused", () => {
+  for (const field of ["scenario", "passCondition", "expectedEvidence"] as const) {
+    const problems = audit(graph([node("a", { [field]: "  " })]));
+    assert.ok(problems.some((problem) => problem.kind === "blank" && problem.detail.includes(field)), field);
+  }
 });
 
-test("only nodes whose dependencies are all verified are ready", () => {
-  const graph = {
-    nodes: [
-      { ...node("schema"), status: "verified" as const, attempts: 0 },
-      { ...node("api", { dependsOn: ["schema"] }), status: "pending" as const, attempts: 0 },
-      { ...node("ui", { dependsOn: ["api"] }), status: "pending" as const, attempts: 0 },
-    ],
-  };
-  assert.deepEqual(
-    readyNodes(graph).map((entry) => entry.id),
-    ["api"],
-    "ui waits for api",
-  );
+test("a node that serves nothing, or an unknown item, is refused", () => {
+  assert.ok(kinds(audit(graph([node("a", { serves: [] }), node("b")]))).includes("no-serves"));
+  assert.ok(audit(graph([node("a", { serves: ["1", "9"] })])).some((problem) => problem.kind === "unknown-item" && /"9"/.test(problem.detail)));
 });
 
-test("reaches follows dependsOn transitively, which is what makes a conflict orderable", () => {
-  const nodes = [node("a"), node("b", { dependsOn: ["a"] }), node("c", { dependsOn: ["b"] })];
-  assert.equal(reaches(nodes, "c", "a"), true);
-  assert.equal(reaches(nodes, "a", "c"), false);
+test("an item no node serves is refused by name", () => {
+  const problems = audit(graph([node("a")], [item("1"), item("2")]));
+  assert.ok(problems.some((problem) => problem.kind === "uncovered" && /item "2"/.test(problem.detail)));
 });
 
-test("a failed node holds only its descendants", () => {
-  const graph = {
-    nodes: [
-      { ...node("schema"), status: "failed" as const, attempts: 2 },
-      { ...node("api", { dependsOn: ["schema"] }), status: "pending" as const, attempts: 0 },
-      { ...node("docs"), status: "pending" as const, attempts: 0 },
-    ],
-  };
-  assert.deepEqual(blockedBy(graph, "schema"), ["api"], "only the descendant waits; the unrelated branch does not");
-});
-
-test("the graph round-trips through its file, in .pivot so it cannot pollute the ticket's own output", async () => {
+test("the graph round-trips through its file under .pivot", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pivot-graph-"));
   assert.equal(graphPath(dir), join(dir, ".pivot", "graph.json"));
-  assert.deepEqual(await readGraph(dir), { nodes: [] }, "no file is an empty graph");
-  const written = { nodes: [{ ...node("a"), status: "pending" as const, attempts: 0 }] };
+  assert.deepEqual(await readGraph(dir), { kind: "none" });
+  const written: GraphValue = { ...graph([node("a", { dependsOn: [], writes: [], assumption: "guess" })]), changes: [{ reason: "first" }] };
   await writeGraph(dir, written);
-  assert.deepEqual(await readGraph(dir), written);
-  const raw = await readFile(graphPath(dir), "utf8");
-  assert.match(raw, /"nodes"/);
+  assert.deepEqual(await readGraph(dir), { kind: "graph", graph: written });
+  assert.match(await readFile(graphPath(dir), "utf8"), /"items"/);
 });
 
-test("a corrupt graph reads as empty, so nothing is resumed from state no one can read", async () => {
+test("a file that is not a criteria graph reads as unreadable", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pivot-graph-bad-"));
   await mkdir(join(dir, ".pivot"), { recursive: true });
   await writeFile(join(dir, ".pivot", "graph.json"), '{"nodes": [{"id": ');
-  assert.deepEqual(await readGraph(dir), EMPTY_GRAPH);
-});
-
-test("re-planning keeps a node whose definition did not change and resets one that did", () => {
-  const current = { nodes: [{ ...node("a"), status: "verified" as const, attempts: 0 }] };
-  const same = mergeDefinitions(current, [node("a")]);
-  assert.equal(same.nodes[0]!.status, "verified", "an unchanged definition keeps its state");
-
-  const changed = mergeDefinitions(current, [node("a", { verify: "test a --strict" })]);
-  assert.equal(changed.nodes[0]!.status, "pending", "a changed definition starts over");
-  assert.equal(changed.nodes[0]!.attempts, 0);
-});
-
-test("re-planning a changed node also resets its descendants, because their input is not what it was", () => {
-  const current = {
-    nodes: [
-      { ...node("a"), status: "verified" as const, attempts: 0 },
-      { ...node("b", { dependsOn: ["a"] }), status: "verified" as const, attempts: 0 },
-      { ...node("c"), status: "verified" as const, attempts: 0 },
-    ],
-  };
-  const next = mergeDefinitions(current, [node("a", { task: "build a differently" }), node("b", { dependsOn: ["a"] }), node("c")]);
-  assert.equal(next.nodes.find((entry) => entry.id === "a")!.status, "pending");
-  assert.equal(next.nodes.find((entry) => entry.id === "b")!.status, "pending", "the descendant starts over too");
-  assert.equal(next.nodes.find((entry) => entry.id === "c")!.status, "verified", "an unrelated node keeps its state");
+  assert.deepEqual(await readGraph(dir), { kind: "unreadable" });
+  assert.equal(parseGraph('{"nodes":[]}'), undefined);
+  assert.equal(parseGraph('{"items":[{"id":"1"}],"nodes":[],"changes":[]}'), undefined);
 });
