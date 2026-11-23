@@ -51,20 +51,16 @@ export const pivotExtension = definePivotExtensionDefinition<SubagentSettings>({
   create(settings, services) {
     const dir = settings.subagentsDir ?? `${services.agentDir}/agents`;
     const ceiling = settings.maxTurns ?? MAX_TURNS_CEILING;
-    let loaded: LoadedSubagents | undefined;
-    const subagents = (): LoadedSubagents => {
-      if (loaded !== undefined) return loaded;
-      return (loaded = { subagents: [], warnings: [] });
-    };
-    const refresh = async (): Promise<LoadedSubagents> => {
-      const next = await loadSubagents(dir);
-      loaded = {
+    const load = (): LoadedSubagents => {
+      const next = loadSubagents(dir);
+      return {
         subagents: next.subagents.map((entry) => ({ ...entry, maxTurns: Math.min(entry.maxTurns, ceiling) })),
         warnings: next.warnings,
       };
-      return loaded;
     };
-    void refresh();
+    let loaded = load();
+    const subagents = (): LoadedSubagents => loaded;
+    const refresh = (): LoadedSubagents => (loaded = load());
 
     const selfName = selfExtensionName(PACKAGE_NAME, services.entryId);
     const delegate = delegateTool({ subagents, removeExtensions: [selfName, ...COORDINATOR_EXTENSIONS] });
@@ -72,7 +68,6 @@ export const pivotExtension = definePivotExtensionDefinition<SubagentSettings>({
       reviewer: () => subagents().subagents.find(judges) ?? builtinReviewer(settings.reviewerModel),
       removeExtensions: [CORE_EXTENSION_NAMES.executor, ...COORDINATOR_EXTENSIONS],
     });
-    const verdict = verdictTool();
 
     return {
       agent: {
@@ -80,11 +75,11 @@ export const pivotExtension = definePivotExtensionDefinition<SubagentSettings>({
         scope: "executor",
         durable: defineExtension({
           name: "pivot.agent.subagent",
-          tools: [delegate, review, verdict],
+          tools: [delegate, review, verdictTool()],
           wraps: [gateWrap(settings.rounds ?? 3)],
           sections: [
-            section(ROLES_SECTION_KEY, async (input: PromptInput) => {
-              const current = await refresh();
+            section(ROLES_SECTION_KEY, (input: PromptInput) => {
+              const current = refresh();
               const canDelegate = (input.agent.tools ?? []).some((entry) => entry.name === "delegate");
               if (!canDelegate) return undefined;
               const lines = current.subagents.filter((entry) => !judges(entry)).map((entry) => `- ${entry.name}: ${entry.description}`);

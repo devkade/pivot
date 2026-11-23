@@ -81,6 +81,8 @@ export function verdictTool(): ToolRegistration {
       "without them is a note; notes ride along with a `pass` and do not block. Only a verdict given inside a `review` counts.",
     ].join(" "),
     parameters: verdictParameters,
+    callers: ["model"],
+    deferred: true,
     async execute(args) {
       if (failsWithoutDefect(args)) {
         return {

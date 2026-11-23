@@ -243,7 +243,7 @@ test("a fail with only notes is refused, and a fail with a witnessed defect gate
     say("end"),
   ]);
   assert.match(refused[0]!, /needs at least one defect/);
-  assert.match(resultsOf(r, "review")[0]!, /^review fail [0-9a-f]{64}\n[\s\S]*Defects:\n1\. says bye[\s\S]*Ran: cat hello\.txt[\s\S]*Printed: bye/);
+  assert.match(resultsOf(r, "review")[0]!, /^review fail [0-9a-f]{64}\n[\s\S]*Defects:\nD1\. says bye[\s\S]*Ran: cat hello\.txt[\s\S]*Printed: bye/);
   assert.match(resultsOf(r, "report")[0]!, /refused: the latest review failed/);
   assert.equal(failsWithoutDefect({ verdict: "fail", findings: [{ claim: "c", evidence: "e", command: "x" }] }), true);
   assert.equal(failsWithoutDefect({ verdict: "fail", findings: [{ claim: "c", evidence: "e", command: "x", output: "y" }] }), false);
@@ -296,7 +296,8 @@ test("the reviewer input carries the graph text when it exists, and is today's i
   assert.ok(withIt.reviewerSaw[0]!.includes('{"nodes":[{"id":"GRAPH-NODE-A"}]}'));
   assert.match(withIt.reviewerSaw[0]!, /written by the session that did the work|The session that did the work wrote them/);
   const without = await run([call("review"), call("verdict", { verdict: "pass" }), say("reviewer done"), say("end")]);
-  assert.equal(without.reviewerSaw[0], reviewerInput([BRIEF], without.dir));
+  const scratch = /Scratch directory for this review: (\/tmp\/pivot-review-\S+)\./.exec(without.reviewerSaw[0]!)![1]!;
+  assert.equal(without.reviewerSaw[0], reviewerInput([BRIEF], without.dir, { scratch }));
   assert.ok(!without.reviewerSaw[0]!.includes("criteria"));
 });
 
@@ -317,10 +318,10 @@ const failStep = (): Step[] => [
 ];
 
 test("rebuttals with no failed review are ignored", async () => {
-  const none = await run([call("review", { rebuttals: [{ finding: 1, evidence: "e" }] }), call("verdict", { verdict: "pass" }), say("reviewer done"), say("end")]);
+  const none = await run([call("review", { rebuttals: [{ defect: "D1", evidence: "e" }] }), call("verdict", { verdict: "pass" }), say("reviewer done"), say("end")]);
   assert.match(resultsOf(none, "review")[0]!, /^review pass /);
   assert.ok(!none.reviewerSaw[0]!.includes("Rebuttal evidence"));
-  const passed = await run([call("review"), call("verdict", { verdict: "pass" }), say("reviewer done"), call("review", { rebuttals: [{ finding: 1, evidence: "e" }] }), call("verdict", { verdict: "pass" }), say("reviewer done"), say("end")]);
+  const passed = await run([call("review"), call("verdict", { verdict: "pass" }), say("reviewer done"), call("review", { rebuttals: [{ defect: "D1", evidence: "e" }] }), call("verdict", { verdict: "pass" }), say("reviewer done"), say("end")]);
   assert.match(resultsOf(passed, "review")[1]!, /^review pass /);
   assert.ok(!passed.reviewerSaw.some((seen) => seen.includes("Rebuttal evidence")));
 });
@@ -328,7 +329,7 @@ test("rebuttals with no failed review are ignored", async () => {
 test("rebuttals after a failed review reach the next reviewer with the earlier finding, and a second failure still counts", async () => {
   const r = await run([
     ...failStep(),
-    call("review", { rebuttals: [{ finding: 2, evidence: "REBUT-EVIDENCE ran it" }] }),
+    call("review", { rebuttals: [{ defect: "D2", evidence: "REBUT-EVIDENCE ran it" }] }),
     call("verdict", { verdict: "fail", findings: [{ claim: "still wrong", evidence: "z", ...WITNESS }] }),
     say("reviewer done"),
     call("report", { state: "ready", text: "done" }),
@@ -336,14 +337,14 @@ test("rebuttals after a failed review reach the next reviewer with the earlier f
   ]);
   assert.equal(r.reviewerSaw.length, 2);
   assert.ok(r.reviewerSaw[1]!.includes("SECOND-CLAIM wrong") && r.reviewerSaw[1]!.includes("REBUT-EVIDENCE ran it"));
-  assert.ok(!r.reviewerSaw[1]!.includes("FIRST-CLAIM") && !r.reviewerSaw[1]!.includes("NOTE-CLAIM"), "rebuttal numbers count defects only");
+  assert.ok(!r.reviewerSaw[1]!.includes("FIRST-CLAIM") && !r.reviewerSaw[1]!.includes("NOTE-CLAIM"), "defect ids count defects only");
   assert.match(resultsOf(r, "review")[1]!, /^review fail /);
   assert.match(resultsOf(r, "report")[0]!, /refused: the latest review failed/);
 });
 
 test("a rebuttal naming a finding that does not exist is refused", async () => {
-  const r = await run([...failStep(), call("review", { rebuttals: [{ finding: 3, evidence: "e" }] }), say("end")]);
-  assert.match(resultsOf(r, "review")[1]!, /no defect 3/);
+  const r = await run([...failStep(), call("review", { rebuttals: [{ defect: "D3", evidence: "e" }] }), say("end")]);
+  assert.match(resultsOf(r, "review")[1]!, /defects D1, D2; there is no defect D3/);
 });
 
 test("verdict criteria appear in the review text, and a fail lists its defect under its criterion", async () => {
@@ -357,7 +358,7 @@ test("verdict criteria appear in the review text, and a fail lists its defect un
     say("end"),
   ]);
   assert.match(resultsOf(r, "review")[0]!, /^review pass [0-9a-f]{64}\nc1: met\n/);
-  assert.match(resultsOf(r, "review")[1]!, /^review fail [0-9a-f]{64}\nc2: missed\n[\s\S]*1\. bad \[c2\]/);
+  assert.match(resultsOf(r, "review")[1]!, /^review fail [0-9a-f]{64}\nc2: missed\n[\s\S]*D1\. bad \[c2\]/);
 });
 
 test("reviewText keeps the head line unchanged with criteria", () => {
@@ -432,4 +433,25 @@ test("a reviewer that stops without a verdict and without an error is not retrie
   const r = await run([call("review"), say("I think it is fine"), say("end")]);
   assert.match(resultsOf(r, "review")[0]!, /^review fail [\s\S]*ended without a verdict/);
   assert.equal(r.reviewerInputs.length, 1);
+});
+
+test("two consecutive reviews of one Ticket give each reviewer its own scratch directory", async () => {
+  const r = await run([call("review"), call("verdict", { verdict: "pass" }), say("reviewer done"), call("review"), call("verdict", { verdict: "pass" }), say("reviewer done"), say("end")]);
+  const scratches = r.reviewerSaw.map((seen) => /Scratch directory for this review: (\/tmp\/pivot-review-\S+)\./.exec(seen)?.[1]);
+  assert.equal(scratches.length, 2);
+  assert.ok(scratches[0] !== undefined && scratches[1] !== undefined);
+  assert.notEqual(scratches[0], scratches[1]);
+  assert.match(r.reviewerSaw[0]!, /A check that writes files writes them there/);
+});
+
+test("the Executor is not offered verdict, and the reviewer child still has it and its verdict reaches review", async () => {
+  const r = await run([call("verdict", { verdict: "pass" }), call("review"), call("verdict", { verdict: "pass" }), say("reviewer done"), say("end")]);
+  assert.match(resultsOf(r, "verdict")[0]!, /not available/);
+  assert.match(resultsOf(r, "review")[0]!, /^review pass /);
+});
+
+test("a defect is named by a stable id in the review text, and a rebuttal that names a missing id is refused", () => {
+  const text = reviewText({ verdict: "fail", findings: [{ claim: "A", evidence: "x", ...WITNESS }, { claim: "B", evidence: "y", ...WITNESS }] }, "0".repeat(64));
+  assert.match(text, /\nD1\. A /);
+  assert.match(text, /\nD2\. B /);
 });

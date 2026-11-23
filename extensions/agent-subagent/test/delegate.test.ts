@@ -51,7 +51,7 @@ test("the tool declares itself replay-safe, which is what lets a rerun find the 
   assert.deepEqual(Object.keys(delegateParameters.properties ?? {}).sort(), ["subagent", "task"]);
 });
 
-test("the entry offers delegate, review and verdict, and always tells the session to review before ready", async () => {
+test("the entry offers delegate and review, and verdict, which is deferred so no Executor model is offered it, and always tells the session to review before ready", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pivot-subagent-"));
   const apis = pivotExtension.create({ subagentsDir: join(dir, "agents") }, createFakeHostServices({ entryId: "subagent", agentDir: dir }));
   assert.equal(apis.agent?.scope, "executor");
@@ -156,4 +156,16 @@ test("a child is found by the task id that owns it, which is what makes a rerun 
   } finally {
     await harness.close(ctx);
   }
+});
+
+test("the tool description the model receives names the roles the directory has at create time, and the section agrees", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-describe-"));
+  await writeFile(join(dir, "builder.md"), "---\nname: builder\ndescription: Builds one piece.\ntools: [read]\n---\nBuild.\n");
+  const apis = pivotExtension.create({ subagentsDir: dir }, createFakeHostServices({ entryId: "subagent", agentDir: dir }));
+  const tool = (apis.agent?.durable.tools ?? []).find((entry) => entry.name === "delegate")!;
+  assert.match(tool.description, /- builder: Builds one piece\./);
+  assert.doesNotMatch(tool.description, /No subagents are configured/);
+  const section = (apis.agent?.durable.sections ?? [])[0]!;
+  const rendered = String(await section.render({ agent: { tools: [{ name: "delegate" }] } } as never, {} as never));
+  assert.match(rendered, /- builder: Builds one piece\./);
 });

@@ -1,4 +1,4 @@
-import { readdir, readFile } from "node:fs/promises";
+import { readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { SubagentSpec } from "@pivot/extension-api";
 
@@ -124,10 +124,10 @@ function firstParagraph(body: string): string | undefined {
   return text.length > 200 ? `${text.slice(0, 199)}…` : text;
 }
 
-export async function loadSubagents(dir: string): Promise<LoadedSubagents> {
+export function loadSubagents(dir: string): LoadedSubagents {
   let names: string[];
   try {
-    names = (await readdir(dir, { withFileTypes: true }))
+    names = readdirSync(dir, { withFileTypes: true })
       .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
       .map((entry) => entry.name)
       .sort();
@@ -142,7 +142,7 @@ export async function loadSubagents(dir: string): Promise<LoadedSubagents> {
     const path = join(dir, file);
     let text: string;
     try {
-      text = await readFile(path, "utf8");
+      text = readFileSync(path, "utf8");
     } catch (error) {
       warnings.push(`${path}: cannot be read (${(error as NodeJS.ErrnoException).code ?? "error"})`);
       continue;
