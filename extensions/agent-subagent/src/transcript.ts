@@ -38,6 +38,7 @@ export interface ToolResultText {
   readonly toolName: string;
   readonly isError: boolean;
   readonly text: string;
+  readonly details?: unknown;
 }
 
 export function toolResults(entries: readonly EntryRecord[]): ToolResultText[] {
@@ -46,7 +47,7 @@ export function toolResults(entries: readonly EntryRecord[]): ToolResultText[] {
     if (entry.kind !== "pi.tool-result") continue;
     for (const message of entry.model ?? []) {
       if (message.role !== "toolResult") continue;
-      results.push({ toolName: message.toolName, isError: message.isError === true, text: textOf(message.content) });
+      results.push({ toolName: message.toolName, isError: message.isError === true, text: textOf(message.content), details: message.details });
     }
   }
   return results;

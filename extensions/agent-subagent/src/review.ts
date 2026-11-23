@@ -1,16 +1,16 @@
 import type { Context } from "@earendil-works/chord";
 import { configure, defineTool, type ConversationId, type ToolExecutionApi, type ToolRegistration } from "@earendil-works/pi-durable";
 import { arr, obj, opt, str, type Static } from "@earendil-works/pi-schema";
-import { GRAPH_FILE } from "@pivot/extension-api";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { workDigest } from "./digest.ts";
+import { readGraph } from "./graph.ts";
+import { criteriaToJudge, defectsOf, EMPTY_LEDGER, ledgerOf, nextLedger, REVIEW_TOOL, type Criterion, type Ledger, type Raised } from "./ledger.ts";
 import type { LoadedSubagent } from "./subagents.ts";
 import { personRequests } from "./requests.ts";
 import { entriesOf, toolResults, userTexts } from "./transcript.ts";
-import { isDefect, parseVerdict, type Finding, type Verdict } from "./verdict.ts";
+import type { Finding } from "./finding.ts";
+import { parseVerdict, type Verdict } from "./verdict.ts";
 
-export const REVIEW_TOOL = "review";
+export { REVIEW_TOOL };
 
 export interface ReviewOutcome {
   readonly verdict: "pass" | "fail";
@@ -40,27 +40,40 @@ function findingLine(finding: Finding): string {
   return `${indented(finding.claim)}${where}${criterion} - ${indented(finding.evidence)}${ran}${printed}`;
 }
 
-export function findingsLine(findings: readonly Finding[]): string {
-  if (findings.length === 0) return "(the reviewer named no defect)";
-  return findings.map((finding, index) => `D${index + 1}. ${findingLine(finding)}`).join("\n");
+export function findingsLine(defects: readonly Raised[]): string {
+  if (defects.length === 0) return "(the reviewer named no defect)";
+  return defects.map((defect) => `${defect.id}. ${findingLine(defect.finding)}`).join("\n");
 }
 
-export function reviewText(verdict: Verdict, digest: string): string {
+function criterionLine(item: { id: string; result: string; statement: string; added?: string }): string {
+  const added = item.added === undefined ? "" : ` (added: ${item.added})`;
+  return `\n${item.id}: ${item.result} \u2014 ${item.statement}${added}`;
+}
+
+export function reviewText(verdict: Verdict, digest: string, ledger: Ledger = EMPTY_LEDGER): string {
   const head = `review ${verdict.verdict} ${digest}`;
-  const criteria = (verdict.criteria ?? []).map((criterion) => `\n${criterion.id}: ${criterion.result}`).join("");
-  const witnessed = verdict.findings.filter(isDefect);
-  const defects = verdict.verdict === "pass" ? [] : witnessed.length === 0 ? verdict.findings : witnessed;
-  const notes = verdict.findings.filter((finding) => !defects.includes(finding));
+  const criteria = (verdict.criteria ?? []).map(criterionLine).join("");
+  const previous = verdict.previous === undefined ? "" : `\nPrevious defects:${verdict.previous.map((item) => `\n${item.id}: ${item.status}`).join("")}`;
+  const defects = defectsOf(ledger, verdict);
+  const notes = verdict.findings.filter((finding) => !defects.some((defect) => defect.finding === finding) && !(verdict.verdict === "fail" && defects.length === 0));
   const noteBlock = notes.length === 0 ? "" : `${NOTES_MARKER}${notes.map((note) => `- ${findingLine(note)}`).join("\n")}`;
   if (verdict.verdict === "pass") {
-    return `${head}${criteria}\nThe reviewer passed the work as it stands now. Changing any file after this needs another review.${noteBlock}`;
+    return `${head}${criteria}${previous}\nThe reviewer passed the work as it stands now. Changing any file after this needs another review.${noteBlock}`;
   }
-  return `${head}${criteria}\nThe reviewer failed the work. Defects:\n${findingsLine(defects)}${noteBlock}`;
+  const listed = defects.length === 0 ? verdict.findings.map((finding) => `- ${findingLine(finding)}`).join("\n") : findingsLine(defects);
+  return `${head}${criteria}${previous}\nThe reviewer failed the work. Defects:\n${listed}${noteBlock}`;
+}
+
+export interface OpenForReview {
+  readonly id: string;
+  readonly finding: Finding;
+  readonly rebuttal?: string;
 }
 
 export interface ReviewerExtras {
   readonly graph?: string;
-  readonly rebuttals?: readonly { readonly finding: string; readonly evidence: string }[];
+  readonly frozen?: readonly Criterion[];
+  readonly open?: readonly OpenForReview[];
   readonly scratch?: string;
 }
 
@@ -88,16 +101,30 @@ export function reviewerInput(requests: readonly string[], workDir: string, extr
           "",
           extras.graph,
         ].join("\n");
-  const rebuttals =
-    extras.rebuttals === undefined
+  const frozen =
+    extras.frozen === undefined || extras.frozen.length === 0
       ? ""
       : [
           "",
           "",
-          "An earlier review failed this work. The session answers these findings. Rerun what each rebuttal shows and decide that finding again.",
-          ...extras.rebuttals.flatMap((rebuttal) => ["", `Earlier finding: ${rebuttal.finding}`, `Rebuttal evidence: ${rebuttal.evidence}`]),
+          "The criteria of an earlier review of this work, frozen. Judge the work against these same criteria; your verdict must judge every id.",
+          "",
+          ...extras.frozen.map((criterion) => `${criterion.id}: ${criterion.statement}${criterion.added === undefined ? "" : ` (added: ${criterion.added})`}`),
         ].join("\n");
-  return `${base}${scratch}${graph}${rebuttals}`;
+  const open =
+    extras.open === undefined || extras.open.length === 0
+      ? ""
+      : [
+          "",
+          "",
+          "Earlier reviews left these defects open. Account for each one in `previous` of your verdict, by its id:",
+          ...extras.open.flatMap((defect) => ["", `${defect.id}. ${findingLine(defect.finding)}`, ...(defect.rebuttal === undefined ? [] : [`   Rebuttal from the worker: ${indented(defect.rebuttal)}`])]),
+        ].join("\n");
+  const scope =
+    frozen === "" && open === ""
+      ? ""
+      : "\n\nThis review covers the criteria above, the open defects, regressions the fixes introduced, and new defects only when you show them by running something. Number a new defect after the ones already given.";
+  return `${base}${scratch}${graph}${frozen}${open}${scope}`;
 }
 
 const reviewParameters = obj({
@@ -112,46 +139,10 @@ const reviewParameters = obj({
 });
 type ReviewArgs = Static<typeof reviewParameters>;
 
-async function readGraph(cwd: string): Promise<string | undefined> {
-  try {
-    return await readFile(join(cwd, GRAPH_FILE), "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
-}
-
-const DEFECT_ID = /^(D\d+)\. /;
-
-function defectTexts(text: string): Map<string, string> {
-  const body = text.split("\n").slice(1).join("\n");
-  const marker = body.indexOf("Defects:\n");
-  const afterDefects = marker < 0 ? "" : body.slice(marker + "Defects:\n".length);
-  const notes = afterDefects.indexOf(NOTES_MARKER);
-  const list = notes < 0 ? afterDefects : afterDefects.slice(0, notes);
-  const texts = new Map<string, string>();
-  for (const entry of list.split(/\n(?=D\d+\. )/)) {
-    const match = DEFECT_ID.exec(entry);
-    if (match !== null) texts.set(match[1]!, entry.slice(match[0].length));
-  }
-  return texts;
-}
-
-function latestReview(results: readonly { toolName: string; isError: boolean; text: string }[]): { outcome: ReviewOutcome; text: string } | undefined {
-  let latest: { outcome: ReviewOutcome; text: string } | undefined;
-  for (const result of results) {
-    if (result.toolName !== REVIEW_TOOL || result.isError) continue;
-    const outcome = parseReviewHead(result.text);
-    if (outcome !== undefined) latest = { outcome, text: result.text };
-  }
-  return latest;
-}
-
-function rebuttalError(args: ReviewArgs, latest: { outcome: ReviewOutcome; text: string }): string | undefined {
-  if (args.rebuttals === undefined) return undefined;
-  const texts = defectTexts(latest.text);
-  const bad = args.rebuttals.find((rebuttal) => !texts.has(rebuttal.defect));
-  return bad === undefined ? undefined : `The latest failed review has defects ${[...texts.keys()].join(", ")}; there is no defect ${bad.defect}.`;
+function rebuttalError(args: ReviewArgs, ledger: Ledger): string | undefined {
+  if (args.rebuttals === undefined || ledger.open.length === 0) return undefined;
+  const bad = args.rebuttals.find((rebuttal) => !ledger.open.some((defect) => defect.id === rebuttal.defect));
+  return bad === undefined ? undefined : `The open defects are ${ledger.open.map((defect) => defect.id).join(", ")}; there is no open defect ${bad.defect}.`;
 }
 
 export type ReviewerSpec = Omit<LoadedSubagent, "maxTurns"> & { readonly maxTurns: number | null };
@@ -204,14 +195,16 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
         return { output: [{ type: "text", text: "This conversation has no working directory, so there is nothing to review." }], isError: true };
       }
       const entries = await entriesOf(api, api.conversationId, context);
-      const latest = latestReview(toolResults(entries));
-      const failed = latest !== undefined && latest.outcome.verdict === "fail" ? latest : undefined;
-      const refusal = failed === undefined ? undefined : rebuttalError(args, failed);
+      const ledger = ledgerOf(toolResults(entries));
+      const refusal = rebuttalError(args, ledger);
       if (refusal !== undefined) return { output: [{ type: "text", text: refusal }], isError: true };
       const requests = personRequests(userTexts(entries));
       const graph = await readGraph(cwd);
-      const texts = failed === undefined ? new Map<string, string>() : defectTexts(failed.text);
-      const rebuttals = failed === undefined ? undefined : args.rebuttals?.map((rebuttal) => ({ finding: texts.get(rebuttal.defect)!, evidence: rebuttal.evidence }));
+      const frozen = criteriaToJudge(ledger, graph !== undefined);
+      const open = ledger.open.map((defect) => {
+        const rebuttal = args.rebuttals?.find((item) => item.defect === defect.id);
+        return { ...defect, ...(rebuttal === undefined ? {} : { rebuttal: rebuttal.evidence }) };
+      });
       const reviewer = deps.reviewer();
 
       const childId = await api.commit(async (tx) => {
@@ -243,7 +236,7 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
       if (handle === undefined) {
         return { output: [{ type: "text", text: "The reviewer could not be opened." }], isError: true };
       }
-      const request = { type: "input" as const, content: reviewerInput(requests, cwd, { scratch: `/tmp/pivot-review-${childId}`, ...(graph === undefined ? {} : { graph }), ...(rebuttals === undefined ? {} : { rebuttals }) }), requestId: `review:${childId}` };
+      const request = { type: "input" as const, content: reviewerInput(requests, cwd, { scratch: `/tmp/pivot-review-${childId}`, ...(graph === undefined ? {} : { graph }), frozen, open }), requestId: `review:${childId}` };
       await (await handle.submit(request, context)).wait(context);
       if ((await lastVerdict(api, childId, context)) === undefined && (await endedInProviderError(api, childId, context))) {
         await (await handle.submit({ type: "input", content: RETRY_INPUT, requestId: `review:${childId}:retry` }, context)).wait(context);
@@ -255,7 +248,8 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
         verdict: "fail",
         findings: [{ claim: "The reviewer ended without a verdict.", evidence: "no successful `verdict` call in the reviewer's transcript" }],
       };
-      return { output: [{ type: "text", text: reviewText(verdict, after) }] };
+      const next = given === undefined ? ledger : nextLedger(ledger, verdict, graph !== undefined);
+      return { output: [{ type: "text", text: reviewText(verdict, after, ledger) }], details: { conversationId: childId, subagent: reviewer.name, ledger: next } };
     },
   });
 }

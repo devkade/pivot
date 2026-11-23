@@ -254,13 +254,13 @@ test("a pass with notes lets ready through and shows the notes as advisory", asy
   const r = await run([
     call("touch", { path: "hello.txt", text: "hello" }),
     call("review"),
-    call("verdict", { verdict: "pass", findings: [{ claim: "NOTE-ONE might break on empty input", evidence: "read the code" }], criteria: [{ id: "c1", result: "missed", evidence: "e" }] }),
+    call("verdict", { verdict: "pass", findings: [{ claim: "NOTE-ONE might break on empty input", evidence: "read the code" }], criteria: [{ id: "c1", result: "missed", statement: "S1", evidence: "e" }] }),
     say("reviewer done"),
     call("report", { state: "ready", text: "done" }),
     say("end"),
   ]);
   const review = resultsOf(r, "review")[0]!;
-  assert.match(review, /^review pass [0-9a-f]{64}\nc1: missed\n/);
+  assert.match(review, /^review pass [0-9a-f]{64}\nc1: missed \u2014 S1\n/);
   assert.match(review, /Notes \(advisory, not blocking\):\n- NOTE-ONE might break on empty input/);
   assert.equal(resultsOf(r, "report")[0], "accepted ready");
 });
@@ -273,8 +273,8 @@ test("the built-in reviewer has no turn cap, and a reviewer with many rounds sti
 });
 
 test("after the round limit the gate asks for a person instead of another attempt", async () => {
-  const fail = [call("review"), call("verdict", { verdict: "fail", findings: [{ claim: "wrong", evidence: "x", ...WITNESS }] }), say("reviewer done")];
-  const r = await run([...fail, ...fail, ...fail, call("report", { state: "ready", text: "done" }), call("report", { state: "blocked", text: "stuck" }), say("end")]);
+  const fail = (previous: JsonObject[]): Step[] => [call("review"), call("verdict", { verdict: "fail", findings: [{ claim: "wrong", evidence: "x", ...WITNESS }], previous }), say("reviewer done")];
+  const r = await run([...fail([]), ...fail([{ id: "D1", status: "open", evidence: "e", ...WITNESS }]), ...fail([{ id: "D1", status: "open", evidence: "e", ...WITNESS }, { id: "D2", status: "open", evidence: "e", ...WITNESS }]), call("report", { state: "ready", text: "done" }), call("report", { state: "blocked", text: "stuck" }), say("end")]);
   assert.match(resultsOf(r, "report")[0]!, /failed 3 times, which is the limit\. Report blocked/);
   assert.equal(resultsOf(r, "report")[1], "accepted blocked");
 });
@@ -311,6 +311,8 @@ test("the digest changes with .pivot/graph.json and not with another file under 
   assert.notEqual(await workDigest(dir), first);
 });
 
+const OPEN = (id: string): JsonObject => ({ id, status: "open", evidence: "still", ...WITNESS });
+
 const failStep = (): Step[] => [
   call("review"),
   call("verdict", { verdict: "fail", findings: [{ claim: "NOTE-CLAIM unshown", evidence: "read it" }, { claim: "FIRST-CLAIM wrong", evidence: "x", ...WITNESS }, { claim: "SECOND-CLAIM wrong", evidence: "y", ...WITNESS }] }),
@@ -330,39 +332,40 @@ test("rebuttals after a failed review reach the next reviewer with the earlier f
   const r = await run([
     ...failStep(),
     call("review", { rebuttals: [{ defect: "D2", evidence: "REBUT-EVIDENCE ran it" }] }),
-    call("verdict", { verdict: "fail", findings: [{ claim: "still wrong", evidence: "z", ...WITNESS }] }),
+    call("verdict", { verdict: "fail", findings: [{ claim: "still wrong", evidence: "z", ...WITNESS }], previous: [OPEN("D1"), OPEN("D2")] }),
     say("reviewer done"),
     call("report", { state: "ready", text: "done" }),
     say("end"),
   ]);
   assert.equal(r.reviewerSaw.length, 2);
   assert.ok(r.reviewerSaw[1]!.includes("SECOND-CLAIM wrong") && r.reviewerSaw[1]!.includes("REBUT-EVIDENCE ran it"));
-  assert.ok(!r.reviewerSaw[1]!.includes("FIRST-CLAIM") && !r.reviewerSaw[1]!.includes("NOTE-CLAIM"), "defect ids count defects only");
+  assert.ok(r.reviewerSaw[1]!.includes("D1. FIRST-CLAIM wrong") && r.reviewerSaw[1]!.includes("D2. SECOND-CLAIM wrong"));
+  assert.ok(!r.reviewerSaw[1]!.includes("NOTE-CLAIM"), "defect ids count defects only");
   assert.match(resultsOf(r, "review")[1]!, /^review fail /);
   assert.match(resultsOf(r, "report")[0]!, /refused: the latest review failed/);
 });
 
 test("a rebuttal naming a finding that does not exist is refused", async () => {
   const r = await run([...failStep(), call("review", { rebuttals: [{ defect: "D3", evidence: "e" }] }), say("end")]);
-  assert.match(resultsOf(r, "review")[1]!, /defects D1, D2; there is no defect D3/);
+  assert.match(resultsOf(r, "review")[1]!, /open defects are D1, D2; there is no open defect D3/);
 });
 
 test("verdict criteria appear in the review text, and a fail lists its defect under its criterion", async () => {
   const r = await run([
     call("review"),
-    call("verdict", { verdict: "pass", criteria: [{ id: "c1", result: "met", evidence: "e" }] }),
+    call("verdict", { verdict: "pass", criteria: [{ id: "c1", result: "met", statement: "S1", evidence: "e" }] }),
     say("reviewer done"),
     call("review"),
-    call("verdict", { verdict: "fail", criteria: [{ id: "c2", result: "missed", evidence: "e" }], findings: [{ criterion: "c2", claim: "bad", evidence: "e", ...WITNESS }] }),
+    call("verdict", { verdict: "fail", criteria: [{ id: "c1", result: "met", statement: "S1", evidence: "e" }, { id: "c2", result: "missed", statement: "S2", added: "the request asks it", evidence: "e" }], findings: [{ criterion: "c2", claim: "bad", evidence: "e", ...WITNESS }] }),
     say("reviewer done"),
     say("end"),
   ]);
-  assert.match(resultsOf(r, "review")[0]!, /^review pass [0-9a-f]{64}\nc1: met\n/);
-  assert.match(resultsOf(r, "review")[1]!, /^review fail [0-9a-f]{64}\nc2: missed\n[\s\S]*D1\. bad \[c2\]/);
+  assert.match(resultsOf(r, "review")[0]!, /^review pass [0-9a-f]{64}\nc1: met \u2014 S1\n/);
+  assert.match(resultsOf(r, "review")[1]!, /^review fail [0-9a-f]{64}\nc1: met \u2014 S1\nc2: missed \u2014 S2 \(added: the request asks it\)\n[\s\S]*D1\. bad \[c2\]/);
 });
 
 test("reviewText keeps the head line unchanged with criteria", () => {
-  const text = reviewText({ verdict: "pass", findings: [], criteria: [{ id: "a", result: "unproven", evidence: "e" }] }, "d".repeat(64));
+  const text = reviewText({ verdict: "pass", findings: [], criteria: [{ id: "a", result: "unproven", statement: "S", evidence: "e" }] }, "d".repeat(64));
   assert.equal(text.split("\n")[0], `review pass ${"d".repeat(64)}`);
 });
 
@@ -454,4 +457,121 @@ test("a defect is named by a stable id in the review text, and a rebuttal that n
   const text = reviewText({ verdict: "fail", findings: [{ claim: "A", evidence: "x", ...WITNESS }, { claim: "B", evidence: "y", ...WITNESS }] }, "0".repeat(64));
   assert.match(text, /\nD1\. A /);
   assert.match(text, /\nD2\. B /);
+});
+
+const refusedBy = (log: string[], name: string, args: JsonObject): Step => (context) => {
+  const last = context.messages.at(-1);
+  if (last?.role === "toolResult") log.push(last.content.map((part) => (part.type === "text" ? part.text : "")).join(""));
+  return fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: "toolUse" });
+};
+
+const judged = (id: string, extra: JsonObject = {}): JsonObject => ({ id, result: "met", statement: `STATEMENT-${id}`, evidence: "e", ...extra });
+const fixed = (id: string): JsonObject => ({ id, status: "fixed", evidence: "now fine", command: "cat hello.txt", output: "hello" });
+const defect = (claim: string): JsonObject => ({ claim, evidence: "ran it", ...WITNESS });
+
+test("criteria of the first review are frozen for the next, must all be judged, and an added one joins the list", async () => {
+  const log: string[] = [];
+  const r = await run([
+    call("review"),
+    call("verdict", { verdict: "pass", criteria: [judged("c1"), judged("c2")] }),
+    say("reviewer done"),
+    call("review"),
+    refusedBy(log, "verdict", { verdict: "pass", criteria: [judged("c1")] }),
+    refusedBy(log, "verdict", { verdict: "pass", criteria: [judged("c1"), judged("c2"), judged("c4")] }),
+    refusedBy(log, "verdict", { verdict: "pass", criteria: [judged("c1"), judged("c2"), judged("c3", { added: "REASON-3" })] }),
+    say("reviewer done"),
+    call("review"),
+    call("verdict", { verdict: "pass", criteria: [judged("c1"), judged("c2"), judged("c3")] }),
+    say("reviewer done"),
+    say("end"),
+  ]);
+  assert.ok(!r.reviewerSaw[0]!.includes("frozen"), "round 1 writes its own list");
+  for (const id of ["c1", "c2"]) assert.ok(r.reviewerSaw[1]!.includes(`${id}: STATEMENT-${id}`), `round 2 is given ${id}`);
+  assert.match(log[0]!, /Missing: c2/);
+  assert.match(log[1]!, /Criteria c4 are not in the given list/);
+  assert.match(resultsOf(r, "review")[1]!, /c3: met \u2014 STATEMENT-c3 \(added: REASON-3\)/);
+  assert.ok(r.reviewerSaw[2]!.includes("c3: STATEMENT-c3 (added: REASON-3)"), "an added criterion is given in round 3");
+});
+
+test("defects keep their ids across rounds, every open one must be accounted for, and the refusals are specific", async () => {
+  const log: string[] = [];
+  const r = await run([
+    call("touch", { path: "hello.txt", text: "bye" }),
+    call("review"),
+    call("verdict", { verdict: "fail", findings: [defect("FIRST-CLAIM"), defect("SECOND-CLAIM")] }),
+    say("reviewer done"),
+    call("review", { rebuttals: [{ defect: "D1", evidence: "REBUT-ONE ran it" }] }),
+    refusedBy(log, "verdict", { verdict: "fail", findings: [defect("NEW-CLAIM")], previous: [fixed("D1")] }),
+    refusedBy(log, "verdict", { verdict: "fail", previous: [{ id: "D1", status: "fixed", evidence: "looks fine" }, OPEN("D2")] }),
+    refusedBy(log, "verdict", { verdict: "pass", previous: [fixed("D1"), OPEN("D2")] }),
+    refusedBy(log, "verdict", { verdict: "fail", previous: [fixed("D1"), fixed("D1"), OPEN("D2")] }),
+    refusedBy(log, "verdict", { verdict: "fail", previous: [fixed("D1"), OPEN("D2"), OPEN("D9")] }),
+    refusedBy(log, "verdict", { verdict: "fail", findings: [defect("NEW-CLAIM")], previous: [fixed("D1"), OPEN("D2")] }),
+    say("reviewer done"),
+    call("report", { state: "ready", text: "done" }),
+    call("review"),
+    call("verdict", { verdict: "pass", previous: [fixed("D2"), fixed("D3")] }),
+    say("reviewer done"),
+    say("end"),
+  ]);
+  const seen = r.reviewerSaw[1]!;
+  assert.match(seen, /D1\. FIRST-CLAIM[^\n]*\n {3}Ran: cat hello\.txt\n {3}Printed: bye\n {3}Rebuttal from the worker: REBUT-ONE ran it/);
+  assert.match(seen, /D2\. SECOND-CLAIM[^\n]*\n {3}Ran: cat hello\.txt\n {3}Printed: bye(\n\n|$)/);
+  assert.match(log[0]!, /Account for every open defect in `previous`\. Missing: D2/);
+  assert.match(log[1]!, /fixed and open each need `command` and `output`/);
+  assert.match(log[2]!, /A pass is refused while a previous defect is still open/);
+  assert.match(log[3]!, /more than once/);
+  assert.match(log[4]!, /D9, which is not open/);
+  const second = resultsOf(r, "review")[1]!;
+  assert.match(second, /^review fail [0-9a-f]{64}\nPrevious defects:\nD1: fixed\nD2: open\nThe reviewer failed the work\. Defects:\nD2\. SECOND-CLAIM[\s\S]*\nD3\. NEW-CLAIM/);
+  assert.ok(!second.includes("D1. FIRST-CLAIM"), "a fixed defect is not a defect of this review");
+  assert.match(resultsOf(r, "report")[0]!, /refused: the latest review failed/);
+  assert.ok(r.reviewerSaw[2]!.includes("D2. SECOND-CLAIM") && r.reviewerSaw[2]!.includes("D3. NEW-CLAIM"));
+  assert.ok(!r.reviewerSaw[2]!.includes("FIRST-CLAIM"), "a closed defect is not carried");
+  assert.match(resultsOf(r, "review")[2]!, /^review pass [0-9a-f]{64}\nPrevious defects:\nD2: fixed\nD3: fixed\n/);
+});
+
+test("invalid closes a defect with evidence and it is not carried on, and a fail may rest on a carried defect alone", async () => {
+  const log: string[] = [];
+  const r = await run([
+    call("review"),
+    call("verdict", { verdict: "fail", findings: [defect("ONLY-CLAIM")] }),
+    say("reviewer done"),
+    call("review"),
+    refusedBy(log, "verdict", { verdict: "pass", previous: [{ id: "D1", status: "invalid", evidence: "  " }] }),
+    refusedBy(log, "verdict", { verdict: "fail", previous: [OPEN("D1")] }),
+    say("reviewer done"),
+    call("review"),
+    call("verdict", { verdict: "pass", previous: [{ id: "D1", status: "invalid", evidence: "the rebuttal ran it and it prints hello" }] }),
+    say("reviewer done"),
+    call("review"),
+    call("verdict", { verdict: "pass" }),
+    say("reviewer done"),
+    say("end"),
+  ]);
+  assert.match(log[0]!, /invalid needs `evidence`/);
+  assert.match(resultsOf(r, "review")[1]!, /^review fail [0-9a-f]{64}\nPrevious defects:\nD1: open\nThe reviewer failed the work\. Defects:\nD1\. ONLY-CLAIM/);
+  assert.match(resultsOf(r, "review")[2]!, /^review pass [0-9a-f]{64}\nPrevious defects:\nD1: invalid\n/);
+  assert.ok(r.reviewerSaw[2]!.includes("D1. ONLY-CLAIM"));
+  assert.ok(!r.reviewerSaw[3]!.includes("ONLY-CLAIM") && !r.reviewerSaw[3]!.includes("Account for each one"), "nothing is carried to the review after it closed");
+});
+
+test("with a graph the graph is the criteria source and no earlier list is frozen, and the gate still follows the latest review", async () => {
+  const r = await run(
+    [
+      call("review"),
+      call("verdict", { verdict: "pass", criteria: [judged("GRAPH-NODE-A")] }),
+      say("reviewer done"),
+      call("review"),
+      call("verdict", { verdict: "pass", criteria: [judged("GRAPH-NODE-A"), judged("OTHER")] }),
+      say("reviewer done"),
+      call("touch", { path: "late.txt", text: "x" }),
+      call("report", { state: "ready", text: "done" }),
+      say("end"),
+    ],
+    { setup: withGraph },
+  );
+  assert.ok(r.reviewerSaw[1]!.includes("GRAPH-NODE-A") && !r.reviewerSaw[1]!.includes("frozen"));
+  assert.match(resultsOf(r, "review")[1]!, /^review pass /);
+  assert.match(resultsOf(r, "report")[0]!, /refused: files changed after the review passed/);
 });

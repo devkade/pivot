@@ -7,6 +7,10 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ### Added
 
+- A reviewer after the first judges the same criteria (ids and statements frozen from the first review that listed any; the
+  graph still wins when one exists) and must account for every defect an earlier review left open, by its original id,
+  as fixed, still open or invalid; a defect it does not account for stays open and a pass is refused while one is open
+  (unit tests in `extensions/agent-subagent/test/review.test.ts`; no verify-pivot run).
 - A Ticket's thread is named in the person's own language, and its id keeps a readable English slug that Main passes
   as `create_ticket`'s `slug` (`로그인 폼 버그 수정` → `login-bug-<id>`); a title with no English and no slug shows the bare
   id as before (`74b0e72`; verify runs `20261120-005734`, `20261120-013717`).
