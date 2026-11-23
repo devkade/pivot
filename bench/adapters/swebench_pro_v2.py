@@ -4,11 +4,11 @@
 Each item is written as a `kind: "harbor"` task directory, the layout make_bundle.py consumes unchanged:
 
   instruction.md            the PR description, requirements and new interfaces, from the dataset row
-  environment/Dockerfile    FROM the row's docker_image, git history cut at base_commit, WORKDIR /app
+  environment/Dockerfile    FROM the row's docker_image, git history replaced by one orphan commit of the base tree, WORKDIR /app
   solution/solve.sh         applies solution/gold_patch.diff (the oracle arm)
   solution/gold_patch.diff  row `patch` (never copied into environment/)
   tests/Dockerfile          FROM the same docker_image, COPY . /tests/
-  tests/test.sh             moves HEAD back to base_commit, then runs release_test.sh
+  tests/test.sh             moves HEAD back to refs/bench-base, then runs release_test.sh
   tests/release_test.sh     the release's verifier: restore test files, apply test_patch, run, score
   tests/run_script.sh       the release's per-instance test command
   tests/parser.py           the release's per-instance output parser
@@ -83,12 +83,12 @@ git apply --verbose /solution/gold_patch.diff || patch --fuzz=5 -p1 -i /solution
 VERIFY = """\
 #!/bin/bash
 cd {workdir}
-git reset -q --soft {base_commit} || {{ echo "ERROR: cannot move HEAD to the base commit"; exit 1; }}
+git reset -q --soft refs/bench-base 2>/dev/null || git reset -q --soft "$(git rev-list --max-parents=0 HEAD | tail -1)" || {{ echo "ERROR: cannot move HEAD to the base commit"; exit 1; }}
 exec bash /tests/release_test.sh
 """
 
-# Cut the history at the base commit: the repository keeps everything up to base_commit (nothing is deleted),
-# loses every ref, remote and unreachable object that could hold the fixing commit, so `git log` ends at base.
+# The image's repository is one orphan commit holding the base tree (ref refs/bench-base): no ancestry, ref, remote
+# or unreachable object survives, because an item whose fix partly reverts its base commit leaked the answer through HEAD^.
 # The agent's tree reaches the verifier through Harbor's artifact upload, which re-owns it; git refuses a
 # repository owned by another uid unless it is declared safe, and the release verifier's test-space restore is a
 # silent no-op without it.
@@ -97,12 +97,18 @@ GIT_SAFE = "RUN git config --system --add safe.directory '*'" + "\n"
 HISTORY_CUT = """\
 RUN set -eux; git config --system --add safe.directory '*'; cd {workdir}; \\
     git checkout -q -f {base_commit}; \\
-    git branch -f bench-base {base_commit}; git checkout -q bench-base; \\
-    for r in $(git for-each-ref --format='%(refname)' refs/heads | grep -v '^refs/heads/bench-base$'); do git update-ref -d "$r"; done; \\
-    for r in $(git for-each-ref --format='%(refname)' refs/remotes refs/tags); do git update-ref -d "$r"; done; \\
+    git branch -q -D bench-base || true; \\
+    git checkout -q --orphan bench-base; \\
+    if [ -n "$(git ls-files | head -n 1)" ]; then empty=; else empty=--allow-empty; fi; \\
+    git -c user.name=bench -c user.email=bench@localhost -c commit.gpgsign=false commit -q --no-verify $empty -m "bench base"; \\
+    git update-ref refs/bench-base HEAD; \\
+    for r in $(git for-each-ref --format='%(refname)' | grep -v -e '^refs/heads/bench-base$' -e '^refs/bench-base$'); do git update-ref -d "$r"; done; \\
     for r in $(git remote); do git remote remove "$r"; done; \\
+    rm -f .git/ORIG_HEAD .git/FETCH_HEAD .git/MERGE_HEAD .git/packed-refs.lock; \\
     git reflog expire --expire=now --all; \\
-    git gc --prune=now --quiet || true
+    git gc -q --prune=now; \\
+    test "$(git rev-list --all | wc -l)" -eq 1; \\
+    ! git cat-file -e {base_commit}
 """
 
 
@@ -193,7 +199,7 @@ def _write_item(row: dict, src: Path, item: Path, sums: dict[str, str]) -> dict:
     budget = tomllib.loads((src / "task.toml").read_text(encoding="utf-8"))["agent"]["timeout_sec"]
     (item / "task.toml").write_text(f"[agent]\ntimeout_sec = {float(budget)}\n", encoding="utf-8")
 
-    # Agent side: the row's image, history cut at the base commit, nothing else changed.
+    # Agent side: the row's image, history reduced to one orphan commit of the base tree, nothing else changed.
     (item / "environment" / "Dockerfile").write_text(
         f"FROM --platform={PLATFORM} {row['docker_image']}\n"
         + f"WORKDIR {workdir}\n"
@@ -216,9 +222,7 @@ def _write_item(row: dict, src: Path, item: Path, sums: dict[str, str]) -> dict:
     # agent's diff against base, so a commit the agent made does not count. Here the agent's repository is
     # carried whole, so a commit moves HEAD, the restore keeps the agent's test edits and test_patch no
     # longer applies. Put HEAD back on the base; the working tree stays as the agent left it.
-    (item / "tests" / "test.sh").write_text(
-        VERIFY.format(workdir=workdir, base_commit=row["base_commit"]), encoding="utf-8"
-    )
+    (item / "tests" / "test.sh").write_text(VERIFY.format(workdir=workdir), encoding="utf-8")
     for name in ("test.sh", "release_test.sh", "run_script.sh"):
         (item / "tests" / name).chmod(0o755)
 

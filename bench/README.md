@@ -37,7 +37,7 @@ Every verifier writes `/logs/verifier/reward.txt` or `reward.json`. What it chec
 | SWE-Bench Pro V2 | `adapters/swebench_pro_v2.py` | the PR description, requirements and new interfaces | test files reset, the hidden `test_patch` applied, the release's own `run_script.sh` and `parser.py` (checked against `SHA256SUMS`); every fail-to-pass and pass-to-pass test must pass |
 | SWE-bench-Live MultiLang | `adapters/swebench_live_multilang.py` | the issue text | the same reset and patch, then the row's own test commands and log parser (`score.py`) |
 
-A SWE image keeps only one branch at the base commit, with no remotes, tags or reflog, and the gold patch lives only in `solution/`, so the working tree cannot leak the answer.
+A SWE image holds one orphan commit with exactly the base tree (ref `refs/bench-base`, branch `bench-base`), with no other commit, ref, remote, tag, reflog or unreachable object, and the gold patch lives only in `solution/`, so neither the working tree nor `git log` can leak the answer. Keeping the base commit's ancestry was not enough: an item whose fix partly reverts its base commit leaked through `HEAD^` (in `swe-pro-v2-tutanota-dac77208` the base commit introduced `executeRequest`, the task removes it, and the Executor read `git show HEAD^:src/desktop/DesktopNetworkClient.ts`). `adapters/check_history.sh <image>` checks a built image.
 
 `bundle/make_bundle.py` turns a spec of items into one bundle and adds:
 

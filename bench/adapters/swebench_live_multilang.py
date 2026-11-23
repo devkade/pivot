@@ -7,7 +7,7 @@ knowledge comes from: a MultiLang row carries its own test invocations (`rebuild
 with that parser. No per-instance script is fetched from anywhere else.
 
   instruction.md            the row's problem statement
-  environment/Dockerfile    FROM the row's docker_image, git history cut at base_commit, WORKDIR <repo>
+  environment/Dockerfile    FROM the row's docker_image, git history replaced by one orphan commit of the base tree, WORKDIR <repo>
   solution/solve.sh         applies solution/gold_patch.diff (the oracle arm)
   tests/Dockerfile          FROM the same docker_image, COPY . /tests/
   tests/test.sh             restore test files the patch touches, apply test_patch, rebuild, run, score
@@ -58,12 +58,18 @@ GIT_SAFE = "RUN git config --system --add safe.directory '*'" + "\n"
 HISTORY_CUT = """\
 RUN set -eux; git config --system --add safe.directory '*'; cd {workdir}; \\
     git checkout -q -f {base_commit}; \\
-    git branch -f bench-base {base_commit}; git checkout -q bench-base; \\
-    for r in $(git for-each-ref --format='%(refname)' refs/heads | grep -v '^refs/heads/bench-base$'); do git update-ref -d "$r"; done; \\
-    for r in $(git for-each-ref --format='%(refname)' refs/remotes refs/tags); do git update-ref -d "$r"; done; \\
+    git branch -q -D bench-base || true; \\
+    git checkout -q --orphan bench-base; \\
+    if [ -n "$(git ls-files | head -n 1)" ]; then empty=; else empty=--allow-empty; fi; \\
+    git -c user.name=bench -c user.email=bench@localhost -c commit.gpgsign=false commit -q --no-verify $empty -m "bench base"; \\
+    git update-ref refs/bench-base HEAD; \\
+    for r in $(git for-each-ref --format='%(refname)' | grep -v -e '^refs/heads/bench-base$' -e '^refs/bench-base$'); do git update-ref -d "$r"; done; \\
     for r in $(git remote); do git remote remove "$r"; done; \\
+    rm -f .git/ORIG_HEAD .git/FETCH_HEAD .git/MERGE_HEAD .git/packed-refs.lock; \\
     git reflog expire --expire=now --all; \\
-    git gc --prune=now --quiet || true
+    git gc -q --prune=now; \\
+    test "$(git rev-list --all | wc -l)" -eq 1; \\
+    ! git cat-file -e {base_commit}
 """
 
 TEST_SH = """\
