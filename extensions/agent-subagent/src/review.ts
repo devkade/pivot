@@ -17,6 +17,8 @@ export interface ReviewOutcome {
   readonly digest: string;
 }
 
+const CHANGED_LINE = "Review changed the work: files differ from before the review. This verdict covers the work as the reviewer left it.";
+
 const HEAD = /^review (pass|fail) ([0-9a-f]{64})$/;
 
 export function parseReviewHead(text: string): ReviewOutcome | undefined {
@@ -184,7 +186,7 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
       "It takes no task text: the reviewer reads the request from the Ticket, your criteria if you planned them, and the files",
       "from disk, never your account, and writes its own checks. Only a defect it showed by running a command fails the work;",
       "its other findings are notes. After a failed review, `rebuttals` may answer defects by id (D1, D2, as printed in the failed review) with a command and its",
-      "output; the next reviewer decides them again. A `ready` Report is refused until the latest review passed and no file",
+      "output; the next reviewer decides them again. A file the reviewer changes during review is recorded in the result, not refused. A `ready` Report is refused until the latest review passed and no file",
       "changed since.",
     ].join(" "),
     parameters: reviewParameters,
@@ -232,6 +234,7 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
       }, context);
       await api.details({ conversationId: childId, subagent: reviewer.name }, context);
 
+      const before = await workDigest(cwd);
       const handle = await api.conversation(childId, context);
       if (handle === undefined) {
         return { output: [{ type: "text", text: "The reviewer could not be opened." }], isError: true };
@@ -249,7 +252,10 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
         findings: [{ claim: "The reviewer ended without a verdict.", evidence: "no successful `verdict` call in the reviewer's transcript" }],
       };
       const next = given === undefined ? ledger : nextLedger(ledger, verdict, graph !== undefined);
-      return { output: [{ type: "text", text: reviewText(verdict, after, ledger) }], details: { conversationId: childId, subagent: reviewer.name, ledger: next } };
+      const changed = after !== before;
+      const [head, ...rest] = reviewText(verdict, after, ledger).split("\n");
+      const text = changed ? [head, CHANGED_LINE, ...rest].join("\n") : [head, ...rest].join("\n");
+      return { output: [{ type: "text", text }], details: { conversationId: childId, subagent: reviewer.name, ledger: next, ...(changed ? { changed: true } : {}) } };
     },
   });
 }

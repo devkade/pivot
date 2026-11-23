@@ -45,7 +45,7 @@ const WITNESS = { command: "cat hello.txt", output: "bye" };
 const BRIEF = "Write hello.txt containing the word hello.";
 
 interface Run {
-  readonly results: { name: string; text: string }[];
+  readonly results: { name: string; text: string; details?: unknown }[];
   readonly reviewerSaw: string[];
   readonly reviewerPrompts: string[];
   readonly reviewerInputs: string[];
@@ -117,7 +117,7 @@ async function run(
   await mkdir(work);
   await options.setup?.(work);
   const harness = await Harness.open(new MemoryStorage(), { models, registry, env: (target) => new NodeExecutionEnv({ cwd: target.cwd ?? work }) }, ctx);
-  const results: { name: string; text: string }[] = [];
+  const results: { name: string; text: string; details?: unknown }[] = [];
   try {
     const root = await harness.root(ctx, { agent: { model: { provider: "faux", modelId: "faux-1" }, extensions: [coreReportStandIn, extension, ...(options.extra ?? [])], cwd: work } });
     harness.resume();
@@ -128,7 +128,7 @@ async function run(
       for (const message of entry.model ?? []) {
         if (message.role !== "toolResult") continue;
         const text = message.content.map((part) => (part.type === "text" ? part.text : "")).join("");
-        results.push({ name: message.toolName, text });
+        results.push({ name: message.toolName, text, details: message.details });
       }
     }
   } finally {
@@ -220,6 +220,26 @@ test("a reviewer that changes a file during the review does not void it, and the
   assert.match(resultsOf(r, "review")[0]!, /^review pass /);
   assert.equal(resultsOf(r, "report")[0], "accepted ready");
   assert.match(resultsOf(r, "report")[1]!, /refused: files changed after the review passed/);
+});
+
+test("a reviewer that writes a file during the review says so in the text and details, and the pass still gates as today", async () => {
+  const agents = await mkdtemp(join(tmpdir(), "pivot-writer-reviewer-"));
+  await writeFile(join(agents, "reviewer.md"), "---\nname: reviewer\ndescription: A reviewer that can write.\ntools: [touch, verdict]\n---\nReview.\n");
+  const r = await run([call("review"), call("touch", { path: "planted.txt", text: "x" }), call("verdict", { verdict: "pass" }), say("reviewer done"), call("report", { state: "ready", text: "done" }), say("end")], { agentsDir: agents });
+  const lines = resultsOf(r, "review")[0]!.split("\n");
+  assert.match(lines[0]!, /^review pass /);
+  assert.equal(lines[1], "Review changed the work: files differ from before the review. This verdict covers the work as the reviewer left it.");
+  const details = r.results.find((result) => result.name === "review")!.details as { changed?: boolean };
+  assert.equal(details.changed, true);
+  assert.equal(resultsOf(r, "report")[0], "accepted ready");
+});
+
+test("a reviewer that writes nothing leaves no changed line and no changed detail", async () => {
+  const r = await run([call("review"), call("verdict", { verdict: "pass" }), say("reviewer done"), call("report", { state: "ready", text: "done" }), say("end")]);
+  assert.ok(!resultsOf(r, "review")[0]!.includes("Review changed the work"));
+  const details = r.results.find((result) => result.name === "review")!.details as object;
+  assert.ok(!("changed" in details));
+  assert.equal(resultsOf(r, "report")[0], "accepted ready");
 });
 
 test("a reviewer that ends without a verdict fails the review", async () => {
