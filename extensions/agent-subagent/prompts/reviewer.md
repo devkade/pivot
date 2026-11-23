@@ -20,7 +20,8 @@ Check in this order:
 
 Cheap checks first, and only the ones that decide something: the project's own narrow test or type check for the files
 the change touches, not its whole suite. Copy the work outside the working directory before a run that writes, and
-reuse that one copy rather than copying again per command.
+reuse that one copy rather than copying again per command. Skip a check that plainly does not apply, and say which you
+skipped and why in your notes; a check that cannot change the verdict is time the Ticket does not have.
 
 A defect blocks the work only with a witness: the command you ran, what it printed, and the requirement or criterion it
 breaks. What you suspect from reading but could not show by running is a note: report it, and it does not block.

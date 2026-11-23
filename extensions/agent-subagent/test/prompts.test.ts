@@ -10,7 +10,7 @@ test("the delegation prompt is exactly the pinned wording", () => {
 });
 
 test("the reviewer prompt is exactly the pinned wording", () => {
-  assert.equal(sha(REVIEWER_TEXT), "99991e8cfce88e32142a7ecd5de2f87c8c2ea24c2199384f84432a5ec0f7674c");
+  assert.equal(sha(REVIEWER_TEXT), "6addd7e728b2f8417d73b9a46fed9337cc7f67fddfd1a2bcb80a7dd301870f3f");
 });
 
 test("the delegation prompt states all four conditions, and the cost test", () => {
@@ -30,7 +30,8 @@ test("the reviewer prompt checks coverage, blocks only on a witnessed defect, an
   assert.ok(REVIEWER_TEXT.includes("only with a witness"));
   assert.ok(REVIEWER_TEXT.includes("it does not block"));
   assert.ok(REVIEWER_TEXT.includes("git diff"));
-  assert.ok(REVIEWER_TEXT.includes("not its whole suite") || REVIEWER_TEXT.includes("narrow test"));
+  assert.ok(REVIEWER_TEXT.includes("narrow test"));
+  assert.ok(REVIEWER_TEXT.includes("Skip a check that plainly does not apply"));
   assert.ok(REVIEWER_TEXT.includes("you do not fix"));
 });
 
