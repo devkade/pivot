@@ -24,7 +24,7 @@ Three aims, one mechanism each:
 | Aim | Mechanism | Who holds it |
 |---|---|---|
 | clear | understanding first: facts are looked up, only decisions are asked, all open questions in one round | prompt |
-| nothing left out | every item of the request maps to a node of the criteria graph | **code** (coverage check) |
+| nothing left out | every item of the request maps to a node of the criteria graph; the reviewer checks the items against the request | prompt and graph tool audit; reviewer |
 | correct | a reviewer judges the result against the criteria and its own risk probes, and the Executor is done only on its pass | **code** (verdict gate) |
 
 Review is a trade-off: it costs a conversation, a model and turns per round, and a reviewer can reject work that was
@@ -36,8 +36,10 @@ These were borrowed from three outside method collections the owner works with. 
 none of those collections, reads none of their files, and copies none of their formats by name.
 
 - **Keep test.** Pivot code holds only what, if missing, would make the Executor leave something out or get it wrong
-  in a way a prompt cannot reliably prevent. Today that is two mechanisms: the graph coverage check, and the verdict gate (a pass bound to the content, with
-  a round limit).
+  in a way a prompt cannot reliably prevent. Today that is one blocking mechanism: a `ready` Report needs a review whose latest verdict is
+  not a witnessed failure, on the files as they are. Everything else (the graph, round counts, notes) guides and does
+  not block. Measured reason: a dev-set run with more blocking kept correct results flat and blocked correct work 2→6
+  (`dev-v1-r`).
   How to understand, how to plan, and how to verify stay in prompts and in the target repository's own instructions.
 - **Add test.** A new mechanism enters only when the same failure was recorded twice, or when the bench measures a
   difference. A quality aid that the bench shows changes nothing is removed.
@@ -131,7 +133,8 @@ the builder guess at it. The reviewer's independence comes from four things inst
 2. **Probes derived after the fact.** The reviewer reads the result and derives its own risk probes from it (empty,
    boundary, malformed, concurrent and failure paths where the change can reach them). Builder and reviewer run in
    sequence, so the builder cannot know these probes in advance.
-3. **Proof by running.** A finding counts only with a command, its output and the criterion it breaks. A verdict without
+3. **Proof by running.** A defect blocks only with a witness: a command, its output and the requirement or criterion it
+   breaks. A suspicion from reading is a note and does not block. A verdict without
    an evidence path is inconclusive, and inconclusive is not a pass.
 4. **Model diversity**, as a tunable (next section).
 
@@ -158,7 +161,8 @@ record is the session's transcript. A `review` call's result is a `pi.tool-resul
 every file in the work directory except `.git`, `node_modules` and the files under `.pivot` other than
 `.pivot/graph.json`, taken after the reviewer finished.
 
-- **A reviewer that changes the work fails the review.** The digest is taken before and after; a difference voids it.
+- **Side effects are avoided, not punished.** The reviewer runs file-writing checks on copies outside the work
+  directory; the digest is taken after it finished, so a byproduct never voids a verdict.
 - **A reviewer that ends without a `verdict` fails the review.** Silence is not a pass.
 - **`verdict` called anywhere else counts for nothing.** Only `review` reads verdicts, and only from the child it created.
 
@@ -167,11 +171,13 @@ every file in the work directory except `.git`, `node_modules` and the files und
 The entry wraps `report` by name (`wrapTool` resolves at each request, `harness/agent.js:212-217`; the wrapper keeps the
 name, since a rename drops its target). Enabling the entry is the switch. On `ready`:
 
-- a request item no node serves → refused: the graph leaves part of the request out;
 - no `review` result → refused: call `review`;
-- latest `fail`, fewer than `rounds` failures (default 3, a count) → refused: fix the defects and review again;
-- latest `fail`, at the limit → refused: report `blocked`, naming the defects;
+- latest `fail` (a verdict with at least one witnessed defect) → refused: fix the defects and review again; after
+  `rounds` failures (default 3, a count) the refusal text advises reporting `blocked`, naming the defects;
 - latest `pass`, but the digest now differs → refused: files changed after the review.
+
+A `fail` without a witnessed defect is refused by the `verdict` tool itself, so a reading-only suspicion cannot block.
+Notes on a `pass` reach the coordinator, which weighs them.
 
 **A wrong rejection gets one rebuttal.** When the builder believes a finding is wrong, it may answer it once with
 evidence (a command and its output). The coordinator passes it as `review({ rebuttals })`, the one argument `review`
@@ -250,7 +256,7 @@ The child can still clobber the parent's graph: it shares the cwd and holds `wri
 down:
 
 1. **Accept it.** `graph.json` is inside the review digest, so a graph a child rewrote after the review fails the
-   gate, and the coverage check runs on whatever the file holds at `ready`. Cheapest, and the bench will show whether it happens.
+   gate, and the reviewer reads whatever the file holds at review time. Cheapest, and the bench will show whether it happens.
 2. **Give the child a subdirectory** `nodes/<id>/` as its cwd via `configure({ cwd })`, so the graph file is one level
    up and `../` refuses it. Rejected: reading is not the problem, since `read` takes absolute paths (measured
    above). The problem is the **producer** side — a child
@@ -280,8 +286,7 @@ The graph is how the coordinator understands the request, and its nodes are the 
   and the observable result), `passCondition` (binary), `expectedEvidence` (what evidence shows it, and where), and
   `dependsOn`.
 - The coordinator writes it through the parent-only `graph` tool to `<workDir>/.pivot/graph.json`. The tool rejects
-  duplicate ids, cycles, and a node without a pass condition. The gate rejects `ready` while any request item is served
-  by no node.
+  duplicate ids, cycles, and a node without a pass condition. The reviewer checks the items against the request; nothing refuses `ready` over the graph.
 - A criterion that cannot be written as a binary pass condition marks an unclear part of the request: the coordinator
   asks the person, all such questions in one round. When the person cannot answer, the coordinator records an explicit
   assumption on the node, and the report names it.
@@ -322,8 +327,8 @@ Each step is checkable on its own, and each leaves the off path byte for byte un
 | 1 | the subagent loader (`agents/*.md`, with `parseSkillFile`'s frontmatter reader) and `SubagentSpec` widened with optional `prompt` and `model` | a file yields name, tools, maxTurns, prompt and model; a spec without the new fields behaves as today; an empty `agents/` starts nothing |
 | 2 | `delegate`: one child, `replay: "safe"`, found again through `scanConversations({ ownerTaskId })` | a kill mid-call reruns into the same child id; a child calling `report` is refused |
 | 3 | the reviewer: `verdict`, `review()`, the refusal that keeps `verdict` to children, the digest | a scripted `fail` and `pass`; a parent's `verdict` refused; a reviewer that edits a file fails |
-| 4 | the `report` wrap: coverage check, round limit, rebuttal, `blocked` escalation | entry off gives today's `report` results; round `K+1` refused; an uncovered request item refuses `ready` |
-| 5 | the `graph` tool and `.pivot/graph.json` with its audit | a duplicate id, a cycle and a node without a pass condition are refused |
+| 4 | the `report` wrap: review required, latest witnessed fail refused, digest after pass, rebuttal | entry off gives today's `report` results; a fail without a witness is refused by `verdict`; a pass with notes lets `ready` through |
+| 5 | the `graph` tool and `.pivot/graph.json` with its audit (guidance; no `report` wrap) | a duplicate id, a cycle and a node without a pass condition are refused by the tool; `ready` without a graph passes |
 | 6 | the bench image and runs R and D | off reproduces B0's prompt byte for byte; a lazy scripted session never reaches `completed` |
 
 `docs/environments.md` gets a row for `review.rounds` at step 4, and the `report` wrap's refusal text is model-facing

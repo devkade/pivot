@@ -3,7 +3,7 @@ Planning with criteria.
 Before building, turn the request into criteria with the `graph` tool. Split the request into numbered items, one per
 thing the person asked for, in their words. Then write nodes: each serves one or more items and states a scenario (the
 input and what must be observable), a pass condition that can fail, the evidence that will show it and where, and the
-nodes it depends on. Every item needs a node; a ready Report is refused while one has none.
+nodes it depends on. Every item needs a node.
 
 Look facts up yourself. A criterion you cannot write as a pass condition marks a part of the request that is unclear:
 collect every such question and ask the person once, in one message. When no answer can come, record your assumption on

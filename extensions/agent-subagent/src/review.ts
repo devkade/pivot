@@ -8,7 +8,7 @@ import { workDigest } from "./digest.ts";
 import type { LoadedSubagent } from "./subagents.ts";
 import { personRequests } from "./requests.ts";
 import { entriesOf, toolResults, userTexts } from "./transcript.ts";
-import { parseVerdict, type Finding, type Verdict } from "./verdict.ts";
+import { isDefect, parseVerdict, type Finding, type Verdict } from "./verdict.ts";
 
 export const REVIEW_TOOL = "review";
 
@@ -25,22 +25,37 @@ export function parseReviewHead(text: string): ReviewOutcome | undefined {
   return { verdict: match[1] as "pass" | "fail", digest: match[2]! };
 }
 
+const NOTES_HEADING = "Notes (advisory, not blocking):";
+const NOTES_MARKER = `\n\n${NOTES_HEADING}\n`;
+
+function indented(text: string): string {
+  return text.replace(/\n/g, "\n   ");
+}
+
+function findingLine(finding: Finding): string {
+  const where = finding.file === undefined ? "" : ` (${finding.file}${finding.line === undefined ? "" : `:${finding.line}`})`;
+  const criterion = finding.criterion === undefined ? "" : ` [${finding.criterion}]`;
+  const ran = finding.command === undefined ? "" : `\n   Ran: ${indented(finding.command)}`;
+  const printed = finding.output === undefined ? "" : `\n   Printed: ${indented(finding.output)}`;
+  return `${indented(finding.claim)}${where}${criterion} - ${indented(finding.evidence)}${ran}${printed}`;
+}
+
 export function findingsLine(findings: readonly Finding[]): string {
   if (findings.length === 0) return "(the reviewer named no defect)";
-  return findings
-    .map((finding, index) => {
-      const where = finding.file === undefined ? "" : ` (${finding.file}${finding.line === undefined ? "" : `:${finding.line}`})`;
-      const criterion = finding.criterion === undefined ? "" : ` [${finding.criterion}]`;
-      return `${index + 1}. ${finding.claim}${where}${criterion} - ${finding.evidence}`;
-    })
-    .join("\n");
+  return findings.map((finding, index) => `${index + 1}. ${findingLine(finding)}`).join("\n");
 }
 
 export function reviewText(verdict: Verdict, digest: string): string {
   const head = `review ${verdict.verdict} ${digest}`;
   const criteria = (verdict.criteria ?? []).map((criterion) => `\n${criterion.id}: ${criterion.result}`).join("");
-  if (verdict.verdict === "pass") return `${head}${criteria}\nThe reviewer passed the work as it stands now. Changing any file after this needs another review.`;
-  return `${head}${criteria}\nThe reviewer failed the work. Defects:\n${findingsLine(verdict.findings)}`;
+  const witnessed = verdict.findings.filter(isDefect);
+  const defects = verdict.verdict === "pass" ? [] : witnessed.length === 0 ? verdict.findings : witnessed;
+  const notes = verdict.findings.filter((finding) => !defects.includes(finding));
+  const noteBlock = notes.length === 0 ? "" : `${NOTES_MARKER}${notes.map((note) => `- ${findingLine(note)}`).join("\n")}`;
+  if (verdict.verdict === "pass") {
+    return `${head}${criteria}\nThe reviewer passed the work as it stands now. Changing any file after this needs another review.${noteBlock}`;
+  }
+  return `${head}${criteria}\nThe reviewer failed the work. Defects:\n${findingsLine(defects)}${noteBlock}`;
 }
 
 export interface ReviewerExtras {
@@ -84,7 +99,7 @@ const reviewParameters = obj({
   rebuttals: opt(
     arr(
       obj({
-        finding: int({ minimum: 1, description: "The number of a finding in the latest failed review" }),
+        finding: int({ minimum: 1, description: "The number of a defect in the latest failed review" }),
         evidence: str({ description: "The command you ran and what it printed, showing the finding is wrong" }),
       }),
     ),
@@ -104,7 +119,9 @@ async function readGraph(cwd: string): Promise<string | undefined> {
 function findingTexts(text: string): string[] {
   const body = text.split("\n").slice(1).join("\n");
   const marker = body.indexOf("Defects:\n");
-  const list = marker < 0 ? "" : body.slice(marker + "Defects:\n".length);
+  const afterDefects = marker < 0 ? "" : body.slice(marker + "Defects:\n".length);
+  const notes = afterDefects.indexOf(NOTES_MARKER);
+  const list = notes < 0 ? afterDefects : afterDefects.slice(0, notes);
   return list.split(/\n(?=\d+\. )/).map((entry) => entry.replace(/^\d+\. /, ""));
 }
 
@@ -118,16 +135,17 @@ function latestReview(results: readonly { toolName: string; isError: boolean; te
   return latest;
 }
 
-function rebuttalError(args: ReviewArgs, latest: ReturnType<typeof latestReview>): string | undefined {
+function rebuttalError(args: ReviewArgs, latest: { outcome: ReviewOutcome; text: string }): string | undefined {
   if (args.rebuttals === undefined) return undefined;
-  if (latest === undefined || latest.outcome.verdict !== "fail") return "Rebuttals answer the findings of a failed review, and the latest review did not fail. Call `review` without `rebuttals`.";
   const count = findingTexts(latest.text).length;
   const bad = args.rebuttals.find((rebuttal) => rebuttal.finding > count);
-  return bad === undefined ? undefined : `The latest failed review has ${count} findings; there is no finding ${bad.finding}.`;
+  return bad === undefined ? undefined : `The latest failed review has ${count} defects; there is no defect ${bad.finding}.`;
 }
 
+export type ReviewerSpec = Omit<LoadedSubagent, "maxTurns"> & { readonly maxTurns: number | null };
+
 export interface ReviewDeps {
-  reviewer(): LoadedSubagent;
+  reviewer(): ReviewerSpec;
   removeExtensions: readonly string[];
 }
 
@@ -161,9 +179,10 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
     description: [
       "Have an independent reviewer judge the work in your working directory against the person's request.",
       "It takes no task text: the reviewer reads the request from the Ticket, your criteria if you planned them, and the files",
-      "from disk, never your account, and writes its own checks. After a failed review, `rebuttals` may answer findings by",
-      "number with a command and its output; the next reviewer decides them again. A `ready` Report is refused until the",
-      "latest review passed and no file changed since.",
+      "from disk, never your account, and writes its own checks. Only a defect it showed by running a command fails the work;",
+      "its other findings are notes. After a failed review, `rebuttals` may answer defects by number with a command and its",
+      "output; the next reviewer decides them again. A `ready` Report is refused until the latest review passed and no file",
+      "changed since.",
     ].join(" "),
     parameters: reviewParameters,
     replay: "safe",
@@ -174,14 +193,14 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
       }
       const entries = await entriesOf(api, api.conversationId, context);
       const latest = latestReview(toolResults(entries));
-      const refusal = rebuttalError(args, latest);
+      const failed = latest !== undefined && latest.outcome.verdict === "fail" ? latest : undefined;
+      const refusal = failed === undefined ? undefined : rebuttalError(args, failed);
       if (refusal !== undefined) return { output: [{ type: "text", text: refusal }], isError: true };
       const requests = personRequests(userTexts(entries));
       const graph = await readGraph(cwd);
-      const texts = latest === undefined ? [] : findingTexts(latest.text);
-      const rebuttals = args.rebuttals?.map((rebuttal) => ({ finding: texts[rebuttal.finding - 1]!, evidence: rebuttal.evidence }));
+      const texts = failed === undefined ? [] : findingTexts(failed.text);
+      const rebuttals = failed === undefined ? undefined : args.rebuttals?.map((rebuttal) => ({ finding: texts[rebuttal.finding - 1]!, evidence: rebuttal.evidence }));
       const reviewer = deps.reviewer();
-      const before = await workDigest(cwd);
 
       const childId = await api.commit(async (tx) => {
         const existing = (await tx.scanConversations({ ownerTaskId: api.taskId }, 1)).items[0];
@@ -219,10 +238,10 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
 
       const after = await workDigest(cwd);
       const given = await lastVerdict(api, childId, context);
-      const verdict: Verdict =
-        after !== before
-          ? { verdict: "fail", findings: [{ claim: "The reviewer changed files in the work directory, so its judgement is void.", evidence: "the directory digest differs before and after the review" }] }
-          : given ?? { verdict: "fail", findings: [{ claim: "The reviewer ended without a verdict.", evidence: "no successful `verdict` call in the reviewer's transcript" }] };
+      const verdict: Verdict = given ?? {
+        verdict: "fail",
+        findings: [{ claim: "The reviewer ended without a verdict.", evidence: "no successful `verdict` call in the reviewer's transcript" }],
+      };
       return { output: [{ type: "text", text: reviewText(verdict, after) }] };
     },
   });

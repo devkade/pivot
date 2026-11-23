@@ -6,11 +6,11 @@ import { DELEGATION_TEXT, REVIEWER_TEXT } from "../src/index.ts";
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
 
 test("the delegation prompt is exactly the pinned wording", () => {
-  assert.equal(sha(DELEGATION_TEXT), "faa2171eb004999f6f119ed07621d9641874c139f8860cd97114b4226f96d216");
+  assert.equal(sha(DELEGATION_TEXT), "57a4f6cc473cf9f249f08704b7c7af9e0d6b5a36690e89ef04d64cfc76c72478");
 });
 
 test("the reviewer prompt is exactly the pinned wording", () => {
-  assert.equal(sha(REVIEWER_TEXT), "995b7529a241de0257a7a9812616d0671cbb23fc50ef83a73a1936d58a0efd15");
+  assert.equal(sha(REVIEWER_TEXT), "98c09044bf70ba0ab3ca970110c34b0ef4ebd11890610a8415e00dd94e6e153e");
 });
 
 test("the delegation prompt states all four conditions, and the cost test", () => {
@@ -22,10 +22,12 @@ test("the delegation prompt states all four conditions, and the cost test", () =
 test("the delegation prompt names the tool the gate wants and the rebuttal channel", () => {
   assert.match(DELEGATION_TEXT, /call `review`/);
   assert.ok(DELEGATION_TEXT.includes("`rebuttals`"));
+  assert.ok(DELEGATION_TEXT.includes("notes you"));
 });
 
-test("the reviewer prompt checks coverage, counts unproven as not met, and leaves the work untouched", () => {
+test("the reviewer prompt checks coverage, blocks only on a witnessed defect, and asks for a copy when a check writes", () => {
   assert.ok(REVIEWER_TEXT.includes("Coverage."));
-  assert.ok(REVIEWER_TEXT.includes("unproven is not met"));
-  assert.ok(REVIEWER_TEXT.includes("a review that touches the work is void"));
+  assert.ok(REVIEWER_TEXT.includes("only with a witness"));
+  assert.ok(REVIEWER_TEXT.includes("it does not block"));
+  assert.ok(REVIEWER_TEXT.includes("run it on a copy"));
 });

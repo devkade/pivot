@@ -14,7 +14,7 @@ import { createFakeHostServices } from "@pivot/extension-api/testing";
 import { pivotExtension } from "../src/index.ts";
 import { writeGraph } from "../src/graph.ts";
 
-async function run(gate: boolean, plan: "covered" | "uncovered"): Promise<string> {
+async function run(plan: "none" | "uncovered"): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "dag-gate-"));
   const ctx = BACKGROUND_CONTEXT;
   const models = createModels();
@@ -31,12 +31,14 @@ async function run(gate: boolean, plan: "covered" | "uncovered"): Promise<string
       return fauxAssistantMessage([fauxText("ok")]);
     },
   ]);
-  await writeGraph(dir, {
-    items: plan === "covered" ? [{ id: "1", text: "a" }] : [{ id: "1", text: "a" }, { id: "2", text: "b" }],
-    nodes: [{ id: "schema", serves: ["1"], scenario: "s", passCondition: "p", expectedEvidence: "e" }],
-    changes: [],
-  });
-  const apis = pivotExtension.create({ gate }, createFakeHostServices({ entryId: "dag", agentDir: dir }));
+  if (plan === "uncovered") {
+    await writeGraph(dir, {
+      items: [{ id: "1", text: "a" }, { id: "2", text: "b" }],
+      nodes: [{ id: "schema", serves: ["1"], scenario: "s", passCondition: "p", expectedEvidence: "e" }],
+      changes: [],
+    });
+  }
+  const apis = pivotExtension.create({}, createFakeHostServices({ entryId: "dag", agentDir: dir }));
   const extension = apis.agent!.durable;
   const report = defineTool({
     name: "report",
@@ -61,14 +63,10 @@ async function run(gate: boolean, plan: "covered" | "uncovered"): Promise<string
   }
 }
 
-test("with the gate on, a ready is refused while an item has no node", async () => {
-  assert.match(await run(true, "uncovered"), /item "2" is served by no node/);
+test("a ready with no graph passes through report unchanged", async () => {
+  assert.equal(await run("none"), "accepted ready");
 });
 
-test("with the gate on, a covered graph lets the claim through", async () => {
-  assert.equal(await run(true, "covered"), "accepted ready");
-});
-
-test("with the gate off, the graph is advice and the claim passes", async () => {
-  assert.equal(await run(false, "uncovered"), "accepted ready");
+test("a ready with a graph that leaves an item without a node passes through report unchanged", async () => {
+  assert.equal(await run("uncovered"), "accepted ready");
 });

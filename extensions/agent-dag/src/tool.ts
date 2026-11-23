@@ -113,7 +113,6 @@ export function graphTool(workDirOf: (api: { env?: { cwd: string } }) => string 
 
 export const dagSettings = obj({
   graphSections: opt(bool({ description: "Add the section that tells the coordinator how to plan criteria. Default true; false leaves the tool and drops only the prompt text." })),
-  gate: opt(bool({ description: "Wrap `report` so a ready claim is refused when the ticket's graph is unreadable or leaves an item without a node. Default true; false leaves the graph advisory." })),
 });
 export type DagSettings = Static<typeof dagSettings>;
 

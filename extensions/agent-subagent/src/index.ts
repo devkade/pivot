@@ -5,14 +5,14 @@ import { CORE_EXTENSION_NAMES, definePivotExtensionDefinition } from "@pivot/ext
 import type { AgentAPI } from "@pivot/extension-api";
 import { delegateTool, judges, selfExtensionName } from "./delegate.ts";
 import { gateWrap } from "./gate.ts";
-import { reviewTool } from "./review.ts";
+import { reviewTool, type ReviewerSpec } from "./review.ts";
 import { verdictTool } from "./verdict.ts";
-import { loadSubagents, type LoadedSubagent, type LoadedSubagents } from "./subagents.ts";
+import { loadSubagents, type LoadedSubagents } from "./subagents.ts";
 
 export { loadSubagents, parseFrontmatter, subagentFromText, type LoadedSubagent, type LoadedSubagents } from "./subagents.ts";
 export { gateWrap, refusalText, reviewHistory, GATED_TOOL, type ReviewHistory } from "./gate.ts";
 export { reviewTool, reviewText, reviewerInput, parseReviewHead, findingsLine, REVIEW_TOOL, type ReviewOutcome } from "./review.ts";
-export { verdictTool, parseVerdict, missingFindings, type Finding, type Verdict } from "./verdict.ts";
+export { verdictTool, parseVerdict, failsWithoutDefect, isDefect, type Finding, type Verdict } from "./verdict.ts";
 export { workDigest } from "./digest.ts";
 export { delegateTool, delegateParameters, describeSubagents, judges, type DelegatedChild, type DelegateArgs } from "./delegate.ts";
 
@@ -33,14 +33,13 @@ export type SubagentSettings = Static<typeof subagentSettings>;
 const COORDINATOR_EXTENSIONS = [CORE_EXTENSION_NAMES.builtinExecutor, "pivot.agent.dag"];
 
 const MAX_TURNS_CEILING = 50;
-const REVIEWER_TURNS = 20;
 
-export function builtinReviewer(model: SubagentSettings["reviewerModel"]): LoadedSubagent {
+export function builtinReviewer(model: SubagentSettings["reviewerModel"]): ReviewerSpec {
   return {
     name: "reviewer",
     description: "Judges the work against the person's request, independently of the worker.",
     tools: ["read", "bash", "verdict"],
-    maxTurns: REVIEWER_TURNS,
+    maxTurns: null,
     prompt: REVIEWER_TEXT,
     ...(model === undefined ? {} : { model }),
     path: "(built in)",
