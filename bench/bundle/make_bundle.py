@@ -34,6 +34,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 # A hang guard for a session whose item has no budget of its own (its dataset sets none): 12 hours.
 NO_BUDGET_BACKSTOP_SEC = 12 * 3600
+# Review time is outside an item's budget; the runner stops an item whose reviews pass this (spec item `review_budget_sec`).
+DEFAULT_REVIEW_BUDGET_SEC = 1800
 
 # Runs in every item and verifier service: execute each command file the bridge receives, one at a time.
 LOOP = (
@@ -208,6 +210,7 @@ def build(spec: dict, out: Path) -> None:
     # A burst sends every job at once, without waiting for Main to handle the one before: how routing holds under a pile.
     burst = bool(talk.get("burst"))
     budgets = []
+    review_budgets = []
     # Changes a person makes mid-work (InterventionBench items), sent once each item's Executor reached its point.
     interventions = []
     collect_steps = []
@@ -219,6 +222,8 @@ def build(spec: dict, out: Path) -> None:
         # The item's own budget, only when its dataset sets one: the bench never invents a time limit.
         budget = budget_sec(item)
         budgets.append(budget)
+        review_budget = item.get("review_budget_sec")
+        review_budgets.append(float(review_budget) if review_budget is not None else DEFAULT_REVIEW_BUDGET_SEC)
         turn_budget = budget_turns(item)
         change = intervention_of(item)
         if change is not None:
@@ -324,6 +329,7 @@ def build(spec: dict, out: Path) -> None:
                 "source": item.get("source", name),
                 **({} if budget is None else {"budgetMs": int(budget * 1000)}),
                 **({} if turn_budget is None else {"budgetTurns": turn_budget}),
+                **({} if item.get("review_budget_sec") is None else {"reviewBudgetMs": int(float(item["review_budget_sec"]) * 1000)}),
             }
         )
 
@@ -392,12 +398,13 @@ def build(spec: dict, out: Path) -> None:
         })
     # The session's backstops. An item with a budget is limited by it from its Ticket's opening; an item whose dataset
     # sets none has no limit of its own. The wall clock only catches what never ends: the longest budget, or
-    # NO_BUDGET_BACKSTOP_SEC when an item has none, plus time for Main to open each Ticket in turn, plus slack. An item it
+    # NO_BUDGET_BACKSTOP_SEC when an item has none, plus the longest review allowance, plus time for Main to open each Ticket in turn, plus slack. An item it
     # ends is `deadline` with cause `session`, apart from a budget. The turn count is a cost guard of 400 model requests
     # per item. Neither is a measurement condition.
     known = [b for b in budgets if b is not None]
     longest = NO_BUDGET_BACKSTOP_SEC if None in budgets else max(known, default=NO_BUDGET_BACKSTOP_SEC)
-    wall_sec = longest + 300 * len(budgets) + 600
+    # Time in `review` calls is outside each budget, so the backstop leaves room for the longest review allowance.
+    wall_sec = longest + max(review_budgets, default=0) + 300 * len(budgets) + 600
     limits = {"wallMs": int(wall_sec * 1000), "turnLimit": 400 * len(budgets)}
     (env_dir / "session.json").write_text(json.dumps({"items": session_items, "messages": messages, "limits": limits}, indent=1), encoding="utf-8")
     # Harbor must not cut the session before its own backstop does.

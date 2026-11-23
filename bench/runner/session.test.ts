@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import type { PivotEvent } from "@pivot/core";
+import type { ConversationEntry, PivotEvent } from "@pivot/core";
 import { createFakeExecutor, createFakeHostServices, createFakeMessenger } from "@pivot/extension-api/testing";
 import { call, deferred, parseTrigger, say, scripted, withPivot, workDirEnv, type Last, type Scripted } from "../../packages/core/test/kit.ts";
 import { runSession, SESSION_SOURCE, ticketIdFor, type SessionPivot, type SessionScript, type TurnCounter } from "./session.ts";
@@ -411,6 +411,145 @@ test("an item whose budget runs out is stopped and ends as deadline, cause budge
   // The session settled on its own: the stop ended the Ticket, the wall clock did not.
   assert.equal(result.finished, "settled");
   assert.ok((result.items[1]?.workMs ?? 0) >= 50, `item two worked its whole budget, saw ${result.items[1]?.workMs}`);
+});
+
+// A session handle with no core behind it, for the time an item's Ticket spends in `review`: the test writes the Ticket's
+// conversation entries itself, with the times the runner must read them by. `open` is the Ticket's opening, `finish` the
+// end of its work, `stop` what the runner's budget stop does to it.
+function reviewSession() {
+  const bus = eventBus();
+  const entries: ConversationEntry[] = [];
+  let sealed: "ready" | undefined;
+  let stage: "working" | "ended" = "working";
+  let stops = 0;
+  const ticketId = ticketIdFor("m1");
+  const at = (): number => Date.now();
+  const handle: SessionPivot = {
+    receive: async (trigger) => {
+      bus.emit({ kind: "disposition", source: SESSION_SOURCE, triggerId: trigger.triggerId, outcome: "started", ticketIds: [ticketId] } as PivotEvent);
+    },
+    read: (async (query: { kind: string }) => {
+      if (query.kind !== "ticket") return undefined;
+      return { ticketId, status: stage === "working" ? "working" : "done", stage: stage === "working" ? "active" : "stopped", ...(sealed === undefined ? {} : { outcome: { state: sealed } }) };
+    }) as SessionPivot["read"],
+    entries: async (query) => {
+      if (query.conversation === "main") return { items: [] };
+      const newest = [...entries].reverse();
+      return { items: query.limit === undefined ? newest : newest.slice(0, query.limit) };
+    },
+    watchEntries: async () => ({ stop: async () => {} }),
+    events: bus,
+    stop: async () => {
+      stops++;
+      stage = "ended";
+      bus.emit({ kind: "ticket-finished", ticketId, outcome: "stopped" });
+      return { result: "stopped" };
+    },
+  };
+  let id = 0;
+  return {
+    handle,
+    bus,
+    get stops() {
+      return stops;
+    },
+    open: () => bus.emit({ kind: "ticket-opened", ticketId, startThread: "thread-1" } as PivotEvent),
+    reviewStart: (callId: string) => entries.push({ id: String(++id), at: at(), kind: "tool_call", text: "", tool: "review", callId, args: "{}" }),
+    reviewEnd: (callId: string) => entries.push({ id: String(++id), at: at(), kind: "tool_result", text: "no defect", tool: "review", callId }),
+    work: () => entries.push({ id: String(++id), at: at(), kind: "tool_call", text: "", tool: "bash", callId: `bash-${id}`, args: "{}" }),
+    finishReady: () => {
+      sealed = "ready";
+      stage = "ended";
+      bus.emit({ kind: "ticket-finished", ticketId, outcome: "completed" });
+    },
+  };
+}
+
+const reviewScript = (item: Partial<SessionScript["items"][number]>): SessionScript => ({
+  items: [{ id: "one", workDir: "/tmp/bench-item-one", ...item }],
+  messages: [{ id: "m1", item: "one", thread: "thread-1", text: "do item one", label: "new" }],
+});
+const quiet = (): TurnCounter => ({ turns: 0, inFlight: 0, subscribe: () => () => {} });
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Time is the behaviour under test: budgets of a few hundred milliseconds, and a review that outlasts the budget.
+test("time inside a review call is not charged to the item's budget", OPTIONS, async () => {
+  const rig = reviewSession();
+  const dir = await mkdtemp(join(tmpdir(), "bench-review-"));
+  const eventsPath = join(dir, "events.jsonl");
+  try {
+    const running = runSession({ pivot: rig.handle, script: reviewScript({ budgetMs: 300 }), turns: quiet(), eventsPath, turnLimit: TURNS_MAX, wallClockMs: 20_000 });
+    await sleep(50);
+    rig.open();
+    await sleep(50);
+    rig.work();
+    rig.reviewStart("r1");
+    // The review runs past the budget (300 ms from the opening) with no event and no new entry for the runner to wake on.
+    await sleep(700);
+    assert.equal(rig.stops, 0, "the runner did not stop the item while its review ran");
+    rig.reviewEnd("r1");
+    rig.finishReady();
+    const result = await running;
+    const item = result.items[0]!;
+    assert.deepEqual([item.outcome, item.deadlineCause], ["ready", undefined]);
+    assert.ok((item.reviewMs ?? 0) >= 650, `the review was reported: ${item.reviewMs}`);
+    assert.ok((item.workMs ?? 0) >= (item.reviewMs ?? 0) + 40, `workMs is wall time and includes the review: ${item.workMs} vs ${item.reviewMs}`);
+    assert.ok((item.workMs ?? 0) - (item.reviewMs ?? 0) < 300, `the budget was measured without the review: ${item.workMs} - ${item.reviewMs}`);
+    const notes = (await readFile(eventsPath, "utf8")).trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+    assert.ok(!notes.some((note) => "budgetStop" in note));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a finished review is exempt too, and work past the budget still stops the item", OPTIONS, async () => {
+  const rig = reviewSession();
+  const running = runSession({ pivot: rig.handle, script: reviewScript({ budgetMs: 300 }), turns: quiet(), turnLimit: TURNS_MAX, wallClockMs: 20_000 });
+  await sleep(20);
+  rig.open();
+  rig.reviewStart("r1");
+  await sleep(400);
+  rig.reviewEnd("r1");
+  rig.work();
+  // 400 ms of review are exempt, so the budget of 300 ms of work ends about 300 ms after the review did.
+  await sleep(150);
+  assert.equal(rig.stops, 0, "work and review together passed the budget, work alone did not");
+  const result = await running;
+  assert.deepEqual([result.items[0]?.outcome, result.items[0]?.deadlineCause], ["deadline", "budget"]);
+  assert.ok((result.items[0]?.reviewMs ?? 0) >= 390, `review time ${result.items[0]?.reviewMs}`);
+  assert.ok((result.items[0]?.workMs ?? 0) >= 690, `the work ran its budget after the review: ${result.items[0]?.workMs}`);
+});
+
+test("work alone past the budget, with no review, ends as deadline, cause budget", OPTIONS, async () => {
+  const rig = reviewSession();
+  const running = runSession({ pivot: rig.handle, script: reviewScript({ budgetMs: 150 }), turns: quiet(), turnLimit: TURNS_MAX, wallClockMs: 20_000 });
+  await sleep(20);
+  rig.open();
+  rig.work();
+  const result = await running;
+  assert.deepEqual([result.items[0]?.outcome, result.items[0]?.deadlineCause, result.items[0]?.reviewMs], ["deadline", "budget", 0]);
+  assert.equal(rig.stops, 1);
+});
+
+test("a review past reviewBudgetMs stops the item with a reviewBudgetStop note", OPTIONS, async () => {
+  const rig = reviewSession();
+  const dir = await mkdtemp(join(tmpdir(), "bench-review-budget-"));
+  const eventsPath = join(dir, "events.jsonl");
+  try {
+    const running = runSession({ pivot: rig.handle, script: reviewScript({ budgetMs: 200, reviewBudgetMs: 150 }), turns: quiet(), eventsPath, turnLimit: TURNS_MAX, wallClockMs: 20_000 });
+    await sleep(20);
+    rig.open();
+    rig.reviewStart("r1");
+    // The review never ends: only its own limit stops the item, long before the session's wall clock.
+    const result = await running;
+    assert.deepEqual([result.items[0]?.outcome, result.items[0]?.deadlineCause], ["deadline", "budget"]);
+    assert.ok((result.items[0]?.reviewMs ?? 0) >= 150, `review time ${result.items[0]?.reviewMs}`);
+    assert.equal(result.finished, "settled");
+    const notes = (await readFile(eventsPath, "utf8")).trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+    assert.ok(notes.some((note) => "reviewBudgetStop" in note), "the journal says why the item was stopped");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 // A burst sends every job before Main has handled the first. Main's first request waits until all three jobs were

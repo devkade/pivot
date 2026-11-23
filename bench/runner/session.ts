@@ -59,7 +59,16 @@ export interface SessionItem {
   // The item's budget in Executor model requests, over every Ticket of the item (InterventionBench gives an AppWorld
   // task 40 steps). When it is spent the runner stops the item's Tickets, as for `budgetMs`.
   readonly budgetTurns?: number;
+  // The most wall time the item's Tickets may spend inside `review` calls (default 30 minutes). Review time is not
+  // charged to `budgetMs`; this only stops a review that runs away. Past it the runner stops the item, as for `budgetMs`.
+  readonly reviewBudgetMs?: number;
 }
+
+export const DEFAULT_REVIEW_BUDGET_MS = 1_800_000;
+// How often a waiter looks again while a review is open: a review's end is an entry, not an event.
+const REVIEW_POLL_MS = 1_000;
+// How often a waiter looks for a review that started unseen, while a Ticket works with nothing else waking it.
+const SCAN_POLL_MS = 30_000;
 
 export interface SessionMessage {
   readonly id: string;
@@ -117,6 +126,9 @@ export interface ItemResult {
   readonly executorTurns?: number;
   // From the first Ticket's opening to the last end (or to the session's end, when one never ended).
   readonly workMs?: number;
+  // Wall time the item's Tickets spent inside `review` calls, an unfinished one included. It is part of `workMs` and
+  // outside `budgetMs`.
+  readonly reviewMs?: number;
 }
 
 export interface SessionResult {
@@ -159,6 +171,14 @@ interface ItemState {
   // `stopDone` once every stop call returned.
   budgetExpired: boolean;
   stopDone: boolean;
+}
+
+// The `review` calls of one Ticket's conversation, as far as the newest entry read. `openSince` is the start of a call with
+// no result yet.
+interface ReviewSpans {
+  newest?: string;
+  closedMs: number;
+  openSince?: number;
 }
 
 interface MessageState {
@@ -243,15 +263,39 @@ export async function runSession(input: RunSessionInput): Promise<SessionResult>
     wake.clear();
     for (const resolve of waiting) resolve();
   };
-  // When the earliest item budget still running ends, if any: a waiter must wake then to stop that item's Tickets.
-  const nextBudgetEnd = (): number | undefined => {
-    let next: number | undefined;
-    for (const state of items.values()) {
-      if (state.stopDone || state.openedAt === undefined || state.item.budgetMs === undefined) continue;
-      const end = state.openedAt + state.item.budgetMs;
-      if (next === undefined || end < next) next = end;
+  // Review calls per Ticket, read from its conversation and kept until a new entry arrives there.
+  const reviews = new Map<string, ReviewSpans>();
+  // When a Ticket's work ended and has not been resumed: an unfinished review is counted up to there, not to now.
+  const ticketEnds = new Map<string, number>();
+  const reviewMsOf = (state: ItemState, now: number): number => {
+    let total = 0;
+    for (const ticketId of state.tickets) {
+      const spans = reviews.get(ticketId);
+      if (spans === undefined) continue;
+      total += spans.closedMs;
+      if (spans.openSince !== undefined) total += Math.max(0, Math.min(now, ticketEnds.get(ticketId) ?? now) - spans.openSince);
     }
-    return next;
+    return total;
+  };
+  const reviewOpen = (state: ItemState): boolean => state.tickets.some((ticketId) => reviews.get(ticketId)?.openSince !== undefined && !ticketEnds.has(ticketId));
+  // When a waiter must look again, from what is known now. The effective end of an item's budget is
+  // `openedAt + budgetMs + review time`; while a review is open that time grows as fast as the clock, so the budget cannot
+  // run out and the waiter wakes for the review's own limit and to poll for its end instead.
+  const wakeTimes = (): number[] => {
+    const now = Date.now();
+    const times: number[] = [];
+    for (const state of items.values()) {
+      if (state.stopDone || state.openedAt === undefined) continue;
+      const inReview = reviewOpen(state);
+      const exempt = reviewMsOf(state, now);
+      if (state.item.budgetMs !== undefined && !inReview) times.push(state.openedAt + state.item.budgetMs + exempt);
+      if (inReview) {
+        times.push(now + Math.max(0, (state.item.reviewBudgetMs ?? DEFAULT_REVIEW_BUDGET_MS) - exempt), now + REVIEW_POLL_MS);
+      } else if (state.tickets.some((ticketId) => !ticketEnds.has(ticketId))) {
+        times.push(now + SCAN_POLL_MS);
+      }
+    }
+    return times;
   };
   const waitRaw = (): Promise<void> => {
     if (dirty) {
@@ -261,7 +305,7 @@ export async function runSession(input: RunSessionInput): Promise<SessionResult>
     const { promise, resolve } = Promise.withResolvers<void>();
     // A Ticket that stops working without a model request would otherwise hang: the wall clock wakes the waiter, and so
     // does the end of the earliest running budget.
-    const ends = [wallEnd, nextBudgetEnd()].filter((end): end is number => end !== undefined);
+    const ends = [wallEnd, ...wakeTimes()].filter((end): end is number => end !== undefined);
     const timer = ends.length === 0 ? undefined : setTimeout(finish, Math.max(0, Math.min(...ends) - Date.now()));
     function finish(): void {
       clearTimeout(timer);
@@ -291,6 +335,45 @@ export async function runSession(input: RunSessionInput): Promise<SessionResult>
     } while (before !== undefined);
     return requests.size;
   };
+  // Reads one Ticket's `review` calls again when its newest entry is not the one last read: each call is paired with its
+  // result by `callId`.
+  const refreshReviews = async (ticketId: string): Promise<void> => {
+    const known = reviews.get(ticketId);
+    let newest: string | undefined;
+    try {
+      newest = (await pivot.entries({ conversation: { ticketId }, limit: 1 })).items[0]?.id;
+    } catch {
+      return;
+    }
+    if (known !== undefined && known.newest === newest) return;
+    const starts = new Map<string, number>();
+    const ends = new Map<string, number>();
+    let before: string | undefined;
+    do {
+      let page: EntriesPage;
+      try {
+        page = await pivot.entries({ conversation: { ticketId }, limit: 200, ...(before === undefined ? {} : { before }) });
+      } catch {
+        return;
+      }
+      for (const entry of page.items) {
+        if (entry.tool !== "review" || entry.callId === undefined) continue;
+        if (entry.kind === "tool_call") starts.set(entry.callId, entry.at);
+        else if (entry.kind === "tool_result") ends.set(entry.callId, entry.at);
+      }
+      before = page.next;
+    } while (before !== undefined);
+    const spans: ReviewSpans = { ...(newest === undefined ? {} : { newest }), closedMs: 0 };
+    for (const [callId, start] of starts) {
+      const end = ends.get(callId);
+      if (end === undefined) spans.openSince = Math.min(spans.openSince ?? start, start);
+      else spans.closedMs += Math.max(0, end - start);
+    }
+    reviews.set(ticketId, spans);
+  };
+  const refreshReviewsOf = async (state: ItemState): Promise<void> => {
+    for (const ticketId of state.tickets) if (!failed.has(ticketId) && !stopped.has(ticketId)) await refreshReviews(ticketId);
+  };
   const gatesOf = (message: SessionMessage): readonly After[] => ([] as After[]).concat(message.after ?? []);
   // Counting reads every Ticket's conversation on each wake, so it runs only when a turn budget or a turn gate needs it.
   const countsTurns = script.items.some((item) => item.budgetTurns !== undefined) || script.messages.some((message) => gatesOf(message).some((gate) => "executorTurns" in gate));
@@ -306,14 +389,27 @@ export async function runSession(input: RunSessionInput): Promise<SessionResult>
   // core could not finish yet (`unavailable`) is repeated on a later wake (any event); a Ticket that already ended keeps
   // its result (`already_ended`), and only a stop that took makes the item `deadline (budget)`.
   const enforceBudgets = async (): Promise<void> => {
-    const now = Date.now();
     for (const state of items.values()) {
       if (state.openedAt === undefined || state.stopDone) continue;
-      const overTime = state.item.budgetMs !== undefined && now >= state.openedAt + state.item.budgetMs;
+      await refreshReviewsOf(state);
+      const now = Date.now();
+      // Time inside `review` calls is the bench's cost, not the item's work: it is taken off the elapsed time.
+      const reviewMs = reviewMsOf(state, now);
+      const overReview = reviewMs >= (state.item.reviewBudgetMs ?? DEFAULT_REVIEW_BUDGET_MS);
+      const overTime = state.item.budgetMs !== undefined && now - state.openedAt - reviewMs >= state.item.budgetMs;
       const overTurns = state.item.budgetTurns !== undefined && state.executorTurns >= state.item.budgetTurns;
-      if (!overTime && !overTurns) continue;
+      if (!overReview && !overTime && !overTurns) continue;
       const live = state.tickets.filter((ticketId) => !failed.has(ticketId) && !stopped.has(ticketId));
-      journal.note({ budgetStop: state.item.id, tickets: live, reason: overTime ? "time" : "turns", budgetMs: state.item.budgetMs, budgetTurns: state.item.budgetTurns, executorTurns: state.executorTurns });
+      if (overReview) journal.note({ reviewBudgetStop: state.item.id, tickets: live, reviewMs, reviewBudgetMs: state.item.reviewBudgetMs ?? DEFAULT_REVIEW_BUDGET_MS });
+      journal.note({
+        budgetStop: state.item.id,
+        tickets: live,
+        reason: overReview ? "review" : overTime ? "time" : "turns",
+        budgetMs: state.item.budgetMs,
+        budgetTurns: state.item.budgetTurns,
+        executorTurns: state.executorTurns,
+        reviewMs,
+      });
       let done = true;
       for (const ticketId of live) {
         budgetStopped.add(ticketId);
@@ -387,6 +483,7 @@ export async function runSession(input: RunSessionInput): Promise<SessionResult>
       const owner = itemOfTicket(event.ticketId);
       // The item's work ends with its last Ticket's end.
       if (owner !== undefined) owner.finishedAt = Date.now();
+      ticketEnds.set(event.ticketId, Date.now());
       finished.add(event.ticketId);
       if (event.outcome === "failed") failed.add(event.ticketId);
       if (event.outcome !== "stopped") return;
@@ -469,7 +566,10 @@ export async function runSession(input: RunSessionInput): Promise<SessionResult>
         if (ticketId === undefined) return;
         record.action = "delivered";
         record.via = event.outcome;
-        if (event.outcome === "resumed") finished.delete(ticketId);
+        if (event.outcome === "resumed") {
+          finished.delete(ticketId);
+          ticketEnds.delete(ticketId);
+        }
         record.ticketId = ticketId;
         record.handled = true;
         break;
@@ -602,6 +702,7 @@ export async function runSession(input: RunSessionInput): Promise<SessionResult>
   async function itemResults(endedAt: number): Promise<ItemResult[]> {
     const results: ItemResult[] = [];
     for (const state of items.values()) {
+      for (const ticketId of state.tickets) await refreshReviews(ticketId);
       const outcome = await outcomeOf(state);
       const cause: DeadlineCause | undefined =
         outcome !== "deadline" ? undefined : state.ticketId === undefined ? "no-ticket" : state.budgetExpired ? "budget" : "session";
@@ -613,7 +714,7 @@ export async function runSession(input: RunSessionInput): Promise<SessionResult>
         ...(state.item.budgetMs === undefined ? {} : { budgetMs: state.item.budgetMs }),
         ...(state.item.budgetTurns === undefined ? {} : { budgetTurns: state.item.budgetTurns }),
         ...(countsTurns ? { executorTurns: state.executorTurns } : {}),
-        ...(state.openedAt === undefined ? {} : { workMs: (state.finishedAt ?? endedAt) - state.openedAt }),
+        ...(state.openedAt === undefined ? {} : { workMs: (state.finishedAt ?? endedAt) - state.openedAt, reviewMs: reviewMsOf(state, endedAt) }),
       });
     }
     return results;

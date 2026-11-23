@@ -186,6 +186,7 @@ def trial_rows(trial: Path) -> tuple[list[dict], list[dict]]:
                 "deadline_cause": outcome.get("deadlineCause"),
                 "budget_ms": outcome.get("budgetMs"),
                 "work_ms": outcome.get("workMs"),
+                "review_ms": outcome.get("reviewMs"),
                 "tickets": tickets,
                 "executor_turns": outcome.get("executorTurns"),
                 # Model requests the item cost across all its Tickets, from the token split by conversation.
@@ -292,12 +293,16 @@ def main(argv: list[str]) -> None:
                 rows += r
                 messages += m
 
-    print(f"{'source item':40} {'grp':3} {'n':>2} {'outcome':9} {'reward':>6} {'turns':>5} {'work/budget':>12}")
+    print(f"{'source item':40} {'grp':3} {'n':>2} {'outcome':9} {'reward':>6} {'turns':>5} {'work/budget':>12} {'review':>7}")
     for r in rows:
         mark = " (verifier error)" if r["verifier_error"] else ""
         cause = f" ({r['deadline_cause']})" if r["deadline_cause"] else ""
         used = f"{r['work_ms'] / 60000:.0f}/{r['budget_ms'] / 60000:.0f} min" if r["work_ms"] is not None and r["budget_ms"] else "-"
-        print(f"{r['source'][:40]:40} {r['group']:3} {r['concurrent']:>2} {r['outcome']:9} {str(r['reward']):>6} {str(r['turns']):>5} {used:>12}{cause}{mark}")
+        review = f"{r['review_ms'] / 60000:.0f} min" if r["review_ms"] is not None else "-"
+        print(f"{r['source'][:40]:40} {r['group']:3} {r['concurrent']:>2} {r['outcome']:9} {str(r['reward']):>6} {str(r['turns']):>5} {used:>12} {review:>7}{cause}{mark}")
+    work_total = sum(r["work_ms"] or 0 for r in rows)
+    review_total = sum(r["review_ms"] or 0 for r in rows)
+    print(f"{'total':40} {'':3} {'':2} {'':9} {'':>6} {'':>5} {work_total / 60000:>8.0f} min {review_total / 60000:>3.0f} min")
 
     scored = [r for r in rows if not r["verifier_error"] and r["reward"] is not None and r["outcome"] != "none"]
     print()
