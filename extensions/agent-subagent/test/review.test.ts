@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createRegistry, defineExtension, defineTool, Harness, section } from "@earendil-works/pi-durable";
@@ -17,6 +18,7 @@ import { createFakeHostServices } from "@pivot/extension-api/testing";
 import { builtinReviewer, pivotExtension } from "../src/index.ts";
 import { workDigest } from "../src/digest.ts";
 import { failsWithoutDefect } from "../src/verdict.ts";
+import { changeBlock } from "../src/change.ts";
 import { reviewText, reviewerInput } from "../src/review.ts";
 
 type Step = (context: ModelContext) => ReturnType<typeof fauxAssistantMessage>;
@@ -317,7 +319,7 @@ test("the reviewer input carries the graph text when it exists, and is today's i
   assert.match(withIt.reviewerSaw[0]!, /written by the session that did the work|The session that did the work wrote them/);
   const without = await run([call("review"), call("verdict", { verdict: "pass" }), say("reviewer done"), say("end")]);
   const scratch = /Scratch directory for this review: (\/tmp\/pivot-review-\S+)\./.exec(without.reviewerSaw[0]!)![1]!;
-  assert.equal(without.reviewerSaw[0], reviewerInput([BRIEF], without.dir, { scratch }));
+  assert.equal(without.reviewerSaw[0], reviewerInput([BRIEF], without.dir, { change: await changeBlock(without.dir), scratch }));
   assert.ok(!without.reviewerSaw[0]!.includes("criteria"));
 });
 
@@ -594,4 +596,59 @@ test("with a graph the graph is the criteria source and no earlier list is froze
   assert.ok(r.reviewerSaw[1]!.includes("GRAPH-NODE-A") && !r.reviewerSaw[1]!.includes("frozen"));
   assert.match(resultsOf(r, "review")[1]!, /^review pass /);
   assert.match(resultsOf(r, "report")[0]!, /refused: files changed after the review passed/);
+});
+
+const GIT_HEADING = "The change, as git sees it in your working directory:";
+const NOT_VERSIONED = "The work directory is not under version control. Compare the files with the input files the request names.";
+const reviewSteps = [call("review"), call("verdict", { verdict: "pass" }), say("reviewer done"), say("end")];
+
+const gitEnv = (): NodeJS.ProcessEnv => {
+  const env = { ...process.env };
+  for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR", "GIT_PREFIX", "GIT_NAMESPACE"]) delete env[name];
+  return env;
+};
+
+const modifiedRepo = async (work: string): Promise<void> => {
+  const git = (...args: string[]): void => {
+    execFileSync("git", ["-C", work, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { stdio: "ignore", env: gitEnv() });
+  };
+  git("init");
+  await writeFile(join(work, "a.txt"), "one\n");
+  git("add", "a.txt");
+  git("commit", "-m", "first");
+  await writeFile(join(work, "a.txt"), "one\ntwo\n");
+};
+
+test("in a git work tree the reviewer input names the change before the scratch paragraph", async () => {
+  const r = await run(reviewSteps, { setup: modifiedRepo });
+  const input = r.reviewerSaw[0]!;
+  assert.ok(input.includes(GIT_HEADING));
+  assert.match(input, /^ M a\.txt$/m);
+  assert.match(input, /a\.txt\s+\|\s+1 \+/);
+  assert.match(input, /Read it with `git diff` and `git diff --stat` before anything else\./);
+  assert.ok(!input.includes("not under version control"));
+  assert.ok(input.indexOf(GIT_HEADING) < input.indexOf("Scratch directory for this review"));
+  assert.ok(input.indexOf("Nothing in this message was written by the worker.") < input.indexOf(GIT_HEADING));
+});
+
+test("outside a git work tree the input says so and lists the files", async () => {
+  const r = await run(reviewSteps, { setup: (work) => writeFile(join(work, "sheet.csv"), "a,b\n") });
+  const input = r.reviewerSaw[0]!;
+  assert.ok(input.includes(NOT_VERSIONED));
+  assert.match(input, /^sheet\.csv 4 bytes$/m);
+  assert.ok(!input.includes(GIT_HEADING));
+  assert.ok(input.indexOf(NOT_VERSIONED) < input.indexOf("Scratch directory for this review"));
+});
+
+test("a missing git binary does not fail the review and shows the non-git block", async () => {
+  const path = process.env.PATH;
+  process.env.PATH = "";
+  try {
+    const r = await run(reviewSteps, { setup: (work) => writeFile(join(work, "a.txt"), "x\n") });
+    assert.ok(r.reviewerSaw[0]!.includes(NOT_VERSIONED));
+    assert.ok(!r.reviewerSaw[0]!.includes(GIT_HEADING));
+    assert.match(resultsOf(r, "review")[0]!, /^review pass /);
+  } finally {
+    process.env.PATH = path;
+  }
 });

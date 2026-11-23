@@ -1,6 +1,7 @@
 import type { Context } from "@earendil-works/chord";
 import { configure, defineTool, type ConversationId, type ToolExecutionApi, type ToolRegistration } from "@earendil-works/pi-durable";
 import { arr, obj, opt, str, type Static } from "@earendil-works/pi-schema";
+import { changeBlock } from "./change.ts";
 import { workDigest } from "./digest.ts";
 import { readGraph } from "./graph.ts";
 import { criteriaToJudge, defectsOf, EMPTY_LEDGER, ledgerOf, nextLedger, REVIEW_TOOL, type Criterion, type Ledger, type Raised } from "./ledger.ts";
@@ -77,6 +78,7 @@ export interface ReviewerExtras {
   readonly frozen?: readonly Criterion[];
   readonly open?: readonly OpenForReview[];
   readonly scratch?: string;
+  readonly change?: string;
 }
 
 export function reviewerInput(requests: readonly string[], workDir: string, extras: ReviewerExtras = {}): string {
@@ -88,6 +90,7 @@ export function reviewerInput(requests: readonly string[], workDir: string, extr
     "",
     `The work is in your working directory, ${workDir}. Nothing in this message was written by the worker.`,
   ].join("\n");
+  const change = extras.change === undefined ? "" : `\n\n${extras.change}`;
   const scratch =
     extras.scratch === undefined
       ? ""
@@ -126,7 +129,7 @@ export function reviewerInput(requests: readonly string[], workDir: string, extr
     frozen === "" && open === ""
       ? ""
       : "\n\nThis review covers the criteria above, the open defects, regressions the fixes introduced, and new defects only when you show them by running something. Number a new defect after the ones already given.";
-  return `${base}${scratch}${graph}${frozen}${open}${scope}`;
+  return `${base}${change}${scratch}${graph}${frozen}${open}${scope}`;
 }
 
 const reviewParameters = obj({
@@ -239,7 +242,7 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
       if (handle === undefined) {
         return { output: [{ type: "text", text: "The reviewer could not be opened." }], isError: true };
       }
-      const request = { type: "input" as const, content: reviewerInput(requests, cwd, { scratch: `/tmp/pivot-review-${childId}`, ...(graph === undefined ? {} : { graph }), frozen, open }), requestId: `review:${childId}` };
+      const request = { type: "input" as const, content: reviewerInput(requests, cwd, { change: await changeBlock(cwd), scratch: `/tmp/pivot-review-${childId}`, ...(graph === undefined ? {} : { graph }), frozen, open }), requestId: `review:${childId}` };
       await (await handle.submit(request, context)).wait(context);
       if ((await lastVerdict(api, childId, context)) === undefined && (await endedInProviderError(api, childId, context))) {
         await (await handle.submit({ type: "input", content: RETRY_INPUT, requestId: `review:${childId}:retry` }, context)).wait(context);
