@@ -41,6 +41,9 @@ def main() -> None:
     # Talk mixed between the jobs (make_bundle "session"): any of followups,status,unrelated; burst sends every job at
     # once; stop=<n> stops the n-th item.
     ap.add_argument("--talk", default="")
+    # anti-leak: SpreadsheetBench items get no network in their agent container; other items and `main` keep it, with
+    # the hosts in bundle/leak-hosts.txt (dataset mirrors, search engines) unresolvable. Verifiers are untouched.
+    ap.add_argument("--egress", choices=["open", "anti-leak"], default="open")
     a = ap.parse_args()
 
     pool = [item for path in a.items for item in json.loads(Path(path).read_text())]
@@ -54,12 +57,16 @@ def main() -> None:
     for i in range(0, len(sample), a.per_bundle):
         group = sample[i : i + a.per_bundle]
         items = [{**item, "name": f"item-{j + 1}", "source": item["name"]} for j, item in enumerate(group)]
+        if a.egress == "anti-leak":
+            items = [{**item, "network": "none" if "/spreadsheetbench2/" in item["src"] else "denylist"} for item in items]
         bundle_name = "__".join(item["name"] for item in group)
         talk = {key: True for key in a.talk.split(",") if key and not key.startswith("stop=")}
         stops = [f"item-{key.split('=')[1]}" for key in a.talk.split(",") if key.startswith("stop=")]
         spec = {"name": bundle_name, "main_image": a.main_image, "agent_timeout_sec": a.agent_timeout, "items": items, "session": {**talk, "stop": stops}}
         if a.config:
             spec["config"] = str(Path(a.config).resolve())
+        if a.egress == "anti-leak":
+            spec["main_network"] = "denylist"
         spec_path = batch_dir / f"{bundle_name}.spec.json"
         spec_path.write_text(json.dumps(spec, indent=1))
         subprocess.run([sys.executable, str(HERE / "bundle" / "make_bundle.py"), str(spec_path), str(batch_dir / "tasks" / bundle_name)], check=True)
@@ -80,6 +87,7 @@ def main() -> None:
         "items": [item["name"] for item in sample],
         "per_bundle": a.per_bundle,
         "talk": a.talk,
+        "egress": a.egress,
         "agent_timeout_sec": a.agent_timeout,
         "bundles": str(batch_dir / "tasks"),
         "jobs_dir": str(jobs),

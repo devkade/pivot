@@ -1,0 +1,21 @@
+# Resolved to 0.0.0.0 in the agent's containers under run_batch.py --egress anti-leak (make_bundle.py LEAK_HOSTS).
+# Dataset mirrors and their file hosts
+huggingface.co www.huggingface.co hf.co www.hf.co
+cdn-lfs.huggingface.co cdn-lfs-us-1.huggingface.co cdn-lfs-eu-1.huggingface.co cdn-lfs.hf.co cdn-lfs-us-1.hf.co cdn-lfs-eu-1.hf.co
+cas-bridge.xethub.hf.co cas-server.xethub.hf.co transfer.xethub.hf.co
+datasets-server.huggingface.co api-inference.huggingface.co router.huggingface.co hub-ci.huggingface.co
+kaggle.com www.kaggle.com
+paperswithcode.com
+# GitHub file hosts no observed install used (github.com and api.github.com stay open: release downloads need them)
+raw.githubusercontent.com codeload.github.com gist.githubusercontent.com
+# Search engines, code search and page readers
+duckduckgo.com www.duckduckgo.com html.duckduckgo.com lite.duckduckgo.com api.duckduckgo.com links.duckduckgo.com
+google.com www.google.com scholar.google.com
+bing.com www.bing.com api.bing.microsoft.com
+search.brave.com api.search.brave.com
+search.yahoo.com yandex.com yandex.ru www.mojeek.com mojeek.com www.startpage.com startpage.com
+kagi.com you.com www.perplexity.ai api.perplexity.ai search.marcia.cc
+grep.app sourcegraph.com r.jina.ai s.jina.ai
+web.archive.org archive.org archive.ph
+# DNS over HTTPS, which would read past /etc/hosts
+dns.google cloudflare-dns.com mozilla.cloudflare-dns.com dns.quad9.net doh.opendns.com

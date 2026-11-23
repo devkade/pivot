@@ -15,7 +15,11 @@ An item may also carry, from its gated list:
   "outputs": paths under workdir that go to the verifier, instead of the whole working directory ([] for none);
   "extra_dirs": absolute directories outside workdir the verifier needs (shared and carried like workdir);
   "dockerfile_after_from": lines put right after the item image's last FROM, for a build step that no longer builds;
-  "verifier_env": environment variables for the item's verifier service.
+  "verifier_env": environment variables for the item's verifier service;
+  "network": "none" (the item's agent container gets no network at all; the bridge is a volume, so `bx` still works) or
+             "denylist" (network, with the hosts in leak-hosts.txt resolved to 0.0.0.0 through /etc/hosts).
+A spec's "main_network": "denylist" does the same for `main`, which needs the network for the model proxy.
+Without these keys the bundle is unchanged. Verifier containers are never restricted.
 A Terminal-Bench task's [[verifier.collect]] commands run in its container after the agent, before its files are carried.
 """
 import json
@@ -154,6 +158,22 @@ def collect_commands(item: dict) -> list[str]:
     return [hook["command"] for hook in hooks if hook.get("command")]
 
 
+# Hosts that hand an agent a dataset's answers or a search for them (run_batch.py --egress anti-leak). /etc/hosts takes
+# no wildcards and no paths: a subdomain not listed, a path on a host that must stay open (github.com, api.github.com)
+# and an address typed by hand all pass; ~/.pivot-dev/bench/tools/leak-scan.py finds those after the run.
+LEAK_HOSTS = [h for line in (HERE / "leak-hosts.txt").read_text(encoding="utf-8").splitlines() for h in line.split("#", 1)[0].split()]
+
+
+def network_lines(mode: str | None) -> list[str]:
+    if mode is None:
+        return []
+    if mode == "none":
+        return ["    network_mode: none"]
+    if mode == "denylist":
+        return ["    extra_hosts:", *[f'      - "{h}:0.0.0.0"' for h in LEAK_HOSTS]]
+    raise SystemExit(f"unknown network mode: {mode}")
+
+
 def volume_lines(name: str, mounts: list[str]) -> list[str]:
     return [f"      - {name}:{m}" for m in mounts]
 
@@ -224,6 +244,7 @@ def build(spec: dict, out: Path) -> None:
                     f"    build: {{context: ./items/{name}}}",
                     f"    environment: {{SVC: {name}}}",
                     f'    command: ["bash", "-c", {json.dumps(LOOP)}]',
+                    *network_lines(item.get("network")),
                     "    volumes:",
                     "      - bridge:/bridge",
                     *volume_lines(f"w-{name}", [workdir, work]),
@@ -306,13 +327,14 @@ def build(spec: dict, out: Path) -> None:
             }
         )
 
-    def compose(services: list[str], main_mounts: list[str], volumes: list[str]) -> str:
+    def compose(services: list[str], main_mounts: list[str], volumes: list[str], main_extra: list[str] = []) -> str:
         names = [s.split(":")[0].strip() for s in services]
         return "\n".join(
-            ["services:", "  main:", "    depends_on: [" + ", ".join(names) + "]", "    volumes:", *main_mounts, *services, "volumes:", *volumes, ""]
+            ["services:", "  main:", "    depends_on: [" + ", ".join(names) + "]", *main_extra, "    volumes:", *main_mounts, *services, "volumes:", *volumes, ""]
         )
 
-    (env_dir / "docker-compose.yaml").write_text(compose(agent_services, agent_main_mounts, agent_volumes), encoding="utf-8")
+    main_extra = network_lines(spec.get("main_network"))
+    (env_dir / "docker-compose.yaml").write_text(compose(agent_services, agent_main_mounts, agent_volumes, main_extra), encoding="utf-8")
     (tests_dir / "docker-compose.yaml").write_text(compose(verifier_services, verifier_main_mounts, verifier_volumes), encoding="utf-8")
 
     # The collect hooks run once the agent is done: after the oracle here, after Pivot in harbor/run-in-main.sh.
