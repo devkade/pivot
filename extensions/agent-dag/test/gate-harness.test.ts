@@ -11,7 +11,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { createFakeHostServices } from "@pivot/extension-api/testing";
-import { pivotExtension } from "../src/entry.ts";
+import { pivotExtension } from "../src/index.ts";
 import { writeGraph } from "../src/graph.ts";
 
 async function run(gate: boolean, plan: "covered" | "uncovered"): Promise<string> {

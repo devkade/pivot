@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { describeGraph, graphTool } from "../src/index.ts";
+import { describeGraph, graphTool } from "../src/tool.ts";
 import { readGraph } from "../src/graph.ts";
 
 const run = async (workDir: string, args: unknown) => {

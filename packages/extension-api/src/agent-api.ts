@@ -36,7 +36,7 @@ export interface AgentAPI {
 // The core's own Durable extension in each role's bundle. An entry with `scope: "both"` gets one object for both roles;
 // one that must behave differently in Main tells the roles apart at run time by which of these the calling
 // conversation selects (`api.agent(context)` in a tool).
-export const CORE_EXTENSION_NAMES = { main: "pivot.core", executor: "pivot.core.executor" } as const;
+export const CORE_EXTENSION_NAMES = { main: "pivot.core", executor: "pivot.core.executor", builtinExecutor: "pivot.core.builtin-executor" } as const;
 
 // "main" or "executor" for a conversation that selects the core's extension of that role; undefined for one that
 // selects neither (a test Harness, a conversation outside Pivot).

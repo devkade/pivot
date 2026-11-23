@@ -6,6 +6,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { workDigest } from "./digest.ts";
 import type { LoadedSubagent } from "./subagents.ts";
+import { personRequests } from "./requests.ts";
 import { entriesOf, toolResults, userTexts } from "./transcript.ts";
 import { parseVerdict, type Finding, type Verdict } from "./verdict.ts";
 
@@ -141,6 +142,19 @@ async function lastVerdict(api: ToolExecutionApi, childId: ConversationId, conte
   return undefined;
 }
 
+const RETRY_INPUT = "The previous attempt failed at the model provider. Continue the review where you stopped and end with one `verdict` call.";
+
+async function endedInProviderError(api: ToolExecutionApi, childId: ConversationId, context: Context): Promise<boolean> {
+  const entries = await entriesOf(api, childId, context);
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const entry = entries[index]!;
+    if (entry.kind !== "pi.assistant") continue;
+    const last = (entry.model ?? []).filter((message) => message.role === "assistant").at(-1);
+    return last?.stopReason === "error";
+  }
+  return false;
+}
+
 export function reviewTool(deps: ReviewDeps): ToolRegistration {
   return defineTool({
     name: REVIEW_TOOL,
@@ -162,7 +176,7 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
       const latest = latestReview(toolResults(entries));
       const refusal = rebuttalError(args, latest);
       if (refusal !== undefined) return { output: [{ type: "text", text: refusal }], isError: true };
-      const requests = userTexts(entries);
+      const requests = personRequests(userTexts(entries));
       const graph = await readGraph(cwd);
       const texts = latest === undefined ? [] : findingTexts(latest.text);
       const rebuttals = args.rebuttals?.map((rebuttal) => ({ finding: texts[rebuttal.finding - 1]!, evidence: rebuttal.evidence }));
@@ -199,6 +213,9 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
       }
       const request = { type: "input" as const, content: reviewerInput(requests, cwd, { ...(graph === undefined ? {} : { graph }), ...(rebuttals === undefined ? {} : { rebuttals }) }), requestId: `review:${childId}` };
       await (await handle.submit(request, context)).wait(context);
+      if ((await lastVerdict(api, childId, context)) === undefined && (await endedInProviderError(api, childId, context))) {
+        await (await handle.submit({ type: "input", content: RETRY_INPUT, requestId: `review:${childId}:retry` }, context)).wait(context);
+      }
 
       const after = await workDigest(cwd);
       const given = await lastVerdict(api, childId, context);

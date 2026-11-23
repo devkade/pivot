@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { DAG_SECTION } from "../src/index.ts";
+import { DAG_SECTION } from "../src/tool.ts";
 
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
 

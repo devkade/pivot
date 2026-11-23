@@ -30,6 +30,8 @@ export const subagentSettings = obj({
 });
 export type SubagentSettings = Static<typeof subagentSettings>;
 
+const COORDINATOR_EXTENSIONS = [CORE_EXTENSION_NAMES.builtinExecutor, "pivot.agent.dag"];
+
 const MAX_TURNS_CEILING = 50;
 const REVIEWER_TURNS = 20;
 
@@ -66,10 +68,10 @@ export const pivotExtension = definePivotExtensionDefinition<SubagentSettings>({
     void refresh();
 
     const selfName = selfExtensionName(PACKAGE_NAME, services.entryId);
-    const delegate = delegateTool({ subagents, removeExtensions: [selfName] });
+    const delegate = delegateTool({ subagents, removeExtensions: [selfName, ...COORDINATOR_EXTENSIONS] });
     const review = reviewTool({
       reviewer: () => subagents().subagents.find(judges) ?? builtinReviewer(settings.reviewerModel),
-      removeExtensions: [CORE_EXTENSION_NAMES.executor],
+      removeExtensions: [CORE_EXTENSION_NAMES.executor, ...COORDINATOR_EXTENSIONS],
     });
     const verdict = verdictTool();
 

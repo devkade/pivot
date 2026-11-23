@@ -2,16 +2,17 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { createRegistry, defineExtension, defineTool, Harness } from "@earendil-works/pi-durable";
+import { createRegistry, defineExtension, defineTool, Harness, section } from "@earendil-works/pi-durable";
 import { obj, oneOf, str } from "@earendil-works/pi-schema";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import type { Context as ModelContext } from "@earendil-works/pi-ai";
-import type { JsonObject } from "@earendil-works/pi-durable";
+import type { Extension, JsonObject } from "@earendil-works/pi-durable";
 import { createFakeHostServices } from "@pivot/extension-api/testing";
 import { pivotExtension } from "../src/index.ts";
 import { workDigest } from "../src/digest.ts";
@@ -32,11 +33,20 @@ function firstUserText(context: ModelContext): string {
   return first.content.map((part) => (part.type === "text" ? part.text : "")).join("");
 }
 
+function lastUserText(context: ModelContext): string {
+  const last = context.messages.filter((message) => message.role === "user").at(-1);
+  if (last === undefined) return "";
+  if (typeof last.content === "string") return last.content;
+  return last.content.map((part) => (part.type === "text" ? part.text : "")).join("");
+}
+
 const BRIEF = "Write hello.txt containing the word hello.";
 
 interface Run {
   readonly results: { name: string; text: string }[];
   readonly reviewerSaw: string[];
+  readonly reviewerPrompts: string[];
+  readonly reviewerInputs: string[];
   readonly dir: string;
 }
 
@@ -71,17 +81,26 @@ const coreReportStandIn = defineExtension({
   ],
 });
 
-async function run(steps: readonly Step[], options: { agentsDir?: string; setup?: (work: string) => Promise<void> } = {}): Promise<Run> {
+async function run(
+  steps: readonly Step[],
+  options: { agentsDir?: string; setup?: (work: string) => Promise<void>; brief?: string; extra?: readonly Extension[] } = {},
+): Promise<Run> {
   const dir = await mkdtemp(join(tmpdir(), "pivot-review-"));
   const ctx = BACKGROUND_CONTEXT;
   const models = createModels();
   const faux = fauxProvider({});
   models.setProvider(faux.provider);
   const reviewerSaw: string[] = [];
+  const reviewerPrompts: string[] = [];
+  const reviewerInputs: string[] = [];
   faux.setResponses(
     steps.map((step) => (context: ModelContext) => {
       const first = firstUserText(context);
-      if (first.startsWith("The request") && !reviewerSaw.includes(first)) reviewerSaw.push(first);
+      if (first.startsWith("The request")) {
+        if (!reviewerSaw.includes(first)) reviewerSaw.push(first);
+        if (!reviewerPrompts.includes(context.systemPrompt ?? "")) reviewerPrompts.push(context.systemPrompt ?? "");
+        reviewerInputs.push(lastUserText(context));
+      }
       return step(context);
     }),
   );
@@ -91,15 +110,16 @@ async function run(steps: readonly Step[], options: { agentsDir?: string; setup?
   const registry = createRegistry();
   registry.install(coreReportStandIn);
   registry.install(extension);
+  for (const extra of options.extra ?? []) registry.install(extra);
   const work = join(dir, "work");
   await mkdir(work);
   await options.setup?.(work);
   const harness = await Harness.open(new MemoryStorage(), { models, registry, env: (target) => new NodeExecutionEnv({ cwd: target.cwd ?? work }) }, ctx);
   const results: { name: string; text: string }[] = [];
   try {
-    const root = await harness.root(ctx, { agent: { model: { provider: "faux", modelId: "faux-1" }, extensions: [coreReportStandIn, extension], cwd: work } });
+    const root = await harness.root(ctx, { agent: { model: { provider: "faux", modelId: "faux-1" }, extensions: [coreReportStandIn, extension, ...(options.extra ?? [])], cwd: work } });
     harness.resume();
-    await (await root.submit({ type: "input", content: BRIEF }, ctx)).wait(ctx);
+    await (await root.submit({ type: "input", content: options.brief ?? BRIEF }, ctx)).wait(ctx);
     const page = await harness.commit((tx) => tx.scanEntries({ conversationId: root.id, order: "ascending" }, 500), ctx);
     for (const entry of page.items) {
       if (entry.kind !== "pi.tool-result") continue;
@@ -112,7 +132,7 @@ async function run(steps: readonly Step[], options: { agentsDir?: string; setup?
   } finally {
     await harness.close(ctx);
   }
-  return { results, reviewerSaw, dir: work };
+  return { results, reviewerSaw, reviewerPrompts, reviewerInputs, dir: work };
 }
 
 const resultsOf = (r: Run, name: string): string[] => r.results.filter((result) => result.name === name).map((result) => result.text);
@@ -289,4 +309,73 @@ test("verdict criteria appear in the review text, and pass with a missed criteri
 test("reviewText keeps the head line unchanged with criteria", () => {
   const text = reviewText({ verdict: "pass", findings: [], criteria: [{ id: "a", result: "unproven", evidence: "e" }] }, "d".repeat(64));
   assert.equal(text.split("\n")[0], `review pass ${"d".repeat(64)}`);
+});
+
+const SELF_CHECK_TEXT = readFileSync(new URL("../../../packages/core/prompts/self-check.md", import.meta.url), "utf8").trim();
+
+const builtinExecutorStandIn = defineExtension({
+  name: "pivot.core.builtin-executor",
+  sections: [section("pivot-self-check", () => SELF_CHECK_TEXT)],
+});
+const dagStandIn = defineExtension({ name: "pivot.agent.dag", sections: [section("dag-planning", () => "DAG-PLANNING-SECTION")] });
+
+test("the reviewer's prompt has none of the Executor's sections and its request has no self-check text", async () => {
+  const r = await run(
+    [call("review"), call("verdict", { verdict: "pass" }), say("reviewer done"), say("end")],
+    { brief: `${BRIEF}\n\n${SELF_CHECK_TEXT}`, extra: [builtinExecutorStandIn, dagStandIn] },
+  );
+  assert.equal(r.reviewerPrompts.length, 1);
+  assert.ok(!r.reviewerPrompts[0]!.includes("pivot-self-check") && !r.reviewerPrompts[0]!.includes('state "ready"'), "no self-check section");
+  assert.ok(!r.reviewerPrompts[0]!.includes("DAG-PLANNING-SECTION"), "no planning section");
+  assert.ok(r.reviewerSaw[0]!.includes(BRIEF));
+  assert.ok(!r.reviewerSaw[0]!.includes('state "ready"') && !r.reviewerSaw[0]!.includes("run your own checks"), "no self-check text in the request");
+});
+
+test("a builder child gets none of the Executor's sections either", async () => {
+  const agents = await mkdtemp(join(tmpdir(), "pivot-builder-"));
+  await writeFile(join(agents, "scout.md"), "---\nname: scout\ndescription: Finds.\ntools: [touch]\n---\nScout.\n");
+  const prompts: string[] = [];
+  const dir = await mkdtemp(join(tmpdir(), "pivot-builder-run-"));
+  const ctx = BACKGROUND_CONTEXT;
+  const models = createModels();
+  const faux = fauxProvider({});
+  models.setProvider(faux.provider);
+  faux.setResponses([call("delegate", { subagent: "scout", task: "TASK-TEXT" }), (context: ModelContext) => {
+    prompts.push(context.systemPrompt ?? "");
+    return fauxAssistantMessage([fauxText("found")]);
+  }, say("end")]);
+  const extension = pivotExtension.create({ subagentsDir: agents }, createFakeHostServices({ entryId: "subagent", agentDir: dir })).agent!.durable;
+  const registry = createRegistry();
+  for (const installed of [coreReportStandIn, extension, builtinExecutorStandIn, dagStandIn]) registry.install(installed);
+  const work = join(dir, "work");
+  await mkdir(work);
+  const harness = await Harness.open(new MemoryStorage(), { models, registry, env: (target) => new NodeExecutionEnv({ cwd: target.cwd ?? work }) }, ctx);
+  try {
+    const root = await harness.root(ctx, { agent: { model: { provider: "faux", modelId: "faux-1" }, extensions: [coreReportStandIn, extension, builtinExecutorStandIn, dagStandIn], cwd: work } });
+    harness.resume();
+    await (await root.submit({ type: "input", content: BRIEF }, ctx)).wait(ctx);
+  } finally {
+    await harness.close(ctx);
+  }
+  assert.equal(prompts.length, 1);
+  assert.ok(!prompts[0]!.includes('state "ready"') && !prompts[0]!.includes("DAG-PLANNING-SECTION"));
+});
+
+const providerError = (): Step => () => fauxAssistantMessage([], { stopReason: "error", errorMessage: "The provider failed to complete the request" });
+
+test("a reviewer request that fails at the provider is resubmitted once, and the retry's verdict counts", async () => {
+  const r = await run([call("review"), providerError(), call("verdict", { verdict: "pass" }), say("reviewer done"), say("end")]);
+  assert.match(resultsOf(r, "review")[0]!, /^review pass /);
+  assert.match(r.reviewerInputs.at(-1) ?? "", /^The previous attempt failed at the model provider\./);
+});
+
+test("two provider errors fail the review with the no-verdict text, and a third is not requested", async () => {
+  const r = await run([call("review"), providerError(), providerError(), say("end")]);
+  assert.match(resultsOf(r, "review")[0]!, /^review fail [\s\S]*ended without a verdict/);
+});
+
+test("a reviewer that stops without a verdict and without an error is not retried", async () => {
+  const r = await run([call("review"), say("I think it is fine"), say("end")]);
+  assert.match(resultsOf(r, "review")[0]!, /^review fail [\s\S]*ended without a verdict/);
+  assert.equal(r.reviewerInputs.length, 1);
 });
