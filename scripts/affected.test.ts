@@ -36,6 +36,11 @@ test("a path no package owns selects everything; docs and records select nothing
   assert.deepEqual([...(quiet[3]!.packages as ReadonlySet<string>)].sort(), ["packages/core", "packages/e2e", "packages/host"], "a core test still runs on a host change");
 });
 
+test("the overview runs the core's tests, which pin its core API list", () => {
+  const [overview] = explain(["docs/architecture/overview.md"], all);
+  assert.deepEqual([...(overview!.packages as ReadonlySet<string>)], ["packages/core"]);
+});
+
 test("every package a change can break has a test area, or the selector would silently run nothing for it", () => {
   const areas = new Set(["packages/core", "packages/host", "packages/extension-api", "extensions/messenger", "extensions/watchdog", "extensions/coding-tools", "scripts"]);
   for (const path of ["packages/core/src/slug.ts", "packages/host/src/main.ts", "extensions/messenger/src/index.ts", "scripts/issues.ts"]) {

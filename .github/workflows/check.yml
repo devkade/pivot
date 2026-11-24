@@ -34,7 +34,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run typecheck
       - run: npm run check:deps
       - run: npm run check:stale-paths
@@ -62,5 +62,5 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: node --test --test-shard=${{ matrix.shard }}/4 'packages/e2e/test/**/*.test.ts'
