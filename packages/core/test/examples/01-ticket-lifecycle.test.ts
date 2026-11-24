@@ -13,6 +13,7 @@ import { fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi
 import { registryReader } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createPivotCore, type PivotEvent } from "@pivot/core";
+import type { Assignment, ExecutorExtension } from "@pivot/extension-api";
 import { DurableExtensions, definePivotExtensionFacet, PivotExtensions } from "@pivot/extension-api/chord";
 import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
 
@@ -26,7 +27,17 @@ test("example 01: a Ticket is created, reported Ready and ends Completed", { tim
   models.setProvider(main.provider);
   main.setResponses(Array.from({ length: 20 }, () => fauxAssistantMessage([fauxText("noted")])));
   const messenger = createFakeMessenger();
-  const executor = createFakeExecutor({ name: "example-executor" });
+  // The Executor is external: the core hands it each Assignment through `start`, and it reports through the core API.
+  // The wrapper tells the example when that hand-over happened, so it reports only after it, as a real one would.
+  const fake = createFakeExecutor({ name: "example-executor" });
+  const assigned = Promise.withResolvers<Assignment>();
+  const executor: ExecutorExtension = {
+    ...fake,
+    async start(assignment, executorContext) {
+      await fake.start(assignment, executorContext);
+      assigned.resolve(assignment);
+    },
+  };
 
   // 2. The core. `onEvent` is the lifecycle stream the host logs; here it tells the example when the Ticket ended.
   const ended = Promise.withResolvers<PivotEvent>();
@@ -45,7 +56,7 @@ test("example 01: a Ticket is created, reported Ready and ends Completed", { tim
 
   // 3. Composition, as the host does it: load the facets into a Chord host, read the two registries, open on a storage.
   const host = createHost({ onError: (error) => console.error("chord host:", error) });
-  await host.load(
+  const loaded = await host.load(
     [
       { name: "@pivot/core", facet: core.facet },
       { name: "example-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) },
@@ -53,6 +64,7 @@ test("example 01: a Ticket is created, reported Ready and ends Completed", { tim
     ],
     context,
   );
+  assert.deepEqual(loaded.failed, [], "every facet loaded");
   await host.registry(PivotExtensions, context);
   const registry = registryReader(await host.registry(DurableExtensions, context), context);
   const running = await core.open({ storage: new MemoryStorage(), registry });
@@ -71,8 +83,11 @@ test("example 01: a Ticket is created, reported Ready and ends Completed", { tim
     assert.equal(created.created, true);
     assert.deepEqual(again, { ...created, created: false });
 
-    // 6. The Executor works and reports. An external Executor calls `core.report` itself; `ready` records the result
-    //    and ends the period as Completed. The core does not judge the work.
+    // 6. The core hands the Executor its Assignment once the Ticket is committed. The Executor works and reports: an
+    //    external one calls `core.report` itself; `ready` records the result and ends the period as Completed. The
+    //    core does not judge the work.
+    const assignment = await assigned.promise;
+    console.log("assigned:", assignment.ticketId, "assignment", assignment.number);
     const report = await api.report({ ticketId: created.ticketId, state: "ready", text: "The summary is in summary.md", evidence: "wc -l summary.md printed 12" });
     console.log("report:", report);
     assert.equal(report.result, "accepted");

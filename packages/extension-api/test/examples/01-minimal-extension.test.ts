@@ -24,7 +24,7 @@ type ShoutSettings = Static<typeof shoutSettings>;
 const pivotExtension = definePivotExtensionDefinition<ShoutSettings>({
   settingsSchema: shoutSettings,
   create(settings) {
-    const suffix = settings?.suffix ?? "!";
+    const suffix = settings.suffix ?? "!";
     const shout = defineTool({
       name: "shout",
       description: "Says the text back in capitals.",
