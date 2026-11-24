@@ -27,7 +27,7 @@ TypeScript conventions taken from the pi monorepo (github.com/earendil-works/pi,
 
 ## Imports and modules
 
-- Relative imports carry the `.ts` extension.
+- Relative imports carry the `.ts` extension. **[check]** for a missing extension (TypeScript's `nodenext` resolution).
 - Top-level imports only: no `await import()` and no `import("pkg").Type`. Lazy loading of a heavy or optional module goes through one dedicated loader file (`x.lazy.ts`), not inline.
 - Every package a module imports is declared in its own package's dependencies.
 - Export only what another layer or app needs.
@@ -65,16 +65,16 @@ TypeScript conventions taken from the pi monorepo (github.com/earendil-works/pi,
 - Test behaviour through a scripted fake of the external edge (a fake provider, a local server on port 0) and the real code behind it. Mock only callback and UI seams.
 - A regression test carries its issue number in a comment and in its file name (`1234-short-topic.test.ts`).
 - When you add or change a test, run it until it passes.
-- Prefer conformance suites that must also fail where expected: an entry listed as a known failure that starts passing fails the run.
+- Prefer conformance suites that must also fail where expected: a check listed as an expected failure that starts passing fails the run, as `verification/ticket-periods/run.sh` does for its `fail:<Invariant>` checks (it prints `WRONG` and exits 1).
 
 ## Dependencies
 
 - Exact pinned versions only, internal workspace packages included.
-- Install with lifecycle scripts off (`npm ci --ignore-scripts`). A new dependency that needs one is reviewed and allowlisted explicitly.
+- Install with lifecycle scripts off: `npm ci --ignore-scripts`, as CI, `scripts/deploy.sh` and the worktree setup in `.ultimate/settings.json` do. A new dependency that needs its install script is reviewed, and the exception is written where the install runs. None needs one today: the native packages under `agent-messenger` (`classic-level`, `koffi`) load the prebuilt binaries they ship.
 - Dependency and lockfile changes are reviewed as code. Read the changelog before upgrading a dependency that sits on a critical path.
 
 ## Git
 
 - Stage explicit paths of files you changed. Never `git add -A`, `git add .`, `git stash`, `git reset --hard`, `git checkout .`, `git clean -fd`, `--no-verify` or a force push.
-- Commit messages follow `type(scope): message`. Close each issue with its own keyword (`closes #1, closes #2`).
+- Commit messages follow `type(scope): message`. Issues are files under `.scratch/` ([docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)), not GitHub issues: an issue is resolved by its `Status:` line in the same commits as its code, so there is no closing keyword.
 - No emojis in code, commits, issues or PR comments.

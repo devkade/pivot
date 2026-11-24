@@ -1,7 +1,7 @@
 {
   "isolates": {
     "worktree": {
-      "setup": ["npm ci --prefer-offline --no-audit --no-fund"]
+      "setup": ["npm ci --ignore-scripts --prefer-offline --no-audit --no-fund"]
     }
   },
   "lander": {

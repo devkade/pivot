@@ -80,7 +80,9 @@ export function reach(paths: readonly string[], all = workspaces()): ReadonlySet
 // One line per changed path: the packages it reaches, or why it reaches all of them.
 export function explain(paths: readonly string[], all = workspaces()): readonly { path: string; packages: ReadonlySet<string> | typeof ALL }[] {
   return paths.map((path) => {
-    // Docs, records and skills change nothing a test can notice.
+    // The overview's core API list is pinned by a core test (packages/core/test/api-overview.test.ts).
+    if (path === "docs/architecture/overview.md") return { path, packages: new Set(["packages/core"]) };
+    // Other docs, records and skills change nothing a test can notice.
     if (/^(docs\/|\.scratch\/|\.re0\/|\.agents\/|\.github\/|\.githooks\/|.*\.md$)/.test(path) || path === "AGENTS.md") {
       return { path, packages: new Set<string>() };
     }

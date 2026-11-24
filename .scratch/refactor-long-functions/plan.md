@@ -1,6 +1,6 @@
 # Long function refactor plan
 
-Status: done. All seven PRs are on main: P1 to P3 and P5 to P7 in `f53046a`, P4 in `fa7c79e`. `decisions.tsv` is the run's trail, and `prs/` holds the PR bodies written for it.
+Status: round 1 done. All seven PRs are on main: P1 to P3 and P5 to P7 in `f53046a`, P4 in `fa7c79e`. `decisions.tsv` is the run's trail, and `prs/` holds the PR bodies written for it. Round 2 (Q1 to Q6, at the end of this file) is planned and not started: it needs the operator's go like round 1 did.
 
 This plan splits the longest functions in Pivot and removes the two runtime import cycles, with no change in behaviour. It is for the next engineer who owns `runtime.ts`, the Discord messenger, or the host. Each of them reads one smaller function instead of a 300 line closure. The rule is that every PR keeps its behaviour pins green and a `verify-pivot` journey passes at its head. The PRs are P1 (core read cycle), P2 (host config cycle), P3 (cycle check), P4 (messenger), P5 (migrate), P6 (server handle), and P7 (core open). Six of them are built in parallel. Only P3 waits, for P1 and P2. Sizes come from `verify-codebase` at `27ae81f` and a TypeScript parse of every function.
 
@@ -474,3 +474,72 @@ One question stays unproven. A tool call may reach `runtimeOf()` before `open` s
 ## Appendix D. Links and reading list
 
 Read `AGENTS.md`, `docs/architecture/overview.md`, and `GLOSSARY.md` before editing. P7 reads `.agents/skills/verify-ticket-periods/SKILL.md` too. P7 gets `~/.agents/skills/interrogate/SKILL.md` because it touches the open sequence and the lock. The root keeps the trail per `~/.agents/skills/show-me-your-work/SKILL.md` under `.scratch/refactor-long-functions/`.
+
+## Round 2: the six longest functions left (Q1 to Q6)
+
+Planned 2026-11-24 from the structural comparison with pi; not started. Sizes are measured at `5ed050d` from the first line to the closing brace. The same rules as round 1 hold: no behaviour change, pins first, one PR per function, a `verify-pivot` journey at each head, and the round-1 rejections in Appendix B stay rejected (no state object for the messenger, the `Runtime` object stays in `open`). Every move keeps model-read text byte for byte: tool descriptions come from hash-pinned `prompts/tools/*.md` and the inline schema `description` strings move as they are. New code passes `npm run lint` once the lint gate is on main.
+
+| PR | Function | Where | Lines | Target |
+|---|---|---|---|---|
+| Q1 | `createCoreExtensions` | `packages/core/src/tools.ts:76` | 326 | under 40 |
+| Q2 | `createDiscordMessenger` | `extensions/messenger/src/index.ts:120` | 190 | under 100 |
+| Q3 | `createReceiver` | `extensions/messenger/src/receiver.ts:42` | 192 (`start` 143) | under 120 (`start` under 90) |
+| Q4 | `createSupervisor` | `packages/host/src/supervisor.ts:133` | 280 | under 180 |
+| Q5 | `createPivotCore` | `packages/core/src/runtime.ts:108` | 381 (`open` 261) | under 120 (`open` under 160) |
+| Q6 | `deliver` | `packages/core/src/deliver.ts:107` | 178 | under 90 |
+
+Order: Q1, Q2 and Q4 are independent and go first. Q3 follows Q2 (same package, both read `botUserId` and the reply target). Q5 follows Q1 (it composes the extensions Q1 builds). Q6 goes last and alone: it is a Ticket period file.
+
+### Q1. Split the core tools by role
+
+- [ ] **What is inside.** Ten `defineTool` calls in one closure over `runtimeOf` and `tasks`: seven Main tools (`create_ticket` 77, `deliver` 110, `reply` 148, `stop_ticket` 172, `read_ticket` 196, `find_tickets` 213, `read_health` 251), two Executor tools (`report` 266, `progress` 308), the tool-only `shell_job_open` (350), and the two shared list schemas (193-194). The module-level helpers (`text`, `failure`, `triggerFailure`, `idOf`, `shownId`, `TRIGGER_REF_SHAPE`) serve all of them.
+- [ ] **Split.** `main-tools.ts` exports `mainTools(runtimeOf)` (the seven, with the list schemas); `executor-tools.ts` exports `executorTools(runtimeOf)` (`report`, `progress`); `shell-job-tool.ts` exports `shellJobOpenTool(runtimeOf, jobTask)` with `SHELL_JOB_OPEN`, `ORIGIN_ENTRIES` and `originOf` (only this tool reads Main's history for an origin); `tool-results.ts` holds the shared helpers. `createCoreExtensions` keeps only the two `defineExtension` calls and the task list.
+- [ ] **Seam.** `runtimeOf` is the state every tool shares; no tool reads another's closure. `shell_job_open` also needs `tasks.Job` (its `execute` calls `api.createTask(tasks.Job, …)`), so it takes the Job task as an argument; the rest of `tasks` stays in `createCoreExtensions` for the extension's `tasks` field.
+- [ ] **Risk.** check:deps B13 keeps period tool names in the core: all files stay in `packages/core/src`. A description string moved by hand is the likely slip; pin it with a test that the composed extensions' tool names and descriptions equal a snapshot taken before the move.
+- [ ] **Covering tests.** `read-tools.test.ts`, `reply-tool.test.ts`, `attention-tools.test.ts`, `create-ticket.test.ts`, the `progress` tests, `main-agent-entry.test.ts`.
+- [ ] **Verify.** `node --test 'packages/core/test/**/*.test.ts'`; `verify-pivot` hello journey plus a `find_tickets` and a `stop_ticket` turn.
+
+### Q2. Move addressing and sending out of the Discord messenger
+
+- [ ] **What is inside.** Configuration reads (124-140), addressing (`isOpened`, `isPivotThread`, `isAddressed`, `toTrigger`, `inScope`, `isOwn`, 142-195: round 1's P4 planned `addressing.ts` and landed only the receiver and paging), the chunked send with its landed-chunk lookup (`findOwnChunks` 200, `send` 240-271), and the extension literal (`openThread`, `references`, `context`, `homeThread`).
+- [ ] **Split.** `addressing.ts` exports `createAddressing({ config, transport, topChannels, watched, freeResponse, openedThreads, botMessageIds, botUserId: () => string | undefined })` returning the six functions. `send.ts` exports `createSend({ transport, now, nonceWindowMs, maxPerThread, replyTarget, botMessageIds, sentIds, botUserId })` returning `send`, with `findOwnChunks` private to it. The `Map`s and `Set`s stay created in `createDiscordMessenger` and are passed by reference, so the closure still owns the state (Appendix B).
+- [ ] **Seam.** `botUserId` is written by the receiver's `connected` callback; both new modules read it through the getter, never a copy.
+- [ ] **Risk.** The reply target is set by the receiver and cleared by `send`; a split that copies the `Map` loses the reply. Pin: a reply-to-the-person's-message test across `addressed` then `send`.
+- [ ] **Covering tests.** `extension.test.ts`, `send-retry.test.ts`, `split-send.test.ts`, `catch-up.test.ts`; `packages/e2e/test/messenger/*.test.ts`.
+- [ ] **Verify.** `verify-pivot` lanes: hello, an unaddressed message, a reply to Pivot, a result over 2,000 characters, a crash during a long send (no chunk twice).
+
+### Q3. Split the receiver's start
+
+- [ ] **What is inside.** `start` (61-203) holds the ingest queue (`enqueue`, `ingest`, `acknowledge`), catch-up (`markBehind`, `catchUpChannel`, `catchUp`), the transport connection and its state handler, and the first-start seeding (186-195). `health` and `whenIdle` sit beside it.
+- [ ] **Split.** `catch-up.ts` exports `createCatchUp({ transport, source, topChannels, maxPerThread, retryMs, schedule, now, cursor, behind, retries, isActive, enqueue, ingest, cursors, markCaughtUp })` returning `catchUp` and `markBehind`. `seedChannels(cursors, source, topChannels, transport)` becomes a plain function in the same file (it reads no state). `ingest` and `acknowledge` stay in `start`: they close over `receive`, `active` and `open`.
+- [ ] **Seam.** `cursor`, `behind` and `retries` (written by `markBehind`, awaited by `whenIdle`) are passed by reference; `active`, a `let` in `start`, is read through `isActive()`; `catchUpAt` is written through `markCaughtUp(at)` so `health()` keeps reading one variable. `ingest` calls `markBehind` and catch-up calls `ingest`: build `createCatchUp` first and hand `ingest` to it as a function that reads the `markBehind` it returned, so neither side holds a stale copy.
+- [ ] **Risk.** The order guarantee (catch-up before live, CP-D3 and CP-D4) lives in `enqueue`; the extracted catch-up must schedule through the same `enqueue`, never call `ingest` directly from a timer.
+- [ ] **Covering tests.** `catch-up.test.ts`, `extension.test.ts`, `definition.test.ts`; e2e `recovery/*catchup*` kill tests (`PIVOT_KILL_SET=all`).
+- [ ] **Verify.** `verify-pivot`: stop the host, post two messages, restart; both get an ack in order.
+
+### Q4. Split the supervisor's restart policy and stop paths
+
+- [ ] **What is inside.** `launch` (160) with the child-message router, `exited` (206) with the restart policy (config exit, failed-boot count, backoff), three copies of "wait for an answer or the grace period, then SIGKILL" (`release` 248 waits for `released`, `ensureGone` 263 and `stopChild` 270 for the exit), `swap` (283), the change gate (`requestedSwap` 326, `apply` 349) and `reload` (340).
+- [ ] **Split.** `supervisor-restart.ts` exports a pure `restartDecision({ code, ready, failedBoots })` returning `{ kind: "wait-for-change", reason } | { kind: "restart", delayMs }`; `exited` keeps the state writes and the logging. `supervisor-stop.ts` exports `settlesWithin(promise, ms, delay)` (true when `promise` settles first): `stopChild` and `ensureGone` pass `child.exited`, `release` passes `entry.released`, and each keeps its own SIGKILL and log line. `launch`, `swap` and `apply` stay: they share `running`, `next`, `generation` and `work`.
+- [ ] **Seam.** Two fixed lists name the supervisor's files, and both take the new files in the same PR: check:deps B12's `SUPERVISOR_FILES` in `scripts/check-deps.ts` (supervisor files import only `node:*` and each other), and `SUPERVISOR_OWN_FILES` in `supervisor.ts` itself, which tells a change to the supervisor's own code (logged as needing a supervisor restart) from a core change (a child swap). A file missing from the second list is swapped silently while the supervisor keeps running the old code. No test pins that list today: add one that it covers every file `supervisor-cli.ts` imports, transitively.
+- [ ] **Risk.** The swap's ordering (prepare, hold, release, then `go`) is the database hand-over; Q4 moves no line of `swap`.
+- [ ] **Covering tests.** `supervisor.test.ts` (fake children and clock), `supervisor-tailnet.test.ts`, `extension-reload.test.ts`; a new table test for `restartDecision` (config exit 78, the third failed boot, each backoff step).
+- [ ] **Verify.** `verify-environments` `deploy-sandbox.sh all`; `verify-pivot` under `PIVOT_VERIFY_SUPERVISOR=1`: a settings change swaps the process and the next hello gets a result.
+
+### Q5. Move Main's settings and the sources out of createPivotCore
+
+- [ ] **What is inside.** The built-in Executor setup (117-129), the Chord facet (140-162), Main's settings (`sameModel`, `applyMainSettings`, `applyMainPrompt`, `reconcileRoot`, `reconfigure`, 164-223), and `open` (225-485): composition preflight (226-249), Harness open and root (251-284), the `Runtime` literal (290-357), handle and sweeper teardown (361-389), the source context (391-409), messengers, watchdogs and `restartSources` (411-462), and `close` (464-484).
+- [ ] **Split.** `main-settings.ts` exports `createMainSettings(options, current)` returning `reconcileRoot`, `applyMainSettings`, `applyMainPrompt` and `reconfigure`. `core-facet.ts` exports `createCoreFacet({ shared, mainExtension, extensions, builtin })`. `open-preflight.ts` exports `checkComposition(table, options, registry)` and `mainBundleOf(registry, mainExtension, names)`. `sources.ts` exports `createSources({ runtime, api, guarded, options, flags, closed })` returning `start`, `restart` and `stop` (handles, `contextFor`, `startMessengers`, watchdogs, the `restarting` chain). `open` keeps the Harness, the `Runtime` literal and its `lock`, recovery start-up and `close`.
+- [ ] **Seam.** `options` is mutated by `reconfigure` and read live by ticket tasks; the new modules take the same object, never a copy. `shared.current` is set in `open` only.
+- [ ] **Risk.** `lock` is a modelled period step (`verify-ticket-periods` covers "the lock function in runtime.ts"): it does not move. Close and reload ordering (stop sweeper, stop extensions, close harness, await `closed`; a reload during close) is pinned by `open-rollback.test.ts`, `restart-sources.test.ts` and `start-stop-gap.test.ts`; add a pin that a reload racing `close` leaves no handle running before the move.
+- [ ] **Covering tests.** The whole core suite, notably `open-rollback.test.ts`, `lock-order.test.ts`, `restart-sources.test.ts`, `main-agent-entry.test.ts`, `start-stop-gap.test.ts`, `recovery/recovery-points.test.ts`; `verification/ticket-periods/run.sh` and `sync-check.sh` (Java from Homebrew's `openjdk@21`, Appendix C).
+- [ ] **Verify.** `verify-pivot`: hello; a restart and a crash during a Ticket; a model change and a prompt-file change reaching the next turn; a supervised extension reload.
+
+### Q6. Split deliver's commit into named steps
+
+- [ ] **What is inside.** Ownership and attach preflight before the lock (112-137), one commit in a wait loop (143-263) whose body reads every table first, then either records a live delivery on the open period (190-209) or creates the resume period (210-235), then records the Trigger's delivery, Disposition and attached Thread (237-253); the post-commit event and hand-off (265-278).
+- [ ] **Split.** In `deliver.ts` (no new file: `deliver.ts` is a covered period file and its helpers belong with it): `attachPreflight(rt, stored, ticketId, primary)` returning `{ pointsAtTicket, attachable }`; `applyLiveDelivery(state, input, text, triggerKey, primary, now)` returning `{ answered }` with no I/O; `createResumePeriod(tx, rt, latest, lane, trigger, primary, text, periodCount)` returning the task id; `recordDelivery(tx, trigger, ticketId, kind, attach, thread, latest, primary, now)`. The commit callback keeps the read phase and calls them in the same order, so reads still precede the first write.
+- [ ] **Seam.** All four take the commit's `tx` or its loaded documents; none commits on its own.
+- [ ] **Risk.** The TLA+ model's `DeliverLive`, `DeliverResume`, `DriveCheck`, `DriveCall` and `DeliverRelease` anchor on `deliver` and `driveDeliveries`: run `verification/ticket-periods/run.sh` and `sync-check.sh`, and move the skill's anchors in the same PR if a step's text moves.
+- [ ] **Covering tests.** `follow-deliver.test.ts`, `follow-resume.test.ts`, `follow-attach.test.ts`, `follow-stopped.test.ts`, `receive-deliver-to.test.ts`, `builtin-deliver.test.ts`, the attention answer tests, `recovery/*` deliver kill points.
+- [ ] **Verify.** `verify-ticket-periods`; `verify-pivot`: a follow-up in a live Ticket's thread, a Resume of a Completed Ticket, an attach from another thread, a deliver to a Stopped Ticket (refused).

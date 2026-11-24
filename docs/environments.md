@@ -161,7 +161,7 @@ After `npm ci`, `deploy.sh` copies `bot/config.json` into the same backup direct
 ## First time on prod
 
 ```
-git clone <repo> ~/pivot-prod && cd ~/pivot-prod && git checkout <tag> && npm ci
+git clone <repo> ~/pivot-prod && cd ~/pivot-prod && git checkout <tag> && npm ci --ignore-scripts
 # log in to the model provider with pi, put config.json in ~/.pivot/bot, then:
 npm run check-config -w @pivot/host
 npm run launchd -w @pivot/host -- install --yes

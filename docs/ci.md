@@ -23,7 +23,7 @@ Two jobs, run in parallel (no `needs:` dependency between them):
   `--test-shard=N/4`, one job per shard (`fail-fast: false` so one shard's failure doesn't hide
   the others).
 
-Both jobs use `actions/setup-node@v4` with `cache: npm`.
+Both jobs use `actions/setup-node@v7` with `cache: npm`, and install with `npm ci --ignore-scripts` (CODING_STANDARD, Dependencies).
 
 ### Required-status-check caveat
 

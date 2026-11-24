@@ -34,7 +34,7 @@ restarted=0
 rollback() {
   echo "deploy failed; rolling back to ${previous:0:12}" >&2
   git checkout --quiet "$previous"
-  npm ci --silent
+  npm ci --ignore-scripts --silent
   # The settings file is the person's own: the previous release reads the keys it had before the migration.
   if [[ -f "$backup/config.json" ]]; then cp -p "$backup/config.json" "$config"; fi
   if [[ $restarted == 1 ]]; then
@@ -55,7 +55,7 @@ git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null || { trap - ERR; echo
 mkdir -p "$bot/state"
 touch "$pause"
 git checkout --quiet "tags/$tag"
-npm ci --silent
+npm ci --ignore-scripts --silent
 mkdir -p "$backup"
 if [[ -f "$config" ]]; then cp -p "$config" "$backup/config.json"; fi
 # Settings keys that moved are rewritten before anything reads the file, so new code never meets an old key and the
