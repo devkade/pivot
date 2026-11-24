@@ -48,6 +48,20 @@ export async function snapshotTree(cwd: string): Promise<string | undefined> {
   }
 }
 
+export function writesCover(writes: readonly string[], path: string): boolean {
+  return writes.some((entry) => {
+    const bare = entry.replace(/^\.\//, "").replace(/\/+$/, "");
+    return path === bare || path.startsWith(`${bare}/`);
+  });
+}
+
+export async function changedPaths(cwd: string, from: string, to: string): Promise<string[] | undefined> {
+  if (from === to) return [];
+  const out = await git(cwd, ["diff", "--name-only", "--no-renames", "-z", from, to]);
+  if (out === undefined) return undefined;
+  return out.split("\0").filter((path) => path !== "" && path !== ".pivot" && !path.startsWith(".pivot/"));
+}
+
 export async function sinceBlock(cwd: string, passed: string, now: string): Promise<string | undefined> {
   if (passed === now) return undefined;
   const [stat, diff] = await Promise.all([git(cwd, ["diff", "--stat", passed, now]), git(cwd, ["diff", "--no-ext-diff", "--no-color", passed, now])]);

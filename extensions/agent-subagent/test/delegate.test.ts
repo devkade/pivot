@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { createRegistry, Harness } from "@earendil-works/pi-durable";
+import { createRegistry, defineExtension, defineTool, Harness } from "@earendil-works/pi-durable";
+import { obj, opt, str } from "@earendil-works/pi-schema";
+import { execFileSync } from "node:child_process";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createModels } from "@earendil-works/pi-ai/models";
@@ -222,10 +224,44 @@ test("delegate returns the child's final assistant text", async () => {
 
 type Responses = Parameters<ReturnType<typeof fauxProvider>["setResponses"]>[0];
 
+const toucher = defineExtension({
+  name: "stand-in-touch",
+  tools: [
+    defineTool({
+      name: "touch",
+      description: "write a file, then wait until another file exists",
+      parameters: obj({ path: str(), waitFor: opt(str()) }),
+      async execute(args, api) {
+        const target = join(api.env!.cwd, args.path);
+        await mkdir(dirname(target), { recursive: true });
+        await writeFile(target, "x\n");
+        for (let tries = 0; args.waitFor !== undefined && tries < 400; tries += 1) {
+          if (await stat(join(api.env!.cwd, args.waitFor)).then(() => true, () => false)) break;
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+        return { output: [{ type: "text" as const, text: "written" }] };
+      },
+    }),
+  ],
+});
+
+const gitEnv = (): NodeJS.ProcessEnv => {
+  const env = { ...process.env };
+  for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR", "GIT_PREFIX", "GIT_NAMESPACE"]) delete env[name];
+  return env;
+};
+
+async function gitRepo(dir: string): Promise<void> {
+  await writeFile(join(dir, "seed.txt"), "seed\n");
+  for (const args of [["init"], ["add", "seed.txt"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "seed"]]) {
+    execFileSync("git", ["-C", dir, ...args], { stdio: "ignore", env: gitEnv() });
+  }
+}
+
 async function delegated(options: { graph?: unknown; node?: string; responses: (dir: string) => Responses; before?: (dir: string) => Promise<void> }) {
   const dir = await mkdtemp(join(tmpdir(), "pivot-delegate-node-"));
   const roles = await mkdtemp(join(tmpdir(), "pivot-delegate-roles-"));
-  await writeFile(join(roles, "scout.md"), "---\nname: scout\ndescription: Finds one answer.\ntools: [read]\nmaxTurns: 4\n---\nScout it.\n");
+  await writeFile(join(roles, "scout.md"), "---\nname: scout\ndescription: Finds one answer.\ntools: [touch]\nmaxTurns: 4\n---\nScout it.\n");
   if (options.graph !== undefined) {
     await mkdir(join(dir, ".pivot"), { recursive: true });
     await writeFile(join(dir, ".pivot", "graph.json"), JSON.stringify(options.graph));
@@ -239,16 +275,18 @@ async function delegated(options: { graph?: unknown; node?: string; responses: (
   const apis = pivotExtension.create({ subagentsDir: roles }, createFakeHostServices({ entryId: "subagent", agentDir: roles }));
   const extension = apis.agent!.durable;
   const registry = createRegistry();
+  registry.install(toucher);
   registry.install(extension);
   const harness = await Harness.open(new MemoryStorage(), { models, registry, env: (target) => new NodeExecutionEnv({ cwd: target.cwd ?? dir }) }, ctx);
   try {
-    const root = await harness.root(ctx, { agent: { model: { provider: "faux", modelId: "faux-1" }, extensions: [extension], cwd: dir } });
+    const root = await harness.root(ctx, { agent: { model: { provider: "faux", modelId: "faux-1" }, extensions: [toucher, extension], cwd: dir } });
     harness.resume();
     await (await root.submit({ type: "input", content: "delegate it" }, ctx)).wait(ctx);
     const page = await harness.commit((tx) => tx.scanEntries({ conversationId: root.id, order: "ascending" }, 50), ctx);
     const results = page.items.filter((entry) => entry.kind === "pi.tool-result").flatMap((entry) => entry.model ?? []);
     const progress = await readFile(join(dir, ".pivot", "progress.json"), "utf8").then((text) => JSON.parse(text) as Progress, (): Progress => ({}));
-    return { dir, progress, text: JSON.stringify(results) };
+    const lines = results.flatMap((message) => (message.role === "toolResult" && message.toolName === "delegate" ? [message.content.map((part) => (part.type === "text" ? part.text : "")).join("")] : []));
+    return { dir, progress, text: JSON.stringify(results), lines, details: results.flatMap((message) => (message.role === "toolResult" && message.toolName === "delegate" ? [message.details] : [])) };
   } finally {
     await harness.close(ctx);
   }
@@ -325,4 +363,92 @@ test("delegate without a node touches no progress file", async () => {
     responses: () => [delegateCall({ subagent: "scout", task: "go" }), () => fauxAssistantMessage([fauxText("child answer")]), () => fauxAssistantMessage([fauxText("done")])],
   });
   assert.deepEqual(run.progress, {});
+});
+
+const touching = (args: Record<string, string>) => () => fauxAssistantMessage([fauxToolCall("touch", args)], { stopReason: "toolUse" });
+
+test("a child that writes outside its node's writes is named in the result and the details", async () => {
+  const run = await delegated({
+    graph: GRAPH,
+    before: gitRepo,
+    responses: () => [
+      delegateCall({ subagent: "scout", task: "go", node: "cs" }),
+      touching({ path: "tools/csvsum.py" }),
+      touching({ path: "tests/__init__.py" }),
+      () => fauxAssistantMessage([fauxText("child done")]),
+      () => fauxAssistantMessage([fauxText("done")]),
+    ],
+  });
+  assert.match(run.lines[0] ?? "", /\nWrote outside node cs's writes: tests\/__init__\.py\.$/);
+  assert.doesNotMatch(run.lines[0] ?? "", /csvsum/);
+  assert.deepEqual((run.details[0] as { outsideWrites: string[] }).outsideWrites, ["tests/__init__.py"]);
+  assert.deepEqual((run.details[0] as { changedFiles: string[] }).changedFiles, ["tests/__init__.py", "tools/csvsum.py"]);
+  assert.equal(run.progress.cs?.status, "claimed");
+  assert.equal(run.progress.cs?.artifact, "tests/__init__.py, tools/csvsum.py");
+});
+
+test("writes inside the node's writes, a directory entry included, add no line, and .pivot is ignored", async () => {
+  const run = await delegated({
+    graph: GRAPH,
+    before: gitRepo,
+    responses: () => [
+      delegateCall({ subagent: "scout", task: "go", node: "ui" }),
+      touching({ path: "ui/deep/page.html" }),
+      touching({ path: ".pivot/scratch.txt" }),
+      () => fauxAssistantMessage([fauxText("child done")]),
+      () => fauxAssistantMessage([fauxText("done")]),
+    ],
+  });
+  assert.equal(run.lines[0], "child done");
+  assert.equal(run.progress.ui?.artifact, "ui/deep/page.html");
+});
+
+test("a delegation without a node lists every file it changed, and says none when it changed none", async () => {
+  const changed = await delegated({
+    graph: GRAPH,
+    before: gitRepo,
+    responses: () => [delegateCall({ subagent: "scout", task: "go" }), touching({ path: "a.txt" }), () => fauxAssistantMessage([fauxText("child done")]), () => fauxAssistantMessage([fauxText("done")])],
+  });
+  assert.match(changed.lines[0] ?? "", /\nFiles changed by this delegation: a\.txt\.$/);
+  const none = await delegated({
+    before: gitRepo,
+    responses: () => [delegateCall({ subagent: "scout", task: "go" }), () => fauxAssistantMessage([fauxText("child done")]), () => fauxAssistantMessage([fauxText("done")])],
+  });
+  assert.match(none.lines[0] ?? "", /\nFiles changed by this delegation: none\.$/);
+});
+
+test("outside a git work tree delegate adds no change line and still works", async () => {
+  const run = await delegated({
+    graph: GRAPH,
+    responses: () => [delegateCall({ subagent: "scout", task: "go", node: "cs" }), touching({ path: "stray.txt" }), () => fauxAssistantMessage([fauxText("child done")]), () => fauxAssistantMessage([fauxText("done")])],
+  });
+  assert.equal(run.lines[0], "child done");
+  assert.deepEqual(run.progress, { cs: { status: "claimed", note: "child done" } });
+});
+
+test("two concurrent children share one tree: a sibling node's writes are not blamed on the other", async () => {
+  const run = await delegated({
+    graph: GRAPH,
+    before: gitRepo,
+    responses: () => {
+      const respond = (context: { messages: readonly { role: string }[] }) => {
+        const text = JSON.stringify(context.messages);
+        const answered = context.messages.at(-1)?.role === "toolResult";
+        if (text.includes("delegate it")) {
+          return answered
+            ? fauxAssistantMessage([fauxText("done")])
+            : fauxAssistantMessage([fauxToolCall("delegate", { subagent: "scout", task: "TASK-A", node: "cs" }), fauxToolCall("delegate", { subagent: "scout", task: "TASK-B", node: "ui" })], { stopReason: "toolUse" });
+        }
+        if (answered) return fauxAssistantMessage([fauxText("child done")]);
+        return text.includes("TASK-A")
+          ? fauxAssistantMessage([fauxToolCall("touch", { path: "tools/csvsum.py", waitFor: "ui/page.html" })], { stopReason: "toolUse" })
+          : fauxAssistantMessage([fauxToolCall("touch", { path: "ui/page.html", waitFor: "tools/csvsum.py" })], { stopReason: "toolUse" });
+      };
+      return Array.from({ length: 8 }, () => respond);
+    },
+  });
+  assert.equal(run.lines.length, 2);
+  for (const line of run.lines) assert.doesNotMatch(line, /Wrote outside/);
+  assert.equal(run.progress.cs?.artifact, "tools/csvsum.py");
+  assert.equal(run.progress.ui?.artifact, "ui/page.html");
 });

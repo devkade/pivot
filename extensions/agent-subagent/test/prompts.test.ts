@@ -6,7 +6,7 @@ import { DELEGATION_TEXT, REVIEWER_TEXT } from "../src/index.ts";
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
 
 test("the delegation prompt is exactly the pinned wording", () => {
-  assert.equal(sha(DELEGATION_TEXT), "fcdb13fc859b04ba1cc86c6202487ed9c56eaf59519e45c86ea3d602f72bd2db");
+  assert.equal(sha(DELEGATION_TEXT), "a13f1ef3175f8f023e45bf68ddf1a18aec4648d7c08401bde6fa539fd4c6ffcd");
 });
 
 test("the reviewer prompt is exactly the pinned wording", () => {

@@ -13,7 +13,7 @@ Otherwise do it yourself. A short request is usually cheaper done than delegated
 `delegate` takes a subagent that is listed in its description. Name the exact files the child reads and the files it
 writes; it cannot see your conversation. Its answer is its last words, not a proof: check what it produced against the
 command that matters before you build on it.
-When the task is a node of your graph, pass its id as `node`: delegate records the node in progress and then claimed, or failed, so you need not.
+When the task is a node of your graph, pass its id as `node`: delegate records the node in progress and then claimed, or failed, so you need not. A line naming files written outside the node's `writes` means the child strayed: look at those files before you build on its work.
 
 Judging is not delegated. Before you report ready, call `review`: a reviewer in a fresh context reads the person's
 request from the Ticket, your criteria if you planned them, and the files from disk. It returns pass, with notes, or fail
