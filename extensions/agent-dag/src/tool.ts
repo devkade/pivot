@@ -2,6 +2,7 @@ import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { readFileSync } from "node:fs";
 import { arr, bool, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
 import { audit, readGraph, writeGraph, type CriterionNode, type GraphValue } from "./graph.ts";
+import { serialized } from "./atomic.ts";
 import { carryProgress, PROGRESS_STATUSES, readProgress, writeProgress, type Progress } from "./progress.ts";
 
 const itemSchema = obj({
@@ -92,56 +93,60 @@ export function graphTool(workDirOf: (api: { env?: { cwd: string } }) => string 
     async execute(args, api) {
       const workDir = workDirOf(api as unknown as { env?: { cwd: string } });
       if (workDir === undefined) return refuse("This conversation has no working directory, so it has no graph.");
-      const read = await readGraph(workDir);
-      if (read.kind === "unreadable") {
-        return refuse("The graph file is not a criteria graph this tool can read; nothing was written. Fix or remove `.pivot/graph.json` first.");
-      }
-      const current = read.kind === "graph" ? read.graph : undefined;
-      const progressRead = await readProgress(workDir);
-      if (progressRead.kind === "unreadable") {
-        return refuse("The progress file is not one this tool can read; nothing was written. Fix or remove `.pivot/progress.json` first.");
-      }
-      const progress = progressRead.progress;
-
-      if (args.action === "status") {
-        const text = describeGraph(current ?? { items: [], nodes: [], changes: [] }, progress);
-        return { output: [{ type: "text", text }], structuredOutput: { ok: true, text } };
-      }
-
-      if (args.action === "update") {
-        if (current === undefined) return refuse("There is no graph to update progress on. Call `graph` with action \"plan\" first.");
-        if (args.node === undefined || args.status === undefined) return refuse("update needs `node` and `status`: nothing was written.");
-        if (!current.nodes.some((node) => node.id === args.node)) {
-          return refuse(`There is no node "${args.node}". The nodes are: ${current.nodes.map((node) => node.id).join(", ")}. Nothing was written.`);
-        }
-        const entry = { status: args.status, ...(args.artifact === undefined ? {} : { artifact: args.artifact }), ...(args.note === undefined ? {} : { note: args.note }) };
-        const updated = { ...progress, [args.node]: entry };
-        await writeProgress(workDir, updated);
-        const text = `Recorded ${args.node}: ${args.status}. This is a claim; the reviewer judges the criterion.`;
-        return { output: [{ type: "text", text }], structuredOutput: { ok: true, text } };
-      }
-
-      if (args.items === undefined || args.items.length === 0 || args.nodes === undefined || args.nodes.length === 0) {
-        return refuse("plan needs the whole items list and the whole nodes list: nothing was written.");
-      }
-      const reason = args.reason?.trim() ?? "";
-      if (current !== undefined && reason === "") {
-        return refuse("A graph already exists. Changing criteria needs a `reason`: nothing was written.");
-      }
-      const draft = { items: args.items.map((item) => ({ id: item.id, text: item.text })), nodes: args.nodes.map(asNode) };
-      const problems = audit(draft);
-      if (problems.length > 0) {
-        return refuse([`The plan was not written. Fix these and call plan again:`, ...problems.map((problem) => `- ${problem.detail}`)].join("\n"));
-      }
-      const changes = current === undefined ? [] : [...current.changes, { reason }];
-      const next: GraphValue = { ...draft, changes };
-      await writeGraph(workDir, next);
-      const carried = current === undefined ? progress : carryProgress(current.nodes, draft.nodes, progress);
-      if (current !== undefined) await writeProgress(workDir, carried);
-      const text = `Plan written.\n${describeGraph(next, carried)}`;
-      return { output: [{ type: "text", text }], structuredOutput: { ok: true, text } };
+      return serialized(workDir, () => apply(args, workDir));
     },
   });
+}
+
+async function apply(args: GraphArgs, workDir: string) {
+  const read = await readGraph(workDir);
+  if (read.kind === "unreadable") {
+    return refuse("The graph file is not a criteria graph this tool can read; nothing was written. Fix or remove `.pivot/graph.json` first.");
+  }
+  const current = read.kind === "graph" ? read.graph : undefined;
+  const progressRead = await readProgress(workDir);
+  if (progressRead.kind === "unreadable") {
+    return refuse("The progress file is not one this tool can read; nothing was written. Fix or remove `.pivot/progress.json` first.");
+  }
+  const progress = progressRead.progress;
+
+  if (args.action === "status") {
+    const text = describeGraph(current ?? { items: [], nodes: [], changes: [] }, progress);
+    return { output: [{ type: "text" as const, text }], structuredOutput: { ok: true, text } };
+  }
+
+  if (args.action === "update") {
+    if (current === undefined) return refuse("There is no graph to update progress on. Call `graph` with action \"plan\" first.");
+    if (args.node === undefined || args.status === undefined) return refuse("update needs `node` and `status`: nothing was written.");
+    if (!current.nodes.some((node) => node.id === args.node)) {
+      return refuse(`There is no node "${args.node}". The nodes are: ${current.nodes.map((node) => node.id).join(", ")}. Nothing was written.`);
+    }
+    const entry = { status: args.status, ...(args.artifact === undefined ? {} : { artifact: args.artifact }), ...(args.note === undefined ? {} : { note: args.note }) };
+    const updated = { ...progress, [args.node]: entry };
+    await writeProgress(workDir, updated);
+    const text = `Recorded ${args.node}: ${args.status}. This is a claim; the reviewer judges the criterion.`;
+    return { output: [{ type: "text" as const, text }], structuredOutput: { ok: true, text } };
+  }
+
+  if (args.items === undefined || args.items.length === 0 || args.nodes === undefined || args.nodes.length === 0) {
+    return refuse("plan needs the whole items list and the whole nodes list: nothing was written.");
+  }
+  const reason = args.reason?.trim() ?? "";
+  if (current !== undefined && reason === "") {
+    return refuse("A graph already exists. Changing criteria needs a `reason`: nothing was written.");
+  }
+  const draft = { items: args.items.map((item) => ({ id: item.id, text: item.text })), nodes: args.nodes.map(asNode) };
+  const problems = audit(draft);
+  if (problems.length > 0) {
+    return refuse([`The plan was not written. Fix these and call plan again:`, ...problems.map((problem) => `- ${problem.detail}`)].join("\n"));
+  }
+  const changes = current === undefined ? [] : [...current.changes, { reason }];
+  const next: GraphValue = { ...draft, changes };
+  await writeGraph(workDir, next);
+  const carried = current === undefined ? progress : carryProgress(current.nodes, draft.nodes, progress);
+  if (current !== undefined) await writeProgress(workDir, carried);
+  const text = `Plan written.\n${describeGraph(next, carried)}`;
+  return { output: [{ type: "text" as const, text }], structuredOutput: { ok: true, text } };
 }
 
 export const dagSettings = obj({

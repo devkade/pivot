@@ -155,3 +155,23 @@ test("an unreadable progress file is refused rather than replaced", async () => 
   assert.equal(result.result.isError, true);
   assert.match(result.text, /progress file/);
 });
+
+test("parallel updates on different nodes all land and the progress file stays valid", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-dag-parallel-"));
+  const many = Array.from({ length: 12 }, (_, index) => ({ id: `n${index}`, serves: ["1"], scenario: "s", passCondition: "p", expectedEvidence: "e" }));
+  await run(dir, { action: "plan", items: [{ id: "1", text: "all" }], nodes: many });
+  const results = await Promise.all(many.map((node) => run(dir, { action: "update", node: node.id, status: "claimed", note: node.id })));
+  assert.deepEqual(results.filter(({ result }) => result.isError === true).map(({ text }) => text), []);
+  const stored = JSON.parse(await readFile(join(dir, ".pivot", "progress.json"), "utf8")) as Record<string, { status: string }>;
+  assert.deepEqual(Object.keys(stored).sort(), many.map((node) => node.id).sort());
+  assert.ok(Object.values(stored).every((entry) => entry.status === "claimed"));
+});
+
+test("parallel plans do not race on graph.json: each is applied whole, in order", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-dag-parallel-plan-"));
+  await run(dir, { action: "plan", items, nodes });
+  const results = await Promise.all([1, 2, 3, 4].map((round) => run(dir, { action: "plan", items, nodes, reason: `round ${round}` })));
+  assert.deepEqual(results.filter(({ result }) => result.isError === true).map(({ text }) => text), []);
+  const read = await readGraph(dir);
+  assert.equal(read.kind === "graph" && read.graph.changes.length, 4);
+});

@@ -1,5 +1,6 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { writeAtomic } from "./atomic.ts";
 import { GRAPH_FILE } from "@pivot/extension-api";
 
 export type Item = { readonly id: string; readonly text: string };
@@ -212,9 +213,5 @@ function parseNode(value: unknown): CriterionNode | undefined {
 }
 
 export async function writeGraph(workDir: string, graph: GraphValue): Promise<void> {
-  const path = graphPath(workDir);
-  await mkdir(dirname(path), { recursive: true });
-  const temporary = `${path}.${process.pid}.tmp`;
-  await writeFile(temporary, `${JSON.stringify({ items: graph.items, nodes: graph.nodes, changes: graph.changes }, null, 2)}\n`, "utf8");
-  await rename(temporary, path);
+  await writeAtomic(graphPath(workDir), `${JSON.stringify({ items: graph.items, nodes: graph.nodes, changes: graph.changes }, null, 2)}\n`);
 }
