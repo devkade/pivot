@@ -197,7 +197,7 @@ test("JB6: abortMain stops the run and leaves the queue, which is answered next"
 });
 
 test("JB7: killJob stops a running job's process group", TEST_OPTIONS, async () => {
-  const { pivot, main } = await startJobs();
+  const { pivot } = await startJobs();
   try {
     await pivot.messenger.emit({ text: "RUN sleep 60", addressed: true });
     await pivot.messenger.emit({ text: "detach it", addressed: true });

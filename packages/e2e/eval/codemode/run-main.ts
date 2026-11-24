@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import type { AssistantMessage, Model, SimpleStreamOptions, TranscriptContext } from "@earendil-works/pi-ai";
+import type { AssistantMessage, SimpleStreamOptions, TranscriptContext } from "@earendil-works/pi-ai";
 import { call, CONSOLE_SOURCE, consoleTrigger, observedTelemetry, say, scripted, withPivot, workDirEnv, type Scripted } from "../../../core/test/kit.ts";
 import { ticketIdOf } from "../../../core/src/ids.ts";
 

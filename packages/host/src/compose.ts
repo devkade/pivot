@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import { BUILTIN_EXECUTOR_ID, type BuiltinExecutorOptions, type ExecutorEntryOptions, type IdentityResolution } from "@pivot/core";
 import {
   ATTACH_POINTS,
@@ -19,7 +18,7 @@ import {
   type WebhookAPI,
 } from "@pivot/extension-api";
 import { defineAgentFacet, definePivotExtensionFacet } from "@pivot/extension-api/chord";
-import { type LoadedConfig, type LoadedEntry } from "./config.ts";
+import type { LoadedConfig, LoadedEntry } from "./config.ts";
 import { ConfigError } from "./config-error.ts";
 import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import type { BuiltinExecutorConfig } from "./config.ts";

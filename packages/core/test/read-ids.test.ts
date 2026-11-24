@@ -135,7 +135,7 @@ test("RI3: after a reopen on the same storage the ids, titles, question ids and 
 
 test("RI4: the create_ticket result keeps its old prefix and ends with title \"<title>\" equal to the Ticket's title", TEST_OPTIONS, async () => {
   await withReads({}, async (world) => {
-    const { pivot, main, telemetry } = world;
+    const { pivot, main } = world;
     const brief = "NEW: Name this ticket";
     world.kinds.set(brief, "working");
     await pivot.messenger.emit({ text: brief, addressed: true });

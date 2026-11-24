@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DEFAULT_TIME_ZONE } from "@pivot/extension-api";
-import { type LoadedConfig } from "./config.ts";
+import type { LoadedConfig } from "./config.ts";
 import { ConfigError } from "./config-error.ts";
 import { assertLayoutCurrent } from "./home-layout.ts";
 import { executorPromptFileOf, mainPromptFileOf, stateDirOf, ticketWorkRoot } from "./paths.ts";

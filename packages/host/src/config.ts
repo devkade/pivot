@@ -1,11 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { isAbsolute } from "node:path";
-import { arr, bool, compile, int, lit, map, obj, oneOf, opt, str, unknown, type Static, type ValidationError } from "@earendil-works/pi-schema";
+import { arr, bool, compile, int, lit, map, obj, oneOf, opt, str, unknown, type Static, type ValidationError, type Validator } from "@earendil-works/pi-schema";
 import { BUILTIN_EXECUTOR_ID } from "@pivot/core";
 import { ATTACH_POINTS, DEFAULT_TIME_ZONE, isEntryId, isTimeZone } from "@pivot/extension-api";
 import { definePivotExtensionDefinition, type AttachPoint, type PivotExtensionDefinition } from "@pivot/extension-api";
 import { isDefaultAgentEntry, withDefaultAgentEntries } from "./agent-entries.ts";
-import { ConfigError, type ConfigErrorCode } from "./config-error.ts";
+import { ConfigError } from "./config-error.ts";
 import { MIGRATE_COMMAND } from "./home-layout.ts";
 import { CONFIG_PATH } from "./paths.ts";
 import { DEFAULT_MAX_PENDING as DEFAULT_SERVER_MAX_PENDING } from "./proxy.ts";
@@ -532,7 +532,7 @@ export async function loadExtensionEntries(
         `${where}.settings: the settings schema of "${entry.package}" declares a secret-shaped property "${secret}"; name a credential instead`,
       );
     }
-    let validate;
+    let validate: Validator;
     try {
       validate = compile(definition.settingsSchema);
     } catch {

@@ -291,7 +291,7 @@ function buildPaneDriver(name: string, description: string, maxSessions: number,
       runNext(assignment.ticketId, context);
     },
 
-    async deliver(ticketId, input, context, delivery) {
+    async deliver(ticketId, _input, context, delivery) {
       const key = `${ticketId}:${delivery.key}`;
       if (deliveredKeys.has(key)) return;
       deliveredKeys.add(key);

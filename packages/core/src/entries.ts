@@ -1,7 +1,7 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { AssistantEntry, CompactionEntry, ResetEntry, SystemEntry, ToolResultEntry, UserEntry } from "@earendil-works/pi-durable";
 import type { EntryId, EntryRecord } from "@earendil-works/pi-durable";
-import type { ConversationEntry, ConversationRef, EntriesPage, EntriesQuery, EntryKind, EntryWatch, WatchEntriesInput } from "./api.ts";
+import type { ConversationEntry, EntriesPage, EntriesQuery, EntryKind, EntryWatch, WatchEntriesInput } from "./api.ts";
 import { conversationOf, validConversationRef } from "./conversations.ts";
 import { CTX } from "./ctx.ts";
 import { CoreError } from "./errors.ts";

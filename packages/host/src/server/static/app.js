@@ -568,7 +568,6 @@ async function refreshAgent() {
 
 // Escape closes whichever popover is open, same as a click outside it. Shift+Tab cycles the shown conversation's
 // thinking level, like Pi; the browser's own focus shift is prevented only when there is a level to cycle to.
-const isTyping = (target) => target instanceof HTMLElement && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
 
 // The shortcuts sheet: Cmd+Shift+/ (Ctrl+Shift+/ off a Mac) or the hint under the input opens it, the same key, Esc or a
 // click outside closes it. Focus goes back to where it was, the input when nothing else had it.
@@ -766,7 +765,9 @@ els.rows.addEventListener("click", (event) => {
   if (!code) return;
   void navigator.clipboard?.writeText(code.textContent ?? "");
   button.textContent = "copied";
-  setTimeout(() => void (button.textContent = "copy"), 1200);
+  setTimeout(() => {
+    button.textContent = "copy";
+  }, 1200);
 });
 
 els.composer.addEventListener("submit", async (event) => {

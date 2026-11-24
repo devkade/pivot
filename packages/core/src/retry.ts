@@ -112,7 +112,8 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
         state.assignments += 1;
         // A retry is a new Assignment, so the heartbeat clock (S10) starts again.
         state.assignmentStartedAt = rt.now();
-        (state.retries ??= []).push({ ...entry, at: rt.now(), afterReportSeq: state.reportSeq });
+        state.retries ??= [];
+        state.retries.push({ ...entry, at: rt.now(), afterReportSeq: state.reportSeq });
         (await tx.doc(AssignmentCountDoc, ticketId, null)).latest = entry.number;
         applyDelivery(state);
         return { kind: "open", entry, input: previous, lane: await laneIn(tx, latest) };

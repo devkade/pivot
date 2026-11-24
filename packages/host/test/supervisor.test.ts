@@ -94,7 +94,10 @@ function harness(
   const supervisor = createSupervisor(deps);
   // Fires the pending delays of `ms` (the crash restart waits), as if that much time passed.
   const fire = (ms: number): void => {
-    for (const timer of timers.splice(0).filter((t) => (t.ms === ms ? (t.resolve(), false) : true))) timers.push(timer);
+    for (const timer of timers.splice(0)) {
+      if (timer.ms === ms) timer.resolve();
+      else timers.push(timer);
+    }
   };
   // Lets the queued steps (the gate, a handshake answer) run without waiting for a delay nobody fired.
   const flush = async (): Promise<void> => {

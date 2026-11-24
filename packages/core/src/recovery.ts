@@ -1,4 +1,4 @@
-import type { ConversationId, TaskId, Tx } from "@earendil-works/pi-durable";
+import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
 import { startAssignment, startRetry } from "./assignment.ts";
 import { CTX } from "./ctx.ts";
 import { driveDeliveries } from "./deliver.ts";
@@ -105,7 +105,7 @@ export async function sweepOutbox(rt: Runtime, options: { readonly afterOpen?: b
   let failed = 0;
   for (const messageId of [...(index?.pending ?? [])]) {
     const receipt = await rt.harness.snapshot(ReceiptDoc, messageId, CTX);
-    if (!receipt || receipt.status !== "pending") {
+    if (receipt?.status !== "pending") {
       await rt.harness.commit(async (tx) => {
         const outbox = await tx.doc(OutboxDoc);
         const position = outbox.pending.indexOf(messageId);

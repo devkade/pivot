@@ -16,7 +16,7 @@ import { describeFailure } from "./open-loop.ts";
 import { createEntriesPanel } from "./entries-panel.ts";
 import { createModelsPanel } from "./models-panel.ts";
 import { createSettingsFile } from "./settings-file.ts";
-import { AGENT_DIR, BOT_DIR, PID_PATH, paths, SKILLS_DIR, STATE_DIR, STORAGE_PATH } from "./paths.ts";
+import { AGENT_DIR, BOT_DIR, PID_PATH, paths, STATE_DIR, STORAGE_PATH } from "./paths.ts";
 import { openSqliteStorage } from "./storage.ts";
 import { serverIdentityOf } from "./server/identity.ts";
 import { extensionModules } from "./extension-modules.ts";

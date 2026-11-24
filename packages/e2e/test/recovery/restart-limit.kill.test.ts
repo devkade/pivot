@@ -5,10 +5,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { ACK_PREFIX, assertInvariants, loadContext } from "./assertions.ts";
+import { ACK_PREFIX, loadContext } from "./assertions.ts";
 import { CHANNEL_ID, PERSON_ID } from "./discord-persistent.ts";
 import { discordPath } from "./events.ts";
-import { expectExit, expectKilled, inFreshDir, recoverTwice, REPEATS, runChild } from "./harness.ts";
+import { expectExit, expectKilled, inFreshDir, REPEATS, runChild } from "./harness.ts";
 import { faultReplyFor, HELLO, resultFor } from "./scenarios.ts";
 import { soakOnly } from "../kill-set.ts";
 

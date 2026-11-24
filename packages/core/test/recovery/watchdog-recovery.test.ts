@@ -15,7 +15,7 @@ import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/te
 import { ACK_MESSAGE_PREFIX, createWatchdog, DEFAULT_WATCHDOG_CONFIG, type Watchdog, type WatchdogEvent } from "@pivot/extension-watchdog";
 import { createManualClock, type ManualClock } from "@pivot/extension-watchdog/testing";
 import type { FailpointName } from "../../src/index.ts";
-import { call, observedTelemetry, parseTrigger, quiesce, say, scripted, startPivot, withTimeout, type ObservedTelemetry, type Scripted, type Started } from "../kit.ts";
+import { call, observedTelemetry, parseTrigger, quiesce, say, scripted, startPivot, type ObservedTelemetry, type Scripted, type Started } from "../kit.ts";
 import { assertMainNoDuplicates, assertQuietReopen, crashAt, fell, homeChannelEmpty, profileExecutor, shield, TICKET_ID, TEST_OPTIONS } from "../recovery-kit.ts";
 
 const ASK = "please write hello.txt";
@@ -74,7 +74,7 @@ interface WatchdogWorld {
 
 async function readyToStall(pivot: Started): Promise<boolean> {
   const view = await pivot.core.read({ kind: "ticket", ticketId: TICKET_ID });
-  if (!view || view.stage !== "open") return false;
+  if (view?.stage !== "open") return false;
   return (await pivot.core.read({ kind: "receipt", messageId: ACK_MESSAGE_ID }))?.status === "sent";
 }
 
@@ -159,7 +159,7 @@ async function driveRecovery(world: WatchdogWorld): Promise<readonly string[]> {
   await world.watchdog.tick();
   await world.telemetry.waitFor(async () => {
     const view = await world.pivot.core.read({ kind: "ticket", ticketId: TICKET_ID });
-    if (!view || view.stage !== "open") return false;
+    if (view?.stage !== "open") return false;
     const posted = world.messenger.posts(threadKey(world.startThread)).map((post) => post.text);
     if (!posted.some((text) => text.startsWith(MARKER))) return false;
     return (await world.pivot.probe.pendingReceipts()).length === 0;
