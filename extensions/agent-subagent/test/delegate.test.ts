@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -9,6 +10,7 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
+import type { Progress } from "@pivot/extension-api";
 import { createFakeHostServices } from "@pivot/extension-api/testing";
 import { delegateParameters, delegateTool, describeSubagents } from "../src/delegate.ts";
 import { pivotExtension } from "../src/index.ts";
@@ -49,7 +51,7 @@ test("with no roles configured, delegate says there is nothing to run rather tha
 test("the tool declares itself replay-safe, which is what lets a rerun find the same child", () => {
   const tool = delegateTool({ subagents: () => LOADED, removeExtensions: [] });
   assert.equal(tool.replay, "safe");
-  assert.deepEqual(Object.keys(delegateParameters.properties ?? {}).sort(), ["subagent", "task"]);
+  assert.deepEqual(Object.keys(delegateParameters.properties ?? {}).sort(), ["node", "subagent", "task"]);
 });
 
 test("the entry offers delegate and review, and verdict, which is deferred so no Executor model is offered it, and always tells the session to review before ready", async () => {
@@ -216,4 +218,111 @@ test("delegate returns the child's final assistant text", async () => {
   } finally {
     await harness.close(ctx);
   }
+});
+
+type Responses = Parameters<ReturnType<typeof fauxProvider>["setResponses"]>[0];
+
+async function delegated(options: { graph?: unknown; node?: string; responses: (dir: string) => Responses; before?: (dir: string) => Promise<void> }) {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-delegate-node-"));
+  const roles = await mkdtemp(join(tmpdir(), "pivot-delegate-roles-"));
+  await writeFile(join(roles, "scout.md"), "---\nname: scout\ndescription: Finds one answer.\ntools: [read]\nmaxTurns: 4\n---\nScout it.\n");
+  if (options.graph !== undefined) {
+    await mkdir(join(dir, ".pivot"), { recursive: true });
+    await writeFile(join(dir, ".pivot", "graph.json"), JSON.stringify(options.graph));
+  }
+  await options.before?.(dir);
+  const ctx = BACKGROUND_CONTEXT;
+  const models = createModels();
+  const faux = fauxProvider({});
+  models.setProvider(faux.provider);
+  faux.setResponses(options.responses(dir));
+  const apis = pivotExtension.create({ subagentsDir: roles }, createFakeHostServices({ entryId: "subagent", agentDir: roles }));
+  const extension = apis.agent!.durable;
+  const registry = createRegistry();
+  registry.install(extension);
+  const harness = await Harness.open(new MemoryStorage(), { models, registry, env: (target) => new NodeExecutionEnv({ cwd: target.cwd ?? dir }) }, ctx);
+  try {
+    const root = await harness.root(ctx, { agent: { model: { provider: "faux", modelId: "faux-1" }, extensions: [extension], cwd: dir } });
+    harness.resume();
+    await (await root.submit({ type: "input", content: "delegate it" }, ctx)).wait(ctx);
+    const page = await harness.commit((tx) => tx.scanEntries({ conversationId: root.id, order: "ascending" }, 50), ctx);
+    const results = page.items.filter((entry) => entry.kind === "pi.tool-result").flatMap((entry) => entry.model ?? []);
+    const progress = await readFile(join(dir, ".pivot", "progress.json"), "utf8").then((text) => JSON.parse(text) as Progress, (): Progress => ({}));
+    return { dir, progress, text: JSON.stringify(results) };
+  } finally {
+    await harness.close(ctx);
+  }
+}
+
+const GRAPH = {
+  items: [{ id: "1", text: "do it" }],
+  nodes: [
+    { id: "cs", serves: ["1"], scenario: "s", passCondition: "p", expectedEvidence: "e", dependsOn: [], writes: ["tools/csvsum.py"] },
+    { id: "ui", serves: ["1"], scenario: "s", passCondition: "p", expectedEvidence: "e", dependsOn: [], writes: ["ui/"] },
+  ],
+  changes: [],
+};
+const delegateCall = (args: Record<string, string>) => () => fauxAssistantMessage([fauxToolCall("delegate", args)], { stopReason: "toolUse" });
+
+test("delegate with a node records it in_progress while the child runs and claimed with the child's answer after", async () => {
+  let during: string | undefined;
+  const run = await delegated({
+    graph: GRAPH,
+    responses: (dir) => [
+      delegateCall({ subagent: "scout", task: "go", node: "cs" }),
+      () => {
+        during = readFileSync(join(dir, ".pivot", "progress.json"), "utf8");
+        return fauxAssistantMessage([fauxText("child answer")]);
+      },
+      () => fauxAssistantMessage([fauxText("parent answer")]),
+    ],
+  });
+  assert.deepEqual(JSON.parse(during ?? "{}"), { cs: { status: "in_progress", note: "delegated to scout" } });
+  assert.deepEqual(run.progress, { cs: { status: "claimed", note: "child answer" } });
+});
+
+test("the claimed note is the first 300 characters of the child's answer", async () => {
+  const run = await delegated({
+    graph: GRAPH,
+    responses: () => [delegateCall({ subagent: "scout", task: "go", node: "cs" }), () => fauxAssistantMessage([fauxText("x".repeat(500))]), () => fauxAssistantMessage([fauxText("done")])],
+  });
+  assert.equal(run.progress.cs?.note, "x".repeat(300));
+});
+
+test("a child that errors at the provider leaves its node failed with the reason", async () => {
+  const run = await delegated({
+    graph: GRAPH,
+    responses: () => [
+      delegateCall({ subagent: "scout", task: "go", node: "cs" }),
+      () => fauxAssistantMessage([], { stopReason: "error", errorMessage: "provider down" }),
+      () => fauxAssistantMessage([fauxText("done")]),
+    ],
+  });
+  assert.equal(run.progress.cs?.status, "failed");
+  assert.ok((run.progress.cs?.note ?? "") !== "");
+});
+
+test("an unknown node is refused with the ids, and nothing runs or is written", async () => {
+  const run = await delegated({
+    graph: GRAPH,
+    responses: () => [delegateCall({ subagent: "scout", task: "go", node: "csv" }), () => fauxAssistantMessage([fauxText("done")])],
+  });
+  assert.match(run.text, /There is no node \\"csv\\"\. The nodes are: cs, ui\./);
+  assert.deepEqual(run.progress, {});
+});
+
+test("a node with no graph is refused so a typo stays visible", async () => {
+  const run = await delegated({
+    responses: () => [delegateCall({ subagent: "scout", task: "go", node: "cs" }), () => fauxAssistantMessage([fauxText("done")])],
+  });
+  assert.match(run.text, /has no readable graph/);
+  assert.deepEqual(run.progress, {});
+});
+
+test("delegate without a node touches no progress file", async () => {
+  const run = await delegated({
+    graph: GRAPH,
+    responses: () => [delegateCall({ subagent: "scout", task: "go" }), () => fauxAssistantMessage([fauxText("child answer")]), () => fauxAssistantMessage([fauxText("done")])],
+  });
+  assert.deepEqual(run.progress, {});
 });
