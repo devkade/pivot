@@ -38,7 +38,8 @@ def main() -> None:
     # bench/harbor/pivot-config.json; recorded with the run.
     ap.add_argument("--config", default=None)
     # Arms mixed in one pool instead of one --config: NAME=CONFIG, repeated. Each item gets one bundle per arm, named
-    # <bundle>--<arm>, so the arms alternate in the task list and share whatever contention the run has.
+    # <NN>-<bundle>--<arm> with NN its place in the seeded sample: Harbor runs tasks in name order, so the arms alternate
+    # and the datasets stay mixed (by name alone every SWE item would run at once), and all arms share the contention.
     ap.add_argument("--arm", action="append", default=[])
     ap.add_argument("--dry", action="store_true")
     # Talk mixed between the jobs (make_bundle "session"): any of followups,status,unrelated; burst sends every job at
@@ -71,7 +72,7 @@ def main() -> None:
         talk = {key: True for key in a.talk.split(",") if key and not key.startswith("stop=")}
         stops = [f"item-{key.split('=')[1]}" for key in a.talk.split(",") if key.startswith("stop=")]
         for arm, config in arms:
-            bundle_name = base_name if arm is None else f"{base_name}--{arm}"
+            bundle_name = base_name if arm is None else f"{i // a.per_bundle + 1:02d}-{base_name}--{arm}"
             spec = {"name": bundle_name, "main_image": a.main_image, "agent_timeout_sec": a.agent_timeout, "items": items, "session": {**talk, "stop": stops}, "no_budget": a.no_budget}
             if config:
                 spec["config"] = str(Path(config).resolve())
