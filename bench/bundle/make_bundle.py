@@ -219,11 +219,13 @@ def build(spec: dict, out: Path) -> None:
         name, workdir = item["name"], item["workdir"]
         p = item_paths(item)
         work = f"/work/{name}"
-        # The item's own budget, only when its dataset sets one: the bench never invents a time limit.
-        budget = budget_sec(item)
+        # The item's own budget, only when its dataset sets one: the bench never invents a time limit. A spec with
+        # "no_budget" drops it and the review cap, so an item runs until it ends by itself (or the session backstops).
+        no_budget = bool(spec.get("no_budget"))
+        budget = None if no_budget else budget_sec(item)
         budgets.append(budget)
         review_budget = item.get("review_budget_sec")
-        review_budgets.append(float(review_budget) if review_budget is not None else DEFAULT_REVIEW_BUDGET_SEC)
+        review_budgets.append(0 if no_budget else float(review_budget) if review_budget is not None else DEFAULT_REVIEW_BUDGET_SEC)
         turn_budget = budget_turns(item)
         change = intervention_of(item)
         if change is not None:
@@ -329,7 +331,7 @@ def build(spec: dict, out: Path) -> None:
                 "source": item.get("source", name),
                 **({} if budget is None else {"budgetMs": int(budget * 1000)}),
                 **({} if turn_budget is None else {"budgetTurns": turn_budget}),
-                **({} if item.get("review_budget_sec") is None else {"reviewBudgetMs": int(float(item["review_budget_sec"]) * 1000)}),
+                **({"reviewBudgetMs": None} if no_budget else {} if item.get("review_budget_sec") is None else {"reviewBudgetMs": int(float(item["review_budget_sec"]) * 1000)}),
             }
         )
 

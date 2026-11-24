@@ -59,12 +59,14 @@ export interface SessionItem {
   // The item's budget in Executor model requests, over every Ticket of the item (InterventionBench gives an AppWorld
   // task 40 steps). When it is spent the runner stops the item's Tickets, as for `budgetMs`.
   readonly budgetTurns?: number;
-  // The most wall time the item's Tickets may spend inside `review` calls (default 30 minutes). Review time is not
-  // charged to `budgetMs`; this only stops a review that runs away. Past it the runner stops the item, as for `budgetMs`.
-  readonly reviewBudgetMs?: number;
+  // The most wall time the item's Tickets may spend inside `review` calls (default 30 minutes; null: no limit, for a
+  // no-budget batch). Review time is not charged to `budgetMs`; this only stops a review that runs away. Past it the
+  // runner stops the item, as for `budgetMs`.
+  readonly reviewBudgetMs?: number | null;
 }
 
 export const DEFAULT_REVIEW_BUDGET_MS = 1_800_000;
+const reviewCapOf = (item: SessionItem): number => (item.reviewBudgetMs === null ? Number.POSITIVE_INFINITY : (item.reviewBudgetMs ?? DEFAULT_REVIEW_BUDGET_MS));
 // How often a waiter looks again while a review is open: a review's end is an entry, not an event.
 const REVIEW_POLL_MS = 1_000;
 // How often a waiter looks for a review that started unseen, while a Ticket works with nothing else waking it.
@@ -290,7 +292,9 @@ export async function runSession(input: RunSessionInput): Promise<SessionResult>
       const exempt = reviewMsOf(state, now);
       if (state.item.budgetMs !== undefined && !inReview) times.push(state.openedAt + state.item.budgetMs + exempt);
       if (inReview) {
-        times.push(now + Math.max(0, (state.item.reviewBudgetMs ?? DEFAULT_REVIEW_BUDGET_MS) - exempt), now + REVIEW_POLL_MS);
+        const cap = reviewCapOf(state.item);
+        if (Number.isFinite(cap)) times.push(now + Math.max(0, cap - exempt));
+        times.push(now + REVIEW_POLL_MS);
       } else if (state.tickets.some((ticketId) => !ticketEnds.has(ticketId))) {
         times.push(now + SCAN_POLL_MS);
       }
@@ -395,12 +399,12 @@ export async function runSession(input: RunSessionInput): Promise<SessionResult>
       const now = Date.now();
       // Time inside `review` calls is the bench's cost, not the item's work: it is taken off the elapsed time.
       const reviewMs = reviewMsOf(state, now);
-      const overReview = reviewMs >= (state.item.reviewBudgetMs ?? DEFAULT_REVIEW_BUDGET_MS);
+      const overReview = reviewMs >= reviewCapOf(state.item);
       const overTime = state.item.budgetMs !== undefined && now - state.openedAt - reviewMs >= state.item.budgetMs;
       const overTurns = state.item.budgetTurns !== undefined && state.executorTurns >= state.item.budgetTurns;
       if (!overReview && !overTime && !overTurns) continue;
       const live = state.tickets.filter((ticketId) => !failed.has(ticketId) && !stopped.has(ticketId));
-      if (overReview) journal.note({ reviewBudgetStop: state.item.id, tickets: live, reviewMs, reviewBudgetMs: state.item.reviewBudgetMs ?? DEFAULT_REVIEW_BUDGET_MS });
+      if (overReview) journal.note({ reviewBudgetStop: state.item.id, tickets: live, reviewMs, reviewBudgetMs: reviewCapOf(state.item) });
       journal.note({
         budgetStop: state.item.id,
         tickets: live,

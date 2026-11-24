@@ -44,6 +44,8 @@ def main() -> None:
     # anti-leak: SpreadsheetBench items get no network in their agent container; other items and `main` keep it, with
     # the hosts in bundle/leak-hosts.txt (dataset mirrors, search engines) unresolvable. Verifiers are untouched.
     ap.add_argument("--egress", choices=["open", "anti-leak"], default="open")
+    # No item time budget and no review cap: items run until they end by themselves; the session backstops still hold.
+    ap.add_argument("--no-budget", action="store_true")
     a = ap.parse_args()
 
     pool = [item for path in a.items for item in json.loads(Path(path).read_text())]
@@ -62,7 +64,7 @@ def main() -> None:
         bundle_name = "__".join(item["name"] for item in group)
         talk = {key: True for key in a.talk.split(",") if key and not key.startswith("stop=")}
         stops = [f"item-{key.split('=')[1]}" for key in a.talk.split(",") if key.startswith("stop=")]
-        spec = {"name": bundle_name, "main_image": a.main_image, "agent_timeout_sec": a.agent_timeout, "items": items, "session": {**talk, "stop": stops}}
+        spec = {"name": bundle_name, "main_image": a.main_image, "agent_timeout_sec": a.agent_timeout, "items": items, "session": {**talk, "stop": stops}, "no_budget": a.no_budget}
         if a.config:
             spec["config"] = str(Path(a.config).resolve())
         if a.egress == "anti-leak":
@@ -88,6 +90,7 @@ def main() -> None:
         "per_bundle": a.per_bundle,
         "talk": a.talk,
         "egress": a.egress,
+        "no_budget": a.no_budget,
         "agent_timeout_sec": a.agent_timeout,
         "bundles": str(batch_dir / "tasks"),
         "jobs_dir": str(jobs),

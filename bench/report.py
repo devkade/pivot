@@ -57,6 +57,78 @@ def model_errors(trial: Path) -> tuple[int, float]:
     return (len(rows), sum((ms or 0) for (ms,) in rows) / 60000)
 
 
+def ticket_activity(trial: Path) -> dict[str, dict]:
+    """Per Ticket, from the trial's pivot.sqlite: when it opened, how long until its first `ready` or `blocked` report,
+    how many `review` calls and builder children it ran, and the tokens (input + output + cacheRead + cacheWrite) of its
+    Executor and every conversation under it, the reviewers' apart. A child conversation's role is the tool call that
+    started it (its owner task's callId): `review` makes a reviewer, `delegate` a child named by the call's subagent."""
+    db = trial / "agent" / "pivot" / "pivot.sqlite"
+    if not db.exists():
+        return {}
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        tasks = {i: json.loads(r) for i, r in con.execute("select id, record from tasks")}
+        convs = con.execute("select id, owner_conversation_id, owner_task_id from conversations").fetchall()
+        entries = con.execute("select conversation_id, record from entries").fetchall()
+    finally:
+        con.close()
+    tokens: dict[int, int] = {}
+    calls: dict[str, tuple[int, str, dict]] = {}
+    for conv, raw in entries:
+        for m in json.loads(raw).get("model") or []:
+            if m.get("role") != "assistant":
+                continue
+            u = m.get("usage") or {}
+            tokens[conv] = tokens.get(conv, 0) + sum(u.get(k, 0) for k in ("input", "output", "cacheRead", "cacheWrite"))
+            for part in m.get("content") or []:
+                if part.get("type") == "toolCall":
+                    calls[part["id"]] = (conv, part["name"], part.get("arguments") or {})
+    tool_task = {t["input"]["callId"]: t for t in tasks.values() if t.get("kind") == "pi.tool" and t.get("input", {}).get("callId")}
+    children: dict[int, list[int]] = {}
+    for conv, owner, _ in convs:
+        if owner is not None:
+            children.setdefault(owner, []).append(conv)
+
+    def role_of(conv: int) -> str:
+        call_id = (tasks.get(owner_task_of[conv]) or {}).get("input", {}).get("callId")
+        _, name, args = calls.get(call_id, (None, "?", {}))
+        return "reviewer" if name == "review" else str(args.get("subagent", "?")) if name == "delegate" else name
+
+    def subtree(conv: int) -> list[int]:
+        found, stack = [], [conv]
+        while stack:
+            c = stack.pop()
+            found.append(c)
+            stack += children.get(c, [])
+        return found
+
+    owner_task_of = {conv: task for conv, _, task in convs}
+    out = {}
+    for conv, _, owner_task in convs:
+        ticket = tasks.get(owner_task) or {}
+        if ticket.get("kind") != "pivot.ticket":
+            continue
+        opened = ticket.get("startedAt")
+        direct = {c: role_of(c) for c in children.get(conv, [])}
+        ends = sorted(
+            (tool_task[call_id].get("startedAt"), args["state"])
+            for call_id, (c, name, args) in calls.items()
+            if c == conv and name == "report" and args.get("state") in ("ready", "blocked") and call_id in tool_task
+        )
+        first = ends[0] if ends else None
+        out[ticket["input"]["ticketId"]] = {
+            "opened_at": opened,
+            "ended_at": ticket.get("endedAt"),
+            "first_end_ms": None if first is None or opened is None else first[0] - opened,
+            "first_end_state": None if first is None else first[1],
+            "review_rounds": sum(1 for c, name, _ in calls.values() if c == conv and name == "review"),
+            "builder_children": sum(1 for role in direct.values() if role != "reviewer"),
+            "tokens": sum(tokens.get(c, 0) for c in subtree(conv)),
+            "reviewer_tokens": sum(tokens.get(d, 0) for c, role in direct.items() if role == "reviewer" for d in subtree(c)),
+        }
+    return out
+
+
 def audit_of(trial: Path) -> dict:
     """The batch's audit file: a Harbor job directory is named <date>__<batch>."""
     batch = trial.parent.name.split("__", 2)[-1]
@@ -160,6 +232,8 @@ def trial_rows(trial: Path) -> tuple[list[dict], list[dict]]:
                 sends[record["message"]] = record["at"] / 1000
     audits = audit_of(trial)
     errors_n, errors_min = model_errors(trial)
+    activity = ticket_activity(trial)
+    harbor = read_json(trial / "result.json")
     items = []
     for item in sorted(set(rewards) | set(outcomes)):
         audit = audits.get(f"{trial.name}/{item}", {})
@@ -187,6 +261,18 @@ def trial_rows(trial: Path) -> tuple[list[dict], list[dict]]:
                 "budget_ms": outcome.get("budgetMs"),
                 "work_ms": outcome.get("workMs"),
                 "review_ms": outcome.get("reviewMs"),
+                # Wall clock of the trial (Harbor: environment, agent and verifier) and of the Pivot session inside it.
+                "trial_start": harbor.get("started_at"),
+                "trial_end": harbor.get("finished_at"),
+                "session_start": pivot.get("startedAt"),
+                "session_end": pivot.get("finishedAt"),
+                # From the item's first Ticket opening to its first `ready` or `blocked` report, over all its Tickets.
+                "first_end_ms": min((activity[t]["first_end_ms"] for t in tickets if activity.get(t, {}).get("first_end_ms") is not None), default=None),
+                "first_end_state": next((activity[t]["first_end_state"] for t in tickets if activity.get(t, {}).get("first_end_state")), None),
+                "review_rounds": sum(activity.get(t, {}).get("review_rounds", 0) for t in tickets),
+                "builder_children": sum(activity.get(t, {}).get("builder_children", 0) for t in tickets),
+                "tokens": sum(activity.get(t, {}).get("tokens", 0) for t in tickets),
+                "reviewer_tokens": sum(activity.get(t, {}).get("reviewer_tokens", 0) for t in tickets),
                 "tickets": tickets,
                 "executor_turns": outcome.get("executorTurns"),
                 # Model requests the item cost across all its Tickets, from the token split by conversation.
@@ -293,16 +379,17 @@ def main(argv: list[str]) -> None:
                 rows += r
                 messages += m
 
-    print(f"{'source item':40} {'grp':3} {'n':>2} {'outcome':9} {'reward':>6} {'turns':>5} {'work/budget':>12} {'review':>7}")
+    print(f"{'source item':40} {'grp':3} {'n':>2} {'outcome':9} {'reward':>6} {'turns':>5} {'work/budget':>12} {'review':>7} {'1st end':>8} {'rev':>3} {'bld':>3} {'Mtok':>6} {'rvMtok':>6}")
     for r in rows:
         mark = " (verifier error)" if r["verifier_error"] else ""
         cause = f" ({r['deadline_cause']})" if r["deadline_cause"] else ""
-        used = f"{r['work_ms'] / 60000:.0f}/{r['budget_ms'] / 60000:.0f} min" if r["work_ms"] is not None and r["budget_ms"] else "-"
+        used = "-" if r["work_ms"] is None else f"{r['work_ms'] / 60000:.0f}/{r['budget_ms'] / 60000:.0f} min" if r["budget_ms"] else f"{r['work_ms'] / 60000:.0f} min"
         review = f"{r['review_ms'] / 60000:.0f} min" if r["review_ms"] is not None else "-"
-        print(f"{r['source'][:40]:40} {r['group']:3} {r['concurrent']:>2} {r['outcome']:9} {str(r['reward']):>6} {str(r['turns']):>5} {used:>12} {review:>7}{cause}{mark}")
+        first = f"{r['first_end_ms'] / 60000:.0f} min" if r["first_end_ms"] is not None else "-"
+        print(f"{r['source'][:40]:40} {r['group']:3} {r['concurrent']:>2} {r['outcome']:9} {str(r['reward']):>6} {str(r['turns']):>5} {used:>12} {review:>7} {first:>8} {r['review_rounds']:>3} {r['builder_children']:>3} {r['tokens'] / 1e6:>6.2f} {r['reviewer_tokens'] / 1e6:>6.2f}{cause}{mark}")
     work_total = sum(r["work_ms"] or 0 for r in rows)
     review_total = sum(r["review_ms"] or 0 for r in rows)
-    print(f"{'total':40} {'':3} {'':2} {'':9} {'':>6} {'':>5} {work_total / 60000:>8.0f} min {review_total / 60000:>3.0f} min")
+    print(f"{'total':40} {'':3} {'':2} {'':9} {'':>6} {'':>5} {work_total / 60000:>8.0f} min {review_total / 60000:>3.0f} min {'':>8} {sum(r['review_rounds'] for r in rows):>3} {sum(r['builder_children'] for r in rows):>3} {sum(r['tokens'] for r in rows) / 1e6:>6.2f} {sum(r['reviewer_tokens'] for r in rows) / 1e6:>6.2f}")
 
     scored = [r for r in rows if not r["verifier_error"] and r["reward"] is not None and r["outcome"] != "none"]
     print()
