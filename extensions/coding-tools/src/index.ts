@@ -6,14 +6,14 @@
 // conversation has the Ticket's directory as its cwd, Main's has the agent home, and writes are confined to whichever cwd
 // the conversation was given (07). Main's bundle therefore gets the same objects an Executor's does.
 import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
-import { defineExtension, wrapTool, type Extension, type ToolRegistration } from "@earendil-works/pi-durable";
+import { defineExtension, type Extension } from "@earendil-works/pi-durable";
 import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import { createBashTool, createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import { arr, int, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
 import { definePivotExtensionDefinition, type AgentAPI } from "@pivot/extension-api";
-import { isAbsolute, join, normalize, sep } from "node:path";
+import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { mainShell } from "./main-shell.ts";
 import { shellEnv } from "./shell-env.ts";
@@ -56,33 +56,6 @@ export const codingToolSettings = obj({
   ),
 });
 export type CodingToolSettings = Static<typeof codingToolSettings>;
-
-// A path escapes the conversation's working directory when it is absolute or normalizes outside it ("..", "a/../.."):
-// verify-pivot run 20261112-130715 found the built-in Executor writing `hello.txt` into the work root because the model
-// handed the write tool an absolute guess and nothing checked it against the conversation's cwd.
-function escapesCwd(path: string): boolean {
-  if (isAbsolute(path)) return true;
-  const normalized = normalize(path);
-  return normalized === ".." || normalized.startsWith(`..${sep}`);
-}
-
-// Refuses a write or edit whose `path` escapes the working directory, with a result the model can correct from.
-export function confinedToWorkDir(tool: ToolRegistration): ToolRegistration {
-  return {
-    ...tool,
-    async execute(args, api, context) {
-      const path = (args as { path?: unknown }).path;
-      if (typeof path === "string" && escapesCwd(path)) {
-        return {
-          output: [{ type: "text", text: `Refused: "${path}" is outside this session's working directory. Use a path relative to it.` }],
-          isError: true,
-        };
-      }
-      return tool.execute(args, api, context);
-    },
-  };
-}
-
 
 // Photon's WebAssembly is created on the first image, not when the entry is built: `create` is synchronous, and a session
 // that never reads an image should not pay for it (issue 07's note in the structure sketch).
@@ -127,10 +100,10 @@ function toolFor(tool: CodingTool, settings: CodingToolSettings, agentHome: stri
     return { extension: defineExtension({ name: "pivot.tool.read", tools: [createReadTool({ images: lazyImages() })] }) };
   }
   const fileTool = tool === "write" ? createWriteTool() : createEditTool();
-  // Writes are confined, reads are not: an absolute path in `write`/`edit` is what put a file in the work root instead of
-  // the Ticket's directory, while reading outside it corrupts nothing and a person may name any file they can reach.
+  // Writes take any path, as bash already does: a Ticket's work can live outside its directory (the bench's /app, a
+  // person's repository), and refusing an absolute path there only cost turns (stab-r5-navidrome refused /app/server/...).
   return {
-    extension: defineExtension({ name: `pivot.tool.${tool}`, tools: [fileTool], wraps: [wrapTool(fileTool, confinedToWorkDir)] }),
+    extension: defineExtension({ name: `pivot.tool.${tool}`, tools: [fileTool] }),
   };
 }
 

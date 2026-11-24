@@ -210,6 +210,8 @@ contract.
 The question "where does `graph.json` go" turns out to be load-bearing, not clerical: the write tools are confined to
 the session's `cwd`, and a child inherits the parent's `cwd`.
 
+**Superseded 2026-11-24:** `write`/`edit` now take any path, as `bash` does (the check below cost turns on `/app` paths in stab-r5-navidrome). The table is the old behaviour.
+
 **Measured, not assumed.** `confinedToWorkDir` (`extensions/coding-tools/src/index.ts:70-84`) refuses an absolute path
 and anything normalizing outside the cwd, and `toolFor` applies it to **`write` and `edit` only**. Run against the real
 predicate:
