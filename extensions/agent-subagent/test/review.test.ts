@@ -670,3 +670,158 @@ test("a missing git binary does not fail the review and shows the non-git block"
     process.env.PATH = path;
   }
 });
+
+const SINCE_HEADING = "Since the last passing review (tree ";
+
+const baseRepo = async (work: string): Promise<void> => {
+  const git = (...args: string[]): void => {
+    execFileSync("git", ["-C", work, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { stdio: "ignore", env: gitEnv() });
+  };
+  git("init");
+  await writeFile(join(work, "a.txt"), "one\n");
+  await writeFile(join(work, "b.txt"), "base\n");
+  git("add", "a.txt", "b.txt");
+  git("commit", "-m", "first");
+  await writeFile(join(work, "b.txt"), "base\nBASE-EDIT-BEFORE-PASS\n");
+};
+
+const reviewInputs = (r: Run): string[] => [...new Set(r.reviewerInputs.filter((text) => text.startsWith("The request")))];
+
+const passThenEdit = [
+  call("review"),
+  call("verdict", { verdict: "pass" }),
+  say("reviewer done"),
+  call("touch", { path: "a.txt", text: "one\nEDIT-AFTER-PASS\n" }),
+  call("review"),
+  call("verdict", { verdict: "pass" }),
+  say("reviewer done"),
+  say("end"),
+];
+
+const gitOut = (work: string, ...args: string[]): string => execFileSync("git", ["-C", work, ...args], { encoding: "utf8", env: gitEnv() });
+
+test("after a pass and an edit, the next reviewer input shows what changed since that pass and not the earlier base change", async () => {
+  const r = await run(passThenEdit, { setup: baseRepo });
+  const [first, second] = reviewInputs(r);
+  assert.ok(!first!.includes(SINCE_HEADING));
+  assert.ok(second!.includes(SINCE_HEADING));
+  assert.match(second!, /Since the last passing review \(tree [0-9a-f]{12}\), the work changed:/);
+  const block = second!.slice(second!.indexOf(SINCE_HEADING), second!.indexOf("Scratch directory for this review"));
+  assert.match(block, /\+EDIT-AFTER-PASS/);
+  assert.match(block, /a\.txt\s+\|\s+1 \+/);
+  assert.ok(!block.includes("BASE-EDIT-BEFORE-PASS"));
+  assert.ok(block.includes("say in notes which criteria you re-ran and which you carried over"));
+  assert.ok(second!.indexOf(GIT_HEADING) < second!.indexOf(SINCE_HEADING));
+});
+
+test("a failed review records no snapshot, so the next review has no since block", async () => {
+  const r = await run(
+    [
+      call("review"),
+      sayThenCall("checked", "verdict", { verdict: "fail", findings: [{ file: "a.txt", claim: "wrong", evidence: "cat a.txt", ...WITNESS }] }),
+      say("reviewer done"),
+      call("touch", { path: "a.txt", text: "one\nFIX\n" }),
+      call("review"),
+      call("verdict", { verdict: "pass" }),
+      say("reviewer done"),
+      say("end"),
+    ],
+    { setup: baseRepo },
+  );
+  assert.equal(reviewInputs(r).length, 2);
+  assert.ok(!reviewInputs(r).some((input) => input.includes(SINCE_HEADING)));
+});
+
+test("a fail after a pass keeps the pass's snapshot for the next review", async () => {
+  const r = await run(
+    [
+      call("review"),
+      call("verdict", { verdict: "pass" }),
+      say("reviewer done"),
+      call("touch", { path: "a.txt", text: "one\nMID\n" }),
+      call("review"),
+      sayThenCall("checked", "verdict", { verdict: "fail", findings: [{ file: "a.txt", claim: "wrong", evidence: "cat a.txt", ...WITNESS }] }),
+      say("reviewer done"),
+      call("touch", { path: "a.txt", text: "one\nLATE\n" }),
+      call("review"),
+      call("verdict", { verdict: "pass", previous: [{ id: "D1", status: "fixed", evidence: "gone", ...WITNESS }] }),
+      say("reviewer done"),
+      say("end"),
+    ],
+    { setup: baseRepo },
+  );
+  const third = reviewInputs(r)[2]!;
+  assert.match(third, /\+LATE/);
+  assert.ok(!third.slice(third.indexOf(SINCE_HEADING)).includes("MID"));
+});
+
+test("outside git there is no since block and the reviews still pass", async () => {
+  const r = await run(passThenEdit, { setup: (work) => writeFile(join(work, "a.txt"), "one\n") });
+  assert.ok(!reviewInputs(r).some((input) => input.includes(SINCE_HEADING)));
+  assert.deepEqual(resultsOf(r, "review").map((text) => text.split(" ")[1]), ["pass", "pass"]);
+});
+
+test("a missing git binary leaves no since block and no error", async () => {
+  const path = process.env.PATH;
+  process.env.PATH = "";
+  try {
+    const r = await run(passThenEdit, { setup: (work) => writeFile(join(work, "a.txt"), "one\n") });
+    assert.ok(!reviewInputs(r).some((input) => input.includes(SINCE_HEADING)));
+    assert.deepEqual(resultsOf(r, "review").map((text) => text.split(" ")[1]), ["pass", "pass"]);
+  } finally {
+    process.env.PATH = path;
+  }
+});
+
+test("a new untracked file after the pass appears in the since block", async () => {
+  const r = await run(
+    [
+      call("review"),
+      call("verdict", { verdict: "pass" }),
+      say("reviewer done"),
+      call("touch", { path: "fresh.txt", text: "NEW-FILE-LINE\n" }),
+      call("review"),
+      call("verdict", { verdict: "pass" }),
+      say("reviewer done"),
+      say("end"),
+    ],
+    { setup: baseRepo },
+  );
+  const second = reviewInputs(r)[1]!;
+  assert.match(second, /fresh\.txt/);
+  assert.match(second, /\+NEW-FILE-LINE/);
+});
+
+test("snapshots leave the real index, HEAD and status untouched", async () => {
+  const r = await run(passThenEdit, { setup: baseRepo });
+  const work = r.dir;
+  const status = gitOut(work, "status", "--porcelain");
+  const head = gitOut(work, "rev-parse", "HEAD");
+  const staged = gitOut(work, "diff", "--cached", "--name-only");
+  assert.equal(staged, "");
+  const { snapshotTree } = await import("../src/change.ts");
+  assert.match((await snapshotTree(work)) ?? "", /^[0-9a-f]{40,64}$/);
+  assert.equal(gitOut(work, "status", "--porcelain"), status);
+  assert.equal(gitOut(work, "rev-parse", "HEAD"), head);
+  assert.equal(gitOut(work, "diff", "--cached", "--name-only"), staged);
+  assert.match(status, /a\.txt/);
+});
+
+test("the gate and digests do not depend on the snapshot: a pass is voided by a later edit and a plain pass text is unchanged", async () => {
+  const r = await run(
+    [call("review"), call("verdict", { verdict: "pass" }), say("reviewer done"), call("touch", { path: "a.txt", text: "late\n" }), call("report", { state: "ready", text: "done" }), say("end")],
+    { setup: baseRepo },
+  );
+  assert.match(resultsOf(r, "report")[0]!, /refused: files changed after the review passed/);
+  const review = resultsOf(r, "review")[0]!;
+  assert.match(review, /^review pass [0-9a-f]{64}\nThe reviewer passed the work as it stands now\. Changing any file after this needs another review\.$/);
+  assert.ok(!review.includes("tree"));
+});
+
+test("an unchanged tree since the pass adds no since block", async () => {
+  const r = await run(
+    [call("review"), call("verdict", { verdict: "pass" }), say("reviewer done"), call("review"), call("verdict", { verdict: "pass" }), say("reviewer done"), say("end")],
+    { setup: baseRepo },
+  );
+  assert.ok(!reviewInputs(r).some((input) => input.includes(SINCE_HEADING)));
+});

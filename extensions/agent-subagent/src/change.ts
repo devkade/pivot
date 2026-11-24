@@ -1,29 +1,68 @@
 import { execFile } from "node:child_process";
-import { readdir, stat } from "node:fs/promises";
+import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const GIT_TIMEOUT_MS = 5000;
 const GIT_OUTPUT_BYTES = 1024 * 1024;
 const MAX_LINES = 60;
 const MAX_FILES = 40;
+const MAX_DIFF_LINES = 400;
+const SHORT_TREE = 12;
 
-function cleanEnv(): NodeJS.ProcessEnv {
-  const env = { ...process.env };
-  for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR", "GIT_PREFIX", "GIT_NAMESPACE"]) delete env[name];
+function cleanEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  const env = { ...process.env, ...extra };
+  for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR", "GIT_PREFIX", "GIT_NAMESPACE"]) {
+    if (!(name in extra)) delete env[name];
+  }
   return env;
 }
 
-function git(cwd: string, args: readonly string[]): Promise<string | undefined> {
+function git(cwd: string, args: readonly string[], extra: NodeJS.ProcessEnv = {}): Promise<string | undefined> {
   return new Promise((resolve) => {
-    execFile("git", ["-C", cwd, ...args], { timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_OUTPUT_BYTES, encoding: "utf8", env: cleanEnv() }, (error, stdout) => {
+    execFile("git", ["-C", cwd, ...args], { timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_OUTPUT_BYTES, encoding: "utf8", env: cleanEnv(extra) }, (error, stdout) => {
       resolve(error === null ? stdout.trimEnd() : undefined);
     });
   });
 }
 
-function capped(text: string): string {
+function capped(text: string, max: number = MAX_LINES): string {
   const lines = text.split("\n");
-  return lines.length <= MAX_LINES ? text : [...lines.slice(0, MAX_LINES), `... ${lines.length - MAX_LINES} more lines`].join("\n");
+  return lines.length <= max ? text : [...lines.slice(0, max), `... ${lines.length - max} more lines`].join("\n");
+}
+
+export async function snapshotTree(cwd: string): Promise<string | undefined> {
+  if ((await git(cwd, ["rev-parse", "--is-inside-work-tree"])) !== "true") return undefined;
+  let scratch: string | undefined;
+  try {
+    scratch = await mkdtemp(join(tmpdir(), "pivot-snapshot-"));
+    const index = { GIT_INDEX_FILE: join(scratch, "index") };
+    if ((await git(cwd, ["read-tree", "HEAD"], index)) === undefined) return undefined;
+    if ((await git(cwd, ["add", "-A"], index)) === undefined) return undefined;
+    const tree = await git(cwd, ["write-tree"], index);
+    return tree === undefined || tree === "" ? undefined : tree;
+  } catch {
+    return undefined;
+  } finally {
+    if (scratch !== undefined) await rm(scratch, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+export async function sinceBlock(cwd: string, passed: string, now: string): Promise<string | undefined> {
+  if (passed === now) return undefined;
+  const [stat, diff] = await Promise.all([git(cwd, ["diff", "--stat", passed, now]), git(cwd, ["diff", "--no-ext-diff", "--no-color", passed, now])]);
+  if (stat === undefined || diff === undefined) return undefined;
+  return [
+    `Since the last passing review (tree ${passed.slice(0, SHORT_TREE)}), the work changed:`,
+    "",
+    "git diff --stat:",
+    capped(stat),
+    "",
+    "git diff:",
+    capped(diff, MAX_DIFF_LINES),
+    "",
+    "The earlier review passed everything before this change. Start from this diff, re-check the criteria it can affect and any it touches, and say in notes which criteria you re-ran and which you carried over.",
+  ].join("\n");
 }
 
 async function fileList(cwd: string): Promise<string> {

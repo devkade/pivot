@@ -8,7 +8,7 @@ const DEFECT_ID = "^D[0-9]+$";
 
 const criterionSchema = obj({ id: str(), statement: str(), added: opt(str()) });
 const openDefectSchema = obj({ id: str({ pattern: DEFECT_ID }), finding: findingSchema });
-const ledgerSchema = obj({ criteria: arr(criterionSchema), open: arr(openDefectSchema), raised: int({ minimum: 0 }) });
+const ledgerSchema = obj({ criteria: arr(criterionSchema), open: arr(openDefectSchema), raised: int({ minimum: 0 }), passed: opt(str()) });
 
 export const judgedSchema = obj({
   id: str({ description: "The criterion's id, as given in the criteria" }),
@@ -106,11 +106,12 @@ export function defectsOf(ledger: Ledger, judgement: Judgement): Raised[] {
   return [...stillOpen(ledger, judgement.previous ?? []), ...fresh];
 }
 
-export function nextLedger(ledger: Ledger, judgement: Judgement, graphExists: boolean): Ledger {
+export function nextLedger(ledger: Ledger, judgement: Judgement, graphExists: boolean, snapshot?: string): Ledger {
   const own = (judgement.criteria ?? []).map((item) => ({ id: item.id, statement: item.statement }));
   const added = (judgement.criteria ?? []).flatMap((item) =>
     item.added === undefined || ledger.criteria.some((criterion) => criterion.id === item.id) ? [] : [{ id: item.id, statement: item.statement, added: item.added }],
   );
   const criteria = graphExists ? ledger.criteria : ledger.criteria.length === 0 ? own : [...ledger.criteria, ...added];
-  return { criteria, open: defectsOf(ledger, judgement), raised: ledger.raised + freshFindings(judgement).length };
+  const passed = judgement.verdict === "pass" ? snapshot : ledger.passed;
+  return { criteria, open: defectsOf(ledger, judgement), raised: ledger.raised + freshFindings(judgement).length, ...(passed === undefined ? {} : { passed }) };
 }
