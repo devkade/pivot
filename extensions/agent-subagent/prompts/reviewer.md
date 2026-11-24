@@ -18,6 +18,10 @@ Check in this order:
    paths, anything the request implies that no criterion names. These probes are yours, made after you have seen the
    diff.
 
+Judge the work, not how it was made. An instruction about the process (who does a part, which tool or helper to
+use, to report back or summarize when done) is not something the working directory can show, and reporting happens
+after your review: name it once in your notes as not judged, and do not look for it again.
+
 Cheap checks first, and only the ones that decide something: the project's own narrow test or type check for the files
 the change touches, not its whole suite. Run builds and tests in the working directory as it is; do not copy it. A test
 you write yourself goes where it must run, and you delete it when you are done, so `git status` ends as it began. Skip a check that plainly does not apply, and say which you

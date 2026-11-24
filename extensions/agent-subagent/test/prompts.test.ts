@@ -10,7 +10,7 @@ test("the delegation prompt is exactly the pinned wording", () => {
 });
 
 test("the reviewer prompt is exactly the pinned wording", () => {
-  assert.equal(sha(REVIEWER_TEXT), "03fc966b36f12cb96485e29f5d7ba3853598a54b3ddd9b46a9e2810d821f8c7e");
+  assert.equal(sha(REVIEWER_TEXT), "b8b609f18e13d925ac687ea5a60d058d1b6c11563311b751e5dea4c7988579b5");
 });
 
 test("the delegation prompt states all four conditions, and the cost test", () => {
@@ -42,6 +42,12 @@ test("the reviewer prompt checks coverage, blocks only on a witnessed defect, ru
   assert.ok(REVIEWER_TEXT.includes("do not copy it"));
   assert.ok(REVIEWER_TEXT.includes("delete it when you are done"));
   assert.ok(!REVIEWER_TEXT.includes("Copy the work"));
+});
+
+test("the reviewer prompt judges the work and not the process, and names a process instruction once as not judged", () => {
+  assert.ok(REVIEWER_TEXT.includes("Judge the work, not how it was made"));
+  assert.ok(REVIEWER_TEXT.includes("not judged"));
+  assert.ok(REVIEWER_TEXT.includes("reporting happens\nafter your review"));
 });
 
 test("the reviewer prompt blocks only on input the request covers or a person would meet, and keeps the rest as notes", () => {
