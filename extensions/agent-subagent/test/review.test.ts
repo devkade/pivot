@@ -466,7 +466,7 @@ test("two consecutive reviews of one Ticket give each reviewer its own scratch d
   assert.equal(scratches.length, 2);
   assert.ok(scratches[0] !== undefined && scratches[1] !== undefined);
   assert.notEqual(scratches[0], scratches[1]);
-  assert.match(r.reviewerSaw[0]!, /A check that writes files writes them there/);
+  assert.match(r.reviewerSaw[0]!, /A scratch file that need not sit in the work goes there/);
 });
 
 test("the Executor is not offered verdict, and the reviewer child still has it and its verdict reaches review", async () => {

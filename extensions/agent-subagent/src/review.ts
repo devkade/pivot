@@ -94,7 +94,7 @@ export function reviewerInput(requests: readonly string[], workDir: string, extr
   const scratch =
     extras.scratch === undefined
       ? ""
-      : `\n\nScratch directory for this review: ${extras.scratch}. Create it before use. A check that writes files writes them there, not elsewhere under /tmp, so another reviewer's files never mix with yours.`;
+      : `\n\nScratch directory for this review: ${extras.scratch}. Create it before use. A scratch file that need not sit in the work goes there, not elsewhere under /tmp, so another reviewer's files never mix with yours.`;
   const graph =
     extras.graph === undefined
       ? ""
