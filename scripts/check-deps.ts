@@ -24,8 +24,16 @@ const ALLOWED_BARE: RegExp[] = [/^@pivot\/extension-api(\/|$)/, /^@pivot\/agent-
 const MESSENGER_ONLY: RegExp[] = [/^agent-messenger(\/|$)/];
 
 const SPEC_RE = /\b(?:from|import|require)\s*\(?\s*["']([^"'\n]+)["']/g;
-// Any @pivot/extension-* except the extension API, which core and the host may use.
+// The extension naming convention: any @pivot/extension-* except the extension API, which core and the host may use.
+// B1 and B2 also match every package under extensions/ by its real name (extensionPackages), whatever it is called.
 const EXTENSION_PACKAGE_RE = /@pivot\/extension-(?!api(?:\/|$))/;
+
+// B2's one exception, by file and package: `npm run prompts` lists the skills an Executor would get with the skills
+// extension's own loader, because no extension interface exposes that listing; the running host loads every extension
+// by the package name in the settings file.
+const HOST_EXTENSION_IMPORTS: readonly { readonly file: string; readonly pkg: string }[] = [
+  { file: join("packages", "host", "src", "prompts-cli.ts"), pkg: "@pivot/agent-skills" },
+];
 const PLATFORM_WORD_RE = /discord|slack|telegram/i;
 const SNOWFLAKE_RE = /\b\d{17,20}\b/;
 const INSTANCE_LITERAL_RE = /\binstance\s*:\s*(["'`])(?!\1)/;
@@ -179,6 +187,20 @@ async function listTsFiles(dir: string): Promise<string[]> {
   return out;
 }
 
+// The package names of the extensions/* workspaces, read from their package.json.
+async function extensionPackages(root: string): Promise<readonly string[]> {
+  const names: string[] = [];
+  for (const dir of await subdirs(join(root, "extensions"))) {
+    try {
+      const { name } = JSON.parse(await readFile(join(dir, "package.json"), "utf8")) as { name?: string };
+      if (name !== undefined) names.push(name);
+    } catch {
+      // A directory without a package.json is not a workspace package.
+    }
+  }
+  return names;
+}
+
 async function subdirs(dir: string): Promise<string[]> {
   try {
     return (await readdir(dir, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => join(dir, e.name));
@@ -318,6 +340,7 @@ export async function checkTree(root: string): Promise<CheckResult> {
   const offenders: Offender[] = [];
   const seen = new Set<string>();
   const messengerDir = join(root, "extensions", "messenger");
+  const extensions = await extensionPackages(root);
   const add = (file: string, text: string, index: number, rule: Rule, reason: string, spec?: string): void =>
     void offenders.push({ file: relative(root, file), line: lineOf(text, index), rule, reason, ...(spec !== undefined ? { spec } : {}) });
 
@@ -396,13 +419,15 @@ export async function checkTree(root: string): Promise<CheckResult> {
       const support = isTestSupport(file);
       if (area === "core" || area === "api") {
         for (const s of strings) {
-          if (EXTENSION_PACKAGE_RE.test(s.value)) add(file, code, s.index, "B1", "names an extension package", s.value);
+          if (extensions.some((pkg) => s.value.includes(pkg)) || EXTENSION_PACKAGE_RE.test(s.value)) add(file, code, s.index, "B1", "names an extension package", s.value);
         }
       }
       if (area === "host") {
         for (const m of code.matchAll(SPEC_RE)) {
           const spec = m[1] ?? "";
-          if (EXTENSION_PACKAGE_RE.test(spec)) add(file, code, m.index ?? 0, "B2", "imports an extension package by name", spec);
+          const imported = extensions.find((pkg) => spec === pkg || spec.startsWith(`${pkg}/`)) ?? (EXTENSION_PACKAGE_RE.test(spec) ? spec : undefined);
+          const allowed = HOST_EXTENSION_IMPORTS.some((exception) => exception.file === relative(root, file) && exception.pkg === imported);
+          if (imported !== undefined && !allowed) add(file, code, m.index ?? 0, "B2", "imports an extension package by name", spec);
           // B3': only the one storage module may open pivot.sqlite.
           if (SQLITE_SPEC_RE.test(spec) && relative(root, file) !== SQLITE_ALLOWED) {
             add(file, code, m.index ?? 0, "B3'", "opens pivot.sqlite outside the one storage module (packages/host/src/storage.ts)", spec);
