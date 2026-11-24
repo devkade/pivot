@@ -402,12 +402,12 @@ def build(spec: dict, out: Path) -> None:
     # sets none has no limit of its own. The wall clock only catches what never ends: the longest budget, or
     # NO_BUDGET_BACKSTOP_SEC when an item has none, plus the longest review allowance, plus time for Main to open each Ticket in turn, plus slack. An item it
     # ends is `deadline` with cause `session`, apart from a budget. The turn count is a cost guard of 400 model requests
-    # per item. Neither is a measurement condition.
+    # per item, off (null) in a no-budget batch, where only the wall clock remains. Neither is a measurement condition.
     known = [b for b in budgets if b is not None]
     longest = NO_BUDGET_BACKSTOP_SEC if None in budgets else max(known, default=NO_BUDGET_BACKSTOP_SEC)
     # Time in `review` calls is outside each budget, so the backstop leaves room for the longest review allowance.
     wall_sec = longest + max(review_budgets, default=0) + 300 * len(budgets) + 600
-    limits = {"wallMs": int(wall_sec * 1000), "turnLimit": 400 * len(budgets)}
+    limits = {"wallMs": int(wall_sec * 1000), "turnLimit": None if spec.get("no_budget") else 400 * len(budgets)}
     (env_dir / "session.json").write_text(json.dumps({"items": session_items, "messages": messages, "limits": limits}, indent=1), encoding="utf-8")
     # Harbor must not cut the session before its own backstop does.
     agent_timeout = max(float(spec.get("agent_timeout_sec") or 0), wall_sec + 300)

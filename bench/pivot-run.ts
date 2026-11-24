@@ -64,9 +64,11 @@ for (const item of script.items) {
 }
 
 // The session's backstops: a flag, else what the bundle wrote from its items' budgets, else the defaults. Each item's
-// own limit is its budget (`budgetMs`), enforced by the runner from the moment its Ticket opens.
-const turnLimit = values["turn-limit"] !== undefined ? Number(values["turn-limit"]) : (script.limits?.turnLimit ?? 60);
-if (!Number.isFinite(turnLimit) || turnLimit <= 0) fail("--turn-limit must be a positive number");
+// own limit is its budget (`budgetMs`), enforced by the runner from the moment its Ticket opens. A bundle's turnLimit
+// null (a no-budget batch) means no turn limit; the wall clock still holds.
+const turnLimit =
+  values["turn-limit"] !== undefined ? Number(values["turn-limit"]) : script.limits?.turnLimit === null ? Number.POSITIVE_INFINITY : (script.limits?.turnLimit ?? 60);
+if (Number.isNaN(turnLimit) || turnLimit <= 0 || (values["turn-limit"] !== undefined && !Number.isFinite(turnLimit))) fail("--turn-limit must be a positive number");
 const wallClockMs = values["wall-ms"] !== undefined ? Number(values["wall-ms"]) : (script.limits?.wallMs ?? 45 * 60_000);
 if (!Number.isFinite(wallClockMs) || wallClockMs <= 0) fail("--wall-ms must be a positive number");
 

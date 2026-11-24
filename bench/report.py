@@ -251,6 +251,8 @@ def trial_rows(trial: Path) -> tuple[list[dict], list[dict]]:
         items.append(
             {
                 "trial": trial.name,
+                # Harbor cuts a trial's name; the bundle's full name carries a mixed pool's `--<arm>` suffix.
+                "bundle": task_path.name,
                 "item": item,
                 "source": source if source is not None else f"{item} (source unknown)",
                 "group": group_of(source),

@@ -37,6 +37,9 @@ def main() -> None:
     # A Pivot config for this batch's `main` (models, thinking level, extensions) in place of the image's
     # bench/harbor/pivot-config.json; recorded with the run.
     ap.add_argument("--config", default=None)
+    # Arms mixed in one pool instead of one --config: NAME=CONFIG, repeated. Each item gets one bundle per arm, named
+    # <bundle>--<arm>, so the arms alternate in the task list and share whatever contention the run has.
+    ap.add_argument("--arm", action="append", default=[])
     ap.add_argument("--dry", action="store_true")
     # Talk mixed between the jobs (make_bundle "session"): any of followups,status,unrelated; burst sends every job at
     # once; stop=<n> stops the n-th item.
@@ -47,6 +50,9 @@ def main() -> None:
     # No item time budget and no review cap: items run until they end by themselves; the session backstops still hold.
     ap.add_argument("--no-budget", action="store_true")
     a = ap.parse_args()
+    if a.arm and a.config:
+        sys.exit("--arm and --config are exclusive")
+    arms = [tuple(spec.split("=", 1)) for spec in a.arm] or [(None, a.config)]
 
     pool = [item for path in a.items for item in json.loads(Path(path).read_text())]
     # The sample is drawn before anything runs and kept with the run: which items, in which order.
@@ -61,17 +67,19 @@ def main() -> None:
         items = [{**item, "name": f"item-{j + 1}", "source": item["name"]} for j, item in enumerate(group)]
         if a.egress == "anti-leak":
             items = [{**item, "network": "none" if "/spreadsheetbench2/" in item["src"] else "denylist"} for item in items]
-        bundle_name = "__".join(item["name"] for item in group)
+        base_name = "__".join(item["name"] for item in group)
         talk = {key: True for key in a.talk.split(",") if key and not key.startswith("stop=")}
         stops = [f"item-{key.split('=')[1]}" for key in a.talk.split(",") if key.startswith("stop=")]
-        spec = {"name": bundle_name, "main_image": a.main_image, "agent_timeout_sec": a.agent_timeout, "items": items, "session": {**talk, "stop": stops}, "no_budget": a.no_budget}
-        if a.config:
-            spec["config"] = str(Path(a.config).resolve())
-        if a.egress == "anti-leak":
-            spec["main_network"] = "denylist"
-        spec_path = batch_dir / f"{bundle_name}.spec.json"
-        spec_path.write_text(json.dumps(spec, indent=1))
-        subprocess.run([sys.executable, str(HERE / "bundle" / "make_bundle.py"), str(spec_path), str(batch_dir / "tasks" / bundle_name)], check=True)
+        for arm, config in arms:
+            bundle_name = base_name if arm is None else f"{base_name}--{arm}"
+            spec = {"name": bundle_name, "main_image": a.main_image, "agent_timeout_sec": a.agent_timeout, "items": items, "session": {**talk, "stop": stops}, "no_budget": a.no_budget}
+            if config:
+                spec["config"] = str(Path(config).resolve())
+            if a.egress == "anti-leak":
+                spec["main_network"] = "denylist"
+            spec_path = batch_dir / f"{bundle_name}.spec.json"
+            spec_path.write_text(json.dumps(spec, indent=1))
+            subprocess.run([sys.executable, str(HERE / "bundle" / "make_bundle.py"), str(spec_path), str(batch_dir / "tasks" / bundle_name)], check=True)
 
     image = subprocess.run(["docker", "image", "inspect", "-f", "{{.Id}}", a.main_image], capture_output=True, text=True).stdout.strip()
     commit = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
@@ -82,8 +90,9 @@ def main() -> None:
         "commit": commit,
         "main_image": a.main_image,
         "main_image_id": image,
-        "config": json.loads(Path(a.config or HERE / "harbor" / "pivot-config.json").read_text())["models"],
+        "config": json.loads(Path(arms[0][1] or HERE / "harbor" / "pivot-config.json").read_text())["models"],
         "config_path": str(Path(a.config).resolve()) if a.config else None,
+        **({"arms": {arm: str(Path(config).resolve()) for arm, config in arms}} if a.arm else {}),
         "seed": a.seed,
         "item_lists": a.items,
         "items": [item["name"] for item in sample],

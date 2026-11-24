@@ -90,7 +90,7 @@ export interface SessionScript {
   readonly items: readonly SessionItem[];
   readonly messages: readonly SessionMessage[];
   // The session's backstops, written by the bundle generator from its items' budgets; the CLI's flags override them.
-  readonly limits?: { readonly wallMs?: number; readonly turnLimit?: number };
+  readonly limits?: { readonly wallMs?: number; readonly turnLimit?: number | null };
 }
 
 export type MessageAction = "created" | "delivered" | "answered" | "stopped" | "filtered" | "unhandled";
