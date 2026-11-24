@@ -13,6 +13,7 @@ import { createFakeHostServices } from "@pivot/extension-api/testing";
 import { delegateParameters, delegateTool, describeSubagents } from "../src/delegate.ts";
 import { pivotExtension } from "../src/index.ts";
 import { subagentFromText } from "../src/subagents.ts";
+import { answerText } from "../src/transcript.ts";
 
 const REVIEWER = subagentFromText(
   "---\nname: reviewer\ndescription: Judges a claim.\ntools: [read, bash]\nmaxTurns: 5\n---\nYou judge a claim.\n",
@@ -168,4 +169,51 @@ test("the tool description the model receives names the roles the directory has 
   const section = (apis.agent?.durable.sections ?? [])[0]!;
   const rendered = String(await section.render({ agent: { tools: [{ name: "delegate" }] } } as never, {} as never));
   assert.match(rendered, /- builder: Builds one piece\./);
+});
+
+// Shape read from a live run: the settled submission is { status: "done", answer: <entry id> }, and the answer is a
+// `pi.assistant` entry in the child's conversation holding a thinking part and a text part.
+test("answerText reads the answer entry the settled submission points at, skipping thinking", () => {
+  const entry = (id: number, kind: string, content: unknown[]) => ({ id, conversationId: 69, kind, model: [{ role: "assistant", content }] }) as never;
+  const entries = [
+    entry(190, "pi.assistant", [{ type: "text", text: "earlier turn" }]),
+    entry(197, "pi.assistant", [
+      { type: "thinking", thinking: "plan the report" },
+      { type: "text", text: "All checks pass." },
+    ]),
+  ];
+  assert.equal(answerText(entries, 197 as never), "All checks pass.");
+  assert.equal(answerText(entries, undefined), "All checks pass.", "without an answer id the last assistant entry answers");
+  assert.equal(answerText([entry(5, "pi.assistant", [{ type: "thinking", thinking: "only thoughts" }])], 5 as never), "", "a child with no text says nothing");
+});
+
+test("delegate returns the child's final assistant text", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-delegate-text-"));
+  const ctx = BACKGROUND_CONTEXT;
+  const models = createModels();
+  const faux = fauxProvider({});
+  models.setProvider(faux.provider);
+  faux.setResponses([
+    () => fauxAssistantMessage([fauxToolCall("delegate", { subagent: "scout", task: "find" })], { stopReason: "toolUse" }),
+    () => fauxAssistantMessage([fauxText("child answer")]),
+    () => fauxAssistantMessage([fauxText("parent answer")]),
+  ]);
+  await writeFile(join(dir, "scout.md"), "---\nname: scout\ndescription: Finds one answer.\ntools: [read]\nmaxTurns: 4\n---\nScout it.\n");
+  const apis = pivotExtension.create({ subagentsDir: dir }, createFakeHostServices({ entryId: "subagent", agentDir: dir }));
+  const extension = apis.agent!.durable;
+  const registry = createRegistry();
+  registry.install(extension);
+  const harness = await Harness.open(new MemoryStorage(), { models, registry, env: (target) => new NodeExecutionEnv({ cwd: target.cwd ?? dir }) }, ctx);
+  try {
+    const root = await harness.root(ctx, { agent: { model: { provider: "faux", modelId: "faux-1" }, extensions: [extension], cwd: dir } });
+    harness.resume();
+    await (await root.submit({ type: "input", content: "delegate it" }, ctx)).wait(ctx);
+    const page = await harness.commit((tx) => tx.scanEntries({ conversationId: root.id, order: "ascending" }, 50), ctx);
+    const results = page.items.filter((entry) => entry.kind === "pi.tool-result").flatMap((entry) => entry.model ?? []);
+    const text = JSON.stringify(results);
+    assert.match(text, /child answer/);
+    assert.doesNotMatch(text, /finished without an answer/);
+  } finally {
+    await harness.close(ctx);
+  }
 });

@@ -1,5 +1,5 @@
 import type { Context } from "@earendil-works/chord";
-import type { ConversationId, Cursor, EntryRecord, ToolExecutionApi } from "@earendil-works/pi-durable";
+import type { ConversationId, Cursor, EntryId, EntryRecord, ToolExecutionApi } from "@earendil-works/pi-durable";
 
 const PAGE = 200;
 
@@ -21,6 +21,16 @@ function textOf(content: unknown): string {
     .filter((part): part is { type: "text"; text: string } => typeof part === "object" && part !== null && part.type === "text" && typeof part.text === "string")
     .map((part) => part.text)
     .join("\n");
+}
+
+export function answerText(entries: readonly EntryRecord[], answer: EntryId | undefined): string {
+  const assistant = entries.filter((entry) => entry.kind === "pi.assistant");
+  const entry = assistant.find((candidate) => candidate.id === answer) ?? assistant.at(-1);
+  return (entry?.model ?? [])
+    .filter((message) => message.role === "assistant")
+    .map((message) => textOf(message.content))
+    .join("\n")
+    .trim();
 }
 
 export function userTexts(entries: readonly EntryRecord[]): string[] {

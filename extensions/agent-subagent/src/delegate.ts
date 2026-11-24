@@ -1,7 +1,9 @@
-import { configure, defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
+import type { Context } from "@earendil-works/chord";
+import { configure, defineTool, type ConversationId, type SettledSubmissionRecord, type ToolExecutionApi, type ToolRegistration } from "@earendil-works/pi-durable";
 import { obj, str, type Static } from "@earendil-works/pi-schema";
 import type { LoadedSubagents, LoadedSubagent } from "./subagents.ts";
 import { formatSubagentsForPrompt } from "./subagents.ts";
+import { answerText, entriesOf } from "./transcript.ts";
 
 export const delegateParameters = obj({
   subagent: str({ description: "Which subagent runs this: one named in this tool's description" }),
@@ -103,7 +105,7 @@ export function delegateTool(deps: DelegateDeps): ToolRegistration {
       const request = { type: "input" as const, content: args.task, requestId: `delegate:${child.id}` };
       const settled = await (await handle.submit(request, context)).wait(context);
 
-      const text = settledText(settled);
+      const text = await settledText(settled, api, child.id, context);
       const missingNote =
         missing.length === 0 ? "" : `\n\n(this Executor has no installed tool named ${missing.join(", ")}; check the role file's \`tools:\`)`;
       return {
@@ -114,17 +116,7 @@ export function delegateTool(deps: DelegateDeps): ToolRegistration {
   });
 }
 
-function settledText(settled: unknown): string {
-  const value = settled as { status?: string; type?: string; answer?: unknown; reason?: string; text?: string };
-  if (typeof value.text === "string" && value.text !== "") return value.text;
-  if (value.status === "done") {
-    const answer = value.answer as { text?: string; output?: readonly { type: string; text?: string }[] } | undefined;
-    if (typeof answer?.text === "string") return answer.text;
-    const first = answer?.output?.find((part) => part.type === "text" && typeof part.text === "string");
-    if (first?.text !== undefined) return first.text;
-    return "";
-  }
-  if (typeof value.reason === "string") return `The ${value.reason} stopped this child before it answered.`;
-  return "";
+async function settledText(settled: SettledSubmissionRecord, api: ToolExecutionApi, childId: ConversationId, context: Context): Promise<string> {
+  if (settled.status === "unanswered") return `The ${settled.reason} stopped this child before it answered.`;
+  return answerText(await entriesOf(api, childId, context), settled.answer);
 }
-
