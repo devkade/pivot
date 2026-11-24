@@ -1,6 +1,7 @@
 import type { Context } from "@earendil-works/chord";
 import { configure, defineTool, type ConversationId, type ToolExecutionApi, type ToolRegistration } from "@earendil-works/pi-durable";
 import { arr, obj, opt, str, type Static } from "@earendil-works/pi-schema";
+import { baseOf } from "./base.ts";
 import { changeBlock, sinceBlock, snapshotTree } from "./change.ts";
 import { workDigest } from "./digest.ts";
 import { readGraph } from "./graph.ts";
@@ -246,7 +247,7 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
       if (handle === undefined) {
         return { output: [{ type: "text", text: "The reviewer could not be opened." }], isError: true };
       }
-      const request = { type: "input" as const, content: reviewerInput(requests, cwd, { change: await changeBlock(cwd), ...(since === undefined ? {} : { since }), scratch: `/tmp/pivot-review-${childId}`, ...(graph === undefined ? {} : { graph }), frozen, open }), requestId: `review:${childId}` };
+      const request = { type: "input" as const, content: reviewerInput(requests, cwd, { change: await changeBlock(cwd, baseOf(toolResults(entries))), ...(since === undefined ? {} : { since }), scratch: `/tmp/pivot-review-${childId}`, ...(graph === undefined ? {} : { graph }), frozen, open }), requestId: `review:${childId}` };
       await (await handle.submit(request, context)).wait(context);
       if ((await lastVerdict(api, childId, context)) === undefined && (await endedInProviderError(api, childId, context))) {
         await (await handle.submit({ type: "input", content: RETRY_INPUT, requestId: `review:${childId}:retry` }, context)).wait(context);

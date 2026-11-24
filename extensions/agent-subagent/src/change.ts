@@ -85,7 +85,42 @@ async function fileList(cwd: string): Promise<string> {
   }
 }
 
-export async function changeBlock(cwd: string): Promise<string> {
+async function sinceBase(cwd: string, base: string): Promise<string | undefined> {
+  const now = await snapshotTree(cwd);
+  if (now === undefined || now === base) return undefined;
+  const [head, status, names, stat, diff] = await Promise.all([
+    git(cwd, ["log", "--oneline", "-1"]),
+    git(cwd, ["status", "--short", "--untracked-files=all"]),
+    git(cwd, ["diff", "--name-status", base, now]),
+    git(cwd, ["diff", "--stat", base, now]),
+    git(cwd, ["diff", "--no-ext-diff", "--no-color", base, now]),
+  ]);
+  if (status === undefined || names === undefined || stat === undefined || diff === undefined) return undefined;
+  return [
+    "The change, as git sees it in your working directory:",
+    ...(head === undefined || head === "" ? [] : ["", `Head commit: ${head}`]),
+    "",
+    `The work changed these files since the session began (tree ${base.slice(0, SHORT_TREE)} to tree ${now.slice(0, SHORT_TREE)}), committed or not:`,
+    capped(names),
+    "",
+    `git diff --stat ${base.slice(0, SHORT_TREE)} ${now.slice(0, SHORT_TREE)}:`,
+    capped(stat),
+    "",
+    "git diff:",
+    capped(diff, MAX_DIFF_LINES),
+    "",
+    "git status --short --untracked-files=all (what is not committed yet):",
+    capped(status),
+    "",
+    `Read the diff above first. \`git diff ${base} ${now}\` prints all of it; the work's commits are in \`git log\`.`,
+  ].join("\n");
+}
+
+export async function changeBlock(cwd: string, base?: string): Promise<string> {
+  if (base !== undefined) {
+    const block = await sinceBase(cwd, base);
+    if (block !== undefined) return block;
+  }
   if ((await git(cwd, ["rev-parse", "--is-inside-work-tree"])) === "true") {
     const [head, status, stat] = await Promise.all([
       git(cwd, ["log", "--oneline", "-1"]),

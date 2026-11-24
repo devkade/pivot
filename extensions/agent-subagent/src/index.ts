@@ -4,6 +4,7 @@ import { int, obj, opt, str, type Static } from "@earendil-works/pi-schema";
 import { CORE_EXTENSION_NAMES, definePivotExtensionDefinition } from "@pivot/extension-api";
 import type { AgentAPI } from "@pivot/extension-api";
 import { delegateTool, judges, selfExtensionName } from "./delegate.ts";
+import { baseWraps } from "./base.ts";
 import { gateWrap } from "./gate.ts";
 import { reviewTool, type ReviewerSpec } from "./review.ts";
 import { verdictTool } from "./verdict.ts";
@@ -76,7 +77,7 @@ export const pivotExtension = definePivotExtensionDefinition<SubagentSettings>({
         durable: defineExtension({
           name: "pivot.agent.subagent",
           tools: [delegate, review, verdictTool()],
-          wraps: [gateWrap(settings.rounds ?? 3)],
+          wraps: [gateWrap(settings.rounds ?? 3), ...baseWraps()],
           sections: [
             section(ROLES_SECTION_KEY, (input: PromptInput) => {
               const current = refresh();

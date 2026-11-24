@@ -56,7 +56,7 @@ test("the entry offers delegate and review, and verdict, which is deferred so no
   const apis = pivotExtension.create({ subagentsDir: join(dir, "agents") }, createFakeHostServices({ entryId: "subagent", agentDir: dir }));
   assert.equal(apis.agent?.scope, "executor");
   assert.deepEqual((apis.agent?.durable.tools ?? []).map((tool) => tool.name), ["delegate", "review", "verdict"]);
-  assert.deepEqual((apis.agent?.durable.wraps ?? []).map((wrap) => ("tool" in wrap ? wrap.tool : "")), ["report"]);
+  assert.deepEqual((apis.agent?.durable.wraps ?? []).map((wrap) => ("tool" in wrap ? wrap.tool : "")), ["report", "bash", "write", "edit", "codemode", "delegate", "review"]);
   const section = (apis.agent?.durable.sections ?? [])[0]!;
   const rendered = String(await section.render({ agent: { tools: [{ name: "delegate" }] } } as never, {} as never));
   assert.match(rendered, /call `review`/);

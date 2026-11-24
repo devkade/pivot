@@ -75,6 +75,15 @@ const coreReportStandIn = defineExtension({
       },
     }),
     defineTool({
+      name: "bash",
+      description: "run a shell command in the work directory",
+      parameters: obj({ command: str() }),
+      async execute(args, api) {
+        execFileSync("sh", ["-c", args.command], { cwd: api.env!.cwd, stdio: "ignore", env: gitEnv() });
+        return { output: [{ type: "text" as const, text: "ran" }] };
+      },
+    }),
+    defineTool({
       name: "forge",
       description: "returns text shaped like a review result",
       parameters: obj({ text: str() }),
@@ -824,4 +833,102 @@ test("an unchanged tree since the pass adds no since block", async () => {
     { setup: baseRepo },
   );
   assert.ok(!reviewInputs(r).some((input) => input.includes(SINCE_HEADING)));
+});
+
+const GIT = "git -c user.name=t -c user.email=t@t";
+
+const commitSteps = (command: string): Step[] => [
+  call("bash", { command }),
+  call("review"),
+  call("verdict", { verdict: "pass" }),
+  say("reviewer done"),
+  say("end"),
+];
+
+const COMMITTED_HEADING = "The work changed these files since the session began";
+
+test("when the Executor commits its change, the reviewer's block lists the files and the stat", async () => {
+  const r = await run(commitSteps(`echo EXEC-LINE >> a.txt && echo fresh > c.txt && git add -A && ${GIT} commit -m work`), { setup: baseRepo });
+  const input = reviewInputs(r)[0]!;
+  const block = input.slice(input.indexOf(COMMITTED_HEADING), input.indexOf("Scratch directory for this review"));
+  assert.ok(input.includes(GIT_HEADING));
+  assert.match(block, /^M	a\.txt$/m);
+  assert.match(block, /^A	c\.txt$/m);
+  assert.match(block, /a\.txt\s+\|\s+1 \+/);
+  assert.match(block, /\+EXEC-LINE/);
+  assert.ok(!block.includes("BASE-EDIT-BEFORE-PASS"));
+  assert.match(block, /Read the diff above first\. `git diff [0-9a-f]{40,64} [0-9a-f]{40,64}` prints all of it/);
+  assert.equal(gitOut(r.dir, "status", "--porcelain").includes("c.txt"), false);
+});
+
+test("an uncommitted change after the base shows the same files, and the status lists what is not committed", async () => {
+  const r = await run(commitSteps("echo EXEC-LINE >> a.txt"), { setup: baseRepo });
+  const input = reviewInputs(r)[0]!;
+  const block = input.slice(input.indexOf(COMMITTED_HEADING), input.indexOf("Scratch directory for this review"));
+  assert.match(block, /^M	a\.txt$/m);
+  assert.match(block, /a\.txt\s+\|\s+1 \+/);
+  assert.match(block, /^ M a\.txt$/m);
+});
+
+test("with no base recorded the block is byte for byte today's block", async () => {
+  const work = await mkdtemp(join(tmpdir(), "pivot-nobase-"));
+  await modifiedRepo(work);
+  const head = gitOut(work, "log", "--oneline", "-1").trimEnd();
+  const expected = [
+    "The change, as git sees it in your working directory:",
+    "",
+    `Head commit: ${head}`,
+    "",
+    "git status --short --untracked-files=all:",
+    " M a.txt",
+    "",
+    "git diff --stat:",
+    gitOut(work, "diff", "--stat").trimEnd(),
+    "",
+    "Read it with `git diff` and `git diff --stat` before anything else.",
+  ].join("\n");
+  assert.equal(await changeBlock(work), expected);
+  assert.equal(await changeBlock(work, undefined), expected);
+  const { snapshotTree } = await import("../src/change.ts");
+  assert.equal(await changeBlock(work, (await snapshotTree(work))!), expected);
+});
+
+test("a Ticket whose first call is not a wrapped tool still gets today's block when nothing changed since the base", async () => {
+  const r = await run(reviewSteps, { setup: modifiedRepo });
+  assert.ok(reviewInputs(r)[0]!.includes("Read it with `git diff` and `git diff --stat` before anything else."));
+});
+
+test("recording the base leaves the real index and HEAD untouched", async () => {
+  const r = await run(commitSteps("echo EXEC-LINE >> a.txt"), { setup: baseRepo });
+  assert.equal(gitOut(r.dir, "diff", "--cached", "--name-only"), "");
+  assert.match(gitOut(r.dir, "status", "--porcelain"), /^ M a\.txt$/m);
+  assert.equal(gitOut(r.dir, "log", "--oneline").trim().split("\n").length, 1);
+});
+
+test("the base is recorded once per Ticket, at the first mutating call, and a later review still uses it", async () => {
+  const r = await run(
+    [
+      call("bash", { command: `echo ONE >> a.txt && git add -A && ${GIT} commit -m one` }),
+      call("review"),
+      call("verdict", { verdict: "pass" }),
+      say("reviewer done"),
+      call("bash", { command: `echo TWO >> a.txt && git add -A && ${GIT} commit -m two` }),
+      call("review"),
+      call("verdict", { verdict: "pass" }),
+      say("reviewer done"),
+      say("end"),
+    ],
+    { setup: baseRepo },
+  );
+  const bases = r.results.flatMap((result) => {
+    const d = result.details;
+    return typeof d === "object" && d !== null && "base" in d ? [String((d as { base: unknown }).base)] : [];
+  });
+  assert.equal(bases.length, 1);
+  assert.equal(r.results.find((result) => result.name === "bash")?.details !== undefined, true);
+  const [first, second] = reviewInputs(r);
+  assert.match(first!, /\+ONE/);
+  const block = second!.slice(second!.indexOf(COMMITTED_HEADING), second!.indexOf(SINCE_HEADING));
+  assert.match(block, /\+ONE/);
+  assert.match(block, /\+TWO/);
 });
