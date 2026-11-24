@@ -63,7 +63,7 @@ TypeScript conventions taken from the pi monorepo (github.com/earendil-works/pi,
 - Test behaviour through a scripted fake of the external edge (a fake provider, a local server on port 0) and the real code behind it. Mock only callback and UI seams.
 - A regression test carries its issue number in a comment and in its file name (`1234-short-topic.test.ts`).
 - When you add or change a test, run it until it passes.
-- Prefer conformance suites that also pin where they are expected to fail. None exists here yet; one that lists known failures must fail the run when a listed failure starts passing.
+- Prefer conformance suites that must also fail where expected: a check listed as an expected failure that starts passing fails the run, as `verification/ticket-periods/run.sh` does for its `fail:<Invariant>` checks (it prints `WRONG` and exits 1).
 
 ## Dependencies
 
