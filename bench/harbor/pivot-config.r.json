@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "instance": "bench",
+  "models": {
+    "main": {
+      "provider": "opencodex",
+      "model": "combo/deepseek-v4.1-flash"
+    },
+    "executor": {
+      "provider": "opencodex",
+      "model": "combo/deepseek-v4.1-flash"
+    },
+    "thinkingLevel": "medium"
+  },
+  "extensions": {
+    "tool-bash": {
+      "package": "@pivot/coding-tools",
+      "settings": {},
+      "enabled": false
+    },
+    "bench-bash": {
+      "package": "@pivot-bench/bash-entry",
+      "settings": {}
+    },
+    "subagent": {
+      "package": "@pivot/agent-subagent",
+      "settings": {}
+    }
+  },
+  "server": {
+    "enabled": false
+  }
+}
