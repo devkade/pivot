@@ -124,7 +124,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
               return options.builtinExecutor?.maxTurns;
             },
           }),
-          extensions: builtinExecutorExtensions(options.builtinExecutor),
+          extensions: builtinExecutorExtensions(),
         }
       : undefined;
 

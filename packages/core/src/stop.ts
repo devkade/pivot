@@ -1,5 +1,5 @@
 import { AgentDoc, configure } from "@earendil-works/pi-durable";
-import type { ConversationId, TaskId, Tx } from "@earendil-works/pi-durable";
+import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
 import type { StopInput, StopResult, TicketStatus } from "./api.ts";
 import { statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";

@@ -7,7 +7,7 @@ import { deflateSync } from "node:zlib";
 import type { Message } from "@earendil-works/pi-ai";
 import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import { ticketIdOf } from "../src/ids.ts";
-import { builtinExecutorExtensions, CODEMODE_MEMORY_LIMIT_BYTES, createBuiltinExecutor } from "../src/builtin-executor.ts";
+import { createBuiltinExecutor } from "../src/builtin-executor.ts";
 import { call, CONSOLE_SOURCE, consoleTrigger, mainThatAnswersInText, observedTelemetry, say, scripted, type Scripted, withPivot, workDirEnv } from "./kit.ts";
 
 const OPTIONS = { timeout: 60_000 };
@@ -16,8 +16,6 @@ function inTempDir(body: (dir: string) => Promise<void>): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "pivot-builtin-resources-"));
   return body(dir).finally(() => rmSync(dir, { recursive: true, force: true }));
 }
-
-const toolNames = (extension: { readonly tools?: readonly { readonly name: string }[] }): string[] => (extension.tools ?? []).map((tool) => tool.name);
 
 test("configured extensions come after the built-in one, and thinking and maxTurns reach the profile", () => {
   const executor = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h", extensions: ["pivot.test.extra"], thinkingLevel: "high", maxTurns: 12 });

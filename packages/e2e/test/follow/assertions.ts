@@ -72,7 +72,7 @@ function assertMain(ctx: FollowContext): void {
 }
 
 // The state after the clean recover and the idempotent second one, for every KF point.
-export function assertFollow(ctx: FollowContext, kind: Kind): void {
+export function assertFollow(ctx: FollowContext, _kind: Kind): void {
   const { discord, result, follow, ticketId, askId } = ctx;
   assert.equal(discord.channels[CHANNEL_ID]!.messages.filter((m) => m.author.id === BOT_ID).length, 0, "the bot posted only inside threads");
   assert.equal(discord.threadCreates.length, 1, "one thread per start message");

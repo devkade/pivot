@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { expectExit, expectKilled, inFreshDir, recoverTwice, REPEATS, runChild } from "../recovery/harness.ts";
-import { assertCompactStory, assertNoDuplicates, healthEvents, loadCompaction, type CompactionContext } from "./assertions.ts";
+import { assertNoDuplicates, healthEvents, loadCompaction, type CompactionContext } from "./assertions.ts";
 import { soakOnly } from "../kill-set.ts";
 
 const RESTART_LIMIT = 1;
@@ -17,11 +17,6 @@ export interface CompactionPoint {
   readonly restartLimit?: number;
   readonly check: (ctx: CompactionContext) => void;
 }
-
-const story = (ctx: CompactionContext): void => {
-  assertCompactStory(ctx);
-  assertNoDuplicates(ctx);
-};
 
 export const COMPACTION_POINTS: readonly CompactionPoint[] = [
   {

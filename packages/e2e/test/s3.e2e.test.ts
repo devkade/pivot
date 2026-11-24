@@ -107,7 +107,7 @@ async function startS3(contents: readonly string[]) {
     telemetry,
     extensions: [
       { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(discordSurfaceOf(messenger), { entryId: messenger.name }) },
-      { name: "test-executor", facet: definePivotExtensionFacet(executor, { entryId: executor.name, durable: builtinExecutorExtension(executorConfig) }) },
+      { name: "test-executor", facet: definePivotExtensionFacet(executor, { entryId: executor.name, durable: builtinExecutorExtension() }) },
       bash.facet,
     ],
     executors: { test: { extension: builtin.name } },

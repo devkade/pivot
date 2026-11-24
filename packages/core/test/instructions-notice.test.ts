@@ -55,7 +55,7 @@ function mainScript(): (last: Last) => AssistantMessage {
   };
 }
 
-const execScript = (last: Last, index: number): AssistantMessage =>
+const execScript = (_last: Last, index: number): AssistantMessage =>
   index === 0 ? call("report", { state: "ready", text: "done", evidence: "cat hello.txt printed hi" }) : say("finished");
 
 async function inTempDir(body: (dir: string) => Promise<void>): Promise<void> {

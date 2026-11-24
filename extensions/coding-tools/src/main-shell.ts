@@ -70,7 +70,7 @@ async function runInMain(
   let arrived = false;
   const inbox = await api.watchDoc(InboxDoc, api.conversationId, context);
   const inspect = (value: { readonly items: readonly { readonly mode: string }[] } | undefined): void => {
-    if (value !== undefined && value.items.some((item) => FREEING_MODES.has(item.mode))) arrived = true;
+    if (value?.items.some((item) => FREEING_MODES.has(item.mode))) arrived = true;
   };
   inbox?.start(async (call) => {
     if (call.kind === "value") inspect(call.value);

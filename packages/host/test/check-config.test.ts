@@ -200,7 +200,7 @@ test("check-config: the command, with the real messenger package, checks the bot
   await register({ B1: { bot_id: "B1", bot_name: "bot", token: SECRET } });
   const ok = await runScript(cliScript, env);
   assert.equal(ok.code, 0, ok.stdout + ok.stderr);
-  assert.match(ok.stdout, /^ok   extensions\.discord\.settings\.botId: the bot is registered with agent-messenger$/m);
+  assert.match(ok.stdout, /^ok {3}extensions\.discord\.settings\.botId: the bot is registered with agent-messenger$/m);
   assert.ok(!(ok.stdout + ok.stderr).includes(SECRET));
 
   await register({});

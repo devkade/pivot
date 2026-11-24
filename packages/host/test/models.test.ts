@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { type LoadedConfig } from "../src/config.ts";
+import type { LoadedConfig } from "../src/config.ts";
 import { ConfigError } from "../src/config-error.ts";
 import { buildModels, DEFAULT_THINKING_LEVEL, openPiModels } from "../src/models.ts";
 

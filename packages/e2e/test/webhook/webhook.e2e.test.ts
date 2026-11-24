@@ -75,7 +75,7 @@ test("a signed webhook becomes a Trigger and a Ticket; an unsigned one becomes n
     const report = parseReport(last.text);
     if (report) return say(`done: ${report.body}`);
     const trigger = last.role === "user" ? parseTrigger(last.text) : undefined;
-    if (trigger && trigger.body.includes("build failed")) return call("create_ticket", { triggerRef: trigger.ref, brief: trigger.body });
+    if (trigger?.body.includes("build failed")) return call("create_ticket", { triggerRef: trigger.ref, brief: trigger.body });
     return say("ok");
   });
   const exec = scripted((messages) => {

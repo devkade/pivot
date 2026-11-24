@@ -65,7 +65,7 @@ test("an abort that crashes right after its terminal commit is not started again
   // Held for good: the Executor's model call is still in flight when the abort lands, as CP-T2's `holdExec` scenario requires.
   const exec = scripted(() => new Promise<AssistantMessage>(() => {}));
   const { extension, conversations, whenStarted } = profileExecutor({ submit: true });
-  let messenger = createFakeMessenger();
+  const messenger = createFakeMessenger();
   const base = new MemoryStorage();
   const { storage, arm } = armedBy(base);
   const telemetry = observedTelemetry();
@@ -149,7 +149,7 @@ test("a Ticket cut off at the restart limit ends faulted: nothing duplicates on 
     try {
       const thread = messenger.openedThreads[0]!.threadKey;
       await telemetry.waitFor(async () => messenger.posts(thread).some((post) => post.text.startsWith("Sorry")), "Main to tell the person");
-      assert.ok(kills >= LIMIT && kills <= LIMIT + 1, "faulted after " + kills + " kills with restartLimit " + LIMIT);
+      assert.ok(kills >= LIMIT && kills <= LIMIT + 1, `faulted after ${kills} kills with restartLimit ${LIMIT}`);
       const posts = messenger.posts(thread);
       assert.equal(posts.filter((post) => post.text.startsWith("On it:")).length, 1, "one acknowledgement on the way");
       assert.equal(posts.filter((post) => post.text === RESULT_TEXT).length, 1, "one result on the way");

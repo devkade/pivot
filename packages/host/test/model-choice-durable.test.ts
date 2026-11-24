@@ -17,7 +17,7 @@ import { loadPivotConfig } from "../src/config.ts";
 import { buildModels } from "../src/models.ts";
 import { createModelsPanel, type ModelsApplied } from "../src/models-panel.ts";
 import { createSettingsFile } from "../src/settings-file.ts";
-import { loopback, send, withTimeout } from "./kit.ts";
+import { send, withTimeout } from "./kit.ts";
 
 const OPTIONS = { timeout: 60_000 };
 

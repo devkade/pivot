@@ -203,7 +203,7 @@ const host = await startPivotHost({
   openStorage: () => openNodeSqliteStorage(join(dir, "pivot.sqlite")),
   extensions: [
     { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(discordSurfaceOf(messenger), { entryId: messenger.name }) },
-    { name: "test-executor", facet: definePivotExtensionFacet(builtin, { entryId: builtin.name, durable: builtinExecutorExtension(executorConfig) }) },
+    { name: "test-executor", facet: definePivotExtensionFacet(builtin, { entryId: builtin.name, durable: builtinExecutorExtension() }) },
     bash.facet,
   ],
   executors: { test: { extension: builtin.name } },
@@ -283,7 +283,7 @@ async function theTicket() {
 // The Ticket is open, its acknowledgement is sent and, in the progress scenario, its Report is stored.
 async function readyToStall(): Promise<boolean> {
   const ticket = await theTicket();
-  if (!ticket || ticket.view.stage !== "open") return false;
+  if (ticket?.view.stage !== "open") return false;
   if ((await core().read({ kind: "receipt", messageId: `${ACK_MESSAGE_PREFIX}${ticket.ticketId}` }))?.status !== "sent") return false;
   return scenario === "stalled" || ticket.view.latestReport !== undefined;
 }
@@ -301,7 +301,7 @@ const markersIn = (threadId: string): number => threadBotTexts(threadId).filter(
 // The notice is posted in the Ticket thread, every Receipt is final, and the Ticket is still open and acknowledged.
 async function noticedDone(): Promise<boolean> {
   const ticket = await theTicket();
-  if (!ticket || ticket.view.stage !== "open") return false;
+  if (ticket?.view.stage !== "open") return false;
   if (markersIn(ticket.ask.id) === 0) return false;
   return (await theProbe().pendingReceipts()).length === 0;
 }

@@ -53,7 +53,7 @@ async function undeliveredAnswers(rt: Runtime): Promise<readonly HealthBoardEntr
   const entries: HealthBoardEntry[] = [];
   for (const messageId of outbox?.failed ?? []) {
     const receipt = await rt.harness.snapshot(ReceiptDoc, messageId, CTX);
-    if (!receipt || receipt.status !== "failed") continue;
+    if (receipt?.status !== "failed") continue;
     entries.push({
       key: `core/answer-not-delivered:${messageId}`,
       status: "degraded",
@@ -95,7 +95,7 @@ async function readAny(rt: Runtime, query: ReadQuery): Promise<unknown> {
     }
     case "disposition": {
       const doc = await rt.harness.snapshot(TriggerDoc, triggerKeyOf(query.source, query.triggerId), CTX);
-      if (!doc || !doc.received || doc.disposition === null) return undefined;
+      if (!doc?.received || doc.disposition === null) return undefined;
       return toDisposition(doc.disposition) satisfies Disposition;
     }
     case "thread": {

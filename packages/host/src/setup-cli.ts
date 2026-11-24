@@ -8,7 +8,7 @@ async function choose(question: string, choices: readonly SetupChoice[]): Promis
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   try {
     console.log(question);
-    choices.forEach((choice, i) => console.log(`  ${i + 1}. ${choice.label}`));
+    for (const [i, choice] of choices.entries()) console.log(`  ${i + 1}. ${choice.label}`);
     for (;;) {
       const picked = choices[Number(await rl.question("number: ")) - 1];
       if (picked !== undefined) return picked.value;
