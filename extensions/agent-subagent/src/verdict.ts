@@ -1,7 +1,7 @@
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { arr, obj, oneOf, opt, type Static } from "@earendil-works/pi-schema";
 import { findingSchema, isDefect, type Finding } from "./finding.ts";
-import { readGraph } from "./graph.ts";
+import { readGraphText } from "@pivot/extension-api";
 import { EMPTY_LEDGER, judgedSchema, ledgerOf, previousSchema, verdictRefusal, type Judged, type Previous } from "./ledger.ts";
 import { entriesOf, toolResults } from "./transcript.ts";
 
@@ -58,7 +58,7 @@ export function verdictTool(): ToolRegistration {
       const parent = (await api.commit((tx) => tx.conversation(api.conversationId), context))?.owner?.conversationId;
       const ledger = parent === undefined ? EMPTY_LEDGER : ledgerOf(toolResults(await entriesOf(api, parent, context)));
       const cwd = api.env?.cwd;
-      const graphExists = cwd !== undefined && (await readGraph(cwd)) !== undefined;
+      const graphExists = cwd !== undefined && (await readGraphText(cwd)) !== undefined;
       const refusal = verdictRefusal(args, ledger, graphExists);
       if (refusal !== undefined) return { output: [{ type: "text", text: refusal }], isError: true };
       if (failsWithoutDefect(args)) {

@@ -12,7 +12,7 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { createFakeHostServices } from "@pivot/extension-api/testing";
 import { pivotExtension } from "../src/index.ts";
-import { writeGraph } from "../src/graph.ts";
+import { writeGraph } from "@pivot/extension-api";
 
 async function run(plan: "none" | "uncovered"): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "dag-gate-"));

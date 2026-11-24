@@ -1,9 +1,9 @@
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { readFileSync } from "node:fs";
 import { arr, bool, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
-import { audit, readGraph, writeGraph, type CriterionNode, type GraphValue } from "./graph.ts";
-import { serialized } from "./atomic.ts";
-import { carryProgress, PROGRESS_STATUSES, readProgress, writeProgress, type Progress } from "./progress.ts";
+import { PROGRESS_STATUSES, readGraph, readProgress, serialized, writeGraph, writeProgress, type CriterionNode, type GraphValue, type Progress } from "@pivot/extension-api";
+import { audit } from "./graph.ts";
+import { carryProgress } from "./progress.ts";
 
 const itemSchema = obj({
   id: str({ description: "A short stable id, unique among items: `1`, `2`, `3`" }),

@@ -1,6 +1,20 @@
 export const EXTENSION_SDK_PACKAGE_NAME = "@pivot/extension-api";
 
 export { GRAPH_FILE, PROGRESS_FILE } from "./graph-file.ts";
+export {
+  graphPath,
+  parseGraph,
+  PROGRESS_STATUSES,
+  progressPath,
+  readGraph,
+  readGraphText,
+  readProgress,
+  serialized,
+  updateProgress,
+  writeGraph,
+  writeProgress,
+} from "./work-graph.ts";
+export type { Change, CriterionNode, GraphRead, GraphValue, Item, NodeProgress, Progress, ProgressRead, ProgressStatus } from "./work-graph.ts";
 export { systemClock } from "./clock.ts";
 export type { Clock } from "./clock.ts";
 export { entryId, isEntryId } from "./entry.ts";

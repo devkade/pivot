@@ -4,7 +4,7 @@ import { arr, obj, opt, str, type Static } from "@earendil-works/pi-schema";
 import { baseOf } from "./base.ts";
 import { changeBlock, sinceBlock, snapshotTree } from "./change.ts";
 import { workDigest } from "./digest.ts";
-import { readGraph } from "./graph.ts";
+import { readGraphText } from "@pivot/extension-api";
 import { criteriaToJudge, defectsOf, EMPTY_LEDGER, ledgerOf, nextLedger, REVIEW_TOOL, type Criterion, type Ledger, type Raised } from "./ledger.ts";
 import type { LoadedSubagent } from "./subagents.ts";
 import { personRequests } from "./requests.ts";
@@ -207,7 +207,7 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
       const refusal = rebuttalError(args, ledger);
       if (refusal !== undefined) return { output: [{ type: "text", text: refusal }], isError: true };
       const requests = personRequests(userTexts(entries));
-      const graph = await readGraph(cwd);
+      const graph = await readGraphText(cwd);
       const frozen = criteriaToJudge(ledger, graph !== undefined);
       const open = ledger.open.map((defect) => {
         const rebuttal = args.rebuttals?.find((item) => item.defect === defect.id);

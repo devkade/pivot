@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { audit, graphPath, parseGraph, readGraph, writeGraph, type AuditProblem, type CriterionNode, type GraphValue, type Item } from "../src/graph.ts";
+import { graphPath, parseGraph, readGraph, writeGraph, type CriterionNode, type GraphValue, type Item } from "@pivot/extension-api";
+import { audit, type AuditProblem } from "../src/graph.ts";
 
 const item = (id: string): Item => ({ id, text: `ask ${id}` });
 const node = (id: string, extra: Partial<CriterionNode> = {}): CriterionNode => ({

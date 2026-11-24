@@ -3,7 +3,8 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { audit, readGraph, writeGraph, type GraphValue } from "../src/graph.ts";
+import { readGraph, writeGraph, type GraphValue } from "@pivot/extension-api";
+import { audit } from "../src/graph.ts";
 
 type Run = { reviewCalls: number; builderChildren: number; graph: GraphValue | undefined };
 
