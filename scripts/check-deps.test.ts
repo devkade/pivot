@@ -55,6 +55,26 @@ describe("check:deps rules, each with a violating fixture", () => {
     assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/b.ts": 'export const m = import("@pivot/extension-watchdog");\n' }), ["B2"]);
   });
 
+  it("B1, B2: an extension is known by its package name under extensions/, not only by the @pivot/extension- prefix", async () => {
+    const skills = { ...CLEAN, "extensions/agent-skills/package.json": '{ "name": "@pivot/agent-skills" }\n' };
+    assert.deepEqual(await rulesOf({ ...skills, "packages/host/src/b.ts": 'import { loadSkills } from "@pivot/agent-skills";\nexport { loadSkills };\n' }), ["B2"]);
+    assert.deepEqual(await rulesOf({ ...skills, "packages/host/src/b.ts": 'export const m = import("@pivot/agent-skills/testing");\n' }), ["B2"]);
+    assert.deepEqual(await rulesOf({ ...skills, "packages/core/src/b.ts": 'export const NAME = "@pivot/agent-skills";\n' }), ["B1"]);
+    assert.deepEqual(await rulesOf({ ...skills, "packages/host/src/b.ts": 'import { x } from "@pivot/agent-skills-helper";\nexport { x };\n' }), []);
+  });
+
+  it("B2: prompts-cli.ts may import @pivot/agent-skills and no other extension; no other host file may import it", async () => {
+    const tree = {
+      ...CLEAN,
+      "extensions/agent-skills/package.json": '{ "name": "@pivot/agent-skills" }\n',
+      "extensions/coding-tools/package.json": '{ "name": "@pivot/coding-tools" }\n',
+    };
+    const importing = (pkg: string) => `import { x } from "${pkg}";\nexport { x };\n`;
+    assert.deepEqual(await rulesOf({ ...tree, "packages/host/src/prompts-cli.ts": importing("@pivot/agent-skills") }), []);
+    assert.deepEqual(await rulesOf({ ...tree, "packages/host/src/prompts-cli.ts": importing("@pivot/coding-tools") }), ["B2"]);
+    assert.deepEqual(await rulesOf({ ...tree, "packages/host/src/main-cli.ts": importing("@pivot/agent-skills") }), ["B2"]);
+  });
+
   it("B3: an extension imports only the extension API and host packages", async () => {
     assert.deepEqual(await rulesOf({ ...CLEAN, "extensions/watchdog/src/b.ts": 'import x from "left-pad";\nexport { x };\n' }), ["B3"]);
     assert.deepEqual(await rulesOf({ ...CLEAN, "extensions/watchdog/src/b.ts": 'import { a } from "@pivot/core";\nexport { a };\n' }), ["B3"]);
