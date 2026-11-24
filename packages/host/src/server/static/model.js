@@ -8,6 +8,43 @@ import { toolSummary } from "./tools.js";
 
 const STEP_KINDS = new Set(["tool_call", "tool_result", "thinking"]);
 
+/** The two levels a run can be drawn at, coarsest first. A thought row has its own shut/open pair; see `defaultLevel`. */
+export const FOLD_LEVELS = ["folded", "lines"];
+
+/** What each role's runs fold to: every role starts shut, and a run opens with a click. Not user-configurable. */
+export const ROLE_DEFAULTS = { main: "folded", executor: "folded" };
+
+const ERROR_LINE_MAX = 120;
+
+export const isFoldLevel = (level) => FOLD_LEVELS.includes(level);
+
+/** What a click on a run's own line does: shut opens to `lines`, anything else shuts. Only two states, as in Ultimate's
+ * console; cards and thoughts inside open individually and are not part of this toggle. */
+export function toggleFold(level) {
+  return level === "folded" ? "lines" : "folded";
+}
+
+/** The level a row is drawn at before any click. A run (`steps`) follows its role's default; an unknown role starts
+ * shut. A standalone thought row (`thought`, and the legacy `thinking` kind) always starts shut. */
+export function defaultLevel(kind, role) {
+  if (kind === "steps") return ROLE_DEFAULTS[role] ?? "folded";
+  return "folded";
+}
+
+
+/** `ready` | `progress` | … from a report's `[report ticket …] state: ready; …` line; undefined for any other text. */
+export function reportState(text) {
+  const match = /^\[report ticket [^\]]*\]\s*state:\s*([A-Za-z-]+)/.exec(typeof text === "string" ? text : "");
+  return match?.[1];
+}
+
+/** The same line without the machine header: what the person wrote, from the first newline on. */
+export function reportBody(text) {
+  const raw = typeof text === "string" ? text : "";
+  const match = /^\[report ticket [^\]]*\][^\n]*\n?/.exec(raw);
+  return match === null ? raw : raw.slice(match[0].length);
+}
+
 // One lookup from a Ticket's status to its sidebar section, so a status is read in exactly one place instead of a
 // second boolean repeating the same split.
 export const TICKET_SECTION = {
@@ -111,6 +148,29 @@ function toolItem(entry) {
   };
 }
 
+function firstLineOf(text) {
+  const line = (typeof text === "string" ? text : "").split("\n").map((piece) => piece.trim()).find((piece) => piece !== "") ?? "";
+  return line.length > ERROR_LINE_MAX ? `${line.slice(0, ERROR_LINE_MAX - 1)}\u2026` : line;
+}
+
+/** What a folded run line says: counts from every item in the run (never from a preview window), the first error by
+ * name and its first output line, and the newest progress step. A thought's text is not on it: it shows only when opened. */
+function summarize(items) {
+  const tools = items.filter((item) => item.kind === "tool");
+  const thoughts = items.filter((item) => item.kind === "thinking");
+  const errors = tools.filter((item) => item.status === "error");
+  const progress = tools.filter((item) => item.tool === "progress").at(-1);
+  return {
+    steps: items.length,
+    tools: tools.length,
+    errors: errors.length,
+    thoughts: thoughts.length,
+    thoughtChars: thoughts.reduce((total, item) => total + item.text.length, 0),
+    lastProgress: progress?.summary ?? "",
+    error: errors.length === 0 ? undefined : { tool: errors[0].tool, line: firstLineOf(errors[0].result?.text) },
+  };
+}
+
 function closeCall(open, byCallId, entry) {
   const found = entry.callId === undefined ? undefined : byCallId.get(entry.callId);
   const item = found ?? open.find((candidate) => candidate.tool === (entry.tool ?? "tool"));
@@ -121,8 +181,11 @@ function closeCall(open, byCallId, entry) {
   return true;
 }
 
-/** `{ rows, working }`: working is true while the newest tool call has no result yet. */
-export function buildRows(entries) {
+/** `{ rows, working, runningRowId }`: every row carries what a fold needs (`role`, and on a run its `summary`), so the
+ * drawing side never recomputes a count. `working` is true only while the conversation's newest step is a tool call
+ * with no result yet: a run that ended is never drawn as running. */
+export function buildRows(entries, options = {}) {
+  const roleOf = (entry) => (entry.role ?? options.role ?? "main");
   const rows = [];
   const open = [];
   const byCallId = new Map();
@@ -136,6 +199,9 @@ export function buildRows(entries) {
     const items = [];
     for (const entry of run) {
       if (entry.kind === "thinking") {
+        // A whitespace-only part is not a thought: it would be a blank line and a false count. The core drops it too
+        // (`entries.ts`), and this guards a page reading an older core.
+        if ((entry.text ?? "").trim() === "") continue;
         items.push({ kind: "thinking", id: entry.id, at: entry.at, text: entry.text ?? "" });
         continue;
       }
@@ -151,11 +217,17 @@ export function buildRows(entries) {
         items.push({ kind: "tool", id: entry.id, at: entry.at, tool: entry.tool ?? "tool", args: "", summary: "", status: entry.isError === true ? "error" : "done", result: { id: entry.id, at: entry.at, text: entry.text ?? "", isError: entry.isError === true } });
       }
     }
+    const role = roleOf(run[0]);
     const tools = items.filter((item) => item.kind === "tool");
-    if (tools.length === 0) {
-      for (const item of items) rows.push({ kind: "thinking", id: item.id, at: item.at, text: item.text, tag: run[0].tag });
+    if (items.length === 0) {
+      // every part was blank: nothing to draw and nothing to count
+    } else if (tools.length === 0) {
+      // A turn that only thought is one row carrying all of it: a fold then has one thing to count and open,
+      // instead of one bare label per part.
+      const text = items.map((item) => item.text.trim()).join("\n\n");
+      rows.push({ kind: "thought", id: run[0].id, at: run[0].at, text, chars: text.length, tag: run[0].tag, role });
     } else {
-      rows.push({ kind: "steps", id: run[0].id, at: run[0].at, items, tag: run[0].tag });
+      rows.push({ kind: "steps", id: run[0].id, at: run[0].at, items, summary: summarize(items), tag: run[0].tag, role });
     }
     run = [];
   };
@@ -168,18 +240,36 @@ export function buildRows(entries) {
     flushRun();
     const kind = entry.kind === "trigger" ? "user" : entry.kind;
     if (kind !== "assistant") {
-      rows.push({ kind, id: entry.id, at: entry.at, text: entry.text ?? "", tag: entry.tag });
+      const isReport = kind === "report";
+      rows.push({
+        kind,
+        id: entry.id,
+        at: entry.at,
+        text: entry.text ?? "",
+        tag: entry.tag,
+        role: roleOf(entry),
+        ...(isReport ? { reportState: reportState(entry.text ?? ""), reportBody: reportBody(entry.text ?? "") } : {}),
+      });
       continue;
     }
     if (previousAssistant && (entry.model !== previousAssistant.model || entry.thinkingLevel !== previousAssistant.thinkingLevel)) {
       rows.push({ kind: "divider", id: `${entry.id}.divider`, at: entry.at, text: dividerText(previousAssistant, entry) });
     }
     previousAssistant = { model: entry.model, thinkingLevel: entry.thinkingLevel };
-    rows.push({ kind, id: entry.id, at: entry.at, text: entry.text ?? "", tag: entry.tag, model: entry.model, thinkingLevel: entry.thinkingLevel, usage: entry.usage });
+    rows.push({ kind, id: entry.id, at: entry.at, text: entry.text ?? "", tag: entry.tag, role: roleOf(entry), model: entry.model, thinkingLevel: entry.thinkingLevel, usage: entry.usage });
   }
   flushRun();
 
-  const newest = [...rows].reverse().find((row) => row.kind === "steps");
-  const lastTool = newest ? [...newest.items].reverse().find((item) => item.kind === "tool") : undefined;
-  return { rows, working: lastTool?.status === "running" };
+  // One key per row that is unique across the conversations the All view mixes: the tag says which conversation an
+  // entry came from, and an entry id is only unique inside one. A manual expansion and its scroll anchor are both
+  // keyed by this.
+  for (const row of rows) row.key = row.tag ? `${row.tag}:${row.id}` : row.id;
+
+  // A tool call with no result is the only honest sign of work in progress, and it has to be the newest thing in the
+  // conversation. A run that ended between two page loads keeps an open call, and drawing that as `working` would
+  // claim work that is not happening.
+  const last = rows.at(-1);
+  const newest = last?.kind === "steps" ? last.items.at(-1) : undefined;
+  const working = newest?.kind === "tool" && newest.status === "running";
+  return { rows, working, runningRowId: working ? last.id : undefined };
 }

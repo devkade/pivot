@@ -4,12 +4,18 @@ import type { HealthEntry } from "../health.ts";
 import type { SourceCursors } from "../context.ts";
 import type { ExtensionHandle } from "../handle.ts";
 import type { TriggerAPI } from "../trigger-api.ts";
+import { splitText, textLength, type TextLimit } from "../text.ts";
 import { threadKey, type ThreadKey } from "../thread.ts";
 import type { Author, Receive, Trigger } from "../trigger.ts";
 import type { SurfaceContractAdapter } from "./surface-driver.ts";
 
+// The limit the fake platform carries: what a real Channel would declare. Tests that need a small one pass their own.
+export const FAKE_TEXT_LIMIT: TextLimit = { max: 2000, unit: "code-units" };
+
 export interface FakeMessengerOptions {
   readonly name?: string;
+  // Overrides FAKE_TEXT_LIMIT, for a test that wants a Channel too small to carry one line.
+  readonly textLimit?: TextLimit;
   // Set false to model a messenger without openThread.
   readonly openThreads?: boolean;
   readonly now?: () => number;
@@ -43,6 +49,7 @@ export interface FakeMessenger extends TriggerAPI, ChannelAPI {
   // Narrowed from TriggerAPI/ChannelAPI's optional `name?`: a settings-entry-registered fake always has one, so it
   // satisfies SurfaceExtension's required `name` (contributePivotExtension/definePivotExtensionFacet take it directly).
   readonly name: string;
+  readonly textLimit: TextLimit;
   readonly triggerApi: TriggerAPI;
   readonly channelApi: ChannelAPI;
   readonly health: () => readonly HealthEntry[];
@@ -68,6 +75,9 @@ export interface FakeMessenger extends TriggerAPI, ChannelAPI {
   setConnected(connected: boolean): Promise<void>;
   // The next `count` sends throw, as a transport failure would.
   failNextSends(count: number): void;
+  // The `n`th message this platform posts from now on throws, as a transport failure would: the first piece of a long
+  // text lands and the second does not, which is the partial failure a Channel's `send` has to report as a failure.
+  failPost(n: number): void;
   // The next `count` in-doubt lookups (send with earlierAttemptAt) throw, as a failed history read would.
   failNextLookups(count: number): void;
   // Retries every Thread whose delivery was rejected, from its cursor. Also runs before each new post is processed.
@@ -98,6 +108,9 @@ interface Platform {
   connectionChangedAt: number;
   sendFailures: number;
   lookupFailures: number;
+  // Counts down the messages this platform will post before one fails; undefined: none pending.
+  postFailureAt: number | undefined;
+  readonly textLimit: TextLimit;
   readonly history: Map<ThreadKey, Entry[]>;
   readonly gone: Set<ThreadKey>;
   readonly sent: SentMessage[];
@@ -128,6 +141,8 @@ export function createFakeMessenger(options: FakeMessengerOptions = {}): FakeMes
     connectionChangedAt: now(),
     sendFailures: 0,
     lookupFailures: 0,
+    postFailureAt: undefined,
+    textLimit: options.textLimit ?? FAKE_TEXT_LIMIT,
     history: new Map([[channel, []]]),
     gone: new Set(),
     sent: [],
@@ -245,6 +260,7 @@ function build(platform: Platform): FakeMessenger {
   const fake: FakeMessenger = {
     kind: "surface",
     name,
+    textLimit: platform.textLimit,
     channel,
     // `this`, not the closed-over `fake` variable: a prototype wrapper (`Object.create(fake)` with its own
     // `start` override, as a hot-reload test uses to track calls) must resolve back to itself, not the original.
@@ -295,21 +311,47 @@ function build(platform: Platform): FakeMessenger {
         throw new Error("fake messenger: send failed");
       }
       if (sentIds.has(messageId)) return "sent";
+      // What the platform carries: a longer text goes out as several messages, in order, each within the declared limit.
+      const pieces = splitText(text, platform.textLimit);
       if (attempt?.earlierAttemptAt !== undefined) {
         if (platform.lookupFailures > 0) {
           platform.lookupFailures--;
           throw new Error("fake messenger: history lookup failed");
         }
         const since = attempt.earlierAttemptAt - FAKE_LOOKUP_SKEW_MS;
-        const landed = (platform.history.get(thread) ?? []).some((e) => e.bot && e.trigger.text === text && e.postedAt >= since);
-        if (landed) {
+        // Every piece has to be there, in order: a text that fits is one message and keeps the exact-text check it had
+        // before the platform knew about limits. A partially posted text answers "not landed" and is posted again.
+        let from = 0;
+        const landed = pieces.every((piece) => {
+          const found = (platform.history.get(thread) ?? []).findIndex(
+            (entry, index) => index >= from && entry.bot && entry.postedAt >= since && entry.trigger.text === piece,
+          );
+          if (found < 0) return false;
+          from = found + 1;
+          return true;
+        });
+        // An empty text is carried as no message at all: nothing landed is nothing to confirm.
+        if (landed && pieces.length > 0) {
           sentIds.add(messageId);
           return "sent";
         }
       }
+      for (const piece of pieces) {
+        const size = textLength(piece, platform.textLimit.unit);
+        if (size > platform.textLimit.max) {
+          throw new Error(`fake messenger: a piece of ${size} ${platform.textLimit.unit} is over the declared limit of ${platform.textLimit.max}`);
+        }
+        if (platform.postFailureAt !== undefined) {
+          platform.postFailureAt -= 1;
+          if (platform.postFailureAt <= 0) {
+            platform.postFailureAt = undefined;
+            throw new Error("fake messenger: post failed");
+          }
+        }
+        postBot(thread, piece, messageId);
+      }
       sentIds.add(messageId);
       platform.sent.push({ threadKey: thread, text, messageId });
-      postBot(thread, text, messageId);
       return "sent";
     },
 
@@ -401,6 +443,10 @@ function build(platform: Platform): FakeMessenger {
       platform.sendFailures = count;
     },
 
+    failPost(n) {
+      platform.postFailureAt = n;
+    },
+
     failNextLookups(count) {
       platform.lookupFailures = count;
     },
@@ -438,6 +484,9 @@ export function createFakeMessengerAdapter(options: FakeMessengerOptions = {}): 
       },
       async deleteThread(thread) {
         fake.deleteThread(thread);
+      },
+      failPost(n) {
+        fake.failPost(n);
       },
       async posts(thread) {
         return fake.posts(thread);

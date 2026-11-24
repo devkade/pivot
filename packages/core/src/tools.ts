@@ -1,18 +1,45 @@
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
+import type { Tx } from "@earendil-works/pi-durable";
 import { arr, bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { CORE_EXTENSION_NAMES, threadKey } from "@pivot/extension-api";
 import { CoreError } from "./errors.ts";
+import { handoverJob, type JobTask } from "./job-task.ts";
+import { isJobGroupLeader, openJobIn, type JobOrigin } from "./jobs.ts";
 import { parseTriggerRef } from "./ids.ts";
 import { resolveLegacyExtension } from "./migrate-identity.ts";
 import { titleOf } from "./messages.ts";
 import { ticketIdFrom } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { LIST_MAX_LIMIT, LIVE_STATUSES, TICKET_STATUSES } from "./search.ts";
+import { NOTE_MAX } from "./progress.ts";
 import type { createTicketTasks } from "./ticket-task.ts";
 import { formatHealth, formatPage, formatTicket } from "./view-text.ts";
 import { readPrompt } from "./prompt-files.ts";
 
 const REPORT_STATES = ["progress", "idle", "ready", "blocked", "failed", "dropped"] as const;
+
+/** The tool-only seam the shell tool's Main runner calls when a command outlives its call (`jobs.ts`). */
+export const SHELL_JOB_OPEN = "shell_job_open";
+
+// Raw entries read back for the origin: enough to cover one Main turn's cards, not enough to walk the conversation.
+const ORIGIN_ENTRIES = 40;
+
+// What the run that started the command was answering: the newest Trigger card, else the newest Report relay. It decides
+// what a handover can build a Ticket from, so it is read from Main's own history rather than guessed from the call.
+async function originOf(tx: Tx, conversationId: Parameters<Tx["latestEntryId"]>[0]): Promise<JobOrigin> {
+  const page = await tx.scanEntries({ conversationId, order: "descending" }, ORIGIN_ENTRIES);
+  for (const entry of page.items) {
+    if (entry.kind === "pivot.trigger") {
+      const data = entry.data as { triggerRef?: string; threadKey?: string; text?: string };
+      if (typeof data?.triggerRef === "string") return { kind: "trigger", triggerRef: data.triggerRef, threadKey: data.threadKey ?? "", text: data.text ?? "" };
+    }
+    if (entry.kind === "pivot.report") {
+      const data = entry.data as { ticketId?: string };
+      if (typeof data?.ticketId === "string") return { kind: "report", ticketId: data.ticketId };
+    }
+  }
+  return { kind: "none" };
+}
 
 const text = (value: string, isError = false) => ({
   output: [{ type: "text" as const, text: value }],
@@ -24,6 +51,20 @@ function failure(error: unknown) {
   throw error;
 }
 
+// What a model reads about a triggerRef. "entry:triggerId" alone was read as a literal `entry:` prefix: on the verify host
+// on 2026-11-20 Main's first create_ticket sent `entry:<entry id>:<id>` in 2 of 3 runs. An example of the shape says that
+// `entry` is the place of the entry id the card shows. The example is made up, and names no platform (B5).
+const TRIGGER_REF_SHAPE = "entry:triggerId as the trigger card shows it (e.g. chat:1234567890)";
+
+// A Trigger the core never received, told to the model that named it. The core's own text points a caller at `receive`,
+// which is no tool, and Main went looking for one; the model is told to copy the ref from the card instead.
+function triggerFailure(error: unknown, ref: string) {
+  if (error instanceof CoreError && error.code === "unknown_trigger") {
+    return text(`unknown_trigger: no message ${JSON.stringify(ref)} was received; use the triggerRef shown on the trigger card, ${TRIGGER_REF_SHAPE}`, true);
+  }
+  return failure(error);
+}
+
 // The boundary for ticket ids, both ways round (slug.ts). A tool takes either form, `ticketIdFrom` pulls out the bare key
 // the core works with; a result names the Ticket as a person reads it, `<slug>-<ticketId>`, and falls back to the id it
 // was given when no Ticket answers.
@@ -32,14 +73,15 @@ async function shownId(runtime: Runtime, ticketId: string): Promise<string> {
   return (await runtime.api.read({ kind: "ticket", ticketId }))?.displayId ?? ticketId;
 }
 
-export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType<typeof createTicketTasks>) {
+export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType<typeof createTicketTasks> & { readonly Job: JobTask }) {
   const createTicketTool = defineTool({
     name: "create_ticket",
     description: readPrompt("tools/create_ticket.md"),
     parameters: obj({
-      triggerRef: str({ description: "The triggerRef shown on the message, entry:triggerId" }),
+      triggerRef: str({ description: `The triggerRef shown on the message, ${TRIGGER_REF_SHAPE}` }),
       brief: str({ description: "What the Executor Session must do, complete enough to work from alone" }),
-      title: opt(str({ description: "Short name for the ticket thread" })),
+      title: opt(str({ description: "Short name for the ticket thread and for the person; write it in the person's own language" })),
+      slug: opt(str({ description: "The same name in English, two keywords, when the title is not English" })),
       index: opt(int({ minimum: 0, description: "Separates several tickets from one message; default 0" })),
       executor: opt(str({ description: "The id of the Executor to run it on, from the executors line of the trigger card; omit for the default" })),
     }),
@@ -47,19 +89,20 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     async execute(args) {
       const runtime = runtimeOf();
       const parsed = parseTriggerRef(args.triggerRef, (name) => resolveLegacyExtension(name, runtime.options.migrateIdentity ?? {}));
-      if (!parsed) return text("invalid_input: triggerRef must look like entry:triggerId", true);
+      if (!parsed) return text(`invalid_input: triggerRef must look like ${TRIGGER_REF_SHAPE}`, true);
       try {
         const result = await runtime.api.createTicket({
           source: parsed.source,
           triggerId: parsed.triggerId,
           brief: args.brief,
           ...(args.title === undefined ? {} : { title: args.title }),
+          ...(args.slug === undefined ? {} : { slug: args.slug }),
           ...(args.index === undefined ? {} : { index: args.index }),
           ...(args.executor === undefined ? {} : { executor: args.executor }),
         });
         return text(`ticket ${await shownId(runtime, result.ticketId)} ${result.created ? "created" : "already existed"}; its thread is ${result.startThread}; title ${JSON.stringify(args.title ?? titleOf(args.brief))}`);
       } catch (error) {
-        return failure(error);
+        return triggerFailure(error, args.triggerRef);
       }
     },
   });
@@ -68,7 +111,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     name: "deliver",
     description: readPrompt("tools/deliver.md"),
     parameters: obj({
-      triggerRef: str({ description: "The triggerRef of the message to hand over, entry:triggerId" }),
+      triggerRef: str({ description: `The triggerRef of the message to hand over, ${TRIGGER_REF_SHAPE}` }),
       ticketId: str({ description: "One of the candidate tickets shown with that message, as slug-id or its bare id" }),
       attachThread: opt(bool({ description: "Also follow the message's thread with this ticket; default false" })),
       answers: opt(
@@ -82,7 +125,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     async execute(args) {
       const runtime = runtimeOf();
       const parsed = parseTriggerRef(args.triggerRef, (name) => resolveLegacyExtension(name, runtime.options.migrateIdentity ?? {}));
-      if (!parsed) return text("invalid_input: triggerRef must look like entry:triggerId", true);
+      if (!parsed) return text(`invalid_input: triggerRef must look like ${TRIGGER_REF_SHAPE}`, true);
       try {
         const result = await runtime.api.deliver({
           ticketId: idOf(args.ticketId),
@@ -97,7 +140,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         if (result.result === "delivered") return text(`ticket ${shown} delivered${answered}${follows}`);
         return text(`ticket ${shown} resumed; it is open again${follows}`);
       } catch (error) {
-        return failure(error);
+        return triggerFailure(error, args.triggerRef);
       }
     },
   });
@@ -269,6 +312,9 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       step: str({ description: "What you are doing now, in a few words" }),
       detail: opt(str({ description: "The last command you ran, or what you found; optional" })),
       blocker: opt(str({ description: "What a long step is waiting on; optional" })),
+      // The limit is declared here, in the tool's own signature, so the model writes within it: the schema travels to the
+      // provider as JSON Schema, and progress.ts checks the same constant at the boundary. Nothing trims a note to fit.
+      note: opt(str({ maxLength: NOTE_MAX, description: "News for the person, sent at once instead of as the next heartbeat; optional" })),
     }),
     replay: "safe",
     async execute(args, api) {
@@ -281,11 +327,17 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           step: args.step,
           ...(args.detail === undefined ? {} : { detail: args.detail }),
           ...(args.blocker === undefined ? {} : { blocker: args.blocker }),
+          ...(args.note === undefined ? {} : { note: args.note }),
         });
-        if (result.result === "relayed") return text("progress relayed; Pivot posts it in the ticket's thread as one status line");
+        if (result.result === "relayed") {
+          if (args.note !== undefined) return text("note relayed; the Main Session passes it on in the ticket's thread in one or two sentences, and the ticket goes on");
+          return text("progress relayed; Pivot posts it in the ticket's thread as one status line. That is a heartbeat: if the words change what the person should know or do, put them in note in the same call");
+        }
+        if (result.result === "repeat") return text("note not relayed: that is the note you sent last; keep working and add something new when there is something new");
+        if (result.result === "capped") return text(`note not relayed: this ticket already sent its ${result.cap} notes; report when the step is done`);
         if (result.result === "ignored") return text("progress not relayed: the ticket ended or its stop was decided");
         const minutes = Math.max(1, Math.ceil(result.waitMs / 60_000));
-        const why = result.reason === "unchanged" ? "that is the step the last heartbeat gave" : "a heartbeat went out less than a few minutes ago";
+        const why = result.reason === "unchanged" ? "that is the step the last heartbeat gave" : "a heartbeat or a note went out less than fifteen minutes ago";
         return text(`progress not relayed: ${why}; keep working and call it again in about ${minutes}m, or report when the step is done`);
       } catch (error) {
         return failure(error);
@@ -293,8 +345,57 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     },
   });
 
+  // What the shell tool's Main runner hands over when a command outlives its call. Tool-only (`callers`), because it is
+  // the seam between an extension and the core's job records, never something a model decides to call.
+  const shellJobOpenTool = defineTool({
+    name: SHELL_JOB_OPEN,
+    description: "Records a shell command that is already running as a background job owned by this conversation.",
+    parameters: obj({
+      command: str({ description: "The command the process is running" }),
+      pid: int({ description: "The process group leader's pid" }),
+      startedAt: str({ description: "`ps -o lstart=` of the pid, which rules out a reused pid later" }),
+      out: str({ description: "Path of the file the command's output goes to" }),
+      exit: str({ description: "Path of the file the command's exit code is written to" }),
+      startedAtMs: int({ description: "When the command started, milliseconds since the Unix epoch" }),
+      limitSeconds: int({ minimum: 1, description: "Seconds from the start after which the job becomes a ticket of its own" }),
+    }),
+    callers: ["tools"],
+    structuredOutputSchema: obj({ jobId: str(), ticket: opt(str()) }),
+    async execute(args, api, context) {
+      const runtime = runtimeOf();
+      const job = { pid: args.pid, startedAt: args.startedAt, out: args.out, exit: args.exit };
+      if (!(await isJobGroupLeader(job))) return text(`Refused: pid ${args.pid} is not a running process group the shell runner started.`, true);
+      const handoverAtMs = args.startedAtMs + args.limitSeconds * 1000;
+      const jobId = await api.commit(
+        async (tx) =>
+          openJobIn(tx, {
+            command: args.command,
+            process: job,
+            owner: { kind: "main" },
+            origin: await originOf(tx, api.conversationId),
+            startedAtMs: args.startedAtMs,
+            handoverAtMs,
+          }),
+        context,
+      );
+      // Never abandoned on a restart (the default for a tool that is not replay-safe): re-adopting the process from
+      // its record after a restart is the whole restart story of a job.
+      await api.createTask(tasks.Job, { jobId }, { ownership: { kind: "conversation" }, background: true, abandonOnRestart: false }, context);
+      // Already past the threshold when the call let go: the same handover the watch phase would make a second later,
+      // made here so the result can name the Ticket a person is about to see a start notice for.
+      const handed = runtime.now() >= handoverAtMs ? await handoverJob(runtime, jobId, async (id) => id) : undefined;
+      const ticket = handed?.kind === "ticket" ? await shownId(runtime, handed.ticketId) : undefined;
+      return { output: [{ type: "text", text: ticket === undefined ? jobId : `${jobId} ${ticket}` }], structuredOutput: { jobId, ...(ticket === undefined ? {} : { ticket }) } };
+    },
+  });
+
   return {
-    main: defineExtension({ name: CORE_EXTENSION_NAMES.main, tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketTool, findTicketsTool, readHealthTool], tasks: [tasks.Ticket, tasks.Latch] }),
+    main: defineExtension({
+      name: CORE_EXTENSION_NAMES.main,
+      tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketTool, findTicketsTool, readHealthTool, shellJobOpenTool],
+      tasks: [tasks.Ticket, tasks.Latch, tasks.Job],
+    }),
+    // Two tools, as before the note experiment: `progress` carries the news in its optional `note` field.
     executor: defineExtension({ name: CORE_EXTENSION_NAMES.executor, tools: [reportTool, progressTool] }),
   };
 }

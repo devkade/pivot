@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pivot · Models prototype (models/01, models/02)</title>
+<!--
+  Prototype for .scratch/models/issues/01 and 02. Static, no build, no network.
+  Health and the timeline are the dev telemetry of 2026-11-19 (pi.ai.request spans in ~/.pivot-dev/bot/state/telemetry.sqlite).
+  Prices, context windows and thinking levels are SAMPLE values for layout only; the real ones come from Pi's registry.
+-->
+<style>
+:root {
+  color-scheme: dark light;
+  --bg: oklch(0.178 0.003 270); --card: oklch(0.2 0.004 270); --popover: oklch(0.205 0.004 270);
+  --fg: oklch(0.87 0.004 270); --muted-fg: oklch(0.64 0.01 270); --muted: oklch(0.235 0.005 270);
+  --accent: oklch(0.255 0.006 270); --border: oklch(0.275 0.005 270); --input: oklch(0.3 0.006 270);
+  --brand: oklch(0.75 0.13 300); --success: oklch(0.76 0.14 155); --warning: oklch(0.82 0.13 80); --error: oklch(0.7 0.17 25);
+  --sans: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: light) {
+  :root { --bg: oklch(0.985 0.002 270); --card: oklch(0.97 0.003 270); --popover: oklch(0.995 0.001 270);
+    --fg: oklch(0.22 0.006 270); --muted-fg: oklch(0.5 0.01 270); --muted: oklch(0.94 0.003 270);
+    --accent: oklch(0.93 0.004 270); --border: oklch(0.9 0.004 270); --input: oklch(0.88 0.005 270);
+    --brand: oklch(0.55 0.17 300); --success: oklch(0.55 0.14 155); --warning: oklch(0.6 0.13 80); --error: oklch(0.55 0.19 25); }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 var(--sans); }
+main { max-width: 60rem; margin: 0 auto; padding: 28px 20px 80px; display: grid; gap: 28px; }
+h1 { font-size: 18px; margin: 0; } h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted-fg); margin: 0 0 10px; }
+.sub { color: var(--muted-fg); font-size: 12.5px; margin-top: 4px; }
+.sample { color: var(--warning); }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+.mono { font-family: var(--mono); font-size: 12.5px; }
+button { font: inherit; font-size: 12.5px; color: var(--fg); background: var(--accent); border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+button:hover { border-color: var(--brand); }
+button.primary { background: var(--brand); color: oklch(0.2 0.03 300); border-color: transparent; }
+button.ghost { background: transparent; }
+button:disabled { opacity: .45; cursor: default; }
+
+/* roles */
+.role { display: grid; grid-template-columns: 7.5rem 1fr auto; gap: 6px 16px; padding: 14px 0; border-top: 1px solid var(--border); }
+.role:first-of-type { border-top: 0; padding-top: 0; }
+.role-name { font-weight: 600; } .role-name small { display: block; font-weight: 400; color: var(--muted-fg); font-size: 11.5px; }
+.model-line { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.health { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted-fg); }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: var(--muted-fg); }
+.dot.ok { background: var(--success); } .dot.failing { background: var(--error); box-shadow: 0 0 0 3px color-mix(in oklab, var(--error) 25%, transparent); } .dot.unknown { background: var(--muted-fg); }
+.spark { display: inline-flex; gap: 2px; vertical-align: middle; }
+.spark i { width: 6px; height: 12px; border-radius: 1px; background: var(--success); }
+.spark i.err { background: var(--error); } .spark i.ab { background: var(--muted-fg); opacity: .5; }
+.warn { grid-column: 2 / 4; display: flex; gap: 10px; align-items: center; background: color-mix(in oklab, var(--warning) 12%, transparent); border: 1px solid color-mix(in oklab, var(--warning) 45%, transparent); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; }
+.warn b { color: var(--warning); }
+.chain { grid-column: 2 / 4; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--muted-fg); }
+.chip { font-family: var(--mono); font-size: 11.5px; background: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 4px 2px 9px; color: var(--fg); display: inline-flex; gap: 4px; align-items: center; }
+.chip.primary-model { border-color: var(--brand); padding-right: 9px; }
+.chip button { border: 0; background: transparent; padding: 0 4px; color: var(--muted-fg); font-size: 11px; }
+.arrow { color: var(--muted-fg); }
+.note { grid-column: 2 / 4; font-size: 12px; color: var(--success); }
+
+/* picker */
+dialog { border: 1px solid var(--border); border-radius: 12px; background: var(--popover); color: var(--fg); padding: 0; width: min(46rem, 94vw); }
+dialog::backdrop { background: oklch(0 0 0 / .45); }
+.pick-head { padding: 12px 14px; border-bottom: 1px solid var(--border); display: flex; gap: 10px; align-items: center; }
+.pick-head input { flex: 1; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--input); border-radius: 6px; padding: 6px 10px; }
+.pick-list { max-height: 26rem; overflow: auto; padding: 6px 0; }
+.group { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted-fg); padding: 10px 14px 4px; }
+.row { display: grid; grid-template-columns: 1fr 4rem 4rem 7rem 6.5rem; gap: 10px; align-items: center; padding: 6px 14px; cursor: pointer; font-family: var(--mono); font-size: 12px; }
+.row:hover, .row.sel { background: var(--accent); }
+.row.off { opacity: .55; }
+.row .num { text-align: right; color: var(--muted-fg); }
+.pick-foot { border-top: 1px solid var(--border); padding: 8px 14px; font-size: 11.5px; color: var(--muted-fg); display: flex; justify-content: space-between; }
+
+/* timeline */
+.tl { position: relative; overflow-x: auto; }
+.tl svg { display: block; min-width: 760px; }
+.tl text { fill: var(--muted-fg); font: 11px var(--mono); }
+.tl .lane { fill: var(--fg); font: 600 12px var(--sans); }
+
+/* simulator */
+.sim { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.log { font-family: var(--mono); font-size: 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; min-height: 13rem; max-height: 18rem; overflow: auto; }
+.log div { padding: 1px 0; } .log .e { color: var(--error); } .log .s { color: var(--success); } .log .w { color: var(--warning); } .log .m { color: var(--muted-fg); }
+.thread { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; min-height: 13rem; font-size: 13px; }
+.msg { border-left: 2px solid var(--border); padding: 4px 10px; margin-bottom: 8px; }
+.msg.bot { border-color: var(--brand); } .msg small { color: var(--muted-fg); display: block; font-size: 11px; }
+.fallback-card { border: 1px solid color-mix(in oklab, var(--warning) 50%, transparent); background: color-mix(in oklab, var(--warning) 10%, transparent); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; font-size: 12.5px; }
+.controls { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted-fg); }
+label { display: inline-flex; gap: 6px; align-items: center; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Models — prototype</h1>
+    <div class="sub">Ideas from <span class="mono">.scratch/models/issues/01</span> (the window) and <span class="mono">02</span> (fallback). Health and the timeline are dev's real telemetry of 2026-11-19. <span class="sample">Prices, windows and thinking levels are sample values.</span></div>
+  </header>
+
+  <section>
+    <h2>Roles</h2>
+    <div class="card" id="roles"></div>
+  </section>
+
+  <section>
+    <h2>What happened on 2026-11-19 (KST)</h2>
+    <div class="card tl" id="timeline"></div>
+  </section>
+
+  <section>
+    <h2>Fallback, simulated</h2>
+    <div class="card">
+      <div class="controls">
+        <button class="primary" id="sim-run">Run the Ticket</button>
+        <button id="sim-reset" class="ghost">Reset</button>
+        <label><input type="checkbox" id="sim-on" checked> fallback list on</label>
+        <label>headers timeout <select id="sim-timeout"><option value="300">300 s (today)</option><option value="60" selected>60 s</option><option value="30">30 s</option></select></label>
+        <span id="sim-clock" class="mono"></span>
+      </div>
+      <div class="sim">
+        <div class="log" id="sim-log"></div>
+        <div class="thread" id="sim-thread"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<dialog id="picker">
+  <div class="pick-head">
+    <input id="pick-q" placeholder="Search models by provider, id or name" autocomplete="off">
+    <span id="pick-for" class="mono" style="color:var(--muted-fg)"></span>
+  </div>
+  <div class="pick-list" id="pick-list"></div>
+  <div class="pick-foot"><span id="pick-hint"></span><span>↑↓ move · Enter pick · Esc close</span></div>
+</dialog>
+
+<script type="module">
+const $ = (s) => document.querySelector(s);
+const h = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v; else if (k.startsWith("on")) n.addEventListener(k.slice(2), v); else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) n.append(k.nodeType ? k : document.createTextNode(String(k)));
+  return n;
+};
+
+// Catalogue. `login`, `thinking`, `window`, `price` are SAMPLE values; `health` is from dev's spans.
+const CATALOGUE = [
+  { provider: "anthropic", id: "claude-opus-5-5", thinking: "max", window: 200, price: [15, 75], login: true },
+  { provider: "anthropic", id: "claude-sonnet-4-5", thinking: "high", window: 200, price: [3, 15], login: true },
+  { provider: "opencodex", id: "opencode-go/deepseek-v4.1-flash", thinking: "high", window: 128, price: [0.1, 0.4], login: true },
+  { provider: "opencodex", id: "zai/glm-5.3-flash", thinking: "high", window: 128, price: [0.1, 0.3], login: true },
+  { provider: "opencodex", id: "combo/deepseek-v4.1-flash", thinking: "high", window: 128, price: [0.1, 0.4], login: true },
+  { provider: "openai-codex", id: "gpt-6.1-sol", thinking: "xhigh", window: 400, price: [1.25, 10], login: true },
+  { provider: "openai-codex", id: "gpt-6-luna", thinking: "high", window: 400, price: [0.25, 2], login: true },
+  { provider: "openrouter", id: "qwen/qwen4-coder", thinking: "off", window: 256, price: [0.4, 1.6], login: false },
+  { provider: "google", id: "gemini-3-pro", thinking: "high", window: 1000, price: [2, 12], login: false },
+];
+const ref = (m) => `${m.provider}/${m.id}`;
+const byRef = new Map(CATALOGUE.map((m) => [ref(m), m]));
+
+// Health per model from the pi.ai.request spans of 2026-11-19 (newest last; e = error, a = aborted by a swap, o = ok).
+const HEALTH = {
+  "opencodex/opencode-go/deepseek-v4.1-flash": { state: "failing", since: "22:51", runs: "eeaaeaeoaaaeeeeea", text: "5 timeouts in a row since 22:51 · each ~301 s" },
+  "anthropic/claude-opus-5-5": { state: "ok", runs: "ooooo", text: "last ok 22:41 · 3–14 s" },
+  "opencodex/zai/glm-5.3-flash": { state: "ok", runs: "o", text: "answered a manual probe in 1 s at 22:40" },
+};
+const healthOf = (r) => HEALTH[r] ?? { state: "unknown", runs: "", text: "no calls recorded" };
+
+const state = {
+  main: { model: "anthropic/claude-opus-5-5", thinking: "medium", fallback: ["openai-codex/gpt-6.1-sol"] },
+  executor: { model: "opencodex/opencode-go/deepseek-v4.1-flash", fallback: ["opencodex/zai/glm-5.3-flash"] },
+  openTickets: [{ id: "youtube-7e5c9921e258b873", title: "YouTube 영상 분석", model: "opencodex/opencode-go/deepseek-v4.1-flash", since: "22:40" }],
+  note: {},
+};
+
+function healthNode(r) {
+  const hl = healthOf(r);
+  const spark = h("span", { class: "spark", title: "newest on the right" }, [...hl.runs].map((c) => h("i", { class: c === "e" ? "err" : c === "a" ? "ab" : "" })));
+  return h("span", { class: "health" }, h("span", { class: `dot ${hl.state}` }), hl.state === "failing" ? h("b", { style: "color:var(--error)" }, "failing") : hl.state, hl.runs ? spark : null, h("span", {}, "· " + hl.text));
+}
+
+function chain(role) {
+  const r = state[role];
+  const items = [h("span", { class: "chip primary-model" }, r.model)];
+  r.fallback.forEach((f, i) => {
+    items.push(h("span", { class: "arrow" }, "→"));
+    items.push(h("span", { class: "chip", title: healthOf(f).text }, h("span", { class: `dot ${healthOf(f).state}` }), f,
+      i > 0 ? h("button", { title: "move earlier", onclick: () => { [r.fallback[i - 1], r.fallback[i]] = [r.fallback[i], r.fallback[i - 1]]; render(); } }, "↑") : null,
+      h("button", { title: "remove", onclick: () => { r.fallback.splice(i, 1); render(); } }, "✕")));
+  });
+  return h("div", { class: "chain" }, h("span", {}, "fallback:"), items,
+    h("button", { class: "ghost", onclick: () => openPicker(role, "fallback") }, "+ add"),
+    r.fallback.length === 0 ? h("span", {}, "none — today's behaviour: keep retrying the same model") : null);
+}
+
+function render() {
+  const box = $("#roles");
+  box.replaceChildren();
+  for (const role of ["main", "executor"]) {
+    const r = state[role];
+    const m = byRef.get(r.model);
+    const stuck = role === "executor" ? state.openTickets.filter((t) => t.model !== r.model || healthOf(t.model).state === "failing") : [];
+    box.append(h("div", { class: "role" },
+      h("div", { class: "role-name" }, role === "main" ? "Main" : "Executor", h("small", {}, role === "main" ? "the Main Session" : "new Tickets")),
+      h("div", {},
+        h("div", { class: "model-line" }, h("span", { class: "mono" }, r.model), role === "main" ? h("span", { class: "health" }, "thinking " + r.thinking) : null, m ? h("span", { class: "health" }, `${m.window}k · $${m.price[0]}/$${m.price[1]}`) : null),
+        healthNode(r.model)),
+      h("div", {}, h("button", { onclick: () => openPicker(role, "model") }, "Change")),
+      ...stuck.map((t) => h("div", { class: "warn" },
+        h("span", {}, "⚠"),
+        h("span", { style: "flex:1" }, h("b", {}, "Still on the old model: "), `Ticket ${t.id.slice(0, 16)}… “${t.title}” runs on `, h("span", { class: "mono" }, t.model), ` since ${t.since}. A change here reaches only new Tickets.`),
+        h("button", { class: "primary", onclick: () => { state.note.executor = `Ticket ${t.id.slice(0, 16)}… moved to ${r.model === t.model ? r.fallback[0] ?? r.model : r.model}; its next attempt asks it, and the thread is told.`; t.model = r.model === t.model ? r.fallback[0] ?? r.model : r.model; render(); } }, "Move it"))),
+      state.note[role] ? h("div", { class: "note" }, "✓ " + state.note[role]) : null,
+      chain(role)));
+  }
+}
+
+// Picker
+let picking = null, sel = 0, rows = [];
+function openPicker(role, what) { picking = { role, what }; $("#pick-q").value = ""; $("#pick-for").textContent = `${role} · ${what}`; drawPicker(); $("#picker").showModal(); $("#pick-q").focus(); }
+function drawPicker() {
+  const q = $("#pick-q").value.trim().toLowerCase();
+  const found = CATALOGUE.filter((m) => (q ? ref(m).toLowerCase().includes(q) : m.login));
+  const list = $("#pick-list"); list.replaceChildren(); rows = [];
+  for (const [provider, items] of Map.groupBy(found, (m) => m.provider)) {
+    list.append(h("div", { class: "group" }, provider));
+    for (const m of items) {
+      const hl = healthOf(ref(m));
+      const node = h("div", { class: `row${m.login ? "" : " off"}`, onclick: () => choose(m) },
+        h("span", {}, m.id, m.login ? null : h("span", { style: "color:var(--muted-fg)" }, "  · no login (pi /login)")),
+        h("span", { class: "num", title: "highest thinking level" }, m.thinking),
+        h("span", { class: "num" }, m.window >= 1000 ? `${m.window / 1000}M` : `${m.window}k`),
+        h("span", { class: "num" }, `$${m.price[0]}/$${m.price[1]}`),
+        h("span", { class: "health" }, h("span", { class: `dot ${hl.state}` }), hl.state));
+      rows.push({ node, m }); list.append(node);
+    }
+  }
+  sel = Math.min(sel, rows.length - 1); if (sel < 0) sel = 0;
+  rows.forEach((r, i) => r.node.classList.toggle("sel", i === sel));
+  $("#pick-hint").textContent = q ? "all providers" : "logged-in providers · type to search all";
+}
+function choose(m) {
+  if (!m.login) { alert(`${m.provider} has no login here. Pivot leaves login to pi: run \`pi\` and /login ${m.provider}.`); return; }
+  const r = state[picking.role];
+  if (picking.what === "model") { r.model = ref(m); r.fallback = r.fallback.filter((f) => f !== r.model); state.note[picking.role] = picking.role === "main" ? "saved to config.json; Main's next attempt asks it" : "saved to config.json; new Tickets start on it"; }
+  else if (!r.fallback.includes(ref(m)) && r.model !== ref(m)) r.fallback.push(ref(m));
+  $("#picker").close(); render();
+}
+$("#pick-q").addEventListener("input", () => { sel = 0; drawPicker(); });
+$("#pick-q").addEventListener("keydown", (e) => {
+  if (e.key === "ArrowDown") { sel = Math.min(sel + 1, rows.length - 1); drawPicker(); e.preventDefault(); }
+  if (e.key === "ArrowUp") { sel = Math.max(sel - 1, 0); drawPicker(); e.preventDefault(); }
+  if (e.key === "Enter" && rows[sel]) choose(rows[sel].m);
+});
+
+// Timeline (spans of 2026-11-19, minutes after 22:15)
+const T0 = 22 * 60 + 15, T1 = 23 * 60 + 25;
+const x = (hm) => { const [hh, mm] = hm.split(":").map(Number); return 110 + ((hh * 60 + mm - T0) / (T1 - T0)) * 640; };
+const SPANS = [
+  ["main", "22:20", "22:25", "e"], ["main", "22:25", "22:30", "e"], ["main", "22:30", "22:33", "a"], ["main", "22:33", "22:35", "a"], ["main", "22:35", "22:40", "e"], ["main", "22:40", "22:41", "o"],
+  ["exec", "22:40", "22:45", "e"], ["exec", "22:46", "22:50", "a"], ["exec", "22:50", "22:51", "a"], ["exec", "22:51", "22:56", "e"], ["exec", "22:56", "23:01", "e"], ["exec", "23:01", "23:06", "e"], ["exec", "23:06", "23:12", "e"], ["exec", "23:12", "23:17", "e"], ["exec", "23:17", "23:22", "a"],
+];
+const MARKS = [["22:20", "Discord message"], ["22:33", "console → opus (config ✓)"], ["22:35", "restart"], ["22:40", "Ticket opened"]];
+const NS = "http://www.w3.org/2000/svg";
+const s = (tag, a, text) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(a)) n.setAttribute(k, v); if (text) n.textContent = text; return n; };
+const svg = s("svg", { viewBox: "0 0 770 214", width: "100%" });
+const colour = { e: "var(--error)", a: "var(--muted-fg)", o: "var(--success)" };
+for (let t = T0; t <= T1; t += 10) { const hm = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; svg.append(s("line", { x1: x(hm), x2: x(hm), y1: 64, y2: 172, stroke: "var(--border)" }), s("text", { x: x(hm) - 14, y: 190 }, hm)); }
+svg.append(s("text", { x: 4, y: 106, class: "lane" }, "Main"), s("text", { x: 4, y: 152, class: "lane" }, "Executor"));
+for (const [lane, a, b, k] of SPANS) {
+  const y = lane === "main" ? 94 : 140;
+  const r = s("rect", { x: x(a) + 1, y, width: Math.max(4, x(b) - x(a) - 2), height: 18, rx: 3, fill: colour[k], opacity: k === "a" ? 0.4 : 0.85 });
+  r.append(s("title", {}, `${a}–${b} ${k === "e" ? "timeout (deepseek-flash, ~301 s)" : k === "a" ? "aborted by a host swap" : "ok (claude-opus-5-5)"}`));
+  svg.append(r);
+}
+MARKS.forEach(([hm, label], i) => svg.append(s("line", { x1: x(hm), x2: x(hm), y1: 16 + i * 14, y2: 172, stroke: "var(--brand)", "stroke-dasharray": "3 3" }), s("text", { x: x(hm) + 4, y: 14 + i * 14, style: "fill:var(--brand)" }, `${hm} ${label}`)));
+svg.append(s("text", { x: 110, y: 208 }, "■ red: timeout on deepseek-v4.1-flash   ■ grey: aborted by a swap   ■ green: claude-opus-5-5 answered"));
+$("#timeline").append(svg);
+
+// Simulator: the Ticket's Executor asks a dead model; with a fallback list it switches after three transient failures.
+let timer = null;
+function resetSim() {
+  clearInterval(timer); timer = null;
+  $("#sim-log").replaceChildren(h("div", { class: "m" }, "Press Run. The first model never answers; the fallback answers in a few seconds."));
+  $("#sim-thread").replaceChildren(h("div", { class: "msg" }, h("small", {}, "Kade · 22:40"), "https://www.youtube.com/watch?v=… 분석해줘"));
+  $("#sim-clock").textContent = ""; $("#sim-run").disabled = false;
+}
+function runSim() {
+  resetSim(); $("#sim-run").disabled = true;
+  const timeout = Number($("#sim-timeout").value), on = $("#sim-on").checked;
+  const primary = state.executor.model, next = on ? state.executor.fallback[0] : undefined;
+  const log = (cls, text) => { $("#sim-log").append(h("div", { class: cls }, text)); $("#sim-log").scrollTop = 1e9; };
+  const say = (node) => $("#sim-thread").append(node);
+  const START = 22 * 3600 + 40 * 60 + 56;
+  let t = 0;
+  const clock = () => { const v = START + t; return [Math.floor(v / 3600) % 24, Math.floor(v / 60) % 60, v % 60].map((n) => String(n).padStart(2, "0")).join(":"); };
+  const steps = [() => say(h("div", { class: "msg bot" }, h("small", {}, "Pivot · 22:40:56"), "접수했어요. 영상 분석을 시작할게요."))];
+  // Durable's default retry policy: maxRetries 3, so four attempts in all. With a fallback list, the third transient
+  // failure in a row switches the model before the next attempt.
+  const failing = next ? 3 : 4;
+  for (let attempt = 1; attempt <= failing; attempt++) {
+    steps.push(() => log("m", `${clock()} attempt ${attempt} → ${primary}`));
+    steps.push(() => { t += timeout; log("e", `${clock()} ✗ no response headers after ${timeout} s (transient ${Math.min(attempt, 3)}/3)`); });
+  }
+  if (next) {
+    steps.push(() => {
+      log("w", `${clock()} ⇢ fallback ${primary} → ${next} (3 transient failures in a row)`);
+      say(h("div", { class: "fallback-card" }, h("b", {}, "모델 전환 "), h("span", { class: "mono" }, `${primary.split("/").pop()} → ${next.split("/").pop()}`),
+        h("div", { style: "color:var(--muted-fg);font-size:12px" }, `${primary.split("/").pop()}가 ${timeout}초씩 3번 연속 응답하지 않아 폴백 목록의 다음 모델로 옮겼어요.`)));
+    });
+    steps.push(() => log("m", `${clock()} attempt 4 → ${next}`));
+    steps.push(() => { t += 4; log("s", `${clock()} ✓ ${next} answered in 4 s`); });
+    steps.push(() => { t += 90; log("s", `${clock()} ✓ Ticket ready`); say(h("div", { class: "msg bot" }, h("small", {}, `Pivot · ${clock()}`), "영상 분석 결과를 정리했어요. (요약 …)")); });
+  } else {
+    steps.push(() => { log("e", `${clock()} ✗ retries exhausted; the run ends interrupted. Nobody was told.`); say(h("div", { class: "msg", style: "color:var(--muted-fg)" }, h("small", {}, clock()), "(스레드에는 접수 이후 아무 소식 없음)")); });
+  }
+  timer = setInterval(() => { const step = steps.shift(); if (!step) { clearInterval(timer); $("#sim-run").disabled = false; return; } step(); $("#sim-clock").textContent = clock(); }, location.hash === "#run" ? 20 : 650);
+}
+$("#sim-run").addEventListener("click", runSim);
+$("#sim-reset").addEventListener("click", resetSim);
+
+render(); resetSim();
+if (location.hash === "#run") runSim();
+</script>
+</body>
+</html>

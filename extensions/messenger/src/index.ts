@@ -13,15 +13,18 @@ import {
   type Receive,
   type SendAttempt,
   type SourceContext,
+  type TextLimit,
   type ThreadKey,
   type Trigger,
   type TriggerAPI,
 } from "@pivot/extension-api";
+import { splitText } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { createAgentMessengerTransport } from "./agent-messenger-transport.ts";
 import { agentMessengerTokenSource, type BotTokenSource } from "./bot-token.ts";
 import { snowflakeAt } from "./rest.ts";
 import { messengerSettings, type MessengerSettings } from "./settings.ts";
+import { threadNameOf } from "./thread-name.ts";
 import {
   DiscordGoneError,
   type ConnectionState,
@@ -90,18 +93,19 @@ export interface DiscordMessenger extends TriggerAPI, ChannelAPI {
 
 const KEY_PREFIX = "discord:";
 const DEFAULT_CONTEXT_LIMIT = 50;
-const THREAD_NAME_MAX = 100;
 const PAGE = 100;
 const DEFAULT_MAX_PER_THREAD = 500;
 const DEFAULT_RETRY_MS = 5000;
 const DEFAULT_NONCE_WINDOW_MS = 120_000;
 // Discord refuses a message whose content is over 2000 characters (HTTP 400, "Invalid Form Body"). The platform's size
 // limit is the messenger's: the core says "send this text to this thread" and hears one answer for the whole text.
-export const DISCORD_TEXT_MAX = 2000;
-// Under the limit, and low enough that a chunk never has to be trimmed to fit.
-export const CHUNK_MAX_CHARS = 1900;
-// Where a line longer than the limit is cut: at the last space, while that keeps at least this share of the chunk.
-const CHUNK_MIN_FILL_SHARE = 0.6;
+// Measured 2026-11-17 against the live API: the 2000 counts Unicode code points, not UTF-16 units or bytes — 2000 emoji
+// (4000 UTF-16 units, 8000 bytes) were accepted and 2001 code points refused, for emoji, combining marks, ZWJ sequences
+// and Hangul jamo alike. The declared unit is therefore code points.
+export const DISCORD_TEXT_LIMIT: TextLimit = { max: 2000, unit: "code-points" };
+// What a piece is actually cut to: 100 code points under the platform's limit, so a unit miscount or an off-by-one in a
+// platform release never turns a send into a rejected message.
+export const DISCORD_CHUNK_LIMIT: TextLimit = { max: DISCORD_TEXT_LIMIT.max - 100, unit: DISCORD_TEXT_LIMIT.unit };
 // Put on a message addressed to Pivot as soon as it is taken in, so the sender sees it was seen.
 export const ACK_EMOJI = "\u{1F440}";
 // Clock skew allowed between the core's attempt time and Discord's message time in the in-doubt history lookup.
@@ -130,48 +134,6 @@ export function nonceFor(messageId: string): string {
 // before a text was ever split still dedupes on exactly the value its earlier attempt posted with.
 export function chunkNonce(messageId: string, index: number): string {
   return index === 0 ? nonceFor(messageId) : nonceFor(`${messageId}#${index}`);
-}
-
-// A line longer than the limit still has to go out: cut at the last space when that keeps most of the chunk (so a long
-// paragraph breaks between words), else hard at the limit (a URL, a table row, a blob with no space left).
-function cutAt(text: string, limit: number): number {
-  const space = text.slice(0, limit).lastIndexOf(" ");
-  return space + 1 >= Math.floor(limit * CHUNK_MIN_FILL_SHARE) ? space + 1 : limit;
-}
-
-/**
- * The pieces one text goes out in, in order, each at most `limit` characters. Lines are the unit: a chunk ends at a line
- * break, and only a single line longer than the limit is cut. Newlines at a chunk's edges are dropped, so a chunk never
- * starts a message with a blank line and its text is exactly what was posted (what the next attempt compares against).
- * Nothing but newlines at the edges is dropped: the text a person reads is the text Main wrote.
- */
-export function splitText(text: string, limit: number = CHUNK_MAX_CHARS): string[] {
-  if (limit <= 0) throw new RangeError(`splitText: limit ${limit} must be positive`);
-  if (text.length <= limit) return [text];
-  const chunks: string[] = [];
-  let current = "";
-  const take = (line: string): void => {
-    if (current.length + line.length <= limit) {
-      current += line;
-      return;
-    }
-    if (current !== "") {
-      chunks.push(current);
-      current = "";
-    }
-    let rest = line;
-    while (rest.length > limit) {
-      const cut = cutAt(rest, limit);
-      chunks.push(rest.slice(0, cut));
-      rest = rest.slice(cut);
-    }
-    current = rest;
-  };
-  // A line with its own line break, so joining the chunks gives the text back.
-  for (const line of text.match(/[^\n]*\n|[^\n]+$/g) ?? []) take(line);
-  if (current !== "") chunks.push(current);
-  const trimmed = chunks.map((chunk) => chunk.replace(/^\n+|\n+$/g, ""));
-  return trimmed.filter((chunk) => chunk !== "");
 }
 
 function laterThan(id: string, than: string | undefined): boolean {
@@ -302,6 +264,8 @@ export function createDiscordMessenger(
 
   const extension: DiscordMessenger = {
     name: DISCORD_EXTENSION_NAME,
+    // What the platform carries, not what a piece is cut to: DISCORD_CHUNK_LIMIT is the messenger's private budget.
+    textLimit: DISCORD_TEXT_LIMIT,
 
     async start(receive: Receive, context: SourceContext): Promise<ExtensionHandle> {
       let active = true;
@@ -458,7 +422,7 @@ export function createDiscordMessenger(
     async send(key, text, messageId, attempt?: SendAttempt) {
       if (sentIds.has(messageId)) return "sent";
       const channelId = channelOf(key);
-      const chunks = splitText(text);
+      const chunks = splitText(text, DISCORD_CHUNK_LIMIT);
       try {
         const earlier = attempt?.earlierAttemptAt;
         // Inside the window each chunk's nonce dedupes a landed chunk; after it, look for our own messages in the thread,
@@ -495,7 +459,8 @@ export function createDiscordMessenger(
       // Only a top-level message in the watched channel gets a new thread. A message already in a thread starts its
       // Ticket there: Discord cannot start a thread from a message inside a thread.
       if (!isTop(channelId)) return trigger.threadKeys[0];
-      const name = (title.trim() || "Pivot").slice(0, THREAD_NAME_MAX);
+      // The title is the person's own language: it is the name as written, only cut to what Discord accepts (thread-name.ts).
+      const name = threadNameOf(title);
       const thread = await transport.createThreadFromMessage(channelId, trigger.triggerId, name);
       openedThreads.set(trigger.triggerId, thread.id);
       return discordThreadKey(thread.id);

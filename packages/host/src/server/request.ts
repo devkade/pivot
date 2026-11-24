@@ -3,6 +3,7 @@ import type { EntryId, WebhookRoute } from "@pivot/extension-api";
 import { THINKING_LEVELS } from "../config.ts";
 import type { ModelChoice } from "../config.ts";
 import { SCOPES, type Scope } from "../entries-panel.ts";
+import { ROLES, type Role } from "../models-panel.ts";
 
 // The one place a raw request becomes a value the rest of the server trusts (boundary discipline). Two Records over
 // the union's kinds say what each request is allowed to do, so a new kind that forgets either does not compile.
@@ -22,6 +23,16 @@ export type Request =
   | { readonly kind: "follow"; readonly conversation: ConversationRef; readonly after?: string }
   | { readonly kind: "agents"; readonly conversation?: ConversationRef }
   | { readonly kind: "agent"; readonly conversation: ConversationRef }
+  | { readonly kind: "models" }
+  | {
+      readonly kind: "model";
+      readonly role: Role;
+      readonly model: ModelChoice;
+      readonly thinkingLevel?: ThinkingLevel | null;
+    }
+  | { readonly kind: "jobs" }
+  | { readonly kind: "kill-job"; readonly jobId: string }
+  | { readonly kind: "abort"; readonly target: "main" }
   | { readonly kind: "say"; readonly text: string; readonly clientMessageId: string; readonly ticketId?: string }
   | { readonly kind: "deliver"; readonly ticketId: string; readonly text: string; readonly clientMessageId: string }
   | {
@@ -58,6 +69,11 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   follow: false,
   agents: false,
   agent: false,
+  models: false,
+  model: true,
+  jobs: false,
+  "kill-job": true,
+  abort: true,
   say: true,
   deliver: true,
   configure: true,
@@ -79,6 +95,11 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   follow: "person",
   agents: "person",
   agent: "person",
+  models: "person",
+  model: "person",
+  jobs: "person",
+  "kill-job": "person",
+  abort: "person",
   say: "person",
   deliver: "person",
   configure: "person",
@@ -246,11 +267,18 @@ export function parseRequest(raw: RawRequest): Parsed {
     }
     const ticket = /^\/api\/tickets\/([^/]+)$/.exec(path);
     if (method === "GET" && ticket) return { kind: "ticket", ticketId: decodeURIComponent(ticket[1]!) };
+    const killJob = /^\/api\/jobs\/([^/]+)\/kill$/.exec(path);
+    if (method === "POST" && killJob) {
+      const jobId = decodeURIComponent(killJob[1]!);
+      if (jobId.length === 0 || jobId.length > BOUNDS.id) throw new RequestError("invalid_input", `the job id must be at most ${BOUNDS.id} characters`);
+      return { kind: "kill-job", jobId };
+    }
     if (method === "GET") {
       if (path === "/api/access") return { kind: "access" };
       if (path === "/api/entries") return { kind: "entries" };
       if (path === "/api/health") return { kind: "health" };
       if (path === "/api/tasks") return { kind: "tasks" };
+      if (path === "/api/jobs") return { kind: "jobs" };
       if (path === "/api/tickets") {
         const statuses = statusesOf(query.getAll("status").length === 0 ? undefined : query.getAll("status"));
         const cursor = optional("cursor");
@@ -277,8 +305,13 @@ export function parseRequest(raw: RawRequest): Parsed {
       }
       if (path === "/api/agents") return { kind: "agents", conversation: conversationOfString(query.get("conversation")) };
       if (path === "/api/agent") return { kind: "agent", conversation: conversationOfString(query.get("conversation")) };
+      if (path === "/api/models") return { kind: "models" };
     }
     if (method === "POST") {
+      if (path === "/api/abort") {
+        if (body.target !== "main") throw new RequestError("invalid_input", 'target must be "main"');
+        return { kind: "abort", target: "main" };
+      }
       if (path === "/api/say") {
         const ticketId = optionalTextField(body, "ticketId", BOUNDS.id);
         return {
@@ -305,6 +338,15 @@ export function parseRequest(raw: RawRequest): Parsed {
           ...(model === undefined ? {} : { model }),
           ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
         };
+      }
+      // A role's model is the settings file's `models.main` / `models.executor`: the choice a restart reads back.
+      if (path === "/api/models") {
+        const role = body.role;
+        if (typeof role !== "string" || !(ROLES as readonly string[]).includes(role)) throw new RequestError("invalid_input", `role must be one of ${ROLES.join(", ")}`);
+        const model = modelField(body);
+        if (model === undefined || model === null) throw new RequestError("invalid_input", "model must name {provider, model}; a role's model is never cleared");
+        const thinkingLevel = levelField(body);
+        return { kind: "model", role: role as Role, model, ...(thinkingLevel === undefined ? {} : { thinkingLevel }) };
       }
     }
     throw new RequestError("not_found", "no such route");

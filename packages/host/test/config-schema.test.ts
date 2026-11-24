@@ -109,4 +109,16 @@ describe("the generated editor schema", () => {
       assert.equal(validate.check(mutate((c) => (c[key] = { projects: [], extra: 1 }))), false);
     }
   });
+
+  it("accepts a timeZone string and rejects a non-string or an unknown key beside it", () => {
+    const zone = (change: (copy: Record<string, any>) => void): unknown => {
+      const copy = structuredClone(sample);
+      change(copy);
+      return copy;
+    };
+    assert.equal(validate.check(zone((c) => (c.timeZone = "Asia/Seoul"))), true);
+    assert.equal(validate.check(sample), true, "omitting it stays valid: the default is UTC");
+    assert.equal(validate.check(zone((c) => (c.timeZone = 9))), false);
+    assert.equal(validate.check(zone((c) => (c.timeZone = ""))), false);
+  });
 });

@@ -5,8 +5,11 @@ const STATIC_FILES: Readonly<Record<string, string>> = {
   "style.css": "text/css; charset=utf-8",
   "app.js": "text/javascript; charset=utf-8",
   "extensions.js": "text/javascript; charset=utf-8",
+  "jobs.js": "text/javascript; charset=utf-8",
   "markdown.js": "text/javascript; charset=utf-8",
   "model.js": "text/javascript; charset=utf-8",
+  "models.js": "text/javascript; charset=utf-8",
+  "shortcuts.js": "text/javascript; charset=utf-8",
   "tools.js": "text/javascript; charset=utf-8",
   "transcript.js": "text/javascript; charset=utf-8",
 };

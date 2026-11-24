@@ -1,6 +1,7 @@
 // Publishes the one host server on the person's tailnet via Tailscale Serve, and names the authority the resulting
 // remote requests must carry (`server/admit.ts`'s tailnet Door). Off by default; `startTailnet` runs one attempt when
-// the supervisor's proxy has bound the public port, never polls or retries. Mirrors Ultimate's extensions/tailscale
+// the supervisor's proxy has bound the public port, and `keepTailnet` repeats it while the failure is one Tailscale can
+// clear on its own (still starting after a reboot), never one a person must fix. Mirrors Ultimate's extensions/tailscale
 // (server.ts) and the deleted console's tailnet.ts: HTTPS on the tailnet only, never Funnel, and a mapping this
 // process did not create is never replaced or removed.
 //
@@ -190,6 +191,76 @@ export async function startTailnet(options: TailnetOptions): Promise<TailnetHand
         // Best effort: the supervisor's own shutdown must not fail because Tailscale is unreachable.
         log(`pivot-supervisor: could not remove the Tailscale Serve mapping: ${messageOf(error)}`);
       }
+    },
+  };
+}
+
+/** The wait between attempts while Tailscale is not up yet. At login macOS starts the Tailscale app after launchd's agents. */
+export const TAILNET_RETRY_MS = 30_000;
+
+/** A failure a later attempt can clear without a person: Tailscale still starting, or its CLI not answering yet. */
+export function retriable(status: TailnetStatus): boolean {
+  return status.state === "not-running" || status.state === "error";
+}
+
+export interface TailnetKeeper {
+  /** The latest attempt's handle: a failure until one attempt is ready, then that one for good. */
+  readonly current: TailnetHandle;
+  /** Stops trying and removes the mapping a ready attempt made. */
+  close(): Promise<void>;
+}
+
+export interface KeepTailnetOptions extends TailnetOptions {
+  readonly delay: (ms: number) => Promise<void>;
+  /** Called once, when an attempt after the first one is ready: generations started before it carry no authority. */
+  readonly onReady: (handle: TailnetHandle) => void;
+}
+
+// The first attempt runs before this resolves, as the plain start did; a retriable failure then repeats in the
+// background every TAILNET_RETRY_MS until an attempt is ready or fails in a way only a person can fix. A failure line
+// identical to the previous one is logged once, so a long wait for Tailscale does not fill the log.
+export async function keepTailnet(options: KeepTailnetOptions): Promise<TailnetKeeper> {
+  const log = options.log ?? ((): void => undefined);
+  let last: string | undefined;
+  const quiet = (line: string): void => {
+    if (line === last) return;
+    last = line;
+    log(line);
+  };
+  let current = await startTailnet({ ...options, log: quiet });
+  let closed = false;
+  let attempt: Promise<void> = Promise.resolve();
+  // Ends the wait between attempts at once, so a shutdown never sits out TAILNET_RETRY_MS.
+  let wake!: () => void;
+  const closing = new Promise<void>((resolve) => (wake = resolve));
+
+  if (retriable(current.status)) {
+    log(`pivot-supervisor: trying Tailscale again every ${TAILNET_RETRY_MS / 1000} s until it is up`);
+    attempt = (async () => {
+      while (!closed) {
+        await Promise.race([options.delay(TAILNET_RETRY_MS), closing]);
+        if (closed) return;
+        const next = await startTailnet({ ...options, log: quiet });
+        current = next;
+        // Shut down while this attempt ran: close() below undoes what it published.
+        if (next.status.state === "ready") {
+          if (!closed) options.onReady(next);
+          return;
+        }
+        if (!retriable(next.status)) return;
+      }
+    })();
+  }
+
+  return {
+    get current() {
+      return current;
+    },
+    async close() {
+      closed = true;
+      wake();
+      await attempt;
+      await current.close();
     },
   };
 }

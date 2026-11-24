@@ -19,6 +19,9 @@ export interface SurfaceDriver {
   // The bot's own account posts something. The extension must not turn it into a Trigger.
   botPosts(post: { text: string; inThread?: ThreadKey }): Promise<void>;
   deleteThread(threadKey: ThreadKey): Promise<void>;
+  // The `n`th message the bot posts from now on fails, as a transport error would: a long text's first piece lands and
+  // its second does not, so the contract can tell a partial send from a successful one.
+  failPost(n: number): void;
   // What the platform shows Pivot posted into the Thread, oldest first.
   posts(threadKey: ThreadKey): Promise<readonly { readonly text: string }[]>;
   // The connection to the platform drops (false) or returns (true). Events posted while it is down are not delivered and

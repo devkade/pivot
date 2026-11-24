@@ -95,8 +95,15 @@ export interface CreateTicketInput {
   readonly index?: number;
   /** What the Executor Session is asked to do. Non-empty. */
   readonly brief: string;
-  /** Short name for the messenger's Ticket thread. Default: the first line of `brief`, clipped. */
+  /** Short name for the messenger's Ticket thread. Default: the first line of `brief`, clipped. Written in the person's own language. */
   readonly title?: string;
+  /**
+   * The title in English, as short keywords: the readable half of the Ticket's id (`<slug>-<ticketId>`). Only a model can
+   * translate, so Main passes this when the title is not English; it is sanitized by the slug rules (lowercase ASCII
+   * kebab-case, two words, 40 characters) and ignored when nothing is left of it. Default: the title's own words, and the
+   * bare id when the title has none (a Korean title with no `slug`).
+   */
+  readonly slug?: string;
   /** The Executor the Ticket runs on: a configured entry id or the built-in one. Default: the default Executor. An unknown id is `invalid_input`. Stored on the Ticket, so every later period reaches the same Executor. */
   readonly executor?: string;
 }
@@ -189,7 +196,10 @@ export type ReportResult =
    */
   | { readonly result: "ignored"; readonly stage: TicketStage };
 
-/** One heartbeat from an Executor Session, sent while it works (S10). @slice S10 */
+/**
+ * One call from an Executor Session while it works (S10), either a heartbeat or — with `note` — a news report (S11).
+ * @slice S10
+ */
 export interface ProgressInput {
   readonly ticketId: TicketId;
   /** What the session is doing now, in a few words. */
@@ -198,18 +208,28 @@ export interface ProgressInput {
   readonly detail?: string;
   /** What a long step is waiting on. When nothing can happen until a person acts, report `blocked` instead. */
   readonly blocker?: string;
+  /**
+   * Something the person should hear before the work ends, in one or two sentences: the brief's premise turned out wrong,
+   * a partial result is already usable, the work will take far longer than they expect, or a risky step is next. At most
+   * `NOTE_MAX` characters; a longer one is refused, never trimmed.
+   */
+  readonly note?: string;
 }
 
 /** @slice S10 */
 export type ProgressResult =
-  /** The heartbeat was recorded as the Ticket's latest Report and relayed to the Main Session. */
+  /** The heartbeat or news report was recorded as the Ticket's latest Report and relayed to the Main Session. */
   | { readonly result: "relayed"; readonly at: number }
   /**
    * Nothing was written and nothing was relayed. `unchanged`: the same step was the last heartbeat; `rate`: one went out
-   * less than the relay window ago. `waitMs` is when the next heartbeat may be relayed.
+   * less than the relay window ago. `waitMs` is when the next heartbeat may be relayed. Only a heartbeat is skipped.
    */
   | { readonly result: "skipped"; readonly reason: "unchanged" | "rate"; readonly waitMs: number }
-  /** The Ticket ended, or a stop was decided: no heartbeat reaches the Main Session. */
+  /** The news repeats the note this period relayed last: nothing was written and nothing was relayed. */
+  | { readonly result: "repeat" }
+  /** This period already relayed its notes' cap; the rest are refused so a chatty session cannot become a log. */
+  | { readonly result: "capped"; readonly cap: number }
+  /** The Ticket ended, or a stop was decided: nothing reaches the Main Session. */
   | { readonly result: "ignored" };
 
 /** @slice S6 */
@@ -390,6 +410,26 @@ export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket
                 ? AgentSettings | undefined
                 : never;
 
+/** One background shell job: a command a shell tool started that outlived its call. @slice S11 */
+export interface JobSummary {
+  /** `j1`, `j2`, ... unique within one Pivot home. */
+  readonly id: string;
+  readonly command: string;
+  /** Main until the job's threshold hands it to a Ticket of its own; then that Ticket, for good. */
+  readonly owner: { readonly kind: "main" } | { readonly kind: "ticket"; readonly ticketId: TicketId };
+  /** `lost`: the process group is gone and wrote no exit code. */
+  readonly state:
+    | { readonly kind: "running" }
+    | { readonly kind: "finished"; readonly exitCode: number }
+    | { readonly kind: "killed"; readonly reason: string }
+    | { readonly kind: "lost" };
+  /** Milliseconds since the Unix epoch. */
+  readonly startedAtMs: number;
+  /** The file the command's output goes to; it outlives Pivot and is deleted with the record. */
+  readonly out: string;
+  readonly pid: number;
+}
+
 /** The conversation of the Main Session, or the Executor conversation of a Ticket (resolved from the Ticket's task; ended Tickets included). @slice S9 */
 export type ConversationRef = "main" | { readonly ticketId: TicketId };
 
@@ -415,7 +455,9 @@ export type EntryKind = "trigger" | "assistant" | "thinking" | "tool_call" | "to
 
 /**
  * One rendered line of a conversation. One stored entry can render to several (an assistant turn with text and tool calls).
- * `text` and `args` are bounded: long text is cut with `...`. @slice S9
+ * `text` and `args` are **not** bounded by the core: a tool result can be twelve kilobytes, and the console's card is
+ * what clips it (and offers the rest). `args` is only cut when the harness cut it, and then it ends with `...`.
+ * @slice S9
  */
 export interface ConversationEntry {
   /** `<entry id>`, or `<entry id>.<part>` for the parts of an assistant turn. Ids grow with the conversation. */
@@ -555,14 +597,19 @@ export interface Core {
   report(report: Report): Promise<ReportResult>;
 
   /**
-   * An Executor Session heartbeats what it is doing now: a step, the command behind it, or what a long step waits on.
-   * `progress` rides the Report relay: the heartbeat is recorded as a `progress` Report, so the Main Session
-   * posts it in the Ticket's thread by the rule it already has for a status line, and no result is recorded and no stage
-   * changes. The step is relayed only when it differs from the last relayed heartbeat and at least the relay window has
-   * passed; otherwise nothing is written and nothing reaches the Main Session.
+   * An Executor Session tells the Main Session what it is doing now, and — when it has news — what the person should hear
+   * before the work ends. `progress` rides the Report relay: each call is recorded as a `progress` Report, so the Main
+   * Session posts it in the Ticket's thread by the rule it already has for a status line, and no result is recorded and no
+   * stage changes. Without `note` it is a heartbeat: the step is relayed only when it differs from the last relayed
+   * heartbeat and at least the relay window has passed; otherwise nothing is written and nothing reaches the Main Session.
+   * With `note` it is a news report (S11): the words go out at once, with no window, because a note exists for the moment
+   * the window would hold; the cap in `NOTE_CAP` and the refusal of the same text twice are what bound it. Both forms move
+   * the Ticket's progress signal and neither records a result, so a run that ends right after one is still asked for its
+   * Report.
    *
-   * Rejects `invalid_input` (empty ticketId or step, a non-string detail or blocker), `unknown_ticket`, `unavailable`.
-   * A heartbeat for a Ticket that ended, or whose stop was decided, is `ignored`.
+   * Rejects `invalid_input` (empty ticketId or step, a non-string detail, blocker or note, an empty note, a note longer than
+   * `NOTE_MAX`), `unknown_ticket`, `unavailable`. A call for a Ticket that ended, or whose stop was decided, is `ignored`; a
+   * note identical to the last one this period relayed is `repeat`.
    *
    * @slice S10
    */
@@ -632,6 +679,26 @@ export interface Core {
    * @slice S10
    */
   setAgent(input: AgentChangeInput): Promise<AgentSettings>;
+
+  /**
+   * Stops the Main Session's current run and keeps its queue: every queued Trigger and Report stays and is answered by
+   * the run this starts on them. Ticket tasks are background and keep running. Idempotent, and a no-op when Main is
+   * idle. Rejects `unavailable`.
+   *
+   * @slice S11
+   */
+  abortMain(): Promise<void>;
+
+  /** Every background shell job still running, then the recent ones, newest first. Reads only. @slice S11 */
+  jobs(): Promise<readonly JobSummary[]>;
+
+  /**
+   * Kills one job's process group. A job that already ended is left as it is, so repeating the call is safe. Rejects
+   * `invalid_input` for an unknown id, `unavailable`.
+   *
+   * @slice S11
+   */
+  killJob(input: { readonly jobId: string }): Promise<void>;
 }
 
 /** The entry points S1a implements. The rest stay type-only until their slice. */
@@ -659,7 +726,7 @@ export type S10EntryPoint = S9EntryPoint | "progress";
 
 export type S10Core = Pick<Core, S10EntryPoint>;
 
-/** What the host's HTTP server uses: S10's entry points plus `setAgent`, which no slice before the console needed. */
-export type ConsoleEntryPoint = S10EntryPoint | "setAgent";
+/** What the host's HTTP server uses: S10's entry points plus `setAgent`, and the job and Main controls the page drives. */
+export type ConsoleEntryPoint = S10EntryPoint | "setAgent" | "abortMain" | "jobs" | "killJob";
 
 export type ConsoleCore = Pick<Core, ConsoleEntryPoint>;

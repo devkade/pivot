@@ -1,6 +1,6 @@
 # Shell commands detach into background shell jobs; Main's go to a Ticket
 
-Status: needs-triage
+Status: resolved
 Type: task
 Blocked by: 01
 
@@ -99,3 +99,43 @@ Executor receives `[job j<n> finished]`; a Trigger queued during Main's command 
 it; an Executor's command past 30 s comes back to the same Executor; a job survives a Harness reopen and is delivered.
 A `verify-pivot` journey: today's case (Main runs a long `find`, a second message arrives) ends with the second message
 answered at once and the `find` finishing inside a Ticket.
+
+## Answer
+
+Built for Main (commits b4068b5, 15b4b32, f8a5751, 92feb9e). Scope cut, decided during the build: an Executor's bash
+stays Durable's waiting tool. Detaching an Executor's command would end its run without a Report, and the self-check
+nudges such a run twice and then reports it failed. So an Executor only receives jobs handed over from Main.
+
+- **Shape.** Core owns the record and the lifecycle (`packages/core/src/jobs.ts`, `job-task.ts`, `JobDoc` family and
+  `JobIndexDoc` in `docs.ts`); `@pivot/coding-tools` owns only the process (`extensions/coding-tools/src/main-shell.ts`).
+  They meet at the tool-only core tool `shell_job_open` (`callers: ["tools"]`), called with `api.executeTool`. The job
+  task `pivot.job` is a state machine `watch` → `handover` → `deliver`, not `abandonOnRestart`: after a restart `watch`
+  re-adopts the process from its record (pid plus `ps -o lstart=`), so there is no separate recovery code.
+- **Runner.** Every Main command runs in `/bin/bash` in its own process group, output and exit code to
+  `$TMPDIR/pivot-<instance>/jobs/`. It returns as before when the command ends; it lets go when a `followUp` or
+  `steer` input queues, or at `mainCommandSeconds` (30). The result tells Main to end its turn.
+- **Handover.** At 30 s from its start a Main job becomes a Ticket built from the newest `pivot.trigger` in Main's
+  history (person's text, command, output path, "do not run it again"), titled `Job jN: <command>`, at the first free
+  index. A job whose run answered a Report, or nothing, is killed at 30 s instead (no person's message to start a
+  Ticket from). The owner is told the end: Main with the thread to reply in, a Ticket's Executor through
+  `submitToExecutor`. A Ticket that ends kills its jobs, silently.
+- **Safety.** `shell_job_open` is reachable from codemode scripts, so a job is only a live process group leader with
+  the recorded start time that is not Pivot, checked when it opens and before every kill (JB9).
+- **Bounded.** The index keeps 20 ended jobs; files of older ones are deleted (JB10). No per-conversation cap yet.
+
+Evidence:
+- Tests: `packages/core/test/jobs.test.ts` JB1-JB10, `extensions/coding-tools/test/main-limit.test.ts` (11, including
+  "runs in bash", which fails on a `/bin/sh` runner). `npm run check:dev -- --base 6c3beae`: 1069 unit (1047 pass,
+  22 skipped, 0 fail), 44 e2e pass.
+- verify-pivot run `~/.pivot-dev/verify/20261117-141913` (Discord, deepseek-v4.1-flash; transcripts in its
+  `evidence/`): Main started `sleep 45; echo long-done` at 14:19:16; the person's second message detached it at
+  14:19:23 and Main answered that message at 14:19:35 (the remaining wait is two model turns). At 14:19:51 the job
+  became ticket `job-j1-7bde722971aef457` ("On it: Job j1: sleep 45; echo long-done"). Its Executor received
+  `[job j1 finished] exit 0 long-done` at 14:20:40, read the output instead of rerunning, and reported ready; no
+  `sleep` was left. An earlier run (`20261117-141547`) showed Main probing for 17 s after a detach, which f8a5751
+  fixed in the result text.
+- Lab host without a messenger (`/api/say`, 2026-11-17 14:23): a `user`-source job moved to a Ticket at 30 s.
+
+Not built (follow-ups if wanted): Executor detach, a `job` tool for the model, a per-conversation job cap, a Health
+board entry. `/api/tickets` shows the brief's first line as the title while the start notice uses `Job jN: ...`
+(createTicket's `title` reaches the slug and the notice, not the listing; older behaviour).

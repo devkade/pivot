@@ -42,7 +42,7 @@ Skills apply per request; nothing hot-reloads them separately.
 
 The supervisor also restarts a host that dies (after 1, 2, then 4 s), and waits for the next change after three starts in a row that never opened or after a settings error (exit 78). Its lines are prefixed `pivot-supervisor:` in the same log.
 
-A change to the supervisor's own code (`packages/host/src/supervisor-cli.ts`, `supervisor.ts`, `supervisor-protocol.ts`, `proxy.ts`, `tailnet.ts`, `paths.ts`) still swaps the child process, same as any other core change, but the supervisor itself keeps running the code it started with: it logs `its own code changed; restart the supervisor (launchctl kickstart -k, or Ctrl-C and npm run start:dev) to apply it`, once per batch of saves. The same swap also checks the settings only the supervisor reads (`server.tailscale.*`, `server.port`, `server.maxPending`); when one of those differs from what the supervisor started with, it logs the changed keys and that only a supervisor restart applies them, for example `server.port changed; only a supervisor restart applies it`. `scripts/deploy.sh` writes `bot/state/supervisor.paused` while it switches prod to a tag, so a half-checked-out tree is never applied; the restart at its end runs the tag as a whole, and the marker is removed on success and on rollback. Never run plain `npm start` in a dev worktree: it is prod's home, and a second host would take prod's bot session. `PIVOT_HOME` is the only difference between the two, so `npm run status -w @pivot/host` reads prod and `PIVOT_HOME=~/.pivot-dev npm run status -w @pivot/host` reads dev.
+A change to the supervisor's own code (`packages/host/src/supervisor-cli.ts`, `supervisor.ts`, `supervisor-protocol.ts`, `proxy.ts`, `tailnet.ts`, `paths.ts`, `log-stamp.ts`) still swaps the child process, same as any other core change, but the supervisor itself keeps running the code it started with: it logs `its own code changed; restart the supervisor (launchctl kickstart -k, or Ctrl-C and npm run start:dev) to apply it`, once per batch of saves. The same swap also checks the settings only the supervisor reads (`server.tailscale.*`, `server.port`, `server.maxPending`); when one of those differs from what the supervisor started with, it logs the changed keys and that only a supervisor restart applies them, for example `server.port changed; only a supervisor restart applies it`. `scripts/deploy.sh` writes `bot/state/supervisor.paused` while it switches prod to a tag, so a half-checked-out tree is never applied; the restart at its end runs the tag as a whole, and the marker is removed on success and on rollback. Never run plain `npm start` in a dev worktree: it is prod's home, and a second host would take prod's bot session. `PIVOT_HOME` is the only difference between the two, so `npm run status -w @pivot/host` reads prod and `PIVOT_HOME=~/.pivot-dev npm run status -w @pivot/host` reads dev.
 
 ## Set up dev or lab once
 
@@ -66,7 +66,7 @@ Each environment tells Main and the Executor who it is through one file per role
 
 Text both roles need is written in both files. There are no `SOUL.md`, `MAIN.md` or `EXECUTOR.md`; a home that still has them does not start (exit 78) until `npm run migrate -w @pivot/host` has run.
 
-Pivot adds a generated environment section (instance name, state and work directories, models) to both roles, so an instance always knows what it is even without files. A file over 16,000 characters stops startup (exit 78). Edits reach Main from its next request and an Executor from its next Assignment; a running Executor conversation keeps the prompt it started with. Run `npm run prompts -w @pivot/host` to see the text each role would get, and `check-config` to list the files found. (`npm run instructions` runs the same command: the script's old name is a deprecated alias.)
+Pivot adds a generated environment section (instance name, state and work directories, models, and the display zone when it is not UTC) to both roles, so an instance always knows what it is even without files. A file over 16,000 characters stops startup (exit 78). Edits reach Main from its next request and an Executor from its next Assignment; a running Executor conversation keeps the prompt it started with. Run `npm run prompts -w @pivot/host` to see the text each role would get, and `check-config` to list the files found. (`npm run instructions` runs the same command: the script's old name is a deprecated alias.)
 
 ## Tuning
 
@@ -74,7 +74,7 @@ Optional keys in `config.json`. Leave one out and the default stays. Every key b
 
 | Key | Meaning | Default | Applies |
 |---|---|---|---|
-| `executors.builtin.maxTurns` | Tool rounds the built-in Executor takes in one run | 120 | automatic |
+| `executors.builtin.maxTurns` | Tool rounds the built-in Executor takes in one run. A run cut off at the cap is continued for up to three more runs and then ends with a `failed` Report, so one Ticket can take four times this many rounds | 120 | automatic |
 | `executors.builtin.model` | The model the built-in Executor's Tickets run on | `models.executor` | automatic swap |
 | `executors.builtin.thinking` | Thinking level for the built-in Executor's Tickets | `models.thinkingLevel` | automatic swap |
 | `executors.builtin.skills` | `paths` to look for `SKILL.md` and `include`, the shared skills to allow | `~/.agents/skills` (nothing allowed) plus `agent/.agents/skills/` (all) | next request |
@@ -89,9 +89,9 @@ Optional keys in `config.json`. Leave one out and the default stays. Every key b
 | `runtime.compaction.reserveTokens` | Room kept free for the answer | 16384 | automatic swap |
 | `runtime.compaction.keepRecentTokens` | Recent context a summary keeps verbatim | 20000 | automatic swap |
 | `runtime.compaction.backgroundTokens` | Background compaction starts this far below the threshold; 0 turns it off | 32768 | automatic swap |
-| `timeZone` | IANA zone the times in text a person or a model reads are shown in (read tools, `status`, Watchdog notices); state, logs and the person's JSON stay UTC | `UTC` | automatic swap |
+| `timeZone` | IANA zone the times in text a person or a model reads are shown in (read tools, `status`, Watchdog notices); state and the person's JSON stay UTC. Log lines (`pivot.out.log`, `pivot.err.log`) are stamped on the machine's own zone with its offset, whatever this says | the machine's zone (`UTC` when the OS names none) | automatic swap |
 | `extensions.<messenger>.settings.catchUpMaxPerThread` | Messages one catch-up reads per channel or thread | 500 | automatic swap |
-| `extensions.tool-bash.settings.mainCommandSeconds` | Seconds one shell command may hold Main before it is stopped (a longer explicit timeout is refused); Executors are not limited; 0 turns it off | 30 | automatic swap |
+| `extensions.tool-bash.settings.mainCommandSeconds` | Seconds one shell command may hold Main; one still running then keeps running as a background shell job and moves to a ticket of its own (a longer explicit timeout is refused); Executors are not limited; 0 leaves Main on the plain tool | 30 | automatic swap |
 | `server.enabled` | Serve the HTTP API and the webhook routes from the host itself. False: nothing binds a port | true | automatic swap |
 | `server.port` | Local port the host's server listens on | an ephemeral port chosen at startup, or 4780 when `server.tailscale.enabled` is true | supervisor restart |
 | `server.tailscale.enabled` | Publish the server on this machine's tailnet over Tailscale Serve (HTTPS, tailnet only, never Funnel) | false | supervisor restart |
@@ -133,7 +133,11 @@ http://127.0.0.1:<port>` maps `https://<dns>:<port>` onto it, and the supervisor
 only while Serve still points at us. A mapping it did not create (a foreign target, Funnel, a raw TCP port, more than
 one handler) is never replaced or removed; the start logs the conflict and Pivot keeps serving on loopback. So does
 every other failure (Tailscale not installed, not running, no HTTPS certificates, no operator rights): each logs its
-hint and nothing stops.
+hint and nothing stops. Tailscale not running yet, or its CLI failing, is tried again every 30 s (`TAILNET_RETRY_MS`)
+until it is up, because after a reboot macOS starts the Tailscale app later than the supervisor's LaunchAgent; the
+same failure line is logged once, and once the mapping is up the serving generation is swapped (after the gate) for
+one that carries the authority. A failure only a person can fix (not installed, no HTTPS certificates, a conflicting
+mapping) is not tried again.
 
 The supervisor passes the authority it created to each generation (`PIVOT_TAILNET`), and the generation's server
 admits a request only when its `Host` is `<dns>:<port>`, its `Tailscale-User-Login` (set by Serve, never by a client)

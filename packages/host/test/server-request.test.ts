@@ -24,6 +24,12 @@ test("parseRequest: the routes a person has, and the bounds on each", () => {
   assert.equal(say.ok === false && say.error.code, "invalid_input", "text past its bound");
   assert.deepEqual(post("/api/say", { text: "hi", clientMessageId: "m1" }), { ok: true, request: { kind: "say", text: "hi", clientMessageId: "m1" } });
 
+  assert.deepEqual(get("/api/jobs"), { ok: true, request: { kind: "jobs" } });
+  assert.deepEqual(post("/api/jobs/j1/kill", {}), { ok: true, request: { kind: "kill-job", jobId: "j1" } });
+  assert.deepEqual(post("/api/abort", { target: "main" }), { ok: true, request: { kind: "abort", target: "main" } });
+  const target = post("/api/abort", { target: "everything" });
+  assert.equal(target.ok === false && target.error.code, "invalid_input", "only Main's run can be stopped from the page");
+
   // A GET outside /api/ is an asset request; the allowlist, not the parser, decides whether that file exists.
   assert.deepEqual(get("/app.js"), { ok: true, request: { kind: "asset", name: "app.js" } });
   const nested = get("/static/../secret");
@@ -65,7 +71,7 @@ test("webhookUrlOf names what a sender posts to", () => {
 });
 
 const emptyStatus = (): PivotStatus =>
-  ({ asOf: 0, counts: {}, open: [], recent: [], pendingReceipts: [], failedReceipts: [], threads: { latest: [], total: 0 } }) as unknown as PivotStatus;
+  ({ asOf: 0, counts: {}, open: [], recent: [], pendingReceipts: [], failedReceipts: [], threads: { latest: [], total: 0 }, jobs: [] }) as unknown as PivotStatus;
 
 test("status says whether the server runs", () => {
   const line = (server: { enabled: boolean; port?: number } | undefined): string | undefined => formatStatus(emptyStatus(), "/tmp/pivot.sqlite", "UTC", server)[1];
@@ -100,4 +106,26 @@ test("parseRequest: the Extensions panel reads every entry and changes one entry
   assert.equal(refused({ scope: "everyone" }), "invalid_input");
   assert.equal(refused({ settings: { room: "r2" } }), "invalid_input", "any other setting is not the panel's to change");
   assert.equal(get("/api/entries/room").ok, false, "one entry is read from the list, not its own route");
+});
+
+test("parseRequest: the Models view reads both roles and changes one, and a role's model is never cleared", () => {
+  assert.deepEqual(get("/api/models"), { ok: true, request: { kind: "models" } });
+  assert.deepEqual(post("/api/models", { role: "main", model: { provider: "p", model: "m2" } }), {
+    ok: true,
+    request: { kind: "model", role: "main", model: { provider: "p", model: "m2" } },
+  });
+  assert.deepEqual(post("/api/models", { role: "executor", model: { provider: "p", model: "m2" }, thinkingLevel: "high" }), {
+    ok: true,
+    request: { kind: "model", role: "executor", model: { provider: "p", model: "m2" }, thinkingLevel: "high" },
+  });
+  const refused = (body: unknown) => {
+    const parsed = post("/api/models", body);
+    return parsed.ok === false ? parsed.error.code : "accepted";
+  };
+  assert.equal(refused({ model: { provider: "p", model: "m2" } }), "invalid_input", "no role");
+  assert.equal(refused({ role: "executorx", model: { provider: "p", model: "m2" } }), "invalid_input", "an unknown role");
+  assert.equal(refused({ role: "main" }), "invalid_input", "the settings file requires a model for each role");
+  assert.equal(refused({ role: "main", model: null }), "invalid_input");
+  assert.equal(refused({ role: "main", model: { provider: "", model: "m2" } }), "invalid_input");
+  assert.equal(refused({ role: "main", model: { provider: "p", model: "m2" }, thinkingLevel: "loud" }), "invalid_input");
 });

@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pivot console · model window design (models/01)</title>
+<!--
+  Design of the console's model window, after Ultimate's picker (extensions/models/picker.tsx) and family popover
+  (family-editor.tsx) at 75d8f498, in the console's own tokens (style.css). Static, no build, no network.
+  Five surfaces: the composer toolbar, the picker, the role popover, the thinking menu, and the Settings panel's
+  Models section. Every one is live: open the picker, search, use the keyboard, edit a role.
+  Prices, windows and levels are SAMPLE values; health is dev's telemetry of 2026-11-19.
+-->
+<style>
+:root {
+  color-scheme: dark;
+  --bg: oklch(0.178 0.003 270); --card: oklch(0.2 0.004 270); --popover: oklch(0.205 0.004 270);
+  --sidebar: oklch(0.165 0.003 270);
+  --fg: oklch(0.87 0.004 270); --muted-fg: oklch(0.64 0.01 270); --muted: oklch(0.235 0.005 270);
+  --accent: oklch(0.255 0.006 270); --border: oklch(0.275 0.005 270); --input: oklch(0.3 0.006 270);
+  --brand: oklch(0.75 0.13 300); --brand-fg: oklch(0.2 0.03 300);
+  --success: oklch(0.76 0.14 155); --warning: oklch(0.82 0.13 80); --error: oklch(0.7 0.17 25);
+  --sans: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: oklch(0.14 0.003 270); color: var(--fg); font: 13px/1.5 var(--sans); }
+.page { max-width: 78rem; margin: 0 auto; padding: 28px 24px 80px; }
+.page > h1 { font-size: 17px; margin: 0 0 4px; }
+.lede { color: var(--muted-fg); margin: 0 0 24px; max-width: 60rem; }
+.sample { color: var(--warning); }
+.frame-label { font: 600 11px var(--sans); text-transform: uppercase; letter-spacing: .07em; color: var(--muted-fg); margin: 0 0 8px; display: flex; gap: 8px; align-items: baseline; }
+.frame-label span { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+.stack { display: grid; gap: 28px; }
+.frame { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; position: relative; }
+.mono { font-family: var(--mono); }
+.muted { color: var(--muted-fg); }
+.kbd { font: 10.5px var(--mono); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: var(--muted-fg); background: var(--muted); }
+svg.i { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; background: var(--muted-fg); }
+.dot.ok { background: var(--success); } .dot.failing { background: var(--error); box-shadow: 0 0 0 3px color-mix(in oklab, var(--error) 22%, transparent); } .dot.unknown { background: color-mix(in oklab, var(--muted-fg) 60%, transparent); }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; }
+
+/* 1. composer */
+.console { display: grid; grid-template-rows: auto 1fr auto; height: 25rem; }
+.console header { display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--border); font-size: 12.5px; }
+.console header b { font-weight: 600; }
+.transcript { padding: 16px 14% 0; color: var(--muted-fg); font-size: 13px; display: grid; gap: 10px; align-content: start; }
+.bubble { justify-self: end; background: var(--accent); color: var(--fg); padding: 6px 12px; border-radius: 12px; }
+.answer { color: var(--fg); }
+.foot { font: 11px var(--mono); color: var(--muted-fg); }
+.switch-line { display: flex; gap: 8px; align-items: center; font: 11px var(--mono); color: var(--muted-fg); }
+.switch-line::before, .switch-line::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
+.composer { padding: 0 8% 14px; }
+.toolbar { display: flex; gap: 2px; align-items: center; position: relative; }
+.tb-btn { display: inline-flex; gap: 6px; align-items: center; height: 26px; padding: 0 8px; min-width: 0; white-space: nowrap; border-radius: 6px; font: 11.5px var(--mono); color: var(--muted-fg); border: 1px solid transparent; }
+.tb-btn:hover, .tb-btn.open { background: var(--accent); color: var(--fg); border-color: var(--border); }
+.tb-btn .role { font-family: var(--sans); color: var(--fg); }
+.tb-btn .price { color: color-mix(in oklab, var(--muted-fg) 70%, transparent); }
+.tb-btn.warn { color: var(--error); }
+.shell { border: 1px solid var(--input); border-radius: 12px; background: var(--card); padding: 10px 12px 8px; }
+.shell .ph { color: var(--muted-fg); }
+.shell-foot { display: flex; gap: 8px; align-items: center; margin: 14px -4px 0; }
+.shell-foot .toolbar { margin: 0; flex: none; }
+.shell .hints { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; font: 11px var(--mono); color: color-mix(in oklab, var(--muted-fg) 70%, transparent); white-space: nowrap; }
+.send { width: 24px; height: 24px; border-radius: 50%; background: var(--brand); color: var(--brand-fg); display: grid; place-items: center; font-weight: 700; }
+
+/* 4. thinking menu */
+.menu { white-space: nowrap; position: absolute; bottom: 32px; background: var(--popover); border: 1px solid var(--border); border-radius: 8px; padding: 4px; min-width: 11rem; box-shadow: 0 12px 32px oklch(0 0 0 / .45); z-index: 5; }
+.menu .mi { display: flex; gap: 8px; align-items: center; width: 100%; padding: 4px 8px; border-radius: 5px; font: 12px var(--mono); }
+.menu .mi:hover { background: var(--accent); }
+.menu .mi .chk { width: 13px; color: var(--brand); }
+.menu .mi.cur { color: var(--brand); }
+.menu .mh { font: 10.5px var(--sans); text-transform: uppercase; letter-spacing: .06em; color: var(--muted-fg); padding: 6px 8px 2px; }
+.menu .mf { border-top: 1px solid var(--border); margin-top: 4px; padding: 5px 8px 2px; font: 10.5px var(--mono); color: var(--muted-fg); }
+
+/* 2. picker */
+.picker { background: var(--popover); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; font-family: var(--mono); box-shadow: 0 24px 60px oklch(0 0 0 / .5); }
+.picker .search { display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--border); color: var(--muted-fg); }
+.picker input { flex: 1; background: transparent; border: 0; outline: none; color: var(--fg); font: 13px var(--mono); }
+.picker .target { font: 11px var(--sans); color: var(--muted-fg); border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.picker .target b { color: var(--fg); font-weight: 500; }
+.list { max-height: 27rem; overflow: auto; padding: 4px 4px 6px; }
+.gh { display: flex; gap: 8px; align-items: center; padding: 10px 8px 3px; font: 600 10.5px var(--sans); text-transform: uppercase; letter-spacing: .06em; color: var(--muted-fg); }
+.gh .sub { text-transform: none; letter-spacing: 0; font-weight: 400; color: color-mix(in oklab, var(--muted-fg) 60%, transparent); }
+.gh .auth { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; display: inline-flex; gap: 4px; align-items: center; }
+.gh .auth.ok { color: color-mix(in oklab, var(--success) 85%, transparent); }
+.gh .auth.no { color: color-mix(in oklab, var(--warning) 85%, transparent); }
+.gh .auth.bad { color: var(--error); }
+.it { display: flex; gap: 8px; align-items: center; padding: 4px 8px; border-radius: 6px; font-size: 12px; cursor: pointer; }
+.it.hl { background: var(--accent); }
+.it.off { opacity: .55; }
+.it .chk { width: 13px; color: var(--brand); }
+.it .id { flex: none; }
+.it.cur .id { color: var(--brand); }
+.it .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px var(--sans); color: color-mix(in oklab, var(--muted-fg) 80%, transparent); }
+.it .meta { margin-left: auto; display: flex; gap: 12px; align-items: center; padding-left: 12px; font-size: 11px; color: var(--muted-fg); font-variant-numeric: tabular-nums; flex: none; }
+.it .meta .lvl { display: inline-flex; gap: 3px; align-items: center; width: 4.6rem; }
+.it .meta .win { width: 2.8rem; text-align: right; }
+.it .meta .px { width: 5.4rem; text-align: right; }
+.it .meta .h { width: 1rem; display: flex; justify-content: center; }
+.it .tag { font: 10.5px var(--sans); border-radius: 4px; padding: 0 5px; }
+.it .tag.fb { color: var(--brand); border: 1px solid color-mix(in oklab, var(--brand) 45%, transparent); }
+.it .tag.paid { color: color-mix(in oklab, var(--warning) 85%, transparent); }
+.it .role-dot { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.it .role-name { font-family: var(--sans); }
+.it .role-runs { margin-left: auto; font-size: 11px; color: var(--muted-fg); display: flex; gap: 8px; align-items: center; }
+.pf { display: flex; gap: 12px; align-items: center; padding: 6px 12px; border-top: 1px solid var(--border); font-size: 11px; color: var(--muted-fg); }
+.pf .r { margin-left: auto; }
+.empty { padding: 24px; text-align: center; color: var(--muted-fg); font-size: 12px; }
+
+/* 3. role popover */
+.pop { background: var(--popover); border: 1px solid var(--border); border-radius: 12px; padding: 14px; box-shadow: 0 24px 60px oklch(0 0 0 / .5); display: grid; gap: 12px; }
+.pop h3 { margin: 0; font-size: 13px; display: flex; gap: 8px; align-items: center; }
+.pop h3 small { font-weight: 400; color: var(--muted-fg); font-size: 11.5px; }
+.field { display: grid; gap: 4px; }
+.field > label { font: 600 10.5px var(--sans); text-transform: uppercase; letter-spacing: .06em; color: var(--muted-fg); }
+.select { display: flex; gap: 8px; align-items: center; border: 1px solid var(--input); border-radius: 7px; padding: 5px 9px; font: 12px var(--mono); background: var(--bg); cursor: pointer; }
+.select:hover { border-color: color-mix(in oklab, var(--brand) 60%, var(--input)); }
+.select .caret { margin-left: auto; color: var(--muted-fg); }
+.select .why { font: 11px var(--sans); color: var(--error); }
+.levels { display: flex; gap: 4px; flex-wrap: wrap; }
+.lv { font: 11.5px var(--mono); padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted-fg); }
+.lv:hover { color: var(--fg); }
+.lv.on { background: color-mix(in oklab, var(--brand) 18%, transparent); color: var(--brand); border-color: color-mix(in oklab, var(--brand) 50%, transparent); }
+.chain { display: grid; gap: 4px; counter-reset: fb; }
+.link { display: flex; gap: 8px; align-items: center; padding: 4px 8px; border: 1px solid var(--border); border-radius: 7px; font: 12px var(--mono); background: var(--bg); }
+.link .n { width: 14px; color: var(--muted-fg); font-size: 10.5px; }
+.link .tools { margin-left: auto; display: flex; gap: 2px; }
+.link .tools button { color: var(--muted-fg); padding: 0 4px; border-radius: 4px; font-size: 11px; }
+.link .tools button:hover { color: var(--fg); background: var(--accent); }
+.add { color: var(--muted-fg); font: 12px var(--sans); text-align: left; padding: 3px 8px; border: 1px dashed var(--border); border-radius: 7px; }
+.add:hover { color: var(--fg); border-color: var(--muted-fg); }
+.rule { font-size: 11.5px; color: var(--muted-fg); }
+.callout { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; border-radius: 8px; padding: 8px 10px; font-size: 12px; background: color-mix(in oklab, var(--warning) 10%, transparent); border: 1px solid color-mix(in oklab, var(--warning) 40%, transparent); }
+.callout b { color: var(--warning); font-weight: 600; }
+.callout .acts { grid-column: 2; display: flex; gap: 6px; margin-top: 4px; }
+.btn { font: 12px var(--sans); padding: 3px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--accent); }
+.btn:hover { border-color: var(--muted-fg); }
+.btn.primary { background: var(--brand); color: var(--brand-fg); border-color: transparent; font-weight: 600; }
+.pop .foot2 { display: flex; gap: 8px; align-items: center; border-top: 1px solid var(--border); padding-top: 10px; font-size: 11.5px; color: var(--muted-fg); }
+.pop .foot2 .r { margin-left: auto; display: flex; gap: 6px; }
+
+/* 5. settings panel */
+.panel { background: var(--sidebar); padding: 14px; display: grid; gap: 12px; }
+.panel h4 { margin: 0; font: 600 10.5px var(--sans); text-transform: uppercase; letter-spacing: .07em; color: var(--muted-fg); }
+.rolecard { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; cursor: pointer; }
+.rolecard:hover { border-color: color-mix(in oklab, var(--brand) 50%, var(--border)); }
+.rolecard .top { display: flex; gap: 8px; align-items: center; }
+.rolecard .top b { font-weight: 600; }
+.rolecard .top .scope { color: var(--muted-fg); font-size: 11.5px; }
+.rolecard .top .edit { margin-left: auto; color: var(--muted-fg); font-size: 11.5px; }
+.rolecard .model { font: 12px var(--mono); display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.rolecard .model .lvl { color: var(--muted-fg); }
+.rolecard .health { font-size: 11.5px; color: var(--muted-fg); display: flex; gap: 6px; align-items: center; }
+.rolecard .health.bad { color: var(--error); }
+.spark { display: inline-flex; gap: 2px; }
+.spark i { width: 4px; height: 10px; border-radius: 1px; background: var(--success); opacity: .85; }
+.spark i.e { background: var(--error); } .spark i.a { background: var(--muted-fg); opacity: .4; }
+.rolecard .fbline { font: 11px var(--mono); color: var(--muted-fg); display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+.rolecard .fbline .arrow { opacity: .6; }
+.rolecard .stuck { font-size: 11.5px; color: var(--warning); }
+.panel .src { font-size: 11px; color: var(--muted-fg); }
+
+.notes { margin-top: 32px; display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 12px; }
+.note { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; color: var(--muted-fg); font-size: 12px; }
+.note b { color: var(--fg); display: block; margin-bottom: 2px; font-size: 12.5px; }
+/* 6. shortcuts sheet */
+.sheet-bg { position: fixed; inset: 0; background: oklch(0 0 0 / .5); display: grid; place-items: start center; padding-top: 12vh; z-index: 50; }
+.sheet-bg[hidden] { display: none; }
+.sheet { width: min(40rem, 94vw); background: var(--popover); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 24px 60px oklch(0 0 0 / .55); overflow: hidden; }
+.sheet .sh { display: flex; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+.sheet .sh input { flex: 1; background: transparent; border: 0; outline: none; color: var(--fg); font: 13px var(--sans); }
+.sheet .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; padding: 6px 14px 12px; max-height: 60vh; overflow: auto; }
+.sheet .sec { font: 600 10.5px var(--sans); text-transform: uppercase; letter-spacing: .06em; color: var(--muted-fg); padding: 10px 0 4px; grid-column: span 1; }
+.sheet .k { display: flex; gap: 10px; align-items: center; padding: 3px 0; font-size: 12.5px; }
+.sheet .k .keys { margin-left: auto; display: flex; gap: 3px; flex: none; }
+.sheet .k .new { font: 10px var(--sans); color: var(--brand); border: 1px solid color-mix(in oklab, var(--brand) 45%, transparent); border-radius: 4px; padding: 0 4px; }
+.sheet .sf { border-top: 1px solid var(--border); padding: 6px 14px; font-size: 11px; color: var(--muted-fg); display: flex; gap: 12px; }
+.sheet .sf .r { margin-left: auto; }
+.kbd.lg { font-size: 11px; padding: 0 5px; min-width: 18px; text-align: center; color: var(--fg); }
+.hint-btn { font: 11px var(--mono); color: color-mix(in oklab, var(--muted-fg) 70%, transparent); }
+.hint-btn:hover { color: var(--fg); }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Model window — design</h1>
+  <p class="lede">The console's model choice as Ultimate draws it (searchable picker grouped by provider, a popover per role), with what Pivot adds: two roles instead of families, each with a fallback chain and provider health, and a word on work still running on the old model. Everything is clickable. <span class="sample">Prices, context windows and thinking levels are sample values.</span></p>
+
+  <div class="grid">
+    <div class="stack">
+      <div>
+        <div class="frame-label">1 · Composer · 4 · thinking menu <span>model and level sit in the input's own footer, as in Ultimate; click either</span></div>
+        <div class="frame console">
+          <header><button id="viewSwitch" class="tb-btn" style="color:var(--fg)" title="switch view (prototype: toggles Main / a Ticket)"></button><span style="margin-left:auto" class="muted mono">● live</span></header>
+          <div class="transcript">
+            <div class="bubble">이 영상 분석해줘</div>
+            <div class="switch-line">model deepseek-v4.1-flash → claude-opus-5-5 · thinking medium</div>
+            <div class="answer">Ticket을 열었어요. 영상 분석이 끝나면 이 스레드로 알려 드릴게요.</div>
+            <div class="foot">22:40 · claude-opus-5-5 · medium · 14 s</div>
+          </div>
+          <div class="composer">
+            <div class="shell">
+              <div class="ph">Message Main</div>
+              <div class="shell-foot">
+                <div class="toolbar" id="toolbar"></div>
+                <span class="hints">↵ send · <button class="hint-btn" id="openSheet" title="all shortcuts">⌘/ shortcuts</button></span>
+                <span class="send">↑</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="frame-label">2 · Picker <span>⌘M · type to search every provider · ↑↓ ↵ · ⇧↵ adds as a fallback</span></div>
+        <div class="picker" id="picker">
+          <div class="search">
+            <svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="q" placeholder="Search models…" autocomplete="off" spellcheck="false">
+            <span class="target" id="target"></span>
+          </div>
+          <div class="list" id="list"></div>
+          <div class="pf" id="pf"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="stack">
+      <div>
+        <div class="frame-label">3 · Role popover <span>from a role row, the panel or the picker's Roles</span></div>
+        <div class="pop" id="pop"></div>
+      </div>
+      <div>
+        <div class="frame-label">5 · Settings panel · Models</div>
+        <div class="frame panel" id="panel"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <div class="note"><b>From Ultimate</b>Picker layout and rows (check, id, name, highest thinking level, window, $ in/out), provider heading with login state, logged-in providers until you type, ↵ use / esc close footer, a popover per role like the family popover.</div>
+    <div class="note"><b>Pivot's own</b>Roles instead of families. Health per provider from the request spans Pivot already records. A fallback chain per role. A role change says what it does not reach: Main's turn in progress and open Tickets.</div>
+    <div class="note"><b>Left out</b>Login flows (Pivot leaves login to <span class="mono">pi /login</span>; the heading says so). Family colors and per-project layers. A model with no login is listed only when searched, dimmed, and not pickable.</div>
+  </div>
+</div>
+
+
+<div class="sheet-bg" id="sheet" hidden>
+  <div class="sheet" role="dialog" aria-label="Keyboard shortcuts">
+    <div class="sh"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></svg><input id="sheetQ" placeholder="Search shortcuts…" autocomplete="off"></div>
+    <div class="cols" id="sheetList"></div>
+    <div class="sf"><span><span class="kbd">esc</span> close</span><span><span class="kbd">⌘/</span> or <span class="kbd">⌘⇧/</span> toggles</span><span class="r"><span class="new">new</span> proposed here</span></div>
+  </div>
+</div>
+<script type="module">
+const $ = (s) => document.querySelector(s);
+const h = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v; else if (k === "html") n.innerHTML = v; else if (k.startsWith("on")) n.addEventListener(k.slice(2), v); else if (v != null && v !== false) n.setAttribute(k, v);
+  }
+  for (const k of kids.flat(Infinity)) if (k != null && k !== false) n.append(k.nodeType ? k : document.createTextNode(String(k)));
+  return n;
+};
+const icon = (d) => h("span", { html: `<svg class="i" viewBox="0 0 24 24">${d}</svg>` }).firstChild;
+const I = {
+  check: '<path d="M5 12.5 10 17 19 7"/>',
+  brain: '<path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 3 3 3 3 0 0 0 3-3V7a3 3 0 0 0-3-3z"/><path d="M15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-3 3 3 3 0 0 1-3-3"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3"/>',
+  term: '<path d="m5 8 4 4-4 4M12 16h7"/>',
+  chev: '<path d="m6 9 6 6 6-6"/>',
+  warn: '<path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17v.5"/>',
+};
+
+// SAMPLE catalogue: levels, windows and prices are made up for layout. Health is dev's 2026-11-19 telemetry.
+const PROVIDERS = {
+  anthropic: { name: "Anthropic", auth: "api key", paid: true },
+  opencodex: { name: "opencodex proxy (127.0.0.1:10100)", auth: "api key" },
+  "openai-codex": { name: "ChatGPT", auth: "oauth", sub: true },
+  google: { name: "Google Gemini", auth: null },
+  openrouter: { name: "OpenRouter", auth: null },
+};
+const MODELS = [
+  { p: "anthropic", id: "claude-opus-5-5", name: "Claude Opus 5.5", lv: ["off", "minimal", "low", "medium", "high", "max"], win: 200, px: [15, 75] },
+  { p: "anthropic", id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5", lv: ["off", "low", "medium", "high"], win: 200, px: [3, 15] },
+  { p: "opencodex", id: "opencode-go/deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash", lv: ["off", "low", "medium", "high"], win: 128, px: [0.1, 0.4] },
+  { p: "opencodex", id: "combo/deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash (combo)", lv: ["off", "low", "medium", "high"], win: 128, px: [0.1, 0.4] },
+  { p: "opencodex", id: "zai/glm-5.3-flash", name: "GLM 5.3 Flash", lv: ["off", "low", "medium", "high"], win: 128, px: [0.1, 0.3] },
+  { p: "openai-codex", id: "gpt-6.1-sol", name: "GPT-6.1 Sol", lv: ["off", "low", "medium", "high", "xhigh"], win: 400, px: [1.25, 10] },
+  { p: "openai-codex", id: "gpt-6-luna", name: "GPT-6 Luna", lv: ["off", "low", "medium", "high"], win: 400, px: [0.25, 2] },
+  { p: "google", id: "gemini-3-pro", name: "Gemini 3 Pro", lv: ["off", "low", "high"], win: 1000, px: [2, 12] },
+  { p: "openrouter", id: "qwen/qwen4-coder", name: "Qwen4 Coder", lv: ["off"], win: 256, px: [0.4, 1.6] },
+];
+const ref = (m) => `${m.p}/${m.id}`;
+const BY = new Map(MODELS.map((m) => [ref(m), m]));
+const HEALTH = {
+  "opencodex/opencode-go/deepseek-v4.1-flash": { s: "failing", runs: "eaeeeeea", text: "5 timeouts in a row since 22:51" },
+  "anthropic/claude-opus-5-5": { s: "ok", runs: "ooooo", text: "ok · last 22:41 · 3–14 s" },
+  "opencodex/zai/glm-5.3-flash": { s: "ok", runs: "o", text: "ok · last 22:40 · 1 s" },
+  "openai-codex/gpt-6.1-sol": { s: "ok", runs: "oo", text: "ok · last 17:02" },
+};
+const health = (r) => HEALTH[r] ?? { s: "unknown", runs: "", text: "no calls yet" };
+const providerHealth = (p) => (MODELS.some((m) => m.p === p && health(ref(m)).s === "failing") ? "partly failing" : null);
+const avail = (m) => !!PROVIDERS[m.p].auth;
+const fmtWin = (k) => (k >= 1000 ? `${k / 1000}M` : `${k}k`);
+const fmtPx = ([a, b]) => `$${a}/${b}`;
+const top = (m) => m.lv.filter((l) => l !== "off").at(-1);
+
+const ROLES = {
+  main: { label: "Main", scope: "the Main Session", color: "oklch(0.75 0.13 300)", model: "anthropic/claude-opus-5-5", level: "medium", fallback: ["openai-codex/gpt-6.1-sol"], stuck: [] },
+  executor: { label: "Executor", scope: "new Tickets", color: "oklch(0.76 0.14 155)", model: "opencodex/opencode-go/deepseek-v4.1-flash", level: "high", fallback: ["opencodex/zai/glm-5.3-flash"], stuck: [{ id: "youtube-7e5c99", title: "YouTube 영상 분석", since: "22:40" }] },
+};
+const ui = { target: "main", popRole: "executor", q: "", hl: 0, menu: null, note: null };
+
+// 1. Toolbar
+function renderToolbar() {
+  const r = ROLES[ui.target], m = BY.get(r.model), hl = health(r.model);
+  const tb = $("#toolbar"); tb.replaceChildren();
+  const modelBtn = h("button", { class: `tb-btn${hl.s === "failing" ? " warn" : ""}`, title: "pick a model (⌘M)", onclick: () => { $("#q").focus(); } },
+    h("span", { class: `dot ${hl.s}` }), h("span", { class: "role" }, r.label), m.id, h("span", { class: "price" }, fmtPx(m.px)), icon(I.chev));
+  const lvlBtn = h("button", { class: `tb-btn${ui.menu === "thinking" ? " open" : ""}`, title: "thinking level (⇧⇥ cycles)", onclick: () => { ui.menu = ui.menu === "thinking" ? null : "thinking"; renderToolbar(); } }, icon(I.brain), r.level, icon(I.chev));
+  tb.append(modelBtn, lvlBtn);
+  $("#viewSwitch").textContent = ui.target === "main" ? "Main · home thread" : "Ticket youtube-7e5c99 · Executor";
+  if (ui.menu === "thinking") {
+    const menu = h("div", { class: "menu", style: "left: 0" }, h("div", { class: "mh" }, `${m.id} levels`),
+      m.lv.map((l) => h("button", { class: `mi${l === r.level ? " cur" : ""}`, onclick: () => { r.level = l; ui.menu = null; renderAll(); } }, h("span", { class: "chk" }, l === r.level ? icon(I.check) : ""), l)),
+      h("div", { class: "mf" }, "⇧⇥ cycles · levels this model takes"));
+    menu.style.left = `${modelBtn.offsetWidth + 6}px`;
+    tb.append(menu);
+  }
+}
+
+// 2. Picker
+let rows = [];
+function renderPicker() {
+  const q = ui.q.trim().toLowerCase();
+  const r = ROLES[ui.target];
+  $("#target").replaceChildren("for ", h("b", {}, r.label), ui.target === "executor" ? " · new Tickets" : "");
+  const list = $("#list"); list.replaceChildren(); rows = [];
+  const add = (node, act, fb) => { const i = rows.length; node.addEventListener("mousemove", () => { if (ui.hl !== i) { ui.hl = i; mark(); } }); node.addEventListener("click", (e) => (e.shiftKey && fb ? fb() : act())); rows.push({ node, act, fb }); list.append(node); };
+
+  if (!q) {
+    list.append(h("div", { class: "gh" }, "Roles"));
+    for (const [key, role] of Object.entries(ROLES)) {
+      const hl = health(role.model);
+      add(h("div", { class: `it${key === ui.target ? " cur" : ""}` },
+        h("span", { class: "chk" }, key === ui.target ? icon(I.check) : ""), h("span", { class: "role-dot", style: `background:${role.color}` }),
+        h("span", { class: "role-name" }, role.label), h("span", { class: "name" }, role.scope),
+        h("span", { class: "role-runs" }, h("span", { class: `dot ${hl.s}` }), `${BY.get(role.model).id} · ${role.level}`, role.fallback.length ? `· +${role.fallback.length} fallback` : "")),
+        () => { ui.popRole = key; renderPop(); });
+    }
+  }
+  const shown = MODELS.filter((m) => (q ? `${ref(m)} ${m.name}`.toLowerCase().includes(q) : avail(m)));
+  const groups = Map.groupBy(shown, (m) => m.p);
+  for (const [p, items] of groups) {
+    const prov = PROVIDERS[p], ph = providerHealth(p);
+    list.append(h("div", { class: "gh" }, p, h("span", { class: "sub" }, prov.name),
+      prov.auth
+        ? h("span", { class: `auth ${ph ? "bad" : "ok"}` }, ph ? h("span", { class: "dot failing" }) : "✓", ph ? ph : `${prov.auth}${prov.sub ? " · subscription" : ""}`)
+        : h("span", { class: "auth no" }, icon(I.key), "no login · run pi /login")));
+    for (const m of items) {
+      const cur = ref(m) === r.model, fbi = r.fallback.indexOf(ref(m)), hl = health(ref(m)), ok = avail(m);
+      add(h("div", { class: `it${cur ? " cur" : ""}${ok ? "" : " off"}`, title: hl.text },
+        h("span", { class: "chk" }, cur ? icon(I.check) : ""),
+        h("span", { class: "id" }, m.id), m.name !== m.id ? h("span", { class: "name" }, m.name) : null,
+        fbi >= 0 ? h("span", { class: "tag fb" }, `fallback ${fbi + 1}`) : null,
+        h("span", { class: "meta" },
+          PROVIDERS[m.p].paid ? h("span", { class: "tag paid" }, "paid API") : null,
+          h("span", { class: "lvl", title: `thinking: ${m.lv.join(" ")}` }, top(m) ? [icon(I.brain), top(m)] : h("span", { style: "opacity:.45" }, "no thinking")),
+          h("span", { class: "win", title: "context window" }, fmtWin(m.win)),
+          h("span", { class: "px", title: "$ per million input / output tokens" }, fmtPx(m.px)),
+          h("span", { class: "h" }, h("span", { class: `dot ${hl.s}` })))),
+        () => { if (!ok) return flash(`${m.p} has no login here: run pi /login ${m.p}`); r.model = ref(m); r.fallback = r.fallback.filter((f) => f !== r.model); if (!m.lv.includes(r.level)) r.level = top(m) && m.lv.includes("medium") ? "medium" : m.lv.at(-1); ui.note = `${r.label} → ${m.id}. Saved to config.json.`; renderAll(); },
+        () => { if (!ok || cur) return; if (fbi < 0) r.fallback.push(ref(m)); else r.fallback.splice(fbi, 1); renderAll(); });
+    }
+  }
+  if (!rows.length) list.append(h("div", { class: "empty" }, "No model matches. A provider with no login shows once you search for it."));
+  ui.hl = Math.min(ui.hl, Math.max(0, rows.length - 1)); mark();
+  $("#pf").replaceChildren(h("span", {}, h("span", { class: "kbd" }, "↵"), " use"), h("span", {}, h("span", { class: "kbd" }, "⇧↵"), " fallback"), h("span", {}, h("span", { class: "kbd" }, "esc"), " close"),
+    h("span", { class: "r", style: ui.flash ? "color:var(--warning)" : "" }, ui.flash ?? (q ? "all providers" : "logged-in providers · type to search all")));
+}
+function mark() { rows.forEach((r, i) => r.node.classList.toggle("hl", i === ui.hl)); rows[ui.hl]?.node.scrollIntoView({ block: "nearest" }); }
+function flash(text) { ui.flash = text; renderPicker(); setTimeout(() => { ui.flash = null; renderPicker(); }, 2400); }
+$("#q").addEventListener("input", (e) => { ui.q = e.target.value; ui.hl = 0; renderPicker(); });
+$("#q").addEventListener("keydown", (e) => {
+  if (e.key === "ArrowDown") { ui.hl = Math.min(ui.hl + 1, rows.length - 1); mark(); e.preventDefault(); }
+  if (e.key === "ArrowUp") { ui.hl = Math.max(ui.hl - 1, 0); mark(); e.preventDefault(); }
+  if (e.key === "Enter") { const r = rows[ui.hl]; if (r) (e.shiftKey && r.fb ? r.fb : r.act)(); e.preventDefault(); }
+  if (e.key === "Escape") { ui.q = ""; e.target.value = ""; renderPicker(); }
+});
+document.addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "m") { e.preventDefault(); $("#q").focus(); } });
+
+// 3. Role popover
+function renderPop() {
+  const key = ui.popRole, r = ROLES[key], m = BY.get(r.model), hl = health(r.model);
+  const pop = $("#pop"); pop.replaceChildren();
+  pop.append(h("h3", {}, h("span", { class: "role-dot", style: `width:9px;height:9px;border-radius:2px;background:${r.color};display:inline-block` }), r.label, h("small", {}, r.scope),
+    h("span", { style: "margin-left:auto;display:flex;gap:4px" }, Object.keys(ROLES).map((k) => h("button", { class: "lv" + (k === key ? " on" : ""), onclick: () => { ui.popRole = k; renderPop(); } }, ROLES[k].label)))));
+  pop.append(h("div", { class: "field" }, h("label", {}, "Model"),
+    h("div", { class: "select", onclick: () => { ui.target = key; ui.q = ""; $("#q").value = ""; renderAll(); $("#q").focus(); } },
+      h("span", { class: `dot ${hl.s}` }), r.model, hl.s === "failing" ? h("span", { class: "why" }, hl.text) : null, h("span", { class: "caret" }, icon(I.chev)))));
+  pop.append(h("div", { class: "field" }, h("label", {}, "Thinking"),
+    h("div", { class: "levels" }, m.lv.map((l) => h("button", { class: `lv${l === r.level ? " on" : ""}`, onclick: () => { r.level = l; renderAll(); } }, l))),
+    h("div", { class: "rule" }, `The levels ${m.id} takes; another model clamps it.`)));
+  pop.append(h("div", { class: "field" }, h("label", {}, "Fallback, in order"),
+    h("div", { class: "chain" },
+      r.fallback.map((f, i) => h("div", { class: "link" }, h("span", { class: "n" }, i + 1), h("span", { class: `dot ${health(f).s}` }), f,
+        h("span", { class: "tools" },
+          h("button", { title: "earlier", onclick: () => { if (i) { [r.fallback[i - 1], r.fallback[i]] = [r.fallback[i], r.fallback[i - 1]]; renderAll(); } } }, "↑"),
+          h("button", { title: "later", onclick: () => { if (i < r.fallback.length - 1) { [r.fallback[i + 1], r.fallback[i]] = [r.fallback[i], r.fallback[i + 1]]; renderAll(); } } }, "↓"),
+          h("button", { title: "remove", onclick: () => { r.fallback.splice(i, 1); renderAll(); } }, "✕")))),
+      h("button", { class: "add", onclick: () => { ui.target = key; renderAll(); $("#q").focus(); } }, "+ Add a fallback  (or ⇧↵ in the picker)")),
+    h("div", { class: "rule" }, r.fallback.length ? "Switches after 3 timeouts in a row, never on a rate limit. The thread is told." : "None: a model that stops answering is retried until the retries run out.")));
+  if (r.stuck.length) {
+    pop.append(h("div", { class: "callout" }, icon(I.warn),
+      h("span", {}, h("b", {}, `${r.stuck.length} open Ticket still runs on the old model. `), `${r.stuck[0].id} “${r.stuck[0].title}” has been on ${BY.get(ROLES.executor.stuckModel ?? "opencodex/opencode-go/deepseek-v4.1-flash").id} since ${r.stuck[0].since}; a change here reaches new Tickets only.`),
+      h("div", { class: "acts" }, h("button", { class: "btn primary", onclick: () => { ui.note = `Ticket ${r.stuck[0].id} moved to ${BY.get(r.fallback[0] ?? r.model).id}; its next attempt asks it and the thread is told.`; r.stuck = []; renderAll(); } }, `Move it to ${BY.get(r.fallback[0] ?? r.model).id}`), h("button", { class: "btn", onclick: () => { r.stuck = []; renderAll(); } }, "Leave it"))));
+  }
+  pop.append(h("div", { class: "foot2" }, ui.note ? h("span", { style: "color:var(--success)" }, "✓ " + ui.note) : h("span", {}, "Writes models." + key + " in config.json; this Pivot takes it at once."),
+    h("span", { class: "r" })));
+}
+
+// 5. Panel
+function renderPanel() {
+  const panel = $("#panel"); panel.replaceChildren(h("h4", {}, "Models"));
+  for (const [key, r] of Object.entries(ROLES)) {
+    const m = BY.get(r.model), hl = health(r.model);
+    panel.append(h("div", { class: "rolecard", onclick: () => { ui.popRole = key; renderPop(); } },
+      h("div", { class: "top" }, h("span", { class: "role-dot", style: `width:8px;height:8px;border-radius:2px;background:${r.color}` }), h("b", {}, r.label), h("span", { class: "scope" }, r.scope), h("span", { class: "edit" }, "edit")),
+      h("div", { class: "model" }, m.id, h("span", { class: "lvl" }, `· ${r.level} · ${fmtWin(m.win)} · ${fmtPx(m.px)}`)),
+      h("div", { class: `health${hl.s === "failing" ? " bad" : ""}` }, h("span", { class: `dot ${hl.s}` }), hl.runs ? h("span", { class: "spark" }, [...hl.runs].map((c) => h("i", { class: c === "o" ? "" : c }))) : null, hl.text),
+      r.fallback.length ? h("div", { class: "fbline" }, "fallback", r.fallback.map((f) => [h("span", { class: "arrow" }, "→"), h("span", { class: `dot ${health(f).s}` }), BY.get(f).id])) : h("div", { class: "fbline" }, "no fallback"),
+      r.stuck.length ? h("div", { class: "stuck" }, `⚠ ${r.stuck.length} open Ticket on the old model`) : null));
+  }
+  panel.append(h("div", { class: "src" }, "From ~/.pivot-dev/bot/config.json · health from the last 7 days of requests"));
+}
+
+function renderAll() { renderToolbar(); renderPicker(); renderPop(); renderPanel(); }
+$("#viewSwitch").addEventListener("click", () => { ui.target = ui.target === "main" ? "executor" : "main"; ui.menu = null; renderAll(); });
+document.addEventListener("pointerdown", (e) => { if (ui.menu && !$("#toolbar").contains(e.target)) { ui.menu = null; renderToolbar(); } });
+
+// 6. Shortcuts sheet: ⌘/ (and ⌘⇧/, which some keyboards send as ⌘?) toggles it. Rows marked new are proposed in this
+// design; the rest are the console's today (app.js keydown handlers).
+const SHORTCUTS = [
+  ["Composer", [["Send", ["↵"]], ["New line", ["⇧", "↵"]], ["Stop Main's run", ["esc"], true]]],
+  ["Model", [["Pick a model", ["⌘", "M"], true], ["Cycle thinking level", ["⇧", "⇥"]], ["Add as fallback (in the picker)", ["⇧", "↵"], true]]],
+  ["Panels", [["Settings and panels", ["⌘", "."]], ["Close a popover or the panel", ["esc"]], ["Shortcuts", ["⌘", "/"], true]]],
+  ["Views", [["Main", ["⌘", "1"], true], ["Next Ticket", ["⌘", "]"], true], ["Previous Ticket", ["⌘", "["], true], ["Send to this Ticket / to Main", ["⌘", "⇧", "↵"], true]]],
+];
+function renderSheet() {
+  const q = $("#sheetQ").value.trim().toLowerCase();
+  const list = $("#sheetList"); list.replaceChildren();
+  for (const [section, items] of SHORTCUTS) {
+    const shown = items.filter(([label]) => !q || label.toLowerCase().includes(q) || section.toLowerCase().includes(q));
+    if (!shown.length) continue;
+    list.append(h("div", {}, h("div", { class: "sec" }, section),
+      shown.map(([label, keys, isNew]) => h("div", { class: "k" }, label, isNew ? h("span", { class: "new" }, "new") : null, h("span", { class: "keys" }, keys.map((k) => h("span", { class: "kbd lg" }, k)))))));
+  }
+}
+function toggleSheet(open = $("#sheet").hidden) {
+  $("#sheet").hidden = !open;
+  if (open) { $("#sheetQ").value = ""; renderSheet(); $("#sheetQ").focus(); }
+}
+$("#openSheet").addEventListener("click", () => toggleSheet(true));
+$("#sheetQ").addEventListener("input", renderSheet);
+$("#sheet").addEventListener("pointerdown", (e) => { if (e.target === $("#sheet")) toggleSheet(false); });
+document.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && (e.key === "/" || e.key === "?")) { e.preventDefault(); toggleSheet(); return; }
+  if (e.key === "Escape" && !$("#sheet").hidden) { e.preventDefault(); toggleSheet(false); }
+});
+renderAll();
+if (location.hash === "#thinking") { ui.menu = "thinking"; renderToolbar(); }
+if (location.hash === "#keys") toggleSheet(true);
+if (location.hash === "#search") { ui.q = "flash"; $("#q").value = "flash"; renderPicker(); }
+</script>
+</body>
+</html>

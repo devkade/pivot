@@ -6,14 +6,16 @@
 // conversation has the Ticket's directory as its cwd, Main's has the agent home, and writes are confined to whichever cwd
 // the conversation was given (07). Main's bundle therefore gets the same objects an Executor's does.
 import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
-import { defineExtension, wrapTool, type Extension, type ToolRegistration } from "@earendil-works/pi-durable";
+import { defineExtension, type Extension } from "@earendil-works/pi-durable";
 import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import { createBashTool, createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import { arr, int, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
-import { agentRole, definePivotExtensionDefinition, type AgentAPI } from "@pivot/extension-api";
-import { isAbsolute, normalize, sep } from "node:path";
+import { definePivotExtensionDefinition, type AgentAPI } from "@pivot/extension-api";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { mainShell } from "./main-shell.ts";
 import { shellEnv } from "./shell-env.ts";
 
 export { shellEnv } from "./shell-env.ts";
@@ -26,10 +28,11 @@ export type CodingTool = (typeof CODING_TOOLS)[number];
 // script's result comes back.
 export const CODEMODE_MEMORY_LIMIT_BYTES = 512 * 1024 * 1024;
 
-// How long one shell command may hold Main (`.scratch/main-never-blocks/issues/03`, the owner, 2026-11-16). On
+// How long one shell command may hold Main (`.scratch/main-never-blocks/issues/02`, the owner, 2026-11-16). On
 // 2026-11-16 Main ran `find` over the home directory, which never returned, and a person's message and four Reports
-// queued behind it for over ten minutes. Main answers people; a command that needs longer is a Ticket's work. A wall-
-// clock threshold outside any Ticket period, so a duration is allowed here (AGENTS.md); Executors keep no limit.
+// queued behind it for over ten minutes. Main answers people; a command that needs longer is a Ticket's work, so a
+// command still running then is handed to a Ticket of its own and keeps running there. A wall-clock threshold outside
+// any Ticket period, so a duration is allowed here (AGENTS.md); Executors keep no limit.
 export const MAIN_COMMAND_SECONDS = 30;
 
 export const codingToolSettings = obj({
@@ -48,63 +51,11 @@ export const codingToolSettings = obj({
   mainCommandSeconds: opt(
     int({
       minimum: 0,
-      description: `bash only: seconds a command Main runs may hold Main before it is stopped; a longer explicit timeout is refused. 0 turns the limit off. Executors are not limited. Default ${MAIN_COMMAND_SECONDS}.`,
+      description: `bash only: seconds a command Main runs may hold Main; one still running then keeps running as a background job and moves to a ticket of its own. A longer explicit timeout is refused. 0 turns the runner off and leaves Main on the plain tool. Executors are not limited. Default ${MAIN_COMMAND_SECONDS}.`,
     }),
   ),
 });
 export type CodingToolSettings = Static<typeof codingToolSettings>;
-
-// A path escapes the conversation's working directory when it is absolute or normalizes outside it ("..", "a/../.."):
-// verify-pivot run 20261112-130715 found the built-in Executor writing `hello.txt` into the work root because the model
-// handed the write tool an absolute guess and nothing checked it against the conversation's cwd.
-function escapesCwd(path: string): boolean {
-  if (isAbsolute(path)) return true;
-  const normalized = normalize(path);
-  return normalized === ".." || normalized.startsWith(`..${sep}`);
-}
-
-// Refuses a write or edit whose `path` escapes the working directory, with a result the model can correct from.
-export function confinedToWorkDir(tool: ToolRegistration): ToolRegistration {
-  return {
-    ...tool,
-    async execute(args, api, context) {
-      const path = (args as { path?: unknown }).path;
-      if (typeof path === "string" && escapesCwd(path)) {
-        return {
-          output: [{ type: "text", text: `Refused: "${path}" is outside this session's working directory. Use a path relative to it.` }],
-          isError: true,
-        };
-      }
-      return tool.execute(args, api, context);
-    },
-  };
-}
-
-// In Main only, every command gets at most `limitSeconds`: none given becomes the limit, a longer one is refused, and a
-// command stopped at the limit says why. An Executor's call (or any conversation outside Pivot) passes through as is.
-export function limitedInMain(tool: ToolRegistration, limitSeconds: number): ToolRegistration {
-  if (limitSeconds <= 0) return tool;
-  return {
-    ...tool,
-    async execute(args, api, context) {
-      if (agentRole(await api.agent(context)) !== "main") return tool.execute(args, api, context);
-      const timeout = (args as { timeout?: unknown }).timeout;
-      if (typeof timeout === "number" && timeout > limitSeconds) {
-        return {
-          output: [{ type: "text", text: `Refused: Main's commands stop after ${limitSeconds} s. Work that takes longer belongs in a ticket: call create_ticket with a brief.` }],
-          isError: true,
-        };
-      }
-      try {
-        return await tool.execute({ ...(args as object), timeout: typeof timeout === "number" ? timeout : limitSeconds }, api, context);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        if (!/timed out/.test(message)) throw error;
-        throw new Error(`${message}. Main's commands stop after ${limitSeconds} s so Main can answer the next message; work that takes longer belongs in a ticket: call create_ticket with a brief.`);
-      }
-    },
-  };
-}
 
 // Photon's WebAssembly is created on the first image, not when the entry is built: `create` is synchronous, and a session
 // that never reads an image should not pay for it (issue 07's note in the structure sketch).
@@ -119,7 +70,10 @@ function lazyImages(): ImageProcessor {
   };
 }
 
-function toolFor(tool: CodingTool, settings: CodingToolSettings, agentHome: string): { readonly extension: Extension } {
+/** Where a deployment's job files live. `<instance>` keeps prod and dev apart, since both share `$TMPDIR` as one user. */
+export const jobsDirOf = (instance: string): string => join(tmpdir(), `pivot-${instance}`, "jobs");
+
+function toolFor(tool: CodingTool, settings: CodingToolSettings, agentHome: string, instance: string): { readonly extension: Extension } {
   if (tool === "codemode") {
     const budget = settings.inlineBudget === undefined ? 0 : Number(settings.inlineBudget);
     return {
@@ -131,24 +85,25 @@ function toolFor(tool: CodingTool, settings: CodingToolSettings, agentHome: stri
     };
   }
   if (tool === "bash") {
+    const env = shellEnv(process.env, { agentHome, ...(settings.extraEnv === undefined ? {} : { extraEnv: settings.extraEnv }) });
     const bash = createBashTool({
       prepare(execution) {
         execution.inheritEnv = false;
-        execution.env = shellEnv(process.env, { agentHome, ...(settings.extraEnv === undefined ? {} : { extraEnv: settings.extraEnv }) });
+        execution.env = env;
       },
     });
-    return {
-      extension: defineExtension({ name: "pivot.tool.bash", tools: [limitedInMain(bash, settings.mainCommandSeconds ?? MAIN_COMMAND_SECONDS)] }),
-    };
+    const limitSeconds = settings.mainCommandSeconds ?? MAIN_COMMAND_SECONDS;
+    const tools = limitSeconds <= 0 ? [bash] : [mainShell(bash, { limitSeconds, jobsDir: jobsDirOf(instance), env })];
+    return { extension: defineExtension({ name: "pivot.tool.bash", tools }) };
   }
   if (tool === "read") {
     return { extension: defineExtension({ name: "pivot.tool.read", tools: [createReadTool({ images: lazyImages() })] }) };
   }
   const fileTool = tool === "write" ? createWriteTool() : createEditTool();
-  // Writes are confined, reads are not: an absolute path in `write`/`edit` is what put a file in the work root instead of
-  // the Ticket's directory, while reading outside it corrupts nothing and a person may name any file they can reach.
+  // Writes take any path, as bash already does: a Ticket's work can live outside its directory (the bench's /app, a
+  // person's repository), and refusing an absolute path there only cost turns (stab-r5-navidrome refused /app/server/...).
   return {
-    extension: defineExtension({ name: `pivot.tool.${tool}`, tools: [fileTool], wraps: [wrapTool(fileTool, confinedToWorkDir)] }),
+    extension: defineExtension({ name: `pivot.tool.${tool}`, tools: [fileTool] }),
   };
 }
 
@@ -159,7 +114,7 @@ export const pivotExtension = definePivotExtensionDefinition<CodingToolSettings>
     if (named === undefined || !(CODING_TOOLS as readonly string[]).includes(named)) {
       throw new TypeError(`@pivot/coding-tools: entry "${services.entryId}" names no tool; set settings.tool to one of ${CODING_TOOLS.join(", ")}`);
     }
-    const { extension } = toolFor(named as CodingTool, settings, services.agentHome);
+    const { extension } = toolFor(named as CodingTool, settings, services.agentHome, services.instance);
     const agent: AgentAPI = { kind: "agent", scope: (settings.scope ?? "both") as AgentAPI["scope"], durable: extension };
     return { agent };
   },

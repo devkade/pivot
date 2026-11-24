@@ -1,6 +1,11 @@
 import type { Extension } from "@earendil-works/pi-durable";
 
 // A subagent one Executor conversation may run, one level deep (P8). Declared on the Executor's profile, never nested.
+//
+// A spec is a *role*: what the child does, and what it may do it with. `prompt` and `model` were added 2026-11-20
+// (`.scratch/agent-manager-lessons`), because without them every child shares its parent's instructions and model — so
+// "reviewer" was only a tool list, and a reviewer on the builder's model shares the builder's blind spot. Both are
+// optional: a spec that names neither keeps the parent's, which is exactly what a spec without them did before.
 export interface SubagentSpec {
   readonly name: string;
   readonly description: string;
@@ -8,6 +13,10 @@ export interface SubagentSpec {
   readonly tools: readonly string[];
   // Tool rounds one child run may take. A count, never a duration.
   readonly maxTurns: number;
+  // The child's instructions, replacing the parent's for its conversation. Absent: the parent's.
+  readonly prompt?: string;
+  // The child's model, resolved by the host against its model registry. Absent: the parent's.
+  readonly model?: { readonly provider: string; readonly modelId: string };
 }
 
 // One agent capability: tools, prompt sections and subagent declarations joining Main's bundle or an Executor's
@@ -27,7 +36,7 @@ export interface AgentAPI {
 // The core's own Durable extension in each role's bundle. An entry with `scope: "both"` gets one object for both roles;
 // one that must behave differently in Main tells the roles apart at run time by which of these the calling
 // conversation selects (`api.agent(context)` in a tool).
-export const CORE_EXTENSION_NAMES = { main: "pivot.core", executor: "pivot.core.executor" } as const;
+export const CORE_EXTENSION_NAMES = { main: "pivot.core", executor: "pivot.core.executor", builtinExecutor: "pivot.core.builtin-executor" } as const;
 
 // "main" or "executor" for a conversation that selects the core's extension of that role; undefined for one that
 // selects neither (a test Harness, a conversation outside Pivot).

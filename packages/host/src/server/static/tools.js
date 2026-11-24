@@ -2,6 +2,10 @@
 // which ends with "..." when it was cut, so every reader here tolerates text that does not parse.
 
 const SUMMARY_MAX = 200;
+// A card body over this many characters shows its first BODY_HEAD characters and says how long the whole is. The
+// measured worst case on the dev instance is a 12,352-character tool result; one rule, no per-tool guessing.
+const BODY_MAX = 4000;
+const BODY_HEAD = 2000;
 
 // Top-level scalar fields of JSON that does not parse. The core cuts long arguments mid-string, and a cut call still
 // has the field a reader wants, so the last value may run to the end with no closing quote.
@@ -78,4 +82,12 @@ export function toolSummary(tool, args) {
   if (values === undefined) return cut(collapse(typeof args === "string" ? args : ""));
   const summary = SUMMARIES[tool];
   return cut(collapse(summary ? summary(values) : pairs(values)));
+}
+
+/** `{ text, total, clipped }`: what a card body shows first, how long the whole is, and whether anything is held back.
+ * A body at or under the threshold is returned whole and `clipped` is false, so nothing short ever grows a button. */
+export function clipBody(text) {
+  const whole = typeof text === "string" ? text : "";
+  if (whole.length <= BODY_MAX) return { text: whole, total: whole.length, clipped: false };
+  return { text: whole.slice(0, BODY_HEAD), total: whole.length, clipped: true };
 }

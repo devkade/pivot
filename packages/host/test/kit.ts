@@ -1,3 +1,4 @@
+import { request as httpRequest, type IncomingMessage } from "node:http";
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
@@ -113,4 +114,36 @@ export function observedTelemetry(): ObservedTelemetry {
       return withTimeout(new Promise<void>((resolve) => waiters.push({ name, count, resolve })), `${count} ended ${name} span(s)`);
     },
   };
+}
+
+export const loopback = (server: { readonly port: number }, extra: Record<string, string> = {}): Record<string, string> => ({ host: `127.0.0.1:${server.port}`, ...extra });
+
+export interface Answer {
+  readonly status: number;
+  readonly headers: Record<string, string | string[] | undefined>;
+  readonly text: string;
+  json(): unknown;
+  close?(): void;
+}
+
+// node:http, not fetch: fetch owns the Host header, and the door is about what a Host header may claim.
+export function send(port: number, path: string, options: { readonly method?: string; readonly headers?: Record<string, string>; readonly body?: string; readonly stream?: boolean } = {}): Promise<Answer> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest({ host: "127.0.0.1", port, path, method: options.method ?? "GET", headers: options.headers ?? {}, setHost: false }, (res: IncomingMessage) => {
+      const answer = (text: string): Answer => ({ status: res.statusCode ?? 0, headers: res.headers, text, json: () => JSON.parse(text) as unknown });
+      if (options.stream === true) {
+        // Left open: the stream bound is only observable while the first stream is still live.
+        res.on("data", () => undefined);
+        resolve({ ...answer(""), close: () => res.destroy() });
+        return;
+      }
+      let text = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk: string) => (text += chunk));
+      res.on("end", () => resolve(answer(text)));
+    });
+    req.on("error", reject);
+    if (options.body !== undefined) req.write(options.body);
+    req.end();
+  });
 }

@@ -13,7 +13,7 @@ const messenger: SurfaceExtension = {
   kind: "surface",
   name: "fake-messenger",
   triggerApi: { start: async () => {} },
-  channelApi: { send: async () => "sent", homeThread: () => threadKey("fake:home") },
+  channelApi: { send: async () => "sent", homeThread: () => threadKey("fake:home"), textLimit: { max: 2000, unit: "code-units" } },
   health: () => [],
 };
 

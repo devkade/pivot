@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { authorityFromEnv, DEFAULT_TAILNET_PORT, publicPortOf, startTailnet, tailnetSettingsOf } from "../src/tailnet.ts";
+import { authorityFromEnv, DEFAULT_TAILNET_PORT, keepTailnet, publicPortOf, startTailnet, TAILNET_RETRY_MS, tailnetSettingsOf, type TailnetHandle } from "../src/tailnet.ts";
 
 const DNS = "fox.tailnet-abc.ts.net";
 const LOGIN = "alice@example.com";
@@ -23,6 +23,7 @@ const args = process.argv.slice(2);
 appendFileSync(join(dir, "argv.jsonl"), JSON.stringify(args) + "\\n");
 const control = JSON.parse(readFileSync(controlPath, "utf8"));
 if (args[0] === "status" && args[1] === "--json") {
+  if (control.failStatus) process.exit(1);
   process.stdout.write(JSON.stringify(control.status ?? {}));
   process.exit(0);
 }
@@ -242,4 +243,86 @@ test("tailnet: a generation reads the authority its supervisor published, and no
   assert.equal(authorityFromEnv({ PIVOT_TAILNET: "" }), undefined);
   assert.equal(authorityFromEnv({ PIVOT_TAILNET: "not json" }), undefined);
   assert.equal(authorityFromEnv({ PIVOT_TAILNET: JSON.stringify({ dns: DNS, port: "4780", allow: [] }) }), undefined);
+});
+
+// A delay the test releases by hand, so a retry runs exactly when the test says.
+function manualDelay(): { delay(ms: number): Promise<void>; readonly asked: number[]; release(): void; waiting(): number } {
+  const waits: (() => void)[] = [];
+  const asked: number[] = [];
+  return {
+    delay: (ms) => {
+      asked.push(ms);
+      return new Promise<void>((resolve) => waits.push(resolve));
+    },
+    asked,
+    release: () => waits.shift()?.(),
+    waiting: () => waits.length,
+  };
+}
+
+async function until(what: string, condition: () => boolean): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+test("keepTailnet: a CLI that fails at boot is tried again until Tailscale is up, then publishes and reports ready once", async () => {
+  await withFakeTailscale({ status: statusOf(), serve: {}, failStatus: true }, async (fixture) => {
+    const lines: string[] = [];
+    const ready: TailnetHandle[] = [];
+    const timer = manualDelay();
+    const keeper = await keepTailnet({ enabled: true, port: PORT, log: (line) => lines.push(line), delay: timer.delay, onReady: (handle) => ready.push(handle) });
+    assert.equal(keeper.current.status.state, "error");
+    assert.equal(keeper.current.authority, undefined);
+
+    // Two more failed attempts: the same failure line is not logged again.
+    for (let i = 0; i < 2; i += 1) {
+      await until("the next wait", () => timer.waiting() === 1);
+      timer.release();
+    }
+    await until("the third wait", () => timer.waiting() === 1);
+    assert.equal(lines.filter((line) => line.includes("serving on loopback only")).length, 1);
+    assert.deepEqual(timer.asked, [TAILNET_RETRY_MS, TAILNET_RETRY_MS, TAILNET_RETRY_MS]);
+    assert.deepEqual(ready, []);
+
+    fixture.write({ status: statusOf(), serve: {} });
+    timer.release();
+    await until("ready", () => ready.length === 1);
+    assert.deepEqual(keeper.current.authority, { dns: DNS, port: PORT, allow: [LOGIN] });
+    assert.equal(ready[0], keeper.current);
+    assert.equal(fixture.serveWeb()[`${DNS}:${PORT}`]?.Handlers?.["/"]?.Proxy, `http://127.0.0.1:${PORT}`);
+    assert.equal(timer.waiting(), 0, "nothing is tried after ready");
+
+    await keeper.close();
+    assert.equal(fixture.serveWeb()[`${DNS}:${PORT}`], undefined, "close removes the mapping the late attempt made");
+  });
+});
+
+test("keepTailnet: ready at once, or a failure only a person can fix, is never tried again", async () => {
+  for (const control of [{ status: statusOf(), serve: {} }, { status: statusOf({ CertDomains: [] }), serve: {} }]) {
+    await withFakeTailscale(control, async () => {
+      const timer = manualDelay();
+      let readyCalls = 0;
+      const keeper = await keepTailnet({ enabled: true, port: PORT, delay: timer.delay, onReady: () => (readyCalls += 1) });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.deepEqual(timer.asked, [], keeper.current.status.state);
+      assert.equal(readyCalls, 0, "a first attempt that is ready needs no swap");
+      await keeper.close();
+    });
+  }
+});
+
+test("keepTailnet: close ends the wait at once and nothing is tried after it", async () => {
+  await withFakeTailscale({ status: statusOf({ BackendState: "Stopped" }), serve: {} }, async (fixture) => {
+    const timer = manualDelay();
+    const keeper = await keepTailnet({ enabled: true, port: PORT, delay: timer.delay, onReady: () => assert.fail("never ready") });
+    await until("the first wait", () => timer.waiting() === 1);
+    const calls = fixture.argv().length;
+    fixture.write({ status: statusOf(), serve: {} });
+    await keeper.close();
+    assert.equal(fixture.argv().length, calls, "no attempt after close");
+    assert.equal(fixture.serveWeb()[`${DNS}:${PORT}`], undefined);
+  });
 });

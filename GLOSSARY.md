@@ -32,7 +32,10 @@ An isolated session that runs one Ticket. It receives the inputs the Router hand
 _Avoid_: lane, lane agent, lane supervisor, worker
 
 **Subagent**:
-A sub-agent an Executor Session splits work off to. It reports only to its own Executor Session.
+A sub-agent an Executor Session splits work off to. It reports only to its own Executor Session. What one is told and what
+it may use is declared in `agents/<name>.md` as a `SubagentSpec`: a description, a tool list, a turn count, and optionally
+its own prompt and model. One level deep, and a child never holds the tool that ends its parent's Ticket.
+_Avoid_: role, agent role
 
 **Extension**:
 A replaceable unit that fills one or more Attach points and so adds a Capability to Pivot. Extensions are installed and selected by name, swapping one never changes the core, and Pivot runs with none. One extension may fill several attach points: the Discord messenger is inbound and outbound at once.
@@ -91,7 +94,7 @@ A time-ordered stream of Triggers that a Source groups together, such as a Disco
 _Avoid_: conversation (when it could be confused with the Main Session conversation), channel, topic
 
 **Channel**:
-The write side of a Thread. Acknowledgements, replies, results, and notices go out through it.
+The write side of a Thread. Acknowledgements, replies, results, and notices go out through it. A Channel declares its `textLimit` — `{ max, unit }`, how much text one message carries and in which unit the platform counts it (code units, code points, bytes) — and cuts a longer text with the shared `splitText`; the core always hands over the whole text, and the Channel keeps its own send loop, nonces and in-doubt lookup.
 _Avoid_: outbox (when meaning the Channel)
 
 **Receipt**:
@@ -108,7 +111,7 @@ One piece of work a person handed over. After it ends, it can be resumed when a 
 _Avoid_: lane, job, task, 작업 (when naming the unit)
 
 **Ticket display id**:
-The readable form of a Ticket's id: the first two words of the title, kebab-cased, then the id, such as `ideate-operations-f672de30a9f95887`. The slug is worked out once, when the Ticket is created, and stored on its record, so editing a title later never renames a Ticket someone already mentioned. A title with no ASCII letters at all (Korean, say) leaves the bare id, rather than a transliteration. Everything a person or the Main Session reads shows this form, and the tools take either it or the bare id; records, tasks, Receipts, Thread keys and work directories keep the bare id. Pinned by `packages/core/test/slug.test.ts` and `packages/core/test/read-ids.test.ts`.
+The readable form of a Ticket's id: two English words of the title, kebab-cased, then the id, such as `fix-bug-f672de30a9f95887`. The slug is worked out once, when the Ticket is created, and stored on its record, so editing a title later never renames a Ticket someone already mentioned. Words that name nothing (`the`, `please`) are skipped, so `Fix the bug in the login form` gives `fix-bug`; when the title is in another language the Main Session passes the same name in English (a `slug`), because only a model can translate. A title with no English words and no `slug` (a Korean title alone, Chinese, emoji) leaves the bare id rather than a romanization. The title itself is the person's own language and names the messenger's Thread. Everything a person or the Main Session reads shows this form, and the tools take either it or the bare id; records, tasks, Receipts, Thread keys and work directories keep the bare id. Pinned by `packages/core/test/slug.test.ts`, `packages/core/test/create-ticket.test.ts` and `packages/core/test/read-ids.test.ts`.
 _Avoid_: ticket name (that is the title), id (unqualified, when the display id is meant)
 
 **Assignment**:
@@ -140,8 +143,8 @@ A status notice an Executor Session sends to the Main Session. Its state is one 
 _Avoid_: 중간 보고 (when used without this format)
 
 **Progress**:
-A heartbeat an Executor Session sends while it works: the step it is on, the command behind it, how long its Assignment has run, and what a long step waits on. It rides the Report relay as a Report with state `progress`, so the Main Session passes it on in the Ticket's Thread, and it answers nothing and ends nothing. At most one reaches the Thread every few minutes, and only when the step changed.
-_Avoid_: 중간 보고 (when it means a Report that decides something), status update
+What an Executor Session sends the Main Session while it works, through one `progress` tool. As a heartbeat it says the step it is on, the command behind it, how long its Assignment has run, and what a long step waits on: at most one reaches the Thread every fifteen minutes, as an interim report, and only when the step changed. With its optional `note` it is a news report — the brief's premise turned out wrong, a partial result is already usable, the work will take far longer than expected, a risky step is next — and that reaches the Thread at once, as something to pass on in one or two sentences, bounded to twelve per period and 600 characters, with the same words twice refused. Either form rides the Report relay as a Report with state `progress`, so the Main Session passes it on in the Ticket's Thread; it answers nothing, ends nothing, and never counts as the result.
+_Avoid_: 중간 보고 (when it means a Report that decides something), status update, memo (when it means a file the Ticket writes)
 
 **Ready**:
 The completion report an Executor Session sends after checking the work itself. Pivot does not judge it and ends the Ticket as Completed.

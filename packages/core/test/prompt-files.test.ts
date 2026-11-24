@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import { builtinExecutorPrompt, createBuiltinExecutor } from "../src/builtin-executor.ts";
-import { NUDGE_TEXT, SELF_CHECK_TEXT } from "../src/builtin-self-check.ts";
+import { CONTINUE_TEXT, NUDGE_TEXT, SELF_CHECK_TEXT } from "../src/builtin-self-check.ts";
 import { parseSections, readPrompt, readSections } from "../src/prompt-files.ts";
 import * as messages from "../src/messages.ts";
 import { MAIN_PROMPT } from "../src/messages.ts";
@@ -15,16 +15,22 @@ const sha = (text: string): string => createHash("sha256").update(text).digest("
 // commit, so a wording change is always a visible, intended edit. Recompute with `node -e` over the exported constants.
 const PINNED = {
   // 11: the retry_ticket tool is gone; the failed-Report bullet now points at deliver like any completed ticket.
+  // 11: a news report is a `progress` Report Main is told to pass on as news, not as a sign of life. The note tool was
+  // folded into progress, so executor.md is main's text again and the news guidance is in that tool's description.
   // 13: core never posts a Main run's final text; `reply` is the only way an answer or a Report's result is delivered.
-  main: "fe8c3437cc5e1db268e9e1b5e097c021224c602e77f7fed00deffb812461d3c4",
+  // The merge keeps both: main.md's heartbeat bullet still carries 11's news sentence beside 13's reply-only rule.
+  main: "b7b9b872b5575f9db58f6bc9c8a6b7125beac211133fa5d789b9bee8404a793d",
   executor: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
+  // The continue a run the Host cut off (turn_limit, model_error) gets; written with the turn-cap fix (ticket 4d1a98966bb7e16e).
+  continue: "87f154cb7005c1efaad2e7d9e61e694dead9fbe6edd389adb32bed0c64b778a5",
   executorDescription: "3e28a2f9f58a51ef995f324d2276444657d0c772dc7a927d38e85fec3347fb20",
 };
 
 const TOOL_PINS: Record<string, string> = {
-  create_ticket: "7f3ece23432368f8424424fb03d8b6371c8db1b185fc7a2aeec02b121f6da3fa",
+  // The title is the person's language; the id's English words come from a translated `slug` Main passes.
+  create_ticket: "9e971792745176bf19f0ff0e0d9ec09519868549dccfc11b230841b7d561100f",
   deliver: "01d6c8408b294b35a151dc627005bf5a749a298a55970ba03f6d0f388f7a0b51",
   reply: "e862933c37e354909f0ca01033769c44fa89c7e5bed80a3cf0ea745f4c6dde73",
   stop_ticket: "32512efcbad7fb4a1c6afe26193254aee7f03af95605082e4e67e17ede33f010",
@@ -32,7 +38,9 @@ const TOOL_PINS: Record<string, string> = {
   find_tickets: "a45e7779d8aa1b9a100c33c28e0490400c4c2192450e90127ddc31060783bb32",
   read_health: "067ea58c111b651ebf38dfedce63951da03681a823084bf75abcc93eb9e03950",
   report: "fe676965943f7484a88a1d57b99522071cfe83a69f126ad6cd20f58a3134ae2e",
-  progress: "2d5548bbbdb5de1662b1343be86a0300fc344658ca91435a198e78dee9bfe6e9",
+  // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
+  // where the model writes, so nothing trims a note to fit.
+  progress: "de18bc0d17568b2682d153f87da8270f0aa92a98c68424fa2b7a7bfba2027416",
 };
 
 test("the core's prompt texts are exactly the pinned wording", () => {
@@ -43,9 +51,11 @@ test("the core's prompt texts are exactly the pinned wording", () => {
 
 // The nudge of the self-check loop and the description Main chooses an Executor by are prompt text like the rest: in a file,
 // pinned, and read from that file rather than written beside it.
-test("the self-check nudge and the built-in Executor's description are pinned wording from prompts/", () => {
+test("the self-check nudge, the continue and the built-in Executor's description are pinned wording from prompts/", () => {
   assert.equal(sha(NUDGE_TEXT), PINNED.nudge);
   assert.equal(NUDGE_TEXT, readPrompt("self-check-nudge.md"));
+  assert.equal(sha(CONTINUE_TEXT), PINNED.continue);
+  assert.equal(CONTINUE_TEXT, readPrompt("self-check-continue.md"));
   const extension = createBuiltinExecutor({ workRoot: "/tmp/pivot-test-work", agentHome: "/tmp/pivot-test-home" });
   assert.equal(sha(extension.description), PINNED.executorDescription);
   assert.equal(extension.description, readPrompt("executor-description.md"));
@@ -54,7 +64,7 @@ test("the self-check nudge and the built-in Executor's description are pinned wo
 test("every prompts/*.md file ends with one newline, has no carriage return and no trailing blank line", () => {
   const dir = new URL("../prompts/", import.meta.url);
   const names = readdirSync(dir).filter((name) => name.endsWith(".md"));
-  assert.deepEqual(names.sort(), ["cards.md", "executor-description.md", "executor.md", "main.md", "self-check-nudge.md", "self-check.md"]);
+  assert.deepEqual(names.sort(), ["cards.md", "executor-description.md", "executor.md", "main.md", "self-check-continue.md", "self-check-nudge.md", "self-check.md"]);
   for (const name of names) {
     const text = readFileSync(new URL(name, dir), "utf8");
     assert.ok(text.endsWith("\n") && !text.endsWith("\n\n"), `${name} ends with exactly one newline`);
@@ -66,7 +76,10 @@ test("every model-facing tool description is exactly the pinned wording and come
   const extensions = createCoreExtensions(() => {
     throw new Error("not called");
   }, {} as never);
-  const tools = [...(extensions.main as unknown as { tools: { name: string; description: string }[] }).tools, ...(extensions.executor as unknown as { tools: { name: string; description: string }[] }).tools];
+  type Listed = { name: string; description: string; callers?: readonly string[] };
+  const all = [...(extensions.main as unknown as { tools: Listed[] }).tools, ...(extensions.executor as unknown as { tools: Listed[] }).tools];
+  // A tool only other tools may call (`shell_job_open`) is never read by a model, so it has no pinned wording.
+  const tools = all.filter((tool) => tool.callers === undefined || tool.callers.includes("model"));
   assert.deepEqual(tools.map((tool) => tool.name).sort(), Object.keys(TOOL_PINS).sort());
   for (const tool of tools) assert.equal(sha(tool.description), TOOL_PINS[tool.name], `${tool.name} description`);
   const files = readdirSync(new URL("../prompts/tools/", import.meta.url)).sort();
@@ -99,6 +112,8 @@ const CARD_PINS: Record<string, string> = {
   answerText: "83319f89a5a335d30faffda7c810b9778069b6789baf4655cf31346246578b6b",
   progressText: "07c7df6c2f960207e12c73d883d8879ba22b2e63e7add0f0b83e92219a390a50",
   progressTextBlocker: "6e44abdb29813d7cf54ff439ce6d0bfeb00a70951cdac5466de319284b5e7ff2",
+  // 11: a note's words, the line the Main Session passes on when a Report is marked a note rather than a heartbeat.
+  noteText: "b1bb694b78bdf8db70fec873f02dab7b9233bc10723ff2ac54878c32a11075da",
   // The sentence placed after a mid-transcript instructions update in Main's request (instructions-notice.ts).
   instructionsUpdated: "076a30805f60526b522b1d8241bdcd31fe97bb374b25952b8ac774c787cd257f",
   // 07: the line every Executor's instructions gain naming its own Ticket's directory (verify-pivot 20261112-172741).
@@ -126,6 +141,7 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
     // S10: a heartbeat's words, with elapsed time and a blocker.
     progressText: messages.progressText({ step: "running the checks", detail: "npm test" }, 6 * 60_000),
     progressTextBlocker: messages.progressText({ step: "waiting for CI", detail: "gh run watch", blocker: "the runner" }, 40 * 60_000),
+    noteText: messages.noteText("the brief's premise was wrong"),
     instructionsUpdated: messages.instructionsUpdatedText(),
     workDir: messages.workDirText("/agent/tickets/abc123"),
   };

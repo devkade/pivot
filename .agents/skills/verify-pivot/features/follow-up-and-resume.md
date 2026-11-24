@@ -24,7 +24,7 @@ Preconditions:
 - **Chat.** Thank Pivot. Run `F2=$($S/say.sh --in "$MID" --plain "thanks!")` and `$S/wait-for.sh "$MID" . --after "$F2" --timeout 180`. Pivot answers, or posts nothing; either is allowed. A new `On it:` is not allowed.
 - **Proof.** Run `$S/transcript.sh "$MID" follow-up` and `$S/spans.sh`, then `$S/stop.sh`.
   - `spans.txt` has a `pivot.deliver` span for `<TICKET>` after F1 with `"result":"resumed"`, and one more `pivot.ticket` span for the same ticket id, `"outcome":"completed"` (count them per ticket id, not by position). `host.log` has `disposition ... resumed tickets=<TICKET>`.
-  - F2 has no `pivot.deliver` span and no `resumed` line; Main answered it (`pivot.main-answer` with its `triggerRef`).
+  - F2 has no `pivot.deliver` span and no `resumed` line. If Main answered it, the answer is a `reply` in the thread: one `pivot.outbox.send` with `messageId` `r_...` after F2 (a turn's own text reaches nobody since `8caa427`, so there is no `pivot.main-answer` span); if it posted nothing, there is no send.
   - `evidence/work/<TICKET>/hello.txt` has two lines, `hi` and `there`. The same directory proves the same Ticket.
 
 ## Gotchas

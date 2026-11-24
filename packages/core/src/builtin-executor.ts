@@ -139,6 +139,7 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinE
         core: context.core,
         isStopped: () => entry.cancelled || stopped.has(ticketId),
         nudgeKey: (n) => `nudge:${number}:${n}`,
+        continueKey: (n) => `continue:${number}:${n}`,
       });
       watch(ticketId, entry, loop);
     },
@@ -158,6 +159,7 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinE
         core: context.core,
         isStopped: () => entry.cancelled || stopped.has(ticketId),
         nudgeKey: (n) => `nudge:${delivery.key}:${n}`,
+        continueKey: (n) => `continue:${delivery.key}:${n}`,
       });
       watch(ticketId, entry, loop);
     },

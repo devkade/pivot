@@ -87,7 +87,7 @@ test("a Ticket flows from a Trigger to a relayed result and a sealed Executor co
     const calls = execFaux.state.callCount;
     assert.equal(calls, 2, "one model call for the report, one for the closing answer");
     const late = await (await conversations[0]!.submit("one more thing", "late:1")).outcome;
-    assert.deepEqual(late, { status: "unanswered", reported: false });
+    assert.deepEqual(late, { status: "unanswered", reported: false, reason: "no_model" }, "a sealed conversation runs nothing: the run ended because it has no model");
     assert.equal(execFaux.state.callCount, calls, "a sealed conversation makes no model call");
   });
 });

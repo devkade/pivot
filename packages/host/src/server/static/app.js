@@ -1,8 +1,11 @@
 // No build step: plain ES modules, loaded by index.html. One `state` object; every render reads it fresh.
 
-import { buildRows, cacheHitRate, contextTone, contextUsePercent, formatContext, formatCost, formatPrice, formatUsage, nextLevel, shortModel, TICKET_SECTION } from "./model.js";
+import { buildRows, cacheHitRate, contextTone, contextUsePercent, defaultLevel, formatContext, formatCost, formatPrice, formatUsage, nextLevel, shortModel, TICKET_SECTION, toggleFold } from "./model.js";
 import { el, renderRows } from "./transcript.js";
 import { mountExtensions } from "./extensions.js";
+import { mountJobs } from "./jobs.js";
+import { mountModels } from "./models.js";
+import { isSheetKey, modKey, renderShortcuts } from "./shortcuts.js";
 
 const els = {
   nav: document.getElementById("navItems"),
@@ -20,6 +23,7 @@ const els = {
   targetChip: document.getElementById("targetChip"),
   working: document.getElementById("working"),
   workingText: document.getElementById("workingText"),
+  stopMain: document.getElementById("stopMain"),
   toBottom: document.getElementById("toBottom"),
   agentBar: document.getElementById("agentBar"),
   modelToggle: document.getElementById("modelToggle"),
@@ -30,6 +34,7 @@ const els = {
   agentLevels: document.getElementById("agentLevels"),
   status: document.getElementById("status"),
   panel: document.getElementById("panel"),
+  panelTabs: document.getElementById("panelTabs"),
   panelBody: document.getElementById("panelBody"),
   panelToggle: document.getElementById("panelToggle"),
   panelClose: document.getElementById("panelClose"),
@@ -37,18 +42,29 @@ const els = {
   input: document.getElementById("input"),
   send: document.getElementById("send"),
   error: document.getElementById("error"),
+  shortcuts: document.getElementById("shortcuts"),
+  shortcutsQuery: document.getElementById("shortcutsQuery"),
+  shortcutsList: document.getElementById("shortcutsList"),
 };
 
 // Where the right panel's open state lives between visits.
 const PANEL_OPEN_KEY = "pivot.panel.open";
+// Which role a conversation's entries belong to; the All view mixes both, so the role travels on the entry.
+const roleOfView = (view) => (view.kind === "main" ? "main" : "executor");
+// At most this many manual expansions are remembered; the oldest go first, so a long session cannot grow without end.
+const OVERRIDE_MAX = 200;
 
 const state = {
   view: { kind: "main" },
   tickets: [],
-  // keyed by viewKey(view): { entries: Map<id, entry>, oldest: string|undefined, exhausted: boolean }
+  // keyed by viewKey(view): { entries: Map<id, entry>, oldest: string|undefined, exhausted: boolean, loaded: boolean }
   conversations: new Map(),
   sources: [],
-  expanded: new Set(),
+  // Rows a person opened by hand, keyed `<viewKey>:<rowId>`, kept across a view switch within the session (a fold
+  // that undid itself on every switch is what this replaces).
+  rowOverrides: new Map(),
+  // Cards and thoughts inside runs opened or shut by hand (`cardsFor`), kept the same way.
+  cardOpen: new Map(),
   connected: true,
   sending: false,
   // "ticket": the composer reaches the shown Ticket's Executor through /api/deliver. "main": it reaches Main,
@@ -85,7 +101,7 @@ function conversationOf(view) {
   const key = viewKey(view);
   let conversation = state.conversations.get(key);
   if (!conversation) {
-    conversation = { entries: new Map(), oldest: undefined, exhausted: false };
+    conversation = { entries: new Map(), oldest: undefined, exhausted: false, loaded: false, error: undefined };
     state.conversations.set(key, conversation);
   }
   return conversation;
@@ -93,7 +109,9 @@ function conversationOf(view) {
 
 function addEntries(view, entries, tag) {
   const conversation = conversationOf(view);
-  for (const entry of entries) conversation.entries.set(entry.id, tag ? { ...entry, tag } : entry);
+  conversation.loaded = true;
+  conversation.error = undefined;
+  for (const entry of entries) conversation.entries.set(entry.id, { ...entry, role: roleOfView(view), ...(tag ? { tag } : {}) });
   if (viewKey(state.view) === viewKey(view) || state.view.kind === "all") {
     renderTranscript();
     if (viewKey(state.view) === viewKey(view)) renderStatus();
@@ -174,24 +192,88 @@ function renderSidebar() {
 
 function entriesOfView() {
   if (state.view.kind !== "all") return sortedEntries(conversationOf(state.view));
-  const main = sortedEntries(conversationOf({ kind: "main" })).map((entry) => ({ ...entry, tag: "main" }));
+  const main = sortedEntries(conversationOf({ kind: "main" })).map((entry) => ({ ...entry, tag: "main", role: "main" }));
   const tickets = openTickets().flatMap((ticket) =>
-    sortedEntries(conversationOf({ kind: "ticket", id: ticket.ticketId })).map((entry) => ({ ...entry, tag: `T-${ticket.ticketId}` })),
+    sortedEntries(conversationOf({ kind: "ticket", id: ticket.ticketId })).map((entry) => ({ ...entry, tag: `T-${ticket.ticketId}`, role: "executor" })),
   );
   return [...main, ...tickets].sort((a, b) => a.at - b.at);
 }
 
-function renderTranscript() {
+// The shown view's row overrides, as the plain `Map<rowId, level>` the renderer reads.
+
+function overridesFor(view) {
+  const prefix = `${viewKey(view)}:`;
+  const out = new Map();
+  for (const [key, level] of state.rowOverrides) if (key.startsWith(prefix)) out.set(key.slice(prefix.length), level);
+  return out;
+}
+
+// The cards and thoughts inside runs a person opened or shut by hand, keyed `<viewKey>:<itemId>`, so a redraw on the
+// next streamed entry draws them as they were left. Same bound as the row overrides.
+function cardsFor(view) {
+  const prefix = `${viewKey(view)}:`;
+  const out = new Map();
+  for (const [key, open] of state.cardOpen) if (key.startsWith(prefix)) out.set(key.slice(prefix.length), open);
+  return out;
+}
+
+function rememberCard(itemId, open) {
+  const key = `${viewKey(state.view)}:${itemId}`;
+  state.cardOpen.delete(key);
+  state.cardOpen.set(key, open);
+  while (state.cardOpen.size > OVERRIDE_MAX) state.cardOpen.delete(state.cardOpen.keys().next().value);
+}
+
+const rowSelector = (key) => `[data-row-key="${key}"]`;
+
+// Why the transcript is empty: it is loading, it is empty, or it could not be read. A blank page saying none of these
+// is the state this replaces.
+function placeholder() {
+  const conversation = conversationOf(state.view.kind === "all" ? { kind: "main" } : state.view);
+  if (conversation.error !== undefined) {
+    const node = el("div", "placeholder placeholder-error");
+    node.append(el("div", undefined, `could not load this conversation: ${conversation.error}`), el("div", "placeholder-note", "retrying…"));
+    return node;
+  }
+  // A Ticket with no Executor conversation yet is not an error: the Executor is created on its first message.
+  if (state.view.kind === "ticket" && !conversation.loaded) return el("div", "placeholder", "no Executor conversation yet");
+  return el("div", "placeholder", conversation.loaded ? "no entries yet" : "loading…");
+}
+
+/** Draws the transcript. `options.keepRow` is a row id whose place on screen must not move (a row just opened or
+ * closed), so a fold never scrolls the line the person was reading out from under them. */
+function renderTranscript(options = {}) {
   const box = els.scroller;
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
-  const { rows, working } = buildRows(entriesOfView());
-  els.rows.replaceChildren(renderRows(rows, state.expanded, toggleSteps));
+  const before = options.keepRow === undefined ? undefined : els.rows.querySelector(rowSelector(options.keepRow))?.getBoundingClientRect().top;
+  const { rows, working, runningRowId } = buildRows(entriesOfView());
+  els.rows.replaceChildren(renderRows(rows, { overrides: overridesFor(state.view), cards: cardsFor(state.view), runningRowId, onToggle: toggleRow, onCard: rememberCard }));
+  if (rows.length === 0) els.rows.append(placeholder());
+  const after = options.keepRow === undefined ? undefined : els.rows.querySelector(rowSelector(options.keepRow))?.getBoundingClientRect().top;
+  if (before !== undefined && after !== undefined) box.scrollTop += after - before;
+  else if (atBottom) scrollToBottom();
   const ticket = state.view.kind === "ticket" ? state.tickets.find((item) => item.ticketId === state.view.id) : undefined;
+  // Only a tool call with no result is work in progress, and the model says which run that is: a run that ended is
+  // never drawn as running.
   els.working.hidden = !(working || ticket?.status === "working");
-  els.workingText.textContent = working ? "working\u2026" : "the ticket is working\u2026";
+  els.workingText.textContent = working ? "working…" : "the ticket is working…";
+  // Only Main's own run can be stopped from here, and only while it runs; a Ticket is stopped with stop_ticket.
+  els.stopMain.hidden = !(working && state.view.kind === "main");
   els.loadOlder.hidden = state.view.kind === "all" || conversationOf(state.view).exhausted;
-  if (atBottom) scrollToBottom();
   updateToBottom();
+}
+
+/** One row's own line opens it or shuts it (`toggleFold`). Landing on the default drops the override, so a row the
+ * person put back is governed by the policy again. */
+function toggleRow(rowKey, role, kind) {
+  const key = `${viewKey(state.view)}:${rowKey}`;
+  const base = defaultLevel(kind === "thought" ? "thought" : "steps", role);
+  const current = state.rowOverrides.get(key) ?? base;
+  const next = toggleFold(current);
+  if (next === base) state.rowOverrides.delete(key);
+  else state.rowOverrides.set(key, next);
+  while (state.rowOverrides.size > OVERRIDE_MAX) state.rowOverrides.delete(state.rowOverrides.keys().next().value);
+  renderTranscript({ keepRow: rowKey });
 }
 
 function newestAssistant(view) {
@@ -226,12 +308,6 @@ function renderStatus() {
     `${hit.toFixed(1)}% cache hit \u00b7 cost $${usage.cost.toFixed(4)}`,
     ...(ctx === undefined ? [] : [`${ctx.toFixed(1)}% of ${contextWindow.toLocaleString()} tokens`]),
   ].join("\n");
-}
-
-function toggleSteps(id) {
-  if (state.expanded.has(id)) state.expanded.delete(id);
-  else state.expanded.add(id);
-  renderTranscript();
 }
 
 function scrollToBottom() {
@@ -284,7 +360,9 @@ function followConversation(view, tag) {
       if (page.next === undefined) conversation.exhausted = true;
     } catch (error) {
       if (holder.closed) return;
+      conversationOf(view).error = error.message ?? String(error);
       setConnected(false, error.message ?? String(error));
+      if (viewKey(state.view) === viewKey(view)) renderTranscript();
       setTimeout(() => void open(), RETRY_MS);
       return;
     }
@@ -432,21 +510,40 @@ function setOpenPicker(which) {
 }
 
 // Refreshed from the host's answer, never assumed: a level the model does not support comes back clamped.
+// Main's model and thinking level are the host's settings, not one conversation's: they go through /api/models into the
+// settings file, so a restart keeps the choice (a start applies `models.main` over whatever Durable stored). A Ticket's
+// pick stays its own period's, which is what a start phase sets and a seal clears.
 async function applyAgentChange(change) {
+  const forMain = state.view.kind === "main";
   try {
-    const settings = await api("/api/agent", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ conversation: conversationParam(state.view), ...change }),
-    });
-    state.agent = { ...state.agent, settings };
+    if (forMain) {
+      const model = change.model ?? state.agent?.settings?.model;
+      if (!model) throw new Error("this conversation has no model to change");
+      await api("/api/models", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ role: "main", model, ...(change.thinkingLevel === undefined ? {} : { thinkingLevel: change.thinkingLevel }) }),
+      });
+    } else {
+      const settings = await api("/api/agent", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ conversation: conversationParam(state.view), ...change }),
+      });
+      state.agent = { ...state.agent, settings };
+    }
   } catch (error) {
     els.error.textContent = error.message ?? String(error);
   }
   setOpenPicker(undefined);
-  renderModelPicker();
-  renderThinkingPicker();
-  renderStatus();
+  if (forMain) await refreshAgent();
+  else {
+    renderModelPicker();
+    renderThinkingPicker();
+    renderStatus();
+  }
+  // The Models view names the same choice; a change made from the toolbar is not left looking absent there.
+  if (state.panelOpen) void refreshPanel();
 }
 
 async function refreshAgent() {
@@ -471,7 +568,42 @@ async function refreshAgent() {
 
 // Escape closes whichever popover is open, same as a click outside it. Shift+Tab cycles the shown conversation's
 // thinking level, like Pi; the browser's own focus shift is prevented only when there is a level to cycle to.
+const isTyping = (target) => target instanceof HTMLElement && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+
+// The shortcuts sheet: Cmd+Shift+/ (Ctrl+Shift+/ off a Mac) or the hint under the input opens it, the same key, Esc or a
+// click outside closes it. Focus goes back to where it was, the input when nothing else had it.
+let focusBeforeSheet;
+function setShortcutsOpen(open) {
+  if (open === !els.shortcuts.hidden) return;
+  els.shortcuts.hidden = !open;
+  if (open) {
+    focusBeforeSheet = document.activeElement;
+    els.shortcutsQuery.value = "";
+    renderShortcuts(els.shortcutsList, "");
+    els.shortcutsQuery.focus();
+  } else {
+    (focusBeforeSheet instanceof HTMLElement && focusBeforeSheet !== document.body ? focusBeforeSheet : els.input).focus();
+  }
+}
+els.shortcutsQuery.addEventListener("input", () => renderShortcuts(els.shortcutsList, els.shortcutsQuery.value));
+els.shortcuts.addEventListener("pointerdown", (event) => {
+  if (event.target === els.shortcuts) setShortcutsOpen(false);
+});
+els.hints.addEventListener("click", () => setShortcutsOpen(true));
+
 document.addEventListener("keydown", (event) => {
+  if (isSheetKey(event)) {
+    event.preventDefault();
+    setShortcutsOpen(els.shortcuts.hidden);
+    return;
+  }
+  if (!els.shortcuts.hidden) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setShortcutsOpen(false);
+    }
+    return;
+  }
   if (event.key === "Escape") {
     if (state.openPicker !== undefined) {
       event.preventDefault();
@@ -503,8 +635,8 @@ function renderComposerMeta() {
   els.targetChip.hidden = !ticket;
   if (ticket) els.targetChip.textContent = state.target === "ticket" ? "\u2192 Main" : "\u2192 this ticket";
   const destination = !ticket ? "to Main" : state.target === "ticket" ? "to this ticket" : "to Main";
-  const thinkingHint = state.view.kind === "all" ? "" : " \u00b7 \u21e7\u21e5 thinking";
-  els.hints.textContent = `\u21b5 send \u00b7 \u21e7\u21b5 newline \u00b7 ${destination}${thinkingHint}`;
+  // The rest of the keys live in the shortcuts sheet; the hint names its key and opens it on a click.
+  els.hints.textContent = `\u21b5 send ${destination} \u00b7 ${modKey()}\u21e7/ shortcuts`;
   els.input.placeholder = !ticket ? "Message Main" : state.target === "ticket" ? "Message this ticket's Executor" : "Message Main about this ticket";
 }
 
@@ -520,18 +652,53 @@ function autosize() {
   els.input.style.height = `${Math.min(els.input.scrollHeight, 320)}px`;
 }
 
-// The right panel's sections. Each owns its own markup inside #panelBody and returns a refresh; the shell only shows,
-// hides and keeps them current, so a visualization can sit beside the settings without touching this file.
-const PANEL_SECTIONS = [{ id: "extensions", mount: (box) => mountExtensions(box, api) }];
+// The right panel's sections, one tab each. Each owns its own markup inside #panelBody and returns a refresh; the shell
+// only shows, hides and keeps them current, so a visualization can sit beside the settings without touching this file.
+//
+// One section is shown at a time and read from the host when its tab is chosen (and on every open): the tabs keep a
+// person's place in a long section, and a section nobody is looking at no longer asks for its list.
+const PANEL_SECTIONS = [
+  { id: "jobs", label: "Jobs", mount: (box) => mountJobs(box, api) },
+  { id: "models", label: "Models", mount: (box) => mountModels(box, api) },
+  { id: "extensions", label: "Extensions", mount: (box) => mountExtensions(box, api) },
+];
+const PANEL_TAB_KEY = "pivot.panel.tab";
 const panelSections = PANEL_SECTIONS.map((section) => {
   const box = document.createElement("section");
   box.className = "panel-section";
   box.id = `panel-${section.id}`;
+  box.setAttribute("role", "tabpanel");
+  box.setAttribute("aria-labelledby", `panel-tab-${section.id}`);
   els.panelBody.append(box);
-  return { id: section.id, refresh: section.mount(box) };
+  return { id: section.id, label: section.label, box, refresh: section.mount(box) };
 });
+// The tab from the last visit, or the first when nothing (or a tab since removed) was remembered.
+const panelTab = (id) => panelSections.find((section) => section.id === id) ?? panelSections[0];
+state.panelTab = panelTab(localStorage.getItem(PANEL_TAB_KEY) ?? "").id;
 
-// What the person sees for `state.panelOpen`, with nothing fetched.
+/** Draws the tab strip and shows only the chosen section. */
+function renderPanelTabs() {
+  els.panelTabs.replaceChildren(...panelSections.map((section) => {
+    const tab = el("button", `panel-tab${state.panelTab === section.id ? " active" : ""}`, section.label);
+    tab.type = "button";
+    tab.id = `panel-tab-${section.id}`;
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-selected", String(state.panelTab === section.id));
+    tab.addEventListener("click", () => selectPanelTab(section.id));
+    return tab;
+  }));
+  for (const section of panelSections) section.box.hidden = section.id !== state.panelTab;
+}
+
+function selectPanelTab(id) {
+  const chosen = panelTab(id).id;
+  if (chosen === state.panelTab) return;
+  state.panelTab = chosen;
+  localStorage.setItem(PANEL_TAB_KEY, chosen);
+  renderPanelTabs();
+  void refreshPanel();
+}
+
 function applyPanelState() {
   els.panel.hidden = !state.panelOpen;
   els.panelToggle.setAttribute("aria-expanded", String(state.panelOpen));
@@ -547,7 +714,8 @@ const setPanelOpen = (open) => {
 
 async function refreshPanel() {
   if (!state.panelOpen) return;
-  for (const section of panelSections) await section.refresh();
+  renderPanelTabs();
+  await panelSections.find((section) => section.id === state.panelTab)?.refresh();
 }
 
 async function selectView(view) {
@@ -556,7 +724,6 @@ async function selectView(view) {
   state.target = view.kind === "ticket" ? "ticket" : "main";
   setOpenPicker(undefined);
   closeSources();
-  state.expanded.clear();
   els.error.textContent = "";
   renderSidebar();
   renderTranscript();
@@ -579,6 +746,12 @@ els.input.addEventListener("input", () => {
 els.targetChip.addEventListener("click", () => {
   state.target = state.target === "ticket" ? "main" : "ticket";
   renderComposerMeta();
+});
+els.stopMain.addEventListener("click", () => {
+  els.stopMain.disabled = true;
+  void api("/api/abort", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ target: "main" }) })
+    .catch((failure) => (els.error.textContent = failure.message ?? String(failure)))
+    .finally(() => (els.stopMain.disabled = false));
 });
 els.panelToggle.addEventListener("click", () => setPanelOpen(!state.panelOpen));
 els.panelClose.addEventListener("click", () => setPanelOpen(false));

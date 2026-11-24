@@ -1,0 +1,10 @@
+{
+  "isolates": {
+    "worktree": {
+      "setup": ["npm ci --prefer-offline --no-audit --no-fund"]
+    }
+  },
+  "lander": {
+    "checks": [{ "command": "npm run check:changed", "timeout": 600 }]
+  }
+}

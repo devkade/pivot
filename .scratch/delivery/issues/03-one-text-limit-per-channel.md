@@ -1,22 +1,96 @@
 # One text limit per Channel, one split, no Discord-only code
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 
 **From:** Kade's points 4, 5 and 6 — "the 2000-character rejection must be solved", "splitting long messages is the right
 approach", "this is not Discord-only, so whatever we build must be general".
-**Where the code is (2026-11-17): half landed, on `main`.** Ticket `fd7b113d346be216` (`fix/answer-delivery`, merge
-`b0c3477`) put `CHUNK_MAX_CHARS = 1900` and `splitText` inside `extensions/messenger/src/index.ts:102`, `:148`, with
-`extensions/messenger/test/split-send.test.ts`. That is the right algorithm in the wrong, Discord-shaped place, and it is
-what shipped: an answer too long for one message is now split instead of rejected. Nothing of the seam half exists on any
-branch — `packages/extension-api/src/channel-api.ts` has no `textLimit` field, `packages/extension-api/src/text.ts` does
-not exist, the fake does not split, and `channel-contract.ts` has no over-long case.
 
-**What remains, then:** declare `{ max, unit }` on `ChannelAPI`, hoist `splitText` to `packages/extension-api/src/text.ts`,
-make the messenger declare `{ max: 2000, unit: "code-points" }` and keep only its send loop, teach the fake the same split
-with a rejection over the declared limit, add the contract case, and add the bounded `429`/`retry_after` handling in
-`extensions/messenger/src/rest.ts`. The Discord-only version is live, so this is a generalisation, not a hole: one
-Channel's limit works, and a second messenger would reinvent the split.
+**Outcome (2026-11-17): resolved.** The seam half is written on branch `feat/text-limit-seam`, commit `945074f` (not
+merged, not pushed). The Discord-only version that shipped on `main` (`b0c3477`) is unchanged in behaviour for the same
+text; what changed is where the number and the split live, and the unit is now measured rather than guessed:
+
+- `packages/extension-api/src/channel-api.ts` declares a required `textLimit: TextLimit` (`{ max, unit }`,
+  `unit: "code-units" | "code-points" | "bytes"`); `packages/extension-api/src/text.ts` holds `TextLimit`, `textLength`
+  and `splitText`, moved from the messenger, now unit-aware and grapheme-safe (`Intl.Segmenter`: no surrogate pair,
+  combining sequence, ZWJ emoji or conjoining-jamo syllable is cut in half).
+- `extensions/messenger/src/index.ts` declares `DISCORD_TEXT_LIMIT = { max: 2000, unit: "code-points" }` and cuts to the
+  private `DISCORD_CHUNK_LIMIT` of 1900 code points. It keeps its send loop, its chunk nonces and its in-doubt lookup.
+- `packages/extension-api/src/testing/fake-messenger.ts` declares `FAKE_TEXT_LIMIT`, splits the same way, refuses a piece
+  over its limit, and gains `failPost(n)` for a platform post that fails mid-text. `surface-driver.ts` carries the same
+  method for every adapter.
+- `packages/extension-api/src/testing/channel-contract.ts` gains the over-long case: three times the declared limit in
+  ordered pieces within it that join back to the text, a repeated `messageId` posting nothing, and a failure on piece 2
+  throwing instead of answering `"sent"`. `packages/extension-api/test/fakes.test.ts` runs the whole channel contract a
+  third time with a 40-unit limit, so a small Channel is proven, not only Discord's 2000.
+- Tests: `packages/extension-api/test/text.test.ts` (units, line splits, word/hard cuts, unit-aware piece sizes,
+  grapheme boundaries) and `extensions/messenger/test/split-send.test.ts` (the messenger's pieces, nonces, partial retry).
+
+**Kade's decisions, recorded here:**
+1. **No `429`/`retry_after` path in `extensions/messenger/src/rest.ts`.** A 429 in the middle of a chunk loop throws, the
+   Receipt stays `pending`, and the existing outbox retry posts the missing pieces (nonce-deduped inside Discord's
+   window, matched per piece past it). Decision item 6 below is therefore dropped, not forgotten. What is untested today
+   is the rate at which a 20-piece answer meets Discord's per-channel bucket; a retry that meets a 429 again simply
+   spends another attempt.
+2. **Discord counts Unicode code points**, measured below, so `unit: "code-points"` is a measurement, not a guess.
+3. **The 1900 budget stays.** It is 100 code points under the platform limit and is safe for all four string kinds that
+   were probed.
+
+**Not run:** the `verify-pivot` journey of item 7 below (a live answer over 2,000 characters in a Thread), because this
+Ticket forbids restarting the dev host. The long-answer path is proven against the messenger's fake transport and through
+the channel contract; no live Thread has carried a split answer yet.
+
+## Measured: what Discord's 2000 counts (2026-11-17)
+
+**How.** The dev bot (`pivot-dev`) opened a private thread (type 11) in the `pivot-verify` channel of its own guild over
+the REST API, posted each candidate text, deleted it immediately, and deleted the thread at the end (and the "thread created" system
+message it leaves in the channel). Checked afterwards: the thread answers `404` and the channel lists no probe message.
+Nothing was posted in a channel or thread a person reads. For each string kind the repeat count was binary-searched to the exact boundary, and
+the stored `content` was compared with what was sent (identical: no normalization changes the count). A rejected message
+answers `400 Invalid Form Body`, code `50035`, `BASE_TYPE_MAX_LENGTH`, "Must be 2000 or fewer in length."
+
+| one repeat | code points | UTF-16 units | bytes | graphemes | max repeats accepted | at the boundary | refused |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `a` | 1 | 1 | 1 | 1 | 2000 | 2000 cp | 2001 cp |
+| `😀` U+1F600 | 1 | 2 | 4 | 1 | 2000 | 2000 cp = **4000 units** | 2001 cp |
+| `e` + U+0301 | 2 | 2 | 3 | 1 | 1000 | 2000 cp | 2002 cp |
+| `👨‍👩‍👧` U+1F468 ZWJ U+1F469 ZWJ U+1F467 | 5 | 8 | 18 | 1 | 400 | 2000 cp = 3200 units | 2005 cp |
+| `각` U+1100 U+1161 U+11A8 | 3 | 3 | 9 | 1 | 666 | 1998 cp | 667 repeats = **2001 cp** |
+
+**The unit is Unicode code points.**
+- UTF-16 code units are excluded: 2000 emoji were accepted, which is 4000 UTF-16 units.
+- Bytes are excluded: those 2000 emoji are 8000 bytes.
+- Graphemes are excluded: 400 ZWJ families (400 graphemes) reached the boundary of 2000 code points, and 2001 code points
+  were refused.
+- The jamo row pins the boundary itself: 666 repeats are 1998 code points (accepted) and 667 repeats are 2001 (refused).
+  No unit other than code points lands between them.
+
+**The 1900 budget is safe for all four kinds**: 1900 code points of any of them is under 2000 and accepted. It would also
+have been safe under a UTF-16 reading, which is why the old constant never failed; the unit matters for the next
+messenger, where 1900 code points of ZWJ emoji are 7200 bytes and a byte-counting API would refuse that long before.
+
+## Other messengers: limits and rules (fetched 2026-11-17)
+
+Each row is what the vendor's own page said on 2026-11-17. "Splits" means the platform or its SDK breaks the text;
+"rejects" means the API answers an error, which is what a Channel has to split for. A dash under "unit" means the vendor
+publishes no character count, only a byte size.
+
+| Messenger | Max per message | Unit | Splits or rejects | What changes the effective length | Source |
+| --- | --- | --- | --- | --- | --- |
+| Discord (channel message; threads share the same content limit) | 2,000 | Unicode **code points** (measured above) | rejects `400` `BASE_TYPE_MAX_LENGTH` | embeds carry their own 4,096-code-point description; a nonce is ≤ 25 characters; the limit is the `content` field only | https://discord.com/developers/docs/resources/message (message create: "Message contents (up to 2000 characters)"), https://github.com/discord/discord-api-docs/blob/main/developers/resources/message.mdx (2026-11-17) |
+| Slack (`chat.postMessage`) | 40,000 for `text`; 4,000 recommended | characters | truncates past 40,000 (`message_truncated` warning), never rejects | `blocks` replace `text` and each block type caps its own length (section text 3,000) | https://docs.slack.dev/reference/methods/chat.postMessage, https://docs.slack.dev/reference/block-kit/blocks/section-block (2026-11-17) |
+| Telegram (`sendMessage`) | 4,096 | characters after entity parsing | rejects (400, "message is too long") | `parse_mode`/entities are counted after parsing; media captions cap at 1,024, so a caption is a shorter message than text | https://core.telegram.org/bots/api#sendmessage (2026-11-17) |
+| WhatsApp Cloud API | free-form `text.body`: **no cap published in the field reference**; template BODY components cap at 1,024 | — (templates: characters) | template BODY over 1,024 is rejected | markup is `*bold*`-style plain text; product/interactive payloads have their own per-field caps | https://developers.facebook.com/docs/whatsapp/cloud-api/reference/messages, https://developers.facebook.com/docs/whatsapp/business-management-api/message-templates/components (2026-11-17) |
+| Matrix | no per-message character limit in the client-server spec; the whole event is ≤ 65,536 bytes | **bytes** | homeserver rejects an event over the byte limit | the event size includes markup, relations and edits; a plain text and its formatted body both count | https://spec.matrix.org/latest/client-server-api/ ("The complete event MUST NOT be larger than 65536 bytes") (2026-11-17) |
+| Microsoft Teams | ~100 KB per post (chats and channel conversations); Microsoft recommends ≤ 80 KB | **bytes**, approximate | rejects | the size includes the message text, mentions, links, connectors and reactions; attachments excluded | https://learn.microsoft.com/en-us/microsoftteams/limits-specifications-teams (2026-11-17) |
+| Email / SMTP (RFC 5322) | no total in the standard; each line ≤ 998 octets (78 recommended) | **bytes per line**; total is the server's | server-defined reject or truncate | MIME/base64 adds ~33% to binary parts; long lines must be folded or a relay may reject or mangle them | https://www.rfc-editor.org/rfc/rfc5322 §2.1.1 (2026-11-17) |
+| SMS | GSM-7: 160 in one message, 153 per concatenated segment (1,600 for ten); UCS-2: 70 in one, 67 per segment | **septets** (GSM-7) or **UTF-16 units** (UCS-2) | splits into segments | one character outside GSM-7 switches the whole message to UCS-2, halving the budget; an emoji is 2 UCS-2 units | https://www.twilio.com/docs/glossary/what-sms-character-limit (2026-11-17) |
+
+**What this says for the next messengers.** Three of the eight do not count characters at all (Matrix and Teams in bytes,
+SMS in septets), and one counts UTF-16 units — that is why `TextLimit.unit` has three values rather than a bare number.
+Only Discord's 2,000 was measured here; the rest are the vendors' published numbers, and the WhatsApp free-form body has
+none to publish yet. A `whatsapp` or `sms` extension should measure its own boundary the way this issue did before
+declaring a unit.
 
 ## Problem
 
@@ -35,7 +109,7 @@ Nothing on the Channel seam knows that a text can be too long:
   at `:1319` — paths there are relative to that clone, see `spec.md`), while its Telegram and WhatsApp adapters each ship their own private splitter. Being general is not something
   a dependency gives us; it is a seam we have to declare.
 
-## Decision (from Part A of `spec.md`)
+## Decision (from Part A of `spec.md`) — the plan as written before the work
 
 **Declare the limit on `ChannelAPI`; keep one splitting implementation in shared code; let the Channel keep the send
 loop.**
@@ -65,8 +139,9 @@ loop.**
    three times the declared limit is posted as at most `ceil(len/max)` ordered pieces, each within the limit, the first
    one as the reply; a repeated `messageId` posts none of them twice.* Enforced for entries by
    `scripts/contract-coverage.test.ts:84`.
-6. `extensions/messenger/src/rest.ts` gains 429 handling (`retry_after`, bounded) on `call`. One POST per message rarely
-   met a rate limit; a 20-piece answer will, and without it a 429 on piece 3 throws and burns an attempt.
+6. ~~`extensions/messenger/src/rest.ts` gains 429 handling (`retry_after`, bounded) on `call`.~~ **Dropped by Kade's
+   decision (2026-11-17): rely on the existing outbox retry.** A 429 on piece 3 throws, the Receipt stays `pending`, and
+   the retry posts only the pieces that did not land. See "Kade's decisions" above.
 
 ### Partial failure, and retrying a piece
 
@@ -110,10 +185,19 @@ loop.**
 - `packages/extension-api` is imported by extensions; the core is not. A helper the messenger calls must live in
   `extension-api`, not in `packages/core` (`check:deps`).
 
-## Open questions
+## Open questions (answered 2026-11-17)
 
-- Once the limit is declared, should the **console** show it (so a person editing `extensions.<id>` sees what the Channel
-  carries)? Cheap, not required.
-- Is `unit` worth three values, or two (`code-units` and `bytes`) until a platform actually counts code points? Keeping
-  `code-points` costs nothing and Discord's own counting is the one we have not measured; if it turns out to be UTF-16
-  units, the messenger's declared unit is a one-word change.
+- ~~Should the console show the declared limit?~~ Not done. It is not in this Ticket's scope and nothing depends on it; a
+  Channel's `textLimit` is now one read away when that panel is next touched.
+- ~~Is `unit` worth three values?~~ Yes, and the measurement settled it: Discord counts code points, so `code-points` is
+  the real value rather than a placeholder. Matrix and Teams count bytes (an event size, a post size), SMS counts septets
+  or UTF-16 units, so all three values are needed by platforms that plausibly come next.
+
+## Comments
+
+- **2026-11-17, Executor (Ticket `4c70305a8f51b451`).** Implemented on `feat/text-limit-seam`, commit `945074f`; worktree
+  `~/.pivot-dev/agent/tickets/4c70305a8f51b451/wt`, not pushed, dev host not restarted. Checks: `npm run typecheck`,
+  `npm run check:deps` (197 files), `npm run check:stale-paths` (624 files) and the unit suite through
+  `node scripts/test-unit.ts` (1,092 tests in the second run, 0 failures; the earlier run with everything reached 1,151,
+  0 failures). The Discord boundary was measured with a throwaway thread as described above; no e2e suite was run while
+  working, per `AGENTS.md`.

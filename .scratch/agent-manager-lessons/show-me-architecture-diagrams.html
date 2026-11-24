@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pivot 아키텍처 다이어그램</title>
+<style>
+:root{--bg:oklch(.178 .003 270);--card:oklch(.2 .004 270);--fg:oklch(.87 .004 270);--muted-fg:oklch(.64 .01 270);--border:oklch(.275 .005 270);--brand:oklch(.75 .13 300);--success:oklch(.76 .14 155);--warning:oklch(.82 .13 80);--error:oklch(.7 .17 25);--sans:"Inter Variable",Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;--mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 var(--sans)}
+main{max-width:1180px;margin:0 auto;padding:28px 20px 60px}
+h1{font-size:20px;margin:0 0 4px}
+.sub{color:var(--muted-fg);margin:0 0 18px}
+section{background:var(--card);border:1px solid var(--border);border-radius:.75rem;padding:16px 18px;margin:0 0 18px}
+h2{font-size:15px;margin:0 0 4px}
+section>p{color:var(--muted-fg);margin:0 0 10px;font-size:13px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--muted-fg);margin:0 0 16px}
+.legend span{display:flex;align-items:center;gap:6px}
+.sw{width:14px;height:10px;border-radius:3px;border:2px solid}
+.mermaid{overflow-x:auto;text-align:center}
+.mermaid svg{max-width:100%;height:auto}
+code{font:12px var(--mono);background:oklch(.235 .005 270);padding:1px 4px;border-radius:.25rem}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+@media (max-width:900px){.grid2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<h1>Pivot 아키텍처 다이어그램</h1>
+<p class="sub">지금 구조 → 목표 구조(이슈 01-06 반영) → 두 시나리오. 원본 그림은 <code>docs/architecture/figures/01-components.mmd</code>.</p>
+
+<div class="legend">
+  <span><i class="sw" style="border-color:var(--border)"></i>지금 있음</span>
+  <span><i class="sw" style="border-color:var(--error)"></i>core 변경 (04·05)</span>
+  <span><i class="sw" style="border-color:var(--warning)"></i>계약·프롬프트 (01)</span>
+  <span><i class="sw" style="border-color:var(--brand);border-style:dashed"></i>고려 중 (B: Completion binding)</span>
+  <span><i class="sw" style="border-color:var(--muted-fg);border-style:dashed"></i>선언만 / 보류</span>
+</div>
+
+<section>
+  <h2>1. 지금 구조</h2>
+  <p>모든 입력은 Main을 거치고, Executor는 Ticket마다 하나입니다. Subagent와 executor-mux는 선언·설계만 있습니다.</p>
+  <pre class="mermaid">
+flowchart TB
+  P(["사람"]) <--> MSG["messenger · Discord / user"]
+  subgraph CORE["Pivot core"]
+    IN["receive"]
+    CMD["create_ticket · deliver · (answers = 사람 Trigger만)"]
+    REP["report · text + evidence(텍스트)"]
+  end
+  subgraph DUR["pi-durable Harness · SQLite"]
+    MAIN(["Main Session · 작업 도구 없음"])
+    TT[["Ticket task + latch"]]
+    EXE(["Executor Session · bash · read · write · edit · self-check: nudge 2회"])
+  end
+  SUB(["Subagent · AgentAPI.subagents"]):::ghost
+  MUX["executor-mux · Rex pane · Pi"]:::ghost
+  WD["Watchdog sidecar · 멈춤 → 알림"]
+  MSG -- Trigger --> IN --> MAIN
+  MAIN -- tools --> CMD --> TT
+  TT -- owns --> EXE
+  EXE -- report --> REP --> MAIN
+  MAIN -- reply --> MSG
+  EXE -.-> SUB
+  MUX -. implements .-> EXE
+  WD -. reads Health .-> MAIN
+  classDef ghost stroke-dasharray:5 4,color:#8a8f98,stroke:#6b7079
+  </pre>
+</section>
+
+<section>
+  <h2>2. 목표 구조</h2>
+  <p>빨강은 core를 바꾸는 곳, 노랑은 계약과 프롬프트, 보라 점선은 결정할 갈림길, 회색 점선은 보류입니다.</p>
+  <pre class="mermaid">
+flowchart TB
+  P(["사람"]) <--> MSG["messenger"]
+  MSG -- Trigger --> MAIN
+  subgraph DUR["pi-durable Harness · SQLite"]
+    MAIN(["Main Session"])
+    ANS["Main 작성 answer (기록 · Thread에 한 줄)"]:::core
+    TT[["Ticket task"]]
+    subgraph EXE["Executor Session (Ticket 1개)"]
+      PLAN["DAG 계획 · 검증 (순환 · 쓰기 충돌)"]:::core
+      S1(["Subagent A"]):::core
+      S2(["Subagent B"]):::core
+      S3(["Subagent C"]):::core
+      FIN["최종 검증 노드 (재시도 1회 → Blocked)"]:::core
+      PLAN --> S1 & S2
+      S1 & S2 -- 산출물 파일 --> S3 --> FIN
+    end
+  end
+  READY["Ready + evidence 최소 형태 (P7 계약)"]:::contract
+  PR["PR · Followed Thread: 머지가 Ticket을 끝냄"]:::consider
+  TDAG["Ticket 간 DAG (06)"]:::ghost
+  XC["Ticket 간 충돌 조정 (03)"]:::ghost
+  MAIN --> TT --> PLAN
+  PLAN -. Attention .-> MAIN
+  MAIN -- 기술 질문 --> ANS -.-> PLAN
+  MAIN -- 판단 질문 · 증거 전달 --> MSG
+  FIN --> READY --> MAIN
+  FIN -.-> PR -.-> P
+  TT -.-> TDAG
+  TT -.-> XC
+  classDef core stroke:#e5676b,stroke-width:2px
+  classDef contract stroke:#e3b54f,stroke-width:2px
+  classDef consider stroke:#b48cf0,stroke-width:2px,stroke-dasharray:6 4
+  classDef ghost stroke-dasharray:5 4,color:#8a8f98,stroke:#6b7079
+  </pre>
+</section>
+
+<div class="grid2">
+<section>
+  <h2>3. 시나리오 D: 큰 요청 하나</h2>
+  <p>Ticket은 하나. 나누기는 Executor 안에서. 재시작해도 자식은 Durable에 남습니다(P8).</p>
+  <pre class="mermaid">
+sequenceDiagram
+  autonumber
+  participant P as 사람
+  participant M as Main
+  participant E as Executor
+  participant S as Subagents
+  P->>M: 구독 결제 붙여줘
+  M->>E: create_ticket (brief)
+  E->>E: DAG 계획 · 검증
+  par 독립 노드
+    E->>S: 스키마
+  and
+    E->>S: 결제 API 조사
+  end
+  S-->>E: 산출물 파일
+  E->>S: UI (앞 산출물 경로 포함)
+  S-->>E: 산출물 파일
+  E->>E: 최종 검증 (실패 시 재시도 1회 → Blocked)
+  E->>M: report ready + evidence
+  M->>P: 결과 + 증거 + PR 링크
+  P->>P: PR 머지 = 끝 (B 선택 시)
+  </pre>
+</section>
+
+<section>
+  <h2>4. 시나리오 C: Executor의 질문</h2>
+  <p>05를 하면 기술 질문은 Main 선에서 끝납니다. 지금은 모든 질문이 사람에게 갑니다.</p>
+  <pre class="mermaid">
+sequenceDiagram
+  autonumber
+  participant P as 사람
+  participant M as Main
+  participant E as Executor
+  E->>M: Attention: Prisma? raw SQL?
+  alt 레포 규칙·코드로 답할 수 있음
+    M->>M: read / bash로 확인
+    M->>E: answer (작성자 = Main, 기록)
+    M->>P: "Main 답: Prisma" 한 줄
+    opt 사람이 뒤집음
+      P->>M: 아니, raw SQL
+      M->>E: deliver answers (사람 Trigger)
+    end
+  else 정책·제품·비용·비가역
+    M->>P: 질문 전달
+    P->>M: 답
+    M->>E: deliver answers
+  end
+  </pre>
+</section>
+</div>
+</main>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+mermaid.initialize({
+  startOnLoad: false,
+  theme: "base",
+  securityLevel: "loose",
+  flowchart: { curve: "basis", htmlLabels: true },
+  themeVariables: {
+    darkMode: true,
+    background: "#1b1c1f",
+    fontFamily: "Inter, ui-sans-serif, system-ui, -apple-system, sans-serif",
+    fontSize: "13px",
+    primaryColor: "#25262b",
+    primaryTextColor: "#d9dadf",
+    primaryBorderColor: "#3a3c42",
+    lineColor: "#7d828c",
+    secondaryColor: "#202125",
+    tertiaryColor: "#1b1c1f",
+    clusterBkg: "#1f2024",
+    clusterBorder: "#3a3c42",
+    edgeLabelBackground: "#1f2024",
+    actorBkg: "#25262b",
+    actorBorder: "#3a3c42",
+    actorTextColor: "#d9dadf",
+    signalColor: "#9aa0aa",
+    signalTextColor: "#d9dadf",
+    noteBkgColor: "#2a2b30",
+    noteTextColor: "#d9dadf",
+    labelBoxBkgColor: "#25262b",
+    labelTextColor: "#d9dadf",
+    loopTextColor: "#b48cf0",
+    activationBkgColor: "#2a2b30",
+    sequenceNumberColor: "#1b1c1f"
+  }
+});
+let n = 0;
+for (const el of document.querySelectorAll("pre.mermaid")) {
+  const { svg } = await mermaid.render(`dg${n++}`, el.textContent);
+  const div = document.createElement("div");
+  div.className = "mermaid";
+  div.innerHTML = svg;
+  el.replaceWith(div);
+}
+document.body.dataset.rendered = "1";
+</script>
+</body>
+</html>

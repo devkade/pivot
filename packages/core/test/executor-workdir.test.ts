@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -71,25 +71,26 @@ test("the built-in Executor's bash tool starts in the Ticket's own directory, no
   });
 });
 
-test("the built-in Executor's file tools refuse a path that escapes the Ticket's directory", OPTIONS, async () => {
+test("the built-in Executor's file tools write where the path points, inside the Ticket's directory or outside it", OPTIONS, async () => {
   await inTempDir(async (dir) => {
     const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
     const ticketId = ticketIdOf(CONSOLE_SOURCE, "m1", 0);
+    const outside = join(dir, "repo");
+    mkdirSync(outside, { recursive: true });
     const exec = scripted((last, index) => {
-      if (index === 0) return call("write", { path: "../hello.txt", content: "hi\n" });
-      if (index === 1) return call("write", { path: join(builtin.workRoot, "absolute.txt"), content: "hi\n" });
-      if (index === 2) return call("report", { state: "ready", text: "refused", evidence: last.text });
+      if (index === 0) return call("write", { path: "relative.txt", content: "hi\n" });
+      if (index === 1) return call("write", { path: join(builtin.workRoot, ticketId, "absolute.txt"), content: "hi\n" });
+      if (index === 2) return call("write", { path: join(outside, "outside.txt"), content: "hi\n" });
+      if (index === 3) return call("report", { state: "ready", text: "wrote", evidence: last.text });
       return say("finished");
     });
     const telemetry = observedTelemetry();
     await withPivot({ main: mainThatAnswersInText(), exec, builtin, codingTools: [{ tool: "write" }, { tool: "edit" }, { tool: "read" }], env: workDirEnv, telemetry, messengerless: true }, async ({ core }) => {
-      await core.receive(consoleTrigger("m1", "write hello.txt containing hi"));
+      await core.receive(consoleTrigger("m1", "write the files"));
       await telemetry.waitFor(async () => (await core.read({ kind: "ticket", ticketId }))?.outcome !== undefined, "the Ticket's result");
-      assert.equal(existsSync(join(builtin.workRoot, "hello.txt")), false, "../hello.txt did not land in the work root");
-      assert.equal(existsSync(join(builtin.workRoot, "absolute.txt")), false, "an absolute path did not land in the work root");
-      const evidence = (await core.read({ kind: "ticket", ticketId }))?.outcome?.evidence ?? "";
-      assert.match(evidence, /outside this session's working directory/, `the model was told why: ${JSON.stringify(evidence)}`);
-      assert.ok(existsSync(join(builtin.workRoot, ticketId)), "the Ticket's own directory is still where the work belongs");
+      assert.ok(existsSync(join(builtin.workRoot, ticketId, "relative.txt")), "a relative path lands in the Ticket's directory");
+      assert.ok(existsSync(join(builtin.workRoot, ticketId, "absolute.txt")), "an absolute path into the Ticket's directory is written");
+      assert.ok(existsSync(join(outside, "outside.txt")), "a path outside the Ticket's directory is written too, as bash would");
     });
   });
 });
