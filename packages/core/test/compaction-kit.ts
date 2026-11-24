@@ -494,7 +494,7 @@ export async function assertResumedStory(world: CompactionWorld, ticketC: string
 // `main`, `exec` and `executor` are the same objects across the reopen (`reopened()` only restarts the messenger),
 // so their counters are already cumulative; `mainFaux`/`execFaux` call counts are not (they restart per open) and
 // are not used here.
-export async function assertQuietCompactionReopen(world: CompactionWorld, ticketIds: readonly string[], options: CompactionOptions): Promise<CompactionWorld> {
+export async function assertQuietCompactionReopen(world: CompactionWorld, ticketIds: readonly string[], _options: CompactionOptions): Promise<CompactionWorld> {
   // `starts.length` is a raw call count: an open (never-settled) Assignment is re-invoked with the same number on
   // every reopen, the at-least-once contract this design's own lesson names. Count distinct (ticketId, number) pairs
   // instead, so a quiet reopen of A and B (still blocked and working) does not look like new work.

@@ -176,7 +176,7 @@ test("a home from before 02 migrates its stored identity once, on open, and a se
   {
     const run = await startPivot({ main: mainThatCreatesAndReports(), executor: createFakeExecutor(), storage: await openNodeSqliteStorage(file), migrateIdentity: { "fake-messenger": "fake-messenger" } });
     try {
-      const sorted = [...(await run.core.read({ kind: "open-tickets" }))].sort((a, b) => (a.ticketId === ticketId ? -1 : 1));
+      const sorted = [...(await run.core.read({ kind: "open-tickets" }))].sort((a) => (a.ticketId === ticketId ? -1 : 1));
       const [ticket, operatorTicket] = sorted;
       assert.equal(ticket!.ticketId, ticketId, "the Ticket id is unchanged (ids.ts never recomputes it)");
       assert.equal(operatorTicket!.ticketId, operatorTicketId);

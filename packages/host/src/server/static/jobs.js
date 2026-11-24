@@ -24,7 +24,7 @@ const stateOf = (job) => {
 export function mountJobs(box, api) {
   let items = [];
   let error = "";
-  let busy = undefined;
+  let busy;
 
   async function kill(id) {
     busy = id;

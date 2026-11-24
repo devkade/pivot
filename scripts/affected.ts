@@ -117,14 +117,20 @@ export function recoveryReached(path: string): boolean {
 // The unit files to run for a set of changed paths: the reached packages' tests, minus the crash and Recovery layer
 // unless the period can have changed.
 export function unitFilesFor(paths: readonly string[], all = workspaces(), areas = unitAreas()): readonly string[] {
-  const selected = paths.length === 0 ? ALL : paths.reduce<ReadonlySet<string> | typeof ALL>((acc, path) => {
-    const entry = explain([path], all)[0]!;
-    if (acc === ALL || entry.packages === ALL) return ALL;
-    return new Set([...acc, ...entry.packages]);
-  }, new Set<string>());
+  const selected = paths.length === 0 ? ALL : union(explain(paths, all));
   const crash = paths.some((path) => recoveryReached(path));
   const files = selected === ALL ? areas.flatMap((area) => area.files) : areas.filter((area) => selected.has(area.dir)).flatMap((area) => area.files);
   return files.filter((file) => crash || !file.startsWith(RECOVERY_AREA));
+}
+
+// The packages every entry reaches, or ALL when any entry reaches everything.
+function union(entries: readonly { readonly packages: ReadonlySet<string> | typeof ALL }[]): ReadonlySet<string> | typeof ALL {
+  const selected = new Set<string>();
+  for (const entry of entries) {
+    if (entry.packages === ALL) return ALL;
+    for (const dir of entry.packages) selected.add(dir);
+  }
+  return selected;
 }
 
 export function changedPaths(root: string, base: string | undefined): readonly string[] {
@@ -147,10 +153,7 @@ if (process.argv[1] !== undefined && existsSync(process.argv[1]) && resolve(proc
   // No changed path means the base is the head (a push on the same commit, a detached checkout): run everything rather
   // than nothing, and say which happened.
   if (paths.length === 0) console.error("affected: no changed path against the base; selecting every package");
-  const selected = paths.length === 0 ? ALL : perPath.reduce<ReadonlySet<string> | typeof ALL>((acc, entry) => {
-    if (acc === ALL || entry.packages === ALL) return ALL;
-    return new Set([...acc, ...entry.packages]);
-  }, new Set<string>());
+  const selected = paths.length === 0 ? ALL : union(perPath);
 
   // The crash and Recovery tests are their own layer: they run when the Ticket period can have changed, not on every
   // core edit (ci/04).

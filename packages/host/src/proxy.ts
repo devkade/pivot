@@ -96,7 +96,9 @@ export async function createPortProxy(options: PortProxyOptions): Promise<PortPr
       if (size > REPLAY_LIMIT_BYTES) replayable = false;
       else copied.chunks.push(chunk);
     };
-    const ended = (): void => void (copied.ended = true);
+    const ended = (): void => {
+      copied.ended = true;
+    };
     upstream.once("connect", () => {
       connected = true;
       for (const chunk of copied.chunks) upstream.write(chunk);

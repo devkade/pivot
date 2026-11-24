@@ -1,0 +1,88 @@
+{
+  // Lint only. The code is hand-formatted with long lines; Biome's formatter at 120 columns would rewrite 382 of the 464 linted files, so it stays off.
+  // `npm run lint` runs with --error-on-warnings: an error or a warning fails the check, an info does not.
+  "$schema": "https://biomejs.dev/schemas/2.6.6/schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": {
+    "ignoreUnknown": true,
+    "includes": ["packages/*/src/**", "packages/*/test/**", "packages/*/eval/**", "packages/*/live/**", "extensions/*/src/**", "extensions/*/test/**", "scripts/**"]
+  },
+  "formatter": { "enabled": false },
+  "assist": { "enabled": false },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "style": {
+        // A warning, so it fails the check like the rest; the files that predate the gate are listed in the baseline below.
+        "noNonNullAssertion": "warn"
+      },
+      "correctness": {
+        // `return this.#fatal(...)` as an early return after a void call is used on purpose.
+        "noVoidTypeReturn": "off"
+      },
+      "suspicious": {
+        // `void | X` is the contract for a callback that may finish with nothing: `undefined | X` would refuse an
+        // `async () => {}` implementation, whose type is `Promise<void>`.
+        "noConfusingVoidType": "off"
+      }
+    }
+  },
+  "overrides": [
+    {
+      // Tests, evals and scripts assert on values they just built, so `!` and assignment in a parser loop are fine there.
+      "includes": ["**/test/**", "**/eval/**", "**/live/**", "scripts/**", "packages/extension-api/src/testing/**"],
+      "linter": { "rules": { "style": { "noNonNullAssertion": "off" }, "suspicious": { "noAssignInExpressions": "off" } } }
+    },
+    {
+      // The fixtures contain `${...}` inside ordinary strings on purpose (shell parameter expansions).
+      "includes": ["scripts/**/*.test.ts", "packages/core/test/builtin-resources.test.ts"],
+      "linter": { "rules": { "suspicious": { "noTemplateCurlyInString": "off" } } }
+    },
+    {
+      // The page's stylesheet relies on source order for its overrides; reordering selectors to satisfy these rules
+      // changes what the page draws, which needs a visual check of its own.
+      "includes": ["packages/host/src/server/static/*.css"],
+      "linter": { "rules": { "style": { "noDescendingSpecificity": "off" }, "complexity": { "noImportantStyles": "off" } } }
+    },
+    {
+      // Baseline: production files whose `!` sites (33 when the gate landed) predate it, each guarded by a check the
+      // linter cannot see. Remove a file when its sites are rewritten; never add one.
+      "includes": [
+        "extensions/agent-skills/src/skills.ts",
+        "extensions/messenger/src/references.ts",
+        "packages/core/src/attention.ts",
+        "packages/core/src/deliver.ts",
+        "packages/core/src/executors.ts",
+        "packages/core/src/receive.ts",
+        "packages/core/src/search.ts",
+        "packages/core/src/status.ts",
+        "packages/core/src/view-text.ts",
+        "packages/extension-api/src/text.ts",
+        "packages/host/src/compose.ts",
+        "packages/host/src/entries-panel.ts",
+        "packages/host/src/launchd-cli.ts",
+        "packages/host/src/models-panel.ts",
+        "packages/host/src/reload.ts",
+        "packages/host/src/server/assets.ts",
+        "packages/host/src/server/index.ts",
+        "packages/host/src/server/request.ts",
+        "packages/host/src/setup.ts",
+        "packages/host/src/supervisor.ts"
+      ],
+      "linter": { "rules": { "style": { "noNonNullAssertion": "off" } } }
+    },
+    {
+      // Baseline: `any` that predates the gate (38 sites). The two evals read raw model output and are run by hand
+      // against a live model; the two host tests mutate parsed settings JSON at arbitrary depth. Remove a file when
+      // its sites are typed; never add one.
+      "includes": [
+        "packages/e2e/eval/instructions-update/repro.ts",
+        "packages/e2e/eval/reply-channel/repro.ts",
+        "packages/host/test/config-schema.test.ts",
+        "packages/host/test/settings-file.test.ts"
+      ],
+      "linter": { "rules": { "suspicious": { "noExplicitAny": "off" } } }
+    }
+  ]
+}

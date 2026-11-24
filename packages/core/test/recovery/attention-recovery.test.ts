@@ -31,7 +31,7 @@ import {
   type MainQ,
 } from "../attention-kit.ts";
 import { post, postedTexts } from "../follow-kit.ts";
-import { observedTelemetry, quiesce, shownAs, SOURCE, startPivot, type Started, withTimeout } from "../kit.ts";
+import { observedTelemetry, shownAs, SOURCE, startPivot, type Started, withTimeout } from "../kit.ts";
 import { ackText } from "../../src/messages.ts";
 import { assertExactPosts, assertMainNoDuplicates, assertQuietReopen, assertRecovered, crashAndReopen, homeChannelEmpty, shield, TEST_OPTIONS } from "../recovery-kit.ts";
 

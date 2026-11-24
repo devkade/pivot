@@ -14,7 +14,6 @@ import type { FailpointName, PivotProbe, PivotTestHooks, RunningPivot } from "..
 import { rep, type ReportArgs } from "./attention-kit.ts";
 import {
   deliverInput,
-  FAULT_APOLOGY,
   FOLLOW_MARKER,
   mainForFollowUps,
   newTicket,
@@ -32,7 +31,6 @@ import {
   deferred,
   lastOf,
   observedTelemetry,
-  quiesce,
   say,
   shownAs,
   SOURCE,
@@ -43,7 +41,7 @@ import {
   type Scripted,
   type Started,
 } from "./kit.ts";
-import { assertMainNoDuplicates, assertQuietReopen, crashAt, fell, profileExecutor, shield, TICKET_ID, type Crash } from "./recovery-kit.ts";
+import { assertQuietReopen, crashAt, fell, profileExecutor, shield, TICKET_ID, type Crash } from "./recovery-kit.ts";
 
 export { RESULT1, RESULT2 };
 export const RETRY_RESULT = "fixed after the retry";

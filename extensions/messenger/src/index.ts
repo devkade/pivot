@@ -226,7 +226,9 @@ export function createDiscordMessenger(
     isOwn,
     inScope,
     toTrigger,
-    connected: (id) => void (botUserId = id),
+    connected: (id) => {
+      botUserId = id;
+    },
     addressed: (channelId, messageId) => void replyTarget.set(channelId, messageId),
   });
 

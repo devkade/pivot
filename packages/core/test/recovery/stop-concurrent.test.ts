@@ -18,11 +18,9 @@ import {
   stopExecutor,
   type StopExecutor,
   type StopRecovered,
-  type StopWorld,
 } from "../stop-kit.ts";
 import { mainForFollowUps } from "../follow-kit.ts";
 import { mainForStops, perCallExec, type CallPlan, type MainStops, type PerCallExec } from "../stop-main-kit.ts";
-import { shownAs } from "../kit.ts";
 
 interface Concurrent {
   readonly pivot: Started;
@@ -204,7 +202,6 @@ test("KS9: a stop crashed while a neighbour Ticket is mid-run: the neighbour com
   const platform = createFakeMessenger();
   const telemetry = observedTelemetry();
   const first = await startStopPivot({ main, exec, executor: executor.extension, messenger: platform, storage: crash.wrap(base), testHooks: crash.hooks, telemetry });
-  const world: StopWorld = { pivot: first, main, exec, executor, telemetry };
 
   const neighbour = await newTicket(first, () => exec.whenCalls(1));
   await telemetry.waitFor(periodsSettled(first, neighbour.ticketId, 1), "the neighbour's period to seal and complete");

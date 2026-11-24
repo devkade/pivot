@@ -179,7 +179,7 @@ test("CU3: an answer to an open question posted while down closes it once and re
   const { ticketId, startThread } = story;
 
   const restarted = story.messenger.restart();
-  const answerTrigger = await restarted.emit({ text: `ANSWER:${ticketId} ${ANSWER_TEXT}`, inThread: threadKey(startThread), addressed: true });
+  await restarted.emit({ text: `ANSWER:${ticketId} ${ANSWER_TEXT}`, inThread: threadKey(startThread), addressed: true });
   const recovered = await story.open(restarted);
   const { pivot, telemetry, main, exec, executor } = recovered;
 

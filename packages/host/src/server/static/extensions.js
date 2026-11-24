@@ -19,7 +19,7 @@ export function mountExtensions(box, api) {
   let items = [];
   let note = "";
   let error = "";
-  let busy = undefined;
+  let busy;
 
   async function change(id, body) {
     busy = id;

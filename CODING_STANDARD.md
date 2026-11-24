@@ -4,14 +4,16 @@ TypeScript conventions taken from the pi monorepo (github.com/earendil-works/pi,
 
 ## Format and lint
 
-- One formatter and one linter for the whole repository. The check fails on warnings and infos too, and nothing is committed until it is clean.
+- One linter for the whole repository: Biome, pinned, configured in `biome.jsonc`. `npm run lint` fails on errors and warnings (infos are shown and do not fail), and the pre-commit hook and CI run it. **[check]**
+- No formatter: the code is hand-formatted, and a whole-tree reformat would rewrite most files and collide with every open branch. Match the surrounding style.
+- A rule is turned off only in `biome.jsonc`, with its reason. The baseline lists there (files whose sites predate the gate) only shrink.
 - A lint suppression comment states its reason.
 
 ## Types
 
 - `strict` mode. **[check]**
 - Erasable syntax only (`erasableSyntaxOnly`): no `enum`, `namespace`, `import =`, `export =` or parameter properties. Declare fields and assign them in the constructor. **[check]**
-- No `any` unless nothing else can express the type. No `@ts-ignore` or `@ts-expect-error`.
+- No `any` unless nothing else can express the type. No `@ts-ignore` or `@ts-expect-error`. **[check]** for an explicit `any` and `@ts-ignore` (Biome's `noExplicitAny`, `noTsIgnore`; the files whose `any` predates the gate are listed in `biome.jsonc`).
 - A cast only where TypeScript cannot express a decided invariant, with a short comment saying why.
 - Tagged unions for every state and result, with one discriminant field name per package.
 - Read an external API's types from `node_modules`; do not guess them.

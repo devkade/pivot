@@ -39,7 +39,7 @@ test("an accepted progress Report moves the Ticket's progress latch", OPTIONS, a
   const dir = mkdtempSync(join(tmpdir(), "pivot-progress-"));
   try {
     const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
-    const exec = scripted((last, index) => {
+    const exec = scripted((_last, index) => {
       if (index === 0) return call("report", { state: "progress", text: "checking the build" });
       return say("finished");
     });

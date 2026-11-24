@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { discordPath } from "../recovery/events.ts";
-import { CHANNEL_ID, loadDiscordState, PERSON_ID, postWhileDown } from "../recovery/discord-persistent.ts";
 import { expectKilled, expectExit, inFreshDir, recoverTwice, REPEATS, runChild } from "../recovery/harness.ts";
-import { askFor, FOLLOW_TEXT, HELLO } from "../recovery/scenarios.ts";
 import { assertFollow, loadFollow, resumeStarts, type FollowContext, type Kind } from "./assertions.ts";
 import { isRecoverTag } from "../recovery/assertions.ts";
 import { soakOnly } from "../kill-set.ts";
@@ -19,15 +16,6 @@ export interface FollowPoint {
   // Runs between the kill and the first recover (the person posts while Pivot is down).
   readonly whileDown?: (dir: string) => void;
   readonly extra?: (ctx: FollowContext) => void;
-}
-
-const inRun = (tag: string): boolean => tag === "run";
-
-function postFollowWhileDown(dir: string): void {
-  const state = loadDiscordState(discordPath(dir));
-  const ask = state.channels[CHANNEL_ID]!.messages.find((m) => m.author.id === PERSON_ID && m.content === askFor(HELLO.file, HELLO.content));
-  assert.ok(ask, "the ask is on the platform");
-  postWhileDown(discordPath(dir), ask.id, FOLLOW_TEXT);
 }
 
 export const FOLLOW_POINTS: readonly FollowPoint[] = [

@@ -37,7 +37,7 @@ test("a title with no Latin letters gives an empty slug: Hangul, Chinese, emoji,
 });
 
 test("a slug is never longer than SLUG_MAX and never ends in a dash, so a display id stays short", () => {
-  const long = "a".repeat(SLUG_MAX) + "-tail";
+  const long = `${"a".repeat(SLUG_MAX)}-tail`;
   assert.equal(slugOf(long), "a".repeat(SLUG_MAX));
   const words = slugOf("word ".repeat(40));
   assert.ok(words.length <= SLUG_MAX);
