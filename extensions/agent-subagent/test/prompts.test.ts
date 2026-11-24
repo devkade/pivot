@@ -6,7 +6,7 @@ import { DELEGATION_TEXT, REVIEWER_TEXT } from "../src/index.ts";
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
 
 test("the delegation prompt is exactly the pinned wording", () => {
-  assert.equal(sha(DELEGATION_TEXT), "57a4f6cc473cf9f249f08704b7c7af9e0d6b5a36690e89ef04d64cfc76c72478");
+  assert.equal(sha(DELEGATION_TEXT), "6eff46a5b5eb762dd2291aeda744f9253314d1ea01da19f196c56c8930520a6e");
 });
 
 test("the reviewer prompt is exactly the pinned wording", () => {
@@ -22,7 +22,13 @@ test("the delegation prompt states all four conditions, and the cost test", () =
 test("the delegation prompt names the tool the gate wants and the rebuttal channel", () => {
   assert.match(DELEGATION_TEXT, /call `review`/);
   assert.ok(DELEGATION_TEXT.includes("`rebuttals`"));
-  assert.ok(DELEGATION_TEXT.includes("notes you"));
+  });
+
+test("the delegation prompt sends a note after a pass to the report by default and prices a change after it", () => {
+  const flat = DELEGATION_TEXT.replace(/\s+/g, " ");
+  assert.ok(flat.includes("a note goes into your report for the person by default"));
+  assert.ok(flat.includes("fix it only when it breaks something the person asked for"));
+  assert.ok(flat.includes("any change after a pass needs another review"));
 });
 
 test("the reviewer prompt checks coverage, blocks only on a witnessed defect, runs checks in place without a copy, and removes its own tests", () => {
