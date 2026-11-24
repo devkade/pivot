@@ -4,7 +4,9 @@ TypeScript conventions taken from the pi monorepo (github.com/earendil-works/pi,
 
 ## Format and lint
 
-- One formatter and one linter for the whole repository. The check fails on warnings and infos too, and nothing is committed until it is clean.
+- One linter for the whole repository: Biome, pinned, configured in `biome.jsonc`. `npm run lint` fails on errors and warnings (infos are shown and do not fail), and the pre-commit hook and CI run it. **[check]**
+- No formatter: the code is hand-formatted, and a whole-tree reformat would rewrite most files and collide with every open branch. Match the surrounding style.
+- A rule is turned off only in `biome.jsonc`, with its reason. The baseline lists there (files whose sites predate the gate) only shrink.
 - A lint suppression comment states its reason.
 
 ## Types

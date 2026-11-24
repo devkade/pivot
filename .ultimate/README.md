@@ -8,7 +8,7 @@ it. Nothing here changes Pivot itself.
 - **Worktree setup:** `npm ci --prefer-offline --no-audit --no-fund` runs in every fresh checkout a branch or the lander
   works in. Measured at 3.0 s on this machine, from a warm npm cache. No `.env` and no database are needed: secrets are
   Pi's own (`~/.pi/agent`), and Pivot's state lives under `PIVOT_HOME`, never in the repository.
-- **Lander check:** `npm run check:changed` (typecheck, `check:deps`, `check:stale-paths`, then the unit tests the
+- **Lander check:** `npm run check:changed` (typecheck, `lint`, `check:deps`, `check:stale-paths`, then the unit tests the
   merge reaches). A clean merged checkout selects every package, so in practice this runs the full unit suite, about
   20 s; it does not run the e2e suite. Merge with `npm run check` by hand when a change touches the Ticket period.
 

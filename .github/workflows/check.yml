@@ -36,6 +36,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run lint
       - run: npm run check:deps
       - run: npm run check:stale-paths
       # A pull request runs the unit tests its change reaches; a push runs all of them, as deploy.sh does.
