@@ -4,6 +4,7 @@ import type { AgentAPI } from "@pivot/extension-api";
 import { dagSettings, DAG_SECTION, DAG_SECTION_KEY, graphTool, type DagSettings } from "./tool.ts";
 
 export { audit, graphPath, parseGraph, readGraph, writeGraph, type AuditProblem, type Change, type CriterionNode, type GraphRead, type GraphValue, type Item } from "./graph.ts";
+export { carryProgress, readProgress, writeProgress, progressPath, type NodeProgress, type Progress, type ProgressStatus } from "./progress.ts";
 export { describeGraph, graphTool, graphParameters, DAG_SECTION, DAG_SECTION_KEY, dagSettings, type DagSettings } from "./tool.ts";
 
 export const pivotExtension = definePivotExtensionDefinition<DagSettings>({

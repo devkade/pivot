@@ -333,6 +333,24 @@ test("the digest changes with .pivot/graph.json and not with another file under 
   assert.notEqual(await workDigest(dir), first);
 });
 
+test("progress the coordinator records never reaches the reviewer and never changes the digest", async () => {
+  const progress = '{"schema":{"status":"claimed","artifact":"PROGRESS-CLAIM-X"}}';
+  const withProgress = async (work: string): Promise<void> => {
+    await withGraph(work);
+    await writeFile(join(work, ".pivot", "progress.json"), progress);
+  };
+  const a = await run([call("review"), call("verdict", { verdict: "pass" }), say("reviewer done"), say("end")], { setup: withProgress });
+  assert.ok(a.reviewerSaw[0]!.includes("GRAPH-NODE-A"));
+  assert.ok(!a.reviewerSaw[0]!.includes("PROGRESS-CLAIM-X"));
+  const dir = await mkdtemp(join(tmpdir(), "pivot-digest-progress-"));
+  await withGraph(dir);
+  const first = await workDigest(dir);
+  await writeFile(join(dir, ".pivot", "progress.json"), progress);
+  assert.equal(await workDigest(dir), first);
+  await writeFile(join(dir, ".pivot", "progress.json"), progress.replace("claimed", "failed"));
+  assert.equal(await workDigest(dir), first);
+});
+
 const OPEN = (id: string): JsonObject => ({ id, status: "open", evidence: "still", ...WITNESS });
 
 const failStep = (): Step[] => [

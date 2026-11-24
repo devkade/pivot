@@ -288,7 +288,7 @@ The graph is how the coordinator understands the request, and its nodes are the 
   and the observable result), `passCondition` (binary), `expectedEvidence` (what evidence shows it, and where), and
   `dependsOn`.
 - The coordinator writes it through the parent-only `graph` tool to `<workDir>/.pivot/graph.json`. The tool rejects
-  duplicate ids, cycles, and a node without a pass condition. The reviewer checks the items against the request; nothing refuses `ready` over the graph.
+  duplicate ids, cycles, and a node without a pass condition. The reviewer checks the items against the request; nothing refuses `ready` over the graph. **Superseded 2026-11-24 (see "Graph as a work plan"):** the graph now also carries node `scope`, and progress is kept as claims in `.pivot/progress.json`; the criteria-only reading and "records no progress" above are the older text.
 - A criterion that cannot be written as a binary pass condition marks an unclear part of the request: the coordinator
   asks the person, all such questions in one round. When the person cannot answer, the coordinator records an explicit
   assumption on the node, and the report names it.
@@ -300,6 +300,32 @@ The graph is how the coordinator understands the request, and its nodes are the 
 How to split work and how to verify it are prompt guidance, not code. When the target repository carries its own
 verification instructions (scripts, documented checks, a verification guide), the reviewer uses them; when it does not,
 the reviewer checks each surface the change touches (HTTP, CLI, UI, files) directly and reports what it could not check.
+
+## Graph as a work plan
+
+2026-11-24. The graph is a work plan in mass-ulw's shape: a node is a unit of work with a scope (what it may touch and
+what is out of bounds) and a pass condition. This supersedes the older reading that the graph records no progress.
+
+- **Progress is a claim.** `graph update` records `pending`, `in_progress`, `claimed` or `failed` for a node, with an
+  optional artifact and note, in `.pivot/progress.json`. There is no `done`: completion is the reviewer's judgment, as
+  e2d3d3c decided when it removed `record`. A worker marking itself complete is not evidence.
+- **Outside the review.** The digest covers `.pivot/graph.json` only, so a progress update after a passing review does
+  not void it, and the reviewer input carries the graph text and never progress. Test:
+  "progress the coordinator records never reaches the reviewer and never changes the digest".
+- **Re-plan.** A new `plan` with a reason keeps progress for nodes whose definition did not change and resets a changed
+  node and everything after it to `pending` (mass-ulw: a definition change invalidates the node and its dependents).
+  Nothing gates on progress.
+- **The reviewer blocks only** on a witnessed break of an item or a node pass condition, on input the request or a node
+  scenario covers or a person would plausibly meet (reviewer prompt change, 7e32a6b).
+- **Graph only when it earns its place:** two or more independently checkable deliverables, or a real ordering.
+  Otherwise list the items.
+- **Delegate when the write scope is disjoint and the brief costs less than the work.** The old text said "hand each
+  node to a builder", which contradicted the delegation prompt ("only when it costs less than doing it here").
+
+Evidence, the /tmp/dag-check run (inventory CLI, 5 requirements): the Executor planned 4 nodes that all wrote
+`inventory.py` and built everything itself, so the hand-off rule was dead text. The run took 4 review rounds, with review
+at 1638 s of 1981 s of work; defects D4 to D6 were out of scope of the request. Whether the new text changes that is
+unmeasured: only unit tests ran, no bench.
 
 ## Review granularity
 

@@ -2,6 +2,7 @@ import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { readFileSync } from "node:fs";
 import { arr, bool, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
 import { audit, readGraph, writeGraph, type CriterionNode, type GraphValue } from "./graph.ts";
+import { carryProgress, PROGRESS_STATUSES, readProgress, writeProgress, type Progress } from "./progress.ts";
 
 const itemSchema = obj({
   id: str({ description: "A short stable id, unique among items: `1`, `2`, `3`" }),
@@ -16,16 +17,21 @@ const nodeSchema = obj({
   expectedEvidence: str({ description: "The evidence that will show it, and where" }),
   dependsOn: opt(arr(str({ minLength: 1 }), { description: "Node ids this one depends on. Ordering only: it carries no context between nodes" })),
   writes: opt(arr(str({ minLength: 1 }), { description: "Paths this node writes, relative to the work directory. Two nodes claiming one path need an ordering edge" })),
+  scope: opt(str({ description: "What this node may touch and what is out of scope: a hard boundary for whoever builds it" })),
   assumption: opt(str({ description: "An assumption made because the person could not answer; the report names it" })),
 });
 
 export const graphParameters = obj({
-  action: oneOf(["plan", "status"] as const, {
-    description: "plan: write the whole criteria graph and audit it. status: read the graph",
+  action: oneOf(["plan", "status", "update"] as const, {
+    description: "plan: write the whole work plan and audit it. status: read the plan and each node's progress. update: record progress on one node",
   }),
   items: opt(arr(itemSchema, { description: "plan only: the full item list" })),
   nodes: opt(arr(nodeSchema, { description: "plan only: the full node list" })),
   reason: opt(str({ description: "plan only: why the criteria change. Required when a graph already exists" })),
+  node: opt(str({ description: "update only: the id of the node" })),
+  status: opt(oneOf(PROGRESS_STATUSES, { description: "update only: pending, in_progress, claimed (you say it is done; the reviewer judges) or failed" })),
+  artifact: opt(str({ description: "update only: the path or command that shows the work" })),
+  note: opt(str({ description: "update only: a short note for the coordinator or the person" })),
 });
 export type GraphArgs = Static<typeof graphParameters>;
 
@@ -38,11 +44,12 @@ function asNode(value: Static<typeof nodeSchema>): CriterionNode {
     expectedEvidence: value.expectedEvidence,
     dependsOn: value.dependsOn ?? [],
     writes: value.writes ?? [],
+    ...(value.scope === undefined ? {} : { scope: value.scope }),
     ...(value.assumption === undefined ? {} : { assumption: value.assumption }),
   };
 }
 
-export function describeGraph(graph: GraphValue): string {
+export function describeGraph(graph: GraphValue, progress: Progress = {}): string {
   if (graph.items.length === 0) return "The graph is empty. Call `graph` with action \"plan\", the items and the nodes first.";
   const lines = [
     `${graph.items.length} item(s), ${graph.nodes.length} node(s).`,
@@ -52,7 +59,10 @@ export function describeGraph(graph: GraphValue): string {
     ...graph.nodes.map((node) => {
       const after = (node.dependsOn ?? []).length === 0 ? "" : `; after ${(node.dependsOn ?? []).join(", ")}`;
       const assumption = node.assumption === undefined ? "" : `; assumes: ${node.assumption}`;
-      return `- ${node.id}: serves ${node.serves.join(", ")}${after}${assumption}\n  scenario: ${node.scenario}\n  pass: ${node.passCondition}\n  evidence: ${node.expectedEvidence}`;
+      const scope = node.scope === undefined ? "" : `\n  scope: ${node.scope}`;
+      const latest = progress[node.id];
+      const state = latest === undefined ? "pending" : `${latest.status}${latest.artifact === undefined ? "" : `, artifact: ${latest.artifact}`}${latest.note === undefined ? "" : `, note: ${latest.note}`}`;
+      return `- ${node.id}: serves ${node.serves.join(", ")}${after}${assumption}\n  scenario: ${node.scenario}${scope}\n  pass: ${node.passCondition}\n  evidence: ${node.expectedEvidence}\n  progress (a claim, not a verdict): ${state}`;
     }),
   ];
   if (graph.changes.length > 0) lines.push("Changes:", ...graph.changes.map((change, index) => `${index + 1}. ${change.reason}`));
@@ -67,12 +77,15 @@ export function graphTool(workDirOf: (api: { env?: { cwd: string } }) => string 
   return defineTool({
     name: "graph",
     description: [
-      "Keep the criteria for this ticket: numbered items (what the person asked for) and nodes (each a criterion: the",
-      "items it serves, a scenario, a pass condition, the expected evidence, the nodes it depends on). Write the whole",
-      "graph with action \"plan\"; the audit refuses duplicate ids, a missing dependency, a cycle, two nodes writing one",
-      "path without an ordering edge, an empty scenario, pass condition or evidence, and an item no node serves. Once a",
-      "graph exists, a new \"plan\" needs a `reason`, which is recorded as a change. Read it with \"status\". Nothing here",
-      "records completion; the reviewer judges each criterion.",
+      "Keep the work plan for this ticket: numbered items (what the person asked for) and nodes (each a unit of work and a",
+      "criterion: the items it serves, a scenario, a pass condition, the expected evidence, the nodes it depends on, and",
+      "optionally a scope that bounds what it may touch). Write the whole plan with action \"plan\"; the audit refuses",
+      "duplicate ids, a missing dependency, a cycle, two nodes writing one path without an ordering edge, an empty scenario,",
+      "pass condition or evidence, and an item no node serves. Once a graph exists, a new \"plan\" needs a `reason`, which is",
+      "recorded as a change; nodes whose definition did not change keep their progress, changed nodes and the nodes after",
+      "them go back to pending. \"update\" records progress on one node (pending, in_progress, claimed or failed, with an",
+      "optional artifact and note) in `.pivot/progress.json`, outside the graph. Read everything with \"status\". A claimed",
+      "node is your claim, not a result: nothing here records completion, and the reviewer judges each criterion.",
     ].join(" "),
     parameters: graphParameters,
     replay: "unsafe",
@@ -84,9 +97,27 @@ export function graphTool(workDirOf: (api: { env?: { cwd: string } }) => string 
         return refuse("The graph file is not a criteria graph this tool can read; nothing was written. Fix or remove `.pivot/graph.json` first.");
       }
       const current = read.kind === "graph" ? read.graph : undefined;
+      const progressRead = await readProgress(workDir);
+      if (progressRead.kind === "unreadable") {
+        return refuse("The progress file is not one this tool can read; nothing was written. Fix or remove `.pivot/progress.json` first.");
+      }
+      const progress = progressRead.progress;
 
       if (args.action === "status") {
-        const text = describeGraph(current ?? { items: [], nodes: [], changes: [] });
+        const text = describeGraph(current ?? { items: [], nodes: [], changes: [] }, progress);
+        return { output: [{ type: "text", text }], structuredOutput: { ok: true, text } };
+      }
+
+      if (args.action === "update") {
+        if (current === undefined) return refuse("There is no graph to update progress on. Call `graph` with action \"plan\" first.");
+        if (args.node === undefined || args.status === undefined) return refuse("update needs `node` and `status`: nothing was written.");
+        if (!current.nodes.some((node) => node.id === args.node)) {
+          return refuse(`There is no node "${args.node}". The nodes are: ${current.nodes.map((node) => node.id).join(", ")}. Nothing was written.`);
+        }
+        const entry = { status: args.status, ...(args.artifact === undefined ? {} : { artifact: args.artifact }), ...(args.note === undefined ? {} : { note: args.note }) };
+        const updated = { ...progress, [args.node]: entry };
+        await writeProgress(workDir, updated);
+        const text = `Recorded ${args.node}: ${args.status}. This is a claim; the reviewer judges the criterion.`;
         return { output: [{ type: "text", text }], structuredOutput: { ok: true, text } };
       }
 
@@ -105,7 +136,9 @@ export function graphTool(workDirOf: (api: { env?: { cwd: string } }) => string 
       const changes = current === undefined ? [] : [...current.changes, { reason }];
       const next: GraphValue = { ...draft, changes };
       await writeGraph(workDir, next);
-      const text = `Plan written.\n${describeGraph(next)}`;
+      const carried = current === undefined ? progress : carryProgress(current.nodes, draft.nodes, progress);
+      if (current !== undefined) await writeProgress(workDir, carried);
+      const text = `Plan written.\n${describeGraph(next, carried)}`;
       return { output: [{ type: "text", text }], structuredOutput: { ok: true, text } };
     },
   });

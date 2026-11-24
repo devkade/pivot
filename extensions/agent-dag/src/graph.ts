@@ -12,6 +12,7 @@ export type CriterionNode = {
   readonly expectedEvidence: string;
   readonly dependsOn?: readonly string[];
   readonly writes?: readonly string[];
+  readonly scope?: string;
   readonly assumption?: string;
 };
 
@@ -55,6 +56,7 @@ export function audit(graph: Pick<GraphValue, "items" | "nodes">): readonly Audi
     for (const field of ["scenario", "passCondition", "expectedEvidence"] as const) {
       if (node[field].trim() === "") problems.push({ kind: "blank", detail: `node "${node.id}" has an empty ${field}` });
     }
+    if (node.scope !== undefined && node.scope.trim() === "") problems.push({ kind: "blank", detail: `node "${node.id}" has an empty scope` });
     if (node.serves.length === 0) problems.push({ kind: "no-serves", detail: `node "${node.id}" serves no item` });
     for (const served of node.serves) {
       if (!itemIds.has(served)) problems.push({ kind: "unknown-item", detail: `node "${node.id}" serves "${served}", which is not an item` });
@@ -195,6 +197,7 @@ function parseNode(value: unknown): CriterionNode | undefined {
   if (typeof value.id !== "string" || serves === undefined || dependsOn === undefined || writes === undefined) return undefined;
   if (typeof value.scenario !== "string" || typeof value.passCondition !== "string" || typeof value.expectedEvidence !== "string") return undefined;
   if (value.assumption !== undefined && typeof value.assumption !== "string") return undefined;
+  if (value.scope !== undefined && typeof value.scope !== "string") return undefined;
   return {
     id: value.id,
     serves,
@@ -203,6 +206,7 @@ function parseNode(value: unknown): CriterionNode | undefined {
     expectedEvidence: value.expectedEvidence,
     dependsOn,
     writes,
+    ...(value.scope === undefined ? {} : { scope: value.scope }),
     ...(value.assumption === undefined ? {} : { assumption: value.assumption }),
   };
 }

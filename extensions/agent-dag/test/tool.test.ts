@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -90,4 +91,67 @@ test("an unreadable graph is refused rather than replaced", async () => {
 
 test("describeGraph on an empty graph tells the coordinator what to do", () => {
   assert.match(describeGraph({ items: [], nodes: [], changes: [] }), /Call `graph` with action "plan"/);
+});
+
+const scoped = [{ ...nodes[0], scope: "only db/ ; not the UI" }, nodes[1]];
+
+test("scope is stored, shown in status, and an empty one is refused", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-dag-scope-"));
+  assert.equal((await run(dir, { action: "plan", items, nodes: [{ ...nodes[0], scope: " " }, nodes[1]] })).result.isError, true);
+  await run(dir, { action: "plan", items, nodes: scoped });
+  const read = await readGraph(dir);
+  assert.equal(read.kind === "graph" && read.graph.nodes[0]?.scope, "only db/ ; not the UI");
+  assert.match((await run(dir, { action: "status" })).text, /scope: only db\/ ; not the UI/);
+});
+
+test("update refuses an unknown node and a missing graph", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-dag-update-refuse-"));
+  const none = await run(dir, { action: "update", node: "schema", status: "claimed" });
+  assert.equal(none.result.isError, true);
+  assert.match(none.text, /no graph/);
+  await run(dir, { action: "plan", items, nodes });
+  const unknown = await run(dir, { action: "update", node: "nope", status: "claimed" });
+  assert.equal(unknown.result.isError, true);
+  assert.match(unknown.text, /no node "nope"/);
+  assert.equal((await run(dir, { action: "update", node: "schema" })).result.isError, true);
+  assert.equal(existsSync(join(dir, ".pivot", "progress.json")), false);
+});
+
+test("update accepts each status, shows it in status, and writes outside graph.json", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-dag-update-"));
+  await run(dir, { action: "plan", items, nodes });
+  const graphBefore = await readFile(join(dir, ".pivot", "graph.json"), "utf8");
+  for (const status of ["pending", "in_progress", "claimed", "failed"]) {
+    const done = await run(dir, { action: "update", node: "schema", status });
+    assert.equal(done.result.isError, undefined, status);
+  }
+  await run(dir, { action: "update", node: "schema", status: "claimed", artifact: "db/schema.sql", note: "ran it" });
+  assert.equal(await readFile(join(dir, ".pivot", "graph.json"), "utf8"), graphBefore);
+  assert.match(await readFile(join(dir, ".pivot", "progress.json"), "utf8"), /"artifact": "db\/schema.sql"/);
+  const { text } = await run(dir, { action: "status" });
+  assert.match(text, /progress \(a claim, not a verdict\): claimed, artifact: db\/schema.sql, note: ran it/);
+  assert.match(text, /progress \(a claim, not a verdict\): pending/);
+});
+
+test("a re-plan keeps progress of unchanged nodes and resets a changed node and its dependents", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-dag-replan-"));
+  const three = [...nodes, { id: "docs", serves: ["2"], scenario: "read it", passCondition: "it is there", expectedEvidence: "file" }];
+  await run(dir, { action: "plan", items, nodes: three });
+  for (const node of ["schema", "ui", "docs"]) await run(dir, { action: "update", node, status: "claimed", artifact: `${node}.out` });
+  const changed = three.map((node) => (node.id === "schema" ? { ...node, passCondition: "the row reads back with its id" } : node));
+  const replanned = await run(dir, { action: "plan", items, nodes: changed, reason: "tighter pass condition" });
+  assert.equal(replanned.result.isError, undefined);
+  const progress = JSON.parse(await readFile(join(dir, ".pivot", "progress.json"), "utf8"));
+  assert.deepEqual(Object.keys(progress), ["docs"]);
+  assert.equal(progress.docs.artifact, "docs.out");
+  assert.match(replanned.text, /- schema:[^]*progress \(a claim, not a verdict\): pending\n- ui:[^]*pending\n- docs:[^]*claimed, artifact: docs.out/);
+});
+
+test("an unreadable progress file is refused rather than replaced", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-dag-progress-corrupt-"));
+  await run(dir, { action: "plan", items, nodes });
+  await writeFile(join(dir, ".pivot", "progress.json"), "{not json");
+  const result = await run(dir, { action: "update", node: "schema", status: "claimed" });
+  assert.equal(result.result.isError, true);
+  assert.match(result.text, /progress file/);
 });
