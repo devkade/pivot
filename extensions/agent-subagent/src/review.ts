@@ -2,9 +2,9 @@ import type { Context } from "@earendil-works/chord";
 import { configure, defineTool, type ConversationId, type ToolExecutionApi, type ToolRegistration } from "@earendil-works/pi-durable";
 import { arr, obj, opt, str, type Static } from "@earendil-works/pi-schema";
 import { baseOf } from "./base.ts";
-import { changeBlock, sinceBlock, snapshotTree } from "./change.ts";
+import { changedPaths, changeBlock, sinceBlock, snapshotTree, writesCover } from "./change.ts";
 import { workDigest } from "./digest.ts";
-import { readGraphText } from "@pivot/extension-api";
+import { parseGraph, readGraphText } from "@pivot/extension-api";
 import { criteriaToJudge, defectsOf, EMPTY_LEDGER, ledgerOf, nextLedger, REVIEW_TOOL, type Criterion, type Ledger, type Raised } from "./ledger.ts";
 import type { LoadedSubagent } from "./subagents.ts";
 import { personRequests } from "./requests.ts";
@@ -80,7 +80,20 @@ export interface ReviewerExtras {
   readonly open?: readonly OpenForReview[];
   readonly scratch?: string;
   readonly change?: string;
+  readonly unowned?: readonly string[];
   readonly since?: string;
+}
+
+function unownedLine(paths: readonly string[]): string {
+  return `Changed files no node's writes cover: ${paths.join(", ")}.`;
+}
+
+async function unownedChanges(cwd: string, graphText: string | undefined, base: string | undefined): Promise<string[]> {
+  const graph = graphText === undefined ? undefined : parseGraph(graphText);
+  if (graph === undefined || base === undefined) return [];
+  const now = await snapshotTree(cwd);
+  const changed = now === undefined ? undefined : await changedPaths(cwd, base, now);
+  return (changed ?? []).filter((path) => !graph.nodes.some((node) => writesCover(node.writes ?? [], path)));
 }
 
 export function reviewerInput(requests: readonly string[], workDir: string, extras: ReviewerExtras = {}): string {
@@ -93,6 +106,10 @@ export function reviewerInput(requests: readonly string[], workDir: string, extr
     `The work is in your working directory, ${workDir}. Nothing in this message was written by the worker.`,
   ].join("\n");
   const change = extras.change === undefined ? "" : `\n\n${extras.change}`;
+  const unowned =
+    extras.unowned === undefined || extras.unowned.length === 0
+      ? ""
+      : `\n\n${unownedLine(extras.unowned)} Judge whether each belongs to the request; it is not by itself a defect.`;
   const since = extras.since === undefined ? "" : `\n\n${extras.since}`;
   const scratch =
     extras.scratch === undefined
@@ -132,7 +149,7 @@ export function reviewerInput(requests: readonly string[], workDir: string, extr
     frozen === "" && open === ""
       ? ""
       : "\n\nThis review covers the criteria above, the open defects, regressions the fixes introduced, and new defects only when you show them by running something. Number a new defect after the ones already given.";
-  return `${base}${change}${since}${scratch}${graph}${frozen}${open}${scope}`;
+  return `${base}${change}${unowned}${since}${scratch}${graph}${frozen}${open}${scope}`;
 }
 
 const reviewParameters = obj({
@@ -241,13 +258,14 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
       await api.details({ conversationId: childId, subagent: reviewer.name }, context);
 
       const before = await workDigest(cwd);
+      const unowned = await unownedChanges(cwd, graph, baseOf(toolResults(entries)));
       const now = ledger.passed === undefined ? undefined : await snapshotTree(cwd);
       const since = ledger.passed === undefined || now === undefined ? undefined : await sinceBlock(cwd, ledger.passed, now);
       const handle = await api.conversation(childId, context);
       if (handle === undefined) {
         return { output: [{ type: "text", text: "The reviewer could not be opened." }], isError: true };
       }
-      const request = { type: "input" as const, content: reviewerInput(requests, cwd, { change: await changeBlock(cwd, baseOf(toolResults(entries))), ...(since === undefined ? {} : { since }), scratch: `/tmp/pivot-review-${childId}`, ...(graph === undefined ? {} : { graph }), frozen, open }), requestId: `review:${childId}` };
+      const request = { type: "input" as const, content: reviewerInput(requests, cwd, { change: await changeBlock(cwd, baseOf(toolResults(entries))), unowned, ...(since === undefined ? {} : { since }), scratch: `/tmp/pivot-review-${childId}`, ...(graph === undefined ? {} : { graph }), frozen, open }), requestId: `review:${childId}` };
       await (await handle.submit(request, context)).wait(context);
       if ((await lastVerdict(api, childId, context)) === undefined && (await endedInProviderError(api, childId, context))) {
         await (await handle.submit({ type: "input", content: RETRY_INPUT, requestId: `review:${childId}:retry` }, context)).wait(context);
@@ -263,7 +281,8 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
       const next = given === undefined ? ledger : nextLedger(ledger, verdict, graph !== undefined, snapshot);
       const changed = after !== before;
       const [head, ...rest] = reviewText(verdict, after, ledger).split("\n");
-      const text = changed ? [head, CHANGED_LINE, ...rest].join("\n") : [head, ...rest].join("\n");
+      const reviewed = changed ? [head, CHANGED_LINE, ...rest].join("\n") : [head, ...rest].join("\n");
+      const text = unowned.length === 0 ? reviewed : `${reviewed}\n\n${unownedLine(unowned)}`;
       return { output: [{ type: "text", text }], details: { conversationId: childId, subagent: reviewer.name, ledger: next, ...(changed ? { changed: true } : {}) } };
     },
   });

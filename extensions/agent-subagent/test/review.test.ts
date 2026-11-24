@@ -932,3 +932,45 @@ test("the base is recorded once per Ticket, at the first mutating call, and a la
   assert.match(block, /\+ONE/);
   assert.match(block, /\+TWO/);
 });
+
+const GRAPHED = {
+  items: [{ id: "1", text: "do it" }],
+  nodes: [{ id: "n", serves: ["1"], scenario: "s", passCondition: "p", expectedEvidence: "e", dependsOn: [], writes: ["a.txt", "docs/"] }],
+  changes: [],
+};
+
+const graphedRepo = async (work: string): Promise<void> => {
+  await baseRepo(work);
+  await mkdir(join(work, ".pivot"));
+  await writeFile(join(work, ".pivot", "graph.json"), JSON.stringify(GRAPHED));
+};
+
+const UNOWNED = "Changed files no node's writes cover:";
+
+test("with a graph, a changed file no node's writes cover is listed in the reviewer input and the result", async () => {
+  const r = await run(commitSteps("echo more >> a.txt && echo fresh > c.txt && mkdir -p docs && echo d > docs/x.md && mkdir -p .pivot && echo p > .pivot/progress.json"), { setup: graphedRepo });
+  const input = reviewInputs(r)[0]!;
+  assert.ok(input.includes(`${UNOWNED} c.txt. Judge whether each belongs to the request; it is not by itself a defect.`));
+  assert.ok(input.indexOf(GIT_HEADING) < input.indexOf(UNOWNED));
+  assert.ok(input.indexOf(UNOWNED) < input.indexOf("Scratch directory for this review"));
+  assert.ok(resultsOf(r, "review")[0]!.endsWith(`\n\n${UNOWNED} c.txt.`));
+});
+
+test("with a graph whose writes cover every change, the input and the result say nothing about it", async () => {
+  const r = await run(commitSteps("echo more >> a.txt && mkdir -p docs && echo d > docs/x.md"), { setup: graphedRepo });
+  assert.ok(!reviewInputs(r)[0]!.includes(UNOWNED));
+  assert.ok(!resultsOf(r, "review")[0]!.includes(UNOWNED));
+});
+
+test("without a graph a changed file adds no unowned line, and the reviewer input is the same as before", async () => {
+  const r = await run(commitSteps("echo fresh > c.txt"), { setup: baseRepo });
+  assert.ok(!reviewInputs(r)[0]!.includes(UNOWNED));
+  assert.ok(!resultsOf(r, "review")[0]!.includes(UNOWNED));
+  assert.equal(reviewerInput([BRIEF], "/w", { unowned: [] }), reviewerInput([BRIEF], "/w", {}));
+});
+
+test("with a graph and nothing changed since the base, nothing is added", async () => {
+  const r = await run(reviewSteps, { setup: graphedRepo });
+  assert.ok(!reviewInputs(r)[0]!.includes(UNOWNED));
+  assert.ok(!resultsOf(r, "review")[0]!.includes(UNOWNED));
+});
