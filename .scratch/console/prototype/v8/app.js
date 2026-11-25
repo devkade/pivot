@@ -1030,11 +1030,18 @@ function revealDecision(p) {
   body.scrollTo({ top: body.scrollTop + delta, behavior: S.ff ? "auto" : "smooth" });
   n.classList.remove("flash"); void n.offsetWidth; n.classList.add("flash");
 }
+// Scroll only the pane's own body to a node: scrollIntoView would also scroll the overflow-hidden pane and board
+// around it, which shifts their contents out of place.
+function scrollBodyTo(body, node, where) {
+  const r = node.getBoundingClientRect(), v = body.getBoundingClientRect();
+  const delta = where === "center" ? r.top + r.height / 2 - (v.top + v.height / 2) : r.top - v.top;
+  body.scrollTo({ top: body.scrollTop + delta, behavior: "smooth" });
+}
 function scrollToKey(p, key) {
   const node = p.node.querySelector(`.rows > [data-key="${key}"]`);
   if (!node) return;
   p.scroll = false;
-  node.scrollIntoView({ block: "center", behavior: "smooth" });
+  scrollBodyTo($(".pb", p.node), node, "center");
   node.classList.remove("flash"); void node.offsetWidth; node.classList.add("flash");
 }
 
@@ -1097,7 +1104,8 @@ function renderDiff(p) {
     const fh = h("div", "dfh");
     let a = 0, d = 0; for (const hk of f.hunks) for (const l of hk.lines) { if (l[0] === "+") a++; if (l[0] === "-") d++; }
     const cb = h("label", "viewed"); const input = h("input"); input.type = "checkbox"; input.checked = viewed.has(`${p.arg}:${f.path}`); input.dataset.viewed = `${p.arg}:${f.path}`; cb.append(input, " viewed");
-    fh.append(h("span", "mono", f.path), h("span", "sp"), h("span", "add", `+${a}`), h("span", "del", `−${d}`), cb);
+    const name = h("span", "mono", f.path); name.title = f.path;
+    fh.append(name, h("span", "sp"), h("span", "add", `+${a}`), h("span", "del", `−${d}`), cb);
     sec.append(fh);
     if (!input.checked) {
       const tbl = h("div", "dcode");
@@ -1466,10 +1474,15 @@ function applySettings() {
 // pane menu
 function renderMenu() {
   const layer = $("#layer");
+  // The menu is rebuilt only when it or what it offers changes: rebuilding it on every clock frame detached the item
+  // under the pointer, so a click on it landed on nothing.
+  const key = S.menu ? `${S.menu.id}|${S.menu.x}|${S.menu.y}|${S.full}|${!!S.float[S.menu.id]}|${S.panes[S.menu.id] ? 1 : 0}` : "";
+  if (renderMenu.key === key && (!key || $(".pmenu", layer))) return;
+  renderMenu.key = key;
   $(".pmenu", layer)?.remove();
   if (!S.menu) return;
   const p = S.panes[S.menu.id];
-  if (!p) { S.menu = null; return; }
+  if (!p) { S.menu = null; renderMenu.key = ""; return; }
   const m = h("div", "pmenu");
   Object.assign(m.style, { left: `${S.menu.x}px`, top: `${S.menu.y}px` });
   const tid = ticketOf(p);
@@ -1806,7 +1819,9 @@ function winKeys(e) {
 }
 
 document.addEventListener("keydown", (e) => {
-  const typing = /TEXTAREA|INPUT/.test(document.activeElement?.tagName ?? "");
+  // Text entry only: a focused checkbox (the diff's "viewed") must not swallow Esc or the leader key.
+  const el = document.activeElement;
+  const typing = el?.tagName === "TEXTAREA" || (el?.tagName === "INPUT" && !/^(checkbox|radio|button|submit|reset)$/.test(el.type));
   const cmdKey = (e.metaKey && e.code === "KeyK" && S.set.cmdKey === "both") || (e.altKey && e.code === "KeyX");
   if (cmdKey) { e.preventDefault(); if (winView()?.kind === "cmd") closeWin(); else { S.win = null; openWin("cmd"); } return; }
   if (S.win && winKeys(e)) return;
@@ -1819,10 +1834,9 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (S.help) { S.help = false; render(); }
     else if (S.toc) { S.toc = null; render(); }
-    else if (typing && document.activeElement.dataset.creply) { S.cardReply = null; render(); }
-    else if (typing) document.activeElement.blur();
-    else if (S.sideMax) toggleSideMax();
-    else if (S.full) toggleMax(S.full);
+    else if (typing && el.dataset.creply) { S.cardReply = null; render(); }
+    else if (S.sideMax || S.full) { if (typing) el.blur(); if (S.sideMax) toggleSideMax(); else toggleMax(S.full); }
+    else if (typing) el.blur();
     else if (S.cur === "ticket") closeTicketView();
     return;
   }
@@ -1864,7 +1878,7 @@ document.addEventListener("click", (e) => {
     else mode[d.seg.slice(5)] = d.v;
     render(); return;
   }
-  if (d.jump) { pane?.querySelector(`.dfile[data-path="${d.jump}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" }); return; }
+  if (d.jump) { const f = pane?.querySelector(`.dfile[data-path="${d.jump}"]`); if (f) scrollBodyTo($(".pb", pane), f, "start"); return; }
   if (d.viewed) { if (t.checked) viewed.add(d.viewed); else viewed.delete(d.viewed); render(); return; }
   const id = d.pane ?? pane?.dataset.pane;
   switch (d.act) {

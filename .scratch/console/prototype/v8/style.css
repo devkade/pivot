@@ -569,3 +569,12 @@ body.side-max:not(.phone) #side .col { max-width: 54rem; }
 .side-t { min-width: 0; }
 .side-t .ttl, .side-t .logo { flex: none; }
 .side-t .cr { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* v8 fixes: a narrow diff pane keeps its file header inside the pane; panes clip what they paint */
+.dfh { min-width: 0; }
+.dfh > .mono { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dfh > .sp { display: none; }
+.dfh .add, .dfh .del, .dfh .viewed { flex: none; }
+.viewed input { margin: 0; accent-color: var(--brand); }
+.pane-diff .pb { overflow-x: hidden; }
+.pane { contain: paint; }

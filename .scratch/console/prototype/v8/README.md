@@ -31,6 +31,14 @@ The owner found (Discord pivot ui, message 1575165150502326303) that a click on 
 
 A Ticket Main has announced but whose Executor has not started (T-102 at 09:01, a chip in Main's table) now opens its view too: the header says `queued`, the board says when its Executor starts, and its session pane joins the view the moment it starts. Before, that click did nothing.
 
+## Fixed: three display faults the lead hit with the clock running (WebKit, 1440×900)
+
+- **The first Esc did not restore a maximized pane.** Esc first left a focused field, and a focused checkbox (the diff's `viewed`) or Main's message box counted as one, so the first Esc only blurred it. Now only text entry counts as typing, and with a pane or Main maximized one Esc restores it (leaving the field too). Reproduced before the fix: Main's box focused, Esc, the pane stayed maximized.
+- **The narrow diff pane drew its file header past its edge** (`viewed` on a white patch, headers overlapping). The file path did not shrink, so the header overflowed the pane and the body scrolled sideways: measured in WebKit on T-101's view at 09:13 (diff pane 246 px wide), `viewed` ended 86 px past the pane's edge and the body was 364 px wide in 244; after the fix it ends 13 px inside and the body does not scroll sideways. A click on a file name in the bar used `scrollIntoView`, which also scrolls the overflow-hidden pane around the body. Now the path ellipsizes (full path on hover), the diff body never scrolls sideways, and jumping to a file or to an event scrolls only the pane's body. Panes also contain their own painting (`contain: paint`), so nothing a pane draws can land outside it.
+- **Minimize from the pane menu did nothing.** With the clock running, the pane menu was rebuilt on every frame, so the item under the pointer was replaced before the click landed and the board only redrew. The menu is now rebuilt only when it or its items change. The yellow header button worked; both are now checked inside the Ticket view.
+
+The sidebar showing only `T-102 needs you` (no header, no composer) did not reproduce: in WebKit and Chromium, after maximize and Esc in every order above, the Main header and composer are drawn (checked on the screenshot's pixels, not only the DOM). The `contain: paint` on panes, which include Main, is the one change aimed at it; if it shows again, the steps that led to it are needed.
+
 Everything else is v7.
 
 ## Keys
@@ -67,6 +75,10 @@ All are behind the backquote leader, so none collides with a browser shortcut. T
 | `screens/11-tv-from-header-badge-0930.png` | 09:30: the header's `needs you` badge → T-102 |
 | `screens/12-tv-from-main-chip-0930.png` | 09:30: a Ticket chip in Main's chat → T-101 |
 | `screens/13-tv-from-pane-crumb-0930.png` | 09:30: the Ticket chip in a pane's breadcrumb on central → T-101 |
+| `screens/14-webkit-maximized-in-ticket-view.png` | WebKit, clock running: T-101's session maximized in its Ticket view with the diff's checkbox focused, Main drawn |
+| `screens/15-webkit-esc-restored-main-drawn.png` | the same after one Esc: the view's panes back, Main drawn |
+| `screens/16-webkit-diff-pane-narrow.png` | the diff pane after a jump and a `viewed` tick: headers inside the pane |
+| `screens/17-webkit-ticket-view-minimized-chips.png` | the Ticket view with the diff (header button) and the terminal (pane menu) minimized to chips |
 
 ## Checks run
 
@@ -83,3 +95,5 @@ All are behind the backquote leader, so none collides with a browser shortcut. T
 - WebKit draws a maximized pane with its tag and a chip in the strip.
 
 `/tmp/v8tv.mjs` (same setup, not committed) clicks every Ticket entry point from a fresh page at 09:00, 09:01, 09:03, 09:05 and 09:30, in Chromium and WebKit, and asserts the Ticket view of that Ticket opened: the temporary tab, the view header, the footer naming the Ticket, and its session pane (for a queued Ticket: the queued header and note, then the session pane once the clock passes its start). Paths: Dashboard Running row title, Running row chip, Done today row, Needs you card title, the card's `open T-…` link, the header `needs you` badge, Main's `Needs you (n)` pins, every Ticket chip in Main's chat, Main's needs-you notices, and the breadcrumb chip of every pane on central. 132 of 132 clicks passed with no page errors. At 09:00 nothing is clickable (the first Ticket starts at 09:01), and paths whose list is empty at a time are reported as such, not counted. The Dashboard's Hosts cards have no Ticket list (only counts; a click opens the host's board), so there is no Hosts path.
+
+`/tmp/v8fix.mjs` (same setup, not committed) replays the lead's run with the clock playing from 09:05, in WebKit and Chromium at 1440×900: Dashboard → Running → T-101; maximize its session three times (plain, with Main's box focused, with the diff's `viewed` checkbox focused) and assert one Esc restores the view's panes, with Main's header and composer drawn on the screenshot before and after; the diff's file headers and `viewed` inside the pane and no sideways scroll, also after a jump to a file and a `viewed` tick; the pane menu's Minimize item still attached 600 ms after it opens; diff minimized by its button and terminal by the pane menu inside the Ticket view, two chips, central's board untouched, a chip restores the diff. 34 of 34 passed, no page errors. After these fixes `/tmp/v8shots.mjs` still passes 29 of 29 and `/tmp/v8tv.mjs` 132 of 132.
