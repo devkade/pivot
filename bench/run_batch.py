@@ -54,6 +54,19 @@ def run_weighted(bundles: list[str], heavy: set[str], total: int, heavy_cap: int
     return exits
 
 
+def deal(heavy_group: list[bool], split: dict[bool, list[int]]) -> list[int]:
+    """The shard of each bundle: heavy and light bundles apart, each in sample order to the shard furthest below its
+    weighted share (lowest index on a tie), so weights 1,1 alternate and 3,1 give the second shard every fourth."""
+    counts = {heavy: [0] * len(w) for heavy, w in split.items()}
+    owner = []
+    for heavy in heavy_group:
+        w, n = split[heavy], counts[heavy]
+        k = min((k for k in range(len(w)) if w[k] > 0), key=lambda k: ((n[k] + 1) / w[k], k))
+        n[k] += 1
+        owner.append(k)
+    return owner
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--items", required=True, action="append", help="a gated item list; repeat to draw from several")
@@ -84,9 +97,13 @@ def main() -> None:
     # total --concurrency. With it the runner starts each bundle as its own Harbor trial in one job directory, so a light
     # bundle can take a slot a heavy one has to wait for; without it one `harbor run -n <concurrency>` runs the batch.
     ap.add_argument("--heavy-concurrency", type=int, default=None)
-    # K/N: this host runs share K of N (0-based) of the seeded sample. Heavy and light bundles are dealt round-robin
-    # apart, in sample order, so each host gets its share of both; bundle names keep their place in the whole sample.
+    # K/N: this host runs share K of N (0-based) of the seeded sample. Heavy and light bundles are dealt apart, in sample
+    # order, so each host gets its share of both; bundle names keep their place in the whole sample. --heavy-split and
+    # --light-split weigh the shares per host (comma list of N integers, default equal; 0 = none): "3,1" gives the
+    # second host a quarter of the SWE items, for a host with little disk for their 4-7 GB images.
     ap.add_argument("--shard", default=None)
+    ap.add_argument("--heavy-split", default=None)
+    ap.add_argument("--light-split", default=None)
     a = ap.parse_args()
     if a.arm and a.config:
         sys.exit("--arm and --config are exclusive")
@@ -95,6 +112,9 @@ def main() -> None:
     shard, shards = (int(x) for x in a.shard.split("/")) if a.shard else (0, 1)
     if not 0 <= shard < shards:
         sys.exit("--shard is K/N with 0 <= K < N")
+    split = {heavy: [int(w) for w in spec.split(",")] if spec else [1] * shards for heavy, spec in ((True, a.heavy_split), (False, a.light_split))}
+    if any(len(w) != shards or min(w) < 0 or sum(w) == 0 for w in split.values()):
+        sys.exit("--heavy-split/--light-split need N non-negative weights, not all 0")
     arms = [tuple(spec.split("=", 1)) for spec in a.arm] or [(None, a.config)]
 
     pool = [item for path in a.items for item in json.loads(Path(path).read_text())]
@@ -106,8 +126,9 @@ def main() -> None:
         sys.exit(f"{batch_dir} exists; pick a new --name")
     batch_dir.mkdir(parents=True)
     groups = [sample[i : i + a.per_bundle] for i in range(0, len(sample), a.per_bundle)]
-    weights = [any(is_heavy(item) for item in group) for group in groups]
-    mine = [weights[:g].count(weights[g]) % shards == shard for g in range(len(groups))]
+    heavy_group = [any(is_heavy(item) for item in group) for group in groups]
+    owner = deal(heavy_group, split)
+    mine = [k == shard for k in owner]
     heavy_bundles = set()
     for i in range(0, len(sample), a.per_bundle):
         if not mine[i // a.per_bundle]:
@@ -129,7 +150,7 @@ def main() -> None:
             spec_path = batch_dir / f"{bundle_name}.spec.json"
             spec_path.write_text(json.dumps(spec, indent=1))
             subprocess.run([sys.executable, str(HERE / "bundle" / "make_bundle.py"), str(spec_path), str(batch_dir / "tasks" / bundle_name)], check=True)
-            if weights[i // a.per_bundle]:
+            if heavy_group[i // a.per_bundle]:
                 heavy_bundles.add(bundle_name)
 
     image = subprocess.run(["docker", "image", "inspect", "-f", "{{.Id}}", a.main_image], capture_output=True, text=True).stdout.strip()
@@ -155,7 +176,7 @@ def main() -> None:
         "bundles": str(batch_dir / "tasks"),
         "jobs_dir": str(jobs),
         **({"heavy_concurrency": a.heavy_concurrency, "heavy_bundles": sorted(heavy_bundles)} if a.heavy_concurrency is not None else {}),
-        **({"shard": a.shard, "host": socket.gethostname(), "shard_items": [item["name"] for g, group in enumerate(groups) if mine[g] for item in group]} if a.shard else {}),
+        **({"shard": a.shard, "heavy_split": split[True], "light_split": split[False], "host": socket.gethostname(), "shard_items": [item["name"] for g, group in enumerate(groups) if mine[g] for item in group]} if a.shard else {}),
     }
     print(json.dumps(record, indent=1))
     if a.dry:
