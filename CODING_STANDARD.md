@@ -31,6 +31,7 @@ TypeScript conventions taken from the pi monorepo (github.com/earendil-works/pi,
 - Top-level imports only: no `await import()` and no `import("pkg").Type`. Lazy loading of a heavy or optional module goes through one dedicated loader file (`x.lazy.ts`), not inline.
 - Every package a module imports is declared in its own package's dependencies.
 - Export only what another layer or app needs.
+- A name a canonical module exports (the extension API, the core API, the host's config and layout) is imported from it, never declared again elsewhere. **[check]** B17 in `npm run check:deps`; a copy another boundary rule forces is listed in `CANONICAL_COPIES` with its reason.
 
 ## Files and functions
 

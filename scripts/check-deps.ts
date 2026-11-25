@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-export type Rule = "B1" | "B2" | "B3" | "B3'" | "B4" | "B5" | "B6" | "B7" | "B9" | "B10" | "B11" | "B12" | "B13" | "B14" | "B15" | "B16";
+export type Rule = "B1" | "B2" | "B3" | "B3'" | "B4" | "B5" | "B6" | "B7" | "B9" | "B10" | "B11" | "B12" | "B13" | "B14" | "B15" | "B16" | "B17";
 export interface Offender {
   readonly file: string;
   readonly line: number;
@@ -72,6 +72,35 @@ const WEBHOOK_PREFIX_ALLOWED = join("packages", "host", "src", "server", "webhoo
 // B9: outside packages/core/src, Pivot state is reached only through the core API: no document family, no transaction doc, no Harness commit, no import of the core's document module.
 const PIVOT_STATE_WRITE_RE = /\bdefineDoc(?:Family)?\b|\btx\s*\.\s*doc\s*\(|\bharness\s*\.\s*commit\s*\(/g;
 const CORE_DOCS_MODULE_RE = /(?:^|\/)docs(?:\.[cm]?[jt]s)?$/;
+
+// B17: one owner per shared name. Each module below owns every name it exports: no other src file declares a top-level
+// binding or type of that name, so a copy cannot drift from its owner. A directory entry means each of its top-level
+// modules but index.ts. The extension API is the contract every package shares; the core and host modules hold the
+// vocabulary (the core API, ids, period tool names, the config schema, the home layout, the supervisor protocol) another
+// package would otherwise retype.
+const CANONICAL_MODULES: readonly string[] = [
+  "packages/extension-api/src/",
+  "packages/core/src/api.ts",
+  "packages/core/src/ids.ts",
+  "packages/core/src/ticket-types.ts",
+  "packages/core/src/tools.ts",
+  "packages/host/src/config.ts",
+  "packages/host/src/config-schema.ts",
+  "packages/host/src/paths.ts",
+  "packages/host/src/supervisor-protocol.ts",
+];
+// The copies B17 allows, each with the reason the owner's name cannot be imported or is implemented there. The list only
+// shrinks.
+const CANONICAL_COPIES: readonly { readonly file: string; readonly name: string; readonly why: string }[] = [
+  { file: "packages/core/src/errors.ts", name: "CoreError", why: "the class that implements the core API's CoreError interface" },
+  { file: "extensions/coding-tools/src/main-shell.ts", name: "SHELL_JOB_OPEN", why: "B3: an extension does not import the core" },
+  { file: "packages/host/src/supervisor.ts", name: "CONFIG_EXIT_CODE", why: "B12: the supervisor imports only node:*" },
+  { file: "packages/core/src/agent-settings.ts", name: "THINKING_LEVELS", why: "the core does not import the host; the list could move beside ThinkingLevel in the extension API" },
+  { file: "packages/host/src/models-panel.ts", name: "ThinkingLevel", why: "derived from the host's THINKING_LEVELS; the same union as the extension API's" },
+  { file: "packages/host/src/server/request.ts", name: "ThinkingLevel", why: "derived from the host's THINKING_LEVELS; the same union as the extension API's" },
+];
+const EXPORTED_DECLARATION_RE = /^export\s+(?:declare\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|interface|type|enum)\s+([A-Za-z_$][\w$]*)/gm;
+const TOP_LEVEL_DECLARATION_RE = /^(?:export\s+)?(?:declare\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|interface|type|enum)\s+([A-Za-z_$][\w$]*)/gm;
 
 interface Lexed {
   // The source with comments blanked to spaces; strings and regex literals kept, so indexes match the source.
@@ -239,6 +268,43 @@ function intoCore(root: string, file: string, spec: string): boolean {
 function isTestSupport(file: string): boolean {
   const parts = file.split(sep);
   return parts.includes("testing") || parts[parts.length - 1] === "testing.ts";
+}
+
+// B17: every top-level declaration, in any package's src, of a name a canonical module exports, outside that module
+// and the allowed copies.
+async function canonicalCopies(root: string): Promise<Offender[]> {
+  const posix = (file: string): string => relative(root, file).split(sep).join("/");
+  const modules: string[] = [];
+  for (const entry of CANONICAL_MODULES) {
+    if (!entry.endsWith("/")) modules.push(entry);
+    else for (const file of await listTsFiles(resolve(root, entry))) if (dirname(file) === resolve(root, entry) && !file.endsWith(`${sep}index.ts`)) modules.push(posix(file));
+  }
+  const owner = new Map<string, string>();
+  for (const module of modules) {
+    if (!existsSync(join(root, module))) continue;
+    for (const m of lex(await readFile(join(root, module), "utf8")).code.matchAll(EXPORTED_DECLARATION_RE)) owner.set(m[1] ?? "", module);
+  }
+  const offenders: Offender[] = [];
+  const used = new Set<(typeof CANONICAL_COPIES)[number]>();
+  for (const pkg of [...(await subdirs(join(root, "packages"))), ...(await subdirs(join(root, "extensions")))]) {
+    for (const file of await listTsFiles(join(pkg, "src"))) {
+      const path = posix(file);
+      const { code } = lex(await readFile(file, "utf8"));
+      for (const m of code.matchAll(TOP_LEVEL_DECLARATION_RE)) {
+        const name = m[1] ?? "";
+        const module = owner.get(name);
+        const copy = CANONICAL_COPIES.find((c) => c.file === path && c.name === name);
+        if (copy !== undefined) used.add(copy);
+        if (module === undefined || module === path || copy !== undefined) continue;
+        offenders.push({ file: path, line: lineOf(code, m.index ?? 0), rule: "B17", reason: `declares ${name}, which ${module} owns; import it from there` });
+      }
+    }
+  }
+  // An allowance whose file no longer declares the owned name is stale: the list only shrinks.
+  for (const copy of CANONICAL_COPIES) {
+    if (!used.has(copy) && owner.has(copy.name) && existsSync(join(root, copy.file))) offenders.push({ file: copy.file, line: 1, rule: "B17", reason: `no longer declares ${copy.name}; remove it from CANONICAL_COPIES` });
+  }
+  return offenders;
 }
 
 // B16: no runtime import cycle. A cycle of value imports makes load order decide which module sees an unset binding;
@@ -480,6 +546,7 @@ export async function checkTree(root: string): Promise<CheckResult> {
       }
     }
   }
+  offenders.push(...(await canonicalCopies(root)));
   // B16: a runtime import cycle, reported on every module of the cycle at the line that closes it.
   const graph = await importGraph(root);
   for (const component of cyclesIn(graph)) {
