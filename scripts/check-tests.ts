@@ -55,7 +55,9 @@ const COMPARED: Record<string, number> = {
 const CONSTANT_WORDS = new Set(["true", "false", "null", "undefined", "NaN", "Infinity"]);
 const CONSTANT_PUNCT = new Set(["(", ")", "[", "]", "{", "}", ",", ":", "+", "-", "*", "/", "%", "**", "!", "~", "<", ">", "<=", ">=", "==", "===", "!=", "!==", "&&", "||", "??"]);
 const FAKE_FACTORY = /^(?:createFake|createStub|createSpy|fake|stub|spy)(?:[A-Z_$][\w$]*)?$/;
-const MOCK_FACTORY = /(?:^|\.)mock\.(?:fn|method)$/;
+// `mock.method(target, "name")` is left out: it replaces a method on an object the code under test already holds, so
+// it is wired the moment it is made.
+const MOCK_FACTORY = /(?:^|\.)mock\.fn$/;
 const STATEMENT_START = new Set([";", "{", "}", ")"]);
 // The kit's own tests, where the fake is the code under test: driving it and asserting on it is the point there.
 const FAKE_SUBJECT_TESTS = new Set(["packages/extension-api/test/fakes.test.ts"]);

@@ -57,6 +57,10 @@ describe("unwired-fake: a fake the code under test never receives", () => {
     assert.deepEqual(rulesOf("const fake = createFakeTransport();\nfake.attach(server);\nassert.equal(fake.open, true);\n"), []);
   });
 
+  it("passes mock.method, which replaces a method on an object the code under test already holds", () => {
+    assert.deepEqual(rulesOf('const log = t.mock.method(console, "log");\nrun();\nassert.equal(log.mock.callCount(), 1);\n'), []);
+  });
+
   it("judges each block's fake of the same name on its own", () => {
     const src = [
       'it("a", () => {',

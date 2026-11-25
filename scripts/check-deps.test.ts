@@ -291,4 +291,16 @@ describe("B17: a canonical module owns the names it exports", () => {
   it("fails an allowed copy whose file no longer declares it, so the allowance list only shrinks", async () => {
     assert.deepEqual(await rulesOf({ ...OWNED, "packages/host/src/supervisor.ts": "export const code = 78;\n" }), ["B17"]);
   });
+
+  it("fails an allowed copy whose owner no longer exports the name", async () => {
+    assert.deepEqual(
+      await rulesOf({ ...OWNED, "packages/host/src/config.ts": "export const CONFIG_VERSION = 1;\n", "packages/host/src/supervisor.ts": "const CONFIG_EXIT_CODE = 78;\nexport const code = CONFIG_EXIT_CODE;\n" }),
+      ["B17"],
+    );
+  });
+
+  it("fails a name two canonical modules both export, at the second", async () => {
+    const { offenders } = await checkTree(await tree({ ...OWNED, "packages/extension-api/src/thread.ts": "export interface Assignment {\n  readonly id: string;\n}\n" }));
+    assert.deepEqual(offenders.map((o) => [o.rule, o.file]), [["B17", "packages/extension-api/src/thread.ts"]]);
+  });
 });

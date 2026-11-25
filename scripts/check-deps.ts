@@ -89,15 +89,21 @@ const CANONICAL_MODULES: readonly string[] = [
   "packages/host/src/paths.ts",
   "packages/host/src/supervisor-protocol.ts",
 ];
-// The copies B17 allows, each with the reason the owner's name cannot be imported or is implemented there. The list only
-// shrinks.
-const CANONICAL_COPIES: readonly { readonly file: string; readonly name: string; readonly why: string }[] = [
-  { file: "packages/core/src/errors.ts", name: "CoreError", why: "the class that implements the core API's CoreError interface" },
-  { file: "extensions/coding-tools/src/main-shell.ts", name: "SHELL_JOB_OPEN", why: "B3: an extension does not import the core" },
-  { file: "packages/host/src/supervisor.ts", name: "CONFIG_EXIT_CODE", why: "B12: the supervisor imports only node:*" },
-  { file: "packages/core/src/agent-settings.ts", name: "THINKING_LEVELS", why: "the core does not import the host; the list could move beside ThinkingLevel in the extension API" },
-  { file: "packages/host/src/models-panel.ts", name: "ThinkingLevel", why: "derived from the host's THINKING_LEVELS; the same union as the extension API's" },
-  { file: "packages/host/src/server/request.ts", name: "ThinkingLevel", why: "derived from the host's THINKING_LEVELS; the same union as the extension API's" },
+// The copies B17 allows, each with its owner and the reason the owner's name cannot be imported or is implemented there.
+// The list only shrinks: an allowance fails once its file no longer declares the name or its owner no longer exports it.
+interface CanonicalCopy {
+  readonly file: string;
+  readonly name: string;
+  readonly owner: string;
+  readonly why: string;
+}
+const CANONICAL_COPIES: readonly CanonicalCopy[] = [
+  { file: "packages/core/src/errors.ts", name: "CoreError", owner: "packages/core/src/api.ts", why: "the class that implements the core API's CoreError interface" },
+  { file: "extensions/coding-tools/src/main-shell.ts", name: "SHELL_JOB_OPEN", owner: "packages/core/src/tools.ts", why: "B3: an extension does not import the core" },
+  { file: "packages/host/src/supervisor.ts", name: "CONFIG_EXIT_CODE", owner: "packages/host/src/config.ts", why: "B12: the supervisor imports only node:*" },
+  { file: "packages/core/src/agent-settings.ts", name: "THINKING_LEVELS", owner: "packages/host/src/config.ts", why: "the core does not import the host; the list could move beside ThinkingLevel in the extension API" },
+  { file: "packages/host/src/models-panel.ts", name: "ThinkingLevel", owner: "packages/extension-api/src/executor.ts", why: "derived from the host's THINKING_LEVELS; the same union as the extension API's" },
+  { file: "packages/host/src/server/request.ts", name: "ThinkingLevel", owner: "packages/extension-api/src/executor.ts", why: "derived from the host's THINKING_LEVELS; the same union as the extension API's" },
 ];
 const EXPORTED_DECLARATION_RE = /^export\s+(?:declare\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|interface|type|enum)\s+([A-Za-z_$][\w$]*)/gm;
 const TOP_LEVEL_DECLARATION_RE = /^(?:export\s+)?(?:declare\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|interface|type|enum)\s+([A-Za-z_$][\w$]*)/gm;
@@ -270,22 +276,44 @@ function isTestSupport(file: string): boolean {
   return parts.includes("testing") || parts[parts.length - 1] === "testing.ts";
 }
 
-// B17: every top-level declaration, in any package's src, of a name a canonical module exports, outside that module
-// and the allowed copies.
-async function canonicalCopies(root: string): Promise<Offender[]> {
-  const posix = (file: string): string => relative(root, file).split(sep).join("/");
+// B17's owners: each name a canonical module exports with that module, the names each module exports, and a name two
+// canonical modules both export, which has no single owner and is reported at the second.
+interface CanonicalOwners {
+  readonly owner: Map<string, string>;
+  readonly exported: Map<string, Set<string>>;
+  readonly offenders: Offender[];
+}
+async function canonicalOwners(root: string, posix: (file: string) => string): Promise<CanonicalOwners> {
   const modules: string[] = [];
   for (const entry of CANONICAL_MODULES) {
     if (!entry.endsWith("/")) modules.push(entry);
     else for (const file of await listTsFiles(resolve(root, entry))) if (dirname(file) === resolve(root, entry) && !file.endsWith(`${sep}index.ts`)) modules.push(posix(file));
   }
   const owner = new Map<string, string>();
+  const exported = new Map<string, Set<string>>();
+  const offenders: Offender[] = [];
   for (const module of modules) {
     if (!existsSync(join(root, module))) continue;
-    for (const m of lex(await readFile(join(root, module), "utf8")).code.matchAll(EXPORTED_DECLARATION_RE)) owner.set(m[1] ?? "", module);
+    const { code } = lex(await readFile(join(root, module), "utf8"));
+    const names = new Set<string>();
+    exported.set(module, names);
+    for (const m of code.matchAll(EXPORTED_DECLARATION_RE)) {
+      const name = m[1] ?? "";
+      names.add(name);
+      const first = owner.get(name);
+      if (first === undefined) owner.set(name, module);
+      else if (first !== module) offenders.push({ file: module, line: lineOf(code, m.index ?? 0), rule: "B17", reason: `exports ${name}, which ${first} also exports; one canonical module owns a name` });
+    }
   }
-  const offenders: Offender[] = [];
-  const used = new Set<(typeof CANONICAL_COPIES)[number]>();
+  return { owner, exported, offenders };
+}
+
+// B17: every top-level declaration, in any package's src, of a name a canonical module exports, outside the canonical
+// modules that export it and the allowed copies; and every allowance that went stale.
+async function canonicalCopies(root: string): Promise<Offender[]> {
+  const posix = (file: string): string => relative(root, file).split(sep).join("/");
+  const { owner, exported, offenders } = await canonicalOwners(root, posix);
+  const used = new Set<CanonicalCopy>();
   for (const pkg of [...(await subdirs(join(root, "packages"))), ...(await subdirs(join(root, "extensions")))]) {
     for (const file of await listTsFiles(join(pkg, "src"))) {
       const path = posix(file);
@@ -293,16 +321,17 @@ async function canonicalCopies(root: string): Promise<Offender[]> {
       for (const m of code.matchAll(TOP_LEVEL_DECLARATION_RE)) {
         const name = m[1] ?? "";
         const module = owner.get(name);
-        const copy = CANONICAL_COPIES.find((c) => c.file === path && c.name === name);
+        if (module === undefined || exported.get(path)?.has(name)) continue;
+        const copy = CANONICAL_COPIES.find((c) => c.file === path && c.name === name && c.owner === module);
         if (copy !== undefined) used.add(copy);
-        if (module === undefined || module === path || copy !== undefined) continue;
-        offenders.push({ file: path, line: lineOf(code, m.index ?? 0), rule: "B17", reason: `declares ${name}, which ${module} owns; import it from there` });
+        else offenders.push({ file: path, line: lineOf(code, m.index ?? 0), rule: "B17", reason: `declares ${name}, which ${module} owns; import it from there` });
       }
     }
   }
-  // An allowance whose file no longer declares the owned name is stale: the list only shrinks.
   for (const copy of CANONICAL_COPIES) {
-    if (!used.has(copy) && owner.has(copy.name) && existsSync(join(root, copy.file))) offenders.push({ file: copy.file, line: 1, rule: "B17", reason: `no longer declares ${copy.name}; remove it from CANONICAL_COPIES` });
+    if (!existsSync(join(root, copy.owner)) || !existsSync(join(root, copy.file))) continue;
+    if (owner.get(copy.name) !== copy.owner) offenders.push({ file: copy.file, line: 1, rule: "B17", reason: `${copy.owner} no longer owns ${copy.name}; remove it from CANONICAL_COPIES` });
+    else if (!used.has(copy)) offenders.push({ file: copy.file, line: 1, rule: "B17", reason: `no longer declares ${copy.name}; remove it from CANONICAL_COPIES` });
   }
   return offenders;
 }

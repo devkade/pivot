@@ -9,6 +9,12 @@
 //
 // A length is the count of lines from the first line to the closing brace, the measure the refactor plans use.
 // Production code only: packages/*/src, extensions/*/src and the non-test scripts; tests are long by nature.
+//
+// A function's key is its file and its name path: `outer.inner` for a named function, the call a callback is passed to
+// for an inline one (`deliver.startSpan()`), and `#2`, `#3` for repeats in source order. Renaming a function, or adding a
+// callback to the same call before it, gives an existing entry a new key: the check then reports the old key as slack
+// and the new one as new. Move the number to the new key by hand in the same commit; `--update` cannot tell a rename
+// from a deletion and an addition, so it never moves one.
 import { type Dirent, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -232,6 +238,10 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(p
   for (const c of run.grown) {
     const what = c.was === 0 ? `is ${c.now} lines, past the ${limit(c.group)}-line limit` : `grew to ${c.now} lines, past its baseline of ${c.was}`;
     console.error(`${c.key}: ${what}. Split it by concept, or raise its number in ${BASELINE} by hand with the reason in the commit.`);
+    // A new key beside a vanished one in the same file is most often a rename (see the key note at the top).
+    const file = c.key.split(":")[0];
+    const gone = c.was === 0 ? run.slack.find((s) => s.group === c.group && s.now === 0 && s.key.split(":")[0] === file) : undefined;
+    if (gone !== undefined) console.error(`  if it is ${gone.key} renamed or moved, move that entry's number to the new key by hand.`);
   }
   for (const c of run.slack) {
     const now = c.now === 0 ? "within the limit" : `${c.now} lines`;

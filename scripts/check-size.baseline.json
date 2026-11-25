@@ -7,7 +7,7 @@
     "packages/host/src/config.ts": 556,
     "packages/host/src/migrate.ts": 407,
     "packages/host/src/supervisor.ts": 412,
-    "scripts/check-deps.ts": 578
+    "scripts/check-deps.ts": 607
   },
   "functions": {
     "extensions/coding-tools/src/main-shell.ts:runInMain": 100,
