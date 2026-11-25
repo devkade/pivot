@@ -5,7 +5,7 @@ through Harbor, and records the run in ~/.pivot-dev/bench/runs.jsonl.
 usage: run_batch.py --items bench/gate/passed.json [--items more.json ...] --count 30 --seed 1 --name <batch>
                     [--per-bundle 1] [--concurrency 2] [--agent-timeout S] [--main-image pivot-bench-main:latest]
                     [--config <pivot config>] [--dry]
-                    [--talk burst,followups,status,unrelated,stop=<n>]
+                    [--talk burst,followups,status,unrelated,stop=<n>] [--heavy-concurrency N] [--shard K/N]
 
 Each item is limited by its own budget (its dataset's agent timeout, or `budget_sec` in its list entry); the bundle sets
 the session backstops and Harbor's agent timeout from those budgets, and --agent-timeout can only raise the latter.
@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import random
+import socket
 import subprocess
 import sys
 import time
@@ -22,6 +23,35 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 BENCH_HOME = Path.home() / ".pivot-dev" / "bench"
+
+# SWE items run large amd64 images (emulated on Apple silicon) and start build servers; the rest stay near 0.1 GB.
+HEAVY_SOURCES = ("/swe-pro-v2/", "/swe-live/")
+
+
+def is_heavy(item: dict) -> bool:
+    return any(s in item["src"] for s in HEAVY_SOURCES)
+
+
+def run_weighted(bundles: list[str], heavy: set[str], total: int, heavy_cap: int, launch, poll_sec: float = 5.0) -> dict[str, int]:
+    """Runs every bundle through launch(bundle) -> Popen, at most `total` at once and at most `heavy_cap` of them heavy.
+    A free slot goes to the first waiting bundle, in order, that the caps allow: a light bundle passes a heavy one that
+    has to wait. Returns each bundle's exit code."""
+    waiting, running, exits = list(bundles), {}, {}
+    while waiting or running:
+        while len(running) < total:
+            heavy_running = sum(b in heavy for b in running)
+            nxt = next((b for b in waiting if b not in heavy or heavy_running < heavy_cap), None)
+            if nxt is None:
+                break
+            waiting.remove(nxt)
+            running[nxt] = launch(nxt)
+        for b, proc in list(running.items()):
+            if proc.poll() is not None:
+                exits[b] = proc.returncode
+                del running[b]
+        if running:
+            time.sleep(poll_sec)
+    return exits
 
 
 def main() -> None:
@@ -50,9 +80,21 @@ def main() -> None:
     ap.add_argument("--egress", choices=["open", "anti-leak"], default="open")
     # No item time budget and no review cap: items run until they end by themselves; the session backstops still hold.
     ap.add_argument("--no-budget", action="store_true")
+    # A cap on heavy bundles (any SWE item: a large image and build servers) running at once on this host, under the
+    # total --concurrency. With it the runner starts each bundle as its own Harbor trial in one job directory, so a light
+    # bundle can take a slot a heavy one has to wait for; without it one `harbor run -n <concurrency>` runs the batch.
+    ap.add_argument("--heavy-concurrency", type=int, default=None)
+    # K/N: this host runs share K of N (0-based) of the seeded sample. Heavy and light bundles are dealt round-robin
+    # apart, in sample order, so each host gets its share of both; bundle names keep their place in the whole sample.
+    ap.add_argument("--shard", default=None)
     a = ap.parse_args()
     if a.arm and a.config:
         sys.exit("--arm and --config are exclusive")
+    if a.heavy_concurrency is not None and not 1 <= a.heavy_concurrency <= a.concurrency:
+        sys.exit("--heavy-concurrency must be between 1 and --concurrency")
+    shard, shards = (int(x) for x in a.shard.split("/")) if a.shard else (0, 1)
+    if not 0 <= shard < shards:
+        sys.exit("--shard is K/N with 0 <= K < N")
     arms = [tuple(spec.split("=", 1)) for spec in a.arm] or [(None, a.config)]
 
     pool = [item for path in a.items for item in json.loads(Path(path).read_text())]
@@ -63,7 +105,13 @@ def main() -> None:
     if batch_dir.exists():
         sys.exit(f"{batch_dir} exists; pick a new --name")
     batch_dir.mkdir(parents=True)
+    groups = [sample[i : i + a.per_bundle] for i in range(0, len(sample), a.per_bundle)]
+    weights = [any(is_heavy(item) for item in group) for group in groups]
+    mine = [weights[:g].count(weights[g]) % shards == shard for g in range(len(groups))]
+    heavy_bundles = set()
     for i in range(0, len(sample), a.per_bundle):
+        if not mine[i // a.per_bundle]:
+            continue
         group = sample[i : i + a.per_bundle]
         items = [{**item, "name": f"item-{j + 1}", "source": item["name"]} for j, item in enumerate(group)]
         if a.egress == "anti-leak":
@@ -81,6 +129,8 @@ def main() -> None:
             spec_path = batch_dir / f"{bundle_name}.spec.json"
             spec_path.write_text(json.dumps(spec, indent=1))
             subprocess.run([sys.executable, str(HERE / "bundle" / "make_bundle.py"), str(spec_path), str(batch_dir / "tasks" / bundle_name)], check=True)
+            if weights[i // a.per_bundle]:
+                heavy_bundles.add(bundle_name)
 
     image = subprocess.run(["docker", "image", "inspect", "-f", "{{.Id}}", a.main_image], capture_output=True, text=True).stdout.strip()
     commit = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
@@ -104,17 +154,36 @@ def main() -> None:
         "agent_timeout_sec": a.agent_timeout,
         "bundles": str(batch_dir / "tasks"),
         "jobs_dir": str(jobs),
+        **({"heavy_concurrency": a.heavy_concurrency, "heavy_bundles": sorted(heavy_bundles)} if a.heavy_concurrency is not None else {}),
+        **({"shard": a.shard, "host": socket.gethostname(), "shard_items": [item["name"] for g, group in enumerate(groups) if mine[g] for item in group]} if a.shard else {}),
     }
     print(json.dumps(record, indent=1))
     if a.dry:
         return
     # The job is named after the batch: batches run side by side, so "the newest job directory" is not this one.
     job_name = f"{time.strftime('%Y-%m-%d__%H-%M-%S')}__{a.name}"
-    cmd = ["harbor", "run", "-p", str(batch_dir / "tasks"), "-a", "bench.harbor.pivot_agent:PivotAgent", "-n", str(a.concurrency), "-o", str(jobs), "--job-name", job_name]
     env = {**os.environ, "PYTHONPATH": str(REPO)}
-    proc = subprocess.run(cmd, env=env)
+    agent = "bench.harbor.pivot_agent:PivotAgent"
+    if a.heavy_concurrency is None:
+        cmd = ["harbor", "run", "-p", str(batch_dir / "tasks"), "-a", agent, "-n", str(a.concurrency), "-o", str(jobs), "--job-name", job_name]
+        harbor_exit = subprocess.run(cmd, env=env).returncode
+    else:
+        # One `harbor trial start` per bundle, its trial directory straight in the job directory (the layout `harbor run`
+        # writes, without the job-level files) and its console log next to it as <bundle>.harbor.log.
+        job_dir = jobs / job_name
+        job_dir.mkdir(parents=True)
+
+        def launch(bundle: str) -> subprocess.Popen:
+            log = open(job_dir / f"{bundle}.harbor.log", "w")
+            cmd = ["harbor", "trial", "start", "-p", str(batch_dir / "tasks" / bundle), "-a", agent, "--trials-dir", str(job_dir)]
+            return subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT)
+
+        bundles = sorted(p.name for p in (batch_dir / "tasks").iterdir() if p.is_dir())
+        exits = run_weighted(bundles, heavy_bundles, a.concurrency, a.heavy_concurrency, launch)
+        harbor_exit = next((code for code in exits.values() if code), 0)
+        record["trial_exits"] = exits
     record["job"] = str(jobs / job_name)
-    record["harbor_exit"] = proc.returncode
+    record["harbor_exit"] = harbor_exit
     record["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     with open(BENCH_HOME / "runs.jsonl", "a") as f:
         f.write(json.dumps(record) + "\n")
