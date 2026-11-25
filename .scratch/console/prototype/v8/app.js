@@ -335,8 +335,11 @@ function openPane(spec, board) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Ticket view: only one Ticket's panes, auto-tiled, its decision card on top. A mode, not a saved board: it is built
 // from what the Ticket has each time it opens, shows as one temporary tab, and Back (Esc) returns to `prev`.
+// A Ticket Main has announced but whose Executor has not started yet has no panes: its view shows only the header
+// until it starts, then syncTv adds its session.
 function ticketPanes(tid) {
   const t = S.tickets[tid];
+  if (!t) return [];
   const text = t.entries.map((e) => `${e.text ?? ""} ${e.args ?? ""}`).join(" ") + (t.state === "done" ? t.def.done ?? "" : "");
   const refs = new Set([...text.matchAll(/pane:([a-z]+\/[\w.-]+)/g)].map((m) => m[1]));
   const edited = t.entries.some((e) => e.kind === "tool_call" && /edit|write/.test(e.tool));
@@ -356,7 +359,7 @@ function syncTv() {
   for (const id of ticketPanes(S.tv)) if (!ws.order.includes(id)) ws.order.push(id);
 }
 function openTicketView(tid) {
-  if (!S.tickets[tid]) return;
+  if (!S.tickets[tid] && !TICKETS[tid]) return;
   if (S.cur !== "ticket") S.prev = S.cur;
   if (S.phone && S.pview !== "ticket") S.pprev = S.pview;
   if (S.tv !== tid) { leaveTv(); S.tv = tid; S.tvClosed = new Set(); S.ws.ticket.order = ticketPanes(tid); }
@@ -501,7 +504,8 @@ function layout() {
   }
   const empty = $("#ws > .ws-empty");
   const none = !!ws && shown(ws).length === 0;
-  const msg = ws?.order.length ? "Every pane on this board is minimized. Click a chip below to bring one back." : S.cur === "needs" ? "Nothing needs you right now." : "No panes on this board. Panes open from what is said in Main, or from the command entry (⌘K).";
+  const queued = S.cur === "ticket" && S.tv && !S.tickets[S.tv] ? TICKETS[S.tv] : null;
+  const msg = ws?.order.length ? "Every pane on this board is minimized. Click a chip below to bring one back." : queued ? `${S.tv} is queued on ${queued.host}: its Executor starts at ${hhmm(Math.ceil(queued.start))}, and its session opens here then.` : S.cur === "needs" ? "Nothing needs you right now." : "No panes on this board. Panes open from what is said in Main, or from the command entry (⌘K).";
   if (none && !empty) $("#ws").append(h("div", "ws-empty", msg));
   else if (none && empty.textContent !== msg) empty.textContent = msg;
   if (!none && empty) empty.remove();
@@ -820,11 +824,11 @@ function renderTv() {
   const bar0 = $("#tvbar");
   bar0.hidden = S.cur !== "ticket" || !S.tv;
   if (bar0.hidden) { renderTv.key = ""; return; }
-  const t = S.tickets[S.tv];
+  const t = S.tickets[S.tv] ?? { id: S.tv, def: TICKETS[S.tv], rev: -1, state: "queued", entries: [], term: [] };
   const b = decisionOf(t.id);
   const sess = `session/${t.id}`;
   const inSession = S.phone ? S.phoneFront.ticket === sess : S.ws.ticket.order.includes(sess);
-  const key = `${t.id}|${t.rev}|${b?.id}|${b?.rev}|${keyBlock() === b}|${S.cardReply?.id === b?.id ? S.cardReply.mode : ""}|${S.phone}|${Math.floor(S.sim)}|${S.prev}|${inSession}`;
+  const key = `${t.id}|${t.rev}|${b?.id}|${b?.rev}|${keyBlock() === b}|${b && S.cardReply?.id === b.id ? S.cardReply.mode : ""}|${S.phone}|${Math.floor(S.sim)}|${S.prev}|${inSession}`;
   if (renderTv.key === key) return;
   renderTv.key = key;
   const top = h("div", "tv-h");
@@ -1585,7 +1589,7 @@ function renderChrome() {
     const tid = ticketOf(p);
     const t = S.tickets[tid];
     focus = t ? `${tid} · ${t.def.host} · ${elapsed(t)} min · ${abbreviate(tokens(t))} tok · ${stateLabel(t)}` : `${KIND[p.kind]} · ${p.arg}`;
-  } else if (ws) focus = `${boardOf(S.cur).label} · empty`;
+  } else if (ws) focus = S.cur === "ticket" && S.tv && !S.tickets[S.tv] ? `${S.tv} · ${TICKETS[S.tv].host} · queued` : `${boardOf(S.cur).label} · empty`;
   const ff = $("#ffocus");
   ff.replaceChildren(h("span", "fl", "focus"), h("span", "", focus));
   const maxed = S.sideMax && S.side ? "Main" : S.full && p?.id === S.full ? "pane" : null;

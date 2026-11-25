@@ -25,6 +25,12 @@ python3 -m http.server 8765 --directory .scratch/console/prototype
 
 Minimized panes belong to the board they were minimized on: a session minimized on central still shows in that Ticket's view. Maximize is per board in view and ends when you switch board, as v7's fullscreen did.
 
+## Fixed: a Ticket that has no decision yet opens its Ticket view
+
+The owner found (Discord pivot ui, message 1575165150502326303) that a click on a Running row of the Dashboard showed the Ticket's tab but an empty board. In v6 and v7 the Ticket view's header threw for a Ticket with no question or review yet (`renderTv` read `S.cardReply.mode` when both the open reply and the decision were absent), so the render stopped before any pane was drawn and the footer still said Dashboard. v8 guards it; v6 and v7 are left as they were and still have the bug.
+
+A Ticket Main has announced but whose Executor has not started (T-102 at 09:01, a chip in Main's table) now opens its view too: the header says `queued`, the board says when its Executor starts, and its session pane joins the view the moment it starts. Before, that click did nothing.
+
 Everything else is v7.
 
 ## Keys
@@ -53,6 +59,14 @@ All are behind the backquote leader, so none collides with a browser shortcut. T
 | `screens/03-minimized-chips.png` | T-102's session and T-101's diff minimized: two chips in the strip, both with the needs-you dot (T-102's question, T-101's review); T-101 and T-105 re-tiled |
 | `screens/04-restored-layout.png` | both restored, the layout identical to before |
 | `screens/05-main-maximized.png` | Main maximized: it fills the window, the boards hidden |
+| `screens/06-tv-from-running-0903-webkit.png` | WebKit, 09:03: Dashboard → Running → T-101 opens its view with its session and notes (the reported bug) |
+| `screens/07-tv-queued-ticket-0901.png` | 09:01: T-102's chip in Main before its Executor starts, the queued view |
+| `screens/08-tv-from-running-0905.png` | 09:05: Running → T-101 |
+| `screens/09-tv-from-done-today-0930.png` | 09:30: Done today → T-108 |
+| `screens/10-tv-from-needs-you-card-0930.png` | 09:30: a Needs you card's title → T-102 |
+| `screens/11-tv-from-header-badge-0930.png` | 09:30: the header's `needs you` badge → T-102 |
+| `screens/12-tv-from-main-chip-0930.png` | 09:30: a Ticket chip in Main's chat → T-101 |
+| `screens/13-tv-from-pane-crumb-0930.png` | 09:30: the Ticket chip in a pane's breadcrumb on central → T-101 |
 
 ## Checks run
 
@@ -67,3 +81,5 @@ All are behind the backquote leader, so none collides with a browser shortcut. T
 - a pane minimized on central still shows in its Ticket view;
 - phone (390×844): no window buttons, no strip;
 - WebKit draws a maximized pane with its tag and a chip in the strip.
+
+`/tmp/v8tv.mjs` (same setup, not committed) clicks every Ticket entry point from a fresh page at 09:00, 09:01, 09:03, 09:05 and 09:30, in Chromium and WebKit, and asserts the Ticket view of that Ticket opened: the temporary tab, the view header, the footer naming the Ticket, and its session pane (for a queued Ticket: the queued header and note, then the session pane once the clock passes its start). Paths: Dashboard Running row title, Running row chip, Done today row, Needs you card title, the card's `open T-…` link, the header `needs you` badge, Main's `Needs you (n)` pins, every Ticket chip in Main's chat, Main's needs-you notices, and the breadcrumb chip of every pane on central. 132 of 132 clicks passed with no page errors. At 09:00 nothing is clickable (the first Ticket starts at 09:01), and paths whose list is empty at a time are reported as such, not counted. The Dashboard's Hosts cards have no Ticket list (only counts; a click opens the host's board), so there is no Hosts path.
