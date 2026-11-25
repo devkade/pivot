@@ -133,6 +133,18 @@ test("update accepts each status, shows it in status, and writes outside graph.j
   assert.match(text, /progress \(a claim, not a verdict\): pending/);
 });
 
+test("update keeps the artifact and note it is not given, so a later status change does not erase what delegate recorded", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-dag-update-keep-"));
+  await run(dir, { action: "plan", items, nodes });
+  await run(dir, { action: "update", node: "schema", status: "claimed", artifact: "db/schema.sql", note: "builder: all tests pass" });
+  await run(dir, { action: "update", node: "schema", status: "claimed" });
+  const kept = JSON.parse(await readFile(join(dir, ".pivot", "progress.json"), "utf8")).schema;
+  assert.deepEqual(kept, { status: "claimed", artifact: "db/schema.sql", note: "builder: all tests pass" });
+  await run(dir, { action: "update", node: "schema", status: "in_progress", note: "fixing review note" });
+  const changed = JSON.parse(await readFile(join(dir, ".pivot", "progress.json"), "utf8")).schema;
+  assert.deepEqual(changed, { status: "in_progress", artifact: "db/schema.sql", note: "fixing review note" });
+});
+
 test("a re-plan keeps progress of unchanged nodes and resets a changed node and its dependents", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pivot-dag-replan-"));
   const three = [...nodes, { id: "docs", serves: ["2"], scenario: "read it", passCondition: "it is there", expectedEvidence: "file" }];

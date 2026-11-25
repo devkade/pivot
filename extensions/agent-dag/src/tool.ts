@@ -85,7 +85,7 @@ export function graphTool(workDirOf: (api: { env?: { cwd: string } }) => string 
       "pass condition or evidence, and an item no node serves. Once a graph exists, a new \"plan\" needs a `reason`, which is",
       "recorded as a change; nodes whose definition did not change keep their progress, changed nodes and the nodes after",
       "them go back to pending. \"update\" records progress on one node (pending, in_progress, claimed or failed, with an",
-      "optional artifact and note) in `.pivot/progress.json`, outside the graph. Read everything with \"status\". A claimed",
+      "optional artifact and note; one left out keeps its earlier value) in `.pivot/progress.json`, outside the graph. Read everything with \"status\". A claimed",
       "node is your claim, not a result: nothing here records completion, and the reviewer judges each criterion.",
     ].join(" "),
     parameters: graphParameters,
@@ -121,7 +121,10 @@ async function apply(args: GraphArgs, workDir: string) {
     if (!current.nodes.some((node) => node.id === args.node)) {
       return refuse(`There is no node "${args.node}". The nodes are: ${current.nodes.map((node) => node.id).join(", ")}. Nothing was written.`);
     }
-    const entry = { status: args.status, ...(args.artifact === undefined ? {} : { artifact: args.artifact }), ...(args.note === undefined ? {} : { note: args.note }) };
+    const earlier = progress[args.node];
+    const artifact = args.artifact ?? earlier?.artifact;
+    const note = args.note ?? earlier?.note;
+    const entry = { status: args.status, ...(artifact === undefined ? {} : { artifact }), ...(note === undefined ? {} : { note }) };
     const updated = { ...progress, [args.node]: entry };
     await writeProgress(workDir, updated);
     const text = `Recorded ${args.node}: ${args.status}. This is a claim; the reviewer judges the criterion.`;
