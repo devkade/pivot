@@ -336,6 +336,7 @@ def build(spec: dict, out: Path) -> None:
 
         # Verifier side: a fresh container per item, the agent's outputs copied in through artifacts.
         vctx = tests_dir / "items" / name
+        remove = item.get("agent_remove") or []
         if p["verifier_kind"] == "tests-image":
             shutil.copytree(p["tests"], vctx)
         else:
@@ -343,9 +344,12 @@ def build(spec: dict, out: Path) -> None:
             shutil.copytree(p["tests"], vctx / "verifier")
             # A SkillsBench test.sh installs what it needs itself (pip or uv); pytest is preinstalled where pip can, and an
             # image without pip still builds. Its tests sit at /verifier, and also at /tests for scripts that look there.
+            # The paths taken out of the agent's image (`agent_remove`) are kept apart in the verifier's: its working
+            # directory is the volume the agent's outputs arrive in, which would hide them; the test puts them back.
+            keep = "".join(f"RUN mkdir -p /opt/bench-keep && cp -a --parents {shlex.quote(path)} /opt/bench-keep/\n" for path in remove)
             (vctx / "Dockerfile").write_text(
-                dockerfile + "\nCOPY verifier/ /verifier/\nCOPY verifier/ /tests/\n"
-                "RUN (pip3 install --break-system-packages pytest==8.4.1 pytest-json-ctrf==0.3.5 || pip3 install pytest==8.4.1 pytest-json-ctrf==0.3.5) || true\n",
+                dockerfile + "\nCOPY verifier/ /verifier/\nCOPY verifier/ /tests/\n" + keep
+                + "RUN (pip3 install --break-system-packages pytest==8.4.1 pytest-json-ctrf==0.3.5 || pip3 install pytest==8.4.1 pytest-json-ctrf==0.3.5) || true\n",
                 encoding="utf-8",
             )
         verifier_volumes += [f"  vw-{name}: {{}}", f"  vl-{name}: {{}}"]
@@ -371,8 +375,9 @@ def build(spec: dict, out: Path) -> None:
         # none of it (a task whose verifier rebuilds its tree and reads only what a collect hook wrote elsewhere).
         outputs = item.get("outputs")
         artifacts += ([work] if outputs is None else [f"{work}/{o}" for o in outputs]) + [f"{work}.x{k}" for k, _ in extra]
+        restore = "".join(f"rm -rf -- {shlex.quote(path)} && " for path in remove) + "cp -a /opt/bench-keep/. / && " if remove and p["verifier_kind"] == "task-image" else ""
         verify_steps.append(
-            f'bx v-{name} {json.dumps(p["test_cmd"].format(workdir=workdir))} > /logs/verifier/{name}.log 2>&1; '
+            f'bx v-{name} {json.dumps(restore + p["test_cmd"].format(workdir=workdir))} > /logs/verifier/{name}.log 2>&1; '
             f'echo "{name} $(reward /work/logs-{name} {name})" >> /logs/verifier/items.txt; '
             f'mkdir -p /logs/verifier/{name}-files && cp -r /work/logs-{name}/. /logs/verifier/{name}-files/ 2>/dev/null'
         )
