@@ -1,0 +1,813 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Pivot console wireframes</title>
+<style>
+  body { margin: 0; padding: 20px 24px 60px; font: 13px/1.45 -apple-system, Helvetica, Arial, sans-serif; color: #1f1f1f; background: #f4f4f4; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .lede { margin: 0 0 14px; color: #555; max-width: 1100px; }
+  table.cmp { border-collapse: collapse; background: #fff; margin-bottom: 10px; }
+  table.cmp th, table.cmp td { border: 1px solid #cfcfcf; padding: 4px 9px; text-align: left; vertical-align: top; }
+  table.cmp th { background: #e6e6e6; font-weight: 600; }
+  table.cmp td:first-child { font-weight: 700; white-space: nowrap; }
+  table.cmp tr.ref td { color: #666; font-style: italic; }
+  .wf { background: #fff; border: 1px solid #cfcfcf; border-radius: 6px; padding: 14px 16px 16px; margin: 18px 0; max-width: 1392px; box-sizing: border-box; }
+  .wf h2 { font-size: 17px; margin: 0; display: inline; }
+  .wf .idea { display: inline; margin-left: 10px; color: #333; }
+  .axes { margin: 6px 0 10px; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
+  .axes li { background: #ececec; border: 1px solid #d2d2d2; border-radius: 3px; padding: 1px 7px; font-size: 12px; }
+  .axes li b { font-weight: 600; color: #555; }
+  .row1 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .row2 { display: grid; grid-template-columns: 200px 680px 1fr; gap: 16px; margin-top: 12px; }
+  figure { margin: 0; }
+  figure svg { display: block; width: 100%; height: auto; border: 1px solid #bdbdbd; border-radius: 3px; }
+  figcaption { font-size: 12px; color: #555; margin-top: 3px; }
+  .notes { font-size: 12.5px; }
+  .notes ul { margin: 0 0 8px; padding-left: 0; list-style: none; }
+  .notes li { margin: 0 0 3px; }
+  .notes li b { display: inline-block; min-width: 30px; }
+  .notes .tension { background: #ededed; border-left: 3px solid #555; padding: 4px 8px; margin: 6px 0; }
+  .notes .pc { margin: 4px 0 0; }
+  nav.jump { margin: 6px 0 0; font-size: 12px; }
+  nav.jump a { margin-right: 10px; color: #333; }
+</style>
+</head>
+<body>
+<h1>Pivot console: layout wireframes</h1>
+<p class="lede">Seven layouts (B–H) that keep requirements R1–R19, plus the current prototype v8 as reference A0. Low fidelity on purpose: only placement differs; the content is the same scenario everywhere (prototype v8 data). Each wireframe shows (a) the central board at 09:05 while T-101 runs and T-102 asks a question, (b) T-101's Ticket view at 09:07 with its review, (c) the phone with T-102's question, (d) the Dashboard at 09:12. A filled dot ● marks something that needs you; the hatched row is the verdict its evidence contradicts.</p>
+<div id="cmp"></div>
+<nav class="jump" id="jump"></nav>
+<div id="wfs"></div>
+<script>
+"use strict";
+// ---------- primitives ----------
+const C = { ink: "#1f1f1f", mut: "#6c6c6c", line: "#8f8f8f", soft: "#c8c8c8", hd: "#e2e2e2", blk: "#f1f1f1", bar: "#d8d8d8", dark: "#2b2b2b" };
+const DEN = {
+  roomy: { name: "roomy", fs: 12, sm: 10.5, hd: 22, pad: 8, mono: false, gap: 8 },
+  dense: { name: "dense", fs: 10.5, sm: 9.5, hd: 17, pad: 5, mono: true, gap: 4 },
+  phoneRoomy: { name: "roomy", fs: 11, sm: 9.5, hd: 20, pad: 7, mono: false, gap: 6 },
+  phoneDense: { name: "dense", fs: 10, sm: 9, hd: 18, pad: 5, mono: true, gap: 4 },
+};
+const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const cw = (fs, mono, bold) => fs * (mono ? 0.61 : bold ? 0.6 : 0.55);
+function fit(s, w, fs, mono, bold) {
+  const n = Math.floor(w / cw(fs, mono, bold));
+  if (s.length <= n) return s;
+  return n <= 1 ? "" : s.slice(0, n - 1).trimEnd() + "…";
+}
+function wrap(s, w, fs, mono, bold, max = 9) {
+  const n = Math.max(4, Math.floor(w / cw(fs, mono, bold)));
+  const out = [];
+  let cur = "";
+  for (const wd of s.split(" ")) {
+    const t = cur ? cur + " " + wd : wd;
+    if (t.length > n && cur) { out.push(cur); cur = wd; } else cur = t;
+  }
+  if (cur) out.push(cur);
+  if (out.length > max) { out.length = max; out[max - 1] = fit(out[max - 1] + " …", w, fs, mono, bold); }
+  return out.map((l) => (l.length > n ? fit(l, w, fs, mono, bold) : l));
+}
+let clipN = 0;
+class S {
+  constructor(w, h, D) { this.w = w; this.h = h; this.D = D; this.o = []; }
+  rs(x, y, w, h, o = {}) {
+    return `<rect x="${x}" y="${y}" width="${Math.max(0, w)}" height="${Math.max(0, h)}" rx="${o.rx ?? 2}" fill="${o.f ?? "none"}" stroke="${o.s ?? C.line}" stroke-width="${o.sw ?? 1}"${o.dash ? ` stroke-dasharray="${o.dash}"` : ""}${o.op ? ` opacity="${o.op}"` : ""}/>`;
+  }
+  r(x, y, w, h, o = {}) { this.o.push(this.rs(x, y, w, h, o)); }
+  t(x, y, str, o = {}) {
+    const fs = o.fs ?? this.D.fs, mono = o.m ?? this.D.mono;
+    const s = o.w ? fit(str, o.w, fs, mono, o.b) : str;
+    this.o.push(`<text x="${x}" y="${y}" font-size="${fs}"${mono ? ' font-family="Menlo,ui-monospace,monospace"' : ""}${o.b ? ' font-weight="700"' : ""} fill="${o.c ?? C.ink}"${o.a ? ` text-anchor="${o.a}"` : ""}${o.ls ? ` letter-spacing="${o.ls}"` : ""}>${esc(s)}</text>`);
+  }
+  // wrapped text, top-aligned at y; returns height used
+  tw(x, y, w, str, o = {}) {
+    const fs = o.fs ?? this.D.fs, mono = o.m ?? this.D.mono, lh = o.lh ?? Math.round(fs * 1.38);
+    const lines = wrap(str, w, fs, mono, o.b, o.max ?? 9);
+    lines.forEach((l, i) => this.t(x, y + fs + i * lh, l, { ...o, w: undefined }));
+    return lines.length * lh;
+  }
+  bars(x, y, w, n, lh, ws = [0.92, 0.74, 0.86, 0.6]) {
+    for (let i = 0; i < n; i++) this.o.push(`<rect x="${x}" y="${y + i * lh}" width="${w * ws[i % ws.length]}" height="${Math.max(3, lh * 0.42)}" rx="1.5" fill="${C.bar}"/>`);
+  }
+  dot(x, y, r, f = C.ink) { this.o.push(`<circle cx="${x}" cy="${y}" r="${r}" fill="${f}"/>`); }
+  ring(x, y, r) { this.o.push(`<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="#777"/>`); }
+  ln(x1, y1, x2, y2, o = {}) { this.o.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${o.s ?? C.soft}" stroke-width="${o.sw ?? 1}"${o.dash ? ` stroke-dasharray="${o.dash}"` : ""}/>`); }
+  clip(b) { const id = "cl" + ++clipN; this.o.push(`<clipPath id="${id}"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}"/></clipPath><g clip-path="url(#${id})">`); }
+  end() { this.o.push("</g>"); }
+  mark() { return this.o.length; }
+  under(at, str) { this.o.splice(at, 0, str); }
+  svg() {
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${this.w} ${this.h}" font-family="-apple-system,Helvetica,Arial,sans-serif"><defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#efefef"/><line x1="0" y1="0" x2="0" y2="6" stroke="#d2d2d2" stroke-width="2.4"/></pattern></defs><rect width="100%" height="100%" fill="#fafafa"/>${this.o.join("")}</svg>`;
+  }
+}
+const measure = (s, fn) => fn(new S(s.w, s.h, s.D));
+const lh = (D, fs) => Math.round((fs ?? D.fs) * 1.38);
+
+// ---------- blocks ----------
+// labelled transcript block; returns height
+function blk(s, x, y, w, label, text, o = {}) {
+  const D = s.D, p = D.pad, at = s.mark();
+  s.t(x + p, y + D.sm + 3, label, { fs: D.sm - 0.5, c: C.mut, b: true, w: w - 2 * p, ls: 0.4 });
+  let h = D.sm + 7;
+  if (text) h += s.tw(x + p, y + h, w - 2 * p, text, { max: o.max ?? 3, fs: o.fs, c: o.c });
+  h += p - 2;
+  s.under(at, s.rs(x, y, w, h, { f: o.f ?? C.blk, s: o.s ?? C.soft }));
+  return h;
+}
+function footer(s, b, left, right) {
+  const D = s.D, fh = lh(D, D.sm) + 4, y = b.y + b.h - fh;
+  s.ln(b.x, y, b.x + b.w, y);
+  s.t(b.x + D.pad, y + fh - 5, left, { fs: D.sm, c: C.mut, w: b.w - 2 * D.pad - 50 });
+  if (right) s.t(b.x + b.w - D.pad, y + fh - 5, right, { fs: D.sm, c: C.mut, a: "end" });
+  return fh;
+}
+function button(s, x, y, w, h, key, label, o = {}) {
+  const D = s.D;
+  s.r(x, y, w, h, { f: o.f ?? "#fff", s: o.s ?? C.line, rx: 3 });
+  let tx = x + 6;
+  if (key) { s.r(tx, y + 3, 13, h - 6, { s: C.soft, rx: 2 }); s.t(tx + 6.5, y + h / 2 + D.sm * 0.35, key, { fs: D.sm - 1, a: "middle", c: C.mut }); tx += 19; }
+  s.t(tx, y + h / 2 + D.fs * 0.35, label, { w: x + w - tx - 4, b: o.b });
+}
+// question block (R17); returns height
+function qBlock(s, x, y, w, o = {}) {
+  const D = s.D, p = D.pad, at = s.mark(), iw = w - 2 * p - 3;
+  let h = p - 2;
+  s.t(x + p + 3, y + h + D.sm, "NEEDS YOU · QUESTION · T-102" + (w > 230 ? " · 09:04" : ""), { fs: D.sm - 0.5, b: true, w: iw, ls: 0.4 });
+  h += D.sm + 6;
+  h += s.tw(x + p + 3, y + h, iw, "Which format should the lecture 9 summary take?", { b: true, max: 3 }) + 3;
+  if (!o.nowhy) h += s.tw(x + p + 3, y + h, iw, "Main could not answer: a study-format preference; neither the brief nor your vault rules decide it.", { fs: D.sm, c: C.mut, max: 2 }) + 4;
+  const opts = ["One-page outline", "Q&A flashcards", "Both, outline first"], bh = lh(D) + 7;
+  if (iw > 400) {
+    const bw = (iw - 2 * D.gap) / 3;
+    opts.forEach((t, i) => button(s, x + p + 3 + i * (bw + D.gap), y + h, bw, bh, String(i + 1), t));
+    h += bh + D.gap;
+  } else {
+    opts.forEach((t, i) => { button(s, x + p + 3, y + h, iw, bh, String(i + 1), t); h += bh + 3; });
+    h += D.gap - 3;
+  }
+  if (!o.noanswer) {
+    s.r(x + p + 3, y + h, iw, bh, { dash: "3 2", s: C.line, rx: 3 });
+    s.t(x + p + 9, y + h + bh / 2 + D.sm * 0.35, "Answer in words…", { fs: D.sm, c: C.mut });
+    h += bh;
+  }
+  h += p;
+  s.under(at, s.rs(x, y, w, h, { f: "#f7f7f7", s: C.dark, sw: 1.2 }) + s.rs(x, y, 3, h, { f: C.dark, s: "none", rx: 0 }));
+  return h;
+}
+// review (R15); returns height
+function reviewBlock(s, x, y, w, o = {}) {
+  const D = s.D, p = D.pad, at = s.mark(), iw = w - 2 * p - 3, x0 = x + p + 3;
+  let h = p - 2;
+  s.t(x0, y + h + D.sm, o.compact ? "NEEDS YOU · REVIEW · T-101 · undo 10 s" : "NEEDS YOU · REVIEW · T-101 · 09:07", { fs: D.sm - 0.5, b: true, w: iw, ls: 0.4 });
+  h += D.sm + 6;
+  if (!o.compact) h += s.tw(x0, y + h, iw, "Backoff 0.5 s → 8 s, resume from the last entry id. diff +10 −3 · terminal", { max: 2 }) + 5;
+  const vw = Math.max(48, 0.13 * iw), cols = [(iw - vw) * 0.46, vw, (iw - vw) * 0.54], cx = [x0, x0 + cols[0], x0 + cols[0] + cols[1]], fs = D.sm, rl = lh(D, fs);
+  s.r(x0, y + h, iw, rl + 4, { f: C.hd, s: "none", rx: 0 });
+  ["CRITERION", "VERDICT", "EVIDENCE"].forEach((t, i) => s.t(cx[i] + 4, y + h + rl - 1, t, { fs: fs - 0.5, b: true, c: C.mut, w: cols[i] - 6 }));
+  h += rl + 4;
+  const rows = [
+    ["Page recovers after the host is SIGKILLed and restarted", "met", "Not run: the restart journey was skipped; only a unit test", true],
+    ["No duplicate lines after the stream resumes", "met", "follow.test.ts \"no duplicate after resume\" passed"],
+    ["Unit tests cover the backoff", "met", "follow.test.ts: 6 passed, 0 failed"],
+  ];
+  for (const [c1, v, ev, flag] of rows) {
+    const l1 = wrap(c1, cols[0] - 8, fs, D.mono, false, 4), l3 = wrap(ev, cols[2] - 8, fs, D.mono, false, 4);
+    const l4 = flag ? wrap("⚠ marked met, evidence says otherwise", cols[2] - 8, fs - 0.5, D.mono, true, 3) : [];
+    const n = Math.max(l1.length, l3.length + l4.length), rh = n * rl + 6;
+    if (flag) s.r(x0, y + h, iw, rh, { f: "url(#hatch)", s: "none", rx: 0 });
+    s.ln(x0, y + h + rh, x0 + iw, y + h + rh);
+    l1.forEach((l, i) => s.t(cx[0] + 4, y + h + 3 + fs + i * rl, l, { fs }));
+    s.t(cx[1] + 4, y + h + 3 + fs, v, { fs, b: true });
+    l3.forEach((l, i) => s.t(cx[2] + 4, y + h + 3 + fs + i * rl, l, { fs }));
+    l4.forEach((l, i) => s.t(cx[2] + 4, y + h + 3 + fs + (l3.length + i) * rl, l, { fs: fs - 0.5, b: true }));
+    h += rh;
+  }
+  h += D.gap + 2;
+  const bh = lh(D) + 7, bw = (iw - D.gap) / 2;
+  button(s, x0, y + h, bw, bh, "1", "Close as done");
+  button(s, x0 + bw + D.gap, y + h, bw, bh, "2", "Send back…");
+  h += bh + 3;
+  if (!o.compact) h += s.tw(x0, y + h, iw, "Either can be undone for 10 s · send-back note prefilled", { fs: D.sm, c: C.mut, max: 2 });
+  h += p;
+  s.under(at, s.rs(x, y, w, h, { f: "#f7f7f7", s: C.dark, sw: 1.2 }) + s.rs(x, y, 3, h, { f: C.dark, s: "none", rx: 0 }));
+  return h;
+}
+
+// ---------- pane + bodies ----------
+function pane(s, x, y, w, h, title, tag, o = {}) {
+  const D = s.D, cy = y + D.hd / 2;
+  s.r(x, y, w, h, { f: "#fff", s: o.focus ? C.dark : C.line, sw: o.focus ? 1.6 : 1 });
+  s.r(x + 0.5, y + 0.5, w - 1, D.hd - 1, { f: o.hdf ?? C.hd, s: "none", rx: 2 });
+  let tx = x + 7;
+  if (!o.nobtn) { for (let i = 0; i < 3; i++) s.ring(tx + 3 + i * 9, cy, 2.8); tx += 31; }
+  const tagw = tag ? tag.length * cw(D.sm, D.mono, true) + (o.nd ? 11 : 0) : 0;
+  s.t(tx, cy + D.sm * 0.36, title, { fs: D.sm, w: x + w - tx - tagw - 12 });
+  if (tag) { s.t(x + w - 6, cy + D.sm * 0.36, tag, { fs: D.sm, b: true, a: "end" }); if (o.nd) s.dot(x + w - 5 - tagw + 3, cy, 3); }
+  return { x: x + 1, y: y + D.hd, w: w - 2, h: h - D.hd - 1 };
+}
+function crumb(s, b, str) { const D = s.D; s.t(b.x + D.pad, b.y + D.sm + 4, str, { fs: D.sm, c: C.mut, w: b.w - 2 * D.pad }); return lh(D, D.sm) + 4; }
+function sessT101(s, b, o = {}) {
+  const D = s.D, p = D.pad, x = b.x + p, w = b.w - 2 * p;
+  s.clip(b);
+  const fh = footer(s, b, o.review ? "needs you · review · 6 min · 239k tok" : "running · 4 min · 102k tok", "timeline");
+  const talkH = o.talk ? lh(D) + 8 : 0, bot = b.y + b.h - fh - talkH - 4;
+  let y = b.y + crumb(s, b, "central · Mac mini   diff  terminal  NOTES");
+  const parts = [
+    ["MAIN INSTRUCTION · 09:01", "Brief: reconnect after a host restart and resume without duplicate lines. Done when: the page recovers, no duplicates, tests cover the backoff.", 3],
+    ["TOOLS · 09:03", "4 steps · 3 tools · last: npm test … 6 passed", 2],
+  ];
+  if (o.review) parts.push(["REPORT · 09:07", "ready · reconnect with backoff; the restart journey was not run", 2]);
+  for (const [lab, txt, mx] of parts) {
+    const hh = measure(s, (t) => blk(t, x, y, w, lab, txt, { max: mx }));
+    if (y + hh > bot) break;
+    y += blk(s, x, y, w, lab, txt, { max: mx }) + D.gap;
+  }
+  if (o.review) {
+    const t = "REVIEW · 09:07 · in the decision surface →";
+    if (y + lh(D) + 8 < bot) { s.r(x, y, w, lh(D) + 6, { s: C.dark, f: "#fff" }); s.dot(x + 7, y + (lh(D) + 6) / 2, 3); s.t(x + 14, y + lh(D) + 1, t, { fs: D.sm, b: true, w: w - 18 }); y += lh(D) + 10; }
+  } else if (y + lh(D) < bot) { s.t(x, y + D.sm + 2, "● working: journey restart-host…", { fs: D.sm, c: C.mut, w }); }
+  if (o.talk) {
+    const ty = b.y + b.h - fh - talkH - 2;
+    s.r(x, ty, w, talkH - 2, { dash: "3 2", rx: 3 });
+    s.t(x + 6, ty + talkH / 2 + D.sm * 0.3, "Talk to the Executor (last resort)…", { fs: D.sm, c: C.mut, w: w - 12 });
+  }
+  s.end();
+}
+function sessT102(s, b) {
+  const D = s.D, p = D.pad, x = b.x + p, w = b.w - 2 * p;
+  s.clip(b);
+  const fh = footer(s, b, "needs you · 4 min · 49k tok", "timeline");
+  const bot = b.y + b.h - fh - 4;
+  let y = b.y + crumb(s, b, "central · Mac mini   terminal");
+  const full = measure(s, (t) => qBlock(t, x, y, w)), lean = measure(s, (t) => qBlock(t, x, y, w, { nowhy: true }));
+  const leanest = measure(s, (t) => qBlock(t, x, y, w, { nowhy: true, noanswer: true }));
+  const think = measure(s, (t) => blk(t, x, y, w, "THINKING · 09:04", "Two study formats fit; the brief does not say which.", { max: 2 }));
+  if (y + think + D.gap + full <= bot) y += blk(s, x, y, w, "THINKING · 09:04", "Two study formats fit; the brief does not say which.", { max: 2 }) + D.gap;
+  const nowhy = y + full > bot, noanswer = y + lean > bot && y + leanest <= bot;
+  qBlock(s, x, y, w, { nowhy, noanswer });
+  s.end();
+}
+function sessT105(s, b) {
+  const D = s.D, p = D.pad, x = b.x + p, w = b.w - 2 * p;
+  s.clip(b);
+  footer(s, b, "running · 2 min · 31k tok");
+  let y = b.y + crumb(s, b, "central · report.pdf");
+  y += blk(s, x, y, w, "TOOLS · 09:04", "pdftoppm · 12 figures found", { max: 2 }) + D.gap;
+  if (y + D.sm + 2 < b.y + b.h - lh(D, D.sm) - 4) s.t(x, y + D.sm + 2, "● working", { fs: D.sm, c: C.mut });
+  s.end();
+}
+function termBody(s, b) {
+  const D = s.D, x = b.x + D.pad, fs = D.sm, l = lh(D, fs);
+  s.clip(b);
+  ["$ npm test -w @pivot/console -- follow", "> node --test src/follow.test.ts", "6 passed, 0 failed", "$ journey restart-host", "(not run)"].forEach((t, i) => s.t(x, b.y + D.pad + fs + i * l, t, { fs, m: true, w: b.w - 2 * D.pad, c: i === 4 ? C.mut : C.ink }));
+  s.end();
+}
+function diffBody(s, b) {
+  const D = s.D, x = b.x + D.pad, fs = D.sm, l = lh(D, fs) + 1;
+  s.clip(b);
+  s.t(x, b.y + D.pad + fs, "+10 −3 · 2 files · 0/2 viewed", { fs, b: true, w: b.w - 2 * D.pad });
+  s.t(x, b.y + D.pad + fs + l, "packages/console/src/follow.ts", { fs, m: true, c: C.mut, w: b.w - 2 * D.pad });
+  const marks = [" ", "−", "+", "+", " ", "+", " "];
+  marks.forEach((m, i) => {
+    const y = b.y + D.pad + 2 * l + 4 + i * l;
+    if (m !== " ") s.r(b.x, y, b.w, l, { f: m === "+" ? "#ececec" : "url(#hatch)", s: "none", rx: 0 });
+    s.t(x, y + fs, m, { fs, m: true });
+    s.bars(x + 12, y + l * 0.3, b.w - 2 * D.pad - 14, 1, l, [[0.7, 0.5, 0.8, 0.6, 0.4, 0.75, 0.55][i]]);
+  });
+  s.end();
+}
+function notesBody(s, b) {
+  const D = s.D, x = b.x + D.pad;
+  s.clip(b);
+  s.t(x, b.y + D.pad + D.fs, "T-101 notes", { b: true });
+  s.bars(x, b.y + D.pad + D.fs + 8, b.w - 2 * D.pad, 4, lh(D, D.sm));
+  s.end();
+}
+// Main conversation (R9, R10, R16)
+function mainChat(s, b, o = {}) {
+  const D = s.D, p = D.pad;
+  s.clip(b);
+  const bh = lh(D) + 8, cy = b.y + b.h - bh - p;
+  const composer = (x, w) => {
+    s.r(x, cy, w - 44, bh, { rx: 3 });
+    s.t(x + 7, cy + bh / 2 + D.sm * 0.35, "Message Main…", { fs: D.sm, c: C.mut, w: w - 60 });
+    s.r(x + w - 40, cy, 40, bh, { f: C.hd, rx: 3 });
+    s.t(x + w - 20, cy + bh / 2 + D.sm * 0.35, "Send", { fs: D.sm, a: "middle", b: true });
+  };
+  const notice = (x, y, w) => {
+    const lines = wrap("T-102 needs you: lecture 9 format · open →", w - 22, D.sm, D.mono, true, 2), nh = lines.length * lh(D, D.sm) + 8;
+    s.r(x, y, w, nh, { s: C.dark, f: "#fff", rx: 3 });
+    s.dot(x + 8, y + 4 + lh(D, D.sm) / 2, 3);
+    lines.forEach((l, i) => s.t(x + 16, y + 4 + D.sm + i * lh(D, D.sm), l, { fs: D.sm, b: true }));
+    return nh;
+  };
+  if (o.wide) {
+    const lw = Math.round(b.w * 0.6), x = b.x + p, l = lh(D, D.sm) + 2;
+    const rows = [["you", "Three things today: reconnect after restart, ADL 9 summary, bench on the node."], ["Main", "Started T-101, T-102 on central and T-108 on node."], ["Main", "Answered for you · T-108 load = 200 rps, same as bench-6 (the brief says compare) · reconsider"]];
+    rows.forEach(([who, t], i) => { const y = b.y + p + i * (l + 3); if (i === 2) s.r(x - 3, y - 1, lw - 2 * p + 6, l + 3, { f: C.blk, s: C.soft }); s.t(x, y + D.sm + 1, who, { fs: D.sm, b: true, c: C.mut }); s.t(x + 36, y + D.sm + 1, t, { fs: D.sm, w: lw - 2 * p - 40 }); });
+    const rx = b.x + lw + p, rw = b.w - lw - 2 * p;
+    notice(rx, b.y + p, rw);
+    composer(rx, rw);
+    s.end();
+    return;
+  }
+  const x = b.x + p, w = b.w - 2 * p, bot = cy - D.gap;
+  let y = b.y + p;
+  const parts = [
+    (t, yy) => { const at = t.mark(); const hh = t.tw(x + 6, yy + 4, w - 12, "Three things today: reconnect after a host restart, ADL lecture 9 summary, bench the store on the node.", { fs: D.sm, max: 3 }) + 9; t.under(at, t.rs(x, yy, w, hh, { f: C.blk, s: C.soft, rx: 4 })); return hh; },
+    (t, yy) => t.tw(x, yy, w, "Started T-101 and T-102 on central, T-108 on node.", { max: 2 }) + 2,
+    (t, yy) => blk(t, x, yy, w, "ANSWERED FOR YOU · T-108", "Load = 200 rps, same as bench-6: the brief says compare. reconsider →", { max: 3, fs: D.sm }),
+    (t, yy) => notice(x, yy, w),
+  ];
+  for (const f of parts) {
+    const hh = measure(s, (t) => f(t, y));
+    if (y + hh > bot) break;
+    y += f(s, y) + D.gap;
+  }
+  composer(x, w);
+  s.end();
+}
+
+// ---------- chrome ----------
+function chrome(s, wf, ctx) {
+  const D = s.D, W = s.w, H = s.h, fh = D.name === "dense" ? 15 : 17;
+  let c = { x: 4, y: 4, w: W - 8, h: H - fh - 8 };
+  const pill = (xr, y, h) => {
+    const t = `needs you ${ctx.needs}`, w = t.length * cw(D.sm, D.mono, true) + 18;
+    s.r(xr - w, y, w, h, { f: C.dark, s: "none", rx: h / 2 });
+    s.dot(xr - w + 8, y + h / 2, 2.5, "#fff");
+    s.t(xr - w + 14, y + h / 2 + D.sm * 0.36, t, { fs: D.sm, b: true, c: "#fff" });
+    return w;
+  };
+  if (wf.nav === "tabs") {
+    const th = D.hd + 6;
+    s.r(0, 0, W, th, { f: "#ececec", s: "none", rx: 0 }); s.ln(0, th, W, th, { s: C.line });
+    s.t(8, th / 2 + D.fs * 0.36, "◆ Pivot", { b: true });
+    let x = 62;
+    const tabs = ["Dashboard", "central", "node", "Needs you"];
+    if (ctx.ticket) tabs.push("T-101 ×");
+    for (const t of tabs) {
+      const w = t.length * cw(D.sm, D.mono, false) + (t === "Needs you" ? 26 : 14), on = t.startsWith(ctx.active);
+      if (on) s.r(x, 4, w, th - 8, { f: "#fff", s: C.dark, rx: 3 });
+      s.t(x + 7, th / 2 + D.sm * 0.36, t, { fs: D.sm, b: on });
+      if (t === "Needs you") { s.dot(x + w - 9, th / 2, 5.5, C.dark); s.t(x + w - 9, th / 2 + 3, String(ctx.needs), { fs: 8, a: "middle", c: "#fff", b: true, m: false }); }
+      x += w + 4;
+    }
+    s.t(x + 4, th / 2 + D.sm * 0.36, "+", { fs: D.fs, c: C.mut });
+    let xr = W - 8;
+    xr -= pill(xr, 5, th - 10) + 8;
+    s.r(xr - 34, 5, 34, th - 10, { rx: 3 }); s.t(xr - 17, th / 2 + D.sm * 0.36, "⌘K", { fs: D.sm, a: "middle" }); xr -= 42;
+    s.t(xr, th / 2 + D.sm * 0.36, "Mac mini ● MacBook ●", { fs: D.sm, c: C.mut, a: "end" });
+    c = { x: 4, y: th + 4, w: W - 8, h: H - th - fh - 8 };
+  } else if (wf.nav === "rail") {
+    const rw = D.name === "dense" ? 48 : 60;
+    s.r(0, 0, rw, H - fh, { f: "#ececec", s: "none", rx: 0 }); s.ln(rw, 0, rw, H - fh, { s: C.line });
+    s.t(rw / 2, 17, "◆", { a: "middle", fs: 13 });
+    const items = ["Dash", "central", "node", "Needs"];
+    if (ctx.ticket) items.push("T-101");
+    items.push("+");
+    const ih = D.name === "dense" ? 34 : 40;
+    items.forEach((t, i) => {
+      const y = 28 + i * ih, on = ctx.active.startsWith(t) || (t === "Dash" && ctx.active === "Dashboard");
+      if (on) s.r(4, y, rw - 8, ih - 4, { f: "#fff", s: C.dark, rx: 3 });
+      if (t !== "+") { s.r(rw / 2 - 10, y + 4, 20, 12, { f: C.bar, s: "none" }); s.t(rw / 2, y + ih - 10, t, { fs: D.sm - 0.5, a: "middle", b: on }); }
+      else s.t(rw / 2, y + 16, "+", { a: "middle", c: C.mut });
+      if (t === "Needs") { s.dot(rw / 2 + 11, y + 5, 5.5, C.dark); s.t(rw / 2 + 11, y + 8, String(ctx.needs), { fs: 8, a: "middle", c: "#fff", b: true, m: false }); }
+    });
+    s.t(rw / 2, H - fh - 26, "MM ●", { fs: D.sm - 0.5, a: "middle", c: C.mut });
+    s.t(rw / 2, H - fh - 12, "MB ●", { fs: D.sm - 0.5, a: "middle", c: C.mut });
+    c = { x: rw + 4, y: 4, w: W - rw - 8, h: H - fh - 8 };
+  } else {
+    const th = D.hd + 8;
+    s.r(0, 0, W, th, { f: "#ececec", s: "none", rx: 0 }); s.ln(0, th, W, th, { s: C.line });
+    s.t(8, th / 2 + D.fs * 0.36, "◆ " + ctx.crumb, { b: true, w: W * 0.24 });
+    const fx = W * 0.27, fw = W * 0.4;
+    s.r(fx, 4, fw, th - 8, { f: "#fff", s: C.dark, rx: 4 });
+    s.t(fx + 8, th / 2 + D.sm * 0.36, "⌘K  go to · answer · ask Main · open pane", { fs: D.sm, c: C.mut, w: fw - 16 });
+    let xr = W - 8;
+    xr -= pill(xr, 6, th - 12) + 8;
+    s.t(xr, th / 2 + D.sm * 0.36, "MM ● MB ●", { fs: D.sm, c: C.mut, a: "end" });
+    c = { x: 4, y: th + 4, w: W - 8, h: H - th - fh - 8 };
+  }
+  s.r(0, H - fh, W, fh, { f: "#e8e8e8", s: "none", rx: 0 }); s.ln(0, H - fh, W, H - fh, { s: C.line });
+  s.t(8, H - 4.5, ctx.foot, { fs: D.sm - 0.5, c: C.mut, w: W - (wf.main === "overlay" ? 250 : 60) });
+  s.t(W - 8, H - 4.5, ctx.time, { fs: D.sm - 0.5, b: true, a: "end" });
+  return c;
+}
+// Main placement; returns the board box. Overlay is drawn later by mainAfter.
+function placeMain(s, wf, c) {
+  const D = s.D, g = D.gap;
+  if (wf.main === "sidebar") {
+    const mw = D.name === "dense" ? 185 : 205;
+    mainChat(s, pane(s, c.x + c.w - mw, c.y, mw, c.h, "Main · one conversation", "Main"));
+    return { x: c.x, y: c.y, w: c.w - mw - g, h: c.h };
+  }
+  if (wf.main === "drawer") {
+    const dh = D.name === "dense" ? 98 : 116;
+    mainChat(s, pane(s, c.x, c.y + c.h - dh, c.w, dh, "Main · one conversation · ` m lowers it to one line", "Main ▾"), { wide: true });
+    return { x: c.x, y: c.y, w: c.w, h: c.h - dh - g };
+  }
+  return c;
+}
+function mainAfter(s, wf, c, open) {
+  const D = s.D;
+  if (wf.main !== "overlay") return;
+  if (open) {
+    s.r(c.x, c.y, c.w, c.h, { f: "#000", s: "none", op: 0.1, rx: 0 });
+    const mw = 250;
+    mainChat(s, pane(s, c.x + c.w - mw, c.y, mw, c.h, "Main · summoned · ` m or Esc hides", "Main", { focus: true }));
+    return;
+  }
+  // closed: a pill in the status line, left of the clock
+  const fh = D.name === "dense" ? 15 : 17, H = s.h, t = "Main ` m · 1 answered for you", w = t.length * cw(D.sm - 0.5, D.mono, true) + 22, x = s.w - 50 - w;
+  s.r(x, H - fh + 2, w, fh - 4, { f: C.dark, s: "none", rx: (fh - 4) / 2 });
+  s.dot(x + 8, H - fh / 2, 2.5, "#fff");
+  s.t(x + 15, H - 4.5, t, { fs: D.sm - 0.5, b: true, c: "#fff" });
+}
+function mainTile(s, b) { mainChat(s, pane(s, b.x, b.y, b.w, b.h, "Main · pinned first tile", "Main")); }
+
+// ---------- (a) board ----------
+function frameA(wf) {
+  const D = DEN[wf.den], s = new S(680, 425, D), g = D.gap;
+  const c = chrome(s, wf, { active: "central", needs: 1, crumb: "central", time: "09:05", foot: "focus T-102 · central · Alt+1…3 answer · ` f max · ` z min · ` m Main · ⌘K" });
+  const b = placeMain(s, wf, c);
+  let x = b.x, w = b.w;
+  if (wf.main === "pane") { const mw = Math.round(b.w * 0.3); mainTile(s, { x, y: b.y, w: mw, h: b.h }); x += mw + g; w -= mw + g; }
+  const w1 = Math.round((w - g) * (D.name === "dense" ? 0.42 : 0.48));
+  sessT101(s, pane(s, x, b.y, w1, b.h, "Console reconnects after a host restart", "T-101 / session"));
+  const x2 = x + w1 + g, w2 = w - w1 - g;
+  if (D.name === "dense") {
+    const h1 = Math.round((b.h - g) * 0.64), w3 = Math.round((w2 - g) / 2), y3 = b.y + h1 + g, h3 = b.h - h1 - g;
+    sessT102(s, pane(s, x2, b.y, w2, h1, "Summarize ADL lecture 9", "T-102 / session", { focus: true, nd: true }));
+    termBody(s, pane(s, x2, y3, w3, h3, "npm test", "T-101 / term"));
+    sessT105(s, pane(s, x2 + w3 + g, y3, w2 - w3 - g, h3, "Caption every figure", "T-105"));
+  } else sessT102(s, pane(s, x2, b.y, w2, b.h, "Summarize ADL lecture 9", "T-102 / session", { focus: true, nd: true }));
+  mainAfter(s, wf, c, false);
+  return s.svg();
+}
+
+// ---------- (b) Ticket view ----------
+function tvHeader(s, b) {
+  const D = s.D, h = D.hd + 4;
+  s.r(b.x, b.y, b.w, h, { f: C.blk, s: C.soft });
+  s.r(b.x + 4, b.y + 3, 50, h - 6, { f: "#fff", rx: 3 });
+  s.t(b.x + 29, b.y + h / 2 + D.sm * 0.36, "‹ Esc", { fs: D.sm, a: "middle" });
+  s.t(b.x + 62, b.y + h / 2 + D.fs * 0.36, "T-101", { b: true });
+  const right = "● needs you: review · central · 6 min";
+  const rw = right.length * cw(D.sm, D.mono) + 8;
+  s.t(b.x + 104, b.y + h / 2 + D.fs * 0.36, "Console reconnects after a host restart", { w: b.w - 110 - rw });
+  s.t(b.x + b.w - 6, b.y + h / 2 + D.sm * 0.36, right, { fs: D.sm, a: "end", b: true });
+  return h;
+}
+// draws the review at width w, compact when the full one would not fit in h
+function fitReview(s, x, y, w, h) {
+  const full = measure(s, (t) => reviewBlock(t, x, y, w));
+  return reviewBlock(s, x, y, w, { compact: full > h });
+}
+function decisionPane(s, x, y, w, h) {
+  const b = pane(s, x, y, w, h, "Decision · separate from the session", "T-101 / review", { focus: true, nd: true });
+  const D = s.D;
+  s.clip(b);
+  fitReview(s, b.x + D.pad, b.y + D.pad, b.w - 2 * D.pad, b.h - 2 * D.pad);
+  s.end();
+}
+function minStrip(s, x, y, w, items) {
+  const D = s.D, h = lh(D, D.sm) + 6;
+  let cx = x;
+  s.t(cx, y + h / 2 + D.sm * 0.36, "minimized:", { fs: D.sm, c: C.mut }); cx += 64;
+  for (const t of items) { const tw = t.length * cw(D.sm, D.mono) + 16; s.r(cx, y, tw, h, { f: "#fff", rx: 3 }); s.t(cx + 8, y + h / 2 + D.sm * 0.36, t, { fs: D.sm }); cx += tw + 5; }
+  return h;
+}
+function frameB(wf) {
+  const D = DEN[wf.den], s = new S(680, 425, D), g = D.gap;
+  const c = chrome(s, wf, { active: "T-101", ticket: true, needs: 2, crumb: "central › T-101", time: "09:07", foot: "focus T-101 review · 1 done · 2 send back · Esc back · ` f max · ⌘K" });
+  let b = placeMain(s, wf, c);
+  if (wf.main === "pane") { const mw = Math.round(b.w * 0.25); mainTile(s, { x: b.x, y: b.y, w: mw, h: b.h }); b = { x: b.x + mw + g, y: b.y, w: b.w - mw - g, h: b.h }; }
+  const hh = tvHeader(s, b) + g;
+  const v = { x: b.x, y: b.y + hh, w: b.w, h: b.h - hh };
+  if (wf.tv === "tiles") {
+    const sh = lh(D, D.sm) + 6, bh = v.h - sh - g, sw = Math.round(v.w * 0.34);
+    sessT101(s, pane(s, v.x, v.y, sw, bh, "Console reconnects…", "T-101 / session"), { review: true, talk: !wf.ref });
+    decisionPane(s, v.x + sw + g, v.y, v.w - sw - g, bh);
+    minStrip(s, v.x, v.y + bh + g, v.w, ["diff +10 −3", "terminal", "NOTES.md"]);
+  } else if (wf.tv === "tabs") {
+    const th = lh(D) + 8;
+    let tx = v.x;
+    const tabs = [["● Review", true], ["Session", false], ["Diff +10 −3", false], ["Terminal", false], ["NOTES.md", false], ["Talk to Executor", false]];
+    for (const [t, on] of tabs) { const tw = t.length * cw(D.sm, D.mono, on) + 16; if (tx + tw > v.x + v.w) break; s.r(tx, v.y, tw, th, { f: on ? "#fff" : C.blk, s: on ? C.dark : C.soft, rx: 3 }); s.t(tx + 8, v.y + th / 2 + D.sm * 0.36, t, { fs: D.sm, b: on }); tx += tw + 3; }
+    const body = { x: v.x, y: v.y + th + 3, w: v.w, h: v.h - th - 3 };
+    s.r(body.x, body.y, body.w, body.h, { f: "#fff", s: C.dark });
+    const avail = body.h - 2 * D.pad, narrow = Math.min(body.w - 2 * D.pad, 470);
+    const rw = measure(s, (t) => reviewBlock(t, 0, 0, narrow)) <= avail ? narrow : body.w - 2 * D.pad;
+    s.clip(body);
+    fitReview(s, body.x + D.pad, body.y + D.pad, rw, avail);
+    if (body.w - rw > 110) {
+      const ax = body.x + rw + 2 * D.pad, aw = body.w - rw - 3 * D.pad;
+      let y = body.y + D.pad;
+      y += blk(s, ax, y, aw, "EVIDENCE PREVIEW", "diff +10 −3 · follow.ts", { max: 2 }) + D.gap;
+      s.bars(ax, y, aw, 5, lh(D, D.sm));
+      y += 5 * lh(D, D.sm) + D.gap;
+      blk(s, ax, y, aw, "SESSION AT 09:07", "report: ready, restart journey not run", { max: 3 });
+    }
+    s.end();
+  } else if (wf.tv === "list") {
+    const lw = D.name === "dense" ? 118 : 132, l = lh(D) + 9;
+    s.r(v.x, v.y, lw, v.h, { f: C.blk, s: C.soft });
+    const items = [["● Review", "needs you", true], ["Session", "09:01–09:07"], ["Diff", "+10 −3"], ["Terminal", "npm test"], ["NOTES.md", ""], ["Talk to Executor", "last resort"]];
+    items.forEach(([t, sub, on], i) => {
+      const y = v.y + 4 + i * (l + 4);
+      if (on) s.r(v.x + 3, y, lw - 6, l + 2, { f: "#fff", s: C.dark, rx: 3 });
+      s.t(v.x + 9, y + D.fs + 2, t, { b: on, w: lw - 16, fs: D.sm + 0.5 });
+      if (sub) s.t(v.x + 9, y + D.fs + D.sm + 3, sub, { fs: D.sm - 1, c: C.mut, w: lw - 16 });
+    });
+    s.t(v.x + 9, v.y + v.h - 8, "⌘-click: split right", { fs: D.sm - 1, c: C.mut, w: lw - 14 });
+    decisionPane(s, v.x + lw + g, v.y, v.w - lw - g, v.h);
+  } else {
+    // timeline: pinned decision band, events below, attachments column
+    const band = { x: v.x, y: v.y, w: v.w, h: 0 };
+    const rw = Math.min(v.w - 2 - 2 * D.pad, 560);
+    const rh = measure(s, (t) => reviewBlock(t, 0, 0, rw)), cap = Math.round(v.h * 0.72) - D.hd - 2 * D.pad;
+    const compact = rh > cap, ch = compact ? measure(s, (t) => reviewBlock(t, 0, 0, rw, { compact })) : rh;
+    band.h = Math.min(ch, cap) + 2 * D.pad + D.hd + 1;
+    const pb = pane(s, band.x, band.y, band.w, band.h, "Decision · pinned above the timeline", "T-101 / review", { focus: true, nd: true });
+    s.clip(pb);
+    reviewBlock(s, pb.x + D.pad, pb.y + D.pad, rw, { compact });
+    if (pb.w - rw > 120) {
+      const ax = pb.x + rw + 2 * D.pad, aw = pb.w - rw - 3 * D.pad;
+      blk(s, ax, pb.y + D.pad, aw, "ATTACHED", "diff +10 −3 · terminal · NOTES.md · talk to Executor", { max: 5 });
+    }
+    s.end();
+    const ty = band.y + band.h + g, th = v.y + v.h - ty;
+    s.r(v.x, ty, v.w, th, { f: "#fff" });
+    s.clip({ x: v.x, y: ty, w: v.w, h: th });
+    const ev = [["09:01", "Main instruction: reconnect after a host restart"], ["09:03", "Tools · 4 steps · 3 tools"], ["09:05", "npm test · 6 passed, 0 failed  [terminal]"], ["09:07", "Report: ready · journey not run  [diff +10 −3]"], ["09:07", "● Review opened · pinned above"], ["now", "Talk to the Executor directly (last resort)…"]];
+    const el = lh(D) + 3, gx = v.x + 48, fitN = Math.floor((th - 8) / el), first = Math.max(0, ev.length - fitN);
+    s.ln(gx, ty + 6, gx, ty + th - 4, { s: C.line });
+    if (first > 0) s.t(v.x + v.w - 8, ty + D.sm + 6, `↑ ${first} earlier`, { fs: D.sm, c: C.mut, a: "end" });
+    ev.slice(first).forEach(([tm, t], j) => {
+      const i = j + first, y = ty + 6 + j * el;
+      s.t(v.x + 8, y + D.sm + 2, tm, { fs: D.sm, c: C.mut });
+      s.dot(gx, y + el / 2, 3, i === 4 ? C.ink : "#fff"); s.ring(gx, y + el / 2, 3);
+      s.t(gx + 10, y + D.sm + 2, t, { fs: D.sm, b: i === 4, c: i === 5 ? C.mut : C.ink, w: v.w - 64 - (first > 0 && j === 0 ? 80 : 0) });
+    });
+    s.end();
+  }
+  mainAfter(s, wf, c, false);
+  return s.svg();
+}
+
+// ---------- (d) Dashboard ----------
+function dashCards(s, b) {
+  const D = s.D, g = D.gap, cols = b.w > 560 ? 4 : 2, rows = 4 / cols, cwid = (b.w - (cols - 1) * g) / cols, ch = (b.h - (rows - 1) * g) / rows;
+  const box = (i) => ({ x: b.x + (i % cols) * (cwid + g), y: b.y + Math.floor(i / cols) * (ch + g), w: cwid, h: ch });
+  const card = (bb, title) => { s.r(bb.x, bb.y, bb.w, bb.h, { f: "#fff" }); s.t(bb.x + D.pad, bb.y + D.sm + 6, title, { fs: D.sm, b: true, c: C.mut, ls: 0.4 }); return { x: bb.x + D.pad, y: bb.y + D.sm + 12, w: bb.w - 2 * D.pad }; };
+  let k = card(box(0), "HOSTS"), y = k.y;
+  for (const [n, f, t] of [["central · Mac mini", 0.62, "3 Tickets"], ["node · MacBook", 0.31, "1 Ticket"]]) {
+    s.t(k.x, y + D.sm, n, { fs: D.sm, b: true, w: k.w }); y += lh(D, D.sm) + 2;
+    s.r(k.x, y, k.w, 7, { f: C.blk, s: C.soft }); s.r(k.x, y, k.w * f, 7, { f: C.line, s: "none" }); y += 11;
+    s.t(k.x, y + D.sm, `load ${Math.round(f * 100)}% · ${t}`, { fs: D.sm, c: C.mut, w: k.w }); y += lh(D, D.sm) + 8;
+  }
+  const chipRow = (kk, yy, id, t, sub, nd) => {
+    const l = lh(D, D.sm), three = kk.w < 200, h = l * (three ? 3 : 2) + 8, ix = three ? kk.x + 14 : kk.x + 14 + id.length * cw(D.sm, D.mono, true) + 6;
+    s.r(kk.x, yy, kk.w, h, { f: nd ? "#f7f7f7" : C.blk, s: nd ? C.dark : C.soft, rx: 3 });
+    if (nd) s.dot(kk.x + 7, yy + 8, 3);
+    s.t(kk.x + 14, yy + D.sm + 3, id, { fs: D.sm, b: true });
+    s.t(ix, yy + D.sm + 3 + (three ? l : 0), t, { fs: D.sm, w: kk.x + kk.w - ix - 4 });
+    s.t(kk.x + 14, yy + D.sm + 3 + l * (three ? 2 : 1), sub, { fs: D.sm - 0.5, c: C.mut, w: kk.w - 18 });
+    return h + 4;
+  };
+  k = card(box(1), "RUNNING"); y = k.y;
+  y += chipRow(k, y, "T-108", "Bench the durable store", "node · 9 min · 88k tok");
+  k = card(box(2), "NEEDS YOU · 2"); y = k.y;
+  y += chipRow(k, y, "T-102", "Lecture 9 format?", "question · answer here:", true);
+  const ow = (k.w - 8) / 3;
+  if (ow >= 62) {
+    ["1 Outline", "2 Q&A", "3 Both"].forEach((t, i) => { s.r(k.x + i * (ow + 4), y - 2, ow, lh(D, D.sm) + 4, { f: "#fff", rx: 3 }); s.t(k.x + i * (ow + 4) + 4, y + D.sm + 1, t, { fs: D.sm - 0.5, w: ow - 6 }); });
+    y += lh(D, D.sm) + 8;
+  } else {
+    ["1 One-page outline", "2 Q&A flashcards", "3 Both, outline first"].forEach((t) => { s.r(k.x, y - 2, k.w, lh(D, D.sm) + 4, { f: "#fff", rx: 3 }); s.t(k.x + 5, y + D.sm + 1, t, { fs: D.sm - 0.5, w: k.w - 8 }); y += lh(D, D.sm) + 7; });
+    y += 2;
+  }
+  y += chipRow(k, y, "T-101", "Review: reconnect", "3/3 met · ⚠ 1 contradicted", true);
+  k = card(box(3), "DONE TODAY"); y = k.y;
+  y += chipRow(k, y, "T-105", "Caption every figure", "09:10 · 12 captions · diff +4");
+}
+function dashTable(s, b) {
+  const D = s.D, l = lh(D) + 7;
+  s.r(b.x, b.y, b.w, b.h, { f: "#fff" });
+  let y = b.y;
+  s.r(b.x, y, b.w, l + 4, { f: C.blk, s: "none", rx: 0 });
+  const slot = (b.w - 2 * D.pad) / 2;
+  [["central · Mac mini", 0.62], ["node · MacBook", 0.31]].forEach(([n, f], i) => {
+    const hx = b.x + D.pad + i * slot, nw = n.length * cw(D.sm, D.mono, true), barw = Math.max(24, Math.min(70, slot - nw - 46));
+    s.t(hx, y + l / 2 + D.sm * 0.5 + 2, n, { fs: D.sm, b: true });
+    const bx = hx + nw + 8;
+    s.r(bx, y + l / 2 - 1, barw, 7, { f: "#fff", s: C.soft }); s.r(bx, y + l / 2 - 1, barw * f, 7, { f: C.line, s: "none" });
+    s.t(bx + barw + 5, y + l / 2 + D.sm * 0.5 + 2, Math.round(f * 100) + "%", { fs: D.sm, c: C.mut });
+  });
+  y += l + 6;
+  const cols = [0, 0.04, 0.15, 0.55, 0.7, 0.92];
+  const X = (i) => b.x + D.pad + cols[i] * (b.w - 2 * D.pad);
+  ["", "TICKET", "TITLE", "HOST", "STATE", "AGE"].forEach((t, i) => s.t(X(i), y + D.sm + 2, t, { fs: D.sm - 0.5, b: true, c: C.mut }));
+  y += lh(D, D.sm) + 4;
+  const groups = [["NEEDS YOU · 2", [["T-102", "Summarize ADL lecture 9", "central", "question", "8 min", 1], ["T-101", "Console reconnects after a host restart", "central", "review ⚠1", "11 min", 1]]], ["RUNNING · 1", [["T-108", "Bench the durable store vs bench-6", "node", "running", "9 min"]]], ["DONE TODAY · 1", [["T-105", "Caption every figure in report.pdf", "central", "done 09:10", "7 min"]]]];
+  for (const [gname, rows] of groups) {
+    s.ln(b.x, y, b.x + b.w, y, { s: C.line });
+    s.t(b.x + D.pad, y + D.sm + 3, gname, { fs: D.sm - 0.5, b: true, c: C.mut, ls: 0.4 });
+    y += lh(D, D.sm) + 4;
+    for (const r of rows) {
+      if (r[5]) { s.r(b.x + 1, y, b.w - 2, l, { f: "#f5f5f5", s: "none", rx: 0 }); s.dot(X(0) + 4, y + l / 2, 3); }
+      for (let i = 1; i <= 5; i++) s.t(X(i), y + l / 2 + D.sm * 0.36 + 1, r[i - 1], { fs: D.sm + 0.5, b: i === 1 || (i === 4 && r[5]), w: X(i + 1 > 5 ? 5 : i + 1) - X(i) - 6 || 60 });
+      s.ln(b.x + D.pad, y + l, b.x + b.w - D.pad, y + l);
+      y += l;
+    }
+  }
+  s.t(b.x + D.pad, b.y + b.h - 8, "Enter opens the Ticket view · a needs-you row answers in place (1…3)", { fs: D.sm, c: C.mut, w: b.w - 2 * D.pad });
+}
+function dashMap(s, b) {
+  const D = s.D, g = D.gap * 2, doneH = lh(D) + 12, hh = b.h - doneH - g, hw = (b.w - g) * 0.6;
+  const host = (x, w, name, f, chips) => {
+    s.r(x, b.y, w, hh, { f: "#fff", s: C.dark, rx: 6 });
+    s.t(x + 10, b.y + D.fs + 8, name, { b: true, w: w - 20 });
+    s.r(x + 10, b.y + D.fs + 16, w - 20, 8, { f: C.blk, s: C.soft }); s.r(x + 10, b.y + D.fs + 16, (w - 20) * f, 8, { f: C.line, s: "none" });
+    s.t(x + 10, b.y + D.fs + 38, `load ${Math.round(f * 100)}% · ${chips.length} Ticket${chips.length > 1 ? "s" : ""}`, { fs: D.sm, c: C.mut });
+    let y = b.y + D.fs + 48;
+    for (const [id, t, sub, nd, dim] of chips) {
+      const ch = lh(D, D.sm) * 2 + 10;
+      if (y + ch > b.y + hh - 6) break;
+      s.r(x + 10, y, w - 20, ch, { f: nd ? "#f7f7f7" : dim ? "#fafafa" : C.blk, s: nd ? C.dark : C.soft, rx: 4, dash: dim ? "3 2" : undefined });
+      if (nd) s.dot(x + 18, y + 9, 3);
+      s.t(x + 26, y + D.sm + 4, id, { fs: D.sm, b: true });
+      s.t(x + 66, y + D.sm + 4, t, { fs: D.sm, w: w - 82 });
+      s.t(x + 26, y + 2 * D.sm + 8, sub, { fs: D.sm - 0.5, c: C.mut, w: w - 40 });
+      y += ch + 5;
+    }
+  };
+  host(b.x, hw, "central · Mac mini", 0.62, [["T-102", "Summarize ADL lecture 9", "question: format · answer from here", 1], ["T-101", "Console reconnects…", "review 3/3 met · ⚠ 1 contradicted", 1], ["T-105", "Caption every figure", "done 09:10", 0, 1]]);
+  host(b.x + hw + g, b.w - hw - g, "node · MacBook", 0.31, [["T-108", "Bench the store", "running · 9 min"]]);
+  const y = b.y + hh + g;
+  s.r(b.x, y, b.w, doneH, { f: C.blk, s: C.soft });
+  s.t(b.x + 10, y + doneH / 2 + D.sm * 0.36, "DONE TODAY   T-105 Caption every figure · 09:10 · 12 captions", { fs: D.sm, w: b.w - 20 });
+}
+function frameD(wf) {
+  const D = DEN[wf.den], s = new S(680, 425, D), g = D.gap;
+  const open = wf.main === "overlay";
+  const c = chrome(s, wf, { active: "Dashboard", needs: 2, crumb: "Dashboard", time: "09:12", foot: open ? "Main summoned (` m) · Esc hides · the board stays as it was" : "Dashboard · ↑↓ select · Enter open · 1…3 answer · ⌘K" });
+  let b = placeMain(s, wf, c);
+  if (wf.main === "pane") { const mw = Math.round(b.w * 0.3); mainTile(s, { x: b.x, y: b.y, w: mw, h: b.h }); b = { x: b.x + mw + g, y: b.y, w: b.w - mw - g, h: b.h }; }
+  ({ cards: dashCards, table: dashTable, map: dashMap })[wf.dash](s, b);
+  mainAfter(s, wf, c, open);
+  return s.svg();
+}
+
+// ---------- (c) phone ----------
+function frameC(wf) {
+  const D = wf.den === "dense" ? DEN.phoneDense : DEN.phoneRoomy, s = new S(200, 425, D);
+  s.r(3, 3, 194, 419, { rx: 20, s: C.dark, sw: 1.6, f: "#fff" });
+  const x = 12, w = 176;
+  let y = 12;
+  s.t(x + 6, y + 9, "09:05", { fs: 8.5, m: false, b: true });
+  y += 16;
+  if (wf.nav === "command") {
+    s.r(x, y, w, 22, { rx: 11, f: C.blk, s: C.soft });
+    s.t(x + 10, y + 14.5, "⌘ answer · go to · ask Main", { fs: D.sm, c: C.mut, w: w - 20 });
+    y += 28;
+  } else {
+    if (wf.nav === "rail") s.t(x, y + 13, "☰", { fs: 13, m: false });
+    s.t(x + (wf.nav === "rail" ? 18 : 0), y + 13, "Needs you", { b: true, fs: 12.5 });
+    s.dot(x + w - 8, y + 9, 7, C.dark); s.t(x + w - 8, y + 12.5, "1", { fs: 9, a: "middle", c: "#fff", b: true, m: false });
+    y += 22;
+  }
+  s.t(x, y + D.sm + 2, "T-102 · Summarize ADL lecture 9", { fs: D.sm, c: C.mut, b: true, w });
+  y += lh(D, D.sm) + 5;
+  y += qBlock(s, x, y, w) + 6;
+  s.t(x, y + D.sm, "↗ in T-102's transcript at 09:04", { fs: D.sm, w, c: C.mut });
+  y += lh(D, D.sm) + 2;
+  s.tw(x, y, w, "Answering here closes it on every board and in the transcript.", { fs: D.sm - 0.5, c: C.mut, max: 2 });
+  // bottom by Main placement / nav
+  const by = 386;
+  if (wf.main === "sidebar" || wf.nav === "tabs") {
+    const items = ["Dash", "Boards", "Needs 1"];
+    if (wf.main === "sidebar") items.push("Main");
+    s.ln(8, by, 192, by, { s: C.soft });
+    const iw = w / items.length;
+    items.forEach((t, i) => { const on = t.startsWith("Needs"); s.r(x + i * iw + iw / 2 - 9, by + 5, 18, 9, { f: on ? C.dark : C.bar, s: "none" }); s.t(x + i * iw + iw / 2, by + 26, t, { fs: 8.5, a: "middle", b: on, m: false }); });
+  }
+  if (wf.main === "drawer") {
+    const sy = wf.nav === "tabs" ? by - 28 : by - 6;
+    s.r(8, sy, 184, 26, { f: C.blk, s: C.dark, rx: 8 });
+    s.r(92, sy + 3, 16, 3, { f: C.line, s: "none" });
+    s.t(16, sy + 19, "▴ Main · answered T-108 for you", { fs: D.sm - 0.5, w: 170 });
+  }
+  if (wf.main === "pane") {
+    s.t(100, by + 14, "‹ Main · Needs you · central ›", { fs: D.sm - 0.5, a: "middle", c: C.mut });
+    [0, 1, 2].forEach((i) => s.dot(88 + i * 12, by + 24, 2.5, i === 1 ? C.ink : C.soft));
+  }
+  if (wf.main === "overlay") {
+    s.dot(172, by + 8, 15, C.dark);
+    s.t(172, by + 12.5, "M", { fs: 12, a: "middle", c: "#fff", b: true, m: false });
+    s.dot(184, by - 4, 6, "#fff"); s.ring(184, by - 4, 6);
+    s.t(184, by - 1, "1", { fs: 8, a: "middle", b: true, m: false });
+  }
+  return s.svg();
+}
+
+// ---------- the wireframes ----------
+const AX = {
+  main: { sidebar: "right sidebar", drawer: "bottom drawer", pane: "a pane on the board", overlay: "overlay on a key" },
+  nav: { tabs: "top board tabs", rail: "left vertical rail", command: "command-first (⌘K)" },
+  tv: { tiles: "tiles", tabs: "tabs", list: "list + one focused pane", timeline: "vertical timeline" },
+  dash: { cards: "card columns", table: "one table", map: "host map" },
+  den: { roomy: "roomy", dense: "dense, terminal-like" },
+};
+const WF = [
+  {
+    id: "A0", name: "Prototype v8 (reference)", ref: true, main: "sidebar", nav: "tabs", tv: "tiles", dash: "cards", den: "roomy",
+    idea: "The current design: boards as top tabs, Main on the right, everything a tile.",
+    r: ["R9 Main sidebar on every board; each Executor's talk stays in its session pane.", "R10 \"answered for you\" block in Main with reconsider.", "R11 the input to talk to an Executor is hidden in the session pane (an open item).", "R12 the session pane scrolls back; a timeline button jumps.", "R13 rendered blocks, tables and Mermaid in every chat.", "R14 the review is a block in the session and a Needs you card (here drawn as its own decision tile).", "R15 criterion / verdict / evidence table, the contradicted row flagged, done / send back / undo.", "R16 Main only carries a notice with a link, never the choices.", "R17 block in the transcript + Needs you card + Dashboard card; one answer closes all.", "R18 Dashboard card columns: hosts, running, needs you, done today.", "R19 the Ticket view is a temporary tab; the sidebar is untouched."],
+    tension: "R2: four regions at once (tabs, tiles, sidebar, footer) is the busiest of the set.",
+    pros: "Every surface visible at once; proven in v2–v8.", cons: "Busy; the Executor input has no obvious home; the sidebar takes a fixed 30% even when idle.",
+  },
+  {
+    id: "B", name: "Rail inbox", main: "sidebar", nav: "rail", tv: "list", dash: "table", den: "roomy",
+    idea: "A mail client: boards on a left rail, a Ticket's parts listed on the left and one in focus; Main stays right.",
+    r: ["R9 Main sidebar on every board, as now.", "R10 \"answered for you\" block in Main.", "R11 \"Talk to Executor\" is its own item in the Ticket's list: answers the open question of where that input lives.", "R12 \"Session\" item shows the full history with its time range.", "R13 rendered as in v8.", "R14 \"Review\" is a separate list item from \"Session\".", "R15 full review table in the focused pane.", "R16 Main only links.", "R17 transcript block, a list item with ●, a table row in Needs you; answering anywhere clears all.", "R18 table grouped needs you / running / done today, host load in its header row.", "R19 the list view opens in the board area only; the sidebar stays."],
+    tension: "R4/R5: the Ticket view shows one pane at a time; tiling returns only by ⌘-click (split right).",
+    pros: "Calmest Ticket view; the direct-talk input finally has a place.", cons: "Review and diff are not side by side unless split; the rail costs 60 px on every screen.",
+  },
+  {
+    id: "C", name: "Console drawer", main: "drawer", nav: "tabs", tv: "tabs", dash: "cards", den: "roomy",
+    idea: "Main lives in a drawer under the board, like an IDE console; boards get the full width.",
+    r: ["R9 the drawer is the one Main, on every board.", "R10 the drawer's log lines include \"answered for you\"; lowered, its one-line strip shows the latest.", "R11 a \"Talk to Executor\" tab in the Ticket view.", "R12 the \"Session\" tab holds the history.", "R13 rendered as in v8.", "R14 the \"Review\" tab is separate from the \"Session\" tab.", "R15 the review table full width; the drawer leaves room only for its compact form (summary and undo note folded into the header).", "R16 the drawer is short and wide: choices could not fit there anyway.", "R17 block + Needs you card + Dashboard card.", "R18 card columns, unchanged.", "R19 the drawer keeps its height in the Ticket view."],
+    tension: "R7: lowering the drawer must be minimize (R8), not folding: it keeps a one-line strip with the latest message.",
+    pros: "The widest board; Main reads like a log.", cons: "Chat in a short wide strip is hard to read; on a laptop the drawer eats height.",
+  },
+  {
+    id: "D", name: "Main as a tile", main: "pane", nav: "rail", tv: "tiles", dash: "map", den: "dense",
+    idea: "Everything is a tile, Main included: Main is pinned as the first tile of every board, dense like a terminal.",
+    r: ["R9 the pinned Main tile is the same conversation on every board.", "R10 \"answered for you\" block in the tile.", "R11 the talk input sits under the session transcript.", "R12 the session tile scrolls back.", "R13 rendered as in v8.", "R14 a separate decision tile beside the session.", "R15 the review table in that tile.", "R16 Main only links.", "R17 block + a ● chip on its host in the map.", "R18 host map: each host with its load and its Tickets inside, done today below.", "R19 the pinned tile keeps its column and size in the Ticket view."],
+    tension: "R5 vs R19: Main obeys tiling (R8 max/min work on it) but must not move, so it is pinned and the auto-split starts after it. R2: dense.",
+    pros: "One model for every surface; the most on screen.", cons: "Main competes with work tiles for width; dense tires (R2).",
+  },
+  {
+    id: "E", name: "Command-first", main: "overlay", nav: "command", tv: "timeline", dash: "table", den: "dense",
+    idea: "No tabs: ⌘K goes everywhere, Main slides in when called, a Ticket reads as one timeline.",
+    r: ["R9 the overlay is the one Main, from any board.", "R10 the closed overlay keeps a pill \"1 answered for you\" in view.", "R11 \"Talk to the Executor\" is the timeline's last row, also a ⌘K command.", "R12 the timeline is the history.", "R13 rendered as in v8.", "R14 the decision is pinned above the timeline, out of the event stream.", "R15 the review table in that band.", "R16 Main only links.", "R17 a timeline event + a table row; ⌘K \"answer T-102\" too.", "R18 the same grouped table as B, dense.", "R19 summoning or hiding Main never changes the board."],
+    tension: "R6: boards are reached by ⌘K and the crumb only, less visible. R10: Main's answers are out of sight until the overlay opens.",
+    pros: "Least chrome; fastest by keyboard.", cons: "Hard to discover; the timeline hides concurrent panes (R4) until opened.",
+  },
+  {
+    id: "F", name: "Story view", main: "sidebar", nav: "tabs", tv: "timeline", dash: "map", den: "roomy",
+    idea: "A0's frame, but a Ticket reads top to bottom as a story and the Dashboard is a map of the hosts.",
+    r: ["R9 Main sidebar on every board, as now.", "R10 \"answered for you\" block in Main.", "R11 \"Talk to the Executor\" is the timeline's last row.", "R12 the view itself is the history.", "R13 rendered as in v8.", "R14 the decision band is pinned above the timeline.", "R15 the review table with attachments beside it.", "R16 Main only links.", "R17 a timeline event + a ● chip in the host map.", "R18 host map with load per host; done today below.", "R19 the timeline opens in the board area; the sidebar stays."],
+    tension: "R4: diff and terminal open as attachments split to the right of the timeline, not as peer tiles.",
+    pros: "Smallest change from A0; a Ticket reads in one pass.", cons: "Long Tickets scroll far; the map wastes space when one host is idle.",
+  },
+  {
+    id: "G", name: "Terminal", main: "drawer", nav: "command", tv: "list", dash: "table", den: "dense",
+    idea: "tmux-like: one status line, ⌘K, a dense table, Main as a log at the bottom.",
+    r: ["R9 the drawer is the one Main.", "R10 log lines marked \"answered for you\".", "R11 \"Talk to Executor\" list item.", "R12 \"Session\" list item.", "R13 rendered as in v8, small type.", "R14 \"Review\" is its own list item.", "R15 the review table in the focused pane.", "R16 the drawer only links.", "R17 transcript block + table row; answer in place with 1…3.", "R18 grouped table with host load in the header row.", "R19 the drawer keeps its height in the Ticket view."],
+    tension: "R2: the densest and least calm. R1: on a phone it falls back to the same search bar and card.",
+    pros: "The most on a laptop screen; every action has a key.", cons: "Least calm; a newcomer has nothing to click on.",
+  },
+  {
+    id: "H", name: "Calm overlay", main: "overlay", nav: "rail", tv: "tabs", dash: "cards", den: "roomy",
+    idea: "Boards fill the screen; Main appears only when called or when it has something to tell you.",
+    r: ["R9 the overlay is the one Main.", "R10 the pill counts answers Main made for you; opening Main shows them.", "R11 a \"Talk to Executor\" tab.", "R12 the \"Session\" tab.", "R13 rendered as in v8.", "R14 the \"Review\" tab is separate from the \"Session\" tab.", "R15 the review table with an evidence preview.", "R16 Main only links.", "R17 block + Needs you card on the Dashboard.", "R18 card columns.", "R19 summoning Main never changes the board."],
+    tension: "R10: what Main answered for you stays out of sight until you open it; the pill is the only cue.",
+    pros: "The calmest desktop (R2).", cons: "Main is out of view, so less awareness; one more key to talk to it.",
+  },
+];
+
+// ---------- render ----------
+const cmp = ["<table class=cmp><tr><th></th><th>Idea</th><th>Main</th><th>Navigation</th><th>Ticket view</th><th>Dashboard</th><th>Density</th></tr>"];
+for (const w of WF) cmp.push(`<tr${w.ref ? " class=ref" : ""}><td>${w.id} ${esc(w.name)}</td><td>${esc(w.idea)}</td><td>${AX.main[w.main]}</td><td>${AX.nav[w.nav]}</td><td>${AX.tv[w.tv]}</td><td>${AX.dash[w.dash]}</td><td>${AX.den[w.den]}</td></tr>`);
+cmp.push("</table>");
+document.getElementById("cmp").innerHTML = cmp.join("");
+document.getElementById("jump").innerHTML = WF.map((w) => `<a href="#wf-${w.id}">${w.id} ${esc(w.name)}</a>`).join("");
+const out = [];
+for (const w of WF) {
+  const axes = [["Main", AX.main[w.main]], ["Nav", AX.nav[w.nav]], ["Ticket view", AX.tv[w.tv]], ["Dashboard", AX.dash[w.dash]], ["Density", AX.den[w.den]]];
+  out.push(`<section class="wf" id="wf-${w.id}">
+  <h2>${w.id} · ${esc(w.name)}</h2><p class="idea">${esc(w.idea)}</p>
+  <ul class="axes">${axes.map(([k, v]) => `<li><b>${k}</b> ${esc(v)}</li>`).join("")}</ul>
+  <div class="row1">
+    <figure>${frameA(w)}<figcaption>(a) central board, 09:05: T-101 runs, T-102 asks</figcaption></figure>
+    <figure>${frameB(w)}<figcaption>(b) T-101's Ticket view, 09:07: its review</figcaption></figure>
+  </div>
+  <div class="row2">
+    <figure>${frameC(w)}<figcaption>(c) phone: T-102's question</figcaption></figure>
+    <figure>${frameD(w)}<figcaption>(d) Dashboard, 09:12${w.main === "overlay" ? ", Main summoned" : ""}</figcaption></figure>
+    <div class="notes">
+      <ul>${w.r.map((t) => { const i = t.indexOf(" "); return `<li><b>${t.slice(0, i)}</b>${esc(t.slice(i + 1))}</li>`; }).join("")}</ul>
+      <div class="tension"><b>Tension.</b> ${esc(w.tension)}</div>
+      <p class="pc"><b>+</b> ${esc(w.pros)}</p><p class="pc"><b>−</b> ${esc(w.cons)}</p>
+    </div>
+  </div>
+</section>`);
+}
+document.getElementById("wfs").innerHTML = out.join("");
+</script>
+</body>
+</html>
