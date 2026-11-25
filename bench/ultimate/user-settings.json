@@ -1,0 +1,12 @@
+{
+ "modelFamilies": {
+  "families": {
+   "default": { "model": "opencodex/combo/deepseek-v4.1-flash", "thinking": "medium" },
+   "fast": { "model": "opencodex/combo/deepseek-v4.1-flash", "thinking": "medium" },
+   "tiny": { "model": "opencodex/combo/deepseek-v4.1-flash", "thinking": "medium" },
+   "review": { "model": "opencodex/combo/deepseek-v4.1-flash", "thinking": "medium" },
+   "design": { "model": "opencodex/combo/deepseek-v4.1-flash", "thinking": "medium" }
+  }
+ },
+ "summaryModel": "opencodex/combo/deepseek-v4.1-flash"
+}

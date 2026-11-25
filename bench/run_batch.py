@@ -50,10 +50,16 @@ def main() -> None:
     ap.add_argument("--egress", choices=["open", "anti-leak"], default="open")
     # No item time budget and no review cap: items run until they end by themselves; the session backstops still hold.
     ap.add_argument("--no-budget", action="store_true")
+    # The harness under test: Pivot, or Ultimate as the U arm (bench/ultimate/; one item per bundle, --main-image the
+    # image bench/ultimate/build-image.sh printed, the model fixed in bench/ultimate/).
+    ap.add_argument("--agent", choices=["pivot", "ultimate"], default="pivot")
     a = ap.parse_args()
     if a.arm and a.config:
         sys.exit("--arm and --config are exclusive")
-    arms = [tuple(spec.split("=", 1)) for spec in a.arm] or [(None, a.config)]
+    if a.agent == "ultimate" and (a.arm or a.config or a.per_bundle != 1 or a.talk):
+        sys.exit("--agent ultimate takes no --arm, --config or --talk, and one item per bundle")
+    # The U arm is one arm named u, so its bundles carry the same <NN>- prefix and run in sample order.
+    arms = [("u", None)] if a.agent == "ultimate" else [tuple(spec.split("=", 1)) for spec in a.arm] or [(None, a.config)]
 
     pool = [item for path in a.items for item in json.loads(Path(path).read_text())]
     # The sample is drawn before anything runs and kept with the run: which items, in which order.
@@ -78,6 +84,8 @@ def main() -> None:
                 spec["config"] = str(Path(config).resolve())
             if a.egress == "anti-leak":
                 spec["main_network"] = "denylist"
+            if a.agent == "ultimate":
+                spec["ultimate_home"] = "/uhome"
             spec_path = batch_dir / f"{bundle_name}.spec.json"
             spec_path.write_text(json.dumps(spec, indent=1))
             subprocess.run([sys.executable, str(HERE / "bundle" / "make_bundle.py"), str(spec_path), str(batch_dir / "tasks" / bundle_name)], check=True)
@@ -91,7 +99,8 @@ def main() -> None:
         "commit": commit,
         "main_image": a.main_image,
         "main_image_id": image,
-        "config": json.loads(Path(arms[0][1] or HERE / "harbor" / "pivot-config.json").read_text())["models"],
+        "agent": a.agent,
+        "config": json.loads((HERE / "ultimate" / "user-settings.json").read_text())["modelFamilies"] if a.agent == "ultimate" else json.loads(Path(arms[0][1] or HERE / "harbor" / "pivot-config.json").read_text())["models"],
         "config_path": str(Path(a.config).resolve()) if a.config else None,
         **({"arms": {arm: str(Path(config).resolve()) for arm, config in arms}} if a.arm else {}),
         "seed": a.seed,
@@ -110,7 +119,8 @@ def main() -> None:
         return
     # The job is named after the batch: batches run side by side, so "the newest job directory" is not this one.
     job_name = f"{time.strftime('%Y-%m-%d__%H-%M-%S')}__{a.name}"
-    cmd = ["harbor", "run", "-p", str(batch_dir / "tasks"), "-a", "bench.harbor.pivot_agent:PivotAgent", "-n", str(a.concurrency), "-o", str(jobs), "--job-name", job_name]
+    agent_class = "bench.harbor.ultimate_agent:UltimateAgent" if a.agent == "ultimate" else "bench.harbor.pivot_agent:PivotAgent"
+    cmd = ["harbor", "run", "-p", str(batch_dir / "tasks"), "-a", agent_class, "-n", str(a.concurrency), "-o", str(jobs), "--job-name", job_name]
     env = {**os.environ, "PYTHONPATH": str(REPO)}
     proc = subprocess.run(cmd, env=env)
     record["job"] = str(jobs / job_name)

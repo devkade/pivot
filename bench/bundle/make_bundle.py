@@ -198,6 +198,11 @@ def build(spec: dict, out: Path) -> None:
     if spec.get("config"):
         shutil.copy(spec["config"], env_dir / "pivot-config.json")
         main_dockerfile += "COPY pivot-config.json /opt/pivot/bench/harbor/pivot-config.json\n"
+    # "ultimate_home" (the U arm, bench/ultimate/): Ultimate's home is a volume that `main` and the item's container both
+    # mount at that path, so its own checkouts (worktrees, the lander's) are there for the item's commands as well.
+    ultimate_home = spec.get("ultimate_home")
+    if ultimate_home and len(spec["items"]) != 1:
+        raise SystemExit("the U arm runs one item per bundle")
     # The verifier image carries its tests, as a Terminal-Bench 4.1 tests/Dockerfile does: Harbor does not upload them.
     (tests_dir / "Dockerfile").write_text(MAIN_DOCKERFILE + "COPY test.sh /tests/test.sh\n", encoding="utf-8")
 
@@ -256,6 +261,7 @@ def build(spec: dict, out: Path) -> None:
                     "      - bridge:/bridge",
                     *volume_lines(f"w-{name}", [workdir, work]),
                     *[f"      - w-{name}-x{k}:{d}" for k, d in extra],
+                    *([f"      - uhome:{ultimate_home}"] if ultimate_home else []),
                 ]
             )
         )
@@ -342,6 +348,9 @@ def build(spec: dict, out: Path) -> None:
         )
 
     main_extra = network_lines(spec.get("main_network"))
+    if ultimate_home:
+        agent_main_mounts.append(f"      - uhome:{ultimate_home}")
+        agent_volumes.append("  uhome: {}")
     (env_dir / "docker-compose.yaml").write_text(compose(agent_services, agent_main_mounts, agent_volumes, main_extra), encoding="utf-8")
     (tests_dir / "docker-compose.yaml").write_text(compose(verifier_services, verifier_main_mounts, verifier_volumes), encoding="utf-8")
 

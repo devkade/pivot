@@ -1,0 +1,28 @@
+#!/usr/bin/bash.real
+# Installed as /usr/bin/bash in the Ultimate `main` image (the real shell is /usr/bin/bash.real). Ultimate's bash tool
+# and its background commands run `bash -c <script>` in the conversation's cwd; this sends such a script to the item's
+# container through the bridge (`bx`), as Pivot's bench bash entry (bench/runner/bash-entry.ts) does for an Executor.
+#
+# Which cwd belongs to an item: `/work/<item>/...` names the item; Ultimate's own checkouts (`$ULTIMATE_HOME/worktrees`,
+# `$ULTIMATE_HOME/lander`) belong to the bundle's only item, because the U arm runs one item per bundle and the home is
+# a volume the item's container mounts at the same path. Anything else, and any call that is not `bash -c`, runs here.
+if [ "${1-}" = "-c" ] && [ $# -ge 2 ]; then
+  cwd=$(pwd -P 2>/dev/null) || cwd=
+  item=
+  case "$cwd" in
+    /work/?*)
+      item=${cwd#/work/}
+      item=${item%%/*}
+      ;;
+    "${ULTIMATE_HOME:-/uhome}"/worktrees | "${ULTIMATE_HOME:-/uhome}"/worktrees/* | "${ULTIMATE_HOME:-/uhome}"/lander | "${ULTIMATE_HOME:-/uhome}"/lander/*)
+      item=${UBENCH_ITEM:-item-1}
+      ;;
+  esac
+  if [ -n "$item" ]; then
+    # `bx` writes its arguments to a file the item's container runs with bash; `cd` repeats the cwd there, which names
+    # the same directory in both containers.
+    q=${cwd//\'/\'\\\'\'}
+    exec /usr/bin/bash.real /usr/local/bin/bx "$item" "$(printf "cd -- '%s' && {\n%s\n}\n" "$q" "$2")"
+  fi
+fi
+exec /usr/bin/bash.real "$@"
