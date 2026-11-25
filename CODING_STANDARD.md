@@ -38,7 +38,7 @@ TypeScript conventions taken from the pi monorepo (github.com/earendil-works/pi,
 - One concept per file, named after it in kebab-case. No one-helper files and no grab-bag files. Split by concept, never by size.
 - The first line of a file is a comment saying what it is for. Order: imports, exported types, the public entry point, then its helpers in the order they are used. A constant sits right above its first user.
 - Every export has a one-line doc comment saying what it does or guarantees.
-- A function has one job. Going past about 40 lines needs a reason; one `switch` over a tagged union is fine.
+- A function has one job. Going past about 40 lines needs a reason; one `switch` over a tagged union is fine. **[check]** `npm run check:size` fails a new function past 40 lines or a new file past 400, and a listed one that grows past its number in `scripts/check-size.baseline.json`. The reason to exceed is a hand edit to that number, stated in the commit; `--update` only lowers numbers.
 - No boolean flag parameter that switches behaviour: write two functions or pass a tagged value.
 - Argument order: required arguments, then `context`, then optional arguments.
 - Inline a one-line helper with a single call site. Never write the same lines twice.
@@ -64,6 +64,7 @@ TypeScript conventions taken from the pi monorepo (github.com/earendil-works/pi,
 - Tests live in `test/` beside `src/`, one test file per source file and one `describe` per mechanism.
 - Default runs are hermetic: an empty environment, a temporary `HOME`, `TZ=UTC`, `LANG=C`, no credentials. A test that needs a real external service is skipped unless its credential is present (`describe.skipIf(!process.env.X_KEY)`).
 - Test behaviour through a scripted fake of the external edge (a fake provider, a local server on port 0) and the real code behind it. Mock only callback and UI seams.
+- A test asserts on something the code under test produced, and hands every fake it builds to that code. **[check]** `npm run check:tests` fails an assertion that compares only constants (`constant-assert`) and a fake no code under test receives (`unwired-fake`); the hits that predate it are counted in `scripts/check-tests.baseline.json`, and those counts only fall.
 - A regression test carries its issue number in a comment and in its file name (`1234-short-topic.test.ts`).
 - When you add or change a test, run it until it passes.
 - Prefer conformance suites that must also fail where expected: a check listed as an expected failure that starts passing fails the run, as `verification/ticket-periods/run.sh` does for its `fail:<Invariant>` checks (it prints `WRONG` and exits 1).

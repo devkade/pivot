@@ -31,7 +31,7 @@ Nothing runs in the background. The checkout needs its own `npm ci`; in a git wo
 | Mode | Runs | Takes |
 |---|---|---|
 | `--tests none` | static size, structure, branch inventory | seconds |
-| `--tests fast` (default) | plus `typecheck`, `check:deps`, `check:stale-paths` and each unit area, one after another | about 30 s on an idle machine |
+| `--tests fast` (default) | plus `typecheck`, `check:deps`, `check:stale-paths`, `check:tests`, `check:size` and each unit area, one after another | about 30 s on an idle machine |
 | `--tests full` | plus the e2e suite at `PIVOT_KILL_REPEATS=1` with the compile cache, as CI runs it | about 20 s more on an idle machine |
 
 Branches run one at a time, so per-branch times add up to more than `npm run check`, which runs the unit areas in one parallel `node --test`. Compare a branch with the same branch of an earlier report, never with `check`'s total.
