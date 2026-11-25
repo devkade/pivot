@@ -80,14 +80,17 @@ async function ready() {
   throw new Error("ultimate was not ready within 180 s");
 }
 
-// @ultimate's conversation: the first conversation the event stream lists, in the project's directory.
-async function rootConversation(): Promise<number> {
+// The first event of the multiplexed stream that `pick` accepts, given its name and data lines. With `subscribe`, the
+// stream's own id is read first and the subscription posted for it, as the web UI does (web/src/sdk/store.ts).
+async function firstEvent<T>(pick: (name: string, data: string[]) => T | undefined, subscribe?: unknown): Promise<T> {
   const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), 30_000);
   const response = await fetch(`${base}/api/events`, { headers, signal: controller.signal });
   const reader = response.body!.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
-  let event = "";
+  let name = "";
+  let data: string[] = [];
   try {
     for (;;) {
       const { value, done } = await reader.read();
@@ -97,19 +100,88 @@ async function rootConversation(): Promise<number> {
       while ((newline = buffer.indexOf("\n")) >= 0) {
         const line = buffer.slice(0, newline);
         buffer = buffer.slice(newline + 1);
-        if (line.startsWith("event: ")) event = line.slice(7);
-        else if (line.startsWith("data: ") && event === "conversations") {
-          const list: { id: number; cwd: string }[] = JSON.parse(line.slice(6));
-          const root = list.find((c) => c.cwd === project) ?? list[0];
-          if (!root) throw new Error("no conversation listed");
-          return root.id;
+        if (line.startsWith("event: ")) name = line.slice(7);
+        else if (line.startsWith("data: ")) data.push(line.slice(6));
+        else if (line === "" && name) {
+          if (name === "stream" && subscribe !== undefined) {
+            const stream = JSON.parse(data[0]).id;
+            const posted = await fetch(`${base}/api/events/${stream}`, { method: "POST", headers, body: JSON.stringify(subscribe) });
+            if (!posted.ok) throw new Error(`subscription answered ${posted.status}: ${await posted.text()}`);
+          }
+          const picked = pick(name, data);
+          if (picked !== undefined) return picked;
+          name = "";
+          data = [];
         }
       }
     }
   } finally {
+    globalThis.clearTimeout(timer);
     controller.abort();
   }
-  throw new Error("event stream ended before it listed conversations");
+  throw new Error("event stream ended before the event arrived");
+}
+
+// @ultimate's conversation: the first conversation the event stream lists, in the project's directory.
+async function rootConversation(): Promise<number> {
+  return firstEvent((name, data) => {
+    if (name !== "conversations") return undefined;
+    const list: { id: number; cwd: string }[] = JSON.parse(data[0]);
+    const found = list.find((c) => c.cwd === project) ?? list[0];
+    if (!found) throw new Error("no conversation listed");
+    return found.id;
+  });
+}
+
+type Question = {
+  text: string;
+  kind: "choice" | "multi" | "confirm" | "text" | "scale";
+  options?: { label: string; recommended?: boolean }[];
+  scale?: { min: number; max: number };
+};
+type BoardMessage = { id: number; from: number | string; to: number | string; reply: boolean; state: string; text: string; questions?: Question[] };
+
+// Messages that wait on the person: reply-expected, to the user, delivered and not yet answered (lib/message-state.ts).
+async function waitingOnUser(): Promise<BoardMessage[]> {
+  const board = await firstEvent(
+    (name, data) => (name === "doc" && data.length > 1 ? (JSON.parse(data.slice(1).join("\n")).value as { messages: BoardMessage[] }) : undefined),
+    { subscribe: [{ sub: 1, conversation: root, docs: ["board"], view: false }], unsubscribe: [] },
+  );
+  return board.messages.filter((m) => m.to === "user" && m.reply && m.state === "delivered");
+}
+
+// The bench's stand-in for the person: it takes every recommendation and says go. Ultimate's coordinators stop at an
+// assessment and ask the person before building; Pivot's Executor asks no one, so without this the U arm would end at
+// its first question. The answer carries no task knowledge: the asker's own recommended options, else the first.
+const GO_TEXT = "Go ahead with what you recommend.";
+function goAnswer(message: BoardMessage) {
+  if (!message.questions?.length) return { messageId: message.id, text: GO_TEXT };
+  const answers = message.questions.map((q) => {
+    const options = q.options ?? [];
+    const recommended = options.filter((o) => o.recommended).map((o) => o.label);
+    if (q.kind === "multi") return { question: q.text, answer: recommended.length ? recommended : options.slice(0, 1).map((o) => o.label) };
+    if (q.kind === "scale" && q.scale) return { question: q.text, answer: String(Math.round((q.scale.min + q.scale.max) / 2)) };
+    if (options.length) return { question: q.text, answer: recommended[0] ?? options[0].label };
+    return { question: q.text, answer: q.kind === "confirm" ? "Yes" : GO_TEXT };
+  });
+  return { messageId: message.id, answers, note: GO_TEXT };
+}
+
+const goes: { at: string; messageId: number; from: number | string; asked: string; questions: Question[] | null; answer: unknown; result: unknown }[] = [];
+// A person who answers every question: bounded, so an asker that never stops asking cannot keep a trial alive.
+const MAX_GOES = 10;
+async function answerWaiting(): Promise<number> {
+  let answered = 0;
+  for (const message of await waitingOnUser()) {
+    if (goes.length >= MAX_GOES) break;
+    const answer = goAnswer(message);
+    const response = await fetch(`${base}/api/extensions/questions/actions/answer`, { method: "POST", headers, body: JSON.stringify({ args: answer }) });
+    const result = await response.json().catch(() => null);
+    goes.push({ at: new Date().toISOString(), messageId: message.id, from: message.from, asked: message.text, questions: message.questions ?? null, answer, result });
+    note("go.sent", { messageId: message.id, from: message.from, status: response.status, result });
+    if (response.ok) answered += 1;
+  }
+  return answered;
 }
 
 function openState() {
@@ -155,7 +227,10 @@ try {
     }
     const now = Date.now();
     if (pending() > 0) quietSince = 0;
-    else if (quietSince === 0) quietSince = now;
+    else if (quietSince === 0) {
+      // Work ran out: if it waits on the person, the stand-in answers at once and the run goes on.
+      quietSince = (await answerWaiting()) > 0 ? 0 : now;
+    }
     if (quietSince !== 0 && now - quietSince >= quietMs) break;
     if (now >= wallEnd) {
       outcome = "wall";
@@ -168,6 +243,8 @@ try {
   note("driver.error", { error: String(error) });
 }
 const endedAt = Date.now();
+let waitingAtEnd: BoardMessage[] | null = null;
+if (supervisor.exitCode === null) waitingAtEnd = await waitingOnUser().catch(() => null);
 
 // Stop the supervisor; it closes the core, which leaves unfinished work pending in the database.
 if (supervisor.exitCode === null) {
@@ -301,6 +378,9 @@ const result = {
   traceModelCalls: traceCalls,
   traceTokens,
   lastRootAnswer: lastRootAnswer ? textOf(lastRootAnswer) : null,
+  // The stand-in's answers, and what still waited on the person when the run ended.
+  goes,
+  waitingAtEnd,
   agents,
 };
 writeFileSync(join(out, "result.json"), `${JSON.stringify(result, null, 1)}\n`);
