@@ -74,8 +74,13 @@ def ticket_activity(trial: Path) -> dict[str, dict]:
         con.close()
     tokens: dict[int, int] = {}
     calls: dict[str, tuple[int, str, dict]] = {}
+    results: dict[str, tuple[bool, str]] = {}
     for conv, raw in entries:
         for m in json.loads(raw).get("model") or []:
+            if m.get("role") == "toolResult":
+                content = m.get("content")
+                text = content if isinstance(content, str) else "\n".join(p.get("text", "") for p in content or [] if p.get("type") == "text")
+                results[m.get("toolCallId")] = (m.get("isError") is True, text)
             if m.get("role") != "assistant":
                 continue
             u = m.get("usage") or {}
@@ -116,6 +121,9 @@ def ticket_activity(trial: Path) -> dict[str, dict]:
             if c == conv and name == "report" and args.get("state") in ("ready", "blocked") and call_id in tool_task
         )
         first = ends[0] if ends else None
+        mine = [(call_id, name, args) for call_id, (c, name, args) in calls.items() if c == conv]
+        plans = [args for call_id, name, args in mine if name == "graph" and args.get("action") == "plan" and results.get(call_id, (True, ""))[0] is False]
+        report_texts = [results.get(call_id, (False, ""))[1] for call_id, name, args in mine if name == "report" and args.get("state") == "ready"]
         out[ticket["input"]["ticketId"]] = {
             "opened_at": opened,
             "ended_at": ticket.get("endedAt"),
@@ -125,6 +133,14 @@ def ticket_activity(trial: Path) -> dict[str, dict]:
             "builder_children": sum(1 for role in direct.values() if role != "reviewer"),
             "tokens": sum(tokens.get(c, 0) for c in subtree(conv)),
             "reviewer_tokens": sum(tokens.get(d, 0) for c, role in direct.items() if role == "reviewer" for d in subtree(c)),
+            # The DAG's use: nodes of the last plan the graph tool accepted, `delegate` calls, ready Reports the D-forced
+            # gate (bench/dag-required) and the review gate refused, and the tokens of the non-reviewer children.
+            "graph_nodes": len(plans[-1].get("nodes") or []) if plans else 0,
+            "graph_plans": len(plans),
+            "delegations": sum(1 for _, name, args in mine if name == "delegate"),
+            "dag_gate_refusals": sum(1 for t in report_texts if t.startswith("report ready refused (graph required):")),
+            "review_gate_refusals": sum(1 for t in report_texts if t.startswith("report ready refused: ")),
+            "builder_tokens": sum(tokens.get(d, 0) for c, role in direct.items() if role != "reviewer" for d in subtree(c)),
         }
     return out
 
@@ -273,6 +289,7 @@ def trial_rows(trial: Path) -> tuple[list[dict], list[dict]]:
                 "first_end_state": next((activity[t]["first_end_state"] for t in tickets if activity.get(t, {}).get("first_end_state")), None),
                 "review_rounds": sum(activity.get(t, {}).get("review_rounds", 0) for t in tickets),
                 "builder_children": sum(activity.get(t, {}).get("builder_children", 0) for t in tickets),
+                **{key: sum(activity.get(t, {}).get(key, 0) for t in tickets) for key in ("graph_nodes", "graph_plans", "delegations", "dag_gate_refusals", "review_gate_refusals", "builder_tokens")},
                 "tokens": sum(activity.get(t, {}).get("tokens", 0) for t in tickets),
                 "reviewer_tokens": sum(activity.get(t, {}).get("reviewer_tokens", 0) for t in tickets),
                 "tickets": tickets,
