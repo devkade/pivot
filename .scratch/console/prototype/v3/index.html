@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>Pivot console prototype v3</title>
+<title>Pivot console prototype v3.1</title>
 <!-- Self-contained: no CDN, no backend. Tokens follow the real console (packages/host/src/server/static/style.css). -->
 <style>
 :root {
@@ -196,11 +196,27 @@ pre.diff { margin: 0; font: 11px/1.45 var(--mono); white-space: pre-wrap; overfl
 .free input { flex: 1; min-width: 0; padding: 5px 9px; border: 1px solid var(--input); border-radius: 8px; background: var(--bg); font-size: 12px; outline: none; }
 .free input:focus { border-color: var(--brand); }
 .result { font-size: 12px; margin: 4px 0 0; }
+/* Main in the middle: answers Main gave for the person, the last Main line, the hidden direct input */
+.st-main { --st: var(--brand); }
+.ma { border-radius: 8px; padding: 7px 10px; border: 1px solid color-mix(in oklch, var(--brand) 35%, transparent); background: color-mix(in oklch, var(--brand) 6%, var(--card)); font-size: 12px; display: flex; flex-direction: column; gap: 3px; }
+.ma-h { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--brand); font-size: 12px; }
+.ma-h .r { margin-left: auto; font: 11px var(--mono); color: var(--muted-fg); font-weight: 400; }
+.ma-y { color: var(--success); }
+.ma .rc { align-self: flex-start; font-size: 11px; padding: 2px 8px; margin-top: 2px; }
+.mainline { font-size: 11px; color: var(--muted-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mainline .mono { color: var(--brand); }
+.e.main .who { color: var(--brand); }
+.comp .to.warn { color: var(--warning); }
+.comp.quiet { background: var(--sidebar); }
+.comp.warnbox { flex-wrap: wrap; background: color-mix(in oklch, var(--warning) 8%, var(--card)); }
+.comp.warnbox .warnline { flex: 1 1 260px; margin: 0; }
+.btn.ghost { border-style: dashed; color: var(--muted-fg); font-size: 11px; }
 .back { font: 11px var(--mono); padding: 2px 8px; border: 1px solid var(--border); border-radius: 6px; color: var(--muted-fg); }
 
 /* small tiles keep only what needs a person */
 @container tile (max-height: 320px) { .opt { display: none; } }
 @container tile (max-width: 300px) { .tbtn button, .th .nb, .th .wb, .th .host { display: none; } }
+@container tile (max-width: 430px) { .th .wb.st-main { display: none; } }
 @container tile (max-width: 430px) {
   .crit thead { display: none; } .crit, .crit tbody, .crit tr, .crit td { display: block; width: 100% !important; }
   .crit tr { border-top: 1px solid var(--border); padding: 4px 0; } .crit td { border: 0; padding: 2px 4px; }
@@ -376,7 +392,7 @@ const SCENARIO = [
     plan: [
       { after: .5, now: 'Reading the slides', tool: 'read ~/Downloads/adl-09.pdf (34 pages)' },
       { after: 2, now: 'Drafting the outline', tool: 'write notes/adl-09.md (outline)' },
-      { after: 1, ask: { text: 'Which format should the summary take?', choices: ['One-page outline', 'Q&A flashcards', 'Both, outline first'] } },
+      { after: 1, ask: { text: 'Which format should the summary take?', choices: ['One-page outline', 'Q&A flashcards', 'Both, outline first'], human: 'it is a study-format preference; neither the brief nor the vault rules decide it' } },
       { after: 1, say: 'Writing: {answer}.', now: 'Writing the note ({answer})' },
       { after: 3, tool: 'edit notes/adl-09.md (+48 −2)', crit: [[0, 'met', 'Sections 1-4 present in notes/adl-09.md']] },
       { after: 2, tool: 'bash python3 tools/vault_preflight.py notes/adl-09.md', crit: [[1, 'met', 'vault preflight: 0 findings']] },
@@ -403,7 +419,7 @@ const SCENARIO = [
     diff: '', chatter: ['bash ffprobe ~/Movies/dsv-week11.mov', 'aside: open studio.youtube.com'],
     plan: [
       { after: .5, now: 'Probing the recording', tool: 'bash ffprobe ~/Movies/dsv-week11.mov' },
-      { after: 3, ask: { text: 'The recording starts with 4 minutes of silence. Trim it before upload?', choices: ['Trim the silence', 'Upload as is'] } },
+      { after: 3, ask: { text: 'The recording starts with 4 minutes of silence. Trim it before upload?', choices: ['Trim the silence', 'Upload as is'], human: 'trimming changes the published lecture; that is your call' } },
       { after: 1, say: '{answer}: starting.', now: 'Uploading ({answer})' },
       { after: 4, tool: 'aside: upload 1.2 GB, privacy=private', crit: [[0, 'met', 'studio.youtube.com shows "Private", video id x7Qp2']] },
       { after: 1, crit: [[1, 'met', 'Posted https://youtu.be/x7Qp2 in the thread']], done: 'Uploaded as private: https://youtu.be/x7Qp2' },
@@ -440,6 +456,8 @@ const SCENARIO = [
     diff: '', chatter: ['bash ./bench/run.sh bench-7 --dry'],
     plan: [
       { after: .5, now: 'Checking the bench config', tool: 'read bench/bench-7.yaml' },
+      { after: .5, ask: { text: 'Use the same load as bench-6 (1200 requests, 20 concurrent)?', choices: ['Same as bench-6', 'Double the load'],
+        main: { answer: 'Same as bench-6', why: 'the brief compares the two hosts, and bench/results.csv row b6 ran 1200 requests at 20 concurrent' } } },
       { after: 1, wait: { for: 'Mac mini bench load to finish', until: 50, early: 44 } },
       { after: .5, now: 'Running bench-7', tool: 'bash ./bench/run.sh bench-7' },
       { after: 5, crit: [[0, 'met', 'bench-7 finished: 1200 requests, 0 errors'], [1, 'met', 'bench/results.csv +1 row (b7,macbook,38,79)']] },
@@ -453,6 +471,8 @@ const SCENARIO = [
     chatter: ['grep -rn "route event" docs GLOSSARY.md'],
     plan: [
       { after: .5, now: 'Finding every use', tool: 'grep -rn "route event" docs GLOSSARY.md (7 hits)' },
+      { after: 1, ask: { text: 'Two hits are in CHANGELOG entries of past releases. Rename those too?', choices: ['Rename everywhere', 'Leave release history as it was'],
+        main: { answer: 'Leave release history as it was', why: 'CHANGELOG records what shipped; the brief limits the rename to GLOSSARY.md and the docs that link it' } } },
       { after: 2, tool: 'edit GLOSSARY.md, docs/architecture/overview.md (+7 −7)' },
       { after: 2, tool: 'bash npm run check:stale-paths', crit: [[0, 'met', 'grep: 0 hits'], [1, 'met', 'check:stale-paths: ok']] },
       { after: 1, done: 'Renamed in 2 files; checks pass.' },
@@ -462,7 +482,7 @@ const SCENARIO = [
     criteria: ['Printed'], files: {}, diff: '', chatter: [],
     plan: [
       { after: .5, now: 'Opening the deck', tool: 'read ~/Documents/xai-faithfulness.key' },
-      { after: 1.5, ask: { text: 'Which slides should I print?', choices: ['All 24', 'Only results (12–18)', 'Handout, 6 per page'] } },
+      { after: 1.5, ask: { text: 'Which slides should I print?', choices: ['All 24', 'Only results (12–18)', 'Handout, 6 per page'], human: 'which slides to print is not in the brief and Main has no earlier choice to go by' } },
       { after: 1, tool: 'bash lp -d HP_M15 slides.pdf', crit: [[0, 'met', 'lpstat: job HP_M15-311 completed']] },
       { after: .5, done: 'Printed ({answer}).' },
     ] },
@@ -626,7 +646,8 @@ function spawn(def) {
     criteria: def.criteria.map(text => ({ text, verdict: 'unproven', evidence: '' })), files: { ...def.files },
     plan: def.plan.map(s => ({ ...s })), sendBack: def.sendBack, chatter: def.chatter || [], chatI: 0, lastChat: S.sim,
     step: 0, nextAt: S.sim + (def.plan[0]?.after ?? 0), blocked: false, state: 'running', now: 'Starting', stream: [],
-    createdAt: S.sim, rev: 0, ui: {}, draft: '', comment: '', reply: '', open: null, acks: [], needsSince: null, doneAt: null, pending: null, expand: null, result: '', pSession: false };
+    createdAt: S.sim, rev: 0, ui: {}, draft: '', main: '', comment: '', open: null, acks: [], needsSince: null, doneAt: null, pending: null, expand: null, result: '', pSession: false,
+    mainAnswers: [], direct: 'hidden', resumeTo: null };
   S.tickets[t.id] = t; S.order.push(t.id);
   push(t, 'main', `Main opened ${t.id} for the ${def.host} host (${HOSTS[def.host].machine}): ${t.title}`);
   const sid = newSlot(def.host, [t.id]); tileIn(def.host, sid); // goes last: right/bottom; focus is not stolen
@@ -646,7 +667,20 @@ function runStep(t, st) {
   if (st.tool) push(t, 'tool', st.tool);
   if (st.say) push(t, 'executor', tpl(st.say, t));
   if (st.crit) setCrit(t, st.crit);
-  if (st.ask) { t.question = st.ask; t.blocked = true; push(t, 'executor', `Asked: ${st.ask.text}`); setState(t, 'question'); }
+  // An Executor question goes to Main first. Main answers what the brief, the repo or earlier choices
+  // settle and leaves the answer on the card; only what Main cannot settle becomes a question for a person.
+  if (st.ask) {
+    push(t, 'executor', `Asked Main: ${st.ask.text}`);
+    if (st.ask.main) {
+      const m = st.ask.main; t.answer = m.answer;
+      t.mainAnswers.push({ q: st.ask.text, choices: st.ask.choices, a: m.answer, why: m.why, at: S.sim, yours: null });
+      push(t, 'main', `Answered: ${m.answer} (${m.why})`);
+      toast(`${t.id}: Main answered the Executor's question; not sent to you`);
+    } else {
+      t.question = { ...st.ask, why: st.ask.human }; t.blocked = true;
+      push(t, 'main', `Can't answer: ${st.ask.human}. Asking you.`); setState(t, 'question');
+    }
+  }
   if (st.review) { setCrit(t, st.review); t.blocked = true; t.comment = ''; push(t, 'executor', 'Report: ready for review'); setState(t, 'review'); }
   if (st.wait) { t.wait = { kind: 'event', for: st.wait.for, until: st.wait.until }; t.resumeAt = st.wait.early ?? st.wait.until; t.blocked = true; push(t, 'executor', `Waiting on ${st.wait.for} until ${fmt(st.wait.until)}`); setState(t, 'waiting'); }
   if (st.limit) { t.wait = { kind: 'limit', provider: st.limit.provider, until: st.limit.until }; t.resumeAt = st.limit.until; t.blocked = true; push(t, 'system', `Usage limit reached (${st.limit.provider}); model work stops until ${fmt(st.limit.until)}`); setState(t, 'limit'); }
@@ -658,7 +692,7 @@ function resume(t, note) {
   t.nextAt = S.sim + (t.plan[t.step]?.after ?? 0);
 }
 function tickTicket(t) {
-  for (const a of t.acks.filter(a => S.sim >= a.at)) push(t, 'executor', a.text);
+  for (const a of t.acks.filter(a => S.sim >= a.at)) push(t, a.who || 'executor', a.text);
   t.acks = t.acks.filter(a => S.sim < a.at);
   if ((t.state === 'waiting' || t.state === 'limit') && S.sim >= t.resumeAt)
     resume(t, t.state === 'limit' ? `Usage reset (${t.wait.provider}); resuming` : `Event arrived: ${t.wait.for}`);
@@ -680,11 +714,28 @@ function realTick() {
 }
 
 // ---------------------------------------------------------------- person actions on a card
-function answer(t, i, free) {
+function answer(t, i, free, viaMain = false) {
   if (t.state !== 'question') return;
-  t.answer = free ?? t.question.choices[i];
-  push(t, 'person', `${free ? 'replied' : 'chose'}: ${t.answer} · delivered to the Executor`);
-  t.question = null; resume(t, 'Question answered');
+  const q = t.question; t.answer = free ?? q.choices[i];
+  if (!viaMain) push(t, 'person', `chose: ${t.answer} · Main passed it to the Executor`);
+  t.question = null;
+  if (q.override !== undefined) {
+    const ma = t.mainAnswers[q.override]; ma.yours = t.answer;
+    t.acks.push({ at: S.sim + .5, text: `Switching to your answer "${t.answer}" (Main had answered "${ma.a}").` });
+  }
+  const back = t.resumeTo; t.resumeTo = null;
+  if (back && back.state !== 'running') { Object.assign(t, { wait: back.wait, resumeAt: back.resumeAt, blocked: true }); push(t, 'system', 'Question answered'); setState(t, back.state); t.waitSince = back.waitSince; }
+  else resume(t, 'Question answered');
+}
+// Reconsider: a person reopens an answer Main gave for them. The Ticket asks again as a person
+// question; the person's answer replaces Main's and the Executor is told.
+function reconsider(t, i) {
+  const ma = t.mainAnswers[i]; if (!ma || ma.yours || ma.reopened || t.state === 'done' || needs(t)) return;
+  ma.reopened = true;
+  push(t, 'person', `Reconsider Main's answer "${ma.a}" to: ${ma.q}`);
+  t.resumeTo = { state: t.state, wait: t.wait, resumeAt: t.resumeAt, waitSince: t.waitSince };
+  t.question = { text: ma.q, choices: ma.choices, why: `I had answered "${ma.a}" because ${ma.why}. Your answer replaces mine`, override: i };
+  t.blocked = true; setState(t, 'question');
 }
 function requestClose(t, kind) {
   if (t.state !== 'review' || t.pending) return;
@@ -696,17 +747,27 @@ function commitPending(t) {
   const p = t.pending; t.pending = null;
   if (p.kind === 'done') { push(t, 'person', 'Closed as done after review'); t.blocked = false; setState(t, 'done'); return; }
   t.lastComment = p.comment; t.comment = '';
-  push(t, 'person', `Sent back: ${p.comment} · delivered to the Executor`);
+  push(t, 'person', `Sent back: ${p.comment} · Main passed it to the Executor`);
   const more = t.sendBack ?? [
     { after: 1, say: 'Working on: {comment}', now: 'Addressing the review comment' },
     { after: 3, tool: 'edit (per review comment)', say: 'Addressed the comment. Requesting review again.', review: [] },
   ];
   t.sendBack = null; t.plan.splice(t.step, 0, ...more.map(s => ({ ...s }))); resume(t, 'Back to running after review');
 }
+// Default: the person talks to Main, with this Ticket as context. Main relays to the Executor.
+function toMain(t, text) {
+  text = text.trim(); if (!text) return;
+  push(t, 'person', `to Main (${t.id}): ${text}`);
+  if (t.state === 'question') { push(t, 'main', `Passed your answer to the Executor: "${short(text, 60)}"`); answer(t, -1, text, true); return; }
+  t.acks.push({ at: S.sim + .5, who: 'main', text: `Relayed to the Executor with ${t.id} context: "${short(text, 60)}"` });
+  t.acks.push({ at: S.sim + 1, text: `Got it from Main: "${short(text, 48)}". Continuing with that.` });
+}
+// Last resort: a direct message to the Executor, past Main.
 function deliver(t, text) {
   if (!text.trim()) return;
-  if (t.state === 'question') { answer(t, -1, text.trim()); return; }
-  push(t, 'person', `${text.trim()} · delivered to the Executor`);
+  if (t.state === 'question') { push(t, 'person', `direct to the Executor (Main bypassed): ${text.trim()}`); answer(t, -1, text.trim(), true); return; }
+  push(t, 'person', `direct to the Executor (Main bypassed): ${text.trim()}`);
+  t.acks.push({ at: S.sim + .5, who: 'main', text: 'Saw your direct message to the Executor; noted for this Ticket.' });
   t.acks.push({ at: S.sim + 1, text: `Got it: "${short(text.trim(), 48)}". Continuing with that.` });
 }
 function saveFile(t) {
@@ -852,7 +913,7 @@ function toggleExpand(s = focusedSlot()) {
 // the judgment tile keeps its place. Asked again, it focuses the session composer.
 function openSession(t) {
   let ses = sessionOf(t.id);
-  if (ses) { goSession(t.id); focusField(t.id, 'draft'); return; }
+  if (ses) { goSession(t.id); if (t.direct === 'open') focusField(t.id, 'draft'); return; }
   const j = hostSlotOf(t.id) ?? reopen(t.id), inline = !j.popped && !j.scratch && j.tids.length === 1;
   const sid = newSlot(t.host, [t.id], 'session'); tileIn(t.host, sid, inline ? j.id : null);
   if (S.cur === t.host || (WS_BY[S.cur].kind === 'bucket' && WS_BY[S.cur].match(t))) goSession(t.id);
@@ -936,7 +997,8 @@ const KEYMAP = [
   K('KeyD', '', 'd', 'Review: close as done (undo for 8 s)', () => withT(t => requestClose(t, 'done')), 'Card'),
   K('KeyX', '', 'x', 'Review: send back (write the comment, ⌘/Ctrl+Enter sends)', () => withT(t => { if (t.state === 'review') focusField(t.id, 'comment'); }), 'Card'),
   K('KeyU', '', 'u', 'Undo the last close / send back', () => withT(undo), 'Card'),
-  K('KeyE', '', 'e', 'Open the Executor session next to the tile; again: write to the Executor', () => withT(openSession), 'Card'),
+  K('KeyI', '', 'i', 'Write to Main about the focused Ticket (Main gets the Ticket as context)', () => withT(t => { if (!expanded(t)) t.expand = true; focusField(t.id, 'main'); }), 'Card'),
+  K('KeyE', '', 'e', 'Open the Executor session next to the tile (direct messages hide inside it)', () => withT(openSession), 'Card'),
   K('Slash', 's', '?', 'This help', () => { S.help = !S.help; }, 'Attention'),
 ];
 const withT = f => { const t = focusedTicket(); if (t) f(t); };
@@ -954,7 +1016,7 @@ document.addEventListener('keydown', e => {
     const k = document.activeElement.dataset.k, tid = document.activeElement.closest('[data-tid]')?.dataset.tid, t = S.tickets[tid];
     if (!t) return;
     if (k === 'draft' && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); deliver(t, t.draft); t.draft = ''; t.rev++; render(); focusField(tid, 'draft'); }
-    if (k === 'reply' && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (t.reply.trim()) { answer(t, -1, t.reply.trim()); t.reply = ''; } render(); }
+    if (k === 'main' && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); toMain(t, t.main); t.main = ''; t.rev++; render(); focusField(tid, 'main'); }
     if (k === 'editor' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); saveFile(t); render(); }
     if (k === 'comment' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); requestClose(t, 'back'); render(); }
     return;
@@ -990,9 +1052,9 @@ function critTable(t) {
 // The judgment surface: only what a person decides or should know.
 function attention(t) {
   const until = m => `<b class="mono">${fmt(m)}</b> · <span class="mono" data-until="${m}"></span>`;
-  if (t.state === 'question') return `<div class="att st-question"><div class="att-h">● Needs you · question<span class="r">asked ${fmt(t.needsSince)}</span></div>
-    <p>${esc(t.question.text)}</p><div class="choices">${t.question.choices.map((c, i) => `<button data-act="answer" data-i="${i}"><kbd>${'abc'[i]}</kbd>${esc(c)}</button>`).join('')}</div>
-    <div class="free"><input data-k="reply" value="${esc(t.reply)}" placeholder="Or answer in your own words (Enter)"><button class="btn" data-act="reply">Answer</button></div></div>`;
+  if (t.state === 'question') return `<div class="att st-question"><div class="att-h">● Needs you · question<span class="r">${t.question.override !== undefined ? 'you reopened Main\'s answer' : 'Main could not answer'} · asked ${fmt(t.needsSince)}</span></div>
+    <p>${esc(t.question.text)}</p>${t.question.why ? `<p class="small muted">Main: ${esc(t.question.why)}.</p>` : ''}<div class="choices">${t.question.choices.map((c, i) => `<button data-act="answer" data-i="${i}"><kbd>${'abc'[i]}</kbd>${esc(c)}</button>`).join('')}</div>
+    <div class="muted small">Or answer in your own words in the Main box below; Main passes it on.</div></div>`;
   if (t.state === 'review') {
     const flags = t.criteria.filter(flagOf).length, met = t.criteria.filter(c => c.verdict === 'met').length;
     let foot;
@@ -1009,11 +1071,20 @@ function attention(t) {
   if (t.state === 'done') return `<div class="att st-done"><div class="att-h">✓ Done at ${fmt(t.doneAt)}</div>${t.result ? `<p class="result">${esc(t.result)}</p>` : ''}</div>`;
   return `<div class="now"><span class="spin"></span><span>${esc(t.now)}</span></div>`;
 }
+// Answers Main gave the Executor in the person's place: kept on the card with the reason, never
+// raised as a question. Reconsider reopens one as a person question.
+function mainAnswersHTML(t) {
+  return t.mainAnswers.map((m, i) => `<div class="ma"><div class="ma-h">↳ Main answered for you<span class="r">${fmt(m.at)} · not sent to you</span></div>
+    <div class="small"><span class="muted">Executor asked:</span> ${esc(m.q)}</div>
+    <div class="ma-a">Main answered: <b>${esc(m.a)}</b> <span class="muted">(${esc(m.why)})</span></div>
+    ${m.yours ? `<div class="small ma-y">You reconsidered: <b>${esc(m.yours)}</b> replaces Main's answer</div>` : m.reopened ? '<div class="small muted">Reopened: answer the question above</div>' : t.state === 'done' ? '' : `<button class="btn rc" data-act="reconsider" data-i="${i}">Reconsider</button>`}</div>`).join('');
+}
 function judgmentBody(t, phone) {
   const tools = t.stream.filter(e => e.who === 'tool').length, nf = Object.keys(t.files).length;
-  const open = !phone && sessionOf(t.id);
-  const row = `<div class="sesrow"><button class="btn" data-act="session">${phone ? 'Open session ›' : open ? 'Session is open · write <kbd>e</kbd>' : 'Open session <kbd>e</kbd>'}</button><span>${t.stream.length} lines · ${tools} tool · ${nf} file${nf === 1 ? '' : 's'}</span></div>`;
-  return attention(t) + row;
+  const open = !phone && sessionOf(t.id), lm = t.stream.findLast(e => e.who === 'main');
+  const main = lm ? `<div class="mainline"><span class="mono">Main · ${fmt(lm.at)}</span> ${esc(lm.text)}</div>` : '';
+  const row = `<div class="sesrow"><button class="btn" data-act="session">${phone ? 'Open session ›' : open ? 'Session is open <kbd>e</kbd>' : 'Open session <kbd>e</kbd>'}</button><span>${t.stream.length} lines · ${tools} tool · ${nf} file${nf === 1 ? '' : 's'}</span></div>`;
+  return attention(t) + mainAnswersHTML(t) + main + row;
 }
 // The Executor session: report stream with tool lines, files and the editor, diff, brief, criteria progress.
 const det = (t, name, sum, body, cls = '') => `<details class="blk ${cls}" data-d="${name}" ${t.ui[name] ? 'open' : ''}><summary>${sum}</summary><div class="bb">${body}</div></details>`;
@@ -1029,7 +1100,15 @@ function sessionBody(t) {
   const stream = `<div class="blk"><div class="bh">Report stream · tool lines</div><div class="bb stream" data-stream>${t.stream.slice(-80).map(e => `<div class="e ${e.who}"><span class="tm">${fmt(e.at)}</span><span class="who">${WHO[e.who]}</span><span class="tx">${esc(e.text)}</span>${e.pre ? `<pre>${esc(e.pre)}</pre>` : ''}</div>`).join('')}</div></div>`;
   return files + diff + brief + crit + stream;
 }
-const composer = t => `<div class="comp"><span class="to">to Executor</span><input data-k="draft" value="${esc(t.draft)}" placeholder="${t.state === 'question' ? 'Answer in your own words…' : 'Deliver a message to the Executor…'}"><button class="btn" data-act="send">Send</button></div>`;
+// The tile's input goes to Main with this Ticket as context, the same Main as the main conversation.
+const composerMain = t => `<div class="comp"><span class="to">to Main · ${t.id}</span><input data-k="main" value="${esc(t.main)}" placeholder="${t.state === 'question' ? 'Answer through Main…' : 'Ask or tell Main about this Ticket…'}"><button class="btn" data-act="to-main">Send</button></div>`;
+// Direct messages to the Executor are a last resort: hidden in the session behind a warning.
+function composerDirect(t) {
+  if (t.direct === 'open') return `<div class="comp"><span class="to warn">direct to Executor</span><input data-k="draft" value="${esc(t.draft)}" placeholder="Bypasses Main…"><button class="btn" data-act="send">Send</button><button class="btn" data-act="direct" data-v="hidden">Hide</button></div>`;
+  if (t.direct === 'warn') return `<div class="comp warnbox"><span class="warnline">⚠ Last resort: this skips Main, so Main neither weighs nor remembers it. Prefer the Main box on the tile.</span><button class="btn" data-act="direct" data-v="open">Open anyway</button><button class="btn" data-act="direct" data-v="hidden">Cancel</button></div>`;
+  return `<div class="comp quiet"><span class="to">Talk to Main from the tile (\` i)</span><span class="sp"></span><button class="btn ghost" data-act="direct" data-v="warn">Direct intervention…</button></div>`;
+}
+const liveMainAnswer = t => t.mainAnswers.filter(m => !m.yours && !m.reopened).at(-1);
 // What a one-line tile says after its title.
 function lineText(t) {
   if (t.pending) return t.pending.kind === 'done' ? 'closing as done…' : 'sending back…';
@@ -1038,7 +1117,8 @@ function lineText(t) {
   if (t.state === 'waiting') return `waiting on ${t.wait.for} · until ${fmt(t.wait.until)}`;
   if (t.state === 'limit') return `usage limit · ${t.wait.provider} · resets ${fmt(t.wait.until)}`;
   if (t.state === 'done') return `done ${fmt(t.doneAt)} · ${t.result}`;
-  return t.now || 'running';
+  const ma = liveMainAnswer(t);
+  return (ma && S.sim - ma.at < 6 ? `Main answered: ${ma.a} · ` : '') + (t.now || 'running');
 }
 function headHTML(slot, line) {
   const at = S.tickets[slot.tids[slot.active]], ses = slot.kind === 'session', phone = slot.id.startsWith('p:');
@@ -1046,7 +1126,8 @@ function headHTML(slot, line) {
     ? `<div class="tabs"><span class="gl">${slot.kind === 'done' ? 'done' : 'group'}·${slot.tids.length}</span>${slot.tids.map((tid, i) => { const t = S.tickets[tid]; return `<button class="tab st-${t.state} ${i === slot.active ? 'on' : ''} ${needs(t) ? 'nd' : ''}" data-act="tab" data-i="${i}"><i class="dot"></i>${tid}<span class="tt">${esc(short(t.title, 18))}</span></button>`; }).join('')}</div>`
     : `<div class="ttl st-${at.state}">${phone && ses ? '<button class="back" data-act="session">‹ judgment</button>' : ''}<i class="dot"></i><b class="mono">${at.id}</b>${ses ? '<span class="stag">session</span>' : ''}<span class="tt">${esc(at.title)}</span>${line ? `<span class="ln">${esc(lineText(at))}</span>` : ''}<span class="host">${at.host}</span></div>`;
   if (ses) return `${left}<div class="tbtn"><button data-act="fs" title="Tiled fullscreen (\` ⇧F)">⤢</button><button data-act="pop" title="Pop out (\` o)">⇱</button><button data-act="scr" title="Scratchpad (\` ⇧S)">▾</button><button data-act="close" title="Close the session (\` q)">✕</button></div>`;
-  const badge = needs(at) ? `<span class="nb">needs you</span>` : at.state === 'waiting' ? `<span class="wb st-waiting">waiting</span>` : at.state === 'limit' ? `<span class="wb st-limit">usage limit</span>` : '';
+  const badge = (needs(at) ? `<span class="nb">needs you</span>` : at.state === 'waiting' ? `<span class="wb st-waiting">waiting</span>` : at.state === 'limit' ? `<span class="wb st-limit">usage limit</span>` : '')
+    + (!needs(at) && liveMainAnswer(at) && at.state !== 'done' ? '<span class="wb st-main" title="Main answered the Executor for you; expand to see or reconsider">Main answered</span>' : '');
   const exp = `<button data-act="expand" title="${line ? 'Expand' : 'Collapse to one line'} (\` Space)">${line ? '+' : '–'}</button>`;
   if (line) return `${left}<div class="tbtn">${badge}${exp}<button data-act="session" title="Open the Executor session (\` e)">≡</button></div>`;
   return `${left}<div class="tbtn">${badge}${exp}<button data-act="session" title="Open the Executor session (\` e)">≡</button><button data-act="fs" title="Tiled fullscreen (\` ⇧F)">⤢</button><button data-act="grp" title="Group (\` g)">⊞</button><button data-act="pop" title="Pop out (\` o)">⇱</button><button data-act="scr" title="Scratchpad (\` ⇧S)">▾</button><button data-act="close" title="Close tile (\` q)">✕</button></div>`;
@@ -1055,7 +1136,7 @@ function headHTML(slot, line) {
 function syncTile(el, slot, line = false) {
   const t = S.tickets[slot.tids[slot.active]], ses = slot.kind === 'session', phone = slot.id.startsWith('p:');
   el.classList.toggle('line', line); el.classList.toggle('ses', ses);
-  const hk = JSON.stringify([slot.tids.map(id => [id, S.tickets[id].state, !!S.tickets[id].pending]), slot.active, slot.grouped, slot.kind, line, line ? lineText(t) : '']);
+  const hk = JSON.stringify([slot.tids.map(id => [id, S.tickets[id].state, !!S.tickets[id].pending, S.tickets[id].mainAnswers.filter(m => !m.yours && !m.reopened).length]), slot.active, slot.grouped, slot.kind, line, line ? lineText(t) : '']);
   if (el._hk !== hk) { el.querySelector('.th').innerHTML = headHTML(slot, line); el._hk = hk; }
   if (line) { el._bk = null; el.classList.toggle('nd', needs(t)); return; }
   const bk = (ses ? 's:' : 'j:') + t.id + ':' + t.rev + (ses ? '' : ':' + !!sessionOf(t.id));
@@ -1065,10 +1146,9 @@ function syncTile(el, slot, line = false) {
     const a = document.activeElement, keep = el.contains(a) && a.dataset.k ? { k: a.dataset.k, s: a.selectionStart, e: a.selectionEnd, sc: a.scrollTop } : null;
     body.dataset.tid = t.id; body.innerHTML = ses ? sessionBody(t) : judgmentBody(t, phone); body.scrollTop = top;
     const ns = body.querySelector('[data-stream]'); if (ns) ns.scrollTop = atBottom ? ns.scrollHeight : st.scrollTop;
-    const comp = el.querySelector('.compwrap'); comp.dataset.tid = t.id;
-    if (!ses) { comp.innerHTML = ''; comp._tid = null; }
-    else if (!(keep && keep.k === 'draft') || comp._tid !== t.id) { comp.innerHTML = composer(t); comp._tid = t.id; }
-    if (keep && keep.k !== 'draft') { const n = el.querySelector(`[data-k="${keep.k}"]`); if (n) { n.focus(); n.setSelectionRange(keep.s, keep.e); n.scrollTop = keep.sc; } }
+    const comp = el.querySelector('.compwrap'), ck = ses ? 'draft' : 'main', kind = (ses ? 's' : 'j') + t.direct + t.state; comp.dataset.tid = t.id;
+    if (!(keep && keep.k === ck) || comp._tid !== t.id || comp._kind !== kind) { comp.innerHTML = ses ? composerDirect(t) : composerMain(t); comp._tid = t.id; comp._kind = kind; }
+    if (keep && keep.k !== ck) { const n = el.querySelector(`[data-k="${keep.k}"]`); if (n) { n.focus(); n.setSelectionRange(keep.s, keep.e); n.scrollTop = keep.sc; } }
     el._bk = bk;
   }
   el.classList.toggle('nd', !ses && needs(t));
@@ -1149,7 +1229,7 @@ function renderTop() {
     <button class="needs-btn ${hot ? 'hot' : ''}" data-act="needs" title="\` n">needs you · ${hot}</button><span class="leader ${S.leader ? '' : 'off'}">${S.leader ? 'LEADER' : 'leader `'}</span>
     <span class="sp"></span><div class="mini" title="minimap · \` m for the overview">${mini}${extra}</div><button class="helpbtn" data-act="help" title="?">?</button>`;
   const top = $('#top'); if (top._h !== html) { top.innerHTML = html; top._h = html; }
-  document.title = (hot ? `(${hot}) ` : '') + 'Pivot console v3';
+  document.title = (hot ? `(${hot}) ` : '') + 'Pivot console v3.1';
 }
 function renderOverview() {
   const ov = $('#overview'); ov.classList.toggle('on', S.overview); if (!S.overview) { ov._h = ''; ov.innerHTML = ''; return; }
@@ -1162,12 +1242,12 @@ function renderOverview() {
 function renderHelp() {
   const h = $('#help'); h.classList.toggle('on', S.help); if (!S.help || h._done) return;
   const groups = [...new Set(KEYMAP.map(k => k.group))];
-  h.innerHTML = `<div class="sheet"><h2>Keys</h2><div class="muted small">Press the leader <kbd>\`</kbd> (backquote, left of 1), then a key. The leader stays live for 2.5 s after each key, so arrows repeat; Esc or <kbd>\`</kbd> again ends it. No Cmd/Ctrl combos are taken, so browser shortcuts keep working. Keys match the physical key, so a Korean input method does not get in the way. <kbd>?</kbd> works without the leader.<br>A tile shows the judgment: the now line, the question, the review. Running Tickets stay one line until they need you. The Executor session (stream, tools, files, diff, brief, composer) opens beside its tile with <kbd>\`</kbd> <kbd>e</kbd>.</div>
+  h.innerHTML = `<div class="sheet"><h2>Keys</h2><div class="muted small">Press the leader <kbd>\`</kbd> (backquote, left of 1), then a key. The leader stays live for 2.5 s after each key, so arrows repeat; Esc or <kbd>\`</kbd> again ends it. No Cmd/Ctrl combos are taken, so browser shortcuts keep working. Keys match the physical key, so a Korean input method does not get in the way. <kbd>?</kbd> works without the leader.<br>A tile shows the judgment: the now line, the question, the review, and what Main answered for you. You talk to Main: the tile's box goes to Main with the Ticket as context. Executor questions reach Main first; only what Main cannot answer comes to you. Running Tickets stay one line until they need you. The Executor session (stream, tools, files, diff, brief) opens beside its tile with <kbd>\`</kbd> <kbd>e</kbd>; a direct message to the Executor hides there behind a warning.</div>
   ${groups.map(g => `<h3>${g}</h3><div class="keys">${KEYMAP.filter(k => k.group === g && k.keys).map(k => `<div><span class="kk">\` ${k.keys}</span><span>${k.desc}</span></div>`).join('')}</div>`).join('')}
   <h3>Mouse</h3><div class="keys"><div><span class="kk">click</span><span>Focus a tile; click a tab to switch inside a group</span></div><div><span class="kk">double-click line</span><span>Expand / collapse a one-line tile</span></div><div><span class="kk">drag header</span><span>Drop on another tile to swap; hold ⌥/Alt while dropping to join it as a tab. Floating and pinned tiles move.</span></div>
   <div><span class="kk">wheel</span><span>Scroll the columns in the scrolling layout</span></div><div><span class="kk">minimap</span><span>Click a tile to jump to it; click a box to open that workspace</span></div>
   <div><span class="kk">header buttons</span><span>+ / – expand or collapse · ≡ Executor session · ⤢ tiled fullscreen · ⊞ group · ⇱ pop out · ▾ scratchpad · ✕ close tile</span></div></div>
-  <h3>Editing</h3><div class="keys"><div><span class="kk">Enter</span><span>Send the session composer message, or a free answer to a question</span></div><div><span class="kk">⌘/Ctrl + Enter</span><span>Save the open file / send back with the comment</span></div><div><span class="kk">Esc</span><span>Leave a text field, then the leader works again</span></div></div></div>`;
+  <h3>Editing</h3><div class="keys"><div><span class="kk">Enter</span><span>Send the tile's box to Main (an answer to a question goes through Main), or the direct box in the session</span></div><div><span class="kk">⌘/Ctrl + Enter</span><span>Save the open file / send back with the comment</span></div><div><span class="kk">Esc</span><span>Leave a text field, then the leader works again</span></div></div></div>`;
   h._done = true;
 }
 
@@ -1199,7 +1279,7 @@ function renderPhone() {
 // ---------------------------------------------------------------- player (prototype chrome)
 function renderPlayer() {
   const p = $('#player');
-  const html = `<span class="title">PROTOTYPE v3</span><span class="hidephone muted">fake data · simulated clock · no backend</span><span class="clock">${fmt(S.sim)}</span>
+  const html = `<span class="title">PROTOTYPE v3.1</span><span class="hidephone muted">fake data · simulated clock · no backend</span><span class="clock">${fmt(S.sim)}</span>
     <button class="pb" data-act="play">${S.playing ? '❚❚ pause' : '▶ play'}</button>
     ${[.5, 1, 4].map(s => `<button class="pb ${S.speed === s ? 'on' : ''}" data-act="speed" data-v="${s}">${s}×</button>`).join('')}
     <button class="pb" data-act="skip">+5 min</button><button class="pb" data-act="reset">reset</button>
@@ -1259,7 +1339,9 @@ document.addEventListener('click', e => {
       if (tile.closest('.pcol')) { t.pSession = !t.pSession; t.rev++; tile.querySelector('.tb').scrollTop = 0; break; }
       if (!tile.dataset.pin && !tile.closest('#scratch')) { S.pinFocus = null; cur().focus = tile.dataset.s; }
       openSession(t); break;
-    case 'reply': if (t.reply.trim()) { answer(t, -1, t.reply.trim()); t.reply = ''; } break;
+    case 'to-main': toMain(t, t.main); t.main = ''; tile.querySelector('.compwrap')._tid = null; t.rev++; break;
+    case 'reconsider': reconsider(t, +a.dataset.i); break;
+    case 'direct': t.direct = a.dataset.v; t.rev++; tile.querySelector('.compwrap')._tid = null; if (t.direct === 'open') focusField(t.id, 'draft'); break;
     case 'ws': goWs(a.dataset.w); break;
     case 'goto': e.stopPropagation(); goTicket(a.dataset.t); S.overview = false; break;
     case 'layout': cycleLayout(1); break;
@@ -1290,7 +1372,7 @@ document.addEventListener('input', e => {
   const k = e.target.dataset.k, tid = e.target.closest('[data-tid]')?.dataset.tid, t = S.tickets[tid]; if (!t || !k) return;
   if (k === 'draft') t.draft = e.target.value;
   if (k === 'comment') t.comment = e.target.value;
-  if (k === 'reply') t.reply = e.target.value;
+  if (k === 'main') t.main = e.target.value;
   if (k === 'editor') { const was = t.open.draft !== t.files[t.open.path]; t.open.draft = e.target.value; if (was !== (t.open.draft !== t.files[t.open.path])) t.rev++; }
   if (k !== 'editor') return; render();
 });
