@@ -1,0 +1,636 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pivot console prototype: tile board</title>
+<!-- Self-contained: no CDN, no font download. Tokens are the real console's (packages/host/src/server/static/style.css). -->
+<style>
+:root {
+  color-scheme: dark;
+  --bg: oklch(0.178 0.003 270);
+  --card: oklch(0.2 0.004 270);
+  --popover: oklch(0.205 0.004 270);
+  --sidebar: oklch(0.165 0.003 270);
+  --terminal: oklch(0.155 0.003 270);
+  --fg: oklch(0.87 0.004 270);
+  --muted-fg: oklch(0.64 0.01 270);
+  --muted: oklch(0.235 0.005 270);
+  --accent: oklch(0.255 0.006 270);
+  --border: oklch(0.275 0.005 270);
+  --input: oklch(0.3 0.006 270);
+  --brand: oklch(0.75 0.13 300);
+  --success: oklch(0.76 0.14 155);
+  --warning: oklch(0.82 0.13 80);
+  --error: oklch(0.7 0.17 25);
+  --sans: "Inter Variable", Inter, ui-sans-serif, system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: oklch(0.13 0.003 270); color: var(--fg); font: 14px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+* { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.mono { font-family: var(--mono); }
+.muted { color: var(--muted-fg); }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@keyframes flash { from { box-shadow: 0 0 0 2px var(--warning); } to { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }
+
+/* ---------- prototype player (not part of the console) ---------- */
+#player { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  padding: 8px 16px; border-bottom: 1px dashed oklch(0.7 0.12 80 / .5); background: oklch(0.22 0.04 80 / .55); backdrop-filter: blur(6px); font-size: 13px; }
+#player .pb { padding: 3px 9px; border: 1px solid oklch(0.7 0.12 80 / .45); border-radius: 6px; }
+#player .pb.on { background: oklch(0.7 0.12 80 / .25); }
+#player .title { font-weight: 600; color: oklch(0.92 0.06 85); }
+#player .note { flex-basis: 100%; color: oklch(0.95 0.02 85); line-height: 1.55; }
+#player .sp { flex: 1; }
+#stage { display: flex; justify-content: center; padding: 16px; }
+
+/* ---------- console frame ---------- */
+.desk { width: 1360px; height: 840px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; background: var(--bg); }
+.phone { width: 390px; height: 844px; border: 4px solid var(--accent); border-radius: 2rem; overflow: hidden; display: flex; flex-direction: column; background: var(--bg); }
+.top { display: flex; align-items: center; gap: 14px; height: 44px; padding: 0 12px; border-bottom: 1px solid var(--border); background: var(--sidebar); font-size: 13px; flex-shrink: 0; }
+.live::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--success); margin-right: 6px; vertical-align: middle; }
+.needs { padding: 2px 8px; border-radius: 999px; font-size: 12px; white-space: nowrap; }
+.needs.on { background: color-mix(in oklch, var(--error) 22%, transparent); color: var(--error); font-weight: 600; }
+.needs.off { color: var(--muted-fg); }
+.sp { flex: 1; }
+
+/* minimap: one square per Ticket, colour = state */
+.mini { display: flex; align-items: center; gap: 5px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.mini .lbl { font: 10px var(--mono); color: var(--muted-fg); margin-right: 2px; }
+.sq { position: relative; width: 26px; height: 22px; border-radius: 4px; font: 9px/22px var(--mono); text-align: center; color: oklch(0.15 0 0); font-weight: 700; }
+.sq.running { background: var(--brand); animation: pulse 1.2s infinite; }
+.sq.attention, .sq.blocked { background: var(--error); }
+.sq.completed { background: var(--success); }
+.sq.idle { background: var(--input); color: var(--fg); }
+.sq.vis { outline: 2px solid var(--fg); outline-offset: 1px; }
+.sq.hid { outline: 1px dashed var(--muted-fg); outline-offset: 2px; }
+
+/* hidden chips */
+.chips { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-bottom: 1px solid var(--border); font-size: 12px; flex-shrink: 0; }
+.chips .lbl { font: 11px var(--mono); color: var(--muted-fg); letter-spacing: .04em; white-space: nowrap; }
+.chip { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); white-space: nowrap; max-width: 220px; }
+.chip span.t { overflow: hidden; text-overflow: ellipsis; }
+.chip:hover, .chip.hover { border-color: var(--muted-fg); }
+.dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.dot.running { background: var(--brand); animation: pulse 1.2s infinite; }
+.dot.attention, .dot.blocked { background: var(--error); }
+.dot.completed { background: var(--success); }
+.dot.idle, .dot.main, .dot.file { background: var(--muted-fg); }
+.preview { display: none; position: absolute; top: 30px; left: 0; z-index: 20; width: 340px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--popover); box-shadow: 0 8px 24px -8px #000; white-space: normal; text-align: left; cursor: default; }
+.chip:hover .preview, .chip.hover .preview { display: block; }
+.preview .h { display: flex; gap: 6px; align-items: center; font-weight: 600; margin-bottom: 6px; }
+.preview .s { font: 11px/1.6 var(--mono); color: var(--muted-fg); }
+.preview .n { font-size: 12px; margin-top: 6px; }
+.preview .k { font: 10px var(--mono); color: var(--muted-fg); margin-top: 8px; }
+
+/* tiled workspace */
+.ws { flex: 1; min-height: 0; display: grid; gap: 8px; padding: 8px; }
+.pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 8px; background: var(--card); overflow: hidden; }
+.pane.focus { border-color: color-mix(in oklch, var(--brand) 70%, transparent); }
+.pane.flash { animation: flash 1.4s ease-out; }
+.ph { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px; border-bottom: 1px solid var(--border); background: var(--sidebar); flex-shrink: 0; font-size: 13px; }
+.ph .ib { width: 22px; height: 22px; border-radius: 4px; color: var(--muted-fg); font-size: 12px; display: inline-grid; place-items: center; }
+.ph .ib:hover { background: var(--accent); color: var(--fg); }
+.ph .ttl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ph .ttl .ctx { color: var(--muted-fg); }
+.badge { font: 11px var(--mono); padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
+.badge.running { color: var(--brand); background: color-mix(in oklch, var(--brand) 14%, transparent); }
+.badge.attention, .badge.blocked { color: var(--error); background: color-mix(in oklch, var(--error) 16%, transparent); }
+.badge.completed { color: var(--success); background: color-mix(in oklch, var(--success) 14%, transparent); }
+.badge.idle { color: var(--muted-fg); background: var(--muted); }
+.pb2 { flex: 1; min-height: 0; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.pb2 > * { flex-shrink: 0; }
+.pf { display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 6px; border-top: 1px solid var(--border); background: var(--sidebar); font: 11px var(--mono); color: var(--muted-fg); flex-shrink: 0; white-space: nowrap; overflow: hidden; }
+.pf .cell { display: inline-flex; align-items: center; gap: 5px; padding: 1px 6px; border-radius: 4px; background: var(--bg); }
+.pf .cell b { color: var(--fg); font-weight: 500; }
+.pf .ok { color: var(--success); } .pf .bad { color: var(--error); } .pf .unk { color: var(--warning); }
+.comp { display: flex; align-items: center; gap: 8px; padding: 8px; border-top: 1px solid var(--border); flex-shrink: 0; }
+.comp .to { font: 11px var(--mono); color: var(--muted-fg); white-space: nowrap; }
+.comp .in { flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid var(--input); border-radius: 8px; color: var(--muted-fg); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.comp .send { padding: 5px 10px; border-radius: 8px; background: var(--fg); color: var(--bg); font-size: 12px; }
+
+/* conversation */
+.msg { padding: 8px 10px; border-radius: 8px; line-height: 1.55; }
+.msg.you { background: var(--muted); border: 1px solid var(--border); }
+.msg .who { font: 11px var(--mono); color: var(--muted-fg); margin-bottom: 2px; }
+.msg.note { padding: 2px 4px; font-size: 12px; color: var(--muted-fg); font-style: italic; }
+.mention { display: inline-flex; align-items: center; gap: 5px; padding: 0 6px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); font-size: 12px; vertical-align: 1px; }
+.mention:hover { border-color: var(--brand); }
+.mention .id { font-family: var(--mono); color: var(--muted-fg); }
+
+/* ticket pane */
+.asked { font-size: 12px; color: var(--muted-fg); }
+.sec { font: 11px var(--mono); color: var(--muted-fg); letter-spacing: .05em; text-transform: uppercase; }
+.steps { border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font: 12px/1.7 var(--mono); padding: 4px 8px; }
+.steps .row { display: flex; gap: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.steps .row .l { overflow: hidden; text-overflow: ellipsis; }
+.steps .more { color: var(--muted-fg); font-size: 11px; }
+.st-ok { color: var(--success); } .st-err { color: var(--error); } .st-run { color: var(--brand); }
+.pnote { font-size: 13px; line-height: 1.55; padding-left: 10px; border-left: 2px solid var(--border); }
+.pnote .t { font: 11px var(--mono); color: var(--muted-fg); margin-right: 6px; }
+.card { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--bg); }
+.card .ch { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-bottom: 1px solid var(--border); font: 11px var(--mono); letter-spacing: .05em; }
+.card .cb { padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.card.ask { border-color: color-mix(in oklch, var(--error) 55%, transparent); }
+.card.ask .ch { background: color-mix(in oklch, var(--error) 14%, transparent); color: var(--error); }
+.card.rep .ch { background: color-mix(in oklch, var(--success) 12%, transparent); color: var(--success); }
+.q { font-weight: 600; font-size: 14px; }
+.rec { font-size: 12px; padding: 5px 8px; border-radius: 6px; background: color-mix(in oklch, var(--brand) 12%, transparent); color: oklch(0.88 0.06 300); }
+.opt { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 6px; text-align: left; }
+.opt:hover { border-color: var(--muted-fg); }
+.opt.recd { border-color: color-mix(in oklch, var(--brand) 60%, transparent); }
+.opt .ol { display: flex; align-items: center; gap: 8px; }
+.opt .num { font: 11px var(--mono); width: 18px; height: 18px; display: inline-grid; place-items: center; border: 1px solid var(--input); border-radius: 4px; }
+.opt .kbd { margin-left: auto; font: 10px var(--mono); color: var(--muted-fg); padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; white-space: nowrap; }
+.opt .sub { font-size: 12px; color: var(--muted-fg); }
+.verdict { font-weight: 600; }
+.crit { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.crit .r { display: flex; gap: 8px; } .crit .ev { color: var(--muted-fg); font-size: 12px; }
+.warn { font-size: 12px; padding: 5px 8px; border-radius: 6px; background: color-mix(in oklch, var(--warning) 12%, transparent); color: var(--warning); }
+.blk { border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.blk .bh { display: flex; align-items: center; gap: 8px; padding: 3px 8px; border-bottom: 1px solid var(--border); font: 11px var(--mono); color: var(--muted-fg); background: var(--sidebar); }
+.blk .bh .cap { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.blk .act { padding: 1px 6px; border: 1px solid var(--border); border-radius: 4px; color: var(--fg); white-space: nowrap; }
+.blk .act:hover { border-color: var(--brand); }
+.code { margin: 0; padding: 6px 0; background: var(--terminal); font: 12px/1.6 var(--mono); overflow-x: auto; }
+.code.clip { max-height: 7.2em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 65%, transparent); mask-image: linear-gradient(#000 65%, transparent); }
+.code div { padding: 0 8px; white-space: pre; }
+.code .add { background: color-mix(in oklch, var(--success) 12%, transparent); color: oklch(0.88 0.08 155); }
+.code .del { background: color-mix(in oklch, var(--error) 12%, transparent); color: oklch(0.85 0.08 25); }
+.code .hunk { color: var(--brand); }
+.code .out { box-shadow: inset 2px 0 0 var(--warning); }
+.code .fail { color: var(--error); }
+.code .pass { color: var(--success); }
+.code .ln { display: inline-block; width: 2.6em; color: var(--muted-fg); opacity: .6; user-select: none; }
+.answered { font-size: 12px; color: var(--muted-fg); border-top: 1px solid var(--border); padding-top: 8px; }
+.answered b { color: var(--fg); }
+
+/* phone */
+.phone .top { gap: 8px; padding: 0 10px; }
+.phone .tb { width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--border); display: inline-grid; place-items: center; color: var(--muted-fg); }
+.phone .tb.on { color: var(--fg); border-color: var(--muted-fg); }
+.phone .chips { overflow-x: auto; height: 40px; padding: 0 10px; }
+.phone .chip { height: 28px; max-width: 150px; }
+.phone .pane { border: 0; border-radius: 0; }
+.phone .ws { padding: 0; }
+.phone .pb2 { padding: 10px; }
+.phone .comp .in { font-size: 16px; }
+.phone .pf { height: 34px; padding: 0 8px; }
+.phone .pf .cell { padding: 3px 8px; }
+.phone .opt { padding: 10px; }
+.phone .opt .ol { font-size: 15px; }
+</style>
+</head>
+<body>
+<div id="player"></div>
+<div id="stage"></div>
+
+<script>
+// ============================================================================
+// Data: everything below is fake. States follow GLOSSARY.md: running, attention
+// (an open question; other work continues), blocked, idle, completed (a Ready report).
+// ============================================================================
+
+const DIFF_T12 = `@@ packages/host/src/auth.ts
+ export function login(req) {
+   const s = readSession(req);
+-  const tok = legacyToken(s);
++  const tok = verifyToken(s, { audience: "console" });
+   return issueCookie(tok);
+ }
+@@ packages/host/src/server/session.ts   ← 맡긴 범위 밖
+-import { legacyToken } from "../auth";
++import { verifyToken } from "../auth";
+@@ packages/host/src/auth.ts (충돌 2, 3)
+-const TTL = 3600;
++const TTL = config.sessionTtlSeconds;
+-export { legacyToken };
++export { verifyToken };`;
+
+const TERM_T12 = `$ npm test -w @pivot/host
+▶ auth
+  ✔ login issues a cookie (12ms)
+  ✔ verifyToken rejects a stale session (4ms)
+  ✔ session TTL comes from config (3ms)
+▶ server/session
+  ✔ reads the cookie back (6ms)
+✔ 41 passed  ✖ 0 failed  (2.1s)`;
+
+const TERM_T4 = `$ npx playwright test e2e/jobs.spec.ts --repeat-each=20
+  ✔ jobs.spec.ts:14 lists background jobs (18/20)
+  ✖ jobs.spec.ts:14 lists background jobs (2/20)
+    Error: listen EADDRINUSE: address already in use :::4790
+      at login.spec.ts:9 (webServer)
+2 failed, 18 passed (41s)`;
+
+const PREVIEW_T9 = {
+  wait: ` v0.8
+   jobs: background shell
+   console: stop Main
++  auth: session 분리 (T3, 약 20분 뒤)`,
+  now: ` v0.8
+   jobs: background shell
+   console: stop Main
+-  auth: session 분리 → v0.8.1로 밀림`,
+};
+
+function ticket(id, title, state, mins, tok, asked, steps, more) {
+  return { id, title, state, mins, tok, asked, steps, notes: [], question: null, report: null,
+    criteria: [], ctx: 30, ...more };
+}
+
+const init = () => ({
+  clock: "14:00",
+  wakes: 2,
+  chat: [
+    { who: "you", t: "13:20", text: "오늘 auth 쪽이랑 e2e 정리 좀 돌려줘. v0.8도 준비하고." },
+    { who: "main", t: "13:21", parts: ["시작했어요: ", ["T3"], " ", ["T4"], " ", ["T5"], " ", ["T9"], ". 끝난 ", ["T7"], "은 보고서가 있어요."] },
+    { who: "you", t: "13:36", text: "auth 리팩터링하고 main이랑 충돌 나는 거도 정리해줘" },
+    { who: "main", t: "13:36", parts: [["T12"], "로 시작했어요."] },
+  ],
+  tickets: [
+    ticket("T3", "auth 리팩터링", "running", 18, "412k", "session.ts 분리, 공개 API 유지", [
+      ["ok", "read packages/host/src/auth.ts"], ["ok", "edit auth.ts +48 −31"], ["run", "$ npm test -w @pivot/host"]],
+      { criteria: ["unk", "unk", "unk"], ctx: 38 }),
+    ticket("T4", "e2e flake", "running", 12, "188k", "e2e 간헐 실패 원인 찾기", [
+      ["ok", "read playwright.config.ts"], ["ok", "$ npx playwright test --repeat-each=20"], ["run", "edit playwright.config.ts"]],
+      { criteria: ["unk", "unk"], ctx: 22 }),
+    ticket("T5", "docs sync", "running", 2, "31k", "overview.md를 코드와 맞추기", [["run", "read docs/architecture/overview.md"]],
+      { criteria: ["unk"], ctx: 9 }),
+    ticket("T7", "cron 정리", "completed", 31, "96k", "죽은 cron 항목 정리", [["ok", "$ crontab -l"], ["ok", "edit crontab −4"]],
+      { criteria: ["ok", "ok"], ctx: 17, report: { verdict: "죽은 항목 4개 제거, 참조되는 1개 유지", blocks: [] } }),
+    ticket("T9", "v0.8 릴리스", "running", 12, "143k", "v0.8 릴리스 준비: changelog, tag 후보", [
+      ["ok", "$ git log v0.7..HEAD --oneline"], ["ok", "edit CHANGELOG.md +22"], ["run", "$ git tag --list 'v0.*'"]],
+      { criteria: ["ok", "unk"], ctx: 27 }),
+    ticket("T12", "merge 충돌 정리", "running", 24, "301k", "auth 리팩터링 + main과의 충돌 정리", [
+      ["ok", "$ git rebase origin/main"], ["ok", "edit auth.ts (충돌 3곳)"], ["run", "$ npm test -w @pivot/host"]],
+      { criteria: ["ok", "unk", "unk"], ctx: 44 }),
+  ],
+});
+
+const tk = (s, id) => s.tickets.find((x) => x.id === id);
+
+// ============================================================================
+// Layout: one pane list for both frames. Desktop shows up to CAP panes tiled;
+// overflow goes to hidden chips (least recently focused first). Phone shows
+// the focused pane only; every other open pane is a chip.
+// Pane min width 400px, min height 340px in a 1344×740 workspace → 3 columns,
+// the last one split in two → CAP 4.
+// ============================================================================
+const CAP = 4;
+const newLayout = () => ({ visible: ["main"], hidden: [], focus: "main", lru: ["main"], max: null, flash: null });
+
+function open(L, id) {
+  L.flash = id;
+  if (L.hidden.includes(id)) L.hidden = L.hidden.filter((x) => x !== id);
+  if (!L.visible.includes(id)) L.visible.push(id);
+  touch(L, id);
+  while (L.visible.length > CAP) {
+    const victim = L.lru.find((x) => x !== "main" && x !== id && L.visible.includes(x));
+    L.visible = L.visible.filter((x) => x !== victim);
+    L.hidden.unshift(victim);
+  }
+  if (L.max && L.max !== id) L.max = null;
+}
+function touch(L, id) { L.focus = id; L.lru = [...L.lru.filter((x) => x !== id), id]; }
+function close(L, id) {
+  L.visible = L.visible.filter((x) => x !== id);
+  L.hidden = L.hidden.filter((x) => x !== id);
+  L.lru = L.lru.filter((x) => x !== id);
+  if (L.max === id) L.max = null;
+  if (L.visible.length < CAP && L.hidden.length) L.visible.push(L.hidden.shift());
+  if (L.focus === id) L.focus = L.lru[L.lru.length - 1] ?? "main";
+}
+
+// ============================================================================
+// Script
+// ============================================================================
+let choice = null;
+
+const ask = (s) => {
+  const t9 = tk(s, "T9");
+  t9.state = "attention";
+  t9.steps.push(["ok", "$ git tag --list 'v0.*'"]);
+  t9.steps.splice(2, 1);
+  t9.question = { q: "지금 prod용 v0.8 태그를 찍을까요?",
+    main: "기다리세요: T3의 auth 변경이 약 20분 뒤 끝나고, 이번 릴리스에 들어가야 합니다.",
+    options: [
+      { key: "wait", label: "T3 끝날 때까지 기다림", sub: "auth 변경을 v0.8에 넣음", rec: true },
+      { key: "now", label: "지금 태그", sub: "auth 변경은 v0.8.1로", rec: false },
+      { key: "skip", label: "이번 주 릴리스 건너뜀", sub: "Ticket을 멈추고 다음 주에 다시", rec: false },
+    ], state: "open" };
+  s.clock = "14:10"; s.wakes++;
+  s.chat.push({ who: "main", t: "14:10", parts: [["T9"], "가 묻고 있어요: v0.8 태그를 지금 찍을지. 저는 T3을 기다리는 쪽을 추천해요. 답은 T9에 바로 주시면 됩니다."] });
+};
+
+const answer = (s) => {
+  const t9 = tk(s, "T9");
+  const pick = choice ?? "wait";
+  const o = t9.question.options.find((x) => x.key === pick);
+  t9.question.state = "answered"; t9.question.pick = o.label;
+  t9.state = pick === "skip" ? "idle" : "running";
+  t9.notes.push({ t: "14:12", text: pick === "wait" ? "T3 끝나는 대로 태그 찍겠습니다. 그 사이 release notes 초안 작성." : pick === "now" ? "v0.8 태그 찍고 push 중." : "다음 주로 미뤘습니다." });
+  t9.steps.push(["run", pick === "now" ? "$ git tag v0.8 && git push --tags" : "edit docs/release-notes/v0.8.md"]);
+  s.clock = "14:12";
+  s.chat.push({ who: "note", t: "14:12", text: `사용자가 T9에 '${o.label}'로 답함. Executor에 바로 전달됐고 Main은 깨우지 않음.` });
+};
+
+const finishT12 = (s) => {
+  const t12 = tk(s, "T12");
+  Object.assign(t12, { state: "completed", mins: 30, tok: "356k", ctx: 51, criteria: ["ok", "ok", "unk"] });
+  t12.steps = [["ok", "$ git rebase origin/main"], ["ok", "edit auth.ts (충돌 3곳)"], ["ok", "edit server/session.ts +2 −2"], ["ok", "$ npm test -w @pivot/host"], ["ok", "$ gh pr create"]];
+  t12.report = {
+    verdict: "충돌 3곳 해결, main 위로 rebase 완료. PR #214",
+    crit: [
+      ["ok", "main 위로 rebase", "충돌 3곳, origin/main 9f2c1e0 기준"],
+      ["ok", "host 테스트 통과", "npm test 41/41"],
+      ["unk", "공개 API 그대로", "타입 체크만 했고 소비자 쪽 실행은 안 함"],
+    ],
+    divergence: "맡긴 범위 밖: server/session.ts import 2줄을 고쳤습니다(안 고치면 빌드가 깨짐).",
+    blocks: [
+      { kind: "diff", id: "diff:T12", caption: "auth.ts, session.ts · +5 −5", body: DIFF_T12 },
+      { kind: "term", id: "term:T12", caption: "npm test -w @pivot/host · exit 0", body: TERM_T12 },
+    ],
+  };
+  s.clock = "14:31"; s.wakes++;
+  s.chat.push({ who: "main", t: "14:31", parts: [["T12"], " 끝났어요: PR #214. 맡긴 범위 밖에서 session.ts import 2줄을 고쳤고, 공개 API가 그대로인지는 아직 증명이 없어요."] });
+};
+
+const t4Progress = (s) => {
+  const t4 = tk(s, "T4");
+  Object.assign(t4, { mins: 19, tok: "240k", ctx: 31, criteria: ["ok", "unk"] });
+  t4.notes.push({ t: "14:33", text: "원인 찾음: login.spec과 jobs.spec이 port 4790을 동시에 잡습니다. spec마다 포트를 나누는 중.", block: { kind: "term", id: "term:T4", caption: "playwright --repeat-each=20 · exit 1", body: TERM_T4 } });
+  s.clock = "14:33";
+};
+
+const steps = [
+  { title: "0. 시작", lay() {},
+    note: "Main 대화가 한 판(pane)을 차지합니다. 오른쪽 위 미니맵이 Ticket마다 사각형 하나: 보라 깜빡임 = 진행 중, 초록 = 끝남(Ready), 빨강 = 사람을 기다림. Main 말 속의 Ticket 이름(T3, T9…)은 눌러서 여는 링크입니다.",
+    phone: "폰은 한 번에 한 판. 맨 위에는 ⌂(Main) / + / ≡ 와 'needs you' 숫자만. 미니맵은 숨기고 대신 그 숫자가 할 일을 알려줍니다.",
+    run() {} },
+  { title: "1. T9가 질문함", lay() {},
+    note: "T9가 사람에게 질문을 남겼습니다(Attention). 미니맵의 T9가 빨강으로, 위의 'needs you 1'이 켜집니다. Main은 대신 답하지 않고 추천만 한 줄 남깁니다. 미니맵의 빨간 T9나 대화 속 T9를 눌러 보세요.",
+    phone: "'needs you 1'을 누르면 질문이 있는 Ticket 판이 바로 열립니다.",
+    run: ask },
+  { title: "2. T9 판 열기", lay(L) { open(L, "T9"); },
+    note: "T9를 열면 작업 공간이 자동으로 둘로 나뉩니다. Ticket 판: 맡긴 일, 최근 단계, 질문 카드. 선택지마다 '고르면 무엇이 되는지'가 미리보기로 붙고, 번호(Alt+1..3)로도 답합니다. 판 아래 상태줄: 상태 · 경과 · 토큰 · 완료 기준(✓충족 ✗미충족 ?증명 없음) · context.",
+    phone: "Main 판이 위쪽 '숨김' 칩으로 밀려나고 T9가 화면 전체를 씁니다. 선택지는 세로로 크게, 한 번 탭으로 답합니다.",
+    run: ask },
+  { title: "3. 선택 카드로 답함", lay(L) { open(L, "T9"); },
+    note: "답은 T9의 Executor에 바로 갑니다. Main에는 깨우지 않는 회색 메모 한 줄만 남고, 미니맵 T9는 다시 보라(진행 중)로 돌아갑니다. 질문 카드는 '답함' 한 줄로 접힙니다.",
+    phone: "답한 뒤에도 T9 판에 머뭅니다. needs you가 0이 되어 꺼집니다.",
+    run(s) { ask(s); answer(s); } },
+  { title: "4. T12 끝남: 보고서", lay(L) { open(L, "T9"); open(L, "T12"); },
+    note: "T12가 Ready 보고를 보냈습니다. 미니맵 T12가 초록. Main의 한 줄에서 T12를 열면 세 번째 열로 붙고, 판이 좁아져 상태줄이 짧은 표기로 접힙니다. 보고서: 판정 한 줄 + 완료 기준별 충족/증명 없음 + 범위 밖 변경 경고 + diff·테스트 출력 블록.",
+    phone: "T12가 열리면 T9는 칩으로. 보고서의 diff·출력 블록은 접힌 미리보기로 보이고 '판으로 열기'가 있습니다.",
+    run(s) { ask(s); answer(s); finishT12(s); } },
+  { title: "5. diff를 판으로 열기", lay(L) { open(L, "T9"); open(L, "T12"); open(L, "diff:T12"); },
+    note: "보고서 블록의 '판으로 열기 ↗'를 누르면 diff가 독립 판이 됩니다. 판이 넷이 되면 마지막 열이 위아래로 나뉩니다(판마다 최소 400×340px). diff 판에는 입력창이 없습니다: 말 거는 대상이 아니라 결과물이라서.",
+    phone: "diff가 전체 화면. 칩에 Main·T9·T12가 쌓입니다. 칩을 누르면 바로 그 판으로 바뀝니다.",
+    run(s) { ask(s); answer(s); finishT12(s); } },
+  { title: "6. 넘침 → 숨김 칩", lay(L) { open(L, "T9"); open(L, "T12"); open(L, "diff:T12"); open(L, "T4"); },
+    note: "T4가 원인을 찾았다는 진행 메모를 올렸고, 미니맵에서 T4를 열었습니다. 판이 다섯 개가 되려 하자 가장 오래 안 본 T9가 위쪽 '숨김' 칩으로 갑니다. 칩에 마우스를 올리면 그 판의 현재 상태가 미리보기로, 누르면 다시 판이 됩니다(그때는 또 가장 오래 안 본 판이 숨김으로). 미니맵에서 테두리 실선 = 화면에 있음, 점선 = 숨김.",
+    phone: "칩 줄: Main · T9 · T12 · diff. 진행 중인 칩은 점이 깜빡여서 숨겨진 판도 상태가 보입니다.",
+    run(s) { ask(s); answer(s); finishT12(s); t4Progress(s); } },
+];
+
+// ============================================================================
+// View
+// ============================================================================
+let step = 0, phone = false, L = null, forceHover = null;
+const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const STATE_KO = { running: "진행 중", attention: "답 기다림", blocked: "막힘", idle: "대기", completed: "끝남" };
+const STATE_SHORT = { running: "run", attention: "ask", blocked: "blk", idle: "idle", completed: "done" };
+const ICON = { ok: ["✓", "st-ok"], err: ["✗", "st-err"], run: ["⟳", "st-run"], unk: ["?", "unk"] };
+
+function data() { const s = init(); steps[step].run(s); return s; }
+function layoutFor(i) { const l = newLayout(); steps[i].lay(l); l.flash = null; return l; }
+
+function paneInfo(s, id) {
+  if (id === "main") return { kind: "main", title: "Main", ctx: "pivot", state: "main" };
+  if (id.includes(":")) {
+    const [kind, tid] = id.split(":");
+    return { kind, tid, title: kind === "diff" ? "diff" : "출력", ctx: tid, state: "file" };
+  }
+  const t = tk(s, id);
+  return { kind: "ticket", t, title: t.title, ctx: t.id, state: t.state };
+}
+function findBlock(s, id) {
+  for (const t of s.tickets) {
+    for (const b of t.report?.blocks ?? []) if (b.id === id) return b;
+    for (const n of t.notes) if (n.block?.id === id) return n.block;
+  }
+}
+
+function codeView(b, { clip = false, lines = false } = {}) {
+  const rows = b.body.split("\n").map((l, i) => {
+    let c = "";
+    if (b.kind === "diff") c = l.startsWith("@@") ? "hunk" : l[0] === "+" ? "add" : l[0] === "-" ? "del" : "";
+    else c = /✖|Error|failed/.test(l) && !/0 failed/.test(l) ? "fail" : /✔/.test(l) ? "pass" : "";
+    if (l.includes("←")) c += " out";
+    return `<div class="${c}">${lines ? `<span class="ln">${i + 1}</span>` : ""}${esc(l)}</div>`;
+  }).join("");
+  return `<pre class="code${clip ? " clip" : ""}">${rows}</pre>`;
+}
+function blockView(b) {
+  return `<div class="blk"><div class="bh"><span>${b.kind === "diff" ? "DIFF" : "TERMINAL"}</span><span class="cap">${esc(b.caption)}</span>
+    <button class="act" data-open="${b.id}">판으로 열기 ↗</button></div>${codeView(b, { clip: true })}</div>`;
+}
+
+function mention(s, id) {
+  const t = tk(s, id);
+  return `<button class="mention" data-open="${id}"><span class="dot ${t.state}"></span><span class="id">${id}</span>${esc(t.title)}</button>`;
+}
+function mainBody(s) {
+  return s.chat.map((m) => {
+    if (m.who === "note") return `<div class="msg note">· ${m.t} ${esc(m.text)}</div>`;
+    const body = m.parts ? m.parts.map((p) => (Array.isArray(p) ? mention(s, p[0]) : esc(p))).join("") : esc(m.text);
+    return `<div class="msg ${m.who}"><div class="who">${m.who === "you" ? "you" : "Main"} · ${m.t}</div>${body}</div>`;
+  }).join("");
+}
+
+function questionView(q, compact) {
+  if (q.state === "answered") return `<div class="answered">✓ ${esc(q.q)} → <b>${esc(q.pick)}</b> · 당신이 답함 (14:12)</div>`;
+  return `<div class="card ask"><div class="ch">● 질문 · 답을 기다림 <span class="sp"></span><span>14:10</span></div><div class="cb">
+    <div class="q">${esc(q.q)}</div>
+    <div class="rec">Main 추천: ${esc(q.main)}</div>
+    ${q.options.map((o, i) => `<button class="opt${o.rec ? " recd" : ""}" data-answer="${o.key}">
+      <span class="ol"><span class="num">${i + 1}</span><b>${esc(o.label)}</b>${o.rec ? `<span class="badge running">추천</span>` : ""}${compact ? "" : `<span class="kbd">Alt+${i + 1}</span>`}</span>
+      <span class="sub">${esc(o.sub)}</span>
+      ${PREVIEW_T9[o.key] ? codeView({ kind: "diff", body: PREVIEW_T9[o.key] }) : ""}</button>`).join("")}
+    <div class="sub muted" style="font-size:12px">직접 쓰기… (입력창에 쓰면 T9에 바로 갑니다)</div>
+  </div></div>`;
+}
+
+function reportView(t) {
+  const r = t.report;
+  if (!r.crit) return `<div class="card rep"><div class="ch">✓ 보고 · READY</div><div class="cb"><div class="verdict">${esc(r.verdict)}</div></div></div>`;
+  return `<div class="card rep"><div class="ch">✓ 보고 · READY <span class="sp"></span><span>14:31</span></div><div class="cb">
+    <div class="verdict">${esc(r.verdict)}</div>
+    <div class="sec">완료 기준</div>
+    <div class="crit">${r.crit.map(([st, c, ev]) => `<div class="r"><span class="${ICON[st][1]}">${ICON[st][0]}</span><span>${esc(c)} <span class="ev">· ${esc(ev)}</span></span></div>`).join("")}</div>
+    <div class="warn">⚠ ${esc(r.divergence)}</div>
+    ${r.blocks.map(blockView).join("")}
+  </div></div>`;
+}
+
+function ticketBody(t, compact) {
+  const recent = t.steps.slice(-4);
+  return `<div class="asked">맡긴 일: ${esc(t.asked)}</div>
+    ${t.question ? questionView(t.question, compact) : ""}
+    ${t.report ? reportView(t) : ""}
+    <div class="sec">단계</div>
+    <div class="steps">${t.steps.length > 4 ? `<div class="more">+${t.steps.length - 4}개 이전 단계</div>` : ""}${recent.map(([st, l]) => `<div class="row"><span class="${ICON[st][1]}">${ICON[st][0]}</span><span class="l">${esc(l)}</span></div>`).join("")}</div>
+    ${t.notes.map((n) => `<div class="pnote"><span class="t">${n.t}</span>${esc(n.text)}</div>${n.block ? blockView(n.block) : ""}`).join("")}
+    <div class="asked">근거 보기 (Executor 전체 transcript) ▸</div>`;
+}
+
+function footer(info, narrow, isPhone) {
+  if (info.kind === "main") {
+    const s = info.s;
+    if (isPhone) return `<span class="cell"><span class="dot main"></span><b>Main</b></span><span class="cell">깨어남 ${s.wakes}</span><span class="sp"></span><span class="cell">…</span>`;
+    return `<span class="cell"><span class="dot main"></span><b>${narrow ? "idle" : "Main · idle"}</b></span><span class="cell">${narrow ? "↻" : "깨어남 "}<b>${s.wakes}</b>${narrow ? "" : "회"}</span><span class="cell">Ticket <b>${s.tickets.length}</b></span><span class="cell">opus-5.5${narrow ? "" : " · med"}</span><span class="cell">ctx <b>41%</b></span>`;
+  }
+  if (info.kind !== "ticket") {
+    const b = info.block;
+    return `<span class="cell">${info.tid}에서</span><span class="cell">${b.kind === "diff" ? `<span class="ok">+5</span> <span class="bad">−5</span>` : b.body.includes("0 failed") ? `<span class="ok">exit 0</span>` : `<span class="bad">exit 1</span>`}</span><span class="cell">${b.body.split("\n").length}줄</span>`;
+  }
+  const t = info.t, c = t.criteria;
+  const n = (k) => c.filter((x) => x === k).length;
+  const crit = `<span class="ok">✓${n("ok")}</span> <span class="bad">✗${n("err")}</span> <span class="unk">?${n("unk")}</span>`;
+  const state = `<span class="cell"><span class="dot ${t.state}"></span><b>${narrow ? STATE_SHORT[t.state] : STATE_KO[t.state]}</b></span>`;
+  if (isPhone) return `${state}<span class="cell">⏱ ${t.mins}m</span><span class="cell">${crit}</span><span class="sp"></span><span class="cell">…</span>`;
+  return `${state}<span class="cell">⏱ <b>${t.mins}m</b></span><span class="cell"><b>${t.tok}</b>${narrow ? "" : " tok"}</span><span class="cell">${narrow ? "" : "기준 "}${crit}</span><span class="cell">ctx <b>${t.ctx}%</b></span>`;
+}
+
+function pane(s, id, { narrow = false, isPhone = false, style = "" } = {}) {
+  const info = paneInfo(s, id);
+  info.s = s;
+  let body, to;
+  if (info.kind === "main") { body = mainBody(s); to = "to Main"; }
+  else if (info.kind === "ticket") { body = ticketBody(info.t, narrow || isPhone); to = `to ${info.t.id} (Executor)`; }
+  else { info.block = findBlock(s, id); body = codeView(info.block, { lines: true }); }
+  const badge = info.kind === "ticket" ? `<span class="badge ${info.state}">${STATE_KO[info.state]}</span>` : "";
+  const head = isPhone
+    ? `<div class="ph"><span class="ttl"><span class="ctx">${esc(info.ctx)} / </span>${esc(info.title)}</span>${badge}</div>`
+    : `<div class="ph">${id === "main" ? "" : `<button class="ib" data-close="${id}" title="닫기">✕</button>`}<button class="ib" data-max="${id}" title="최대화">⤢</button>
+        <span class="ttl"><span class="ctx">${esc(info.ctx)} / </span>${esc(info.title)}</span>${badge}</div>`;
+  return `<section class="pane${L.focus === id && !isPhone ? " focus" : ""}${L.flash === id ? " flash" : ""}" data-pane="${id}" style="${style}">
+    ${head}<div class="pb2" ${info.kind !== "main" && info.kind !== "ticket" ? `style="padding:0"` : ""}>${body}</div>
+    <div class="pf">${footer(info, narrow, isPhone)}</div>
+    ${to ? `<div class="comp"><span class="to">${to}</span><div class="in">메시지…</div><button class="send">⏎</button></div>` : ""}
+  </section>`;
+}
+
+function chipView(s, id) {
+  const info = paneInfo(s, id);
+  const dot = info.kind === "main" ? "main" : info.kind === "ticket" ? info.state : "file";
+  let prev = "";
+  if (!phone) {
+    if (info.kind === "ticket") {
+      const t = info.t, last = t.notes[t.notes.length - 1];
+      prev = `<span class="preview"><span class="h"><span class="dot ${t.state}"></span>${t.id} / ${esc(t.title)} <span class="sp"></span><span class="badge ${t.state}">${STATE_KO[t.state]}</span></span>
+        <span class="s">${t.steps.slice(-3).map(([st, l]) => `${ICON[st][0]} ${esc(l)}`).join("<br>")}</span>
+        ${last ? `<span class="n" style="display:block">${last.t} ${esc(last.text)}</span>` : ""}
+        <span class="k" style="display:block">눌러서 다시 판으로 · 가장 오래 안 본 판이 대신 숨겨짐</span></span>`;
+    }
+  }
+  // Phone chips carry the id only, so four of them fit 390px without scrolling; the pane header names the title.
+  const label = info.kind === "main" ? "Main" : info.kind === "ticket" ? (phone ? info.t.id : `${info.t.id} ${info.title}`) : `${info.ctx} ${info.title}`;
+  return `<button class="chip${forceHover === id ? " hover" : ""}" data-open="${id}"><span class="dot ${dot}"></span><span class="t">${esc(label)}</span>${prev}</button>`;
+}
+
+function minimap(s) {
+  return `<div class="mini"><span class="lbl">TICKETS</span>${s.tickets.map((t) =>
+    `<button class="sq ${t.state}${L.visible.includes(t.id) ? " vis" : L.hidden.includes(t.id) ? " hid" : ""}" data-open="${t.id}" title="${t.id} ${esc(t.title)} · ${STATE_KO[t.state]}">${t.id}</button>`).join("")}</div>`;
+}
+
+function desktop(s) {
+  const needs = s.tickets.filter((t) => t.state === "attention" || t.state === "blocked");
+  const vis = L.max ? [L.max] : L.visible;
+  const n = vis.length, cols = Math.min(n, 3);
+  const colW = (1344 - 8 * (cols - 1)) / cols;
+  const narrow = colW < 480;
+  const grid = `grid-template-columns: repeat(${cols}, minmax(0, 1fr)); grid-template-rows: ${n === 4 ? "minmax(0,1fr) minmax(0,1fr)" : "minmax(0,1fr)"};`;
+  const span = (i) => (n === 4 && i < 2 ? "grid-row: 1 / span 2;" : "");
+  return `<div class="desk">
+    <header class="top"><b>pivot</b><span class="live">live</span>
+      <span class="needs ${needs.length ? "on" : "off"}">needs you ${needs.length}</span>
+      <span class="muted mono" style="font-size:12px">${s.clock}</span>
+      <span class="sp"></span>${minimap(s)}<span class="muted">⚙</span></header>
+    ${L.hidden.length ? `<div class="chips"><span class="lbl">숨김 ${L.hidden.length}</span>${L.hidden.map((id) => chipView(s, id)).join("")}</div>` : ""}
+    <div class="ws" style="${grid}">${vis.map((id, i) => pane(s, id, { narrow, style: span(i) })).join("")}</div>
+  </div>`;
+}
+
+function mobile(s) {
+  const needs = s.tickets.filter((t) => t.state === "attention" || t.state === "blocked");
+  const others = [...L.lru].reverse().filter((id) => id !== L.focus && (L.visible.includes(id) || L.hidden.includes(id)));
+  return `<div class="phone">
+    <header class="top"><button class="tb${L.focus === "main" ? " on" : ""}" data-open="main" title="Main">⌂</button><button class="tb" title="새 대화">+</button>
+      <span class="sp"></span>
+      <button class="needs ${needs.length ? "on" : "off"}" ${needs.length ? `data-open="${needs[0].id}"` : ""}>needs you ${needs.length}</button>
+      <button class="tb" title="메뉴">≡</button></header>
+    ${others.length ? `<div class="chips"><span class="lbl">숨김 ${others.length}</span>${others.map((id) => chipView(s, id)).join("")}</div>` : ""}
+    <div class="ws" style="grid-template-rows: minmax(0,1fr)">${pane(s, L.focus, { isPhone: true })}</div>
+  </div>`;
+}
+
+function player() {
+  const st = steps[step];
+  return `<b style="color:oklch(0.9 0.1 85)">PROTOTYPE</b>
+    <button class="pb" data-step="-1">◀ 이전</button><span class="title">${esc(st.title)}</span><button class="pb" data-step="1">다음 ▶</button>
+    <button class="pb" data-reset style="opacity:.75">처음부터</button><span class="sp"></span>
+    <button class="pb${phone ? "" : " on"}" data-view="desk">💻 데스크톱</button><button class="pb${phone ? " on" : ""}" data-view="phone">📱 폰 (390×844)</button>
+    <div class="note">${esc(phone ? st.phone : st.note)}</div>`;
+}
+
+function render() {
+  const s = data();
+  document.getElementById("player").innerHTML = player();
+  document.getElementById("stage").innerHTML = phone ? mobile(s) : desktop(s);
+  L.flash = null;
+}
+
+function go(i) { step = Math.max(0, Math.min(steps.length - 1, i)); L = layoutFor(step); render(); }
+
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("button,[data-pane]");
+  if (!el) return;
+  const d = el.dataset;
+  if (d.step) return go(step + Number(d.step));
+  if ("reset" in d) { choice = null; return go(0); }
+  if (d.view) { phone = d.view === "phone"; return render(); }
+  if (d.answer) {
+    choice = d.answer;
+    const keep = L; go(3); L.visible = keep.visible; L.hidden = keep.hidden; L.lru = keep.lru; L.focus = "T9"; return render();
+  }
+  if (d.close) { close(L, d.close); return render(); }
+  if (d.max) { L.max = L.max === d.max ? null : d.max; touch(L, d.max); return render(); }
+  if (d.open) { open(L, d.open); return render(); }
+  if (d.pane && L.focus !== d.pane) { touch(L, d.pane); render(); }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.altKey && /^Digit[1-3]$/.test(e.code)) {
+    const b = document.querySelectorAll(`[data-pane="${L.focus}"] [data-answer]`)[Number(e.code.slice(5)) - 1];
+    if (b) { e.preventDefault(); b.click(); }
+    return;
+  }
+  if (e.key === "ArrowRight") go(step + 1);
+  if (e.key === "ArrowLeft") go(step - 1);
+  if (e.key === "Escape" && L.max) { L.max = null; render(); }
+});
+
+// #step=N&view=phone&hover=T9: deep links for screenshots.
+const h = new URLSearchParams(location.hash.slice(1));
+phone = h.get("view") === "phone";
+forceHover = h.get("hover");
+step = Math.max(0, Math.min(steps.length - 1, Number(h.get("step") ?? 0)));
+L = layoutFor(step);
+if (h.get("focus")) touch(L, h.get("focus"));
+render();
+</script>
+</body>
+</html>
