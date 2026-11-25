@@ -8,8 +8,9 @@ WORKDIR /opt/pivot
 COPY . .
 RUN npm ci --no-audit --no-fund
 # The host names a facet after its entry's package, and a facet name must be a package name, not a path: the bench's
-# bash entry is linked in as one.
-RUN mkdir -p node_modules/@pivot-bench && ln -s ../../bench/runner node_modules/@pivot-bench/bash-entry
+# bash entry and the D-forced arm's gate are linked in as packages.
+RUN mkdir -p node_modules/@pivot-bench && ln -s ../../bench/runner node_modules/@pivot-bench/bash-entry \
+ && ln -s ../../bench/dag-required node_modules/@pivot-bench/dag-required
 # Pi reads its providers from here; only the opencodex provider, whose key is the proxy's loopback placeholder.
 ENV PI_CODING_AGENT_DIR=/pi
 RUN mkdir -p /pi && mv bench/harbor/.stage/pi-models.json /pi/models.json && rm -rf bench/harbor/.stage
