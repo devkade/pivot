@@ -19,6 +19,7 @@ An item may also carry, from its gated list:
   "network": "none" (the item's agent container gets no network at all; the bridge is a volume, so `bx` still works) or
              "denylist" (network, with the hosts in leak-hosts.txt resolved to 0.0.0.0 through /etc/hosts).
 A spec's "main_network": "denylist" does the same for `main`, which needs the network for the model proxy.
+A spec's "model_proxy_host" (an IP) makes host.docker.internal, where `main` reaches the model proxy, resolve there.
 Without these keys the bundle is unchanged. Verifier containers are never restricted.
 A Terminal-Bench task's [[verifier.collect]] commands run in its container after the agent, before its files are carried.
 """
@@ -342,6 +343,11 @@ def build(spec: dict, out: Path) -> None:
         )
 
     main_extra = network_lines(spec.get("main_network"))
+    # "model_proxy_host": where `main` finds the model proxy (host.docker.internal:10100) when the Docker host does not
+    # serve it itself, as on a second bench host that reaches the first host's proxy through a forwarder.
+    if spec.get("model_proxy_host"):
+        proxy = f'      - "host.docker.internal:{spec["model_proxy_host"]}"'
+        main_extra = [*main_extra, proxy] if main_extra[:1] == ["    extra_hosts:"] else [*main_extra, "    extra_hosts:", proxy]
     (env_dir / "docker-compose.yaml").write_text(compose(agent_services, agent_main_mounts, agent_volumes, main_extra), encoding="utf-8")
     (tests_dir / "docker-compose.yaml").write_text(compose(verifier_services, verifier_main_mounts, verifier_volumes), encoding="utf-8")
 

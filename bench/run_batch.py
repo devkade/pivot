@@ -104,6 +104,9 @@ def main() -> None:
     ap.add_argument("--shard", default=None)
     ap.add_argument("--heavy-split", default=None)
     ap.add_argument("--light-split", default=None)
+    # The IP where `main` reaches the model proxy on port 10100, for a host whose own loopback does not serve the bench's
+    # proxy (the second bench host: a forwarder in its Docker VM to an ssh tunnel to the first host's proxy).
+    ap.add_argument("--model-proxy-host", default=None)
     a = ap.parse_args()
     if a.arm and a.config:
         sys.exit("--arm and --config are exclusive")
@@ -147,6 +150,8 @@ def main() -> None:
                 spec["config"] = str(Path(config).resolve())
             if a.egress == "anti-leak":
                 spec["main_network"] = "denylist"
+            if a.model_proxy_host:
+                spec["model_proxy_host"] = a.model_proxy_host
             spec_path = batch_dir / f"{bundle_name}.spec.json"
             spec_path.write_text(json.dumps(spec, indent=1))
             subprocess.run([sys.executable, str(HERE / "bundle" / "make_bundle.py"), str(spec_path), str(batch_dir / "tasks" / bundle_name)], check=True)
@@ -172,6 +177,7 @@ def main() -> None:
         "talk": a.talk,
         "egress": a.egress,
         "no_budget": a.no_budget,
+        **({"model_proxy_host": a.model_proxy_host} if a.model_proxy_host else {}),
         "agent_timeout_sec": a.agent_timeout,
         "bundles": str(batch_dir / "tasks"),
         "jobs_dir": str(jobs),
