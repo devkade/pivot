@@ -1,14 +1,44 @@
 import { createHash } from "node:crypto";
-import { readdir, readFile, readlink } from "node:fs/promises";
+import { lstat, readdir, readFile, readlink } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { GRAPH_FILE } from "@pivot/extension-api";
+import { git, gitRaw } from "./change.ts";
 
 const SKIPPED = new Set([".git", "node_modules"]);
 const PIVOT_DIR = ".pivot";
+const LIST_LIMITS = { timeout: 30_000, maxBuffer: 256 * 1024 * 1024 };
+
+const sha = async (path: string): Promise<string> => createHash("sha256").update(await readFile(path)).digest("hex");
+
+async function fileLine(root: string, name: string): Promise<string> {
+  const path = join(root, name);
+  let info;
+  try {
+    info = await lstat(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return `x ${name}\n`;
+    throw error;
+  }
+  if (info.isSymbolicLink()) return `l ${name} ${await readlink(path)}\n`;
+  if (info.isFile()) return `f ${name} ${await sha(path)}\n`;
+  return `d ${name}\n`;
+}
+
+async function gitDigest(root: string): Promise<string | undefined> {
+  if ((await git(root, ["rev-parse", "--is-inside-work-tree"])) !== "true") return undefined;
+  const listed = await gitRaw(root, ["ls-files", "-c", "-o", "--exclude-standard", "-z"], {}, LIST_LIMITS);
+  if (listed === undefined) return undefined;
+  const names = new Set(listed.split("\0").filter((name) => name !== "" && name !== PIVOT_DIR && !name.startsWith(`${PIVOT_DIR}/`) && !name.split("/").some((part) => SKIPPED.has(part))));
+  if ((await lstat(join(root, GRAPH_FILE)).catch(() => undefined))?.isFile()) names.add(GRAPH_FILE);
+  const hash = createHash("sha256");
+  for (const name of [...names].sort()) hash.update(await fileLine(root, name));
+  return hash.digest("hex");
+}
 
 export async function workDigest(root: string): Promise<string> {
+  const viaGit = await gitDigest(root);
+  if (viaGit !== undefined) return viaGit;
   const hash = createHash("sha256");
-  const fileLine = async (path: string): Promise<string> => `f ${relative(root, path)} ${createHash("sha256").update(await readFile(path)).digest("hex")}\n`;
   const walk = async (dir: string): Promise<void> => {
     const entries = (await readdir(dir, { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     for (const entry of entries) {
@@ -17,14 +47,14 @@ export async function workDigest(root: string): Promise<string> {
       const name = relative(root, path);
       if (name === PIVOT_DIR && entry.isDirectory()) {
         const graph = join(root, GRAPH_FILE);
-        if ((await readdir(path)).includes(relative(path, graph))) hash.update(await fileLine(graph));
+        if ((await readdir(path)).includes(relative(path, graph))) hash.update(`f ${GRAPH_FILE} ${await sha(graph)}\n`);
       } else if (entry.isDirectory()) {
         hash.update(`d ${name}\n`);
         await walk(path);
       } else if (entry.isSymbolicLink()) {
         hash.update(`l ${name} ${await readlink(path)}\n`);
       } else if (entry.isFile()) {
-        hash.update(await fileLine(path));
+        hash.update(`f ${name} ${await sha(path)}\n`);
       }
     }
   };

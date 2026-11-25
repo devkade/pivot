@@ -7,6 +7,7 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ### Added
 
+- A review's digest follows only the files git lists (tracked, plus untracked and not ignored), so build and test output the repo's `.gitignore` excludes no longer voids a pass or shows as "Review changed the work" (unit tests in `extensions/agent-subagent/test/review.test.ts`; no verify-pivot run).
 - A reviewer after the first judges the same criteria (ids and statements frozen from the first review that listed any; the
   graph still wins when one exists) and must account for every defect an earlier review left open, by its original id,
   as fixed, still open or invalid; a defect it does not account for stays open and a pass is refused while one is open

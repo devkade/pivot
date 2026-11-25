@@ -974,3 +974,84 @@ test("with a graph and nothing changed since the base, nothing is added", async 
   assert.ok(!reviewInputs(r)[0]!.includes(UNOWNED));
   assert.ok(!resultsOf(r, "review")[0]!.includes(UNOWNED));
 });
+
+const ignoringRepo = (ignore = "*.db\nbuild\n") => async (work: string): Promise<void> => {
+  const git = (...args: string[]): void => {
+    execFileSync("git", ["-C", work, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { stdio: "ignore", env: gitEnv() });
+  };
+  git("init");
+  await writeFile(join(work, ".gitignore"), ignore);
+  await writeFile(join(work, "a.txt"), "one\n");
+  git("add", ".");
+  git("commit", "-m", "first");
+};
+
+const passThenAct = (act: Step[]): Step[] => [call("review"), call("verdict", { verdict: "pass" }), say("reviewer done"), ...act, call("report", { state: "ready", text: "done" }), say("end")];
+
+test("a gitignored file created or changed after a pass does not void it", async () => {
+  const r = await run(passThenAct([call("bash", { command: "echo one > flipt_test.db && mkdir -p build && echo x > build/out" }), call("bash", { command: "echo two > flipt_test.db && echo y > build/out" })]), { setup: ignoringRepo() });
+  assert.equal(resultsOf(r, "report")[0], "accepted ready");
+});
+
+test("a changed tracked file, a new untracked file and a deleted tracked file each void the pass", async () => {
+  const tracked = await run(passThenAct([call("touch", { path: "a.txt", text: "two\n" })]), { setup: ignoringRepo() });
+  assert.match(resultsOf(tracked, "report")[0]!, /refused: files changed after the review passed/);
+  const added = await run(passThenAct([call("touch", { path: "new.txt", text: "n" })]), { setup: ignoringRepo() });
+  assert.match(resultsOf(added, "report")[0]!, /refused: files changed after the review passed/);
+  const deleted = await run(passThenAct([call("bash", { command: "rm a.txt" })]), { setup: ignoringRepo() });
+  assert.match(resultsOf(deleted, "report")[0]!, /refused: files changed after the review passed/);
+});
+
+test("a reviewer that writes only gitignored files does not produce the changed line, and one that writes a tracked file does", async () => {
+  const agents = await mkdtemp(join(tmpdir(), "pivot-ignored-writer-"));
+  await writeFile(join(agents, "reviewer.md"), "---\nname: reviewer\ndescription: A reviewer that runs tests.\ntools: [bash, touch, verdict]\n---\nReview.\n");
+  const quiet = await run([call("review"), call("bash", { command: "echo x > t.db && mkdir build && echo y > build/o" }), call("verdict", { verdict: "pass" }), say("reviewer done"), say("end")], { agentsDir: agents, setup: ignoringRepo() });
+  assert.ok(!resultsOf(quiet, "review")[0]!.includes("Review changed the work"));
+  assert.ok(!("changed" in (quiet.results.find((result) => result.name === "review")!.details as object)));
+  const loud = await run([call("review"), call("touch", { path: "a.txt", text: "edited" }), call("verdict", { verdict: "pass" }), say("reviewer done"), say("end")], { agentsDir: agents, setup: ignoringRepo() });
+  assert.match(resultsOf(loud, "review")[0]!, /Review changed the work/);
+});
+
+test("outside git the digest still walks every file, gitignored-looking ones included", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-digest-nogit-"));
+  await writeFile(join(dir, ".gitignore"), "*.db\n");
+  await writeFile(join(dir, "a.txt"), "one");
+  const first = await workDigest(dir);
+  await writeFile(join(dir, "x.db"), "1");
+  assert.notEqual(await workDigest(dir), first);
+});
+
+test("in git the digest follows tracked and untracked-unignored files, and a symlink by its target", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-digest-git-"));
+  await ignoringRepo()(dir);
+  const first = await workDigest(dir);
+  await writeFile(join(dir, "x.db"), "1");
+  await mkdir(join(dir, "build"));
+  await writeFile(join(dir, "build", "o"), "1");
+  assert.equal(await workDigest(dir), first);
+  execFileSync("ln", ["-s", "a.txt", join(dir, "link")]);
+  const linked = await workDigest(dir);
+  assert.notEqual(linked, first);
+  execFileSync("ln", ["-sf", "other", join(dir, "link")]);
+  assert.notEqual(await workDigest(dir), linked);
+});
+
+test("in git .pivot/graph.json counts even when .pivot is ignored, and nothing else under .pivot does", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-digest-pivot-"));
+  await ignoringRepo(".pivot\n")(dir);
+  await withGraph(dir);
+  const first = await workDigest(dir);
+  await writeFile(join(dir, ".pivot", "progress.json"), "{}");
+  assert.equal(await workDigest(dir), first);
+  await writeFile(join(dir, ".pivot", "graph.json"), '{"nodes":[]}');
+  assert.notEqual(await workDigest(dir), first);
+});
+
+test("in git a work tree with no .gitignore for .pivot still ignores everything under .pivot but the graph", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-digest-pivot2-"));
+  await ignoringRepo("")(dir);
+  await withGraph(dir);
+  const first = await workDigest(dir);
+  await writeFile(join(dir, ".pivot", "progress.json"), "{}");
+  assert.equal(await workDigest(dir), first);
+});

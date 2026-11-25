@@ -18,12 +18,16 @@ function cleanEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   return env;
 }
 
-function git(cwd: string, args: readonly string[], extra: NodeJS.ProcessEnv = {}): Promise<string | undefined> {
+export function gitRaw(cwd: string, args: readonly string[], extra: NodeJS.ProcessEnv = {}, limits: { timeout: number; maxBuffer: number } = { timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_OUTPUT_BYTES }): Promise<string | undefined> {
   return new Promise((resolve) => {
-    execFile("git", ["-C", cwd, ...args], { timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_OUTPUT_BYTES, encoding: "utf8", env: cleanEnv(extra) }, (error, stdout) => {
-      resolve(error === null ? stdout.trimEnd() : undefined);
+    execFile("git", ["-C", cwd, ...args], { ...limits, encoding: "utf8", env: cleanEnv(extra) }, (error, stdout) => {
+      resolve(error === null ? stdout : undefined);
     });
   });
+}
+
+export async function git(cwd: string, args: readonly string[], extra: NodeJS.ProcessEnv = {}): Promise<string | undefined> {
+  return (await gitRaw(cwd, args, extra))?.trimEnd();
 }
 
 function capped(text: string, max: number = MAX_LINES): string {
