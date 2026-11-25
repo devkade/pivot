@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pivot console · prototype v5</title>
+<link rel="stylesheet" href="renderer/transcript.css" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div id="app">
+  <header id="top">
+    <span class="brand"><span class="logo">◆</span>Pivot</span>
+    <nav id="tabs" class="tabs" aria-label="Boards"></nav>
+    <span class="sp"></span>
+    <div id="hosts" class="hosts" aria-label="Hosts"></div>
+    <button id="cmdbtn" class="cmdbtn" data-act="cmd" title="Command (⌘K or Alt+X)"><span>Command</span><kbd>⌘K</kbd></button>
+    <span class="sp"></span>
+    <span id="leader" class="leader" hidden>`</span>
+    <button id="sidebtn" class="sidebtn" data-act="side"></button>
+  </header>
+  <nav id="ptabs" class="ptabs" hidden></nav>
+  <div id="mid">
+    <div id="board">
+      <div id="dash" hidden></div>
+      <main id="ws"></main>
+    </div>
+    <div id="grip" title="Drag to resize the Main sidebar"></div>
+    <aside id="side" class="pane pane-main side">
+      <header class="ph"></header><div class="pbar"></div><div class="pb"></div><footer class="pf"></footer>
+    </aside>
+  </div>
+  <div id="pstrip" class="pstrip" hidden></div>
+  <footer id="foot">
+    <span id="ffocus" class="ffocus"></span>
+    <span id="fhints" class="fhints"></span>
+    <span class="sp"></span>
+    <span id="fconn" class="fconn"></span>
+    <div class="player" title="Prototype controls: fake data, simulated clock">
+      <span class="proto">prototype v5</span>
+      <button id="play" data-act="play">❚❚</button>
+      <button data-speed="1">1×</button>
+      <button data-speed="4">4×</button>
+      <button data-act="skip">+5 min</button>
+      <button data-act="reset">reset</button>
+      <button id="phonebtn" data-act="phone">phone</button>
+      <a href="README.md">README</a>
+    </div>
+  </footer>
+</div>
+<div id="layer"></div>
+<div id="toasts"></div>
+<div id="help" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
