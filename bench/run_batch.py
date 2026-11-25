@@ -32,13 +32,13 @@ def is_heavy(item: dict) -> bool:
     return any(s in item["src"] for s in HEAVY_SOURCES)
 
 
-def run_weighted(bundles: list[str], heavy: set[str], total: int, heavy_cap: int, launch, poll_sec: float = 5.0) -> dict[str, int]:
+def run_weighted(bundles: list[str], heavy: set[str], total: int, heavy_cap: int, launch, poll_sec: float = 5.0, held=lambda: False) -> dict[str, int]:
     """Runs every bundle through launch(bundle) -> Popen, at most `total` at once and at most `heavy_cap` of them heavy.
     A free slot goes to the first waiting bundle, in order, that the caps allow: a light bundle passes a heavy one that
-    has to wait. Returns each bundle's exit code."""
+    has to wait. While held() is true no bundle starts; running ones go on. Returns each bundle's exit code."""
     waiting, running, exits = list(bundles), {}, {}
     while waiting or running:
-        while len(running) < total:
+        while len(running) < total and not held():
             heavy_running = sum(b in heavy for b in running)
             nxt = next((b for b in waiting if b not in heavy or heavy_running < heavy_cap), None)
             if nxt is None:
@@ -49,7 +49,7 @@ def run_weighted(bundles: list[str], heavy: set[str], total: int, heavy_cap: int
             if proc.poll() is not None:
                 exits[b] = proc.returncode
                 del running[b]
-        if running:
+        if running or waiting:
             time.sleep(poll_sec)
     return exits
 
@@ -231,7 +231,9 @@ def main() -> None:
             return subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT)
 
         bundles = sorted(p.name for p in (batch_dir / "tasks").iterdir() if p.is_dir())
-        exits = run_weighted(bundles, heavy_bundles, a.concurrency, a.heavy_concurrency, launch)
+        # A memory or disk guard pauses new starts by creating <batch>/HOLD; deleting it resumes. Moving bundles out of
+        # the task directory instead would cancel a `harbor run` job, and here would fail their launch.
+        exits = run_weighted(bundles, heavy_bundles, a.concurrency, a.heavy_concurrency, launch, held=lambda: (batch_dir / "HOLD").exists())
         harbor_exit = next((code for code in exits.values() if code), 0)
         record["trial_exits"] = exits
     record["job"] = str(jobs / job_name)
