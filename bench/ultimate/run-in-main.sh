@@ -8,8 +8,11 @@ out=/logs/agent/ultimate
 mkdir -p "$out"
 # Every agent, subagent and background call on the measured model, the way Ultimate's own previews pin one model.
 export ULTIMATE_MODEL=opencodex/combo/deepseek-v4.1-flash
-node /opt/ubench/drive.ts --script /bench/session.json --out "$out"
+# The files that describe the run are opened and unlinked before Ultimate starts, as in bench/harbor/run-in-main.sh.
+exec 3< /bench/session.json 4< /bench/collect.sh
+rm -f /bench/session.json /bench/collect.sh
+node /opt/ubench/drive.ts --script /dev/fd/3 --out "$out"
 status=$?
 # Once the run is over: the items' own collect hooks (make_bundle.py writes them), as for Pivot.
-bash /bench/collect.sh
+bash /dev/fd/4
 exit $status

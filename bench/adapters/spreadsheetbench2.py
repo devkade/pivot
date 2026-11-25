@@ -224,7 +224,6 @@ def instruction_text(item: dict, input_name: str, output_name: str) -> str:
         f"The workbook is `{WORKDIR}/{input_name}`. Write the finished workbook to "
         f"`{WORKDIR}/{output_name}`; that file is the only thing checked.\n"
         "\n"
-        "Keep the workbook's sheets, layout and every value the task does not ask you to change. "
         "Python 3 with openpyxl, pandas, numpy and xlsxwriter is installed, and LibreOffice is available "
         "(`soffice --headless --convert-to xlsx --outdir <dir> <file>`).\n"
     )

@@ -16,13 +16,19 @@ An item may also carry, from its gated list:
   "extra_dirs": absolute directories outside workdir the verifier needs (shared and carried like workdir);
   "dockerfile_after_from": lines put right after the item image's last FROM, for a build step that no longer builds;
   "verifier_env": environment variables for the item's verifier service;
+  "agent_remove": absolute paths deleted from the item's agent image only (an answer key its verifier reads); the
+                  verifier's image keeps them;
   "network": "none" (the item's agent container gets no network at all; the bridge is a volume, so `bx` still works) or
              "denylist" (network, with the hosts in leak-hosts.txt resolved to 0.0.0.0 through /etc/hosts).
 A spec's "main_network": "denylist" does the same for `main`, which needs the network for the model proxy.
 Without these keys the bundle is unchanged. Verifier containers are never restricted.
 A Terminal-Bench task's [[verifier.collect]] commands run in its container after the agent, before its files are carried.
+A SkillsBench item's environment/skills/ is deployed as upstream's `--skill-mode with-skill` does: copied to /skills and
+linked into the harness's own skills directory, in `main` and in the item's agent container alike.
 """
+import hashlib
 import json
+import posixpath
 import re
 import shlex
 import shutil
@@ -36,6 +42,17 @@ HERE = Path(__file__).resolve().parent
 NO_BUDGET_BACKSTOP_SEC = 12 * 3600
 # Review time is outside an item's budget; the runner stops an item whose reviews pass this (spec item `review_budget_sec`).
 DEFAULT_REVIEW_BUDGET_SEC = 1800
+
+# Upstream SkillsBench (`bench eval run --skill-mode with-skill`; benchflow's agents/install.py `deploy_skills`) copies a
+# task's environment/skills/ to /skills in the sandbox and links that into the agent's own skill discovery path, so the
+# agent lists them as it lists any skill; it adds no prompt text. The bench does the same in `main`, where the harness
+# reads skills, and in the item's container, where the agent's commands run, at the same paths, so a SKILL.md path the
+# agent is shown and the scripts beside it work in both.
+SKILLS_DIR = "/skills"
+# Pivot's Executor skills directory under run-in-main.sh's --home (packages/host/src/paths.ts `executorSkillsDirOf`), and
+# Ultimate's user skills under ULTIMATE_USER_HOME (bench/ultimate/Dockerfile; Ultimate's server/skills.ts).
+PIVOT_SKILLS_LINK = "/pivot-home/agent/.agents/skills"
+ULTIMATE_SKILLS_LINK = "/opt/ubench/user/.ultimate/skills"
 
 # Runs in every item and verifier service: execute each command file the bridge receives, one at a time.
 LOOP = (
@@ -150,6 +167,37 @@ def item_dockerfile(dockerfile: str, item: dict) -> str:
     return dockerfile
 
 
+def skills_of(item: dict, env: Path) -> Path | None:
+    """A SkillsBench item's own skills directory, when it has one."""
+    skills = env / "skills"
+    return skills if item["kind"] == "skillsbench" and skills.is_dir() else None
+
+
+def skills_lines(link: str) -> list[str]:
+    """Dockerfile lines that put the build context's skills/ at SKILLS_DIR and link the harness's skills directory to it."""
+    return [f"COPY skills/ {SKILLS_DIR}/", f"RUN mkdir -p {posixpath.dirname(link)} && ln -sfn {SKILLS_DIR} {link}"]
+
+
+def agent_dockerfile(dockerfile: str, item: dict, skills: bool, link: str) -> str:
+    """The item's image as the agent gets it: its skills deployed, and the gated list's `agent_remove` paths gone. The
+    verifier's image is the item's Dockerfile without these lines."""
+    lines = skills_lines(link) if skills else []
+    remove = item.get("agent_remove") or []
+    if remove:
+        lines.append("RUN rm -rf -- " + " ".join(shlex.quote(path) for path in remove))
+    if not lines:
+        return dockerfile
+    user = final_user(dockerfile)
+    return dockerfile + "\n" + "\n".join(["USER root", *lines, *([f"USER {user}"] if user else [])]) + "\n"
+
+
+def tree_digest(root: Path) -> str:
+    digest = hashlib.sha256()
+    for path in sorted(p for p in root.rglob("*") if p.is_file()):
+        digest.update(str(path.relative_to(root)).encode() + b"\0" + path.read_bytes())
+    return digest.hexdigest()
+
+
 def collect_commands(item: dict) -> list[str]:
     """A Terminal-Bench task's [[verifier.collect]] commands: they build what the verifier reads (a diff of the agent's
     work, for one) in the agent's container, after the agent and before the files are carried."""
@@ -203,6 +251,9 @@ def build(spec: dict, out: Path) -> None:
     ultimate_home = spec.get("ultimate_home")
     if ultimate_home and len(spec["items"]) != 1:
         raise SystemExit("the U arm runs one item per bundle")
+    skills_link = ULTIMATE_SKILLS_LINK if ultimate_home else PIVOT_SKILLS_LINK
+    # Every item's skills, merged for `main` (a name two items share must be the same skill).
+    main_skills: dict[str, str] = {}
     # The verifier image carries its tests, as a Terminal-Bench 4.1 tests/Dockerfile does: Harbor does not upload them.
     (tests_dir / "Dockerfile").write_text(MAIN_DOCKERFILE + "COPY test.sh /tests/test.sh\n", encoding="utf-8")
 
@@ -241,7 +292,16 @@ def build(spec: dict, out: Path) -> None:
         # Agent side: the item's own image, its working directory shared with main.
         shutil.copytree(p["env"], env_dir / "items" / name)
         dockerfile = item_dockerfile((p["env"] / "Dockerfile").read_text(encoding="utf-8"), item)
-        (env_dir / "items" / name / "Dockerfile").write_text(dockerfile, encoding="utf-8")
+        skills = skills_of(item, p["env"])
+        (env_dir / "items" / name / "Dockerfile").write_text(agent_dockerfile(dockerfile, item, skills is not None, skills_link), encoding="utf-8")
+        for skill in sorted(skills.iterdir()) if skills else []:
+            digest = tree_digest(skill) if skill.is_dir() else hashlib.sha256(skill.read_bytes()).hexdigest()
+            if main_skills.setdefault(skill.name, digest) != digest:
+                raise SystemExit(f"two items ship different skills named {skill.name}")
+            target = env_dir / "skills" / skill.name
+            if not target.exists():
+                target.parent.mkdir(exist_ok=True)
+                (shutil.copytree if skill.is_dir() else shutil.copy2)(skill, target)
         agent_volumes.append(f"  w-{name}: {{}}")
         agent_main_mounts += volume_lines(f"w-{name}", [work])
         extra = list(enumerate(item.get("extra_dirs", [])))
@@ -356,6 +416,8 @@ def build(spec: dict, out: Path) -> None:
 
     # The collect hooks run once the agent is done: after the oracle here, after Pivot in harbor/run-in-main.sh.
     (env_dir / "collect.sh").write_text("#!/bin/bash\n" + "\n".join(collect_steps) + "\n", encoding="utf-8")
+    if main_skills:
+        main_dockerfile += "\n".join(skills_lines(skills_link)) + "\n"
     (env_dir / "Dockerfile").write_text(main_dockerfile + "COPY collect.sh /bench/collect.sh\n", encoding="utf-8")
     (sol_dir / "solve.sh").write_text("#!/bin/bash\nset -u\n" + "\n".join(oracle_steps) + "\nbash /bench/collect.sh\n", encoding="utf-8")
     (tests_dir / "test.sh").write_text(

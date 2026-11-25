@@ -16,15 +16,17 @@ One Harbor task is a **bundle**: one person's session with one or more items.
 
 ## What an item looks like
 
-An item is a Harbor task folder. SkillsBench keeps its own layout, and the bundle generator reads it as it is. A gated list names each item with `name`, `kind`, `src`, its working directory `workdir`, and optionally `budget_sec` and `outputs`.
+An item is a Harbor task folder. SkillsBench keeps its own layout, and the bundle generator reads it as it is. A gated list names each item with `name`, `kind`, `src`, its working directory `workdir`, and optionally `budget_sec`, `outputs` and `agent_remove` (paths deleted from the agent's image of the item only, for an answer key the verifier reads: `sb-jax-computing-basics` ships its `/app/reference` answers in `environment/`).
 
 | Part | `kind: "harbor"` | `kind: "skillsbench"` |
 |---|---|---|
 | The message | `instruction.md` | the body of `task.md` |
 | Budget and resources | `task.toml` | the front matter of `task.md` |
-| The image the Executor works in | `environment/` | `environment/`, with the task's `skills/` |
+| The image the Executor works in | `environment/` | `environment/`, plus the task's `environment/skills/` at `/skills` (below) |
 | The oracle | `solution/solve.sh` | `oracle/solve.sh` |
 | The verifier | `tests/`, its own image, run as `bash /tests/test.sh` | `verifier/`, run in the task's image from its working directory |
+
+A SkillsBench task's `environment/skills/` is deployed the way upstream's `bench eval run --skill-mode with-skill` deploys it (benchflow's `deploy_skills`): copied to `/skills`, then linked into the agent's own skills directory, with no sentence added to the message. Here that is done in `main`, where the harness reads skills, and in the item's agent container, where the agent's commands run, at the same paths in both: Pivot's Executor skills directory `/pivot-home/agent/.agents/skills`, which the Executor's prompt lists with each `SKILL.md` path, and Ultimate's user skills `/opt/ubench/user/.ultimate/skills`. The verifier's image gets neither.
 
 Every verifier writes `/logs/verifier/reward.txt` or `reward.json`. What it checks is the dataset's own:
 
@@ -42,7 +44,7 @@ A SWE image holds one orphan commit with exactly the base tree (ref `refs/bench-
 `bundle/make_bundle.py` turns a spec of items into one bundle and adds:
 
 - `environment/session.json`: the items (`id`, `workDir`, `source`), the messages and the limits (`wallMs`, `turnLimit`). Each message has a `thread`, a `label` (`new`, `deliver`, `answer`, `stop`) and an `after` event (`start`, `messageHandled`, `ticketOpened`), never a wall time.
-- `environment/docker-compose.yaml` and `Dockerfile`: `main` from `pivot-bench-main`, with `bx`, and one `item-N` service per item.
+- `environment/docker-compose.yaml` and `Dockerfile`: `main` from `pivot-bench-main`, with `bx`, and one `item-N` service per item. Main's commands and the Executors' reads run in `main`, so `build-main-image.sh` puts only the part of `bench/` a run loads into the image (`pivot-run.ts`, `runner/`, `harbor/run-in-main.sh` and `pivot-config.json`), and `run-in-main.sh` unlinks `/bench/session.json` and `/bench/collect.sh` once it has opened them.
 - `instruction.md`: the jobs one after another, because Harbor needs the file. Pivot reads the messages in `session.json` instead.
 - `solution/solve.sh`: runs each item's oracle in its own container through `bx`.
 - `tests/`: one fresh `v-item-N` service per item and a `test.sh` that runs each item's verifier, writes `reward.json` (`{"item-1": 1, …}`), and lists items whose verifier wrote nothing in `verifier-errors.txt`.
