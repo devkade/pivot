@@ -57,6 +57,8 @@ def tool_calls(db: Path) -> int | None:
 def u_rows(job: Path) -> dict[str, dict]:
     rows = {}
     for trial in trials(job):
+        if not json.loads((trial / "config.json").read_text())["task"]["path"].endswith("--u"):
+            continue
         result_path = trial / "agent" / "ultimate" / "result.json"
         reward_path = trial / "verifier" / "reward.json"
         harbor = json.loads((trial / "result.json").read_text()) if (trial / "result.json").exists() else {}

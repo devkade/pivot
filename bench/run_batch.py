@@ -51,18 +51,24 @@ def main() -> None:
     # No item time budget and no review cap: items run until they end by themselves; the session backstops still hold.
     ap.add_argument("--no-budget", action="store_true")
     # The harness under test: Pivot, or Ultimate as the U arm (bench/ultimate/; one item per bundle, --main-image the
-    # image bench/ultimate/build-image.sh printed, the model fixed in bench/ultimate/).
+    # image bench/ultimate/build-image.sh printed, the model fixed in bench/ultimate/). In a mixed pool the U arm is
+    # `--arm u=ultimate`, with its image in --ultimate-image beside the Pivot arms' --main-image.
     ap.add_argument("--agent", choices=["pivot", "ultimate"], default="pivot")
+    ap.add_argument("--ultimate-image", default=None)
     # Leave out sampled items whose name starts with one of these prefixes, after the draw: the rest keep their place
     # and their <NN>- number, so a partial batch lines up with a full one drawn with the same seed.
     ap.add_argument("--skip", action="append", default=[])
     a = ap.parse_args()
     if a.arm and a.config:
         sys.exit("--arm and --config are exclusive")
-    if a.agent == "ultimate" and (a.arm or a.config or a.per_bundle != 1 or a.talk):
-        sys.exit("--agent ultimate takes no --arm, --config or --talk, and one item per bundle")
+    if a.agent == "ultimate" and (a.arm or a.config or a.talk):
+        sys.exit("--agent ultimate takes no --arm, --config or --talk")
     # The U arm is one arm named u, so its bundles carry the same <NN>- prefix and run in sample order.
-    arms = [("u", None)] if a.agent == "ultimate" else [tuple(spec.split("=", 1)) for spec in a.arm] or [(None, a.config)]
+    arms = [("u", "ultimate")] if a.agent == "ultimate" else [tuple(spec.split("=", 1)) for spec in a.arm] or [(None, a.config)]
+    ultimate_image = a.main_image if a.agent == "ultimate" else a.ultimate_image
+    has_u = any(config == "ultimate" for _, config in arms)
+    if has_u and (a.per_bundle != 1 or ultimate_image is None):
+        sys.exit("the U arm runs one item per bundle and needs its image (--ultimate-image)")
 
     pool = [item for path in a.items for item in json.loads(Path(path).read_text())]
     # The sample is drawn before anything runs and kept with the run: which items, in which order.
@@ -85,12 +91,13 @@ def main() -> None:
         for arm, config in arms:
             bundle_name = base_name if arm is None else f"{i // a.per_bundle + 1:02d}-{base_name}--{arm}"
             spec = {"name": bundle_name, "main_image": a.main_image, "agent_timeout_sec": a.agent_timeout, "items": items, "session": {**talk, "stop": stops}, "no_budget": a.no_budget}
-            if config:
+            if config == "ultimate":
+                spec["main_image"] = ultimate_image
+                spec["ultimate_home"] = "/uhome"
+            elif config:
                 spec["config"] = str(Path(config).resolve())
             if a.egress == "anti-leak":
                 spec["main_network"] = "denylist"
-            if a.agent == "ultimate":
-                spec["ultimate_home"] = "/uhome"
             spec_path = batch_dir / f"{bundle_name}.spec.json"
             spec_path.write_text(json.dumps(spec, indent=1))
             subprocess.run([sys.executable, str(HERE / "bundle" / "make_bundle.py"), str(spec_path), str(batch_dir / "tasks" / bundle_name)], check=True)
@@ -105,9 +112,10 @@ def main() -> None:
         "main_image": a.main_image,
         "main_image_id": image,
         "agent": a.agent,
-        "config": json.loads((HERE / "ultimate" / "user-settings.json").read_text())["modelFamilies"] if a.agent == "ultimate" else json.loads(Path(arms[0][1] or HERE / "harbor" / "pivot-config.json").read_text())["models"],
+        **({"ultimate_image": ultimate_image, "ultimate_image_id": subprocess.run(["docker", "image", "inspect", "-f", "{{.Id}}", ultimate_image], capture_output=True, text=True).stdout.strip(), "ultimate_models": json.loads((HERE / "ultimate" / "user-settings.json").read_text())["modelFamilies"]} if has_u else {}),
+        "config": next((json.loads(Path(config or HERE / "harbor" / "pivot-config.json").read_text())["models"] for _, config in arms if config != "ultimate"), None),
         "config_path": str(Path(a.config).resolve()) if a.config else None,
-        **({"arms": {arm: str(Path(config).resolve()) for arm, config in arms}} if a.arm else {}),
+        **({"arms": {arm: config if config == "ultimate" else str(Path(config).resolve()) for arm, config in arms}} if a.arm else {}),
         "seed": a.seed,
         "item_lists": a.items,
         "items": [item["name"] for item in sample if not any(item["name"].startswith(prefix) for prefix in a.skip)],
@@ -125,7 +133,8 @@ def main() -> None:
         return
     # The job is named after the batch: batches run side by side, so "the newest job directory" is not this one.
     job_name = f"{time.strftime('%Y-%m-%d__%H-%M-%S')}__{a.name}"
-    agent_class = "bench.harbor.ultimate_agent:UltimateAgent" if a.agent == "ultimate" else "bench.harbor.pivot_agent:PivotAgent"
+    pivot_arms = any(config != "ultimate" for _, config in arms)
+    agent_class = "bench.harbor.mixed_agent:MixedAgent" if has_u and pivot_arms else "bench.harbor.ultimate_agent:UltimateAgent" if has_u else "bench.harbor.pivot_agent:PivotAgent"
     cmd = ["harbor", "run", "-p", str(batch_dir / "tasks"), "-a", agent_class, "-n", str(a.concurrency), "-o", str(jobs), "--job-name", job_name]
     env = {**os.environ, "PYTHONPATH": str(REPO)}
     proc = subprocess.run(cmd, env=env)
