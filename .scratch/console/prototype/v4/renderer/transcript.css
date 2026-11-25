@@ -1,0 +1,115 @@
+/* Copied verbatim from packages/host/src/server/static/style.css (lines 221-332, plus the fade-in and spin keyframes) at 140db13. Do not edit here; prototype overrides live in ../style.css. */
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+/* Rows */
+.row { position: relative; display: flex; flex-direction: column; gap: 4px; }
+.tag { font-family: var(--mono); font-size: 10px; color: var(--brand); }
+
+.row.user .bubble {
+  border: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+  border-radius: var(--radius-lg);
+  /* Not a mix with the page: on the light scheme a translucent tone lands back on the page colour. */
+  background: color-mix(in oklab, var(--secondary) 60%, var(--bg));
+  padding: 10px 14px;
+  font-size: 15px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.prose { font-size: 15px; line-height: 1.6; letter-spacing: -0.003em; word-break: break-word; }
+.prose > :first-child { margin-top: 0; }
+.prose > :last-child { margin-bottom: 0; }
+.prose p { margin: 0.6em 0; }
+.prose h2 { font-size: 1.27em; margin: 1.4em 0 0.5em; }
+.prose h3 { font-size: 1.13em; margin: 1.4em 0 0.5em; }
+.prose h4, .prose h5, .prose h6 { font-size: 1em; margin: 1.2em 0 0.4em; }
+.prose ul, .prose ol { margin: 0.5em 0; padding-left: 1.3em; }
+.prose li { margin: 0.2em 0; }
+.prose blockquote { margin: 0.6em 0; padding-left: 12px; border-left: 2px solid var(--border); color: var(--muted-fg); }
+.prose hr { border: none; border-top: 1px solid var(--border); margin: 1.2em 0; }
+.prose a { color: var(--brand); }
+.prose code { font-family: var(--mono); font-size: 12.5px; background: var(--muted); border-radius: var(--radius-sm); padding: 1px 4px; }
+.prose .code-block { position: relative; margin: 0.7em 0; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--terminal); overflow: hidden; }
+.prose .code-block pre { margin: 0; padding: 10px 12px; overflow-x: auto; }
+.prose .code-block code { background: none; padding: 0; font-size: 12.5px; line-height: 1.6; }
+.code-lang { position: absolute; top: 6px; left: 12px; font-family: var(--mono); font-size: 10px; color: var(--muted-fg); }
+.code-lang:not(:empty) ~ pre { padding-top: 22px; }
+.code-block .copy { position: absolute; top: 4px; right: 6px; background: var(--muted); color: var(--muted-fg); border: 1px solid var(--border); border-radius: var(--radius-sm); font-family: var(--mono); font-size: 10px; padding: 1px 6px; cursor: pointer; opacity: 0; transition: opacity 120ms ease; }
+.code-block:hover .copy, .code-block .copy:focus { opacity: 1; }
+
+.row.quiet { flex-direction: row; align-items: baseline; gap: 8px; font-size: 12px; color: var(--muted-fg); }
+.row.quiet .quiet-text { white-space: pre-wrap; word-break: break-word; }
+.row.system { opacity: 0.75; }
+
+/* A report is the outcome of a Ticket, so it is never folded and never quiet: a state chip, then what was written. A
+   failed or blocked report carries the error tone, so it can never look like a normal one. */
+.row.report { display: flex; flex-direction: column; gap: 6px; border: 1px solid color-mix(in oklab, var(--border) 80%, transparent); border-left: 3px solid color-mix(in srgb, var(--warning) 60%, transparent); border-radius: var(--radius-md); padding: 10px 12px; background: color-mix(in oklab, var(--card) 45%, var(--bg)); }
+.report-meta { display: flex; align-items: center; gap: 8px; }
+.report-text { font-size: 13px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
+.report-failed, .report-blocked, .report-attention { border-left-color: color-mix(in srgb, var(--error) 70%, transparent); }
+.chip { font-family: var(--mono); font-size: 10px; text-transform: lowercase; border-radius: 999px; padding: 1px 8px; background: var(--muted); color: var(--muted-fg); }
+.chip-ready { background: color-mix(in srgb, var(--success) 22%, transparent); color: var(--success); }
+.chip-progress { background: var(--muted); color: var(--muted-fg); }
+.chip-failed, .chip-blocked, .chip-attention { background: color-mix(in srgb, var(--error) 22%, transparent); color: var(--error); }
+
+/* Timestamps: dim at a pointer and brighter on hover, always readable on touch. Hidden until hover made a row's time
+   unreachable, and following a live run the times are the one thing that says when a step happened. */
+.ts { font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--muted-fg) 60%, transparent); opacity: 0.7; transition: opacity 120ms ease; margin-left: 8px; flex: none; }
+.row-foot { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 6px; }
+.row-foot .ts { margin-left: 0; }
+.row-foot .meta::before { content: "\00b7"; margin-right: 6px; }
+.row:hover .ts, .tool:hover .ts, .thought:hover .ts, .steps:hover .ts { opacity: 1; }
+@media (hover: none) { .ts { opacity: 1; } }
+
+/* A shut thought is its label and size; its text is drawn only when opened. */
+details.thought { border-left: 2px solid color-mix(in oklab, var(--border) 70%, transparent); padding-left: 10px; }
+.thought-head { cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: 6px; font-family: var(--mono); font-size: 11.5px; color: var(--muted-fg); min-width: 0; }
+.thought-head::-webkit-details-marker { display: none; }
+.thought-label { flex: none; }
+.thought-count { flex: none; color: color-mix(in srgb, var(--muted-fg) 80%, transparent); }
+.thought-excerpt { flex: 1; min-width: 0; overflow: hidden; color: color-mix(in oklab, var(--fg) 72%, transparent); font-style: italic; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.thought-body { font-size: 13px; font-style: italic; color: var(--muted-fg); white-space: pre-wrap; word-break: break-word; margin: 6px 0 2px; }
+
+.chevron { display: inline-block; flex: none; font-size: 12px; color: var(--muted-fg); transition: transform 120ms ease; }
+details[open] > summary .chevron, .chevron.open { transform: rotate(90deg); }
+
+/* Steps. The head is the counts line and it is drawn at both levels, so shutting a run is visibly a summary and never
+   a disappearance; a run's errors ride on it, so no level can hide one. */
+.steps { display: flex; flex-direction: column; gap: 3px; }
+.steps-head { display: flex; align-items: baseline; gap: 7px; background: none; border: none; border-radius: var(--radius-sm); padding: 2px 4px 2px 0; color: color-mix(in srgb, var(--muted-fg) 85%, transparent); font-family: var(--mono); font-size: 11.5px; font-variant-numeric: tabular-nums; cursor: pointer; text-align: left; min-width: 0; }
+.steps-head:hover { color: var(--fg); }
+.steps-label { flex: none; white-space: nowrap; }
+.steps-label.working { color: var(--brand); }
+.steps-error { display: inline-flex; align-items: baseline; gap: 5px; min-width: 0; color: var(--error); }
+/* "1 error in bash" is one phrase: it never breaks; only the output line after it gives way, with an ellipsis. */
+.steps-error-label { flex: none; white-space: nowrap; }
+/* `max-width` is ignored on an inline element, and a nowrap inline is as wide as its text: the error line used to run
+   past the column instead of ending in an ellipsis. */
+.steps-error code { display: inline-block; vertical-align: bottom; font-family: var(--mono); font-size: 11px; color: color-mix(in srgb, var(--error) 80%, var(--fg)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 24rem; }
+.step-progress { display: flex; align-items: baseline; gap: 6px; padding-left: 18px; font-family: var(--mono); font-size: 11.5px; color: var(--muted-fg); min-width: 0; }
+.step-progress .thought-excerpt { flex: 1; }
+.step-dot { flex: none; color: var(--brand); }
+.steps-body { display: flex; flex-direction: column; gap: 5px; margin: 4px 0 2px; padding-left: 12px; border-left: 1px solid color-mix(in oklab, var(--border) 70%, transparent); }
+
+/* Tool cards */
+details.tool { border: 1px solid color-mix(in oklab, var(--border) 80%, transparent); border-radius: var(--radius-md); background: color-mix(in oklab, var(--card) 55%, var(--bg)); font-family: var(--mono); font-size: 12px; overflow: hidden; }
+details.tool:hover { border-color: color-mix(in oklab, var(--border) 100%, transparent); }
+details.tool.pinned { border-left: 2px solid color-mix(in srgb, var(--brand) 55%, transparent); }
+.tool-head { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 10px; cursor: pointer; list-style: none; }
+.tool-head::-webkit-details-marker { display: none; }
+.tool-name { font-weight: 500; color: var(--fg); }
+.tool-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-fg); }
+.status { width: 14px; text-align: center; }
+.status-running { color: var(--brand); display: inline-block; animation: spin 1.6s linear infinite; }
+.status-done { color: var(--success); }
+.status-error { color: var(--error); }
+.status-thinking { color: var(--muted-fg); }
+.tool-section { border-top: 1px solid var(--border); padding: 8px 10px; }
+.section-label { font-size: 11px; color: var(--muted-fg); margin-bottom: 4px; }
+.tool-section.error .section-label, .tool-section.error .code { color: var(--error); }
+.code { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: var(--mono); font-size: 12px; line-height: 1.55; background: var(--terminal); border-radius: var(--radius-sm); padding: 8px 10px; max-height: 20rem; overflow: auto; }
+/* A 12 kB output shows its head and offers the rest, instead of becoming a scroll box inside a scrolling page. */
+.show-all { margin-top: 6px; background: var(--muted); color: var(--muted-fg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 2px 8px; font-family: var(--mono); font-size: 10.5px; cursor: pointer; }
+.show-all:hover { color: var(--fg); }
+.note { margin-top: 4px; font-size: 10.5px; color: var(--warning); }
