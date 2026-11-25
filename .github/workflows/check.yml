@@ -39,6 +39,8 @@ jobs:
       - run: npm run lint
       - run: npm run check:deps
       - run: npm run check:stale-paths
+      - run: npm run check:tests
+      - run: npm run check:size
       # A pull request runs the unit tests its change reaches; a push runs all of them, as deploy.sh does.
       - if: github.event_name == 'pull_request'
         run: node scripts/affected.ts --list --base origin/${{ github.base_ref }}

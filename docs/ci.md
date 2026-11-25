@@ -14,7 +14,7 @@ ref, cancels a stale run when a new commit lands before the old one finishes.
 
 Two jobs, run in parallel (no `needs:` dependency between them):
 
-- `unit`: `typecheck`, `lint` (Biome, failing on errors and warnings), `check:deps`, `check:stale-paths`, then the unit
+- `unit`: `typecheck`, `lint` (Biome, failing on errors and warnings), `check:deps`, `check:stale-paths`, `check:tests`, `check:size`, then the unit
   tests. A pull request runs the ones its change reaches (`node scripts/affected.ts --base origin/<base>`, after printing
   the selection with `--list`); a push to `main` runs `npm run test:unit` (every `*.test.ts` under
   `packages/{core,host,extension-api}`, `extensions/*`, and `scripts/`, i.e. everything except `packages/e2e`). The job

@@ -265,3 +265,42 @@ describe("B16: no runtime import cycle over value imports", () => {
     assert.deepEqual(offenders.filter((o) => o.rule === "B16"), []);
   });
 });
+
+const OWNED = {
+  ...CLEAN,
+  "packages/extension-api/src/executor.ts": 'export type ThinkingLevel = "off" | "high";\nexport interface Assignment {\n  readonly ticketId: string;\n}\n',
+  "packages/host/src/config.ts": "export const CONFIG_EXIT_CODE = 78;\n",
+};
+
+describe("B17: a canonical module owns the names it exports", () => {
+  it("fails a top-level type, interface or const of an owned name in another package, at its line", async () => {
+    const { offenders } = await checkTree(
+      await tree({ ...OWNED, "extensions/watchdog/src/x.ts": "export const x = 1;\n\nexport interface Assignment {\n  readonly id: string;\n}\n" }),
+    );
+    assert.deepEqual(offenders.map((o) => [o.rule, o.file, o.line]), [["B17", "extensions/watchdog/src/x.ts", 3]]);
+    assert.deepEqual(await rulesOf({ ...OWNED, "packages/core/src/x.ts": "const CONFIG_EXIT_CODE = 1;\nexport const x = CONFIG_EXIT_CODE;\n" }), ["B17"]);
+  });
+
+  it("passes the owner itself, a local inside a function, a comment, and an allowed copy", async () => {
+    assert.deepEqual(await rulesOf(OWNED), []);
+    assert.deepEqual(await rulesOf({ ...OWNED, "packages/core/src/x.ts": "export function f(): number {\n  const CONFIG_EXIT_CODE = 1;\n  return CONFIG_EXIT_CODE;\n}\n" }), []);
+    assert.deepEqual(await rulesOf({ ...OWNED, "packages/core/src/x.ts": "// type ThinkingLevel = string;\nexport const x = 1;\n" }), []);
+    assert.deepEqual(await rulesOf({ ...OWNED, "packages/host/src/supervisor.ts": "const CONFIG_EXIT_CODE = 78;\nexport const code = CONFIG_EXIT_CODE;\n" }), []);
+  });
+
+  it("fails an allowed copy whose file no longer declares it, so the allowance list only shrinks", async () => {
+    assert.deepEqual(await rulesOf({ ...OWNED, "packages/host/src/supervisor.ts": "export const code = 78;\n" }), ["B17"]);
+  });
+
+  it("fails an allowed copy whose owner no longer exports the name", async () => {
+    assert.deepEqual(
+      await rulesOf({ ...OWNED, "packages/host/src/config.ts": "export const CONFIG_VERSION = 1;\n", "packages/host/src/supervisor.ts": "const CONFIG_EXIT_CODE = 78;\nexport const code = CONFIG_EXIT_CODE;\n" }),
+      ["B17"],
+    );
+  });
+
+  it("fails a name two canonical modules both export, at the second", async () => {
+    const { offenders } = await checkTree(await tree({ ...OWNED, "packages/extension-api/src/thread.ts": "export interface Assignment {\n  readonly id: string;\n}\n" }));
+    assert.deepEqual(offenders.map((o) => [o.rule, o.file]), [["B17", "packages/extension-api/src/thread.ts"]]);
+  });
+});
