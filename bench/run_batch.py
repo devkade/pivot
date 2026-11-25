@@ -24,6 +24,23 @@ REPO = HERE.parent
 BENCH_HOME = Path.home() / ".pivot-dev" / "bench"
 
 
+def run_held(bundles: list[str], total: int, launch, held, poll_sec: float = 5.0) -> dict[str, int]:
+    """Runs every bundle through launch(bundle) -> Popen, in order, at most `total` at once. While held() is true no
+    bundle starts; running ones go on. Returns each bundle's exit code."""
+    waiting, running, exits = list(bundles), {}, {}
+    while waiting or running:
+        while waiting and len(running) < total and not held():
+            bundle = waiting.pop(0)
+            running[bundle] = launch(bundle)
+        for bundle, proc in list(running.items()):
+            if proc.poll() is not None:
+                exits[bundle] = proc.returncode
+                del running[bundle]
+        if running or waiting:
+            time.sleep(poll_sec)
+    return exits
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--items", required=True, action="append", help="a gated item list; repeat to draw from several")
@@ -58,6 +75,9 @@ def main() -> None:
     # Leave out sampled items whose name starts with one of these prefixes, after the draw: the rest keep their place
     # and their <NN>- number, so a partial batch lines up with a full one drawn with the same seed.
     ap.add_argument("--skip", action="append", default=[])
+    # Start each bundle as its own Harbor trial (in name order, at most --concurrency at once) instead of one `harbor run`,
+    # so a guard can pause new starts by creating <batch>/HOLD (deleting it resumes); running trials go on.
+    ap.add_argument("--holdable", action="store_true")
     a = ap.parse_args()
     if a.arm and a.config:
         sys.exit("--arm and --config are exclusive")
@@ -135,11 +155,27 @@ def main() -> None:
     job_name = f"{time.strftime('%Y-%m-%d__%H-%M-%S')}__{a.name}"
     pivot_arms = any(config != "ultimate" for _, config in arms)
     agent_class = "bench.harbor.mixed_agent:MixedAgent" if has_u and pivot_arms else "bench.harbor.ultimate_agent:UltimateAgent" if has_u else "bench.harbor.pivot_agent:PivotAgent"
-    cmd = ["harbor", "run", "-p", str(batch_dir / "tasks"), "-a", agent_class, "-n", str(a.concurrency), "-o", str(jobs), "--job-name", job_name]
     env = {**os.environ, "PYTHONPATH": str(REPO)}
-    proc = subprocess.run(cmd, env=env)
+    if not a.holdable:
+        cmd = ["harbor", "run", "-p", str(batch_dir / "tasks"), "-a", agent_class, "-n", str(a.concurrency), "-o", str(jobs), "--job-name", job_name]
+        harbor_exit = subprocess.run(cmd, env=env).returncode
+    else:
+        # One `harbor trial start` per bundle, its trial directory straight in the job directory (the layout `harbor run`
+        # writes, without the job-level files) and its console log next to it as <bundle>.harbor.log.
+        job_dir = jobs / job_name
+        job_dir.mkdir(parents=True)
+
+        def launch(bundle: str) -> subprocess.Popen:
+            log = open(job_dir / f"{bundle}.harbor.log", "w")
+            cmd = ["harbor", "trial", "start", "-p", str(batch_dir / "tasks" / bundle), "-a", agent_class, "--trials-dir", str(job_dir)]
+            return subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT)
+
+        bundles = sorted(p.name for p in (batch_dir / "tasks").iterdir() if p.is_dir())
+        exits = run_held(bundles, a.concurrency, launch, held=lambda: (batch_dir / "HOLD").exists())
+        harbor_exit = next((code for code in exits.values() if code), 0)
+        record["trial_exits"] = exits
     record["job"] = str(jobs / job_name)
-    record["harbor_exit"] = proc.returncode
+    record["harbor_exit"] = harbor_exit
     record["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     with open(BENCH_HOME / "runs.jsonl", "a") as f:
         f.write(json.dumps(record) + "\n")
