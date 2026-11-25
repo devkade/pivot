@@ -53,6 +53,9 @@ def main() -> None:
     # The harness under test: Pivot, or Ultimate as the U arm (bench/ultimate/; one item per bundle, --main-image the
     # image bench/ultimate/build-image.sh printed, the model fixed in bench/ultimate/).
     ap.add_argument("--agent", choices=["pivot", "ultimate"], default="pivot")
+    # Leave out sampled items whose name starts with one of these prefixes, after the draw: the rest keep their place
+    # and their <NN>- number, so a partial batch lines up with a full one drawn with the same seed.
+    ap.add_argument("--skip", action="append", default=[])
     a = ap.parse_args()
     if a.arm and a.config:
         sys.exit("--arm and --config are exclusive")
@@ -71,6 +74,8 @@ def main() -> None:
     batch_dir.mkdir(parents=True)
     for i in range(0, len(sample), a.per_bundle):
         group = sample[i : i + a.per_bundle]
+        if any(item["name"].startswith(prefix) for item in group for prefix in a.skip):
+            continue
         items = [{**item, "name": f"item-{j + 1}", "source": item["name"]} for j, item in enumerate(group)]
         if a.egress == "anti-leak":
             items = [{**item, "network": "none" if "/spreadsheetbench2/" in item["src"] else "denylist"} for item in items]
@@ -105,7 +110,8 @@ def main() -> None:
         **({"arms": {arm: str(Path(config).resolve()) for arm, config in arms}} if a.arm else {}),
         "seed": a.seed,
         "item_lists": a.items,
-        "items": [item["name"] for item in sample],
+        "items": [item["name"] for item in sample if not any(item["name"].startswith(prefix) for prefix in a.skip)],
+        "skipped": a.skip,
         "per_bundle": a.per_bundle,
         "talk": a.talk,
         "egress": a.egress,
