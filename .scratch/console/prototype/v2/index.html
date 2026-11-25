@@ -1,0 +1,1219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Pivot console prototype v2</title>
+<!-- Self-contained: no CDN, no backend. Tokens follow the real console (packages/host/src/server/static/style.css). -->
+<style>
+:root {
+  color-scheme: dark;
+  --bg: oklch(0.178 0.003 270); --card: oklch(0.2 0.004 270); --popover: oklch(0.205 0.004 270);
+  --sidebar: oklch(0.165 0.003 270); --fg: oklch(0.87 0.004 270); --muted-fg: oklch(0.64 0.01 270);
+  --muted: oklch(0.235 0.005 270); --accent: oklch(0.255 0.006 270); --border: oklch(0.275 0.005 270);
+  --input: oklch(0.3 0.006 270); --brand: oklch(0.75 0.13 300); --success: oklch(0.76 0.14 155);
+  --warning: oklch(0.82 0.13 80); --error: oklch(0.7 0.17 25); --info: oklch(0.75 0.11 230);
+  --sans: "Inter Variable", Inter, ui-sans-serif, system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: oklch(0.13 0.003 270); color: var(--fg); font: 13px/1.5 var(--sans); -webkit-font-smoothing: antialiased; overflow: hidden; display: flex; flex-direction: column; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+input, textarea { font: inherit; color: inherit; }
+* { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.mono { font-family: var(--mono); }
+.muted { color: var(--muted-fg); }
+kbd { font: 10px var(--mono); padding: 0 4px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; color: var(--muted-fg); background: var(--bg); }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@keyframes flash { from { box-shadow: 0 0 0 3px var(--error); } to { box-shadow: 0 0 0 0 transparent; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* state colours, one place */
+.st-running { --st: var(--brand); } .st-question, .st-review { --st: var(--error); }
+.st-waiting { --st: var(--info); } .st-limit { --st: var(--warning); } .st-done { --st: var(--success); }
+.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--st, var(--muted-fg)); flex-shrink: 0; }
+.st-running .dot, .dot.st-running { animation: pulse 1.2s infinite; }
+
+/* ---------- prototype player: not part of the console ---------- */
+#player { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px dashed oklch(0.7 0.12 80 / .5); background: oklch(0.22 0.04 80 / .55); font-size: 12px; flex-shrink: 0; }
+#player .title { font-weight: 600; color: oklch(0.92 0.06 85); }
+#player .pb { padding: 2px 8px; border: 1px solid oklch(0.7 0.12 80 / .45); border-radius: 6px; white-space: nowrap; }
+#player .pb.on { background: oklch(0.7 0.12 80 / .3); }
+#player .clock { font: 600 14px var(--mono); color: oklch(0.95 0.05 85); min-width: 44px; }
+#player .sp { flex: 1; }
+#player label { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
+#player a { color: oklch(0.92 0.06 85); }
+
+/* ---------- console ---------- */
+#app { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
+#top { display: flex; align-items: center; gap: 10px; height: 64px; padding: 0 10px; border-bottom: 1px solid var(--border); background: var(--sidebar); flex-shrink: 0; }
+#top .brand { font-weight: 600; white-space: nowrap; }
+.wstabs { display: flex; align-items: center; gap: 4px; }
+.wst { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: 6px; white-space: nowrap; color: var(--muted-fg); }
+.wst:hover { background: var(--accent); }
+.wst.on { border-color: var(--border); background: var(--card); color: var(--fg); }
+.wst .k { font: 10px var(--mono); color: var(--muted-fg); }
+.wst .n { font: 11px var(--mono); padding: 0 5px; border-radius: 4px; background: var(--muted); }
+.wst .n.hot { background: color-mix(in oklch, var(--error) 25%, transparent); color: var(--error); font-weight: 600; }
+.wsep { width: 1px; height: 22px; background: var(--border); margin: 0 4px; }
+.lay { font: 11px var(--mono); padding: 3px 8px; border: 1px solid var(--border); border-radius: 6px; color: var(--muted-fg); white-space: nowrap; }
+.needs-btn { padding: 3px 10px; border-radius: 999px; font-size: 12px; white-space: nowrap; color: var(--muted-fg); border: 1px solid var(--border); }
+.needs-btn.hot { background: color-mix(in oklch, var(--error) 22%, transparent); color: var(--error); font-weight: 600; border-color: transparent; }
+.leader { font: 600 11px var(--mono); padding: 3px 8px; border-radius: 6px; background: var(--brand); color: oklch(0.15 0 0); }
+.leader.off { background: none; color: var(--muted-fg); border: 1px dashed var(--border); font-weight: 400; }
+.sp { flex: 1; }
+.helpbtn { width: 26px; height: 26px; border: 1px solid var(--border); border-radius: 6px; color: var(--muted-fg); }
+
+/* minimap: every workspace drawn as its own layout */
+.mini { display: flex; gap: 6px; align-items: flex-end; }
+.mws { display: flex; flex-direction: column; gap: 2px; }
+.mws .ml { font: 9px var(--mono); color: var(--muted-fg); white-space: nowrap; }
+.mws.on .ml { color: var(--fg); }
+.mbox { position: relative; width: 74px; height: 44px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); overflow: hidden; cursor: pointer; }
+.mws.on .mbox { border-color: var(--muted-fg); }
+.mr { position: absolute; border-radius: 2px; background: color-mix(in oklch, var(--st) 75%, var(--bg)); }
+.mr.nd { background: var(--error); animation: pulse 1s infinite; }
+.mr.foc { outline: 1.5px solid var(--fg); outline-offset: -1px; }
+.mr .gc { position: absolute; right: 1px; top: 0; font: 8px/10px var(--mono); color: oklch(0.15 0 0); font-weight: 700; }
+.mextra { display: flex; flex-direction: column; gap: 2px; font: 9px var(--mono); color: var(--muted-fg); }
+.mextra span { display: inline-flex; gap: 3px; align-items: center; cursor: pointer; }
+
+/* workspace area and tiles */
+#ws { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted-fg); text-align: center; }
+.tile { position: absolute; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 8px; background: var(--card); overflow: hidden; container: tile / size;
+  transition: left .2s ease, top .2s ease, width .2s ease, height .2s ease, opacity .2s; }
+.tile.focus { border-color: color-mix(in oklch, var(--brand) 75%, transparent); box-shadow: 0 0 0 1px color-mix(in oklch, var(--brand) 40%, transparent); }
+.tile.nd { border-color: color-mix(in oklch, var(--error) 70%, transparent); }
+.tile.nd.focus { box-shadow: 0 0 0 1px var(--brand); }
+.tile.flash { animation: flash 1.4s ease-out; }
+.tile.hide { opacity: 0; pointer-events: none; }
+.tile.float { box-shadow: 0 16px 40px -12px #000; }
+.tile.dragging { transition: none; opacity: .85; z-index: 40 !important; }
+.tile.drop { outline: 2px dashed var(--brand); outline-offset: -3px; }
+.tile.drop.join { outline-color: var(--warning); }
+.tile.fsfull { position: fixed; inset: 0 !important; width: auto !important; height: auto !important; z-index: 50; border-radius: 0; }
+.th { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 4px 0 8px; border-bottom: 1px solid var(--border); background: var(--sidebar); flex-shrink: 0; cursor: grab; user-select: none; }
+.th .ttl { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; }
+.th .ttl .tt { overflow: hidden; text-overflow: ellipsis; }
+.host { font: 10px var(--mono); padding: 0 5px; border-radius: 4px; background: var(--muted); color: var(--muted-fg); }
+.nb { font: 600 10px var(--mono); padding: 1px 6px; border-radius: 4px; color: var(--error); background: color-mix(in oklch, var(--error) 18%, transparent); white-space: nowrap; }
+.wb { font: 10px var(--mono); padding: 1px 6px; border-radius: 4px; color: var(--st); background: color-mix(in oklch, var(--st) 15%, transparent); white-space: nowrap; }
+.tbtn { display: flex; align-items: center; gap: 1px; }
+.tbtn button { width: 22px; height: 22px; border-radius: 4px; color: var(--muted-fg); font-size: 12px; }
+.tbtn button:hover { background: var(--accent); color: var(--fg); }
+.tabs { flex: 1; min-width: 0; display: flex; align-items: stretch; gap: 2px; height: 100%; overflow-x: auto; scrollbar-width: none; }
+.tabs .gl { align-self: center; font: 10px var(--mono); color: var(--muted-fg); padding-right: 4px; }
+.tab { display: inline-flex; align-items: center; gap: 5px; padding: 0 8px; border-radius: 5px 5px 0 0; color: var(--muted-fg); font: 11px var(--mono); white-space: nowrap; max-width: 180px; }
+.tab .tt { overflow: hidden; text-overflow: ellipsis; font-family: var(--sans); }
+.tab.on { background: var(--card); color: var(--fg); box-shadow: inset 0 2px 0 var(--st); }
+.tab:not(.on) .tt { display: none; }
+.tab.nd { color: var(--error); }
+.tb { flex: 1; min-height: 0; overflow: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.tb > * { flex-shrink: 0; }
+
+/* card blocks */
+.att { border-radius: 8px; padding: 8px 10px; border: 1px solid color-mix(in oklch, var(--st) 45%, transparent); background: color-mix(in oklch, var(--st) 8%, var(--card)); }
+.att-h { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--st); font-size: 12px; }
+.att-h .r { margin-left: auto; font: 11px var(--mono); color: var(--muted-fg); font-weight: 400; }
+.att p { margin: 6px 0; }
+.choices { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 4px; }
+.choices button { display: inline-flex; gap: 6px; align-items: center; padding: 5px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); text-align: left; }
+.choices button:hover { border-color: var(--error); }
+.small { font-size: 11px; }
+.now { display: flex; gap: 8px; align-items: center; font-size: 12px; }
+.spin { width: 10px; height: 10px; border: 2px solid var(--brand); border-right-color: transparent; border-radius: 50%; animation: spin .9s linear infinite; flex-shrink: 0; }
+.blk { border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.bh, .blk > summary { display: flex; align-items: center; gap: 6px; padding: 5px 8px; font: 11px var(--mono); color: var(--muted-fg); cursor: pointer; list-style: none; }
+.blk > summary::-webkit-details-marker { display: none; }
+.blk > summary::before { content: "▸"; } .blk[open] > summary::before { content: "▾"; }
+.bb { padding: 0 8px 8px; }
+.crit { width: 100%; border-collapse: collapse; font-size: 12px; }
+.crit th { text-align: left; font: 10px var(--mono); color: var(--muted-fg); font-weight: 400; padding: 2px 6px; }
+.crit td { vertical-align: top; padding: 5px 6px; border-top: 1px solid var(--border); }
+.crit td:first-child { width: 36%; }
+.crit tr.flag td { background: color-mix(in oklch, var(--warning) 9%, transparent); }
+.v { font: 600 10px var(--mono); padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
+.v.met { color: var(--success); background: color-mix(in oklch, var(--success) 15%, transparent); }
+.v.missed { color: var(--error); background: color-mix(in oklch, var(--error) 15%, transparent); }
+.v.unproven { color: var(--warning); background: color-mix(in oklch, var(--warning) 14%, transparent); }
+.ev { color: var(--fg); } .ev.none { color: var(--muted-fg); font-style: italic; }
+.flagmsg { margin-top: 3px; color: var(--warning); font-size: 11px; font-weight: 600; }
+.clist { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.clist div { display: flex; gap: 6px; align-items: baseline; }
+.ract { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; margin-top: 8px; }
+.ract textarea { flex: 1 1 220px; min-height: 30px; height: 30px; resize: vertical; padding: 5px 8px; border: 1px solid var(--input); border-radius: 8px; background: var(--bg); font-size: 12px; }
+.btn { display: inline-flex; gap: 6px; align-items: center; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); white-space: nowrap; font-size: 12px; }
+.btn.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.btn.primary kbd { background: none; color: var(--bg); border-color: var(--bg); }
+.btn:disabled { opacity: .45; cursor: default; }
+.warnline { color: var(--warning); font-size: 11px; margin-top: 6px; }
+.undo { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 6px 8px; border-radius: 8px; background: var(--muted); font-size: 12px; }
+.undo .bar { flex: 1; height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.undo .bar i { display: block; height: 100%; background: var(--fg); transition: width .25s linear; }
+.files { display: flex; flex-wrap: wrap; gap: 4px; }
+.files button { font: 11px var(--mono); padding: 2px 7px; border: 1px solid var(--border); border-radius: 5px; background: var(--card); }
+.files button.on { border-color: var(--brand); }
+.ed { margin-top: 6px; border: 1px solid var(--input); border-radius: 6px; overflow: hidden; }
+.edh { display: flex; align-items: center; gap: 6px; padding: 4px 6px; background: var(--sidebar); font: 11px var(--mono); }
+.edh .dirty { color: var(--warning); }
+.ed textarea { display: block; width: 100%; min-height: 150px; border: 0; padding: 6px 8px; background: var(--bg); font: 12px/1.5 var(--mono); resize: vertical; outline: none; tab-size: 2; }
+pre.diff { margin: 0; font: 11px/1.45 var(--mono); white-space: pre-wrap; overflow-x: auto; }
+.dl-add { color: var(--success); } .dl-del { color: var(--error); } .dl-hunk { color: var(--info); }
+.stream { display: flex; flex-direction: column; gap: 2px; font-size: 12px; max-height: 260px; overflow: auto; }
+.e { display: grid; grid-template-columns: 38px 64px 1fr; gap: 6px; align-items: baseline; padding: 1px 0; }
+.e .tm { font: 10px var(--mono); color: var(--muted-fg); }
+.e .who { font: 10px var(--mono); color: var(--muted-fg); }
+.e.tool .tx { font: 11px var(--mono); color: var(--muted-fg); }
+.e.person { background: color-mix(in oklch, var(--brand) 10%, transparent); border-radius: 4px; }
+.e.person .who { color: var(--brand); }
+.e.system .tx { color: var(--muted-fg); font-style: italic; }
+.e pre { grid-column: 2 / 4; margin: 2px 0 0; font: 11px var(--mono); white-space: pre-wrap; }
+.comp { display: flex; gap: 6px; align-items: center; padding: 6px 8px; border-top: 1px solid var(--border); flex-shrink: 0; background: var(--card); }
+.comp .to { font: 10px var(--mono); color: var(--muted-fg); white-space: nowrap; }
+.comp input { flex: 1; min-width: 0; padding: 5px 9px; border: 1px solid var(--input); border-radius: 8px; background: var(--bg); font-size: 12px; outline: none; }
+.comp input:focus, .ract textarea:focus { border-color: var(--brand); }
+
+/* small tiles keep only what needs a person */
+@container tile (max-height: 320px) { .opt { display: none; } }
+@container tile (max-width: 300px) { .tbtn button, .th .nb, .th .wb, .th .host { display: none; } }
+@container tile (max-width: 430px) {
+  .crit thead { display: none; } .crit, .crit tbody, .crit tr, .crit td { display: block; width: 100% !important; }
+  .crit tr { border-top: 1px solid var(--border); padding: 4px 0; } .crit td { border: 0; padding: 2px 4px; }
+}
+
+/* overlays */
+.layer { position: fixed; inset: 0; z-index: 60; display: none; }
+.layer.on { display: block; }
+#pins { position: fixed; inset: 0; pointer-events: none; z-index: 45; }
+#pins .tile { pointer-events: auto; border-color: var(--warning); }
+#pins .tile .th::after { content: "pinned"; font: 10px var(--mono); color: var(--warning); }
+#scratch.on { display: grid; place-items: center; background: oklch(0 0 0 / .45); z-index: 55; }
+#scratch .panel { position: relative; width: min(860px, 92vw); height: min(640px, 82vh); }
+#scratch .panel .tile { inset: 0; width: 100%; height: 100%; border-color: var(--info); }
+#scratch .cap { position: absolute; top: -26px; left: 0; font: 11px var(--mono); color: var(--info); }
+#help.on, #overview.on { display: grid; place-items: center; background: oklch(0 0 0 / .6); }
+.sheet { width: min(980px, 94vw); max-height: 88vh; overflow: auto; padding: 18px 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--popover); box-shadow: 0 20px 60px -20px #000; }
+.sheet h2 { margin: 0 0 4px; font-size: 16px; } .sheet h3 { margin: 14px 0 6px; font: 11px var(--mono); color: var(--muted-fg); text-transform: uppercase; letter-spacing: .06em; }
+.keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 2px 18px; }
+.keys div { display: flex; gap: 8px; align-items: baseline; font-size: 12px; }
+.keys .kk { min-width: 92px; text-align: right; font: 11px var(--mono); color: var(--brand); white-space: nowrap; }
+.ovgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.ovws h4 { margin: 0 0 4px; font: 12px var(--mono); color: var(--muted-fg); }
+.ovws.on h4 { color: var(--fg); }
+.ovbox { position: relative; height: 180px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); overflow: hidden; }
+.ovbox .mr { padding: 3px 5px; font-size: 10px; color: oklch(0.15 0 0); overflow: hidden; line-height: 1.25; cursor: pointer; }
+.ovbox .mr b { font-family: var(--mono); }
+#toast { position: fixed; left: 50%; bottom: 64px; transform: translateX(-50%); z-index: 70; display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; }
+#toast div { padding: 6px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--popover); box-shadow: 0 8px 24px -8px #000; font-size: 12px; }
+
+/* ---------- phone: scrolling columns, one card each, needs-you first ---------- */
+#phone { display: none; flex: 1; min-height: 0; justify-content: center; align-items: center; padding: 12px; }
+body.phone #app { display: none; }
+body.phone #phone { display: flex; }
+.pframe { width: 390px; height: min(844px, 100%); border: 4px solid var(--accent); border-radius: 2rem; overflow: hidden; display: flex; flex-direction: column; background: var(--bg); }
+body.realphone #phone { padding: 0; } body.realphone .pframe { width: 100%; height: 100%; border: 0; border-radius: 0; }
+body.realphone #player { font-size: 11px; gap: 6px; padding: 4px 8px; } body.realphone #player .hidephone { display: none; }
+.pbar { display: flex; align-items: center; gap: 8px; padding: 10px 12px 6px; border-bottom: 1px solid var(--border); background: var(--sidebar); }
+.pdots { display: flex; gap: 5px; padding: 6px 12px; overflow-x: auto; border-bottom: 1px solid var(--border); scrollbar-width: none; }
+.pdots button { width: 22px; height: 8px; border-radius: 4px; background: color-mix(in oklch, var(--st) 55%, var(--bg)); flex-shrink: 0; }
+.pdots button.on { background: var(--st); outline: 1px solid var(--fg); }
+.pdots .sep { width: 1px; background: var(--border); margin: 0 2px; }
+.pcols { flex: 1; min-height: 0; display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+.pcol { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; display: flex; flex-direction: column; border-right: 1px solid var(--border); }
+.pcol .tile { position: relative; inset: auto; flex: 1; border: 0; border-radius: 0; transition: none; }
+.pcol .th { cursor: default; }
+.pcol .tbtn { display: none; }
+.pcol .comp input { font-size: 16px; }
+.pcol .ed textarea { font-size: 14px; }
+.pcol kbd { display: none; }
+</style>
+</head>
+<body>
+<div id="player"></div>
+<div id="app"><header id="top"></header><main id="ws"></main></div>
+<div id="phone"></div>
+<div id="pins"></div>
+<div id="scratch" class="layer"></div>
+<div id="overview" class="layer"></div>
+<div id="help" class="layer"></div>
+<div id="toast"></div>
+
+<script>
+'use strict';
+// ============================================================================
+// Pivot console prototype v2. Everything here is fake: tickets, hosts, clock.
+// Layout rules follow Omarchy (Hyprland): dwindle / scrolling (0.49 columns) /
+// floating per workspace, groups, scratchpad, pop-out, fullscreen and tiled
+// fullscreen. A ticket is a card made of blocks (Soulstream/kaleidoscope).
+// ============================================================================
+const qs = new URLSearchParams(location.search);
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const pad = n => String(n).padStart(2, '0');
+const fmt = m => `${pad(9 + Math.floor(m / 60))}:${pad(Math.floor(m % 60))}`;
+const short = (s, n = 22) => s.length > n ? s.slice(0, n - 1) + '…' : s;
+const GAP = 8;
+const UNDO_MS = 8000;
+const LEADER_CODE = 'Backquote';
+// Short notices (layout change, new Ticket, needs you); at most three on screen.
+function toast(msg) {
+  const box = document.getElementById('toast'), n = document.createElement('div');
+  n.textContent = msg; box.append(n);
+  while (box.children.length > 3) box.firstChild.remove();
+  setTimeout(() => n.remove(), 2600);
+}
+
+const HOSTS = { central: { role: 'central', machine: 'Mac mini' }, node: { role: 'node', machine: 'MacBook' } };
+const WSDEF = [
+  { id: 'central', key: 1, label: 'central', sub: 'Mac mini', kind: 'host' },
+  { id: 'node', key: 2, label: 'node', sub: 'MacBook', kind: 'host' },
+  { id: 'needs', key: 3, label: 'needs you', kind: 'bucket', match: t => t.state === 'question' || t.state === 'review' },
+  { id: 'running', key: 4, label: 'running', kind: 'bucket', match: t => ['running', 'waiting', 'limit'].includes(t.state) },
+  { id: 'done', key: 5, label: 'done', kind: 'bucket', match: t => t.state === 'done' },
+];
+const WS_BY = Object.fromEntries(WSDEF.map(w => [w.id, w]));
+const LAYOUTS = ['dwindle', 'scrolling', 'floating'];
+const needs = t => (t.state === 'question' || t.state === 'review') && !t.pending;
+
+// ---------------------------------------------------------------- scenario
+const F_FOLLOW = `import { connect } from "./socket.ts";
+
+// Follow one transcript; resume from the last entry id
+// after the host restarts.
+export async function follow(id: string, onEntry: (e: Entry) => void) {
+  let last = 0;
+  let delay = 250;
+  for (;;) {
+    try {
+      const s = await connect();
+      delay = 250;
+      for await (const e of s.follow(id, { after: last })) {
+        if (e.seq <= last) continue; // dedupe after resume
+        last = e.seq;
+        onEntry(e);
+      }
+    } catch {
+      await sleep(delay);
+      delay = Math.min(delay * 2, 8000);
+    }
+  }
+}
+`;
+const F_ADL = `# ADL lecture 9: attention and memory
+
+## 1. Why attention
+- fixed-size context bottleneck in seq2seq
+- soft alignment over encoder states
+
+## 2. Scaled dot-product attention
+- softmax(QK^T / sqrt(d)) V
+- why the sqrt(d) scaling
+
+## 3. Multi-head attention
+- heads as subspaces
+
+## 4. Memory-augmented networks
+- NTM read/write heads
+`;
+const F_SEC3 = `## 3. Results
+
+Figure 3.1 shows weekly rides per station.
+Figure 3.2 compares weekday and weekend peaks.
+Figure 3.3: TODO caption.
+Figure 3.4: TODO caption.
+`;
+const SCENARIO = [
+  { at: 0.2, id: 'T-101', host: 'central', title: 'Console reconnects after a host restart',
+    brief: 'Asked in Discord #pivot: an open console page should survive a host SIGKILL without a reload. Decided: retry the follow stream with backoff and dedupe by entry seq. Code: packages/console/src/follow.ts. Left: the restart journey evidence.',
+    criteria: ['Open page recovers without reload after the host is SIGKILLed and restarted', 'No duplicate transcript lines after the stream resumes', 'Unit tests for the backoff pass'],
+    files: { 'packages/console/src/follow.ts': F_FOLLOW, 'NOTES.md': '- backoff caps at 8 s\n- dedupe by seq, not by text\n' },
+    diff: '@@ follow.ts @@\n-  const s = await connect();\n-  for await (const e of s.follow(id)) onEntry(e);\n+  for (;;) {\n+    try {\n+      const s = await connect();\n+      for await (const e of s.follow(id, { after: last })) {\n+        if (e.seq <= last) continue;\n+        last = e.seq; onEntry(e);\n+      }\n+    } catch { await sleep(delay); delay = Math.min(delay * 2, 8000); }\n+  }',
+    chatter: ['read packages/console/src/socket.ts', 'grep -rn "follow(" packages/console/src', 'read packages/console/test/follow.test.ts'],
+    plan: [
+      { after: .5, now: 'Reading follow.ts and the socket client', tool: 'read packages/console/src/follow.ts' },
+      { after: 1.5, now: 'Adding reconnect with backoff', tool: 'edit packages/console/src/follow.ts (+24 −3)' },
+      { after: 2, now: 'Running the follow tests', tool: 'bash npm test -w @pivot/console -- follow', crit: [[2, 'met', 'follow.test.ts: 6 passed, 0 failed']] },
+      { after: 1.5, say: 'Reconnect and dedupe are in. Requesting review.', review: [[0, 'met', 'Not run: the verify-pivot restart journey was skipped; only the unit test covers reconnect'], [1, 'met', 'follow.test.ts "no duplicate after resume" passed']] },
+    ],
+    sendBack: [
+      { after: 1, now: 'Running the verify-pivot restart journey', tool: 'bash verify-pivot journey console-restart' },
+      { after: 3, crit: [[0, 'met', 'verify-pivot run 20261125-0931: host SIGKILL + restart, page recovered with no reload (console-3.png)']], say: 'Ran the restart journey; evidence attached. Requesting review again.', review: [] },
+    ] },
+  { at: 1, id: 'T-102', host: 'central', title: 'ADL lecture 9: summary note',
+    brief: 'Summarise ADL (AI300100) lecture 9 slides into the vault. Slides at ~/Downloads/adl-09.pdf. Output notes/adl-09.md.',
+    criteria: ['Covers all four slide sections', 'Note follows the vault frontmatter rules'],
+    files: { 'notes/adl-09.md': F_ADL },
+    diff: '@@ notes/adl-09.md (new) @@\n+# ADL lecture 9: attention and memory\n+## 1. Why attention\n+## 2. Scaled dot-product attention\n+## 3. Multi-head attention\n+## 4. Memory-augmented networks',
+    chatter: ['read ~/Downloads/adl-09.pdf (pages 12-24)', 'read 1_project/KHU26-4-2/adl/lecture-08.md'],
+    plan: [
+      { after: .5, now: 'Reading the slides', tool: 'read ~/Downloads/adl-09.pdf (34 pages)' },
+      { after: 2, now: 'Drafting the outline', tool: 'write notes/adl-09.md (outline)' },
+      { after: 1, ask: { text: 'Which format should the summary take?', choices: ['One-page outline', 'Q&A flashcards', 'Both, outline first'] } },
+      { after: 1, say: 'Writing: {answer}.', now: 'Writing the note ({answer})' },
+      { after: 3, tool: 'edit notes/adl-09.md (+48 −2)', crit: [[0, 'met', 'Sections 1-4 present in notes/adl-09.md']] },
+      { after: 2, tool: 'bash python3 tools/vault_preflight.py notes/adl-09.md', crit: [[1, 'met', 'vault preflight: 0 findings']] },
+      { after: 1, done: 'Summary written to notes/adl-09.md.' },
+    ] },
+  { at: 2, id: 'T-103', host: 'central', title: 'Bump durable to 0.9 and rerun the suite',
+    brief: 'durable 0.9 changes the reopen API. Bump, adapt packages/host, run npm run check.',
+    criteria: ['npm run check passes', 'Reopen with a changed agent setting still applies it'],
+    files: { 'package.json': '{\n  "dependencies": {\n    "durable": "^0.9.0"\n  }\n}\n' },
+    diff: '@@ package.json @@\n-    "durable": "^0.8.4"\n+    "durable": "^0.9.0"',
+    chatter: ['read node_modules/durable/CHANGELOG.md', 'grep -rn "reopen(" packages/host/src'],
+    plan: [
+      { after: .5, now: 'Reading the durable 0.9 changelog', tool: 'read node_modules/durable/CHANGELOG.md' },
+      { after: 2.5, limit: { provider: 'anthropic', until: 40 } },
+      { after: .5, say: 'Quota reset; resuming the bump.', now: 'Adapting reopen() callers' },
+      { after: 3, tool: 'edit packages/host/src/durable.ts (+12 −9)' },
+      { after: 3, tool: 'bash npm run check', crit: [[0, 'met', 'npm run check: 412 passed, 0 failed (09:47)'], [1, 'met', 'durable-reopen.test.ts "applies a changed agent on reopen" passed']] },
+      { after: 1, say: 'Suite is green on 0.9. Requesting review.', review: [] },
+    ] },
+  { at: 3, id: 'T-104', host: 'node', title: 'Upload lecture recording (private) to YouTube',
+    brief: 'Upload ~/Movies/dsv-week11.mov as private to the course channel via Aside on the MacBook. Title: DSV week 11.',
+    criteria: ['Video uploaded as private', 'Link posted in the thread'],
+    files: { 'upload.json': '{\n  "title": "DSV week 11",\n  "privacy": "private",\n  "playlist": "DSV 2026-2"\n}\n' },
+    diff: '', chatter: ['bash ffprobe ~/Movies/dsv-week11.mov', 'aside: open studio.youtube.com'],
+    plan: [
+      { after: .5, now: 'Probing the recording', tool: 'bash ffprobe ~/Movies/dsv-week11.mov' },
+      { after: 3, ask: { text: 'The recording starts with 4 minutes of silence. Trim it before upload?', choices: ['Trim the silence', 'Upload as is'] } },
+      { after: 1, say: '{answer}: starting.', now: 'Uploading ({answer})' },
+      { after: 4, tool: 'aside: upload 1.2 GB, privacy=private', crit: [[0, 'met', 'studio.youtube.com shows "Private", video id x7Qp2']] },
+      { after: 1, crit: [[1, 'met', 'Posted https://youtu.be/x7Qp2 in the thread']], done: 'Uploaded as private: https://youtu.be/x7Qp2' },
+    ] },
+  { at: 7, id: 'T-105', host: 'central', title: 'DSV report §3: figures and captions',
+    brief: 'Draft section 3 of the DSV team report: four figures from the rides dataset with captions. Figures build in CI on PR #12.',
+    criteria: ['Figures 3.1–3.4 render in report.pdf', 'Every figure has a caption', 'Section reviewed by a teammate'],
+    files: { 'report/section3.md': F_SEC3 },
+    diff: '@@ report/section3.md @@\n+Figure 3.1 shows weekly rides per station.\n+Figure 3.2 compares weekday and weekend peaks.',
+    chatter: ['bash python3 figures/build.py --only 3', 'read report/section2.md'],
+    plan: [
+      { after: .5, now: 'Building figures 3.1–3.4', tool: 'bash python3 figures/build.py --only 3' },
+      { after: 2, wait: { for: 'CI run on PR #12 (figure build)', until: 35, early: 22 } },
+      { after: .5, say: 'CI finished; figures are in the artifact.', now: 'Writing captions' },
+      { after: 3, tool: 'edit report/section3.md (+6 −2)' },
+      { after: 1, say: 'Requesting review.', review: [[0, 'met', 'Figures 3.1–3.4 render in report.pdf (CI build #12 green)'], [1, 'missed', 'Caption check passed for all four figures'], [2, 'unproven', '']] },
+    ] },
+  { at: 8, id: 'T-106', host: 'node', title: 'Reproduce the Discord thread-reply bug',
+    brief: 'Replies in a Discord thread sometimes land in the parent channel. Reproduce on the MacBook dev bot, find the cause.',
+    criteria: ['Bug reproduced with a recorded run', 'Cause located in code', 'Regression test added and failing before the fix'],
+    files: { 'repro.md': '1. open thread T in #pivot\n2. reply while Main is mid-turn\n3. reply lands in #pivot, not T\n' },
+    diff: '@@ packages/messenger/test/thread-reply.test.ts (new) @@\n+test("reply keeps the thread id while Main is mid-turn", ...)',
+    chatter: ['bash npm run dev -w @pivot/host', 'grep -rn "threadId" packages/messenger/src'],
+    plan: [
+      { after: .5, now: 'Starting the dev bot', tool: 'bash npm run dev -w @pivot/host' },
+      { after: 2, now: 'Replaying the thread reply', tool: 'discord: reply in thread "repro-1" during a turn' },
+      { after: 2, crit: [[0, 'met', 'Run ~/.pivot-dev/verify/20261125-0912: reply posted to #pivot (screenshot reply-1.png)'], [1, 'met', 'messenger/src/route.ts:88 drops threadId when the turn is busy']] },
+      { after: 2, tool: 'write packages/messenger/test/thread-reply.test.ts', crit: [[2, 'met', 'thread-reply.test.ts is red on main as intended (expected thread, got channel)']], say: 'Reproduced and located. Requesting review before the fix.', review: [] },
+    ] },
+  { at: 15, id: 'T-108', host: 'node', title: 'Benchmark bench-7 on the MacBook',
+    brief: 'Run bench-7 on the MacBook once the Mac mini bench load is finished, so the two runs do not share the tailnet link.',
+    criteria: ['bench-7 run completes', 'Results appended to bench/results.csv'],
+    files: { 'bench/results.csv': 'run,host,p50_ms,p95_ms\nb6,macmini,41,88\n' },
+    diff: '', chatter: ['bash ./bench/run.sh bench-7 --dry'],
+    plan: [
+      { after: .5, now: 'Checking the bench config', tool: 'read bench/bench-7.yaml' },
+      { after: 1, wait: { for: 'Mac mini bench load to finish', until: 50, early: 44 } },
+      { after: .5, now: 'Running bench-7', tool: 'bash ./bench/run.sh bench-7' },
+      { after: 5, crit: [[0, 'met', 'bench-7 finished: 1200 requests, 0 errors'], [1, 'met', 'bench/results.csv +1 row (b7,macbook,38,79)']] },
+      { after: .5, done: 'bench-7: p50 38 ms, p95 79 ms.' },
+    ] },
+  { at: 16, id: 'T-107', host: 'central', title: 'GLOSSARY: rename Router events',
+    brief: 'Rename "route event" to "Routing" across GLOSSARY.md and the docs that link it.',
+    criteria: ['No "route event" left in docs', 'check:stale-paths passes'],
+    files: { 'GLOSSARY.md': '## Router\nDecides where a message goes. Emits a Routing for each decision.\n' },
+    diff: '@@ GLOSSARY.md @@\n-Emits a route event for each decision.\n+Emits a Routing for each decision.',
+    chatter: ['grep -rn "route event" docs GLOSSARY.md'],
+    plan: [
+      { after: .5, now: 'Finding every use', tool: 'grep -rn "route event" docs GLOSSARY.md (7 hits)' },
+      { after: 2, tool: 'edit GLOSSARY.md, docs/architecture/overview.md (+7 −7)' },
+      { after: 2, tool: 'bash npm run check:stale-paths', crit: [[0, 'met', 'grep: 0 hits'], [1, 'met', 'check:stale-paths: ok']] },
+      { after: 1, done: 'Renamed in 2 files; checks pass.' },
+    ] },
+  { at: 24, id: 'T-109', host: 'node', title: 'Print slides for Thursday',
+    brief: 'Print the XAI team slides on the MacBook printer for Thursday.',
+    criteria: ['Printed'], files: {}, diff: '', chatter: [],
+    plan: [
+      { after: .5, now: 'Opening the deck', tool: 'read ~/Documents/xai-faithfulness.key' },
+      { after: 1.5, ask: { text: 'Which slides should I print?', choices: ['All 24', 'Only results (12–18)', 'Handout, 6 per page'] } },
+      { after: 1, tool: 'bash lp -d HP_M15 slides.pdf', crit: [[0, 'met', 'lpstat: job HP_M15-311 completed']] },
+      { after: .5, done: 'Printed ({answer}).' },
+    ] },
+];
+
+// ---------------------------------------------------------------- state
+const S = {
+  sim: 0, speed: Number(qs.get('speed') ?? 1), playing: qs.get('pause') !== '1', view: qs.get('view') || 'auto',
+  tickets: {}, order: [], spawned: new Set(), slots: {}, ws: {}, cur: 'central', pinFocus: null,
+  scratchOpen: false, scratchActive: 0, leader: false, leaderTimer: 0, help: false, overview: false,
+  autoStack: qs.get('stack') !== '0', nextSlot: 1,
+};
+// "needs you" starts as scrolling columns: review tables need width, and it reads in attention order.
+for (const w of WSDEF) S.ws[w.id] = { layout: w.id === 'needs' ? 'scrolling' : 'dwindle', tree: null, cols: [], float: {}, focus: null, fs: null, scrollX: 0, colW: {} };
+
+// ---------------------------------------------------------------- dwindle tree
+// leaf {id}; split {dir: 'h' (side by side) | 'v' (stacked), ratio, a, b}
+const isLeaf = n => n && n.id !== undefined;
+function tHas(n, id) { return !!n && (isLeaf(n) ? n.id === id : tHas(n.a, id) || tHas(n.b, id)); }
+function tInsert(n, target, id, dir) {
+  if (isLeaf(n)) return n.id === target ? { dir, ratio: .5, a: n, b: { id } } : n;
+  return { ...n, a: tInsert(n.a, target, id, dir), b: tInsert(n.b, target, id, dir) };
+}
+function tRemove(n, id) {
+  if (!n) return null;
+  if (isLeaf(n)) return n.id === id ? null : n;
+  const a = tRemove(n.a, id), b = tRemove(n.b, id);
+  if (!a) return b; if (!b) return a;
+  return { ...n, a, b };
+}
+function tRects(n, x, y, w, h, g, out) {
+  if (!n) return out;
+  if (isLeaf(n)) { out[n.id] = { x, y, w, h }; return out; }
+  if (n.dir === 'h') { const wa = (w - g) * n.ratio; tRects(n.a, x, y, wa, h, g, out); tRects(n.b, x + wa + g, y, w - wa - g, h, g, out); }
+  else { const ha = (h - g) * n.ratio; tRects(n.a, x, y, w, ha, g, out); tRects(n.b, x, y + ha + g, w, h - ha - g, g, out); }
+  return out;
+}
+function tParent(n, id) { if (!n || isLeaf(n)) return null; if ((isLeaf(n.a) && n.a.id === id) || (isLeaf(n.b) && n.b.id === id)) return n; return tParent(n.a, id) || tParent(n.b, id); }
+function tSwap(n, x, y) { if (!n) return; if (isLeaf(n)) { if (n.id === x) n.id = y; else if (n.id === y) n.id = x; return; } tSwap(n.a, x, y); tSwap(n.b, x, y); }
+function tLeaves(n, out = []) { if (!n) return out; if (isLeaf(n)) out.push(n.id); else { tLeaves(n.a, out); tLeaves(n.b, out); } return out; }
+// Dwindle splits the target along its longer side, new tile right/below.
+function dwindleInsert(tree, target, id, W, H) {
+  if (!tree) return { id };
+  if (!target || !tHas(tree, target)) target = tLeaves(tree).at(-1);
+  const r = tRects(tree, 0, 0, W, H, GAP, {})[target];
+  return tInsert(tree, target, id, r.w >= r.h ? 'h' : 'v');
+}
+
+// ---------------------------------------------------------------- slots and placement
+function area() { const r = $('#ws').getBoundingClientRect(); return { W: r.width || 1200, H: r.height || 700 }; }
+function newSlot(wsId, tids) { const id = 's' + S.nextSlot++; S.slots[id] = { id, ws: wsId, tids: [...tids], active: 0, grouped: false, kind: null, float: false, popped: false, scratch: false, pin: null }; return id; }
+function tileIn(wsId, sid) {
+  const ws = S.ws[wsId], { W, H } = area();
+  ws.tree = dwindleInsert(ws.tree, ws.focus, sid, W, H);
+  const i = ws.cols.indexOf(ws.focus); ws.cols.splice(i < 0 ? ws.cols.length : i + 1, 0, sid);
+  if (!ws.float[sid]) { const n = Object.keys(ws.float).length; ws.float[sid] = { x: .04 + .035 * (n % 8), y: .04 + .05 * (n % 8), w: .44, h: .6 }; }
+  if (!ws.focus) ws.focus = sid;
+}
+function tileOut(wsId, sid) {
+  const ws = S.ws[wsId], i = ws.cols.indexOf(sid);
+  ws.tree = tRemove(ws.tree, sid); ws.cols = ws.cols.filter(x => x !== sid);
+  if (ws.fs?.slot === sid) ws.fs = null;
+  if (ws.focus === sid) ws.focus = ws.cols[Math.max(0, i - 1)] ?? hostSlots(wsId).find(s => s.id !== sid)?.id ?? null;
+}
+function dropSlot(sid) { const s = S.slots[sid]; tileOut(s.ws, sid); delete S.ws[s.ws].float[sid]; delete S.slots[sid]; if (S.pinFocus === sid) S.pinFocus = null; }
+const hostSlots = wsId => Object.values(S.slots).filter(s => s.ws === wsId && !s.popped && !s.scratch);
+const hostSlotOf = tid => Object.values(S.slots).find(s => s.tids.includes(tid));
+const scratchSlots = () => Object.values(S.slots).filter(s => s.scratch);
+function derivedSlots(wsId) {
+  const def = WS_BY[wsId];
+  let ts = Object.values(S.tickets).filter(t => def.match(t) && !t.tileClosed).filter(t => { const s = hostSlotOf(t.id); return s && !s.popped && !s.scratch; });
+  if (wsId === 'needs') ts.sort((a, b) => a.needsSince - b.needsSince);
+  else if (wsId === 'done') ts.sort((a, b) => b.doneAt - a.doneAt);
+  else ts.sort((a, b) => a.createdAt - b.createdAt);
+  return ts.map(t => ({ id: 'b:' + t.id, ws: wsId, tids: [t.id], active: 0, grouped: false, derived: true }));
+}
+function slotsOf(wsId) { return WS_BY[wsId].kind === 'bucket' ? derivedSlots(wsId) : hostSlots(wsId); }
+function slotIn(wsId, sid) { return slotsOf(wsId).find(s => s.id === sid) || null; }
+
+// One layout function feeds the tiles, keyboard navigation and the minimap.
+function layoutOf(wsId, W, H, g, mini = false) {
+  const ws = S.ws[wsId], slots = slotsOf(wsId), map = Object.fromEntries(slots.map(s => [s.id, s]));
+  const bucket = WS_BY[wsId].kind === 'bucket';
+  let tree = ws.tree, cols = ws.cols;
+  if (bucket) { cols = slots.map(s => s.id); tree = null; let last = null; for (const id of cols) { tree = dwindleInsert(tree, last, id, W, H); last = id; } }
+  const items = [];
+  const floats = bucket ? [] : slots.filter(s => s.float && ws.layout !== 'floating');
+  if (ws.layout === 'dwindle') {
+    const r = tRects(tree, 0, 0, W, H, g, {});
+    for (const id in r) if (map[id] && !map[id].float) items.push({ sid: id, ...r[id], z: 1 });
+  } else if (ws.layout === 'scrolling') {
+    const list = cols.filter(id => map[id] && !map[id].float); let x = 0;
+    for (const id of list) {
+      let w = (ws.colW[id] ?? .49) * W - g / 2;
+      if (mini) w = Math.min(w, (W - g * (list.length - 1)) / Math.max(1, list.length));
+      items.push({ sid: id, x: x - (mini ? 0 : ws.scrollX), y: 0, w, h: H, z: 1 }); x += w + g;
+    }
+  } else {
+    slots.forEach((s, i) => { const f = ws.float[s.id] || { x: .04 + .035 * (i % 8), y: .04 + .05 * (i % 8), w: .44, h: .6 }; items.push({ sid: s.id, x: f.x * W, y: f.y * H, w: f.w * W, h: f.h * H, z: 2 + i }); });
+  }
+  floats.forEach((s, i) => { const f = ws.float[s.id]; items.push({ sid: s.id, x: f.x * W, y: f.y * H, w: f.w * W, h: f.h * H, z: 20 + i, float: true }); });
+  if (ws.fs && map[ws.fs.slot]) for (const it of items) {
+    if (it.sid === ws.fs.slot) Object.assign(it, { x: 0, y: 0, w: W, h: H, z: 30, fs: ws.fs.mode }); else it.hide = true;
+  }
+  return { items, map };
+}
+function contentWidth(wsId) { const { W } = area(); const ws = S.ws[wsId]; return ws.cols.reduce((a, id) => a + (ws.colW[id] ?? .49) * W - GAP / 2 + GAP, 0) - GAP; }
+function ensureVisible(wsId) {
+  const ws = S.ws[wsId]; if (ws.layout !== 'scrolling') return;
+  const { W, H } = area(); ws.scrollX = 0;
+  const { items } = layoutOf(wsId, W, H, GAP); const it = items.find(i => i.sid === ws.focus);
+  const keep = S.ws[wsId]._sx ?? 0; ws.scrollX = keep;
+  if (!it) return;
+  if (it.x < keep) ws.scrollX = it.x; else if (it.x + it.w > keep + W) ws.scrollX = it.x + it.w - W;
+  ws.scrollX = clamp(ws.scrollX, 0, Math.max(0, contentWidth(wsId) - W)); ws._sx = ws.scrollX;
+}
+
+// ---------------------------------------------------------------- tickets and the simulated clock
+function push(t, who, text, pre) { t.stream.push({ at: S.sim, who, text, pre }); t.rev++; }
+const tpl = (s, t) => s.replace('{answer}', t.answer ?? '').replace('{comment}', t.lastComment ?? '');
+function spawn(def) {
+  const t = { id: def.id, host: def.host, title: def.title, brief: def.brief, diff: def.diff,
+    criteria: def.criteria.map(text => ({ text, verdict: 'unproven', evidence: '' })), files: { ...def.files },
+    plan: def.plan.map(s => ({ ...s })), sendBack: def.sendBack, chatter: def.chatter || [], chatI: 0, lastChat: S.sim,
+    step: 0, nextAt: S.sim + (def.plan[0]?.after ?? 0), blocked: false, state: 'running', now: 'Starting', stream: [],
+    createdAt: S.sim, rev: 0, ui: {}, draft: '', comment: '', open: null, acks: [], needsSince: null, doneAt: null, pending: null };
+  S.tickets[t.id] = t; S.order.push(t.id);
+  push(t, 'main', `Main opened ${t.id} for the ${def.host} host (${HOSTS[def.host].machine}): ${t.title}`);
+  const sid = newSlot(def.host, [t.id]); tileIn(def.host, sid); // placed next to the focused tile; focus is not stolen
+  toast(`${t.id} opened on ${def.host} · ${HOSTS[def.host].machine}`);
+}
+function setState(t, state) {
+  const prev = t.state; t.state = state; t.rev++;
+  if ((state === 'question' || state === 'review') && prev !== state) { t.needsSince = S.sim; t.flash = Date.now(); toast(`${t.id} needs you: ${state} · \` n to jump`); }
+  if (state === 'done') { t.doneAt = S.sim; t.needsSince = null; toast(`${t.id} done`); autoStackDone(t); }
+  if (state === 'running') t.needsSince = null;
+}
+function setCrit(t, list) { for (const [i, v, e] of list || []) Object.assign(t.criteria[i], { verdict: v, evidence: e }); }
+function runStep(t, st) {
+  if (st.now) t.now = tpl(st.now, t);
+  if (st.tool) push(t, 'tool', st.tool);
+  if (st.say) push(t, 'executor', tpl(st.say, t));
+  if (st.crit) setCrit(t, st.crit);
+  if (st.ask) { t.question = st.ask; t.blocked = true; push(t, 'executor', `Asked: ${st.ask.text}`); setState(t, 'question'); }
+  if (st.review) { setCrit(t, st.review); t.blocked = true; t.comment = ''; push(t, 'executor', 'Report: ready for review'); setState(t, 'review'); }
+  if (st.wait) { t.wait = { kind: 'event', for: st.wait.for, until: st.wait.until }; t.resumeAt = st.wait.early ?? st.wait.until; t.blocked = true; push(t, 'executor', `Waiting on ${st.wait.for} until ${fmt(st.wait.until)}`); setState(t, 'waiting'); }
+  if (st.limit) { t.wait = { kind: 'limit', provider: st.limit.provider, until: st.limit.until }; t.resumeAt = st.limit.until; t.blocked = true; push(t, 'system', `Usage limit reached (${st.limit.provider}); model work stops until ${fmt(st.limit.until)}`); setState(t, 'limit'); }
+  if (st.done) { push(t, 'executor', `Report: done. ${tpl(st.done, t)}`); t.now = ''; setState(t, 'done'); }
+  t.rev++;
+}
+function resume(t, note) {
+  t.blocked = false; t.wait = null; push(t, 'system', note); setState(t, 'running');
+  t.nextAt = S.sim + (t.plan[t.step]?.after ?? 0);
+}
+function tickTicket(t) {
+  for (const a of t.acks.filter(a => S.sim >= a.at)) push(t, 'executor', a.text);
+  t.acks = t.acks.filter(a => S.sim < a.at);
+  if ((t.state === 'waiting' || t.state === 'limit') && S.sim >= t.resumeAt)
+    resume(t, t.state === 'limit' ? `Usage reset (${t.wait.provider}); resuming` : `Event arrived: ${t.wait.for}`);
+  if (t.state !== 'running' || t.blocked) return;
+  if (t.step < t.plan.length && S.sim >= t.nextAt) {
+    runStep(t, t.plan[t.step]); t.step++;
+    if (!t.blocked && t.state === 'running') t.nextAt = S.sim + (t.plan[t.step]?.after ?? 0);
+  } else if (t.chatter.length && S.sim - t.lastChat >= 2.5) {
+    push(t, 'tool', t.chatter[t.chatI++ % t.chatter.length]); t.lastChat = S.sim;
+  }
+}
+function simTick(dt) {
+  S.sim += dt;
+  for (const d of SCENARIO) if (!S.spawned.has(d.id) && S.sim >= d.at) { S.spawned.add(d.id); spawn(d); }
+  for (const id of S.order) tickTicket(S.tickets[id]);
+}
+function realTick() {
+  for (const t of Object.values(S.tickets)) if (t.pending && Date.now() >= t.pending.deadline) commitPending(t);
+}
+
+// ---------------------------------------------------------------- person actions on a card
+function answer(t, i, free) {
+  if (t.state !== 'question') return;
+  t.answer = free ?? t.question.choices[i];
+  push(t, 'person', `${free ? 'replied' : 'chose'}: ${t.answer} · delivered to the Executor`);
+  t.question = null; resume(t, 'Question answered');
+}
+function requestClose(t, kind) {
+  if (t.state !== 'review' || t.pending) return;
+  if (kind === 'back' && !t.comment.trim()) { toast('Send back needs a comment'); focusField(t.id, 'comment'); return; }
+  t.pending = { kind, comment: t.comment.trim(), deadline: Date.now() + UNDO_MS }; t.rev++;
+}
+function undo(t) { if (t.pending) { t.pending = null; t.rev++; toast(`${t.id}: undone, still waiting for review`); } }
+function commitPending(t) {
+  const p = t.pending; t.pending = null;
+  if (p.kind === 'done') { push(t, 'person', 'Closed as done after review'); t.blocked = false; setState(t, 'done'); return; }
+  t.lastComment = p.comment; t.comment = '';
+  push(t, 'person', `Sent back: ${p.comment} · delivered to the Executor`);
+  const more = t.sendBack ?? [
+    { after: 1, say: 'Working on: {comment}', now: 'Addressing the review comment' },
+    { after: 3, tool: 'edit (per review comment)', say: 'Addressed the comment. Requesting review again.', review: [] },
+  ];
+  t.sendBack = null; t.plan.splice(t.step, 0, ...more.map(s => ({ ...s }))); resume(t, 'Back to running after review');
+}
+function deliver(t, text) {
+  if (!text.trim()) return;
+  if (t.state === 'question') { answer(t, -1, text.trim()); return; }
+  push(t, 'person', `${text.trim()} · delivered to the Executor`);
+  t.acks.push({ at: S.sim + 1, text: `Got it: "${short(text.trim(), 48)}". Continuing with that.` });
+}
+function saveFile(t) {
+  const o = t.open, old = (t.files[o.path] ?? '').split('\n'), neu = o.draft.split('\n');
+  const count = (a, b) => { const m = new Map(); b.forEach(l => m.set(l, (m.get(l) || 0) + 1)); return a.filter(l => { const c = m.get(l) || 0; if (c) { m.set(l, c - 1); return false; } return true; }); };
+  const added = count(neu, old), removed = count(old, neu);
+  if (!added.length && !removed.length) { toast('No changes'); return; }
+  t.files[o.path] = o.draft;
+  const shown = ls => ls.filter(l => l.trim()).slice(0, 4);
+  const pre = [...shown(removed).map(l => '- ' + l), ...shown(added).map(l => '+ ' + l)].join('\n');
+  push(t, 'person', `Edited ${o.path} (+${added.length} −${removed.length}) · delivered to the Executor`, pre);
+  t.acks.push({ at: S.sim + 1, text: `Read your edit to ${o.path}; I'll work from the new version.` });
+  t.open = null; t.rev++;
+}
+
+// ---------------------------------------------------------------- tiling actions
+function cur() { return S.ws[S.cur]; }
+const isBucket = () => WS_BY[S.cur].kind === 'bucket';
+function focusedSlot() {
+  if (S.scratchOpen) return scratchSlots()[S.scratchActive] ?? null;
+  if (S.pinFocus && S.slots[S.pinFocus]) return S.slots[S.pinFocus];
+  return slotIn(S.cur, cur().focus);
+}
+function focusedTicket() { const s = focusedSlot(); return s ? S.tickets[s.tids[s.active]] : null; }
+function realSlot() { const s = focusedSlot(); return s && s.derived ? hostSlotOf(s.tids[0]) : s; }
+function needHost(what) { if (isBucket() && !S.pinFocus) { toast(`${WS_BY[S.cur].label} is derived (ordered by attention): ${what} on the host workspace`); return false; } return true; }
+function curItems() { const { W, H } = area(); return layoutOf(S.cur, W, H, GAP).items.filter(i => !i.hide); }
+function neighbor(items, sid, d) {
+  const f = items.find(i => i.sid === sid); if (!f) return null;
+  let best = null, bs = Infinity;
+  for (const c of items) {
+    if (c.sid === sid) continue;
+    let gap, ov, perp;
+    if (d === 'l') { gap = f.x - (c.x + c.w); ov = c.y < f.y + f.h && f.y < c.y + c.h; perp = Math.abs((c.y + c.h / 2) - (f.y + f.h / 2)); }
+    if (d === 'r') { gap = c.x - (f.x + f.w); ov = c.y < f.y + f.h && f.y < c.y + c.h; perp = Math.abs((c.y + c.h / 2) - (f.y + f.h / 2)); }
+    if (d === 'u') { gap = f.y - (c.y + c.h); ov = c.x < f.x + f.w && f.x < c.x + c.w; perp = Math.abs((c.x + c.w / 2) - (f.x + f.w / 2)); }
+    if (d === 'd') { gap = c.y - (f.y + f.h); ov = c.x < f.x + f.w && f.x < c.x + c.w; perp = Math.abs((c.x + c.w / 2) - (f.x + f.w / 2)); }
+    if (gap < -GAP) continue;
+    const score = gap + (ov ? 0 : 1e5) + perp * .01;
+    if (score < bs) { bs = score; best = c; }
+  }
+  return best;
+}
+function focusDir(d) {
+  S.pinFocus = null; const ws = cur();
+  if (!ws.focus) { ws.focus = slotsOf(S.cur)[0]?.id ?? null; return; }
+  ws.fs = null;
+  const n = neighbor(curItems(), ws.focus, d); if (n) { ws.focus = n.sid; ensureVisible(S.cur); }
+}
+function swapDir(d) {
+  if (!needHost('swap')) return; const ws = cur(), sid = ws.focus; if (!sid) return;
+  const n = neighbor(curItems(), sid, d); if (!n) return;
+  if (ws.layout === 'dwindle') tSwap(ws.tree, sid, n.sid);
+  else if (ws.layout === 'scrolling') { const a = ws.cols.indexOf(sid), b = ws.cols.indexOf(n.sid); [ws.cols[a], ws.cols[b]] = [ws.cols[b], ws.cols[a]]; }
+  else { const a = ws.float[sid]; ws.float[sid] = { ...ws.float[n.sid] }; ws.float[n.sid] = a; }
+  ensureVisible(S.cur);
+}
+function moveTicketInto(tid, from, to) {
+  from.tids.splice(from.tids.indexOf(tid), 1);
+  if (!from.tids.length) dropSlot(from.id); else from.active = clamp(from.active, 0, from.tids.length - 1);
+  to.tids.push(tid); to.active = to.tids.length - 1; to.grouped = true;
+}
+function intoGroupDir(d) {
+  if (!needHost('grouping')) return; const s = realSlot(); if (!s) return;
+  const n = neighbor(curItems(), s.id, d); if (!n) return;
+  const tgt = S.slots[n.sid]; if (!tgt.grouped) { toast('No group there · ` g makes one'); return; }
+  moveTicketInto(s.tids[s.active], s, tgt); cur().focus = tgt.id;
+}
+function toggleGroup() {
+  if (!needHost('grouping')) return; const s = realSlot(); if (!s) return;
+  if (!s.grouped) { s.grouped = true; return; }
+  if (s.tids.length === 1) { s.grouped = false; s.kind = null; return; }
+  const keep = s.tids[s.active], rest = s.tids.filter(t => t !== keep);
+  Object.assign(s, { tids: [keep], active: 0, grouped: false, kind: null });
+  const ws = S.ws[s.ws]; for (const tid of rest) { ws.focus = s.id; tileIn(s.ws, newSlot(s.ws, [tid])); } ws.focus = s.id;
+}
+function outOfGroup() {
+  if (!needHost('grouping')) return; const s = realSlot(); if (!s || !s.grouped || s.tids.length < 2) { toast('Not in a group of two or more'); return; }
+  const tid = s.tids[s.active]; s.tids.splice(s.active, 1); s.active = clamp(s.active, 0, s.tids.length - 1);
+  const ws = S.ws[s.ws]; ws.focus = s.id; const ns = newSlot(s.ws, [tid]); tileIn(s.ws, ns); ws.focus = ns;
+}
+function groupCycle(k) { const s = focusedSlot(); if (s?.grouped) s.active = (s.active + k + s.tids.length) % s.tids.length; }
+function toggleSplit() { if (!needHost('split')) return; const p = tParent(cur().tree, cur().focus); if (p) p.dir = p.dir === 'h' ? 'v' : 'h'; }
+function resize(k) {
+  if (!needHost('resize')) return; const ws = cur(), sid = ws.focus; if (!sid) return;
+  const s = S.slots[sid];
+  if (s.float || ws.layout === 'floating') { const f = ws.float[sid]; f.w = clamp(f.w + k, .2, 1); f.h = clamp(f.h + k, .2, 1); return; }
+  if (ws.layout === 'scrolling') { ws.colW[sid] = clamp((ws.colW[sid] ?? .49) + k * 2, .25, 1); ensureVisible(S.cur); return; }
+  const p = tParent(ws.tree, sid); if (p) p.ratio = clamp(p.ratio + (isLeaf(p.a) && p.a.id === sid ? k : -k), .15, .85);
+}
+function toggleFloat() {
+  if (!needHost('floating')) return; const ws = cur(), s = S.slots[ws.focus]; if (!s) return;
+  if (ws.layout === 'floating') { toast('Workspace is floating already · ` l to change layout'); return; }
+  if (s.float) { s.float = false; ws.focus = ws.cols.at(-1) ?? null; tileIn(S.cur, s.id); ws.focus = s.id; }
+  else { const keep = s.id; tileOut(S.cur, keep); s.float = true; ws.float[keep] = { x: .26, y: .12, w: .5, h: .7 }; ws.focus = keep; }
+}
+function fullscreen(mode) {
+  if (S.pinFocus) return; const ws = cur(); if (!ws.focus) return;
+  ws.fs = ws.fs && ws.fs.slot === ws.focus && ws.fs.mode === mode ? null : { slot: ws.focus, mode };
+}
+function cycleLayout(k) {
+  const ws = cur(); ws.layout = LAYOUTS[(LAYOUTS.indexOf(ws.layout) + k + 3) % 3]; ws.fs = null; ws.scrollX = 0; ws._sx = 0;
+  ensureVisible(S.cur); toast(`Layout: ${ws.layout}${ws.layout === 'scrolling' ? ' (49% columns)' : ''}`);
+}
+function pop() {
+  const s = S.pinFocus ? S.slots[S.pinFocus] : realSlot(); if (!s) return;
+  if (s.popped) { s.popped = false; S.pinFocus = null; S.ws[s.ws].focus = S.ws[s.ws].cols.at(-1) ?? null; tileIn(s.ws, s.id); toast('Back into the layout'); return; }
+  tileOut(s.ws, s.id); s.popped = true; s.pin = s.pin || { x: innerWidth - 600, y: 120, w: 560, h: Math.min(520, innerHeight - 160) };
+  S.pinFocus = s.id; toast('Popped out: floats and stays pinned on every workspace');
+}
+function toScratch() {
+  if (S.scratchOpen) { const s = scratchSlots()[S.scratchActive]; if (!s) return; s.scratch = false; tileIn(s.ws, s.id); S.scratchActive = 0; if (!scratchSlots().length) S.scratchOpen = false; toast('Out of the scratchpad'); return; }
+  const s = S.pinFocus ? S.slots[S.pinFocus] : realSlot(); if (!s) return;
+  if (s.popped) { s.popped = false; S.pinFocus = null; } else tileOut(s.ws, s.id);
+  s.scratch = true; toast('Moved to the scratchpad · ` s shows it');
+}
+function toggleScratch() { if (!scratchSlots().length) { toast('Scratchpad is empty · ` ⇧S moves a tile there'); return; } S.scratchOpen = !S.scratchOpen; S.scratchActive = 0; }
+function closeTile() {
+  const s = S.pinFocus ? S.slots[S.pinFocus] : realSlot(); if (!s) return; const tid = s.tids[s.active];
+  S.tickets[tid].tileClosed = true;
+  if (s.tids.length > 1) { s.tids.splice(s.active, 1); s.active = clamp(s.active, 0, s.tids.length - 1); } else dropSlot(s.id);
+  toast(`Tile for ${tid} closed; the Ticket goes on (minimap, closed row)`);
+}
+function reopen(tid) {
+  const t = S.tickets[tid]; t.tileClosed = false; const sid = newSlot(t.host, [tid]); tileIn(t.host, sid); return S.slots[sid];
+}
+function goWs(id) { if (!S.ws[id]) return; S.cur = id; S.pinFocus = null; S.scratchOpen = false; const ws = cur(); if (!slotIn(id, ws.focus)) ws.focus = slotsOf(id)[0]?.id ?? null; ensureVisible(id); }
+function wsCycle(k) { const i = WSDEF.findIndex(w => w.id === S.cur); goWs(WSDEF[(i + k + WSDEF.length) % WSDEF.length].id); }
+function goTicket(tid, flash = true) {
+  const t = S.tickets[tid]; let s = hostSlotOf(tid); if (!s) s = reopen(tid);
+  s.active = s.tids.indexOf(tid);
+  if (s.popped) { S.pinFocus = s.id; }
+  else if (s.scratch) { S.scratchOpen = true; S.scratchActive = scratchSlots().indexOf(s); }
+  else {
+    const inBucket = WS_BY[S.cur].kind === 'bucket' && WS_BY[S.cur].match(t);
+    if (inBucket) cur().focus = 'b:' + tid; else { S.cur = s.ws; cur().focus = s.id; }
+    S.pinFocus = null; S.scratchOpen = false; const ws = cur(); if (ws.fs && ws.fs.slot !== ws.focus) ws.fs = null; ensureVisible(S.cur);
+  }
+  if (flash) t.flash = Date.now();
+}
+function nextNeeds() {
+  const list = Object.values(S.tickets).filter(needs).sort((a, b) => a.needsSince - b.needsSince);
+  if (!list.length) { toast('Nothing needs you'); return; }
+  const f = focusedTicket(); const i = list.findIndex(t => t.id === f?.id);
+  goTicket(list[(i + 1) % list.length].id);
+}
+// Done tiles leave the working area: they stack into one tabbed "done" group per host.
+function autoStackDone(t) {
+  if (!S.autoStack) return; const s = hostSlotOf(t.id); if (!s || s.popped || s.scratch || s.kind === 'done') return;
+  const ds = Object.values(S.slots).find(x => x.ws === s.ws && x.kind === 'done' && !x.popped && !x.scratch);
+  const ws = S.ws[s.ws], wasFocus = ws.focus === s.id;
+  if (ds) { moveTicketInto(t.id, s, ds); if (wasFocus) ws.focus = ds.id; }
+  else if (s.tids.length === 1) { s.grouped = true; s.kind = 'done'; }
+  else { s.tids.splice(s.tids.indexOf(t.id), 1); s.active = clamp(s.active, 0, s.tids.length - 1); const ns = newSlot(s.ws, [t.id]); const keep = ws.focus; ws.focus = s.id; tileIn(s.ws, ns); ws.focus = keep; Object.assign(S.slots[ns], { grouped: true, kind: 'done' }); }
+}
+function focusField(tid, key) { requestAnimationFrame(() => { render(); const el = document.querySelector(`[data-tid="${tid}"] [data-k="${key}"]`); el?.focus(); }); }
+
+// ---------------------------------------------------------------- keymap (one table drives dispatch and the help sheet)
+// After the leader key (`), keys stay live until Esc, the leader again, or 2.5 s idle.
+const K = (code, mods, keys, desc, run, group) => ({ code, shift: mods.includes('s'), alt: mods.includes('a'), keys, desc, run, group });
+const DIRS = { ArrowLeft: 'l', ArrowRight: 'r', ArrowUp: 'u', ArrowDown: 'd' };
+const KEYMAP = [
+  ...Object.entries(DIRS).map(([c, d], i) => K(c, '', i ? null : '← ↑ → ↓', 'Focus the tile in that direction', () => focusDir(d), 'Tiles')),
+  ...Object.entries(DIRS).map(([c, d], i) => K(c, 's', i ? null : '⇧ + arrows', 'Swap with the tile in that direction', () => swapDir(d), 'Tiles')),
+  K('KeyF', '', 'f', 'Fullscreen (covers the console)', () => fullscreen('full'), 'Tiles'),
+  K('KeyF', 's', '⇧F', 'Tiled fullscreen (fills the workspace)', () => fullscreen('tiled'), 'Tiles'),
+  K('KeyT', '', 't', 'Float / tile the focused tile', toggleFloat, 'Tiles'),
+  K('KeyJ', '', 'j', 'Toggle split direction (dwindle)', toggleSplit, 'Tiles'),
+  K('Equal', '', '=', 'Grow the focused tile', () => resize(.05), 'Tiles'),
+  K('Minus', '', '-', 'Shrink the focused tile', () => resize(-.05), 'Tiles'),
+  K('KeyO', '', 'o', 'Pop out (float and pin on every workspace)', pop, 'Tiles'),
+  K('KeyQ', '', 'q', 'Close the tile (the Ticket goes on)', closeTile, 'Tiles'),
+  K('KeyG', '', 'g', 'Toggle group (tabbed tiles)', toggleGroup, 'Groups'),
+  K('KeyG', 's', '⇧G', 'Move the active tab out of its group', outOfGroup, 'Groups'),
+  ...Object.entries(DIRS).map(([c, d], i) => K(c, 'a', i ? null : '⌥ + arrows', 'Move into the group in that direction', () => intoGroupDir(d), 'Groups')),
+  K('BracketLeft', '', '[', 'Previous tab in the group', () => groupCycle(-1), 'Groups'),
+  K('BracketRight', '', ']', 'Next tab in the group', () => groupCycle(1), 'Groups'),
+  K('KeyL', '', 'l', 'Cycle layout: dwindle → scrolling → floating', () => cycleLayout(1), 'Workspaces'),
+  K('KeyL', 's', '⇧L', 'Cycle layout back', () => cycleLayout(-1), 'Workspaces'),
+  ...WSDEF.map((w, i) => K('Digit' + w.key, '', i ? null : '1 … 5', 'Workspace: 1 central, 2 node, 3 needs you, 4 running, 5 done', () => goWs(w.id), 'Workspaces')),
+  K('Tab', '', 'Tab', 'Next workspace', () => wsCycle(1), 'Workspaces'),
+  K('Tab', 's', '⇧Tab', 'Previous workspace', () => wsCycle(-1), 'Workspaces'),
+  K('KeyS', '', 's', 'Show / hide the scratchpad', toggleScratch, 'Workspaces'),
+  K('KeyS', 's', '⇧S', 'Move the tile to / out of the scratchpad', toScratch, 'Workspaces'),
+  K('KeyN', '', 'n', 'Jump to the next Ticket that needs you', nextNeeds, 'Attention'),
+  K('KeyM', '', 'm', 'Overview of every workspace (big minimap)', () => { S.overview = !S.overview; }, 'Attention'),
+  K('KeyA', '', 'a b c', 'Answer the focused question with choice 1, 2, 3', () => withT(t => answer(t, 0)), 'Card'),
+  K('KeyB', '', null, '', () => withT(t => answer(t, 1)), 'Card'),
+  K('KeyC', '', null, '', () => withT(t => answer(t, 2)), 'Card'),
+  K('KeyD', '', 'd', 'Review: close as done (undo for 8 s)', () => withT(t => requestClose(t, 'done')), 'Card'),
+  K('KeyX', '', 'x', 'Review: send back (write the comment, ⌘/Ctrl+Enter sends)', () => withT(t => { if (t.state === 'review') focusField(t.id, 'comment'); }), 'Card'),
+  K('KeyU', '', 'u', 'Undo the last close / send back', () => withT(undo), 'Card'),
+  K('KeyE', '', 'e', 'Write to the Executor (composer)', () => withT(t => focusField(t.id, 'draft')), 'Card'),
+  K('Slash', 's', '?', 'This help', () => { S.help = !S.help; }, 'Attention'),
+];
+const withT = f => { const t = focusedTicket(); if (t) f(t); };
+function setLeader(on) { S.leader = on; clearTimeout(S.leaderTimer); if (on) S.leaderTimer = setTimeout(() => { S.leader = false; render(); }, 2500); }
+const editable = el => el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
+document.addEventListener('keydown', e => {
+  const inField = editable(document.activeElement);
+  if (e.key === 'Escape') {
+    if (inField) { document.activeElement.blur(); return; }
+    if (S.help || S.overview || S.scratchOpen) { S.help = S.overview = S.scratchOpen = false; }
+    else { const ws = cur(); if (ws.fs) ws.fs = null; }
+    setLeader(false); render(); return;
+  }
+  if (inField) {
+    const k = document.activeElement.dataset.k, tid = document.activeElement.closest('[data-tid]')?.dataset.tid, t = S.tickets[tid];
+    if (!t) return;
+    if (k === 'draft' && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); deliver(t, t.draft); t.draft = ''; t.rev++; render(); focusField(tid, 'draft'); }
+    if (k === 'editor' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); saveFile(t); render(); }
+    if (k === 'comment' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); requestClose(t, 'back'); render(); }
+    return;
+  }
+  if (e.metaKey || e.ctrlKey) return; // never touch browser shortcuts
+  if (e.code === LEADER_CODE && !e.shiftKey && !e.altKey) { e.preventDefault(); setLeader(!S.leader); render(); return; }
+  if (e.code === 'Slash' && e.shiftKey) { e.preventDefault(); S.help = !S.help; render(); return; }
+  if (!S.leader) return;
+  const k = KEYMAP.find(k => k.code === e.code && k.shift === e.shiftKey && k.alt === e.altKey);
+  if (!k) { setLeader(false); render(); return; }
+  e.preventDefault(); k.run(); setLeader(true); render();
+});
+
+// ---------------------------------------------------------------- rendering: card blocks
+const WHO = { executor: 'Executor', tool: 'tool', person: 'you', main: 'Main', system: 'pivot' };
+// Keyword heuristic only (the real check would come from the Executor's criteria report).
+// "0 failed" / "0 errors" are counts, not failures.
+const NEG = /\b(not (run|done|achieved|verified|tested|met)|fail(ed|s|ing)?|missing|skipped|todo|unverified|broken)\b/i;
+const POS = /\b(passed|pass|green|verified|works|succeeded|recovered|ok)\b/i;
+function flagOf(c) {
+  const ev = c.evidence.replace(/\b0 (failed|failures|errors?)\b/gi, '');
+  if (c.verdict === 'met' && NEG.test(ev)) return `Marked met, but the evidence says "${ev.match(NEG)[0]}"`;
+  if (c.verdict === 'missed' && POS.test(ev) && !NEG.test(ev)) return `Marked missed, but the evidence reads as achieved ("${ev.match(POS)[0]}")`;
+  if (c.verdict === 'met' && !ev) return 'Marked met with no evidence';
+  return null;
+}
+function critTable(t) {
+  return `<table class="crit"><thead><tr><th>Criterion</th><th>Verdict</th><th>Evidence</th></tr></thead><tbody>${t.criteria.map(c => {
+    const f = flagOf(c);
+    return `<tr class="${f ? 'flag' : ''}"><td>${esc(c.text)}</td><td><span class="v ${c.verdict}">${c.verdict}</span></td><td><span class="ev ${c.evidence ? '' : 'none'}">${esc(c.evidence || 'no evidence')}</span>${f ? `<div class="flagmsg">⚠ ${esc(f)}</div>` : ''}</td></tr>`;
+  }).join('')}</tbody></table>`;
+}
+function attention(t) {
+  const until = m => `<b class="mono">${fmt(m)}</b> · <span class="mono" data-until="${m}"></span>`;
+  if (t.state === 'question') return `<div class="att st-question"><div class="att-h">● Needs you · question<span class="r">asked ${fmt(t.needsSince)}</span></div>
+    <p>${esc(t.question.text)}</p><div class="choices">${t.question.choices.map((c, i) => `<button data-act="answer" data-i="${i}"><kbd>${'abc'[i]}</kbd>${esc(c)}</button>`).join('')}</div>
+    <div class="muted small">Or reply in your own words below; the reply is the answer.</div></div>`;
+  if (t.state === 'review') {
+    const flags = t.criteria.filter(flagOf).length, met = t.criteria.filter(c => c.verdict === 'met').length;
+    let foot;
+    if (t.pending) foot = `<div class="undo"><span>${t.pending.kind === 'done' ? 'Closing as done' : 'Sending back'} in <b class="mono" data-left="${t.pending.deadline}"></b></span><div class="bar"><i data-deadline="${t.pending.deadline}"></i></div><button class="btn" data-act="undo">Undo <kbd>u</kbd></button></div>`;
+    else foot = `<div class="ract"><button class="btn primary" data-act="close-done">Close as done <kbd>d</kbd></button>
+      <textarea data-k="comment" placeholder="What is missing? Required to send back.">${esc(t.comment)}</textarea>
+      <button class="btn" data-act="send-back">Send back <kbd>x</kbd></button></div>${flags ? `<div class="warnline">⚠ ${flags} ${flags > 1 ? 'criteria' : 'criterion'} flagged: verdict and evidence disagree. Closing as done anyway is allowed.</div>` : ''}`;
+    return `<div class="att st-review"><div class="att-h">● Needs you · review<span class="r">${t.criteria.length} criteria · ${met} met · ${flags} flagged</span></div>${critTable(t)}${foot}</div>`;
+  }
+  if (t.state === 'waiting') return `<div class="att st-waiting"><div class="att-h">◷ Waiting · outside event</div><p>${esc(t.wait.for)}</p>
+    <div class="small">until ${until(t.wait.until)} <button class="btn" style="margin-left:8px" data-act="wake">Wake now</button></div></div>`;
+  if (t.state === 'limit') return `<div class="att st-limit"><div class="att-h">⏻ Usage limit · ${esc(t.wait.provider)}</div>
+    <p class="small">Model work stopped. The Ticket resumes when the quota resets; nothing is bought or switched.</p><div class="small">resets ${until(t.wait.until)}</div></div>`;
+  if (t.state === 'done') return `<div class="att st-done"><div class="att-h">✓ Done at ${fmt(t.doneAt)}</div></div>`;
+  return `<div class="now"><span class="spin"></span><span>${esc(t.now)}</span></div>`;
+}
+const det = (t, name, sum, body, cls = 'opt') => `<details class="blk ${cls}" data-d="${name}" ${t.ui[name] ? 'open' : ''}><summary>${sum}</summary><div class="bb">${body}</div></details>`;
+function cardBody(t) {
+  const met = t.criteria.filter(c => c.verdict === 'met').length;
+  const crit = t.state === 'review' ? '' : `<div class="blk opt"><div class="bh">Criteria · ${met}/${t.criteria.length} met</div><div class="bb clist">${t.criteria.map(c => `<div><span class="v ${c.verdict}">${c.verdict}</span><span>${esc(c.text)}${c.evidence ? ` <span class="muted">· ${esc(c.evidence)}</span>` : ''}</span></div>`).join('')}</div></div>`;
+  const paths = Object.keys(t.files);
+  const files = paths.length ? `<div class="blk"><div class="bh">Files · ~/.pivot/agent/tickets/${t.id}/work</div><div class="bb"><div class="files">${paths.map(p => `<button data-act="open-file" data-p="${esc(p)}" class="${t.open?.path === p ? 'on' : ''}">${esc(p)}</button>`).join('')}</div>${t.open ? `
+    <div class="ed"><div class="edh"><span>${esc(t.open.path)}</span>${t.open.draft !== t.files[t.open.path] ? '<span class="dirty">● edited</span>' : ''}<span class="sp"></span><button class="btn" data-act="save-file">Save → Executor <kbd>⌘↵</kbd></button><button class="btn" data-act="close-file">Close</button></div>
+    <textarea data-k="editor" spellcheck="false">${esc(t.open.draft)}</textarea></div>` : ''}</div></div>` : '';
+  const diff = t.diff ? det(t, 'diff', `Diff · +${(t.diff.match(/^\+/gm) || []).length} −${(t.diff.match(/^-/gm) || []).length}`, `<pre class="diff">${t.diff.split('\n').map(l => `<span class="${l.startsWith('+') ? 'dl-add' : l.startsWith('-') ? 'dl-del' : l.startsWith('@@') ? 'dl-hunk' : ''}">${esc(l)}</span>`).join('\n')}</pre>`) : '';
+  const brief = det(t, 'brief', 'Brief · hand-over for the next session', `<div class="small">${esc(t.brief)}</div>`);
+  const stream = `<div class="blk opt"><div class="bh">Report stream</div><div class="bb stream" data-stream>${t.stream.slice(-60).map(e => `<div class="e ${e.who}"><span class="tm">${fmt(e.at)}</span><span class="who">${WHO[e.who]}</span><span class="tx">${esc(e.text)}</span>${e.pre ? `<pre>${esc(e.pre)}</pre>` : ''}</div>`).join('')}</div></div>`;
+  return attention(t) + crit + files + diff + brief + stream;
+}
+const composer = t => `<div class="comp"><span class="to">to Executor</span><input data-k="draft" value="${esc(t.draft)}" placeholder="${t.state === 'question' ? 'Answer in your own words…' : 'Deliver a message to the Executor…'}"><button class="btn" data-act="send">Send</button></div>`;
+function headHTML(slot) {
+  const at = S.tickets[slot.tids[slot.active]];
+  const left = slot.grouped
+    ? `<div class="tabs"><span class="gl">${slot.kind === 'done' ? 'done' : 'group'}·${slot.tids.length}</span>${slot.tids.map((tid, i) => { const t = S.tickets[tid]; return `<button class="tab st-${t.state} ${i === slot.active ? 'on' : ''} ${needs(t) ? 'nd' : ''}" data-act="tab" data-i="${i}"><i class="dot"></i>${tid}<span class="tt">${esc(short(t.title, 18))}</span></button>`; }).join('')}</div>`
+    : `<div class="ttl st-${at.state}"><i class="dot"></i><b class="mono">${at.id}</b><span class="tt">${esc(at.title)}</span><span class="host">${at.host}</span></div>`;
+  const badge = needs(at) ? `<span class="nb">needs you</span>` : at.state === 'waiting' ? `<span class="wb st-waiting">waiting</span>` : at.state === 'limit' ? `<span class="wb st-limit">usage limit</span>` : '';
+  return `${left}<div class="tbtn">${badge}<button data-act="fs" title="Tiled fullscreen (\` ⇧F)">⤢</button><button data-act="grp" title="Group (\` g)">⊞</button><button data-act="pop" title="Pop out (\` o)">⇱</button><button data-act="scr" title="Scratchpad (\` ⇧S)">▾</button><button data-act="close" title="Close tile (\` q)">✕</button></div>`;
+}
+// Keep inputs, carets, open blocks and stream scroll across re-renders.
+function syncTile(el, slot) {
+  const t = S.tickets[slot.tids[slot.active]];
+  const hk = JSON.stringify([slot.tids.map(id => [id, S.tickets[id].state, !!S.tickets[id].pending]), slot.active, slot.grouped, slot.kind]);
+  if (el._hk !== hk) { el.querySelector('.th').innerHTML = headHTML(slot); el._hk = hk; }
+  const bk = t.id + ':' + t.rev;
+  if (el._bk !== bk) {
+    const body = el.querySelector('.tb'), st = body.querySelector('[data-stream]');
+    const atBottom = !st || st.scrollTop + st.clientHeight >= st.scrollHeight - 4, top = body.scrollTop;
+    const a = document.activeElement, keep = el.contains(a) && a.dataset.k ? { k: a.dataset.k, s: a.selectionStart, e: a.selectionEnd, sc: a.scrollTop } : null;
+    body.dataset.tid = t.id; body.innerHTML = cardBody(t); body.scrollTop = top;
+    const ns = body.querySelector('[data-stream]'); if (ns) ns.scrollTop = atBottom ? ns.scrollHeight : st.scrollTop;
+    const comp = el.querySelector('.compwrap'); comp.dataset.tid = t.id;
+    if (!(keep && keep.k === 'draft') || comp._tid !== t.id) { comp.innerHTML = composer(t); comp._tid = t.id; }
+    if (keep && keep.k !== 'draft') { const n = el.querySelector(`[data-k="${keep.k}"]`); if (n) { n.focus(); n.setSelectionRange(keep.s, keep.e); n.scrollTop = keep.sc; } }
+    el._bk = bk;
+  }
+  el.classList.toggle('nd', needs(t));
+  if (t.flash && Date.now() - t.flash < 1500 && el._flash !== t.flash) { el._flash = t.flash; el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+}
+function makeTile(sid) {
+  const el = document.createElement('section'); el.className = 'tile'; el.dataset.s = sid;
+  el.innerHTML = '<header class="th"></header><div class="tb"></div><div class="compwrap"></div>';
+  return el;
+}
+
+// ---------------------------------------------------------------- rendering: desktop
+function renderDesk() {
+  const ws = cur(); if (!slotIn(S.cur, ws.focus)) ws.focus = slotsOf(S.cur)[0]?.id ?? null;
+  const { W, H } = area(), { items, map } = layoutOf(S.cur, W, H, GAP);
+  const host = $('#ws'), seen = new Set();
+  for (const it of items) {
+    const key = S.cur + '|' + it.sid; seen.add(key);
+    let el = host.querySelector(`.tile[data-key="${CSS.escape(key)}"]`);
+    if (!el) { el = makeTile(it.sid); el.dataset.key = key; host.append(el); }
+    if (!el.classList.contains('dragging')) Object.assign(el.style, { left: it.x + 'px', top: it.y + 'px', width: it.w + 'px', height: it.h + 'px', zIndex: it.z });
+    el.classList.toggle('focus', ws.focus === it.sid && !S.pinFocus);
+    el.classList.toggle('hide', !!it.hide); el.classList.toggle('float', !!it.float || ws.layout === 'floating');
+    el.classList.toggle('fsfull', it.fs === 'full');
+    syncTile(el, map[it.sid]);
+  }
+  for (const el of [...host.querySelectorAll('.tile')]) if (!seen.has(el.dataset.key)) el.remove();
+  let empty = host.querySelector('.empty');
+  if (!items.length) { if (!empty) { empty = document.createElement('div'); empty.className = 'empty'; host.append(empty); } empty.innerHTML = `<div>No tiles on <b>${WS_BY[S.cur].label}</b>.<br><span class="small">New Tickets land on their host workspace (1 central, 2 node). Press <kbd>?</kbd> for keys.</span></div>`; }
+  else empty?.remove();
+  // pinned (popped-out) tiles float over every workspace
+  const pins = $('#pins'), pseen = new Set();
+  for (const s of Object.values(S.slots).filter(s => s.popped)) {
+    pseen.add(s.id); let el = pins.querySelector(`.tile[data-s="${s.id}"]`);
+    if (!el) { el = makeTile(s.id); el.dataset.pin = '1'; pins.append(el); }
+    if (!el.classList.contains('dragging')) Object.assign(el.style, { left: s.pin.x + 'px', top: s.pin.y + 'px', width: s.pin.w + 'px', height: s.pin.h + 'px', zIndex: 1 });
+    el.classList.toggle('focus', S.pinFocus === s.id); syncTile(el, s);
+  }
+  for (const el of [...pins.querySelectorAll('.tile')]) if (!pseen.has(el.dataset.s)) el.remove();
+  // scratchpad
+  const sc = $('#scratch'), list = scratchSlots();
+  sc.classList.toggle('on', S.scratchOpen && list.length > 0);
+  if (S.scratchOpen && list.length) {
+    const s = list[clamp(S.scratchActive, 0, list.length - 1)];
+    let panel = sc.querySelector('.panel'); if (!panel) { panel = document.createElement('div'); panel.className = 'panel'; sc.append(panel); }
+    panel.querySelector('.cap')?.remove();
+    let el = panel.querySelector('.tile'); if (!el || el.dataset.s !== s.id) { el?.remove(); el = makeTile(s.id); panel.append(el); }
+    const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = `scratchpad · ${S.scratchActive + 1}/${list.length} · \` ⇧S puts it back · Esc hides`; panel.prepend(cap);
+    el.classList.add('focus'); syncTile(el, s);
+  } else sc.innerHTML = '';
+}
+function wsCounts(id) {
+  const ss = slotsOf(id), ts = ss.flatMap(s => s.tids.map(t => S.tickets[t]));
+  return { n: ts.length, hot: ts.filter(needs).length };
+}
+function miniRects(wsId, W, H) {
+  const { items, map } = layoutOf(wsId, W, H, 2, true), ws = S.ws[wsId];
+  return items.filter(i => !i.hide).map(it => { const s = map[it.sid], t = S.tickets[s.tids[s.active]], hot = s.tids.some(id => needs(S.tickets[id])); return { it, s, t, hot, foc: wsId === S.cur && ws.focus === it.sid }; });
+}
+function renderTop() {
+  const ws = cur(), hot = Object.values(S.tickets).filter(needs).length;
+  const tabs = WSDEF.map((w, i) => { const c = wsCounts(w.id); return `${i === 2 ? '<span class="wsep"></span>' : ''}<button class="wst ${S.cur === w.id ? 'on' : ''}" data-act="ws" data-w="${w.id}"><span class="k">${w.key}</span>${w.label}${w.sub ? `<span class="muted small">${w.sub}</span>` : ''}<span class="n ${c.hot ? 'hot' : ''}">${c.hot ? c.hot + '!' : c.n}</span></button>`; }).join('');
+  const mini = WSDEF.map(w => {
+    const rs = miniRects(w.id, 74, 44);
+    return `<div class="mws ${S.cur === w.id ? 'on' : ''}"><span class="ml">${w.key} ${w.label}</span><div class="mbox" data-act="ws" data-w="${w.id}">${rs.map(r => `<i class="mr st-${r.t.state} ${r.hot ? 'nd' : ''} ${r.foc ? 'foc' : ''}" data-act="goto" data-t="${r.t.id}" style="left:${r.it.x + 1}px;top:${r.it.y + 1}px;width:${Math.max(3, r.it.w - 1)}px;height:${Math.max(3, r.it.h - 1)}px" title="${r.t.id} ${esc(r.t.title)}">${r.s.tids.length > 1 ? `<span class="gc">${r.s.tids.length}</span>` : ''}</i>`).join('')}</div></div>`;
+  }).join('');
+  const pinned = Object.values(S.slots).filter(s => s.popped), scr = scratchSlots(), closed = Object.values(S.tickets).filter(t => t.tileClosed);
+  const extra = `<div class="mextra">${pinned.length ? `<span>pinned ${pinned.map(s => `<i class="dot st-${S.tickets[s.tids[0]].state}" data-act="goto" data-t="${s.tids[0]}"></i>`).join('')}</span>` : ''}${scr.length ? `<span data-act="scratch">scratch ${scr.map(s => `<i class="dot st-${S.tickets[s.tids[0]].state}"></i>`).join('')}</span>` : ''}${closed.length ? `<span>closed ${closed.map(t => `<i class="dot st-${t.state}" data-act="goto" data-t="${t.id}" title="reopen ${t.id}"></i>`).join('')}</span>` : ''}</div>`;
+  const html = `<span class="brand">Pivot</span><div class="wstabs">${tabs}</div><button class="lay" data-act="layout" title="\` l">${ws.layout}</button>
+    <button class="needs-btn ${hot ? 'hot' : ''}" data-act="needs" title="\` n">needs you · ${hot}</button><span class="leader ${S.leader ? '' : 'off'}">${S.leader ? 'LEADER' : 'leader `'}</span>
+    <span class="sp"></span><div class="mini" title="minimap · \` m for the overview">${mini}${extra}</div><button class="helpbtn" data-act="help" title="?">?</button>`;
+  const top = $('#top'); if (top._h !== html) { top.innerHTML = html; top._h = html; }
+  document.title = (hot ? `(${hot}) ` : '') + 'Pivot console v2';
+}
+function renderOverview() {
+  const ov = $('#overview'); ov.classList.toggle('on', S.overview); if (!S.overview) { ov._h = ''; ov.innerHTML = ''; return; }
+  const html = `<div class="sheet"><h2>Overview</h2><div class="muted small">Every workspace in its own layout. Red pulses need you. Click a tile to go there · Esc closes.</div><div class="ovgrid" style="margin-top:12px">${WSDEF.map(w => {
+    const rs = miniRects(w.id, 300, 180);
+    return `<div class="ovws ${S.cur === w.id ? 'on' : ''}"><h4>${w.key} · ${w.label}${w.sub ? ' · ' + w.sub : ''} · ${S.ws[w.id].layout}</h4><div class="ovbox">${rs.map(r => `<div class="mr st-${r.t.state} ${r.hot ? 'nd' : ''} ${r.foc ? 'foc' : ''}" data-act="goto" data-t="${r.t.id}" style="left:${r.it.x}px;top:${r.it.y}px;width:${r.it.w}px;height:${r.it.h}px"><b>${r.t.id}</b>${r.s.tids.length > 1 ? ` +${r.s.tids.length - 1}` : ''}<br>${esc(short(r.t.title, 40))}</div>`).join('')}</div></div>`;
+  }).join('')}</div></div>`;
+  if (ov._h !== html) { ov.innerHTML = html; ov._h = html; }
+}
+function renderHelp() {
+  const h = $('#help'); h.classList.toggle('on', S.help); if (!S.help || h._done) return;
+  const groups = [...new Set(KEYMAP.map(k => k.group))];
+  h.innerHTML = `<div class="sheet"><h2>Keys</h2><div class="muted small">Press the leader <kbd>\`</kbd> (backquote, left of 1), then a key. The leader stays live for 2.5 s after each key, so arrows repeat; Esc or <kbd>\`</kbd> again ends it. No Cmd/Ctrl combos are taken, so browser shortcuts keep working. Keys match the physical key, so a Korean input method does not get in the way. <kbd>?</kbd> works without the leader.</div>
+  ${groups.map(g => `<h3>${g}</h3><div class="keys">${KEYMAP.filter(k => k.group === g && k.keys).map(k => `<div><span class="kk">\` ${k.keys}</span><span>${k.desc}</span></div>`).join('')}</div>`).join('')}
+  <h3>Mouse</h3><div class="keys"><div><span class="kk">click</span><span>Focus a tile; click a tab to switch inside a group</span></div><div><span class="kk">drag header</span><span>Drop on another tile to swap; hold ⌥/Alt while dropping to join it as a tab. Floating and pinned tiles move.</span></div>
+  <div><span class="kk">wheel</span><span>Scroll the columns in the scrolling layout</span></div><div><span class="kk">minimap</span><span>Click a tile to jump to it; click a box to open that workspace</span></div>
+  <div><span class="kk">header buttons</span><span>⤢ tiled fullscreen · ⊞ group · ⇱ pop out · ▾ scratchpad · ✕ close tile</span></div></div>
+  <h3>Editing</h3><div class="keys"><div><span class="kk">Enter</span><span>Send the composer message to the Executor</span></div><div><span class="kk">⌘/Ctrl + Enter</span><span>Save the open file / send back with the comment</span></div><div><span class="kk">Esc</span><span>Leave a text field, then the leader works again</span></div></div></div>`;
+  h._done = true;
+}
+
+// ---------------------------------------------------------------- rendering: phone
+const PHONE_ORDER = t => needs(t) ? 0 : t.pending ? 0 : (t.state === 'waiting' || t.state === 'limit') ? 1 : t.state === 'running' ? 2 : 3;
+function phoneList() {
+  return Object.values(S.tickets).sort((a, b) => PHONE_ORDER(a) - PHONE_ORDER(b) || (PHONE_ORDER(a) === 0 ? a.needsSince - b.needsSince : PHONE_ORDER(a) === 3 ? b.doneAt - a.doneAt : a.createdAt - b.createdAt));
+}
+function renderPhone() {
+  const root = $('#phone');
+  if (!root.firstChild) root.innerHTML = '<div class="pframe"><div class="pbar"></div><div class="pdots"></div><div class="pcols"></div></div>';
+  const list = phoneList(), cols = root.querySelector('.pcols'), hot = list.filter(needs).length;
+  const html = `<b>Pivot</b><span class="mono muted">${fmt(S.sim)}</span><span class="sp"></span><button class="needs-btn ${hot ? 'hot' : ''}" data-act="pneeds">needs you · ${hot}</button>`;
+  const bar = root.querySelector('.pbar'); if (bar._h !== html) { bar.innerHTML = html; bar._h = html; }
+  // keep the card under the thumb when the order changes
+  const w = cols.clientWidth || 1, anchor = cols.children[Math.round(cols.scrollLeft / w)]?.dataset.t;
+  const sig = list.map(t => t.id).join();
+  if (cols._sig !== sig) {
+    const have = Object.fromEntries([...cols.children].map(c => [c.dataset.t, c]));
+    for (const t of list) { let c = have[t.id]; if (!c) { c = document.createElement('div'); c.className = 'pcol'; c.dataset.t = t.id; const tile = makeTile('p:' + t.id); c.append(tile); } cols.append(c); }
+    cols._sig = sig; const i = list.findIndex(t => t.id === anchor); if (i >= 0) cols.scrollLeft = i * w;
+  }
+  for (const c of cols.children) { const t = S.tickets[c.dataset.t]; syncTile(c.querySelector('.tile'), { id: 'p:' + t.id, tids: [t.id], active: 0, grouped: false }); }
+  const at = Math.round(cols.scrollLeft / w);
+  const dots = list.map((t, i) => `${i && PHONE_ORDER(list[i - 1]) !== PHONE_ORDER(t) ? '<span class="sep"></span>' : ''}<button class="st-${t.state} ${i === at ? 'on' : ''}" data-act="pgo" data-i="${i}" title="${t.id}"></button>`).join('');
+  const d = root.querySelector('.pdots'); if (d._h !== dots) { d.innerHTML = dots; d._h = dots; }
+}
+
+// ---------------------------------------------------------------- player (prototype chrome)
+function renderPlayer() {
+  const p = $('#player');
+  const html = `<span class="title">PROTOTYPE v2</span><span class="hidephone muted">fake data · simulated clock · no backend</span><span class="clock">${fmt(S.sim)}</span>
+    <button class="pb" data-act="play">${S.playing ? '❚❚ pause' : '▶ play'}</button>
+    ${[.5, 1, 4].map(s => `<button class="pb ${S.speed === s ? 'on' : ''}" data-act="speed" data-v="${s}">${s}×</button>`).join('')}
+    <button class="pb" data-act="skip">+5 min</button><button class="pb" data-act="reset">reset</button>
+    <span class="sp"></span>
+    ${['auto', 'desktop', 'phone'].map(v => `<button class="pb ${S.view === v ? 'on' : ''}" data-act="view" data-v="${v}">${v}</button>`).join('')}
+    <label class="hidephone"><input type="checkbox" data-act="stack" ${S.autoStack ? 'checked' : ''}>stack done tiles</label>
+    <a class="hidephone" href="README.md" target="_blank">README</a>`;
+  if (p._h !== html) { p.innerHTML = html; p._h = html; }
+}
+const isPhone = () => S.view === 'phone' || (S.view === 'auto' && matchMedia('(max-width: 720px)').matches);
+
+// ---------------------------------------------------------------- render + live counters
+function render() {
+  const phone = isPhone();
+  document.body.classList.toggle('phone', phone);
+  document.body.classList.toggle('realphone', phone && matchMedia('(max-width: 720px)').matches);
+  renderPlayer();
+  if (phone) renderPhone(); else { renderTop(); renderDesk(); renderOverview(); }
+  renderHelp();
+  for (const el of document.querySelectorAll('[data-until]')) { const m = Math.max(0, Math.ceil(+el.dataset.until - S.sim)); el.textContent = m ? `${m} min left` : 'now'; }
+  for (const el of document.querySelectorAll('[data-deadline]')) el.style.width = clamp((+el.dataset.deadline - Date.now()) / UNDO_MS * 100, 0, 100) + '%';
+  for (const el of document.querySelectorAll('[data-left]')) el.textContent = Math.max(0, Math.ceil((+el.dataset.left - Date.now()) / 1000)) + ' s';
+}
+
+// ---------------------------------------------------------------- events
+function ctxOf(el) {
+  const tile = el.closest('.tile'); if (!tile) return {};
+  const sid = tile.dataset.s, tid = tile.querySelector('.tb')?.dataset.tid;
+  let slot = null;
+  if (sid.startsWith('p:')) slot = { id: sid, tids: [sid.slice(2)], active: 0, derived: true };
+  else if (sid.startsWith('b:')) slot = slotIn(S.cur, sid);
+  else slot = S.slots[sid];
+  return { tile, sid, slot, t: S.tickets[tid] };
+}
+function focusTileEl(tile) {
+  const sid = tile.dataset.s;
+  if (tile.dataset.pin) { S.pinFocus = sid; return; }
+  if (tile.closest('#scratch') || sid.startsWith('p:')) return;
+  S.pinFocus = null; cur().focus = sid;
+}
+document.addEventListener('pointerdown', e => { const tile = e.target.closest('.tile'); if (tile) { focusTileEl(tile); render(); } }, true);
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-act]'); if (!a) return;
+  const act = a.dataset.act, { tile, slot, t } = ctxOf(a);
+  switch (act) {
+    case 'play': S.playing = !S.playing; break;
+    case 'speed': S.speed = +a.dataset.v; S.playing = true; break;
+    case 'skip': for (let i = 0; i < 20; i++) simTick(.25); break;
+    case 'reset': location.reload(); return;
+    case 'view': S.view = a.dataset.v; break;
+    case 'stack': S.autoStack = a.checked; return;
+    case 'ws': goWs(a.dataset.w); break;
+    case 'goto': e.stopPropagation(); goTicket(a.dataset.t); S.overview = false; break;
+    case 'layout': cycleLayout(1); break;
+    case 'needs': nextNeeds(); break;
+    case 'help': S.help = !S.help; break;
+    case 'scratch': toggleScratch(); break;
+    case 'tab': slot.active = +a.dataset.i; break;
+    case 'fs': if (tile.dataset.pin || tile.closest('#scratch')) break; cur().focus = tile.dataset.s; fullscreen('tiled'); break;
+    case 'grp': if (!tile.dataset.pin && !tile.closest('#scratch')) { S.pinFocus = null; cur().focus = tile.dataset.s; } toggleGroup(); break;
+    case 'pop': S.pinFocus = tile.dataset.pin ? slot.id : null; if (!tile.dataset.pin) cur().focus = tile.dataset.s; pop(); break;
+    case 'scr': if (tile.closest('#scratch')) { toScratch(); break; } S.pinFocus = tile.dataset.pin ? slot.id : null; if (!tile.dataset.pin) cur().focus = tile.dataset.s; toScratch(); break;
+    case 'close': S.pinFocus = tile.dataset.pin ? slot.id : null; if (!tile.dataset.pin) cur().focus = tile.dataset.s; closeTile(); break;
+    case 'answer': answer(t, +a.dataset.i); break;
+    case 'close-done': requestClose(t, 'done'); break;
+    case 'send-back': requestClose(t, 'back'); break;
+    case 'undo': undo(t); break;
+    case 'wake': resume(t, 'Woken early by you'); break;
+    case 'open-file': t.open = t.open?.path === a.dataset.p ? null : { path: a.dataset.p, draft: t.files[a.dataset.p] }; t.rev++; break;
+    case 'close-file': t.open = null; t.rev++; break;
+    case 'save-file': saveFile(t); break;
+    case 'send': deliver(t, t.draft); t.draft = ''; tile.querySelector('.compwrap')._tid = null; t.rev++; break;
+    case 'pneeds': { const i = phoneList().findIndex(needs); if (i >= 0) $('.pcols').scrollTo({ left: i * $('.pcols').clientWidth, behavior: 'smooth' }); break; }
+    case 'pgo': $('.pcols').scrollTo({ left: +a.dataset.i * $('.pcols').clientWidth, behavior: 'smooth' }); break;
+  }
+  render();
+});
+document.addEventListener('input', e => {
+  const k = e.target.dataset.k, tid = e.target.closest('[data-tid]')?.dataset.tid, t = S.tickets[tid]; if (!t || !k) return;
+  if (k === 'draft') t.draft = e.target.value;
+  if (k === 'comment') t.comment = e.target.value;
+  if (k === 'editor') { const was = t.open.draft !== t.files[t.open.path]; t.open.draft = e.target.value; if (was !== (t.open.draft !== t.files[t.open.path])) t.rev++; }
+  if (k !== 'editor') return; render();
+});
+document.addEventListener('toggle', e => { const d = e.target.dataset?.d, tid = e.target.closest('[data-tid]')?.dataset.tid; if (d && S.tickets[tid]) S.tickets[tid].ui[d] = e.target.open; }, true);
+$('#ws').addEventListener('wheel', e => {
+  const ws = cur(); if (ws.layout !== 'scrolling' || e.target.closest('.tb')) return;
+  const { W } = area(); ws.scrollX = ws._sx = clamp(ws.scrollX + (e.deltaX || e.deltaY), 0, Math.max(0, contentWidth(S.cur) - W)); e.preventDefault(); render();
+}, { passive: false });
+for (const el of [$('#overview'), $('#help'), $('#scratch')]) el.addEventListener('click', e => { if (e.target === el) { S.overview = S.help = S.scratchOpen = false; render(); } });
+
+// drag a tile header: swap, join a group (Alt), or move a floating/pinned tile
+let drag = null;
+document.addEventListener('pointerdown', e => {
+  const th = e.target.closest('.th'); if (!th || e.target.closest('button') || e.button !== 0) return;
+  const tile = th.closest('.tile'); if (tile.closest('#scratch') || tile.closest('.pcol')) return;
+  const r = tile.getBoundingClientRect();
+  drag = { tile, sx: e.clientX, sy: e.clientY, ox: r.left, oy: r.top, moved: false, pin: !!tile.dataset.pin };
+  th.setPointerCapture(e.pointerId);
+});
+document.addEventListener('pointermove', e => {
+  if (!drag) return; const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+  if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+  drag.moved = true; drag.tile.classList.add('dragging');
+  const ws = cur(), sid = drag.tile.dataset.s, floating = drag.pin || ws.layout === 'floating' || S.slots[sid]?.float;
+  drag.floating = floating;
+  if (floating) { const base = drag.pin ? { x: 0, y: 0 } : $('#ws').getBoundingClientRect(); drag.tile.style.left = (drag.ox - base.x + dx) + 'px'; drag.tile.style.top = (drag.oy - base.y + dy) + 'px'; return; }
+  drag.tile.style.transform = `translate(${dx}px, ${dy}px)`; drag.tile.style.pointerEvents = 'none';
+  document.querySelectorAll('.tile.drop').forEach(x => x.classList.remove('drop', 'join'));
+  const under = document.elementFromPoint(e.clientX, e.clientY)?.closest('#ws .tile');
+  drag.target = under && under !== drag.tile ? under : null;
+  if (drag.target) drag.target.classList.add('drop'), drag.target.classList.toggle('join', e.altKey);
+});
+document.addEventListener('pointerup', e => {
+  if (!drag) return; const d = drag; drag = null;
+  d.tile.classList.remove('dragging'); d.tile.style.transform = ''; d.tile.style.pointerEvents = '';
+  document.querySelectorAll('.tile.drop').forEach(x => x.classList.remove('drop', 'join'));
+  if (!d.moved) return;
+  const sid = d.tile.dataset.s;
+  if (d.floating) {
+    if (d.pin) { const s = S.slots[sid]; s.pin.x = parseFloat(d.tile.style.left); s.pin.y = parseFloat(d.tile.style.top); }
+    else { const { W, H } = area(), f = cur().float[sid]; f.x = parseFloat(d.tile.style.left) / W; f.y = parseFloat(d.tile.style.top) / H; }
+  } else if (d.target && needHost(e.altKey ? 'grouping' : 'swap')) {
+    const ws = cur(), other = d.target.dataset.s;
+    if (e.altKey) { const from = S.slots[sid], to = S.slots[other]; to.grouped = true; moveTicketInto(from.tids[from.active], from, to); ws.focus = to.id; }
+    else if (ws.layout === 'dwindle') tSwap(ws.tree, sid, other);
+    else { const a = ws.cols.indexOf(sid), b = ws.cols.indexOf(other); [ws.cols[a], ws.cols[b]] = [ws.cols[b], ws.cols[a]]; }
+  }
+  render();
+});
+$('#phone').addEventListener('scroll', () => render(), true);
+addEventListener('resize', () => { for (const id in S.ws) ensureVisible(id); render(); });
+
+// ---------------------------------------------------------------- run
+// ?at=N fast-forwards the clock to minute N (for screenshots); ?ws, ?layout, ?view as named.
+const at = Number(qs.get('at') ?? 0);
+render();
+while (S.sim < at) simTick(.25);
+if (qs.get('layout')) for (const id in S.ws) S.ws[id].layout = qs.get('layout');
+if (qs.get('ws')) goWs(qs.get('ws'));
+render();
+let last = performance.now();
+setInterval(() => {
+  const now = performance.now(), dt = (now - last) / 1000; last = now;
+  if (S.playing) simTick(dt * S.speed);
+  realTick(); render();
+}, 250);
+window.proto = { S, simTick, goTicket, cycleLayout, render, toggleGroup, pop, toScratch, fullscreen, goWs, answer, requestClose };
+</script>
+</body>
+</html>
