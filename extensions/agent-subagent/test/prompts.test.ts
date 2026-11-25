@@ -10,7 +10,7 @@ test("the delegation prompt is exactly the pinned wording", () => {
 });
 
 test("the reviewer prompt is exactly the pinned wording", () => {
-  assert.equal(sha(REVIEWER_TEXT), "b8b609f18e13d925ac687ea5a60d058d1b6c11563311b751e5dea4c7988579b5");
+  assert.equal(sha(REVIEWER_TEXT), "d65d20ed3cd056c3850a5d1ff742dc714ee6dcb403092d341165c13609a2d694");
 });
 
 test("the delegation prompt states all four conditions, and the cost test", () => {
@@ -59,4 +59,13 @@ test("the reviewer prompt blocks only on input the request covers or a person wo
 test("the reviewer prompt asks for every open defect to be accounted for and for the earlier criteria to be reused", () => {
   assert.ok(REVIEWER_TEXT.includes("Account for every one"));
   assert.match(REVIEWER_TEXT, /do not write a new\s+list/);
+});
+
+test("the reviewer prompt passes only with every criterion met, and fails on a missed or unproven one with its evidence", () => {
+  const flat = REVIEWER_TEXT.replace(/\s+/g, " ");
+  assert.ok(flat.includes("`pass` only when every criterion is met and no witnessed defect stands"));
+  assert.ok(flat.includes("A missed or unproven criterion means `fail`"));
+  assert.ok(flat.includes("what you ran or read and what would show it met"));
+  assert.ok(flat.includes("it is not a defect and takes no defect id"));
+  assert.ok(!flat.includes("otherwise `pass`"));
 });

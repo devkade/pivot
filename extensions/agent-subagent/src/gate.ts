@@ -30,9 +30,9 @@ export function refusalText(state: string, history: ReviewHistory, digestNow: st
   if (latest === undefined) return "report ready refused: no independent review has judged this work. Call `review`, then report again.";
   if (latest.verdict === "fail") {
     if (failures >= rounds) {
-      return `report ready refused: the review has failed ${failures} times, which is the limit. Report blocked instead, naming the defects that remain.`;
+      return `report ready refused: the review has failed ${failures} times, which is the limit. Report blocked instead, naming the defects and unmet criteria that remain.`;
     }
-    return "report ready refused: the latest review failed. Fix the defects it named, call `review` again, then report.";
+    return "report ready refused: the latest review failed. Fix the defects and unmet criteria it named, call `review` again, then report.";
   }
   if (digestNow !== latest.digest) return "report ready refused: files changed after the review passed. Call `review` again, then report.";
   return undefined;

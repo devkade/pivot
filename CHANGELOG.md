@@ -7,6 +7,7 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ### Added
 
+- A review can no longer pass while a criterion is missed or unproven: the verdict is refused naming the ids, a fail may rest on such a criterion when its evidence says what was run and why it is not met, and the Executor's failed-review text lists those criteria with their evidence; a requirement the reviewer cannot show now ends at the round limit with a request for a person (unit tests in `extensions/agent-subagent/test/review.test.ts` and `prompts.test.ts`; no verify-pivot run).
 - A review's digest follows only the files git lists (tracked, plus untracked and not ignored), so build and test output the repo's `.gitignore` excludes no longer voids a pass or shows as "Review changed the work" (unit tests in `extensions/agent-subagent/test/review.test.ts`; no verify-pivot run).
 - A reviewer after the first judges the same criteria (ids and statements frozen from the first review that listed any; the
   graph still wins when one exists) and must account for every defect an earlier review left open, by its original id,

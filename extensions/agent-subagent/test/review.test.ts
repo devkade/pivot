@@ -285,13 +285,13 @@ test("a pass with notes lets ready through and shows the notes as advisory", asy
   const r = await run([
     call("touch", { path: "hello.txt", text: "hello" }),
     call("review"),
-    call("verdict", { verdict: "pass", findings: [{ claim: "NOTE-ONE might break on empty input", evidence: "read the code" }], criteria: [{ id: "c1", result: "missed", statement: "S1", evidence: "e" }] }),
+    call("verdict", { verdict: "pass", findings: [{ claim: "NOTE-ONE might break on empty input", evidence: "read the code" }], criteria: [{ id: "c1", result: "met", statement: "S1", evidence: "e" }] }),
     say("reviewer done"),
     call("report", { state: "ready", text: "done" }),
     say("end"),
   ]);
   const review = resultsOf(r, "review")[0]!;
-  assert.match(review, /^review pass [0-9a-f]{64}\nc1: missed \u2014 S1\n/);
+  assert.match(review, /^review pass [0-9a-f]{64}\nc1: met \u2014 S1\n/);
   assert.match(review, /Notes \(advisory, not blocking\):\n- NOTE-ONE might break on empty input/);
   assert.equal(resultsOf(r, "report")[0], "accepted ready");
 });
@@ -1054,4 +1054,71 @@ test("in git a work tree with no .gitignore for .pivot still ignores everything 
   const first = await workDigest(dir);
   await writeFile(join(dir, ".pivot", "progress.json"), "{}");
   assert.equal(await workDigest(dir), first);
+});
+
+const unmet = (id: string, result: "missed" | "unproven", evidence = `EVIDENCE-${id} ran it and it is not shown`): JsonObject => judged(id, { result, evidence });
+
+test("a pass is refused while a criterion is missed or unproven, and accepted when every one is met", async () => {
+  const log: string[] = [];
+  const r = await run([
+    call("touch", { path: "hello.txt", text: "hello" }),
+    call("review"),
+    refusedBy(log, "verdict", { verdict: "pass", criteria: [judged("C6"), unmet("C8", "missed")] }),
+    refusedBy(log, "verdict", { verdict: "pass", criteria: [unmet("C6", "missed"), unmet("C8", "unproven"), judged("C9")] }),
+    refusedBy(log, "verdict", { verdict: "pass", criteria: [judged("C6"), judged("C8")] }),
+    say("reviewer done"),
+    call("report", { state: "ready", text: "done" }),
+    say("end"),
+  ]);
+  assert.equal(log[0], "A pass is refused while criteria are missed or unproven: C8. Show each met, or give a fail verdict.");
+  assert.equal(log[1], "A pass is refused while criteria are missed or unproven: C6, C8. Show each met, or give a fail verdict.");
+  assert.match(resultsOf(r, "review")[0]!, /^review pass /);
+  assert.equal(resultsOf(r, "report")[0], "accepted ready");
+});
+
+test("a fail may rest on an unproven criterion with evidence, the Executor is told which and why, and ready stays refused", async () => {
+  const log: string[] = [];
+  const r = await run([
+    call("review"),
+    refusedBy(log, "verdict", { verdict: "fail", criteria: [unmet("C42", "unproven", "  ")] }),
+    refusedBy(log, "verdict", { verdict: "fail", criteria: [judged("C1")], findings: [{ claim: "looks wrong", evidence: "read it" }] }),
+    refusedBy(log, "verdict", { verdict: "fail", criteria: [judged("C1"), unmet("C42", "unproven")], findings: [{ claim: "NOTE-ALONG looks odd", evidence: "read it" }] }),
+    say("reviewer done"),
+    call("report", { state: "ready", text: "done" }),
+    say("end"),
+  ]);
+  assert.match(log[0]!, /^C42: a missed or unproven criterion needs `evidence`/);
+  assert.match(log[1]!, /needs at least one defect/);
+  const review = resultsOf(r, "review")[0]!;
+  assert.match(review, /^review fail [0-9a-f]{64}\nC1: met[^\n]*\nC42: unproven[^\n]*\nThe reviewer failed the work\.\n\nCriteria missed or unproven\./);
+  assert.match(review, /- C42 \(unproven\): STATEMENT-C42 - EVIDENCE-C42 ran it and it is not shown/);
+  assert.ok(!review.includes("Defects:") && !review.includes("D1"), "no defect id is invented");
+  assert.match(review, /Notes \(advisory, not blocking\):\n- NOTE-ALONG looks odd/);
+  assert.match(resultsOf(r, "report")[0]!, /refused: the latest review failed\. Fix the defects and unmet criteria it named/);
+});
+
+test("an unmet criterion is carried to the next review, and one that keeps failing reaches the round limit and asks for a person", async () => {
+  const round = (): Step[] => [call("review"), call("verdict", { verdict: "fail", criteria: [judged("C1"), unmet("C42", "unproven")] }), say("reviewer done")];
+  const r = await run([
+    call("review"),
+    call("verdict", { verdict: "fail", criteria: [judged("C1"), unmet("C42", "unproven")] }),
+    say("reviewer done"),
+    ...round(),
+    ...round(),
+    call("report", { state: "ready", text: "done" }),
+    call("report", { state: "blocked", text: "C42 cannot be shown" }),
+    say("end"),
+  ]);
+  for (const index of [1, 2]) {
+    assert.ok(r.reviewerSaw[index]!.includes("C42: STATEMENT-C42"), `review ${index + 1} is given C42`);
+    assert.ok(r.reviewerSaw[index]!.includes("your verdict must judge every id"));
+  }
+  assert.match(resultsOf(r, "report")[0]!, /failed 3 times, which is the limit\. Report blocked instead, naming the defects and unmet criteria that remain/);
+  assert.equal(resultsOf(r, "report")[1], "accepted blocked");
+});
+
+test("failsWithoutDefect counts an unmet criterion with evidence as a reason to fail", () => {
+  assert.equal(failsWithoutDefect({ verdict: "fail", criteria: [{ id: "c", statement: "s", result: "missed", evidence: "ran it" }] }), false);
+  assert.equal(failsWithoutDefect({ verdict: "fail", criteria: [{ id: "c", statement: "s", result: "missed", evidence: " " }] }), true);
+  assert.equal(failsWithoutDefect({ verdict: "fail", criteria: [{ id: "c", statement: "s", result: "met", evidence: "ran it" }] }), true);
 });

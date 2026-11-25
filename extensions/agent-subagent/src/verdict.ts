@@ -2,11 +2,11 @@ import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { arr, obj, oneOf, opt, type Static } from "@earendil-works/pi-schema";
 import { findingSchema, isDefect, type Finding } from "./finding.ts";
 import { readGraphText } from "@pivot/extension-api";
-import { EMPTY_LEDGER, judgedSchema, ledgerOf, previousSchema, verdictRefusal, type Judged, type Previous } from "./ledger.ts";
+import { EMPTY_LEDGER, judgedSchema, ledgerOf, previousSchema, unmetCriteria, verdictRefusal, type Judged, type Previous } from "./ledger.ts";
 import { entriesOf, toolResults } from "./transcript.ts";
 
 export const verdictParameters = obj({
-  verdict: oneOf(["pass", "fail"] as const, { description: "pass: the work does what the request asks. fail: it does not" }),
+  verdict: oneOf(["pass", "fail"] as const, { description: "pass: every criterion is met and no defect stands. fail: a defect stands, or a criterion is missed or unproven" }),
   findings: opt(arr(findingSchema)),
   criteria: opt(arr(judgedSchema)),
   previous: opt(arr(previousSchema, { description: "One item for each defect left open by an earlier review, as given to you. Omit when none were given" })),
@@ -25,7 +25,12 @@ export const VERDICT_PREFIX = "verdict ";
 export { isDefect, type Finding };
 
 export function failsWithoutDefect(args: VerdictArgs): boolean {
-  return args.verdict === "fail" && !(args.findings ?? []).some(isDefect) && !(args.previous ?? []).some((item) => item.status === "open");
+  return (
+    args.verdict === "fail" &&
+    !(args.findings ?? []).some(isDefect) &&
+    !(args.previous ?? []).some((item) => item.status === "open") &&
+    !unmetCriteria(args.criteria).some((item) => item.evidence.trim() !== "")
+  );
 }
 
 export function parseVerdict(text: string): Verdict | undefined {
@@ -46,10 +51,12 @@ export function verdictTool(): ToolRegistration {
     name: "verdict",
     description: [
       "Deliver your judgement of the work, once, as your last action.",
-      "`fail` needs at least one defect: a finding with both `command` and `output`, what you ran and what it printed, or a",
-      "previous defect you show is still open. A finding without them is a note; notes ride along with a `pass` and do not",
-      "block. Judge every criterion you were given, and account for every defect left open by an earlier review in",
-      "`previous`. Only a verdict given inside a `review` counts.",
+      "`pass` needs every criterion met and no defect standing. `fail` needs at least one defect: a finding with both",
+      "`command` and `output`, what you ran and what it printed, or a previous defect you show is still open; or a",
+      "criterion you judge `missed` or `unproven`, with `evidence` saying what you ran and why it is not met or what would",
+      "show it met. A finding without `command` and `output` is a note; notes ride along with a verdict and do not block.",
+      "Judge every criterion you were given, and account for every defect left open by an earlier review in `previous`.",
+      "Only a verdict given inside a `review` counts.",
     ].join(" "),
     parameters: verdictParameters,
     callers: ["model"],
@@ -63,7 +70,7 @@ export function verdictTool(): ToolRegistration {
       if (refusal !== undefined) return { output: [{ type: "text", text: refusal }], isError: true };
       if (failsWithoutDefect(args)) {
         return {
-          output: [{ type: "text", text: "A fail verdict needs at least one defect shown by running something: a finding with `command` and `output`. Run a command that shows the defect, or give a pass verdict with your findings as notes." }],
+          output: [{ type: "text", text: "A fail verdict needs at least one defect shown by running something (a finding with `command` and `output`), or a criterion judged missed or unproven with evidence. Run a command that shows the defect, or give a pass verdict with your findings as notes." }],
           isError: true,
         };
       }
