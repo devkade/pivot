@@ -34,7 +34,7 @@ test("only ready is gated: progress, blocked, failed and dropped never wait on a
 test("ready needs the latest review passed on exactly the files there are now, and says how many reviews are left", () => {
   const passed = reviewHistory([review("fail"), review("pass")]);
   assert.equal(refusalText("ready", passed, D1, 3), undefined);
-  assert.match(String(refusalText("ready", passed, D2, 3)), /files changed after the review passed\. .* 1 review left for this Ticket\.$/);
+  assert.match(String(refusalText("ready", passed, D2, 3)), /files changed after the review passed\. .* 1 review left for this request\.$/);
   assert.match(String(refusalText("ready", reviewHistory([review("fail")]), undefined, 3)), /latest review failed\. .* 2 reviews left/);
 });
 
@@ -48,11 +48,18 @@ test("with the budget spent, a failed or edited latest review turns ready into a
   const edited = reviewHistory([review("fail"), review("fail"), review("pass")]);
   assert.match(String(refusalText("ready", edited, D2, 3)), /used all 3 reviews, .* the latest passed, but files changed after it\. Report blocked instead/);
   assert.match(String(refusalText("ready", reviewHistory([review("fail"), review("fail")]), undefined, 2)), /used all 2 reviews/);
+  assert.match(String(refusalText("ready", reviewHistory([review("fail")]), undefined, 1)), /used all 1 review, which/);
 });
 
-test("the review tool's own refusal starts at the budget and not before", () => {
+test("only reviews after the given start count toward the budget, and the latest outcome still comes from all of them", () => {
+  const history = reviewHistory([review("fail"), review("fail"), review("pass", D2)], 2);
+  assert.deepEqual(history, { latest: { verdict: "pass", digest: D2 }, reviews: 1 });
+});
+
+test("the review tool's own refusal starts at the budget and not before, and reads in the singular for one", () => {
   assert.equal(budgetRefusal(2, 3), undefined);
-  assert.match(String(budgetRefusal(3, 3)), /^review refused: this Ticket has had 3 reviews, which is the limit \(3\)\. Report now: ready if .*otherwise blocked/);
+  assert.match(String(budgetRefusal(3, 3)), /^review refused: this request has had 3 reviews, which is the limit \(3\)\. Report now: ready if .*otherwise blocked.*A new message from the person starts a new count\.$/);
+  assert.match(String(budgetRefusal(1, 1)), /has had 1 review, which/);
 });
 
 test("a verdict reads back only from its own prefix and shape", () => {

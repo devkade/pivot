@@ -5,7 +5,7 @@ import { GRAPH_FILE } from "@pivot/extension-api";
 import { git, gitRaw } from "./change.ts";
 
 // allow-comment: tools write these on their own (caches, settings, shell history); a pass must not hinge on them
-// Names skipped at any depth, in both the git listing and the plain walk: version control, dependencies, tool byproducts.
+// Names skipped at any depth among untracked files and in the plain walk; a tracked file is always in the digest.
 export const DIGEST_SKIPPED: ReadonlySet<string> = new Set([
   ".git",
   "node_modules",
@@ -31,6 +31,11 @@ export const DIGEST_SKIPPED: ReadonlySet<string> = new Set([
 ]);
 const PIVOT_DIR = ".pivot";
 const LIST_LIMITS = { timeout: 30_000, maxBuffer: 256 * 1024 * 1024 };
+const TRACKED_SKIPPED: ReadonlySet<string> = new Set([".git", "node_modules"]);
+
+function kept(name: string, skipped: ReadonlySet<string>): boolean {
+  return name !== "" && name !== PIVOT_DIR && !name.startsWith(`${PIVOT_DIR}/`) && !name.split("/").some((part) => skipped.has(part));
+}
 
 const sha = async (path: string): Promise<string> => createHash("sha256").update(await readFile(path)).digest("hex");
 
@@ -50,9 +55,10 @@ async function fileLine(root: string, name: string): Promise<string> {
 
 async function gitDigest(root: string): Promise<string | undefined> {
   if ((await git(root, ["rev-parse", "--is-inside-work-tree"])) !== "true") return undefined;
-  const listed = await gitRaw(root, ["ls-files", "-c", "-o", "--exclude-standard", "-z"], {}, LIST_LIMITS);
-  if (listed === undefined) return undefined;
-  const names = new Set(listed.split("\0").filter((name) => name !== "" && name !== PIVOT_DIR && !name.startsWith(`${PIVOT_DIR}/`) && !name.split("/").some((part) => DIGEST_SKIPPED.has(part))));
+  const tracked = await gitRaw(root, ["ls-files", "-c", "-z"], {}, LIST_LIMITS);
+  const untracked = await gitRaw(root, ["ls-files", "-o", "--exclude-standard", "-z"], {}, LIST_LIMITS);
+  if (tracked === undefined || untracked === undefined) return undefined;
+  const names = new Set([...tracked.split("\0").filter((name) => kept(name, TRACKED_SKIPPED)), ...untracked.split("\0").filter((name) => kept(name, DIGEST_SKIPPED))]);
   if ((await lstat(join(root, GRAPH_FILE)).catch(() => undefined))?.isFile()) names.add(GRAPH_FILE);
   const hash = createHash("sha256");
   for (const name of [...names].sort()) hash.update(await fileLine(root, name));

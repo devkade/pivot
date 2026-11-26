@@ -25,6 +25,21 @@ test("in a git work tree, an untracked tool byproduct git would list is left out
   assert.notEqual(await workDigest(root), before);
 });
 
+test("in a git work tree, a tracked file under a skipped name still counts: editing it changes the digest", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pivot-digest-tracked-"));
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", HOME: root };
+  for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR", "GIT_PREFIX", "GIT_NAMESPACE"]) delete env[name];
+  const git = (...args: string[]) => execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { env, stdio: "ignore" });
+  git("init", "-q");
+  await mkdir(join(root, ".config"));
+  await writeFile(join(root, ".config", "dotnet-tools.json"), "{}\n");
+  git("add", ".config/dotnet-tools.json");
+  git("commit", "-q", "-m", "base");
+  const before = await workDigest(root);
+  await writeFile(join(root, ".config", "dotnet-tools.json"), '{"tools":{}}\n');
+  assert.notEqual(await workDigest(root), before);
+});
+
 test("the digest leaves out exactly this list of names: version control, dependencies, tool caches, settings and history", () => {
   assert.deepEqual([...DIGEST_SKIPPED].sort(), [
     ".bash_history",

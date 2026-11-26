@@ -96,7 +96,7 @@ const coreReportStandIn = defineExtension({
 
 async function run(
   steps: readonly Step[],
-  options: { agentsDir?: string; setup?: (work: string) => Promise<void>; brief?: string; extra?: readonly Extension[]; rounds?: number } = {},
+  options: { agentsDir?: string; setup?: (work: string) => Promise<void>; brief?: string; extra?: readonly Extension[]; rounds?: number; followUps?: readonly string[] } = {},
 ): Promise<Run> {
   const dir = await mkdtemp(join(tmpdir(), "pivot-review-"));
   const ctx = BACKGROUND_CONTEXT;
@@ -133,6 +133,7 @@ async function run(
     const root = await harness.root(ctx, { agent: { model: { provider: "faux", modelId: "faux-1" }, extensions: [coreReportStandIn, extension, ...(options.extra ?? [])], cwd: work } });
     harness.resume();
     await (await root.submit({ type: "input", content: options.brief ?? BRIEF }, ctx)).wait(ctx);
+    for (const text of options.followUps ?? []) await (await root.submit({ type: "input", content: text }, ctx)).wait(ctx);
     const page = await harness.commit((tx) => tx.scanEntries({ conversationId: root.id, order: "ascending" }, 500), ctx);
     for (const entry of page.items) {
       if (entry.kind !== "pi.tool-result") continue;
@@ -303,7 +304,7 @@ test("the built-in reviewer has no turn cap, and a reviewer with many rounds sti
   assert.match(resultsOf(r, "review")[0]!, /^review pass /);
 });
 
-test("a Ticket gets three reviews: a fourth is refused, and ready without a clean last pass turns into blocked", async () => {
+test("a request gets three reviews: a fourth is refused, and ready without a clean last pass turns into blocked", async () => {
   const fail = (previous: JsonObject[]): Step[] => [call("review"), call("verdict", { verdict: "fail", findings: [{ claim: "wrong", evidence: "x", ...WITNESS }], previous }), say("reviewer done")];
   const r = await run([
     ...fail([]),
@@ -316,8 +317,8 @@ test("a Ticket gets three reviews: a fourth is refused, and ready without a clea
   ]);
   const reviews = resultsOf(r, "review");
   assert.equal(reviews.length, 4);
-  assert.match(reviews[2]!, /\n\nReviews used: 3 of 3 for this Ticket\.$/);
-  assert.match(reviews[3]!, /^review refused: this Ticket has had 3 reviews, which is the limit \(3\)/);
+  assert.match(reviews[2]!, /\n\nReviews used: 3 of 3 for this request\.$/);
+  assert.match(reviews[3]!, /^review refused: this request has had 3 reviews, which is the limit \(3\)/);
   assert.equal(r.reviewerSaw.length, 3, "the refused call opens no reviewer");
   assert.match(resultsOf(r, "report")[0]!, /used all 3 reviews, which is the limit, and the latest failed\. Report blocked/);
   assert.equal(resultsOf(r, "report")[1], "accepted blocked");
@@ -334,8 +335,31 @@ test("passes count toward the budget too: a pass that is then edited, with no re
     call("report", { state: "ready", text: "done" }),
     say("end"),
   ], { rounds: 1 });
-  assert.match(resultsOf(r, "review")[1]!, /^review refused: this Ticket has had 1 reviews/);
-  assert.match(resultsOf(r, "report")[0]!, /used all 1 reviews, .* the latest passed, but files changed after it\. Report blocked/);
+  assert.match(resultsOf(r, "review")[1]!, /^review refused: this request has had 1 review, which/);
+  assert.match(resultsOf(r, "report")[0]!, /used all 1 review, .* the latest passed, but files changed after it\. Report blocked/);
+});
+
+test("after the budget is spent and the session reports blocked, the person's answer starts a new count: review runs again and ready goes through", async () => {
+  const r = await run([
+    call("touch", { path: "hello.txt", text: "bye" }),
+    call("review"),
+    call("verdict", { verdict: "fail", findings: [{ claim: "says bye", evidence: "ran it", ...WITNESS }] }),
+    say("reviewer done"),
+    call("review"),
+    call("report", { state: "blocked", text: "the review says bye is wrong; which word do you want?" }),
+    say("waiting for the person"),
+    call("touch", { path: "hello.txt", text: "hello" }),
+    call("review"),
+    call("verdict", { verdict: "pass", previous: [{ id: "D1", status: "fixed", evidence: "now hello", command: "cat hello.txt", output: "hello" }] }),
+    say("reviewer done"),
+    call("report", { state: "ready", text: "done" }),
+    say("end"),
+  ], { rounds: 1, followUps: ["Use hello."] });
+  const reviews = resultsOf(r, "review");
+  assert.match(reviews[1]!, /^review refused: this request has had 1 review/);
+  assert.equal(resultsOf(r, "report")[0], "accepted blocked");
+  assert.match(reviews[2]!, /^review pass [\s\S]*Reviews used: 1 of 1 for this request\.$/);
+  assert.equal(resultsOf(r, "report")[1], "accepted ready");
 });
 
 test("files tools write on their own after a pass do not void it; a change to the work still does", async () => {
@@ -867,7 +891,7 @@ test("the gate and digests do not depend on the snapshot: a pass is voided by a 
   );
   assert.match(resultsOf(r, "report")[0]!, /refused: files changed after the review passed/);
   const review = resultsOf(r, "review")[0]!;
-  assert.match(review, /^review pass [0-9a-f]{64}\nThe reviewer passed the work as it stands now\. Changing any file after this needs another review\.\n\nReviews used: 1 of 3 for this Ticket\.$/);
+  assert.match(review, /^review pass [0-9a-f]{64}\nThe reviewer passed the work as it stands now\. Changing any file after this needs another review\.\n\nReviews used: 1 of 3 for this request\.$/);
   assert.ok(!review.includes("tree"));
 });
 
@@ -997,7 +1021,7 @@ test("with a graph, a changed file no node's writes cover is listed in the revie
   assert.ok(input.includes(`${UNOWNED} c.txt. Judge whether each belongs to the request; it is not by itself a defect.`));
   assert.ok(input.indexOf(GIT_HEADING) < input.indexOf(UNOWNED));
   assert.ok(input.indexOf(UNOWNED) < input.indexOf("Scratch directory for this review"));
-  assert.ok(resultsOf(r, "review")[0]!.endsWith(`\n\n${UNOWNED} c.txt.\n\nReviews used: 1 of 3 for this Ticket.`));
+  assert.ok(resultsOf(r, "review")[0]!.endsWith(`\n\n${UNOWNED} c.txt.\n\nReviews used: 1 of 3 for this request.`));
 });
 
 test("with a graph whose writes cover every change, the input and the result say nothing about it", async () => {
