@@ -94,22 +94,33 @@ const WRITE_FLAGS: Readonly<Record<string, readonly string[]>> = {
 // allow-comment: a leading assignment can hand a command a program to run (GIT_EXTERNAL_DIFF, PAGER, LD_PRELOAD), so none passes
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
+// allow-comment: commands whose flags this file checks; a glob among their arguments could expand to one of those flags
+const FLAG_CHECKED = new Set(["find", "sed", "git", "uniq", "date", ...Object.keys(WRITE_FLAGS)]);
+
 export function isReadOnlyCommand(command: string): boolean {
   const segments = segmentsOf(command);
   if (segments === undefined) return false;
   let commands = 0;
-  for (const segment of segments) {
-    const name = segment[0];
+  for (const { words, globbed } of segments) {
+    const name = words[0];
     if (name === undefined) continue;
     if (ASSIGNMENT.test(name)) return false;
     if (name === "cd") {
       commands += 1;
       continue;
     }
-    if (!READ_ONLY_COMMANDS.has(name) || !readsOnly(name, segment.slice(1))) return false;
+    if (!READ_ONLY_COMMANDS.has(name) || (globbed && FLAG_CHECKED.has(name)) || !readsOnly(name, words.slice(1))) return false;
     commands += 1;
   }
   return commands > 0;
+}
+
+// allow-comment: getopt_long takes any unique prefix of a long option, so `--outp` is `--output`
+function namesFlag(arg: string, flags: readonly string[]): boolean {
+  const name = arg.split("=")[0]!;
+  return flags.some(
+    (flag) => name === flag || (flag.startsWith("--") && name.startsWith("--") && name.length >= 3 && flag.startsWith(name)) || (flag.length === 2 && !arg.startsWith("--") && arg.startsWith("-") && arg.slice(1).includes(flag.slice(1))),
+  );
 }
 
 function readsOnly(name: string, args: readonly string[]): boolean {
@@ -153,19 +164,20 @@ function gitReads(args: readonly string[]): boolean {
   const rest = words.slice(1);
   if (subcommand === "branch") return rest.every((arg) => GIT_BRANCH_LIST_FLAGS.has(arg));
   if (subcommand === "remote") return rest.every((arg) => GIT_REMOTE_LIST_FLAGS.has(arg));
-  return !rest.some((arg) => arg.startsWith("--output") || arg === "-O" || arg.startsWith("--open-files-in-pager") || arg === "--ext-diff");
+  return !rest.some((arg) => arg === "-O" || namesFlag(arg, GIT_REFUSED_FLAGS));
 }
 
 function writesThroughFlag(name: string, arg: string): boolean {
   const flags = WRITE_FLAGS[name];
-  if (flags === undefined || !arg.startsWith("-")) return false;
-  return flags.some(
-    (flag) => arg === flag || arg.startsWith(`${flag}=`) || (flag.length === 2 && !arg.startsWith("--") && arg.slice(1).includes(flag.slice(1))),
-  );
+  return flags !== undefined && arg.startsWith("-") && namesFlag(arg, flags);
 }
 
-function segmentsOf(command: string): readonly (readonly string[])[] | undefined {
-  const segments: string[][] = [];
+// allow-comment: these write a file or run a program set in the repository's configuration (external diff, textconv, filters)
+const GIT_REFUSED_FLAGS = ["--output", "--open-files-in-pager", "--ext-diff", "--textconv", "--filters"];
+
+function segmentsOf(command: string): readonly { readonly words: readonly string[]; readonly globbed: boolean }[] | undefined {
+  const segments: { words: string[]; globbed: boolean }[] = [];
+  let globbed = false;
   let words: string[] = [];
   let word = "";
   let inWord = false;
@@ -176,8 +188,9 @@ function segmentsOf(command: string): readonly (readonly string[])[] | undefined
   };
   const endSegment = (): void => {
     endWord();
-    if (words.length > 0) segments.push(words);
+    if (words.length > 0) segments.push({ words, globbed });
     words = [];
+    globbed = false;
   };
   let quote: '"' | "'" | undefined;
   let at = 0;
@@ -201,7 +214,7 @@ function segmentsOf(command: string): readonly (readonly string[])[] | undefined
         at += 2;
         continue;
       }
-      if (isSubstitution(command, at)) return undefined;
+      if (expands(command, at, true)) return undefined;
       word += char;
       at += 1;
       continue;
@@ -219,7 +232,8 @@ function segmentsOf(command: string): readonly (readonly string[])[] | undefined
       at += 1;
       continue;
     }
-    if (isSubstitution(command, at)) return undefined;
+    if (expands(command, at, false)) return undefined;
+    if (char === "*" || char === "?" || char === "[") globbed = true;
     if (char === ">") {
       // allow-comment: `2>&1` and `>&-` move a descriptor and write nothing, and a bare number before `>` names one
       if (inWord) {
@@ -278,12 +292,13 @@ function segmentsOf(command: string): readonly (readonly string[])[] | undefined
   return segments;
 }
 
-function isSubstitution(command: string, at: number): boolean {
+// allow-comment: bash rewrites `$...`, backticks, `{a,b}` and process substitution before the command runs, so the text checked here would not be what runs
+function expands(command: string, at: number, quoted: boolean): boolean {
   const char = command[at];
   const next = command[at + 1];
-  if (char === "`") return true;
-  if (char === "$" && next === "(") return true;
-  return (char === "<" || char === ">") && next === "(";
+  if (char === "`" || char === "$") return true;
+  if (quoted) return false;
+  return char === "{" || ((char === "<" || char === ">") && next === "(");
 }
 
 function redirectEnd(command: string, from: number): number | undefined {
