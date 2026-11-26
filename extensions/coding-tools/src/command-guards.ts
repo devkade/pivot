@@ -64,7 +64,7 @@ function refusal(bash: boolean): ToolExecutionResult {
 // allow-comment: the list is deliberately short, and everything outside it is a refusal rather than a guess
 const READ_ONLY_COMMANDS = new Set([
   "ls", "cat", "head", "tail", "wc", "grep", "egrep", "fgrep", "rg", "find", "stat", "file", "du", "df", "pwd", "echo",
-  "printf", "which", "type", "date", "whoami", "id", "uname", "hostname", "tree", "sort", "uniq", "cut", "tr", "nl",
+  "printf", "which", "type", "date", "whoami", "id", "uname", "tree", "sort", "uniq", "cut", "tr", "nl",
   "diff", "cmp", "basename", "dirname", "realpath", "readlink", "jq", "sed", "true", "test", "git", "cd",
 ]);
 
@@ -82,15 +82,16 @@ const GIT_REMOTE_LIST_FLAGS = new Set(["-v", "--verbose"]);
 
 const FIND_WRITERS = ["-exec", "-execdir", "-ok", "-okdir", "-delete", "-fls"];
 
-// allow-comment: an allowlisted command can still write a file through one of its own flags, and these are the only ones
+// allow-comment: an allowlisted command can still write a file or run a program through one of its own flags; these are refused
 const WRITE_FLAGS: Readonly<Record<string, readonly string[]>> = {
   date: ["-s", "--set"],
   file: ["-C", "--compile"],
-  rg: ["--pre"],
-  sort: ["-o", "--output"],
-  tree: ["-o"],
+  rg: ["--pre", "--hostname-bin"],
+  sort: ["-o", "--output", "-T", "--temporary-directory", "--compress-program"],
+  tree: ["-o", "-R"],
 };
 
+// allow-comment: a leading assignment can hand a command a program to run (GIT_EXTERNAL_DIFF, PAGER, LD_PRELOAD), so none passes
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
 export function isReadOnlyCommand(command: string): boolean {
@@ -98,23 +99,17 @@ export function isReadOnlyCommand(command: string): boolean {
   if (segments === undefined) return false;
   let commands = 0;
   for (const segment of segments) {
-    const words = withoutAssignments(segment);
-    const name = words[0];
+    const name = segment[0];
     if (name === undefined) continue;
+    if (ASSIGNMENT.test(name)) return false;
     if (name === "cd") {
       commands += 1;
       continue;
     }
-    if (!READ_ONLY_COMMANDS.has(name) || !readsOnly(name, words.slice(1))) return false;
+    if (!READ_ONLY_COMMANDS.has(name) || !readsOnly(name, segment.slice(1))) return false;
     commands += 1;
   }
   return commands > 0;
-}
-
-function withoutAssignments(words: readonly string[]): readonly string[] {
-  let at = 0;
-  while (at < words.length && ASSIGNMENT.test(words[at] ?? "")) at += 1;
-  return words.slice(at);
 }
 
 function readsOnly(name: string, args: readonly string[]): boolean {
@@ -122,6 +117,8 @@ function readsOnly(name: string, args: readonly string[]): boolean {
   if (name === "sed") return sedOnlyPrints(args);
   if (name === "git") return gitReads(args);
   if (name === "uniq") return args.filter((arg) => !arg.startsWith("-")).length < 2;
+  // allow-comment: BSD date sets the clock from a positional argument; only a `+format` one only prints
+  if (name === "date" && args.some((arg) => !arg.startsWith("-") && !arg.startsWith("+"))) return false;
   return !args.some((arg) => writesThroughFlag(name, arg));
 }
 
@@ -156,7 +153,7 @@ function gitReads(args: readonly string[]): boolean {
   const rest = words.slice(1);
   if (subcommand === "branch") return rest.every((arg) => GIT_BRANCH_LIST_FLAGS.has(arg));
   if (subcommand === "remote") return rest.every((arg) => GIT_REMOTE_LIST_FLAGS.has(arg));
-  return !rest.some((arg) => arg.startsWith("--output") || arg === "-O" || arg === "--open-files-in-pager");
+  return !rest.some((arg) => arg.startsWith("--output") || arg === "-O" || arg.startsWith("--open-files-in-pager") || arg === "--ext-diff");
 }
 
 function writesThroughFlag(name: string, arg: string): boolean {
