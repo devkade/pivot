@@ -160,7 +160,8 @@ test("a provider failure after a working answer starts the self-check's count ov
       await core.receive(consoleTrigger("m1", "please write hello.txt"));
       await telemetry.waitEnded("pivot.ticket");
       await probe.mainIdle();
-      assert.deepEqual(sleeps, [MODEL_ERROR_BACKOFF_MS, MODEL_ERROR_BACKOFF_MS], "the second failure followed a working answer, so it counts as the first in a row");
+      // allow-comment: each wait is the backoff less the milliseconds since the run ended, so it is compared in backoff units
+      assert.deepEqual(sleeps.map((ms) => Math.ceil(ms / MODEL_ERROR_BACKOFF_MS)), [1, 1], "the second failure followed a working answer, so it counts as the first in a row");
       assert.equal((await core.read({ kind: "ticket", ticketId: ticketIdOf(CONSOLE_SOURCE, "m1", 0) }))?.outcome?.text, "done");
     });
   });

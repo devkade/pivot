@@ -23,6 +23,9 @@ export const MAX_CONTINUES = 3;
 // allow-comment: only failures in a row count; fixenv-r (2026-11-26) failed two working Tickets on a 504 burst with a lifetime count
 export const MAX_MODEL_ERRORS = 3;
 
+// allow-comment: a failure that repeats after each working answer (a context too long to send) must still end the Ticket
+export const MAX_MODEL_ERROR_CONTINUES = MAX_CONTINUES * MAX_MODEL_ERRORS;
+
 // allow-comment: doubling 60/120/240 s spans a several-minute outage; a duration the owner allowed on 2026-11-26
 export const MODEL_ERROR_BACKOFF_MS = 60_000;
 
@@ -38,39 +41,48 @@ export interface SelfCheckInput {
   nudgeKey(n: number): string;
   // The fixed submission key of the n-th continue (n from 1), scoped the same way (continue:<number>:<n>).
   continueKey(n: number): string;
-  // allow-comment: a test seam; the default is an unref'd timer
+  // allow-comment: test seams; the defaults are an unref'd timer and the wall clock
   sleep?(ms: number): Promise<void>;
+  now?(): number;
 }
 
 // Awaits each run's outcome. Rules in order: a reported run ends the loop; an aborted run ends it; a run cut off at the turn
 // limit is continued, at most MAX_CONTINUES times; a `model_error` run is continued after a backoff until MAX_MODEL_ERRORS
-// failures in a row with no working answer between them; either limit reports failed; a run that ended without a Report
+// in a row with no working answer between them, or MAX_MODEL_ERROR_CONTINUES in all; any limit reports failed; a run that ended without a Report
 // gets a nudge, and after the last nudge also ending unreported the loop reports failed. The keys are fixed, so after a
 // restart the loop is re-walked from its first submission: each submit returns the original run and `reported` comes from
 // the core's durable ledger.
 export async function runSelfCheck(input: SelfCheckInput): Promise<void> {
   const sleep = input.sleep ?? ((ms: number) => delay(ms, undefined, { ref: false }));
+  const now = input.now ?? Date.now;
   let run = input.run;
   let nudges = 0;
   let continues = 0;
   let cutoffs = 0;
   let errors = 0;
+  let failures = 0;
   for (;;) {
     const outcome = await run.outcome;
     if (input.isStopped()) return;
     if (outcome.reported || outcome.status === "aborted") return;
     if (outcome.status === "unanswered" && outcome.reason === "model_error") {
       errors = outcome.progressed === true ? 1 : errors + 1;
-      if (errors > MAX_MODEL_ERRORS) {
+      failures += 1;
+      if (errors > MAX_MODEL_ERRORS || failures > MAX_MODEL_ERROR_CONTINUES) {
         await input.core.report({
           ticketId: input.ticketId,
           state: "failed",
-          text: `The model provider failed ${errors} times in a row (model_error) with no working answer between them, so the Executor Session could not go on; the work is unfinished.`,
+          text:
+            errors > MAX_MODEL_ERRORS
+              ? `The model provider failed ${errors} times in a row (model_error) with no working answer between them, so the Executor Session could not go on; the work is unfinished.`
+              : `The model provider failed ${failures} times on this Assignment (model_error), so the Executor Session could not go on; the work is unfinished.`,
           ...(outcome.text === undefined ? {} : { evidence: `Last session text: ${outcome.text}` }),
         });
         return;
       }
-      await sleep(MODEL_ERROR_BACKOFF_MS * 2 ** (errors - 1));
+      // allow-comment: a Recovery re-walk reaches old runs long after they ended; only what is left of the backoff is waited
+      const wait = MODEL_ERROR_BACKOFF_MS * 2 ** (errors - 1) - (outcome.endedAt === undefined ? 0 : Math.max(0, now() - outcome.endedAt));
+      if (wait > 0) await sleep(wait);
       if (input.isStopped()) return;
       continues += 1;
       run = await input.conversation.submit(CONTINUE_TEXT, input.continueKey(continues));

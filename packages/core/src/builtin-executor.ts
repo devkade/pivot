@@ -130,8 +130,8 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinE
       let run;
       try {
         // The fixed key dedupes in the core: starting again after Recovery returns the original run.
-        // allow-comment: awaited only when an entry gives notes, so a Pivot without them starts exactly as before
-        const notes = assignment.reason === "start" && (options.assignmentNotes?.length ?? 0) > 0 ? await startNotes(options) : [];
+        // allow-comment: a retry may open a fresh session on this Executor, so it gets the notes too; awaited only when there are some
+        const notes = assignment.reason !== "resume" && (options.assignmentNotes?.length ?? 0) > 0 ? await startNotes(options) : [];
         run = await conversation.submit([startBriefText(assignment), ...notes, SELF_CHECK_TEXT].join("\n\n"), `assign:${number}`);
       } catch (error) {
         release();

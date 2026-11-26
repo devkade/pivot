@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { makeAssignment } from "@pivot/extension-api/testing";
 import { profilePrompt, type ExecutorConversation, type Report, type RunOutcome } from "@pivot/extension-api";
 import { BUILTIN_EXTENSION_NAME, createBuiltinExecutor } from "../src/builtin-executor.ts";
-import { CONTINUE_TEXT, MAX_CONTINUES, MAX_MODEL_ERRORS, MODEL_ERROR_BACKOFF_MS, NUDGE_TEXT } from "../src/builtin-self-check.ts";
+import { CONTINUE_TEXT, MAX_CONTINUES, MAX_MODEL_ERROR_CONTINUES, MAX_MODEL_ERRORS, MODEL_ERROR_BACKOFF_MS, NUDGE_TEXT } from "../src/builtin-self-check.ts";
 import { makeBuiltinAdapter } from "./builtin-adapter.ts";
 
 function harness() {
@@ -252,6 +252,26 @@ test("a provider failure after a run that got working answers starts the count o
   await adapter.driver.settle();
   assert.equal(adapter.conversationFor("t1").submissions.length, 6);
   assert.deepEqual(adapter.sleeps, [1, 2, 4, 1, 2].map((n) => n * MODEL_ERROR_BACKOFF_MS));
+  assert.deepEqual(reports.map((r) => r.state), ["ready"]);
+});
+
+test("a failure that follows every working answer still ends the Ticket after MAX_MODEL_ERROR_CONTINUES continues", async () => {
+  const { adapter, reports, base } = harness();
+  for (let i = 0; i <= MAX_MODEL_ERROR_CONTINUES; i++) adapter.driver.script("t1", [], { end: { status: "unanswered", reason: "model_error", progressed: true } });
+  await adapter.extension.start(makeAssignment({ ticketId: "t1" }), base);
+  await adapter.driver.settle();
+  assert.equal(adapter.conversationFor("t1").submissions.length, MAX_MODEL_ERROR_CONTINUES + 1);
+  assert.deepEqual(reports.map((r) => r.state), ["failed"]);
+  assert.match(reports[0]!.text, /failed 10 times on this Assignment/);
+});
+
+test("a run that failed long ago is continued without waiting again, as a Recovery re-walk reaches it", async () => {
+  const { adapter, reports, base } = harness();
+  adapter.driver.script("t1", [], { end: { status: "unanswered", reason: "model_error", progressed: false, endedAt: Date.now() - 10 * MODEL_ERROR_BACKOFF_MS } });
+  adapter.driver.script("t1", [{ state: "ready", text: "done", evidence: "npm test ok" }]);
+  await adapter.extension.start(makeAssignment({ ticketId: "t1" }), base);
+  await adapter.driver.settle();
+  assert.deepEqual(adapter.sleeps, [], "the backoff had already passed");
   assert.deepEqual(reports.map((r) => r.state), ["ready"]);
 });
 
