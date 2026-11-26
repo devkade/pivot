@@ -10,7 +10,7 @@ import {
 } from "@pivot/extension-api";
 import { startBriefText } from "./messages.ts";
 import { readPrompt } from "./prompt-files.ts";
-import { runSelfCheck, SELF_CHECK_SECTION_KEY, SELF_CHECK_TEXT } from "./builtin-self-check.ts";
+import { backoffSleep, runSelfCheck, SELF_CHECK_SECTION_KEY, SELF_CHECK_TEXT } from "./builtin-self-check.ts";
 import type { BuiltinExecutorOptions } from "./options.ts";
 
 // The core's own Execution capability: an Executor Session in the core's Harness with the coding tools, the
@@ -70,7 +70,14 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinE
   // The loop running per Ticket and the conversation handle it drives. A reopen in the same process (the object survives)
   // hands a new handle: the old loop is cancelled and the loop re-walked on the new one.
   // A delivery's loop takes over the Ticket's entry (the newest run is the one to watch) and keeps the Assignment number.
-  const running = new Map<string, { readonly conversation: ExecutorConversation; readonly number: number; cancelled: boolean }>();
+  type Entry = { readonly conversation: ExecutorConversation; readonly number: number; cancelled: boolean; readonly wake: AbortController };
+  const running = new Map<string, Entry>();
+  // allow-comment: a cancelled or stopped loop may be waiting out a provider-failure backoff; the abort ends that wait at once
+  const cancel = (entry: Entry | undefined): void => {
+    if (entry === undefined) return;
+    entry.cancelled = true;
+    entry.wake.abort();
+  };
   const stopped = new Set<string>();
   const loops = new Set<Promise<void>>();
 
@@ -120,8 +127,8 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinE
       const current = running.get(ticketId);
       // Same handle and same Assignment: already running. A higher number on the same handle is a Resume: a new Assignment.
       if (current?.conversation === conversation && current.number === number) return;
-      if (current) current.cancelled = true;
-      const entry = { conversation, number, cancelled: false };
+      cancel(current);
+      const entry: Entry = { conversation, number, cancelled: false, wake: new AbortController() };
       running.set(ticketId, entry);
       stopped.delete(ticketId);
       const release = () => {
@@ -145,7 +152,7 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinE
         isStopped: () => entry.cancelled || stopped.has(ticketId),
         nudgeKey: (n) => `nudge:${number}:${n}`,
         continueKey: (n) => `continue:${number}:${n}`,
-        ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
+        sleep: (ms) => (options.sleep ?? backoffSleep)(ms, entry.wake.signal),
       });
       watch(ticketId, entry, loop);
     },
@@ -155,8 +162,8 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinE
       // Steer: the follow-up joins a run that is still going. The key dedupes in the core across restarts.
       const run = await conversation.submit(input, `deliver:${delivery.key}`, { whenBusy: "steer" });
       const current = running.get(ticketId);
-      if (current) current.cancelled = true;
-      const entry = { conversation, number: current?.number ?? 0, cancelled: false };
+      cancel(current);
+      const entry: Entry = { conversation, number: current?.number ?? 0, cancelled: false, wake: new AbortController() };
       running.set(ticketId, entry);
       const loop = runSelfCheck({
         ticketId,
@@ -166,13 +173,14 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinE
         isStopped: () => entry.cancelled || stopped.has(ticketId),
         nudgeKey: (n) => `nudge:${delivery.key}:${n}`,
         continueKey: (n) => `continue:${delivery.key}:${n}`,
-        ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
+        sleep: (ms) => (options.sleep ?? backoffSleep)(ms, entry.wake.signal),
       });
       watch(ticketId, entry, loop);
     },
 
     async stop(ticketId) {
       stopped.add(ticketId);
+      running.get(ticketId)?.wake.abort();
     },
 
     async whenIdle() {

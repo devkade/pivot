@@ -11,6 +11,8 @@ export type TicketInput = {
   brief: string;
   // allow-comment: the start Trigger's text, copied by the core and never by Main; absent on older records
   request?: string;
+  // allow-comment: the entry the request came from when that is not a person (a webhook, a Watchdog); absent for a person
+  requestFrom?: string;
   // allow-comment: Main's own reading, kept apart from the person's words
   assumptions?: string;
   // The readable half of the Ticket's display id (`<slug>-<ticketId>`), fixed here once so a later title edit cannot

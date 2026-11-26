@@ -20,7 +20,7 @@ const PINNED = {
   // 13: core never posts a Main run's final text; `reply` is the only way an answer or a Report's result is delivered.
   // The merge keeps both: main.md's heartbeat bullet still carries 11's news sentence beside 13's reply-only rule.
   // allow-comment: improve-125 appended a bullet: the message reaches the executor verbatim, own reading in `assumptions`
-  main: "5d1d046a85fcdaec10f9dc985fa648b35f04c50a7ea4d137cd41ef3205310b8b",
+  main: "99980703ef275baaeeb4e9b75a48d8a9905ffb026417f2684b9e042c2d0ed222",
   // allow-comment: improve-125 appended: read the provided skills, tools and reference docs first and follow them
   executor: "3f6d875a53f9db464257098178f3b0c8c1abf1e3f10e6a55f34d9d7c559a60af",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
@@ -122,7 +122,7 @@ const CARD_PINS: Record<string, string> = {
   // 07: the line every Executor's instructions gain naming its own Ticket's directory (verify-pivot 20261112-172741).
   workDir: "3b751af2575dc2252c8bf2e3c24bf915b7e645bfa20dd94079a281bee1b58463",
   // allow-comment: improve-125: the first message, the person's words verbatim beside Main's brief and assumptions
-  startBrief: "0cad794cd6cc41e60b6372d4c4179691851ee96beac9088e9954a7a9dce3b3b5",
+  startBrief: "4f73113a8c9a86ada1ede25091b12371e53b5372f4b429ec88ea627ee54ffa37",
   startBriefNoRequest: "af55452af366808604d657118de8e32f6c5ebdd3603091aef2548ca8f14f43aa",
 };
 
@@ -182,7 +182,7 @@ test("parseSections keys each section by its heading and trims the text; a repea
   assert.throws(() => parseSections("## a\n\n## b\ntwo\n", "x.md"), /is empty/);
 });
 
-test("cards.md loads with the sixteen sections the messages use", () => {
-  assert.equal(Object.keys(readSections("cards.md")).length, 16);
+test("cards.md loads with the seventeen sections the messages use", () => {
+  assert.equal(Object.keys(readSections("cards.md")).length, 17);
   assert.throws(() => readSections("no-such-file.md"));
 });

@@ -29,6 +29,10 @@ export const MAX_MODEL_ERROR_CONTINUES = MAX_CONTINUES * MAX_MODEL_ERRORS;
 // allow-comment: doubling 60/120/240 s spans a several-minute outage; a duration the owner allowed on 2026-11-26
 export const MODEL_ERROR_BACKOFF_MS = 60_000;
 
+// allow-comment: an unref'd timer that an abort ends early, so a stopped Ticket's loop does not wait out its backoff
+export const backoffSleep = (ms: number, signal?: AbortSignal): Promise<void> =>
+  delay(ms, undefined, { ref: false, ...(signal === undefined ? {} : { signal }) }).catch(() => undefined);
+
 export interface SelfCheckInput {
   readonly ticketId: string;
   readonly run: ExecutorRun;
@@ -53,7 +57,7 @@ export interface SelfCheckInput {
 // restart the loop is re-walked from its first submission: each submit returns the original run and `reported` comes from
 // the core's durable ledger.
 export async function runSelfCheck(input: SelfCheckInput): Promise<void> {
-  const sleep = input.sleep ?? ((ms: number) => delay(ms, undefined, { ref: false }));
+  const sleep = input.sleep ?? backoffSleep;
   const now = input.now ?? Date.now;
   let run = input.run;
   let nudges = 0;
