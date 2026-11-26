@@ -400,7 +400,7 @@ export function diffBody(tid) {
   return wrap;
 }
 // An Executor's session ends in a composer, as Main's conversation does: always there while the Executor works, with
-// Main's plain placeholder. A message sent here reaches the Executor directly; Main notes it was not in the loop (R11).
+// Main's plain placeholder. What is sent here goes to the Executor as a message from the person (R11).
 export function execComposer(tid) {
   const box = h("div", "composer");
   box.append(draftBox(`direct:${tid}`, "Message Executor…", "send-direct", { tid }));

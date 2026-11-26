@@ -269,7 +269,6 @@ export function sendDirect(tid, text) {
   text = text.trim();
   const t = E.tickets[tid];
   if (!text || !t) return;
-  exec(t, { kind: "user", tag: "you · direct", text }, E.sim);
+  exec(t, { kind: "user", tag: "you", text }, E.sim);
   exec(t, { kind: "assistant", text: "Understood. I'll take that into account for the rest of this Ticket.", model: "anthropic/claude-sonnet-5-5" }, E.sim);
-  mainSays(`You wrote to ${tid}'s Executor directly. I was not in the loop, so I won't weigh or remember it.`, E.sim);
 }
