@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pivot 콘솔 와이어프레임 (한국어 설명)</title>
+<style>
+body{font:15px/1.65 -apple-system,system-ui,sans-serif;max-width:1100px;margin:auto;padding:16px;color:#1f1f1f}
+h1{font-size:22px}h2{font-size:18px;border-top:2px solid #ddd;padding-top:16px;margin-top:30px}
+table{border-collapse:collapse;width:100%;font-size:13.5px;display:block;overflow-x:auto}
+td,th{border:1px solid #ddd;padding:5px 7px;text-align:left;vertical-align:top}th{background:#f0f0ee}
+img{max-width:100%;border:1px solid #ddd;margin:8px 0}
+.k{display:inline-block;background:#eee;border-radius:10px;padding:1px 8px;margin:2px 4px 2px 0;font-size:12.5px}
+.t{background:#f4f4f2;border-left:3px solid #555;padding:6px 10px;margin:8px 0}
+.pc{display:grid;grid-template-columns:1fr 1fr;gap:10px}.pc div{background:#fafaf8;border:1px solid #e6e6e3;padding:8px 10px}
+@media(max-width:700px){.pc{grid-template-columns:1fr}}
+</style>
+<h1>Pivot 콘솔 와이어프레임 — 한국어 설명</h1>
+<p>요구사항 R1~R19(<code>.scratch/console/requirements.md</code>)를 모두 지키면서 <b>배치만</b> 바꿔 본 7가지 안(B~H)과 기준이 되는 현재 시안 v8(A0)입니다. 회색 박스 수준이라 색·모양이 아니라 <b>어디에 무엇이 있는가</b>만 비교하면 됩니다. 원본(영문) 페이지: <a href="./">와이어프레임</a>.</p>
+<p>각 안은 같은 네 장면을 그립니다: (a) 09:05 central 보드 — T-101 이 일하고 T-102 가 질문 중, (b) 09:07 T-101 Ticket 화면 — 검수 결과, (c) 폰 — T-102 질문에 답하기, (d) 09:12 대시보드.</p>
+
+<h2>비교표</h2>
+<table>
+<tr><th>안</th><th>한 줄 아이디어</th><th>Main 자리</th><th>이동 방식</th><th>Ticket 화면</th><th>대시보드</th><th>밀도</th></tr>
+<tr><td><b>A0</b> 지금 v8 (참고)</td><td>보드는 위 탭, Main 은 오른쪽, 모든 것이 타일</td><td>오른쪽 사이드바</td><td>위쪽 보드 탭</td><td>타일</td><td>카드 열</td><td>넉넉</td></tr>
+<tr><td><b>B</b> 레일 받은편지함</td><td>메일 앱처럼: 왼쪽 레일 + Ticket 안의 항목 목록과 한 화면 집중, Main 은 오른쪽</td><td>오른쪽 사이드바</td><td>왼쪽 세로 레일</td><td>목록 + 한 화면 집중</td><td>표 한 장</td><td>넉넉</td></tr>
+<tr><td><b>C</b> 콘솔 서랍</td><td>Main 을 IDE 콘솔처럼 보드 아래 서랍으로, 보드는 전체 폭</td><td>아래 서랍</td><td>위쪽 보드 탭</td><td>탭</td><td>카드 열</td><td>넉넉</td></tr>
+<tr><td><b>D</b> Main 도 타일</td><td>Main 까지 전부 타일: 모든 보드의 첫 타일로 Main 고정, 터미널처럼 촘촘</td><td>보드 안 페인</td><td>왼쪽 세로 레일</td><td>타일</td><td>호스트 지도</td><td>촘촘</td></tr>
+<tr><td><b>E</b> 명령 우선</td><td>탭 없음: ⌘K 로 어디든 이동, Main 은 부를 때 슬라이드, Ticket 은 세로 타임라인</td><td>키로 부르는 오버레이</td><td>명령창(⌘K)</td><td>세로 타임라인</td><td>표 한 장</td><td>촘촘</td></tr>
+<tr><td><b>F</b> 이야기 보기</td><td>A0 틀 그대로, Ticket 만 위→아래로 읽히는 이야기, 대시보드는 호스트 지도</td><td>오른쪽 사이드바</td><td>위쪽 보드 탭</td><td>세로 타임라인</td><td>호스트 지도</td><td>넉넉</td></tr>
+<tr><td><b>G</b> 터미널</td><td>tmux 같은 화면: 상태줄 하나, ⌘K, 촘촘한 표, Main 은 아래쪽 로그</td><td>아래 서랍</td><td>명령창(⌘K)</td><td>목록 + 한 화면 집중</td><td>표 한 장</td><td>촘촘</td></tr>
+<tr><td><b>H</b> 차분한 오버레이</td><td>보드가 화면을 다 쓰고, Main 은 부르거나 알릴 게 있을 때만 나타남</td><td>키로 부르는 오버레이</td><td>왼쪽 세로 레일</td><td>탭</td><td>카드 열</td><td>넉넉</td></tr>
+</table>
+
+<h2>A0 · 지금 v8 (참고)</h2>
+<img src="screens/A0.png" alt="A0 와이어프레임">
+<p><span class="k">Main: 오른쪽 사이드바</span><span class="k">이동: 위쪽 탭</span><span class="k">Ticket: 타일</span><span class="k">대시보드: 카드</span></p>
+<p class="t">걸리는 요구사항 — R2(차분함): 탭·타일·사이드바·하단줄 네 영역이 동시에 보여 가장 붐빕니다.</p>
+<div class="pc"><div><b>장점</b><br>모든 화면이 한 번에 보임. v2~v8 에서 써 본 검증된 배치.</div><div><b>단점</b><br>붐빔. Executor 에게 직접 말 거는 입력창의 자리가 마땅치 않음. 사이드바가 한가할 때도 폭 30% 를 차지.</div></div>
+
+<h2>B · 레일 받은편지함</h2>
+<img src="screens/B.png" alt="B 와이어프레임">
+<p><span class="k">Main: 오른쪽 사이드바</span><span class="k">이동: 왼쪽 레일</span><span class="k">Ticket: 목록+집중</span><span class="k">대시보드: 표</span></p>
+<p>Ticket 을 열면 왼쪽에 "검수 / 세션 / diff / 터미널 / NOTES / Executor 와 대화" 목록이 있고, 고른 하나가 큰 화면으로 열립니다. Executor 직접 대화 자리(R11)를 목록 항목 하나로 해결합니다.</p>
+<p class="t">걸리는 요구사항 — R4/R5: Ticket 화면은 한 번에 한 페인. 타일처럼 나란히 보려면 ⌘-클릭(오른쪽 분할).</p>
+<div class="pc"><div><b>장점</b><br>가장 차분한 Ticket 화면. 직접 대화 입력에 드디어 자리가 생김.</div><div><b>단점</b><br>검수와 diff 를 나란히 보려면 분할해야 함. 레일이 모든 화면에서 60px 를 씀.</div></div>
+
+<h2>C · 콘솔 서랍</h2>
+<img src="screens/C.png" alt="C 와이어프레임">
+<p><span class="k">Main: 아래 서랍</span><span class="k">이동: 위쪽 탭</span><span class="k">Ticket: 탭</span><span class="k">대시보드: 카드</span></p>
+<p class="t">걸리는 요구사항 — R7: 서랍을 내리는 건 '접기' 가 아니라 최소화(R8)여야 하므로, 최신 메시지 한 줄은 늘 남깁니다.</p>
+<div class="pc"><div><b>장점</b><br>보드가 가장 넓음. Main 이 로그처럼 읽힘.</div><div><b>단점</b><br>낮고 긴 띠 안의 채팅은 읽기 어려움. 노트북에선 서랍이 높이를 많이 먹어 검수 표가 좁아짐.</div></div>
+
+<h2>D · Main 도 타일</h2>
+<img src="screens/D.png" alt="D 와이어프레임">
+<p><span class="k">Main: 보드 안 페인</span><span class="k">이동: 왼쪽 레일</span><span class="k">Ticket: 타일</span><span class="k">대시보드: 호스트 지도</span><span class="k">촘촘</span></p>
+<p class="t">걸리는 요구사항 — R5 vs R19: Main 도 타일 규칙(최대화·최소화)을 따르지만 움직이면 안 되므로 첫 칸에 고정하고 자동 분할은 그 뒤부터. R2: 촘촘해서 덜 차분함.</p>
+<div class="pc"><div><b>장점</b><br>모든 화면이 한 가지 모델(타일). 화면에 가장 많이 들어감.</div><div><b>단점</b><br>Main 이 작업 타일과 폭을 다툼. 촘촘해서 피곤함.</div></div>
+
+<h2>E · 명령 우선</h2>
+<img src="screens/E.png" alt="E 와이어프레임">
+<p><span class="k">Main: 오버레이</span><span class="k">이동: ⌘K</span><span class="k">Ticket: 세로 타임라인</span><span class="k">대시보드: 표</span><span class="k">촘촘</span></p>
+<p>Ticket 은 위에서 아래로 흐르는 타임라인이고, 결정할 것(질문·검수)은 맨 위 띠에 고정됩니다.</p>
+<p class="t">걸리는 요구사항 — R6: 보드는 ⌘K 와 경로 표시로만 가서 덜 보임. R10: Main 이 대신 답한 것은 오버레이를 열기 전까지 안 보임(닫혀 있을 땐 '대신 답함 1' 알약만).</p>
+<div class="pc"><div><b>장점</b><br>화면 장식이 가장 적음. 키보드로 가장 빠름.</div><div><b>단점</b><br>처음 쓰는 사람이 찾기 어려움. 타임라인이 동시에 열린 페인(R4)을 열기 전까지 숨김.</div></div>
+
+<h2>F · 이야기 보기</h2>
+<img src="screens/F.png" alt="F 와이어프레임">
+<p><span class="k">Main: 오른쪽 사이드바</span><span class="k">이동: 위쪽 탭</span><span class="k">Ticket: 세로 타임라인</span><span class="k">대시보드: 호스트 지도</span></p>
+<p class="t">걸리는 요구사항 — R4: diff·터미널은 동등한 타일이 아니라 타임라인 오른쪽에 붙는 첨부로 열림.</p>
+<div class="pc"><div><b>장점</b><br>지금 v8 에서 바뀌는 게 가장 적음. Ticket 이 한 번에 쭉 읽힘.</div><div><b>단점</b><br>긴 Ticket 은 스크롤이 길어짐. 호스트 하나가 놀고 있으면 지도가 공간을 낭비.</div></div>
+
+<h2>G · 터미널</h2>
+<img src="screens/G.png" alt="G 와이어프레임">
+<p><span class="k">Main: 아래 서랍(로그)</span><span class="k">이동: ⌘K</span><span class="k">Ticket: 목록+집중</span><span class="k">대시보드: 표</span><span class="k">촘촘</span></p>
+<p class="t">걸리는 요구사항 — R2: 가장 촘촘하고 가장 덜 차분함. R1: 폰에선 같은 검색창과 카드로 돌아감.</p>
+<div class="pc"><div><b>장점</b><br>노트북 화면에 가장 많이 들어감. 모든 동작에 단축키.</div><div><b>단점</b><br>가장 덜 차분함. 처음 쓰는 사람은 누를 데가 없음.</div></div>
+
+<h2>H · 차분한 오버레이</h2>
+<img src="screens/H.png" alt="H 와이어프레임">
+<p><span class="k">Main: 오버레이</span><span class="k">이동: 왼쪽 레일</span><span class="k">Ticket: 탭</span><span class="k">대시보드: 카드</span></p>
+<p class="t">걸리는 요구사항 — R10: Main 이 대신 답한 것은 열기 전까지 안 보이고, 상태줄의 알약이 유일한 신호.</p>
+<div class="pc"><div><b>장점</b><br>가장 차분한 데스크톱(R2).</div><div><b>단점</b><br>Main 이 안 보여서 지금 무슨 일이 있는지 덜 알게 됨. Main 에게 말하려면 키를 한 번 더 눌러야 함.</div></div>
+
+<h2>고르는 법</h2>
+<p>축 단위로 섞을 수 있습니다(예: H 의 Main 방식 + B 의 Ticket 화면). 2~3개 안(또는 조합)을 고르면 동작하는 시안으로 만듭니다.</p>
+</html>
