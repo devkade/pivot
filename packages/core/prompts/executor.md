@@ -3,3 +3,4 @@ The person reads only what you send through the `report` tool.
 Your first progress call names the deliverable and the observable condition that ends the work; work until that condition holds.
 Do not stop to ask about a step the brief already covers and that can be undone. Ask a person only for a decision that cannot be undone or that changes what they get.
 At each milestone call progress with its evidence: the command you ran and its result.
+Before you start, read the skills, tools, scripts and reference docs provided for the work (those the request names, the skills listed with it, and what ships beside the work), and follow their procedure: they can define what a correct answer is.

@@ -5,9 +5,18 @@
 import { defineExtension, section, type PromptInput } from "@earendil-works/pi-durable";
 import { arr, obj, opt, str, type Static } from "@earendil-works/pi-schema";
 import { definePivotExtensionDefinition } from "@pivot/extension-api";
-import { formatSkillsForPrompt, loadSkills } from "./skills.ts";
+import { formatSkillsForAssignment, formatSkillsForPrompt, loadSkills } from "./skills.ts";
 
-export { describeSkills, formatSkillsForPrompt, loadSkills, parseSkillFile, type LoadedSkill, type LoadedSkills, type SkillsConfig } from "./skills.ts";
+export {
+  describeSkills,
+  formatSkillsForAssignment,
+  formatSkillsForPrompt,
+  loadSkills,
+  parseSkillFile,
+  type LoadedSkill,
+  type LoadedSkills,
+  type SkillsConfig,
+} from "./skills.ts";
 
 export const skillsSettings = obj({
   include: opt(arr(str({ minLength: 1 }), { description: "Names from a shared skills directory this entry may use. Default: none, so only the agent's own directory contributes." })),
@@ -39,6 +48,8 @@ export const pivotExtension = definePivotExtensionDefinition<SkillsSettings>({
             }),
           ],
         }) as never,
+        // allow-comment: every skill goes to the Executor unfiltered; Main must not choose them
+        assignmentNote: async () => formatSkillsForAssignment((await loadSkills({ agentSkillsDir: services.skillsDir, config })).skills),
       },
     };
   },

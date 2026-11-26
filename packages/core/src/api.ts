@@ -95,6 +95,8 @@ export interface CreateTicketInput {
   readonly index?: number;
   /** What the Executor Session is asked to do. Non-empty. */
   readonly brief: string;
+  // allow-comment: Main's own reading, shown labelled apart from the person's message, which the core copies verbatim
+  readonly assumptions?: string;
   /** Short name for the messenger's Ticket thread. Default: the first line of `brief`, clipped. Written in the person's own language. */
   readonly title?: string;
   /**

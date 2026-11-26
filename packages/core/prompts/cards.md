@@ -36,3 +36,12 @@ Your instructions were just replaced. The new instance context quoted below hold
 
 ## work-dir
 Put every file this Ticket creates in this directory, under a relative path. An absolute path or one that reaches outside it is wrong even where nothing refuses it.
+
+## request-head
+The person's message, verbatim, as Pivot received it. Nobody rewrote it: where the brief above leaves out, narrows or changes a requirement it states, the message wins.
+
+## request-refs
+Files and links the message names
+
+## assumptions-head
+Main's assumptions (Main's own reading, not the person's words; check each against the message before you rely on it):

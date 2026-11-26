@@ -54,6 +54,8 @@ export interface AgentBundles {
   // Durable extension names, in settings order, for Main's session and for the built-in Executor's conversations.
   readonly main: readonly string[];
   readonly executor: readonly string[];
+  // allow-comment: each Executor-bundle entry's assignmentNote, in settings order (BuiltinExecutorOptions.assignmentNotes)
+  readonly executorNotes: readonly (() => Promise<string | undefined>)[];
 }
 
 // Every name one entry contributes to its bundle: a tool, a task, a prompt section. Two entries contributing one name
@@ -71,6 +73,7 @@ function contributedNames(agent: AgentAPI): readonly { readonly what: string; re
 export function agentBundles(agents: ReadonlyMap<string, AgentAPI>): AgentBundles {
   const main: string[] = [];
   const executor: string[] = [];
+  const executorNotes: (() => Promise<string | undefined>)[] = [];
   // One owner per name per bundle: Main's `bash` and an Executor's `bash` are different bundles, so they may repeat;
   // two entries in the same bundle may not (the registry would keep the last one silently).
   const owners = new Map<string, string>();
@@ -89,6 +92,7 @@ export function agentBundles(agents: ReadonlyMap<string, AgentAPI>): AgentBundle
     for (const bundle of bundles) claim(bundle, entryId, agent);
     if (agent.scope !== "executor") main.push(agent.durable.name);
     if (agent.scope !== "main") executor.push(agent.durable.name);
+    if (agent.scope !== "main" && agent.assignmentNote !== undefined) executorNotes.push(agent.assignmentNote);
   }
-  return { main, executor };
+  return { main, executor, executorNotes };
 }

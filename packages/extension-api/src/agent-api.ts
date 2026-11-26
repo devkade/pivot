@@ -31,6 +31,8 @@ export interface AgentAPI {
   readonly durable: Extension;
   // `scope: "executor"` only: a subagent lives inside an Executor.
   readonly subagents?: readonly SubagentSpec[];
+  // allow-comment: text the built-in Executor adds to a Ticket's first message (the skills list), so it is part of the task
+  readonly assignmentNote?: () => Promise<string | undefined>;
 }
 
 // The core's own Durable extension in each role's bundle. An entry with `scope: "both"` gets one object for both roles;

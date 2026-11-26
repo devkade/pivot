@@ -3,6 +3,8 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { createFakeHostServices } from "@pivot/extension-api/testing";
+import { pivotExtension } from "../src/index.ts";
 import { describeSkills, formatSkillsForPrompt, loadSkills, parseSkillFile } from "../src/skills.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "pivot-skills-"));
@@ -94,4 +96,17 @@ test("skills: the prompt text carries name, description and path, one line per s
   const described = describeSkills(loaded);
   assert.ok(described.some((line) => line.startsWith("listed (shared) ")));
   assert.ok(described.some((line) => line.startsWith("own (agent) ")));
+});
+
+test("skills: the entry's assignment note lists every available skill with its path and says to read them first, and is absent with none", async () => {
+  const { agent } = await home();
+  const services = (skillsDir: string) => createFakeHostServices({ entryId: "skills", skillsDir });
+  const empty = pivotExtension.create({}, services(agent)).agent!;
+  assert.equal(await empty.assignmentNote!(), undefined);
+  const first = await put(agent, "13f-analyzer", skill("13f-analyzer", "Analyze 13F filings"));
+  const second = await put(agent, "fuzzy-name-search", skill("fuzzy-name-search", "Find a fund by name"));
+  const note = (await pivotExtension.create({}, services(agent)).agent!.assignmentNote!()) ?? "";
+  assert.ok(note.startsWith("Skills available for this work. Before you start, read the SKILL.md"));
+  assert.ok(note.includes(`- 13f-analyzer: Analyze 13F filings (${first})`));
+  assert.ok(note.includes(`- fuzzy-name-search: Find a fund by name (${second})`));
 });
