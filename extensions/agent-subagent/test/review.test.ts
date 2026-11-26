@@ -362,6 +362,21 @@ test("after the budget is spent and the session reports blocked, the person's an
   assert.equal(resultsOf(r, "report")[1], "accepted ready");
 });
 
+test("a background job's end is not the person: it does not start a new count, and review stays refused", async () => {
+  const r = await run([
+    call("touch", { path: "hello.txt", text: "bye" }),
+    call("review"),
+    call("verdict", { verdict: "fail", findings: [{ claim: "says bye", evidence: "ran it", ...WITNESS }] }),
+    say("reviewer done"),
+    say("waiting on the job"),
+    call("review"),
+    say("end"),
+  ], { rounds: 1, followUps: ["[job 1 finished] exit 0\nlast lines: done"] });
+  const reviews = resultsOf(r, "review");
+  assert.equal(reviews.length, 2);
+  assert.match(reviews[1]!, /^review refused: this request has had 1 review/);
+});
+
 test("files tools write on their own after a pass do not void it; a change to the work still does", async () => {
   const r = await run([
     call("touch", { path: "out.txt", text: "hello" }),

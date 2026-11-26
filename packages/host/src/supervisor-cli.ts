@@ -56,9 +56,6 @@ function restartOnlySettingsChanged(): string[] {
   if (JSON.stringify(now.tailscale.allow) !== JSON.stringify(settings.tailscale.allow)) changed.push("server.tailscale.allow");
   return changed;
 }
-// A stop that arrives while the port and the tailnet are still being set up waits for them: the tailnet's first attempt
-// publishes the Serve mapping before keepTailnet resolves, and only the teardown below removes it. Node's default
-// SIGTERM would end the process with the mapping still published.
 let stopRequested: string | undefined;
 let stopNow: ((signal: string) => void) | undefined;
 const requestStop = (signal: string): void => {
