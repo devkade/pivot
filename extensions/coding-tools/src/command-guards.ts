@@ -4,7 +4,7 @@ import type { ToolExecutionResult, ToolRegistration } from "@earendil-works/pi-d
 import { agentRole } from "@pivot/extension-api";
 
 export const MAIN_READ_ONLY_REFUSAL =
-  "Refused: Main only inspects. Read-only commands such as ls, cat, grep, find, git status, git log, git diff and git show are allowed here. Building, testing, installing, running or changing files is a ticket's work: call create_ticket with the person's request.";
+  "Refused: Main only inspects. Read-only commands such as ls, cat, head, grep, rg, find, wc and sed -n 'N,Mp' are allowed here. Building, testing, installing, running programs, git, or changing files is a ticket's work: call create_ticket with the person's request.";
 
 // allow-comment: Durable's bash is not exported, so its ceiling for a timeout is repeated here for the message
 const MAX_TIMEOUT_SECONDS = Math.floor(2_147_483_647 / 1000);
@@ -61,24 +61,12 @@ function refusal(bash: boolean): ToolExecutionResult {
   return bash ? { output, structuredOutput: { output: "", truncated: false, exitCode: -1 }, isError: true } : { output, isError: true };
 }
 
-// allow-comment: the list is deliberately short, and everything outside it is a refusal rather than a guess
+// allow-comment: the list is deliberately short, and everything outside it is a refusal rather than a guess. No git: a repository's own config runs programs (fsmonitor, external diff, textconv) on plain reads
 const READ_ONLY_COMMANDS = new Set([
   "ls", "cat", "head", "tail", "wc", "grep", "egrep", "fgrep", "rg", "find", "stat", "file", "du", "df", "pwd", "echo",
   "printf", "which", "type", "date", "whoami", "id", "uname", "tree", "sort", "uniq", "cut", "tr", "nl",
-  "diff", "cmp", "basename", "dirname", "realpath", "readlink", "jq", "sed", "true", "test", "git", "cd",
+  "diff", "cmp", "basename", "dirname", "realpath", "readlink", "jq", "sed", "true", "test", "cd",
 ]);
-
-const GIT_READ_ONLY_SUBCOMMANDS = new Set([
-  "status", "log", "diff", "show", "ls-files", "ls-tree", "rev-parse", "blame", "grep", "describe", "shortlog",
-  "cat-file", "branch", "remote",
-]);
-
-const GIT_BRANCH_LIST_FLAGS = new Set([
-  "-a", "-r", "-v", "-vv", "-av", "-va", "--all", "--remotes", "--list", "--show-current", "--verbose", "--no-color",
-  "--color=never",
-]);
-
-const GIT_REMOTE_LIST_FLAGS = new Set(["-v", "--verbose"]);
 
 const FIND_WRITERS = ["-exec", "-execdir", "-ok", "-okdir", "-delete", "-fls"];
 
@@ -95,7 +83,7 @@ const WRITE_FLAGS: Readonly<Record<string, readonly string[]>> = {
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
 // allow-comment: commands whose flags this file checks; a glob among their arguments could expand to one of those flags
-const FLAG_CHECKED = new Set(["find", "sed", "git", "uniq", "date", ...Object.keys(WRITE_FLAGS)]);
+const FLAG_CHECKED = new Set(["find", "sed", "uniq", "date", ...Object.keys(WRITE_FLAGS)]);
 
 export function isReadOnlyCommand(command: string): boolean {
   const segments = segmentsOf(command);
@@ -126,7 +114,6 @@ function namesFlag(arg: string, flags: readonly string[]): boolean {
 function readsOnly(name: string, args: readonly string[]): boolean {
   if (name === "find") return !args.some((arg) => FIND_WRITERS.includes(arg) || arg.startsWith("-fprint"));
   if (name === "sed") return sedOnlyPrints(args);
-  if (name === "git") return gitReads(args);
   if (name === "uniq") return args.filter((arg) => !arg.startsWith("-")).length < 2;
   // allow-comment: BSD date sets the clock from a positional argument; only a `+format` one only prints
   if (name === "date" && args.some((arg) => !arg.startsWith("-") && !arg.startsWith("+"))) return false;
@@ -157,23 +144,10 @@ function sedOnlyPrints(args: readonly string[]): boolean {
   return scripts.length > 0 && scripts.every((script) => script.split(";").every((part) => SED_PRINT.test(part.trim())));
 }
 
-function gitReads(args: readonly string[]): boolean {
-  const words = args[0] === "--no-pager" ? args.slice(1) : args;
-  const subcommand = words[0];
-  if (subcommand === undefined || !GIT_READ_ONLY_SUBCOMMANDS.has(subcommand)) return false;
-  const rest = words.slice(1);
-  if (subcommand === "branch") return rest.every((arg) => GIT_BRANCH_LIST_FLAGS.has(arg));
-  if (subcommand === "remote") return rest.every((arg) => GIT_REMOTE_LIST_FLAGS.has(arg));
-  return !rest.some((arg) => arg === "-O" || namesFlag(arg, GIT_REFUSED_FLAGS));
-}
-
 function writesThroughFlag(name: string, arg: string): boolean {
   const flags = WRITE_FLAGS[name];
   return flags !== undefined && arg.startsWith("-") && namesFlag(arg, flags);
 }
-
-// allow-comment: these write a file or run a program set in the repository's configuration (external diff, textconv, filters)
-const GIT_REFUSED_FLAGS = ["--output", "--open-files-in-pager", "--ext-diff", "--textconv", "--filters"];
 
 function segmentsOf(command: string): readonly { readonly words: readonly string[]; readonly globbed: boolean }[] | undefined {
   const segments: { words: string[]; globbed: boolean }[] = [];
@@ -234,6 +208,8 @@ function segmentsOf(command: string): readonly { readonly words: readonly string
     }
     if (expands(command, at, false)) return undefined;
     if (char === "*" || char === "?" || char === "[") globbed = true;
+    // allow-comment: `<>` opens a file for writing and creates it
+    if (char === "<" && next === ">") return undefined;
     if (char === ">") {
       // allow-comment: `2>&1` and `>&-` move a descriptor and write nothing, and a bare number before `>` names one
       if (inWord) {
@@ -243,9 +219,10 @@ function segmentsOf(command: string): readonly { readonly words: readonly string
         } else endWord();
       }
       if (next === "&") {
-        const target = command[at + 2];
-        if (target === undefined || !/[0-9-]/.test(target)) return undefined;
-        at += 3;
+        // allow-comment: `>&1x` writes a file named `1x`; only a whole descriptor number or `-` is a duplication
+        const target = /^(?:[0-9]+|-)(?=$|[\s;|&)])/.exec(command.slice(at + 2));
+        if (target === null) return undefined;
+        at += 2 + target[0].length;
         continue;
       }
       const afterOperator = redirectEnd(command, next === ">" || next === "|" ? at + 2 : at + 1);

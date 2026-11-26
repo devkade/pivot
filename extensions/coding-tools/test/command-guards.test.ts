@@ -115,7 +115,7 @@ test("in Main, a mutating command is refused before Main's shell runner sees it"
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
 
 test("in Main, a read-only command runs", async () => {
-  for (const command of ["ls", "cat f.txt | grep x", `cd "${REPO}" && git status --short`]) {
+  for (const command of ["ls", "cat f.txt | grep x", `cd "${REPO}" && ls package.json`]) {
     const { text, isError } = await runTool({
       role: "main",
       tool: "bash",
@@ -205,13 +205,10 @@ const READ_ONLY: readonly string[] = [
   "ls",
   "ls -la",
   "cat f.txt | grep x",
-  "cd /tmp && git status",
-  "git status --short",
-  "git log --oneline -5",
-  "git diff HEAD",
-  "git show HEAD:f.txt",
-  "git branch -a",
-  "git remote -v",
+  "cd /tmp && ls",
+  "ls 2>&1 | head -3",
+  "ls >&2",
+  "ls 2>&- ; ls",
   "grep -rn foo .",
   "rg --files-with-matches foo",
   "find . -name '*.ts'",
@@ -300,6 +297,13 @@ const MUTATING: readonly string[] = [
   "git branch new-thing",
   "git remote add origin https://example.com/r.git",
   "git diff --output=f.txt",
+  "git status",
+  "git log --oneline -5",
+  "git grep -Otouch foo",
+  "git grep -nO'touch /tmp/pwn' foo",
+  "echo hi >&1x",
+  "echo hi >&-x",
+  "cat <>f.txt",
   "cat 'unbalanced",
 ];
 
