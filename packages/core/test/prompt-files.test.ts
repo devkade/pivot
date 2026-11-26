@@ -162,6 +162,11 @@ test("a Ticket with neither a stored request nor assumptions, or whose brief is 
   assert.equal(messages.startBriefText({ brief: "do x", request: "do x\n" }), "do x");
 });
 
+test("a message that contains the fence is quoted with a longer one, so its end stays unambiguous", () => {
+  const text = messages.startBriefText({ brief: "do x", request: "keep >>> as is" });
+  assert.ok(text.includes("\n<<<<\nkeep >>> as is\n>>>>"));
+});
+
 test("the files and links a message names are listed once each, without the sentence's punctuation", () => {
   assert.deepEqual(messages.requestReferences("see /app/x.py, ~/notes.md and ./a/b. Then https://e.com/p?q=1. Again /app/x.py; and/or 3/4"), [
     "/app/x.py",

@@ -170,9 +170,12 @@ export function startBriefText(input: { readonly brief: string; readonly request
   const quoted = request.trim() !== "" && request.trim() !== input.brief.trim();
   if (!quoted && assumptions === "") return input.brief;
   const references = quoted ? requestReferences(request) : [];
+  // allow-comment: the fence grows until the message does not contain it, so the end of the verbatim text stays unambiguous
+  let fence = 3;
+  while (request.includes(">".repeat(fence))) fence += 1;
   return [
     input.brief,
-    ...(quoted ? ["", card("request-head"), "<<<", request, ">>>"] : []),
+    ...(quoted ? ["", card("request-head"), "<".repeat(fence), request, ">".repeat(fence)] : []),
     ...(references.length === 0 ? [] : [`${card("request-refs")}: ${references.join(", ")}`]),
     ...(assumptions === "" ? [] : ["", card("assumptions-head"), assumptions]),
   ].join("\n");

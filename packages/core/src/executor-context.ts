@@ -85,24 +85,27 @@ async function reportedSince(rt: Runtime, ticketId: string, key: string, openAtS
   }, CTX);
 }
 
-// allow-comment: a run that failed after more entries than this certainly had working answers, and one is all it takes
-const PROGRESS_SCAN_ENTRIES = 200;
+// allow-comment: past this many entries a run certainly had working answers; the scan only needs the first one and the run's end
+const PROGRESS_SCAN_ENTRIES = 400;
 
-// allow-comment: one working answer since the run's input means the provider failed mid-work, which the self-check counts apart
-async function progressedSinceInput(conversation: Conversation): Promise<boolean> {
+// allow-comment: read from the run's own entries (its input to the next input), so a Recovery re-walk judges each old run alike
+async function runOfInput(conversation: Conversation, input: number): Promise<{ readonly progressed: boolean; readonly endedAt?: number }> {
+  let progressed = false;
+  let endedAt: number | undefined;
   let cursor: Parameters<Conversation["entries"]>[2];
   for (let seen = 0; seen < PROGRESS_SCAN_ENTRIES; ) {
-    const page = await conversation.entries({}, 50, cursor, CTX);
+    const page = await conversation.entries({ minEntryId: (input + 1) as never, order: "ascending" }, 50, cursor, CTX);
     for (const entry of page.items) {
-      if (UserEntry.is(entry)) return false;
-      const message = entry.model?.[0] as { readonly role?: string; readonly stopReason?: string } | undefined;
-      if (AssistantEntry.is(entry) && message?.role === "assistant" && message.stopReason !== "error" && message.stopReason !== "aborted") return true;
+      if (UserEntry.is(entry)) return { progressed, ...(endedAt === undefined ? {} : { endedAt }) };
+      const message = entry.model?.[0] as { readonly role?: string; readonly stopReason?: string; readonly timestamp?: number } | undefined;
+      if (typeof message?.timestamp === "number") endedAt = message.timestamp;
+      if (AssistantEntry.is(entry) && message?.role === "assistant" && message.stopReason !== "error" && message.stopReason !== "aborted") progressed = true;
     }
     seen += page.items.length;
-    if (page.next === undefined || page.items.length === 0) return false;
+    if (page.next === undefined || page.items.length === 0) break;
     cursor = page.next;
   }
-  return false;
+  return { progressed, ...(endedAt === undefined ? {} : { endedAt }) };
 }
 
 async function outcomeOf(
@@ -111,7 +114,7 @@ async function outcomeOf(
   key: string,
   openAtSubmit: boolean,
   conversation: Conversation,
-  wait: () => Promise<{ status: string; reason?: string; answer?: unknown }>,
+  wait: () => Promise<{ status: string; reason?: string; answer?: unknown; entry?: unknown }>,
 ): Promise<RunOutcome> {
   try {
     const settled = await wait();
@@ -128,7 +131,7 @@ async function outcomeOf(
       status: settled.reason === "aborted" ? "aborted" : "unanswered",
       reported,
       ...(reason === undefined ? {} : { reason }),
-      ...(reason === "model_error" ? { progressed: await progressedSinceInput(conversation) } : {}),
+      ...(reason === "model_error" && typeof settled.entry === "number" ? await runOfInput(conversation, settled.entry) : {}),
     };
   } catch {
     return { status: "aborted", reported: false };

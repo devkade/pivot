@@ -10,7 +10,7 @@ interface Script {
   readonly reports: readonly ReportDraft[];
   readonly gate?: Promise<void>;
   // How this run ends. Default: answered, `reported` true when it sent a Report.
-  readonly end?: { readonly status: "answered" | "unanswered" | "aborted"; readonly reason?: string; readonly progressed?: boolean };
+  readonly end?: { readonly status: "answered" | "unanswered" | "aborted"; readonly reason?: string; readonly progressed?: boolean; readonly endedAt?: number };
 }
 
 // Plays the core around the extension: one conversation per Ticket (the core hands each call the Ticket's context), each run
@@ -52,7 +52,8 @@ export function makeBuiltinAdapter() {
         }
         const end = next?.end ?? { status: "answered" as const };
         if (end.status === "answered") return { status: "answered", reported };
-        return { status: end.status, reported, ...(end.reason === undefined ? {} : { reason: end.reason }), ...(end.progressed === undefined ? {} : { progressed: end.progressed }) };
+        const extra = { ...(end.progressed === undefined ? {} : { progressed: end.progressed }), ...(end.endedAt === undefined ? {} : { endedAt: end.endedAt }) };
+        return { status: end.status, reported, ...(end.reason === undefined ? {} : { reason: end.reason }), ...extra };
       });
       const submit = conversation.submit.bind(conversation);
       conversations.set(ticketId, Object.assign(conversation, {

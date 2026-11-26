@@ -18,6 +18,8 @@ export function withCommandTimeout(tool: ToolRegistration, seconds: number): Too
   return {
     ...tool,
     async execute(args, api, context) {
+      // allow-comment: the default is for Executors; Main's commands have their own runner limit (mainCommandSeconds)
+      if (agentRole(await api.agent(context)) === "main") return tool.execute(args, api, context);
       // allow-comment: a wrapper over any tool knows only that its arguments are a plain object
       const call = args as { readonly timeout?: number };
       const asked = call.timeout;
@@ -117,16 +119,34 @@ function withoutAssignments(words: readonly string[]): readonly string[] {
 
 function readsOnly(name: string, args: readonly string[]): boolean {
   if (name === "find") return !args.some((arg) => FIND_WRITERS.includes(arg) || arg.startsWith("-fprint"));
-  if (name === "sed") return !args.some(sedWritesInPlace);
+  if (name === "sed") return sedOnlyPrints(args);
   if (name === "git") return gitReads(args);
   if (name === "uniq") return args.filter((arg) => !arg.startsWith("-")).length < 2;
   return !args.some((arg) => writesThroughFlag(name, arg));
 }
 
-// allow-comment: `-i`, `-i.bak` and a cluster such as `-ni` all edit in place, while `-e`, `-n` and `-E` only print
-function sedWritesInPlace(arg: string): boolean {
-  if (arg.startsWith("--")) return arg === "--in-place" || arg.startsWith("--in-place=");
-  return arg.startsWith("-") && arg.slice(1).split(".")[0]!.includes("i");
+// allow-comment: sed's own `w`, `W`, `r`, `e` and `s///w` write files or run commands, so only line-range prints pass
+const SED_PRINT = /^(?:(?:\d+|\$)(?:,(?:\d+|\$|\+\d+))?)?p$|^\d+q$/;
+const SED_FLAGS = new Set(["-n", "-E", "-r", "--quiet", "--silent", "--regexp-extended"]);
+
+function sedOnlyPrints(args: readonly string[]): boolean {
+  const scripts: string[] = [];
+  const explicit = args.some((arg) => arg === "-e" || arg === "--expression" || arg.startsWith("--expression="));
+  let files = 0;
+  for (let at = 0; at < args.length; at += 1) {
+    const arg = args[at]!;
+    if (arg === "-e" || arg === "--expression") {
+      const script = args[at + 1];
+      if (script === undefined) return false;
+      scripts.push(script);
+      at += 1;
+    } else if (arg.startsWith("--expression=")) scripts.push(arg.slice("--expression=".length));
+    else if (arg.startsWith("-")) {
+      if (!SED_FLAGS.has(arg) && !/^-[nEr]+$/.test(arg)) return false;
+    } else if (!explicit && scripts.length === 0 && files === 0) scripts.push(arg);
+    else files += 1;
+  }
+  return scripts.length > 0 && scripts.every((script) => script.split(";").every((part) => SED_PRINT.test(part.trim())));
 }
 
 function gitReads(args: readonly string[]): boolean {

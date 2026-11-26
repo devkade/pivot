@@ -23,6 +23,8 @@ export interface RunOutcome {
   readonly reason?: string;
   // allow-comment: `model_error` only; a run that got a working answer before failing restarts the self-check's count
   readonly progressed?: boolean;
+  // allow-comment: `model_error` only: when the run's last entry was written, so a re-walk waits out only what is left of a backoff
+  readonly endedAt?: number;
 }
 
 export interface ExecutorRun {
