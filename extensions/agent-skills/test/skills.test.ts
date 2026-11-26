@@ -102,11 +102,21 @@ test("skills: the entry's assignment note lists every available skill with its p
   const { agent } = await home();
   const services = (skillsDir: string) => createFakeHostServices({ entryId: "skills", skillsDir });
   const empty = pivotExtension.create({}, services(agent)).agent!;
-  assert.equal(await empty.assignmentNote!(), undefined);
+  assert.deepEqual(await empty.assignmentNote!(), {});
   const first = await put(agent, "13f-analyzer", skill("13f-analyzer", "Analyze 13F filings"));
   const second = await put(agent, "fuzzy-name-search", skill("fuzzy-name-search", "Find a fund by name"));
-  const note = (await pivotExtension.create({}, services(agent)).agent!.assignmentNote!()) ?? "";
+  const note = (await pivotExtension.create({}, services(agent)).agent!.assignmentNote!())?.text ?? "";
   assert.ok(note.startsWith("Skills available for this work. Before you start, read the SKILL.md"));
   assert.ok(note.includes(`- 13f-analyzer: Analyze 13F filings (${first})`));
   assert.ok(note.includes(`- fuzzy-name-search: Find a fund by name (${second})`));
+});
+
+test("skills: readFirst opens the first message with one line naming that skill, and names nothing when it is missing", async () => {
+  const { agent } = await home();
+  const services = createFakeHostServices({ entryId: "skills", skillsDir: agent });
+  const path = await put(agent, "pstack-tdd", skill("pstack-tdd", "TDD bug fix"));
+  const lead = (await pivotExtension.create({ readFirst: "pstack-tdd" }, services).agent!.assignmentNote!())?.lead;
+  assert.equal(lead, `Read the pstack-tdd skill (${path}) first and follow its procedure.`);
+  assert.equal((await pivotExtension.create({ readFirst: "no-such-skill" }, services).agent!.assignmentNote!())?.lead, undefined);
+  assert.equal((await pivotExtension.create({}, services).agent!.assignmentNote!())?.lead, undefined);
 });
