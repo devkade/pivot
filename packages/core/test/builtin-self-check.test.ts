@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { test } from "node:test";
 import { makeAssignment } from "@pivot/extension-api/testing";
 import { profilePrompt, type ExecutorConversation, type Report, type RunOutcome } from "@pivot/extension-api";
@@ -273,6 +274,27 @@ test("a run that failed long ago is continued without waiting again, as a Recove
   await adapter.driver.settle();
   assert.deepEqual(adapter.sleeps, [], "the backoff had already passed");
   assert.deepEqual(reports.map((r) => r.state), ["ready"]);
+});
+
+test("stop ends a loop that is waiting out a backoff at once, with no continue after it", async () => {
+  const reports: Report[] = [];
+  const core = { async report(r: Report) { reports.push(r); }, async progress() { return "relayed" as const; } };
+  const backing = durableBacking(async () => ({ status: "unanswered", reported: false, reason: "model_error", progressed: false }));
+  const waiting = gate();
+  const executor = createBuiltinExecutor({
+    workRoot: "/w",
+    agentHome: "/h",
+    sleep: async (_ms, signal) => {
+      waiting.open();
+      await once(signal!, "abort");
+    },
+  });
+  await executor.start(makeAssignment({ ticketId: "t1" }), execCtx(core, backing.handle()));
+  await waiting.promise;
+  await executor.stop("t1", execCtx(core, backing.handle()));
+  await executor.whenIdle();
+  assert.deepEqual(backing.keys, ["assign:1"]);
+  assert.deepEqual(reports, []);
 });
 
 test("a ready Report still ends the Ticket: no continue and no nudge follows", async () => {

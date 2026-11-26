@@ -74,6 +74,7 @@ const FIND_WRITERS = ["-exec", "-execdir", "-ok", "-okdir", "-delete", "-fls"];
 const WRITE_FLAGS: Readonly<Record<string, readonly string[]>> = {
   date: ["-s", "--set"],
   file: ["-C", "--compile"],
+  printf: ["-v"],
   rg: ["--pre", "--hostname-bin"],
   sort: ["-o", "--output", "-T", "--temporary-directory", "--compress-program"],
   tree: ["-o", "-R"],

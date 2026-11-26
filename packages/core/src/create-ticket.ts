@@ -189,6 +189,8 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
             brief: input.brief,
             // allow-comment: copied from the stored Trigger, not from Main, so no brief can rewrite the person's words
             ...(stored.text.trim() === "" ? {} : { request: stored.text }),
+            // allow-comment: a messenger or the host's own user route carries a person; a webhook or Watchdog entry does not, and its text must not outrank the brief
+            ...(stored.text.trim() === "" || sourceChannel !== undefined || !rt.extensionTable().has(input.source.entry) ? {} : { requestFrom: input.source.entry }),
             ...(input.assumptions === undefined || input.assumptions.trim() === "" ? {} : { assumptions: input.assumptions }),
             slug,
             executor,

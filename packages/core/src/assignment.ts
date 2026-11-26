@@ -18,6 +18,7 @@ export function assignmentOf(input: TicketInput): Assignment {
     reason: input.retry ? "retry" : resume ? "resume" : "start",
     brief: input.retry?.text ?? resume?.text ?? input.brief,
     ...(start && input.request !== undefined ? { request: input.request } : {}),
+    ...(start && input.requestFrom !== undefined ? { requestFrom: input.requestFrom } : {}),
     ...(start && input.assumptions !== undefined ? { assumptions: input.assumptions } : {}),
   };
 }

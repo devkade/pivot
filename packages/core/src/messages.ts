@@ -163,7 +163,7 @@ export function requestReferences(text: string): string[] {
 }
 
 // allow-comment: the person's words ride beside Main's brief so a requirement the brief dropped still reaches Executor and reviewer
-export function startBriefText(input: { readonly brief: string; readonly request?: string; readonly assumptions?: string }): string {
+export function startBriefText(input: { readonly brief: string; readonly request?: string; readonly requestFrom?: string; readonly assumptions?: string }): string {
   const request = input.request ?? "";
   const assumptions = input.assumptions?.trim() ?? "";
   // allow-comment: a brief that is the message word for word needs no second copy
@@ -175,7 +175,7 @@ export function startBriefText(input: { readonly brief: string; readonly request
   while (request.includes(">".repeat(fence))) fence += 1;
   return [
     input.brief,
-    ...(quoted ? ["", card("request-head"), "<".repeat(fence), request, ">".repeat(fence)] : []),
+    ...(quoted ? ["", card(input.requestFrom === undefined ? "request-head" : "request-head-source"), "<".repeat(fence), request, ">".repeat(fence)] : []),
     ...(references.length === 0 ? [] : [`${card("request-refs")}: ${references.join(", ")}`]),
     ...(assumptions === "" ? [] : ["", card("assumptions-head"), assumptions]),
   ].join("\n");

@@ -32,7 +32,7 @@ export interface BuiltinExecutorOptions {
   // allow-comment: absent or empty leaves a Ticket's first message exactly as before
   readonly assignmentNotes?: readonly (() => Promise<string | undefined>)[];
   // allow-comment: a test seam for the self-check's provider-failure backoff; default a timer
-  readonly sleep?: (ms: number) => Promise<void>;
+  readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   // The codemode experiment (`executors.builtin.codemode`): off is unchanged, byte for byte.
   readonly codemode?: boolean;
   // Estimated tokens (characters / 4) the codemode section may spend re-declaring tools for scripts. 0 lists none and

@@ -304,6 +304,7 @@ const MUTATING: readonly string[] = [
   "echo hi >&1x",
   "echo hi >&-x",
   "cat <>f.txt",
+  "printf -v PATH %s /tmp/x; ls",
   "cat 'unbalanced",
 ];
 
