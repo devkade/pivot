@@ -1,41 +1,31 @@
 import type { Context } from "@earendil-works/chord";
 import type { ToolExecutionApi, ToolRegistration, Wrap } from "@earendil-works/pi-durable";
 import { workDigest } from "./digest.ts";
-import { parseReviewHead, REVIEW_TOOL, type ReviewOutcome } from "./review.ts";
+import { reviewHistory, type ReviewHistory } from "./review.ts";
 import { entriesOf, toolResults } from "./transcript.ts";
 
 export const GATED_TOOL = "report";
 
-export interface ReviewHistory {
-  readonly latest: ReviewOutcome | undefined;
-  readonly failures: number;
+function left(rounds: number, reviews: number): string {
+  const n = rounds - reviews;
+  return ` ${n} review${n === 1 ? "" : "s"} left for this Ticket.`;
 }
 
-export function reviewHistory(results: readonly { toolName: string; isError: boolean; text: string }[]): ReviewHistory {
-  let latest: ReviewOutcome | undefined;
-  let failures = 0;
-  for (const result of results) {
-    if (result.toolName !== REVIEW_TOOL || result.isError) continue;
-    const outcome = parseReviewHead(result.text);
-    if (outcome === undefined) continue;
-    latest = outcome;
-    if (outcome.verdict === "fail") failures += 1;
-  }
-  return { latest, failures };
-}
-
+// allow-comment: the budget counts passes too, so a pass that is then edited still spends a review
+// `rounds` is the Ticket's review budget: every review counts, pass or fail; once spent without a clean pass, report blocked.
 export function refusalText(state: string, history: ReviewHistory, digestNow: string | undefined, rounds: number): string | undefined {
   if (state !== "ready") return undefined;
-  const { latest, failures } = history;
+  const { latest, reviews } = history;
   if (latest === undefined) return "report ready refused: no independent review has judged this work. Call `review`, then report again.";
-  if (latest.verdict === "fail") {
-    if (failures >= rounds) {
-      return `report ready refused: the review has failed ${failures} times, which is the limit. Report blocked instead, naming the defects and unmet criteria that remain.`;
-    }
-    return "report ready refused: the latest review failed. Fix the defects and unmet criteria it named, call `review` again, then report.";
+  if (latest.verdict === "pass" && digestNow === latest.digest) return undefined;
+  if (reviews >= rounds) {
+    const why = latest.verdict === "fail" ? "failed" : "passed, but files changed after it";
+    return `report ready refused: this Ticket has used all ${rounds} reviews, which is the limit, and the latest ${why}. Report blocked instead, naming the defects and unmet criteria that remain.`;
   }
-  if (digestNow !== latest.digest) return "report ready refused: files changed after the review passed. Call `review` again, then report.";
-  return undefined;
+  if (latest.verdict === "fail") {
+    return `report ready refused: the latest review failed. Fix the defects and unmet criteria it named, call \`review\` again, then report.${left(rounds, reviews)}`;
+  }
+  return `report ready refused: files changed after the review passed. Call \`review\` again, then report.${left(rounds, reviews)}`;
 }
 
 function isStateArgs(args: unknown): args is { state: string } {

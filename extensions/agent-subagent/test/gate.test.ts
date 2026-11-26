@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { refusalText, reviewHistory } from "../src/gate.ts";
-import { parseReviewHead, reviewText } from "../src/review.ts";
+import { refusalText } from "../src/gate.ts";
+import { budgetRefusal, parseReviewHead, reviewHistory, reviewText } from "../src/review.ts";
 import { parseVerdict, VERDICT_PREFIX } from "../src/verdict.ts";
 
 const D1 = "a".repeat(64);
@@ -14,14 +14,15 @@ test("a review result round-trips through its first line, and nothing else parse
   assert.equal(parseReviewHead("review pass short"), undefined);
 });
 
-test("only successful results of the review tool count; the latest decides and every failure is counted", () => {
+test("only successful results of the review tool count; the latest decides and every review, pass or fail, is counted", () => {
   const history = reviewHistory([
     review("fail"),
     { toolName: "bash", isError: false, text: `review pass ${D1}` },
     { toolName: "review", isError: true, text: `review pass ${D1}` },
+    review("pass"),
     review("fail"),
   ]);
-  assert.deepEqual(history, { latest: { verdict: "fail", digest: D1 }, failures: 2 });
+  assert.deepEqual(history, { latest: { verdict: "fail", digest: D1 }, reviews: 3 });
 });
 
 test("only ready is gated: progress, blocked, failed and dropped never wait on a review", () => {
@@ -30,12 +31,28 @@ test("only ready is gated: progress, blocked, failed and dropped never wait on a
   assert.match(String(refusalText("ready", none, undefined, 3)), /no independent review/);
 });
 
-test("ready needs the latest review passed on exactly the files there are now", () => {
+test("ready needs the latest review passed on exactly the files there are now, and says how many reviews are left", () => {
   const passed = reviewHistory([review("fail"), review("pass")]);
   assert.equal(refusalText("ready", passed, D1, 3), undefined);
-  assert.match(String(refusalText("ready", passed, D2, 3)), /files changed after the review passed/);
-  assert.match(String(refusalText("ready", reviewHistory([review("pass"), review("fail")]), D1, 3)), /latest review failed/);
-  assert.match(String(refusalText("ready", reviewHistory([review("fail"), review("fail")]), undefined, 2)), /which is the limit/);
+  assert.match(String(refusalText("ready", passed, D2, 3)), /files changed after the review passed\. .* 1 review left for this Ticket\.$/);
+  assert.match(String(refusalText("ready", reviewHistory([review("fail")]), undefined, 3)), /latest review failed\. .* 2 reviews left/);
+});
+
+test("a clean pass lets ready through even when it was the last review the budget allowed", () => {
+  assert.equal(refusalText("ready", reviewHistory([review("fail"), review("fail"), review("pass")]), D1, 3), undefined);
+});
+
+test("with the budget spent, a failed or edited latest review turns ready into a blocked Report", () => {
+  const failed = reviewHistory([review("pass"), review("fail"), review("fail")]);
+  assert.match(String(refusalText("ready", failed, undefined, 3)), /used all 3 reviews, which is the limit, and the latest failed\. Report blocked instead/);
+  const edited = reviewHistory([review("fail"), review("fail"), review("pass")]);
+  assert.match(String(refusalText("ready", edited, D2, 3)), /used all 3 reviews, .* the latest passed, but files changed after it\. Report blocked instead/);
+  assert.match(String(refusalText("ready", reviewHistory([review("fail"), review("fail")]), undefined, 2)), /used all 2 reviews/);
+});
+
+test("the review tool's own refusal starts at the budget and not before", () => {
+  assert.equal(budgetRefusal(2, 3), undefined);
+  assert.match(String(budgetRefusal(3, 3)), /^review refused: this Ticket has had 3 reviews, which is the limit \(3\)\. Report now: ready if .*otherwise blocked/);
 });
 
 test("a verdict reads back only from its own prefix and shape", () => {
@@ -44,9 +61,9 @@ test("a verdict reads back only from its own prefix and shape", () => {
   assert.equal(parseVerdict("pass"), undefined);
 });
 
-test("a failed review, a rebuttal run and a second failed review count two failures toward rounds", () => {
+test("a rebuttal run between two failed reviews is not a review: two reviews count toward the budget", () => {
   const history = reviewHistory([review("fail", D1), { toolName: "bash", isError: false, text: "the rebuttal evidence, run by the builder" }, review("fail", D2)]);
-  assert.equal(history.failures, 2);
+  assert.equal(history.reviews, 2);
   assert.match(String(refusalText("ready", history, undefined, 2)), /Report blocked instead/);
   assert.match(String(refusalText("ready", history, undefined, 3)), /latest review failed/);
 });
