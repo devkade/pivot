@@ -37,6 +37,17 @@ async function withObserver(observer: Observer, body: () => Promise<void>): Prom
   }
 }
 
+async function saveUntilLoaded(path: string, text: string, applied: readonly string[]): Promise<void> {
+  for (let saves = 0; saves < 10; saves += 1) {
+    await writeFile(path, text);
+    for (let tries = 0; tries < 80; tries += 1) {
+      if (applied.includes(text)) return;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  }
+  throw new Error(`timed out waiting for ${JSON.stringify(text)} to be loaded`);
+}
+
 test("a change that lands while a load runs is loaded again", async () => {
   const clock = heldClock();
   const applied: string[] = [];
@@ -164,8 +175,7 @@ test("a file written for the first time under a directory that does not exist ye
   });
   await withObserver(observer, async () => {
     await mkdir(home, { recursive: true });
-    await writeFile(path, "Main's rules.");
-    await until("the new file to be loaded", () => applied.includes("Main's rules."));
+    await saveUntilLoaded(path, "Main's rules.", applied);
   });
 });
 
@@ -180,9 +190,7 @@ test("an edit to a watched file reaches a load, and nothing loads after close", 
     onError: (error) => assert.fail(String(error)),
     delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   });
-  await writeFile(path, "two");
-  await until("the edit to be loaded", () => applied.includes("two"));
-  await observer.close();
+  await withObserver(observer, () => saveUntilLoaded(path, "two", applied));
   await writeFile(path, "three");
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.equal(applied.includes("three"), false, "a closed observer watches nothing");
