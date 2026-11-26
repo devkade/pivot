@@ -68,7 +68,7 @@ export const codingToolSettings = obj({
   mainAccess: opt(
     oneOf(["read-only", "full"] as const, {
       description:
-        'bash, write and edit: "read-only" lets Main only inspect (read-only commands such as ls, cat, grep, find, git status) and refuses write and edit, pointing the work at a ticket; "full" leaves Main\'s tools as they were. Default "read-only".',
+        'bash, write and edit: "read-only" lets Main only inspect (allowlisted read-only commands such as ls, cat, grep, find; no git) and refuses write and edit, pointing the work at a ticket; "full" leaves Main\'s tools as they were. Default "read-only".',
     }),
   ),
 });
