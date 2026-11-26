@@ -61,9 +61,10 @@ export function builtinExecutorExtensions(options: BuiltinExecutorOptions): Exte
 }
 
 // allow-comment: a note that fails to load is dropped; an unreadable skills directory must not keep a Ticket from starting
-async function startNotes(options: BuiltinExecutorOptions): Promise<string[]> {
+async function startNotes(options: BuiltinExecutorOptions): Promise<{ readonly leads: string[]; readonly texts: string[] }> {
   const notes = await Promise.all((options.assignmentNotes ?? []).map((note) => note().catch(() => undefined)));
-  return notes.filter((note): note is string => note !== undefined && note.trim() !== "");
+  const present = (value: string | undefined): value is string => value !== undefined && value.trim() !== "";
+  return { leads: notes.map((note) => note?.lead).filter(present), texts: notes.map((note) => note?.text).filter(present) };
 }
 
 export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinExecutor {
@@ -138,8 +139,8 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinE
       try {
         // The fixed key dedupes in the core: starting again after Recovery returns the original run.
         // allow-comment: a retry may open a fresh session on this Executor, so it gets the notes too; awaited only when there are some
-        const notes = assignment.reason !== "resume" && (options.assignmentNotes?.length ?? 0) > 0 ? await startNotes(options) : [];
-        run = await conversation.submit([startBriefText(assignment), ...notes, SELF_CHECK_TEXT].join("\n\n"), `assign:${number}`);
+        const notes = assignment.reason !== "resume" && (options.assignmentNotes?.length ?? 0) > 0 ? await startNotes(options) : { leads: [], texts: [] };
+        run = await conversation.submit([...notes.leads, startBriefText(assignment), ...notes.texts, SELF_CHECK_TEXT].join("\n\n"), `assign:${number}`);
       } catch (error) {
         release();
         throw error;

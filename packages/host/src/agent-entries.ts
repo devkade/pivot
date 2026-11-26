@@ -4,7 +4,7 @@
 // Today's tools stay on with no line in the settings file because the host supplies these entries itself when the file
 // names no entry with that id. The file wins whenever it does: `"tool-bash": {"package": "@pivot/coding-tools", "enabled":
 // false}` is how one tool is switched off, and nothing else in the deployment changes.
-import type { AgentAPI } from "@pivot/extension-api";
+import type { AgentAPI, AssignmentNote } from "@pivot/extension-api";
 import { ConfigError } from "./config.ts";
 
 export interface DefaultAgentEntry {
@@ -55,7 +55,7 @@ export interface AgentBundles {
   readonly main: readonly string[];
   readonly executor: readonly string[];
   // allow-comment: each Executor-bundle entry's assignmentNote, in settings order (BuiltinExecutorOptions.assignmentNotes)
-  readonly executorNotes: readonly (() => Promise<string | undefined>)[];
+  readonly executorNotes: readonly (() => Promise<AssignmentNote | undefined>)[];
 }
 
 // Every name one entry contributes to its bundle: a tool, a task, a prompt section. Two entries contributing one name
@@ -73,7 +73,7 @@ function contributedNames(agent: AgentAPI): readonly { readonly what: string; re
 export function agentBundles(agents: ReadonlyMap<string, AgentAPI>): AgentBundles {
   const main: string[] = [];
   const executor: string[] = [];
-  const executorNotes: (() => Promise<string | undefined>)[] = [];
+  const executorNotes: (() => Promise<AssignmentNote | undefined>)[] = [];
   // One owner per name per bundle: Main's `bash` and an Executor's `bash` are different bundles, so they may repeat;
   // two entries in the same bundle may not (the registry would keep the last one silently).
   const owners = new Map<string, string>();

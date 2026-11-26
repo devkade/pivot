@@ -119,13 +119,14 @@ test("the person's message reaches the Executor byte for byte beside Main's brie
     const exec = scripted((last) => (last.role === "toolResult" ? say("finished") : call("report", { state: "ready", text: "done", evidence: "pytest passed" })));
     const telemetry = observedTelemetry();
     const note = "Skills available for this work.\n- s3fifo: the cache policy (/skills/s3fifo/SKILL.md)";
-    const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home"), assignmentNotes: [async () => note, async () => undefined] };
+    const lead = "Read the pstack-tdd skill (/skills/pstack-tdd/SKILL.md) first and follow its procedure.";
+    const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home"), assignmentNotes: [async () => ({ text: note }), async () => ({ lead }), async () => undefined] };
     await withPivot({ main, exec, builtin, env: workDirEnv, telemetry, messengerless: true }, async ({ core, probe }) => {
       await core.receive(consoleTrigger("m1", request));
       await telemetry.waitEnded("pivot.ticket");
       await probe.mainIdle();
       const first = exec.calls[0]!.text;
-      assert.ok(first.startsWith("implement S3FIFO\n"), "Main's brief still opens the message, as before");
+      assert.ok(first.startsWith(`${lead}\n\nimplement S3FIFO\n`), "a lead line opens the message, then Main's brief, as before");
       assert.ok(first.includes(`<<<\n${request}\n>>>`), "the message follows it, byte for byte");
       assert.ok(first.includes("Files and links the message names: /app/data/trace.csv, https://example.com/spec.md"));
       const assumptions = first.indexOf("Main's assumptions");

@@ -3,7 +3,7 @@ import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import type { CompactionSettings, HarnessOptions, ModelRef, RegistryReader, Storage } from "@earendil-works/pi-durable";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import type { Facet, Principal } from "@earendil-works/chord/next";
-import type { WatchdogFactory } from "@pivot/extension-api";
+import type { AssignmentNote, WatchdogFactory } from "@pivot/extension-api";
 import type { ConsoleCore } from "./api.ts";
 import type { PivotEvent } from "./events.ts";
 import type { PivotTestHooks } from "./failpoints.ts";
@@ -30,7 +30,7 @@ export interface BuiltinExecutorOptions {
   // core's own bundle in the profile. The host composes them (compose.ts); the core only names them.
   readonly agentExtensions?: readonly string[];
   // allow-comment: absent or empty leaves a Ticket's first message exactly as before
-  readonly assignmentNotes?: readonly (() => Promise<string | undefined>)[];
+  readonly assignmentNotes?: readonly (() => Promise<AssignmentNote | undefined>)[];
   // allow-comment: a test seam for the self-check's provider-failure backoff; default a timer
   readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   // The codemode experiment (`executors.builtin.codemode`): off is unchanged, byte for byte.
