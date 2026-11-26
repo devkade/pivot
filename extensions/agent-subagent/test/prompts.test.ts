@@ -6,7 +6,7 @@ import { DELEGATION_TEXT, REVIEWER_TEXT } from "../src/index.ts";
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
 
 test("the delegation prompt is exactly the pinned wording", () => {
-  assert.equal(sha(DELEGATION_TEXT), "a13f1ef3175f8f023e45bf68ddf1a18aec4648d7c08401bde6fa539fd4c6ffcd");
+  assert.equal(sha(DELEGATION_TEXT), "ef247f51e8b10c9716a304b93f224a4f8897c4a5ab194503d6296d7b9393243a");
 });
 
 test("the reviewer prompt is exactly the pinned wording", () => {
@@ -24,11 +24,18 @@ test("the delegation prompt names the tool the gate wants and the rebuttal chann
   assert.ok(DELEGATION_TEXT.includes("`rebuttals`"));
   });
 
-test("the delegation prompt sends a note after a pass to the report by default and prices a change after it", () => {
+test("the delegation prompt keeps the files as they are after a pass, sends notes to the report, and fixes only a failed review's defects", () => {
   const flat = DELEGATION_TEXT.replace(/\s+/g, " ");
-  assert.ok(flat.includes("a note goes into your report for the person by default"));
-  assert.ok(flat.includes("fix it only when it breaks something the person asked for"));
-  assert.ok(flat.includes("any change after a pass needs another review"));
+  assert.ok(flat.includes("After a pass, do not change the files for a note"));
+  assert.ok(flat.includes("write each one into your report for the person"));
+  assert.ok(flat.includes("Any change after a pass needs another review"));
+  assert.ok(flat.includes("Fix files only for a defect of a failed review"));
+});
+
+test("the delegation prompt tells the session the reviews are limited and what to report when they are used up", () => {
+  const flat = DELEGATION_TEXT.replace(/\s+/g, " ");
+  assert.ok(flat.includes("Each request gets a fixed number of reviews, passed or failed, and an answer or follow-up from the person starts a new count"));
+  assert.ok(flat.includes("When the reviews are used up and the latest did not pass on the files as they are, report blocked"));
 });
 
 test("the reviewer prompt checks coverage, blocks only on a witnessed defect, runs checks in place without a copy, and removes its own tests", () => {

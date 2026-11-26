@@ -16,7 +16,7 @@ const DNS = "fox.tailnet-abc.ts.net";
 const LOGIN = "alice@example.com";
 
 const FAKE_TAILSCALE = `#!/usr/bin/env node
-import { readFileSync, writeFileSync, appendFileSync } from "node:fs";
+import { readFileSync, writeFileSync, appendFileSync, renameSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 const dir = dirname(fileURLToPath(import.meta.url));
@@ -47,7 +47,8 @@ if (args[0] === "serve") {
     control.serve.Web[authority] = { Handlers: { "/": { Proxy: args.at(-1) } } };
     control.serve.TCP[port] = { HTTPS: true };
   }
-  writeFileSync(controlPath, JSON.stringify(control));
+  writeFileSync(controlPath + ".tmp", JSON.stringify(control));
+  renameSync(controlPath + ".tmp", controlPath);
   process.exit(0);
 }
 process.exit(1);
@@ -81,7 +82,7 @@ async function waitFor<T>(what: string, read: () => Promise<T | undefined>, time
     const value = await read();
     if (value !== undefined) return value;
     if (Date.now() > until) throw new Error(`timed out waiting for ${what}`);
-    await sleep(100);
+    await sleep(5);
   }
 }
 
