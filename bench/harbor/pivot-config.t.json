@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "instance": "bench",
+  "models": {
+    "main": {
+      "provider": "opencodex",
+      "model": "combo/deepseek-v4.1-flash"
+    },
+    "executor": {
+      "provider": "opencodex",
+      "model": "combo/deepseek-v4.1-flash"
+    },
+    "thinkingLevel": "medium"
+  },
+  "extensions": {
+    "tool-bash": {
+      "package": "@pivot/coding-tools",
+      "settings": {},
+      "enabled": false
+    },
+    "bench-bash": {
+      "package": "@pivot-bench/bash-entry",
+      "settings": {
+        "executorCommandSeconds": 600,
+        "mainAccess": "read-only"
+      }
+    },
+    "skills": {
+      "package": "@pivot/agent-skills",
+      "settings": {
+        "paths": ["/opt/pivot/bench/harbor/skills-t"],
+        "include": [
+          "pstack-tdd",
+          "principle-laziness-protocol",
+          "principle-foundational-thinking",
+          "principle-redesign-from-first-principles",
+          "principle-attack-the-premise",
+          "principle-subtract-before-you-add",
+          "principle-minimize-reader-load",
+          "principle-outcome-oriented-execution",
+          "principle-experience-first",
+          "principle-exhaust-the-design-space",
+          "principle-build-the-lever",
+          "principle-model-the-domain",
+          "principle-boundary-discipline",
+          "principle-type-system-discipline",
+          "principle-make-operations-idempotent",
+          "principle-migrate-callers-then-delete-legacy-apis",
+          "principle-separate-before-serializing-shared-state",
+          "principle-prove-it-works",
+          "principle-fix-root-causes",
+          "principle-sequence-verifiable-units",
+          "principle-test-behavior-not-implementation",
+          "principle-explain-the-number"
+        ],
+        "readFirst": "pstack-tdd"
+      }
+    },
+    "checks": {
+      "package": "@pivot/agent-checks",
+      "settings": {}
+    }
+  },
+  "server": {
+    "enabled": false
+  }
+}
