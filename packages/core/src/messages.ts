@@ -169,7 +169,8 @@ export function startBriefText(input: { readonly brief: string; readonly request
   // allow-comment: a brief that is the message word for word needs no second copy
   const quoted = request.trim() !== "" && request.trim() !== input.brief.trim();
   if (!quoted && assumptions === "") return input.brief;
-  const references = quoted ? requestReferences(request) : [];
+  // allow-comment: an integration's paths and links are data, not files the person pointed at, so none is listed
+  const references = quoted && input.requestFrom === undefined ? requestReferences(request) : [];
   // allow-comment: the fence grows until the message does not contain it, so the end of the verbatim text stays unambiguous
   let fence = 3;
   while (request.includes(">".repeat(fence))) fence += 1;
