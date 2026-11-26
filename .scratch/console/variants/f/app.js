@@ -1,10 +1,10 @@
 // Variant F, "Story view": prototype v8's frame (top board tabs, Main in the right sidebar), but a Ticket reads top to
-// bottom as one story with its decision pinned above, diff and terminal opening as attachments split to the right;
-// the Dashboard is a map of the hosts. Content and logic: ../shared/engine.js.
+// bottom as its session in Main's conversation shape with its decision pinned above, diff and terminal opening as
+// attachments split to the right; the Dashboard is a map of the hosts. Content and logic: ../shared/engine.js.
 
 import * as G from "../shared/engine.js";
-import { U, $, h, btn, chip, params, region, variant, start, drawTiles, Tiles, hostMap, player, clockText, openPalette, stateDot, decisionBlock, settledLine, storyRows, flash } from "../shared/ui.js";
-import { drawMain, hostBoards, syncNeeds, phoneNav, phoneNeeds, footHints } from "../shared/frame.js";
+import { U, $, h, btn, chip, params, region, variant, start, drawTiles, Tiles, hostMap, player, clockText, openPalette, stateDot, decisionBlock, settledLine, flash } from "../shared/ui.js";
+import { drawMain, drawStory, hostBoards, syncNeeds, phoneNav, phoneNeeds, footHints } from "../shared/frame.js";
 const { E, HOSTS, hhmm } = G;
 
 const S = { cur: params.get("board") || "central", prev: "central", tv: null, side: params.get("side") !== "0", sideMax: false, pv: params.get("pv") || "needs" };
@@ -62,7 +62,7 @@ function drawTv() {
   const show = b && (b.state === "open" || !b.dismissed);
   band.hidden = !show;
   region(band, `${b?.id}|${b?.rev}|${U.rev}|${U.mobile}`, () => !show ? [] : b.state === "open" ? [decisionBlock(b, "band")] : [h("div", "band-l", "Decision · settled, undo stays here"), settledLine(b)]);
-  region($("#story"), `${t.id}|${t.rev}|${U.rev}`, () => E.tickets[t.id] ? storyRows(t, { dense: false }) : h("div", "empty-note", `${t.id} is queued on ${t.def.host}: its Executor starts at ${hhmm(Math.ceil(t.def.start))}.`), { stick: true });
+  drawStory(t.id);
   const att = $("#attcol");
   att.hidden = !ATT.order.length;
   $(".storycol").hidden = U.mobile && ATT.order.length > 0;
@@ -129,7 +129,7 @@ variant({
   render, openTicket, openPart,
   keyTicket: () => S.cur === "ticket" ? S.tv : G.ticketOfSpec(curTiles()?.focus ?? ""),
   tiles: (id) => id === "att" ? ATT : id ? B[id] : curTiles(),
-  openTalk: (tid) => { openTicket(tid); setTimeout(() => { const s = $("#story"); s.scrollTop = s.scrollHeight; }); },
+  openTalk: (tid) => openTicket(tid),
   showMain: () => { S.side = true; if (U.mobile) S.pv = "main"; },
   onAct(d) {
     if (d.board && !d.act) { if (U.mobile) { S.cur = d.board; S.pv = "boards"; } else goBoard(d.board); return true; }

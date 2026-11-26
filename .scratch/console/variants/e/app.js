@@ -1,11 +1,11 @@
 // Variant E, "Command-first": no tabs. ⌘K reaches every board, Ticket, answer and pane; Main is an overlay summoned by
-// ` m (or the pill), and while it is closed a pill keeps "n answered for you" in view; a Ticket reads as one dense
-// vertical timeline with its decision pinned above it, attachments (diff, terminal) splitting to the right.
+// ` m (or the pill), and while it is closed a pill keeps "n answered for you" in view; a Ticket reads as its session in
+// Main's conversation shape with its decision pinned above it, attachments (diff, terminal) splitting to the right.
 // Content and logic: ../shared/engine.js.
 
 import * as G from "../shared/engine.js";
-import { U, $, h, btn, chip, params, region, variant, start, drawTiles, Tiles, dashTable, player, clockText, openPalette, stateDot, decisionBlock, settledLine, storyRows, flash } from "../shared/ui.js";
-import { drawMain, hostBoards, syncNeeds, phoneNeeds, footHints } from "../shared/frame.js";
+import { U, $, h, btn, chip, params, region, variant, start, drawTiles, Tiles, dashTable, player, clockText, openPalette, stateDot, decisionBlock, settledLine, flash } from "../shared/ui.js";
+import { drawMain, drawStory, hostBoards, syncNeeds, phoneNeeds, footHints } from "../shared/frame.js";
 const { E, HOSTS, hhmm } = G;
 
 const S = { cur: params.get("board") || "central", prev: "central", tv: null, main: params.get("main") === "1", mainMax: false, seen: 0, sel: 0 };
@@ -79,7 +79,7 @@ function drawTv() {
     if (!show) return [];
     return b.state === "open" ? [decisionBlock(b, "band")] : [h("div", "band-l", "Decision · settled, undo stays here"), settledLine(b)];
   });
-  region($("#story"), `${t.id}|${t.rev}|${U.rev}`, () => E.tickets[t.id] ? storyRows(t, { dense: true }) : h("div", "empty-note", `${t.id} is queued on ${t.def.host}: its Executor starts at ${hhmm(Math.ceil(t.def.start))}.`), { stick: true });
+  drawStory(t.id);
   const att = $("#attcol");
   att.hidden = !ATT.order.length;
   if (ATT.order.length) drawTiles(ATT, $("#attws"), $("#attstrip"), { single: U.mobile, back: U.mobile ? "timeline" : undefined });
@@ -132,7 +132,7 @@ variant({
   render, openTicket, openPart,
   keyTicket: () => S.cur === "ticket" ? S.tv : G.ticketOfSpec(curTiles()?.focus ?? ""),
   tiles: (id) => id === "att" ? ATT : id ? B[id] : curTiles(),
-  openTalk: (tid) => { openTicket(tid); setTimeout(() => { const s = $("#story"); s.scrollTop = s.scrollHeight; }); },
+  openTalk: (tid) => openTicket(tid),
   showMain: () => toggleMain(true),
   onAct(d) {
     if (d.board && !d.act) { goBoard(d.board); return true; }

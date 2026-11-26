@@ -165,7 +165,7 @@ export function partsOf(tid) {
 export function partExists(spec) {
   const [kind, ...rest] = spec.split("/");
   const arg = rest.join("/");
-  if (kind === "session" || kind === "term" || kind === "talk") return !!E.tickets[arg];
+  if (kind === "session" || kind === "term") return !!E.tickets[arg];
   if (kind === "review") return reviewsOf(arg).length > 0;
   if (kind === "diff") return !!DIFFS[arg];
   if (kind === "file") return !!FILES[arg];
@@ -177,7 +177,7 @@ export function partExists(spec) {
 export function ticketOfSpec(spec) {
   const [kind, ...rest] = spec.split("/");
   const arg = rest.join("/");
-  if (["session", "term", "diff", "review", "talk"].includes(kind)) return arg;
+  if (["session", "term", "diff", "review"].includes(kind)) return arg;
   if (kind === "file") return FILES[arg]?.tid ?? null;
   if (kind === "image") return IMAGES[arg]?.tid ?? null;
   if (kind === "card") return E.blocks[arg]?.tid ?? null;

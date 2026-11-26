@@ -37,13 +37,18 @@ body.side-max:not(.mobile) #side .col { max-width: 54rem; }
 .pinned-ref .kb-h { height: 26px; }
 .cnt { font: 600 10px/16px var(--mono); min-width: 16px; padding: 0 4px; text-align: center; border-radius: 8px; background: var(--error); color: oklch(0.18 0.02 25); }
 
-/* the talk-to-Executor panel (R11) */
-.talk-warn { padding: 10px 12px; border: 1px solid color-mix(in oklch, var(--warning) 45%, var(--border)); border-radius: 8px; background: color-mix(in oklch, var(--warning) 7%, var(--card)); font-size: var(--fs-ui); }
+/* talking to an Executor (R11): Main's composer at the foot of its session, a warning before the first message */
+.pf.compose { display: block; padding: 8px 10px 10px; white-space: normal; overflow: visible; }
+.talk-warn { padding: 8px 12px; border: 1px solid color-mix(in oklch, var(--warning) 45%, var(--border)); border-radius: 8px; background: color-mix(in oklch, var(--warning) 7%, var(--card)); font-size: var(--fs-ui); }
 .talk-warn b { color: var(--warning); }
-.talk-act { display: flex; gap: 8px; margin: 10px 0; flex-wrap: wrap; }
-.talk-screen { margin: 10px 0; border: 1px solid var(--border); border-radius: 8px; background: var(--terminal); }
-.talk-l { padding: 6px 12px; font: var(--fs-meta) var(--mono); color: var(--muted-fg); border-bottom: 1px solid var(--border); }
-.talk-screen .rows { padding: 8px 10px; }
+.talk-act { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.talk-l { padding: 0 4px 5px; font: var(--fs-meta) var(--mono); color: var(--warning); }
+
+/* an Executor's session in Main's conversation shape */
+.col.exec > .kb, .col.exec > .blk { margin: 10px 0; }
+.col.exec > .row.stop { gap: 8px; }
+.col.exec > .row.stop .badge { background: color-mix(in oklch, var(--k-image) 22%, transparent); color: var(--k-image); }
+.atts { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 4px; }
 
 /* ---------- the Dashboard as one table (B, E) ---------- */
 .dtable { max-width: 1180px; margin: 0 auto; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); overflow: hidden; }
@@ -93,33 +98,9 @@ body.side-max:not(.mobile) #side .col { max-width: 54rem; }
 .hm-d { display: inline-flex; align-items: center; gap: 8px; padding: 2px 8px; border-radius: 6px; }
 .hm-d:hover { background: var(--accent); }
 
-/* ---------- the story timeline (E dense, F roomy) ---------- */
-.story { position: relative; max-width: 52rem; margin: 0 auto; padding: 8px 16px 24px; }
-.story::before { content: ""; position: absolute; left: 70px; top: 14px; bottom: 20px; width: 1px; background: var(--border); }
-.ev { position: relative; padding: 4px 0; }
-.ev-l { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-.ev-t { width: 40px; flex: none; text-align: right; font: var(--fs-meta) var(--mono); color: var(--muted-fg); }
-.ev-dot { width: 9px; height: 9px; flex: none; border-radius: 50%; border: 2px solid var(--kc, var(--muted-fg)); background: var(--bg); position: relative; top: 1px; margin: 0 1px 0 3px; }
-.ev-open .ev-dot { background: var(--error); border-color: var(--error); }
-.ev-k { flex: none; width: 128px; font: 600 10px var(--mono); letter-spacing: 0.07em; text-transform: uppercase; color: var(--kc, var(--muted-fg)); }
-.ev-tt { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
-.ev-open .ev-tt { color: var(--error); font-weight: 600; }
-.ev-b { margin: 6px 0 8px 74px; }
-.ev-b > .row { margin: 0; }
-.ev-b .talk-warn, .ev-b .talk-act { margin-left: 0; }
+/* the Ticket's column (E, F) */
 .att { flex: none; padding: 0 7px; border-radius: 5px; font: var(--fs-meta)/18px var(--mono); color: var(--brand); background: color-mix(in oklch, var(--brand) 10%, transparent); }
 .att:hover { background: color-mix(in oklch, var(--brand) 22%, transparent); }
-.ev-x { flex: none; width: 18px; color: var(--muted-fg); }
-.ev-talk .talk-go { color: var(--warning); }
-.ev-talk .talk-go:hover { text-decoration: underline; }
-.ev-live .ev-dot { border-color: var(--brand); animation: pulse 1.2s infinite; }
-.story.dense .ev { padding: 1px 0; }
-.story.dense .ev-l { font: 12px/1.7 var(--mono); }
-.story.dense .ev-k { width: 116px; }
-.story:not(.dense) .ev { padding: 8px 0 2px; }
-.story:not(.dense) .ev-b { padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
-.story:not(.dense) .ev-b > .row { padding: 0; }
-.story .ev-b .prose { font-size: var(--fs-read); }
 
 /* the Ticket view's header line (all three) */
 #tvbar .tv-h { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; border-bottom: 1px solid var(--border); background: var(--sidebar); white-space: nowrap; overflow: hidden; }
@@ -249,11 +230,6 @@ body.mobile .hmap { min-height: 0; }
 .hm-q { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hm-h > * { white-space: nowrap; }
 .mainov:not(.on) { visibility: hidden; transition: transform 220ms var(--ease), visibility 0s 220ms; }
-body.mobile .story { padding: 6px 8px 20px; }
-body.mobile .story::before { left: 56px; }
-body.mobile .ev-t { width: 34px; }
-body.mobile .ev-k { display: none; }
-body.mobile .ev-b { margin-left: 52px; }
 body.mobile #etvbody, body.mobile #ftvbody { flex-direction: column; padding: 0; }
 body.mobile .storycol { border-radius: 0; border-width: 0; }
 body.mobile .band { max-height: none; flex: none; }
@@ -271,6 +247,9 @@ body.mobile .mainov { display: flex; }
 .dash-in { min-height: 100%; }
 .mainov { position: absolute !important; }
 .mainpill .n { color: oklch(0.45 0.16 300); }
-.ev-k { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.storycol .pf { flex: none; }
+.foot-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+body.mobile .foot-note, body.mobile .blk-h .pinned { display: none; }
+body.mobile:has(#etv:not([hidden]) #storyfoot.compose:not([hidden])) .fab { bottom: 96px; }
 body.mobile .ftop { display: none; }
 .storycol[hidden] { display: none; }

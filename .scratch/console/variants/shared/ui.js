@@ -1,7 +1,8 @@
-// What every layout variant draws the same way: a decision block, a session transcript, a review, a diff, a terminal,
-// a file, Main's conversation, a tiled board with maximize and minimize, the command palette, the clock controls.
-// Each variant arranges these differently (variants/{b,e,f}/app.js) and owns only its frame. Text and logic come from
-// engine.js; the pieces reuse prototype v8's renderer and stylesheet, so a block looks the same in every variant.
+// What every layout variant draws the same way: a decision block, a conversation (Main's, and an Executor's session in
+// the same shape), a review, a diff, a terminal, a file, a tiled board with maximize and minimize, the command palette,
+// the clock controls. Each variant arranges these differently (variants/{b,e,f}/app.js) and owns only its frame. Text
+// and logic come from engine.js; the pieces reuse prototype v8's renderer and stylesheet, so a block looks the same in
+// every variant.
 
 import { buildRows, toggleFold, defaultLevel, abbreviate } from "../../v8/renderer/model.js";
 import { renderRows } from "../../v8/renderer/transcript.js";
@@ -17,7 +18,7 @@ export const params = new URLSearchParams(location.search);
 // Layout state every variant shares. `rev` changes on every interaction; a region redraws when its key changes.
 export const U = {
   rev: 0, mobile: false, framed: params.get("view") === "phone", playing: params.get("pause") !== "1", speed: Number(params.get("speed") || 1),
-  reply: null, direct: {}, drafts: {}, folds: new Map(), cards: new Map(), viewed: new Set(), mode: {}, open: new Set(), pal: null, leader: false, ff: false,
+  reply: null, direct: {}, drafts: {}, folds: new Map(), cards: new Map(), viewed: new Set(), mode: {}, pal: null, leader: false, ff: false,
 };
 export const touch = () => { U.rev++; };
 let V = null; // the variant: { render, openTicket, openPart, keyTicket, onAct, leader, escape, commands, tiles }
@@ -42,8 +43,8 @@ export function draftBox(key, placeholder, sendAct, data = {}, rows = 1) {
   cin.append(ta, btn("send", "Send", { act: sendAct, ...data }));
   return cin;
 }
-export const KIND = { session: "session", diff: "diff", term: "terminal", file: "file", image: "image", mermaid: "diagram", review: "review", card: "needs you", talk: "talk" };
-export const KCOLOR = { session: "var(--k-session)", diff: "var(--k-diff)", term: "var(--k-term)", file: "var(--k-file)", image: "var(--k-image)", mermaid: "var(--k-mermaid)", review: "var(--k-review)", card: "var(--k-card)", talk: "var(--warning)" };
+export const KIND = { session: "session", diff: "diff", term: "terminal", file: "file", image: "image", mermaid: "diagram", review: "review", card: "needs you" };
+export const KCOLOR = { session: "var(--k-session)", diff: "var(--k-diff)", term: "var(--k-term)", file: "var(--k-file)", image: "var(--k-image)", mermaid: "var(--k-mermaid)", review: "var(--k-review)", card: "var(--k-card)" };
 // The decision Alt+1…9 answers: the one of the Ticket in view, else the oldest open one.
 export function keyBlock() { const tid = V?.keyTicket?.(); return (tid && G.openOf(tid)) || G.openBlocks()[0] || null; }
 
@@ -182,7 +183,7 @@ export function noticeNode(b) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// conversations: Pivot's rows; a session's rows get a kind band and its time, and its decisions at their place
+// conversations: Pivot's rows, drawn by v8's renderer for Main and for an Executor's session alike
 const lastRows = new Map();
 function convOptions(conv) {
   if (!U.folds.has(conv)) U.folds.set(conv, new Map());
@@ -204,16 +205,6 @@ export function rowNode(row, opts) {
   else if (row.kind === "user") linkify($(".bubble", node) ?? node, chipState);
   else if (row.kind === "report") linkify(node, chipState);
   return node;
-}
-export function band(row) {
-  if (row.kind === "user") return row.tag === "you · direct" ? ["direct", "You · direct"] : ["inst", "Main instruction"];
-  if (row.kind === "assistant") return ["exec", "Executor"];
-  if (row.kind === "steps") return ["tool", "Tools"];
-  if (row.kind === "thought") return ["thought", "Thinking"];
-  if (row.kind === "report") return row.reportState === "attention" ? ["ask", "Question"] : ["report", "Report"];
-  if (row.kind === "verdict") return ["verdict", "Review"];
-  if (row.kind === "stop") return ["stop", "Stop"];
-  return null;
 }
 export function verdictLine(b) {
   const met = b.criteria.filter((c) => c[1] === "met").length;
@@ -246,47 +237,37 @@ export function rowDecision(t, row) {
   if (row.kind === "verdict") return E.blocks[row.text] ?? null;
   return G.allBlocks().find((b) => b.tid === t.id && b.type === "ask" && b.entryId === row.id) ?? null;
 }
-export function sessionRows(t, { pinned = false } = {}) {
+// An Executor's session drawn as Main's conversation: Main's instruction is the incoming message, the Executor's turns
+// are assistant messages, a tool run folds to the same "N steps · M tools" line, a report is a report row, and a
+// question or review is a decision block at its time (R17). pinned: an open decision sits above the column (E, F), so
+// its place keeps a one-line reference. atts: what a row touched, as pane links under it (E, F).
+export function execColumn(t, { pinned = false, atts = false } = {}) {
   const { rows, runningRowId } = buildRows(t.entries, { role: "executor" });
   lastRows.set(t.id, rows);
   const opts = { ...convOptions(t.id), runningRowId };
-  const out = [];
+  const col = h("div", "col exec");
   for (const row of rows) {
     const dec = rowDecision(t, row);
-    if (dec) {
-      if (dec.state === "open" && pinned) { const n = h("div", "kb kb-ask inline-dec pinned-ref"); n.dataset.key = row.key; const bh = h("div", "kb-h"); bh.append(h("span", "kb-k", dec.type === "review" ? "Review · pinned above" : "Question · pinned above"), h("span", "sp"), h("time", "kb-t", clockOf(row.at))); n.append(bh); out.push(n); }
-      else if (dec.state === "open") { const n = decisionBlock(dec, "inline"); n.classList.add("inline-dec"); n.dataset.key = row.key; out.push(n); }
-      else out.push(settledInline(dec, row));
-      continue;
+    let node;
+    if (dec?.state === "open" && pinned) {
+      node = h("div", "kb kb-ask inline-dec pinned-ref");
+      const bh = h("div", "kb-h"); bh.append(h("span", "kb-k", dec.type === "review" ? "Review · pinned above" : "Question · pinned above"), h("span", "sp"), h("time", "kb-t", clockOf(row.at)));
+      node.append(bh);
+    } else if (dec?.state === "open") { node = decisionBlock(dec, "inline"); node.classList.add("inline-dec"); }
+    else if (dec) node = settledInline(dec, row);
+    else {
+      // The brief has no tag of its own; every later message from Main says "from Main" already.
+      if (row.kind === "user" && !row.tag) row.tag = "from Main";
+      node = rowNode(row, opts);
+      if (row.kind === "stop") node.prepend(h("span", "badge", t.state === "done" ? "DONE" : "STOPPED"));
     }
-    const bd = band(row);
-    if (!bd) { out.push(rowNode(row, opts)); continue; }
-    const box = h("div", `kb kb-${bd[0]}`);
-    box.dataset.key = row.key;
-    const bh = h("div", "kb-h");
-    bh.append(h("span", "kb-k", bd[1]), h("span", "sp"));
-    if (row.kind === "steps" || row.kind === "assistant") bh.append(btn("kb-a", "view", { act: "fold", conv: t.id, key: row.key, kind: row.kind }));
-    bh.append(h("time", "kb-t", clockOf(row.at)));
-    let inner;
-    if (row.kind === "stop") { inner = h("div", "kb-body stop-b"); inner.append(h("span", "badge", t.state === "done" ? "DONE" : "STOPPED"), h("span", "", row.text)); }
-    else inner = rowNode(row, opts);
-    box.append(bh, inner);
-    out.push(box);
+    node.dataset.key = row.key;
+    col.append(node);
+    const parts = atts ? attachmentsOf(t, row) : [];
+    if (parts.length) { const a = h("div", "atts"); a.append(...parts.map((s) => btn("att", partLabel(s), { open: s }))); col.append(a); }
   }
-  if (G.live(t)) { const w = h("div", "working"); w.append(h("span", "wdot"), "working"); out.push(w); }
-  return { rows, out };
-}
-// One line per event, for a timeline: what happened, in the words a person scans.
-export function eventTitle(t, row) {
-  const text = (row.text ?? "").replace(/\*\*/g, "");
-  if (row.kind === "user") return text.replace(/^Brief: /, "Brief: ").split("\n")[0];
-  if (row.kind === "assistant") return text.split("\n")[0];
-  if (row.kind === "thought") return text.split(". ")[0];
-  if (row.kind === "steps") { const s = row.summary; const last = s.lastProgress || row.items.filter((i) => i.kind === "tool").at(-1)?.summary || ""; return `${s.tools} tool${s.tools === 1 ? "" : "s"}${last ? ` · ${last}` : ""}`; }
-  if (row.kind === "report") return (row.reportBody || text).split("\n")[0];
-  if (row.kind === "stop") return text;
-  if (row.kind === "verdict") { const b = E.blocks[row.text]; return b ? `${verdictLine(b)}` : "review"; }
-  return text.split("\n")[0];
+  if (G.live(t)) { const w = h("div", "working"); w.append(h("span", "wdot"), G.nowLine(t) || "working"); col.append(w); }
+  return col;
 }
 // What an event touched, as attachments: an edit brings the diff, a command the terminal, a link its pane.
 export function attachmentsOf(t, row) {
@@ -326,12 +307,11 @@ export function paneParts(spec) {
   const arg = rest.join("/");
   const t = E.tickets[arg];
   if (kind === "session") {
-    const { out } = sessionRows(t);
-    const box = h("div", "rows"); box.append(...out);
     const links = [];
     for (const s of G.partsOf(t.id)) if (s !== spec) links.push(link(partLabel(s), s));
-    return { kind, crumbs: [chip(t.id), "session"], sub: t.def.title, bar: [h("span", "bar-l", `${t.def.host} · ${HOSTS[t.def.host]}`), ...links], body: box, stick: true,
-      foot: [stateDot(t), h("span", "fm", `${G.elapsed(t)} min`), h("span", "fm", `${abbreviate(G.tokens(t))} tok`), h("span", "sp"), btn("fbtn", "talk to Executor", { act: "talk", tid: t.id })] };
+    return { kind, crumbs: [chip(t.id), "session"], sub: t.def.title, bar: [h("span", "bar-l", `${t.def.host} · ${HOSTS[t.def.host]}`), ...links], body: execColumn(t), stick: true,
+      foot: U.direct[t.id] ? [] : [stateDot(t), h("span", "fm", `${G.elapsed(t)} min`), h("span", "fm", `${abbreviate(G.tokens(t))} tok`), h("span", "sp"), btn("fbtn", "talk to Executor", { act: "talk", tid: t.id })],
+      composer: U.direct[t.id] ? talkFoot(t.id) : null, composerKey: `${t.id}|${U.direct[t.id]}` };
   }
   if (kind === "review") {
     const rounds = G.reviewsOf(arg);
@@ -383,7 +363,6 @@ export function paneParts(spec) {
     requestAnimationFrame(() => drawDiagram(c, d.source));
     return { kind, crumbs: ["Main", d.title], sub: "Mermaid, drawn by Pele", bar: [], body: c, foot: [] };
   }
-  if (kind === "talk") return { kind, crumbs: [chip(arg), "talk to Executor"], sub: "last resort", bar: [], body: talkBody(arg), stick: true, foot: [] };
   return { kind, crumbs: [spec], bar: [], body: h("div", "empty-note", "Nothing here."), foot: [] };
 }
 function diffBar(tid) {
@@ -420,21 +399,20 @@ export function diffBody(tid) {
   }
   return wrap;
 }
-// Talking to an Executor directly: a last resort, so it warns once; then the Executor's screen shows with the box (R11).
-export function talkBody(tid) {
-  const t = E.tickets[tid];
-  const col = h("div", "col talk");
-  const d = U.direct[tid] ?? "warn";
+// Talking to an Executor directly (R11) uses Main's composer at the foot of its session. A last resort, so the first
+// click warns; after that the box is addressed to the Executor and says Main is bypassed.
+export function talkFoot(tid) {
+  const box = h("div", "composer talk");
+  if (U.direct[tid] === "open") {
+    box.append(h("div", "talk-l", `To ${tid}'s Executor · Main bypassed`), draftBox(`direct:${tid}`, `Message ${tid}'s Executor…`, "send-direct", { tid }));
+    return box;
+  }
   const warn = h("div", "talk-warn");
   warn.append(h("b", "", "Last resort."), h("span", "", " This skips Main: Main neither weighs nor remembers what you say here. Asking Main to pass it on is the usual way."));
-  col.append(warn);
-  if (d !== "open") { const row = h("div", "talk-act"); row.append(btn("btn warn", `Talk to ${tid}'s Executor anyway`, { act: "talk-open", tid }), btn("btn quiet", "Ask Main instead", { act: "ask-main", tid })); col.append(row); return col; }
-  const tail = h("div", "talk-screen");
-  tail.append(h("div", "talk-l", `${tid}'s Executor · its screen, newest last`));
-  const { out } = sessionRows(t);
-  const rows = h("div", "rows"); rows.append(...out.slice(-5)); tail.append(rows);
-  col.append(tail, draftBox(`direct:${tid}`, `Direct to ${tid}'s Executor (Main bypassed)…`, "send-direct", { tid }));
-  return col;
+  const row = h("div", "talk-act");
+  row.append(btn("btn warn", `Talk to ${tid}'s Executor anyway`, { act: "talk-open", tid }), btn("btn quiet", "Ask Main instead", { act: "ask-main", tid }));
+  box.append(warn, row);
+  return box;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -569,54 +547,6 @@ export function hostMap() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// story timeline (E dense, F roomy): a Ticket from top to bottom, one event per row, its decision pinned above.
-export function storyRows(t, { dense }) {
-  const { rows } = buildRows(t.entries, { role: "executor" });
-  lastRows.set(t.id, rows);
-  const opts = { ...convOptions(t.id) };
-  const list = h("div", `story${dense ? " dense" : ""}`);
-  for (const row of rows) {
-    const bd = band(row);
-    if (!bd) continue;
-    const dec = rowDecision(t, row);
-    const ev = h("div", `ev k-${bd[0]}${dec?.state === "open" ? " ev-open" : ""}`); ev.dataset.key = row.key;
-    const line = h("div", "ev-l");
-    const openKey = `${t.id}|${row.key}`;
-    const expanded = !dense || U.open.has(openKey);
-    line.append(h("time", "ev-t", clockOf(row.at)), h("span", "ev-dot"), h("span", "ev-k", bd[1]));
-    // Roomy (F): the event's own body says it, so its line keeps only the kind and time; dense (E): one line each.
-    let title = !dense && ["user", "assistant", "thought", "report"].includes(row.kind) ? "" : eventTitle(t, row);
-    if (dec) title = dec.state === "open" ? `${dec.type === "review" ? "Review opened" : G.topicOf(dec)} · pinned above` : `${dec.type === "review" ? "Review" : "Question"} · ${G.settledText(dec)}`;
-    const tt = h("span", "ev-tt", title);
-    line.append(tt);
-    for (const s of attachmentsOf(t, row)) line.append(btn("att", partLabel(s), { open: s }));
-    if (dense && !dec) line.append(btn("ev-x", expanded ? "▾" : "▸", { act: "ev-toggle", ev: openKey }));
-    if (dec && dec.state !== "open" && G.canUndo(dec)) line.append(btn("btn quiet sm", "Undo", { act: "undo", block: dec.id }));
-    ev.append(line);
-    if (expanded && !dec && row.kind !== "stop") {
-      const body = h("div", "ev-b");
-      body.append(rowNode(row, opts));
-      ev.append(body);
-    }
-    if (dec && dec.state !== "open" && !dense) {
-      const body = h("div", "ev-b");
-      body.append(dec.type === "review" ? verdictBody(dec) : md(`**${dec.question}**`, "prose"));
-      ev.append(body);
-    }
-    list.append(ev);
-  }
-  if (G.live(t)) { const w = h("div", "ev ev-live"); const l = h("div", "ev-l"); l.append(h("time", "ev-t", "now"), h("span", "ev-dot"), h("span", "ev-k", "Working"), h("span", "ev-tt muted", G.nowLine(t))); w.append(l); list.append(w); }
-  // The last row: talking to the Executor directly, as a last resort (R11).
-  const talk = h("div", "ev ev-talk");
-  const tl = h("div", "ev-l");
-  tl.append(h("time", "ev-t", "now"), h("span", "ev-dot"), btn("ev-tt talk-go", "Talk to the Executor directly (last resort)…", { act: "talk", tid: t.id }));
-  talk.append(tl);
-  if (U.direct[t.id]) { const b = h("div", "ev-b"); b.append(talkBody(t.id)); talk.append(b); }
-  list.append(talk);
-  return list;
-}
-
-// ---------------------------------------------------------------------------------------------------------------------
 // tiled boards (R4, R5, R7, R8): dwindle, a new pane to the right or below; maximize, minimize to a strip, restore.
 export class Tiles {
   constructor(id, label) { this.id = id; this.label = label; this.order = []; this.min = []; this.focus = null; this.full = null; this.ratio = {}; }
@@ -700,7 +630,11 @@ function fillPane(n, spec, tiles, opts) {
   ph.replaceChildren(ctl, mid, crumb);
   const bar = $(".pbar", n); bar.replaceChildren(...P.bar); bar.hidden = !P.bar.length;
   region($(".pb", n), sig, () => P.body, { stick: P.stick });
-  const f = $(".pf", n); const line = h("div", "pline"); line.append(...P.foot); f.replaceChildren(line); f.hidden = !P.foot.length;
+  const f = $(".pf", n);
+  f.classList.toggle("compose", !!P.composer);
+  // A composer is rebuilt only when what it addresses changes, so a redraw of the session never takes its focus.
+  if (P.composer) { region(f, P.composerKey, () => P.composer); f.hidden = false; }
+  else { f._key = undefined; const line = h("div", "pline"); line.append(...P.foot); f.replaceChildren(line); f.hidden = !P.foot.length; }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -799,8 +733,6 @@ export function start() {
       case "talk-open": U.direct[d.tid] = "open"; break;
       case "ask-main": U.direct[d.tid] = undefined; delete U.direct[d.tid]; U.drafts.main = `${d.tid}: `; V.showMain?.(); break;
       case "send-direct": G.sendDirect(d.tid, U.drafts[`direct:${d.tid}`] ?? ""); U.drafts[`direct:${d.tid}`] = ""; break;
-      case "fold": fold(d.conv, d.key, d.kind); return;
-      case "ev-toggle": if (U.open.has(d.ev)) U.open.delete(d.ev); else U.open.add(d.ev); break;
       case "play": U.playing = !U.playing; break;
       case "skip": G.advance(5); break;
       case "reset": location.search = ""; return;
@@ -811,6 +743,8 @@ export function start() {
     touch(); V.render();
     if (d.act === "words" || (d.act === "choose" && U.reply)) focusReply();
     if (d.act === "talk-open") setTimeout(() => { const ta = [...document.querySelectorAll(`[data-draft="direct:${d.tid}"]`)].find((x) => x.offsetParent); ta?.focus(); });
+    // A composer is kept across redraws (its focus survives), so a sent message is cleared from the box itself.
+    if (d.act === "send-main" || d.act === "send-direct") for (const ta of document.querySelectorAll(`[data-draft="${d.act === "send-main" ? "main" : `direct:${d.tid}`}"]`)) ta.value = "";
   });
   document.addEventListener("keydown", (e) => {
     if (U.pal) {

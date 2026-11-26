@@ -1,6 +1,7 @@
 // Variant B, "Rail inbox": boards on a left rail; a Ticket opens as a mail client does, its parts listed on the left
-// (Review, Session, Diff, Terminal, NOTES, Talk to Executor) and one in focus, ⌘-click splitting a second one to the
-// right; Main stays in the right sidebar; the Dashboard is one grouped table. Content and logic: ../shared/engine.js.
+// (Review, Session, Diff, Terminal, NOTES, Talk to Executor, which opens the Session with its composer) and one in
+// focus, ⌘-click splitting a second one to the right; Main stays in the right sidebar; the Dashboard is one grouped
+// table. Content and logic: ../shared/engine.js.
 
 import * as G from "../shared/engine.js";
 import { U, $, h, btn, chip, kbd, params, region, touch, variant, start, drawTiles, Tiles, dashTable, paneParts, paneSig, player, clockText, openPalette, stateDot, partLabel, abbreviate, decisionBlock, settledLine, flash } from "../shared/ui.js";
@@ -31,7 +32,7 @@ function items(tid) {
     if (kind === "term") sub = (t.term.filter((l) => l.text.startsWith("$ ")).at(-1)?.text ?? "").slice(2, 40);
     out.push({ spec: s, label: kind === "session" ? "Session" : kind === "diff" ? "Diff" : kind === "term" ? "Terminal" : partLabel(s), sub });
   }
-  if (t.state !== "done") out.push({ spec: `talk/${tid}`, label: "Talk to Executor", sub: "last resort", talk: true });
+  if (t.state !== "done") out.push({ spec: `session/${tid}`, label: "Talk to Executor", sub: "last resort", talk: true });
   return out;
 }
 function firstSpec(tid) {
@@ -105,7 +106,7 @@ function drawTv() {
   const list = items(t.id);
   region($("#tvlist"), `${t.id}|${t.rev}|${b?.rev}|${TV.order.join()}|${TV.focus}|${U.mobile}`, () => {
     const out = list.map((it) => {
-      const x = btn(`li${TV.order.includes(it.spec) ? " on" : ""}${TV.focus === it.spec ? " focus" : ""}${it.needs ? " needs" : ""}${it.talk ? " talk" : ""}`, "", { item: it.spec });
+      const x = it.talk ? btn("li talk", "", { act: "talk", tid: t.id }) : btn(`li${TV.order.includes(it.spec) ? " on" : ""}${TV.focus === it.spec ? " focus" : ""}${it.needs ? " needs" : ""}`, "", { item: it.spec });
       const l = h("span", "li-l"); if (it.needs) l.append(h("span", "dot")); l.append(it.label);
       x.append(l, h("span", "li-s", it.sub));
       x.title = U.mobile ? "" : "Click: show here · ⌘-click: split right";
@@ -166,7 +167,7 @@ function render() {
   syncNeeds(B.needs);
   if (S.tv && !G.ticket(S.tv)) closeTicket();
   // keep the Ticket view's decision item current: a settled question's card gives way to its newest decision
-  if (S.tv) TV.order = TV.order.filter((s) => G.partExists(s) || s.startsWith("talk/"));
+  if (S.tv) TV.order = TV.order.filter((s) => G.partExists(s));
   $("#fplayer").replaceChildren(player("variant B · rail inbox"));
   $("#fclock").textContent = clockText();
   if (U.mobile) { drawPhone(); return; }
@@ -195,7 +196,7 @@ variant({
   render, openTicket, openPart,
   keyTicket: () => S.cur === "ticket" ? S.tv : G.ticketOfSpec(curTiles()?.focus ?? ""),
   tiles: (id) => id ? (id === "ticket" && U.mobile ? null : tilesOf(id)) : curTiles(),
-  openTalk: (tid) => { openTicket(tid); pick(`talk/${tid}`, false); },
+  openTalk: (tid) => { openTicket(tid); pick(`session/${tid}`, false); },
   showMain: () => { S.side = true; if (U.mobile) S.pv = "main"; },
   onAct(d, t, e) {
     if (d.board && !d.act) { if (U.mobile) { S.cur = d.board; S.pv = "boards"; } else goBoard(d.board); return true; }
