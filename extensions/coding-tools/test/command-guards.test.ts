@@ -15,7 +15,7 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { CORE_EXTENSION_NAMES } from "@pivot/extension-api";
 import { createFakeHostServices } from "@pivot/extension-api/testing";
-import { COMMAND_TIMEOUT_SECONDS, isReadOnlyCommand, MAIN_READ_ONLY_REFUSAL, pivotExtension } from "../src/index.ts";
+import { COMMAND_TIMEOUT_MAX_SECONDS, COMMAND_TIMEOUT_SECONDS, isReadOnlyCommand, MAIN_READ_ONLY_REFUSAL, pivotExtension, withCommandTimeout } from "../src/index.ts";
 
 const ctx = BACKGROUND_CONTEXT;
 const INSTANCE = "command-guards-test";
@@ -82,10 +82,12 @@ async function runTool(options: {
   }
 }
 
-test("the default timeout is 30 minutes and names itself in the schema", () => {
-  assert.equal(COMMAND_TIMEOUT_SECONDS, 1800);
+test("the default timeout is 10 minutes, a call may ask for up to 60, and both name themselves in the schema", () => {
+  assert.equal(COMMAND_TIMEOUT_SECONDS, 600);
+  assert.equal(COMMAND_TIMEOUT_MAX_SECONDS, 3600);
   const schema = pivotExtension.settingsSchema as { properties: Record<string, { description?: string }> };
-  assert.match(schema.properties.executorCommandSeconds?.description ?? "", /Default 1800\./);
+  assert.match(schema.properties.executorCommandSeconds?.description ?? "", /up to 3600\./);
+  assert.match(schema.properties.executorCommandSeconds?.description ?? "", /Default 600\./);
   assert.match(schema.properties.mainAccess?.description ?? "", /Default "read-only"\./);
 });
 
@@ -171,9 +173,24 @@ test("an Executor's command past the default is stopped, keeps its output and sa
   });
   assert.equal(isError, true, text);
   assert.match(text, /going/, "the output so far is kept");
-  assert.match(text, /Stopped after 1 s: the default time limit for a shell command here/);
-  assert.match(text, /background/, "a long job belongs in the background");
-  assert.match(text, /up to 2147483 s/);
+  assert.match(text, /Timed out after 1 s \(1 s\), the default limit for one command/);
+  assert.match(text, /run it again with `timeout` in seconds, up to 3600 \(60 min\)/);
+  assert.match(text, /background/, "a long job may also go to the background");
+});
+
+test("a call that asks for more than 60 minutes runs with 60, and the default is what a call without one gets", async () => {
+  const seen: unknown[] = [];
+  const inner = { name: "bash", execute: async (args: unknown) => (seen.push(args), { output: [] }) } as never;
+  const api = { agent: async () => ({ extensions: [] }) } as never;
+  const tool = withCommandTimeout(inner, COMMAND_TIMEOUT_SECONDS);
+  await tool.execute({ command: "make", timeout: 99_999 }, api, ctx as never);
+  await tool.execute({ command: "make", timeout: 1200 }, api, ctx as never);
+  await tool.execute({ command: "make" }, api, ctx as never);
+  assert.deepEqual(seen, [
+    { command: "make", timeout: 3600 },
+    { command: "make", timeout: 1200 },
+    { command: "make", timeout: 600 },
+  ]);
 });
 
 test("an explicit timeout is kept, both when it is larger and when it is the caller's own", async () => {
@@ -187,7 +204,7 @@ test("an explicit timeout is kept, both when it is larger and when it is the cal
   assert.match(kept.text, /finished/);
   const stopped = await runTool({ role: "executor", tool: "bash", args: { command: "sleep 5", timeout: 1 } });
   assert.equal(stopped.isError, true);
-  assert.match(stopped.text, /Stopped after 1 s: the timeout this call asked for/);
+  assert.match(stopped.text, /Timed out after 1 s \(1 s\), the timeout this call asked for/);
 });
 
 test("executorCommandSeconds 0 keeps Durable's own message", async () => {
