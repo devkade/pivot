@@ -16,7 +16,7 @@ import { posix } from "node:path";
 import { defineExtension, type Extension, type ToolRegistration } from "@earendil-works/pi-durable";
 import { createBashTool, type BashExecution } from "@earendil-works/pi-durable/tools";
 import { int, obj, opt, str, oneOf, type Static } from "@earendil-works/pi-schema";
-import { COMMAND_TIMEOUT_SECONDS, mainReadOnly, shellEnv, withCommandTimeout } from "../../extensions/coding-tools/src/index.ts";
+import { COMMAND_TIMEOUT_MAX_SECONDS, COMMAND_TIMEOUT_SECONDS, mainReadOnly, shellEnv, withCommandTimeout } from "../../extensions/coding-tools/src/index.ts";
 import { definePivotExtensionDefinition, type AgentAPI } from "@pivot/extension-api";
 
 export const DEFAULT_WORK_ROOT = "/work";
@@ -45,7 +45,7 @@ export const bashEntrySettings = obj({
   root: opt(str({ minLength: 1, description: "Where the bundle mounts each item's shared directory. Default /work." })),
   scope: opt(oneOf(["main", "executor", "both"] as const, { description: "Which role gets the tool. Default both." })),
   executorCommandSeconds: opt(
-    int({ minimum: 0, description: `Seconds one command may take when the call names no timeout, as @pivot/coding-tools' bash. 0: none. Default ${COMMAND_TIMEOUT_SECONDS}.` }),
+    int({ minimum: 0, description: `Seconds one command may take when the call names no timeout, as @pivot/coding-tools' bash; a call may ask for up to ${COMMAND_TIMEOUT_MAX_SECONDS}. 0: neither. Default ${COMMAND_TIMEOUT_SECONDS}.` }),
   ),
   mainAccess: opt(oneOf(["read-only", "full"] as const, { description: 'As @pivot/coding-tools\' bash: "read-only" lets Main run read-only commands only. Default "read-only".' })),
 });
