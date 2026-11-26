@@ -29,6 +29,29 @@ export function parseReviewHead(text: string): ReviewOutcome | undefined {
   return { verdict: match[1] as "pass" | "fail", digest: match[2]! };
 }
 
+export interface ReviewHistory {
+  readonly latest: ReviewOutcome | undefined;
+  readonly reviews: number;
+}
+
+export function reviewHistory(results: readonly { toolName: string; isError: boolean; text: string }[]): ReviewHistory {
+  let latest: ReviewOutcome | undefined;
+  let reviews = 0;
+  for (const result of results) {
+    if (result.toolName !== REVIEW_TOOL || result.isError) continue;
+    const outcome = parseReviewHead(result.text);
+    if (outcome === undefined) continue;
+    latest = outcome;
+    reviews += 1;
+  }
+  return { latest, reviews };
+}
+
+export function budgetRefusal(reviews: number, rounds: number): string | undefined {
+  if (reviews < rounds) return undefined;
+  return `review refused: this Ticket has had ${reviews} reviews, which is the limit (${rounds}). Report now: ready if the latest review passed and no file changed since, otherwise blocked, naming the defects that remain.`;
+}
+
 const NOTES_HEADING = "Notes (advisory, not blocking):";
 const NOTES_MARKER = `\n\n${NOTES_HEADING}\n`;
 
@@ -175,6 +198,7 @@ export type ReviewerSpec = Omit<LoadedSubagent, "maxTurns"> & { readonly maxTurn
 export interface ReviewDeps {
   reviewer(): ReviewerSpec;
   removeExtensions: readonly string[];
+  rounds: number;
 }
 
 async function lastVerdict(api: ToolExecutionApi, childId: ConversationId, context: Context): Promise<Verdict | undefined> {
@@ -210,7 +234,7 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
       "from disk, never your account, and writes its own checks. Only a defect it showed by running a command fails the work;",
       "its other findings are notes. After a failed review, `rebuttals` may answer defects by id (D1, D2, as printed in the failed review) with a command and its",
       "output; the next reviewer decides them again. A file the reviewer changes during review is recorded in the result, not refused. A `ready` Report is refused until the latest review passed and no file",
-      "changed since.",
+      `changed since. A Ticket gets ${deps.rounds} reviews, passed or failed; after that \`review\` is refused, and unless the latest passed on the files as they are, the Report is blocked.`,
     ].join(" "),
     parameters: reviewParameters,
     replay: "safe",
@@ -220,6 +244,9 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
         return { output: [{ type: "text", text: "This conversation has no working directory, so there is nothing to review." }], isError: true };
       }
       const entries = await entriesOf(api, api.conversationId, context);
+      const done = reviewHistory(toolResults(entries)).reviews;
+      const spent = budgetRefusal(done, deps.rounds);
+      if (spent !== undefined) return { output: [{ type: "text", text: spent }], isError: true };
       const ledger = ledgerOf(toolResults(entries));
       const refusal = rebuttalError(args, ledger);
       if (refusal !== undefined) return { output: [{ type: "text", text: refusal }], isError: true };
@@ -282,7 +309,8 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
       const changed = after !== before;
       const [head, ...rest] = reviewText(verdict, after, ledger).split("\n");
       const reviewed = changed ? [head, CHANGED_LINE, ...rest].join("\n") : [head, ...rest].join("\n");
-      const text = unowned.length === 0 ? reviewed : `${reviewed}\n\n${unownedLine(unowned)}`;
+      const flagged = unowned.length === 0 ? reviewed : `${reviewed}\n\n${unownedLine(unowned)}`;
+      const text = `${flagged}\n\nReviews used: ${done + 1} of ${deps.rounds} for this Ticket.`;
       return { output: [{ type: "text", text }], details: { conversationId: childId, subagent: reviewer.name, ledger: next, ...(changed ? { changed: true } : {}) } };
     },
   });

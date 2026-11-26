@@ -96,7 +96,7 @@ const coreReportStandIn = defineExtension({
 
 async function run(
   steps: readonly Step[],
-  options: { agentsDir?: string; setup?: (work: string) => Promise<void>; brief?: string; extra?: readonly Extension[] } = {},
+  options: { agentsDir?: string; setup?: (work: string) => Promise<void>; brief?: string; extra?: readonly Extension[]; rounds?: number } = {},
 ): Promise<Run> {
   const dir = await mkdtemp(join(tmpdir(), "pivot-review-"));
   const ctx = BACKGROUND_CONTEXT;
@@ -118,7 +118,7 @@ async function run(
     }),
   );
   const agentsDir = options.agentsDir ?? join(dir, "no-agents");
-  const apis = pivotExtension.create({ subagentsDir: agentsDir }, createFakeHostServices({ entryId: "subagent", agentDir: dir }));
+  const apis = pivotExtension.create({ subagentsDir: agentsDir, ...(options.rounds === undefined ? {} : { rounds: options.rounds }) }, createFakeHostServices({ entryId: "subagent", agentDir: dir }));
   const extension = apis.agent!.durable;
   const registry = createRegistry();
   registry.install(coreReportStandIn);
@@ -303,11 +303,55 @@ test("the built-in reviewer has no turn cap, and a reviewer with many rounds sti
   assert.match(resultsOf(r, "review")[0]!, /^review pass /);
 });
 
-test("after the round limit the gate asks for a person instead of another attempt", async () => {
+test("a Ticket gets three reviews: a fourth is refused, and ready without a clean last pass turns into blocked", async () => {
   const fail = (previous: JsonObject[]): Step[] => [call("review"), call("verdict", { verdict: "fail", findings: [{ claim: "wrong", evidence: "x", ...WITNESS }], previous }), say("reviewer done")];
-  const r = await run([...fail([]), ...fail([{ id: "D1", status: "open", evidence: "e", ...WITNESS }]), ...fail([{ id: "D1", status: "open", evidence: "e", ...WITNESS }, { id: "D2", status: "open", evidence: "e", ...WITNESS }]), call("report", { state: "ready", text: "done" }), call("report", { state: "blocked", text: "stuck" }), say("end")]);
-  assert.match(resultsOf(r, "report")[0]!, /failed 3 times, which is the limit\. Report blocked/);
+  const r = await run([
+    ...fail([]),
+    ...fail([{ id: "D1", status: "open", evidence: "e", ...WITNESS }]),
+    ...fail([{ id: "D1", status: "open", evidence: "e", ...WITNESS }, { id: "D2", status: "open", evidence: "e", ...WITNESS }]),
+    call("review"),
+    call("report", { state: "ready", text: "done" }),
+    call("report", { state: "blocked", text: "stuck" }),
+    say("end"),
+  ]);
+  const reviews = resultsOf(r, "review");
+  assert.equal(reviews.length, 4);
+  assert.match(reviews[2]!, /\n\nReviews used: 3 of 3 for this Ticket\.$/);
+  assert.match(reviews[3]!, /^review refused: this Ticket has had 3 reviews, which is the limit \(3\)/);
+  assert.equal(r.reviewerSaw.length, 3, "the refused call opens no reviewer");
+  assert.match(resultsOf(r, "report")[0]!, /used all 3 reviews, which is the limit, and the latest failed\. Report blocked/);
   assert.equal(resultsOf(r, "report")[1], "accepted blocked");
+});
+
+test("passes count toward the budget too: a pass that is then edited, with no review left, ends blocked", async () => {
+  const r = await run([
+    call("touch", { path: "hello.txt", text: "hello" }),
+    call("review"),
+    call("verdict", { verdict: "pass" }),
+    say("reviewer done"),
+    call("touch", { path: "hello.txt", text: "edited after the pass" }),
+    call("review"),
+    call("report", { state: "ready", text: "done" }),
+    say("end"),
+  ], { rounds: 1 });
+  assert.match(resultsOf(r, "review")[1]!, /^review refused: this Ticket has had 1 reviews/);
+  assert.match(resultsOf(r, "report")[0]!, /used all 1 reviews, .* the latest passed, but files changed after it\. Report blocked/);
+});
+
+test("files tools write on their own after a pass do not void it; a change to the work still does", async () => {
+  const r = await run([
+    call("touch", { path: "out.txt", text: "hello" }),
+    call("review"),
+    call("verdict", { verdict: "pass" }),
+    say("reviewer done"),
+    call("bash", { command: "mkdir -p .config/matplotlib __pycache__ .pytest_cache && echo x > .config/matplotlib/rc && echo y > __pycache__/m.pyc && echo z > .pytest_cache/v && echo h > .python_history" }),
+    call("report", { state: "ready", text: "done" }),
+    call("touch", { path: "config.txt", text: "a real output beside them" }),
+    call("report", { state: "ready", text: "done again" }),
+    say("end"),
+  ]);
+  assert.equal(resultsOf(r, "report")[0], "accepted ready");
+  assert.match(resultsOf(r, "report")[1]!, /refused: files changed after the review passed/);
 });
 
 test("judging is never delegated: a subagent with verdict is refused by delegate and hidden from its list", async () => {
@@ -597,7 +641,7 @@ test("invalid closes a defect with evidence and it is not carried on, and a fail
     call("verdict", { verdict: "pass" }),
     say("reviewer done"),
     say("end"),
-  ]);
+  ], { rounds: 4 });
   assert.match(log[0]!, /invalid needs `evidence`/);
   assert.match(resultsOf(r, "review")[1]!, /^review fail [0-9a-f]{64}\nPrevious defects:\nD1: open\nThe reviewer failed the work\. Defects:\nD1\. ONLY-CLAIM/);
   assert.match(resultsOf(r, "review")[2]!, /^review pass [0-9a-f]{64}\nPrevious defects:\nD1: invalid\n/);
@@ -823,7 +867,7 @@ test("the gate and digests do not depend on the snapshot: a pass is voided by a 
   );
   assert.match(resultsOf(r, "report")[0]!, /refused: files changed after the review passed/);
   const review = resultsOf(r, "review")[0]!;
-  assert.match(review, /^review pass [0-9a-f]{64}\nThe reviewer passed the work as it stands now\. Changing any file after this needs another review\.$/);
+  assert.match(review, /^review pass [0-9a-f]{64}\nThe reviewer passed the work as it stands now\. Changing any file after this needs another review\.\n\nReviews used: 1 of 3 for this Ticket\.$/);
   assert.ok(!review.includes("tree"));
 });
 
@@ -953,7 +997,7 @@ test("with a graph, a changed file no node's writes cover is listed in the revie
   assert.ok(input.includes(`${UNOWNED} c.txt. Judge whether each belongs to the request; it is not by itself a defect.`));
   assert.ok(input.indexOf(GIT_HEADING) < input.indexOf(UNOWNED));
   assert.ok(input.indexOf(UNOWNED) < input.indexOf("Scratch directory for this review"));
-  assert.ok(resultsOf(r, "review")[0]!.endsWith(`\n\n${UNOWNED} c.txt.`));
+  assert.ok(resultsOf(r, "review")[0]!.endsWith(`\n\n${UNOWNED} c.txt.\n\nReviews used: 1 of 3 for this Ticket.`));
 });
 
 test("with a graph whose writes cover every change, the input and the result say nothing about it", async () => {

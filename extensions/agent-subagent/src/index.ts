@@ -11,10 +11,10 @@ import { verdictTool } from "./verdict.ts";
 import { loadSubagents, type LoadedSubagents } from "./subagents.ts";
 
 export { loadSubagents, parseFrontmatter, subagentFromText, type LoadedSubagent, type LoadedSubagents } from "./subagents.ts";
-export { gateWrap, refusalText, reviewHistory, GATED_TOOL, type ReviewHistory } from "./gate.ts";
-export { reviewTool, reviewText, reviewerInput, parseReviewHead, findingsLine, REVIEW_TOOL, type ReviewOutcome } from "./review.ts";
+export { gateWrap, refusalText, GATED_TOOL } from "./gate.ts";
+export { reviewTool, reviewText, reviewerInput, parseReviewHead, reviewHistory, budgetRefusal, findingsLine, REVIEW_TOOL, type ReviewOutcome, type ReviewHistory } from "./review.ts";
 export { verdictTool, parseVerdict, failsWithoutDefect, isDefect, type Finding, type Verdict } from "./verdict.ts";
-export { workDigest } from "./digest.ts";
+export { workDigest, DIGEST_SKIPPED } from "./digest.ts";
 export { delegateTool, delegateParameters, describeSubagents, judges, type DelegatedChild, type DelegateArgs } from "./delegate.ts";
 
 export const PACKAGE_NAME = "@pivot/agent-subagent";
@@ -27,13 +27,15 @@ export const subagentSettings = obj({
   subagentsDir: opt(str({ minLength: 1, description: "Directory of subagent files (`*.md`, one per subagent). Default: <agentDir>/agents, the Executor's own, which travels with the Ticket's agent home." })),
   maxTurns: opt(int({ minimum: 1, description: "Ceiling on any role's turn count, whatever its file says. Default 50: a role that asks for more is clamped, so a mistyped 2000 cannot run away." })),
   reviewerModel: opt(obj({ provider: str({ minLength: 1 }), modelId: str({ minLength: 1 }) }, { description: "Model of the built-in reviewer. Default: the Executor's own. A reviewer on the worker's model shares its blind spots, so set another one. A subagent file whose tools include `verdict` replaces the built-in reviewer." })),
-  rounds: opt(int({ minimum: 1, description: "Failed reviews a session may collect before the gate demands a person (a blocked Report) instead of another attempt. Default 3." })),
+  rounds: opt(int({ minimum: 1, description: "Reviews a Ticket may run, passed or failed. Once they are used, `review` is refused, and a ready Report needs the latest review passed with no file changed since; otherwise the session reports blocked. Default 3." })),
 });
 export type SubagentSettings = Static<typeof subagentSettings>;
 
 const COORDINATOR_EXTENSIONS = [CORE_EXTENSION_NAMES.builtinExecutor, "pivot.agent.dag"];
 
 const MAX_TURNS_CEILING = 50;
+
+const DEFAULT_ROUNDS = 3;
 
 export function builtinReviewer(model: SubagentSettings["reviewerModel"]): ReviewerSpec {
   return {
@@ -64,10 +66,12 @@ export const pivotExtension = definePivotExtensionDefinition<SubagentSettings>({
     const refresh = (): LoadedSubagents => (loaded = load());
 
     const selfName = selfExtensionName(PACKAGE_NAME, services.entryId);
+    const rounds = settings.rounds ?? DEFAULT_ROUNDS;
     const delegate = delegateTool({ subagents, removeExtensions: [selfName, ...COORDINATOR_EXTENSIONS] });
     const review = reviewTool({
       reviewer: () => subagents().subagents.find(judges) ?? builtinReviewer(settings.reviewerModel),
       removeExtensions: [CORE_EXTENSION_NAMES.executor, ...COORDINATOR_EXTENSIONS],
+      rounds,
     });
 
     return {
@@ -77,7 +81,7 @@ export const pivotExtension = definePivotExtensionDefinition<SubagentSettings>({
         durable: defineExtension({
           name: "pivot.agent.subagent",
           tools: [delegate, review, verdictTool()],
-          wraps: [gateWrap(settings.rounds ?? 3), ...baseWraps()],
+          wraps: [gateWrap(rounds), ...baseWraps()],
           sections: [
             section(ROLES_SECTION_KEY, (input: PromptInput) => {
               const current = refresh();
