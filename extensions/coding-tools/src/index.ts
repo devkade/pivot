@@ -15,11 +15,11 @@ import { arr, int, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-
 import { definePivotExtensionDefinition, type AgentAPI } from "@pivot/extension-api";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { mainReadOnly, withCommandTimeout } from "./command-guards.ts";
+import { COMMAND_TIMEOUT_MAX_SECONDS, COMMAND_TIMEOUT_SECONDS, mainReadOnly, withCommandTimeout } from "./command-guards.ts";
 import { mainShell } from "./main-shell.ts";
 import { shellEnv } from "./shell-env.ts";
 
-export { MAIN_READ_ONLY_REFUSAL, isReadOnlyCommand, mainReadOnly, withCommandTimeout } from "./command-guards.ts";
+export { COMMAND_TIMEOUT_MAX_SECONDS, COMMAND_TIMEOUT_SECONDS, MAIN_READ_ONLY_REFUSAL, isReadOnlyCommand, mainReadOnly, withCommandTimeout } from "./command-guards.ts";
 export { shellEnv } from "./shell-env.ts";
 export type { ShellEnvConfig } from "./shell-env.ts";
 
@@ -36,9 +36,6 @@ export const CODEMODE_MEMORY_LIMIT_BYTES = 512 * 1024 * 1024;
 // command still running then is handed to a Ticket of its own and keeps running there. A wall-clock threshold outside
 // any Ticket period, so a duration is allowed here (AGENTS.md); Executors keep no limit.
 export const MAIN_COMMAND_SECONDS = 30;
-
-// allow-comment: a timeout duration inside a Ticket period, allowed by the owner (2026-11-26) after a bench command hung for hours
-export const COMMAND_TIMEOUT_SECONDS = 1800;
 
 export const codingToolSettings = obj({
   tool: opt(
@@ -62,7 +59,7 @@ export const codingToolSettings = obj({
   executorCommandSeconds: opt(
     int({
       minimum: 0,
-      description: `bash only: seconds one command an Executor runs may take; one still running then stops, keeping its output, and the result says how to run a long job instead. 0 leaves commands with no default timeout. Default ${COMMAND_TIMEOUT_SECONDS}.`,
+      description: `bash only: seconds one command an Executor runs may take when the call names no timeout; a call may ask for more, up to ${COMMAND_TIMEOUT_MAX_SECONDS}. One still running then stops, keeping its output, and the result says to pass a larger timeout. 0 turns both off. Default ${COMMAND_TIMEOUT_SECONDS}.`,
     }),
   ),
   mainAccess: opt(

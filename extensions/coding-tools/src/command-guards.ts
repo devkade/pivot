@@ -6,11 +6,14 @@ import { agentRole } from "@pivot/extension-api";
 export const MAIN_READ_ONLY_REFUSAL =
   "Refused: Main only inspects. Read-only commands such as ls, cat, head, grep, rg, find, wc and sed -n 'N,Mp' are allowed here. Building, testing, installing, running programs, git, or changing files is a ticket's work: call create_ticket with the person's request.";
 
-// allow-comment: Durable's bash is not exported, so its ceiling for a timeout is repeated here for the message
-const MAX_TIMEOUT_SECONDS = Math.floor(2_147_483_647 / 1000);
+// allow-comment: owner decision 2026-11-26: 10 minutes when a call names no timeout, and no call may ask for more than 60
+export const COMMAND_TIMEOUT_SECONDS = 600;
+export const COMMAND_TIMEOUT_MAX_SECONDS = 3600;
 
 // allow-comment: a timeout has no type of its own here; its message is the only thing that names it
 const TIMEOUT = /^Command timed out after [\d.]+ seconds$/;
+
+const minutes = (seconds: number): string => (seconds % 60 === 0 ? `${seconds / 60} min` : `${seconds} s`);
 
 // allow-comment: a timeout must not look like a failure of the work, and the text is the only place that is decided
 export function withCommandTimeout(tool: ToolRegistration, seconds: number): ToolRegistration {
@@ -23,16 +26,16 @@ export function withCommandTimeout(tool: ToolRegistration, seconds: number): Too
       // allow-comment: a wrapper over any tool knows only that its arguments are a plain object
       const call = args as { readonly timeout?: number };
       const asked = call.timeout;
-      const timeout = asked ?? seconds;
+      const timeout = Math.min(asked ?? seconds, COMMAND_TIMEOUT_MAX_SECONDS);
       try {
         return await tool.execute({ ...(args as object), timeout }, api, context);
       } catch (error) {
         if (!(error instanceof Error && TIMEOUT.test(error.message))) throw error;
         const kept = api.retainedOutput();
-        const stopped = asked === undefined ? "the default time limit for a shell command here" : "the timeout this call asked for";
+        const which = asked === undefined ? "the default limit for one command" : asked > COMMAND_TIMEOUT_MAX_SECONDS ? "the most any command may take" : "the timeout this call asked for";
         const text =
-          `${kept.text === "" ? "" : `${kept.text}\n`}Stopped after ${timeout} s: ${stopped}. A job that needs longer belongs in the background: ` +
-          `start it with its output written to a file and check that file later, or pass a larger timeout, up to ${MAX_TIMEOUT_SECONDS} s.`;
+          `${kept.text === "" ? "" : `${kept.text}\n`}Timed out after ${minutes(timeout)} (${timeout} s), ${which}; the command was stopped and the output above is what it printed. ` +
+          `If it needs longer, run it again with \`timeout\` in seconds, up to ${COMMAND_TIMEOUT_MAX_SECONDS} (${minutes(COMMAND_TIMEOUT_MAX_SECONDS)}), or start it in the background with its output in a file and check that file.`;
         return {
           output: [{ type: "text", text }],
           structuredOutput: { output: kept.text, truncated: kept.truncated, exitCode: -1 },
