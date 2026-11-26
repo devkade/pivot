@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pivot console · variant E · command-first</title>
+<link rel="stylesheet" href="../../v8/renderer/transcript.css" />
+<link rel="stylesheet" href="../../v8/style.css" />
+<link rel="stylesheet" href="../shared/variants.css" />
+</head>
+<body class="ve">
+<div id="app">
+  <header id="etop" class="etop">
+    <span id="ecrumb" class="ecrumb"></span>
+    <button class="ecmd" data-act="cmd" title="Command (⌘K)"><span>⌘K</span><span>go to · answer · ask Main · open pane</span></button>
+    <span id="ehosts" class="ehosts"></span>
+    <button id="needpill" class="needpill" data-act="next-need" title="Open the next Ticket waiting for you"></button>
+  </header>
+  <div id="mid" class="emid">
+    <div id="board">
+      <div id="dash" class="dash" hidden></div>
+      <div id="hb" class="hb" hidden>
+        <main id="ws" class="ws"></main>
+        <div id="minstrip" class="minstrip" hidden></div>
+      </div>
+      <div id="pneeds" class="pneeds-v" hidden></div>
+      <div id="etv" hidden>
+        <div id="tvbar"></div>
+        <div id="etvbody">
+          <div class="storycol"><div id="band" class="band"></div><div id="story" class="storybody"></div></div>
+          <div id="attcol" class="attcol" hidden><main id="attws" class="ws"></main><div id="attstrip" class="minstrip" hidden></div></div>
+        </div>
+      </div>
+    </div>
+    <aside id="side" class="pane pane-main side mainov"></aside>
+    <button id="fab" class="fab" data-act="main-toggle" title="Summon Main"></button>
+  </div>
+  <footer id="foot"><span id="fl" class="fl"></span><span class="sp"></span><span id="fclock" class="fconn clock"></span><span id="fplayer"></span></footer>
+</div>
+<div id="layer"></div>
+<div id="toasts"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

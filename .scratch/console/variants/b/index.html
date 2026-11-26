@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pivot console · variant B · rail inbox</title>
+<link rel="stylesheet" href="../../v8/renderer/transcript.css" />
+<link rel="stylesheet" href="../../v8/style.css" />
+<link rel="stylesheet" href="../shared/variants.css" />
+</head>
+<body class="vb">
+<div id="app">
+  <div id="ptop" class="ptop"></div>
+  <div id="row">
+    <nav id="rail" class="rail" aria-label="Boards"></nav>
+    <div id="mid">
+      <div id="board">
+        <div id="dash" class="dash" hidden></div>
+        <div id="hb" class="hb" hidden>
+          <div id="pboards" class="pboards"></div>
+          <main id="ws" class="ws"></main>
+          <div id="minstrip" class="minstrip" hidden></div>
+        </div>
+        <div id="tv" class="tvb" hidden>
+          <div id="tvbar"></div>
+          <div id="tvbody">
+            <aside id="tvlist" class="tvlist"></aside>
+            <div id="tvmain"><main id="tvws" class="ws"></main><div id="tvstrip" class="minstrip" hidden></div></div>
+          </div>
+        </div>
+        <div id="pneeds" class="pneeds-v" hidden></div>
+      </div>
+      <button id="sidetab" class="sidetab" data-act="main-min" title="Show Main (` m)" hidden></button>
+      <aside id="side" class="pane pane-main side"></aside>
+    </div>
+  </div>
+  <footer id="foot"><span id="fl" class="fl"></span><span class="sp"></span><span class="fconn"><span class="hdot on"></span>Mac mini<span class="hdot on"></span>MacBook<span id="fclock" class="clock"></span></span><span id="fplayer"></span></footer>
+  <nav id="pnav" class="pnav"></nav>
+</div>
+<div id="layer"></div>
+<div id="toasts"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

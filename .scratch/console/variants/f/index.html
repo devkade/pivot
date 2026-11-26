@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pivot console · variant F · story view</title>
+<link rel="stylesheet" href="../../v8/renderer/transcript.css" />
+<link rel="stylesheet" href="../../v8/style.css" />
+<link rel="stylesheet" href="../shared/variants.css" />
+</head>
+<body class="vf">
+<div id="app">
+  <div id="ptop" class="ptop"></div>
+  <header id="ftop" class="ftop">
+    <span class="brand"><span class="logo">◆</span>Pivot</span>
+    <nav id="tabs" class="tabs" aria-label="Boards"></nav>
+    <span class="sp"></span>
+    <div id="fhosts" class="hosts"></div>
+    <button class="cmdbtn" data-act="cmd" title="Command (⌘K)"><span>Command</span><kbd>⌘K</kbd></button>
+    <button id="needpill" class="needpill" data-act="next-need" title="Open the next Ticket waiting for you"></button>
+  </header>
+  <div id="mid">
+    <div id="board">
+      <div id="dash" class="dash" hidden></div>
+      <div id="hb" class="hb" hidden>
+        <div id="pboards" class="pboards"></div>
+        <main id="ws" class="ws"></main>
+        <div id="minstrip" class="minstrip" hidden></div>
+      </div>
+      <div id="pneeds" class="pneeds-v" hidden></div>
+      <div id="ftv" class="tvb" hidden>
+        <div id="tvbar"></div>
+        <div id="ftvbody">
+          <div class="storycol"><div id="band" class="band"></div><div id="story" class="storybody"></div></div>
+          <div id="attcol" class="attcol" hidden><main id="attws" class="ws"></main><div id="attstrip" class="minstrip" hidden></div></div>
+        </div>
+      </div>
+    </div>
+    <button id="sidetab" class="sidetab" data-act="main-min" title="Show Main (` m)" hidden></button>
+    <aside id="side" class="pane pane-main side"></aside>
+  </div>
+  <footer id="foot"><span id="fl" class="fl"></span><span class="sp"></span><span id="fclock" class="fconn clock"></span><span id="fplayer"></span></footer>
+  <nav id="pnav" class="pnav"></nav>
+</div>
+<div id="layer"></div>
+<div id="toasts"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
