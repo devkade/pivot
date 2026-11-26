@@ -8,7 +8,9 @@ Per trial (one item each), from the trial's pivot.sqlite Executor transcripts:
   before its first write, edit or `check` call;
 - principles_read: how many principle-* SKILL.md files it opened;
 - checks / refused: `check` calls accepted (the check failed before the change) and refused (passed already, no file);
-- check_first: the first accepted check came before the first write or edit call (the TDD order the gate asks for);
+- check_first: the first accepted check came before the first write or edit call to a work file, one that is neither a
+  registered check file nor a test (its file name contains "test" or "spec"): writing the check and the tests it runs
+  comes first in the TDD order the gate asks for;
 - gate: the gate let a ready report through ("[check gate] passed" in its evidence); check_changed: a check file changed
   after registration; gate_vs_verifier: the gate's pass agrees with the verifier's reward (both pass or both fail).
 A bash command that edits a file is not counted as an edit: only `write` and `edit` calls are, so check_first can say yes
@@ -69,6 +71,8 @@ def t_columns(trial: Path) -> dict:
     principles: set[str] = set()
     checks = refused = 0
     first_edit = first_check = None
+    check_files: set[str] = set()
+    edits: list[tuple[int, str]] = []
     for index, (kind, event) in enumerate(executor_events(trial)):
         if kind == "call":
             name = event.get("name")
@@ -80,8 +84,12 @@ def t_columns(trial: Path) -> dict:
                 tdd_first = first_edit is None and first_check is None
             elif skill and skill.startswith("principle-"):
                 principles.add(skill)
-            if name in EDIT_TOOLS and first_edit is None:
-                first_edit = index
+            if name in EDIT_TOOLS:
+                edits.append((index, str(args.get("path", ""))))
+                if first_edit is None:
+                    first_edit = index
+            if name == "check" and args.get("file"):
+                check_files.add(str(args["file"]))
         else:
             tool = event.get("toolName")
             if tool == "check":
@@ -91,6 +99,14 @@ def t_columns(trial: Path) -> dict:
                     checks += 1
                     if first_check is None:
                         first_check = index
+
+    def is_check_file(path: str) -> bool:
+        name = path.rsplit("/", 1)[-1].lower()
+        if "test" in name or "spec" in name:
+            return True
+        return any(path == f or path.endswith("/" + f.lstrip("./")) or f.endswith("/" + path.lstrip("./")) for f in check_files)
+
+    first_work_edit = next((i for i, path in edits if not is_check_file(path)), None)
     # The gate appends its lines to the ready Report's evidence, which the core keeps in the task record.
     con = trial_db(trial)
     evidence = ""
@@ -107,7 +123,7 @@ def t_columns(trial: Path) -> dict:
         "principles_read": len(principles),
         "checks": checks,
         "refused": refused,
-        "check_first": first_check is not None and (first_edit is None or first_check < first_edit),
+        "check_first": first_check is not None and (first_work_edit is None or first_check < first_work_edit),
         "gate": gate,
         "check_changed": changed,
     }
