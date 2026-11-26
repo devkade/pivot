@@ -44,6 +44,8 @@ export interface PivotTestHooks {
   failpoint?(name: FailpointName, hit: number): void | Promise<void>;
   // Called once per open, before Durable resumes. Gives a test the probe: foreign aborts, late submissions, seal checks.
   onOpen?(probe: PivotProbe): void;
+  // allow-comment: a test seam for Main's provider-failure backoff (main-retry.ts); default a timer the close aborts
+  mainRetrySleep?(ms: number, signal: AbortSignal): Promise<void>;
 }
 
 export interface PivotProbe {

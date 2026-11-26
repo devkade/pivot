@@ -21,6 +21,7 @@ import { CTX } from "./ctx.ts";
 import { deliver } from "./deliver.ts";
 import { CoreError } from "./errors.ts";
 import { abortMain } from "./abort-main.ts";
+import { startMainRetry } from "./main-retry.ts";
 import { createFailpoint } from "./failpoints.ts";
 import { createJobTask } from "./job-task.ts";
 import { killJob, listJobs } from "./jobs.ts";
@@ -368,8 +369,10 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     };
 
     let sweeper: { stop(): Promise<void> } | undefined;
+    let mainRetry: { stop(): Promise<void> } | undefined;
     const stopSweeper = async (): Promise<void> => {
       await sweeper?.stop();
+      await mainRetry?.stop();
     };
 
     const closed = harness.closed.then(async (end) => {
@@ -422,6 +425,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       await reconcileExecutors(runtime, runtime.reportExtension);
       await startMessengers();
       sweeper = startOutboxSweeper(runtime);
+      mainRetry = startMainRetry(runtime, options.testHooks?.mainRetrySleep);
       await noticeFaulted(runtime);
     } catch (error) {
       await stopSweeper();

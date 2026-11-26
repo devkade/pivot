@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
+import { AssistantEntry, UserEntry, type Conversation, type ConversationId, type TaskId } from "@earendil-works/pi-durable";
 import type { AssignmentProgress, ExecutorContext, ExecutorRun, ProgressOutcome, Report, RunOutcome } from "@pivot/extension-api";
 import type { ProgressResult } from "./api.ts";
 import { createFileClaimStore } from "./claim-store.ts";
@@ -85,11 +85,32 @@ async function reportedSince(rt: Runtime, ticketId: string, key: string, openAtS
   }, CTX);
 }
 
+// allow-comment: a run that failed after more entries than this certainly had working answers, and one is all it takes
+const PROGRESS_SCAN_ENTRIES = 200;
+
+// allow-comment: one working answer since the run's input means the provider failed mid-work, which the self-check counts apart
+async function progressedSinceInput(conversation: Conversation): Promise<boolean> {
+  let cursor: Parameters<Conversation["entries"]>[2];
+  for (let seen = 0; seen < PROGRESS_SCAN_ENTRIES; ) {
+    const page = await conversation.entries({}, 50, cursor, CTX);
+    for (const entry of page.items) {
+      if (UserEntry.is(entry)) return false;
+      const message = entry.model?.[0] as { readonly role?: string; readonly stopReason?: string } | undefined;
+      if (AssistantEntry.is(entry) && message?.role === "assistant" && message.stopReason !== "error" && message.stopReason !== "aborted") return true;
+    }
+    seen += page.items.length;
+    if (page.next === undefined || page.items.length === 0) return false;
+    cursor = page.next;
+  }
+  return false;
+}
+
 async function outcomeOf(
   rt: Runtime,
   ticketId: string,
   key: string,
   openAtSubmit: boolean,
+  conversation: Conversation,
   wait: () => Promise<{ status: string; reason?: string; answer?: unknown }>,
 ): Promise<RunOutcome> {
   try {
@@ -107,6 +128,7 @@ async function outcomeOf(
       status: settled.reason === "aborted" ? "aborted" : "unanswered",
       reported,
       ...(reason === undefined ? {} : { reason }),
+      ...(reason === "model_error" ? { progressed: await progressedSinceInput(conversation) } : {}),
     };
   } catch {
     return { status: "aborted", reported: false };
@@ -131,7 +153,7 @@ export async function submitToExecutor(
     CTX,
   );
   await rt.failpoint("exec.after-submit");
-  return { outcome: outcomeOf(rt, ticketId, key, openAtSubmit, () => submission.wait(CTX)) };
+  return { outcome: outcomeOf(rt, ticketId, key, openAtSubmit, conversation, () => submission.wait(CTX)) };
 }
 
 // P7's one work directory per Ticket, created before `start` for every Executor, profile or not (the structural fix for

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { makeAssignment } from "@pivot/extension-api/testing";
 import { profilePrompt, type ExecutorConversation, type Report, type RunOutcome } from "@pivot/extension-api";
 import { BUILTIN_EXTENSION_NAME, createBuiltinExecutor } from "../src/builtin-executor.ts";
-import { CONTINUE_TEXT, MAX_CONTINUES, NUDGE_TEXT } from "../src/builtin-self-check.ts";
+import { CONTINUE_TEXT, MAX_CONTINUES, MAX_MODEL_ERRORS, MODEL_ERROR_BACKOFF_MS, NUDGE_TEXT } from "../src/builtin-self-check.ts";
 import { makeBuiltinAdapter } from "./builtin-adapter.ts";
 
 function harness() {
@@ -223,6 +223,36 @@ test("the continue budget is bounded: after MAX_CONTINUES cut-off runs the Ticke
   assert.deepEqual(reports.map((r) => r.state), ["failed"]);
   assert.match(reports[0]!.text, /turn_limit/);
   assert.match(reports[0]!.text, /cut off/);
+});
+
+test("provider failures in a row are continued with a doubling backoff, and the Ticket fails after MAX_MODEL_ERRORS of them", async () => {
+  const { adapter, reports, base } = harness();
+  for (let i = 0; i <= MAX_MODEL_ERRORS; i++) {
+    adapter.driver.script("t1", [], { end: { status: "unanswered", reason: "model_error", progressed: false } });
+  }
+  await adapter.extension.start(makeAssignment({ ticketId: "t1" }), base);
+  await adapter.driver.settle();
+  assert.deepEqual(adapter.conversationFor("t1").submissions.map((s) => s.submissionKey), ["assign:1", "continue:1:1", "continue:1:2", "continue:1:3"]);
+  assert.deepEqual(adapter.sleeps, [MODEL_ERROR_BACKOFF_MS, 2 * MODEL_ERROR_BACKOFF_MS, 4 * MODEL_ERROR_BACKOFF_MS]);
+  assert.deepEqual(reports.map((r) => r.state), ["failed"]);
+  assert.match(reports[0]!.text, /model_error/);
+});
+
+// allow-comment: fixenv-r trial 13 (2026-11-26): a continue that worked a while then failed again must not use up the count
+test("a provider failure after a run that got working answers starts the count over instead of failing a working Ticket", async () => {
+  const { adapter, reports, base } = harness();
+  const failed = (progressed: boolean) => ({ end: { status: "unanswered" as const, reason: "model_error", progressed } });
+  adapter.driver.script("t1", [], failed(true));
+  adapter.driver.script("t1", [], failed(false));
+  adapter.driver.script("t1", [], failed(false));
+  adapter.driver.script("t1", [], failed(true));
+  adapter.driver.script("t1", [], failed(false));
+  adapter.driver.script("t1", [{ state: "ready", text: "done", evidence: "npm test ok" }]);
+  await adapter.extension.start(makeAssignment({ ticketId: "t1" }), base);
+  await adapter.driver.settle();
+  assert.equal(adapter.conversationFor("t1").submissions.length, 6);
+  assert.deepEqual(adapter.sleeps, [1, 2, 4, 1, 2].map((n) => n * MODEL_ERROR_BACKOFF_MS));
+  assert.deepEqual(reports.map((r) => r.state), ["ready"]);
 });
 
 test("a ready Report still ends the Ticket: no continue and no nudge follows", async () => {
