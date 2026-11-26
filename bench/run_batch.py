@@ -24,14 +24,18 @@ REPO = HERE.parent
 BENCH_HOME = Path.home() / ".pivot-dev" / "bench"
 
 
-def run_held(bundles: list[str], total: int, launch, held, poll_sec: float = 5.0) -> dict[str, int]:
-    """Runs every bundle through launch(bundle) -> Popen, in order, at most `total` at once. While held() is true no
-    bundle starts; running ones go on. Returns each bundle's exit code."""
+def run_held(bundles: list[str], total, launch, held, poll_sec: float = 5.0) -> dict[str, int]:
+    """Runs every bundle through launch(bundle) -> Popen, in order, at most `total` at once (an int, or a callable read
+    once per round). While held() is true no bundle starts; running ones go on. Returns each bundle's exit code."""
+    limit = total if callable(total) else (lambda: total)
     waiting, running, exits = list(bundles), {}, {}
     while waiting or running:
-        while waiting and len(running) < total and not held():
+        room = limit() - len(running) if waiting and not held() else 0
+        for _ in range(max(room, 0)):
             bundle = waiting.pop(0)
             running[bundle] = launch(bundle)
+            if not waiting:
+                break
         for bundle, proc in list(running.items()):
             if proc.poll() is not None:
                 exits[bundle] = proc.returncode
@@ -78,6 +82,9 @@ def main() -> None:
     # Start each bundle as its own Harbor trial (in name order, at most --concurrency at once) instead of one `harbor run`,
     # so a guard can pause new starts by creating <batch>/HOLD (deleting it resumes); running trials go on.
     ap.add_argument("--holdable", action="store_true")
+    # With --holdable: start a trial only while this host runs fewer than N trials in all (this batch's and any other
+    # job's `main` containers), so a batch that starts beside the tail of another one keeps the same total load.
+    ap.add_argument("--host-cap", type=int, default=None)
     a = ap.parse_args()
     if a.arm and a.config:
         sys.exit("--arm and --config are exclusive")
@@ -171,7 +178,15 @@ def main() -> None:
             return subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT)
 
         bundles = sorted(p.name for p in (batch_dir / "tasks").iterdir() if p.is_dir())
-        exits = run_held(bundles, a.concurrency, launch, held=lambda: (batch_dir / "HOLD").exists())
+
+        def others() -> int:
+            # `main` containers of trials outside this job: Harbor names a container <trial dir, lowercased>__env-main-1.
+            names = subprocess.run(["docker", "ps", "--format", "{{.Names}}"], capture_output=True, text=True).stdout.split()
+            mine = {p.name.lower() for p in job_dir.iterdir() if p.is_dir()}
+            return sum(1 for n in names if n.endswith("__env-main-1") and n[: -len("__env-main-1")] not in mine)
+
+        limit = (lambda: min(a.concurrency, a.host_cap - others())) if a.host_cap else (lambda: a.concurrency)
+        exits = run_held(bundles, limit, launch, held=lambda: (batch_dir / "HOLD").exists())
         harbor_exit = next((code for code in exits.values() if code), 0)
         record["trial_exits"] = exits
     record["job"] = str(jobs / job_name)
