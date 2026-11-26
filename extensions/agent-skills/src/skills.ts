@@ -126,6 +126,15 @@ export function formatSkillsForPrompt(skills: readonly LoadedSkill[]): string | 
   ].join("\n");
 }
 
+// allow-comment: in bench runs Executors never opened a skill listed only in the prompt, so the first message lists them too
+export function formatSkillsForAssignment(skills: readonly LoadedSkill[]): string | undefined {
+  if (skills.length === 0) return undefined;
+  return [
+    "Skills available for this work. Before you start, read the SKILL.md of each one that covers any part of it, and the tools, scripts and reference docs it or the request provides; then follow their procedure and use their scripts instead of redoing what they do.",
+    ...skills.map((skill) => `- ${skill.name}: ${skill.description} (${skill.path})`),
+  ].join("\n");
+}
+
 // For `npm run prompts`: names and paths only, never a description's body, so the output stays short.
 export function describeSkills(loaded: LoadedSkills): string[] {
   const lines = loaded.skills.map((skill) => `${skill.name} (${skill.shared ? "shared" : "agent"}) ${skill.path}`);

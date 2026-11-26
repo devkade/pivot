@@ -21,7 +21,8 @@ const BEFORE = {
   sections: ["codemode", "skills", "pivot-self-check"],
   // feat/executor-note first added a line to prompts/executor.md and then folded the note tool into progress, which left
   // that file as main has it; this snapshot is the prompt with no agent entry installed, measured rather than fixed.
-  promptSha256: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
+  // allow-comment: improve-125 appended the read-the-provided-skills-first line to prompts/executor.md
+  promptSha256: "3f6d875a53f9db464257098178f3b0c8c1abf1e3f10e6a55f34d9d7c559a60af",
 };
 
 const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
@@ -49,7 +50,7 @@ test("an entry's Durable extension joins the bundle its scope names, in settings
       ["tool-grep", agentOf({ extension: "pivot.tool.grep", tools: ["grep"] })],
     ]),
   );
-  assert.deepEqual(bundles, { main: ["pivot.main.notes"], executor: ["pivot.tool.bash", "pivot.tool.grep"] });
+  assert.deepEqual(bundles, { main: ["pivot.main.notes"], executor: ["pivot.tool.bash", "pivot.tool.grep"], executorNotes: [] });
 });
 
 test("a tool name contributed twice is refused, naming both entries", () => {

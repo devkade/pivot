@@ -155,6 +155,29 @@ export function retrySwitchText(brief: string, earlier: string | undefined): str
   ].join("\n");
 }
 
+// allow-comment: a file the person pointed at stays listed even when a brief leaves it out; trailing punctuation is not a name
+export function requestReferences(text: string): string[] {
+  const found = text.match(/https?:\/\/[^\s<>"'`]+|(?<![\w/:.~-])(?:~|\.{1,2})?\/[\w.@%+~-][\w./@%+~-]*/g) ?? [];
+  const names = found.map((name) => name.replace(/[.,;:!?)\]}>]+$/, "")).filter((name) => name.length > 1);
+  return [...new Set(names)];
+}
+
+// allow-comment: the person's words ride beside Main's brief so a requirement the brief dropped still reaches Executor and reviewer
+export function startBriefText(input: { readonly brief: string; readonly request?: string; readonly assumptions?: string }): string {
+  const request = input.request ?? "";
+  const assumptions = input.assumptions?.trim() ?? "";
+  // allow-comment: a brief that is the message word for word needs no second copy
+  const quoted = request.trim() !== "" && request.trim() !== input.brief.trim();
+  if (!quoted && assumptions === "") return input.brief;
+  const references = quoted ? requestReferences(request) : [];
+  return [
+    input.brief,
+    ...(quoted ? ["", card("request-head"), "<<<", request, ">>>"] : []),
+    ...(references.length === 0 ? [] : [`${card("request-refs")}: ${references.join(", ")}`]),
+    ...(assumptions === "" ? [] : ["", card("assumptions-head"), assumptions]),
+  ].join("\n");
+}
+
 export const SWITCHED_RESULT_TEXT = "Ended by a retry on another Executor; the work continues in a new period.";
 
 // What a trigger card tells Main about the Executors it can choose between; shown only when there is a choice.

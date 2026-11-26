@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { ackMessageId, ticketIdOf } from "../src/ids.ts";
 import { builtinExecutorPrompt } from "../src/builtin-executor.ts";
-import { call, CONSOLE_SOURCE, consoleTrigger, mainThatAnswersInText, observedTelemetry, say, scripted, withPivot, workDirEnv } from "./kit.ts";
+import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/providers/faux";
+import { MODEL_ERROR_BACKOFF_MS, SELF_CHECK_TEXT } from "../src/builtin-self-check.ts";
+import { call, CONSOLE_SOURCE, consoleTrigger, mainThatAnswersInText, observedTelemetry, parseTrigger, say, scripted, withPivot, workDirEnv } from "./kit.ts";
 
 // Pinned literally: the built-in Executor's prompt is what it is today, byte for byte. A change to this string,
 // intended or not, fails this test; update it only as a deliberate, reviewed wording change.
@@ -15,6 +17,7 @@ const PROMPT =
   "Your first progress call names the deliverable and the observable condition that ends the work; work until that condition holds.\n" +
   "Do not stop to ask about a step the brief already covers and that can be undone. Ask a person only for a decision that cannot be undone or that changes what they get.\n" +
   "At each milestone call progress with its evidence: the command you ran and its result.\n" +
+  "Before you start, read the skills, tools, scripts and reference docs provided for the work (those the request names, the skills listed with it, and what ships beside the work), and follow their procedure: they can define what a correct answer is.\n" +
   "\n" +
   "You are working on one Ticket. When you believe the work is done, run your own checks first: run the commands,\n" +
   "read the files, or run the tests that show the result is right.\n" +
@@ -100,6 +103,66 @@ test("the built-in Executor's shell has HOME at the agent home and inherits no p
     } finally {
       delete process.env.PIVOT_TEST_SECRET;
     }
+  });
+});
+
+// allow-comment: bench briefs dropped a spec and added constraints (results/why-not-done, 2026-11-26); the message must survive
+test("the person's message reaches the Executor byte for byte beside Main's brief, with Main's assumptions labelled and the start notes", OPTIONS, async () => {
+  await inTempDir(async (dir) => {
+    const request = "S3FIFO with the ghost queue: it holds only small-queue evictions, sized main_cap.\n  Read /app/data/trace.csv and https://example.com/spec.md.\t\nDone when `pytest` passes.  ";
+    const main = scripted((last) => {
+      if (last.role === "toolResult") return say("started");
+      const trigger = parseTrigger(last.text);
+      if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: "implement S3FIFO", assumptions: "no ghost queue is needed" });
+      return say("ok");
+    });
+    const exec = scripted((last) => (last.role === "toolResult" ? say("finished") : call("report", { state: "ready", text: "done", evidence: "pytest passed" })));
+    const telemetry = observedTelemetry();
+    const note = "Skills available for this work.\n- s3fifo: the cache policy (/skills/s3fifo/SKILL.md)";
+    const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home"), assignmentNotes: [async () => note, async () => undefined] };
+    await withPivot({ main, exec, builtin, env: workDirEnv, telemetry, messengerless: true }, async ({ core, probe }) => {
+      await core.receive(consoleTrigger("m1", request));
+      await telemetry.waitEnded("pivot.ticket");
+      await probe.mainIdle();
+      const first = exec.calls[0]!.text;
+      assert.ok(first.startsWith("implement S3FIFO\n"), "Main's brief still opens the message, as before");
+      assert.ok(first.includes(`<<<\n${request}\n>>>`), "the message follows it, byte for byte");
+      assert.ok(first.includes("Files and links the message names: /app/data/trace.csv, https://example.com/spec.md"));
+      const assumptions = first.indexOf("Main's assumptions");
+      assert.ok(first.indexOf(">>>") < assumptions && assumptions < first.indexOf("no ghost queue is needed"), "Main's assumptions come last, labelled as Main's");
+      assert.ok(first.includes(`\n\n${note}\n\n`), "the start note follows, unchanged");
+      assert.ok(first.endsWith(SELF_CHECK_TEXT), "the self-check still closes the message");
+    });
+  });
+});
+
+// allow-comment: the self-check's backoff shows whether the core saw a working answer before the failure
+test("a provider failure after a working answer starts the self-check's count over; one with no working answer does not", OPTIONS, async () => {
+  await inTempDir(async (dir) => {
+    const failed = () => fauxAssistantMessage([fauxText("")], { stopReason: "error", errorMessage: "provider rejected the request" });
+    const exec = scripted((_last, index) => {
+      if (index === 0) return failed();
+      if (index === 1) return call("progress", { step: "reading the data" });
+      if (index === 2) return failed();
+      if (index === 3) return call("report", { state: "ready", text: "done", evidence: "checked" });
+      return say("finished");
+    });
+    const sleeps: number[] = [];
+    const builtin = {
+      workRoot: join(dir, "work"),
+      agentHome: join(dir, "home"),
+      sleep: async (ms: number) => {
+        sleeps.push(ms);
+      },
+    };
+    const telemetry = observedTelemetry();
+    await withPivot({ main: mainThatAnswersInText(), exec, builtin, env: workDirEnv, telemetry, messengerless: true }, async ({ core, probe }) => {
+      await core.receive(consoleTrigger("m1", "please write hello.txt"));
+      await telemetry.waitEnded("pivot.ticket");
+      await probe.mainIdle();
+      assert.deepEqual(sleeps, [MODEL_ERROR_BACKOFF_MS, MODEL_ERROR_BACKOFF_MS], "the second failure followed a working answer, so it counts as the first in a row");
+      assert.equal((await core.read({ kind: "ticket", ticketId: ticketIdOf(CONSOLE_SOURCE, "m1", 0) }))?.outcome?.text, "done");
+    });
   });
 });
 

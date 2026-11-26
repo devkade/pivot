@@ -15,9 +15,11 @@ import { arr, int, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-
 import { definePivotExtensionDefinition, type AgentAPI } from "@pivot/extension-api";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { mainReadOnly, withCommandTimeout } from "./command-guards.ts";
 import { mainShell } from "./main-shell.ts";
 import { shellEnv } from "./shell-env.ts";
 
+export { MAIN_READ_ONLY_REFUSAL, isReadOnlyCommand, mainReadOnly, withCommandTimeout } from "./command-guards.ts";
 export { shellEnv } from "./shell-env.ts";
 export type { ShellEnvConfig } from "./shell-env.ts";
 
@@ -34,6 +36,9 @@ export const CODEMODE_MEMORY_LIMIT_BYTES = 512 * 1024 * 1024;
 // command still running then is handed to a Ticket of its own and keeps running there. A wall-clock threshold outside
 // any Ticket period, so a duration is allowed here (AGENTS.md); Executors keep no limit.
 export const MAIN_COMMAND_SECONDS = 30;
+
+// allow-comment: a timeout duration inside a Ticket period, allowed by the owner (2026-11-26) after a bench command hung for hours
+export const COMMAND_TIMEOUT_SECONDS = 1800;
 
 export const codingToolSettings = obj({
   tool: opt(
@@ -52,6 +57,18 @@ export const codingToolSettings = obj({
     int({
       minimum: 0,
       description: `bash only: seconds a command Main runs may hold Main; one still running then keeps running as a background job and moves to a ticket of its own. A longer explicit timeout is refused. 0 turns the runner off and leaves Main on the plain tool. Executors are not limited. Default ${MAIN_COMMAND_SECONDS}.`,
+    }),
+  ),
+  executorCommandSeconds: opt(
+    int({
+      minimum: 0,
+      description: `bash only: seconds one command an Executor runs may take; one still running then stops, keeping its output, and the result says how to run a long job instead. 0 leaves commands with no default timeout. Default ${COMMAND_TIMEOUT_SECONDS}.`,
+    }),
+  ),
+  mainAccess: opt(
+    oneOf(["read-only", "full"] as const, {
+      description:
+        'bash, write and edit: "read-only" lets Main only inspect (read-only commands such as ls, cat, grep, find, git status) and refuses write and edit, pointing the work at a ticket; "full" leaves Main\'s tools as they were. Default "read-only".',
     }),
   ),
 });
@@ -92,9 +109,12 @@ function toolFor(tool: CodingTool, settings: CodingToolSettings, agentHome: stri
         execution.env = env;
       },
     });
+    // allow-comment: the read-only guard is outermost so a refused command never reaches Main's runner
+    let guarded = withCommandTimeout(bash, settings.executorCommandSeconds ?? COMMAND_TIMEOUT_SECONDS);
     const limitSeconds = settings.mainCommandSeconds ?? MAIN_COMMAND_SECONDS;
-    const tools = limitSeconds <= 0 ? [bash] : [mainShell(bash, { limitSeconds, jobsDir: jobsDirOf(instance), env })];
-    return { extension: defineExtension({ name: "pivot.tool.bash", tools }) };
+    if (limitSeconds > 0) guarded = mainShell(guarded, { limitSeconds, jobsDir: jobsDirOf(instance), env });
+    if ((settings.mainAccess ?? "read-only") === "read-only") guarded = mainReadOnly(guarded);
+    return { extension: defineExtension({ name: "pivot.tool.bash", tools: [guarded] }) };
   }
   if (tool === "read") {
     return { extension: defineExtension({ name: "pivot.tool.read", tools: [createReadTool({ images: lazyImages() })] }) };
@@ -103,7 +123,7 @@ function toolFor(tool: CodingTool, settings: CodingToolSettings, agentHome: stri
   // Writes take any path, as bash already does: a Ticket's work can live outside its directory (the bench's /app, a
   // person's repository), and refusing an absolute path there only cost turns (stab-r5-navidrome refused /app/server/...).
   return {
-    extension: defineExtension({ name: `pivot.tool.${tool}`, tools: [fileTool] }),
+    extension: defineExtension({ name: `pivot.tool.${tool}`, tools: [(settings.mainAccess ?? "read-only") === "read-only" ? mainReadOnly(fileTool) : fileTool] }),
   };
 }
 

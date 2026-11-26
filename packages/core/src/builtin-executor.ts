@@ -8,6 +8,7 @@ import {
   type ExecutorContext,
   type ExecutorConversation,
 } from "@pivot/extension-api";
+import { startBriefText } from "./messages.ts";
 import { readPrompt } from "./prompt-files.ts";
 import { runSelfCheck, SELF_CHECK_SECTION_KEY, SELF_CHECK_TEXT } from "./builtin-self-check.ts";
 import type { BuiltinExecutorOptions } from "./options.ts";
@@ -59,8 +60,10 @@ export function builtinExecutorExtensions(options: BuiltinExecutorOptions): Exte
   return [builtinExecutorExtension(options)];
 }
 
-function assignmentInput(assignment: Assignment): string {
-  return `${assignment.brief}\n\n${SELF_CHECK_TEXT}`;
+// allow-comment: a note that fails to load is dropped; an unreadable skills directory must not keep a Ticket from starting
+async function startNotes(options: BuiltinExecutorOptions): Promise<string[]> {
+  const notes = await Promise.all((options.assignmentNotes ?? []).map((note) => note().catch(() => undefined)));
+  return notes.filter((note): note is string => note !== undefined && note.trim() !== "");
 }
 
 export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinExecutor {
@@ -127,7 +130,9 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinE
       let run;
       try {
         // The fixed key dedupes in the core: starting again after Recovery returns the original run.
-        run = await conversation.submit(assignmentInput(assignment), `assign:${number}`);
+        // allow-comment: awaited only when an entry gives notes, so a Pivot without them starts exactly as before
+        const notes = assignment.reason === "start" && (options.assignmentNotes?.length ?? 0) > 0 ? await startNotes(options) : [];
+        run = await conversation.submit([startBriefText(assignment), ...notes, SELF_CHECK_TEXT].join("\n\n"), `assign:${number}`);
       } catch (error) {
         release();
         throw error;
@@ -140,6 +145,7 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinE
         isStopped: () => entry.cancelled || stopped.has(ticketId),
         nudgeKey: (n) => `nudge:${number}:${n}`,
         continueKey: (n) => `continue:${number}:${n}`,
+        ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
       });
       watch(ticketId, entry, loop);
     },
@@ -160,6 +166,7 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinE
         isStopped: () => entry.cancelled || stopped.has(ticketId),
         nudgeKey: (n) => `nudge:${delivery.key}:${n}`,
         continueKey: (n) => `continue:${delivery.key}:${n}`,
+        ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
       });
       watch(ticketId, entry, loop);
     },

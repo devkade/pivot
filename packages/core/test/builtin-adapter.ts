@@ -10,14 +10,23 @@ interface Script {
   readonly reports: readonly ReportDraft[];
   readonly gate?: Promise<void>;
   // How this run ends. Default: answered, `reported` true when it sent a Report.
-  readonly end?: { readonly status: "answered" | "unanswered" | "aborted"; readonly reason?: string };
+  readonly end?: { readonly status: "answered" | "unanswered" | "aborted"; readonly reason?: string; readonly progressed?: boolean };
 }
 
 // Plays the core around the extension: one conversation per Ticket (the core hands each call the Ticket's context), each run
 // takes the next scripted Reports and sends them through core.report as the model's `report` tool would. `stop` aborts
 // the Ticket's conversation, as the core does before it calls extension.stop.
 export function makeBuiltinAdapter() {
-  const newExecutor = () => createBuiltinExecutor({ workRoot: "/tmp/pivot-work", agentHome: "/tmp/pivot-home" });
+  // allow-comment: the self-check's backoffs are recorded instead of waited out
+  const sleeps: number[] = [];
+  const newExecutor = () =>
+    createBuiltinExecutor({
+      workRoot: "/tmp/pivot-work",
+      agentHome: "/tmp/pivot-home",
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+    });
   const executor: BuiltinExecutor = newExecutor();
   const executors: BuiltinExecutor[] = [executor];
   const scripts = new Map<string, Script[]>();
@@ -43,7 +52,7 @@ export function makeBuiltinAdapter() {
         }
         const end = next?.end ?? { status: "answered" as const };
         if (end.status === "answered") return { status: "answered", reported };
-        return { status: end.status, reported, ...(end.reason === undefined ? {} : { reason: end.reason }) };
+        return { status: end.status, reported, ...(end.reason === undefined ? {} : { reason: end.reason }), ...(end.progressed === undefined ? {} : { progressed: end.progressed }) };
       });
       const submit = conversation.submit.bind(conversation);
       conversations.set(ticketId, Object.assign(conversation, {
@@ -83,6 +92,7 @@ export function makeBuiltinAdapter() {
       return wrap(next);
     },
     conversationFor,
+    sleeps,
     contextFor: (c: ExecutorCore, ticketId = "t1"): ExecutorContext => {
       core = c;
       return fakeContext(c, ticketId);

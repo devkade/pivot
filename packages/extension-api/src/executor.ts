@@ -21,6 +21,8 @@ export interface RunOutcome {
   // an `aborted` run, or a submission that never reached a run. `turn_limit` and `model_error` are not the session's
   // decision to stop, so the self-check continues such a run instead of nudging it.
   readonly reason?: string;
+  // allow-comment: `model_error` only; a run that got a working answer before failing restarts the self-check's count
+  readonly progressed?: boolean;
 }
 
 export interface ExecutorRun {
