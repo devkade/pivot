@@ -6,6 +6,7 @@ import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import { createPivotCore, type BuiltinExecutorOptions, type ExecutorEntryOptions, type IdentityResolution, type LiveSettings, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
 import type { WatchdogFactory } from "@pivot/extension-api";
 import { startHostServer, type HostServer, type HostServerOptions } from "./server/index.ts";
+import { SOURCE_EXTENSION } from "./server/source.ts";
 import { runPivot, type RunPivotOptions } from "./open-loop.ts";
 import { loadPivotRegistry, type NamedFacet } from "./registry.ts";
 
@@ -143,6 +144,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
     // there is confined to it. Without a cwd a path tool would refuse every path.
     ...(config.builtinExecutor === undefined ? {} : { mainWorkDir: config.builtinExecutor.agentHome }),
     messengers: config.messengers,
+    userEntry: SOURCE_EXTENSION,
     ...(config.mainExtensions === undefined || config.mainExtensions.length === 0 ? {} : { mainExtensions: config.mainExtensions }),
     watchdogs: config.watchdogs ?? [],
     onWatchdogError: config.onWatchdogError ?? reportWatchdogError,

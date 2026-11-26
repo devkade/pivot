@@ -9,6 +9,12 @@ export type TicketInput = {
   startThread: string;
   // The facts of the start, copied unchanged into every period's input.
   brief: string;
+  // allow-comment: the start Trigger's text, copied by the core and never by Main; absent on older records
+  request?: string;
+  // allow-comment: the entry the request came from when that is not a person (a webhook, a Watchdog); absent for a person
+  requestFrom?: string;
+  // allow-comment: Main's own reading, kept apart from the person's words
+  assumptions?: string;
   // The readable half of the Ticket's display id (`<slug>-<ticketId>`), fixed here once so a later title edit cannot
   // rename the Ticket. "" when the title had no ASCII letters: the Ticket is then shown by its id alone. Absent on
   // records written before slugs existed; readers derive one from `brief` (`slugOfTicket` in slug.ts).

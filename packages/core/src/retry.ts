@@ -6,7 +6,7 @@ import { CTX } from "./ctx.ts";
 import { REPORT_SEQ_STRIDE } from "./deliver.ts";
 import { AssignmentCountDoc, TicketStateDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
-import { retryFaultText, retrySwitchText, retryText, SWITCHED_RESULT_TEXT } from "./messages.ts";
+import { retryFaultText, retrySwitchText, retryText, startBriefText, SWITCHED_RESULT_TEXT } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { extensionStop } from "./stop.ts";
 import { checkpointOf, endedOf, inputOf, laneIn, periodsIn, resultOf } from "./ticket-lookup.ts";
@@ -62,7 +62,7 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
               lane,
               base,
               resume: null,
-              retry: { text: switching ? retrySwitchText(previous.brief, undefined) : retryFaultText(), after: "faulted" },
+              retry: { text: switching ? retrySwitchText(startBriefText(previous), undefined) : retryFaultText(), after: "faulted" },
             },
             { ownership: { kind: "conversation" }, conversationId: rt.root.id, background: true },
           );
@@ -97,7 +97,7 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
               lane: null,
               base,
               resume: null,
-              retry: { text: retrySwitchText(previous.brief, state.latestReport.text), after: "failed" },
+              retry: { text: retrySwitchText(startBriefText(previous), state.latestReport.text), after: "failed" },
             },
             { ownership: { kind: "conversation" }, conversationId: rt.root.id, background: true },
           );

@@ -49,7 +49,7 @@ async function startJobs(options: { readonly storage?: Started["storage"]; reado
     main,
     exec,
     executor: executor.extension,
-    codingTools: [{ tool: "bash", scope: "main", mainCommandSeconds: options.limitSeconds ?? LIMIT_SECONDS }],
+    codingTools: [{ tool: "bash", scope: "main", mainCommandSeconds: options.limitSeconds ?? LIMIT_SECONDS, mainAccess: "full" }],
     ...(options.storage === undefined ? {} : { storage: options.storage }),
   });
   return { pivot, executor, exec, main };

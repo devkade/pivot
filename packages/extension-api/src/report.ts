@@ -9,6 +9,12 @@ export interface Assignment {
   readonly number: number;
   // The request on start; the person's new message on resume.
   readonly brief: string;
+  // allow-comment: `start` only: the person's message verbatim, never rewritten by Main; an Executor shows it beside `brief`
+  readonly request?: string;
+  // allow-comment: `start` only: the entry `request` came from when it was not a person (a webhook); such text never outranks `brief`
+  readonly requestFrom?: string;
+  // allow-comment: `start` only: Main's own reading of the request, apart from the person's words
+  readonly assumptions?: string;
 }
 
 export interface Report {

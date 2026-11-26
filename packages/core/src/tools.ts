@@ -79,7 +79,8 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     description: readPrompt("tools/create_ticket.md"),
     parameters: obj({
       triggerRef: str({ description: `The triggerRef shown on the message, ${TRIGGER_REF_SHAPE}` }),
-      brief: str({ description: "What the Executor Session must do, complete enough to work from alone" }),
+      brief: str({ description: "What the Executor Session must do, complete enough to work from alone; never narrower than what the person asked" }),
+      assumptions: opt(str({ description: "Your own reading of the request that the person did not say: guesses, defaults, added constraints" })),
       title: opt(str({ description: "Short name for the ticket thread and for the person; write it in the person's own language" })),
       slug: opt(str({ description: "The same name in English, two keywords, when the title is not English" })),
       index: opt(int({ minimum: 0, description: "Separates several tickets from one message; default 0" })),
@@ -96,6 +97,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           triggerId: parsed.triggerId,
           brief: args.brief,
           ...(args.title === undefined ? {} : { title: args.title }),
+          ...(args.assumptions === undefined ? {} : { assumptions: args.assumptions }),
           ...(args.slug === undefined ? {} : { slug: args.slug }),
           ...(args.index === undefined ? {} : { index: args.index }),
           ...(args.executor === undefined ? {} : { executor: args.executor }),

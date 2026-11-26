@@ -19,8 +19,10 @@ const PINNED = {
   // folded into progress, so executor.md is main's text again and the news guidance is in that tool's description.
   // 13: core never posts a Main run's final text; `reply` is the only way an answer or a Report's result is delivered.
   // The merge keeps both: main.md's heartbeat bullet still carries 11's news sentence beside 13's reply-only rule.
-  main: "b7b9b872b5575f9db58f6bc9c8a6b7125beac211133fa5d789b9bee8404a793d",
-  executor: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
+  // allow-comment: improve-125 appended a bullet: the message reaches the executor verbatim, own reading in `assumptions`
+  main: "99980703ef275baaeeb4e9b75a48d8a9905ffb026417f2684b9e042c2d0ed222",
+  // allow-comment: improve-125 appended: read the provided skills, tools and reference docs first and follow them
+  executor: "3f6d875a53f9db464257098178f3b0c8c1abf1e3f10e6a55f34d9d7c559a60af",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
   // The continue a run the Host cut off (turn_limit, model_error) gets; written with the turn-cap fix (ticket 4d1a98966bb7e16e).
@@ -30,7 +32,8 @@ const PINNED = {
 
 const TOOL_PINS: Record<string, string> = {
   // The title is the person's language; the id's English words come from a translated `slug` Main passes.
-  create_ticket: "9e971792745176bf19f0ff0e0d9ec09519868549dccfc11b230841b7d561100f",
+  // allow-comment: improve-125 appended: the message travels verbatim; `assumptions` holds Main's own reading
+  create_ticket: "bad941e5b6c2e8ea8f880df0e315a917e0fe1b245dfbc02cad195d99f9a0a1b2",
   deliver: "01d6c8408b294b35a151dc627005bf5a749a298a55970ba03f6d0f388f7a0b51",
   reply: "e862933c37e354909f0ca01033769c44fa89c7e5bed80a3cf0ea745f4c6dde73",
   stop_ticket: "32512efcbad7fb4a1c6afe26193254aee7f03af95605082e4e67e17ede33f010",
@@ -118,6 +121,9 @@ const CARD_PINS: Record<string, string> = {
   instructionsUpdated: "076a30805f60526b522b1d8241bdcd31fe97bb374b25952b8ac774c787cd257f",
   // 07: the line every Executor's instructions gain naming its own Ticket's directory (verify-pivot 20261112-172741).
   workDir: "3b751af2575dc2252c8bf2e3c24bf915b7e645bfa20dd94079a281bee1b58463",
+  // allow-comment: improve-125: the first message, the person's words verbatim beside Main's brief and assumptions
+  startBrief: "4f73113a8c9a86ada1ede25091b12371e53b5372f4b429ec88ea627ee54ffa37",
+  startBriefNoRequest: "af55452af366808604d657118de8e32f6c5ebdd3603091aef2548ca8f14f43aa",
 };
 
 test("the cards and notices Main and Executors read are exactly the pinned wording, with their values filled in", () => {
@@ -144,8 +150,30 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
     noteText: messages.noteText("the brief's premise was wrong"),
     instructionsUpdated: messages.instructionsUpdatedText(),
     workDir: messages.workDirText("/agent/tickets/abc123"),
+    startBrief: messages.startBriefText({ brief: "do x", request: "please do x with /tmp/a.txt", assumptions: "x means y" }),
+    startBriefNoRequest: messages.startBriefText({ brief: "do x", assumptions: "x means y" }),
   };
   for (const [name, text] of Object.entries(rendered)) assert.equal(sha(text), CARD_PINS[name], name);
+});
+
+test("a Ticket with neither a stored request nor assumptions, or whose brief is the message itself, starts on its brief alone", () => {
+  assert.equal(messages.startBriefText({ brief: "do x" }), "do x");
+  assert.equal(messages.startBriefText({ brief: "do x", request: "  \n", assumptions: " " }), "do x");
+  assert.equal(messages.startBriefText({ brief: "do x", request: "do x\n" }), "do x");
+});
+
+test("a message that contains the fence is quoted with a longer one, so its end stays unambiguous", () => {
+  const text = messages.startBriefText({ brief: "do x", request: "keep >>> as is" });
+  assert.ok(text.includes("\n<<<<\nkeep >>> as is\n>>>>"));
+});
+
+test("the files and links a message names are listed once each, without the sentence's punctuation", () => {
+  assert.deepEqual(messages.requestReferences("see /app/x.py, ~/notes.md and ./a/b. Then https://e.com/p?q=1. Again /app/x.py; and/or 3/4"), [
+    "/app/x.py",
+    "~/notes.md",
+    "./a/b",
+    "https://e.com/p?q=1",
+  ]);
 });
 
 test("parseSections keys each section by its heading and trims the text; a repeated or empty section fails", () => {
@@ -154,7 +182,7 @@ test("parseSections keys each section by its heading and trims the text; a repea
   assert.throws(() => parseSections("## a\n\n## b\ntwo\n", "x.md"), /is empty/);
 });
 
-test("cards.md loads with the thirteen sections the messages use", () => {
-  assert.equal(Object.keys(readSections("cards.md")).length, 13);
+test("cards.md loads with the seventeen sections the messages use", () => {
+  assert.equal(Object.keys(readSections("cards.md")).length, 17);
   assert.throws(() => readSections("no-such-file.md"));
 });

@@ -29,6 +29,10 @@ export interface BuiltinExecutorOptions {
   // The Durable extensions of the agent entries scoped to the Executor, named in settings order; they come before the
   // core's own bundle in the profile. The host composes them (compose.ts); the core only names them.
   readonly agentExtensions?: readonly string[];
+  // allow-comment: absent or empty leaves a Ticket's first message exactly as before
+  readonly assignmentNotes?: readonly (() => Promise<string | undefined>)[];
+  // allow-comment: a test seam for the self-check's provider-failure backoff; default a timer
+  readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   // The codemode experiment (`executors.builtin.codemode`): off is unchanged, byte for byte.
   readonly codemode?: boolean;
   // Estimated tokens (characters / 4) the codemode section may spend re-declaring tools for scripts. 0 lists none and
@@ -76,6 +80,8 @@ export interface PivotCoreOptions {
   // `composed.homeChannel` (issue 05): the entry a new Thread answers through when its own source has none. Absent:
   // such a Thread keeps answering in plain text in Main, exactly as today.
   homeChannel?: string;
+  // allow-comment: the host's own route for a person's messages (the console); its text is a person's, as a messenger's is
+  userEntry?: string;
   // The Durable extensions of the agent entries scoped to Main, named in settings order and resolved in the registry at
   // open. Empty or absent: Main's bundle is the core's own, byte for byte as before.
   mainExtensions?: readonly string[];

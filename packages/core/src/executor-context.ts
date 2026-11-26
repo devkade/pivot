@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
+import { AssistantEntry, UserEntry, type Conversation, type ConversationId, type TaskId } from "@earendil-works/pi-durable";
 import type { AssignmentProgress, ExecutorContext, ExecutorRun, ProgressOutcome, Report, RunOutcome } from "@pivot/extension-api";
 import type { ProgressResult } from "./api.ts";
 import { createFileClaimStore } from "./claim-store.ts";
@@ -85,12 +85,36 @@ async function reportedSince(rt: Runtime, ticketId: string, key: string, openAtS
   }, CTX);
 }
 
+// allow-comment: past this many entries a run certainly had working answers; the scan only needs the first one and the run's end
+const PROGRESS_SCAN_ENTRIES = 400;
+
+// allow-comment: read from the run's own entries (its input to the next input), so a Recovery re-walk judges each old run alike
+async function runOfInput(conversation: Conversation, input: number): Promise<{ readonly progressed: boolean; readonly endedAt?: number }> {
+  let progressed = false;
+  let endedAt: number | undefined;
+  let cursor: Parameters<Conversation["entries"]>[2];
+  for (let seen = 0; seen < PROGRESS_SCAN_ENTRIES; ) {
+    const page = await conversation.entries({ minEntryId: (input + 1) as never, order: "ascending" }, 50, cursor, CTX);
+    for (const entry of page.items) {
+      if (UserEntry.is(entry)) return { progressed, ...(endedAt === undefined ? {} : { endedAt }) };
+      const message = entry.model?.[0] as { readonly role?: string; readonly stopReason?: string; readonly timestamp?: number } | undefined;
+      if (typeof message?.timestamp === "number") endedAt = message.timestamp;
+      if (AssistantEntry.is(entry) && message?.role === "assistant" && message.stopReason !== "error" && message.stopReason !== "aborted") progressed = true;
+    }
+    seen += page.items.length;
+    if (page.next === undefined || page.items.length === 0) break;
+    cursor = page.next;
+  }
+  return { progressed, ...(endedAt === undefined ? {} : { endedAt }) };
+}
+
 async function outcomeOf(
   rt: Runtime,
   ticketId: string,
   key: string,
   openAtSubmit: boolean,
-  wait: () => Promise<{ status: string; reason?: string; answer?: unknown }>,
+  conversation: Conversation,
+  wait: () => Promise<{ status: string; reason?: string; answer?: unknown; entry?: unknown }>,
 ): Promise<RunOutcome> {
   try {
     const settled = await wait();
@@ -107,6 +131,7 @@ async function outcomeOf(
       status: settled.reason === "aborted" ? "aborted" : "unanswered",
       reported,
       ...(reason === undefined ? {} : { reason }),
+      ...(reason === "model_error" && typeof settled.entry === "number" ? await runOfInput(conversation, settled.entry) : {}),
     };
   } catch {
     return { status: "aborted", reported: false };
@@ -131,7 +156,7 @@ export async function submitToExecutor(
     CTX,
   );
   await rt.failpoint("exec.after-submit");
-  return { outcome: outcomeOf(rt, ticketId, key, openAtSubmit, () => submission.wait(CTX)) };
+  return { outcome: outcomeOf(rt, ticketId, key, openAtSubmit, conversation, () => submission.wait(CTX)) };
 }
 
 // P7's one work directory per Ticket, created before `start` for every Executor, profile or not (the structural fix for

@@ -121,7 +121,8 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
     typeof input.brief !== "string" ||
     input.brief.trim() === "" ||
     (input.title !== undefined && typeof input.title !== "string") ||
-    (input.slug !== undefined && typeof input.slug !== "string")
+    (input.slug !== undefined && typeof input.slug !== "string") ||
+    (input.assumptions !== undefined && typeof input.assumptions !== "string")
   ) {
     throw new CoreError("invalid_input", "createTicket: source, triggerId, a non-empty brief and a non-negative index are required");
   }
@@ -186,6 +187,11 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
             index,
             startThread,
             brief: input.brief,
+            // allow-comment: copied from the stored Trigger, not from Main, so no brief can rewrite the person's words
+            ...(stored.text.trim() === "" ? {} : { request: stored.text }),
+            // allow-comment: only a messenger or the host's own user route carries a person; any other entry's text must not outrank the brief
+            ...(stored.text.trim() === "" || sourceChannel !== undefined || input.source.entry === rt.options.userEntry ? {} : { requestFrom: input.source.entry }),
+            ...(input.assumptions === undefined || input.assumptions.trim() === "" ? {} : { assumptions: input.assumptions }),
             slug,
             executor,
             prev: null,

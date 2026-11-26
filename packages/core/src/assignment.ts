@@ -11,11 +11,15 @@ import type { TicketInput } from "./ticket-types.ts";
 
 export function assignmentOf(input: TicketInput): Assignment {
   const resume = input.resume;
+  const start = !input.retry && !resume;
   return {
     ticketId: input.ticketId,
     number: input.base + 1,
     reason: input.retry ? "retry" : resume ? "resume" : "start",
     brief: input.retry?.text ?? resume?.text ?? input.brief,
+    ...(start && input.request !== undefined ? { request: input.request } : {}),
+    ...(start && input.requestFrom !== undefined ? { requestFrom: input.requestFrom } : {}),
+    ...(start && input.assumptions !== undefined ? { assumptions: input.assumptions } : {}),
   };
 }
 

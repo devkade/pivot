@@ -297,6 +297,8 @@ export interface StartConfig {
     readonly inlineBudget?: number;
     // bash only: how long a command may hold Main before it keeps running as a background job. Tests use 1 to 2 seconds.
     readonly mainCommandSeconds?: number;
+    // allow-comment: a test of Main's shell runner sets "full", or the read-only guard refuses its commands first
+    readonly mainAccess?: "read-only" | "full";
   }[];
   readonly telemetry?: TelemetryContext;
   readonly testHooks?: Omit<PivotTestHooks, "onOpen">;
@@ -363,28 +365,31 @@ export async function startPivot(config: StartConfig) {
   execFaux.setResponses(repeat((config.exec ?? failingExecutorScript()).factory));
 
   const agentHome = config.builtin?.agentHome ?? "/tmp/pivot-test-home";
-  const toolEntry = (tool: string, scope: string, inlineBudget?: number, mainCommandSeconds?: number): Extension =>
+  type ToolEntry = NonNullable<StartConfig["codingTools"]>[number];
+  const toolEntry = (entry: ToolEntry, scope: string): Extension =>
     codingTools.create(
       {
-        tool: tool as never,
+        tool: entry.tool,
         scope: scope as never,
-        ...(inlineBudget === undefined ? {} : { inlineBudget: String(inlineBudget) }),
-        ...(mainCommandSeconds === undefined ? {} : { mainCommandSeconds }),
+        ...(entry.inlineBudget === undefined ? {} : { inlineBudget: String(entry.inlineBudget) }),
+        ...(entry.mainCommandSeconds === undefined ? {} : { mainCommandSeconds: entry.mainCommandSeconds }),
+        ...(entry.mainAccess === undefined ? {} : { mainAccess: entry.mainAccess }),
       },
       createFakeHostServices({ agentHome, instance: config.instance ?? "test" }),
     ).agent!.durable;
-  const bashExtension = toolEntry("bash", "executor");
+  const bashExtension = toolEntry({ tool: "bash" }, "executor");
   // Every coding-tool entry this test installs, for the bundle that asked for it.
   const toolEntries = (scope: "main" | "executor") =>
     (config.codingTools ?? [])
       .filter((entry) => (entry.scope ?? "executor") === scope || (entry.scope ?? "executor") === "both")
       // The durable extension's own name, as `agentBundles` reads it from the registry: codemode names itself "codemode".
-      .map((entry) => ({ tool: entry.tool, name: toolEntry(entry.tool, entry.scope ?? "executor", entry.inlineBudget, entry.mainCommandSeconds).name }));
+      .map((entry) => ({ tool: entry.tool, name: toolEntry(entry, entry.scope ?? "executor").name }));
   const entries: Record<string, ExecutorExtension> = { ...(config.executor ? { [TEST_EXECUTOR_ID]: config.executor } : {}), ...config.executors };
   const core = createPivotCore({
     models,
     mainModel: config.mainModel ?? { provider: "faux-main", modelId: "main-1" },
     executorModel: { provider: "faux-exec", modelId: "exec-1" },
+    userEntry: CONSOLE_SOURCE.entry,
     ...(config.thinkingLevel ? { thinkingLevel: config.thinkingLevel } : {}),
     ...(Object.keys(entries).length === 0 ? {} : { executors: Object.fromEntries(Object.entries(entries).map(([id, extension]) => [id, { extension: extension.name }])) }),
     ...(config.defaultExecutor !== undefined ? { defaultExecutor: config.defaultExecutor } : config.executor ? { defaultExecutor: TEST_EXECUTOR_ID } : {}),
@@ -426,7 +431,7 @@ export async function startPivot(config: StartConfig) {
       ...(config.builtin ? [{ name: "@pivot/coding-tools__tool-bash", facet: defineAgentFacet(bashExtension) }] : []),
       ...(config.codingTools ?? []).map((entry) => ({
         name: `@pivot/coding-tools__tool-${entry.tool}`,
-        facet: defineAgentFacet(toolEntry(entry.tool, entry.scope ?? "executor", entry.inlineBudget, entry.mainCommandSeconds)),
+        facet: defineAgentFacet(toolEntry(entry, entry.scope ?? "executor")),
       })),
       ...(config.mainAgent === undefined ? [] : [{ name: `@pivot/test-main-agent__agent`, facet: defineAgentFacet(config.mainAgent) }]),
       ...(config.messengerless ? [] : [{ name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) }]),

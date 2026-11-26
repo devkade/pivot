@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { readPrompt } from "./prompt-files.ts";
 import type { ExecutorConversation, ExecutorRun, ExtensionCore } from "@pivot/extension-api";
 
@@ -19,10 +20,18 @@ const MAX_NUDGES = 2;
 // cut off ends with a `failed` Report that names the reason, which is the honest end, instead of running for ever.
 export const MAX_CONTINUES = 3;
 
-// The reasons a run ended without an answer that a continue carries on from. `turn_limit` is the Host's turn cap (measured:
-// 24 submissions on 16 of 51 Tickets in the dev instance); `model_error` is a provider failure after its own retries. Both
-// leave the work unfinished and the conversation intact, and neither is the session choosing to stop.
-const CONTINUE_REASONS: ReadonlySet<string> = new Set(["turn_limit", "model_error"]);
+// allow-comment: only failures in a row count; fixenv-r (2026-11-26) failed two working Tickets on a 504 burst with a lifetime count
+export const MAX_MODEL_ERRORS = 3;
+
+// allow-comment: a failure that repeats after each working answer (a context too long to send) must still end the Ticket
+export const MAX_MODEL_ERROR_CONTINUES = MAX_CONTINUES * MAX_MODEL_ERRORS;
+
+// allow-comment: doubling 60/120/240 s spans a several-minute outage; a duration the owner allowed on 2026-11-26
+export const MODEL_ERROR_BACKOFF_MS = 60_000;
+
+// allow-comment: an unref'd timer that an abort ends early, so a stopped Ticket's loop does not wait out its backoff
+export const backoffSleep = (ms: number, signal?: AbortSignal): Promise<void> =>
+  delay(ms, undefined, { ref: false, ...(signal === undefined ? {} : { signal }) }).catch(() => undefined);
 
 export interface SelfCheckInput {
   readonly ticketId: string;
@@ -36,23 +45,55 @@ export interface SelfCheckInput {
   nudgeKey(n: number): string;
   // The fixed submission key of the n-th continue (n from 1), scoped the same way (continue:<number>:<n>).
   continueKey(n: number): string;
+  // allow-comment: test seams; the defaults are an unref'd timer and the wall clock
+  sleep?(ms: number): Promise<void>;
+  now?(): number;
 }
 
-// Awaits each run's outcome. Rules in order: a reported run ends the loop; an aborted run ends it; a run the Host cut off
-// (`turn_limit`, `model_error`) is continued, at most MAX_CONTINUES times, and the last one reports failed; a run that
-// ended answered or unanswered without a Report gets a nudge (keys from nudgeKey), and after the last nudge also ending
-// unreported the loop reports failed. The keys are fixed, so after a restart the loop is re-walked from its first
-// submission: each submit returns the original run and `reported` comes from the core's durable ledger.
+// Awaits each run's outcome. Rules in order: a reported run ends the loop; an aborted run ends it; a run cut off at the turn
+// limit is continued, at most MAX_CONTINUES times; a `model_error` run is continued after a backoff until MAX_MODEL_ERRORS
+// in a row with no working answer between them, or MAX_MODEL_ERROR_CONTINUES in all; any limit reports failed; a run that ended without a Report
+// gets a nudge, and after the last nudge also ending unreported the loop reports failed. The keys are fixed, so after a
+// restart the loop is re-walked from its first submission: each submit returns the original run and `reported` comes from
+// the core's durable ledger.
 export async function runSelfCheck(input: SelfCheckInput): Promise<void> {
+  const sleep = input.sleep ?? backoffSleep;
+  const now = input.now ?? Date.now;
   let run = input.run;
   let nudges = 0;
   let continues = 0;
+  let cutoffs = 0;
+  let errors = 0;
+  let failures = 0;
   for (;;) {
     const outcome = await run.outcome;
     if (input.isStopped()) return;
     if (outcome.reported || outcome.status === "aborted") return;
-    if (outcome.status === "unanswered" && outcome.reason !== undefined && CONTINUE_REASONS.has(outcome.reason)) {
-      if (continues >= MAX_CONTINUES) {
+    if (outcome.status === "unanswered" && outcome.reason === "model_error") {
+      errors = outcome.progressed === true ? 1 : errors + 1;
+      failures += 1;
+      if (errors > MAX_MODEL_ERRORS || failures > MAX_MODEL_ERROR_CONTINUES) {
+        await input.core.report({
+          ticketId: input.ticketId,
+          state: "failed",
+          text:
+            errors > MAX_MODEL_ERRORS
+              ? `The model provider failed ${errors} times in a row (model_error) with no working answer between them, so the Executor Session could not go on; the work is unfinished.`
+              : `The model provider failed ${failures} times on this Assignment (model_error), so the Executor Session could not go on; the work is unfinished.`,
+          ...(outcome.text === undefined ? {} : { evidence: `Last session text: ${outcome.text}` }),
+        });
+        return;
+      }
+      // allow-comment: a Recovery re-walk reaches old runs long after they ended; only what is left of the backoff is waited
+      const wait = MODEL_ERROR_BACKOFF_MS * 2 ** (errors - 1) - (outcome.endedAt === undefined ? 0 : Math.max(0, now() - outcome.endedAt));
+      if (wait > 0) await sleep(wait);
+      if (input.isStopped()) return;
+      continues += 1;
+      run = await input.conversation.submit(CONTINUE_TEXT, input.continueKey(continues));
+      continue;
+    }
+    if (outcome.status === "unanswered" && outcome.reason === "turn_limit") {
+      if (cutoffs >= MAX_CONTINUES) {
         await input.core.report({
           ticketId: input.ticketId,
           state: "failed",
@@ -61,6 +102,8 @@ export async function runSelfCheck(input: SelfCheckInput): Promise<void> {
         });
         return;
       }
+      cutoffs += 1;
+      errors = 0;
       continues += 1;
       run = await input.conversation.submit(CONTINUE_TEXT, input.continueKey(continues));
       continue;
@@ -74,6 +117,7 @@ export async function runSelfCheck(input: SelfCheckInput): Promise<void> {
       });
       return;
     }
+    errors = 0;
     nudges += 1;
     run = await input.conversation.submit(NUDGE_TEXT, input.nudgeKey(nudges));
   }

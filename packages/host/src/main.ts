@@ -126,7 +126,11 @@ const prepared = await preparePivotHost({
   extensions: composed.extensions,
   executors: composed.executors,
   ...(composed.defaultExecutor ? { defaultExecutor: composed.defaultExecutor } : {}),
-  builtinExecutor: { ...composed.builtinExecutor, ...(bundles.executor.length === 0 ? {} : { agentExtensions: bundles.executor }) },
+  builtinExecutor: {
+    ...composed.builtinExecutor,
+    ...(bundles.executor.length === 0 ? {} : { agentExtensions: bundles.executor }),
+    ...(bundles.executorNotes.length === 0 ? {} : { assignmentNotes: bundles.executorNotes }),
+  },
   messengers: composed.messengers,
   ...(bundles.main.length === 0 ? {} : { mainExtensions: bundles.main }),
   watchdogs: composed.watchdogs,

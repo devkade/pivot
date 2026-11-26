@@ -30,8 +30,10 @@ const alive = (pid: number): boolean => {
   }
 };
 
-function bashExtension(settings: { readonly mainCommandSeconds?: number }, agentHome: string) {
-  return pivotExtension.create({ tool: "bash", ...settings }, createFakeHostServices({ agentHome, instance: INSTANCE })).agent!.durable;
+// allow-comment: the runner is under test here, and Main's read-only guard would stop these commands before it ran
+// Main access is "full" so that what these tests exercise is the runner, not the guard.
+function bashExtension(settings: { readonly mainCommandSeconds?: number; readonly executorCommandSeconds?: number }, agentHome: string) {
+  return pivotExtension.create({ tool: "bash", mainAccess: "full", ...settings }, createFakeHostServices({ agentHome, instance: INSTANCE })).agent!.durable;
 }
 
 // Stands in for the core's own tool-only `shell_job_open`, so this file can check the runner without a running Pivot.
@@ -188,7 +190,7 @@ test("a conversation outside Pivot is not limited", async () => {
 });
 
 test("mainCommandSeconds 0 leaves the tool exactly as before", async () => {
-  const off = bashExtension({ mainCommandSeconds: 0 }, "/agent");
+  const off = bashExtension({ mainCommandSeconds: 0, executorCommandSeconds: 0 }, "/agent");
   const tool = off.tools![0]!;
   const { createBashTool } = await import("@earendil-works/pi-durable/tools");
   const plain = createBashTool();
