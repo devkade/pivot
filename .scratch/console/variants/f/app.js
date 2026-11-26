@@ -129,8 +129,7 @@ variant({
   render, openTicket, openPart,
   keyTicket: () => S.cur === "ticket" ? S.tv : G.ticketOfSpec(curTiles()?.focus ?? ""),
   tiles: (id) => id === "att" ? ATT : id ? B[id] : curTiles(),
-  openTalk: (tid) => openTicket(tid),
-  showMain: () => { S.side = true; if (U.mobile) S.pv = "main"; },
+  openSession: (tid) => openTicket(tid),
   onAct(d) {
     if (d.board && !d.act) { if (U.mobile) { S.cur = d.board; S.pv = "boards"; } else goBoard(d.board); return true; }
     if (d.pnav) { S.pv = d.pnav; return true; }

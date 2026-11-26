@@ -18,7 +18,7 @@ export const params = new URLSearchParams(location.search);
 // Layout state every variant shares. `rev` changes on every interaction; a region redraws when its key changes.
 export const U = {
   rev: 0, mobile: false, framed: params.get("view") === "phone", playing: params.get("pause") !== "1", speed: Number(params.get("speed") || 1),
-  reply: null, direct: {}, drafts: {}, folds: new Map(), cards: new Map(), viewed: new Set(), mode: {}, pal: null, leader: false, ff: false,
+  reply: null, drafts: {}, folds: new Map(), cards: new Map(), viewed: new Set(), mode: {}, pal: null, leader: false, ff: false,
 };
 export const touch = () => { U.rev++; };
 let V = null; // the variant: { render, openTicket, openPart, keyTicket, onAct, leader, escape, commands, tiles }
@@ -310,8 +310,8 @@ export function paneParts(spec) {
     const links = [];
     for (const s of G.partsOf(t.id)) if (s !== spec) links.push(link(partLabel(s), s));
     return { kind, crumbs: [chip(t.id), "session"], sub: t.def.title, bar: [h("span", "bar-l", `${t.def.host} · ${HOSTS[t.def.host]}`), ...links], body: execColumn(t), stick: true,
-      foot: U.direct[t.id] ? [] : [stateDot(t), h("span", "fm", `${G.elapsed(t)} min`), h("span", "fm", `${abbreviate(G.tokens(t))} tok`), h("span", "sp"), btn("fbtn", "talk to Executor", { act: "talk", tid: t.id })],
-      composer: U.direct[t.id] ? talkFoot(t.id) : null, composerKey: `${t.id}|${U.direct[t.id]}` };
+      foot: [stateDot(t), h("span", "fm", `${G.elapsed(t)} min`), h("span", "fm", `${abbreviate(G.tokens(t))} tok`)],
+      composer: t.state !== "done" ? execComposer(t.id) : null, composerKey: t.id };
   }
   if (kind === "review") {
     const rounds = G.reviewsOf(arg);
@@ -399,21 +399,15 @@ export function diffBody(tid) {
   }
   return wrap;
 }
-// Talking to an Executor directly (R11) uses Main's composer at the foot of its session. A last resort, so the first
-// click warns; after that the box is addressed to the Executor and says Main is bypassed.
-export function talkFoot(tid) {
-  const box = h("div", "composer talk");
-  if (U.direct[tid] === "open") {
-    box.append(h("div", "talk-l", `To ${tid}'s Executor · Main bypassed`), draftBox(`direct:${tid}`, `Message ${tid}'s Executor…`, "send-direct", { tid }));
-    return box;
-  }
-  const warn = h("div", "talk-warn");
-  warn.append(h("b", "", "Last resort."), h("span", "", " This skips Main: Main neither weighs nor remembers what you say here. Asking Main to pass it on is the usual way."));
-  const row = h("div", "talk-act");
-  row.append(btn("btn warn", `Talk to ${tid}'s Executor anyway`, { act: "talk-open", tid }), btn("btn quiet", "Ask Main instead", { act: "ask-main", tid }));
-  box.append(warn, row);
+// An Executor's session ends in a composer, as Main's conversation does: always there while the Executor works, with
+// Main's plain placeholder. A message sent here reaches the Executor directly; Main notes it was not in the loop (R11).
+export function execComposer(tid) {
+  const box = h("div", "composer");
+  box.append(draftBox(`direct:${tid}`, "Message Executor…", "send-direct", { tid }));
   return box;
 }
+// Focus a Ticket's composer once its session is on screen.
+export function focusComposer(tid) { setTimeout(() => { const ta = [...document.querySelectorAll(`[data-draft="direct:${tid}"]`)].find((x) => x.offsetParent); ta?.focus(); }); }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Main: the one global conversation. A self-answer is a block with reconsider (R10); a decision is a notice (R16).
@@ -648,7 +642,7 @@ function paletteItems() {
     const t = G.ticket(tid);
     items.push({ label: `open ${tid} · ${t.def.title}`, hint: G.stateLabel(t), run: () => V.openTicket(tid) });
     if (E.tickets[tid]) for (const s of G.partsOf(tid).slice(1)) items.push({ label: `open ${tid} ${partLabel(s)}`, hint: KIND[s.split("/")[0]], run: () => V.openPart(s) });
-    if (E.tickets[tid] && t.state !== "done") items.push({ label: `talk to ${tid}'s Executor (last resort)`, hint: "bypasses Main", run: () => { U.direct[tid] = "warn"; V.openTalk ? V.openTalk(tid) : V.openTicket(tid); } });
+    if (E.tickets[tid] && t.state !== "done") items.push({ label: `message ${tid}'s Executor`, hint: "its session's box", run: () => { V.openSession(tid); focusComposer(tid); } });
   }
   for (const b of G.selfBlocks()) if (b.state !== "reconsidered" && E.tickets[b.tid]?.state !== "done") items.push({ label: `reconsider Main's answer for ${b.tid}`, hint: b.answer.replace(/\*/g, ""), run: () => G.reconsider(b) });
   items.push({ label: U.playing ? "pause the clock" : "play the clock", hint: "prototype", run: () => { U.playing = !U.playing; } }, { label: "skip 5 minutes", hint: "prototype", run: () => G.advance(5) });
@@ -729,9 +723,6 @@ export function start() {
       case "undo": G.undo(b); break;
       case "reconsider": G.reconsider(b); break;
       case "send-main": G.sendMain(U.drafts.main ?? ""); U.drafts.main = ""; break;
-      case "talk": U.direct[d.tid] ??= "warn"; V.openTalk ? V.openTalk(d.tid) : null; break;
-      case "talk-open": U.direct[d.tid] = "open"; break;
-      case "ask-main": U.direct[d.tid] = undefined; delete U.direct[d.tid]; U.drafts.main = `${d.tid}: `; V.showMain?.(); break;
       case "send-direct": G.sendDirect(d.tid, U.drafts[`direct:${d.tid}`] ?? ""); U.drafts[`direct:${d.tid}`] = ""; break;
       case "play": U.playing = !U.playing; break;
       case "skip": G.advance(5); break;
@@ -742,7 +733,6 @@ export function start() {
     }
     touch(); V.render();
     if (d.act === "words" || (d.act === "choose" && U.reply)) focusReply();
-    if (d.act === "talk-open") setTimeout(() => { const ta = [...document.querySelectorAll(`[data-draft="direct:${d.tid}"]`)].find((x) => x.offsetParent); ta?.focus(); });
     // A composer is kept across redraws (its focus survives), so a sent message is cleared from the box itself.
     if (d.act === "send-main" || d.act === "send-direct") for (const ta of document.querySelectorAll(`[data-draft="${d.act === "send-main" ? "main" : `direct:${d.tid}`}"]`)) ta.value = "";
   });

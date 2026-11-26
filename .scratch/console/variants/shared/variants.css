@@ -37,12 +37,8 @@ body.side-max:not(.mobile) #side .col { max-width: 54rem; }
 .pinned-ref .kb-h { height: 26px; }
 .cnt { font: 600 10px/16px var(--mono); min-width: 16px; padding: 0 4px; text-align: center; border-radius: 8px; background: var(--error); color: oklch(0.18 0.02 25); }
 
-/* talking to an Executor (R11): Main's composer at the foot of its session, a warning before the first message */
+/* an Executor's composer: Main's, at the foot of its session */
 .pf.compose { display: block; padding: 8px 10px 10px; white-space: normal; overflow: visible; }
-.talk-warn { padding: 8px 12px; border: 1px solid color-mix(in oklch, var(--warning) 45%, var(--border)); border-radius: 8px; background: color-mix(in oklch, var(--warning) 7%, var(--card)); font-size: var(--fs-ui); }
-.talk-warn b { color: var(--warning); }
-.talk-act { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
-.talk-l { padding: 0 4px 5px; font: var(--fs-meta) var(--mono); color: var(--warning); }
 
 /* an Executor's session in Main's conversation shape */
 .col.exec > .kb, .col.exec > .blk { margin: 10px 0; }
@@ -131,8 +127,6 @@ body.side-max:not(.mobile) #side .col { max-width: 54rem; }
 .li.needs .li-l { color: var(--error); font-weight: 600; }
 .li.needs .dot { --st: var(--error); animation: pulse 1.4s infinite; }
 .li-s { font: var(--fs-meta) var(--mono); color: var(--muted-fg); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.li.talk { margin-top: 10px; }
-.li.talk .li-l { color: var(--warning); }
 .li-hint { margin-top: auto; padding: 8px 10px 2px; font-size: var(--fs-meta); color: var(--muted-fg); }
 .li-note { padding: 6px 10px; font-size: var(--fs-ui); }
 #tvmain { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -248,8 +242,7 @@ body.mobile .mainov { display: flex; }
 .mainov { position: absolute !important; }
 .mainpill .n { color: oklch(0.45 0.16 300); }
 .storycol .pf { flex: none; }
-.foot-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-body.mobile .foot-note, body.mobile .blk-h .pinned { display: none; }
+body.mobile .blk-h .pinned { display: none; }
 body.mobile:has(#etv:not([hidden]) #storyfoot.compose:not([hidden])) .fab { bottom: 96px; }
 body.mobile .ftop { display: none; }
 .storycol[hidden] { display: none; }

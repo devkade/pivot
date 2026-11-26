@@ -2,7 +2,7 @@
 // F), the host and Needs you boards, the phone's bottom navigation and the global footer line.
 
 import * as G from "./engine.js";
-import { U, $, h, btn, kbd, region, mainColumn, mainPins, mainComposer, execColumn, talkFoot, Tiles, toast } from "./ui.js";
+import { U, $, h, btn, kbd, region, mainColumn, mainPins, mainComposer, execColumn, execComposer, Tiles, toast } from "./ui.js";
 const { E } = G;
 
 // Main's panel: header with minimize and maximize (R8), the pinned needs-you links, the conversation, the composer.
@@ -34,22 +34,15 @@ export function drawMain(el, { maxed = false, sub = "one conversation, every boa
 }
 
 // E and F: a Ticket's column is its session drawn as Main's conversation, its decision pinned above (in #band), what a
-// row touched linked under it, and talking to the Executor at the foot with Main's composer (R11).
+// row touched linked under it, and the Executor's composer at the foot while it works, as Main's is.
 export function drawStory(tid) {
   const t = E.tickets[tid];
   const def = G.ticket(tid).def;
   region($("#story"), `${tid}|${t?.rev}|${U.rev}`, () => t ? execColumn(t, { pinned: true, atts: true }) : h("div", "empty-note", `${tid} is queued on ${def.host}: its Executor starts at ${G.hhmm(Math.ceil(def.start))}.`), { stick: true });
   const foot = $("#storyfoot");
-  const talkable = !!t && t.state !== "done";
-  foot.hidden = !talkable;
-  foot.classList.toggle("compose", talkable && !!U.direct[tid]);
-  region(foot, `${tid}|${talkable}|${U.direct[tid]}`, () => {
-    if (!talkable) return [];
-    if (U.direct[tid]) return talkFoot(tid);
-    const line = h("div", "pline");
-    line.append(h("span", "muted foot-note", "The Executor takes its instructions from Main."), h("span", "sp"), btn("fbtn", "talk to Executor", { act: "talk", tid }));
-    return line;
-  });
+  const live = !!t && t.state !== "done";
+  foot.hidden = !live;
+  region(foot, `${tid}|${live}`, () => live ? execComposer(tid) : []);
 }
 
 // Host boards fill themselves: a Ticket's session joins its host's board when its Executor starts (R6).

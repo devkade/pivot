@@ -132,8 +132,7 @@ variant({
   render, openTicket, openPart,
   keyTicket: () => S.cur === "ticket" ? S.tv : G.ticketOfSpec(curTiles()?.focus ?? ""),
   tiles: (id) => id === "att" ? ATT : id ? B[id] : curTiles(),
-  openTalk: (tid) => openTicket(tid),
-  showMain: () => toggleMain(true),
+  openSession: (tid) => openTicket(tid),
   onAct(d) {
     if (d.board && !d.act) { goBoard(d.board); return true; }
     switch (d.act) {
