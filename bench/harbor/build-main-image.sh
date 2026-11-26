@@ -41,10 +41,11 @@ case $# in
 esac
 
 # Main's commands and the Executors' reads run in `main`, so of bench/ only what a run loads goes in: the launcher, the
-# default settings, pivot-run.ts and the runner it imports (the bash entry is linked in as a package). The bench's docs,
-# adapters, bundle generator, gated lists and gate results stay out, and so does the skill that documents the bench.
+# default settings, pivot-run.ts and the runner it imports (the bash entry is linked in as a package), and the subagent
+# files an arm's settings name (pivot-config.d.json's subagentsDir). The bench's docs, adapters, bundle generator, gated
+# lists and gate results stay out, and so does the skill that documents the bench.
 runtime=(bench/pivot-run.ts bench/runner/package.json bench/runner/session.ts bench/runner/usage.ts bench/runner/bash-entry.ts
-  bench/harbor/run-in-main.sh bench/harbor/pivot-config.json)
+  bench/harbor/run-in-main.sh bench/harbor/pivot-config.json bench/harbor/agents)
 keep=$(mktemp -d)
 (cd "$stage" && rsync -aR "${runtime[@]}" "$keep"/)
 rm -rf "$stage/bench" "$stage/.agents/skills/verify-bench"
