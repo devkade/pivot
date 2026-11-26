@@ -389,6 +389,7 @@ export async function startPivot(config: StartConfig) {
     models,
     mainModel: config.mainModel ?? { provider: "faux-main", modelId: "main-1" },
     executorModel: { provider: "faux-exec", modelId: "exec-1" },
+    userEntry: CONSOLE_SOURCE.entry,
     ...(config.thinkingLevel ? { thinkingLevel: config.thinkingLevel } : {}),
     ...(Object.keys(entries).length === 0 ? {} : { executors: Object.fromEntries(Object.entries(entries).map(([id, extension]) => [id, { extension: extension.name }])) }),
     ...(config.defaultExecutor !== undefined ? { defaultExecutor: config.defaultExecutor } : config.executor ? { defaultExecutor: TEST_EXECUTOR_ID } : {}),

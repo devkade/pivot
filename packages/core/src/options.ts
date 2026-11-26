@@ -80,6 +80,8 @@ export interface PivotCoreOptions {
   // `composed.homeChannel` (issue 05): the entry a new Thread answers through when its own source has none. Absent:
   // such a Thread keeps answering in plain text in Main, exactly as today.
   homeChannel?: string;
+  // allow-comment: the host's own route for a person's messages (the console); its text is a person's, as a messenger's is
+  userEntry?: string;
   // The Durable extensions of the agent entries scoped to Main, named in settings order and resolved in the registry at
   // open. Empty or absent: Main's bundle is the core's own, byte for byte as before.
   mainExtensions?: readonly string[];

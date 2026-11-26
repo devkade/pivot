@@ -115,7 +115,12 @@ function namesFlag(arg: string, flags: readonly string[]): boolean {
 function readsOnly(name: string, args: readonly string[]): boolean {
   if (name === "find") return !args.some((arg) => FIND_WRITERS.includes(arg) || arg.startsWith("-fprint"));
   if (name === "sed") return sedOnlyPrints(args);
-  if (name === "uniq") return args.filter((arg) => !arg.startsWith("-")).length < 2;
+  // allow-comment: uniq writes its second operand; a lone `-` and everything after `--` are operands too
+  if (name === "uniq") {
+    const end = args.indexOf("--");
+    const before = end < 0 ? args : args.slice(0, end);
+    return before.filter((arg) => arg === "-" || !arg.startsWith("-")).length + (end < 0 ? 0 : args.length - end - 1) < 2;
+  }
   // allow-comment: BSD date sets the clock from a positional argument; only a `+format` one only prints
   if (name === "date" && args.some((arg) => !arg.startsWith("-") && !arg.startsWith("+"))) return false;
   return !args.some((arg) => writesThroughFlag(name, arg));
