@@ -13,10 +13,10 @@
 // the tool's timeout keeps running in the item container after the tool has stopped waiting, and its output is lost.
 import { realpathSync } from "node:fs";
 import { posix } from "node:path";
-import { defineExtension, type Extension } from "@earendil-works/pi-durable";
+import { defineExtension, type Extension, type ToolRegistration } from "@earendil-works/pi-durable";
 import { createBashTool, type BashExecution } from "@earendil-works/pi-durable/tools";
-import { obj, opt, str, oneOf, type Static } from "@earendil-works/pi-schema";
-import { shellEnv } from "../../extensions/coding-tools/src/shell-env.ts";
+import { int, obj, opt, str, oneOf, type Static } from "@earendil-works/pi-schema";
+import { COMMAND_TIMEOUT_SECONDS, mainReadOnly, shellEnv, withCommandTimeout } from "../../extensions/coding-tools/src/index.ts";
 import { definePivotExtensionDefinition, type AgentAPI } from "@pivot/extension-api";
 
 export const DEFAULT_WORK_ROOT = "/work";
@@ -44,6 +44,10 @@ export function bridgeCommand(cwd: string, command: string, root: string = DEFAU
 export const bashEntrySettings = obj({
   root: opt(str({ minLength: 1, description: "Where the bundle mounts each item's shared directory. Default /work." })),
   scope: opt(oneOf(["main", "executor", "both"] as const, { description: "Which role gets the tool. Default both." })),
+  executorCommandSeconds: opt(
+    int({ minimum: 0, description: `Seconds one command may take when the call names no timeout, as @pivot/coding-tools' bash. 0: none. Default ${COMMAND_TIMEOUT_SECONDS}.` }),
+  ),
+  mainAccess: opt(oneOf(["read-only", "full"] as const, { description: 'As @pivot/coding-tools\' bash: "read-only" lets Main run read-only commands only. Default "read-only".' })),
 });
 export type BashEntrySettings = Static<typeof bashEntrySettings>;
 
@@ -51,24 +55,34 @@ function bridgedBash(settings: BashEntrySettings, agentHome: string): Extension 
   return defineExtension({
     name: "pivot.bench.bash",
     tools: [
-      createBashTool({
-        prepare(execution: BashExecution) {
-          execution.inheritEnv = false;
-          execution.env = shellEnv(process.env, { agentHome });
-          let cwd = execution.cwd;
-          try {
-            cwd = realpathSync.native(cwd);
-          } catch {
-            // A cwd that does not exist yet stays as given; the local shell reports it.
-          }
-          const rewritten = bridgeCommand(cwd, execution.command, settings.root ?? DEFAULT_WORK_ROOT);
-          if (rewritten === undefined) return;
-          execution.cwd = cwd;
-          execution.command = rewritten;
-        },
-      }),
+      guarded(
+        createBashTool({
+          prepare(execution: BashExecution) {
+            execution.inheritEnv = false;
+            execution.env = shellEnv(process.env, { agentHome });
+            let cwd = execution.cwd;
+            try {
+              cwd = realpathSync.native(cwd);
+            } catch {
+              // A cwd that does not exist yet stays as given; the local shell reports it.
+            }
+            const rewritten = bridgeCommand(cwd, execution.command, settings.root ?? DEFAULT_WORK_ROOT);
+            if (rewritten === undefined) return;
+            execution.cwd = cwd;
+            execution.command = rewritten;
+          },
+        }),
+        settings,
+      ),
     ],
   });
+}
+
+// The guards Pivot's own bash has, in the same order: the default timeout inside, Main's read-only check outside. A
+// timed-out command is only abandoned by `bx`: it keeps running in the item container (the seam named at the top).
+function guarded(tool: ToolRegistration, settings: BashEntrySettings): ToolRegistration {
+  const timed = withCommandTimeout(tool, settings.executorCommandSeconds ?? COMMAND_TIMEOUT_SECONDS);
+  return (settings.mainAccess ?? "read-only") === "read-only" ? mainReadOnly(timed) : timed;
 }
 
 export const pivotExtension = definePivotExtensionDefinition<BashEntrySettings>({

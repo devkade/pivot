@@ -160,7 +160,11 @@ const prepared = await host.preparePivotHost({
   extensions: channel === undefined ? composed.extensions : [...composed.extensions, { name: "@pivot-bench/channel", facet: definePivotExtensionFacet(channel, { entryId: channel.name }) }],
   ...(composed.executors === undefined ? {} : { executors: composed.executors }),
   ...(composed.defaultExecutor === undefined ? {} : { defaultExecutor: composed.defaultExecutor }),
-  builtinExecutor: { ...composed.builtinExecutor, ...(bundles.executor.length === 0 ? {} : { agentExtensions: bundles.executor }) },
+  builtinExecutor: {
+    ...composed.builtinExecutor,
+    ...(bundles.executor.length === 0 ? {} : { agentExtensions: bundles.executor }),
+    ...(bundles.executorNotes.length === 0 ? {} : { assignmentNotes: bundles.executorNotes }),
+  },
   messengers: channel === undefined ? composed.messengers : [...composed.messengers, channel.name],
   ...(bundles.main.length === 0 ? {} : { mainExtensions: bundles.main }),
   ...(prompts.main ? { mainPromptSuffix: prompts.main } : {}),
