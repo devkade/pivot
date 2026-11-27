@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pivot 콘솔 · v10 · 2차 와이어프레임을 눌러 보는 시안</title>
+<style>
+body{font:15px/1.65 -apple-system,system-ui,sans-serif;max-width:1100px;margin:auto;padding:16px;color:#1f1f1f}
+h1{font-size:22px}h2{font-size:18px;border-top:2px solid #ddd;padding-top:16px;margin-top:30px}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+td,th{border:1px solid #ddd;padding:5px 7px;text-align:left;vertical-align:top}th{background:#f0f0ee}
+img{max-width:100%;border:1px solid #ddd;margin:4px 0}
+.go{display:inline-block;margin:4px 8px 4px 0;padding:3px 10px;border:1px solid #bbb;border-radius:7px;text-decoration:none;font-size:14px;white-space:nowrap;color:#1f1f1f}
+.go:hover{background:#f0f0ee}
+.q{background:#fff8e6;border-left:3px solid #d9a400;padding:8px 12px;margin:8px 0}
+.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.shots figure{margin:0}.shots figcaption{font-size:12.5px;color:#444}
+code,kbd{background:#f2f2f0;padding:0 4px;border-radius:4px;font-size:13px}
+</style>
+<h1>Pivot 콘솔 · v10 · 2차 와이어프레임을 눌러 보는 시안</h1>
+<p>"프로토타입도 이동할 수 있게 만들면 좋겠다", "HTML 로 보자"는 요청에 따른 시안입니다. 화면과 동작의 기준은 2차 와이어프레임(r2-01 Home, r2-02 Workspace + Ticket, r2-03 세션 검색, r2-04 자동 타일링, r2-05 Ticket ↔ worktree)과 2026-11-27 결정(ADE, 자동 타일링 규칙, 왼쪽 전역 사이드바, Inbox, 오른쪽 Main)입니다. 데이터와 시계는 모두 가짜이고, 실제 Pivot 에는 연결하지 않습니다. 데스크톱(1440×900) 기준이고, 폰(390px)은 화면이 넘치지 않는 것만 맞췄습니다.</p>
+<p><a class="go" href="console/"><b>시안 열기 (Home, 11:21, 시계 멈춤)</b></a><a class="go" href="console/?t=T-142&amp;panes=session,diff,editor,terminal">T-142 네 패널 (r2-02)</a><a class="go" href="console/?q=zod">세션 검색 "zod" (r2-03)</a><a class="go" href="console/?play=1&amp;speed=4">시계를 4배로 돌리며</a></p>
+
+<h2>"이동"은 두 가지로 만들었습니다</h2>
+<div class="q"><b>열린 선택 1. "이동"의 뜻.</b> 답이 없어서 둘 다 넣었습니다. (가) 화면 사이 이동: Home → 워크스페이스 → 검색 → 다른 워크스페이스, 그리고 워크스페이스마다 자기 패널 배치를 기억합니다. (나) 패널 옮기기: 패널 머리를 끌어 다른 패널 위에 놓으면 <b>두 패널이 자리를 맞바꿉니다</b>. 칸은 자동 타일링 규칙이 정한 그대로이고 바뀌는 것은 어느 칸에 무엇이 있는지뿐이라, r2-04 의 "아무 곳에나 끌어다 놓지 않는다"는 원칙은 지킵니다. 하나만 원하시면 말씀해 주세요. (나)를 빼면 머리 끌기만 사라집니다.</div>
+
+<h2>해 볼 수 있는 흐름</h2>
+<table>
+<tr><th>#</th><th>흐름</th><th>해 보는 법</th><th>바로 가기</th></tr>
+<tr><td>1</td><td>Home → 워크스페이스</td><td>왼쪽 WORKSPACES 의 <b>pivot</b> 옆 ▸ 를 눌러 펼치고 <b>T-142</b> 를 누릅니다. pivot 워크스페이스가 열리고 세션 패널 하나가 타일 영역 전체를 채웁니다. 위 막대에 repo, 브랜치, worktree, base 가 나옵니다.</td><td><a class="go" href="console/">Home</a></td></tr>
+<tr><td>2</td><td>패널 열기 · 닫기 · 최대화 · 크기 · 자리 바꾸기</td><td>세션 패널의 <b>Diff</b> → 왼쪽|오른쪽 두 칸. 파일 칩(<code>src/api/schema.ts</code>) → 오른쪽이 위|아래로 나뉘어 에디터가 오른쪽 아래. <b>Terminal</b> → 왼쪽이 나뉘어 터미널이 왼쪽 아래. 있던 패널은 줄어들기만 합니다. 머리의 ▢ 는 최대화(<kbd>Esc</kbd> 로 복귀), × 는 닫기(형제 칸이 다시 커짐). 칸 사이 선을 끌면 비율이 바뀌고, 그 비율은 워크스페이스마다 기억됩니다. 패널 머리를 다른 패널 위로 끌어 놓으면 둘이 자리를 바꿉니다. 에디터는 입력과 <kbd>Ctrl+S</kbd>, 터미널은 <code>git status</code>, <code>pnpm test</code>, <code>ls</code> 같은 몇 명령을 받습니다.</td><td><a class="go" href="console/?t=T-142">세션 하나</a><a class="go" href="console/?t=T-142&amp;panes=session,diff,editor,terminal">네 패널</a><a class="go" href="console/?t=T-142&amp;panes=session,diff,editor,terminal&amp;max=1">최대화</a></td></tr>
+<tr><td>3</td><td>Inbox 에서 결정</td><td>Home 카드에서 선택지를 고르고 <b>Approve</b>(고른 것, 기본은 RECOMMENDED), 또는 <b>Reply…</b> 에 글을 쓰고 Send. 카드가 사라지고 Inbox 숫자와 사이드바의 ◉ 표시가 함께 꺼집니다. <b>Open ticket →</b> 은 그 Ticket 의 워크스페이스로 가서 세션을 엽니다(T-157 은 워크스페이스가 없어 Recents 로). 세션 패널 안의 ASK 줄에서도 바로 고를 수 있습니다.</td><td><a class="go" href="console/">Home</a></td></tr>
+<tr><td>4</td><td>세션 검색</td><td><b>Search sessions</b>(<kbd>⌘K</kbd>)에 <code>zod</code>. 결과가 pivot · Cataly · Recents 로 묶이고 조각마다 찾은 말이 칠해집니다. 끝난 T-131 이 읽기 전용으로 미리 보이고, ↑↓ 로 일치한 줄을 옮깁니다. <b>Open in workspace</b> 는 pivot 에서 T-131 세션을 읽기 전용으로, 그 줄에 맞춰 엽니다. 필터(워크스페이스, 상태, 호스트, 날짜)도 동작합니다. <b>Start follow-up ticket</b> 은 T-131 을 인용하는 새 Ticket 을 만들 뿐 끝난 Executor 를 되살리지 않습니다.</td><td><a class="go" href="console/?q=zod">zod</a><a class="go" href="console/?q=zod&amp;sel=T-155">zod · T-155</a></td></tr>
+<tr><td>5</td><td>워크스페이스 바꾸기</td><td>pivot 에서 패널을 몇 개 열고 비율을 바꾼 뒤 Cataly(T-150), khu-xai(세션 없음), Recents 의 T-157 을 오가다 pivot 으로 돌아오면 패널과 비율이 그대로입니다. 폴더 이름을 누르면 그 워크스페이스로, ▸ 는 펼치기만 합니다.</td><td><a class="go" href="console/?ws=khu-xai">khu-xai</a><a class="go" href="console/?t=T-157">Recents T-157</a></td></tr>
+<tr><td>6</td><td>가짜 시계</td><td>왼쪽 아래 빨간 점선 상자: ▶/❚❚, 1x(2초에 1분), 4x(0.5초에 1분), +1m(1분씩), ↺(11:21 로). 아래 표의 일이 그 시각에 일어납니다. 답한 Ticket 은 몇 분 뒤 테스트를 하고 끝납니다(running → ended). Main 이 대신 답하면 Main 쪽에 점선 줄이 하나 생기고, <b>Override</b> 를 누르면 그 질문이 Inbox 로 돌아옵니다. Pivot 은 이 동안 패널을 스스로 열지 않습니다.</td><td><a class="go" href="console/?at=11:27">11:27 로</a><a class="go" href="console/?play=1&amp;speed=4">4x 재생</a></td></tr>
+</table>
+
+<h3>가짜 시계에서 일어나는 일 (시작 11:21)</h3>
+<table>
+<tr><th>시각</th><th>일</th></tr>
+<tr><td>11:23</td><td>T-139 테스트 48/48 통과</td></tr>
+<tr><td>11:25</td><td>Main 이 T-139 의 질문("SyncWorker 이름으로도 export 할까?")에 대신 답함 → Main 에 점선 줄</td></tr>
+<tr><td>11:27</td><td>T-139 가 묻고 기다림 → Inbox 에 카드, 사이드바 T-139 에 ◉</td></tr>
+<tr><td>11:28</td><td>Cataly 의 node 호스트가 다시 닿음(○ → ●). 그 전에 T-150 에 답했으면 답은 보관됐다가 이때 전달</td></tr>
+<tr><td>11:30</td><td>khu-xai 에 T-158 시작(사이드바에만 나타남, 패널은 열지 않음)</td></tr>
+<tr><td>11:32</td><td>Main 이 T-158 의 질문(인덱스를 data/ 에 둘까)에 대신 답함</td></tr>
+<tr><td>11:34</td><td>T-158 이 pdfjs-dist 추가 승인을 물음 → Inbox</td></tr>
+<tr><td>답한 뒤</td><td>T-142 는 1분 뒤 테스트, 3분 뒤 merge 후 끝. T-139, T-150, T-157, T-158 도 각자 몇 분 뒤 끝</td></tr>
+</table>
+
+<h2>키보드</h2>
+<table>
+<tr><th>키</th><th>하는 일</th></tr>
+<tr><td><kbd>Alt+X</kbd></td><td>명령 입력. <code>diff</code>, <code>maximise</code>, <code>pivot</code>, <code>T-131</code>, <code>play</code>, <code>new 제목</code>(새 Ticket), <code>search 말</code> 등. ↑↓, Enter, Esc.</td></tr>
+<tr><td><kbd>Esc</kbd></td><td>최대화 복귀. 명령 입력, Reply 상자, 끌기를 닫거나 취소</td></tr>
+<tr><td><kbd>Alt+1</kbd>…<kbd>Alt+9</kbd></td><td>Inbox 선택지 고르기. Home 에서는 테두리가 굵은 카드(누른 카드, 기본은 가장 오래된 것), 워크스페이스에서는 포커스된 패널의 Ticket</td></tr>
+<tr><td><kbd>Alt+M</kbd></td><td>Main 에게 묻기(답은 정해진 문장입니다)</td></tr>
+<tr><td><kbd>⌘K</kbd> / <kbd>Alt+K</kbd></td><td>세션 검색</td></tr>
+<tr><td><kbd>Alt+↵</kbd>, <kbd>Alt+W</kbd>, <kbd>Alt+N</kbd></td><td>최대화, 포커스된 패널 닫기, 새 Ticket. 와이어프레임의 ⌘W·⌘N 은 브라우저가 가져가서 Alt 로 바꿨습니다.</td></tr>
+</table>
+
+<h2>정해 두고 만든 것 (열린 선택)</h2>
+<p>와이어프레임에 열린 채 남은 질문 가운데 동작에 필요한 것은 아래 기본값으로 만들었습니다. 다르게 원하시면 번호로 말씀해 주세요.</p>
+<div class="q"><b>2. 다섯 번째 패널 (r2-04).</b> 네 칸이 다 차면 새 패널은 <b>포커스된 칸의 탭</b>이 됩니다. 칸 위에 탭 줄이 생기고, 닫으면 그 칸의 이전 패널이 다시 보입니다. 대안은 "가장 오래 포커스되지 않은 패널을 바꿔 넣기"인데, 사람이 연 것을 Pivot 이 닫게 되어 고르지 않았습니다.</div>
+<div class="q"><b>3. 패널을 닫으면 기억한 비율은 (r2-04).</b> 남은 칸의 비율은 그대로 둡니다. 닫힌 칸의 비율만 사라지고, 다시 열면 그 칸은 반반에서 시작합니다.</div>
+<div class="q"><b>4. 한 워크스페이스 안에 두 Ticket 의 패널 (r2-02).</b> 섞을 수 있게 했습니다. 사이드바에서 다른 Ticket 을 누르면 같은 규칙으로 그 세션이 열리고, 패널 머리마다 어느 Ticket·worktree 인지 적힙니다. 위 막대는 포커스된 패널의 Ticket 을 보여 줍니다.</div>
+<div class="q"><b>5. 끝난 Ticket 다시 열기 (r2-03).</b> 읽기 전용 보기입니다. Executor 를 다시 돌리지 않고, 이어서 하려면 Start follow-up ticket 으로 새 Ticket 을 만듭니다.</div>
+<div class="q"><b>6. 검색 범위 (r2-03).</b> 세션 글과 그 안의 파일 이름까지입니다. diff 와 파일 내용은 찾지 않습니다.</div>
+<div class="q"><b>7. 나머지는 와이어프레임 그대로 두었습니다.</b> Inbox 는 사이드바 맨 위 그룹(D7), 4 패널이어도 사이드바를 접지 않음, Executor a·b 는 사이드바에 펼치지 않고 세션 줄 앞의 a·b 표시로만(r2-05), Main 자신의 대화는 Recents 에 넣지 않음, 정렬은 Recent 만(Status·Name 은 점선, 나중). 시안에서 새로 정한 것은 Main 이 대신 답한 줄의 <b>Override</b> 가 그 질문을 Inbox 로 되돌린다는 것 하나입니다.</div>
+
+<h2>확인한 것</h2>
+<p><code>check.mjs</code> 가 Chromium(Playwright) 에서 1440×900 으로 흐름 1–6 을 눌러 가며 상태를 확인합니다: 열 때마다 패널 수와 위치(1 칸 채움, 2 좌|우, 3 오른쪽 아래, 4 왼쪽 아래, 기존 칸 안 움직임), 최대화와 Esc, 선 끌기 후 폭, 머리 끌기로 자리 바꾸기와 되돌리기, 닫으면 형제가 커짐, 다섯 번째는 탭, Approve·Reply 뒤 Inbox 숫자와 ◉, Open ticket, Alt+2, 검색 묶음·개수·칠한 조각·읽기 전용 미리보기·match 이동·그 줄에 맞춰 열기, 워크스페이스를 오간 뒤 배치 복원, 시계(+1m 과 4x 재생)로 running → waiting → ended 와 Inbox 추가, Main 의 대신 답한 줄과 Override, Alt+X·Alt+M, 터미널 입력, 이 안내 페이지의 모든 링크·스크린샷이 200 으로 답하고 바로 가기마다 페이지 오류 없이 열리는지, 그리고 390×844 에서 Home·워크스페이스·검색 세 화면이 옆으로 넘치지 않는지와 페이지 오류가 없는지. 마지막 실행 결과는 <b>64/64 통과</b>입니다. 실행: <code>PLAYWRIGHT_DIR=&lt;playwright 가 든 node_modules&gt; node check.mjs</code>.</p>
+<div class="shots">
+<figure><a href="screens/01-home.png"><img src="screens/01-home.png" alt=""></a><figcaption>01 Home · Inbox 3</figcaption></figure>
+<figure><a href="screens/02-flow1-session.png"><img src="screens/02-flow1-session.png" alt=""></a><figcaption>흐름 1 · T-142 세션 하나</figcaption></figure>
+<figure><a href="screens/03-flow2-four-panes.png"><img src="screens/03-flow2-four-panes.png" alt=""></a><figcaption>흐름 2 · 네 패널 (r2-02 배치)</figcaption></figure>
+<figure><a href="screens/04-flow2-maximised.png"><img src="screens/04-flow2-maximised.png" alt=""></a><figcaption>최대화</figcaption></figure>
+<figure><a href="screens/05-flow2-resized.png"><img src="screens/05-flow2-resized.png" alt=""></a><figcaption>선을 끌어 왼쪽을 넓힘</figcaption></figure>
+<figure><a href="screens/06-flow2-dragging.png"><img src="screens/06-flow2-dragging.png" alt=""></a><figcaption>diff 머리를 터미널 위로 끄는 중</figcaption></figure>
+<figure><a href="screens/07-flow2-closed-editor.png"><img src="screens/07-flow2-closed-editor.png" alt=""></a><figcaption>에디터를 닫자 diff 가 다시 커짐</figcaption></figure>
+<figure><a href="screens/08-flow2-fifth-as-tab.png"><img src="screens/08-flow2-fifth-as-tab.png" alt=""></a><figcaption>다섯 번째는 포커스된 칸의 탭</figcaption></figure>
+<figure><a href="screens/09-flow5-cataly.png"><img src="screens/09-flow5-cataly.png" alt=""></a><figcaption>흐름 5 · Cataly 는 자기 배치</figcaption></figure>
+<figure><a href="screens/10-flow5-recents.png"><img src="screens/10-flow5-recents.png" alt=""></a><figcaption>Recents 의 T-157</figcaption></figure>
+<figure><a href="screens/11-flow3-reply.png"><img src="screens/11-flow3-reply.png" alt=""></a><figcaption>흐름 3 · Reply…</figcaption></figure>
+<figure><a href="screens/13-flow3-empty.png"><img src="screens/13-flow3-empty.png" alt=""></a><figcaption>Inbox 를 다 비움</figcaption></figure>
+<figure><a href="screens/14-flow4-search.png"><img src="screens/14-flow4-search.png" alt=""></a><figcaption>흐름 4 · zod 검색</figcaption></figure>
+<figure><a href="screens/15-flow4-open-ended.png"><img src="screens/15-flow4-open-ended.png" alt=""></a><figcaption>끝난 T-131 을 그 줄에서 읽기 전용으로</figcaption></figure>
+<figure><a href="screens/16-flow6-1127.png"><img src="screens/16-flow6-1127.png" alt=""></a><figcaption>흐름 6 · 11:27 T-139 가 물음</figcaption></figure>
+<figure><a href="screens/17-flow6-playing.png"><img src="screens/17-flow6-playing.png" alt=""></a><figcaption>11:35 · Inbox 4, Main 의 대신 답한 줄 2개 추가</figcaption></figure>
+<figure><a href="screens/phone-home.png"><img src="screens/phone-home.png" alt=""></a><figcaption>390px Home (넘침만 확인)</figcaption></figure>
+<figure><a href="screens/phone-workspace.png"><img src="screens/phone-workspace.png" alt=""></a><figcaption>390px 워크스페이스</figcaption></figure>
+</div>
+
+<h2>확인하지 못한 것</h2>
+<ul>
+<li>Chromium 에서만 돌렸습니다. Safari, Firefox 와 터치로 끌기는 확인하지 않았습니다.</li>
+<li>폰은 옆으로 넘치지 않는 것만 확인했습니다. 폰에서는 칸이 세로로 쌓이고 끌기·크기 조절이 없습니다. 폰 설계는 나중 일입니다.</li>
+<li>새로 고침하면 처음 상태로 돌아갑니다. 워크스페이스별 비율과 배치는 한 번 연 페이지 안에서만 기억합니다(브라우저에 저장하지 않음).</li>
+<li>Main 의 답, 터미널 출력, diff, 파일 내용은 모두 정해진 가짜입니다. 실제 Pivot·git·Executor 와는 연결되지 않습니다.</li>
+<li><kbd>⌘K</kbd> 는 브라우저에 따라 페이지보다 브라우저가 먼저 가져갈 수 있어 <kbd>Alt+K</kbd> 도 넣었습니다.</li>
+</ul>
+<p>파일: <code>console/index.html</code>, <code>console/tiling.js</code>(자동 타일링 규칙), <code>console/app.js</code>(화면과 동작), <code>console/data.js</code>(가짜 데이터와 시계 일정), <code>console/style.css</code>, <code>check.mjs</code>, <code>screens/</code>. 기준 와이어프레임: <code>~/research/pivot-wireframes/r2/</code>.</p>
+</html>

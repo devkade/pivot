@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pivot console · v10</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <button id="menu" type="button" data-act="drawer" aria-label="Sidebar">☰ Pivot</button>
+  <aside id="sb" aria-label="Sidebar"></aside>
+  <main id="center" aria-live="polite"></main>
+  <aside id="main" aria-label="Main"></aside>
+</div>
+<div id="cmd" hidden>
+  <div class="cmd-box" role="dialog" aria-label="Command entry">
+    <input id="cmd-in" data-k="cmd-in" autocomplete="off" spellcheck="false" placeholder="Type a command: open diff, search zod, pivot, play…">
+    <ul id="cmd-list" role="listbox"></ul>
+    <p class="cmd-foot"><kbd>↑</kbd><kbd>↓</kbd> pick · <kbd>Enter</kbd> run · <kbd>Esc</kbd> close</p>
+  </div>
+</div>
+<div id="flash" role="status"></div>
+<script src="data.js"></script>
+<script src="tiling.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
