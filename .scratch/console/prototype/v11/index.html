@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pivot 콘솔 · v11 · 보고는 세션 안에, show-me 로</title>
+<style>
+body{font:15px/1.65 -apple-system,system-ui,sans-serif;max-width:1100px;margin:auto;padding:16px;color:#1f1f1f}
+h1{font-size:22px}h2{font-size:18px;border-top:2px solid #ddd;padding-top:16px;margin-top:30px}h3{font-size:16px;margin-top:20px}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+td,th{border:1px solid #ddd;padding:5px 7px;text-align:left;vertical-align:top}th{background:#f0f0ee}
+td.n{white-space:nowrap;font-family:ui-monospace,Menlo,monospace;font-size:12.5px}
+img{max-width:100%;border:1px solid #ddd;margin:4px 0}
+.go{display:inline-block;margin:4px 8px 4px 0;padding:3px 10px;border:1px solid #bbb;border-radius:7px;text-decoration:none;font-size:14px;white-space:nowrap;color:#1f1f1f}
+.go:hover{background:#f0f0ee}
+.q{background:#fff8e6;border-left:3px solid #d9a400;padding:8px 12px;margin:8px 0}
+.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.shots figure{margin:0}.shots figcaption{font-size:12.5px;color:#444}
+code,kbd{background:#f2f2f0;padding:0 4px;border-radius:4px;font-size:13px}
+pre{background:#f7f7f5;border:1px solid #e4e4e0;border-radius:6px;padding:8px 12px;overflow-x:auto;font-size:13px;line-height:1.5}
+</style>
+<h1>Pivot 콘솔 · v11 · 보고는 세션 안에, show-me 로</h1>
+<p>2026-11-27 대화에서 정한 “1번: 보고는 따로 된 카드가 아니라 세션 대화의 일부” 를 그 결정이 기대는 2–4번과 함께 만든 시안입니다. 정해 둔 하루 시나리오(아침에 Main 에게 명령 넷 → 낮의 보고·질문·멈춤 → 마무리 → 저녁에 돌아옴)를 단계마다 눌러 볼 수 있고, 단계마다 바로 가는 링크가 있습니다. 데이터와 시계는 모두 가짜이고 실제 Pivot 에는 연결하지 않습니다. 데스크톱 1440×900 기준이고, 폰(390px)은 화면이 옆으로 넘치지 않는 것만 맞췄습니다.</p>
+<p><a class="go" href="console/?step=start"><b>시안 열기 (09:00, 시나리오 처음)</b></a><a class="go" href="console/?step=open-inbox">Inbox → 세션의 보고</a><a class="go" href="console/?step=open-diff">Ready 보고 + diff 패널</a><a class="go" href="console/?step=evening-open">저녁의 안 읽음 선</a></p>
+<p>쓰는 법: 화면 아래 노란 막대가 시나리오입니다. <b>▶ 다음</b> 을 누르면 다음 일이 일어나고, 사람이 할 차례이면 그 자리(입력창, Inbox 카드, 보고 안의 선택지)에 노란 테두리가 생깁니다. 직접 눌러도 같은 단계로 갑니다. ◀ 와 단계 목록으로 아무 단계에나 돌아갈 수 있고, <kbd>Alt+→</kbd> <kbd>Alt+←</kbd> 도 됩니다. 시나리오 밖의 일(다른 선택지 고르기, 아무 세션에 쓰기, Main 에게 묻기)도 할 수 있지만 그 답은 정해진 문장입니다.</p>
+
+<h2>시나리오 (단계마다 바로 가기)</h2>
+<table>
+<tr><th>#</th><th>시각</th><th>누가</th><th>일어나는 일</th><th>볼 곳</th></tr>
+<tr><td colspan="5"><b>아침</b></td></tr>
+<tr><td class="n"><a href="console/?step=start">1</a></td><td class="n">09:00</td><td>—</td><td>Inbox 는 비었고, 사이드바에는 어제까지의 세션(pivot · khu-xai · Recents)이 있습니다</td><td>사이드바: 작업공간 = 저장소, 호스트 이름표와 점</td></tr>
+<tr><td class="n"><a href="console/?step=cmd-bug">2</a></td><td class="n">09:02</td><td>사람 → Main</td><td>① “pivot 업로드 재시도 버그 고쳐 줘” → T-201 (pivot)</td><td>오른쪽 Main 입력창에 미리 적혀 있어 Enter</td></tr>
+<tr><td class="n"><a href="console/?step=cmd-research">3</a></td><td class="n">09:03</td><td>사람 → Main</td><td>② “Tesla Optimus 자료 모으고 로봇 산업 구조 조사해 줘” → Main 이 T-202 자료 수집, T-203 산업 구조 둘로 나눔 (Recents)</td><td>사이드바 Recents</td></tr>
+<tr><td class="n"><a href="console/?step=cmd-report">4</a></td><td class="n">09:04</td><td>사람 → Main</td><td>③ “XAI road-leak 실험 흐름을 HTML 보고서로 써 줘” → T-204 (khu-xai)</td><td></td></tr>
+<tr><td class="n"><a href="console/?step=cmd-vague">5</a></td><td class="n">09:05</td><td>사람 → Main</td><td>④ “아까 그거 적용해 줘” → Ticket 을 만들지 않음</td><td></td></tr>
+<tr><td class="n"><a href="console/?step=dispatch">6</a></td><td class="n">09:06</td><td>Main</td><td>Main 이 명령 넷을 show-me 보고 하나로 답함: ① 어떻게 나눴나 ② 바뀐 것 ③ 명령 → Ticket → Executor 나무 ④ “아까 그거” 후보 둘과 “둘 다 아님”, 고르면 어떻게 되는지</td><td>Main 의 보고</td></tr>
+<tr><td class="n"><a href="console/?step=clarify">7</a></td><td class="n">09:08</td><td>사람 → Main</td><td>되물음에 “T-188 의 visual.html 차트 양식 → T-204” 를 고름. Main 이 T-204 세션에 전함</td><td>T-204 에 안 읽음 점</td></tr>
+<tr><td colspan="5"><b>낮</b></td></tr>
+<tr><td class="n"><a href="console/?step=bug-cause">8</a></td><td class="n">10:40</td><td>T-201</td><td>원인을 시퀀스 그림으로 보고하고 재시도 3 vs 5 를 묻습니다. 선택지마다 retry.ts diff 미리보기. Inbox 에는 그 보고의 발췌</td><td>Inbox 카드</td></tr>
+<tr><td class="n"><a href="console/?step=behalf">9</a></td><td class="n">10:41</td><td>Main</td><td>같은 때 T-204 의 사소한 질문(Chart.js CDN vs 인라인 SVG)에 Main 이 대신 답함, 고른 답과 이유와 Override</td><td>Main 의 점선 줄</td></tr>
+<tr><td class="n"><a href="console/?step=open-inbox">10</a></td><td class="n">10:45</td><td>사람</td><td>Inbox 의 T-201 을 누르면 T-201 세션이 화면 전체(패널 나눔 없음)로, 그 보고 위치에서 열림</td><td>보고가 대화 한가운데, 앞 맥락이 바로 위</td></tr>
+<tr><td class="n"><a href="console/?step=pick-3">11</a></td><td class="n">10:46</td><td>사람 → T-201</td><td>보고 안에서 “재시도 3회” 를 고름 → Inbox 비고 Executor 가 이어감</td><td></td></tr>
+<tr><td class="n"><a href="console/?step=stall">12</a></td><td class="n">11:20</td><td>시스템</td><td>T-202 가 40분 동안 진행 없음 → 세션에 시스템 줄, Inbox 에 “재개”</td><td>사이드바의 빨간 점선 점</td></tr>
+<tr><td class="n"><a href="console/?step=resume">13</a></td><td class="n">11:22</td><td>사람 → T-202</td><td>Inbox 에서 재개</td><td></td></tr>
+<tr><td class="n"><a href="console/?step=add-req">14</a></td><td class="n">11:25</td><td>사람 → T-203</td><td>달리는 T-203 세션을 열어 그 안에서 “차트에 Tesla 도 넣어 줘” → T-203 의 Executor 가 받음 (Main 에는 아무것도 안 감)</td><td>세션 아래 입력창과 그 밑 안내 줄</td></tr>
+<tr><td colspan="5"><b>마무리</b></td></tr>
+<tr><td class="n"><a href="console/?step=bug-ready">15</a></td><td class="n">14:10</td><td>T-201</td><td>Ready 보고 → Inbox. 그 사이 13:30 T-202 가 자료 63건으로 끝났고, 그 질문(버린 특허도 모을까)에 Main 이 대신 답함</td><td></td></tr>
+<tr><td class="n"><a href="console/?step=open-diff">16</a></td><td class="n">14:15</td><td>사람</td><td>Ready 를 열어 읽음: ① 어떻게 ② file-tree diff ③ call-tree diff ‘확인한 명령’ 과 출력 ④ 승인 / 고칠 것, Divergence: None. ② 의 “diff 열기” → 세션 | diff 자동 타일</td><td>diff 패널은 요청했을 때만</td></tr>
+<tr><td class="n"><a href="console/?step=approve">17</a></td><td class="n">14:20</td><td>사람 → T-201</td><td>diff 를 보고 보고 안에서 승인 → T-201 끝남, 머지 대기 (머지는 사람)</td><td></td></tr>
+<tr><td class="n"><a href="console/?step=research-result">18</a></td><td class="n">15:30</td><td>T-203</td><td>조사 결과 도착 (7장, 4,800 단어) → Inbox. “이대로 받기” 에만 문서 첫 화면 미리보기</td><td></td></tr>
+<tr><td class="n"><a href="console/?step=charts-please">19</a></td><td class="n">15:35</td><td>사람 → T-203</td><td>세션 안에서 “글이 너무 많아, 차트로 바꿔 줘” → 그 답장이 보고에 대한 답이 되고 Executor 가 이어감</td><td></td></tr>
+<tr><td colspan="5"><b>저녁</b></td></tr>
+<tr><td class="n"><a href="console/?step=evening">20</a></td><td class="n">19:30</td><td>—</td><td>돌아옴. 자리를 비운 동안 T-203 차트 보고(16:40), T-204 Ready(17:50)가 옴. 사이드바 T-202 · T-203 · T-204 에 안 읽음 점, Inbox 2</td><td>사이드바 파란 점</td></tr>
+<tr><td class="n"><a href="console/?step=evening-open">21</a></td><td class="n">19:31</td><td>사람</td><td>T-203 을 열면 “여기부터 안 읽음” 선이 차트 보고 바로 위, 읽은 것(15:35 답장)은 그 위</td><td>빨간 선</td></tr>
+<tr><td class="n"><a href="console/?step=search">22</a></td><td class="n">19:35</td><td>사람</td><td>세션 검색 “visual.html” → 어제 T-188 의 결과와 오늘 T-204</td><td></td></tr>
+<tr><td class="n"><a href="console/?step=search-open">23</a></td><td class="n">19:36</td><td>사람</td><td>찾은 위치에서 T-188 세션 열기 (끝난 Ticket, 읽기 전용)</td><td></td></tr>
+</table>
+
+<h2>반영한 결정 (2026-11-27)</h2>
+<table>
+<tr><th>#</th><th>결정</th><th>시안에서</th></tr>
+<tr><td>1</td><td>보고는 Ticket 세션 대화 안에 있다</td><td>Executor 의 보고는 세션의 한 차례(turn)로, 앞의 brief·작업 줄·사람의 말 바로 아래에 그려집니다. 따로 된 보고 카드는 없습니다. Main 의 보고(보냄)도 Main 대화 안의 한 차례입니다.</td></tr>
+<tr><td>2</td><td>모든 보고는 같은 순서: 어떻게 → 무엇이 바뀌었나 → 구조 그림 → 다음 선택과 예상 결과. 결과가 보일 때만 미리보기</td><td>진행·질문·결과·Ready·멈춤 모두 같은 틀입니다(멈춤은 시스템 줄 + 선택지). 그림은 show-me 규칙대로 가장 작은 것 하나: 파일 변화는 file-tree diff, 흐름 변화는 call-tree diff, 원인·누가 누구에게는 시퀀스 그림, 확인한 것은 명령과 출력, UI 결과는 스크린샷. Ready 는 ③ 과 ④ 사이에 “확인한 명령” 이 들어갑니다. brief 밖의 변경은 그림 안에 <code>&lt;- outside the brief</code> 로 표시하고, 보고는 늘 <code>Divergence: …</code> 한 줄로 끝납니다(맞으면 None). 미리보기는 재시도 3/5 의 diff, “이대로 받기” 의 문서 첫 화면처럼 결과가 눈에 보이는 선택지에만 붙습니다.</td></tr>
+<tr><td>3</td><td>Inbox 항목은 세션 안 보고의 발췌. 누르면 그 세션이 화면 전체로, 그 보고 위치에서. diff·편집기·터미널은 요청할 때만</td><td>Inbox 카드에는 결정 맥락(보고의 첫 줄), 결정할 것, 선택지와 예상 결과, 보이는 경우의 미리보기만 있습니다. 카드에서 바로 고를 수도 있습니다. 누르면 세션 하나가 가운데 전체를 차지하고 보고가 맨 위에 오게 스크롤됩니다. 패널은 세션 위 막대나 보고 ② 의 “diff 열기” 를 누를 때만 열리고, 그때 v10 의 자동 타일링 규칙(1 채움, 2 좌|우, 3 오른쪽 아래, 4 왼쪽 아래)으로 놓입니다.</td></tr>
+<tr><td>4</td><td>따로 된 피드는 없다. 세션 안의 “여기부터 안 읽음” 선과 사이드바의 안 읽음 점</td><td>Home 은 Inbox 뿐입니다. 세션을 마지막으로 본 뒤 새로 온 것이 있으면 사이드바 줄에 파란 점이 생기고, 열면 첫 새 항목 위에 빨간 선과 개수가 있고 그 선에서 열립니다. 한 번도 열지 않은 세션은 전체가 새것이라 선을 긋지 않습니다(점만).</td></tr>
+<tr><td>5</td><td>열어 둠: 세션 안에서 더 물으면 그 Ticket 의 Executor 로 가나, Main 으로 가나</td><td>기본값으로 <b>그 Ticket 의 Executor</b> 로 보냅니다. 입력창 밑에 “여기서 쓰면 T-203 의 Executor 에게 갑니다” 라고 적었습니다. Main 은 오른쪽의 전체 대화로 남습니다. 아래 열린 질문 1.</td></tr>
+<tr><td>유지</td><td>v10 에서 그대로</td><td>ChatGPT 데스크톱 같은 전역 사이드바(맨 위 Inbox, 작업공간 폴더 = 저장소 + 호스트 이름표와 점, 세션은 최근 순, 작업공간 없는 세션은 Recents), 오른쪽에 붙은 Main, central/node 는 호스트 이름표, 패널을 열면 자동 타일링. T3 Code 식의 한 줄짜리 대화 문법은 쓰지 않았습니다.</td></tr>
+</table>
+
+<h2>열린 질문</h2>
+<div class="q" id="q-route"><b>1. 세션 안에서 더 물으면 어디로 가나 (결정 5).</b> 시안은 <b>그 Ticket 의 Executor</b> 로 보냅니다. 장점: 앞 맥락(그 보고와 작업)을 가진 쪽이 답하고, 사람이 쓴 요구가 그 Ticket 의 brief 에 붙습니다(14단계의 Tesla). 단점: 여러 Ticket 에 걸친 질문(“T-203 차트를 T-204 보고서에도 넣어”)을 세션 안에서 쓰면 그 Executor 가 다른 Ticket 을 모릅니다. 대안: (가) Main 으로 보내고 Main 이 그 Executor 에게 전함, (나) 입력창에 받는 쪽 선택(Executor / Main), (다) Executor 가 받되 다른 Ticket 이름이 나오면 Main 이 끼어듦. 정해 주시면 입력창 밑 안내 줄과 동작만 바뀝니다.</div>
+<div class="q"><b>2. Main 의 되물음은 어디에 두나.</b> 시안은 Main 대화 안(보냄 보고의 ④)에만 두고 Inbox 에는 넣지 않았습니다. Main 과의 대화에서 생긴 질문이라 Main 에서 답하는 것이 자연스럽다고 보았습니다. 오래 답하지 않으면 Inbox 로 올릴지는 정하지 않았습니다.</div>
+<div class="q"><b>3. 답장이 질문의 답이 되나.</b> 질문이 열린 세션에 사람이 쓰면(19단계 “차트로 바꿔 줘”) 그 글을 질문의 답으로 받고 Inbox 에서 뺍니다. 질문과 상관없는 말을 써도 답으로 처리되는 것이 단점입니다.</div>
+<div class="q"><b>4. 멈춤의 기준.</b> 시안은 “40분 동안 새 줄이 없으면” 멈춤으로 봅니다(시나리오 그대로). 실제 값과 이름(분 단위의 문턱)은 Watchdog 쪽 결정입니다.</div>
+<div class="q"><b>5. Main 이 대신 답한 것이 Ticket 을 끝내도 되나.</b> 15단계에서 Main 이 T-202 의 “버린 특허도 모을까” 에 “이대로 두기 (끝)” 로 답해 T-202 가 끝났고, 끝난 뒤에는 Override 가 없습니다. Ticket 을 끝내는 답은 Main 이 대신하지 않게 할지 정해야 합니다.</div>
+
+<h2>확인한 것</h2>
+<p><code>check.mjs</code> 가 Chromium(Playwright)에서 1440×900 으로 시나리오 23단계를 실제 조작으로 걷습니다: Main 입력창에 Enter, Main 보고 안의 선택지, Inbox 카드 클릭, 보고 안의 선택지, 사이드바 세션 줄, 세션 입력창에 Enter, 보고 안의 “diff 열기”, 검색창에 입력, 미리보기의 “이 위치에서 세션 열기”. 단계마다 상태를 확인합니다: 보고가 대화 안(앞에 brief·작업 줄)에 있고 부분이 how → changed → diagram → (verified) → next 순서이며 마지막 줄이 Divergence 인지, 그림 종류(시퀀스 SVG, file-tree, call-tree, 명령과 출력, 스크린샷), Inbox 카드가 발췌(부분 없음)이고 누르면 세션 하나가 타일 영역 전체 너비로 그 보고가 맨 위에 오게 열리는지, 미리보기가 보이는 결과에만 있는지, diff 가 세션 오른쪽에 타일되는지, Inbox 숫자와 사이드바 상태 점, 세션 안에서 쓴 것이 Main 으로 가지 않는지, 저녁의 안 읽음 점(T-202 · T-203 · T-204)과 안 읽음 선의 위치(차트 보고 바로 위)와 스크롤, 검색 결과·칠한 조각·읽기 전용 미리보기. 그 밖에 Override 가 T-204 를 Inbox 로 되돌리는지, T-204 의 brief 밖 변경이 그림 안에 표시되는지, 이 안내 페이지의 링크·스크린샷이 200 인지, 단계 바로 가기 23개가 페이지 오류 없이 그 단계에서 열리는지, 390×844 에서 Home · 세션 · 안 읽음 선 화면이 옆으로 넘치지 않는지. 마지막 실행 결과는 <b>80/80 통과</b> 입니다 (빈 <code>screens/</code> 에서 한 번). 실행: <code>PLAYWRIGHT_DIR=&lt;playwright 가 든 node_modules&gt; node check.mjs</code>.</p>
+<div class="shots">
+<figure><a href="screens/03-dispatch.png"><img src="screens/03-dispatch.png" alt="Main 의 보냄 보고"></a><figcaption>6 · Main 의 show-me 보냄 보고와 되물음</figcaption></figure>
+<figure><a href="screens/04-bug-cause-inbox.png"><img src="screens/04-bug-cause-inbox.png" alt="Inbox 발췌"></a><figcaption>8 · Inbox: T-201 보고의 발췌, 선택지마다 diff</figcaption></figure>
+<figure><a href="screens/05-behalf.png"><img src="screens/05-behalf.png" alt="Main 이 대신 답함"></a><figcaption>9 · Main 이 대신 답한 줄과 Override</figcaption></figure>
+<figure><a href="screens/06-open-inbox.png"><img src="screens/06-open-inbox.png" alt="세션 안의 보고"></a><figcaption>10 · 세션 전체 너비, 보고 위치에서 (시퀀스 그림)</figcaption></figure>
+<figure><a href="screens/07-pick-3.png"><img src="screens/07-pick-3.png" alt="보고 안에서 고름"></a><figcaption>11 · 보고 안에서 재시도 3회</figcaption></figure>
+<figure><a href="screens/08-stall.png"><img src="screens/08-stall.png" alt="멈춤"></a><figcaption>12 · T-202 멈춤과 재개</figcaption></figure>
+<figure><a href="screens/09-add-req.png"><img src="screens/09-add-req.png" alt="세션 안에서 요구 더하기"></a><figcaption>14 · T-203 세션 안에서 요구를 더함</figcaption></figure>
+<figure><a href="screens/11-open-diff.png"><img src="screens/11-open-diff.png" alt="Ready 와 diff"></a><figcaption>16 · Ready 보고와 요청해서 연 diff</figcaption></figure>
+<figure><a href="screens/12-approve.png"><img src="screens/12-approve.png" alt="승인"></a><figcaption>17 · 승인, T-201 끝남</figcaption></figure>
+<figure><a href="screens/13-research-result.png"><img src="screens/13-research-result.png" alt="조사 결과"></a><figcaption>18 · 조사 결과, 보이는 선택지에만 미리보기</figcaption></figure>
+<figure><a href="screens/14-charts-please.png"><img src="screens/14-charts-please.png" alt="차트로 바꿔 줘"></a><figcaption>19 · 세션 안의 답장</figcaption></figure>
+<figure><a href="screens/15-evening.png"><img src="screens/15-evening.png" alt="저녁"></a><figcaption>20 · 저녁: 안 읽음 점과 Inbox 2</figcaption></figure>
+<figure><a href="screens/16-evening-open.png"><img src="screens/16-evening-open.png" alt="안 읽음 선"></a><figcaption>21 · 여기부터 안 읽음</figcaption></figure>
+<figure><a href="screens/17-search.png"><img src="screens/17-search.png" alt="검색"></a><figcaption>22 · 세션 검색 visual.html</figcaption></figure>
+<figure><a href="screens/19-override.png"><img src="screens/19-override.png" alt="Override"></a><figcaption>Override 로 되돌린 T-204</figcaption></figure>
+<figure><a href="screens/20-outside-the-brief.png"><img src="screens/20-outside-the-brief.png" alt="brief 밖 표시"></a><figcaption>T-204 Ready: 그림 안의 &lt;- outside the brief</figcaption></figure>
+<figure><a href="screens/phone-session.png"><img src="screens/phone-session.png" alt="폰 세션"></a><figcaption>390px 세션</figcaption></figure>
+<figure><a href="screens/phone-home.png"><img src="screens/phone-home.png" alt="폰 Home"></a><figcaption>390px Home (Inbox)</figcaption></figure>
+</div>
+
+<h2>확인하지 못한 것</h2>
+<ul>
+<li>실제 Pivot 과의 연결. 보고의 네 부분과 그림은 가짜 데이터의 구조화된 값이고, 실제 Executor 가 이 순서로 쓰는지(Report 의 show-me Markdown, 선택지 필드)는 이 시안이 보여 주지 않습니다.</li>
+<li>시퀀스 그림은 시안 안의 작은 SVG 그리기로 그렸습니다. 실제 보고의 <code>mermaid</code> 블록을 그리는 방법(CDN 없이)은 정하지 않았습니다.</li>
+<li>Safari·Firefox, 키보드만으로 쓰기, 화면 읽기 프로그램. 폰은 넘치지 않는 것만 보았고 폰에서 쓰기 좋은지는 보지 않았습니다.</li>
+<li>시나리오 밖 조작의 답(Main 의 답, Executor 의 “알겠습니다”)은 정해진 문장입니다.</li>
+</ul>
+<p>파일: <code>console/index.html</code>, <code>console/app.js</code>(화면, 보고 그리기, 시나리오 진행), <code>console/data.js</code>(가짜 데이터와 시나리오 23단계), <code>console/tiling.js</code>(v10 의 자동 타일링 규칙 그대로), <code>console/style.css</code>, <code>check.mjs</code>, <code>screens/</code>. show-me 규칙: <code>.scratch/agent-manager-lessons/issues/01-ready-carries-evidence.md</code> 의 2026-11-18 댓글 (<code>experiment/bench-dag-forced</code> 브랜치).</p>
+</html>

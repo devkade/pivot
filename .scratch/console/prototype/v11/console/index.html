@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pivot 콘솔 v11</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <button id="menu" type="button" data-act="drawer" aria-label="사이드바">☰ Pivot · Inbox · 세션</button>
+  <aside id="sb" aria-label="사이드바"></aside>
+  <main id="center"><div id="view" aria-live="polite"></div><div id="scn" aria-label="시나리오"></div></main>
+  <aside id="main" aria-label="Main"></aside>
+</div>
+<div id="flash" role="status"></div>
+<script src="data.js"></script>
+<script src="tiling.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
