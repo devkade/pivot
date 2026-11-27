@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pivot 콘솔 · v12 · Main 화면, Main 먼저인 Inbox, 두 세션 모양, 문서·미리보기 칸</title>
+<style>
+body{font:15px/1.65 -apple-system,system-ui,sans-serif;max-width:1100px;margin:auto;padding:16px;color:#1f1f1f}
+h1{font-size:22px}h2{font-size:18px;border-top:2px solid #ddd;padding-top:16px;margin-top:30px}h3{font-size:16px;margin-top:20px}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+td,th{border:1px solid #ddd;padding:5px 7px;text-align:left;vertical-align:top}th{background:#f0f0ee}
+td.n{white-space:nowrap;font-family:ui-monospace,Menlo,monospace;font-size:12.5px}
+img{max-width:100%;border:1px solid #ddd;margin:4px 0}
+.go{display:inline-block;margin:4px 8px 4px 0;padding:3px 10px;border:1px solid #bbb;border-radius:7px;text-decoration:none;font-size:14px;white-space:nowrap;color:#1f1f1f}
+.go:hover{background:#f0f0ee}
+.q{background:#fff8e6;border-left:3px solid #d9a400;padding:8px 12px;margin:8px 0}
+.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.shots figure{margin:0}.shots figcaption{font-size:12.5px;color:#444}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}.pair figure{margin:0}.pair figcaption{font-size:13px;color:#444}
+@media (max-width:720px){.pair{grid-template-columns:1fr}}
+.style-switch{display:inline-flex;border:1px solid #bbb;border-radius:7px;overflow:hidden;margin:4px 0}
+.style-switch a{padding:3px 12px;text-decoration:none;color:#1f1f1f;font-size:14px}.style-switch a+a{border-left:1px solid #bbb}
+.style-switch a.on{background:#1f1f1f;color:#fff}
+code,kbd{background:#f2f2f0;padding:0 4px;border-radius:4px;font-size:13px}
+pre{background:#f7f7f5;border:1px solid #e4e4e0;border-radius:6px;padding:8px 12px;overflow-x:auto;font-size:13px;line-height:1.5}
+</style>
+<h1>Pivot 콘솔 · v12 · Main 화면, Main 먼저인 Inbox, 두 세션 모양, 문서·미리보기 칸</h1>
+<p>v11 에 대한 2026-11-27 의견을 반영한 시안입니다. v11 의 구조(전역 사이드바, 맨 위 Inbox, 오른쪽에 붙은 Main, 세션 안의 show-me 보고, 요청할 때만 열리는 패널과 자동 타일링)는 그대로 두고 다섯 가지를 더했습니다: Main 만 보는 화면, Inbox 맨 위의 “Main 이 묻는 것”, 실제 에이전트 세션처럼 보이는 세션(두 모양을 바꿔 가며), 보고서 Markdown 을 렌더로 여는 문서 칸, 만들어진 HTML 을 여는 미리보기 칸. 데이터와 시계는 모두 가짜이고 실제 Pivot 에는 연결하지 않습니다. 데스크톱 1440×900 기준이고, 폰(390px)은 옆으로 넘치지 않는 것만 맞췄습니다.</p>
+<p><a class="go" href="console/?step=start&amp;style=pi"><b>시안 열기 (09:00, 시나리오 처음)</b></a><a class="go" href="console/?step=main-page&amp;style=pi">Main 화면</a><a class="go" href="console/?step=evening&amp;style=pi">저녁 Inbox (Main 질문 맨 위)</a><a class="go" href="console/?step=open-html&amp;style=pi">문서 · 미리보기 칸</a><a class="go" href="console/?step=open-charts&amp;style=pi">charts.html 미리보기</a></p>
+<p>세션 모양: <span class="style-switch"><a class="on" href="console/?step=open-inbox&amp;style=pi">A · Pi 코딩 에이전트</a><a href="console/?step=open-inbox&amp;style=pivot">B · Pivot 렌더러</a></span> — 세션 위 막대의 같은 단추로 언제든 바꿀 수 있고, 주소의 <code>style=pi|pivot</code> 로 남습니다.</p>
+<p>쓰는 법: 화면 맨 아래 검은 띠가 <b>시나리오 재생기</b>입니다(제품 화면이 아님). 장(아침 · 낮 · 끝 · 저녁)을 누르면 그 장의 처음으로 가고, 띠의 둘째 줄이 지금 단계에서 <b>누가 무엇을 했고 무엇이 바뀌었는지</b> 한 줄로 말합니다. 바뀐 곳은 화면에서 옅은 파란 테두리로 표시됩니다. <b>▶ 다음</b> 을 누르면 다음 일이 일어나고, 사람이 할 차례이면 그 자리에 노란 테두리가 생겨 직접 눌러도 됩니다. ◀ 와 단계 목록, <kbd>Alt+→</kbd> <kbd>Alt+←</kbd> 로 아무 단계에나 갈 수 있습니다.</p>
+
+<h2>v11 에서 바뀐 것</h2>
+<table>
+<tr><th>#</th><th>의견 (2026-11-27)</th><th>v12 에서</th></tr>
+<tr><td>1</td><td>Main 만 보는 화면</td><td>사이드바 맨 위에 <b>Main</b> 항목이 생겼습니다(묻는 것이 있으면 숫자). 누르면 Main 대화가 본문 전체를 차지하고 오른쪽 독은 접힙니다. 독 단추(오른쪽 위)는 늘 남아 있어서, Main 화면에서 누르면 Main 이 독으로 돌아가고 다른 화면에서는 독을 접고 폅니다. 입력창은 언제나 하나입니다. (7단계)</td></tr>
+<tr><td>2</td><td>Main 의 요청·질문도 Inbox 로, 그리고 맨 먼저</td><td>Inbox 가 묶음으로 나뉩니다: <b>Main 이 묻는 것</b> → Ticket 질문 → Ready · 리뷰 → 멈춤. Main 의 질문은 사람이 골라야 Main 이 일을 나눌 수 있으므로 맨 위입니다. 아침에는 “아까 그거” 되물음이(6단계), 저녁에는 “축 이름 오타를 어디에 담을까” 라는 일 나누기 질문이(25단계) 맨 위에 옵니다. Inbox 카드에서 고르든 Main 화면에서 고르든 같고, 고르면 Main 이 이어서 움직이는 것이 보입니다: 아침에는 T-204 에 전함, 저녁에는 <b>T-205 를 khu-xai 에 새로 만듦</b>(26단계).</td></tr>
+<tr><td>3</td><td>세션이 “09:03 …” 한 줄 기록이 아니라 실제 에이전트 세션처럼. 두 모양 다 해 보기</td><td>Executor 의 차례마다 생각(접힘), 도구 호출과 인자, 출력, 편집의 diff, 마지막 메시지가 있습니다. 두 모양을 단추 하나로 바꿉니다(아래 나란히 보기). 두 모양 모두 Executor 의 보고는 v11 의 show-me 차례 그대로(어떻게 → 바뀐 것 → 구조 그림 → [확인한 명령] → 다음 선택, 마지막 줄 Divergence) 대화 안에 들어 있습니다.</td></tr>
+<tr><td>4</td><td>“글이 너무 많아” 전에 보고서 Markdown 을 바로 열 수 있게, 렌더로</td><td>보고의 ② 바뀐 것과 세션 안 도구 호출의 파일 이름이 <b>파일 칩</b>입니다. .md 는 <b>문서</b> 칸에 렌더로 열리고 머리의 ‘렌더 / 원본’ 으로 Markdown 소스(줄 번호)로 바뀝니다. 작업 폴더의 파일이라 시각마다 판이 다릅니다(15:20 판은 7장 긴 글, 16:30 판은 줄인 글). 세션 위 ‘파일’ 단추로 그 Ticket 의 파일 목록도 열립니다. (21–22단계)</td></tr>
+<tr><td>5</td><td>차트로 바꾼 뒤 만들어진 HTML 을 미리보기로</td><td>.html 은 <b>미리보기</b> 칸에 sandbox iframe(스크립트 없음)으로 열립니다. 15:34 에 보고서 HTML 판을, 저녁에 charts.html(인라인 SVG 차트 다섯)을 엽니다. 문서·미리보기 칸도 v10 의 자동 타일링 규칙(1 채움, 2 좌|우, 3 오른쪽 아래, 4 왼쪽 아래)으로 놓이고, 같은 종류의 칸이 이미 있으면 그 칸의 탭으로 열립니다. (23, 28단계)</td></tr>
+<tr><td>이해</td><td>v11 의 단계가 무엇을 보여 주는지 알기 어려움</td><td>단계마다 “누가 무엇을 → 무엇이 바뀌었나” 한 줄, 바뀐 곳의 테두리, 장(아침 · 낮 · 끝 · 저녁) 탭. 시나리오 띠는 검은 바탕에 “시나리오 재생 · 제품 화면 아님” 이라고 적어 제품 화면과 떼어 놓았습니다.</td></tr>
+</table>
+
+<h2>두 세션 모양 나란히 (11단계, T-201 이 원인을 찾던 때)</h2>
+<div class="pair">
+<figure><a href="screens/pi-05-session.png"><img src="screens/pi-05-session.png" alt="A Pi 코딩 에이전트 모양"></a><figcaption><b>A · Pi 코딩 에이전트.</b> Pivot 이 돌리는 Pi 의 대화형 세션을 웹으로 옮긴 것입니다. 사람·Main 의 말은 칠한 상자, 에이전트의 말은 Markdown, 생각은 “✻ Thinking…” 으로 접혀 있고, 도구는 상태 색(진행·성공·실패)의 상자에 <code>read path:줄</code>, <code>$ 명령</code>, <code>edit path +N −M</code> 머리와 출력(긴 출력은 “… N줄 더 (펼치기)”), 편집은 줄 번호 붙은 diff. 세션 아래에 Pi 의 상태 줄(작업 폴더와 브랜치, ↑↓ 토큰, 비용, 컨텍스트 %, 모델). 근거: oh-my-pi <code>pi-coding-agent</code> 의 <code>src/ui/transcript</code>, <code>src/ui/styles/tools</code>, <code>src/ui/status/footer.tsx</code>.</figcaption></figure>
+<figure><a href="screens/pivot-05-session.png"><img src="screens/pivot-05-session.png" alt="B Pivot 렌더러 모양"></a><figcaption><b>B · Pivot 렌더러.</b> 지금 Pivot 이 쓰는 세션 렌더러(v8 시안의 <code>renderer/</code>)를 옮긴 것입니다. 한 번의 실행(run)은 한 줄로 접혀 단계 수·도구 수·생각 수, 오류가 있으면 첫 오류의 도구와 출력 첫 줄, 마지막 진행을 보여 줍니다. 그 줄을 누르면 단계마다 한 줄로 열리고, 안의 카드와 생각은 따로 눌러 엽니다. 오류가 난 카드는 열린 채 시작하고, 어떤 상태에서도 오류는 숨지 않습니다. 근거: <code>docs/architecture/overview.md</code> 의 “How a run is folded”.</figcaption></figure>
+</div>
+<p>같은 단계를 다른 모양으로: <a href="screens/toggle-pivot.png">17단계를 A 에서 B 로 바꾼 화면</a>.</p>
+
+<h2>시나리오 (단계마다 바로 가기, A · B 모양)</h2>
+<table>
+<tr><th>#</th><th>시각</th><th>누가</th><th>누가 무엇을 → 무엇이 바뀌었나 (화면 아래 띠의 한 줄과 같음)</th><th>모양</th></tr>
+<tr><td colspan="5"><b>아침</b></td></tr>
+<tr><td class="n"><a href="console/?step=start&amp;style=pi">1</a></td><td class="n">09:00</td><td>—</td><td>하루가 시작됨 → Inbox 0, 사이드바에 어제까지의 세션 넷</td><td class="n"><a href="console/?step=start&amp;style=pi">A</a> <a href="console/?step=start&amp;style=pivot">B</a></td></tr>
+<tr><td class="n"><a href="console/?step=cmd-bug&amp;style=pi">2</a></td><td class="n">09:02</td><td>사람 → Main · 직접</td><td>① “pivot 업로드 재시도 버그 고쳐 줘” → T-201 이 pivot 에 생기고 파일을 읽기 시작</td><td class="n"><a href="console/?step=cmd-bug&amp;style=pi">A</a> <a href="console/?step=cmd-bug&amp;style=pivot">B</a></td></tr>
+<tr><td class="n"><a href="console/?step=cmd-research&amp;style=pi">3</a></td><td class="n">09:03</td><td>사람 → Main · 직접</td><td>② “Optimus 자료 + 산업 구조 조사” → Main 이 둘로 나눠 T-202 · T-203 을 Recents 에</td><td class="n"><a href="console/?step=cmd-research&amp;style=pi">A</a> <a href="console/?step=cmd-research&amp;style=pivot">B</a></td></tr>
+<tr><td class="n"><a href="console/?step=cmd-report&amp;style=pi">4</a></td><td class="n">09:04</td><td>사람 → Main · 직접</td><td>③ “road-leak 흐름을 HTML 보고서로” → T-204 가 khu-xai 에 생김</td><td class="n"><a href="console/?step=cmd-report&amp;style=pi">A</a> <a href="console/?step=cmd-report&amp;style=pivot">B</a></td></tr>
+<tr><td class="n"><a href="console/?step=cmd-vague&amp;style=pi">5</a></td><td class="n">09:05</td><td>사람 → Main · 직접</td><td>④ “아까 그거 적용해 줘” → Main 은 추측하지 않고 Ticket 을 만들지 않음</td><td class="n"><a href="console/?step=cmd-vague&amp;style=pi">A</a> <a href="console/?step=cmd-vague&amp;style=pivot">B</a></td></tr>
+<tr><td class="n"><a href="console/?step=dispatch&amp;style=pi">6</a></td><td class="n">09:06</td><td>Main</td><td>명령 넷을 show-me 보고로 답하고 ④ 는 후보를 들어 되물음 → 그 질문이 Inbox 맨 위에도 올라옴</td><td class="n"><a href="console/?step=dispatch&amp;style=pi">A</a> <a href="console/?step=dispatch&amp;style=pivot">B</a></td></tr>
+<tr><td class="n"><a href="console/?step=main-page&amp;style=pi">7</a></td><td class="n">09:07</td><td>사람 · 직접</td><td>사이드바의 Main 을 누름 → Main 대화가 본문 전체로, 오른쪽 독은 접힘</td><td class="n"><a href="console/?step=main-page&amp;style=pi">A</a> <a href="console/?step=main-page&amp;style=pivot">B</a></td></tr>
+<tr><td class="n"><a href="console/?step=clarify&amp;style=pi">8</a></td><td class="n">09:08</td><td>사람 → Main · 직접</td><td>‘T-188 visual.html 양식 → T-204’ 를 고름 → Inbox 가 비고 Main 이 T-204 에 전함</td><td class="n"><a href="console/?step=clarify&amp;style=pi">A</a> <a href="console/?step=clarify&amp;style=pivot">B</a></td></tr>
+<tr><td colspan="5"><b>낮</b></td></tr>
+<tr><td class="n"><a href="console/?step=bug-cause&amp;style=pi">9</a></td><td class="n">10:40</td><td>T-201</td><td>원인을 시퀀스 그림으로 보고하고 재시도 3 vs 5 를 diff 미리보기로 물음 → Inbox 에 질문 카드</td><td class="n"><a href="console/?step=bug-cause&amp;style=pi">A</a> <a href="console/?step=bug-cause&amp;style=pivot">B</a></td></tr>
+<tr><td class="n"><a href="console/?step=behalf&amp;style=pi">10</a></td><td class="n">10:41</td><td>Main</td><td>T-204 의 사소한 질문(CDN vs 인라인 SVG)에 대신 답함 → Main 대화에 점선 줄, Override 가능</td><td class="n"><a href="console/?step=behalf&amp;style=pi">A</a> <a href="console/?step=behalf&amp;style=pivot">B</a></td></tr>
+<tr><td class="n"><a href="console/?step=open-inbox&amp;style=pi">11</a></td><td class="n">10:45</td><td>사람 · 직접</td><td>Inbox 카드를 누름 → T-201 세션이 화면 전체로, 그 보고 위치에서 열림</td><td class="n"><a href="console/?step=open-inbox&amp;style=pi">A</a> <a href="console/?step=open-inbox&amp;style=pivot">B</a></td></tr>
+<tr><td class="n"><a href="console/?step=pick-3&amp;style=pi">12</a></td><td class="n">10:46</td><td>사람 → T-201 · 직접</td><td>보고 안에서 ‘재시도 3회’ 를 고름 → Inbox 가 비고 Executor 가 고치기 시작</td><td class="n"><a href="console/?step=pick-3&amp;style=pi">A</a> <a href="console/?step=pick-3&amp;style=pivot">B</a></td></tr>
+<tr><td class="n"><a href="console/?step=stall&amp;style=pi">13</a></td><td class="n">11:20</td><td>시스템</td><td>T-202 가 40분 동안 진행 없음 → 세션에 시스템 줄, Inbox 에 ‘재개’</td><td class="n"><a href="console/?step=stall&amp;style=pi">A</a> <a href="console/?step=stall&amp;style=pivot">B</a></td></tr>
+<tr><td class="n"><a href="console/?step=resume&amp;style=pi">14</a></td><td class="n">11:22</td><td>사람 → T-202 · 직접</td><td>Inbox 에서 ‘재개’ 를 고름 → T-202 가 50건씩 다시 내려받기 시작</td><td class="n"><a href="console/?step=resume&amp;style=pi">A</a> <a href="console/?step=resume&amp;style=pivot">B</a></td></tr>
+<tr><td class="n"><a href="console/?step=add-req&amp;style=pi">15</a></td><td class="n">11:25</td><td>사람 → T-203 · 직접</td><td>달리는 T-203 세션에 “차트에 Tesla 도” 를 씀 → 그 Ticket 의 Executor 가 받고 brief 에 더함</td><td class="n"><a href="console/?step=add-req&amp;style=pi">A</a> <a href="console/?step=add-req&amp;style=pivot">B</a></td></tr>
+<tr><td colspan="5"><b>끝</b></td></tr>
+<tr><td class="n"><a href="console/?step=bug-ready&amp;style=pi">16</a></td><td class="n">14:10</td><td>T-201</td><td>T-201 이 Ready 를 냄 (그 사이 13:30 T-202 는 Main 의 답으로 끝남) → Inbox 에 승인 카드</td><td class="n"><a href="console/?step=bug-ready&amp;style=pi">A</a> <a href="console/?step=bug-ready&amp;style=pivot">B</a></td></tr>
+<tr><td class="n"><a href="console/?step=open-diff&amp;style=pi">17</a></td><td class="n">14:15</td><td>사람 · 직접</td><td>Ready 의 ‘diff 열기’ 를 누름 → 세션 | diff 두 칸으로 자동 타일</td><td class="n"><a href="console/?step=open-diff&amp;style=pi">A</a> <a href="console/?step=open-diff&amp;style=pivot">B</a></td></tr>
+<tr><td class="n"><a href="console/?step=approve&amp;style=pi">18</a></td><td class="n">14:20</td><td>사람 → T-201 · 직접</td><td>diff 를 보고 보고 안에서 승인 → T-201 끝남, 브랜치가 머지를 기다림</td><td class="n"><a href="console/?step=approve&amp;style=pi">A</a> <a href="console/?step=approve&amp;style=pivot">B</a></td></tr>
+<tr><td class="n"><a href="console/?step=research-result&amp;style=pi">19</a></td><td class="n">15:30</td><td>T-203</td><td>4,800 단어 보고서와 업체 표를 냄 → Inbox 에 결과 카드</td><td class="n"><a href="console/?step=research-result&amp;style=pi">A</a> <a href="console/?step=research-result&amp;style=pivot">B</a></td></tr>
+<tr><td class="n"><a href="console/?step=open-result&amp;style=pi">20</a></td><td class="n">15:31</td><td>사람 · 직접</td><td>결과 카드를 누름 → T-203 세션이 그 보고 위치에서 열림</td><td class="n"><a href="console/?step=open-result&amp;style=pi">A</a> <a href="console/?step=open-result&amp;style=pivot">B</a></td></tr>
+<tr><td class="n"><a href="console/?step=open-md&amp;style=pi">21</a></td><td class="n">15:32</td><td>사람 · 직접</td><td>robotics-structure.md 칩을 누름 → 옆에 문서 패널이 렌더로 열림</td><td class="n"><a href="console/?step=open-md&amp;style=pi">A</a> <a href="console/?step=open-md&amp;style=pivot">B</a></td></tr>
+<tr><td class="n"><a href="console/?step=md-source&amp;style=pi">22</a></td><td class="n">15:33</td><td>사람 · 직접</td><td>문서 패널의 ‘원본’ 을 누름 → 같은 파일이 Markdown 소스로 바뀜 (되돌리기 자유)</td><td class="n"><a href="console/?step=md-source&amp;style=pi">A</a> <a href="console/?step=md-source&amp;style=pivot">B</a></td></tr>
+<tr><td class="n"><a href="console/?step=open-html&amp;style=pi">23</a></td><td class="n">15:34</td><td>사람 · 직접</td><td>robotics-structure.html 칩을 누름 → 옆에 미리보기 패널이 sandbox 로 열림</td><td class="n"><a href="console/?step=open-html&amp;style=pi">A</a> <a href="console/?step=open-html&amp;style=pivot">B</a></td></tr>
+<tr><td class="n"><a href="console/?step=charts-please&amp;style=pi">24</a></td><td class="n">15:35</td><td>사람 → T-203 · 직접</td><td>“글이 너무 많아, 차트로 바꿔 줘” 를 씀 → Executor 가 이어받고 패널은 그대로 열려 있음</td><td class="n"><a href="console/?step=charts-please&amp;style=pi">A</a> <a href="console/?step=charts-please&amp;style=pivot">B</a></td></tr>
+<tr><td colspan="5"><b>저녁</b></td></tr>
+<tr><td class="n"><a href="console/?step=evening&amp;style=pi">25</a></td><td class="n">19:30</td><td>—</td><td>저녁에 돌아옴 → Inbox 에 Main 의 분할 질문 하나와 Ready 둘 (T-203 · T-204)</td><td class="n"><a href="console/?step=evening&amp;style=pi">A</a> <a href="console/?step=evening&amp;style=pivot">B</a></td></tr>
+<tr><td class="n"><a href="console/?step=split&amp;style=pi">26</a></td><td class="n">19:31</td><td>사람 → Main · 직접</td><td>‘새 Ticket 으로 나눔 (T-205 · khu-xai)’ 을 고름 → T-205 가 khu-xai 에 실행 중으로 생김</td><td class="n"><a href="console/?step=split&amp;style=pi">A</a> <a href="console/?step=split&amp;style=pivot">B</a></td></tr>
+<tr><td class="n"><a href="console/?step=evening-open&amp;style=pi">27</a></td><td class="n">19:32</td><td>사람 · 직접</td><td>T-203 을 엶 → ‘여기부터 안 읽음’ 선이 차트 보고 바로 위에</td><td class="n"><a href="console/?step=evening-open&amp;style=pi">A</a> <a href="console/?step=evening-open&amp;style=pivot">B</a></td></tr>
+<tr><td class="n"><a href="console/?step=open-charts&amp;style=pi">28</a></td><td class="n">19:33</td><td>사람 · 직접</td><td>charts.html 칩을 누름 → 차트 다섯이 미리보기 패널에 뜸</td><td class="n"><a href="console/?step=open-charts&amp;style=pi">A</a> <a href="console/?step=open-charts&amp;style=pivot">B</a></td></tr>
+<tr><td class="n"><a href="console/?step=search&amp;style=pi">29</a></td><td class="n">19:35</td><td>사람 · 직접</td><td>세션 검색에 “visual.html” 을 침 → 어제 T-188 과 오늘 T-204 가 잡힘</td><td class="n"><a href="console/?step=search&amp;style=pi">A</a> <a href="console/?step=search&amp;style=pivot">B</a></td></tr>
+<tr><td class="n"><a href="console/?step=search-open&amp;style=pi">30</a></td><td class="n">19:36</td><td>사람 · 직접</td><td>찾은 위치에서 엶 → T-188 세션이 그 보고에서 읽기 전용으로 열림</td><td class="n"><a href="console/?step=search-open&amp;style=pi">A</a> <a href="console/?step=search-open&amp;style=pivot">B</a></td></tr>
+</table>
+
+<h2>열린 질문</h2>
+<div class="q"><b>1. 세션 모양 A 와 B 중 무엇을.</b> A(Pi) 는 한 차례 안의 모든 도구 호출이 펼쳐져 있어 무엇을 했는지 바로 보이지만 길어집니다. B(Pivot) 는 실행마다 한 줄이라 긴 하루를 훑기 쉽지만, 무엇을 했는지 보려면 한 번 더 눌러야 합니다. 둘 다 오류는 접힌 상태에서도 보입니다. 하나로 정할지, 단추로 남길지(남긴다면 기본값) 정해 주세요.</div>
+<div class="q"><b>2. 18단계의 “보고서 HTML”.</b> 조사 결과(15:30)에 HTML 이 없어서, T-203 이 같은 보고서를 <code>robotics-structure.html</code> 한 장으로도 냈다고 두었습니다. 뜻하신 것이 다른 HTML(예: show-me 보고 자체를 HTML 로)이라면 알려 주세요.</div>
+<div class="q"><b>3. Main 의 질문은 두 곳에.</b> Main 의 질문은 Main 대화 안(보고의 ④)과 Inbox 맨 위 두 곳에 있고, 어디서 골라도 같습니다. Main 이 대신 정할 수 있는 사소한 것은 지금처럼 Inbox 에 넣지 않고 Main 대화의 점선 줄(Override)로만 남깁니다. 이 경계가 맞는지.</div>
+<div class="q"><b>4. 문서·미리보기 칸은 종류마다 하나, 파일은 탭.</b> 저녁에 charts.html 을 열 때 칸이 넷으로 늘어 세션이 4분의 1 로 줄어드는 것을 피하려고, 같은 종류의 칸이 있으면 그 칸의 탭으로 엽니다(편집기와 같은 규칙). 파일마다 칸을 따로 원하시면 바꿀 수 있습니다.</div>
+<div class="q"><b>5. v11 에서 넘어온 것.</b> 세션 안에서 쓴 말은 그 Ticket 의 Executor 로 감(v11 질문 1), 열린 질문이 있을 때 쓴 말을 답으로 받음(질문 3), 40분 멈춤 기준(질문 4), Main 이 대신 한 답이 Ticket 을 끝내도 되는가(질문 5)는 그대로 열려 있습니다. v11 의 질문 2(Main 의 되물음을 어디에)는 이번 의견대로 Inbox 맨 위로 정했습니다.</div>
+
+<h2>확인한 것</h2>
+<p><code>check.mjs</code> 가 Chromium(Playwright)에서 1440×900 으로 시나리오 30단계를 <b>두 세션 모양에서 한 번씩</b> 실제 조작으로 걷습니다: Main 입력창에 Enter, Inbox 카드와 보고 안의 선택지, 사이드바의 Main 항목과 독 단추, 세션 입력창, 실행 줄과 생각을 눌러 열기, diff 단추, 파일 칩, 문서 칸의 ‘렌더 / 원본’, 검색. 단계마다 확인하는 것: 시나리오 띠의 장 탭과 한 줄; Main 화면이 본문 전체를 차지하고 독이 접히며 입력창이 하나뿐인지, 독 단추로 돌아오는지; Inbox 묶음 순서(6단계 main, 9단계 question, 13단계 stall, 16단계 ready, 25단계 main → ready)와 사이드바 Inbox 의 첫 줄이 Main 인지; 두 모양 모두 read · bash · edit 도구 호출, 접힌 생각, 같은 대화 안의 show-me 보고, 채워지지 않은 자리표시(<code>{retry}</code>) 없음; 실패한 테스트의 오류가 보이는지(B 는 접힌 한 줄에도 오류의 도구와 첫 줄); B 의 실행 줄이 한 번에 열리고 닫히는지; 고친 retry.ts 편집이 + / − 줄의 diff 이고 고른 3 이 들어갔는지; .md 가 렌더(장 제목 7개 이상)로 열리고 원본으로 바뀌었다 돌아오는지; HTML 이 sandbox iframe 으로 열리고 내용이 읽히는지, charts.html 에 SVG 다섯 개와 스크립트 0; 저녁에 고르면 T-205 가 khu-xai 에 생기는지. 그 밖에 모양 단추가 같은 단계에서 바꾸는지, Override, v11 의 확인들(보고 순서, Divergence, 안 읽음 선의 위치와 스크롤, diff 타일, 승인, 검색), 이 안내 페이지의 링크·스크린샷 200, 단계 바로 가기(30단계 × A · B)가 오류 없이 그 단계에서 열리는지, 390×844 에서 Home · Main 화면 · 세션(A, B, 문서 칸)이 옆으로 넘치지 않는지. 마지막 실행 결과는 <b>142/142 통과</b> 입니다 (빈 <code>screens/</code> 에서 한 번). 실행: <code>PLAYWRIGHT_DIR=&lt;playwright 가 든 node_modules 의 상위 폴더&gt; node check.mjs</code>.</p>
+<div class="shots">
+<figure><a href="screens/pi-02-dispatch-inbox.png"><img src="screens/pi-02-dispatch-inbox.png" alt="Main 이 묻는 것"></a><figcaption>6 · Inbox 맨 위 “Main 이 묻는 것”</figcaption></figure>
+<figure><a href="screens/pi-03-main-page.png"><img src="screens/pi-03-main-page.png" alt="Main 화면"></a><figcaption>7 · Main 화면, 독 접힘</figcaption></figure>
+<figure><a href="screens/pi-05-session.png"><img src="screens/pi-05-session.png" alt="A 세션"></a><figcaption>11 · A 모양 세션, 실패한 테스트 출력</figcaption></figure>
+<figure><a href="screens/pivot-05-session.png"><img src="screens/pivot-05-session.png" alt="B 세션"></a><figcaption>11 · B 모양 세션, 오류 난 실행을 연 것</figcaption></figure>
+<figure><a href="screens/pi-06-open-diff.png"><img src="screens/pi-06-open-diff.png" alt="diff"></a><figcaption>17 · Ready 와 diff 칸</figcaption></figure>
+<figure><a href="screens/pi-07-open-md.png"><img src="screens/pi-07-open-md.png" alt="문서 칸"></a><figcaption>21 · robotics-structure.md 렌더</figcaption></figure>
+<figure><a href="screens/pi-08-open-html.png"><img src="screens/pi-08-open-html.png" alt="미리보기 칸"></a><figcaption>23 · 보고서 HTML 미리보기</figcaption></figure>
+<figure><a href="screens/pi-09-evening.png"><img src="screens/pi-09-evening.png" alt="저녁 Inbox"></a><figcaption>25 · 저녁: Main 의 분할 질문이 맨 위</figcaption></figure>
+<figure><a href="screens/pi-10-split.png"><img src="screens/pi-10-split.png" alt="T-205"></a><figcaption>26 · 고르자 Main 이 T-205 를 만듦</figcaption></figure>
+<figure><a href="screens/pivot-11-open-charts.png"><img src="screens/pivot-11-open-charts.png" alt="charts.html"></a><figcaption>28 · charts.html 미리보기 (B 모양)</figcaption></figure>
+<figure><a href="screens/phone-main-page.png"><img src="screens/phone-main-page.png" alt="폰 Main"></a><figcaption>390px Main 화면</figcaption></figure>
+<figure><a href="screens/phone-session-pi.png"><img src="screens/phone-session-pi.png" alt="폰 세션 A"></a><figcaption>390px 세션 (A)</figcaption></figure>
+<figure><a href="screens/phone-session-pivot.png"><img src="screens/phone-session-pivot.png" alt="폰 세션 B"></a><figcaption>390px 세션 (B)</figcaption></figure>
+</div>
+
+<h2>확인하지 못한 것</h2>
+<ul>
+<li>실제 Pivot 과 Pi 의 연결. 세션의 도구 호출·생각·출력은 가짜 데이터(<code>console/runs.js</code>)이고, A 모양은 Pi 터미널 화면을 웹으로 옮긴 것이지 Pi 가 내보내는 화면 그 자체가 아닙니다. Pi 의 상태 줄의 컨텍스트 % 는 데이터에 창 크기가 없어 200K 로 두고 계산했습니다.</li>
+<li>B 모양은 v8 시안의 렌더러를 옮긴 것으로, 지금 main 의 렌더러와 한 줄씩 대조하지는 않았습니다. 접는 규칙은 overview.md 의 문장을 따랐습니다.</li>
+<li>보고서 Markdown 과 HTML 의 내용은 그럴듯하게 쓴 가짜입니다. 미리보기 칸은 스크립트를 막은 sandbox 이므로 스크립트가 필요한 HTML 은 이 칸에서 움직이지 않습니다.</li>
+<li>Safari·Firefox, 키보드만으로 쓰기, 화면 읽기 프로그램. 폰은 넘치지 않는 것만 보았습니다.</li>
+</ul>
+<p>파일: <code>console/index.html</code>, <code>console/app.js</code>(화면, Inbox 묶음, Main 화면, 칸, 시나리오 재생기), <code>console/data.js</code>(가짜 데이터, 보고, 시나리오 30단계), <code>console/runs.js</code>(Executor 의 실행: 생각, 도구 호출, 출력, diff), <code>console/files.js</code>(작업 폴더의 파일과 판, Markdown 렌더), <code>console/session-pi.js</code> · <code>session-pivot.js</code>(두 세션 모양), <code>console/tiling.js</code>(v10 규칙 그대로), CSS 넷, <code>check.mjs</code>, <code>screens/</code>.</p>
+</html>

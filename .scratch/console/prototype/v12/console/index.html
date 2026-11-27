@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pivot 콘솔 v12</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="session-pi.css">
+<link rel="stylesheet" href="session-pivot.css">
+<link rel="stylesheet" href="files.css">
+</head>
+<body>
+<div id="app">
+  <button id="menu" type="button" data-act="drawer" aria-label="사이드바">☰ Pivot · Inbox · 세션</button>
+  <aside id="sb" aria-label="사이드바"></aside>
+  <main id="center">
+    <div id="rail"><button id="docktog" class="btn small ghost" type="button" data-act="dock" aria-pressed="true"></button></div>
+    <div id="view" aria-live="polite"></div>
+  </main>
+  <aside id="main" aria-label="Main"></aside>
+</div>
+<div id="scn" aria-label="시나리오 재생"></div>
+<div id="flash" role="status"></div>
+<script src="runs.js"></script>
+<script src="files.js"></script>
+<script src="data.js"></script>
+<script src="tiling.js"></script>
+<script src="session-pi.js"></script>
+<script src="session-pivot.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

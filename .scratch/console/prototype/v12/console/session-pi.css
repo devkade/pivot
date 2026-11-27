@@ -1,0 +1,139 @@
+/* Pivot console prototype v12 · session style A — Pi coding agent.
+   Every rule is scoped to .style-pi, except the footer bar: the app draws it under
+   the conversation (possibly outside .style-pi's subtree), so that one element is
+   namespaced by its own `pi-` classes instead of an ancestor. */
+
+.style-pi {
+  --pi-ok-bg: #f6fbf7;
+  --pi-err-bg: #fff6f6;
+  --pi-wait-bg: #fbfbfc;
+  --pi-add: #dcfce7;
+  --pi-del: #fee2e2;
+  font: 12.5px/1.6 var(--mono);
+  color: var(--ink);
+}
+/* The show-me report keeps v11's look inside the terminal-like transcript (it is the app's markup, not Pi's). */
+.style-pi .rep { font: 13.5px/1.5 var(--sans); }
+
+/* ---------- prompts: Pi's filled bubble, labelled with sender and time */
+.style-pi .e-main,
+.style-pi .e-you { margin: 7px 0; width: auto; max-width: 100%; padding: 0; border: 1px solid var(--soft); border-radius: 4px; background: var(--block); }
+.style-pi .pi-user-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 7px; padding: 3px 9px 0; font: 700 10.5px var(--mono); color: var(--mute); }
+.style-pi .pi-user-h b { color: var(--ink); }
+.style-pi .pi-user-h .pi-tag { margin-left: auto; font-weight: 400; color: var(--faint); }
+.style-pi .pi-user-b { padding: 3px 9px 6px; overflow-wrap: anywhere; }
+.style-pi .pi-user-b p { margin: 0 0 4px; }
+.style-pi .pi-user-b p:last-child { margin-bottom: 0; }
+
+/* ---------- assistant prose (a run's text and the Executor's short acks) */
+.style-pi .pi-a { margin: 6px 0; overflow-wrap: anywhere; }
+.style-pi .pi-a p { margin: 0 0 5px; }
+.style-pi .pi-a p:last-child { margin-bottom: 0; }
+.style-pi .pi-a h1,
+.style-pi .pi-a h2,
+.style-pi .pi-a h3,
+.style-pi .pi-a h4 { font: 700 12.5px/1.45 var(--mono); margin: 8px 0 4px; }
+.style-pi .pi-a ul,
+.style-pi .pi-a ol { margin: 2px 0 6px; padding-left: 18px; }
+.style-pi .pi-a li { margin: 1px 0; }
+.style-pi .pi-a pre { margin: 4px 0; padding: 4px 8px; background: #fafafa; border: 1px solid var(--soft); border-radius: 3px; overflow-x: auto; font: 11.5px/1.55 var(--mono); }
+.style-pi .pi-a code { font: 11.5px var(--mono); background: rgba(0, 0, 0, .06); padding: 0 3px; border-radius: 2px; }
+.style-pi .pi-a pre code { background: none; padding: 0; font-size: 11.5px; }
+.style-pi .pi-a table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin: 4px 0; }
+.style-pi .pi-a blockquote { margin: 4px 0; padding-left: 8px; border-left: 2px solid var(--line); color: var(--mute); }
+.style-pi .e-exec { display: block; padding: 0; font-size: 12.5px; }
+
+/* ---------- thinking: dim italic, folded behind its `✻ Thinking…` line */
+.style-pi .pi-think { margin: 6px 0; padding: 1px 6px 1px 9px; border-left: 2px solid var(--soft); cursor: pointer; }
+.style-pi .pi-think:hover { background: rgba(0, 0, 0, .02); }
+.style-pi .pi-think-h { display: flex; align-items: baseline; gap: 6px; font: 11.5px var(--mono); color: var(--mute); }
+.style-pi .pi-think-h b { font-weight: 400; font-style: italic; color: var(--faint); }
+.style-pi .pi-star { color: var(--line); }
+.style-pi .pi-hint { margin-left: auto; font: 10.5px var(--mono); color: var(--faint); }
+.style-pi .pi-think-b { margin-top: 3px; font-style: italic; color: var(--mute); overflow-wrap: anywhere; }
+.style-pi .pi-think-b p { margin: 0 0 4px; }
+.style-pi .pi-think-b code { font-style: normal; }
+.style-pi .pi-think[data-open="0"] .pi-think-b { display: none; }
+
+/* ---------- tool call: a card tinted by state, args in the header */
+.style-pi .pi-tool { margin: 6px 0; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); overflow: hidden; }
+.style-pi .pi-tool.st-done { background: var(--pi-ok-bg); border-color: #cfe6d8; }
+.style-pi .pi-tool.st-error { background: var(--pi-err-bg); border-color: #f0c9c9; }
+.style-pi .pi-tool.st-running { background: var(--pi-wait-bg); border-style: dashed; border-color: var(--accent); }
+.style-pi .pi-tool-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; min-width: 0; padding: 3px 8px 4px; border-bottom: 1px solid var(--soft); font: 12px/1.5 var(--mono); }
+.style-pi .pi-tool-h b { font-weight: 700; }
+.style-pi .pi-g { flex: none; font: 700 10.5px var(--mono); color: var(--ok); }
+.style-pi .st-error .pi-g { color: var(--accent); }
+.style-pi .st-running .pi-g { display: inline-block; color: var(--accent); animation: pi-spin 1.8s linear infinite; }
+@keyframes pi-spin { to { transform: rotate(360deg); } }
+.style-pi .pi-tgt { display: inline-flex; align-items: baseline; flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.style-pi .pi-tgt .fchip { flex: 0 1 auto; }
+.style-pi .pi-rng { color: var(--faint); }
+.style-pi .pi-path { color: var(--mute); overflow-wrap: anywhere; }
+.style-pi .pi-n { color: var(--faint); font-weight: 400; }
+.style-pi .pi-stats b { font-weight: 700; }
+.style-pi .pi-stats .pi-add { color: var(--ok); }
+.style-pi .pi-stats .pi-del { color: var(--accent); }
+.style-pi .pi-cmd { flex: 1 1 0; min-width: 0; padding: 0; background: none; border: 0; font: 700 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* a file chip in a header may be longer than the column: keep it inside */
+.style-pi .fchip { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.style-pi .pi-tool-h > .fchip { flex: 0 1 auto; }
+
+/* ---------- tool body: rows scroll inside their own block */
+.style-pi .pi-pre { margin: 0; padding: 4px 8px 5px; background: transparent; font: 11.5px/1.55 var(--mono); white-space: pre; overflow-x: auto; overflow-y: hidden; max-width: 100%; }
+.style-pi .pi-pre .pl { display: block; white-space: pre; min-width: max-content; }
+.style-pi .pi-pre.pi-out .pl { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.style-pi .pi-pre .pl i { display: inline-block; min-width: 3ch; padding-right: 1ch; text-align: right; color: var(--line); font-style: normal; user-select: none; }
+.style-pi .pi-pre.pi-err { color: #b91c1c; }
+.style-pi .pi-pre.pi-err .pl { color: #b91c1c; }
+.style-pi .pi-diff .row { display: block; width: max-content; min-width: 100%; white-space: pre; }
+.style-pi .pi-diff .row .g { display: inline-block; min-width: 5ch; padding-right: 1ch; text-align: right; color: var(--faint); font-style: normal; user-select: none; }
+.style-pi .pi-diff .row.add { background: var(--pi-add); }
+.style-pi .pi-diff .row.del { background: var(--pi-del); }
+.style-pi .pi-diff .row.add .g { color: var(--ok); }
+.style-pi .pi-diff .row.del .g { color: #b91c1c; }
+.style-pi .pi-more { display: block; margin-top: 2px; font: 10.5px/1.6 var(--mono); color: var(--accent); white-space: normal; cursor: pointer; }
+.style-pi .pi-more:hover { text-decoration: underline; }
+.style-pi .pi-more .pi-hint { margin-left: 3px; color: var(--faint); }
+.style-pi .pi-tool-f { padding: 2px 8px 4px; border-top: 1px dashed var(--soft); font: 10.5px/1.5 var(--mono); color: var(--mute); overflow-wrap: anywhere; }
+.style-pi .pi-tool-f.st-wait { color: var(--accent); border-top-style: solid; }
+
+/* ---------- a turn's usage line (Pi closes an assistant turn with it) */
+.style-pi .pi-usage { display: flex; flex-wrap: wrap; gap: 1px 8px; margin: 3px 0 0 2px; font: 10.5px var(--mono); color: var(--faint); }
+
+/* ---------- turn edge: the time the run started */
+.style-pi .pi-turn { margin: 10px 0 12px; }
+.style-pi .pi-sep { display: flex; align-items: center; gap: 8px; margin: 1px 0 5px; }
+.style-pi .pi-sep span { font: 700 10.5px var(--mono); color: var(--faint); }
+.style-pi .pi-sep::after { content: ""; flex: 1; height: 1px; background: var(--soft); }
+
+/* ---------- system line and Executor question */
+.style-pi .e-sys,
+.style-pi .e-ask { border: 1px solid var(--line); border-left: 3px solid var(--faint); border-radius: 3px; padding: 4px 9px 5px; background: var(--paper); color: var(--ink); }
+.style-pi .e-ask { border-left-color: var(--ink); }
+.style-pi .e-sys.has-q { border-color: var(--accent); border-left-color: var(--accent); color: var(--ink); }
+.style-pi .e-sys.has-q { border-style: solid; }
+.style-pi .pi-sys-h,
+.style-pi .pi-ask-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-bottom: 1px; font: 700 10.5px var(--mono); color: var(--mute); }
+.style-pi .pi-ask-h b { color: var(--ink); }
+.style-pi .pi-sys-b { overflow-wrap: anywhere; }
+.style-pi .pi-q { overflow-wrap: anywhere; }
+.style-pi .pi-q > p:first-child { margin: 3px 0 2px; font-weight: 650; }
+
+/* ---------- footer bar (see the header comment for why it is not ancestor-scoped) */
+.pi-foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 10px; padding: 5px 2px 4px; border-top: 1px dashed var(--line); font: 11px/1.5 var(--mono); color: var(--mute); }
+.pi-foot .pi-cwd { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.pi-foot .pi-br { color: var(--mute); }
+.pi-foot .pi-cnt { white-space: nowrap; }
+.pi-foot .pi-ctx { white-space: nowrap; color: var(--ink); }
+.pi-foot .pi-model { margin-left: auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.pi-foot .pi-lvl { color: var(--mute); }
+
+/* ---------- phone: nothing may overflow at 390 px */
+@media (max-width: 720px) {
+  .style-pi .pi-tool-h { gap: 4px; }
+  .style-pi .pi-pre { padding: 4px 6px 5px; }
+  .pi-foot { gap: 1px 8px; }
+  .pi-foot .pi-model { margin-left: 0; }
+}
