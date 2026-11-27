@@ -1,0 +1,139 @@
+/* Document and preview panes (v12). Rules live under the classes the renderers emit:
+   .mdv (rendered markdown), .mdsrc (markdown source with gutter), .htmlv (sandboxed iframe).
+   Nothing here restyles style.css parts; a pane body that is a flex column just works. */
+
+/* ---------- rendered markdown (.mdv) */
+.mdv {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  max-width: 760px;
+  padding: 20px 22px 40px;
+  font: 13.5px/1.68 var(--sans);
+  color: var(--ink);
+  overflow-wrap: break-word;
+  word-break: keep-all;
+}
+.mdv > :first-child { margin-top: 0; }
+.mdv h1 {
+  font-size: 21px;
+  line-height: 1.32;
+  letter-spacing: -0.01em;
+  margin: 0 0 12px;
+}
+.mdv h2 {
+  font-size: 16.5px;
+  line-height: 1.4;
+  margin: 26px 0 9px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--soft);
+}
+.mdv h3 { font-size: 14.5px; line-height: 1.45; margin: 20px 0 7px; }
+.mdv h4, .mdv h5, .mdv h6 { font-size: 13.5px; margin: 15px 0 6px; color: var(--mute); }
+.mdv p { margin: 0 0 10px; }
+.mdv ul, .mdv ol { margin: 0 0 11px; padding-left: 1.35em; }
+.mdv li { margin: 3px 0; }
+.mdv li > ul, .mdv li > ol { margin: 3px 0 0; }
+.mdv blockquote {
+  margin: 12px 0;
+  padding: 7px 12px;
+  border-left: 3px solid var(--line);
+  background: var(--block);
+  color: var(--mute);
+}
+.mdv blockquote p:last-child { margin: 0; }
+.mdv hr { border: 0; border-top: 1px solid var(--soft); margin: 20px 0; }
+.mdv code {
+  font: 12px var(--mono);
+  background: var(--block);
+  padding: 0 3px;
+  border-radius: 2px;
+  overflow-wrap: anywhere;
+}
+.mdv .mdpre {
+  margin: 12px 0;
+  padding: 9px 11px;
+  background: var(--block);
+  border: 1px solid var(--soft);
+  border-radius: 3px;
+  overflow-x: auto;
+}
+.mdv .mdpre code {
+  display: block;
+  background: none;
+  padding: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre;
+}
+.mdv a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.mdv .lnk { text-decoration: underline dotted; text-underline-offset: 2px; }
+
+/* tables scroll inside their wrapper so a 6-column table cannot push the pane sideways */
+.mdv .mdtw {
+  margin: 12px 0;
+  overflow-x: auto;
+  border: 1px solid var(--soft);
+  border-radius: 3px;
+  background: var(--paper);
+}
+.mdv table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+.mdv th, .mdv td {
+  border: 1px solid var(--soft);
+  padding: 5px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+.mdv th { background: var(--block); font-weight: 650; white-space: nowrap; }
+
+/* ---------- markdown source (.mdsrc): one span per line, numbers from a CSS counter */
+.mdsrc {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 12px 14px 28px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 0;
+  font: 11.5px/1.62 var(--mono);
+  tab-size: 2;
+  overflow: auto;
+  counter-reset: mdsrc;
+}
+.mdsrc .ml {
+  display: grid;
+  grid-template-columns: 2.7em minmax(0, 1fr);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-height: 1.62em;
+  border-radius: 2px;
+}
+.mdsrc .ml::before {
+  counter-increment: mdsrc;
+  content: counter(mdsrc);
+  padding-right: 0.9em;
+  text-align: right;
+  color: var(--line);
+  user-select: none;
+}
+.mdsrc .ml:hover { background: var(--block); }
+
+/* ---------- sandboxed html preview (.htmlv) */
+.htmlv {
+  display: block;
+  width: 100%;
+  height: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  border: 0;
+  background: #fff;
+}
+
+/* ---------- narrow screens: 390px is the target, nothing may scroll sideways */
+@media (max-width: 560px) {
+  .mdv { padding: 14px 13px 32px; font-size: 13px; }
+  .mdv h1 { font-size: 19px; }
+  .mdv h2 { font-size: 15.5px; }
+  .mdsrc { padding: 10px 10px 22px; }
+  .mdsrc .ml { grid-template-columns: 2.3em minmax(0, 1fr); }
+}

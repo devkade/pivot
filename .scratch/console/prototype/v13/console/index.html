@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pivot 콘솔 v13</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="session-pi.css">
+<link rel="stylesheet" href="session-pivot.css">
+<link rel="stylesheet" href="files.css">
+</head>
+<body>
+<div id="app">
+  <header id="title" aria-label="제목 막대"></header>
+  <nav id="act" aria-label="활동 막대"></nav>
+  <aside id="side" aria-label="기본 사이드바"></aside>
+  <main id="body">
+    <div id="tabs" role="tablist" aria-label="열린 탭"></div>
+    <div id="view" aria-live="polite"></div>
+    <section id="panel" aria-label="아래 패널"></section>
+  </main>
+  <aside id="aux" aria-label="Main"></aside>
+  <footer id="status" aria-label="상태 막대"></footer>
+</div>
+<div id="scn" aria-label="시나리오 재생 · 제품 화면 아님"></div>
+<div id="flash" role="status"></div>
+<script src="runs.js"></script>
+<script src="files.js"></script>
+<script src="data.js"></script>
+<script src="tiling.js"></script>
+<script src="session-pi.js"></script>
+<script src="session-pivot.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,243 @@
+/* Pivot console prototype v12 — session style B. Ported from v8/renderer/transcript.css (itself copied from
+   packages/host/src/server/static/style.css on Pivot's main) and scoped to .style-pivot.
+
+   Pivot's token names are mapped onto v11's palette once, at the top, so the ported rules below keep reading like the
+   original: --brand → the declared blue, --muted-fg → --mute, --border → --soft/--line, --terminal → a paper tone.
+   Only nodes inside .style-pivot are touched; .rep, .opts and .opt stay v11's.
+
+   Fold drawing states live in attributes (data-fold on a run / card, data-open on a thought), so hiding a shut body is
+   CSS only and a re-render the app does on every toggle cannot lose what the person opened. */
+
+.style-pivot {
+  --pv-ink: var(--ink, #18181b);
+  --pv-mute: var(--mute, #52525b);
+  --pv-faint: var(--faint, #71717a);
+  --pv-line: var(--line, #a1a1aa);
+  --pv-soft: var(--soft, #d4d4d8);
+  --pv-block: var(--block, #e4e4e7);
+  --pv-paper: var(--paper, #fff);
+  --pv-page: var(--page, #f4f4f5);
+  --pv-brand: #1d4ed8; /* Pivot's brand tone; v11 has no blue, so it is declared here once */
+  --pv-err: var(--accent, #d92d32);
+  --pv-ok: var(--ok, #15803d);
+  --pv-term: #fafafa;
+  --pv-r: 5px;
+  --pv-anywhere: anywhere;
+}
+
+/* ------------------------------------------------------------------ rows (transcript.css .row) */
+.style-pivot .row { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.style-pivot .ent { min-width: 0; }
+
+.style-pivot .row.user .bubble {
+  border: 1px solid var(--pv-soft);
+  border-radius: 10px;
+  background: var(--pv-page);
+  padding: 8px 12px;
+  font-size: 14px;
+  line-height: 1.55;
+  min-width: 0;
+}
+.style-pivot .row.user .bubble-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The transcript's user rows are bubbles, not v11's bordered bar: the same message in Pivot's own shape. The `you`
+   row shrinks to its bubble, so v11's full-width outline does not draw an empty bar beside a short message. */
+.style-pivot .ent.e-main,
+.style-pivot .ent.e-you { border: 0; background: none; padding: 0; max-width: 100%; }
+.style-pivot .ent.e-main { width: auto; }
+.style-pivot .ent.e-you { width: fit-content; max-width: 88%; margin-left: auto; }
+.style-pivot .ent.e-you .bubble { width: fit-content; max-width: 100%; }
+.style-pivot .ent.e-main .bubble { border-left: 3px solid var(--pv-ink); }
+
+.style-pivot .prose { font-size: 14.5px; line-height: 1.62; letter-spacing: -0.003em; overflow-wrap: break-word; min-width: 0; }
+.style-pivot .prose > :first-child { margin-top: 0; }
+.style-pivot .prose > :last-child { margin-bottom: 0; }
+.style-pivot .prose p { margin: 0.55em 0; }
+.style-pivot .prose h2 { font-size: 1.26em; margin: 1.3em 0 0.45em; }
+.style-pivot .prose h3 { font-size: 1.12em; margin: 1.3em 0 0.45em; }
+.style-pivot .prose h4, .style-pivot .prose h5, .style-pivot .prose h6 { font-size: 1em; margin: 1.1em 0 0.35em; }
+.style-pivot .prose ul, .style-pivot .prose ol { margin: 0.5em 0; padding-left: 1.25em; }
+.style-pivot .prose li { margin: 0.2em 0; }
+.style-pivot .prose blockquote { margin: 0.6em 0; padding-left: 12px; border-left: 2px solid var(--pv-soft); color: var(--pv-mute); }
+.style-pivot .prose hr { border: none; border-top: 1px solid var(--pv-soft); margin: 1.2em 0; }
+.style-pivot .prose a { color: var(--pv-brand); }
+.style-pivot .prose code { font-family: var(--mono); font-size: 12px; background: var(--pv-block); border-radius: 3px; padding: 1px 4px; }
+.style-pivot .prose .code-block { margin: 0.7em 0; border: 1px solid var(--pv-soft); border-radius: var(--pv-r); background: var(--pv-term); overflow: hidden; }
+.style-pivot .prose .code-block pre { margin: 0; padding: 9px 11px; overflow-x: auto; }
+.style-pivot .prose .code-block code { background: none; padding: 0; font-size: 12px; line-height: 1.55; }
+
+/* The assistant row's foot: time and model/usage on one quiet line, as in v8. */
+.style-pivot .row-foot { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 6px; }
+.style-pivot .row-foot .meta::before { content: "\00b7"; margin-right: 6px; }
+.style-pivot .ts { font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums; color: var(--pv-faint); margin-left: 8px; flex: none; }
+.style-pivot .row-foot .ts { margin-left: 0; }
+/* The model/usage line is a long single phrase: it may wrap, since a `flex: none` time would push the column wide. */
+.style-pivot .row-foot .ts.meta,
+.style-pivot .run-foot .ts.meta { flex: 1 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.style-pivot .ts.meta { color: var(--pv-faint); }
+
+.style-pivot .row.quiet { font-size: 12.5px; color: var(--pv-mute); }
+.style-pivot .row.quiet .quiet-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.style-pivot .ent.e-sys,
+.style-pivot .ent.e-ask { display: flex; flex-direction: column; gap: 4px; }
+.style-pivot .ent.e-sys .w,
+.style-pivot .ent.e-ask .w { font: 11px var(--mono); color: var(--pv-mute); }
+.style-pivot .ent .q { font-weight: 650; margin-top: 2px; }
+.style-pivot .ent.e-sys.has-q { border-color: var(--pv-err); color: var(--pv-ink); }
+
+/* Pivot sets ack lines as plain grid rows (time, who, text); v11's grid would squeeze the prose column. */
+.style-pivot .ent.e-exec { display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
+
+/* ------------------------------------------------------------------ chevron, status marks, chips */
+.style-pivot .chev { display: inline-block; flex: none; font-size: 12px; line-height: 1; color: var(--pv-mute); transition: transform 120ms ease; }
+.style-pivot .chev.open { transform: rotate(90deg); }
+.style-pivot .tstat { flex: none; width: 13px; text-align: center; font-size: 11px; }
+.style-pivot .st-done { color: var(--pv-ok); }
+.style-pivot .st-error { color: var(--pv-err); }
+.style-pivot .st-thinking { color: var(--pv-mute); }
+.style-pivot .st-running { color: var(--pv-brand); display: inline-block; animation: pv-spin 1.6s linear infinite; }
+@keyframes pv-spin { to { transform: rotate(360deg); } }
+
+.style-pivot .fchip {
+  font: 11px var(--mono);
+  border: 1px solid var(--pv-line);
+  border-radius: 3px;
+  background: var(--pv-paper);
+  color: var(--pv-ink);
+  padding: 0 5px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: baseline;
+}
+.style-pivot .fchip:hover { border-color: var(--pv-ink); }
+
+/* ------------------------------------------------------------------ a run: one line, or rows */
+.style-pivot .s-run { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.style-pivot .run-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 7px;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  padding: 2px 4px 2px 0;
+  border: 0;
+  border-radius: var(--pv-r);
+  background: none;
+  color: var(--pv-mute);
+  font: 11.5px var(--mono);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.style-pivot .run-line:hover { color: var(--pv-ink); }
+.style-pivot .run-label { white-space: nowrap; }
+.style-pivot .run-line.working .run-label { color: var(--pv-brand); }
+.style-pivot .run-err { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px; min-width: 0; max-width: 100%; color: var(--pv-err); }
+.style-pivot .run-err-label { white-space: nowrap; }
+.style-pivot .run-err code {
+  font: 11px var(--mono);
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--pv-err);
+}
+/* v8's `.steps-head` never wrapped: the counts and "N errors in tool" keep their width, and only the error's output
+   line and the progress excerpt give way with an ellipsis. Same here, so a shut run stays exactly one line at 390 px. */
+.style-pivot .run-last { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: italic; color: var(--pv-faint); }
+.style-pivot .run-body { display: flex; flex-direction: column; gap: 5px; margin: 2px 0; padding-left: 12px; border-left: 1px solid var(--pv-soft); min-width: 0; }
+/* Shut is a drawing state: the rows exist (a diff stays in the document, as a closed <details> keeps its children),
+   and the state attribute is what decides they are not shown. */
+.style-pivot .s-run[data-fold="folded"] > .run-body { display: none; }
+.style-pivot .run-foot { display: flex; flex-wrap: wrap; gap: 0 6px; font: 11px var(--mono); color: var(--pv-faint); padding-left: 2px; }
+
+/* ------------------------------------------------------------------ a thought: label + size, or the text */
+.style-pivot .thought { border-left: 2px solid var(--pv-soft); padding-left: 10px; min-width: 0; }
+.style-pivot .thought-head { display: flex; align-items: baseline; gap: 6px; width: 100%; min-width: 0; text-align: left; padding: 0; border: 0; background: none; font: 11.5px var(--mono); color: var(--pv-mute); cursor: pointer; }
+.style-pivot .thought-head:hover { color: var(--pv-ink); }
+.style-pivot .thought-label { flex: none; }
+.style-pivot .thought-count { flex: none; color: var(--pv-faint); }
+.style-pivot .thought-body { font-size: 12.5px; line-height: 1.6; font-style: italic; color: var(--pv-mute); white-space: pre-wrap; overflow-wrap: anywhere; margin: 5px 0 2px; max-height: 22rem; overflow-y: auto; }
+.style-pivot .thought[data-open="0"] > .thought-body { display: none; }
+.style-pivot .run-thought .run-body .thought-body { margin-top: 4px; }
+
+/* ------------------------------------------------------------------ tool cards */
+.style-pivot .tool-card {
+  border: 1px solid var(--pv-soft);
+  border-radius: var(--pv-r);
+  background: #fcfcfd;
+  font-family: var(--mono);
+  font-size: 12px;
+  overflow: hidden;
+  min-width: 0;
+}
+.style-pivot .tool-card.tool-error { border-color: #e7b4b6; background: #fdf7f7; }
+.style-pivot .tool-head { display: flex; align-items: center; gap: 8px; min-height: 29px; padding: 0 9px; cursor: pointer; min-width: 0; }
+.style-pivot .tool-head:hover { background: #f7f7f8; }
+.style-pivot .tool-name { flex: none; font-weight: 600; color: var(--pv-ink); }
+.style-pivot .tool-summary { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--pv-mute); }
+.style-pivot .tool-summary .fchip { max-width: 100%; }
+.style-pivot .tool-plus { flex: none; color: var(--pv-ok); font-size: 10.5px; }
+.style-pivot .tool-minus { flex: none; color: var(--pv-err); font-size: 10.5px; }
+.style-pivot .tool-card[data-fold="folded"] > .tool-body { display: none; }
+.style-pivot .tool-section { border-top: 1px solid var(--pv-soft); padding: 7px 9px; min-width: 0; }
+.style-pivot .section-label { font-size: 10.5px; color: var(--pv-mute); margin-bottom: 4px; }
+.style-pivot .tool-section.error .section-label,
+.style-pivot .tool-section.error .code { color: var(--pv-err); }
+.style-pivot .code {
+  margin: 0;
+  padding: 7px 9px;
+  background: var(--pv-term);
+  border: 1px solid #eeeeef;
+  border-radius: 4px;
+  font: 11.5px/1.55 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 20rem;
+  overflow-y: auto;
+  min-width: 0;
+}
+.style-pivot .tool-more { padding: 0 9px 7px; }
+.style-pivot .show-all { font: 10.5px var(--mono); color: var(--pv-mute); background: var(--pv-block); border: 1px solid var(--pv-soft); border-radius: 3px; padding: 1px 7px; cursor: pointer; }
+.style-pivot .show-all:hover { color: var(--pv-ink); }
+.style-pivot .note { margin-top: 4px; font-size: 10.5px; color: var(--pv-mute); font-style: italic; }
+
+/* ------------------------------------------------------------------ an edit's diff */
+.style-pivot .diffb {
+  border: 1px solid var(--pv-soft);
+  border-radius: 4px;
+  background: var(--pv-paper);
+  font: 11.5px/1.5 var(--mono);
+  overflow-x: auto;
+  max-height: 20rem;
+  overflow-y: auto;
+}
+.style-pivot .drow { display: flex; align-items: baseline; white-space: pre; padding: 0 6px 0 0; }
+.style-pivot .dln { flex: none; width: 3.5ch; padding-right: 6px; text-align: right; color: var(--pv-faint); user-select: none; }
+.style-pivot .dsg { flex: none; width: 1.6ch; text-align: center; }
+.style-pivot .dcd { flex: 1 1 auto; min-width: 0; padding-left: 4px; }
+.style-pivot .drow.add { background: #dcfce7; }
+.style-pivot .drow.del { background: #fee2e2; }
+.style-pivot .drow.add .dsg { color: var(--pv-ok); }
+.style-pivot .drow.del .dsg { color: var(--pv-err); }
+.style-pivot .drow.ctx { color: var(--pv-mute); }
+
+/* ------------------------------------------------------------------ footer bar
+   The app draws the style's footer under the conversation (inside .conv-foot, outside .conv), so like session-pi's
+   `.pi-foot` this block is not ancestor-scoped. Nothing else in this file is. */
+.pv-foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 10px; font: 11px/1.5 var(--mono); color: var(--mute); }
+.pv-foot .pv-model { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.pv-foot .pv-cnt { white-space: nowrap; }
+@media (max-width: 720px) { .pv-foot { gap: 1px 8px; } }
+
+/* ------------------------------------------------------------------ narrow panes */
+@media (max-width: 720px) {
+  .style-pivot .prose { font-size: 14px; }
+  .style-pivot .run-line { font-size: 11px; }
+  .style-pivot .tool-summary { white-space: normal; overflow-wrap: anywhere; }
+  .style-pivot .run-last { white-space: normal; }
+  .style-pivot .code { max-height: 16rem; }
+}
