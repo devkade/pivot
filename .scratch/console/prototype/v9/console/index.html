@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pivot console · v9</title>
+<link rel="stylesheet" href="../../v8/renderer/transcript.css" />
+<link rel="stylesheet" href="../../v8/style.css" />
+<link rel="stylesheet" href="v9.css" />
+</head>
+<body>
+<div id="app">
+  <div id="row">
+    <aside id="inbox" class="inbox" aria-label="Inbox"></aside>
+    <div id="center">
+      <div id="needsv" class="cview"></div>
+      <div id="dash" class="cview" hidden></div>
+      <div id="tv" class="tvb" hidden>
+        <div id="tvbar"></div>
+        <nav id="tvtabs" class="tvtabs"></nav>
+        <div id="tvdetails" hidden></div>
+        <div id="tvmain"><main id="tvws" class="ws"></main><div id="tvstrip" class="minstrip" hidden></div></div>
+      </div>
+    </div>
+    <div id="grip" role="separator" aria-orientation="vertical" aria-label="Resize Main: drag, double-click to reset" tabindex="0"></div>
+    <aside id="side" class="pane pane-main side" aria-label="Main"></aside>
+    <button id="mainstrip" class="mainstrip" data-act="main-strip"></button>
+  </div>
+</div>
+<div id="layer"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

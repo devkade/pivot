@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pivot 콘솔 · v9 · T3 Code 에서 배운 것을 넣은 시안</title>
+<style>
+body{font:15px/1.65 -apple-system,system-ui,sans-serif;max-width:1100px;margin:auto;padding:16px;color:#1f1f1f}
+h1{font-size:22px}h2{font-size:18px;border-top:2px solid #ddd;padding-top:16px;margin-top:30px}h3{font-size:16px;margin:18px 0 6px}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+td,th{border:1px solid #ddd;padding:5px 7px;text-align:left;vertical-align:top}th{background:#f0f0ee}
+img{max-width:100%;border:1px solid #ddd;margin:4px 0}
+.go{display:inline-block;margin:4px 8px 4px 0;padding:3px 10px;border:1px solid #c9c3ee;border-radius:7px;text-decoration:none;font-size:14px;white-space:nowrap}
+.go:hover{background:#f1effc}
+.t{background:#f4f4f2;border-left:3px solid #555;padding:6px 10px;margin:8px 0}
+.q{background:#fff8e6;border-left:3px solid #d9a400;padding:8px 12px;margin:8px 0}
+.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.shots figure{margin:0}.shots figcaption{font-size:12.5px;color:#444}
+code{background:#f2f2f0;padding:0 4px;border-radius:4px}
+</style>
+<h1>Pivot 콘솔 · v9 · T3 Code 에서 배운 것을 넣은 시안</h1>
+<p>디스코드 pivot ui 요청("T3 Code UI 에서 배운 걸로 수정한 UI 프로토타입 제시")에 따른 시안입니다. 기준은 시안 B·E·F(<a href="../variants/">variants</a>)의 같은 엔진과 같은 가짜 데이터이고, 배운 것의 출처는 T3 Code 조사(<code>prototype/research/t3code/SYNTHESIS.md</code>)입니다. 가짜 데이터에 Ticket 하나(T-110, node 디스크가 차서 실패)를 더했습니다. 실패를 보여 줄 장면이 없었기 때문입니다.</p>
+<p><a class="go" href="console/?at=8&amp;pause=1"><b>시안 열기 (09:08, 시계 멈춤)</b></a><a class="go" href="console/">처음부터 시계를 돌리며</a><a class="go" href="console/?at=8&amp;pause=1&amp;view=phone">폰 화면 (390×844 틀)</a></p>
+
+<h2>정해 두고 만든 세 가지 (답이 없던 질문)</h2>
+<p>리드가 드린 세 질문에 아직 답이 없어서, 아래 기본값으로 만들었습니다. 다르게 원하시면 번호와 함께 말씀해 주세요. 세 가지 모두 배치만 바꾸면 되도록 만들었습니다.</p>
+<div class="q"><b>1. 콘솔을 열면 처음 보이는 것: "나를 필요로 하는 것"</b>(받은편지함 순서)과 한 줄짜리 전체 상태. 왼쪽 위 호스트 줄은 평소엔 점과 이름만 보이고, 문제가 있을 때만 글자가 나옵니다(<code>node disk 97% full</code>). 누르면 Dashboard 가 열립니다.</div>
+<div class="q"><b>2. Executor 세션: Main 이 중심.</b> Executor 는 왼쪽 목록에 한 줄 카드(상태 · 지금 하는 일 · 경과 시간)로만 있고, 누르면 Main 과 같은 문법으로 열립니다. Main 은 오른쪽에 늘 있습니다.</div>
+<div class="q"><b>3. 덜어 낼 후보는 전부 덜었습니다.</b> 요구사항 문서가 명시한 것과 부딪히는 곳은 아래 "요구사항과 부딪히는 곳"에 적었습니다.</div>
+
+<h2>T3 Code 에서 가져온 것, 어디서 보는지</h2>
+<table>
+<tr><th>T3 Code 에서 배운 것</th><th>v9 에서는</th><th>바로 가기</th></tr>
+<tr><td>한 턴 = 사용자 말풍선 + 접힌 한 줄 "Worked for 2m 14s" + 말풍선 없는 최종 답. 돌고 있으면 "Working for 1m 0s"</td><td>Main 대화와 Executor 세션이 같은 문법(<code>console/turns.js</code>)을 씁니다. 메시지마다 붙던 모델 이름과 thinking 단계는 없앴고, 모델이 바뀔 때만 구분선 한 줄을 넣습니다.</td><td><a class="go" href="console/?at=8&amp;pause=1&amp;tv=T-101&amp;item=session/T-101">T-101 세션</a><a class="go" href="console/?at=7&amp;pause=1&amp;tv=T-108&amp;item=session/T-108">T-108 Working for</a></td></tr>
+<tr><td>도구 호출은 개수 문장("Read 3 files and ran 1 command")으로, 생각은 "Thought" 한 줄로. 출력은 펼쳤을 때만</td><td>"Worked for" 를 누르면 Thought 줄과 개수 문장이 나오고, 문장을 누르면 한 단계씩, 단계를 누르면 출력(최대 20rem, 넘치면 스크롤)이 나옵니다. 실패한 명령만 <code>exit 1</code> 을 빨갛게 붙입니다. 편집은 <code>+N −M · Open diff</code>.</td><td><a class="go" href="console/?at=8&amp;pause=1&amp;tv=T-101&amp;item=session/T-101">T-101 에서 Worked for 누르기</a></td></tr>
+<tr><td>승인은 그 명령 바로 아래 한 줄("Waiting for approval · Decline Approve")</td><td>검수와 실패가 그 자리의 한 줄입니다: <code>REVIEW WAITING 3/3 met · ⚠ 1 contradicted [Close as done] [Send back] Open review</code>, <code>FAILED … [Clear the build cache and retry] [Drop the Ticket]</code>. 답하면 점선 한 줄과 Undo 로 바뀝니다.</td><td><a class="go" href="console/?at=8&amp;pause=1&amp;tv=T-101&amp;item=session/T-101">검수 한 줄</a><a class="go" href="console/?at=8&amp;pause=1&amp;tv=T-110">실패 한 줄</a></td></tr>
+<tr><td>질문은 composer 위 서랍, 선택지는 숫자. 승인이 걸려 있으면 입력이 곧 거절·지시가 됨</td><td>Executor 의 질문은 세션 입력창 위 서랍에 뜨고(Alt+1…3), 세션 안 그 시점에는 "answer below ↓" 한 줄만 남습니다. 결정이 걸려 있는 동안 입력창 안내문이 "Or answer in your own words…"(검수면 send back, 실패면 retry)로 바뀌고 보내면 그 결정의 답이 됩니다.</td><td><a class="go" href="console/?at=5&amp;pause=1&amp;tv=T-102">T-102 질문 서랍</a></td></tr>
+<tr><td>하위 에이전트의 승인은 부모 composer 바로 위로("Approval needed from …")</td><td>열린 질문·검수·실패는 Main 입력창 바로 위에 한 줄씩 뜹니다(누르면 그 Ticket). 같은 결정이 Main 대화 안에도 반복되던 것은 없앴고, 답한 뒤에만 대화에 "✓ T-102 · you chose …" 기록이 남습니다.</td><td><a class="go" href="console/?at=8&amp;pause=1">Main 아래쪽</a></td></tr>
+<tr><td>사이드바 = 인박스. Pinned → Active → Working → Snoozed → Settled. 일하는 중이면 접혀 있다가 끝나거나 실패하거나 입력이 필요하면 올라옴</td><td>왼쪽 목록: <b>Needs you</b>(늘 펼침) → <b>Done</b>(끝났는데 아직 안 본 것) → <b>Working</b>(접힘, 개수만) → <b>Settled</b>(접힘). ✓ 로 settle 하고, 검수를 Close as done 하면 함께 settle 됩니다.</td><td><a class="go" href="console/?at=12&amp;pause=1">09:12 Done 에 T-105</a><a class="go" href="console/?at=8&amp;pause=1&amp;working=1">Working 펼침</a></td></tr>
+<tr><td>상태 우선순위 approval &gt; input &gt; working &gt; failed &gt; done. 깜빡임은 working 만. 알림은 기본 꺼짐</td><td>Needs you 순서는 검수(호박색) → 질문(남색) → 실패(빨강), 같은 종류면 오래된 것부터. 깜빡이는 것은 일하는 중인 점뿐입니다. 오른쪽 아래 토스트는 없앴고, 대신 창 제목이 "(3) Needs you · Pivot v9" 가 됩니다(T3 의 창 제목 옵션).</td><td><a class="go" href="console/?at=8&amp;pause=1">09:08 세 종류</a></td></tr>
+<tr><td>크기 조절은 1px 선 드래그, 더블클릭 초기화, 단축키 토글, 폭 저장, 최대화, 한계는 이웃의 최소 폭에서 계산, 애니메이션 0ms</td><td>Main 과 보드 사이 선을 끕니다. Main 최소 360px, 보드 최소 640px 이 한계입니다(1440 폭에서 Main 최대 536px). 더블클릭하면 440px, <code>` m</code> 은 접기/펴기, ⤢ 는 최대화(Esc 로 복귀), 화살표 키로 24px 씩. 폭과 접힘은 <b>보드마다</b>(Needs you · Dashboard · Ticket) 브라우저에 저장됩니다. Main 은 0ms 로 움직입니다.</td><td><a class="go" href="console/?at=8&amp;pause=1">선을 끌어 보기</a></td></tr>
+<tr><td>노출 단계 Show all / Hide successful / Hide all / Zen. 승인·질문·오류는 어느 단계에서도 숨기지 않음</td><td>Main 머리의 <b>View</b> 메뉴(⌘K, <code>` v</code> 로도 바뀜). Main 과 모든 세션에 한꺼번에 적용되고 브라우저에 기억됩니다(주소의 <code>vis=</code> 는 그 페이지에만). 질문·검수·실패 줄, 실패한 단계, Main 이 대신 답한 줄, 사람이 답한 기록은 Zen 에서도 남습니다.</td><td><a class="go" href="console/?at=8&amp;pause=1&amp;tv=T-110&amp;vis=zen">Zen 에서 T-110</a><a class="go" href="console/?at=8&amp;pause=1&amp;tv=T-101&amp;item=session/T-101&amp;vis=none">Hide all 에서 T-101</a></td></tr>
+<tr><td>(리드 제안) 최소 폭 아래로 끌면 얇은 띠로 접히고, 띠에는 Needs you 개수만</td><td>최소 폭의 60% 아래로 끌면 선이 호박색이 되고 "release to collapse" 가 뜹니다. 놓으면 36px 띠(◆ · 개수 · Main)가 되고, 누르면 저장된 폭으로 다시 열립니다. 창이 좁아 Main 과 640px 보드가 나란히 못 서면(예: 1000px) Main 은 띠로 시작하고 펴면 보드 위에 겹쳐 열립니다.</td><td><a class="go" href="console/?at=8&amp;pause=1">선을 오른쪽 끝까지 끌기</a></td></tr>
+<tr><td>대화 폭 46rem 고정, 넓혀도 여백만 늘어남</td><td>Main 을 넓히거나 최대화해도 대화 줄 길이는 46rem(736px)입니다.</td><td><a class="go" href="console/?at=8&amp;pause=1&amp;main=max">최대화</a></td></tr>
+<tr><td>턴마다 붙던 "N changed files" 카드는 Diff 패널과 겹쳐서 삭제("one fact in one place")</td><td>같은 사실을 한 곳에만 둡니다: 열린 결정은 Needs you 카드와 Main 입력창 위 한 줄(링크), Ticket 의 머리는 제목·상태만, 부분(세션·검수·diff·터미널·파일)은 탭으로. 세션 판 아래의 토큰·분 표시는 없앴고 Ticket 머리의 <b>Details</b> 를 눌러야 나옵니다(호스트, 시작, 경과, 토큰과 비용, 변경 크기, 작업 폴더, brief 전문).</td><td><a class="go" href="console/?at=12&amp;pause=1&amp;tv=T-105">T-105 에서 Details</a></td></tr>
+<tr><td>⌘K 명령 팔레트, 단축키는 그 안에</td><td>아래 단축키 막대를 없애고 모든 단축키를 ⌘K 의 명령으로 옮겼습니다(오른쪽 회색 글씨가 키). "keys" 로 검색하면 판 단축키가 나옵니다.</td><td><a class="go" href="console/?at=8&amp;pause=1">⌘K</a></td></tr>
+<tr><td>Main 이 대신 답한 것(R10)</td><td>카드 대신 한 줄 "◆ Main answered T-108's question · 답 미리보기". 누르면 질문·답·이유와 Reconsider 가 펼쳐집니다.</td><td><a class="go" href="console/?at=8&amp;pause=1">Main 의 ◆ 줄</a></td></tr>
+<tr><td>좁은 화면에서는 옆 패널이 시트로</td><td>폰(720px 미만): 첫 화면은 목록이고 결정 카드가 맨 위에 있습니다. Ticket 은 전체 화면, Main 은 아래 시트(접힌 높이 56px, 끌어 올리면 88%, 머리를 누르면 열고 닫음).</td><td><a class="go" href="console/?at=8&amp;pause=1&amp;view=phone">폰 틀</a><a class="go" href="console/?at=5&amp;pause=1&amp;view=phone&amp;tv=T-102">폰 T-102</a></td></tr>
+</table>
+
+<h2>덜어 낸 것</h2>
+<ul>
+<li>오른쪽 아래 토스트: Needs you 목록을 반복했습니다. 알림은 T3 처럼 기본 꺼짐이고, 창 제목만 바뀝니다.</li>
+<li>메시지마다 붙던 모델 이름과 thinking 단계.</li>
+<li>아래 단축키 막대: ⌘K 로.</li>
+<li>세션 판마다 붙던 토큰·분: Ticket 의 Details 로.</li>
+<li>Main 이 대신 답한 큰 카드: 한 줄로 접고 근거는 펼칠 때.</li>
+<li>Main 대화 안의 "needs you" 줄과 맨 위 Needs you 핀 줄: 입력창 위 한 줄(T3 의 주의 묶음) 하나로 합쳤습니다.</li>
+<li>왼쪽 레일과 호스트 보드 탭: 호스트는 목록 위 한 줄(문제가 있을 때만 글자)과 Dashboard 로.</li>
+</ul>
+
+<h2>가져오지 않은 것과 이유</h2>
+<ul>
+<li><b>Pinned · Snoozed 칸</b>: Pivot 에는 고정하거나 미룰 동작이 아직 없습니다. 칸만 만들면 빈 칸이 됩니다.</li>
+<li><b>Zen 을 기본값으로</b>: 기본은 Show all(전부 접힘)입니다. 검수(R15)에 근거가 필요해서 숨기기보다 접는 쪽입니다. T3 도 기본값은 Show all 입니다.</li>
+<li><b>상태를 6px 점만으로</b>: 목록의 상태는 점 + 짧은 단어(Review · Input · Failed · 6m · Done)입니다. 점만으로는 읽을 수 없습니다.</li>
+<li><b>설정 화면의 알림 켜기, 소리, 배지</b>: 기본 꺼짐만 따랐고 켜는 설정은 만들지 않았습니다.</li>
+<li><b>오른쪽 탭으로 하위 스레드 열기, ⌘-클릭으로 전환</b>: Pivot 에서는 Ticket 을 가운데에 열고 Main 을 오른쪽에 둡니다. ⌘-클릭은 기존대로 Ticket 안에서 부분을 오른쪽으로 나눕니다.</li>
+<li><b>타임라인 미니맵, F6 순환, 모델 선택기와 권한 칩</b>: 이번 요청(인지 부하, 크기 조절)과 관계가 적어 넣지 않았습니다.</li>
+<li><b>패널이 저절로 열리는 임계값(파일 3개·50줄)</b>: v9 는 아무 판도 저절로 열지 않습니다.</li>
+</ul>
+
+<h2>요구사항과 부딪히는 곳</h2>
+<p>요구사항 R1~R19(<code>.scratch/console/requirements.md</code>) 중 이번 변경과 긴장이 생기는 것입니다.</p>
+<div class="t"><b>R7 타일 접기 금지</b> ↔ Main 을 끌어서 띠로 접기. 조사 문서는 이것을 "가져오지 않을 것"으로 적었지만, 리드 제안(최소 폭 아래로 끌면 띠로)대로 만들었습니다. Main 은 타일이 아니라 패널이고, 띠에 개수가 남아 사라지지 않으니 R8 의 최소화를 드래그로 닿게 한 것으로 봤습니다. 보드 안 타일은 여전히 접히지 않습니다. 목록의 Working·Settled 칸은 타일이 아니라 목록 칸입니다.</div>
+<div class="t"><b>R5 애니메이션</b> ↔ T3 의 0ms. Main 패널(드래그·접기·최대화)은 0ms, 보드 안 타일의 분할 애니메이션은 그대로 두었습니다.</div>
+<div class="t"><b>R6 호스트별 보드</b> ↔ 레일 제거. 호스트별 보드는 없어지고, 호스트는 목록 위 한 줄과 Dashboard 로만 닿습니다. Needs you 보드는 가운데 기본 화면으로 남았습니다.</div>
+<div class="t"><b>R13 Pivot 의 렌더러 재사용</b> ↔ 턴 문법. 말풍선·마크다운·표·다이어그램은 v8 렌더러를 그대로 쓰지만, 도구 호출 줄과 접기는 새로 그렸습니다(<code>turns.js</code>). 실제 콘솔에 옮기면 렌더러 쪽을 바꿔야 합니다.</div>
+<div class="t"><b>R11 Executor 에게 직접 말하기</b> ↔ 결정이 걸려 있을 때의 입력창. 질문·검수·실패가 열려 있는 동안 세션 입력창은 그 결정의 답이 됩니다(T3 방식). 결정이 없을 때만 Executor 에게 직접 갑니다.</div>
+<div class="t"><b>R14 판단 화면 분리</b>: 검수가 열린 Ticket 은 Review 탭으로 열립니다. 세션 안의 한 줄에서도 Close as done 을 누를 수 있어서, 근거를 보지 않고 닫을 수 있는 길이 하나 생겼습니다(한 줄에 "⚠ 1 contradicted" 는 보입니다).</div>
+
+<h2>확인한 것</h2>
+<p>Chromium(Playwright 1.62, 헤드리스)에서 1440×900, 1000×800, 390×844 로 실제 클릭·드래그를 따라가는 확인 68개가 모두 통과했고 페이지 오류는 없었습니다(<code>v9/check.mjs</code>). 확인한 것: Needs you 순서와 색, 드래그로 넓히기(536px 에서 멈춤, 보드 640px 유지), 더블클릭 초기화, 360px 에서 멈춤, 60% 아래에서 띠로 접힘과 띠의 개수, 띠 누르기, <code>` m</code>, 보드별 폭 기억, 최대화와 46rem, 1000px 에서 겹쳐 열림, 질문 서랍과 답한 뒤 모든 곳에서 닫힘, 실패 줄과 재시도 후 호스트 문제 사라짐, 네 노출 단계에서 남아야 하는 것이 남는지, 개수 문장, Working for 줄, Done 과 settle, ⌘K 의 단축키, 폰 시트 끌어 올리기·내리기·버튼, 폰 View 메뉴가 화면 안에 열림, 이 페이지의 링크 전부가 200 으로 답하고 콘솔 링크마다 오류 없이 그려짐.</p>
+<p><b>확인하지 않은 것</b>: WebKit·Firefox, 실제 폰(터치 드래그는 마우스 이벤트로만 흉내), 시계를 4×로 돌리며 끄는 경우, 화면 낭독기. 디자인 리뷰는 받지 않았습니다.</p>
+
+<h2>화면</h2>
+<div class="shots">
+<figure><a href="screens/desk-01-needs-0908.png"><img src="screens/desk-01-needs-0908.png" alt=""></a><figcaption>09:08 처음 화면: Needs you 세 종류, 호스트 줄의 node 문제</figcaption></figure>
+<figure><a href="screens/desk-02-dragging.png"><img src="screens/desk-02-dragging.png" alt=""></a><figcaption>Main 경계 드래그 중(폭 표시)</figcaption></figure>
+<figure><a href="screens/desk-04-release-to-collapse.png"><img src="screens/desk-04-release-to-collapse.png" alt=""></a><figcaption>최소 폭 아래: release to collapse</figcaption></figure>
+<figure><a href="screens/desk-05-main-collapsed.png"><img src="screens/desk-05-main-collapsed.png" alt=""></a><figcaption>접힌 Main 띠(개수 3)</figcaption></figure>
+<figure><a href="screens/desk-07-t102-question-drawer.png"><img src="screens/desk-07-t102-question-drawer.png" alt=""></a><figcaption>T-102 질문 서랍</figcaption></figure>
+<figure><a href="screens/desk-09-t110-failed.png"><img src="screens/desk-09-t110-failed.png" alt=""></a><figcaption>T-110 실패: 실패한 단계는 펼친 채, 재시도·버리기 한 줄</figcaption></figure>
+<figure><a href="screens/desk-11-t101-session-folded.png"><img src="screens/desk-11-t101-session-folded.png" alt=""></a><figcaption>T-101 세션: Worked for 한 줄 + 답 + 검수 한 줄</figcaption></figure>
+<figure><a href="screens/desk-12-t101-fold-open-all.png"><img src="screens/desk-12-t101-fold-open-all.png" alt=""></a><figcaption>펼친 Worked for: Thought, 개수 문장, 단계</figcaption></figure>
+<figure><a href="screens/desk-14-level-zen.png"><img src="screens/desk-14-level-zen.png" alt=""></a><figcaption>Zen: 내 말과 답, 검수 한 줄은 남음</figcaption></figure>
+<figure><a href="screens/desk-19-t108-working.png"><img src="screens/desk-19-t108-working.png" alt=""></a><figcaption>T-108 Working for + 지금 단계</figcaption></figure>
+<figure><a href="screens/desk-20-done-unread.png"><img src="screens/desk-20-done-unread.png" alt=""></a><figcaption>09:12 Done 으로 돌아온 T-105</figcaption></figure>
+<figure><a href="screens/desk-16-main-max.png"><img src="screens/desk-16-main-max.png" alt=""></a><figcaption>Main 최대화: 대화 폭 46rem</figcaption></figure>
+<figure><a href="screens/desk-18-1000px-main-over.png"><img src="screens/desk-18-1000px-main-over.png" alt=""></a><figcaption>1000px: Main 이 보드 위에 겹쳐 열림</figcaption></figure>
+<figure><a href="screens/desk-17-palette.png"><img src="screens/desk-17-palette.png" alt=""></a><figcaption>⌘K 안의 단축키</figcaption></figure>
+<figure><a href="screens/phone-01-inbox-0908.png"><img src="screens/phone-01-inbox-0908.png" alt=""></a><figcaption>폰 첫 화면: 결정 카드 먼저, Main 은 아래 시트</figcaption></figure>
+<figure><a href="screens/phone-02-main-sheet-open.png"><img src="screens/phone-02-main-sheet-open.png" alt=""></a><figcaption>폰: 끌어 올린 Main 시트</figcaption></figure>
+<figure><a href="screens/phone-04-t102-drawer.png"><img src="screens/phone-04-t102-drawer.png" alt=""></a><figcaption>폰: T-102 질문 서랍</figcaption></figure>
+<figure><a href="screens/phone-07-view-menu.png"><img src="screens/phone-07-view-menu.png" alt=""></a><figcaption>폰: View 메뉴(노출 단계)</figcaption></figure>
+</div>
+<p>전체 28장: <code>v9/screens/</code>.</p>
+
+<h2>파일</h2>
+<table>
+<tr><th>파일</th><th>내용</th></tr>
+<tr><td><code>console/app.js</code></td><td>틀: 목록, 가운데, Ticket 보기, Main 크기 조절과 띠, 폰 시트</td></tr>
+<tr><td><code>console/turns.js</code></td><td>턴 문법과 노출 단계(Main 과 세션 공용)</td></tr>
+<tr><td><code>console/engine.js</code>, <code>console/data9.js</code></td><td>variants 의 엔진 복사본 + 실패(재시도·버리기)와 호스트 문제, T-110</td></tr>
+<tr><td><code>console/ui.js</code></td><td>variants 의 공용 조각 복사본(결정 카드, diff, 타일, ⌘K). 토스트를 뺐습니다</td></tr>
+<tr><td><code>console/v9.css</code></td><td>v8 스타일 위에 얹은 v9 배치</td></tr>
+<tr><td><code>check.mjs</code></td><td>위 68개 확인과 화면 찍기</td></tr>
+</table>
+<p>variants(B·E·F), v2~v8, wireframes 는 바꾸지 않았습니다.</p>
