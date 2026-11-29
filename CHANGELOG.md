@@ -41,6 +41,8 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ### Fixed
 
+- A failed file-watch registration logs the directory and error and retries once, so a transient failure no longer
+  leaves config or prompt changes unnoticed (`78-watch-registration.test.ts`).
 - A request that arrives while the supervisor swaps generations is answered by the next generation instead of being
   reset ("socket hang up"): the proxy sends it again when the departing generation closed it unanswered (`3371fde`;
   `proxy.test.ts`, the swap e2e 0 of 48 failed against 5 of 48 before).
