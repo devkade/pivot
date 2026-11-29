@@ -41,6 +41,9 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ### Fixed
 
+- The in-process Watchdog no longer lets notices whose thread does not exist yet (a notify channel nobody posted in)
+  take its per-tick notice budget: five of them ahead of a valid notice held it back on every tick. They are skipped
+  without using a slot, and the Watchdog's `tick` health turns `degraded` while any are skipped (`safety.test.ts` T17).
 - A request that arrives while the supervisor swaps generations is answered by the next generation instead of being
   reset ("socket hang up"): the proxy sends it again when the departing generation closed it unanswered (`3371fde`;
   `proxy.test.ts`, the swap e2e 0 of 48 failed against 5 of 48 before).
