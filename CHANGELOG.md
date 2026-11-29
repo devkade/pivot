@@ -66,6 +66,11 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 - Model requests record `pi.ai.request` spans and the `pi.ai.tokens` and `pi.ai.cost` metrics again; they had stopped
   on 2026-11-10 when the host started handing Durable pi-coding-agent's `ModelRuntime` (`690dd80`; seen live in verify
   run `20261119-133518`).
+- A Main shell command whose handoff to a background job fails no longer leaves Main waiting for a result that never
+  comes: a command that ended just before the handoff returns its own output and exit code, and any other refusal stops
+  the command and says why. A call that ends before the handoff (an abort, a throw) takes its process and files with it
+  instead of leaving them running with no job record (#58; `main-limit.test.ts`). A job's record and the task that
+  watches it are now written in one commit; no test fails a write between them, `jobs.test.ts` shows jobs still run.
 
 ### Tests and verification
 
