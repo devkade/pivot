@@ -122,6 +122,8 @@ export function createJobTask(runtimeOf: () => Runtime) {
             return;
           }
           if (record.state.kind !== "running") {
+            // Finishes a kill whose Pivot died between its commit and the signal (issue #47); a repeat is a no-op.
+            if (record.state.kind === "killed") await killGroup(record.process);
             await rt.commit(() => ({ status: "running", checkpoint: { phase: "deliver" } }), context);
             return;
           }

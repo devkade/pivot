@@ -66,6 +66,9 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 - Model requests record `pi.ai.request` spans and the `pi.ai.tokens` and `pi.ai.cost` metrics again; they had stopped
   on 2026-11-10 when the host started handing Durable pi-coding-agent's `ModelRuntime` (`690dd80`; seen live in verify
   run `20261119-133518`).
+- A background job stopped from the page, or by its Ticket ending, is stopped for real even when Pivot dies between
+  recording the kill and signalling the process group: the reopened Pivot signals the group again instead of leaving
+  the command running under a `killed` record (#47; `jobs.test.ts` JB11).
 
 ### Tests and verification
 
