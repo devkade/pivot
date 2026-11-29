@@ -41,6 +41,9 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ### Fixed
 
+- Rerunning setup or migrating legacy Executor skills keeps extension entry options such as `enabled: false`,
+  `provides`, `description`, and `model` (`79-extension-entry.test.ts`).
+
 - A request that arrives while the supervisor swaps generations is answered by the next generation instead of being
   reset ("socket hang up"): the proxy sends it again when the departing generation closed it unanswered (`3371fde`;
   `proxy.test.ts`, the swap e2e 0 of 48 failed against 5 of 48 before).
