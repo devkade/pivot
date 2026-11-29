@@ -41,6 +41,10 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ### Fixed
 
+- A Discord message in a Pivot thread is no longer lost when the lookup of its channel fails for a moment: the thread
+  is held behind and caught up from its cursor, so a later message cannot move the cursor past it, and a lookup that
+  fails during catch-up no longer skips every channel after it while health reads "caught up" (#54;
+  `catch-up.test.ts`).
 - A request that arrives while the supervisor swaps generations is answered by the next generation instead of being
   reset ("socket hang up"): the proxy sends it again when the departing generation closed it unanswered (`3371fde`;
   `proxy.test.ts`, the swap e2e 0 of 48 failed against 5 of 48 before).

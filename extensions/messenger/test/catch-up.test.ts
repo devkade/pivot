@@ -169,4 +169,74 @@ describe("discord messenger catch-up", () => {
     }
     assert.equal(errors.length, 1);
   });
+
+  it("a failed channel lookup holds a live message's thread behind instead of dropping it", async () => {
+    const transport = createFakeTransport();
+    transport.addChannel("500", CHANNEL_ID);
+    const cursors = createMemoryCursors();
+    const pending: (() => void)[] = [];
+    const config = testConfig({ catchUp: { schedule: (fn) => void pending.push(fn) } });
+    const taken: string[] = [];
+    const errors: unknown[] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => void errors.push(args);
+    try {
+      const { extension, handle } = await startOn(transport, cursors, async (t) => void taken.push(t.text), config);
+      transport.failNextChannelLookup("500", new Error("fake Discord: 500"));
+      await transport.post("500", { content: "m1" });
+      await transport.post("500", { content: "m2" });
+      assert.deepEqual(taken, []);
+      assert.equal(extension.health().find((e) => e.key === "catch-up")!.status, "degraded");
+      assert.equal(pending.length, 1);
+      pending.shift()!();
+      await extension.whenIdle();
+      assert.deepEqual(taken, ["m1", "m2"]);
+      assert.equal(extension.health().find((e) => e.key === "catch-up")!.status, "ok");
+      await handle.stop();
+    } finally {
+      console.error = original;
+    }
+    assert.equal(errors.length, 1);
+  });
+
+  it("a failed channel lookup during catch-up holds that thread behind and still catches up the rest", async () => {
+    const transport = createFakeTransport();
+    transport.addChannel("500", CHANNEL_ID);
+    transport.addChannel("600", CHANNEL_ID);
+    const cursors = createMemoryCursors();
+    const seen: string[] = [];
+    const first = await startOn(transport, cursors, async (t) => void seen.push(t.text));
+    await transport.post("500", { content: "a0" });
+    await transport.post("600", { content: "b0" });
+    await first.handle.stop();
+
+    await transport.post("500", { content: "a1" });
+    await transport.post("600", { content: "b1" });
+    await transport.post(CHANNEL_ID, { content: "top", mentions: [BOT_ID] });
+    transport.failNextChannelLookup("500", new Error("fake Discord: 500"));
+    const pending: (() => void)[] = [];
+    const config = testConfig({ catchUp: { schedule: (fn) => void pending.push(fn) } });
+    const errors: unknown[] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => void errors.push(args);
+    try {
+      // Not startOn: its whenIdle waits for the scheduled retry, which this test runs by hand.
+      const extension = createDiscordMessenger(config, transport);
+      const handle = (await extension.start(async (t) => {
+        seen.push(t.text);
+        cursors.record(t);
+      }, { core: { report: async () => {} }, cursors })) as ExtensionHandle;
+      assert.deepEqual([...seen].sort(), ["a0", "b0", "b1", "top"]);
+      assert.equal(extension.health().find((e) => e.key === "catch-up")!.status, "degraded");
+      assert.equal(pending.length, 1);
+      pending.shift()!();
+      await extension.whenIdle();
+      assert.equal(seen.at(-1), "a1");
+      assert.equal(extension.health().find((e) => e.key === "catch-up")!.status, "ok");
+      await handle.stop();
+    } finally {
+      console.error = original;
+    }
+    assert.equal(errors.length, 1);
+  });
 });
