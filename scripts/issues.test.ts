@@ -63,6 +63,21 @@ test("a closed issue keeps its blocker line as history: it is not reported as da
   assert.deepEqual(dangling(issues), []);
 });
 
+test("an open issue with the wontfix label is terminal: labelled but not yet closed, or its close failed", () => {
+  const labelledOnly: GitHubIssue = { ...issue(1, "dropped", "ready-for-agent"), labels: [{ name: "ready-for-agent" }, { name: "wontfix" }] };
+  assert.equal(statusOf(labelledOnly), "wontfix");
+  const issues = fromGitHub([labelledOnly, issue(2, "waits on it", "needs-triage", "#1")]);
+  assert.deepEqual(
+    report(issues, "frontier").filter((text) => text.startsWith("#")).map((text) => text.split(" ")[0]),
+    [],
+    "#1 is not in the frontier, and #2 names a blocker that can never clear",
+  );
+  assert.deepEqual(
+    dangling(issues).map(({ issue: stuck, blocker }) => `${stuck.id}->${blocker.ref}:${blocker.status}`),
+    ["#2->#1:wontfix"],
+  );
+});
+
 test("the report says which issues can start, which are blocked, and prints a dangling blocker as an error", () => {
   const issues = fromGitHub(tracker.slice(0, 4));
   const front = report(issues, "frontier");

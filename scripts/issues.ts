@@ -61,11 +61,13 @@ export function blockersOf(line: string | undefined): string[] {
   return [...new Set([...line.matchAll(/(?:^|[^\w#])#(\d+)\b/g)].map((match) => `#${match[1]}`))];
 }
 
-// Closed as not planned, or carrying the wontfix label, is wontfix; any other close is resolved. An open issue's
-// status is its triage label.
+// The wontfix label is terminal in either state: the documented procedure labels first and closes second, so an open
+// issue carrying it is between those steps (or its close failed) and must not reach the frontier. Closed as not planned
+// is wontfix too; any other close is resolved. An open issue's status is otherwise its triage label.
 export function statusOf(issue: GitHubIssue): string {
   const labels = issue.labels.map((label) => label.name);
-  if (issue.state === "CLOSED") return issue.stateReason === "NOT_PLANNED" || labels.includes("wontfix") ? "wontfix" : "resolved";
+  if (labels.includes("wontfix")) return "wontfix";
+  if (issue.state === "CLOSED") return issue.stateReason === "NOT_PLANNED" ? "wontfix" : "resolved";
   return TRIAGE.find((role) => labels.includes(role)) ?? "none";
 }
 
