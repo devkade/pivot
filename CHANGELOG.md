@@ -66,6 +66,9 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 - Model requests record `pi.ai.request` spans and the `pi.ai.tokens` and `pi.ai.cost` metrics again; they had stopped
   on 2026-11-10 when the host started handing Durable pi-coding-agent's `ModelRuntime` (`690dd80`; seen live in verify
   run `20261119-133518`).
+- The settings schema setup writes next to `config.json` (`config.schema.json`) accepts `main` and `home`, so an
+  editor no longer flags `main.codemode` or `home.channel`, which Pivot itself reads; its root keys now come from the
+  loader's own schema (`config-schema.test.ts`).
 
 ### Tests and verification
 
