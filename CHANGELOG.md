@@ -41,6 +41,10 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ### Fixed
 
+- A short answer that failed to post (a "Done.") is posted on retry instead of being marked sent because another of
+  Pivot's messages in the thread had the same words: the in-doubt lookup matches a message to its Receipt by the nonce
+  it was posted with whenever this process saw it (#56; `send-retry.test.ts`). A message posted before a restart is
+  still matched by its text alone.
 - A request that arrives while the supervisor swaps generations is answered by the next generation instead of being
   reset ("socket hang up"): the proxy sends it again when the departing generation closed it unanswered (`3371fde`;
   `proxy.test.ts`, the swap e2e 0 of 48 failed against 5 of 48 before).

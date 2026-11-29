@@ -23,7 +23,8 @@ export function createAgentMessengerTransport(options: DiscordRestOptions): Disc
       const listener = new DiscordBotListener(client, { intents: INTENTS });
       let queue: Promise<void> = Promise.resolve();
       listener.on("message_create", (event: DiscordGatewayMessageCreateEvent) => {
-        const raw = event as DiscordGatewayMessageCreateEvent & { referenced_message?: { author?: { id: string } } | null };
+        // The pinned client's type names neither field, but the event is the gateway payload as Discord sent it.
+        const raw = event as DiscordGatewayMessageCreateEvent & { referenced_message?: { author?: { id: string } } | null; nonce?: string | number | null };
         queue = queue.then(() => handlers.message(messageEventFromRaw(raw)));
       });
       listener.on("connected", () => handlers.connection("connected"));

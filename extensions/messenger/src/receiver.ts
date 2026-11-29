@@ -28,6 +28,8 @@ export interface ReceiverDeps {
   readonly connected: (botUserId: string) => void;
   // A message addressed to Pivot was taken: Pivot's next post in its channel replies to it.
   readonly addressed: (channelId: string, messageId: string) => void;
+  // One of Pivot's own messages came in live: the only place its nonce is seen when the send's answer was lost.
+  readonly posted: (event: DiscordMessageEvent) => void;
 }
 
 export interface Receiver {
@@ -156,7 +158,8 @@ export function createReceiver(deps: ReceiverDeps): Receiver {
 
       open = await transport.connect({
         message(event) {
-          if (!active || isOwn(event) || event.author.id === open?.botUserId) return Promise.resolve();
+          if (!active) return Promise.resolve();
+          if (isOwn(event) || event.author.id === open?.botUserId) return Promise.resolve(deps.posted(event));
           return enqueue(async () => {
             if (behind.has(event.channelId)) return;
             await ingest(event);
