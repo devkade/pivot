@@ -41,6 +41,9 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ### Fixed
 
+- A reply holding one character longer than Discord's limit (a letter with thousands of combining marks is one
+  character) is delivered in several messages instead of failing after eight attempts: `splitText` cuts such a
+  character between code points, so every piece fits (`text.test.ts` G4-G7).
 - A request that arrives while the supervisor swaps generations is answered by the next generation instead of being
   reset ("socket hang up"): the proxy sends it again when the departing generation closed it unanswered (`3371fde`;
   `proxy.test.ts`, the swap e2e 0 of 48 failed against 5 of 48 before).
