@@ -122,8 +122,6 @@ export function createJobTask(runtimeOf: () => Runtime) {
             return;
           }
           if (record.state.kind !== "running") {
-            // Finishes a kill whose Pivot died between its commit and the signal (issue #47); a repeat is a no-op.
-            if (record.state.kind === "killed") await killGroup(record.process);
             await rt.commit(() => ({ status: "running", checkpoint: { phase: "deliver" } }), context);
             return;
           }
@@ -160,6 +158,8 @@ export function createJobTask(runtimeOf: () => Runtime) {
         const id = task.input.jobId;
         const record = await rt.snapshot(JobDoc, id, context);
         const terminal = { status: "terminal", outcome: { status: "completed", result: null } } as const;
+        // Every checkpoint reaches delivery; retry a committed kill even when the watch phase did not run.
+        if (record?.state.kind === "killed") await killGroup(record.process);
         if (record === undefined || record.deliveredTo !== undefined) {
           await rt.commit(() => terminal, context);
           return;
