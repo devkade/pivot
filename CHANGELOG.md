@@ -41,6 +41,9 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ### Fixed
 
+- A Ticket refused because its Executor already ran `maxSessions` Tickets no longer holds one of those sessions: it
+  stays open but never started, so once the running Ticket ends the next one starts, and two refused Tickets no longer
+  block each other's retry (#50; `executor-sessions.test.ts`).
 - A request that arrives while the supervisor swaps generations is answered by the next generation instead of being
   reset ("socket hang up"): the proxy sends it again when the departing generation closed it unanswered (`3371fde`;
   `proxy.test.ts`, the swap e2e 0 of 48 failed against 5 of 48 before).
