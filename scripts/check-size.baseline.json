@@ -1,7 +1,7 @@
 {
   "files": {
     "packages/core/src/api.ts": 732,
-    "packages/core/src/runtime.ts": 488,
+    "packages/core/src/runtime.ts": 489,
     "packages/core/src/tools.ts": 401,
     "packages/extension-api/src/testing/fake-messenger.ts": 510,
     "packages/host/src/config.ts": 556,
@@ -46,8 +46,8 @@
     "packages/core/src/retry.ts:retry.startSpan()": 112,
     "packages/core/src/retry.ts:retry.startSpan().lock()": 108,
     "packages/core/src/retry.ts:retry.startSpan().lock().commit()": 80,
-    "packages/core/src/runtime.ts:createPivotCore": 381,
-    "packages/core/src/runtime.ts:createPivotCore.open": 261,
+    "packages/core/src/runtime.ts:createPivotCore": 382,
+    "packages/core/src/runtime.ts:createPivotCore.open": 262,
     "packages/core/src/search.ts:searchTickets": 43,
     "packages/core/src/ticket-task.ts:createTicketTasks": 121,
     "packages/core/src/ticket-task.ts:createTicketTasks.start": 65,
