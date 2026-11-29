@@ -1,91 +1,85 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { after, test } from "node:test";
-import { blockersOf, dangling, frontier, loadIssues, report, resolveBlockers, type Issue } from "./issues.ts";
+import { test } from "node:test";
+import { blockersOf, dangling, fromGitHub, type GitHubIssue, loadIssues, report, statusOf } from "./issues.ts";
 
-const temp = await mkdtemp(join(tmpdir(), "pivot-issues-"));
-after(() => rm(temp, { recursive: true, force: true }));
+const issue = (number: number, title: string, status: string, blocked?: string, extra = ""): GitHubIssue => {
+  const closed = status === "resolved" || status === "wontfix";
+  return {
+    number,
+    title,
+    state: closed ? "CLOSED" : "OPEN",
+    stateReason: status === "resolved" ? "COMPLETED" : status === "wontfix" ? "NOT_PLANNED" : "",
+    labels: closed ? [{ name: "task" }] : [{ name: status }, { name: "task" }, { name: "area:a" }],
+    body: `${blocked === undefined ? "" : `Blocked by: ${blocked}\r\n`}${extra}\r\n## What\r\n`,
+  };
+};
 
-let counter = 0;
-async function scratch(files: Record<string, string>): Promise<string> {
-  const root = join(temp, `root-${counter++}`);
-  for (const [path, content] of Object.entries(files)) {
-    await mkdir(dirname(join(root, path)), { recursive: true });
-    await writeFile(join(root, path), content);
-  }
-  return root;
-}
+const tracker: GitHubIssue[] = [
+  issue(1, "Done", "resolved"),
+  issue(2, "Next", "needs-triage", "#1"),
+  issue(3, "Dead", "wontfix"),
+  issue(4, "Stuck", "ready-for-agent", "#3"),
+  issue(5, "Lost", "needs-triage", "#99"),
+  issue(6, "Later", "needs-triage", undefined, "Deferred: the person decided not yet.\n"),
+];
 
-const issue = (title: string, status: string, blocked?: string, extra = ""): string =>
-  `# ${title}\n\nStatus: ${status}\nType: task\n${blocked === undefined ? "" : `Blocked by: ${blocked}\n`}${extra}\n## What\n`;
-
-test("blockers: a bare number means the same feature, a qualified ref stands as written, and prose is ignored", () => {
-  assert.deepEqual(blockersOf("01", "layout"), ["layout/01"]);
-  assert.deepEqual(blockersOf("01, 02", "cli"), ["cli/01", "cli/02"]);
-  assert.deepEqual(blockersOf("layout/02 (`agent/.agents/skills/`)", "builtin-executor"), ["layout/02"]);
-  assert.deepEqual(blockersOf("04 (config block), unless done together", "builtin-executor"), ["builtin-executor/04"]);
-  assert.deepEqual(blockersOf("layout/02 (paths), docs ADR for Cron (see below)", "cron"), ["layout/02"]);
-  assert.deepEqual(blockersOf("none; ships in the same change as layout/02", "personality"), ["layout/02"]);
-  assert.deepEqual(blockersOf(undefined, "x"), []);
+test("blockers: every #N on the line is one, and prose and pre-migration references are ignored", () => {
+  assert.deepEqual(blockersOf("#18"), ["#18"]);
+  assert.deepEqual(blockersOf("#18, #19"), ["#18", "#19"]);
+  assert.deepEqual(blockersOf("#18,#19 (paths), unless done together"), ["#18", "#19"]);
+  assert.deepEqual(blockersOf("layout/02 (resolved before the move to GitHub; local record) (paths), docs ADR for Cron"), []);
+  assert.deepEqual(blockersOf("devkade/pivot#7 and ##8 are not ours"), []);
+  assert.deepEqual(blockersOf(undefined), []);
 });
 
-test("an issue is open until it is resolved or wontfix, and a wontfix or missing blocker can never clear", async () => {
-  const root = await scratch({
-    ".scratch/a/issues/01-done.md": issue("Done", "resolved"),
-    ".scratch/a/issues/02-next.md": issue("Next", "needs-triage", "01"),
-    ".scratch/b/issues/01-dead.md": issue("Dead", "wontfix"),
-    ".scratch/b/issues/02-stuck.md": issue("Stuck", "needs-triage", "b/01"),
-    ".scratch/c/issues/01-lost.md": issue("Lost", "needs-triage", "c/09"),
-    ".scratch/d/issues/01-later.md": issue("Later", "needs-triage", undefined, "Deferred: the person decided not yet.\n"),
-    ".scratch/d/spec.md": "# Spec\nStatus: needs-triage\n",
-  });
-  const issues = await loadIssues(root);
+test("status: an open issue's triage label, wontfix for not planned or the label, resolved for any other close", () => {
+  assert.equal(statusOf(issue(1, "x", "ready-for-human")), "ready-for-human");
+  assert.equal(statusOf({ ...issue(1, "x", "needs-triage"), labels: [{ name: "bug" }] }), "none");
+  assert.equal(statusOf(issue(1, "x", "wontfix")), "wontfix");
+  assert.equal(statusOf({ ...issue(1, "x", "resolved"), labels: [{ name: "wontfix" }] }), "wontfix");
+  assert.equal(statusOf({ ...issue(1, "x", "resolved"), stateReason: "" }), "resolved");
+});
+
+test("an issue is open until it is closed, and a wontfix or missing blocker can never clear", () => {
+  const issues = fromGitHub([...tracker].reverse());
   assert.deepEqual(
     issues.map((entry) => entry.id),
-    ["a/01", "a/02", "b/01", "b/02", "c/01", "d/01"],
-    "the spec file is not an issue",
+    ["#1", "#2", "#3", "#4", "#5", "#6"],
+    "sorted by number whatever order gh returns",
   );
   assert.deepEqual(
-    frontier(issues).map((entry) => entry.id),
-    ["a/02"],
-    "a/02 is unblocked; b/02 and c/01 name blockers that cannot clear; d/01 is deferred",
+    report(issues, "frontier").filter((text) => text.startsWith("#")).map((text) => text.split(" ")[0]),
+    ["#2"],
+    "#2 is unblocked; #4 and #5 name blockers that cannot clear; #6 is deferred",
   );
   assert.deepEqual(
     dangling(issues).map(({ issue: stuck, blocker }) => `${stuck.id}->${blocker.ref}:${blocker.found ? blocker.status : "missing"}`),
-    ["b/02->b/01:wontfix", "c/01->c/09:missing"],
+    ["#4->#3:wontfix", "#5->#99:missing"],
   );
 });
 
 test("a closed issue keeps its blocker line as history: it is not reported as dangling", () => {
-  const raw = [
-    { id: "x/01", feature: "x", number: 1, file: "x/01.md", title: "loader", status: "wontfix" },
-    { id: "x/02", feature: "x", number: 2, file: "x/02.md", title: "done", status: "resolved", blockedBy: ["x/01"] },
-  ];
-  const issues: Issue[] = resolveBlockers(raw);
+  const issues = fromGitHub([issue(1, "loader", "wontfix"), issue(2, "done", "resolved", "#1")]);
   assert.deepEqual(dangling(issues), []);
 });
 
-test("the report says which issues can start, which are blocked, and prints a dangling blocker as an error", async () => {
-  const root = await scratch({
-    ".scratch/a/issues/01-done.md": issue("Done", "resolved"),
-    ".scratch/a/issues/02-next.md": issue("Next", "needs-triage", "01"),
-    ".scratch/b/issues/01-dead.md": issue("Dead", "wontfix"),
-    ".scratch/b/issues/02-stuck.md": issue("Stuck", "needs-triage", "b/01"),
-  });
-  const issues = await loadIssues(root);
+test("the report says which issues can start, which are blocked, and prints a dangling blocker as an error", () => {
+  const issues = fromGitHub(tracker.slice(0, 4));
   const front = report(issues, "frontier");
-  assert.deepEqual(front[0], "dangling blocker: b/02 names b/01, which is wontfix; it can never clear");
-  assert.ok(front.some((text) => text.startsWith("a/02")), "the unblocked issue is in the frontier");
+  assert.deepEqual(front[0], "dangling blocker: #4 names #3, which is wontfix; it can never clear");
+  assert.ok(front.some((text) => text.startsWith("#2 ")), "the unblocked issue is in the frontier");
   assert.ok(front.at(-1)?.includes("1 can start now"));
-  assert.ok(report(issues, "blockers").some((text) => text.includes("blocked by a/01 (resolved)")));
-  assert.ok(report(issues, "status").at(-1)?.startsWith("4 issues: 2 open"), "a/01 and b/01 are closed");
+  assert.ok(report(issues, "blockers").some((text) => text.includes("blocked by #1 (resolved)")));
+  assert.ok(report(issues, "status").at(-1)?.startsWith("4 issues: 2 open"), "#1 and #3 are closed");
 });
 
-test("this repository's tracker has no dangling blocker today, and its frontier is not empty", async () => {
-  const issues = await loadIssues();
-  assert.ok(issues.length >= 20, `read ${issues.length} issues; a broken walk would pass silently`);
-  assert.deepEqual(dangling(issues), [], "fix the tracker line, or the entry it names");
-  assert.ok(frontier(issues).length > 0, "an empty frontier on this repo means the parser broke");
+test("the loader asks gh for closed issues too, so a closed blocker reads as cleared rather than missing", async () => {
+  let asked: readonly string[] = [];
+  const issues = await loadIssues(async (args) => {
+    asked = args;
+    return JSON.stringify(tracker.slice(0, 2));
+  });
+  assert.deepEqual(asked.slice(0, 4), ["issue", "list", "--state", "all"]);
+  assert.ok(asked.includes("number,title,state,stateReason,labels,body"));
+  assert.deepEqual(issues[1]?.blockedBy, [{ ref: "#1", found: true, status: "resolved" }]);
 });

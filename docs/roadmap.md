@@ -1,6 +1,6 @@
 # Roadmap
 
-Planning is tracked here until the 1st milestone starts; GitHub issues are created only then. Design: [architecture overview](architecture/overview.md). Terms: [GLOSSARY.md](../GLOSSARY.md).
+Planning is tracked here until the 1st milestone starts; single pieces of work are GitHub issues ([issue tracker](agents/issue-tracker.md)). Design: [architecture overview](architecture/overview.md). Terms: [GLOSSARY.md](../GLOSSARY.md).
 
 ## Milestones
 

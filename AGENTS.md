@@ -6,7 +6,7 @@ Reach for the doc that answers the question:
 - What changed for a person, release by release: `CHANGELOG.md` (add a line under Unreleased with a person-visible change; a release tag moves it under a version).
 - Why a decision was made: `git log` on the files involved (commit messages carry the reasons). The decision records this repo kept until 2026-11-10 are at the `adr-archive` tag.
 - Structure and which dependency does what (durable, chord, telemetry): `docs/architecture/overview.md`.
-- Scope and slices: `docs/roadmap.md`. Open work and what blocks it: `npm run issues` (and `npm run issues:frontier` for what can start now).
+- Scope and slices: `docs/roadmap.md`. Open work and what blocks it: GitHub Issues, read through `npm run issues` (and `npm run issues:frontier` for what can start now).
 - Earlier reasoning and research evidence: `.re0/` (Korean).
 - How big and how tangled the code is, which verification branches exist, what each touches and costs, and what a change did to them: the `verify-codebase` skill (`node .agents/skills/verify-codebase/scripts/metrics.ts`, report under `~/.pivot-dev/verify-codebase/`).
 - Model providers and logins are Pi's own (`~/.pi/agent/auth.json`, `models.json`).
@@ -18,11 +18,11 @@ Write all docs in English. Before each commit run `npm run check:changed` (the p
 
 ### Issue tracker
 
-Issues live as local markdown files under `.scratch/` (no GitHub Issues, no remote tracker); planning stays in `docs/roadmap.md`. See `docs/agents/issue-tracker.md`.
+Issues live in GitHub Issues on `devkade/pivot`, worked through `gh`; planning stays in `docs/roadmap.md`. `.scratch/` is a private, untracked scratch area, not the tracker. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
-Default five-role vocabulary, written in each issue file's `Status:` line: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+Default five-role vocabulary, as GitHub labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
@@ -30,7 +30,7 @@ Single-context: one `GLOSSARY.md` at the repo root, and no decision records. See
 
 ## Rules no check enforces
 
-A decision that must keep holding becomes a check or a test (`check:deps`, `check:stale-paths`, `check:tests`, `check:size`, a pinned hash, a contract test), and its reason goes in the commit message. Only what no check can hold is a line below; keep the list short. A mistake caught in review, CI or use goes through the `mistake-to-rule` skill (`.agents/skills/`), which records it under `.scratch/mistakes/` and lands it as one of these.
+A decision that must keep holding becomes a check or a test (`check:deps`, `check:stale-paths`, `check:tests`, `check:size`, a pinned hash, a contract test), and its reason goes in the commit message. Only what no check can hold is a line below; keep the list short. A mistake caught in review, CI or use goes through the `mistake-to-rule` skill (`.agents/skills/`), which records it as a GitHub issue labelled `area:mistakes` and lands it as one of these.
 
 - Wording a model reads (`prompts/*.md`, the Watchdog's in its extension) is pinned by hash: edit the file and its pin in one commit and say what you measured. The core text is only appended to, never replaced.
 - A new option that is off leaves text and behaviour byte for byte unchanged, with a test that says so.
