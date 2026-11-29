@@ -11,14 +11,11 @@ Fix the structure that let the mistake happen, not the instance. "Be careful nex
 
 ## 1. Record
 
-A record is an issue in the local tracker (`docs/agents/issue-tracker.md`): one file per mistake at `.scratch/mistakes/issues/NN-<slug>.md`, numbered after the highest existing one. First search for the same cause (`rg -i '<symptom words>' .scratch/mistakes`); if a record has it, append the new occurrence under its `## Comments` instead of opening a second one. A repeat is itself evidence that the first outcome did not hold.
+A record is a GitHub issue (`docs/agents/issue-tracker.md`): one issue per mistake, labelled `area:mistakes`, `needs-triage` and `task`. First search for the same cause (`gh issue list --label area:mistakes --state all --search '<symptom words>'`); if a record has it, add the new occurrence as a comment instead of opening a second one. A repeat is itself evidence that the first outcome did not hold.
+
+Open it with `gh issue create --title "<What went wrong, in one line>" --label area:mistakes --label needs-triage --label task --body-file <file>`, the body being:
 
 ```markdown
-# <What went wrong, in one line>
-
-Status: needs-triage
-Type: task
-
 ## Symptom
 What failed or was wrong, as observed.
 
@@ -47,7 +44,7 @@ Take the first outcome that can hold the mistake, in this order. Write the choic
 | A check | Source or doc text can show the mistake: a forbidden import or name, a stale path, an assertion that cannot fail, a file that grew, a copied type. | A new rule in `scripts/check-deps.ts` (B-rules), `scripts/check-stale-paths.ts` (S-rules), `scripts/check-tests.ts`, `scripts/check-size.ts`, a Biome rule in `biome.jsonc`, or a pinned hash. Each has fixtures in its `*.test.ts`. |
 | A test | Only running the code shows it: an order, a race, a recovery, a reply that must or must not be posted. | A regression test named and commented with the record's id (`CODING_STANDARD.md`, Tests), in the package whose behaviour broke; a contract suite under `packages/extension-api/src/testing/` when every adapter must hold it. |
 | A rule line | Neither a check nor a test can see it: a judgment, a process step, wording a model reads. | One line under "Rules no check enforces" in `AGENTS.md`. Keep that list short: a new line needs a reason no check can hold it. |
-| No outcome | A one-off that no structure made likely (a typo caught by the existing checks, an outage outside the repo). | `Status: wontfix`, with that reason. |
+| No outcome | A one-off that no structure made likely (a typo caught by the existing checks, an outage outside the repo). | The `wontfix` label and a close as not planned, with that reason. |
 
 Before choosing a rule line, try once more for a check: most "remember to" lines are a missing check. Before choosing a check, make sure it would have failed on the commit in the evidence; a check that would have passed it holds nothing.
 
@@ -55,7 +52,7 @@ A check that starts failing on existing code uses the ratchet the other guards u
 
 ## 3. Apply
 
-In one commit (or one PR): the check, test or line; its fixtures; and the record set to `Status: resolved` with an `## Answer` that names what now fails and where. The commit message carries the reason, as AGENTS.md asks. A new check or test carries a fixture made of the offending lines from the evidence, and is shown failing on it before the fix. Run `npm run check:changed` before committing.
+In one PR: the check, test or line; its fixtures; and the record closed by that PR (`Closes #n`) with an `## Answer` comment that names what now fails and where. The commit message carries the reason, as AGENTS.md asks. A new check or test carries a fixture made of the offending lines from the evidence, and is shown failing on it before the fix. Run `npm run check:changed` before committing.
 
 ## 4. Drain (retrospective)
 
@@ -63,8 +60,8 @@ Run it before a merge, at the end of a long session, and whenever a person asks 
 
 1. Collect events from the session or the branch: tool calls that failed, work tried twice for the same goal, a person's correction ("not that", "you missed"), a done claim that a later check contradicted, an item of the request left out, steps run in series that could have run at once.
 2. For each event with a cause in this repo's structure, write or extend a record (step 1). Skip luck and one-offs.
-3. List what is open: `npm run issues | grep mistakes/` (and `npm run issues:frontier` for what can start).
-4. For each open record: decide (step 2) and apply (step 3), or set `needs-info` with the missing evidence named, or `wontfix` with the reason.
+3. List what is open: `gh issue list --label area:mistakes` (and `npm run issues:frontier` for what can start).
+4. For each open record: decide (step 2) and apply (step 3), or move it to `needs-info` with the missing evidence named, or close it as `wontfix` with the reason.
 5. Read "Rules no check enforces" in `AGENTS.md` once: a line a check could now hold becomes that check, and the line goes.
 
 The retrospective is done when no record is left in `needs-triage`, and each record it closed points at its check, test, line or reason.

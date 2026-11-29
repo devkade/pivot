@@ -78,5 +78,5 @@ TypeScript conventions taken from the pi monorepo (github.com/earendil-works/pi,
 ## Git
 
 - Stage explicit paths of files you changed. Never `git add -A`, `git add .`, `git stash`, `git reset --hard`, `git checkout .`, `git clean -fd`, `--no-verify` or a force push.
-- Commit messages follow `type(scope): message`. Issues are files under `.scratch/` ([docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)), not GitHub issues: an issue is resolved by its `Status:` line in the same commits as its code, so there is no closing keyword.
+- Commit messages follow `type(scope): message`. Issues are GitHub issues ([docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)): a PR that lands an issue's work says `Closes #n`.
 - No emojis in code, commits, issues or PR comments.

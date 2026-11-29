@@ -1,42 +1,52 @@
-# Issue tracker: Local Markdown
+# Issue tracker: GitHub Issues
 
-Issues and specs for this repo live as markdown files in `.scratch/`. This repo does not use GitHub Issues or any remote tracker, so no `gh` command is part of the workflow. Planning and slices before the 1st milestone are still in [`docs/roadmap.md`](../roadmap.md); a `.scratch/` file records one piece of work that the roadmap does not already describe.
+Issues for this repo live in GitHub Issues on `devkade/pivot`, and every operation goes through the `gh` CLI. Planning and slices before the 1st milestone stay in [`docs/roadmap.md`](../roadmap.md); an issue records one piece of work that the roadmap does not already describe.
 
-**The tracker is local for now.** No remote tracker exists and none is created until the 1st milestone starts; moving to GitHub Issues after that is a decision of its own, noted in the roadmap. Until then `.scratch/` in this repository is the only place work is tracked: an issue is written, claimed, answered and closed in the same commits as the code, and there is nothing to mirror to `gh`.
+`.scratch/` is a private scratch area: it is in `.gitignore`, nothing in it is tracked, and nothing in it is the tracker. Use it for drafts and notes on your own machine. The issues that were open in it on 2026-11-29 were moved to GitHub (each body ends with `Migrated from .scratch/<path>`); the closed ones stayed on the machines that had them, as local records only.
 
 ## Conventions
 
-- One feature per directory: `.scratch/<feature-slug>/`
-- The spec is `.scratch/<feature-slug>/spec.md`
-- Implementation issues are one file per ticket at `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01`, never a single combined tickets file
-- Triage state is recorded as a `Status:` line near the top of each issue file (see `triage-labels.md` for the role strings)
-- Comments and conversation history append to the bottom of the file under a `## Comments` heading
-- Use the terms of `GLOSSARY.md` in titles and bodies (Ticket, Assignment, Executor Session). A `.scratch/` issue is not a Pivot Ticket; call it an issue.
-- `.scratch/` is tracked by git, so issues travel with the code and are reviewed like it.
+- One issue per piece of work, never a single combined tickets issue.
+- Triage state is a label (see `triage-labels.md`), the issue type is a label (`task`, `bug`, `research`, `grilling`, `prototype`), and the feature is an `area:<feature-slug>` label (`area:cli`, `area:delivery`). A bug report needs no area label.
+- Use the terms of `GLOSSARY.md` in titles and bodies (Ticket, Assignment, Executor Session). A GitHub issue is not a Pivot Ticket; call it an issue.
+- Conversation goes in issue comments. A decision is a comment headed `## Answer`.
+- Paths in a body are repo-relative. Do not link a `.scratch/` file as evidence: nobody else can open it. Paste what matters into the issue.
+
+## Specs and maps
+
+- A feature spec is an issue labelled `spec` and `area:<feature-slug>`. Each implementation issue names it in its body (`Part of #N`).
+- A design that must outlive the issues (structure, a dependency's role, a contract) goes to `docs/architecture/` in the same PR that lands it, and the spec issue links there.
 
 ## When a skill says "publish to the issue tracker"
 
-Create a new file under `.scratch/<feature-slug>/` (creating the directory if needed).
+```sh
+gh issue create --title "<title>" --body-file <file> --label needs-triage --label task --label area:<feature-slug>
+```
 
 ## When a skill says "fetch the relevant ticket"
 
-Read the file at the referenced path. The user will normally pass the path or the issue number directly.
+`gh issue view <number> --comments`. The user will normally pass the number or the URL.
 
 ## Wayfinding operations
 
-Used by `/wayfinder`. The **map** is a file with one **child** file per ticket.
+Used by `/wayfinder`. The **map** is an issue with one **child** issue per ticket.
 
-- **Map**: `.scratch/<effort>/map.md` (the Notes / Decisions-so-far / Fog body).
-- **Child ticket**: `.scratch/<effort>/issues/NN-<slug>.md`, numbered from `01`, with the question in the body. A `Type:` line records the ticket type (`research`/`prototype`/`grilling`/`task`); a `Status:` line records `claimed`/`resolved`.
-- **Blocking**: a `Blocked by: NN, NN` line near the top. A ticket is unblocked when every file it lists is `resolved`.
+- **Map**: an issue labelled `map` and `area:<effort>`, with the Notes / Decisions-so-far / Fog body.
+- **Child ticket**: an issue with the question in the body, `Part of #<map>` near the top, and a type label (`research`/`prototype`/`grilling`/`task`).
+- **Blocking**: a `Blocked by: #12, #13` line near the top of the body. A ticket is unblocked when every issue it lists is closed as completed.
 - **Frontier**: `npm run issues:frontier` lists the issues that are open, unblocked and not deferred, first by number.
-- **Claim**: set `Status: claimed` and save before any work.
-- **Resolve**: append the answer under an `## Answer` heading, set `Status: resolved`, then append a context pointer (gist + link) to the map's Decisions-so-far in `map.md`.
+- **Claim**: `gh issue edit <n> --add-assignee @me` before any work.
+- **Resolve**: `gh issue close <n> --reason completed --comment "<## Answer ...>"`, then append a context pointer (gist + `#n`) to the map's Decisions-so-far (`gh issue edit <map> --body-file ...`).
+
+## Closing
+
+- Completed: a PR that lands the work says `Closes #n`, or `gh issue close <n> --reason completed --comment "<what landed, and where>"`.
+- Will not be actioned: `gh issue edit <n> --add-label wontfix`, then `gh issue close <n> --reason "not planned" --comment "<why>"`.
 
 ## The commands
 
-`npm run issues` (one line per issue, with its blockers), `npm run issues:blockers`, and `npm run issues:frontier`. A flag after `npm run issues` needs `--` (`npm run issues -- --frontier`): npm eats an unrecognised flag, and the command then quietly prints the full list. They parse the conventions above rather than keeping a second list, and they exit 1 when an open issue names a blocker that can never clear (missing, or closed `wontfix`). The parser is line-based, so one writing rule follows:
+`npm run issues` (one line per open issue, with its blockers), `npm run issues:blockers`, and `npm run issues:frontier`. They read the issues through `gh issue list`, so they need `gh auth login`. A flag after `npm run issues` needs `--` (`npm run issues -- --frontier`): npm eats an unrecognised flag, and the command then quietly prints the full list. They parse the conventions above rather than keeping a second list, and they exit 1 when an open issue names a blocker that can never clear (missing, or closed as not planned). The parser is line-based, so one writing rule follows:
 
-- Every `feature/NN` on the `Blocked by:` line is a blocker, and a bare number means the same feature. Prose on that line is ignored (`(paths)`, `unless done together`). To name another issue without blocking on it, write it in the body, not on that line.
+- Every `#N` on the `Blocked by:` line is a blocker. Prose on that line is ignored (`(paths)`, `unless done together`, `layout/02 (resolved ...)` left from the migration). To name another issue without blocking on it, write it in the body, not on that line.
 - A dependency that is not an issue (a decision to make) cannot be seen by the command; put it in the body and keep `Blocked by:` for issue references.
-- `Deferred: <reason>` marks an issue that is open but must not start; the frontier leaves it out.
+- `Deferred: <reason>` near the top of the body marks an issue that is open but must not start; the frontier leaves it out.

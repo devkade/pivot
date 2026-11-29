@@ -44,13 +44,12 @@ export const RULES: readonly StaleRule[] = [
 
 // A file under docs/adr/ is an offender by its path alone, so a decision record cannot come back unnoticed.
 const RECORD_DIR = "docs/adr/";
-// ALLOWED is about the old layout (S1-S3). S4 has its own, shorter list: only the issue record may still cite a decision record.
-const S4_ALLOWED = [".scratch/", "scripts/check-stale-paths.test.ts"];
+// ALLOWED is about the old layout (S1-S3). S4 has its own, shorter list: only the rule's own fixtures may cite a decision record.
+const S4_ALLOWED = ["scripts/check-stale-paths.test.ts"];
 
 // Paths that name the old layout on purpose, each with the reason. A prefix is a directory (ending with a separator) or a file (matched from its start).
 // This script itself is exempt: its rules and reasons spell the tokens out.
 export const ALLOWED: readonly { readonly prefix: string; readonly reason: string }[] = [
-  { prefix: ".scratch/", reason: "the issue record quotes the old paths" },
   { prefix: "docs/environments.md", reason: "one sentence says there are no such files" },
   { prefix: "packages/host/src/home-layout.ts", reason: "the guard that names the old files" },
   { prefix: "packages/host/src/migrate.ts", reason: "the migration that moves them" },
@@ -67,8 +66,8 @@ export const ALLOWED: readonly { readonly prefix: string; readonly reason: strin
 ];
 
 const TEXT_FILE = /\.(?:md|ts|sh|json)$/;
-// Historical reasoning, harness state and dependencies: not this repo's documents.
-const SKIP_DIRS = new Set(["node_modules", ".git", ".re0", ".pi", ".omo", ".senpi"]);
+// Historical reasoning, harness state, the private untracked .scratch/ and dependencies: not this repo's documents.
+const SKIP_DIRS = new Set(["node_modules", ".git", ".re0", ".pi", ".omo", ".senpi", ".scratch"]);
 
 export interface Offender {
   readonly file: string;

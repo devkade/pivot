@@ -38,9 +38,8 @@ test("each rule fires on its own token, once per line even when several match", 
   assert.deepEqual(rules, ["S2", "S3", "S1"], "one offender per line, in line order");
 });
 
-test("the files that are about the old layout are allowed: the record, the migration, the tests, the fixtures", () => {
+test("the files that are about the old layout are allowed: the migration, the tests, the fixtures", () => {
   const paths = [
-    ".scratch/layout/issues/02-move-the-paths-and-migrate-a-home.md",
     "packages/host/src/migrate.ts",
     "packages/host/src/home-layout.ts",
     "packages/host/test/migrate.test.ts",
@@ -51,19 +50,20 @@ test("the files that are about the old layout are allowed: the record, the migra
   assert.deepEqual(scan(files).offenders, []);
 });
 
-test("only text files are scanned, and node_modules, .git and .re0 are skipped", async () => {
+test("only text files are scanned, and node_modules, .git, .re0 and the private .scratch are skipped", async () => {
   const root = await tree({
     "docs/notes.md": "bot/pivot.sqlite",
     "docs/data.bin": "bot/pivot.sqlite",
     "node_modules/pkg/readme.md": "bot/pivot.sqlite",
     ".re0/history.md": "bot/pivot.sqlite",
+    ".scratch/layout/issues/02-move-the-paths.md": "bot/pivot.sqlite, see ADR 0016",
     "src/app.ts": "// the database used to be bot/pivot.sqlite\n",
   });
   const { offenders, scanned } = await checkTree(root);
   assert.deepEqual(
     offenders.map((offender) => offender.file),
     ["docs/notes.md", "src/app.ts"],
-    "the binary, the dependency, the historical notes and a .re0 file are not this repo's documents",
+    "the binary, the dependency, the historical notes, a .re0 file and a .scratch file are not this repo's documents",
   );
   assert.equal(scanned, 2);
 });
@@ -78,7 +78,6 @@ test("S4: a decision-record citation is reported, and any file under docs/adr/ i
   const { offenders } = scan([
     { path: "docs/how.md", text: "see ADR 0013\nthe reasons are in docs/adr/\nan adr is fine in prose\n" },
     { path: "docs/adr/0017-something.md", text: "# a new record\n" },
-    { path: ".scratch/old/issues/01-x.md", text: "decided in ADR 0016\n" },
     { path: "docs/environments.md", text: "the old layout had no bot/pivot.sqlite\nADR 0015 keeps it off\n" },
   ]);
   assert.deepEqual(
