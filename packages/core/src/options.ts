@@ -123,7 +123,8 @@ export interface LiveSettings {
   readonly mainModel?: ModelRef;
   readonly executorModel?: ModelRef;
   readonly thinkingLevel?: ModelThinkingLevel;
-  readonly maxTurns?: number;
+  /** Null clears the override and restores the built-in default. */
+  readonly maxTurns?: number | null;
   // Main's composed layers. Written to the Main Session at once, so its next turn carries them; an empty string drops them.
   readonly mainPromptSuffix?: string;
   // The Executors' composed layers. Read at each Assignment, so a Ticket that starts after the change gets them and a

@@ -205,13 +205,13 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
   }
 
   async function reconfigure(live: LiveSettings): Promise<void> {
-    if (live.maxTurns !== undefined && (!Number.isInteger(live.maxTurns) || live.maxTurns < 1)) {
+    if (live.maxTurns != null && (!Number.isInteger(live.maxTurns) || live.maxTurns < 1)) {
       throw new RangeError("maxTurns must be an integer of 1 or more");
     }
     if (live.mainModel) options.mainModel = live.mainModel;
     if (live.executorModel) options.executorModel = live.executorModel;
     if (live.thinkingLevel) options.thinkingLevel = live.thinkingLevel;
-    if (live.maxTurns !== undefined && options.builtinExecutor) options.builtinExecutor = { ...options.builtinExecutor, maxTurns: live.maxTurns };
+    if (live.maxTurns !== undefined && options.builtinExecutor) options.builtinExecutor = { ...options.builtinExecutor, maxTurns: live.maxTurns ?? undefined };
     // ticket-task.ts reads `options.executorPromptSuffix` at each Assignment, so this reaches Tickets that start later.
     if (live.mainPromptSuffix !== undefined) options.mainPromptSuffix = live.mainPromptSuffix;
     if (live.executorPromptSuffix !== undefined) options.executorPromptSuffix = live.executorPromptSuffix;

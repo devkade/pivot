@@ -94,7 +94,7 @@ test("choosing Main's model writes models.main, keeps every other key, backs the
   assert.equal(await readFile(join(dir, "backups", "config-2026-11-17T01-02-03.000Z.json"), "utf8"), FILE, "the backup is the file that was there");
 
   assert.deepEqual(applied, [
-    { mainModel: { provider: "faux-main", modelId: "main-2" }, executorModel: { provider: "faux-exec", modelId: "exec-1" }, thinkingLevel: "medium" },
+    { mainModel: { provider: "faux-main", modelId: "main-2" }, executorModel: { provider: "faux-exec", modelId: "exec-1" }, thinkingLevel: "medium", maxTurns: null },
   ]);
 });
 

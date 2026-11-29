@@ -41,6 +41,9 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ### Fixed
 
+- Removing `executors.builtin.maxTurns` from `config.json` restores the default for new Assignments without restarting
+  Pivot (`77-reload-max-turns.test.ts`).
+
 - A request that arrives while the supervisor swaps generations is answered by the next generation instead of being
   reset ("socket hang up"): the proxy sends it again when the departing generation closed it unanswered (`3371fde`;
   `proxy.test.ts`, the swap e2e 0 of 48 failed against 5 of 48 before).
