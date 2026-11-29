@@ -59,6 +59,17 @@ describe("raising rules", () => {
     assert.equal(r.rx.duplicates.length, 0);
   });
 
+  it("floors a fractional notice budget passed to the constructor", async () => {
+    const r = rig();
+    addTicket(r, ticket("A"));
+    addTicket(r, ticket("B"));
+    const { wd } = await r.start({ maxNoticesPerTick: 1.5 });
+    await wd.tick();
+    r.clock.advance(STALL);
+    assert.deepEqual((await wd.tick()).raised, ["stalled:A:1:none"]);
+    assert.deepEqual((await wd.tick()).raised, ["stalled:B:1:none"]);
+  });
+
   it("T17 unknown-Thread candidates do not take the notice budget and show in health", async () => {
     const r = rig();
     for (let i = 0; i < 5; i++) r.reader.tickets.push(ticket(`A${i}`));

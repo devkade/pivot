@@ -112,7 +112,7 @@ export function createWatchdog(options: WatchdogOptions): Watchdog {
     let taken = 0;
     let unknownThreads = 0;
     for (const finding of todo) {
-      if (taken === config.maxNoticesPerTick) break;
+      if (taken >= Math.floor(config.maxNoticesPerTick)) break; // Preserve the old slice limit for direct callers.
       const key = finding.threadKey as string;
       try {
         if ((await reader.thread(key)) === undefined) {
