@@ -70,6 +70,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - Main's shell captures at most 50 KiB per command, including after handoff. It marks cut output without stopping
   the command, and completed jobs read only the final 4,000 bytes of the captured output (#59;
   `59-main-shell-output.test.ts`, `59-job-output-tail.test.ts`).
+- The console counts tokens written to the cache in both cache hit rate and context use, so direct Anthropic requests
+  no longer show an inflated hit rate and understated context use (#120; `120-console-cache-write.test.ts`).
 
 ## 0.2.0 — 2026-11-30
 

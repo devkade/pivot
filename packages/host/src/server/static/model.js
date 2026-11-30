@@ -107,16 +107,20 @@ export function nextLevel(levels, current) {
   return levels[(at + 1) % levels.length];
 }
 
-/** `cacheRead / (input + cacheRead)` in percent; 0 with no tokens at all, never NaN. */
-export function cacheHitRate(usage) {
-  const base = usage.input + usage.cacheRead;
-  return base === 0 ? 0 : (usage.cacheRead / base) * 100;
+function promptTokens(usage) {
+  return usage.input + usage.cacheRead + usage.cacheWrite;
 }
 
-/** `(input + cacheRead) / contextWindow` in percent; `undefined` with no known window, never a guess. */
+/** The share of prompt tokens read from cache, in percent; 0 for an empty prompt. */
+export function cacheHitRate(usage) {
+  const total = promptTokens(usage);
+  return total === 0 ? 0 : (usage.cacheRead / total) * 100;
+}
+
+/** The share of the context window filled by the prompt, in percent; `undefined` with no known window. */
 export function contextUsePercent(usage, contextWindow) {
   if (!contextWindow) return undefined;
-  return ((usage.input + usage.cacheRead) / contextWindow) * 100;
+  return (promptTokens(usage) / contextWindow) * 100;
 }
 
 /** The status line's tone class past the warning and error thresholds; `undefined` below both. */
