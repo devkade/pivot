@@ -166,13 +166,17 @@ git tag -a "$tag" "$verified_commit" -m "$tag" &&
 
 Set `notes` to a file with the new version's changelog entries. Tags without both published assets are not installable.
 
-`pivot update --dry-run` reads the latest stable published target without changing local files or the service. `pivot update` applies it; `pivot update vX.Y.Z` applies a named published release. The launcher matches the selected remote tag object and commit to the downloaded manifest, then checks the archive's SHA-256 and embedded commit before extraction. This trusts the repository's release publishers; it is not independent signing.
+`pivot check` compares the installed tag with the latest stable release that has both assets, or with `--tag vX.Y.Z`. It changes nothing: exit `0` means no newer target, `3` means a newer release is available, and `1` means the check failed (`2` for invalid arguments). `pivot update --dry-run` prints the pinned target without staging or restarting anything.
 
-Installation uses `npm ci --omit=dev --ignore-scripts`. The full suite, including all SIGKILL tests, runs before release, not on the deployed artifact. Activation stops the previous service, backs up config and SQLite, migrates settings, and runs the candidate's offline config check. It atomically switches `current`, starts the service and waits for a new `pivot: open` log entry. On failure it restores the previous link and settings and, if the candidate started, restores the database before restarting the previous service. This discards the failed release's database writes. Releases and backups are retained.
+`pivot update` applies the latest stable release; `pivot update vX.Y.Z` selects a named release. `pivot update --from <folder>` reads `pivot-runtime.tar.gz` and `pivot-release.json` from that folder instead of downloading the archive; it still fetches the published manifest for comparison. Both paths match the manifest's tag object and commit to the published tag, then check the archive's SHA-256 and embedded commit before extraction. This trusts the repository's release publishers and is not independent signing.
+
+Staging uses `npm ci --omit=dev --ignore-scripts`. Activation stops the previous service, backs up config and SQLite, migrates settings, and runs the candidate's offline config check. It atomically switches `current`, starts the service and waits for a new `pivot: open` log entry. After a successful switch it records the old release as `previous`. On failure it restores the old link and settings and, if the candidate may have written to SQLite, restores its backup before restarting the original service. `pivot rollback [--expect vX.Y.Z]` activates `previous` through the same transaction. A successful rollback makes the release it replaced the new `previous`; it does not revert successful writes made after the earlier update.
+
+There is no `--no-restart`: launchd follows `current` and can relaunch on its own. Switching the link while the old host is running would let a new release start without the stopped-state backup, migration, or readiness check.
 
 ## First installation
 
-Use the logged-in macOS user with Node.js 24 or newer, npm, Git, `tar`, and authenticated GitHub CLI access. For a private repository, run `gh auth login` and, if Git cannot read the tags over HTTPS, `gh auth setup-git`. Leave `PIVOT_HOME` and `PIVOT_CONFIG` unset. Set `PIVOT_INSTALL_DIR` to an absolute `<install dir>` if not using the default (`$HOME/.local/share/pivot`). Set `PIVOT_LAUNCH_AGENT_LABEL` if not using the built-in per-user label (`ai.pivot.bot`). Keep the same values for subsequent CLI calls.
+Use the logged-in macOS user with Node.js 24 or newer, Pi 1.5.0 or newer for model login, npm, Git, and authenticated GitHub CLI access. For a private repository, run `gh auth login` and, if Git cannot read the tags over HTTPS, `gh auth setup-git`. Leave `PIVOT_HOME` and `PIVOT_CONFIG` unset. Override `PIVOT_INSTALL_DIR` or `PIVOT_LAUNCH_AGENT_LABEL` only if needed, and use the same values for subsequent CLI calls. The default installation directory is `$HOME/.local/share/pivot`.
 
 Save the standalone launcher outside the installation. Set `PIVOT_CLI_COMMIT` to the verified full commit ID that contains this launcher, not a moving branch.
 
@@ -194,8 +198,13 @@ The launcher runs the active release's host tools. The existing npm commands sti
 | Command | What it does |
 |---|---|
 | `pivot install [vX.Y.Z] [--prepare]` | Stage a release, or also validate config and install the LaunchAgent. |
-| `pivot update [vX.Y.Z] [--dry-run]` | Activate a published release or print the selected commit and tag object without local writes. |
-| `pivot status` / `pivot --version` | Report the installed artifact, not the version observed running in the process. `status` also prints the loaded service state and an offline snapshot. |
+| `pivot check [--tag vX.Y.Z]` | Read-only comparison with a published release. |
+| `pivot update [vX.Y.Z] [--dry-run]` / `pivot update --from <folder> [--dry-run]` | Activate or preview a published release. |
+| `pivot rollback [--expect vX.Y.Z]` | Activate the retained previous release, optionally asserting its tag. |
+| `pivot status` | Show the installed artifact, loaded service and offline snapshot separately. |
+| `pivot status --install` | Identify a release installation or source checkout. Verify release links, archive hashes, embedded commits and archived files (not npm dependencies); exit `1` with a repair hint on a problem. |
+| `pivot version` / `pivot --version` | Print the installed tag and commit and the Node.js and Pi minimums, without loading config. |
+| `pivot uninstall --yes [--stop]` | Remove the release directory, its LaunchAgent definition and the launcher at the documented path. Refuse a loaded service without `--stop`. Keep config, SQLite and backups. |
 | `pivot setup <entryId>` | Write extension settings through setup prompts. |
 | `pivot check-config` | Validate settings, model access and extensions offline. |
 | `pivot prompts` / `pivot instructions` | Print the composed prompts. |
@@ -204,4 +213,4 @@ The launcher runs the active release's host tools. The existing npm commands sti
 | `pivot migrate [--settings-only]` | Migrate the instance layout or rewrite only config keys. |
 | `pivot --help` | List commands without an installation. Each command has `--help`. |
 
-`PIVOT_HOME` can select a separate instance for host commands. Use the npm scripts to run from a worktree. `install`, `update` and `launchd` refuse `PIVOT_HOME` and `PIVOT_CONFIG` overrides. See `scripts/pivot.test.ts` for the temporary-installation and rollback scenarios.
+Use npm scripts to run from a worktree. `PIVOT_HOME` can select a separate instance for host commands. Installation changes and `launchd` refuse `PIVOT_HOME` and `PIVOT_CONFIG` overrides. The owner runs `install`, `update`, `rollback` and `uninstall` from a terminal, not from a Pivot agent shell. Read-only previews and checks remain available in agent shells. See `scripts/pivot.test.ts` for the temporary-installation and rollback scenarios.

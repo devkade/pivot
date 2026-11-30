@@ -7,10 +7,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
-- Use `pivot` to install and update a published runtime artifact without a Git checkout. `update --dry-run` prints the
-  pinned target without activating it. A failed activation restores the prior release and its backed-up state.
-  `pivot` also exposes status, version, setup, config checks, prompts, the supervisor, LaunchAgent controls and migration
-  (`scripts/pivot.test.ts`).
+- Use `pivot` to manage a published runtime artifact without a Git checkout. Check for updates without writing files,
+  activate releases from downloads or a local folder, roll back to the previous release, verify installed files, or
+  uninstall without removing config or state. Version reports runtime minimums without reading config. A failed
+  activation restores the prior release and its backed-up state; agent shells cannot change installations
+  (`scripts/pivot.test.ts`, `extensions/coding-tools/test/bash.test.ts`).
 
 ### Fixed
 

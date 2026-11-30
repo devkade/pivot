@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -144,7 +144,9 @@ else
 fi`);
   f.shim("launchctl", `
 case "$1" in
-  print) test -f "$LOADED"; printf 'working directory = %s\\nstate = running\\npid = 99999999\\n' "$(cat "$LOADED")"; exit;;
+  print)
+    if [ ! -f "$LOADED" ]; then echo 'Could not find service' >&2; exit 113; fi
+    printf 'working directory = %s\\nstate = running\\npid = 99999999\\n' "$(cat "$LOADED")"; exit;;
   bootstrap|kickstart|bootout) printf '%s\\n' "$1" >> "$CALLS";;
   *) exit 3;;
 esac
@@ -159,7 +161,7 @@ log="$HOME/.pivot/bot/state/logs/pivot.out.log"
 mkdir -p "$(dirname "$log")"
 # The old service has no artifact marker. It remains startable after a failed cutover.
 if [ ! -f "$working/packages/host/src/behavior" ]; then exit; fi
-if [ "$(cat "$working/packages/host/src/behavior")" = never-open ]; then
+if [ "$(cat "$working/packages/host/src/behavior")" = never-open ] || [ "$(readlink "$working")" = "releases/\${FAIL_BOOT_TAG:-}" ]; then
   node --input-type=module -e 'import { DatabaseSync } from "node:sqlite"; new DatabaseSync(process.env.DB).prepare("insert into events values(?)").run("failed-release-write");'
   echo starting >> "$log"
 else
@@ -202,7 +204,7 @@ test("pivot help and invalid argument exits do not create an installation", (t) 
   const help = f.pivot(["--help"]);
   assert.equal(help.status, 0, help.stderr);
   const commands = Array.from(help.stdout.matchAll(/^ {2}(\S+)/gm), (line) => line[1]);
-  assert.deepEqual(commands, ["install", "update", "status", "--version", "start", "setup", "check-config", "launchd", "migrate", "prompts", "instructions", "-h,"]);
+  assert.deepEqual(commands, ["install", "update", "check", "rollback", "uninstall", "status", "version", "--version", "start", "setup", "check-config", "launchd", "migrate", "prompts", "instructions", "-h,"]);
   for (const name of commands.slice(0, -1)) assert.equal(f.pivot([name!, "--help"]).status, 0);
   assert.equal(f.pivot(["unknown"]).status, 2);
   assert.equal(f.pivot(["update", "main"]).status, 2);
@@ -210,6 +212,31 @@ test("pivot help and invalid argument exits do not create an installation", (t) 
   assert.equal(f.pivot(["install"], { PIVOT_HOME: "/other-instance" }).status, 1);
   assert.equal(f.pivot(["update"], { PIVOT_CONFIG: "/other-config.json" }).status, 1);
   assert.equal(existsSync(f.install), false);
+});
+
+test("version aliases need neither config nor an installed runtime to report minimums", (t) => {
+  const f = sandbox(t);
+  const result = f.pivot(["version"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^installed: none\nruntime minimums: Node\.js >=24; pi >=1\.5\.0\n$/);
+  assert.equal(f.pivot(["--version"]).stdout, result.stdout);
+  assert.equal(existsSync(f.install), false);
+});
+
+test("a Pivot agent shell cannot change a release installation", (t) => {
+  const f = fixture(t);
+  installFirst(f);
+  const before = f.serviceCalls();
+  const session = { PIVOT_AGENT_SESSION: "1" };
+  for (const args of [["install", "--prepare"], ["update"], ["rollback"], ["uninstall", "--yes", "--stop"]]) {
+    const refused = f.pivot(args, session);
+    assert.equal(refused.status, 1, refused.stderr);
+    assert.match(refused.stderr, /the owner must run pivot .* from a terminal/);
+  }
+  assert.equal(f.pivot(["update", "--dry-run"], session).status, 0);
+  assert.equal(f.pivot(["check"], session).status, 0);
+  assert.equal(f.serviceCalls(), before);
+  assert.equal(readlinkSync(f.current), "releases/v0.10.0");
 });
 
 test("install pins a published artifact and resumes at its tag after model or config setup", (t) => {
@@ -264,7 +291,170 @@ test("preview is read-only and update keeps the previous release; an explicit li
   assert.ok(existsSync(join(f.install, "releases/v0.10.0/node_modules")));
   assert.match(f.pivot(["update"]).stdout, /already on v0\.11\.0/);
   assert.equal(f.pivot(["update", "v0.9.0"]).status, 0);
-  assert.equal(f.pivot(["--version"]).stdout.trim(), `installed: v0.9.0 (${f.first.commit})`);
+  rmSync(f.config);
+  const version = f.pivot(["--version"]);
+  assert.equal(version.status, 0, version.stderr);
+  assert.deepEqual(version.stdout.trim().split("\n"), [`installed: v0.9.0 (${f.first.commit})`, "runtime minimums: Node.js >=24; pi >=1.5.0"]);
+  assert.equal(f.pivot(["version"]).stdout, version.stdout);
+});
+
+test("check reports newer, current, and unavailable releases without staging or touching the service", (t) => {
+  const f = fixture(t);
+  assert.equal(f.pivot(["check"]).status, 1);
+  installFirst(f);
+  const calls = f.serviceCalls();
+  const config = readFileSync(f.config, "utf8");
+  assert.match(f.pivot(["check"]).stdout, /up to date/);
+  f.publish("v0.11.0");
+  const latest = f.pivot(["check"]);
+  assert.equal(latest.status, 3, latest.stderr);
+  assert.match(latest.stdout, /installed v0\.10\.0; release v0\.11\.0: update available/);
+  assert.equal(f.pivot(["check", "--tag", "v0.9.0"]).status, 0);
+  assert.equal(f.pivot(["check", "--tag", "v1.0.0"]).status, 1);
+  assert.equal(f.pivot(["check", "--tag"]).status, 2);
+  assert.equal(readlinkSync(f.current), "releases/v0.10.0");
+  assert.equal(existsSync(join(f.install, "releases/v0.11.0")), false);
+  assert.equal(readFileSync(f.config, "utf8"), config);
+  assert.equal(f.serviceCalls(), calls);
+});
+
+test("update --from verifies local assets against the published tag without downloading the release", (t) => {
+  const f = fixture(t);
+  installFirst(f);
+  const tag = "v0.11.0";
+  f.publish(tag);
+  const folder = join(f.published, tag);
+  const asset = join(folder, archive);
+  const bytes = readFileSync(asset);
+  const remoteRecord = join(f.published, "published-manifest.json");
+  copyFileSync(join(folder, metadata), remoteRecord);
+  f.shim("gh", `
+if [ "$1" = api ]; then echo ${tag}; exit; fi
+test "$1 $2 $3" = 'release download ${tag}'
+test "$6 $7 $8 $9" = '--pattern ${metadata} --output -'
+cat "$PUBLISHED/published-manifest.json"`);
+  const before = f.serviceCalls();
+  const preview = f.pivot(["update", "--from", folder, "--dry-run"]);
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.match(preview.stdout, /target: v0\.11\.0/);
+  assert.equal(existsSync(join(f.install, "releases", tag)), false);
+  writeFileSync(asset, "corrupt");
+  assert.match(f.pivot(["update", "--from", folder]).stderr, /checksum mismatch/);
+  const record = JSON.parse(readFileSync(remoteRecord, "utf8"));
+  writeFileSync(join(folder, metadata), JSON.stringify({ ...record, sha256: createHash("sha256").update("corrupt").digest("hex") }));
+  assert.match(f.pivot(["update", "--from", folder]).stderr, /checksum mismatch/);
+  copyFileSync(remoteRecord, join(folder, metadata));
+  assert.equal(f.pivot(["update", tag, "--from", folder]).status, 2);
+  assert.match(f.pivot(["update", "--no-restart"]).stderr, /activation must stop the service/);
+  assert.equal(f.serviceCalls(), before);
+  writeFileSync(asset, bytes);
+  const updated = f.pivot(["update", "--from", folder]);
+  assert.equal(updated.status, 0, updated.stderr);
+  assert.equal(readlinkSync(f.current), `releases/${tag}`);
+  assert.deepEqual(readFileSync(asset), bytes);
+});
+
+test("rollback selects only the retained release and leaves both links and data intact on failure", (t) => {
+  const f = fixture(t);
+  installFirst(f);
+  assert.match(f.pivot(["rollback"]).stderr, /no previous release/);
+  f.publish("v0.11.0");
+  assert.equal(f.pivot(["update"]).status, 0);
+  const previous = join(f.install, "previous");
+  assert.equal(readlinkSync(previous), "releases/v0.10.0");
+  const calls = f.serviceCalls();
+  const refused = f.pivot(["rollback", "--expect", "v0.9.0"]);
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /expected previous release v0\.9\.0, found v0\.10\.0/);
+  assert.equal(f.serviceCalls(), calls);
+  const config = readFileSync(f.config, "utf8");
+  const failed = f.pivot(["rollback"], { FAIL_BOOT_TAG: "v0.10.0" });
+  assert.equal(failed.status, 1, failed.stderr);
+  assert.match(failed.stderr, /rollback completed/);
+  assert.equal(readlinkSync(f.current), "releases/v0.11.0");
+  assert.equal(readlinkSync(previous), "releases/v0.10.0");
+  assert.equal(readFileSync(f.config, "utf8"), config);
+  assert.deepEqual(f.rows(), ["before"]);
+  f.shim("gh", "exit 99");
+  const rolledBack = f.pivot(["rollback", "--expect", "v0.10.0"]);
+  assert.equal(rolledBack.status, 0, rolledBack.stderr);
+  assert.equal(readlinkSync(f.current), "releases/v0.10.0");
+  assert.equal(readlinkSync(previous), "releases/v0.11.0");
+});
+
+test("status --install verifies current and previous archives, embedded commit and installed files without loading host config", (t) => {
+  const f = fixture(t);
+  installFirst(f);
+  f.publish("v0.11.0");
+  assert.equal(f.pivot(["update"]).status, 0);
+  rmSync(f.config);
+  const current = join(f.install, "current");
+  const previous = join(f.install, "previous");
+  const result = f.pivot(["status", "--install"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /release installation[\s\S]*current: v0\.11\.0[\s\S]*previous: v0\.10\.0/);
+
+  function problem(pattern: RegExp) {
+    const result = f.pivot(["status", "--install"]);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, pattern);
+    assert.match(result.stderr, /repair:/);
+  }
+
+  const file = join(current, "packages/host/src/behavior");
+  writeFileSync(file, "changed");
+  problem(/installed file differs.*behavior/);
+  writeFileSync(file, "open");
+  const previousArchive = join(previous, archive);
+  const bytes = readFileSync(previousArchive);
+  writeFileSync(previousArchive, "changed");
+  problem(/checksum mismatch/);
+  writeFileSync(previousArchive, bytes);
+  const previousManifest = join(previous, metadata);
+  const record = JSON.parse(readFileSync(previousManifest, "utf8"));
+  writeFileSync(previousManifest, JSON.stringify({ ...record, commit: f.first.commit }));
+  problem(/archive commit does not match/);
+  writeFileSync(previousManifest, JSON.stringify(record));
+  rmSync(previous);
+  symlinkSync("releases/v0.11.0", previous);
+  problem(/previous points to the current release/);
+  rmSync(current);
+  symlinkSync("releases/v9.0.0", current);
+  problem(/invalid release directory/);
+
+  const checkout = f.pivot(["status", "--install"], { PIVOT_INSTALL_DIR: f.repo });
+  assert.equal(checkout.status, 0, checkout.stderr);
+  assert.match(checkout.stdout, /install method: source checkout/);
+  symlinkSync("releases/v0.10.0", join(f.repo, "current"));
+  const mixed = f.pivot(["status", "--install"], { PIVOT_INSTALL_DIR: f.repo });
+  assert.equal(mixed.status, 1);
+  assert.match(mixed.stderr, /keep the two in separate directories/);
+});
+
+test("uninstall requires consent and an owned stopped service, and preserves config and SQLite", (t) => {
+  const f = fixture(t);
+  installFirst(f);
+  const launcherPath = join(f.home, ".local/bin/pivot");
+  mkdirSync(join(f.home, ".local/bin"), { recursive: true });
+  const target = join(f.home, "standalone launcher");
+  copyFileSync(launcher, target);
+  symlinkSync(target, launcherPath);
+  const uninstall = (...args: string[]) => f.run(process.execPath, [launcherPath, "uninstall", ...args]);
+  const config = readFileSync(f.config, "utf8");
+  const calls = f.serviceCalls();
+  assert.equal(uninstall().status, 2);
+  assert.match(uninstall("--yes").stderr, /LaunchAgent is loaded/);
+  writeFileSync(f.loaded, `${f.repo}\n`);
+  assert.match(uninstall("--yes", "--stop").stderr, /does not belong/);
+  writeFileSync(f.loaded, `${f.current}\n`);
+  assert.equal(f.serviceCalls(), calls);
+  const removed = uninstall("--yes", "--stop");
+  assert.equal(removed.status, 0, removed.stderr);
+  for (const path of [f.install, f.loaded, f.plist, launcherPath]) assert.equal(existsSync(path), false);
+  assert.equal(existsSync(target), true);
+  assert.equal(readFileSync(f.config, "utf8"), config);
+  assert.deepEqual(f.rows(), ["before"]);
+  assert.equal(f.serviceCalls(), `${calls}bootout\n`);
 });
 
 test("a tag moved during download is rejected before npm, settings migration or service changes", (t) => {

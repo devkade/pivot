@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Internal activation boundary. Use pivot install or pivot update, not this script directly.
+# Internal activation boundary. Use pivot install, update or rollback, not this script directly.
 set -euo pipefail
 umask 077
 
@@ -23,6 +23,7 @@ config="$bot/config.json"
 db="$state/pivot.sqlite"
 log="$state/logs/pivot.out.log"
 current="$root/current"
+retained="$root/previous"
 release="$root/releases/$tag"
 entry="packages/host/src/supervisor-cli.ts"
 
@@ -63,13 +64,13 @@ switched=0
 starting=0
 committed=0
 
-switch_current() {
+switch_link() {
   "$node" --input-type=module -e '
     import { renameSync, symlinkSync } from "node:fs";
     const [link, path, temporary] = process.argv.slice(1);
     symlinkSync(link, temporary);
     renameSync(temporary, path);
-  ' "$1" "$current" "$root/.install-lock/$2"
+  ' "$1" "$2" "$root/.install-lock/$3"
 }
 
 stop_candidate() {
@@ -85,7 +86,7 @@ rollback() {
   echo 'deploy failed; rolling back' >&2
   if [[ $starting == 1 ]]; then stop_candidate || { echo 'rollback could not stop the LaunchAgent' >&2; return "$rc"; }; fi
   if [[ $switched == 1 ]]; then
-    if [[ -n "$previous" ]]; then switch_current "$previous" rollback || return "$rc"; else rm "$current" || return "$rc"; fi
+    if [[ -n "$previous" ]]; then switch_link "$previous" "$current" restore || return "$rc"; else rm "$current" || return "$rc"; fi
   fi
   if [[ $migrating == 1 ]]; then cp -p "$backup/config.json" "$config" || return "$rc"; fi
   if [[ $starting == 1 ]]; then
@@ -118,7 +119,7 @@ migrating=1
 
 start_bytes=0
 if [[ -f "$log" ]]; then start_bytes="$(wc -c < "$log")"; fi
-switch_current "releases/$tag" activate
+switch_link "releases/$tag" "$current" activate
 switched=1
 starting=1
 if [[ "$mode" == install ]]; then
@@ -129,6 +130,7 @@ fi
 
 for (( attempt=0; attempt<open_timeout; attempt++ )); do
   if [[ -f "$log" ]] && grep -q 'pivot: open (attempt' <<< "$(tail -c +"$((start_bytes + 1))" "$log")"; then
+    if [[ -n "$previous" ]]; then switch_link "$previous" "$retained" retain; fi
     committed=1
     printf 'active: %s (%s)\n' "$tag" "$expected_commit"
     exit 0
