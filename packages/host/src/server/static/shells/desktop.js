@@ -14,6 +14,10 @@ import { el } from "../parts/transcript.js";
 import { MAIN } from "../state/store.js";
 import { BODY_PANEL_ID, mountTabStrip, tabId } from "./desktop-tabs.js";
 
+// Narrower than this, the primary sidebar and Main's sidebar cannot both sit beside a body wide enough to read and
+// write in: 48 px of activity bar, 288 px of sidebar and 380 px of Main leave the body nothing at 721 px.
+const NARROW_QUERY = "(max-width: 1099px)";
+
 function region(tag, className, label) {
   const node = el(tag, className);
   node.setAttribute("aria-label", label);
@@ -129,39 +133,68 @@ export function mountDesktop(root, ctx) {
   mainHead.append(hideMain);
   placeBody();
 
+  // Under NARROW_QUERY the frame has no room for the primary sidebar as a column beside the body and Main: there the
+  // sidebar lies over the body when opened (`peek`, this shell's alone) and goes away once something is picked. The
+  // person's stored choice for wide windows is left as it was.
+  const narrow = matchMedia(NARROW_QUERY);
+  let peek = false;
+  const sidebarShown = () => (narrow.matches ? peek : !state.sidebarHidden);
+  function setSidebarShown(shown) {
+    if (!narrow.matches) return actions.setSidebarHidden(!shown);
+    peek = shown;
+    placeFrame();
+  }
+
   function placeFrame() {
+    const shown = sidebarShown();
     frame.dataset.side = state.sidebarSide;
-    sidebar.hidden = state.sidebarHidden;
+    frame.dataset.narrow = String(narrow.matches);
+    sidebar.hidden = !shown;
     mainbar.hidden = state.mainHidden;
     bottom.hidden = !state.panelOpen;
-    sidebarToggle.setAttribute("aria-pressed", String(!state.sidebarHidden));
-    ticketsView.setAttribute("aria-pressed", String(!state.sidebarHidden));
+    sidebarToggle.setAttribute("aria-pressed", String(shown));
+    ticketsView.setAttribute("aria-pressed", String(shown));
     panelToggle.setAttribute("aria-pressed", String(state.panelOpen));
     mainToggle.setAttribute("aria-pressed", String(!state.mainHidden));
     sideToggle.title = state.sidebarSide === "left" ? "Move the sidebar right and Main left" : "Move the sidebar left and Main right";
     sideToggle.setAttribute("aria-label", sideToggle.title);
     // Focus never stays inside a region that just went away.
     if (state.mainHidden && mainbar.contains(document.activeElement)) mainToggle.focus();
-    if (state.sidebarHidden && sidebar.contains(document.activeElement)) sidebarToggle.focus();
+    if (!shown && sidebar.contains(document.activeElement)) sidebarToggle.focus();
   }
-  const offFrame = [store.on("frame", placeFrame), store.on("panel", placeFrame)];
+  const closePeek = () => {
+    if (!peek) return;
+    peek = false;
+    placeFrame();
+  };
+  const onNarrow = () => {
+    peek = false;
+    placeFrame();
+  };
+  narrow.addEventListener("change", onNarrow);
+  const offFrame = [store.on("frame", placeFrame), store.on("panel", placeFrame), store.on("view", closePeek)];
+  // Picking from the list closes it, the item already open too.
+  sidebar.addEventListener("click", (event) => {
+    if (event.target.closest(".nav-item")) closePeek();
+  });
   placeFrame();
 
-  sidebarToggle.addEventListener("click", () => actions.setSidebarHidden(!state.sidebarHidden));
-  ticketsView.addEventListener("click", () => actions.setSidebarHidden(!state.sidebarHidden));
+  sidebarToggle.addEventListener("click", () => setSidebarShown(!sidebarShown()));
+  ticketsView.addEventListener("click", () => setSidebarShown(!sidebarShown()));
   panelToggle.addEventListener("click", () => actions.setPanelOpen(!state.panelOpen));
   sideToggle.addEventListener("click", () => actions.setSidebarSide(state.sidebarSide === "left" ? "right" : "left"));
   mainToggle.addEventListener("click", () => actions.setMainHidden(!state.mainHidden));
   hideMain.addEventListener("click", () => actions.setMainHidden(true));
   search.addEventListener("input", () => {
     actions.setQuery(search.value);
-    if (state.sidebarHidden) actions.setSidebarHidden(false);
+    if (!sidebarShown()) setSidebarShown(true);
   });
 
   return {
     input: () => (state.view.kind === "main" ? mainComposer : bodyComposer).querySelector(".composer-input"),
     destroy() {
       offView();
+      narrow.removeEventListener("change", onNarrow);
       for (const off of offFrame) off();
       for (const part of [...(bodyParts ?? []), ...parts]) part.destroy();
       frame.remove();

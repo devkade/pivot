@@ -225,3 +225,45 @@ test("Shift+Tab changes the thinking level of the conversation in focus: Main's 
     await context.close();
   }
 });
+
+for (const width of [721, 768, 800]) {
+  test(`${width} wide: the body keeps room to read and write in, and the Ticket list lies over it only while opened`, async () => {
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, { width, height: 800 });
+    try {
+      await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
+      assert.equal(await page.getAttribute("#app", "data-shell"), "desktop");
+      const widthOf = (selector: string) => page.locator(selector).evaluate((node) => node.getBoundingClientRect().width);
+      const room = async () => ({ body: await widthOf("main.body"), input: await widthOf('.composer[data-view="ticket:T1"] .composer-input') });
+      const first = await room();
+      assert.ok(first.body >= 400, `the body is ${first.body} px wide`);
+      assert.ok(first.input >= 320, `the Ticket's input is ${first.input} px wide`);
+      assert.ok(await page.isVisible(MAIN_INPUT), "Main stays beside it");
+      assert.equal(await page.isVisible(".sidebar"), false, "the list starts closed");
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing scrolls sideways");
+
+      await page.click(".toggle-sidebar");
+      assert.ok(await page.isVisible(".sidebar"));
+      assert.deepEqual(await room(), first, "the open list lies over the body without narrowing it");
+      await page.click('.sidebar .nav-item:has-text("Write the notes")');
+      await page.waitForSelector('.conv[data-view="ticket:T3"] >> text=notes entry 4');
+      assert.equal(await page.isVisible(".sidebar"), false, "picking a Ticket closes the list");
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+test("a window narrowed and widened again keeps the wide sidebar choice the narrow one never stored", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, LAPTOP);
+  try {
+    assert.ok(await page.isVisible(".sidebar"), "wide, the list sits beside the body");
+    await page.setViewportSize({ width: 800, height: 800 });
+    await page.waitForSelector(".sidebar", { state: "hidden" });
+    await page.click(".toggle-sidebar");
+    await page.click(".toggle-sidebar");
+    await page.setViewportSize(LAPTOP);
+    await page.waitForSelector(".sidebar", { state: "visible" });
+  } finally {
+    await context.close();
+  }
+});
