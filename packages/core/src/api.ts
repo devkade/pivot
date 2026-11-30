@@ -133,6 +133,17 @@ export interface DeliverInput {
    * delivery. Never inferred: a delivery without `answers` closes nothing. An id that is not open is `invalid_input`.
    */
   readonly answers?: readonly string[];
+  /**
+   * Main's own reading of the message: what it points back at and what the person wants, in a few sentences. Rendered to
+   * the Executor as Main's interpretation, after the person's words and never instead of them, and stored on the delivery
+   * record. Optional: a delivery without it is handed over exactly as before.
+   */
+  readonly context?: string;
+  /**
+   * An earlier Trigger the message points back at. The core quotes its text from that Trigger's own record (at most
+   * POINTS_AT_TEXT_MAX characters) and stores the link. It must have been received; otherwise `invalid_input`.
+   */
+  readonly pointsAt?: { readonly source: SourceInstance; readonly triggerId: string };
 }
 
 /** @slice S4 */
@@ -310,6 +321,8 @@ export interface TicketView {
   readonly assignments: number;
   /** The newest Report the Ticket took. */
   readonly latestReport?: Report & { readonly receivedAt: number };
+  /** The newest delivery of the open period on which Main added context or a pointer: what it told the Executor. */
+  readonly deliveryContext?: { readonly context?: string; readonly pointsAt?: string; readonly at: number };
   /** Set once the Ticket ended with a result (Completed with Ready; Dropped with Dropped). */
   readonly outcome?: {
     readonly state: Extract<ReportState, "ready" | "dropped">;

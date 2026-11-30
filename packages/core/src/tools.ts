@@ -120,12 +120,16 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
             "Ids of the ticket's open questions this message answers, as listed on the candidate card. Only when the message plainly answers them; never guess. Omit for an ordinary follow-up.",
         }),
       ),
+      context: opt(str({ description: "Your own reading of the message in a few sentences: what it points back at and what the person wants. Shown to the executor as your interpretation, after the person's words" })),
+      pointsAt: opt(str({ description: `The triggerRef of an earlier message this one points back at, ${TRIGGER_REF_SHAPE}; its text is quoted to the executor` })),
     }),
     replay: "safe",
     async execute(args) {
       const runtime = runtimeOf();
       const parsed = parseTriggerRef(args.triggerRef, (name) => resolveLegacyExtension(name, runtime.options.migrateIdentity ?? {}));
       if (!parsed) return text(`invalid_input: triggerRef must look like ${TRIGGER_REF_SHAPE}`, true);
+      const pointsAt = args.pointsAt === undefined ? undefined : parseTriggerRef(args.pointsAt, (name) => resolveLegacyExtension(name, runtime.options.migrateIdentity ?? {}));
+      if (args.pointsAt !== undefined && !pointsAt) return text(`invalid_input: pointsAt must look like ${TRIGGER_REF_SHAPE}`, true);
       try {
         const result = await runtime.api.deliver({
           ticketId: idOf(args.ticketId),
@@ -133,6 +137,8 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           triggerId: parsed.triggerId,
           ...(args.attachThread === undefined ? {} : { attachThread: args.attachThread }),
           ...(args.answers === undefined ? {} : { answers: args.answers }),
+          ...(args.context === undefined ? {} : { context: args.context }),
+          ...(pointsAt === undefined ? {} : { pointsAt }),
         });
         const follows = result.attached ? "; this thread now follows the ticket" : "";
         const answered = result.answered === undefined ? "" : `; answered ${result.answered.join(", ")}`;

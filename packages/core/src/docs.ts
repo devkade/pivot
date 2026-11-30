@@ -33,7 +33,9 @@ export type TriggerState = {
   replyTo?: ReplyState;
   // Tickets this Trigger was delivered to. Records written before S4 lack the field, so readers default it to [].
   // `answers` (S5): the question ids that delivery closed; present only when the delivery named some.
-  delivered: { ticketId: string; result: "delivered" | "resumed"; attached: boolean; answers?: string[] }[];
+  // `context`/`pointsAt`: what Main told the Executor beside the person's words (its reading, and the triggerRef of the
+  // earlier message it quoted); absent when Main added nothing and on every record written before the fields existed.
+  delivered: { ticketId: string; result: "delivered" | "resumed"; attached: boolean; answers?: string[]; context?: string; pointsAt?: string }[];
 };
 
 export const TriggerDoc = defineDocFamily<TriggerState, null>({
@@ -209,7 +211,8 @@ export type TicketStateValue = {
   // Set by an `idle` Report, cleared by any other Report and by any delivery. Absent before S5, read as false.
   idle: boolean;
   // Follow-ups handed to this period's Executor, append-only (the delivery ledger). Absent before S4.
-  deliveries: { key: string; threadKey: string; text: string; at: number; answers?: string[] }[];
+  // `context`/`pointsAt` are Main's additions, kept beside the rendered `text` so a reader can tell them apart.
+  deliveries: { key: string; threadKey: string; text: string; at: number; answers?: string[]; context?: string; pointsAt?: string }[];
   // reportSeq at the first submission of each submissionKey: "did this run report?" is reportSeq > submissions[key].
   submissions: Record<string, number>;
   // Set by the intent commit of a stop (S6) and never cleared: nothing new reaches the Executor or Main for this period.
