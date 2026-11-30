@@ -55,12 +55,13 @@ store.on("access", () => {
 
 mountShortcutsSheet(document.body, ctx, { fallbackFocus: () => shell?.input() });
 
-// The skip link moves focus to the shell's body (its <main>), past the frame's controls; the fragment stays the route.
+// The skip link moves focus to the shell's content (its <main>, or Main while it lies over the body), past the frame's
+// controls; the fragment stays the route.
 document.querySelector(".skip-link").addEventListener("click", (event) => {
   event.preventDefault();
-  const body = root.querySelector("main");
-  body.tabIndex = -1;
-  body.focus();
+  const content = shell.content();
+  content.tabIndex = -1;
+  content.focus();
 });
 
 // The one status line says what the last action did (the actions clear it when another view opens).

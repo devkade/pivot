@@ -189,6 +189,31 @@ test("the panel opens over an enlarged Main from the title bar and from Ctrl+Per
   }
 });
 
+test("over an enlarged Main the skip link lands in Main, both on a fresh open and after the button enlarged it", async () => {
+  // Focus is in sight and reachable: not under the hidden, inert body.
+  const landed = (page: Page) =>
+    page.evaluate(() => {
+      const focused = document.activeElement as HTMLElement | null;
+      return { inMain: focused?.closest(".mainbar") !== null, usable: focused?.checkVisibility() === true && focused.closest("[inert]") === null };
+    });
+  for (const [address, enlarge] of [
+    ["", async () => undefined],
+    ["#/ticket/T1", (page: Page) => page.click(".mainbar-wide")],
+  ] as const) {
+    const { context, page } = await openConsole(browser, `${server.url}${address}`, WIDE);
+    try {
+      await page.waitForSelector(`${MAIN_CONV} >> text=main entry 30`);
+      await enlarge(page);
+      assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "true");
+      await page.focus(".skip-link");
+      await page.keyboard.press("Enter");
+      assert.deepEqual(await landed(page), { inMain: true, usable: true }, `opened at "${address}"`);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
 test("a fresh open with no view in the address shows Main enlarged; opening a Ticket from it shrinks Main so the tab shows", async () => {
   const { context, page } = await openConsole(browser, server.url, WIDE);
   try {
