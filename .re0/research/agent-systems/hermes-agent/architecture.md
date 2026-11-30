@@ -2,7 +2,7 @@
 
 ## 커밋과 범위
 
-- 저장소: `NousResearch/hermes-agent`, 커밋 `63d0b94120027d487c9a5235b9ec64b696af1b26`. 로컬 checkout `/tmp/ragna-github-research/hermes-agent`의 `git rev-parse HEAD`가 이 SHA와 일치했다.
+- Source: `NousResearch/hermes-agent`, commit `63d0b94120027d487c9a5235b9ec64b696af1b26`. `git rev-parse HEAD` confirmed that the checkout was at this commit.
 - 읽은 것: `architecture-deps.json`(측정 import graph), 같은 디렉터리의 `report.md`, `verification.md`, 그리고 아래에 인용한 source/config 파일. 행동(behavior) 분석은 기존 보고서가 다뤘고 이 문서는 구조만 다룬다.
 - 아무것도 실행하지 않았다. 설치, 빌드, 테스트, 스크립트 실행 없음. 테스트 파일은 읽기만 했다.
 - 근거 구분: **문서상 의도**(docstring/주석), **reachable source path**(호출 경로), **테스트 assertion**(읽었으나 실행하지 않음)을 문장에서 구분한다. LOC는 deps JSON 측정값이며 테스트 파일을 포함한다(JSON `notes`).
@@ -205,7 +205,7 @@ sequenceDiagram
 
 ## 독립 검증 반영
 
-`architecture-verification.md`의 **반박** 3건과 **한정** 25건을 `/tmp/ragna-github-research/hermes-agent`(`63d0b94`)에서 다시 확인했다. 검증자가 옳은 항목은 본문을 고쳤다(수정/한정). 검증자 지적보다 내가 직접 읽은 근거가 더 넓은 항목은 본문을 유지하고 근거를 적었다(유지+근거). 조치 열은 이 파일 안의 변경을 가리킨다. 이 반영에서도 아무것도 실행하지 않았다.
+The three contradictions and 25 qualifications in `architecture-verification.md` were rechecked against `63d0b94`. The table records resulting edits and additional source evidence. No code was executed during this recheck.
 
 | 항목 | 검증 판정 | 조치 | 근거 link |
 |---|---|---|---|

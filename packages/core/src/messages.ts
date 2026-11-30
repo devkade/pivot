@@ -22,7 +22,7 @@ export function appendPrompt(base: string, suffix: string | undefined): string {
 
 
 // Told to every Executor, builtin or external: the one line naming this Ticket's own directory (not the shared work
-// root every Ticket's sits under). verify-pivot run 20261112-172741 found the built-in Executor writing a file into the
+// root every Ticket's sits under). A release verification found the built-in Executor writing a file into the
 // work root because nothing in the text it reads named its own Ticket's directory; `agentChangeFor` appends this per
 // Ticket, since the work root is fixed at host startup but each Ticket's directory is only known once it is assigned.
 export function workDirText(workDir: string): string {
@@ -35,8 +35,7 @@ export function answerHow(threadKey: string, hasChannel: boolean): string {
 }
 
 // The answer line of a card Main reads for a person's message: call the reply tool in the named thread, or answer in
-// plain text when the source has no messenger. The rule sits next to the message, which is where it held on
-// pivot-dev's flash model when the same rule in main.md alone did not.
+// plain text when the source has no messenger. In a replay the rule held next to the message, but not in main.md alone.
 export function answerLine(threadKey: string, hasChannel: boolean): string {
   return hasChannel ? `answer: in thread ${threadKey} (${card("reply-channel")})` : `answer: ${card("plain-answer")}`;
 }

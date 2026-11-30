@@ -57,9 +57,8 @@ export const codingToolSettings = obj({
 });
 export type CodingToolSettings = Static<typeof codingToolSettings>;
 
-// A path escapes the conversation's working directory when it is absolute or normalizes outside it ("..", "a/../.."):
-// verify-pivot run 20261112-130715 found the built-in Executor writing `hello.txt` into the work root because the model
-// handed the write tool an absolute guess and nothing checked it against the conversation's cwd.
+// Reject absolute paths and paths that normalize outside the conversation's cwd. An unchecked absolute write once
+// landed in the shared work root rather than the Ticket's own directory.
 function escapesCwd(path: string): boolean {
   if (isAbsolute(path)) return true;
   const normalized = normalize(path);

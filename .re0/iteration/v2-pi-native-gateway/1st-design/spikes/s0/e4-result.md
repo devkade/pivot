@@ -18,7 +18,6 @@ Pivot 메신저 플러그인 계약의 여섯 기능이 agent-messenger의 disco
 ## 방법
 
 - 읽기만 했다. 쓰는 파일은 이 문서 하나다.
-- 패키지는 `/Users/devkade/.bun/install/global/node_modules/agent-messenger`를 읽었다. 설치 버전은 2.34.0이다.
 - npm 최신 버전은 이번 검증에서 확인하지 못했다. 설치본 2.34.0만 확인했다.
 - 소스는 `src/platforms/discordbot/{client,listener,types}.ts`, `src/platforms/slackbot/{client,listener,types}.ts`를 읽었다. dori의 `discord-inbound.ts`, `discord-reply.ts`는 이번 검증에서 읽지 못했다. dori 관련 서술은 모두 미확인이다.
 - 토큰이나 설정 파일(`~/.dori/config.json`, `auth.json`, `.env`)은 읽지 않았다.

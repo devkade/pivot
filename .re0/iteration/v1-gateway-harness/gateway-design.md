@@ -169,7 +169,7 @@ Monitor 등록·cursor·연결 실패·gap은 Gateway 상태로 추적한다. me
 
 전송 adapter가 제공해야 할 결과는 accepted(message ID와 destination), rejected(미전송이 확인된 실패), unknown(실행 여부 불명)이다. 이 구분을 외부 CLI의 응답·조회로 뒷받침할 수 없다면 해당 연동의 자동 전송 복구 게이트는 미통과다. 단순 exit code나 문자열 추측으로 accepted를 만들지 않는다. 정본 전송 payload와 논리 delivery ID는 외부 실행 전에 저장한다.
 
-기존 `hooks.threadDone` 알림과 새 delivery task가 같은 결과를 동시에 보내지 않게 한다. 이 분리는 기존 CLI 계약 변경이므로 `SKILL.md`, scripts/done-protocol/sessions references와 관련 테스트도 함께 바꿔야 한다.
+기존 `hooks.threadDone` 알림과 새 delivery task가 같은 결과를 동시에 보내지 않게 한다. 이 분리는 기존 CLI 계약 변경이므로 에이전트 사용 문서의 명령·완료·세션 계약과 관련 테스트도 함께 바꿔야 한다.
 
 ## 9. CLI와 로그
 
@@ -240,5 +240,4 @@ SQLite 선택은 composition에서 Storage를 바꾸는 것으로 제한한다. 
 - [1.1.0 task/transaction/storage 타입](https://unpkg.com/@earendil-works/pi-durable@1.1.0/dist/types.d.ts)
 - [1.1.0 JSONL 진입점](https://unpkg.com/@earendil-works/pi-durable@1.1.0/dist/storage/jsonl/node.d.ts)
 - [1.1.0 SQLite 진입점](https://unpkg.com/@earendil-works/pi-durable@1.1.0/dist/storage/sqlite/node.d.ts)
-- 현재 코드: `skills/ragna-mode/scripts/src/launch.ts:99-110`, `freshness.ts:34-40`, `done-flow.ts:191-216,337-356,460`, `config.ts`, `messenger/hooks.ts`.
-- 현재 운영 계약: `skills/ragna-mode/SKILL.md`, `skills/ragna-mode/references/scripts.md`, `CODING_STANDARDS.md`. 새 설계 승인 전까지 실제 동작 설명의 기준이다.
+- 당시 코드 근거: `launch.ts:99-110`, `freshness.ts:34-40`, `done-flow.ts:191-216,337-356,460`, `config.ts`, `messenger/hooks.ts`. 이 설계와 기존 CLI의 운영 계약은 별개다.

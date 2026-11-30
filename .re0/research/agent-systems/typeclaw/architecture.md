@@ -261,7 +261,7 @@ sequenceDiagram
 
 ## 독립 검증 반영
 
-`architecture-verification.md`의 **반박**·**한정** 항목을 `/tmp/ragna-github-research/typeclaw`(고정 SHA)에서 직접 다시 확인하고 반영한 결과다. 검증자가 읽지 못했다고 적은 일부 줄은 이번에 직접 읽어 근거를 추가했다. 테스트 assertion은 근거로 쓰지 않았고 아무것도 실행하지 않았다. 부재 진술은 inspected paths 한정이다.
+The contradictions and qualifications in `architecture-verification.md` were rechecked at the pinned revision. Source lines omitted by the verifier were read where needed and cited as additional evidence. No test assertions were used as evidence and nothing was executed. Absence claims apply only to inspected paths.
 
 | claim | verdict | action taken | evidence link |
 |---|---|---|---|

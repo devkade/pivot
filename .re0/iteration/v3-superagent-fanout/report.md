@@ -1,6 +1,6 @@
 # Fan-out experiment: report
 
-Branch `experiment/superagent-fanout`, local, not pushed. Tracking issue: devkade/pivot#2.
+Unmerged experiment. Tracking issue: #2.
 
 ## Question
 Can Pivot send a follow-up in a subscribed Thread straight to the owning Ticket's Executor, with no Main Session turn, behind `routing.fanout` (default off) and with the off path byte-for-byte unchanged (ADR 0002)?
@@ -32,7 +32,7 @@ A Report ends custody of every Trigger the period was handed, not only those the
 - Switching `routing.fanout` off across a restart strands pending hand-overs (documented limit, `docs/roadmap.md`).
 - Index growth on success (a key lives until seal).
 - Multi-subscriber policy: more than one live Ticket falls back to Main.
-- Real-model A/B has never run; only the happy path ran live (`verify-pivot/features/fanout.md`): handback, stop or fault with a Trigger held, a crash at the hand-over and several Tickets in a Thread have not run against a real Discord.
+- Only the happy path ran against live Discord. Handback, stop or fault with a Trigger held, a crash at hand-over, and several Tickets in a Thread have not run on that surface.
 - One full-suite failure was seen once and not identified (a rerun passed).
 
 ## Reading
@@ -45,7 +45,7 @@ Second-family verification was deepseek-v4.1-flash (OpenAI OAuth had expired). T
 
 Final evidence, after the real-model and live runs:
 
-- Gain: Main turns 11 to 3 and 6 to 0 on the scripted A/B; Main tokens 320k to 155k with a real model (`ab-real.md`). A follow-up for the running Ticket reached its Executor live with no Main post (`verify-pivot/features/fanout.md`).
+- Gain: Main turns 11 to 3 and 6 to 0 on the scripted A/B; Main tokens 320k to 155k with a real model ([local test harness](ab-real.md)). A live follow-up for the running Ticket reached its Executor with no Main post.
 - Correctness: one rule (`TriggerDoc.reported`, written in the Report's own commit) decides every release, proven in `verification/fanout/FanOutRelease.tla` (63 checks) and implemented; seven rounds of second-family verification each found a new instance of the class before it held. The last round was the owners' own family.
 - Routing cost, measured with a real model (`ab-real.md`, `ab-real-wording.md`): the Executor handed back 6/6 unrelated requests; it absorbed 6/6 thanks and status questions and 6/6 cancels. One added sentence in the Executor instructions, shipped gated on the switch (`754bb7d`), fixes thanks and status (6/6 on the product instructions) and not cancel (1/6). Reading four cancel runs: the Executor mostly ends the Ticket itself with `report dropped` and tells the person; a `dropped` Ticket can be reopened, a stopped one cannot.
 - Latency cost, live: a stop posted during a 150 s shell turn waited 92 s, because Main never sees a fanned-out message and the Executor reads it only when its turn ends. No wording change fixes this.

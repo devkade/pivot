@@ -200,7 +200,7 @@ sccs.sort((a, b) => a.join(",").localeCompare(b.join(",")));
 
 // ---- Assemble output (all keys and arrays sorted) ----
 const out = {
-  command: `node ${import.meta.url.replace("file://", "").replace(/^.*architecture-deps\.mjs$/, "/Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/research/agent-systems/typeclaw/architecture-deps.mjs")} ${repoPath}`,
+  command: "node architecture-deps.mjs <checkout>",
   cycles: sccs,
   edges: [...edgeCounts.entries()]
     .map(([k, count]) => { const [from, to] = k.split("\u0000"); return { count, from, to }; })
@@ -240,7 +240,6 @@ const out = {
     }))
     .sort((a, b) => a.name.localeCompare(b.name)),
 };
-out.command = `node /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/research/agent-systems/typeclaw/architecture-deps.mjs ${repoPath}`;
 
 const json = JSON.stringify(out, null, 2) + "\n";
 if (outPath) {

@@ -83,8 +83,8 @@ codebase-design 기준(adapter가 하나뿐인 seam은 가설 seam이고, 지워
 
 - **Telemetry(제안대로).** Pivot 전체가 `pi-telemetry`의 `TelemetryContext` 하나를 공유하고 `Harness.open({ telemetry })`로 Durable span과 같은 trace에 남긴다. backend는 `chord/telemetry-sqlite`(별도 SQLite 파일, 기본 7일 보존). Pivot span은 `pi-telemetry` 타입 schema로 정의한다: `pivot.receive`, `pivot.route`, `pivot.deliver`, `pivot.ticket`, `pivot.outbox.send`, `pivot.plugin.reload`와 metric(Main turn 길이, 열린 Ticket 수, 메신저 연결, 전송 실패). Disposition(업무 기록), Health board(현재 값), Telemetry(진단 이력)를 구분한다. S1a부터 붙인다.
 - **Chord 시점.** plugin 등록 구조는 S1a부터 Chord(host, facet, registry, `durableRegistry`) 위에 짓고, hot reload 확인은 S1b에서 한다.
-- **개발할 때 모델은 opencodex 프록시를 쓴다.** `opencodex` provider(`http://127.0.0.1:10100/v1`, OpenAI completions 호환)의 `anthropic2/claude-sonnet-5-5`, 사고 수준 medium. 운영 provider는 나중에 정한다. 사용자는 "지금 개발하라는건 아니고"라고 정정했다. 구현은 아직 시작하지 않는다.
-- **확인한 사실:** Discord 봇 "Pivot"의 자격은 유효하다(`agent-discordbot auth status`). Slack 자격은 아직 없다. opencodex 프록시는 이 PC에서 응답한다.
+- **개발할 때 모델은 opencodex 프록시를 쓴다.** 로컬 `opencodex` provider(OpenAI completions 호환)의 `anthropic2/claude-sonnet-5-5`, 사고 수준 medium. 운영 provider는 나중에 정한다. 사용자는 "지금 개발하라는건 아니고"라고 정정했다. 구현은 아직 시작하지 않는다.
+- **확인한 사실:** Discord 봇 인증과 로컬 모델 프록시 응답을 확인했다. Slack 인증은 확인하지 못했다.
 - **미결(제안):** ~~상태 디렉터리~~(아래 "core interface와 상태 디렉터리"로 `~/.pivot/` 결정), 백업은 1st에 두지 않음. 실제 채널로 보내는 시험은 사용자 확인 뒤에 한다.
 
 ### 결정: 비밀 값은 Pivot 전용 auth.json과 Executor 셸 환경 필터 (사용자 "그래", 2026-11-02)
@@ -503,7 +503,7 @@ Lead는 내부 subagent를 모두 직접 지휘하는 대신, 일 하나를 책�
 
 **남은 결정:** 단독 수행과 fan-out의 선택 기준, 내부 결과 검증·충돌 조정, 보고서 형식·근거 참조 계약, 맥락 공유, 저장·통신·재접속 및 프로세스 배치. 반복 실패 대응은 기존대로 보류한다. 기본 역할 구조의 선택이 범용 재귀 위임 프레임워크나 무제한 계층 구현 승인은 아니다. 필요한 책임과 경계만 구현한다.
 
-**근거:** 후속 세션 `01a13358-72d7-77a9-8829-3cb1c3cd89fa`에서 사용자는 “3번이 중요할 것 같고 c 단계가 나는 맞다고 생각하는 구조”, “복잡도에 따라서 C 구조여도 supervisor가 그냥 혼자 처리해버리면 B 구조”라고 설명한 뒤 해당 논의를 마일스톤2에 기록하도록 요청했다. 여기서 3번은 lead 자체·lane 자체·lead↔lane 사이의 안정성을 나눠 검토한 논의다. 이후 사용자는 “운영 안정성, 신뢰도는 재개만으로 충족되나?”라고 범위를 재확인하고, 응답성·일관성·장애 영향 제한·검증·전달·관측·복구를 함께 고려하도록 명시하라고 요청했다. 역할 방향과 안정성 요구를 합의한 것이며 구현 최적성이나 실제 운영 동작을 검증한 기록은 아니다.
+**근거:** 후속 논의에서 사용자는 C 구조를 기본 방향으로 보되, 복잡도가 낮아 supervisor가 직접 처리하면 B 구조가 된다고 설명했다. 사용자는 lead 자체·lane 자체·lead↔lane 사이의 안정성을 각각 검토하는 것이 중요하다고 보고, 재개뿐 아니라 응답성·일관성·장애 영향 제한·검증·전달·관측·복구를 함께 고려하도록 요청했다. 역할 방향과 안정성 요구를 합의한 것이며 구현 최적성이나 실제 운영 동작을 검증한 기록은 아니다.
 
 ### 설계 검토: 기존 agent 하네스 재사용과 연결 안정성
 
@@ -637,10 +637,10 @@ Chord의 플러그인/호스트와 Durable의 extension/registry를 Gateway 플�
 
 같은 대화에서 프로필 분리·복수 에이전트는 차후에 생각하고 우선 맥락을 인지하라고 요청했다. 이번 `/re0-memo` 요청은 그 방향을 로컬에 기록하라는 지시다.
 
-도메인 스토리의 참고 자료는 로컬 `~/Downloads/conversation.json`의 GPT Dots 대화이며, Gateway 합의 근거는 Pi 세션 `01a130bf-89fa-77a9-8829-3c9fa1cfdf34`의 2026-10-13 인터뷰다. [스토리 케이스와 출처](story-cases.md)에 참고 사례, 제안→승인 메시지 ID, 범위 제한을 정리했다. 참고 파일은 471개 메시지를 담지만 본문·첨부 누락 표시가 있어 전체 계정 기록이나 외부 작업의 성공 증거로 보지 않는다. 민감한 대화 원문은 이 저장소에 복사하지 않는다.
+도메인 스토리의 참고 자료는 GPT Dots 대화 내보내기이며, Gateway 합의 근거는 2026-10-13 인터뷰다. [스토리 케이스와 출처](story-cases.md)에 참고 사례, 승인 내용, 범위 제한을 정리했다. 내보내기는 471개 메시지를 담지만 본문·첨부 누락 표시가 있어 전체 계정 기록이나 외부 작업의 성공 증거로 보지 않는다.
 
 인터뷰에서 사용자는 네 가지 이야기(근황 반영, 고민 구체화, 맡긴 일과 대화의 병행, 시간 경과 후 연속성)에 “해당 방식이 맞음”이라고 답했다. 이후 중간 보고를 추가하고, 장시간 무진척 보고·비동기 질문과 blocked·변경/취소·초안 작성 사례·재시작 연속성을 승인했다. 외부 도구 연동은 “첫 프로토타입에는 추가하지 말자”, 여러 작업 병행은 “현재까지를 1st 마일스톤으로 잡고 2번째로”라고 정했다.
 
-후속 세션 `01a13358-72d7-77a9-8829-3cb1c3cd89fa`에서 2nd의 supervisor·검증기준 기반 dispatch·결과 검증과 보완·기준 갱신·lane 독립성을 합의했다. 사용자 지시와 승인 메시지 ID는 [스토리 케이스](story-cases.md)에 기록한다. 위임 기준·맥락 요청·반복 실패 정책은 보류했다.
+후속 인터뷰에서 2nd의 supervisor·검증기준 기반 dispatch·결과 검증과 보완·기준 갱신·lane 독립성을 합의했다. 사용자 지시와 승인 내용은 [스토리 케이스](story-cases.md)에 기록한다. 위임 기준·맥락 요청·반복 실패 정책은 보류했다.
 
 현재 합의는 2nd의 핵심 역할과 협업 흐름까지다. 다음 논의 주제를 임의로 확정하거나 보류된 세부 정책을 바로 다시 묻지 않는다. 1st의 입력 표면·구현 경계는 [설계 계획](plan.md)의 열린 항목으로 남긴다. 이 메모를 근거로 구현을 바로 시작하지 않는다.

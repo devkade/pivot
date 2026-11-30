@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Reproduces the "Main answers in plain text and never calls reply" failure seen on pivot-dev on 2026-11-10.
+// Reproduces a failure where Main answers in plain text and never calls reply.
 // It replays Main's real conversation from a COPY of a pivot.sqlite (never the live file), appends one new
 // person trigger, and asks the configured Main model N times. Each run is classified by what Main did before
 // its turn ended: called reply (ok), ended with text only (bug), or called nothing (silent). Read tools get a
 // canned result so a run can continue to its answer. Never part of npm test.
 //
-//   PIVOT_CONFIG_PATH=~/.pivot-dev/bot/config.json node packages/e2e/eval/reply-channel/repro.ts \
-//     --db /tmp/repro/pivot.sqlite [--conversation 1] [--n 5] [--history all|none|<last-k-messages>] [--text "..."]
+//   PIVOT_CONFIG='<config file>' node packages/e2e/eval/reply-channel/repro.ts \
+//     --db '<database copy>' [--thread '<thread key>'] [--conversation 1] [--n 5] [--history all|none|<last-k-messages>] [--text "..."]
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 import { answerLine } from "../../../core/src/messages.ts";
@@ -19,7 +19,7 @@ const { values } = parseArgs({
     n: { type: "string", default: "5" },
     history: { type: "string", default: "all" },
     text: { type: "string", default: "지금 Main 모델 이름만 알려줘." },
-    thread: { type: "string", default: "discord:1502217737911668778" },
+    thread: { type: "string", default: "discord:fixture-thread" },
     // Drop the lines main.md gained in this branch, to A/B the wording on the same history.
     "old-wording": { type: "boolean", default: false },
     // After a text-only end, send this one corrective message and see whether Main then calls reply.
@@ -69,8 +69,8 @@ const tools = ext.main.tools.map((t: any) => ({ name: t.name, description: t.nam
 if (values["tool-choice"]) tools.push({ name: "done", description: "End your turn. Call it when you have nothing more to send, or when the message needs no answer.", parameters: { type: "object", properties: {}, additionalProperties: false } });
 const requestOptionsOf = (host: any) => ({ ...(host.thinkingLevel === "off" ? {} : { reasoning: host.thinkingLevel }), ...(values["tool-choice"] ? { toolChoice: "required" } : {}) }) as any;
 const READ_RESULT: Record<string, string> = {
-  find_tickets: "tickets: showing 2 of 2 matching\ncounts: working 2, completed 7\nticket 0dee9be4bbf91668 (working) \"Show times in KST\"\nticket f672de30a9f95887 (working) \"Operations watchdog ideation\"",
-  read_health: "messenger discord/pivot-dev: ok\ncore/main-compaction: ok",
+  find_tickets: 'tickets: showing 2 of 2 matching\ncounts: working 2, completed 7\nticket 0000000000000001 (working) "Update display settings"\nticket 0000000000000002 (working) "Review status checks"',
+  read_health: "messenger discord/fixture: ok\ncore/main-compaction: ok",
 };
 
 const { buildModels, loadPivotConfig, openPiModels } = await import("@pivot/host");
@@ -79,7 +79,8 @@ const model = host.models.getModel(host.mainModel.provider, host.mainModel.model
 if (!model) throw new Error("no model");
 
 const triggerId = `9${Date.now()}`;
-const card = `[trigger discord:pivot-dev:${triggerId}] from Kade in thread ${values.thread}\naddressed to Pivot: yes\n${values.shipped ? answerLine(values.thread!, true) : `answer: reply in thread ${values.thread}${variants.has("card") ? " (call the reply tool; text you write here is not delivered)" : ""}`}\n\n${values.text}`;
+const triggerRef = `discord:fixture:${triggerId}`;
+const card = `[trigger ${triggerRef}] from Tester in thread ${values.thread}\naddressed to Pivot: yes\n${values.shipped ? answerLine(values.thread!, true) : `answer: reply in thread ${values.thread}${variants.has("card") ? " (call the reply tool; text you write here is not delivered)" : ""}`}\n\n${values.text}`;
 console.log(`model ${host.mainModel.provider}/${host.mainModel.modelId}; history ${values.history} = ${kept.length} messages of ${history.length}; system ${systemPrompt.length} chars`);
 
 const tally = { reply: 0, textOnly: 0, silent: 0, other: 0 };
@@ -103,7 +104,7 @@ for (let i = 0; i < Number(values.n); i++) {
   // The shipped rule needs no second call: the text the run ended with is the answer, and `textOnly` is a delivered
   // answer. --nudge still measures what one corrective message would do to a wording that does not deliver it.
   if (values.nudge && verdict === "textOnly") {
-    const nudge = `[pivot] Your last message was not delivered: text you write here reaches no one. Send your answer to trigger discord:pivot-dev:${triggerId} with the reply tool in thread ${values.thread} now.`;
+    const nudge = `[pivot] Your last message was not delivered: text you write here reaches no one. Send your answer to trigger ${triggerRef} with the reply tool in thread ${values.thread} now.`;
     messages.push({ role: "user", content: nudge, timestamp: Date.now() });
     const out: any = await host.models.completeSimple(model, { systemPrompt, messages, tools }, requestOptionsOf(host));
     const r = out.content.find((p: any) => p.type === "toolCall" && p.name === "reply");

@@ -2,7 +2,7 @@
 
 > 이 문서는 글과 프로토타입 **문서**를 기준으로 했다. 소스 코드를 직접 읽은 결과는 [code-reading.md](code-reading.md)에 있고, 그 결과로 이 문서의 일부(Worker 도구 서술)를 정정했다.
 
-상태: **분석 기록이다. 결정이 아니다.** 2026-11-05 세션에서 글과 프로토타입 문서를 직접 읽고 정리했다. 기존 [reading-notes.md](reading-notes.md), [code-analysis.md](code-analysis.md), [cases.md](cases.md)를 대체하지 않고, 그 위에서 "문제의식과 구조를 메커니즘 단위로 분해"한 것이다. 목적은 Pivot이 이 구조를 따를 이유와 달라져야 할 곳을 찾는 것, 그리고 이후 벤치마크 구성(`~/src/lab/supervisor-bench`)이 무엇을 재야 하는지의 입력을 만드는 것이다.
+Analysis notes, 2026-11-05. This document breaks down mechanisms from the article and prototype, building on [reading-notes.md](reading-notes.md), [code-analysis.md](code-analysis.md), and [cases.md](cases.md). It identifies where Pivot could adopt or depart from the design and what a future benchmark should measure.
 
 ## 0. 근거와 읽기 수준
 
@@ -13,7 +13,7 @@
 | 글 "Exploring Super-agent Design" (https://x.com/DeepSeekHarness/status/2116857257245987236) | 전문. 중국어 원문은 확보하지 못했다. `api.fxtwitter.com/DeepSeekHarness/status/2116857257245987236`로 받은 영어 기계번역본이다. |
 | 프로토타입 `deepseek-ai/dsh-superagent-prototype` | 이 세션에서 얕은 클론. HEAD는 `8c32a9dc`(단일 커밋)이고, 기존 노트의 분석 기준 `6337fc82`는 클론에 없다. 직접 읽은 것: `docs/000`, `001`, `002`, `003`, `004`, `005`, `007`(일부 절), `006`(Hourly check 절), `prompts/orchestrator`, `dispatch`, `subscriptions`, `work`, `worker`, `shared`, `replies`, `handoff*`, `admission`(일부). 소스는 **주장별로 골라서** 확인했다: `src/app/sessions.ts`(도구 목록, noWait), `src/core/replies.ts`, `src/core/evals.ts`, `src/app/settings.ts`(origin 가드), `src/infra/text.ts`, `src/app/tools/executor.ts`, `src/executor/dsh.ts`(보고 없이 끝난 턴). 소스 전체와 테스트는 읽지 않았다. |
 | 검증 | 이 문서를 독립 검증 에이전트 둘에게 넘겨(글 대조, 프로토타입 대조) 누락과 오류를 받았고, 정정이 큰 항목은 소스에서 직접 다시 확인해 반영했다. 검증자만 본 항목은 해당 위치에 "검증자 보고"로 표시한다. |
-| Dori 실사용 기록 | `.re0/iteration/v2-pi-native-gateway/dori-usage-evidence.md`와 `~/.dori/briefs/ragna-pain-points.md`, `~/.dori/research/ragna-pain-points/report.md`의 표 |
+| Dori usage evidence | `.re0/iteration/v2-pi-native-gateway/dori-usage-evidence.md` |
 
 기존 노트의 줄 번호 인용은 클론 커밋이 달라 이번에 재검증하지 못했다.
 

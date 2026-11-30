@@ -2,7 +2,7 @@
 
 ## 커밋과 범위
 
-- repo: elie222/rakazo, 로컬 체크아웃 /Users/devkade/src/lab/supervisor-bot/rakazo
+- Source: `elie222/rakazo`.
 - SHA: ee157300cf5ef2bfc1ae5fd7ba08ea7423a94e08 (`git rev-parse HEAD`로 확인)
 - 읽은 것: architecture-deps.json(측정된 workspace import 그래프), 루트 package.json, biome.json, infra/compose/docker-compose.yml, apps/api, apps/worker, apps/desktop, apps/web의 진입 파일, packages/adapters의 런타임/큐/realtime 파일, infra/sandboxes/supervisor, infra/updater.
 - 아무것도 실행하지 않았습니다. 빌드, 설치, 테스트, 스크립트 모두 실행하지 않았고 파일만 읽었습니다. 아래에서 "테스트"는 읽기만 한 것입니다.

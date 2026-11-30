@@ -1,6 +1,6 @@
 # dsh-superagent 프로토타입의 구조적 한계
 
-상태: 분석 기록. 2026-11-06. 대상은 `/tmp/dsh-sa` `8c32a9d` 하나다. Pivot과 Pi 하네스는 이 문서에 나오지 않는다. 그것은 [limits-pivot.md](limits-pivot.md)에 있다.
+Analysis notes, 2026-11-06. Scope: the dsh-superagent prototype at `8c32a9d`. For Pivot and its harness, see [limits-pivot.md](limits-pivot.md).
 
 스택도 다르다. dsh는 Cordis(`@deepseek-ai/cordis`)와 `@deepseek-ai/dsh-*` 패키지, 자체 SQLite 저장소(`src/app/store.ts`, node:sqlite)를 쓴다. pi-durable이 아니다.
 

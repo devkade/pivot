@@ -4,7 +4,7 @@
 
 ## 읽은 것과 읽지 않은 것
 
-- 읽음: lane 기록 165건(`state/lanes/*.json`), Discord 수신 메시지 1,053건(`state/discord-inbox.json`), `state/alerts.log`, `state/supervisor.json`, `config.json`, brief 샘플 2건(`briefs/ragna-pain-points.md`, `.dori-reliability-brief.md`), `state/discord-startup.md`, `state/discord-session-handoff.md`.
+- 읽음: lane 기록 165건, Discord 수신 메시지 1,053건, 경보 로그, supervisor 상태와 설정, brief 샘플 2건, 서비스 시작·인수 절차의 개요.
 - 읽지 않음: lane 내부의 omo 세션 대화(`~/.omo/agent/sessions`), Dori가 사용자 메시지를 어떻게 이해하고 답했는지의 품질, 비용·토큰.
 - 기간: 2026-10-09 ~ 11-01.
 - 분류 방법의 한계: 작업 유형은 lane 제목 키워드, 메시지 의도는 키워드 규칙이다. 근사치이며 정확하지 않다.
@@ -47,7 +47,7 @@
 ### 운영 구조
 - Lead 세션은 하나(OMO, 단일 `lead-session-id`). 수신 리스너와 감시자는 별도 프로세스(LaunchAgent). 메시지는 배치로 Lead에 전달됨(INBOUND_BATCH 68).
 - 감시 유닛: watch(lane 완료 신호), dead-panes, host guard(부하·메모리·디스크), freshness, inbound. 알림 로그의 LANE_DONE_CLAIMED 119, NUDGED 45.
-- Lead 교체 절차가 별도 runbook(`discord-session-handoff.md`)과 handoff 백업 파일로 존재: Lead의 대화 맥락이 교체되는 일이 실제로 있다.
+- Lead 교체 절차와 인수 기록이 있었다. Lead의 대화 맥락이 실제로 교체되므로 복구를 설계할 때 이 경우를 고려해야 한다.
 - 첫 lane 제목이 "Make Dori answer owner messages quickly": 응답성이 초기 관심사였음.
 
 ## 설계에 주는 함의 (추론)

@@ -2,7 +2,7 @@
 
 ## 범위와 방법
 
-대상은 `/tmp/ragna-github-research/zeroclaw`의 `30fabebc7056dd38a946aaa7c47696d10253416d` checkout이다. `git rev-parse HEAD`가 이 SHA와 일치함을 확인했다. 아래 근거는 이 저장소의 코드·테스트 정의·문서만 사용하며, 각 링크는 불변 `blob/<sha>/<path>#Lx-Ly`다. 코드나 테스트는 실행하지 않았다. 테스트 언급은 테스트 본문이 특정 동작을 겨냥한다는 뜻이지 통과/실행 증거가 아니다. 런타임 동작을 소스 밖에서 추정하지 않는다.
+The source checkout was verified at `30fabebc7056dd38a946aaa7c47696d10253416d` using `git rev-parse HEAD`. Evidence comes only from checkout code, test definitions, and docs, cited as immutable blobs with line ranges. Tests and code were read but not run. Test references identify what assertions cover; they do not establish passing tests or runtime behavior.
 
 `report.md`를 처음부터 끝까지 읽고, 우선순위로 지정된 다섯 주장을 호출 경로와 상태 변경/외부 effect까지 추적했다. 추가로 concurrency, profile isolation, plugin lifecycle, extensibility 및 비용 주장을 점검했다. 주요 조사 경로: `crates/zeroclaw-runtime/src/tools/delegate.rs`, `control_plane/{reaper.rs,task_registry.rs,task_store_sqlite.rs}`, `rpc/dispatch.rs`, `infra/acp_session_store.rs`, `security/auth_provider/mod.rs`, `integrations/registry.rs`, `plugin_runtime.rs`, `plugins/src/{wasi_http.rs,component_websocket.rs}`, `config/multi_agent.rs`, `tests/system/multi_agent_e2e.rs`, `observability/broadcast.rs`, delegation/runtime-state docs. 보고서가 명시한 대로 전체 저장소의 전수 감사는 아니다.
 

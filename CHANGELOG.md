@@ -13,6 +13,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
   activation restores the prior release and its backed-up state; agent shells cannot change installations
   (`scripts/pivot.test.ts`, `extensions/coding-tools/test/bash.test.ts`).
 
+### Changed
+
+- Release verification and deployment examples use operator-supplied settings instead of a specific installation.
+
 ### Fixed
 
 - The in-process Watchdog no longer lets notices whose thread does not exist yet (a notify channel nobody posted in)
@@ -77,11 +81,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 - A Ticket's thread is named in the person's own language, and its id keeps a readable English slug that Main passes
   as `create_ticket`'s `slug` (`로그인 폼 버그 수정` → `login-bug-<id>`); a title with no English and no slug shows the bare
-  id as before (`74b0e72`; verify runs `20261120-005734`, `20261120-013717`).
+  id as before (`74b0e72`; verified live).
 - An Executor can send news mid-work through `progress`'s `note` field (the brief's premise is wrong, a partial
   result is usable, the work will take far longer, a risky step is next). It reaches the Ticket's thread at once through
-  Main, never counts as the result, and is bounded to 12 per period and 600 characters (`935227a`; verify run
-  `20261119-172015`).
+  Main, never counts as the result, and is bounded to 12 per period and 600 characters (`935227a`; verified live).
 
 ### Changed
 
@@ -100,12 +103,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - A heartbeat reaches the thread at most once every fifteen minutes, as an interim report, instead of every three; a
   note restarts that window (`935227a`).
 - With no `timeZone` in `config.json`, times a person or a model reads follow the machine's own zone instead of UTC. A
-  written name, `"UTC"` included, still wins; state, logs and JSON stay UTC. Prod, which sets no zone, moves to `+09:00`
-  on its next start (`f46d33e`).
+  written name, `"UTC"` included, still wins; state, logs and JSON stay UTC (`f46d33e`).
 - The page folds a run of steps to one line that still names its counts, its first error and its newest thought; one
   click on that line opens it to one row per step and the next shuts it. Main starts shut, an Executor open; cards and
   thoughts open on their own and stay open while the run streams. The three-level control and the `f` key are gone
-  (`7264bdf`; verify run `20261119-151431`).
+  (`7264bdf`; verified live).
 
 ### Fixed
 
@@ -132,14 +134,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
   is nudged, and a cut-off run is continued up to three times before it reports `failed` (`4fbad8f`).
 - A model picked on the page (Main's or the Executor's) is written to `config.json` and survives a restart; it
   used to be one conversation's setting that the next start overwrote. The Extensions panel and the Models view now
-  write the file through one queue, so changes made together never undo each other (`3e45f8c`; verify run
-  `20261119-135310`).
+  write the file through one queue, so changes made together never undo each other (`3e45f8c`; verified live).
 - Model requests record `pi.ai.request` spans and the `pi.ai.tokens` and `pi.ai.cost` metrics again; they had stopped
-  on 2026-11-10 when the host started handing Durable pi-coding-agent's `ModelRuntime` (`690dd80`; seen live in verify
-  run `20261119-133518`).
-- A console served on the tailnet at port 443 admits a browser that names it without the port
-  (`https://box.tail.ts.net`): its Host and Origin used to be refused as "not this tailnet authority", which only the
-  `:443` form passed (`server-admit.test.ts`).
+  on 2026-11-10 when the host started handing Durable pi-coding-agent's `ModelRuntime` (`690dd80`; verified live).
+- A console served on the tailnet at port 443 admits a browser that names it without the port: its Host and Origin
+  used to be refused as "not this tailnet authority", which only the `:443` form passed (`server-admit.test.ts`).
 
 ### Tests and verification
 
@@ -147,9 +146,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
   the settings schema (`bdc525a`).
 - The verify-pivot recipes expect `reply`-only answers (no `pivot.main-answer` span), answers split at 1,900 characters
   and Receipts that end `failed`; verify-ticket-periods is synced to `b0c3477` and states its real run time (`7dc794d`).
-  The restart-recovery and follow-up journeys passed on these recipes in run `20261119-133518`.
-- Delivery issue 02's acceptance 6, a send Discord refuses, is recorded as verified live by run `20261117-135739`
-  (`aadea3b`).
+  The restart-recovery and follow-up journeys passed in live verification.
+- Delivery issue 02's acceptance 6, a send Discord refuses, was verified live (`aadea3b`).
 
 ## 0.1.0 — 2026-11-17
 

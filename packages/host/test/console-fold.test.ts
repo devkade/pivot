@@ -12,7 +12,7 @@ const TURN = [
   entry({ id: "1.0", kind: "thinking", text: "Let me check the fold rules again\nand the preview window" }),
   entry({ id: "1.1", kind: "tool_call", tool: "bash", callId: "c1", args: JSON.stringify({ command: "grep -rn fold packages" }) }),
   entry({ id: "2", kind: "tool_result", tool: "bash", callId: "c1", text: "12 matches" }),
-  entry({ id: "1.2", kind: "tool_call", tool: "read", callId: "c2", args: JSON.stringify({ path: "/Users/devkade/x.ts" }) }),
+  entry({ id: "1.2", kind: "tool_call", tool: "read", callId: "c2", args: JSON.stringify({ path: "/tmp/test-project/x.ts" }) }),
   entry({ id: "3", kind: "tool_result", tool: "read", callId: "c2", text: "const a = 1;" }),
   entry({ id: "1.3", kind: "tool_call", tool: "bash", callId: "c3", args: JSON.stringify({ command: "sqlite3 pivot.sqlite 'select kind'" }) }),
   entry({ id: "4", kind: "tool_result", tool: "bash", callId: "c3", isError: true, text: "Error: no such table: entries\n  at Database.prepare" }),
@@ -118,7 +118,7 @@ test("toggleFold flips between the two states, one click each way: a run and a t
 });
 
 test("a report's state comes from its header, and what was written is the body", () => {
-  const text = "[report ticket console-5bc31e728ff4c46c] state: ready; reply in thread discord:1571800412065890317\nWrite-up: done";
+  const text = "[report ticket console-0000000000000001] state: ready; reply in thread discord:fixture-thread\nWrite-up: done";
   assert.equal(reportState(text), "ready");
   assert.equal(reportBody(text), "Write-up: done");
   assert.equal(reportState("just a note"), undefined);

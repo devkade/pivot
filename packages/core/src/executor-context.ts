@@ -134,10 +134,8 @@ export async function submitToExecutor(
   return { outcome: outcomeOf(rt, ticketId, key, openAtSubmit, () => submission.wait(CTX)) };
 }
 
-// P7's one work directory per Ticket, created before `start` for every Executor, profile or not (the structural fix for
-// verify-pivot run 20261112-130715: a profile-less Executor got no `workDir` at all, so nothing in the contract said
-// where its writes belonged). `ticketPath` is still the only way an Executor should name a file inside it; this
-// directory is what it is safe relative to.
+// P7 gives every Executor, profile or not, a work directory created before `start`. A profile-less Executor used
+// to get no work directory at all. `ticketPath` is the only way an Executor should name a file inside it.
 //
 // Synchronous, and no promise to await, because `startAssignment` sits between the Ticket's start commit and the
 // Executor's `start`: an await there is the extra tick `ticket-task.ts` keeps out of that window, and it hands the

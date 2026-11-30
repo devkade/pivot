@@ -4,7 +4,7 @@
 
 - 공식 저장소: [`openclaw/openclaw`](https://github.com/openclaw/openclaw)
 - 고정 커밋: `aee313609a4d3d01185905f60089daa744fec7c2`
-- 로컬 clone `/tmp/ragna-github-research/openclaw`의 HEAD가 지정 SHA와 일치함을 확인했다. Clone의 tracked file은 54,960개. Clone은 수정하지 않았다.
+- HEAD matched the pinned revision. The checkout contained 54,960 tracked files and was not modified.
 - 근거는 이 커밋의 저장소 소스, 테스트, 스키마, 문서뿐이다. 테스트는 읽었고 실행하지 않았다. 프로젝트 코드 실행, 설치, 서비스 시작, 계정/자격증명 접근은 하지 않았다.
 - 기존 slice `slice-1.md`부터 `slice-6.md`까지 모두 읽었다. 그 중 런타임/호출부/테스트 내용을 source에서 재확인했고, 특히 slice에 불완전했던 inbound path, swarm/collect, 다중 agent 문서의 제한을 반영했다. 이 문서는 slice 요약을 근거로 삼지 않고 각 주요 주장에 고정 SHA의 GitHub blob 인용을 붙인다.
 

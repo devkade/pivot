@@ -2,7 +2,7 @@
 
 ## 커밋과 범위
 
-- 저장소: https://github.com/milind-soni/OpenMausBot (로컬 checkout `/Users/devkade/src/lab/supervisor-bot/openmausbot`)
+- Source: [OpenMausBot](https://github.com/milind-soni/OpenMausBot).
 - SHA: `7e28ea4174e1bd8e23175293862f011c469eb453` (`git rev-parse HEAD`로 확인)
 - 읽은 것: `architecture-deps.json`(측정된 import 그래프, 11 units), `package.json`, `pnpm-workspace.yaml`, `compose.yaml`, `tsconfig.json`, `.oxlintrc.json`, `AGENTS.md`, `electron/main.mjs`·`electron/preload.cjs`, `server/index.ts` 일부, `server/drivers/**` 일부, `server/message-db.ts`, `companion/src/index.ts`, `cloudflare/*/wrangler.jsonc`·README, `scripts/mcp-server.ts`, `src/main.tsx`·`src/state/api.ts`·`src/lib/live-events.ts`.
 - 실행한 것은 없다. 빌드, 설치, 테스트, 스크립트는 하나도 돌리지 않았다. 테스트 파일은 이 문서에서 근거로 쓰지 않았다.
@@ -184,7 +184,7 @@ sequenceDiagram
 
 ## 독립 검증 반영
 
-[./verification.md](./verification.md)의 **반박**·**한정** 항목을 `/Users/devkade/src/lab/supervisor-bot/openmausbot`(HEAD `7e28ea4174e1bd8e23175293862f011c469eb453`)에서 다시 읽어 판정했다. 읽기만 했고 아무것도 실행하지 않았다. 번호는 verification.md 판정표의 번호다.
+The contradictions and qualifications in [verification.md](verification.md) were rechecked against `7e28ea4174e1bd8e23175293862f011c469eb453` by reading files only. The row numbers match the verification table.
 
 | 번호 | claim | verdict | action taken | evidence link |
 |---|---|---|---|---|

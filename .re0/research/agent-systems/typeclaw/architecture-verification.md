@@ -3,7 +3,7 @@
 ## 범위와 방법
 
 - 대상 검증 문서: `architecture.md` (같은 디렉터리). 입력 `architecture-deps.json`, `architecture-deps.mjs`도 함께 확인했다.
-- 대상 checkout: `/tmp/ragna-github-research/typeclaw`, 고정 SHA `9b93be0ca303f92a13550a74f16d1101364a5c2a`. 첫 명령 `git -C /tmp/ragna-github-research/typeclaw rev-parse HEAD`가 이 SHA와 일치했다(PASS).
+- `git rev-parse HEAD` in the source checkout matched the pinned revision `9b93be0ca303f92a13550a74f16d1101364a5c2a`.
 - checkout은 읽기만 했다. 설치·빌드·테스트·스크립트 실행은 하지 않았다. `read`, `rg`, `git show`, `git ls-files`만 썼다. 테스트 파일은 읽기만 하고 실행하지 않았다.
 - 증거 구분: 각 주장은 **문서/주석 의도**, **도달 가능한 소스 경로**(실제 호출·import), **테스트 assertion**(읽기만 함) 중 무엇에 기대는지 문장 안에서 구분했다. 테스트 assertion은 이 문서의 어떤 판정도 뒷받침하는 근거로 쓰지 않았다.
 - 부재 진술은 모두 "inspected paths에서 확인되지 않음"으로 한정했다. RAM, 성능, 보안 보장은 구조와 README 주장으로부터 도출하지 않았다.
@@ -105,8 +105,8 @@
 
 ## deps 재현
 
-- 실행: `node /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/research/agent-systems/typeclaw/architecture-deps.mjs /tmp/ragna-github-research/typeclaw > /tmp/sb-verify-typeclaw.json`. 종료 코드 0.
-- `cmp /tmp/sb-verify-typeclaw.json architecture-deps.json`: 차이 없음(identical, 출력 없음, 종료 코드 0).
+- From this report directory with `checkout` set to the pinned source checkout: `node architecture-deps.mjs "$checkout" > deps-reproduced.json`. The original run exited 0.
+- `cmp deps-reproduced.json architecture-deps.json` produced no output and exited 0 in the original verification.
 - 재현 결과: 45 units, 253 edges, 합계 1447 import, cycle 1개(크기 32). 이 값은 `architecture.md`의 수치와 일치한다.
 
 ## 링크 점검

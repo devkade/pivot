@@ -2,7 +2,7 @@
 
 ## 범위와 방법
 
-대상은 `zeroclaw-labs/zeroclaw`의 고정 커밋 `30fabebc7056dd38a946aaa7c47696d10253416d`뿐이다. `/tmp/ragna-github-research/zeroclaw`의 `git rev-parse HEAD`가 이 SHA와 일치했고 `git status --porcelain`은 비어 있었다. 입력 세 파일(`architecture.md`, `architecture-deps.json`, `architecture-deps.mjs`)은 모두 존재했다. 문서 전문을 먼저 읽은 뒤 주장마다 이 checkout의 소스·문서·테스트·Cargo/clippy 설정과 대조했다. 웹, 외부 문서, dependency repo는 보지 않았다.
+Verification used only `zeroclaw-labs/zeroclaw` at `30fabebc7056dd38a946aaa7c47696d10253416d`. `git rev-parse HEAD` matched and `git status --porcelain` was empty. The inputs were `architecture.md`, `architecture-deps.json`, and `architecture-deps.mjs`. Claims were checked against checkout source, docs, tests, Cargo and Clippy configuration, not external websites, documents, or dependency repositories.
 
 실행한 것은 읽기 전용 명령과 아래 "deps 재현"의 스크립트뿐이다. 빌드, 설치, 테스트, repo 스크립트는 실행하지 않았다. 테스트 코드는 읽기만 했고 실행하지 않았다. 근거는 세 가지로 나눠 비고에 적었다. **문서 의도**는 doc/주석이 말하는 것이고, **소스 경로**는 호출부로 이어지는 실제 코드이며, **테스트 단언**은 읽은 테스트가 단언하는 값이다. 성능·RAM·보안 보장은 구조에서 끌어내지 않았다.
 
@@ -154,13 +154,13 @@
 실행한 명령:
 
 ```
-node /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/research/agent-systems/zeroclaw/architecture-deps.mjs /tmp/ragna-github-research/zeroclaw > /tmp/sb-verify-zeroclaw.json
-cmp /tmp/sb-verify-zeroclaw.json /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/research/agent-systems/zeroclaw/architecture-deps.json
+node architecture-deps.mjs "$checkout" > deps-reproduced.json
+cmp deps-reproduced.json architecture-deps.json
 ```
 
 결과: node 종료 코드 0, `cmp` 출력 없음(종료 코드 0). **두 파일은 바이트 단위로 동일하다(identical).** 산출 JSON의 `sha`는 `30fabebc7056dd38a946aaa7c47696d10253416d`이고 units 29, edges 122, cycles 1묶음이다.
 
-추가로 `architecture-deps.mjs`를 `/tmp/sb-scratch-zc/deps-rootonly.mjs`로 복사해 한 곳만 바꿨다(루트 unit의 `.rs` 목록에서 다른 workspace member 경로 아래 파일을 제외). 이 복사본은 검증용 스크래치이고 산출물이 아니며 checkout 파일은 읽기만 했다. 결과:
+A scratch copy of `architecture-deps.mjs` was used to remeasure the root unit after excluding files under other workspace members. No checkout files were modified. Results:
 
 | 항목 | 원본 JSON | 루트 소유 파일만 센 재측정 |
 |---|---|---|

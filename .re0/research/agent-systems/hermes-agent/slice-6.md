@@ -2,7 +2,7 @@
 
 ## 경계와 판독 기준
 
-검증한 저장소는 `/tmp/ragna-github-research/hermes-agent`, HEAD `63d0b94120027d487c9a5235b9ec64b696af1b26`이며 작업 트리는 변경 사항이 없었다. 이하 인용은 모두 이 고정 커밋의 GitHub blob 경로와 줄 번호다. 예: [tools/delegate_tool.py#L555-L589](https://github.com/NousResearch/hermes-agent/blob/63d0b94120027d487c9a5235b9ec64b696af1b26/tools/delegate_tool.py#L555-L589). 코드는 읽기만 했고 테스트는 실행하지 않았다. 문서/주석은 의도, 호출 경로는 정적 도달 가능성, 테스트는 명시된 검증 범위로 각각 구분한다. 정적 코드만으로 실제 운영 환경의 성공 여부를 보증하지 않는다.
+The source checkout was clean at `63d0b94120027d487c9a5235b9ec64b696af1b26`. Source citations use immutable blob links and line ranges, for example [tools/delegate_tool.py#L555-L589](https://github.com/NousResearch/hermes-agent/blob/63d0b94120027d487c9a5235b9ec64b696af1b26/tools/delegate_tool.py#L555-L589). Code and tests were read, not run. Documented intent, statically reachable paths, and test assertions are separate from verified runtime behavior.
 
 ## 책임 지도
 

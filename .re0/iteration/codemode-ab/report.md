@@ -1,6 +1,6 @@
 # codemode in the Executor Session: the A/B
 
-`.scratch/codemode/issues/01`, acceptance 4. Measured 2026-11-10 with `node packages/e2e/eval/codemode/run.ts --yes`.
+Measured 2026-11-10 with `node packages/e2e/eval/codemode/run.ts --yes`.
 Raw rows: [codemode-ab-short.json](codemode-ab-short.json) and [codemode-ab-long.json](codemode-ab-long.json). A first, short-only
 run was re-run with corrected token accounting; the correction is explained with the numbers, and the table below is the
 re-run.

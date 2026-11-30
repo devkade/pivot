@@ -1,5 +1,5 @@
 {
-  "command": "node /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/research/agent-systems/openbot/architecture-deps.mjs /Users/devkade/src/lab/supervisor-bot/openbot",
+  "command": "node architecture-deps.mjs <checkout>",
   "cycles": [],
   "edges": [
     {

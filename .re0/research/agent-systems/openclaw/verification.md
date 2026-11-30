@@ -2,7 +2,7 @@
 
 ## 범위와 방법
 
-대상은 공식 `openclaw/openclaw` 저장소의 고정 커밋 `aee313609a4d3d01185905f60089daa744fec7c2`뿐이다. `/tmp/ragna-github-research/openclaw`의 HEAD가 해당 SHA임을 확인했고 working tree 변경은 없었다. 보고서 전문을 먼저 읽은 뒤 주장과 연관된 구현 및 테스트를 대조했다. 테스트는 파일과 assertion을 읽기만 했고 실행하지 않았다. 프로젝트 실행, 설치, 서비스 및 계정 접근은 하지 않았다.
+Verification used only the official `openclaw/openclaw` checkout at `aee313609a4d3d01185905f60089daa744fec7c2`. HEAD matched and the worktree was clean. The full report was read before checking the related implementation and test assertions. No code, tests, installation, or services were run, and no accounts were accessed.
 
 상태 표기: **확인** = 인용한 구현/문서가 주장의 범위에서 직접 뒷받침, **반박** = source가 주장과 다른 사실을 보임, **한정** = 핵심은 맞으나 일반화 또는 중요한 조건이 있음, **미해결** = 검사한 경로만으로 판정 불가. “확인되지 않음”은 저장소 전체 부재를 뜻하지 않는다.
 

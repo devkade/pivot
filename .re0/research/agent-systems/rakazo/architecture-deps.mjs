@@ -159,7 +159,7 @@ function sortedObj(obj) {
   return o;
 }
 const out = {
-  command: `node ${process.argv[1]} ${repo}`,
+  command: "node architecture-deps.mjs <checkout>",
   cycles: sccs,
   edges: [...edgeMap.entries()]
     .map(([k, count]) => { const [from, to] = k.split("\u0000"); return { count, from, to }; })

@@ -3,14 +3,14 @@
 Greenfield TypeScript project. There is NO existing code to integrate with (all prior tracked files were removed). The surrounding system is the Pi package set, pinned at 1.4.0 (experimental APIs, breaking changes between minors).
 
 ## Read these first (all local, read-only)
-- Requirements (정본): /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/iteration/v2-pi-native-gateway/re0-memo.md  (sections "현재 목표와 확정 요구", "1st: 대화와 작업 하나의 병행", "1st: 기본 관측성", "학습과 안티패턴")
-- Candidate catalog + one proposed mapping: /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/iteration/v2-pi-native-gateway/durable-structure.md (a PROPOSAL, not approved; part 1 = structure candidates A–E, part 2 = lead/lane mapping for the 2nd milestone)
-- pi-durable 1.4.0 analysis: /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/research/pi-durable-1.4.0.md
+- Requirements (정본): [re0-memo.md](../re0-memo.md) (sections "현재 목표와 확정 요구", "1st: 대화와 작업 하나의 병행", "1st: 기본 관측성", "학습과 안티패턴")
+- Candidate catalog + one proposed mapping: [durable-structure.md](../durable-structure.md) (a PROPOSAL, not approved; part 1 = structure candidates A–E, part 2 = lead/lane mapping for the 2nd milestone)
+- pi-durable 1.4.0 analysis: [pi-durable-1.4.0.md](../../../research/pi-durable-1.4.0.md)
 - Real package sources (types + README + CHANGELOG), unpacked npm tarballs:
-  - /tmp/arch-1st/ground/earendil-works-pi-durable-1.4.0/package   (README.md 876 lines; dist/**/*.d.ts)
-  - /tmp/arch-1st/ground/earendil-works-chord-1.4.0/package
-  - /tmp/arch-1st/ground/earendil-works-pi-telemetry-1.4.0/package
-- Reference-only (do not copy): a comparable single-agent system, github.com/jessfraz/agent, cloned at /var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/jfagent (README.md, docs/architecture.md). Its transferable ideas: single writer per store; stored records are intent+evidence, native handles re-verified before effects; unanswered effects are `uncertain` and never auto-replayed; events durably admitted then linked or dismissed with a reason; polling and judging in separate lanes; "worker finished" != "user's outcome resolved".
+  - `@earendil-works/pi-durable@1.4.0` (README.md 876 lines; dist/**/*.d.ts)
+  - `@earendil-works/chord@1.4.0`
+  - `@earendil-works/pi-telemetry@1.4.0`
+- Reference-only (do not copy): a comparable single-agent system, [jessfraz/agent](https://github.com/jessfraz/agent) (README.md, docs/architecture.md). Its transferable ideas: single writer per store; stored records are intent+evidence, native handles re-verified before effects; unanswered effects are `uncertain` and never auto-replayed; events durably admitted then linked or dismissed with a reason; polling and judging in separate lanes; "worker finished" != "user's outcome resolved".
 - Pi philosophy (the user always follows it): small core, features as plugins/extensions, add a responsibility only when actually needed, reuse Pi packages instead of reimplementing.
 
 ## Hard requirements (1st milestone, from the memo)
@@ -38,24 +38,24 @@ User decisions (from conversation):
 D1. Lead / Lane / Subagent in the 1st milestone: "lead does conversation, supervision and orchestration; the real work is done by a lane or subagent." The Lead (Main conversation) never does the work itself. There is NO single-model-call task, NO special "draft" work kind; "draft" was only an example request. The work is generic: whatever the lane (a Durable conversation with tools) does.
 D2. Still ONE active job at a time in 1st (multiple concurrent jobs are out of scope), but keep keys/shape so it can lift.
 D3. The 2nd-milestone verification protocol (lead sets verification criteria before dispatch; lane's "done" is only a verification request; lead verifies and asks for fixes) is NOT yet confirmed as 1st scope. Do not build it, but do not make it impossible: show where it would attach.
-D4. Multi-bot future (3rd milestone, NOT built now): a default "chief-of-staff" bot plus specialist bots (e.g. infra monitoring). Bot = same core + different manifest (plugins, sources, authority, channel). Users may talk to specialist bots directly; a group-chat is imagined (undecided). Bots talk by a narrow message contract (handoff / report / escalate / ask), no shared stores, each bot is the single writer of its own storage. See /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/iteration/v2-pi-native-gateway/multi-bot-structure.md. REQUIREMENT for this round: the Lead<->Lane contract you design should be the SAME kind of contract a bot would use to hand off/report to another bot later, WITHOUT building any multi-bot machinery now (no registry, no bot manager, no group chat). State in one short section exactly what would change to get there.
+D4. Multi-bot future (3rd milestone, NOT built now): a default "chief-of-staff" bot plus specialist bots (e.g. infra monitoring). Bot = same core + different manifest (plugins, sources, authority, channel). Users may talk to specialist bots directly; a group-chat is imagined (undecided). Bots talk by a narrow message contract (handoff / report / escalate / ask), no shared stores, each bot is the single writer of its own storage. See [multi-bot-structure.md](../multi-bot-structure.md). REQUIREMENT for this round: the Lead<->Lane contract you design should be the SAME kind of contract a bot would use to hand off/report to another bot later, WITHOUT building any multi-bot machinery now (no registry, no bot manager, no group chat). State in one short section exactly what would change to get there.
 D5. The Lane may in future be an EXTERNAL agent harness (Pi, Claude Code, Codex...). Do not build adapters; but keep the Lead<->Lane boundary narrow enough that a Durable-conversation lane and an external-harness lane are interchangeable behind it. Distinguish "Durable coordination state recovers" from "external harness execution recovers".
 D6. Plugin structure is still mandatory from day one; core stays small; Pi philosophy governs.
 D7. Out of scope still: external data integrations, dashboards, profiles/bot management, exact surface choice (keep behind Surface seam).
 D8. Alert wording (template vs model-voiced), lane tool set, context passing (digest vs fork), silence interval: OPEN. Pick a default, mark it OPEN, make it swappable via plugin or policy.
 
 PRIOR ART (round 1, you may reuse or reject; justify deviations):
-- Synthesized round-1 sketch: /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/iteration/v2-pi-native-gateway/1st-design/sketch.ts and rationale.md (reducer-centric: one doc, applyWork, one Relay task kind, notices as model-less entries, cursor pump).
+- Synthesized round-1 sketch: [sketch.ts](sketch.ts) and [rationale.md](rationale.md) (reducer-centric: one doc, applyWork, one Relay task kind, notices as model-less entries, cursor pump).
 - Round-1 cross-judge findings on Durable API errors (already folded into that sketch): run settle values are "done"|"unanswered"; Tx.entry is a READ (writes = tx.appendEntry); outside commit read with Conversation.entries + page cursor (minEntryId inclusive); doc roots must be JsonObject => use `type`; never await runtime reads inside a commit callback; chord traceIn/withTelemetry import from @earendil-works/chord/context; Extension/ToolRegistration are objects; createSqliteTelemetry takes a DB handle.
-- Also useful: /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/iteration/v2-pi-native-gateway/durable-structure.md part 2 and the OMO session gateway idea (see re0-memo.md "구조 레퍼런스: OMO session gateway"): delivery receipts distinguish queued -> admitted -> applied / refused / uncertain, idempotency receipts, report/question/done outbox with ack cursor, reply tokens for questions. Reference for WHAT to distinguish, not to copy.
+- Also useful: [durable-structure.md](../durable-structure.md) part 2 and the OMO session gateway idea (see [re0-memo.md](../re0-memo.md) "구조 레퍼런스: OMO session gateway"): delivery receipts distinguish queued -> admitted -> applied / refused / uncertain, idempotency receipts, report/question/done outbox with ack cursor, reply tokens for questions. Reference for WHAT to distinguish, not to copy.
 
 
 ---
 # ROUND 3 — "Durable-max" constraint (user decision: "pi-durable을 최대 활용하는 방향성으로 고려할 것")
 
-Round 2 produced a synthesized BASELINE ("A"): message-contract-centric Lead<->Lane with its OWN ledger doc (gw.ledger: Msg log + Receipt list), a Lane port, and one Relay task kind. It is at /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/iteration/v2-pi-native-gateway/1st-design/sketch.ts and rationale.md. Read both.
+Round 2 produced a synthesized BASELINE ("A"): message-contract-centric Lead<->Lane with its OWN ledger doc (gw.ledger: Msg log + Receipt list), a Lane port, and one Relay task kind. It is at [sketch.ts](sketch.ts) and [rationale.md](rationale.md). Read both.
 
-Observation that motivates this round: Durable ALREADY provides much of what A re-implements. Verify each in /tmp/arch-1st/ground/earendil-works-pi-durable-1.4.0/package (README + dist/**/*.d.ts), do not trust this list:
+Observation that motivates this round: Durable ALREADY provides much of what A re-implements. Verify each in `@earendil-works/pi-durable@1.4.0` (README + dist/**/*.d.ts), do not trust this list:
 - Conversation inbox: submit() queues in docs["pi.inbox"], then "placed"; Submission status queued|placed|done, settle done|unanswered; whenBusy steer|followUp|reject; submission.abort() withdraws a queued item; requestId dedupe => these are NATIVE delivery receipts + idempotency.
 - Writes: entries of only {kind,data} append at once, never queued, invisible to the model (a native way to push facts/notices into a conversation without waking it).
 - Ownership tree + background boundary (anchor pattern, example 23), bottom-up abort, abort({background:true}), subagent tool pattern (child conversation owned by the tool task), idle semantics.
@@ -77,7 +77,7 @@ The direction is settled; this round restructures it into a clean, implementable
 DECISIONS (user):
 - Structure B, pi-durable maximum use. No gateway-owned state document. Job = Durable background task; Lane = conversation owned by the job task; Subagent = conversation owned by a lane tool task (foreground). Job state is a pure view over Durable records.
 - ONE Lead conversation (chief-of-staff, whole context). Topic threads are routing keys only.
-- Representative requests: research/analysis/transformation jobs (evidence: /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/iteration/v2-pi-native-gateway/dori-usage-evidence.md). Concurrent jobs allowed; maxConcurrentJobs implemented, default unlimited. Fan-out with optional group label.
+- Representative requests: research/analysis/transformation jobs (evidence: [dori-usage-evidence.md](../dori-usage-evidence.md)). Concurrent jobs allowed; maxConcurrentJobs implemented, default unlimited. Fan-out with optional group label.
 - Delegation carries done signals (file signals core; other kinds via plugin SignalChecker). Lane "done" is a CLAIM; a deterministic checker verifies; pass => done (tell first, then result); fail => results given to the Lead, the Lead model decides (revise or ask user). No automatic retry.
 - Reporting: push AND pull. Push: job task is the only writer into the Lead; wake (input) for ask/blocked/verify_failed/failed; inform (model-visible write) for progress (coalesced: 1 per 15 min per job), done, cancelled; operator-only writes otherwise. Users also receive progress notices. Pull: job_status tool computes views from Durable.
 - User input to the Lead uses whenBusy "steer" by default.
@@ -85,7 +85,7 @@ DECISIONS (user):
 - Lead tools: hand_off, revise_job, answer_question, cancel_job, job_status. Lane tools: ask{blocking}, progress, claim_done (+ plugin tools e.g. subagent).
 - Plugin-first, small core, Pi philosophy. First surface candidate: Discord threads. Observability: ops log, conversation log, job status + history, ID/trace correlation via Durable carriers; logs are not truth.
 
-EXPERIMENT RULES (faux provider; code in /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/iteration/v2-pi-native-gateway/1st-design/spikes, results in ../compare-A-vs-durable-max.md):
+EXPERIMENT RULES (faux provider; code in [spikes](spikes/), results in [the comparison](compare-A-vs-durable-max.md)):
 R1 terminate ends a run only if every call in the round terminates => blocked derives from an OPEN BLOCKING ASK ENTRY.
 R2 a submit into the lane of a terminal job runs => tombstone lane (configure model:null) at done/failed/aborted; verified to hold across reopen; Durable has no harness-wide default model; lanes must be created with an explicit model (raw ownerless createConversation did not inherit it).
 R3 long in-memory waits inside a phase get parked after 5 SIGKILLs (restart_limit) => watch by short durable sleeps.
@@ -94,25 +94,25 @@ R5 steer during a Lead tool round joins that run; during a tool-less answer it i
 R6 parallel lane tools appending kind/data-only entries mid-run do not break tool result order or model context; transcript order = commit order => key by call id.
 R7 cost: 50 jobs @200ms polling = <8% CPU, no Lead latency impact, polling adds no rows; must read lane entries after a cursor, not the whole context.
 
-BASELINE to restructure: /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/iteration/v2-pi-native-gateway/1st-design/sketch.ts and rationale.md (current synthesized B). Treat it as a draft, not a contract: improve module boundaries, naming, depth.
+BASELINE to restructure: [sketch.ts](sketch.ts) and [rationale.md](rationale.md) (current synthesized B). Treat it as a draft, not a contract: improve module boundaries, naming, depth.
 
 STILL OPEN (you must propose and defend one answer each, marked as proposal):
-O1 Plugin loading: chord's PluginRef is Facet|string|URL; a plain GatewayPlugin object is not one. Use chord host/facets for plugins, or plain objects with chord only for Context/telemetry? Verify chord's API in /tmp/arch-1st/ground/earendil-works-chord-1.4.0/package.
+O1 Plugin loading: chord's PluginRef is Facet|string|URL; a plain GatewayPlugin object is not one. Use chord host/facets for plugins, or plain objects with chord only for Context/telemetry? Verify chord's API in `@earendil-works/chord@1.4.0`.
 O2 Lead context growth policy (compaction/reset) — minimal 1st answer.
 O3 Lane context passing at hand_off (digest of last N Lead turns vs fork of the Lead).
 O4 Where the deterministic checker runs commands safely (if at all in 1st).
 
-REQUIRED OUTPUT SHAPE: module map with file layout (core vs plugins), dependency direction, public API (what a host imports, what a plugin author imports), type sketch, the job task phase machine, the Lead write policy table, test plan (pure tests vs Durable faux tests vs SIGKILL tests, mapping to R1-R7), and an implementation order (first vertical slice). Also screen against /Users/devkade/.agents/skills/architect/references/design-red-flags.md.
+REQUIRED OUTPUT SHAPE: module map with file layout (core vs plugins), dependency direction, public API (what a host imports, what a plugin author imports), type sketch, the job task phase machine, the Lead write policy table, test plan (pure tests vs Durable faux tests vs SIGKILL tests, mapping to R1-R7), and an implementation order (first vertical slice). Also screen against the architect skill's design red flags reference.
 
 
 ---
 # ROUND 5 — fix verified design defects (override earlier text when in conflict)
 
-BASELINE: /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/iteration/v2-pi-native-gateway/1st-design/sketch.ts + rationale.md (round-4 synthesis). INTERROGATE REPORT with verified, reproduced defects: /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/iteration/v2-pi-native-gateway/1st-design/interrogate/report.md (repro scripts copied into your dir under ./repros/a1, a2, a3; run with: cd ./repros/aN && node <file>.ts).
+BASELINE: [sketch.ts](sketch.ts) + [rationale.md](rationale.md) (round-4 synthesis). See the [interrogate report](interrogate/report.md) for reproduced defects, archived scripts, and reproduction prerequisites.
 
 NEW USER DECISIONS:
 - /cancel command is OUT OF SCOPE for now (deferred). Remove it from the design. Defects F2 and F3 (both caused by root.abort in /cancel) are deferred with it. Do not design around them, but do not make a design that relies on root.abort of the Lead.
-- Surface for 1st = Discord via agent-messenger BOT mode (DiscordBotClient/DiscordBotListener; reuse patterns from ~/.dori/discord-inbound.ts: owner/channel filter, ack reaction, backfill on reconnect). iOS app is 2nd (keep the Surface seam; note what the 2nd app would need, do not build).
+- Surface for 1st = Discord via agent-messenger BOT mode (DiscordBotClient/DiscordBotListener; reuse patterns from Dori’s `discord-inbound.ts`: owner/channel filter, ack reaction, backfill on reconnect). iOS app is 2nd (keep the Surface seam; note what the 2nd app would need, do not build).
 - Keep the "gw." prefix.
 - Role separation direction agreed: Lead and Lane are role definitions (model, instructions, tools) mapped onto Durable's per-conversation agent (pi.agent). Core fixes the invariants (Lead: only its 5 tools, no work tools; Lane: the 3 report tools always present). Skills/SOUL.md/memory: deferred; leave a seam (instructions/section) only.
 
