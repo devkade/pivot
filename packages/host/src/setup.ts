@@ -1,10 +1,11 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+// Run an extension's setup and persist the resulting settings entry.
+import { readFile } from "node:fs/promises";
 import { compile } from "@earendil-works/pi-schema";
 import type { PivotExtensionDefinition, ExtensionSetup, SetupChoice } from "@pivot/extension-api";
 import { CONFIG_SCHEMA_FILE, writeConfigSchema } from "./config-schema.ts";
 import { withDefaultAgentEntries } from "./agent-entries.ts";
 import { CONFIG_VERSION, loadExtensionEntries } from "./config.ts";
+import { writeCliSettings } from "./settings-file.ts";
 
 // Messages name files, flags and entries, never a value from them.
 export class HostSetupError extends Error {
@@ -99,10 +100,9 @@ export async function runSetup(deps: SetupDeps): Promise<void> {
     $schema: typeof config?.$schema === "string" ? config.$schema : `./${CONFIG_SCHEMA_FILE}`,
     version: CONFIG_VERSION,
     instance,
-    extensions: { ...entries, [entryId]: { package: packageName, settings: result.settings } },
+    extensions: { ...entries, [entryId]: { ...entries[entryId], package: packageName, settings: result.settings } },
   };
-  await mkdir(dirname(deps.configPath), { recursive: true });
-  await writeFile(deps.configPath, `${JSON.stringify(next, null, 2)}\n`);
+  await writeCliSettings(deps.configPath, next, config === undefined ? "create" : undefined);
   try {
     await writeConfigSchema(deps.configPath, await loadExtensionEntries(withDefaultAgentEntries(next.extensions as never), deps.configPath, importPackage));
   } catch (error) {

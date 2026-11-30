@@ -221,6 +221,12 @@ export type TicketStateValue = {
   // from the newest Report's time, because a stall is a silent Executor, not a Ticket that stopped answering. Absent
   // until the first accepted progress.
   lastProgressAt?: number;
+  // P7's count limit: whether this period holds one of its Executor's sessions, written by the limit check in the same
+  // commit that counts the other Tickets (executor-sessions.ts). True once an Assignment of the period was let start;
+  // false while every one so far was refused over the limit, which leaves the period open (a `failed` Report ends
+  // nothing) without a session. Absent until the first check and on records written before this field: both count, so a
+  // start in flight keeps its place.
+  holdsSession?: boolean;
 };
 
 export const TicketStateDoc = defineDoc<TicketStateValue>({

@@ -1,6 +1,6 @@
 ---
 name: verify-pivot
-description: "Drive the real Pivot host end to end through Discord and capture proof: launch an isolated instance on #pivot-verify, post as a person (the ManDori bot), wait for Pivot's thread, ack and result, and save transcripts, telemetry spans and the Executor's files. Use before calling a change to the host, core, messenger or executor extension done, when asked to check that Pivot actually works, or to reproduce a bug a person saw in Discord."
+description: "Verify a Pivot release candidate end to end through real Discord and the configured model provider in an isolated host. Run only during release verification as specified in docs/environments.md; ordinary PRs use local tests and CI and record this journey as not run."
 ---
 
 # Verify Pivot
@@ -17,7 +17,7 @@ All helpers are in `.agents/skills/verify-pivot/scripts/` (run them from anywher
 | `PIVOT_VERIFY_SUPERVISOR=1 launch.sh` | Same, under the supervisor as launchd runs it: saved changes reload extensions or swap the process (`docs/environments.md`) |
 | `PIVOT_VERIFY_PROMPTS=<dir> launch.sh` | Same, seeded with prompt files (`fixtures/prompts`, `features/prompts.md`) |
 | `doctor.sh` | Read-only health check of the current run |
-| `say.sh [--in <thread>] [--plain] [--reply <msg>] <text>` | Post as the person (ManDori); @mentions Pivot unless `--plain`; prints the message id |
+| `say.sh [--in <thread>] [--plain] [--reply <msg>] <text>` | Post as the driver bot; @mentions Pivot unless `--plain`; prints the message id |
 | `wait-for.sh <thread-or-channel> <regex> [--after <msg>] [--timeout <s>]` | Wait for a Pivot post matching the regex; prints it as JSON. A target that never becomes a channel or thread fails after `--grace` (default 60 s) instead of the timeout |
 | `wait-ticket.sh <thread> <ticket> <ack-id> [--timeout <s>]` | Wait for a Ticket's result: once the run's status shows the Ticket ended, print the newest Pivot post after `<ack-id>` as JSON; prints the stage every minute meanwhile. Call it before the next message in that thread, or a later answer is returned |
 | `messages.ts <thread-or-channel> [limit]` | Raw messages, oldest first, with author ids, reactions, reply targets, thread starts (`node messages.ts ...`) |
@@ -37,7 +37,7 @@ A live Pivot already runs on this Mac (`npm start` in this repo, `~/.pivot/bot/`
 - **One at a time:** `launch.sh` refuses while another verify run is alive. Two verify hosts on one channel would both answer.
 - Never stop, restart or edit the live instance, its `~/.pivot/bot/`, or #pivot-test. Never kill by process name: every script acts only on the pid in `<run>/pid`, after checking its command line and `PIVOT_HOME`.
 
-The person is the second registered bot, ManDori `1522155576123985950`. Pivot drops only its own bot's messages, so ManDori's messages are handled like a person's. Settings can be overridden with `PIVOT_VERIFY_CHANNEL`, `PIVOT_VERIFY_DRIVER`, `PIVOT_VERIFY_ROOT`, `PIVOT_PROD_ROOT`, `PIVOT_LIVE_CONFIG` (see `scripts/env.sh`).
+The driver defaults to the bot ID from the live settings. It only reads and sends messages through Discord's REST API; it never runs a host or opens a gateway session for the live bot. Send only in the verify channel or its threads. The live messenger ignores messages from its own bot and filters out channels outside its scope; the isolated dev bot sees the test mention. Override the driver with `PIVOT_VERIFY_DRIVER`. See `scripts/env.sh` for the channel, run root and settings overrides.
 
 - **Never in prod home:** runs live under the dev home (`~/.pivot-dev/verify`) and `launch.sh` refuses a `VERIFY_ROOT` inside `~/.pivot`. A run directory is evidence, not instance state; prod home gains nothing from a verification.
 
@@ -126,4 +126,3 @@ The messages stay in #pivot-verify. That is intended: the channel is a visible l
 - `agent-discordbot message list` prints authors as display names and drops reactions. Use `messages.ts` and the scripts built on it, which match by author id.
 - The 👀 reaction appears on the person's message in the channel, not in the thread.
 - Telemetry spans are written when they end: a `pivot.ticket` span appears only after the Ticket ended.
-- ManDori is also the user's Dori bot. Keep verify messages in #pivot-verify so its own agent has nothing to react to.

@@ -53,6 +53,20 @@ interface ScriptedRun {
   readonly gate?: Promise<void>;
 }
 
+function enqueueRun(pending: Map<string, ExecutorContext[]>, ticketId: string, context: ExecutorContext): void {
+  const queue = pending.get(ticketId);
+  if (queue) queue.push(context);
+  else pending.set(ticketId, [context]);
+}
+
+function dequeueRun(pending: Map<string, ExecutorContext[]>, ticketId: string): ExecutorContext | undefined {
+  const queue = pending.get(ticketId);
+  if (!queue) return;
+  const context = queue.shift();
+  if (queue.length === 0) pending.delete(ticketId);
+  return context;
+}
+
 // A profile-less (external) Executor: the core makes it no conversation, it reports itself.
 export function createFakeExecutor(options: { readonly name?: string; readonly description?: string; readonly maxSessions?: number } = {}): FakeExecutor {
   // No limit unless a test asks for one: a fake that quietly refused its fifth Ticket would make every test that opens
@@ -68,7 +82,7 @@ function newBacking() {
     startedKeys: new Set<string>(),
     deliveredKeys: new Set<string>(),
     busy: new Set<string>(),
-    pending: new Set<string>(),
+    pending: new Map<string, ExecutorContext[]>(),
     stopped: new Set<string>(),
     running: new Set<Promise<void>>(),
     started: [] as Assignment[],
@@ -86,11 +100,14 @@ function buildExecutor(name: string, description: string, maxSessions: number, b
   // Assignment is not run by a completion.
   function runNext(ticketId: string, context: ExecutorContext): void {
     if (busy.has(ticketId)) {
-      pending.add(ticketId);
+      enqueueRun(pending, ticketId, context);
       return;
     }
     const next = scripts.get(ticketId)?.shift();
-    if (!next) return;
+    if (!next) {
+      pending.delete(ticketId);
+      return;
+    }
     busy.add(ticketId);
     const run = (async () => {
       if (next.gate) await next.gate;
@@ -107,7 +124,8 @@ function buildExecutor(name: string, description: string, maxSessions: number, b
     void run.finally(() => {
       running.delete(run);
       busy.delete(ticketId);
-      if (pending.delete(ticketId)) runNext(ticketId, context);
+      const queuedContext = dequeueRun(pending, ticketId);
+      if (queuedContext) runNext(ticketId, queuedContext);
     });
   }
 
@@ -181,7 +199,7 @@ export function createFakeExecutorAdapter(options: { readonly fake?: FakeExecuto
   };
 }
 
-// The external shape (P6): one pane per Ticket, named from the Ticket id. Unlike `FakeExecutor`, a pane never runs two
+// The external shape (P6): one pane per Ticket, named from the Ticket id. Like `FakeExecutor`, a pane never runs two
 // scripts at once: `deliver` while a run is going queues behind it instead of starting a second run on top of it, and
 // `stop` proves the pane dead so a later call sees it gone rather than silently alive. A "ready" draft with `evidence`
 // also writes a claim, the same way an external Executor's own completion check would.
@@ -204,7 +222,7 @@ function newPaneBacking() {
     assignmentNumbers: new Map<string, number>(),
     paneAlive: new Set<string>(),
     busy: new Set<string>(),
-    pending: new Set<string>(),
+    pending: new Map<string, ExecutorContext[]>(),
     running: new Set<Promise<void>>(),
     started: [] as Assignment[],
     stopCalls: [] as string[],
@@ -219,11 +237,14 @@ function buildPaneDriver(name: string, description: string, maxSessions: number,
   // again, so what was already going finishes untouched before the next one starts.
   function runNext(ticketId: string, context: ExecutorContext): void {
     if (busy.has(ticketId)) {
-      pending.add(ticketId);
+      enqueueRun(pending, ticketId, context);
       return;
     }
     const next = scripts.get(ticketId)?.shift();
-    if (!next) return;
+    if (!next) {
+      pending.delete(ticketId);
+      return;
+    }
     busy.add(ticketId);
     const run = (async () => {
       if (next.gate) await next.gate;
@@ -243,7 +264,8 @@ function buildPaneDriver(name: string, description: string, maxSessions: number,
     void run.finally(() => {
       running.delete(run);
       busy.delete(ticketId);
-      if (pending.delete(ticketId)) runNext(ticketId, context);
+      const queuedContext = dequeueRun(pending, ticketId);
+      if (queuedContext) runNext(ticketId, queuedContext);
     });
   }
 

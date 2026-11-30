@@ -3,6 +3,7 @@ import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/pro
 import { dirname, join } from "node:path";
 import { MIGRATE_COMMAND, legacyFilesOf } from "./home-layout.ts";
 import { executorPromptFileOf, executorSkillsDirOf, pidFileOf, pivotPaths, stateDirOf, ticketWorkRoot } from "./paths.ts";
+import { writeCliSettings } from "./settings-file.ts";
 import { backupDatabase, checkpointDatabase, databaseCounts } from "./storage.ts";
 
 // Moves a home from the flat layout to the role split, in one command. There is no period in which both
@@ -22,9 +23,7 @@ export interface MigrateDeps {
   readonly isHostRunning?: (pidPath: string) => Promise<boolean>;
   // The backup directory's name; injected so a test does not depend on the clock.
   readonly stamp?: string;
-  // Rewrite the settings keys that moved and stop there. Nothing under the home is read or moved, so this is the one
-  // mode that is safe while a host runs on it: scripts/deploy.sh uses it between `npm ci` and check-config, with the
-  // service still up.
+  // Rewrite settings keys and stop. No databases or instructions move; deploy.sh can use this while the host runs.
   readonly settingsOnly?: boolean;
   readonly log: (line: string) => void;
   readonly error: (line: string) => void;
@@ -139,7 +138,7 @@ function migrateConfig(root: Record<string, unknown> | undefined): { readonly co
     moved.push("moved executors.maxTurns to executors.builtin.maxTurns");
   }
   // The Executor's skills are an entry now (`.scratch/agent-entries/issues/01`): `executors.builtin.skills` moves to
-  // `extensions.skills.settings`, where the package's own schema validates it. Keys the entry does not name are left out.
+  // `extensions.skills.settings`, where the package's own schema validates it. Existing settings win over legacy ones.
   const builtinSkills = ((next?.executors as Record<string, unknown> | undefined)?.builtin as Record<string, unknown> | undefined)?.skills;
   if (next !== undefined && builtinSkills !== undefined && typeof builtinSkills === "object") {
     const executorsNow = { ...(next.executors as Record<string, unknown>) };
@@ -148,9 +147,9 @@ function migrateConfig(root: Record<string, unknown> | undefined): { readonly co
     const entriesNow = { ...((next.extensions ?? {}) as Record<string, unknown>) };
     const existing = (entriesNow.skills ?? {}) as Record<string, unknown>;
     entriesNow.skills = {
-      package: "@pivot/agent-skills",
+      ...existing,
+      package: existing.package === undefined ? "@pivot/agent-skills" : existing.package,
       settings: { ...(builtinSkills as Record<string, unknown>), ...((existing.settings ?? {}) as Record<string, unknown>) },
-      ...(existing.package === undefined ? {} : { package: existing.package }),
     };
     next = { ...next, executors: { ...executorsNow, builtin: builtinNow }, extensions: entriesNow } as Record<string, unknown>;
     moved.push("moved executors.builtin.skills to extensions.skills.settings");
@@ -222,7 +221,7 @@ type SettingsOutcome = { readonly kind: "refused"; readonly message: string } | 
 // home that only has an old key still needs this command. One write keeps the file's shape when several apply.
 async function migrateSettings(homeDir: string, botDir: string, deps: MigrateDeps): Promise<SettingsOutcome> {
   const configPath = join(botDir, "config.json");
-  let undoConfig: string | undefined;
+  let rewritten = false;
   if (await exists(configPath)) {
     const text = await readFile(configPath, "utf8");
     let root: Record<string, unknown> | undefined;
@@ -235,18 +234,18 @@ async function migrateSettings(homeDir: string, botDir: string, deps: MigrateDep
       return { kind: "refused", message: `refusing: ${configPath} has both "plugins" and "extensions"; merge them into "extensions" by hand, then run the migration again` };
     }
     const { config: next, moved } = migrateConfig(root);
-    if (moved.length > 0) {
-      await writeFile(configPath, `${JSON.stringify(next, null, 2)}\n`);
-      undoConfig = `restore ${configPath} (${moved.join("; ")})`;
+    if (next !== undefined && moved.length > 0) {
+      await writeCliSettings(configPath, next);
+      rewritten = true;
       deps.log(`step 0  ${moved.join(" and ")} in bot/config.json`);
     }
   }
   if (deps.settingsOnly === true) {
-    deps.log(undoConfig === undefined ? `${homeDir}: no settings key to rewrite` : `${homeDir}: the settings keys were rewritten; the layout was left as it is`);
+    deps.log(rewritten ? `${homeDir}: the settings keys were rewritten; the layout was left as it is` : `${homeDir}: no settings key to rewrite`);
     return { kind: "done" };
   }
   if ((await legacyFilesOf(botDir)).length === 0) {
-    deps.log(`${homeDir} is already in the current layout; ${undoConfig === undefined ? "nothing to change" : "only the settings keys were rewritten"}`);
+    deps.log(`${homeDir} is already in the current layout; ${rewritten ? "only the settings keys were rewritten" : "nothing to change"}`);
     return { kind: "done" };
   }
   return { kind: "continue" };

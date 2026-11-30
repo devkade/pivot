@@ -213,7 +213,9 @@ export async function killJob(rt: Runtime, id: string, reason: string): Promise<
     retire(await tx.doc(JobIndexDoc), id);
     return { ...record.process };
   }, CTX);
-  if (pid !== undefined) await killGroup(pid);
+  if (pid === undefined) return;
+  await rt.failpoint("job.after-kill-commit");
+  await killGroup(pid);
 }
 
 /** A Ticket that ends takes its running jobs with it (issue 02, "Ended by its owner"). Idempotent. */
@@ -231,6 +233,7 @@ export async function killJobsOfTicket(rt: Runtime, ticketId: string): Promise<v
     }
     return killed;
   }, CTX);
+  if (pids.length > 0) await rt.failpoint("job.after-kill-commit");
   for (const job of pids) await killGroup(job);
 }
 

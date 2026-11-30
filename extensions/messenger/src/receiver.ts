@@ -10,6 +10,19 @@ function laterThan(id: string, than: string | undefined): boolean {
   return than === undefined || BigInt(id) > BigInt(than);
 }
 
+function historyReader(transport: DiscordTransport, channelId: string, retry: () => void) {
+  return async (after: string, limit: number) => {
+    try {
+      return await transport.getMessagesAfter(channelId, after, limit);
+    } catch (error) {
+      if (error instanceof DiscordGoneError) return undefined;
+      console.error(`discord messenger: catch-up failed for channel ${channelId}:`, error instanceof Error ? error.message : error);
+      retry();
+      return undefined;
+    }
+  };
+}
+
 // What the receiving half needs from the messenger: the sending half owns the bot's identity, the reply targets and the
 // address rules, because a post and an ingest both read them.
 export interface ReceiverDeps {
@@ -52,9 +65,9 @@ export function createReceiver(deps: ReceiverDeps): Receiver {
   // High-water mark per channel of what this object delivered: drops a message seen both live and in a catch-up. The
   // persisted truth is the core's cursor (SourceContext.cursors).
   const cursor = new Map<string, string>();
-  // Channels whose delivery the core rejected: live events for them are dropped until a catch-up from the cursor
-  // delivers in order again (CP-D3).
-  const behind = new Set<string>();
+  // Live events for a channel that is behind wait for catch-up (CP-D3). Its optional scan position includes
+  // skipped records, but is never persisted as the core's delivery cursor.
+  const behind = new Map<string, string | undefined>();
   let catchUpAt = now();
   let queue: Promise<void> = Promise.resolve();
   const retries = new Set<Promise<void>>();
@@ -78,7 +91,7 @@ export function createReceiver(deps: ReceiverDeps): Receiver {
 
       function markBehind(channelId: string): void {
         if (behind.has(channelId)) return;
-        behind.add(channelId);
+        behind.set(channelId, undefined);
         catchUpAt = now();
         let done!: () => void;
         const retry = new Promise<void>((resolve) => (done = resolve));
@@ -102,18 +115,18 @@ export function createReceiver(deps: ReceiverDeps): Receiver {
         }
       }
 
-      // false: the core rejected it; the channel is now behind and the caller stops reading it.
+      // false: the lookup failed or the core rejected it; the channel is now behind and the caller stops reading it.
       async function ingest(event: DiscordMessageEvent): Promise<boolean> {
         const channelId = event.channelId;
         if (isOwn(event) || event.author.id === open?.botUserId) return true;
         if (!laterThan(event.id, cursor.get(channelId))) return true;
-        if (!(await inScope(channelId))) return true;
         try {
+          if (!(await inScope(channelId))) return true;
           const trigger = await toTrigger(event);
           await receive(trigger);
           if (trigger.addressed) await acknowledge(event);
         } catch (error) {
-          console.error(`discord messenger: receive failed for message ${event.id}:`, error instanceof Error ? error.message : error);
+          console.error(`discord messenger: ingest failed for message ${event.id}:`, error instanceof Error ? error.message : error);
           markBehind(channelId);
           return false;
         }
@@ -122,20 +135,15 @@ export function createReceiver(deps: ReceiverDeps): Receiver {
       }
 
       async function catchUpChannel(channelId: string, from: string): Promise<void> {
+        const scanned = behind.get(channelId);
         behind.delete(channelId);
-        const read = async (after: string, limit: number) => {
-          try {
-            return await transport.getMessagesAfter(channelId, after, limit);
-          } catch (error) {
-            if (error instanceof DiscordGoneError) return undefined;
-            console.error(`discord messenger: catch-up failed for channel ${channelId}:`, error instanceof Error ? error.message : error);
-            markBehind(channelId);
-            return undefined;
-          }
-        };
+        const read = historyReader(transport, channelId, () => markBehind(channelId));
         // "" is "from the start of the Thread": a thread's id is its start message id; the channel starts at 0.
         const start = from !== "" ? from : isTop(channelId) ? "0" : channelId;
-        await readPagesAfter(read, start, maxPerThread, async (message) => active && (await ingest(message)));
+        const after = scanned !== undefined && laterThan(scanned, start) ? scanned : start;
+        const progress = await readPagesAfter(read, after, maxPerThread, async (message) => active && (await ingest(message)));
+        if (progress.capped && active) markBehind(channelId);
+        if (behind.has(channelId)) behind.set(channelId, progress.after);
       }
 
       // Every listed Thread, or only `only` (a retry). A channel with no listed cursor resumes from what this object

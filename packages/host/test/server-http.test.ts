@@ -97,6 +97,13 @@ test("the job routes read the jobs, kill one and stop Main, each as a person's w
     assert.equal((await send(server.port, "/api/jobs/j1/kill", { method: "POST", headers: loopback(server, origin), body: "{}" })).status, 200);
     assert.equal((await send(server.port, "/api/abort", { method: "POST", headers: loopback(server, origin), body: JSON.stringify({ target: "main" }) })).status, 200);
     assert.deepEqual(jobCalls, ["kill j1", "abortMain"]);
+
+    const malformed = await send(server.port, "/api/jobs/%ZZ/kill", { method: "POST", headers: loopback(server, origin), body: "{}" });
+    assert.equal(malformed.status, 400);
+    assert.equal((malformed.json() as { error: string }).error, "invalid_input");
+    const ticket = await send(server.port, "/api/tickets/%E0%A4%A", { headers: loopback(server) });
+    assert.equal(ticket.status, 400);
+    assert.equal((ticket.json() as { error: string }).error, "invalid_input");
   });
 });
 

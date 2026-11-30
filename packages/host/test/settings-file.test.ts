@@ -32,7 +32,7 @@ const entryChange = (r: Record<string, any>): void => void (r.extensions.room.en
 
 test("a model change and an entry change made together both land: the second edit reads the first one's file", async () => {
   const { path, backups } = await fixture();
-  const file = createSettingsFile({ path, backupDir: backups });
+  const file = createSettingsFile({ path, backupDir: backups, now: () => new Date("2026-11-13T01:02:03.000Z") });
   let seenByEntryEdit: unknown;
   await Promise.all([
     edit(file, modelChange, 50),
@@ -46,7 +46,7 @@ test("a model change and an entry change made together both land: the second edi
   const written = JSON.parse(await readFile(path, "utf8"));
   assert.equal(written.models.main, "m2");
   assert.equal(written.extensions.room.enabled, false);
-  assert.equal((await readdir(backups)).length, 2, "one backup per write");
+  assert.equal((await readdir(backups)).length, 2, "one backup per write even at the same timestamp");
 });
 
 test("a refused copy leaves the file untouched, names the settings file and frees the queue for the next edit", async () => {
