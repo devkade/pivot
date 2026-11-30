@@ -415,8 +415,10 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
       state.sending.add(key);
       state.errors.delete(key);
       store.emit("composer", key);
+      // Where it goes is read once, when it is sent: the chip may be flipped while the request is out.
+      const toExecutor = view.kind === "ticket" && targetOf(state, view) === "ticket";
       try {
-        if (view.kind === "ticket" && targetOf(state, view) === "ticket") {
+        if (toExecutor) {
           await client.post("/api/deliver", { ticketId: view.id, text: body, clientMessageId: randomId() });
         } else {
           await client.post("/api/say", { text: body, clientMessageId: randomId(), ...(view.kind === "ticket" ? { ticketId: view.id } : {}) });
@@ -424,7 +426,7 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
         if (storage.getItem(draftKey(view)) === text) storage.removeItem(draftKey(view));
         // The conversation that was written to shows its newest entry, where the answer will land.
         store.emit("sent", key);
-        announce(view.kind === "ticket" && targetOf(state, view) === "ticket" ? "이 Ticket의 Executor에게 보냈습니다" : "Main에게 보냈습니다");
+        announce(toExecutor ? "이 Ticket의 Executor에게 보냈습니다" : "Main에게 보냈습니다");
         return true;
       } catch (error) {
         state.errors.set(key, message(error));
