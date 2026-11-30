@@ -113,6 +113,44 @@ describe("splitText cuts on grapheme boundaries", () => {
     assert.equal(pieces.length, 5);
     assert.ok(pieces.every((piece) => piece === syllable));
   });
+
+  // Issue 64: one grapheme has no size cap ("a" plus 2000 combining marks is one), and a piece that carries it whole
+  // over the limit is refused by the platform, so the reply never arrives. Such a grapheme is cut between code points.
+  const oversize = `a${"\u0301".repeat(2000)}`;
+  const assertFits = (text: string, limit: TextLimit): string[] => {
+    const pieces = splitText(text, limit);
+    assert.ok(pieces.length > 1, "the oversize grapheme was cut");
+    for (const piece of pieces) assert.ok(textLength(piece, limit.unit) <= limit.max, `a piece of ${textLength(piece, limit.unit)} ${limit.unit} is over ${limit.max}`);
+    for (const piece of pieces) assert.ok(piece.isWellFormed(), "no lone surrogate was produced");
+    // Newlines at a piece's edges are dropped by design; every other code point arrives.
+    assert.equal(pieces.join("").replaceAll("\n", ""), text.replaceAll("\n", ""), "nothing was dropped");
+    return pieces;
+  };
+
+  it("G4: a grapheme longer than a code-point limit is cut, at Discord's limit and at the messenger's budget", () => {
+    assert.deepEqual(assertFits(oversize, codePoints(2000)).map((piece) => textLength(piece, "code-points")), [2000, 1]);
+    assertFits(oversize, codePoints(1900));
+  });
+
+  it("G5: a grapheme longer than a code-unit limit is cut, never inside a surrogate pair", () => {
+    assertFits(oversize, codeUnits(2000));
+    // A ZWJ chain of emoji is one grapheme of surrogate pairs: an odd limit would land inside a pair if it cut units.
+    const chain = `\u{1F468}${"\u200D\u{1F468}".repeat(10)}`;
+    assert.equal([...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(chain)].length, 1);
+    assertFits(chain, codeUnits(5));
+  });
+
+  it("G6: a grapheme longer than a byte limit is cut, never inside a code point", () => {
+    assertFits(oversize, bytes(2000));
+    assertFits(oversize, bytes(5)); // two-byte marks against an odd limit
+  });
+
+  it("G7: the graphemes around an oversize one stay whole", () => {
+    const text = `${"e\u0301".repeat(3)}\n${oversize}\n${"e\u0301".repeat(3)}`;
+    const pieces = assertFits(text, codePoints(500));
+    assert.equal(pieces[0], "e\u0301".repeat(3));
+    assert.ok(pieces.at(-1)?.endsWith(`\n${"e\u0301".repeat(3)}`));
+  });
 });
 
 describe("splitText refuses a limit it cannot honour", () => {
@@ -120,5 +158,12 @@ describe("splitText refuses a limit it cannot honour", () => {
     assert.throws(() => splitText("xy", codePoints(0)), RangeError);
     assert.throws(() => splitText("xy", codePoints(-1)), RangeError);
     assert.throws(() => splitText("xy", codePoints(1.5)), RangeError);
+  });
+
+  it("S9: a limit too small for one code point in its unit is refused, since no cut could honour it", () => {
+    assert.throws(() => splitText("\u{1F600}", codeUnits(1)), RangeError);
+    assert.throws(() => splitText("\u{1F600}", bytes(3)), RangeError);
+    assert.deepEqual(splitText("ab", codeUnits(2)), ["ab"]);
+    assert.deepEqual(splitText("\u{1F600}\u{1F600}", bytes(4)), ["\u{1F600}", "\u{1F600}"]);
   });
 });

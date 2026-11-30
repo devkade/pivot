@@ -37,13 +37,13 @@ export function liveOf(models: ModelsConfig, maxTurns: number | undefined): Live
     mainModel: { provider: models.main.provider, modelId: models.main.model },
     executorModel: { provider: models.executor.provider, modelId: models.executor.model },
     thinkingLevel: models.thinkingLevel ?? DEFAULT_THINKING_LEVEL,
-    ...(maxTurns === undefined ? {} : { maxTurns }),
+    maxTurns: maxTurns ?? null,
   };
 }
 
 // The one wording for what a reload applied: the models, the thinking level and the turn limit, never a credential.
 export function liveLine(live: LiveSettings): string {
-  return `pivot: reload applied main=${live.mainModel!.provider}/${live.mainModel!.modelId} executor=${live.executorModel!.provider}/${live.executorModel!.modelId} thinking=${live.thinkingLevel}${live.maxTurns === undefined ? "" : ` maxTurns=${live.maxTurns}`}`;
+  return `pivot: reload applied main=${live.mainModel!.provider}/${live.mainModel!.modelId} executor=${live.executorModel!.provider}/${live.executorModel!.modelId} thinking=${live.thinkingLevel}${live.maxTurns === undefined ? "" : ` maxTurns=${live.maxTurns ?? "default"}`}`;
 }
 
 // Re-reads the settings file and applies the live part (nothing else is re-read). Throws when the file is invalid or

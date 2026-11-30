@@ -150,8 +150,10 @@ state is in the supervisor's log.
 
 ## Release and deploy
 
-1. In a dev worktree: `npm run check`, then `verify-pivot` for host, core, messenger or Executor changes.
-2. Merge, then tag: `git tag v<x.y.z> && git push --tags`.
+Ordinary PRs use local regression checks and GitHub CI. Record live `verify-pivot` as not run (release only); do not send Discord test messages or invoke a model for PR verification.
+
+1. In a dev worktree, run `npm run check` on the release candidate. If the release includes host, core, messenger or Executor changes, run the matching live `verify-pivot` journeys against the exact commit to be tagged. Record the verified commit and evidence before tagging. If a merge changes the candidate commit, verify the new candidate before tagging.
+2. After merging, tag the verified commit and publish only the release tag: `git tag v<x.y.z> <verified-commit> && git push origin v<x.y.z>`.
 3. On the prod checkout: `scripts/deploy.sh v<x.y.z>`.
 
 After `npm ci`, `deploy.sh` copies `bot/config.json` into the same backup directory and runs `npm run migrate -w @pivot/host -- --settings-only`, which rewrites the settings keys that moved (today `extensions` to `extensions`) and touches no state, so the release's own `check-config` reads a file it understands and a deploy never leaves the service stopped on exit 78. It is idempotent: a file already on the new keys is left as it is.

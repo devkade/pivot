@@ -71,11 +71,11 @@ test("keys only a restart applies are named, and the live part is still applied"
   });
 });
 
-test("a changed runtime block is reported as needing a restart, and applies nothing live", async () => {
+test("a changed runtime block is reported as needing a restart", async () => {
   await setup(async ({ path, applied, lines, reload }) => {
     await writeFile(path, file({ runtime: { restartLimit: 3, compaction: { enabled: false } } }));
-    await reload();
+    assert.equal(await reload(), true);
     assert.match(lines.join("\n"), /only a restart applies them: runtime/);
-    assert.equal(applied.every((live) => live.maxTurns === undefined), true);
+    assert.deepEqual(applied.map((live) => live.maxTurns), [null]);
   });
 });
