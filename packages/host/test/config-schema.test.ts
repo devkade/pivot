@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { compile } from "@earendil-works/pi-schema";
 import { configJsonSchema } from "../src/config-schema.ts";
-import { loadPivotConfig } from "../src/config.ts";
+import { loadPivotConfig, rootSchema } from "../src/config.ts";
 
 const samplePath = join(dirname(fileURLToPath(import.meta.url)), "..", "config.example.json");
 const sample = JSON.parse(await readFile(samplePath, "utf8")) as Record<string, any>;
@@ -120,5 +121,30 @@ describe("the generated editor schema", () => {
     assert.equal(validate.check(sample), true, "omitting it stays valid: the default is UTC");
     assert.equal(validate.check(zone((c) => (c.timeZone = 9))), false);
     assert.equal(validate.check(zone((c) => (c.timeZone = ""))), false);
+  });
+
+  it("has the loader's root keys and required keys, so a file the loader accepts is not flagged by an editor", () => {
+    const editor = configJsonSchema(loaded.entries) as { properties: Record<string, unknown>; required: string[] };
+    const loader = rootSchema as { properties: Record<string, unknown>; required: string[] };
+    assert.deepEqual(Object.keys(editor.properties).sort(), Object.keys(loader.properties).sort());
+    assert.deepEqual([...editor.required].sort(), [...loader.required].sort());
+  });
+
+  it("accepts main.codemode and home.channel, which the loader accepts", async () => {
+    const copy = structuredClone(sample);
+    copy.main = { codemode: { enabled: true, inlineBudget: 0 } };
+    copy.home = { channel: "discord" };
+    const dir = await mkdtemp(join(tmpdir(), "pivot-config-schema-"));
+    try {
+      const path = join(dir, "config.json");
+      await writeFile(path, JSON.stringify(copy));
+      const config = await loadPivotConfig({ path });
+      assert.deepEqual([config.main.codemode, config.home?.channel], [true, "discord"]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+    assert.equal(validate.check(copy), true);
+    assert.equal(validate.check({ ...copy, main: { codemode: { enabled: "yes" } } }), false);
+    assert.equal(validate.check({ ...copy, home: { channel: "" } }), false);
   });
 });

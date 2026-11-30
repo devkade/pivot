@@ -128,8 +128,12 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
     const core = options.core();
     if (core === undefined) return sendError(res, { code: "unavailable", message: "Pivot is not open" });
     if (streams >= maxStreams) return sendError(res, { code: "too_many", message: "too many open streams" });
-    const stream = await openStream(core, follow.conversation, follow.after);
+    // The slot is taken before the watch opens, so a follow that arrives during the await already counts it.
     streams += 1;
+    const stream = await openStream(core, follow.conversation, follow.after).catch((error: unknown) => {
+      streams -= 1;
+      throw error;
+    });
     // Node buffers writeHead until the first write; a browser's EventSource must see the 200 well before the first
     // heartbeat, so the headers are flushed immediately.
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive", "x-accel-buffering": "no" });

@@ -1,17 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { ATTACH_POINTS } from "@pivot/extension-api";
-import {
-  CONFIG_VERSION,
-  executorsSchema,
-  promptsSchema,
-  modelChoice,
-  modelsSchema,
-  serverSchema,
-  runtimeSchema,
-  timeZoneSchema,
-  type LoadedEntry,
-} from "./config.ts";
+import { modelChoice, rootSchema, type LoadedEntry } from "./config.ts";
 
 export const CONFIG_SCHEMA_FILE = "config.schema.json";
 
@@ -29,23 +19,14 @@ const entryShape = (packageSchema: object, settingsSchema: object): object => ({
   additionalProperties: false,
 });
 
-// The editor schema of the settings file: the root shape, plus each installed extension's own settings schema under its entry.
+// The editor schema of the settings file: the loader's root shape, with each installed extension's own settings schema
+// under its entry. The root keys come from rootSchema, so the editor never flags a key the loader accepts.
 export function configJsonSchema(entries: readonly LoadedEntry[]): object {
   return {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    type: "object",
+    ...rootSchema,
     properties: {
-      $schema: { type: "string" },
-      version: { const: CONFIG_VERSION },
-      instance: { type: "string", minLength: 1 },
-      models: modelsSchema,
-      executors: executorsSchema,
-      server: serverSchema,
-      runtime: runtimeSchema,
-      prompts: promptsSchema,
-      // The deprecated name: still in the editor schema so an older settings file validates, gone in the next release.
-      instructions: promptsSchema,
-      timeZone: timeZoneSchema,
+      ...(rootSchema.properties as Record<string, unknown>),
       extensions: {
         type: "object",
         properties: Object.fromEntries(
@@ -54,8 +35,6 @@ export function configJsonSchema(entries: readonly LoadedEntry[]): object {
         additionalProperties: entryShape({ type: "string", minLength: 1 }, { type: "object" }),
       },
     },
-    required: ["version", "instance", "models", "extensions"],
-    additionalProperties: false,
   };
 }
 
