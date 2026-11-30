@@ -28,6 +28,11 @@ message says why and which tests or runs stand behind it. Releases are git tags 
   Pivot (`77-reload-max-turns.test.ts`).
 - A failed file-watch registration logs the directory and error and retries once, so a transient failure no longer
   leaves config or prompt changes unnoticed (`78-watch-registration.test.ts`).
+- A Main shell command whose handoff to a background job fails no longer leaves Main waiting for a result that never
+  comes: a command that ended just before the handoff returns its own output and exit code, and any other refusal stops
+  the command and says why. A call that ends before the handoff (an abort, a throw) takes its process and files with it
+  instead of leaving them running with no job record (#58; `main-limit.test.ts`). A job's record and the task that
+  watches it are now written in one commit; no test fails a write between them, `jobs.test.ts` shows jobs still run.
 
 ## 0.2.0 — 2026-11-30
 
