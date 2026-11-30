@@ -6,6 +6,12 @@
 export const MAIN = Object.freeze({ kind: "main" });
 export const ALL = Object.freeze({ kind: "all" });
 export const viewKey = (view) => (view.kind === "ticket" ? `ticket:${view.id}` : view.kind);
+/** The view a key names (the inverse of `viewKey`), or `undefined` for anything else. */
+export function viewOfKey(key) {
+  if (key === "main") return MAIN;
+  if (key === "all") return ALL;
+  return typeof key === "string" && key.startsWith("ticket:") && key.length > "ticket:".length ? { kind: "ticket", id: key.slice("ticket:".length) } : undefined;
+}
 export const sameView = (a, b) => a !== undefined && b !== undefined && viewKey(a) === viewKey(b);
 /** The `conversation` query parameter the API takes for a view: a Ticket's id, or `main`. */
 export const conversationParam = (view) => (view.kind === "ticket" ? view.id : "main");

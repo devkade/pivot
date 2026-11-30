@@ -7,7 +7,7 @@ import { setImmediate } from "node:timers/promises";
 import { createActions, entriesOfView, savedChoices } from "../src/server/static/state/actions.js";
 import { createClient } from "../src/server/static/state/client.js";
 import { formatRoute, parseRoute } from "../src/server/static/state/route.js";
-import { createStore, initialState } from "../src/server/static/state/store.js";
+import { ALL, createStore, initialState, viewKey, viewOfKey } from "../src/server/static/state/store.js";
 
 type View = { kind: "main" } | { kind: "all" } | { kind: "ticket"; id: string };
 const MAIN: View = { kind: "main" };
@@ -187,6 +187,32 @@ test("a followed conversation merges its history, then streams after its newest 
   assert.deepEqual(store.state.tickets, [{ ticketId: "T1" }]);
   assert.ok(calls.some((call) => call.path === "/api/tickets"));
   release();
+});
+
+test("with no Ticket open, All follows nothing of its own, and the follow of Main still hears a new Ticket", async () => {
+  let tickets: unknown[] = [];
+  const { actions, store, streams } = harness((call) => (call.path === "/api/tickets" ? { status: 200, body: { items: tickets } } : undefined));
+  actions.open(ALL);
+  const releaseAll = actions.watch(ALL);
+  await settle();
+  assert.equal(streams.open.length, 0, "All shows only open Tickets, and there are none");
+  const release = actions.followTicketChanges();
+  await settle();
+  assert.deepEqual(
+    streams.open.map((stream) => stream.url.searchParams.get("conversation")),
+    ["main"],
+  );
+  tickets = [{ ticketId: "T9", status: "working" }];
+  streams.open[0]!.push([{ id: "m1", at: 1, kind: "assistant", text: "started T9" }]);
+  await settle();
+  assert.deepEqual(store.state.tickets, tickets);
+  release();
+  releaseAll();
+});
+
+test("a view's key names that view again, and nothing else names one", () => {
+  for (const view of [MAIN, ALL, ticket("T1"), ticket("a:b")]) assert.deepEqual(viewOfKey(viewKey(view)), view);
+  for (const key of [undefined, "", "ticket:", "ticket", "Main", "tickets:T1"]) assert.equal(viewOfKey(key), undefined, String(key));
 });
 
 test("a follow that cannot read its history says so, and tries again after the retry delay", async () => {

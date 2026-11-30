@@ -11,7 +11,9 @@ import { mountUsage } from "../parts/usage.js";
 import { el } from "../parts/transcript.js";
 
 export function mountPhone(root, ctx) {
-  const { store } = ctx;
+  const { store, actions } = ctx;
+  // The phone has no search entry to show or clear a filter with, so a search typed on the desktop does not follow it.
+  actions.setQuery("");
   const openView = { of: () => store.state.view };
   const frame = el("div", "frame");
   const topbar = el("header", "topbar");
