@@ -122,11 +122,14 @@ const CARD_PINS: Record<string, string> = {
   workDir: "3b751af2575dc2252c8bf2e3c24bf915b7e645bfa20dd94079a281bee1b58463",
   // The reply nudge (reply-nudge.ts): a run that ended in text without `reply` is told its answer was not delivered.
   replyNudge: "44a60cb135d5ecf7d619b6f2ebf6999757e0c07b0b482cf8c4eac0c369aace9e",
+  replyLine: "e5a46623a4e5c88494966ad311d19e45bc95e0d54bdf6933265d238fe7b28afc",
+  deliveryReply: "4e67795bbb509ed6c5b0b8592cf97b770db5e54234b1919bc6ad746eb89c85f4",
 };
 
 test("the cards and notices Main and Executors read are exactly the pinned wording, with their values filled in", () => {
   const trigger = { source: { entry: "p" }, triggerId: "t1", threadKeys: ["p:thread"], author: { id: "u1", name: "Ann" }, text: "hello there", addressed: true, receivedAt: 0, raw: {} } as never;
   const questions = [{ id: "q1", text: "which  file?" }, { id: "q2", text: "ok?" }];
+  const reply = { ...(trigger as object), replyTo: { messageId: "t0", author: { id: "bot", name: "Pivot" }, text: "Shall I?", fromPivot: true } } as never;
   const rendered: Record<string, string> = {
     faultMsg: messages.faultText("abc", "p:thread", "Title"),
     faultPlain: messages.faultText("abc", "p:thread", "Title", false),
@@ -149,6 +152,9 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
     instructionsUpdated: messages.instructionsUpdatedText(),
     workDir: messages.workDirText("/agent/tickets/abc123"),
     replyNudge: messages.replyNudgeText(["p:thread"]),
+    // The reply a person's message points at, on Main's card and in an Executor's delivery.
+    replyLine: messages.replyLine(reply)!,
+    deliveryReply: messages.deliveryText(reply),
   };
   for (const [name, text] of Object.entries(rendered)) assert.equal(sha(text), CARD_PINS[name], name);
 });

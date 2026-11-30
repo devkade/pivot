@@ -62,5 +62,5 @@ export type {
 export type { Assignment, AssignmentReason, Report, ReportState } from "./report.ts";
 export { threadKey } from "./thread.ts";
 export type { ThreadKey } from "./thread.ts";
-export type { Author, Receive, SourceInstance, Trigger } from "./trigger.ts";
+export type { Author, Receive, ReplyTarget, SourceInstance, Trigger } from "./trigger.ts";
 export type { ReceiptSnapshot, TicketSnapshot, WatchdogFactory, WatchdogReader } from "./watchdog-reader.ts";

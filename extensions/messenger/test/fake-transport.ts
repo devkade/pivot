@@ -35,6 +35,9 @@ export interface FakeTransport extends DiscordTransport {
   failNextHistory(error: Error): void;
   // The next channel lookup of `channelId` throws, as a 5xx or a timeout would.
   failNextChannelLookup(channelId: string, error: Error): void;
+  // The next single-message read throws, as a 5xx or a timeout would.
+  failNextMessageLookup(error: Error): void;
+  readonly messageReads: { channelId: string; messageId: string }[];
   // Events are recorded on the platform but not delivered to the extension (a dropped gateway).
   dropGatewayEvents(on: boolean): void;
   // Discord forgets every nonce (the window passed): a repost with the same nonce posts again.
@@ -55,6 +58,8 @@ export function createFakeTransport(): FakeTransport {
   let postFailureAt: number | undefined;
   let nextHistoryError: Error | undefined;
   const channelLookupErrors = new Map<string, Error>();
+  let nextMessageLookupError: Error | undefined;
+  const messageReads: FakeTransport["messageReads"] = [];
   let dropping = false;
   const historyReads: FakeTransport["historyReads"] = [];
   // Snowflake-like: time in the high bits, so `after` bounds from snowflakeAt work on the fake as on Discord.
@@ -159,6 +164,20 @@ export function createFakeTransport(): FakeTransport {
       return channel(channelId).messages.filter((m) => BigInt(m.id) > after).slice(0, Math.max(1, Math.min(100, limit)));
     },
 
+    messageReads,
+
+    async getMessage(channelId, messageId) {
+      messageReads.push({ channelId, messageId });
+      if (nextMessageLookupError) {
+        const error = nextMessageLookupError;
+        nextMessageLookupError = undefined;
+        throw error;
+      }
+      const found = channel(channelId).messages.find((m) => m.id === messageId);
+      if (!found) throw new DiscordGoneError(`unknown message ${messageId}`);
+      return found;
+    },
+
     async getChannel(channelId) {
       const lookupError = channelLookupErrors.get(channelId);
       if (lookupError) {
@@ -215,6 +234,10 @@ export function createFakeTransport(): FakeTransport {
 
     failNextChannelLookup(channelId, error) {
       channelLookupErrors.set(channelId, error);
+    },
+
+    failNextMessageLookup(error) {
+      nextMessageLookupError = error;
     },
 
     dropGatewayEvents(on) {

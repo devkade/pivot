@@ -4,15 +4,26 @@ import type { Trigger } from "@pivot/extension-api";
 import { attachableOf, candidateLines, candidatesIn, referencesOf, type Candidate, type Found } from "./candidates.ts";
 import { CTX } from "./ctx.ts";
 import { deliver, deliverLanded } from "./deliver.ts";
-import { type DispositionState, ThreadDoc, TicketStateDoc, TriggerDoc } from "./docs.ts";
+import { type DispositionState, type ReplyState, ThreadDoc, TicketStateDoc, TriggerDoc, type TriggerState } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
-import { answerLine, executorsLine, handoverNoticeText } from "./messages.ts";
+import { answerLine, executorsLine, handoverNoticeText, replyLine } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { upsertCursor } from "./source-cursors.ts";
 import { endedOf, periodsIn } from "./ticket-lookup.ts";
 
 const nonEmpty = (value: unknown): value is string => typeof value === "string" && value !== "";
+
+function validReply(reply: Trigger["replyTo"]): boolean {
+  return (
+    typeof reply === "object" &&
+    reply !== null &&
+    nonEmpty(reply.messageId) &&
+    (reply.author === undefined || nonEmpty(reply.author?.id)) &&
+    (reply.text === undefined || typeof reply.text === "string") &&
+    (reply.fromPivot === undefined || typeof reply.fromPivot === "boolean")
+  );
+}
 
 function validate(trigger: Trigger): void {
   const ok =
@@ -26,8 +37,33 @@ function validate(trigger: Trigger): void {
     nonEmpty(trigger.author?.id) &&
     typeof trigger.text === "string" &&
     typeof trigger.addressed === "boolean" &&
-    Number.isFinite(trigger.receivedAt);
+    Number.isFinite(trigger.receivedAt) &&
+    (trigger.replyTo === undefined || validReply(trigger.replyTo));
   if (!ok) throw new CoreError("invalid_input", "receive: the Trigger is malformed");
+}
+
+function replyStateOf(reply: NonNullable<Trigger["replyTo"]>): ReplyState {
+  return {
+    messageId: reply.messageId,
+    author: reply.author === undefined ? null : { id: reply.author.id, name: reply.author.name ?? null },
+    text: reply.text ?? null,
+    fromPivot: reply.fromPivot === true,
+  };
+}
+
+// The Trigger as its record keeps it; the Disposition and deliveries are written by the caller.
+function recordTrigger(doc: TriggerState, trigger: Trigger, references: string[]): void {
+  doc.received = true;
+  doc.source = { entry: trigger.source.entry };
+  doc.triggerId = trigger.triggerId;
+  doc.threadKeys = [...trigger.threadKeys];
+  doc.author = { id: trigger.author.id, name: trigger.author.name ?? null };
+  doc.text = trigger.text;
+  doc.receivedAt = trigger.receivedAt;
+  doc.addressed = trigger.addressed;
+  doc.raw = JSON.parse(JSON.stringify(trigger.raw)) as JsonObject;
+  doc.references = references;
+  if (trigger.replyTo !== undefined) doc.replyTo = replyStateOf(trigger.replyTo);
 }
 
 export function toDisposition(state: DispositionState): Disposition {
@@ -54,6 +90,8 @@ export function relayText(trigger: Trigger, candidates: readonly Candidate[], ca
     `addressed to Pivot: ${trigger.addressed ? "yes" : "no"}`,
     answerLine(primary, hasChannel),
   ];
+  const reply = replyLine(trigger);
+  if (reply !== undefined) lines.push(reply);
   if (others.length > 0) lines.push(`also in threads: ${others.join(", ")}`);
   if (executors !== undefined) lines.push(executors);
   lines.push(...candidateLines(candidates, { canAttach }));
@@ -156,16 +194,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: ReceiveOptions =
             await upsertCursor(tx, trigger.source, threadKey, trigger.triggerId, rt.now());
           }
 
-          doc.received = true;
-          doc.source = { entry: trigger.source.entry };
-          doc.triggerId = trigger.triggerId;
-          doc.threadKeys = [...trigger.threadKeys];
-          doc.author = { id: trigger.author.id, name: trigger.author.name ?? null };
-          doc.text = trigger.text;
-          doc.receivedAt = trigger.receivedAt;
-          doc.addressed = trigger.addressed;
-          doc.raw = JSON.parse(JSON.stringify(trigger.raw)) as JsonObject;
-          doc.references = references;
+          recordTrigger(doc, trigger, references);
 
           if (filtered) {
             doc.disposition = { kind: "filtered" };

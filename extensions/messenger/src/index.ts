@@ -19,6 +19,7 @@ import { agentMessengerTokenSource, type BotTokenSource } from "./bot-token.ts";
 import { channelOf, discordThreadKey } from "./keys.ts";
 import { findOwnChunks } from "./own-chunks.ts";
 import { referencesIn } from "./references.ts";
+import { isPivotMessage, replyTargetOf } from "./reply.ts";
 import { createReceiver } from "./receiver.ts";
 import { messengerSettings, type MessengerSettings } from "./settings.ts";
 import { threadNameOf } from "./thread-name.ts";
@@ -40,6 +41,7 @@ export type {
   DiscordAuthor,
   DiscordChannelInfo,
   DiscordMessageEvent,
+  DiscordReference,
   DiscordTransport,
   TransportConnection,
   TransportHandlers,
@@ -161,9 +163,7 @@ export function createDiscordMessenger(
 
   async function isAddressed(event: DiscordMessageEvent): Promise<boolean> {
     if (botUserId !== undefined && event.mentions.includes(botUserId)) return true;
-    const ref = event.reference;
-    if (ref?.authorId !== undefined && ref.authorId === botUserId) return true;
-    if (ref?.messageId !== undefined && botMessageIds.has(ref.messageId)) return true;
+    if (event.reference !== undefined && isPivotMessage(event.reference, botUserId, botMessageIds)) return true;
     const mentionFree = config.requireMention === false || freeResponse.has(event.channelId);
     if (mentionFree && isTop(event.channelId) && event.author.bot !== true) {
       return config.ignoreNoMention === false || event.mentions.length === 0;
@@ -172,6 +172,7 @@ export function createDiscordMessenger(
   }
 
   async function toTrigger(event: DiscordMessageEvent): Promise<Trigger> {
+    const replyTo = await replyTargetOf(event, transport, botUserId, botMessageIds);
     return {
       source,
       triggerId: event.id,
@@ -180,6 +181,7 @@ export function createDiscordMessenger(
       text: event.content,
       receivedAt: event.timestamp,
       addressed: await isAddressed(event),
+      ...(replyTo !== undefined ? { replyTo } : {}),
       raw: { messageId: event.id, channelId: event.channelId, guildId: config.guildId },
     };
   }

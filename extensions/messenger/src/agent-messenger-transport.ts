@@ -2,7 +2,7 @@
 // because the pinned client's sendMessage takes no nonce and it has no start-thread-from-message call.
 import { DiscordBotClient, DiscordBotListener, DiscordIntent } from "agent-messenger/discordbot";
 import type { DiscordGatewayMessageCreateEvent } from "agent-messenger/discordbot";
-import { createDiscordRest, messageEventFromRaw, type DiscordRestOptions } from "./rest.ts";
+import { createDiscordRest, messageEventFromRaw, type DiscordRestOptions, type RawMessage } from "./rest.ts";
 import type { DiscordTransport, TransportConnection, TransportHandlers } from "./transport.ts";
 
 const INTENTS = DiscordIntent.Guilds | DiscordIntent.GuildMessages | DiscordIntent.MessageContent;
@@ -16,6 +16,7 @@ export function createAgentMessengerTransport(options: DiscordRestOptions): Disc
     getMessages: rest.getMessages,
     getMessagesAfter: rest.getMessagesAfter,
     getChannel: rest.getChannel,
+    getMessage: rest.getMessage,
 
     async connect(handlers: TransportHandlers): Promise<TransportConnection> {
       const client = await new DiscordBotClient().login({ token: await options.getToken() });
@@ -24,7 +25,7 @@ export function createAgentMessengerTransport(options: DiscordRestOptions): Disc
       let queue: Promise<void> = Promise.resolve();
       listener.on("message_create", (event: DiscordGatewayMessageCreateEvent) => {
         // The pinned client's type names neither field, but the event is the gateway payload as Discord sent it.
-        const raw = event as DiscordGatewayMessageCreateEvent & { referenced_message?: { author?: { id: string } } | null; nonce?: string | number | null };
+        const raw = event as DiscordGatewayMessageCreateEvent & Pick<RawMessage, "message_reference" | "referenced_message" | "nonce">;
         queue = queue.then(() => handlers.message(messageEventFromRaw(raw)));
       });
       listener.on("connected", () => handlers.connection("connected"));

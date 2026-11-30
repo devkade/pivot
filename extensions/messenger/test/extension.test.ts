@@ -71,6 +71,43 @@ describe("discord messenger", () => {
     await handle.stop();
   });
 
+  it("replyTo: an embedded target, a target read over REST, a failed read, a forward, and Pivot's own message", async () => {
+    const { transport, extension, triggers, handle } = await started();
+    const earlier = await transport.post(CHANNEL_ID, { content: "the original question", author: { id: "person-2", name: "Bea" } });
+    await transport.post(CHANNEL_ID, {
+      content: "embedded",
+      reference: { messageId: earlier.id, authorId: "person-2", message: { author: { id: "person-2", name: "Bea" }, content: "the original question" } },
+    });
+    await transport.post(CHANNEL_ID, { content: "looked-up", reference: { messageId: earlier.id } });
+    transport.failNextMessageLookup(new Error("fake Discord: 503"));
+    await transport.post(CHANNEL_ID, { content: "lookup-failed", reference: { messageId: earlier.id, authorId: "person-2" } });
+    await transport.post(CHANNEL_ID, { content: "deleted", reference: { messageId: "gone-1", message: null } });
+    await transport.post(CHANNEL_ID, { content: "forwarded", reference: { messageId: earlier.id, forward: true } });
+    await extension.send(discordThreadKey(CHANNEL_ID), "bot says", "m-1");
+    const botMessage = transport.messagesIn(CHANNEL_ID).find((m) => m.author.id === BOT_ID)!;
+    await transport.post(CHANNEL_ID, { content: "to-pivot", reference: { messageId: botMessage.id } });
+    await transport.post(CHANNEL_ID, { content: "plain" });
+    const replyTo = Object.fromEntries(triggers.map((t) => [t.text, t.replyTo]));
+    const bea = { messageId: earlier.id, author: { id: "person-2", name: "Bea" }, text: "the original question" };
+    assert.deepEqual(replyTo, {
+      "the original question": undefined,
+      embedded: bea,
+      "looked-up": bea,
+      "lookup-failed": { messageId: earlier.id, author: { id: "person-2" } },
+      deleted: { messageId: "gone-1" },
+      forwarded: undefined,
+      "to-pivot": { messageId: botMessage.id, author: { id: BOT_ID, name: "Pivot" }, text: "bot says", fromPivot: true },
+      plain: undefined,
+    });
+    assert.deepEqual(
+      transport.messageReads.map((read) => read.messageId),
+      [earlier.id, earlier.id, botMessage.id],
+      "only a reply without an embedded target is read, and a deleted one is not",
+    );
+    assert.equal(triggers.find((t) => t.text === "lookup-failed")!.addressed, false, "a failed read still delivers the message");
+    await handle.stop();
+  });
+
   it("requireMention false: a person's message in the watched channel is addressed unless it mentions only others; bots still need a mention", async () => {
     const run = async (extra: { requireMention?: boolean; ignoreNoMention?: boolean }) => {
       const transport = createFakeTransport();
