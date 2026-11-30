@@ -3,7 +3,7 @@ import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/pro
 import { dirname, join } from "node:path";
 import { MIGRATE_COMMAND, legacyFilesOf } from "./home-layout.ts";
 import { executorPromptFileOf, executorSkillsDirOf, pidFileOf, pivotPaths, stateDirOf, ticketWorkRoot } from "./paths.ts";
-import { writeCliSettings } from "./settings-file.ts";
+import { readSettingsSnapshot, writeCliSettings } from "./settings-file.ts";
 import { backupDatabase, checkpointDatabase, databaseCounts } from "./storage.ts";
 
 // Moves a home from the flat layout to the role split, in one command. There is no period in which both
@@ -137,6 +137,11 @@ function migrateConfig(root: Record<string, unknown> | undefined): { readonly co
     delete (next.executors as Record<string, unknown>).maxTurns;
     moved.push("moved executors.maxTurns to executors.builtin.maxTurns");
   }
+  if (next?.plugins !== undefined) {
+    // Renamed in place, so the entries keep the order the person wrote them in.
+    next = Object.fromEntries(Object.entries(next).map(([key, value]) => (key === "plugins" ? ["extensions", value] : [key, value])));
+    moved.push('renamed "plugins" to "extensions"');
+  }
   // The Executor's skills are an entry now (`.scratch/agent-entries/issues/01`): `executors.builtin.skills` moves to
   // `extensions.skills.settings`, where the package's own schema validates it. Existing settings win over legacy ones.
   const builtinSkills = ((next?.executors as Record<string, unknown> | undefined)?.builtin as Record<string, unknown> | undefined)?.skills;
@@ -153,11 +158,6 @@ function migrateConfig(root: Record<string, unknown> | undefined): { readonly co
     };
     next = { ...next, executors: { ...executorsNow, builtin: builtinNow }, extensions: entriesNow } as Record<string, unknown>;
     moved.push("moved executors.builtin.skills to extensions.skills.settings");
-  }
-  if (next?.plugins !== undefined) {
-    // Renamed in place, so the entries keep the order the person wrote them in.
-    next = Object.fromEntries(Object.entries(next).map(([key, value]) => (key === "plugins" ? ["extensions", value] : [key, value])));
-    moved.push('renamed "plugins" to "extensions"');
   }
   // Pivot's own extension packages were renamed with the word. An entry outside the @pivot scope is someone else's
   // package name and is never touched.
@@ -223,10 +223,10 @@ async function migrateSettings(homeDir: string, botDir: string, deps: MigrateDep
   const configPath = join(botDir, "config.json");
   let rewritten = false;
   if (await exists(configPath)) {
-    const text = await readFile(configPath, "utf8");
+    const snapshot = await readSettingsSnapshot(configPath);
     let root: Record<string, unknown> | undefined;
     try {
-      root = JSON.parse(text) as Record<string, unknown>;
+      root = JSON.parse(snapshot.text) as Record<string, unknown>;
     } catch {
       deps.error(`${configPath} is not valid JSON; the settings keys were left as they are`);
     }
@@ -235,7 +235,7 @@ async function migrateSettings(homeDir: string, botDir: string, deps: MigrateDep
     }
     const { config: next, moved } = migrateConfig(root);
     if (next !== undefined && moved.length > 0) {
-      await writeCliSettings(configPath, next);
+      await writeCliSettings(configPath, next, snapshot);
       rewritten = true;
       deps.log(`step 0  ${moved.join(" and ")} in bot/config.json`);
     }
