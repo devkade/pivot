@@ -57,7 +57,7 @@ export function endText(id: string, state: JobState, tail: string, out: string, 
         : `[job ${id} lost] the process is gone and wrote no exit code`;
   // Main answers a job's end with reply, and this is not an addressed message: name the thread the person asked in.
   const where = askedIn === undefined || askedIn === "" ? [] : [`asked in thread ${askedIn}; tell the person there with reply`];
-  return [head, tail, `full output: ${out}`, ...where].join("\n");
+  return [head, tail, `captured output: ${out}`, ...where].join("\n");
 }
 
 const sleep = (rt: { setTimer(callback: () => void, delayMs: number): () => void }, ms: number): Promise<void> =>
