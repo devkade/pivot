@@ -64,7 +64,7 @@ const SUPERVISOR_FILES = new Set(["supervisor.ts", "supervisor-child.ts", "super
 
 // B13: the period tools stay in the core's reserved bundles (issue 13's answer); retry_ticket is not one of them
 // since its deletion (01, answer 2; structure 11).
-const PERIOD_TOOL_NAMES = new Set(["create_ticket", "deliver", "reply", "stop_ticket", "read_ticket", "find_tickets", "read_health", "report", "progress"]);
+const PERIOD_TOOL_NAMES = new Set(["create_ticket", "deliver", "reply", "stop_ticket", "read_tickets", "read_health", "report", "progress"]);
 
 // B14: the /webhooks/ prefix a webhook route is mounted under; server/webhooks.ts is the only file that spells it.
 const WEBHOOK_PREFIX_ALLOWED = join("packages", "host", "src", "server", "webhooks.ts");

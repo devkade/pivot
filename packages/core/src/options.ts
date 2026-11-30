@@ -111,7 +111,7 @@ export interface PivotCoreOptions {
   readonly mainCodemode?: boolean;
   // The Main Session's codemode section budget; 0 lists no declarations.
   readonly mainCodemodeInlineBudget?: number;
-  // The zone the read tools render times in (`read_health`, `read_ticket`, `find_tickets`). Absent or
+  // The zone the read tools render times in (`read_health`, `read_tickets`). Absent or
   // "UTC": ISO 8601 UTC exactly as before. The compaction snapshot stays UTC either way.
   readonly timeZone?: string;
   // The host's resolved map from a stored package name to the entry id it is now (compose.ts), read and validated at

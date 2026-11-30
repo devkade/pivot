@@ -19,7 +19,9 @@ const PINNED = {
   // folded into progress, so executor.md is main's text again and the news guidance is in that tool's description.
   // 13: core never posts a Main run's final text; `reply` is the only way an answer or a Report's result is delivered.
   // The merge keeps both: main.md's heartbeat bullet still carries 11's news sentence beside 13's reply-only rule.
-  main: "b7b9b872b5575f9db58f6bc9c8a6b7125beac211133fa5d789b9bee8404a793d",
+  // read_tickets: find_tickets and read_ticket merged into one tool; the status bullet adds that a quiet ticket's activity,
+  // not the age of its last report, says whether anything is still running.
+  main: "c3bf6c2dabaa620f0d4988648c5444368abda1219575303ea63cdf72296bc360",
   executor: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
@@ -36,8 +38,8 @@ const TOOL_PINS: Record<string, string> = {
   deliver: "52d1f304aa6cf7dde1d00ca02ce6833bf3a52552098cc385972892a4062fad48",
   reply: "e862933c37e354909f0ca01033769c44fa89c7e5bed80a3cf0ea745f4c6dde73",
   stop_ticket: "32512efcbad7fb4a1c6afe26193254aee7f03af95605082e4e67e17ede33f010",
-  read_ticket: "70e575420eba98f6a7899caa542af403823564be63d1672b5097f224130b4b5e",
-  find_tickets: "a45e7779d8aa1b9a100c33c28e0490400c4c2192450e90127ddc31060783bb32",
+  // find_tickets' wording with read_ticket's folded in (a ticketId reads one ticket) and the activity it now shows.
+  read_tickets: "562b19b2dd6756b27d6b0b2f6631b184cf42bbb43e2f53dc9668599a02495256",
   read_health: "067ea58c111b651ebf38dfedce63951da03681a823084bf75abcc93eb9e03950",
   report: "fe676965943f7484a88a1d57b99522071cfe83a69f126ad6cd20f58a3134ae2e",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated

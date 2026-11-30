@@ -13,7 +13,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
   what the person wants) and an optional `pointsAt` (an earlier message whose text is quoted from its own record, at
   most 2,000 characters). The Executor reads the person's words first, then Main's reading labelled as Main's, with
   the rule that the person's words win and that it asks when the two disagree; live and resumed deliveries alike.
-  Nothing is refused without them, and a delivery without them is unchanged. `read_ticket` shows the context Main
+  Nothing is refused without them, and a delivery without them is unchanged. `read_tickets` shows the context Main
   gave (`deliver-context.test.ts` DC1-DC3, `prompt-files.test.ts`).
 - When a person answers a Discord message with Discord's reply, Main's trigger card gains an `in reply to:` line
   naming the replied-to message, its author, whether it is Pivot's own, and its text (cut to 300 characters); a
@@ -27,6 +27,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- Main's two ticket-reading tools, `find_tickets` and `read_ticket`, are one tool, `read_tickets`: without a ticket id
+  it lists and searches as `find_tickets` did; with one (slug-id or bare id) it reads that ticket as `read_ticket` did.
+  Both modes now say what an open ticket's Executor is doing, so Main can tell a ticket that is silent but working from
+  one with nothing running: the tool or model call in flight and for how long (`bash "npm test" for 18m`, the turn count
+  against the cap), or that no run is in flight and how the last one ended (answered, `turn_limit`, `model_error`,
+  `aborted`). The list stays within 6000 characters and an activity value within 300 (`ticket-activity.test.ts`
+  TA1-TA5, `read-tools.test.ts` TL1-TL9).
 - Release verification and deployment examples use operator-supplied settings instead of a specific installation.
 
 ### Fixed

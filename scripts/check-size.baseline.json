@@ -1,8 +1,8 @@
 {
   "files": {
-    "packages/core/src/api.ts": 745,
+    "packages/core/src/api.ts": 771,
     "packages/core/src/runtime.ts": 490,
-    "packages/core/src/tools.ts": 407,
+    "packages/core/src/tools.ts": 404,
     "packages/extension-api/src/testing/fake-messenger.ts": 512,
     "packages/host/src/config.ts": 555,
     "packages/host/src/migrate.ts": 406,
@@ -51,7 +51,7 @@
     "packages/core/src/ticket-task.ts:createTicketTasks": 121,
     "packages/core/src/ticket-task.ts:createTicketTasks.start": 65,
     "packages/core/src/ticket-view.ts:ticketView": 72,
-    "packages/core/src/tools.ts:createCoreExtensions": 332,
+    "packages/core/src/tools.ts:createCoreExtensions": 306,
     "packages/extension-api/src/testing/agent-contract.ts:agentContractCases": 79,
     "packages/extension-api/src/testing/channel-contract.ts:channelContractCases": 158,
     "packages/extension-api/src/testing/executor-contract.ts:executorContractCases": 237,

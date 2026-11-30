@@ -293,6 +293,28 @@ export interface QuestionView {
   readonly askedAt: number;
 }
 
+/**
+ * What an open Ticket's Executor is doing right now, read from Durable's own run and task records (`pi.live`, the lane's
+ * tool and generation tasks, `pi.agent`). A long Ticket reports rarely, so the age of its newest Report cannot tell a
+ * working Ticket from one with nothing running; these fields can. Ages are handed over as start times (milliseconds since
+ * the Unix epoch): the reader subtracts its own clock, so nothing here goes stale in storage.
+ */
+export interface TicketActivity {
+  /** Present while a run is in flight on the Ticket's Executor conversation. */
+  readonly run?: {
+    /** Tool rounds the run has taken (`pi.live.run.turns`). */
+    readonly turns: number;
+    /** The conversation's `maxTurns`; absent when it sets none. */
+    readonly maxTurns?: number;
+    /** The oldest tool call still running, with its most telling argument (a shell command, say), clipped. */
+    readonly tool?: { readonly name: string; readonly since: number; readonly argument?: string };
+    /** When the model call in flight started; present only while no tool runs (a generation waits on its tools). */
+    readonly generationSince?: number;
+  };
+  /** Present when no run is in flight and one ran before: `answered`, or Durable's reason the run ended without an answer (`turn_limit`, `model_error`, `aborted`, ...). */
+  readonly lastRun?: { readonly ended: string; readonly detail?: string };
+}
+
 /** @slice S1a */
 export interface TicketView {
   readonly ticketId: TicketId;
@@ -323,6 +345,8 @@ export interface TicketView {
   readonly latestReport?: Report & { readonly receivedAt: number };
   /** The newest delivery of the open period on which Main added context or a pointer: what it told the Executor. */
   readonly deliveryContext?: { readonly context?: string; readonly pointsAt?: string; readonly at: number };
+  /** What the Executor is doing now; only when the read asked for it, for a Ticket that has not ended and has run. */
+  readonly activity?: TicketActivity;
   /** Set once the Ticket ended with a result (Completed with Ready; Dropped with Dropped). */
   readonly outcome?: {
     readonly state: Extract<ReportState, "ready" | "dropped">;
@@ -351,6 +375,8 @@ export interface TicketSummary {
   readonly latest?: string;
   /** The open questions, text clipped. */
   readonly questions: readonly QuestionView[];
+  /** As `TicketView.activity`. */
+  readonly activity?: TicketActivity;
 }
 
 /** The filters of a `tickets` query; every given filter must hold. @slice S8 */
@@ -387,8 +413,8 @@ export interface ThreadView {
 export type HealthBoardEntry = HealthEntry;
 
 export type ReadQuery =
-  /** One Ticket. @slice S1a */
-  | { readonly kind: "ticket"; readonly ticketId: TicketId }
+  /** One Ticket. With `activity`, an open Ticket's view also says what its Executor is doing (`TicketView.activity`). @slice S1a */
+  | { readonly kind: "ticket"; readonly ticketId: TicketId; readonly activity?: boolean }
   /** Every Ticket whose stage is `open`, oldest first. @slice S1a */
   | { readonly kind: "open-tickets" }
   /** The Disposition of one Trigger. @slice S1a */
@@ -400,7 +426,7 @@ export type ReadQuery =
   /** The Health board: every extension's current entries. @slice S1a */
   | { readonly kind: "health" }
   /** A bounded page of Tickets of any stage, filtered and ordered by newest activity. @slice S8 */
-  | { readonly kind: "tickets"; readonly where?: TicketsWhere; readonly limit?: number; readonly cursor?: string }
+  | { readonly kind: "tickets"; readonly where?: TicketsWhere; readonly limit?: number; readonly cursor?: string; readonly activity?: boolean }
   /** What one conversation's next request would ask for; `undefined` for a Ticket whose Executor conversation does not exist yet (as `entries`). @slice S10 */
   | { readonly kind: "agent"; readonly conversation: ConversationRef };
 

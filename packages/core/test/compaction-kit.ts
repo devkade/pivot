@@ -92,7 +92,7 @@ export function parseSummary(text: string): ParsedSummary {
     } else if ((match = /^ {2}latest: (.*)$/.exec(line))) current = { ...current!, latest: match[1]! };
     else if ((match = /^ {2}outcome: (.*)$/.exec(line))) current = { ...current!, outcome: match[1]! };
     else if ((match = SUMMARY_QUESTION.exec(line))) questions.push({ id: match[1]!, blocking: match[2] === "blocking", text: match[3]! });
-    else if ((match = /^open-overflow: (\d+) more open tickets; call find_tickets$/.exec(line))) {
+    else if ((match = /^open-overflow: (\d+) more open tickets; call read_tickets$/.exec(line))) {
       flush();
       overflow = Number(match[1]);
     } else if ((match = /^ended-tickets: (\d+) \(newest (\d+) shown\)$/.exec(line))) {
@@ -100,7 +100,7 @@ export function parseSummary(text: string): ParsedSummary {
       section = "ended";
       endedTotal = Number(match[1]);
       endedShown = Number(match[2]);
-    } else if ((match = /^older-ended: (\d+); call find_tickets$/.exec(line))) {
+    } else if ((match = /^older-ended: (\d+); call read_tickets$/.exec(line))) {
       flush();
       older = Number(match[1]);
     } else if (line === "digest:") {
@@ -131,13 +131,13 @@ export const SUMMARY_TEXT = "fixed model summary";
 export interface MainStatus extends MainReads {
   // Requests that carried no tool definitions (Durable's own summary request); each is answered with SUMMARY_TEXT.
   readonly summaryRequests: Last[];
-  // The text of every find_tickets result an `OLD:` message made, and of the deliver result that followed.
+  // The text of every read_tickets result an `OLD:` message made, and of the deliver result that followed.
   readonly oldFinds: string[];
   readonly oldDelivers: string[];
 }
 
 // Besides everything mainForReads does:
-//   OLD:<words>   call find_tickets with the words, then deliver to the single match, then reply in the message's thread
+//   OLD:<words>   call read_tickets with the words, then deliver to the single match, then reply in the message's thread
 export function mainForStatus(): MainStatus {
   const inner = mainForReads();
   const calls: Last[] = [];
@@ -179,7 +179,7 @@ export function mainForStatus(): MainStatus {
       const command = /^OLD:(.*)$/s.exec(messageOf(last.text));
       if (command) {
         old = { ref: trigger.ref, thread: trigger.thread, stage: "find" };
-        return call("find_tickets", { text: command[1]!.trim() });
+        return call("read_tickets", { text: command[1]!.trim() });
       }
     }
     return inner.factory(...args);
@@ -429,7 +429,7 @@ export async function faultTicket(
   }
 }
 
-// The command OLD:invoice plays against mainForStatus: find_tickets "invoice" then deliver to the single match, the way
+// The command OLD:invoice plays against mainForStatus: read_tickets "invoice" then deliver to the single match, the way
 // CR1/CR2 mirror K1/K2's post-crash story (e2e's assertCompactStory).
 export const OLD_COMMAND = "OLD:invoice";
 

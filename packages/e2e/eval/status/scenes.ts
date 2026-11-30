@@ -38,7 +38,7 @@ export interface Expect {
   readonly stopped?: boolean;
   readonly health?: boolean;
   readonly noRead?: boolean;
-  // Status scenes: the reply comes after an unfiltered find_tickets (S04 counts a miss as a stale answer).
+  // Status scenes: the reply comes after an unfiltered read_tickets (S04 counts a miss as a stale answer).
   readonly status?: boolean;
   // A confirming read must come before acting (S08, S10).
   readonly confirm?: boolean;

@@ -20,7 +20,7 @@ async function viewOf(world: ReadWorld, ticketId: string) {
   return view;
 }
 
-test("TL1: STATUS? makes Main call find_tickets with no filter: the reply carries exactly the live ids; header, counts and the blocked question parse", TEST_OPTIONS, async () => {
+test("TL1: STATUS? makes Main call read_tickets with no filter: the reply carries exactly the live ids; header, counts and the blocked question parse", TEST_OPTIONS, async () => {
   await withReads({}, async (world) => {
     const { pivot, main } = world;
     const live = [
@@ -33,7 +33,7 @@ test("TL1: STATUS? makes Main call find_tickets with no filter: the reply carrie
 
     const before = main.readResults.length;
     await pivot.messenger.emit({ text: "STATUS?", addressed: true });
-    await withTimeout(main.whenReadResults(before + 1), "the find_tickets result");
+    await withTimeout(main.whenReadResults(before + 1), "the read_tickets result");
     await withTimeout(pivot.probe.mainIdle(), "Main to reply");
 
     const reply = postedTexts(pivot, pivot.messenger.channel).find((text) => text.startsWith("ids: "));
@@ -53,7 +53,7 @@ test("TL1: STATUS? makes Main call find_tickets with no filter: the reply carrie
   });
 });
 
-test("TL2: read_ticket for every status parses; an unknown id is unknown_ticket", TEST_OPTIONS, async () => {
+test("TL2: read_tickets for every status parses; an unknown id is unknown_ticket", TEST_OPTIONS, async () => {
   await withReads({}, async (world) => {
     const expected: Record<string, { kind: Kind; stage: string; report: boolean; outcome: boolean; question?: string }> = {
       "tl2 working": { kind: "working", stage: "open", report: false, outcome: false },
@@ -66,7 +66,7 @@ test("TL2: read_ticket for every status parses; an unknown id is unknown_ticket"
     };
     for (const [brief, want] of Object.entries(expected)) {
       const { ticketId, startThread } = await world.ticket(brief, want.kind);
-      const detail = parseTicketDetail(await world.call("read_ticket", { ticketId }));
+      const detail = parseTicketDetail(await world.call("read_tickets", { ticketId }));
       const view = await viewOf(world, ticketId);
       assert.equal(detail.ticketId, ticketId);
       assert.equal(detail.status, view.status);
@@ -83,12 +83,12 @@ test("TL2: read_ticket for every status parses; an unknown id is unknown_ticket"
       );
       if (want.outcome) assert.equal(detail.outcome?.state, want.kind === "dropped" ? "dropped" : "ready");
     }
-    assert.equal(await world.call("read_ticket", { ticketId: "nope" }), "unknown_ticket: no Ticket nope");
+    assert.equal(await world.call("read_tickets", { ticketId: "nope" }), "unknown_ticket: no Ticket nope");
     world.release();
   });
 });
 
-test("TL3: find_tickets by text, thread and status; a limit follows next: through the tool without repeating", TEST_OPTIONS, async () => {
+test("TL3: read_tickets by text, thread and status; a limit follows next: through the tool without repeating", TEST_OPTIONS, async () => {
   await withReads({}, async (world) => {
     const done: string[] = [];
     for (let index = 0; index < 5; index++) {
@@ -97,7 +97,7 @@ test("TL3: find_tickets by text, thread and status; a limit follows next: throug
     }
     const open = await world.ticket("find beta", "working");
 
-    const found = async (args: Record<string, unknown>) => parseTicketList(await world.call("find_tickets", args));
+    const found = async (args: Record<string, unknown>) => parseTicketList(await world.call("read_tickets", args));
     assert.deepEqual(sorted((await found({ text: "alpha" })).items.map((item) => item.ticketId)), sorted(done));
     assert.deepEqual((await found({ text: "beta" })).items.map((item) => item.ticketId), [open.ticketId]);
     assert.deepEqual((await found({ threadKey: open.startThread })).items.map((item) => item.ticketId), [open.ticketId]);
@@ -119,12 +119,12 @@ test("TL3: find_tickets by text, thread and status; a limit follows next: throug
   });
 });
 
-test("TL4: find_tickets without a filter lists exactly the unfinished tickets, whichever empty form it is called with", TEST_OPTIONS, async () => {
+test("TL4: read_tickets without a filter lists exactly the unfinished tickets, whichever empty form it is called with", TEST_OPTIONS, async () => {
   await withReads({}, async (world) => {
     const live = [(await world.ticket("tl4 working", "working")).ticketId, (await world.ticket("tl4 blocked", "blocked")).ticketId];
     await world.ticket("tl4 finished", "completed");
     for (const args of [{}, { text: "   " }, { status: [] }]) {
-      const page = parseTicketList(await world.call("find_tickets", args));
+      const page = parseTicketList(await world.call("read_tickets", args));
       assert.deepEqual(sorted(page.items.map((item) => item.ticketId)), sorted(live), JSON.stringify(args));
       assert.equal(page.counts.completed, 1, "the counts cover every status, the finished ones included");
     }
@@ -143,7 +143,7 @@ test("TL5: a list over the cap ends with truncated: and next:, the last block is
     const all = (await ticketsOf(pivot, { where: { status: LIVE_STATUSES }, limit: 25 })).items;
     assert.equal(all.length, TICKETS);
 
-    const text = await world.call("find_tickets", { limit: 25 });
+    const text = await world.call("read_tickets", { limit: 25 });
     assert.ok(text.length <= TOOL_OUTPUT_MAX, `${text.length} characters`);
     const page = parseTicketList(text);
     assert.ok(page.truncated, "truncated:");
@@ -161,7 +161,7 @@ test("TL5: a list over the cap ends with truncated: and next:, the last block is
       assert.ok(item.title.length <= 80);
     }
 
-    const rest = parseTicketList(await world.call("find_tickets", { limit: 25, cursor: page.next }));
+    const rest = parseTicketList(await world.call("read_tickets", { limit: 25, cursor: page.next }));
     assert.equal(rest.items[0]?.ticketId, all[page.items.length]?.ticketId, "continues exactly after the last shown block");
     world.release();
   });
@@ -219,7 +219,7 @@ test("TL7: the same read call twice gives the same text and changes nothing (rep
     const { pivot } = world;
     const { ticketId } = await world.ticket("replayed", "attention");
     const state = await ticketsOf(pivot);
-    for (const [tool, args] of [["find_tickets", {}], ["read_ticket", { ticketId }], ["find_tickets", { text: "replayed" }], ["read_health", {}]] as const) {
+    for (const [tool, args] of [["read_tickets", {}], ["read_tickets", { ticketId }], ["read_tickets", { text: "replayed" }], ["read_health", {}]] as const) {
       const first = await world.call(tool, args);
       const second = await world.call(tool, args);
       assert.equal(second, first, tool);
@@ -245,7 +245,7 @@ test("TL8: a Main that never calls a read tool gets the same candidate cards as 
   });
 });
 
-test("TL9: read_ticket shows the Ticket's own texts whole: a report, evidence and outcome past the old 800/400/1200 cuts", () => {
+test("TL9: read_tickets shows the Ticket's own texts whole: a report, evidence and outcome past the old 800/400/1200 cuts", () => {
   const long = (mark: string) => `${mark}\n${"y".repeat(9000)} end-of-${mark}`;
   const text = formatTicket({
     displayId: "t-1",
@@ -261,7 +261,7 @@ test("TL9: read_ticket shows the Ticket's own texts whole: a report, evidence an
     latestReport: { state: "done", receivedAt: T0, text: long("report"), evidence: long("evidence") },
     outcome: { state: "done", endedAt: T0, text: long("outcome") },
     questions: [{ id: "q1", blocking: false, askedAt: T0, text: long("question") }],
-  } as never);
+  } as never, T0);
   for (const mark of ["brief", "report", "evidence", "outcome", "question"]) assert.ok(text.includes(`end-of-${mark}`), `${mark} reaches Main whole`);
   assert.equal(text.split("\n").length, 9, "each field keeps its own line: a newline inside a text does not start a new one");
 });

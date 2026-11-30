@@ -11,6 +11,7 @@ import { toDisposition } from "./receive.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { searchTickets } from "./search.ts";
 import { findTicketIn, inputOf, isEnded, scanTickets } from "./ticket-lookup.ts";
+import { activityField } from "./ticket-activity.ts";
 import { ticketView } from "./ticket-view.ts";
 import { clip } from "./view-text.ts";
 
@@ -86,7 +87,9 @@ async function readAny(rt: Runtime, query: ReadQuery): Promise<unknown> {
   switch (query.kind) {
     case "ticket": {
       const record = await rt.harness.commit((tx) => findTicketIn(tx, query.ticketId), CTX);
-      return record ? ticketView(rt, record) : undefined;
+      if (record === undefined) return undefined;
+      const view = await ticketView(rt, record);
+      return query.activity === true ? { ...view, ...(await activityField(rt, record)) } : view;
     }
     case "open-tickets": {
       const records = await rt.harness.commit((tx) => scanTickets(tx), CTX);

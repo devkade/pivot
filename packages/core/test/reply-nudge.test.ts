@@ -101,7 +101,7 @@ test("RN6: an answer after the first 400 run entries still gets a nudge", OPTION
   const main = scripted((last, index) => {
     if (NUDGE.test(last.text)) return say("Still no reply.");
     if (index >= 40) return say("There are no open tickets.");
-    return fauxAssistantMessage(Array.from({ length: 10 }, () => fauxToolCall("find_tickets", {})), { stopReason: "toolUse" });
+    return fauxAssistantMessage(Array.from({ length: 10 }, () => fauxToolCall("read_tickets", {})), { stopReason: "toolUse" });
   });
   await withPivot({ main, executor: createFakeExecutor(), replyNudge: true, onEvent: (event) => events.push(event) }, async ({ messenger, probe }) => {
     await messenger.emit({ text: "how many tickets are open?" });
