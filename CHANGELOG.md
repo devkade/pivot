@@ -68,6 +68,9 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 - Model requests record `pi.ai.request` spans and the `pi.ai.tokens` and `pi.ai.cost` metrics again; they had stopped
   on 2026-11-10 when the host started handing Durable pi-coding-agent's `ModelRuntime` (`690dd80`; seen live in verify
   run `20261119-133518`).
+- A console served on the tailnet at port 443 admits a browser that names it without the port
+  (`https://box.tail.ts.net`): its Host and Origin used to be refused as "not this tailnet authority", which only the
+  `:443` form passed (`server-admit.test.ts`).
 
 ### Tests and verification
 
