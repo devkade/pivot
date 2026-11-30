@@ -55,14 +55,21 @@ export function mountTicketList(box, { store, actions }, { onPick } = {}) {
 
   function render() {
     const frag = document.createDocumentFragment();
-    frag.append(item(MAIN, "Main"), item(ALL, "All"));
-    const inFlight = state.tickets.filter((ticket) => (TICKET_SECTION[ticket.status] ?? "inFlight") === "inFlight");
-    const finished = state.tickets.filter((ticket) => TICKET_SECTION[ticket.status] === "finished");
+    // A search narrows the list to the Tickets whose title or id holds it, finished ones included and unfolded.
+    const query = state.query.trim().toLowerCase();
+    const tickets = query === "" ? state.tickets : state.tickets.filter((ticket) => `${ticket.title ?? ""} ${ticket.ticketId}`.toLowerCase().includes(query));
+    if (query === "") frag.append(item(MAIN, "Main"), item(ALL, "All"));
+    else if (tickets.length === 0) frag.append(el("div", "nav-empty", "no Ticket matches"));
+    const inFlight = tickets.filter((ticket) => (TICKET_SECTION[ticket.status] ?? "inFlight") === "inFlight");
+    const finished = tickets.filter((ticket) => TICKET_SECTION[ticket.status] === "finished");
     if (inFlight.length > 0) {
       frag.append(el("div", "nav-section", "in flight"));
       for (const ticket of inFlight) frag.append(ticketItem(ticket));
     }
-    if (finished.length > 0) {
+    if (finished.length > 0 && query !== "") {
+      frag.append(el("div", "nav-section", "finished"));
+      for (const ticket of finished) frag.append(ticketItem(ticket));
+    } else if (finished.length > 0) {
       const open = state.finishedOpen;
       const header = el("button", "nav-section nav-section-toggle");
       header.type = "button";
@@ -75,7 +82,7 @@ export function mountTicketList(box, { store, actions }, { onPick } = {}) {
     nav.replaceChildren(frag);
   }
 
-  const offs = ["tickets", "view", "sidebar"].map((topic) => store.on(topic, render));
+  const offs = ["tickets", "view", "sidebar", "query"].map((topic) => store.on(topic, render));
   const timer = setInterval(render, AGE_REDRAW_MS);
   render();
   return {

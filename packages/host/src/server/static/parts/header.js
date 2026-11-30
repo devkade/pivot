@@ -18,7 +18,7 @@ function mounted(node, offs) {
 
 /** The instance name and its home, so a dev page is never mistaken for prod: any home but the default is marked. */
 export function mountIdentity(box, { store }) {
-  const header = el("header", "identity");
+  const header = el("div", "identity");
   const instance = el("span", "identity-instance");
   const home = el("span", "identity-home");
   header.append(instance, home);
@@ -88,14 +88,17 @@ export function mountConnection(box, { store }) {
   return mounted(conn, [store.on("connection", render)]);
 }
 
-/** Main's stop button: shown only while Main's own run works and Main is open, since nothing else here can be stopped. */
-export function mountStopMain(box, { store, actions }) {
+/**
+ * Main's stop button: shown only while Main's own run works, since nothing else here can be stopped. `withMain`: it sits
+ * beside Main's conversation, always in sight; without it, it shows only while Main is the open view.
+ */
+export function mountStopMain(box, { store, actions }, { withMain = false } = {}) {
   const stop = el("button", "stop-main", "stop");
   stop.type = "button";
   stop.title = "Stop Main's run; the messages waiting behind it stay and are answered next";
   box.append(stop);
   const render = () => {
-    stop.hidden = !(sameView(store.state.view, MAIN) && buildRows(entriesOfView(store.state, MAIN)).working);
+    stop.hidden = !((withMain || sameView(store.state.view, MAIN)) && buildRows(entriesOfView(store.state, MAIN)).working);
   };
   stop.addEventListener("click", async () => {
     stop.disabled = true;

@@ -16,6 +16,9 @@ function button(className, text) {
   return node;
 }
 
+// Gives each composer's input its own id, so its label names it however many composers a shell places.
+let mounted = 0;
+
 /** Mounts the composer of `of()` into `box`; returns `{ destroy() }`. */
 export function mountComposer(box, { store, actions }, { of }) {
   const { state } = store;
@@ -23,6 +26,10 @@ export function mountComposer(box, { store, actions }, { of }) {
   const frame = el("div", "composer-frame");
   const input = el("textarea", "composer-input");
   input.rows = 1;
+  input.id = `composer-input-${++mounted}`;
+  // The label stays in sight and names where the text goes; the placeholder under it is only an example.
+  const label = el("label", "composer-label");
+  label.htmlFor = input.id;
   const foot = el("div", "composer-foot");
   const agentBar = el("div", "agent-bar");
   const modelControl = el("div", "agent-control");
@@ -45,7 +52,7 @@ export function mountComposer(box, { store, actions }, { of }) {
   send.title = "send";
   send.setAttribute("aria-label", "send");
   foot.append(agentBar, targetChip, error, hints, send);
-  frame.append(input, foot);
+  frame.append(label, input, foot);
   form.append(frame);
   box.append(form);
 
@@ -56,14 +63,18 @@ export function mountComposer(box, { store, actions }, { of }) {
     input.style.height = `${Math.min(input.scrollHeight, INPUT_MAX_PX)}px`;
   };
 
-  // The one control that can put text in the wrong place: the chip and the hint both name where it goes.
+  // The one control that can put text in the wrong place: the label, the chip and the hint all name where it goes. All
+  // is several Tickets at once, so it has no composer.
   function renderMeta() {
+    form.hidden = view.kind === "all";
+    form.dataset.view = viewKey(view);
     const ticket = view.kind === "ticket";
     const toTicket = ticket && targetOf(state, view) === "ticket";
     targetChip.hidden = !ticket;
     targetChip.textContent = toTicket ? "\u2192 Main" : "\u2192 this ticket";
     hints.textContent = `\u21b5 send ${toTicket ? "to this ticket" : "to Main"} \u00b7 ${modKey()}\u21e7/ shortcuts`;
-    input.placeholder = !ticket ? "Message Main" : toTicket ? "Message this ticket's Executor" : "Message Main about this ticket";
+    label.textContent = !ticket ? "Message Main" : toTicket ? "Message this ticket's Executor" : "Message Main about this ticket";
+    input.placeholder = !ticket ? "e.g. what is running now?" : toTicket ? "e.g. run the failing test again" : "e.g. why did this stop?";
     const sending = state.sending.has(viewKey(view));
     send.disabled = sending;
     send.classList.toggle("sending", sending);

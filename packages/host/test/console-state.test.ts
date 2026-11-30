@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { createActions } from "../src/server/static/state/actions.js";
+import { createActions, entriesOfView, savedChoices } from "../src/server/static/state/actions.js";
 import { createClient } from "../src/server/static/state/client.js";
 import { formatRoute, parseRoute } from "../src/server/static/state/route.js";
 import { createStore, initialState } from "../src/server/static/state/store.js";
@@ -263,4 +263,84 @@ test("the panel's open state and tab, and the finished list's fold, are kept for
   actions.setFinishedOpen(true);
   assert.deepEqual(Object.fromEntries(stored), { "pivot.panel.open": "1", "pivot.panel.tab": "models", "pivot.sidebar.finishedOpen": "1" });
   assert.deepEqual(topics, ["panel", "panel"]);
+});
+
+// ---- the desktop frame: body tabs, Main's sidebar, the primary sidebar --------------------------------------------
+
+test("opening a Ticket or All gives it a tab; opening Main gives none and shows Main's sidebar again", () => {
+  const { actions, store, stored } = harness();
+  actions.setMainHidden(true);
+  actions.open(ticket("T1"));
+  actions.open({ kind: "all" });
+  actions.open(ticket("T1"));
+  assert.deepEqual(store.state.tabs, [ticket("T1"), { kind: "all" }], "opening T1 again adds no second tab");
+  assert.equal(store.state.mainHidden, true, "a Ticket opens beside a hidden Main without showing it");
+  actions.open(MAIN);
+  assert.deepEqual(store.state.view, MAIN);
+  assert.deepEqual(store.state.tabs, [ticket("T1"), { kind: "all" }]);
+  assert.equal(store.state.mainHidden, false);
+  assert.equal(stored.get("pivot.tabs"), JSON.stringify(["#/ticket/T1", "#/all"]));
+});
+
+test("closing the open tab opens its neighbour before the tab strip hears of it; closing the last opens Main", () => {
+  const { actions, store } = harness();
+  actions.open(ticket("A"));
+  actions.open(ticket("B"));
+  const heard: string[] = [];
+  store.on("view", () => heard.push(`view:${JSON.stringify(store.state.view)}`));
+  store.on("tabs", () => heard.push(`tabs:${store.state.tabs.length}`));
+  actions.closeTab(ticket("B"));
+  assert.deepEqual(store.state.view, ticket("A"));
+  assert.deepEqual(heard, [`view:${JSON.stringify(ticket("A"))}`, "tabs:1"], "nothing draws a tab that is already gone");
+  actions.closeTab(ticket("A"));
+  assert.deepEqual(store.state.view, MAIN);
+  assert.deepEqual(store.state.tabs, []);
+});
+
+test("the tabs and the frame's choices are read back on the next visit; junk in storage is dropped", () => {
+  const { actions, stored } = harness();
+  actions.open(ticket("T1"));
+  actions.open({ kind: "all" });
+  actions.setMainHidden(true);
+  actions.setSidebarHidden(true);
+  actions.setSidebarSide("right");
+  const storage = { getItem: (key: string) => stored.get(key) ?? null };
+  const saved = savedChoices(storage);
+  assert.deepEqual(saved.tabs, [ticket("T1"), { kind: "all" }]);
+  const state = initialState(saved);
+  assert.deepEqual([state.mainHidden, state.sidebarHidden, state.sidebarSide], [true, true, "right"]);
+  stored.set("pivot.tabs", JSON.stringify(["#/main", "#/ticket/T1", "#/ticket/T1", "#/nope", 7]));
+  assert.deepEqual(savedChoices(storage).tabs, [ticket("T1")], "Main, a repeat and what is not a route are dropped");
+  stored.set("pivot.tabs", "{not json");
+  assert.deepEqual(savedChoices(storage).tabs, []);
+  assert.equal(initialState({ sidebarSide: "up" }).sidebarSide, "left");
+});
+
+test("All shows the open Tickets' entries and never Main's: Main is read in its own sidebar", async () => {
+  const { actions, store } = harness((call) => {
+    if (call.path === "/api/tickets") return { status: 200, body: { items: [{ ticketId: "T1", status: "working" }] } };
+    if (!call.path.startsWith("/api/history")) return undefined;
+    const main = call.path.includes("conversation=main");
+    return { status: 200, body: { items: [{ id: main ? "m1" : "t1", at: main ? 1 : 2, kind: "user", text: main ? "to Main" : "to T1" }], next: undefined } };
+  });
+  await actions.refreshTickets();
+  const releases = [actions.watch(MAIN), actions.watch(ticket("T1"))];
+  await settle();
+  assert.deepEqual(entriesOfView(store.state, MAIN).map((entry: { text: string }) => entry.text), ["to Main"]);
+  assert.deepEqual(entriesOfView(store.state, { kind: "all" }).map((entry: { text: string }) => entry.text), ["to T1"]);
+  for (const release of releases) release();
+});
+
+test("the search entry and the frame's toggles tell their listeners once per change", () => {
+  const { actions, store } = harness();
+  const heard: string[] = [];
+  for (const topic of ["frame", "query"]) store.on(topic, () => heard.push(topic));
+  actions.setQuery("build");
+  actions.setQuery("build");
+  actions.setSidebarSide("left");
+  actions.setSidebarSide("right");
+  actions.setSidebarHidden(false);
+  actions.setSidebarHidden(true);
+  assert.equal(store.state.query, "build");
+  assert.deepEqual(heard, ["query", "frame", "frame"]);
 });

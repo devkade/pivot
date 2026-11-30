@@ -81,6 +81,13 @@ document.addEventListener("keydown", (event) => {
     }
     return;
   }
+  // Alt+M shows or hides Main's sidebar on the desktop; by the physical key, since Alt turns M into another character
+  // on a Mac.
+  if (event.altKey && !event.metaKey && !event.ctrlKey && event.code === "KeyM") {
+    event.preventDefault();
+    actions.setMainHidden(!state.mainHidden);
+    return;
+  }
   if (event.key === "." && (event.metaKey || event.ctrlKey)) {
     event.preventDefault();
     actions.setPanelOpen(!state.panelOpen);
