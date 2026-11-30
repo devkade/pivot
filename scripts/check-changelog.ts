@@ -16,8 +16,8 @@
 //   node scripts/check-changelog.ts --tag v0.2.0    # one tag, for a check of a specific release
 //   node scripts/check-changelog.ts --base origin/main   # also every released section the base branch already has
 //
-// Exit codes: 0 every published section is unchanged, 1 it changed or the file cannot be read, 2 the checkout has no
-// release tag (the tag was not fetched — the message says how).
+// Exit codes: 0 every published section is unchanged, 1 the check failed (including an unknown --tag),
+// 2 no release tag was found for the default comparison.
 import { readFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,8 +37,7 @@ export interface CheckResult {
 
 /** The gate, as a function: the tests call it with a directory and a tag; the CLI calls it on this repository. */
 export function checkChangelog(root: string = repoRoot, tag?: string, base?: string): CheckResult {
-  const tags = releaseTags(root);
-  const chosen = tag ?? tags[0];
+  const chosen = tag ?? releaseTags(root)[0];
   if (chosen === undefined) {
     return {
       problems: [],
@@ -49,7 +48,11 @@ export function checkChangelog(root: string = repoRoot, tag?: string, base?: str
   if (versionOfTag(chosen) === undefined) {
     return { tag: chosen, problems: [`"${chosen}" is not a release tag: a release is v<x.y.z>`], notes: [], missingTag: false };
   }
-  const tagged = changelogAt(root, chosen);
+  const ref = tryGit(root, ["show-ref", "--verify", "--hash", `refs/tags/${chosen}`]);
+  if (ref === undefined) {
+    return { tag: chosen, problems: [`release tag ${chosen} is not in this checkout: check its name or run git fetch --tags`], notes: [], missingTag: false };
+  }
+  const tagged = changelogAt(root, ref);
   if (tagged === undefined) {
     // `v0.1.0` predates CHANGELOG.md: it published no notes, so there is nothing of its own to keep fixed.
     return { tag: chosen, problems: [], notes: [`${chosen} carries no CHANGELOG.md: nothing published to compare`], missingTag: false };
@@ -100,7 +103,7 @@ export function summary(result: CheckResult): string {
     return "no release tag in this checkout: fetch one (git fetch --tags), or pass --tag <tag>";
   }
   if (result.problems.length > 0) {
-    return `CHANGELOG.md changed a released section: ${result.problems.length} problem(s)`;
+    return `CHANGELOG.md check failed: ${result.problems.length} problem(s)`;
   }
   return `CHANGELOG.md matches ${result.tag}: every released section is unchanged`;
 }

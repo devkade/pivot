@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { checkChangelog } from "./check-changelog.ts";
 import { changelog, fixtureRepo, rootManifest, type Fixture } from "./release-fixture.ts";
 
@@ -103,6 +105,17 @@ test("a tag that published no CHANGELOG.md passes with a note: there is no relea
   const result = checkChangelog(fixture.root);
   assert.deepEqual(result.problems, []);
   assert.match(result.notes.join("\n"), /carries no CHANGELOG\.md/);
+});
+
+test("an explicit missing release tag fails even when a branch has that name (#110)", () => {
+  const fixture = released();
+  fixture.git(["branch", "v0.3.0"]);
+  const cli = fileURLToPath(new URL("./check-changelog.ts", import.meta.url));
+  for (const tag of ["v0.3.0", "v0.4.0"]) {
+    const result = spawnSync(process.execPath, [cli, "--root", fixture.root, "--tag", tag], { encoding: "utf8" });
+    assert.equal(result.status, 1, `${result.stdout}${result.stderr}`);
+    assert.ok(result.stderr.includes(`${tag} is not in this checkout`), result.stderr);
+  }
 });
 
 test("a tag whose own version heading is missing passes but says so: v0.2.0's shape", () => {

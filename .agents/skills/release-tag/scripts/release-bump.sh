@@ -12,7 +12,8 @@
 # command away from the fix, instead of on the prod checkout where it rolls the release back.
 #
 # It writes package.json files and package-lock.json and nothing else, and it changes no external dependency: the only
-# fields that move are a version and a pin that names a workspace in this tree. Every check runs before the first write.
+# fields that move are a version and a pin that names a workspace in this tree. npm checks a scratch copy before any
+# manifest in the working tree is written.
 set -euo pipefail
 
 usage() { echo "usage: scripts/release-bump.sh <version> [--dry-run] [--root-only]" >&2; exit 2; }
@@ -41,8 +42,10 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
 cd "$repo"
 
 VERSION="$version" DRY_RUN="$dry_run" ROOT_ONLY="$root_only" node --input-type=commonjs <<'NODE'
-const { readFileSync, writeFileSync, readdirSync, existsSync } = require("node:fs");
-const { join } = require("node:path");
+const { spawnSync } = require("node:child_process");
+const { readFileSync, writeFileSync, readdirSync, existsSync, mkdirSync, mkdtempSync, rmSync } = require("node:fs");
+const { tmpdir } = require("node:os");
+const { dirname, join } = require("node:path");
 
 const version = process.env.VERSION;
 const dryRun = process.env.DRY_RUN === "1";
@@ -68,11 +71,11 @@ const workspaceNames = new Set(packages.map((entry) => entry.json.name));
 const targets = rootOnly ? packages.filter((entry) => entry.dir === "") : packages;
 
 const lockPath = "package-lock.json";
-const lock = !rootOnly && existsSync(lockPath) ? JSON.parse(readFileSync(lockPath, "utf8")) : undefined;
+const lock = !rootOnly ? JSON.parse(readFileSync(lockPath, "utf8")) : undefined;
 
 // The lock has to know every workspace it is asked to raise, or `npm ci` stops with EUSAGE before reading a version.
 if (lock !== undefined) {
-  const missing = workspaceDirs.filter((dir) => lock.packages[dir] === undefined);
+  const missing = ["", ...workspaceDirs].filter((dir) => lock.packages[dir] === undefined).map((dir) => dir || "the root package");
   if (missing.length > 0) {
     console.error(`FAIL  package-lock.json has no entry for ${missing.join(", ")}`);
     console.error("      run `npm install --package-lock-only`, commit the lock, and run this again; nothing was written");
@@ -97,7 +100,7 @@ const planned = [];
 for (const { path, json } of targets) {
   const wasVersion = json.version;
   const pins = [];
-  for (const [section, name] of pinSites(json)) {
+  for (const [section, name] of rootOnly ? [] : pinSites(json)) {
     if (json[section][name] === version) continue;
     pins.push([section, name, json[section][name]]);
   }
@@ -119,7 +122,6 @@ for (const { path, json } of targets) {
 if (lock !== undefined) {
   let lockChanges = 0;
   if (lock.version !== version) { lock.version = version; lockChanges += 1; }
-  if (lock.packages[""] && lock.packages[""].version !== version) { lock.packages[""].version = version; lockChanges += 1; }
   for (const { dir, json } of packages) {
     const entry = lock.packages[dir];
     if (entry === undefined) continue;
@@ -142,11 +144,43 @@ if (lock !== undefined) {
 }
 
 console.log();
-// Written only now, after every check above passed: a step that fails half done is worse than one that refuses.
-if (!dryRun) for (const { path, json } of planned) writeFileSync(path, `${JSON.stringify(json, null, 2)}\n`);
+if (!dryRun) {
+  // npm must check the planned manifests, not the old files or a half-written checkout.
+  if (!verify()) process.exit(1);
+  for (const { path, json } of planned) writeFileSync(path, `${JSON.stringify(json, null, 2)}\n`);
+}
 console.log(`${dryRun ? "would change" : "changed"} ${changedFiles} file(s), ${changedFields} version/pin field(s) to ${version}`);
-if (rootOnly) console.log("root only: the workspaces and their pins are untouched, so no pin can go stale");
+if (rootOnly) console.log("root only: dependency pins, workspace manifests and package-lock.json are untouched");
 if (rootOnly) console.log("NOTE  the workspaces stay at their old version: run without --root-only to raise the whole tree");
+
+function verify() {
+  console.log("proving it resolves: npm ci --dry-run");
+  const scratch = mkdtempSync(join(tmpdir(), "pivot-release-bump-"));
+  try {
+    for (const { path, json } of packages) {
+      const dest = join(scratch, path);
+      mkdirSync(dirname(dest), { recursive: true });
+      writeFileSync(dest, JSON.stringify(json));
+    }
+    if (lock !== undefined) writeFileSync(join(scratch, lockPath), JSON.stringify(lock));
+    else if (existsSync(lockPath)) writeFileSync(join(scratch, lockPath), readFileSync(lockPath));
+    if (existsSync(".npmrc")) writeFileSync(join(scratch, ".npmrc"), readFileSync(".npmrc"));
+
+    const result = spawnSync("npm", ["ci", "--dry-run", "--ignore-scripts"], { cwd: scratch, encoding: "utf8" });
+    if (result.status !== 0) {
+      console.error("FAIL  npm ci --dry-run failed:");
+      const detail = result.error?.message ?? `${result.stdout ?? ""}${result.stderr ?? ""}`;
+      for (const line of detail.split("\n").filter((line) => line && !line.startsWith("npm warn")).slice(0, 12)) {
+        console.error(`      ${line}`);
+      }
+      return false;
+    }
+    console.log("ok    npm ci --dry-run resolves every workspace");
+    return true;
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
 NODE
 
 if [[ "$dry_run" == 1 ]]; then
@@ -154,27 +188,4 @@ if [[ "$dry_run" == 1 ]]; then
   exit 0
 fi
 
-# The proof. `npm ci --dry-run` resolves the whole tree and downloads nothing, so it needs neither the registry nor a
-# warm cache, and a deploy still runs the real `npm ci`.
-echo
-echo "proving it resolves: npm ci --dry-run"
-if ! EXPECT="$version" node -e '
-const { readFileSync } = require("node:fs");
-const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
-const root = lock.packages[""] ?? {};
-if (lock.version !== process.env.EXPECT || root.version !== process.env.EXPECT) {
-  console.error(`package-lock.json names ${lock.version}/${root.version}, not ${process.env.EXPECT}`);
-  process.exit(1);
-}
-'; then
-  echo "FAIL  package-lock.json was not raised with the workspaces: a version and the lock disagree" >&2
-  exit 1
-fi
-if ! out="$(npm ci --dry-run 2>&1)"; then
-  echo "FAIL  npm ci --dry-run failed:" >&2
-  printf '%s\n' "$out" | grep -v "npm warn" | head -12 | sed 's/^/      /' >&2
-  exit 1
-fi
-echo "ok    npm ci --dry-run resolves every workspace at $version"
-echo
 echo "next: npm run check:changed, then the CHANGELOG entry, the commit and the tag (see SKILL.md)"
