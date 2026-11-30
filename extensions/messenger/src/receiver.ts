@@ -100,18 +100,18 @@ export function createReceiver(deps: ReceiverDeps): Receiver {
         }
       }
 
-      // false: the core rejected it; the channel is now behind and the caller stops reading it.
+      // false: the lookup failed or the core rejected it; the channel is now behind and the caller stops reading it.
       async function ingest(event: DiscordMessageEvent): Promise<boolean> {
         const channelId = event.channelId;
         if (isOwn(event) || event.author.id === open?.botUserId) return true;
         if (!laterThan(event.id, cursor.get(channelId))) return true;
-        if (!(await inScope(channelId))) return true;
         try {
+          if (!(await inScope(channelId))) return true;
           const trigger = await toTrigger(event);
           await receive(trigger);
           if (trigger.addressed) await acknowledge(event);
         } catch (error) {
-          console.error(`discord messenger: receive failed for message ${event.id}:`, error instanceof Error ? error.message : error);
+          console.error(`discord messenger: ingest failed for message ${event.id}:`, error instanceof Error ? error.message : error);
           markBehind(channelId);
           return false;
         }

@@ -37,9 +37,33 @@ export function textLength(text: string, unit: TextUnit): number {
 // between words; below that share the cut is hard, because a URL, a table row or a blob has no space to break at.
 const MIN_FILL_SHARE = 0.6;
 
-function graphemes(text: string): string[] {
+// The largest code point in each unit. A limit below it cannot carry every text, because a piece never holds part of a
+// code point (half a surrogate pair or half a UTF-8 sequence is not text).
+const LARGEST_CODE_POINT: Record<TextUnit, number> = { "code-units": 2, "code-points": 1, bytes: 4 };
+
+// What splitText cuts between: graphemes, except one grapheme longer than the whole limit. Unicode puts no cap on a
+// grapheme ("a" with 2000 combining marks is one), and no piece could carry it whole, so it is cut between code points.
+function atoms(text: string, limit: TextLimit): string[] {
   const found: string[] = [];
-  for (const { segment } of segmenter.segment(text)) found.push(segment);
+  for (const { segment } of segmenter.segment(text)) {
+    if (textLength(segment, limit.unit) <= limit.max) {
+      found.push(segment);
+      continue;
+    }
+    let chunk = "";
+    let used = 0;
+    for (const codePoint of segment) {
+      const size = textLength(codePoint, limit.unit);
+      if (used + size > limit.max) {
+        found.push(chunk);
+        chunk = "";
+        used = 0;
+      }
+      chunk += codePoint;
+      used += size;
+    }
+    found.push(chunk);
+  }
   return found;
 }
 
@@ -52,8 +76,7 @@ function measure(parts: readonly string[], unit: TextUnit): number {
   return total;
 }
 
-// The number of graphemes to take from `rest`, which is longer than the limit. Never zero: one grapheme larger than the
-// whole limit still has to go somewhere, and a piece that makes no progress would loop forever.
+// The number of atoms to take from `rest`, which is longer than the limit. Never zero, because every atom fits the limit.
 function cutAt(rest: readonly string[], limit: TextLimit): number {
   let used = 0;
   let hardCut = 0;
@@ -67,19 +90,20 @@ function cutAt(rest: readonly string[], limit: TextLimit): number {
     if (grapheme === " ") lastSpace = index + 1;
   }
   if (lastSpace > 0 && measure(rest.slice(0, lastSpace), limit.unit) >= Math.floor(limit.max * MIN_FILL_SHARE)) return lastSpace;
-  return hardCut > 0 ? hardCut : 1;
+  return hardCut;
 }
 
 /**
  * The pieces one text goes out in, in order, each within `limit` when measured the way the platform measures it. Piece
- * boundaries are grapheme boundaries, so no surrogate pair, combining mark or emoji sequence is ever cut in half. Lines
- * are the unit: a piece ends at a line break, and only a single line longer than the limit is cut. Newlines at a piece's
- * edges are dropped, so a piece never starts a message with a blank line and its text is exactly what was posted (what
- * the next attempt compares against). Nothing but newlines at the edges is dropped: the text a person reads is the text
- * Main wrote.
+ * boundaries are grapheme boundaries, so no surrogate pair, combining mark or emoji sequence is ever cut in half; the
+ * one exception is a grapheme longer than the whole limit, which is cut between code points. Lines are the unit: a
+ * piece ends at a line break, and only a single line longer than the limit is cut. Newlines at a piece's edges are
+ * dropped, so a piece never starts a message with a blank line and its text is exactly what was posted (what the next
+ * attempt compares against). Nothing but newlines at the edges is dropped: the text a person reads is the text Main
+ * wrote. A limit too small to hold one code point in its unit is refused.
  */
 export function splitText(text: string, limit: TextLimit): string[] {
-  if (!Number.isInteger(limit.max) || limit.max <= 0) throw new RangeError(`splitText: limit ${limit.max} must be a positive integer`);
+  if (!Number.isInteger(limit.max) || limit.max < LARGEST_CODE_POINT[limit.unit]) throw new RangeError(`splitText: limit ${limit.max} ${limit.unit} must be an integer that holds one code point`);
   if (textLength(text, limit.unit) <= limit.max) return [text];
   const pieces: string[] = [];
   let current: string[] = [];
@@ -108,9 +132,9 @@ export function splitText(text: string, limit: TextLimit): string[] {
     currentLength = measure(rest, limit.unit);
   };
   let line: string[] = [];
-  for (const grapheme of graphemes(text)) {
-    line.push(grapheme);
-    if (isLineBreak(grapheme)) {
+  for (const atom of atoms(text, limit)) {
+    line.push(atom);
+    if (isLineBreak(atom)) {
       take(line);
       line = [];
     }

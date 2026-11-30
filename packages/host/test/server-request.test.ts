@@ -37,6 +37,14 @@ test("parseRequest: the routes a person has, and the bounds on each", () => {
   assert.equal(post("/api/health", {}).ok, false, "a read route does not take a POST");
 });
 
+test("parseRequest: a path id that is not valid percent-encoding is the caller's invalid_input, not a thrown fault", () => {
+  const refused = (parsed: ReturnType<typeof parseRequest>) => parsed.ok === false && parsed.error.code;
+  assert.equal(refused(get("/api/tickets/%E0%A4%A")), "invalid_input");
+  assert.equal(refused(post("/api/jobs/%ZZ/kill", {})), "invalid_input");
+  assert.equal(refused(post("/api/entries/%E0%A4%A", { enabled: true })), "invalid_input");
+  assert.deepEqual(get("/api/tickets/t%2D1"), { ok: true, request: { kind: "ticket", ticketId: "t-1" } }, "a valid escape still decodes");
+});
+
 test("statusOf maps each code to one status", () => {
   assert.equal(statusOf("invalid_input"), 400);
   assert.equal(statusOf("forbidden"), 403);

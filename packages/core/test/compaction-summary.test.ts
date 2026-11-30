@@ -4,16 +4,18 @@ import type { Message } from "@earendil-works/pi-ai";
 import { threadKey } from "@pivot/extension-api";
 import type { TicketSummary } from "../src/api.ts";
 import { digestOf, DIGEST_MAX, DIGEST_TEXT_MAX, renderSummary, SUMMARY_ENDED_MAX, SUMMARY_MAX_CHARS, SUMMARY_OPEN_MAX } from "../src/compaction.ts";
-import { faultText } from "../src/messages.ts";
+import { faultText, NOTE_MARK, noteText } from "../src/messages.ts";
 import { clip } from "../src/view-text.ts";
 import { BLOCKING_QUESTION, resultFor } from "./attention-kit.ts";
 import { COMPACTING, fillerText, parseSummary, SUMMARY_TEXT, withCompaction, type CompactionWorld } from "./compaction-kit.ts";
 import { parseTrigger, relayNames } from "./kit.ts";
+import { NEWS_NOTE } from "./read-kit.ts";
 import { TEST_OPTIONS } from "./recovery-kit.ts";
 
 const ALPHA = "alpha blocked job";
 const BETA = "beta working job";
 const GAMMA = "invoice gamma job";
+const DELTA = "delta news job";
 
 async function threeTickets(world: CompactionWorld) {
   const a = await world.ticket(ALPHA, "blocked");
@@ -147,13 +149,17 @@ const userMessage = (text: string): Message => ({ role: "user", content: text, t
 test("CP5: digestOf turns the real relay formats into exact lines and ignores everything else", TEST_OPTIONS, async () => {
   await withCompaction(COMPACTING, async (world) => {
     const a = await world.ticket(ALPHA, "blocked");
+    const n = await world.ticket(DELTA, "news");
     await world.post(fillerText(1));
     const relays = world.main.calls.map((last) => last.text).filter((text) => text.startsWith("[trigger ") || text.startsWith("[report ticket "));
     const triggerRelay = relays.find((text) => text.includes(fillerText(1)));
     const reportRelay = relays.find((text) => relayNames(text, a.ticketId));
-    assert.ok(triggerRelay && reportRelay);
+    // A news report is a `progress` Report whose header carries NOTE_MARK between the state and the `;`.
+    const newsRelay = relays.find((text) => relayNames(text, n.ticketId) && text.includes(NOTE_MARK));
+    assert.ok(triggerRelay && reportRelay && newsRelay);
     // The digest carries exactly what the relay showed: the id a person reads, `<slug>-<ticketId>`.
     const shown = /^\[report ticket (\S+)\]/.exec(reportRelay)![1]!;
+    const shownNews = /^\[report ticket (\S+)\]/.exec(newsRelay)![1]!;
     const fault = faultText(shown, a.startThread, ALPHA);
     const previous = `The conversation history before this point was compacted into the following summary:\n\n<summary>\npivot-state asof=x\ndigest:\n· report old-1 ready: earlier\nnote: n\n</summary>`;
     const huge = `[trigger fake-messenger:big] from Someone in thread fake:thread:x\n\n${"z".repeat(1_000_000)}`;
@@ -164,17 +170,18 @@ test("CP5: digestOf turns the real relay formats into exact lines and ignores ev
       userMessage("hello, not a relay"),
       { role: "assistant", content: [{ type: "text", text: "[fault ticket nope]" }] } as unknown as Message,
       userMessage(reportRelay),
+      userMessage(newsRelay),
       userMessage(fault),
       userMessage(huge),
     ]);
     const trigger = parseTrigger(triggerRelay)!;
     const author = /^\[trigger \S+\] from (.*) in thread /.exec(triggerRelay)![1]!;
     const reportBody = reportRelay.split("\n")[1]!;
-    const reportState = /state: (\w+);/.exec(reportRelay)![1]!;
     assert.deepEqual(lines, [
       "· report old-1 ready: earlier",
       `· trigger ${trigger.ref} ${author} @${trigger.thread}: ${clip(fillerText(1), DIGEST_TEXT_MAX)}`,
-      `· report ${shown} ${reportState}: ${clip(reportBody, DIGEST_TEXT_MAX)}`,
+      `· report ${shown} blocked: ${clip(reportBody, DIGEST_TEXT_MAX)}`,
+      `· report ${shownNews} progress: ${clip(noteText(NEWS_NOTE), DIGEST_TEXT_MAX)}`,
       `· fault ${shown}`,
       `· trigger fake-messenger:big Someone @fake:thread:x: ${"z".repeat(DIGEST_TEXT_MAX - 3)}...`,
     ]);
