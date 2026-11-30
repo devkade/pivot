@@ -20,6 +20,10 @@ export interface FakeEntry {
   readonly args?: string;
   readonly callId?: string;
   readonly isError?: boolean;
+  // An assistant line's turn, as the core writes it (core/src/entries.ts): "provider/model", the level and the usage.
+  readonly model?: string;
+  readonly thinkingLevel?: string;
+  readonly usage?: { readonly input: number; readonly output: number; readonly cacheRead: number; readonly cacheWrite: number; readonly totalTokens: number; readonly cost: number };
 }
 
 export interface FakeTicket {
@@ -39,6 +43,8 @@ export interface ConsoleServer {
   readonly url: string;
   /** The bodies of every POST /api/say and /api/deliver, in order. */
   readonly sent: { readonly route: "say" | "deliver"; readonly body: unknown }[];
+  /** Hands `entries` to every open follow of `conversation` ("main" or a Ticket id), as the core does when one is written. */
+  push(conversation: string, entries: readonly FakeEntry[]): void;
   close(): Promise<void>;
 }
 
@@ -49,7 +55,9 @@ function keyOf(conversation: unknown): string {
   throw new Error(`not a conversation: ${JSON.stringify(conversation)}`);
 }
 
-function fakeCore(fixture: ConsoleFixture, sent: ConsoleServer["sent"]): ConsoleCore {
+type Listener = { readonly key: string; readonly listener: (entries: readonly FakeEntry[]) => void };
+
+function fakeCore(fixture: ConsoleFixture, sent: ConsoleServer["sent"], listeners: Set<Listener>): ConsoleCore {
   return {
     read: async (query: { kind: string; ticketId?: string; conversation?: unknown }) => {
       if (query.kind === "health") return [];
@@ -69,7 +77,12 @@ function fakeCore(fixture: ConsoleFixture, sent: ConsoleServer["sent"]): Console
       const start = Math.max(0, end - (input.limit ?? 50));
       return { items: all.slice(start, end), next: start > 0 ? all[start]!.id : undefined };
     },
-    watchEntries: async () => ({ stop: async () => undefined, closed: new Promise<void>(() => undefined) }),
+    // A follow hears what `push` hands it, until it stops.
+    watchEntries: async (input: { conversation: unknown }, listener: Listener["listener"]) => {
+      const watch: Listener = { key: keyOf(input.conversation), listener };
+      listeners.add(watch);
+      return { stop: async () => void listeners.delete(watch), closed: new Promise<void>(() => undefined) };
+    },
     // The host hands both a message to Main and a delivery to a Ticket to `receive`; a delivery names its Ticket.
     receive: async (input: unknown, options?: { deliverTo?: string }) => {
       sent.push({ route: options?.deliverTo === undefined ? "say" : "deliver", body: input });
@@ -83,7 +96,8 @@ const noModels = (): Models => ({ getAvailable: async () => [], getModel: () => 
 
 export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServer> {
   const sent: ConsoleServer["sent"] = [];
-  const core = fakeCore(fixture, sent);
+  const listeners = new Set<Listener>();
+  const core = fakeCore(fixture, sent, listeners);
   const server: HostServer = await startHostServer({
     core: () => core,
     models: noModels,
@@ -91,7 +105,10 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
     door: { kind: "loopback", port: 0 },
     staticDir: STATIC_DIR,
   });
-  return { url: `http://127.0.0.1:${server.port}/`, sent, close: () => server.close() };
+  const push = (conversation: string, entries: readonly FakeEntry[]) => {
+    for (const each of listeners) if (each.key === conversation) each.listener(entries);
+  };
+  return { url: `http://127.0.0.1:${server.port}/`, sent, push, close: () => server.close() };
 }
 
 /**
