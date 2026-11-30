@@ -3,11 +3,11 @@
 set -euo pipefail
 
 usage() {
-  printf 'usage: pivot-release install | update [vX.Y.Z] | status | --version\n'
+  printf 'usage: pivot install | update [vX.Y.Z] | status | --version\n'
 }
 
 die() {
-  printf 'pivot-release: %s\n' "$*" >&2
+  printf 'pivot: %s\n' "$*" >&2
   exit 1
 }
 
@@ -102,7 +102,7 @@ install() {
   local major
   require_launchctl
   if [[ -e "$plist" || -L "$plist" ]] || launchctl print "$target" >/dev/null 2>&1; then
-    die 'a Pivot LaunchAgent already exists; run status or see First time on prod in docs/environments.md'
+    die 'a Pivot LaunchAgent already exists; run pivot status or see First time on prod in docs/environments.md'
   fi
   major="$(node -p 'process.versions.node.split(".")[0]')" || die 'Node.js 24 or newer is required'
   [[ "$major" =~ ^[0-9]+$ && "$major" -ge 24 ]] || die 'Node.js 24 or newer is required'
@@ -122,10 +122,10 @@ install() {
   npm ci --ignore-scripts
   if [[ ! -f "$config" ]]; then
     mkdir -p -m 700 "$(dirname "$config")"
-    die "log in to the model provider with pi, put config.json at $config, then rerun pivot-release install"
+    die "log in to the model provider with pi, put config.json at $config, then rerun pivot install"
   fi
   if ! npm run check-config -w @pivot/host; then
-    die 'fix the configuration or model login reported above, then rerun pivot-release install'
+    die 'fix the configuration or model login reported above, then rerun pivot install'
   fi
   npm run launchd -w @pivot/host -- install --yes
   version
@@ -137,7 +137,7 @@ update() {
   require_checkout
   require_clean
   require_launchctl
-  [[ -f "$plist" ]] || die 'the Pivot LaunchAgent plist is missing; run install first'
+  [[ -f "$plist" ]] || die 'the Pivot LaunchAgent plist is missing; run pivot install first'
   service="$(launchctl print "$target" 2>/dev/null)" || die 'the Pivot LaunchAgent is not loaded; load it before updating'
   uses_checkout "$service" || die "the loaded Pivot LaunchAgent does not point at $repo"
   # Rollback bootstraps the plist from disk, which must also point at this checkout.

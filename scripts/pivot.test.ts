@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const cli = fileURLToPath(new URL("./pivot-release.sh", import.meta.url));
+const cli = fileURLToPath(new URL("./pivot", import.meta.url));
 
 function fixture(t: TestContext) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "pivot-release-")));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "pivot-cli-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const home = join(root, "test home");
   const checkout = join(home, "pivot-prod");
@@ -30,6 +30,7 @@ function fixture(t: TestContext) {
   mkdirSync(home);
   mkdirSync(upstream);
   mkdirSync(bin);
+  copyFileSync(cli, join(bin, "pivot"));
   writeFileSync(calls, "");
   const run = (command: string, args: string[], cwd: string, extra = {}) => {
     const result = spawnSync(command, args, { cwd, env: { ...env, ...extra }, encoding: "utf8", timeout: 20_000 });
@@ -74,7 +75,7 @@ esac`);
 printf 'working directory = %s\\nstate = running\\npid = 123\\n' "\${LOADED_REPO:-$REPO}"`);
   fake("plutil", 'test "$*" = "-extract WorkingDirectory raw -o - $PLIST"; cat "$PLIST"');
 
-  const pivot = (args: string[], extra = {}) => run("bash", [cli, ...args], upstream, extra);
+  const pivot = (args: string[], extra = {}) => run("pivot", args, upstream, extra);
   const commandLog = () => readFileSync(calls, "utf8");
   const install = () => {
     mkdirSync(state, { recursive: true });
@@ -85,11 +86,20 @@ printf 'working directory = %s\\nstate = running\\npid = 123\\n' "\${LOADED_REPO
   return { checkout, commandLog, config, git, install, pivot, plist, publish, upstream };
 }
 
+test("pivot --help lists the release commands before any install", (t) => {
+  const f = fixture(t);
+  const help = f.pivot(["--help"]);
+  assert.equal(help.status, 0, help.stderr);
+  assert.equal(help.stdout.trim(), "usage: pivot install | update [vX.Y.Z] | status | --version");
+  assert.equal(existsSync(f.checkout), false);
+  assert.equal(f.commandLog(), "");
+});
+
 test("install pins a stable release, stops for config, and resumes without switching the tag", (t) => {
   const f = fixture(t);
   const first = f.pivot(["install"]);
   assert.equal(first.status, 1);
-  assert.match(first.stderr, /log in to the model provider with pi.*config\.json.*rerun pivot-release install/);
+  assert.match(first.stderr, /log in to the model provider with pi.*config\.json.*rerun pivot install/);
   assert.equal(f.git(f.checkout, "rev-parse", "HEAD"), f.git(f.upstream, "rev-parse", "v0.10.0^{commit}"));
   assert.equal(f.commandLog(), "npm ci --ignore-scripts\n");
   assert.equal(existsSync(f.plist), false);
