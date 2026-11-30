@@ -64,6 +64,32 @@ async function runInMain(
     };
   }
   const job = start(args.command, { cwd: await cwdOf(api, context), jobsDir: options.jobsDir, env: options.env });
+  // Until the process has ended or the core has recorded it, nothing but this call knows of it: whatever else ends the
+  // call (an abort, a deadline, a throw from the inbox watch or the handoff, a refused handoff) ends the process too.
+  let released = false;
+  try {
+    const followed = await follow(job, args, api, context, limit);
+    released = followed.released;
+    return followed.result;
+  } finally {
+    if (!released) {
+      killGroup(job.pid);
+      await remove(job);
+    }
+  }
+}
+
+/**
+ * Streams the command's output until it ends or the call lets go of it, then hands a command still running to the core.
+ * `released`: the process has ended and its files are gone, or a job record owns it now.
+ */
+async function follow(
+  job: RunningJob,
+  args: { readonly command: string; readonly timeout?: number },
+  api: ToolExecutionApi,
+  context: Context,
+  limit: number,
+): Promise<{ readonly released: boolean; readonly result: ToolExecutionResult }> {
   const startedAtMs = api.now();
   const deadlineMs = typeof args.timeout === "number" ? args.timeout * 1000 : undefined;
 
@@ -106,47 +132,71 @@ async function runInMain(
   }
   await inbox?.stop();
 
-  // The person asked to stop, or the deadline they set passed: both end the process, nothing is left running.
-  if (stop === undefined || stop.kind === "deadline") {
-    killGroup(job.pid);
-    await remove(job);
-    if (stop === undefined) throw new Error("the command was aborted");
-    return {
+  // The person asked to stop, or the deadline they set passed: the process ends with the call, nothing is left running.
+  if (stop === undefined) throw new Error("the command was aborted");
+  if (stop.kind === "deadline") {
+    const result: ToolExecutionResult = {
       output: [{ type: "text", text: `${api.retainedOutput().text}\nStopped after ${args.timeout} s, the timeout this call asked for.` }],
       structuredOutput: { output: api.retainedOutput().text, truncated: api.retainedOutput().truncated, exitCode: -1 },
       isError: true,
     };
+    return { released: false, result };
   }
 
-  if (stop.kind === "exit") {
-    await remove(job);
-    const retained = api.retainedOutput();
-    return {
-      output: [{ type: "text", text: retained.text }],
-      structuredOutput: { output: retained.text, truncated: retained.truncated, exitCode: stop.code },
-      ...(stop.code === 0 ? {} : { isError: true as const }),
-    };
+  let code = stop.kind === "exit" ? stop.code : undefined;
+  if (code === undefined) {
+    const handoff = await handOver(job, { command: args.command, startedAtMs, limit, arrival: stop.kind === "arrival" }, api, context);
+    if (handoff.taken) return { released: true, result: handoff.result };
+    // The core refuses a pid that is gone, so the likeliest refusal is a command that ended after the last poll: its
+    // result is right here. Any other refusal is what Main is told, and the process ends with the call.
+    code = await readExit(job.exit);
+    if (code === undefined) return { released: false, result: handoff.result };
+    await stream();
   }
+  await remove(job);
+  const retained = api.retainedOutput();
+  const result: ToolExecutionResult = {
+    output: [{ type: "text", text: retained.text }],
+    structuredOutput: { output: retained.text, truncated: retained.truncated, exitCode: code },
+    ...(code === 0 ? {} : { isError: true as const }),
+  };
+  return { released: true, result };
+}
 
-  const opened = await api.executeTool(
-    SHELL_JOB_OPEN,
-    { command: args.command, pid: job.pid, startedAt: job.startedAt, out: job.out, exit: job.exit, startedAtMs, limitSeconds: limit },
-    context,
-  );
-  const result = opened.structuredOutput as { jobId: string; ticket?: string } | undefined;
-  const jobId = result?.jobId ?? "the command";
+/**
+ * Gives a command that is still running to the core as a background job. Not `taken`: no job records it, and `result`
+ * says so instead of promising a result that would never arrive.
+ */
+async function handOver(
+  job: RunningJob,
+  how: { readonly command: string; readonly startedAtMs: number; readonly limit: number; readonly arrival: boolean },
+  api: ToolExecutionApi,
+  context: Context,
+): Promise<{ readonly taken: boolean; readonly result: ToolExecutionResult }> {
+  const { command, startedAtMs, limit } = how;
+  const opened = await api.executeTool(SHELL_JOB_OPEN, { command, pid: job.pid, startedAt: job.startedAt, out: job.out, exit: job.exit, startedAtMs, limitSeconds: limit }, context);
+  const result = opened.isError ? undefined : (opened.structuredOutput as { readonly jobId?: unknown; readonly ticket?: string } | undefined);
+  const retained = api.retainedOutput();
+  if (typeof result?.jobId !== "string" || result.jobId === "") {
+    // A refusal's text (the core's own, or the Harness's for a call that threw or was aborted) is in its error diagnostics.
+    const errors = opened.diagnostics.filter((diagnostic) => diagnostic.severity === "error").map((diagnostic) => diagnostic.message);
+    const why = errors.length > 0 ? errors.join("; ") : "shell_job_open returned no job id";
+    const text = `${retained.text}\nThe command could not be handed over as a background job, so it was stopped: ${why}`;
+    return { taken: false, result: { output: [{ type: "text", text }], structuredOutput: { output: retained.text, truncated: retained.truncated, exitCode: -1 }, isError: true } };
+  }
+  const jobId = result.jobId;
   // Main kept probing for 17 s after a detach in verify-pivot run 20261117-141547 while a person's message waited; the
   // result says plainly that there is nothing to check and the next message comes first.
   const next = "Do not look for it or wait on it: end your turn now, and answer the next message.";
   const text =
-    result?.ticket !== undefined
+    result.ticket !== undefined
       ? `Job ${jobId} was still running after ${limit} s and moved to ticket ${result.ticket}; Pivot posts the start notice there and the ticket reports the result. ${next}`
-      : stop.kind === "arrival"
+      : how.arrival
         ? `Job ${jobId} keeps running in the background. If it ends within ${limit} s of its start its result arrives as a message; otherwise it moves to a ticket of its own. ${next}`
         : `Job ${jobId} keeps running in the background; its result arrives as a message. ${next}`;
   return {
-    output: [{ type: "text", text: `${api.retainedOutput().text}\n${text}` }],
-    structuredOutput: { output: api.retainedOutput().text, truncated: api.retainedOutput().truncated, exitCode: -1, fullOutputPath: job.out },
+    taken: true,
+    result: { output: [{ type: "text", text: `${retained.text}\n${text}` }], structuredOutput: { output: retained.text, truncated: retained.truncated, exitCode: -1, fullOutputPath: job.out } },
   };
 }
 
