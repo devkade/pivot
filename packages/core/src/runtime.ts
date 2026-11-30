@@ -26,6 +26,7 @@ import { createFailpoint } from "./failpoints.ts";
 import { createJobTask } from "./job-task.ts";
 import { killJob, listJobs } from "./jobs.ts";
 import { createInstructionsNoticeHook } from "./instructions-notice.ts";
+import { createReplyNudgeHook } from "./reply-nudge.ts";
 import { appendPrompt, MAIN_PROMPT } from "./messages.ts";
 import type { LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
 import { createProbe } from "./probe.ts";
@@ -134,7 +135,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
   const mainExtension = defineExtension({ ...extensions.main, hooks: [
       ...(extensions.main.hooks ?? []),
       createCompactionHook(currentRuntime),
-      createInstructionsNoticeHook(),
+      createInstructionsNoticeHook(), ...(options.replyNudge === true ? [createReplyNudgeHook(currentRuntime)] : []),
     ],
   });
   const facet: Facet<Principal> = defineFacet((host) => {

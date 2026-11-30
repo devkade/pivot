@@ -118,6 +118,8 @@ const CARD_PINS: Record<string, string> = {
   instructionsUpdated: "076a30805f60526b522b1d8241bdcd31fe97bb374b25952b8ac774c787cd257f",
   // 07: the line every Executor's instructions gain naming its own Ticket's directory (verify-pivot 20261112-172741).
   workDir: "3b751af2575dc2252c8bf2e3c24bf915b7e645bfa20dd94079a281bee1b58463",
+  // The reply nudge (reply-nudge.ts): a run that ended in text without `reply` is told its answer was not delivered.
+  replyNudge: "44a60cb135d5ecf7d619b6f2ebf6999757e0c07b0b482cf8c4eac0c369aace9e",
 };
 
 test("the cards and notices Main and Executors read are exactly the pinned wording, with their values filled in", () => {
@@ -144,6 +146,7 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
     noteText: messages.noteText("the brief's premise was wrong"),
     instructionsUpdated: messages.instructionsUpdatedText(),
     workDir: messages.workDirText("/agent/tickets/abc123"),
+    replyNudge: messages.replyNudgeText(["p:thread"]),
   };
   for (const [name, text] of Object.entries(rendered)) assert.equal(sha(text), CARD_PINS[name], name);
 });
@@ -154,7 +157,7 @@ test("parseSections keys each section by its heading and trims the text; a repea
   assert.throws(() => parseSections("## a\n\n## b\ntwo\n", "x.md"), /is empty/);
 });
 
-test("cards.md loads with the thirteen sections the messages use", () => {
-  assert.equal(Object.keys(readSections("cards.md")).length, 13);
+test("cards.md loads with the fourteen sections the messages use", () => {
+  assert.equal(Object.keys(readSections("cards.md")).length, 14);
   assert.throws(() => readSections("no-such-file.md"));
 });

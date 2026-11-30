@@ -37,6 +37,8 @@ export interface HostConfig {
   readonly env?: HarnessOptions["env"];
   // Prompt layers, composed by the host and appended after the core's own text. Absent or empty: unchanged.
   readonly mainPromptSuffix?: string;
+  // The reply nudge (core reply-nudge.ts): on unless false; a host test that scripts Main's text turns it off.
+  readonly replyNudge?: boolean;
   readonly executorPromptSuffix?: string;
   readonly loop?: RunPivotOptions;
   // The host's HTTP server (structure 06): the API, the page and the composed webhook routes. Absent (or
@@ -149,7 +151,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
     env: config.env ?? workDirEnv,
     ...(config.mainPromptSuffix ? { mainPromptSuffix: config.mainPromptSuffix } : {}),
     ...(config.executorPromptSuffix ? { executorPromptSuffix: config.executorPromptSuffix } : {}),
-    ...(config.testHooks ? { testHooks: config.testHooks } : {}),
+    ...(config.testHooks ? { testHooks: config.testHooks } : {}), replyNudge: config.replyNudge ?? true,
     ...(config.restartLimit !== undefined ? { restartLimit: config.restartLimit } : {}),
     ...(config.compaction ? { compaction: config.compaction } : {}),
     ...(config.onEvent ? { onEvent: config.onEvent } : {}),

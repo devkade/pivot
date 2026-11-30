@@ -41,6 +41,12 @@ export function answerLine(threadKey: string, hasChannel: boolean): string {
   return hasChannel ? `answer: in thread ${threadKey} (${card("reply-channel")})` : `answer: ${card("plain-answer")}`;
 }
 
+// The input the reply nudge queues after a Main run that ended in text without calling `reply` (reply-nudge.ts). It names
+// the threads so the model can answer without re-reading the card.
+export function replyNudgeText(threadKeys: readonly string[]): string {
+  return `[pivot] ${card("reply-nudge")}\nthreads: ${threadKeys.join(", ")}`;
+}
+
 // `displayId`: `<slug>-<ticketId>`, or the bare id for a Ticket whose title left no slug (slug.ts). The line is English
 // whether or not the title is: only the title and the thread's name are the person's own language.
 export function ackText(displayId: string, title: string): string {

@@ -1,7 +1,7 @@
 {
   "files": {
     "packages/core/src/api.ts": 732,
-    "packages/core/src/runtime.ts": 489,
+    "packages/core/src/runtime.ts": 490,
     "packages/core/src/tools.ts": 401,
     "packages/extension-api/src/testing/fake-messenger.ts": 510,
     "packages/host/src/config.ts": 556,
