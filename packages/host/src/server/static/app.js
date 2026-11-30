@@ -8,6 +8,7 @@
 import { createActions, savedChoices } from "./state/actions.js";
 import { createClient } from "./state/client.js";
 import { formatRoute, parseRoute } from "./state/route.js";
+import { firstScreen } from "./state/frame.js";
 import { createStore, initialState, MAIN, sameView, viewOfKey } from "./state/store.js";
 import { mountShortcutsSheet } from "./parts/sheet.js";
 import { isSheetKey } from "./parts/shortcuts.js";
@@ -139,7 +140,11 @@ await actions.refreshTickets();
 actions.followTicketChanges();
 void actions.refreshHealth();
 void actions.refreshAccess();
-actions.open(await routedView());
+// A fresh open shows the view the URL names; with none named, Main enlarged (the desktop draws it so).
+const named = parseRoute(location.hash);
+const first = firstScreen(named === undefined ? undefined : await actions.resolve(named));
+if (first.mainWide) actions.setMainWide(true);
+actions.open(first.view);
 writeRoute(false);
 store.on("view", () => writeRoute(true));
 window.addEventListener("hashchange", async () => {

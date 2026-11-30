@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { createActions, entriesOfView, savedChoices } from "../src/server/static/state/actions.js";
 import { createClient } from "../src/server/static/state/client.js";
+import { firstScreen } from "../src/server/static/state/frame.js";
 import { formatRoute, parseRoute } from "../src/server/static/state/route.js";
 import { ALL, createStore, initialState, viewKey, viewOfKey } from "../src/server/static/state/store.js";
 
@@ -369,6 +370,56 @@ test("the search entry and the frame's toggles tell their listeners once per cha
   actions.setSidebarHidden(true);
   assert.equal(store.state.query, "build");
   assert.deepEqual(heard, ["query", "frame", "frame"]);
+});
+
+// ---- Main enlarged over the body (#161) ----------------------------------------------------------------------------
+
+test("a fresh open with no view in the URL gives an enlarged Main; a URL that names a view gives that view, not enlarged", () => {
+  assert.deepEqual(firstScreen(undefined), { view: MAIN, mainWide: true });
+  assert.deepEqual(firstScreen(ticket("T1")), { view: ticket("T1"), mainWide: false });
+  assert.deepEqual(firstScreen(MAIN), { view: MAIN, mainWide: false }, "#/main names Main in its sidebar");
+});
+
+test("enlarging and shrinking Main leaves the same tabs and the same open tab, and shows a hidden Main", () => {
+  const { actions, store } = harness();
+  actions.open(ticket("T1"));
+  actions.open(ticket("T2"));
+  actions.setMainHidden(true);
+  const before = { tabs: store.state.tabs, view: store.state.view };
+  actions.setMainWide(true);
+  assert.equal(store.state.mainWide, true);
+  assert.equal(store.state.mainHidden, false, "an enlarged Main is a shown one");
+  actions.setMainWide(false);
+  assert.equal(store.state.mainWide, false);
+  assert.deepEqual({ tabs: store.state.tabs, view: store.state.view }, before);
+});
+
+test("opening a tab from an enlarged Main shrinks it, even the tab already open under it; opening Main or hiding it does not leave it enlarged", () => {
+  const { actions, store } = harness();
+  actions.open(ticket("T1"));
+  actions.setMainWide(true);
+  actions.open(MAIN);
+  assert.equal(store.state.mainWide, true, "Main opened while enlarged stays enlarged");
+  actions.open(ticket("T1"));
+  assert.equal(store.state.mainWide, false, "the open tab, picked again, shows");
+  actions.setMainWide(true);
+  actions.open(ticket("T2"));
+  assert.equal(store.state.mainWide, false);
+  assert.deepEqual(store.state.view, ticket("T2"));
+  actions.setMainWide(true);
+  actions.setMainHidden(true);
+  assert.equal(store.state.mainWide, false);
+});
+
+test("nothing but the person enlarges Main: entries, Tickets and a reload of the saved choices leave it as it was", async () => {
+  const { actions, store, streams } = harness();
+  const release = actions.watch(MAIN);
+  await settle();
+  streams.open[0]!.push([{ id: "b1", at: 1, kind: "assistant", text: "a board" }]);
+  await actions.refreshTickets();
+  assert.equal(store.state.mainWide, false);
+  assert.equal(initialState(savedChoices({ getItem: () => "1" })).mainWide, false, "never stored, so never restored");
+  release();
 });
 
 // ---- the status line ----------------------------------------------------------------------------------------------

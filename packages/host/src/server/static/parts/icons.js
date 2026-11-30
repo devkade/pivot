@@ -13,6 +13,9 @@ const PATHS = {
   // Swaps which side the sidebar and Main sit on.
   swap: "M7 7h13M16 3l4 4-4 4M17 17H4M8 13l-4 4 4 4",
   close: "M6 6l12 12M18 6L6 18",
+  // Main spreads over the body, and back.
+  expand: "M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7",
+  shrink: "M4 10h6V4M20 14h-6v6M10 10L4 4M14 14l6 6",
 };
 
 /** An `<svg>` drawing the icon `name`. */

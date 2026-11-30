@@ -124,6 +124,64 @@ for (const viewport of [WIDE, LAPTOP]) {
   });
 }
 
+// ---- Main enlarged over the body (#161) ----------------------------------------------------------------------------
+
+const mainWidth = (page: Page) => page.locator("aside.mainbar").evaluate((node) => node.getBoundingClientRect().width);
+
+for (const viewport of [WIDE, LAPTOP]) {
+  test(`${viewport.width} wide: enlarging and shrinking Main keeps its draft, its reading position and the tabs under it`, async () => {
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
+    try {
+      await page.waitForSelector(`${MAIN_CONV} >> text=main entry 30`);
+      await page.click('.sidebar .nav-item:has-text("Write the notes")');
+      await page.click('.sidebar .nav-item:has-text("Fix the build")');
+      await page.fill(MAIN_INPUT, "a note for Main");
+      await page.evaluate((conv) => {
+        const scroller = document.querySelector(`${conv} .conv-scroller`)!;
+        const row = document.querySelector(`${conv} .conv-rows > [data-row-key="main.21"]`)!;
+        scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      }, MAIN_CONV);
+      const narrow = await mainWidth(page);
+      const kept = async () => ({ draft: await page.inputValue(MAIN_INPUT), row: await mainReadingRow(page), tabs: await tabNames(page), open: await selectedTab(page) });
+      const before = await kept();
+      assert.deepEqual(before, { draft: "a note for Main", row: "main.21", tabs: ["Fix the build", "Write the notes"], open: "Fix the build" });
+
+      await page.click(".mainbar-wide");
+      assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "true");
+      assert.ok((await mainWidth(page)) > narrow * 2, "Main covers the body");
+      assert.equal(await page.isVisible("main.body"), false, "the body is under it");
+      assert.deepEqual(await kept(), before, "enlarged: the same draft, line, tabs and open tab");
+
+      await page.click(".mainbar-wide");
+      assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "false");
+      assert.equal(await mainWidth(page), narrow);
+      assert.deepEqual(await kept(), before, "shrunk: the same again");
+      assert.ok(await page.isVisible('.conv[data-view="ticket:T1"] >> text=ticket entry 6'), "the open tab shows as it was");
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+test("a fresh open with no view in the address shows Main enlarged; opening a Ticket from it shrinks Main so the tab shows", async () => {
+  const { context, page } = await openConsole(browser, server.url, WIDE);
+  try {
+    await page.waitForSelector(`${MAIN_CONV} >> text=main entry 30`);
+    assert.equal(new URL(page.url()).hash, "#/main");
+    assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "true");
+    assert.equal(await page.isVisible("main.body"), false);
+    await page.click('.sidebar .nav-item:has-text("Fix the build")');
+    assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "false");
+    await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
+    // A reload names the Ticket in the address, so it opens the Ticket beside a narrow Main.
+    await page.reload();
+    await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
+    assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "false");
+  } finally {
+    await context.close();
+  }
+});
+
 test("a Ticket opens as a tab, opening it again focuses that tab, and a reload restores the tabs and the open one", async () => {
   const { context, page } = await openConsole(browser, server.url, LAPTOP);
   try {
