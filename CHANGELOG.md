@@ -43,6 +43,8 @@ message says why and which tests or runs stand behind it. Releases are git tags 
   is held behind and caught up from its cursor, so a later message cannot move the cursor past it, and a lookup that
   fails during catch-up no longer skips every channel after it while health reads "caught up" (#54;
   `catch-up.test.ts`).
+- Rerunning setup or migrating legacy Executor skills keeps extension entry options such as `enabled: false`,
+  `provides`, `description`, and `model` (`79-extension-entry.test.ts`).
 
 ## 0.2.0 — 2026-11-30
 

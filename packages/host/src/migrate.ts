@@ -139,7 +139,7 @@ function migrateConfig(root: Record<string, unknown> | undefined): { readonly co
     moved.push("moved executors.maxTurns to executors.builtin.maxTurns");
   }
   // The Executor's skills are an entry now (`.scratch/agent-entries/issues/01`): `executors.builtin.skills` moves to
-  // `extensions.skills.settings`, where the package's own schema validates it. Keys the entry does not name are left out.
+  // `extensions.skills.settings`, where the package's own schema validates it. Existing settings win over legacy ones.
   const builtinSkills = ((next?.executors as Record<string, unknown> | undefined)?.builtin as Record<string, unknown> | undefined)?.skills;
   if (next !== undefined && builtinSkills !== undefined && typeof builtinSkills === "object") {
     const executorsNow = { ...(next.executors as Record<string, unknown>) };
@@ -148,9 +148,9 @@ function migrateConfig(root: Record<string, unknown> | undefined): { readonly co
     const entriesNow = { ...((next.extensions ?? {}) as Record<string, unknown>) };
     const existing = (entriesNow.skills ?? {}) as Record<string, unknown>;
     entriesNow.skills = {
-      package: "@pivot/agent-skills",
+      ...existing,
+      package: existing.package === undefined ? "@pivot/agent-skills" : existing.package,
       settings: { ...(builtinSkills as Record<string, unknown>), ...((existing.settings ?? {}) as Record<string, unknown>) },
-      ...(existing.package === undefined ? {} : { package: existing.package }),
     };
     next = { ...next, executors: { ...executorsNow, builtin: builtinNow }, extensions: entriesNow } as Record<string, unknown>;
     moved.push("moved executors.builtin.skills to extensions.skills.settings");

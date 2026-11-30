@@ -99,7 +99,7 @@ export async function runSetup(deps: SetupDeps): Promise<void> {
     $schema: typeof config?.$schema === "string" ? config.$schema : `./${CONFIG_SCHEMA_FILE}`,
     version: CONFIG_VERSION,
     instance,
-    extensions: { ...entries, [entryId]: { package: packageName, settings: result.settings } },
+    extensions: { ...entries, [entryId]: { ...entries[entryId], package: packageName, settings: result.settings } },
   };
   await mkdir(dirname(deps.configPath), { recursive: true });
   await writeFile(deps.configPath, `${JSON.stringify(next, null, 2)}\n`);
