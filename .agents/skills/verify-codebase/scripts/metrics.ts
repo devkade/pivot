@@ -260,7 +260,7 @@ const branches: Branch[] = [
   { id: "tla:ticket-periods", command: "verification/ticket-periods/run.sh (skill verify-ticket-periods)", touches: "TLC over a hand-written model of the code", inCi: "no", notRun: "needs a Java runtime and TLC; run by hand" },
   { id: "evals", command: "node packages/e2e/eval/<name>/run.ts", touches: "real model calls on designer-written scenes; routing also adapts CLINC150 and MultiWOZ", inCi: "no", notRun: "spends model budget; run by hand" },
   { id: "verify-pivot", command: "skill verify-pivot", touches: "real Discord, real models, real host", inCi: "no", notRun: "posts to Discord; a person runs it" },
-  { id: "verify-environments", command: "skill verify-environments", touches: "sandbox host, deploy.sh against a throwaway remote", inCi: "no", notRun: "run by hand after path or deploy changes" },
+  { id: "verify-environments", command: "skill verify-environments", touches: "sandbox host, local release assets and simulated launchd", inCi: "artifact tests only", notRun: "drive host isolation by hand after path changes" },
 ];
 const parseNodeTest = (text: string, key: string): number | undefined => {
   const match = new RegExp(`^ℹ ${key} (\\d+)$`, "m").exec(text);

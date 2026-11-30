@@ -67,9 +67,9 @@ export interface ProxyControl {
 export interface SupervisorDeps {
   spawn(): ChildProcess;
   readonly proxy?: ProxyControl;
-  // Type check and offline settings check. `output` is shown when it fails.
+  // Offline settings check, with a type check when running from a checkout.
   gate(): Promise<{ readonly ok: boolean; readonly output: string }>;
-  // True while scripts/deploy.sh is switching the checkout: changes are seen but not applied.
+  // While paused, changes are seen but not applied.
   paused(): boolean;
   delay(ms: number): Promise<void>;
   log(line: string): void;

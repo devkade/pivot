@@ -18,5 +18,6 @@ export function shellEnv(
     if (value !== undefined) env[key] = value;
   }
   env.HOME = config.agentHome;
+  env.PIVOT_AGENT_SESSION = "1";
   return env;
 }

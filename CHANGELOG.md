@@ -1,9 +1,17 @@
 # Changelog
 
 What changed for a person running Pivot, release by release. Each line names the commit that carries it; the commit
-message says why and which tests or runs stand behind it. Releases are git tags (`scripts/deploy.sh <tag>` deploys one).
+message says why and which tests or runs stand behind it. Releases are identified by Git tags.
 
 ## Unreleased
+
+### Added
+
+- Use `pivot` to manage a published runtime artifact without a Git checkout. Check for updates without writing files,
+  activate releases from downloads or a local folder, roll back to the previous release, verify installed files, or
+  uninstall without removing config or state. Version reports runtime minimums without reading config. A failed
+  activation restores the prior release and its backed-up state; agent shells cannot change installations
+  (`scripts/pivot.test.ts`, `extensions/coding-tools/test/bash.test.ts`).
 
 ### Fixed
 

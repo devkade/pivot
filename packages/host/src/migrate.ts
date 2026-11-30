@@ -23,7 +23,7 @@ export interface MigrateDeps {
   readonly isHostRunning?: (pidPath: string) => Promise<boolean>;
   // The backup directory's name; injected so a test does not depend on the clock.
   readonly stamp?: string;
-  // Rewrite settings keys and stop. No databases or instructions move; deploy.sh can use this while the host runs.
+  // Rewrite only settings keys, without moving instance files or opening the database.
   readonly settingsOnly?: boolean;
   readonly log: (line: string) => void;
   readonly error: (line: string) => void;
