@@ -5,6 +5,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+## 0.3.0 — 2026-12-01
+
 ### Added
 
 - Main's `deliver` takes an optional `context` (its own reading of what a short or pointing message refers to and
@@ -29,6 +31,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- After Main's conversation is compacted, its summary keeps the Executor's news reports in the digest of what was said;
+  before, a `progress` Report sent as a note was left out and only heartbeats showed (#48; `compaction-summary.test.ts`
+  CP5).
+- A console served on the tailnet at port 443 admits a browser that names it without the port: its Host and Origin
+  used to be refused as "not this tailnet authority", which only the `:443` form passed (`server-admit.test.ts`).
 - When Main writes an answer as text and never calls `reply`, the person no longer just gets silence: Pivot asks Main
   once more that the answer was not delivered, and Main posts it with `reply` itself. If that also ends without
   `reply`, the host log says `pivot: answer not sent threads=…`. Long runs are checked through their final answer;
@@ -188,9 +195,6 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
-- After Main's conversation is compacted, its summary keeps the Executor's news reports in the digest of what was said;
-  before, a `progress` Report sent as a note was left out and only heartbeats showed (#48; `compaction-summary.test.ts`
-  CP5).
 - A request that arrives while the supervisor swaps generations is answered by the next generation instead of being
   reset ("socket hang up"): the proxy sends it again when the departing generation closed it unanswered (`3371fde`;
   `proxy.test.ts`, the swap e2e 0 of 48 failed against 5 of 48 before).
@@ -214,8 +218,6 @@ message says why and which tests or runs stand behind it. Releases are identifie
   write the file through one queue, so changes made together never undo each other (`3e45f8c`; verified live).
 - Model requests record `pi.ai.request` spans and the `pi.ai.tokens` and `pi.ai.cost` metrics again; they had stopped
   on 2026-11-10 when the host started handing Durable pi-coding-agent's `ModelRuntime` (`690dd80`; verified live).
-- A console served on the tailnet at port 443 admits a browser that names it without the port: its Host and Origin
-  used to be refused as "not this tailnet authority", which only the `:443` form passed (`server-admit.test.ts`).
 
 ### Tests and verification
 
