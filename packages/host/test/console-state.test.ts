@@ -411,6 +411,19 @@ test("opening a tab from an enlarged Main shrinks it, even the tab already open 
   assert.equal(store.state.mainWide, false);
 });
 
+test("the panel and an enlarged Main exclude each other: opening the panel shrinks Main, enlarging Main closes the panel", () => {
+  const { actions, store, stored } = harness();
+  actions.open(ticket("T1"));
+  actions.setMainWide(true);
+  actions.setPanelOpen(true);
+  assert.deepEqual({ wide: store.state.mainWide, panel: store.state.panelOpen }, { wide: false, panel: true }, "the panel that opens is one that shows");
+  actions.setMainWide(true);
+  assert.deepEqual({ wide: store.state.mainWide, panel: store.state.panelOpen }, { wide: true, panel: false }, "the panel would lie under Main");
+  assert.equal(stored.get("pivot.panel.open"), "0", "and a reload does not bring it back under Main");
+  actions.setPanelOpen(false);
+  assert.equal(store.state.mainWide, true, "closing the panel leaves Main as it was");
+});
+
 test("nothing but the person enlarges Main: entries, Tickets and a reload of the saved choices leave it as it was", async () => {
   const { actions, store, streams } = harness();
   const release = actions.watch(MAIN);

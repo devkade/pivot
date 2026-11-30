@@ -139,6 +139,16 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
     store.emit("frame");
   }
 
+  // The panel (Jobs, Models, Extensions) sits in the body on the desktop, under an enlarged Main: the two exclude each
+  // other, so a panel that says it is open is one that can be seen and used.
+  function setPanelOpen(open) {
+    if (open) setMainWide(false);
+    if (state.panelOpen === open) return;
+    state.panelOpen = open;
+    storage.setItem(PANEL_OPEN_KEY, open ? "1" : "0");
+    store.emit("panel");
+  }
+
   function addEntries(view, entries) {
     const conversation = conversationIn(state, view);
     conversation.loaded = true;
@@ -368,10 +378,14 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
     },
     /**
      * Enlarges Main over the body, or shrinks it back to its sidebar. The body's tabs, the open tab and every draft and
-     * reading position stay as they were underneath. Only a person does this: nothing that arrives enlarges Main.
+     * reading position stay as they were underneath; the panel, which would lie under Main, closes. Only a person does
+     * this: nothing that arrives enlarges Main.
      */
     setMainWide(wide) {
-      if (wide) setFrame("mainHidden", MAIN_HIDDEN_KEY, false);
+      if (wide) {
+        setFrame("mainHidden", MAIN_HIDDEN_KEY, false);
+        setPanelOpen(false);
+      }
       setMainWide(wide);
     },
     setSidebarHidden: (hidden) => setFrame("sidebarHidden", SIDEBAR_HIDDEN_KEY, hidden),
@@ -496,11 +510,7 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
       state.caret.set(viewKey(view), caret);
     },
 
-    setPanelOpen(open) {
-      state.panelOpen = open;
-      storage.setItem(PANEL_OPEN_KEY, open ? "1" : "0");
-      store.emit("panel");
-    },
+    setPanelOpen,
     selectPanelTab(id) {
       if (state.panelTab === id) return;
       state.panelTab = id;
