@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import type { SendAttempt } from "@pivot/extension-api";
-import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
+import { createFakeExecutor, createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import type { PivotEvent } from "../../src/index.ts";
-import { say, scripted, withPivot } from "../kit.ts";
-import { TEST_OPTIONS } from "../recovery-kit.ts";
+import { deferred, say, scripted, startPivot, withPivot, withTimeout } from "../kit.ts";
+import { crashAt, fell, shield, TEST_OPTIONS } from "../recovery-kit.ts";
 
-function spied() {
-  const messenger = createFakeMessenger();
+function spied(messenger: FakeMessenger = createFakeMessenger()) {
   const attempts: (SendAttempt | undefined)[] = [];
   const original = messenger.send.bind(messenger);
   messenger.send = async (thread, text, messageId, attempt) => {
@@ -44,6 +44,65 @@ test("deliverReceipt counts an attempt before the send: the first goes out plain
     assert.deepEqual(attempts[2], { earlierAttemptAt: failedAt }, "attempts > 0 is in doubt: the extension is told when the earlier one began");
     assert.deepEqual(await probe.pendingReceipts(), [], "a sent Receipt leaves the index");
     assert.equal(messenger.sent.length, 2);
+  });
+});
+
+// A retry that posts nothing (its in-doubt lookup failed) must not move the time the Channel measures its doubt from:
+// a piece of the first attempt may be on the platform, and its dedupe there ages from when it landed. The Discord
+// messenger trusts its nonces for 120 s after earlierAttemptAt; attempt 5 starts 150 s after attempt 1.
+test("every retry carries the first attempt's time, not the last one's, while lookups keep failing", TEST_OPTIONS, async () => {
+  const { messenger, attempts } = spied();
+  let clock = Date.now();
+  await withPivot({ main: scripted(() => say("ok")), executor: createFakeExecutor(), messenger, now: () => clock }, async ({ core, probe }) => {
+    await messenger.emit({ text: "hi", addressed: false });
+    messenger.failNextSends(1);
+    const start = clock;
+    const stuck = (await core.reply({ threadKey: messenger.channel, text: "in doubt", idempotencyKey: "k7" })).receipt;
+    messenger.failNextLookups(3);
+    for (const at of [10_000, 30_000, 70_000, 150_000]) {
+      clock = start + at;
+      await probe.sweepOutbox();
+    }
+    const landed = await core.read({ kind: "receipt", messageId: stuck.messageId });
+    assert.equal(landed?.attempts, 5, "one attempt per sweep, each at the end of its backoff");
+    assert.equal(landed?.status, "sent");
+    assert.deepEqual(attempts.slice(1), Array(4).fill({ earlierAttemptAt: start }), "attempts 2 to 5 all measure from attempt 1");
+  });
+});
+
+// Attempt 1 posts and the process dies before recording it. After the restart attempt 2's lookup fails; attempt 3 must
+// still look back to attempt 1, or it misses the post and sends the answer a second time.
+test("after a restart and a failed lookup, the next retry still finds the post the crashed attempt made", TEST_OPTIONS, async () => {
+  let clock = Date.now();
+  const base = new MemoryStorage();
+  const messenger = createFakeMessenger({ now: () => clock });
+  const crash = crashAt("outbox.after-send");
+  const config = { main: scripted(() => say("ok")), executor: createFakeExecutor(), now: () => clock };
+  const first = await startPivot({ ...config, messenger, storage: crash.wrap(base), testHooks: crash.hooks });
+  await messenger.emit({ text: "hi", addressed: false });
+  const start = clock;
+  void first.core.reply({ threadKey: messenger.channel, text: "landed", idempotencyKey: "k8" }).catch(() => undefined);
+  await fell(first, crash);
+  assert.deepEqual(messenger.posts(messenger.channel).map((post) => post.text), ["landed"], "attempt 1 posted before the crash");
+
+  clock = start + 600_000;
+  const { messenger: platform, attempts } = spied(messenger.restart());
+  platform.failNextLookups(1);
+  const afterOpen = deferred();
+  const onEvent = (event: PivotEvent) => {
+    if (event.kind === "receipt" && event.attempts === 2) afterOpen.resolve();
+  };
+  await withPivot({ ...config, messenger: platform, storage: shield(base), onEvent }, async ({ core, probe }) => {
+    await withTimeout(afterOpen.promise, "the attempt of the pass after open");
+    const [messageId] = await probe.pendingReceipts();
+    assert.ok(messageId, "the failed lookup left the Receipt pending");
+    clock += 30_000;
+    await probe.sweepOutbox();
+    const receipt = await core.read({ kind: "receipt", messageId });
+    assert.equal(receipt?.status, "sent");
+    assert.equal(receipt?.attempts, 3);
+    assert.deepEqual(platform.posts(platform.channel).map((post) => post.text), ["landed"], "the answer is in the thread once");
+    assert.deepEqual(attempts, [{ earlierAttemptAt: start }, { earlierAttemptAt: start }], "both retries measure from attempt 1");
   });
 });
 

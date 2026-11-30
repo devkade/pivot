@@ -23,7 +23,8 @@ type Started = { readonly started: false; readonly receipt: Receipt } | { readon
 // error: the Receipt stays pending and the sweeper retries it, and the Channel's own words are kept so the failure can be
 // read later. A Receipt that already left pending is final.
 // Every send is preceded by a commit that counts the attempt, so a Receipt with attempts > 0 may have reached the
-// Channel and the messenger is told so.
+// Channel and the messenger is told so, with the time of the first attempt: a later one that posted nothing must not
+// make an old piece on the platform look recent.
 export function deliverReceipt(rt: Runtime, messageId: string): Promise<Receipt> {
   return rt.lock(`receipt:${messageId}`, () =>
     rt.telemetry.startSpan({ name: "pivot.outbox.send", attributes: { messageId } }, async (span) => {
@@ -41,9 +42,10 @@ export function deliverReceipt(rt: Runtime, messageId: string): Promise<Receipt>
       const begun = await rt.harness.commit(async (tx): Promise<Started> => {
         const doc = await tx.doc(ReceiptDoc, messageId, null);
         if (doc.status !== "pending") return { started: false, receipt: toReceipt(messageId, doc) };
-        const earlier = doc.attempts > 0 ? doc.lastAttemptAt : undefined;
+        const earlier = doc.attempts > 0 ? (doc.firstAttemptAt ?? doc.lastAttemptAt) : undefined;
         const now = rt.now();
         doc.attempts += 1;
+        doc.firstAttemptAt = earlier ?? now;
         doc.lastAttemptAt = now;
         doc.updatedAt = now;
         return { started: true, earlier };
