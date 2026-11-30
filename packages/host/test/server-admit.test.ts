@@ -36,6 +36,24 @@ test("admit: a tailnet door needs the authority, an allowed login and a matching
   );
 });
 
+test("admit: a tailnet door on 443 takes the default-port form a browser sends", () => {
+  // A browser serializes https://box.tail.ts.net:443/ without the port: that is the Host and Origin it sends.
+  const url = new URL("https://box.tail.ts.net:443/");
+  const headers = { "x-forwarded-for": "100.64.0.2", "tailscale-user-login": "owner@example.com" };
+  const tailnet = (originOk: boolean): Admission => ({ kind: "tailnet", login: "owner@example.com", originOk });
+  assert.deepEqual(admit({ ...headers, host: url.host }, TAILNET), tailnet(false));
+  assert.deepEqual(admit({ ...headers, host: url.host, origin: url.origin }, TAILNET), tailnet(true));
+  assert.deepEqual(admit({ ...headers, host: "box.tail.ts.net:443", origin: url.origin }, TAILNET), tailnet(true));
+  assert.deepEqual(admit({ ...headers, host: url.host, origin: "https://box.tail.ts.net:443" }, TAILNET), tailnet(true));
+  const other: Door = { ...TAILNET, port: 8443 };
+  assert.equal(admit({ ...headers, host: "box.tail.ts.net" }, other).kind, "refused", "the bare name is port 443, not this one");
+  assert.equal(
+    admit({ ...headers, host: "box.tail.ts.net:8443", origin: "https://box.tail.ts.net" }, other).kind,
+    "refused",
+    "an Origin on 443 is not this port's",
+  );
+});
+
 test("admit: a Funnel door identifies nobody and takes only its own authority", () => {
   assert.deepEqual(admit({ host: "box.tail.ts.net", "x-forwarded-for": "203.0.113.5" }, FUNNEL), { kind: "public" });
   assert.deepEqual(admit({ host: "box.tail.ts.net:443" }, FUNNEL), { kind: "public" });

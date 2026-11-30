@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { threadKey, type ExtensionHandle, type WatchdogFactory, type WatchdogExtension, type WatchdogReader } from "@pivot/extension-api";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { readOnlySourceContext, startWatchdogs, watchdogReaderOf } from "../src/watchdogs.ts";
-import { consoleTrigger, deferred, say, scripted, SOURCE, withPivot, withTimeout } from "./kit.ts";
+import { consoleTrigger, deferred, say, scripted, SOURCE, startPivot, withPivot, withTimeout } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
 
@@ -157,4 +157,44 @@ test("W6: the core hands a Watchdog only the four scoped reads and a read-only c
     await receive("w6-1");
   });
   await withTimeout(stopped.promise, "the Watchdog to stop at close");
+});
+
+test("W7: close() and closed settle only after a Watchdog stop that is still running has finished", OPTIONS, async () => {
+  const began = deferred();
+  const release = deferred();
+  let stopDone = false;
+  const factory: WatchdogFactory = () =>
+    extension("slow-stop", async () => ({
+      stop: async () => {
+        began.resolve();
+        await release.promise;
+        stopDone = true;
+      },
+    }));
+  const pivot = await startPivot({ main: scripted(() => say("noted")), executor: createFakeExecutor(), watchdogs: [factory], onWatchdogError: (error) => assert.fail(String(error)) });
+  try {
+    const closeSaw = pivot.running.close().then(() => stopDone);
+    const closedSaw = pivot.running.closed.then(() => stopDone);
+    await withTimeout(began.promise, "the Watchdog stop to begin");
+    release.resolve();
+    assert.equal(await withTimeout(closeSaw, "close()"), true, "close() resolved before the Watchdog stop finished");
+    assert.equal(await withTimeout(closedSaw, "closed"), true, "closed settled before the Watchdog stop finished");
+  } finally {
+    await pivot.stop();
+  }
+});
+
+test("W8: a session end that rejects still stops each Watchdog", async () => {
+  const { promise: closed, reject } = Promise.withResolvers<never>();
+  const started = deferred();
+  const stopped = deferred();
+  const factory: WatchdogFactory = () =>
+    extension("w8", async () => {
+      started.resolve();
+      return { stop: async () => stopped.resolve() };
+    });
+  startWatchdogs({ core: undefined as never, closed, factories: [factory], onError: (error) => assert.fail(String(error)) });
+  await withTimeout(started.promise, "the Watchdog to start");
+  reject(new Error("a close step failed"));
+  await withTimeout(stopped.promise, "the Watchdog to stop");
 });

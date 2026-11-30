@@ -262,22 +262,24 @@ export function executorContractCases(makeAdapter: MakeExecutorAdapter): readonl
         }),
     },
     {
-      name: "deliver never injects into a run that is still going: it waits, and both runs report in order",
+      name: "deliver never injects into a run that is still going: two distinct deliveries report in order afterward",
       run: () =>
         inAdapter(makeAdapter, async (adapter, context, reports) => {
           const { extension } = adapter;
           // A conversation executor steers into the running turn on purpose (whenBusy "steer"), so this is the pane's rule.
           if (extension.agentProfile !== undefined) return;
           const gate = deferred();
-          const text = (): string[] => reports.map((r) => r.text);
-          adapter.driver.script("t1", [{ state: "idle", text: "first" }], { gate: gate.promise });
-          adapter.driver.script("t1", [{ state: "ready", text: "second" }]);
+          // Regression for #75: two distinct deliveries must not collapse into one pending run.
+          adapter.driver.script("t1", [{ state: "idle", text: "start" }], { gate: gate.promise });
+          adapter.driver.script("t1", [{ state: "idle", text: "d1" }]);
+          adapter.driver.script("t1", [{ state: "ready", text: "d2" }]);
           await extension.start(makeAssignment({ ticketId: "t1" }), context);
-          await extension.deliver("t1", "more", context, { key: "d1" });
-          assert.deepEqual(text(), [], "nothing of the delivery reaches the core while the first run is still going");
+          await extension.deliver("t1", "first follow-up", context, { key: "d1" });
+          await extension.deliver("t1", "second follow-up", context, { key: "d2" });
+          assert.equal(reports.length, 0, "neither delivery reports while the first run is still going");
           gate.resolve();
           await adapter.driver.settle();
-          assert.deepEqual(text(), ["first", "second"], "the delivery runs after the run in flight, never over it");
+          assert.deepEqual(reports.map((r) => r.text), ["start", "d1", "d2"]);
         }),
     },
     {
