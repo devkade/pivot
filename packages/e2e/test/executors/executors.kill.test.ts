@@ -56,7 +56,7 @@ function assertInvariants(dir: string, result: Result): void {
   // built-in Executor ran; the empty exec.call list above is.
   assert.equal(result.workDirExists, true, "the core made the Ticket's work directory");
   assert.deepEqual(result.pendingReceipts, [], "no Receipt is pending");
-  assert.equal(result.ackReceipt, null, "no ack Receipt exists");
+  assert.equal(result.ackReceipt, null, "no start-line Receipt exists: the core posts none on Main's behalf");
   // A stop relays nothing new, matching
   // today's Pivot. Both Triggers reach Main once each, from their own ordinary relays.
   assert.equal(result.main.triggers, 2, "both Triggers reached Main once; the stop adds nothing");

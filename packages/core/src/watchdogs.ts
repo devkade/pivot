@@ -2,18 +2,17 @@ import {
   threadKey,
   type ExtensionHandle,
   type Receive,
-  type ReceiptSnapshot,
   type SourceContext,
   type TicketSnapshot,
   type WatchdogFactory,
   type WatchdogExtension,
   type WatchdogReader,
 } from "@pivot/extension-api";
-import type { Receipt, S4Core, TicketView } from "./api.ts";
+import type { S4Core, TicketView } from "./api.ts";
 import { CoreError } from "./errors.ts";
 import type { RunningPivot } from "./options.ts";
 
-// A Watchdog's scoped read of the core API: four reads, narrowed to the snapshots the extension-api names. It holds no
+// A Watchdog's scoped read of the core API: three reads, narrowed to the snapshots the extension-api names. It holds no
 // write path and no full TicketView.
 export function watchdogReaderOf(core: Pick<S4Core, "read">): WatchdogReader {
   return {
@@ -24,11 +23,7 @@ export function watchdogReaderOf(core: Pick<S4Core, "read">): WatchdogReader {
     },
     async thread(key) {
       const view = await core.read({ kind: "thread", threadKey: threadKey(key) });
-      return view === undefined ? undefined : { tickets: view.tickets };
-    },
-    async receipt(messageId) {
-      const receipt = await core.read({ kind: "receipt", messageId });
-      return receipt === undefined ? undefined : receiptSnapshot(receipt);
+      return view === undefined ? undefined : { tickets: view.tickets, lastMessageAt: view.lastMessageAt };
     },
   };
 }
@@ -42,17 +37,8 @@ function ticketSnapshot(ticket: TicketView): TicketSnapshot {
     startThread: ticket.startThread,
     brief: ticket.brief,
     assignments: ticket.assignments,
+    startedAt: ticket.startedAt,
     ...(report ? { latestReport: { state: report.state, text: report.text, receivedAt: report.receivedAt } } : {}),
-  };
-}
-
-function receiptSnapshot(receipt: Receipt): ReceiptSnapshot {
-  return {
-    messageId: receipt.messageId,
-    threadKey: receipt.threadKey,
-    status: receipt.status,
-    attempts: receipt.attempts,
-    updatedAt: receipt.updatedAt,
   };
 }
 

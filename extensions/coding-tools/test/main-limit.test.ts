@@ -188,7 +188,8 @@ test("in Main, a command past the limit keeps running as a job and the result na
   assert.ok(ms < 6000, `the call let go after ${ms} ms, not 10 s`);
   assert.equal(isError, false, "a detached command is not a failure");
   assert.match(text, /started/, "the output so far is kept");
-  assert.match(text, /moved to ticket find-ultimate-abc123/);
+  assert.match(text, /moved to ticket find-ultimate-abc123, which reports the result in its own thread/);
+  assert.doesNotMatch(text, /start notice/, "nothing announces it on Main's behalf: its thread is silent until the result");
   assert.equal(opened.length, 1);
   const job = opened[0]!;
   assert.match(job.command, /sleep 10/);

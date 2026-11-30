@@ -9,7 +9,7 @@ const NOTICE_ACTION = readFileSync(new URL("../prompts/notice-action.md", import
 // `timeZone` renders `since:` on the deployment's wall clock; absent or UTC, the same ISO 8601 UTC text as before.
 export function noticeText(finding: Finding, now: number, timeZone: string = DEFAULT_TIME_ZONE): string {
   const lines = ["WATCHDOG NOTICE (machine-generated; no person wrote this)", `kind: ${finding.kind}`];
-  // `<slug>-<ticketId>` when the finding came from a Ticket view; the bare id otherwise (a pending acknowledgement only knows the key).
+  // `<slug>-<ticketId>` when the finding came from a Ticket view; the bare id otherwise.
   if (finding.ticketId !== undefined) lines.push(`ticket: ${finding.displayId ?? finding.ticketId}`);
   lines.push(`since: ${formatTime(finding.base, timeZone)}`);
   lines.push(`silent_for_minutes: ${Math.floor((now - finding.base) / 60_000)}`);
@@ -18,7 +18,8 @@ export function noticeText(finding: Finding, now: number, timeZone: string = DEF
     lines.push(`last_report: ${f.lastReportState}: ${f.lastReportText}`);
   }
   if (finding.kind === "connection") lines.push(`entry: ${f.entry} ${f.status} ${f.detail}`.trimEnd());
-  if (finding.kind === "receipt-pending") lines.push(`message: ${finding.messageId}`);
+  // The Ticket itself may be working fine: what is missing is any word to the person, so the notice says where it is missing.
+  if (finding.kind === "ticket-silent") lines.push(`thread: ${f.thread} ${f.silent}`);
   lines.push(NOTICE_ACTION);
   return lines.join("\n");
 }

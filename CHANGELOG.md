@@ -5,6 +5,25 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Changed
+
+- A new Ticket's thread no longer gets the core's `On it: <title> (ticket <id>)` line. `create_ticket` tells Main the
+  Ticket's id, title and thread, and Main says in that thread, in the person's language, that the work started: the
+  core no longer writes into a person's thread on Main's behalf. If nothing at all reaches the thread within a minute,
+  the core posts one fact-only line, `ticket <id> opened: <title>`, and the host logs `pivot: ticket unanswered`
+  (`ticket-start.test.ts` TS1-TS4, `create-ticket.test.ts` C15-C17, `s1a.e2e.test.ts`). This replaces 0.3.0's
+  instruction that Pivot sends the start notice (#94).
+- The Watchdog's "start notice never sent" finding (`receipt-pending`) is now `ticket-silent`: an open Ticket whose
+  thread got no message at all `silentThreadMs` (default 900000) after it started. The `receiptPendingMs` setting is
+  replaced by `silentThreadMs`; a settings file that still names `receiptPendingMs` fails validation, and the
+  Watchdog no longer reads Receipts (`connection-silent.test.ts` T7, T7b; `watchdog.e2e.test.ts` E-SILENT).
+- A thread read (`read({ kind: "thread" })`) carries `lastMessageAt`, when Pivot last posted there (`watchdogs.test.ts` W3).
+- While Main answers a Report or a fault note (no newer message from a person), its `reply` goes only to that Ticket's
+  threads; another thread, such as the channel the request came from, is refused with `wrong_thread` naming the right
+  ones, and nothing is posted (`reply-thread.test.ts` RT1-RT3).
+- A `progress` Report (heartbeat or note) no longer carries a `latest message from` thread, so Main passes it on in the
+  Ticket's own thread; a Report that ends or asks still names it (`reply-thread.test.ts` RT4).
+
 ## 0.3.0 — 2026-12-01
 
 ### Added

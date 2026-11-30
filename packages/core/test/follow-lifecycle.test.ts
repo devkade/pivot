@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ctx, deferred, observedTelemetry, parseReport, say, scripted, SOURCE, withPivot, withTimeout, type Started } from "./kit.ts";
+import { ctx, deferred, observedTelemetry, parseReport, say, scripted, SOURCE, withPivot, withTimeout, type Started, subscriptionsOf } from "./kit.ts";
 import { profileExecutor, TEST_OPTIONS } from "./recovery-kit.ts";
 
 // A Ticket started from an unaddressed post, once its Assignment reached the Executor (only then can a Report reach the latch).
@@ -107,6 +107,6 @@ test("LV1: TicketView.threads and the Thread's Subscriptions start with the Star
     const view = await pivot.core.read({ kind: "ticket", ticketId });
     assert.deepEqual(view?.threads, [startThread]);
     assert.equal(view?.startThread, startThread);
-    assert.deepEqual(await pivot.core.read({ kind: "thread", threadKey: startThread }), { threadKey: startThread, tickets: [ticketId] });
+    assert.deepEqual(subscriptionsOf(await pivot.core.read({ kind: "thread", threadKey: startThread })), { threadKey: startThread, tickets: [ticketId] });
   });
 });

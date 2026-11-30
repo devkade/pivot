@@ -54,8 +54,11 @@ export function threadDocKeyOf(threadKey: string): string {
   return sha256(threadKey).slice(0, 32);
 }
 
-export function ackMessageId(ticketId: string): string {
-  return `ack:${ticketId}`;
+// The held opening line of a Ticket's Thread (`create-ticket.ts`): `open:<ticketId>`. Nothing sends it unless the Thread
+// is still silent OPEN_NOTICE_DELAY_MS after the Ticket opened (outbox.ts `sweepOpenings`); Main's own reply ends it
+// `gone` instead. It is not the removed start ack: see the comment on `messages.ts`'s `openingText`.
+export function openingMessageId(ticketId: string): string {
+  return `open:${ticketId}`;
 }
 
 export function replyMessageId(idempotencyKey: string): string {

@@ -46,10 +46,14 @@ export function replyNudgeText(threadKeys: readonly string[]): string {
   return `[pivot] ${card("reply-nudge")}\nthreads: ${threadKeys.join(", ")}`;
 }
 
-// `displayId`: `<slug>-<ticketId>`, or the bare id for a Ticket whose title left no slug (slug.ts). The line is English
-// whether or not the title is: only the title and the thread's name are the person's own language.
-export function ackText(displayId: string, title: string): string {
-  return `On it: ${title} (ticket ${displayId})`;
+// The one line the core may write into a new Ticket's Thread, and only when nobody else did: the Ticket exists and its
+// id is in it, for a Thread that stayed silent past OPEN_NOTICE_DELAY_MS because the Main run that opened the Ticket
+// answered nothing (outbox.ts `sweepOpenings`). It is not a start notice posted on every Ticket -- the normal path is
+// Main's own `reply`, and this line never goes out when that reply landed -- and it carries no instruction, no promise
+// and no title echo: only the two facts a person looking at an empty Thread is missing.
+// `displayId`: `<slug>-<ticketId>`, or the bare id for a Ticket whose title left no slug (slug.ts).
+export function openingText(displayId: string, title: string): string {
+  return `ticket ${displayId} opened: ${title}`;
 }
 
 export function faultText(displayId: string, thread: string, title: string, hasChannel = true): string {

@@ -14,7 +14,7 @@ import { bashEntry } from "./bash-tool.ts";
 import { entryId, type ExecutorConversation, type ExecutorExtension } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { CHANNEL_ID, createFakeDiscord, type FakeDiscord } from "./messenger/discord-fake.ts";
-import { call, deferred, fauxModels, observedTelemetry, parseReport, parseTrigger, say, scripted, withTimeout } from "./kit.ts";
+import { call, deferred, fauxModels, observedTelemetry, openedIn, parseReport, parseTrigger, say, scripted, withTimeout } from "./kit.ts";
 
 const SOURCE = { entry: entryId(DISCORD_EXTENSION_NAME) };
 const OPTIONS = { timeout: 120_000 };
@@ -59,6 +59,9 @@ function gatedExecutors(contents: readonly string[]) {
 const main = () =>
   scripted((messages) => {
     const last = messages.at(-1)!;
+    // Main's own start line in each new thread; the core posts nothing at creation.
+    const opened = openedIn(last);
+    if (opened) return call("reply", { threadKey: opened.thread, text: START_LINE });
     const report = parseReport(last.text);
     if (report) return call("reply", { threadKey: report.thread, text: report.body });
     const trigger = last.role === "user" ? parseTrigger(last.text) : undefined;
@@ -129,7 +132,8 @@ const core = (host: PivotHost) => {
   return running.core;
 };
 const texts = (discord: FakeDiscord, thread: string) => discord.botMessages(thread).map((m) => m.content);
-const isAck = (text: string) => text.startsWith("On it:");
+const START_LINE = "started on it";
+const isAck = (text: string) => text === START_LINE;
 
 async function ticketOf(host: PivotHost, triggerId: string): Promise<string> {
   const disposition = await core(host).read({ kind: "disposition", source: SOURCE, triggerId });
@@ -154,7 +158,7 @@ async function runAll(asks: readonly { file: string; content: string }[]) {
     for (const ask of [...asks].reverse()) s3.release(ask.content);
 
     await telemetry.waitEnded("pivot.ticket", asks.length);
-    await discord.waitUntil(() => posted.every((m) => texts(discord, m.id).length === 2), "an ack and a result in every thread");
+    await discord.waitUntil(() => posted.every((m) => texts(discord, m.id).length === 2), "Main's start line and a result in every thread");
     assert.equal(new Set(posted.map((m) => m.id)).size, asks.length, "one thread per ask");
     assert.equal(discord.threadCreates.length, asks.length);
 
@@ -164,7 +168,7 @@ async function runAll(asks: readonly { file: string; content: string }[]) {
       const ticketId = await ticketOf(host, thread);
       ticketIds.add(ticketId);
       const posts = texts(discord, thread);
-      assert.ok(isAck(posts[0]!), `the thread opens with the ack; it holds ${JSON.stringify(posts)}`);
+      assert.ok(isAck(posts[0]!), `the thread opens with Main's start line; it holds ${JSON.stringify(posts)}`);
       assert.equal(posts[1], resultFor(ask.content), "the thread's result is its own");
       for (const other of asks) if (other !== ask) assert.ok(!posts.includes(resultFor(other.content)), "no other Ticket's result in this thread");
 

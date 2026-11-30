@@ -30,7 +30,7 @@ test("W1: starting stops each Watchdog when the session closes, and builds one p
   await withTimeout(stopped.promise, "the Watchdog to stop");
 });
 
-test("W2: the reader makes only the four read queries", async () => {
+test("W2: the reader makes only the three read queries", async () => {
   const kinds: string[] = [];
   const core = {
     read: async (query: { kind: string }) => {
@@ -39,15 +39,14 @@ test("W2: the reader makes only the four read queries", async () => {
     },
   };
   const reader = watchdogReaderOf(core as never);
-  assert.deepEqual(Object.keys(reader).sort(), ["health", "openTickets", "receipt", "thread"]);
+  assert.deepEqual(Object.keys(reader).sort(), ["health", "openTickets", "thread"]);
   await reader.health();
   await reader.openTickets();
   assert.equal(await reader.thread("discord:c1"), undefined);
-  assert.equal(await reader.receipt("m1"), undefined);
-  assert.deepEqual(kinds, ["health", "open-tickets", "thread", "receipt"]);
+  assert.deepEqual(kinds, ["health", "open-tickets", "thread"]);
 });
 
-test("W3: the reader narrows a TicketView and a Receipt to their snapshots", async () => {
+test("W3: the reader narrows a TicketView and a ThreadView to their snapshots", async () => {
   const ticket = {
     ticketId: "t1",
     displayId: "do-it-t1",
@@ -55,12 +54,13 @@ test("W3: the reader narrows a TicketView and a Receipt to their snapshots", asy
     startThread: "discord:c1",
     brief: "do it",
     assignments: 2,
+    startedAt: 3,
     latestReport: { state: "progress", text: "half", receivedAt: 5, extra: "dropped" },
     outcome: { text: "dropped" },
     executor: "dropped",
   };
-  const receipt = { messageId: "m1", threadKey: "discord:c1", status: "sent", attempts: 1, updatedAt: 9, payload: "dropped" };
-  const core = { read: async (query: { kind: string }) => (query.kind === "open-tickets" ? [ticket] : query.kind === "receipt" ? receipt : undefined) };
+  const thread = { threadKey: "discord:c1", tickets: ["t1"], lastMessageAt: 7, extra: "dropped" };
+  const core = { read: async (query: { kind: string }) => (query.kind === "open-tickets" ? [ticket] : query.kind === "thread" ? thread : undefined) };
   const reader = watchdogReaderOf(core as never);
   const [snapshot] = await reader.openTickets();
   assert.deepEqual(snapshot, {
@@ -70,9 +70,10 @@ test("W3: the reader narrows a TicketView and a Receipt to their snapshots", asy
     startThread: "discord:c1",
     brief: "do it",
     assignments: 2,
+    startedAt: 3,
     latestReport: { state: "progress", text: "half", receivedAt: 5 },
   });
-  assert.deepEqual(await reader.receipt("m1"), { messageId: "m1", threadKey: "discord:c1", status: "sent", attempts: 1, updatedAt: 9 });
+  assert.deepEqual(await reader.thread("discord:c1"), { tickets: ["t1"], lastMessageAt: 7 });
 });
 
 test("W4: the read-only context rejects every report and never lists or keeps cursors", async () => {
@@ -153,11 +154,11 @@ test("W6: the core hands a Watchdog only the four scoped reads and a read-only c
   await withPivot({ main: scripted(() => say("noted")), executor, watchdogs: [factory], onWatchdogError: (error) => assert.fail(String(error)) }, async () => {
     const { reader, report, receive } = await withTimeout(seen.promise, "the Watchdog to start");
     assert.equal(built, 1);
-    assert.deepEqual(Object.keys(reader).sort(), ["health", "openTickets", "receipt", "thread"]);
+    assert.deepEqual(Object.keys(reader).sort(), ["health", "openTickets", "thread"]);
     assert.ok(Array.isArray(await reader.health()));
     assert.deepEqual(await reader.openTickets(), []);
     assert.equal(await reader.thread("console:nowhere"), undefined);
-    assert.equal(await reader.receipt("nothing"), undefined);
+    assert.equal(await reader.thread("discord:nothing"), undefined);
     await assert.rejects(report(), /no authority to report/);
     await receive("w6-1");
   });

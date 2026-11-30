@@ -409,6 +409,8 @@ export interface ThreadView {
   readonly threadKey: ThreadKey;
   /** Tickets subscribed to this Thread, oldest Subscription first; kept after a Ticket ends. */
   readonly tickets: readonly TicketId[];
+  /** When Pivot last posted in this Thread (ms since the epoch); 0 when it never did. @slice S1a */
+  readonly lastMessageAt: number;
 }
 
 /** One Health board entry; `key` is namespaced by the extension name (`<extension>/<entry key>`). */

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { deferred, observedTelemetry, withPivot, withTimeout } from "./kit.ts";
+import { deferred, observedTelemetry, withPivot, withTimeout, subscriptionsOf } from "./kit.ts";
 import { countIn, deliverInput, execForFollowUps, mainForFollowUps, newTicket, periodsSettled, post, postedTexts, RESULT1, RESULT2, withFollow } from "./follow-kit.ts";
 import { profileExecutor, TEST_OPTIONS } from "./recovery-kit.ts";
 import { SOURCE } from "./kit.ts";
@@ -243,7 +243,7 @@ test("RS8: open-tickets lists the ticket again after a Resume and its Subscripti
     await withTimeout(executor.whenStarted(2), "the second extension.start");
     const open = await pivot.core.read({ kind: "open-tickets" });
     assert.deepEqual(open.map((view) => view.ticketId), [ticketId]);
-    assert.deepEqual(await pivot.core.read({ kind: "thread", threadKey: startThread as never }), { threadKey: startThread, tickets: [ticketId] });
+    assert.deepEqual(subscriptionsOf(await pivot.core.read({ kind: "thread", threadKey: startThread as never })), { threadKey: startThread, tickets: [ticketId] });
 
     hold.resolve();
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 2), "the resumed period to end and seal");

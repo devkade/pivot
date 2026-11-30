@@ -15,6 +15,7 @@ import { NOTE_MAX } from "./progress.ts";
 import type { createTicketTasks } from "./ticket-task.ts";
 import { formatHealth, formatPage, formatTicket } from "./view-text.ts";
 import { readPrompt } from "./prompt-files.ts";
+import { cardThreadsOf, createdText, wrongThread } from "./reply-threads.ts";
 
 const REPORT_STATES = ["progress", "idle", "ready", "blocked", "failed", "dropped"] as const;
 
@@ -123,7 +124,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ...(args.index === undefined ? {} : { index: args.index }),
           ...(args.executor === undefined ? {} : { executor: args.executor }),
         });
-        return text(`ticket ${await shownId(runtime, result.ticketId)} ${result.created ? "created" : "already existed"}; its thread is ${result.startThread}; title ${JSON.stringify(args.title ?? titleOf(args.brief))}`);
+        return text(createdText(await shownId(runtime, result.ticketId), result.created, result.startThread, args.title ?? titleOf(args.brief)));
       } catch (error) {
         return triggerFailure(error, args.triggerRef);
       }
@@ -182,8 +183,10 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       text: str({ description: "What to say" }),
     }),
     replay: "safe",
-    async execute(args, api) {
+    async execute(args, api, context) {
       try {
+        const refused = wrongThread(await api.commit((tx) => cardThreadsOf(tx, api.conversationId), context), args.threadKey);
+        if (refused !== undefined) return text(refused, true);
         const { receipt } = await runtimeOf().api.reply({
           threadKey: threadKey(args.threadKey),
           text: args.text,

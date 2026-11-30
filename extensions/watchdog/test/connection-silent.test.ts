@@ -50,28 +50,47 @@ describe("connection", () => {
   });
 });
 
-describe("receipt-pending", () => {
-  it("T7 only an old pending acknowledgement raises", async () => {
+describe("ticket-silent", () => {
+  // A `blocked` Report is in quietReportStates, so these Tickets never also count as stalled: this suite is only about
+  // whether the person ever heard that the work started.
+  const quiet = { state: "blocked", text: "waiting for the person", receivedAt: 1 };
+
+  it("T7 only a Ticket whose thread never heard anything raises, once", async () => {
     const r = rig();
-    const pendingMs = 900_000;
-    for (const id of ["P", "S", "R"]) addTicket(r, ticket(id));
+    const silentMs = 900_000;
+    // Q opened long ago with nothing in its thread; H opened long ago and its thread has a message; N opened just now.
     const old = r.clock.now() - 2 * HOUR;
-    r.reader.receipts.set("ack:P", { messageId: "ack:P", threadKey: "discord:rt-P", status: "pending", attempts: 8, updatedAt: old });
-    r.reader.receipts.set("ack:S", { messageId: "ack:S", threadKey: "discord:rt-S", status: "sent", attempts: 1, updatedAt: old });
-    r.reader.threads.add("discord:rt-P");
-    r.reader.threads.add("discord:rt-S");
-    r.reader.threads.add("discord:rt-R");
+    for (const id of ["Q", "H", "N"]) addTicket(r, ticket(id, { startedAt: old, latestReport: quiet }), { silent: id !== "H" });
     const { wd } = await r.start();
     await wd.tick();
-    r.clock.advance(pendingMs);
-    r.reader.receipts.set("ack:R", { messageId: "ack:R", threadKey: "discord:rt-R", status: "pending", attempts: 2, updatedAt: r.clock.now() - MIN });
+    r.clock.advance(silentMs);
+    // N is created inside the window, so it has not been silent long enough yet.
+    const fresh = r.reader.tickets.find((t) => t.ticketId === "N")!;
+    r.reader.tickets[r.reader.tickets.indexOf(fresh)] = { ...fresh, startedAt: r.clock.now() };
     await wd.tick();
-    assert.equal(r.rx.accepted.length, 1);
+    assert.deepEqual(r.rx.accepted.map((t) => t.raw.kind), ["ticket-silent"], "only the Ticket whose thread is empty and old raises");
     const t = r.rx.accepted[0]!;
-    assert.equal(t.triggerId, `receipt:ack:P:${old}`);
-    assert.deepEqual(t.threadKeys, ["discord:rt-P"]);
+    assert.equal(t.triggerId, `silent:Q:${old}`);
+    assert.deepEqual(t.threadKeys, ["discord:t-Q"]);
     const f = noticeFields(t.text);
-    assert.equal(f.message, "ack:P");
-    assert.equal(f.ticket, "P");
+    assert.equal(f.kind, "ticket-silent");
+    assert.equal(f.ticket, "Q");
+    assert.equal(f.thread, "discord:t-Q since open");
+
+    // The same silence does not raise a second time.
+    await wd.tick();
+    assert.equal(r.rx.accepted.filter((x) => x.raw.kind === "ticket-silent").length, 1);
+  });
+
+  it("T7b a Ticket whose thread gets its first message stops raising", async () => {
+    const r = rig();
+    const old = r.clock.now() - 2 * HOUR;
+    addTicket(r, ticket("S", { startedAt: old, latestReport: quiet }), { silent: true });
+    const { wd } = await r.start();
+    r.clock.advance(900_000);
+    // Main's own reply landed: the Thread has heard from someone, so nothing is missing.
+    r.reader.lastMessageAt.set("discord:t-S", r.clock.now() - MIN);
+    await wd.tick();
+    assert.equal(r.rx.accepted.length, 0);
   });
 });

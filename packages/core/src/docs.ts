@@ -74,6 +74,11 @@ export type ThreadState = {
   channel?: EntryId;
   subscriptions: Subscription[];
   lastTriggerId: string;
+  // When a message last landed in this Thread: outbox.ts stamps it on every send the Channel accepted (a result and a
+  // heartbeat alike), so it is the record of "this Thread heard from someone". The held opening line of a new Ticket
+  // reads it to decide the Thread is no longer silent (outbox.ts `sweepOpenings`). Absent on rows written before this
+  // field existed, which reads as "never": a held line then sends, exactly as it does for a Thread nothing reached.
+  lastMessageAt?: number;
 };
 
 export const THREAD_DOC_KIND = "pivot.thread";
@@ -122,7 +127,14 @@ export const ReceiptDoc = defineDocFamily<ReceiptState, null>({
   checkpointWhen,
 });
 
-export type OutboxState = { pending: string[]; failed?: string[] };
+export type OutboxState = {
+  pending: string[];
+  failed?: string[];
+  // The opening lines of Tickets whose Thread has not been heard from yet (`create-ticket.ts` writes one per new Ticket).
+  // Not pending: nothing sends them unless the sweeper asks, OPEN_NOTICE_DELAY_MS after the Ticket opened, and finds the
+  // Thread still silent. Main's own reply ends one `gone` instead, so the normal path posts nothing on the core's behalf.
+  opening?: string[];
+};
 
 // The messageIds of Receipts still pending. Durable cannot scan a document family, so the sweeper reads this list. The
 // newest `failed` Receipts are listed beside it: they are never attempted again, but the health board has to be able to
@@ -134,7 +146,7 @@ export const OutboxDoc = defineDoc<OutboxState>({
   kind: "pivot.outbox",
   version: 1,
   scope: "session",
-  initial: () => ({ pending: [], failed: [] }),
+  initial: () => ({ pending: [], failed: [], opening: [] }),
   checkpointWhen,
 });
 

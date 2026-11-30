@@ -5,6 +5,7 @@ import { addTicket, MIN, rig, STALL, ticket } from "./helpers.ts";
 describe("raising rules", () => {
   it("T8 never raises on an unknown Thread, retries once it is known", async () => {
     const r = rig();
+    // Pushed directly: this Ticket's Thread is not known at all, which is what the case is about.
     r.reader.tickets.push(ticket("A"));
     const { wd } = await r.start();
     await wd.tick();
@@ -13,7 +14,10 @@ describe("raising rules", () => {
     assert.equal(r.receiveCalls(), 0);
     assert.ok(r.events.some((e) => e.type === "skipped-unknown-thread" && e.id === "stalled:A:1:none"));
     assert.ok(!r.events.some((e) => e.type === "raised"));
+    // Known now, and it has a message in it: an empty Thread would also raise the silent-Ticket finding, which this case
+    // is not about.
     r.reader.threads.add("discord:t-A");
+    r.reader.lastMessageAt.set("discord:t-A", r.clock.now());
     await wd.tick();
     assert.deepEqual(r.rx.accepted.map((t) => t.triggerId), ["stalled:A:1:none"]);
   });
