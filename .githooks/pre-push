@@ -1,0 +1,43 @@
+#!/bin/sh
+# Git supplies one local and remote object pair per ref update on stdin.
+# Prefix each email so an empty committer email survives command substitution.
+format='%H%n:%ae%n:%ce'
+while read -r _local_ref local_oid remote_ref remote_oid; do
+    case "$local_oid" in *[!0]*) ;; *) continue ;; esac # Ref deletion.
+
+    case "$remote_oid" in
+        *[!0]*)
+            if ! commits=$(git --no-replace-objects log --no-show-signature --format="$format" "$remote_oid..$local_oid" --); then
+                printf 'pre-push: Could not inspect the update to %s. Fetch from the destination and retry.\n' "$remote_ref" >&2
+                exit 1
+            fi
+            ;;
+        *)
+            # A new ref has no old tip. Use live destination refs, not possibly stale remote-tracking refs.
+            if [ -z "${remote_refs_loaded:-}" ]; then
+                remote_refs=$(git ls-remote -- "$2" </dev/null) || exit 1
+                remote_refs_loaded=yes
+            fi
+            if ! commits=$(printf '%s\n' "$remote_refs" | awk 'NF { print "^" $1 }' |
+                git --no-replace-objects log --no-show-signature --format="$format" --ignore-missing --stdin "$local_oid" --); then
+                printf 'pre-push: Could not inspect the new ref %s.\n' "$remote_ref" >&2
+                exit 1
+            fi
+            ;;
+    esac
+
+    [ -n "$commits" ] || continue
+    printf '%s\n' "$commits" | LC_ALL=C awk '
+        NR % 3 == 1 { commit = $0; next }
+        {
+            domain = tolower(substr($0, 2))
+            if (sub(/^.*@/, "", domain) && domain ~ /\./ && domain !~ /\.(local|lan|localdomain|home)$/) next
+            role = NR % 3 == 2 ? "author" : "committer"
+            printf "pre-push: Commit %s has a machine-local %s email.\n", commit, role
+            exit 1
+        }
+    ' >&2 && continue
+
+    printf '%s\n' "Fix (use your email and replace <base> with the commit to keep): git config user.email you@example.com && git rebase --exec 'git commit --amend --no-edit --reset-author' <base>" >&2
+    exit 1
+done
