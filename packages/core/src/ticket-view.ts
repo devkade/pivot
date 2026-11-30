@@ -10,7 +10,7 @@ import type { ReadRuntime } from "./runtime-context.ts";
 import { displayIdOf, slugOfTicket } from "./slug.ts";
 import { endedOf, inputOf, resultOf, stageOf, type TicketRecord } from "./ticket-lookup.ts";
 
-// Main's additions to one delivery, as read_ticket shows them; undefined when it added nothing.
+// Main's additions to one delivery, as read_tickets shows them; undefined when it added nothing.
 function toldOf(entry: { readonly context?: string; readonly pointsAt?: string }, at: number): TicketView["deliveryContext"] {
   if (entry.context === undefined && entry.pointsAt === undefined) return undefined;
   return { ...(entry.context === undefined ? {} : { context: entry.context }), ...(entry.pointsAt === undefined ? {} : { pointsAt: entry.pointsAt }), at };

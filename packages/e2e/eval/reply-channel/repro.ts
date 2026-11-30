@@ -69,7 +69,7 @@ const tools = ext.main.tools.map((t: any) => ({ name: t.name, description: t.nam
 if (values["tool-choice"]) tools.push({ name: "done", description: "End your turn. Call it when you have nothing more to send, or when the message needs no answer.", parameters: { type: "object", properties: {}, additionalProperties: false } });
 const requestOptionsOf = (host: any) => ({ ...(host.thinkingLevel === "off" ? {} : { reasoning: host.thinkingLevel }), ...(values["tool-choice"] ? { toolChoice: "required" } : {}) }) as any;
 const READ_RESULT: Record<string, string> = {
-  find_tickets: 'tickets: showing 2 of 2 matching\ncounts: working 2, completed 7\nticket 0000000000000001 (working) "Update display settings"\nticket 0000000000000002 (working) "Review status checks"',
+  read_tickets: 'tickets: showing 2 of 2 matching\ncounts: working 2, completed 7\nticket 0000000000000001 (working) "Update display settings"\nticket 0000000000000002 (working) "Review status checks"',
   read_health: "messenger discord/fixture: ok\ncore/main-compaction: ok",
 };
 
@@ -97,7 +97,7 @@ for (let i = 0; i < Number(values.n); i++) {
     if (calls.some((c: any) => c.name === "reply")) { verdict = "reply"; said = calls.find((c: any) => c.name === "reply").arguments.text; break; }
     if (calls.some((c: any) => c.name === "done")) { verdict = "doneNoReply"; break; }
     if (calls.length === 0) { verdict = said ? "textOnly" : "silent"; if (!said) said = `stop=${out.stopReason} ${out.errorMessage ?? ""}`; break; }
-    const acting = calls.find((c: any) => !(c.name in READ_RESULT) && c.name !== "read_ticket" && c.name !== "find_tickets");
+    const acting = calls.find((c: any) => !(c.name in READ_RESULT) && c.name !== "read_tickets");
     if (acting) { verdict = "other"; said = `${acting.name} ${JSON.stringify(acting.arguments).slice(0, 120)}`; break; }
     for (const c of calls) messages.push({ role: "toolResult", toolCallId: c.id, toolName: c.name, content: [{ type: "text", text: READ_RESULT[c.name] ?? "no ticket found" }], isError: false, timestamp: Date.now() });
   }

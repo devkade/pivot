@@ -71,6 +71,8 @@ const SUMMARIES = {
   progress: (v) => firstLine(v.step),
   stop_ticket: (v) => `ticket ${v.ticketId ?? ""}`.trim(),
   retry_ticket: (v) => `ticket ${v.ticketId ?? ""}`.trim(),
+  read_tickets: (v) => (v.ticketId ? `ticket ${v.ticketId}` : pairs(v)),
+  // Earlier names, kept so a conversation recorded before the merge into read_tickets still renders.
   read_ticket: (v) => `ticket ${v.ticketId ?? ""}`.trim(),
   find_tickets: (v) => pairs(v),
   list_tickets: (v) => pairs(v),

@@ -56,13 +56,13 @@ test("LR1: after two compactions an answer, a status question and an old-work re
 
     const reads = main.readResults.length;
     await world.post("STATUS?");
-    assert.equal(main.readResults.length, reads + 1, "Main called find_tickets");
+    assert.equal(main.readResults.length, reads + 1, "Main called read_tickets");
     const listed = parseTicketList(main.readResults.at(-1)!);
     assert.deepEqual(idsOf(main.readResults.at(-1)!), [a.ticketId, b.ticketId].sort(), "A and B, not the completed C");
     assert.deepEqual(Object.fromEntries(listed.items.map((entry) => [entry.ticketId, entry.status])), { [a.ticketId]: "working", [b.ticketId]: "working" });
 
     await world.post("OLD:invoice");
-    assert.equal(main.oldFinds.length, 1, "Main called find_tickets");
+    assert.equal(main.oldFinds.length, 1, "Main called read_tickets");
     assert.deepEqual(idsOf(main.oldFinds[0]!), [c.ticketId]);
     assert.equal(main.oldDelivers.length, 1, "and delivered to the match");
     const view = await pivot.core.read({ kind: "ticket", ticketId: c.ticketId });
@@ -124,8 +124,8 @@ test("LR4: a stopped and a faulted Ticket are in the summary with their status",
     assert.equal(parsed.ended.find((entry) => entry.ticketId === stopped.ticketId)?.status, "stopped");
     const found = await world.pivot.core.read({ kind: "tickets", where: { text: "delta" } });
     assert.deepEqual(found.items.map((entry) => entry.ticketId), [stopped.ticketId]);
-    await world.post(`CALL:find_tickets ${JSON.stringify({ text: "delta" })}`);
-    assert.deepEqual(idsOf(world.main.readResults.at(-1)!), [stopped.ticketId], "find_tickets finds it by text");
+    await world.post(`CALL:read_tickets ${JSON.stringify({ text: "delta" })}`);
+    assert.deepEqual(idsOf(world.main.readResults.at(-1)!), [stopped.ticketId], "read_tickets finds it by text");
   });
 });
 

@@ -10,7 +10,7 @@ async function singleSummary(world: ReadWorld, ticketId: string) {
   return summary;
 }
 
-test("RV1: read's ticket view and find_tickets' summary of the same Ticket agree, across the read.ts/ticket-view.ts/search.ts split", TEST_OPTIONS, async () => {
+test("RV1: read's ticket view and read_tickets' summary of the same Ticket agree, across the read.ts/ticket-view.ts/search.ts split", TEST_OPTIONS, async () => {
   await withReads({}, async (world) => {
     const { ticketId } = await world.ticket("one ticket", "attention");
     const view = await world.pivot.core.read({ kind: "ticket", ticketId });
