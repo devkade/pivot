@@ -96,6 +96,10 @@ export function formatTicket(view: TicketView, timeZone: string = DEFAULT_TIME_Z
   }
   const evidence = view.latestReport?.evidence ?? view.outcome?.evidence;
   if (evidence !== undefined) head.push(`evidence: ${flat(evidence)}`);
+  if (view.deliveryContext) {
+    const { context, pointsAt, at } = view.deliveryContext;
+    head.push(`context you gave the executor at ${isoOf(at, timeZone)}: ${context === undefined ? "(none)" : flat(context)}${pointsAt === undefined ? "" : `; points at ${pointsAt}`}`);
+  }
   if (view.outcome) head.push(`outcome: ${view.outcome.state} at ${isoOf(view.outcome.endedAt, timeZone)}: ${flat(view.outcome.text)}`);
 
   const questions = view.questions

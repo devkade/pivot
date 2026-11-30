@@ -1,14 +1,14 @@
-import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
+import type { ConversationId, TaskId, Tx } from "@earendil-works/pi-durable";
 import type { DeliverInput, DeliverResult } from "./api.ts";
 import { MAX_IDS, applyAnswers, applyDelivery, openQuestions } from "./attention.ts";
 import { attachableOf } from "./candidates.ts";
 import { triggerFromState } from "./create-ticket.ts";
 import { CTX } from "./ctx.ts";
-import { AssignmentCountDoc, ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc, threadChannelOf } from "./docs.ts";
+import { AssignmentCountDoc, ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc, type TriggerState, threadChannelOf } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { executorContextFor } from "./executor-context.ts";
-import { threadDocKeyOf, triggerKeyOf } from "./ids.ts";
-import { answerText, deliveryText, openQuestionsLine, resumeText } from "./messages.ts";
+import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
+import { type DeliveryContext, answerText, deliveryText, openQuestionsLine, resumeText } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { checkpointOf, endedOf, findTicketIn, inputOf, isEnded, laneIn, periodsIn, resultOf } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
@@ -34,11 +34,41 @@ function validate(input: DeliverInput): void {
     nonEmpty(input.triggerId) &&
     (input.attachThread === undefined || typeof input.attachThread === "boolean");
   if (!ok) throw new CoreError("invalid_input", "deliver: ticketId, source, triggerId and a boolean attachThread are required");
+  if (input.context !== undefined && typeof input.context !== "string") throw new CoreError("invalid_input", "deliver: context must be text");
+  const pointsAt: unknown = input.pointsAt;
+  if (pointsAt !== undefined) {
+    const ref = pointsAt as DeliverInput["pointsAt"];
+    if (typeof pointsAt !== "object" || pointsAt === null || !nonEmpty(ref?.source?.entry) || !nonEmpty(ref?.triggerId)) {
+      throw new CoreError("invalid_input", "deliver: pointsAt must name a received message (source and triggerId)");
+    }
+    if (ref.source.entry === input.source?.entry && ref.triggerId === input.triggerId) {
+      throw new CoreError("invalid_input", "deliver: pointsAt must name an earlier message, not the one being delivered");
+    }
+  }
   const answers: unknown = input.answers;
   if (answers === undefined) return;
   if (!Array.isArray(answers) || answers.length === 0 || answers.length > MAX_IDS || answers.some((id) => !nonEmpty(id)) || new Set(answers).size !== answers.length) {
     throw new CoreError("invalid_input", `deliver: answers must be 1 to ${MAX_IDS} distinct question ids`);
   }
+}
+
+// Main's additions to a delivery: what the Executor reads (`extra`) and what the records keep (`record`, the triggerRef
+// rather than a copy of the quoted text). Both are empty when Main added nothing, so the delivery renders as before.
+function contextOf(input: DeliverInput, pointed: TriggerState | undefined): { extra: DeliveryContext; record: { context?: string; pointsAt?: string } } {
+  const context = input.context?.trim() || undefined;
+  const withContext = context === undefined ? {} : { context };
+  return {
+    extra: { ...withContext, ...(pointed === undefined ? {} : { pointsAt: triggerFromState(pointed) }) },
+    record: { ...withContext, ...(input.pointsAt === undefined ? {} : { pointsAt: triggerRefOf(input.pointsAt.source, input.pointsAt.triggerId) }) },
+  };
+}
+
+// The pointed-at message is quoted from its own record, so what the Executor reads is what the person wrote there.
+async function pointedIn(tx: Tx, input: DeliverInput): Promise<TriggerState | undefined> {
+  if (input.pointsAt === undefined) return undefined;
+  const pointed = await tx.doc(TriggerDoc, triggerKeyOf(input.pointsAt.source, input.pointsAt.triggerId), null);
+  if (!pointed.received) throw new CoreError("invalid_input", "deliver: pointsAt names a message that was never received");
+  return pointed;
 }
 
 // `deliver` commits the Trigger's ledger entry (TriggerDoc.delivered, TicketStateDoc.deliveries) before it ever hands
@@ -151,6 +181,7 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
 
           const trigger = await tx.doc(TriggerDoc, triggerKey, null);
           if (!trigger.received) throw new CoreError("unknown_trigger", "deliver: the Trigger was never received");
+          const pointed = await pointedIn(tx, input);
           trigger.delivered ??= [];
           const recorded = trigger.delivered.find((entry) => entry.ticketId === ticketId);
           if (recorded) {
@@ -185,6 +216,7 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
 
           const now = rt.now();
           const text = triggerFromState(trigger);
+          const { extra, record } = contextOf(input, pointed);
           let kind: "live" | "resumed";
           let answered: string[] | undefined;
           if (state) {
@@ -192,11 +224,11 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
             if (input.answers !== undefined) {
               const closed = applyAnswers(state, input.answers, now);
               answered = closed.map((item) => item.id);
-              entryText = answerText(text, closed);
+              entryText = answerText(text, closed, extra);
             } else {
               applyDelivery(state);
               const waiting = openQuestions(state);
-              entryText = waiting.length === 0 ? deliveryText(text) : `${deliveryText(text)}\n${openQuestionsLine(waiting)}`;
+              entryText = waiting.length === 0 ? deliveryText(text, extra) : `${deliveryText(text, extra)}\n${openQuestionsLine(waiting)}`;
             }
             state.deliveries ??= [];
             state.deliveries.push({
@@ -205,6 +237,7 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
               text: entryText,
               at: now,
               ...(answered === undefined ? {} : { answers: [...answered] }),
+              ...record,
             });
             kind = "live";
           } else {
@@ -221,8 +254,9 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
                 source: { entry: trigger.source.entry },
                 triggerId: trigger.triggerId,
                 threadKey: primary,
-                text: resumeText(text, after),
+                text: resumeText(text, after, extra),
                 after,
+                ...record,
               },
             };
             const taskId = await tx.createTask(rt.ticketTask, next, {
@@ -239,6 +273,7 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
             result: kind === "live" ? "delivered" : "resumed",
             attached: attach,
             ...(answered === undefined ? {} : { answers: [...answered] }),
+            ...record,
           });
           const disposition = trigger.disposition;
           if (disposition !== null && disposition.kind === "main-session") {

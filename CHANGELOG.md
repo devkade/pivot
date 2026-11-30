@@ -7,6 +7,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- Main's `deliver` takes an optional `context` (its own reading of what a short or pointing message refers to and
+  what the person wants) and an optional `pointsAt` (an earlier message whose text is quoted from its own record, at
+  most 2,000 characters). The Executor reads the person's words first, then Main's reading labelled as Main's, with
+  the rule that the person's words win and that it asks when the two disagree; live and resumed deliveries alike.
+  Nothing is refused without them, and a delivery without them is unchanged. `read_ticket` shows the context Main
+  gave (`deliver-context.test.ts` DC1-DC3, `prompt-files.test.ts`).
 - When a person answers a Discord message with Discord's reply, Main's trigger card gains an `in reply to:` line
   naming the replied-to message, its author, whether it is Pivot's own, and its text (cut to 300 characters); a
   delivery to an Executor carries the same. A target Discord did not embed is read once; a failed read still delivers

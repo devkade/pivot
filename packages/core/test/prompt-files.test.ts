@@ -32,7 +32,8 @@ const PINNED = {
 const TOOL_PINS: Record<string, string> = {
   // The title is the person's language; the id's English words come from a translated `slug` Main passes.
   create_ticket: "9e971792745176bf19f0ff0e0d9ec09519868549dccfc11b230841b7d561100f",
-  deliver: "01d6c8408b294b35a151dc627005bf5a749a298a55970ba03f6d0f388f7a0b51",
+  // The optional context and pointsAt: when a message points back at something, Main adds its reading beside it.
+  deliver: "52d1f304aa6cf7dde1d00ca02ce6833bf3a52552098cc385972892a4062fad48",
   reply: "e862933c37e354909f0ca01033769c44fa89c7e5bed80a3cf0ea745f4c6dde73",
   stop_ticket: "32512efcbad7fb4a1c6afe26193254aee7f03af95605082e4e67e17ede33f010",
   read_ticket: "70e575420eba98f6a7899caa542af403823564be63d1672b5097f224130b4b5e",
@@ -124,11 +125,16 @@ const CARD_PINS: Record<string, string> = {
   replyNudge: "44a60cb135d5ecf7d619b6f2ebf6999757e0c07b0b482cf8c4eac0c369aace9e",
   replyLine: "e5a46623a4e5c88494966ad311d19e45bc95e0d54bdf6933265d238fe7b28afc",
   deliveryReply: "4e67795bbb509ed6c5b0b8592cf97b770db5e54234b1919bc6ad746eb89c85f4",
+  // A delivery with Main's context and a quoted earlier message, live and resumed: the person's words, then Main's
+  // reading marked as Main's, then the rule that the person's words win.
+  deliveryContext: "a57f69957d64520dec6aaf59bdeaf7cc2fbbd67825e2e1b67810197e08298df0",
+  resumeContext: "8ee46b133c915b112c601a23d07221af12105b46df8a2640b87d8de2063da574",
 };
 
 test("the cards and notices Main and Executors read are exactly the pinned wording, with their values filled in", () => {
   const trigger = { source: { entry: "p" }, triggerId: "t1", threadKeys: ["p:thread"], author: { id: "u1", name: "Ann" }, text: "hello there", addressed: true, receivedAt: 0, raw: {} } as never;
   const questions = [{ id: "q1", text: "which  file?" }, { id: "q2", text: "ok?" }];
+  const earlier = { ...(trigger as object), triggerId: "t0", text: "add a header row" } as never;
   const reply = { ...(trigger as object), replyTo: { messageId: "t0", author: { id: "bot", name: "Pivot" }, text: "Shall I?", fromPivot: true } } as never;
   const rendered: Record<string, string> = {
     faultMsg: messages.faultText("abc", "p:thread", "Title"),
@@ -155,6 +161,8 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
     // The reply a person's message points at, on Main's card and in an Executor's delivery.
     replyLine: messages.replyLine(reply)!,
     deliveryReply: messages.deliveryText(reply),
+    deliveryContext: messages.deliveryText(trigger, { context: "They want the header row too.", pointsAt: earlier }),
+    resumeContext: messages.resumeText(trigger, "completed", { context: "Both reviews, not a release." }),
   };
   for (const [name, text] of Object.entries(rendered)) assert.equal(sha(text), CARD_PINS[name], name);
 });
@@ -165,7 +173,7 @@ test("parseSections keys each section by its heading and trims the text; a repea
   assert.throws(() => parseSections("## a\n\n## b\ntwo\n", "x.md"), /is empty/);
 });
 
-test("cards.md loads with the fourteen sections the messages use", () => {
-  assert.equal(Object.keys(readSections("cards.md")).length, 14);
+test("cards.md loads with the seventeen sections the messages use", () => {
+  assert.equal(Object.keys(readSections("cards.md")).length, 17);
   assert.throws(() => readSections("no-such-file.md"));
 });
