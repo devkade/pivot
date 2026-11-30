@@ -79,8 +79,11 @@ store.on("panel", () => {
   panelOpener = undefined;
   const focused = document.activeElement;
   if (focused === document.body || document.getElementById("panel")?.contains(focused)) {
-    if (opener?.isConnected && opener !== document.body) opener.focus();
-    else shell?.input()?.focus();
+    // After the shell has heard the panel close too: the phone keeps what lay under the panel inert until then.
+    queueMicrotask(() => {
+      if (opener?.isConnected && opener !== document.body) opener.focus();
+      else shell?.input()?.focus();
+    });
   }
 });
 
@@ -112,6 +115,11 @@ document.addEventListener("keydown", (event) => {
     if (state.panelOpen) {
       event.preventDefault();
       actions.setPanelOpen(false);
+      return;
+    }
+    if (state.phoneList && shell?.kind === "phone") {
+      event.preventDefault();
+      actions.setPhoneList(false);
     }
     return;
   }
@@ -141,11 +149,13 @@ await actions.refreshTickets();
 actions.followTicketChanges();
 void actions.refreshHealth();
 void actions.refreshAccess();
-// A fresh open shows the view the URL names; with none named, Main enlarged (the desktop draws it so).
+// A fresh open shows the view the URL names; with none named, Main enlarged (the desktop draws it so) and, on the phone,
+// the screen PHONE_FIRST names (decision D10).
 const named = parseRoute(location.hash);
 const first = firstScreen(named === undefined ? undefined : await actions.resolve(named));
 if (first.mainWide) actions.setMainWide(true);
 actions.open(first.view);
+if (first.phoneList) actions.setPhoneList(true);
 writeRoute(false);
 store.on("view", () => writeRoute(true));
 window.addEventListener("hashchange", async () => {

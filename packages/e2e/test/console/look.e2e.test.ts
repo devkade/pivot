@@ -1,4 +1,4 @@
-// The console's look and keyboard rules (#160), measured in Chrome at 1440, 1280 and 390 wide, in light and in dark:
+// The console's look and keyboard rules (#160), measured in Chrome at 1440, 1280, 390 and 320 wide, in light and in dark:
 // contrast, the type scale, the spacing grid, target sizes, no sideways overflow, one h1, one status line and no other
 // live region, no uppercase transforms or background images, the skip link first, a 2 px ring on every stop, and no
 // running animation under reduced motion. A failure names every element that broke a rule.
@@ -65,6 +65,7 @@ const SIZES: readonly [Viewport, LookRules][] = [
   [{ width: 1440, height: 900 }, DESKTOP_RULES],
   [{ width: 1280, height: 800 }, DESKTOP_RULES],
   [{ width: 390, height: 844 }, PHONE_RULES],
+  [{ width: 320, height: 640 }, PHONE_RULES],
 ];
 
 /** Every broken rule in one state of the page, as lines; empty when the state follows them all. */
@@ -85,11 +86,12 @@ function broken(state: string, report: LookReport): string[] {
   ];
 }
 
-async function measure(page: Page, rules: LookRules, state: string): Promise<string[]> {
+/** `least`: the fewest text runs and targets the state draws, so a blank or half-drawn page fails rather than passes. */
+async function measure(page: Page, rules: LookRules, state: string, least = { text: 10, targets: 3 }): Promise<string[]> {
   // A row fading in is measured once it has arrived, not half transparent: wait for every animation that ends.
   await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished)));
   const report = await page.evaluate(measureLook, rules);
-  assert.ok(report.checked.text > 10 && report.checked.targets > 3, `${state}: the page drew something to measure`);
+  assert.ok(report.checked.text > least.text && report.checked.targets > least.targets, `${state}: the page drew something to measure`);
   return broken(state, report);
 }
 
@@ -108,7 +110,9 @@ for (const [viewport, rules] of SIZES) {
         }
         await page.keyboard.press("Control+Period");
         await page.waitForSelector(".panel-body", { state: "visible" });
-        found.push(...(await measure(page, rules, "the panel open")));
+        // On the phone the panel covers the content, which is inert under it: what is measured is the top bar (back,
+        // heading, connection, panel toggle) and the panel (title, close, three tabs).
+        found.push(...(await measure(page, rules, "the panel open", phone ? { text: 5, targets: 5 } : undefined)));
         assert.deepEqual(found, []);
       } finally {
         await context.close();

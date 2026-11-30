@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { createActions, entriesOfView, savedChoices } from "../src/server/static/state/actions.js";
 import { createClient } from "../src/server/static/state/client.js";
-import { firstScreen } from "../src/server/static/state/frame.js";
+import { firstScreen, PHONE_FIRST } from "../src/server/static/state/frame.js";
 import { formatRoute, parseRoute } from "../src/server/static/state/route.js";
 import { ALL, createStore, initialState, viewKey, viewOfKey } from "../src/server/static/state/store.js";
 
@@ -375,9 +375,9 @@ test("the search entry and the frame's toggles tell their listeners once per cha
 // ---- Main enlarged over the body (#161) ----------------------------------------------------------------------------
 
 test("a fresh open with no view in the URL gives an enlarged Main; a URL that names a view gives that view, not enlarged", () => {
-  assert.deepEqual(firstScreen(undefined), { view: MAIN, mainWide: true });
-  assert.deepEqual(firstScreen(ticket("T1")), { view: ticket("T1"), mainWide: false });
-  assert.deepEqual(firstScreen(MAIN), { view: MAIN, mainWide: false }, "#/main names Main in its sidebar");
+  assert.deepEqual(firstScreen(undefined), { view: MAIN, mainWide: true, phoneList: false });
+  assert.deepEqual(firstScreen(ticket("T1")), { view: ticket("T1"), mainWide: false, phoneList: false });
+  assert.deepEqual(firstScreen(MAIN), { view: MAIN, mainWide: false, phoneList: false }, "#/main names Main in its sidebar");
 });
 
 test("enlarging and shrinking Main leaves the same tabs and the same open tab, and shows a hidden Main", () => {
@@ -433,6 +433,31 @@ test("nothing but the person enlarges Main: entries, Tickets and a reload of the
   assert.equal(store.state.mainWide, false);
   assert.equal(initialState(savedChoices({ getItem: () => "1" })).mainWide, false, "never stored, so never restored");
   release();
+});
+
+// ---- the phone's list over the open item (#151) ------------------------------------------------------------------
+
+test("the phone's first screen is Main until decision D10; set to the list, a bare address opens the list, and a named view still opens that view", () => {
+  assert.equal(PHONE_FIRST, "main");
+  assert.deepEqual(firstScreen(undefined, "list"), { view: MAIN, mainWide: true, phoneList: true });
+  assert.deepEqual(firstScreen(ticket("T1"), "list"), { view: ticket("T1"), mainWide: false, phoneList: false });
+});
+
+test("opening anything takes the phone's list away, the view already open too; the list is never stored", () => {
+  const { actions, store } = harness();
+  const frames: string[] = [];
+  store.on("frame", () => frames.push(String(store.state.phoneList)));
+  actions.open(ticket("T1"));
+  actions.setPhoneList(true);
+  actions.setPhoneList(true);
+  actions.open(ticket("T2"));
+  assert.equal(store.state.phoneList, false);
+  assert.deepEqual(store.state.view, ticket("T2"));
+  actions.setPhoneList(true);
+  actions.open(ticket("T2"));
+  assert.equal(store.state.phoneList, false, "picking the open item again shows it");
+  assert.deepEqual(frames, ["true", "false", "true", "false"], "one change, one notice");
+  assert.equal(initialState(savedChoices({ getItem: () => "1" })).phoneList, false);
 });
 
 // ---- the status line ----------------------------------------------------------------------------------------------

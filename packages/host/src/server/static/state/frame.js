@@ -3,7 +3,15 @@
 
 import { MAIN } from "./store.js";
 
+/**
+ * The phone's first screen when the URL names no view: "main" shows Main, "list" shows the list of conversations over
+ * it (the place the Inbox takes once it exists). Decision D10 (#144) chooses between the Inbox and Main; until it does,
+ * the phone keeps what it showed before: Main.
+ */
+export const PHONE_FIRST = "main";
+
 /** `routed`: the view the URL names, already resolved, or `undefined` for an empty or malformed fragment. */
-export function firstScreen(routed) {
-  return routed === undefined ? { view: MAIN, mainWide: true } : { view: routed, mainWide: false };
+export function firstScreen(routed, phoneFirst = PHONE_FIRST) {
+  if (routed !== undefined) return { view: routed, mainWide: false, phoneList: false };
+  return { view: MAIN, mainWide: true, phoneList: phoneFirst === "list" };
 }
