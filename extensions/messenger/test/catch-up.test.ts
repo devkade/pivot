@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { setImmediate } from "node:timers/promises";
 import { entryId, type ExtensionHandle, type Receive, type Trigger } from "@pivot/extension-api";
 import { createMemoryCursors, type MemoryCursors } from "@pivot/extension-api/testing";
 import { createDiscordMessenger, discordThreadKey } from "../src/index.ts";
@@ -103,6 +104,49 @@ describe("discord messenger catch-up", () => {
     assert.equal(pending.length, 0);
     await handle.stop();
   });
+
+  // #55: a full pass can consume history without delivering anything to the core.
+  for (const rejectFirst of [false, true]) {
+    it(rejectFirst ? "retries a failed delivery after skipped history" : "resumes after a full pass of skipped history", async (t) => {
+      const transport = createFakeTransport();
+      const cursors = createMemoryCursors();
+      const key = discordThreadKey(CHANNEL_ID);
+      const pending: (() => void)[] = [];
+      const config = testConfig({ catchUp: { schedule: (fn) => void pending.push(fn), maxPerThread: 3 } });
+      await (await startOn(transport, cursors, async () => {}, config)).handle.stop();
+      const author = { id: BOT_ID, name: "Pivot" };
+      await transport.post(CHANNEL_ID, { content: "own 1", author });
+      const lastSkipped = await transport.post(CHANNEL_ID, { content: "own 2", author });
+      const endOfSkipped = rejectFirst ? lastSkipped : await transport.post(CHANNEL_ID, { content: "own 3", author });
+      await transport.post(CHANNEL_ID, { content: "first person" });
+      const last = await transport.post(CHANNEL_ID, { content: "second person" });
+      const attempts: string[] = [];
+      let reject = rejectFirst;
+      if (rejectFirst) t.mock.method(console, "error", () => {});
+      const extension = createDiscordMessenger(config, transport);
+      const handle = (await extension.start(async (trigger) => {
+        attempts.push(trigger.text);
+        if (reject) throw new Error("core unavailable");
+        cursors.record(trigger);
+      }, { core: { report: async () => {} }, cursors })) as ExtensionHandle;
+      try {
+        assert.deepEqual(attempts, rejectFirst ? ["first person"] : []);
+        assert.equal(cursors.get(SOURCE, key), "0");
+        assert.equal(pending.length, 1);
+        reject = false;
+        pending.shift()!();
+        // Wait one turn: whenIdle would wait forever if the scan scheduled another retry.
+        await setImmediate();
+        assert.equal(transport.historyReads.at(-1)?.afterId, endOfSkipped.id);
+        assert.deepEqual(attempts, rejectFirst ? ["first person", "first person", "second person"] : ["first person", "second person"]);
+        assert.equal(cursors.get(SOURCE, key), last.id);
+        assert.equal(pending.length, 0);
+        assert.equal(extension.health().find((e) => e.key === "catch-up")!.status, "ok");
+      } finally {
+        await handle.stop();
+      }
+    });
+  }
 
   it("skips a thread that is gone and still catches up the rest", async () => {
     const transport = createFakeTransport();
