@@ -12,6 +12,7 @@ const STATIC_FILES: Readonly<Record<string, string>> = {
   "shortcuts.js": "text/javascript; charset=utf-8",
   "tools.js": "text/javascript; charset=utf-8",
   "transcript.js": "text/javascript; charset=utf-8",
+  "view-url.js": "text/javascript; charset=utf-8",
 };
 
 export interface Asset {

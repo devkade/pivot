@@ -3,6 +3,7 @@
 import { buildRows, cacheHitRate, contextTone, contextUsePercent, defaultLevel, formatContext, formatCost, formatPrice, formatUsage, nextLevel, shortModel, TICKET_SECTION, toggleFold } from "./model.js";
 import { el, renderRows } from "./transcript.js";
 import { mountExtensions } from "./extensions.js";
+import { documentTitle, formatViewHash, parseViewHash } from "./view-url.js";
 import { mountJobs } from "./jobs.js";
 import { mountModels } from "./models.js";
 import { isSheetKey, modKey, renderShortcuts } from "./shortcuts.js";
@@ -55,6 +56,7 @@ const roleOfView = (view) => (view.kind === "main" ? "main" : "executor");
 const OVERRIDE_MAX = 200;
 
 const state = {
+  // The open view; the URL fragment names it too (`syncUrl`), so a reload and Back return to it.
   view: { kind: "main" },
   tickets: [],
   // keyed by viewKey(view): { entries: Map<id, entry>, oldest: string|undefined, exhausted: boolean, loaded: boolean }
@@ -78,6 +80,8 @@ const state = {
   // The right panel (settings and visualization; Ultimate's `panels` region). Its open state is the person's, kept
   // between visits; the left sidebar holds the sessions and nothing else.
   panelOpen: localStorage.getItem(PANEL_OPEN_KEY) === "1",
+  // The Pivot this page is attached to, from GET /api/access; it ends the document title.
+  instance: undefined,
 };
 
 const viewKey = (view) => (view.kind === "ticket" ? `ticket:${view.id}` : view.kind);
@@ -186,8 +190,16 @@ function renderSidebar() {
     if (open) for (const ticket of finished) frag.append(ticketNavItem(ticket));
   }
   els.nav.replaceChildren(frag);
+  renderTitle();
+}
+
+// The header and the document title name the open view; the document title also names the instance, so a tab list
+// tells a dev page from prod and one Ticket from another.
+function renderTitle() {
   const selected = state.view.kind === "ticket" ? state.tickets.find((ticket) => ticket.ticketId === state.view.id) : undefined;
-  els.title.textContent = state.view.kind === "main" ? "Main" : state.view.kind === "all" ? "All" : (selected?.title || state.view.id);
+  const label = state.view.kind === "main" ? "Main" : state.view.kind === "all" ? "All" : (selected?.title || state.view.id);
+  els.title.textContent = label;
+  document.title = documentTitle(label, state.instance);
 }
 
 function entriesOfView() {
@@ -411,7 +423,8 @@ async function refreshHealth() {
 // header, the document title, and (for any PIVOT_HOME other than the default) an amber accent class.
 function renderIdentity(identity) {
   if (!identity) return;
-  document.title = `Pivot \u00b7 ${identity.instance}`;
+  state.instance = identity.instance;
+  renderTitle();
   els.instance.textContent = identity.instance;
   els.home.textContent = identity.home;
   document.body.classList.toggle("non-default-home", !identity.defaultHome);
@@ -716,8 +729,34 @@ async function refreshPanel() {
   await panelSections.find((section) => section.id === state.panelTab)?.refresh();
 }
 
-async function selectView(view) {
+// Writes the open view into the URL fragment. A switch the person made pushes a history entry, so Back returns to the
+// previous view; `replace` rewrites the current one instead, for a view the URL already named or one that fell back to
+// Main. A pushed fragment fires `hashchange`, which then finds the view already open.
+function syncUrl(view, replace) {
+  const hash = formatViewHash(view);
+  if (location.hash === hash) return;
+  if (replace) history.replaceState(null, "", hash);
+  else location.hash = hash;
+}
+
+// Whether the console's latest Ticket list contains this view. Other views do not depend on that list.
+const isKnownView = (view) => view.kind !== "ticket" || state.tickets.some((ticket) => ticket.ticketId === view.id);
+
+// Back, Forward, an edited or pasted fragment: open the view it names. An id missing from the list can be a Ticket
+// made since the last read. Check once, and do not replace a newer location when the read finishes.
+async function selectUrlView() {
+  const hash = location.hash;
+  const view = parseViewHash(hash);
+  if (!isKnownView(view)) await refreshTickets();
+  if (location.hash !== hash) return;
+  const next = isKnownView(view) ? view : { kind: "main" };
+  if (viewKey(next) === viewKey(state.view)) syncUrl(next, true);
+  else await selectView(next, { replace: true });
+}
+
+async function selectView(view, { replace = false } = {}) {
   state.view = view;
+  syncUrl(view, replace);
   // A Ticket view defaults to its own Executor: the route straight to Main stays one click away through the target chip.
   state.target = view.kind === "ticket" ? "ticket" : "main";
   setOpenPicker(undefined);
@@ -820,5 +859,7 @@ await refreshHealth();
 await refreshAccess();
 setInterval(() => void refreshHealth(), 30_000);
 setInterval(() => renderSidebar(), 30_000);
-await selectView({ kind: "main" });
+const initialView = parseViewHash(location.hash);
+await selectView(isKnownView(initialView) ? initialView : { kind: "main" }, { replace: true });
+window.addEventListener("hashchange", () => void selectUrlView());
 if (state.panelOpen) await refreshPanel();

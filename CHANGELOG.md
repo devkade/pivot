@@ -5,6 +5,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Added
+
+- The console keeps the open view in the URL (`#/main`, `#/all`, `#/ticket/<id>`): a reload opens the same view, Back
+  and Forward move between views, and a Ticket can be bookmarked. A fragment that names no view, or a Ticket the
+  console's list does not hold, opens Main. The tab's title names the view before the instance (#146;
+  `console-view-url.test.ts`, not yet tried in a browser).
+
 ## 0.3.0 — 2026-12-01
 
 ### Added
