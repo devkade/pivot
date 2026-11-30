@@ -124,7 +124,9 @@ export function mountComposer(box, { store, actions }, { of }) {
     autosize();
   }
 
-  // A click outside the bar closes whichever picker is open; listened only while one is open.
+  // A click outside the bar closes whichever picker is open; listened only while one is open. The listener follows the
+  // store's open picker wherever this composer starts showing it: a picker left open across a shell swap or a view
+  // change still closes on an outside click.
   const onOutside = (event) => {
     if (!agentBar.contains(event.target)) actions.setPicker(view, undefined);
   };
@@ -154,7 +156,7 @@ export function mountComposer(box, { store, actions }, { of }) {
       view = next;
       loadDraft();
       renderMeta();
-      renderAgent();
+      onPicker();
       void actions.loadAgent(view);
     }),
   ];
@@ -182,7 +184,7 @@ export function mountComposer(box, { store, actions }, { of }) {
 
   loadDraft();
   renderMeta();
-  renderAgent();
+  onPicker();
   void actions.loadAgent(view);
   const caret = state.caret.get(viewKey(view));
   state.caret.delete(viewKey(view));
