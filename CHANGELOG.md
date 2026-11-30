@@ -5,6 +5,12 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ## Unreleased
 
+### Fixed
+
+- The in-process Watchdog no longer lets notices whose thread does not exist yet (a notify channel nobody posted in)
+  take its per-tick notice budget: five of them ahead of a valid notice held it back on every tick. They are skipped
+  without using a slot, and the Watchdog's `tick` health turns `degraded` while any are skipped (`safety.test.ts` T17).
+
 ## 0.2.0 — 2026-11-30
 
 ### Added
