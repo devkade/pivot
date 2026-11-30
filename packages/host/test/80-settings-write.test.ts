@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { obj, str } from "@earendil-works/pi-schema";
-import { definePivotExtensionDefinition } from "@pivot/extension-api";
+import { definePivotExtensionDefinition, type SetupContext } from "@pivot/extension-api";
 import { runMigrate } from "../src/migrate.ts";
 import { runSetup } from "../src/setup.ts";
 
@@ -89,4 +89,26 @@ test("setup: first-time setup refuses to replace a config created while choosing
     log: () => {},
   }), { code: "EEXIST" });
   assert.equal(await readFile(files.configPath, "utf8"), original);
+});
+
+test("setup: refuses to replace an existing config edited while choosing settings", async (t) => {
+  const files = await fixture(t);
+  await writeFile(files.configPath, '{ "version": 1, "instance": "test", "extensions": {} }\n');
+  const edited = '{ "version": 1, "instance": "test", "timeZone": "UTC", "extensions": {} }\n';
+  await assert.rejects(runSetup({
+    argv: ["demo", "--package", "pkg-demo"],
+    homeDir: files.home,
+    configPath: files.configPath,
+    importPackage: async () => ({
+      pivotExtension: definePivotExtensionDefinition({ settingsSchema: obj({ room: str() }), create: () => ({}) }),
+      setup: async ({ choose }: SetupContext) => ({ settings: { room: await choose("Room?", []) } }),
+    }),
+    choose: async () => {
+      await writeFile(files.configPath, edited);
+      return "new";
+    },
+    log: () => {},
+  }), /changed.*run setup again/);
+  assert.equal(await readFile(files.configPath, "utf8"), edited);
+  await assert.rejects(readdir(files.backupDir), { code: "ENOENT" });
 });

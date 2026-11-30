@@ -146,12 +146,7 @@ export function createModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
       else nextModels.thinkingLevel = request.thinkingLevel;
     }
     const nextRoot: RawRoot = { ...root, models: nextModels };
-    try {
-      await file.replace(nextRoot, deps.validate);
-    } catch (error) {
-      if (error instanceof SettingsRefused) throw new ModelChangeError("invalid_input", `the change was not written: ${error.message}`);
-      throw error;
-    }
+    await file.replace(nextRoot, deps.validate);
     // Read after the apply below, so a row never says a choice is out of effect because the page answered first.
     const row = (): RoleRow => rowsOf(nextRoot).find((candidateRow) => candidateRow.role === role)!;
     // The live settings a reload of the written file would apply, so a reload and this click can never disagree.
@@ -169,6 +164,9 @@ export function createModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
 
   return {
     list: async () => rowsOf(await readRoot()),
-    set: (role, request) => file.exclusive(() => change(role, request)),
+    set: (role, request) => file.exclusive(() => change(role, request)).catch((error: unknown) => {
+      if (error instanceof SettingsRefused) throw new ModelChangeError("invalid_input", `the change was not written: ${error.message}`);
+      throw error;
+    }),
   };
 }

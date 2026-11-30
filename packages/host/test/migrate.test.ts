@@ -347,6 +347,29 @@ test("migrate: the plugins key becomes extensions, keeping the entries and their
   assert.equal(await readFile(configPath, "utf8"), written, "the second run changes nothing");
 });
 
+test("migrate: keeps legacy plugin entries when moving builtin skills", async () => {
+  const homeDir = join(dir, `settings-skills-${counter++}`);
+  await mkdir(join(homeDir, "bot", "state"), { recursive: true });
+  const configPath = join(homeDir, "bot", "config.json");
+  const skills = { package: "@pivot/agent-skills", enabled: false, settings: { paths: ["current"] } };
+  await writeFile(configPath, JSON.stringify({
+    plugins: { chat: { package: "@pivot/plugin-messenger" }, skills, watch: { package: "other-plugin-pack" } },
+    executors: { builtin: { maxTurns: 7, skills: { paths: ["legacy"], enabled: true } } },
+  }));
+
+  const { code, out } = await migrate(homeDir);
+  assert.equal(code, 0, out);
+  const next = JSON.parse(await readFile(configPath, "utf8"));
+  assert.equal(next.plugins, undefined);
+  assert.deepEqual(Object.keys(next.extensions), ["chat", "skills", "watch"]);
+  assert.deepEqual(next.extensions, {
+    chat: { package: "@pivot/extension-messenger" },
+    skills: { ...skills, settings: { enabled: true, paths: ["current"] } },
+    watch: { package: "other-plugin-pack" },
+  });
+  assert.deepEqual(next.executors, { builtin: { maxTurns: 7 } });
+});
+
 test("migrate --settings-only: rewrites the key while a host runs, and leaves the old layout where it is", async () => {
   const homeDir = await oldHome();
   const configPath = join(homeDir, "bot", "config.json");

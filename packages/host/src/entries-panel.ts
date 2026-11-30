@@ -105,16 +105,11 @@ export function createEntriesPanel(deps: EntriesPanelDeps): EntriesPanel {
 
     const nextRoot: RawRoot = { ...root, extensions: { ...(root.extensions ?? {}), [id]: next } };
     let entry: EntryRow | undefined;
-    try {
-      // `ready` reads the row before the rename, so nothing after it can fail between the new file and the request for a
-      // new process.
-      await file.replace(nextRoot, deps.validate, async () => {
-        entry = (await rows(nextRoot)).find((row) => row.id === id)!;
-      });
-    } catch (error) {
-      if (error instanceof SettingsRefused) throw new EntryChangeError("invalid_input", `the change was not written: ${error.message}`);
-      throw error;
-    }
+    // `ready` reads the row before the rename, so nothing after it can fail between the new file and the request for a
+    // new process.
+    await file.replace(nextRoot, deps.validate, async () => {
+      entry = (await rows(nextRoot)).find((row) => row.id === id)!;
+    });
     const what = [request.enabled === undefined ? undefined : request.enabled ? "on" : "off", request.scope === undefined ? undefined : `scope ${request.scope}`]
       .filter(Boolean)
       .join(", ");
@@ -123,6 +118,9 @@ export function createEntriesPanel(deps: EntriesPanelDeps): EntriesPanel {
 
   return {
     list: async () => rows(await readRoot()),
-    set: (id, request) => file.exclusive(() => change(id, request)),
+    set: (id, request) => file.exclusive(() => change(id, request)).catch((error: unknown) => {
+      if (error instanceof SettingsRefused) throw new EntryChangeError("invalid_input", `the change was not written: ${error.message}`);
+      throw error;
+    }),
   };
 }

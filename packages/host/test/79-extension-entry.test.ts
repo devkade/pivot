@@ -20,10 +20,10 @@ async function writeConfig(homeDir: string, config: Record<string, unknown>): Pr
   return configPath;
 }
 
-test("setup replaces package and settings without dropping existing entry options", async () => {
+test("setup keeps existing entry options when reconfiguring the same package", async () => {
   const homeDir = join(root, "setup");
   const entry = {
-    package: "pkg-old",
+    package: "pkg-demo",
     enabled: false,
     provides: ["executor"],
     description: "Custom executor",
@@ -34,11 +34,11 @@ test("setup replaces package and settings without dropping existing entry option
   const configPath = await writeConfig(homeDir, { extensions: { demo: entry } });
   const settings = { room: "new" };
   await runSetup({
-    argv: ["demo", "--package", "pkg-new"],
+    argv: ["demo"],
     homeDir,
     configPath,
     importPackage: async (specifier) => {
-      assert.equal(specifier, "pkg-new");
+      assert.equal(specifier, "pkg-demo");
       return {
         pivotExtension: definePivotExtensionDefinition({ settingsSchema: obj({ room: str() }), create: () => ({}) }),
         setup: async () => ({ settings }),
@@ -48,7 +48,36 @@ test("setup replaces package and settings without dropping existing entry option
     log: () => {},
   });
   const written = JSON.parse(await readFile(configPath, "utf8"));
-  assert.deepEqual(written.extensions.demo, { ...entry, package: "pkg-new", settings });
+  assert.deepEqual(written.extensions.demo, { ...entry, settings });
+});
+
+test("setup drops old attach options when replacing an enabled extension package", async () => {
+  const homeDir = join(root, "swap");
+  const old = {
+    package: "pkg-old",
+    enabled: true,
+    provides: ["executor"],
+    description: "Custom executor",
+    model: { provider: "test", model: "custom" },
+    settings: { room: "old" },
+  };
+  const configPath = await writeConfig(homeDir, { extensions: { demo: old, other: old } });
+  const settings = { room: "new" };
+  const lines: string[] = [];
+  await runSetup({
+    argv: ["demo", "--package", "pkg-new"],
+    homeDir,
+    configPath,
+    importPackage: async () => ({
+      pivotExtension: definePivotExtensionDefinition({ settingsSchema: obj({ room: str() }), create: () => ({}) }),
+      setup: async () => ({ settings }),
+    }),
+    choose: async () => assert.fail("setup should not prompt"),
+    log: (line) => lines.push(line),
+  });
+  const written = JSON.parse(await readFile(configPath, "utf8"));
+  assert.deepEqual(written.extensions, { demo: { package: "pkg-new", enabled: true, settings }, other: old });
+  assert.ok(lines.some((line) => /reset.*provides.*description.*model/.test(line)));
 });
 
 test("settings migration adds legacy skills settings without dropping existing entry options", async () => {

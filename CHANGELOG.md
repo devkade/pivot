@@ -86,6 +86,14 @@ message says why and which tests or runs stand behind it. Releases are identifie
   database, the supervisor starts a fresh process after release (#91; `supervisor.test.ts`).
 - Stopping the supervisor also terminates any replacement still preparing and waits for it to exit (#92;
   `supervisor.test.ts`).
+- Migrating built-in Executor skills and the legacy `plugins` key together keeps every extension entry in its
+  original order and merges skills settings without replacing values already set (#98; `migrate.test.ts`).
+- Setup refuses to overwrite `config.json` when it has changed while setup was running and asks the person to
+  retry (#103; `80-settings-write.test.ts`, `settings-file.test.ts`).
+- Saving through a `config.json` symlink reloads the settings even when the target is in another directory; hot
+  reload also follows the link when it is pointed elsewhere (#104; `hot-reload.test.ts`).
+- Setup keeps entry options when reconfiguring the same package, but resets `provides`, `description`, and `model`
+  when replacing the package so it starts with its own attach points (#106; `79-extension-entry.test.ts`).
 
 ## 0.2.0 — 2026-11-30
 

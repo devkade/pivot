@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { Models } from "@earendil-works/pi-ai";
 import type { LiveSettings } from "@pivot/core";
@@ -62,6 +63,17 @@ function reloadError(error: unknown, rejection: string): string {
   return `pivot: ${rejection}: ${error instanceof Error ? error.message : "unknown error"}`;
 }
 
+function configWatchPaths(path: string): readonly string[] {
+  // The writer replaces the target, but the configured link can itself be replaced to name a new target.
+  try {
+    const target = realpathSync(path);
+    return target === path ? [path] : [path, target];
+  } catch {
+    // Keep watching the configured name while the file is missing or cannot be resolved.
+    return [path];
+  }
+}
+
 export function startHotReload(input: HotReloadInput): HotReload {
   const delay = input.delay ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref?.()));
   let prompts = input.prompts;
@@ -88,7 +100,7 @@ export function startHotReload(input: HotReloadInput): HotReload {
   });
 
   const configObserver: Observer = observeFiles<LiveReload>({
-    paths: () => [input.configPath],
+    paths: () => configWatchPaths(input.configPath),
     // applyLive validates and applies in one step, so a load that returns has already moved the live settings; a load
     // that throws changed nothing, which is what the retry and the keep-the-last-valid-state rule need.
     load: () =>
