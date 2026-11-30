@@ -70,6 +70,7 @@ export function mountPhone(root, ctx) {
 
   return {
     input: () => frame.querySelector(".composer-input"),
+    content: () => main,
     destroy() {
       off();
       for (const part of parts) part.destroy();

@@ -207,6 +207,8 @@ export function mountDesktop(root, ctx) {
 
   return {
     input: () => (state.view.kind === "main" || state.mainWide ? mainComposer : bodyComposer).querySelector(".composer-input"),
+    // Where the skip link lands: the body, or Main while it lies over the body (which is then hidden and inert).
+    content: () => (state.mainWide && !state.mainHidden ? mainbar : body),
     destroy() {
       offView();
       narrow.removeEventListener("change", onNarrow);
