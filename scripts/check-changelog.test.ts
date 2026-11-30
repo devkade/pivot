@@ -227,6 +227,27 @@ test("--base passes when the base's released sections are intact, and says which
   assert.match(result.notes.join("\n"), /held by base as well, recorded after their tag: 0\.2\.0/);
 });
 
+test("--base lets a section recorded after its tag give up lines the tag never carried, moved to a newer section", () => {
+  // #66 and #67 landed their lines under `## 0.2.0` after v0.2.0, which never shipped them; the record is corrected by
+  // moving them to the next release, and only that move passes.
+  const fixture = recordedAfterTag();
+  const path = join(fixture.root, "CHANGELOG.md");
+  const recorded = readFileSync(path, "utf8").replace("- what 0.2.0 shipped", "- what 0.2.0 shipped\n- a later fix that landed here");
+  fixture.commit("a later fix lands under 0.2.0", { "CHANGELOG.md": recorded });
+  fixture.git(["branch", "--force", "base"]);
+  const moved = recorded
+    .replace("\n- a later fix that landed here", "")
+    .replace("## 0.2.0 —", "## 0.3.0 — 2026-12-01\n\n### Fixed\n\n- a later fix that landed here\n\n## 0.2.0 —");
+  writeFileSync(path, moved);
+  const result = checkChangelog(fixture.root, undefined, "base");
+  assert.deepEqual(result.problems, []);
+  assert.match(result.notes.join("\n"), /0\.2\.0 gives up 1 line\(s\) its tag never carried.*a later fix that landed here/);
+  writeFileSync(path, recorded.replace("\n- a later fix that landed here", ""));
+  assert.match(checkChangelog(fixture.root, undefined, "base").problems.join("\n"), /- 0\.2\.0: - a later fix that landed here/, "deleted, not moved: still a change");
+  writeFileSync(path, moved.replace("- what 0.2.0 shipped\n", "").replace("- a later fix that landed here", "- a later fix that landed here\n- what 0.2.0 shipped"));
+  assert.match(checkChangelog(fixture.root, undefined, "base").problems.join("\n"), /the 0\.2\.0 section differs from base/, "a line the tag carried stays");
+});
+
 test("--base reports a section the tag already published once, not twice", () => {
   const fixture = recordedAfterTag();
   const text = readFileSync(join(fixture.root, "CHANGELOG.md"), "utf8");

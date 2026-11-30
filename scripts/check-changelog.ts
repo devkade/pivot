@@ -21,7 +21,7 @@
 import { readFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { headingProblems, releasedProblems, releasedSections } from "./changelog.ts";
+import { contentLines, headingProblems, parseSections, releasedProblems, releasedSections, sectionFor, uncarriedLinesMoved } from "./changelog.ts";
 import { changelogAt, fileAt, releaseTags, tryGit, versionOfTag } from "./release-git.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -94,7 +94,25 @@ export function baseProblems(root: string, base: string, tagged: string, current
   const published = new Set(releasedSections(tagged).map((section) => section.version!));
   const extra = releasedSections(baseText).filter((section) => !published.has(section.version!));
   if (extra.length > 0) notes.push(`held by ${base} as well, recorded after their tag: ${extra.map((section) => section.version).join(", ")}`);
-  return releasedProblems(base, baseText, current, published);
+  // A section recorded after its tag may still give up lines the tag never carried, moved to a newer section
+  // (`uncarriedLinesMoved`); the base holds everything else in it.
+  const carried = new Set(contentLines(tagged));
+  const baseVersions = new Set(releasedSections(baseText).map((section) => section.version!));
+  const landed = new Set(
+    parseSections(current)
+      .filter((section) => section.version === undefined || !baseVersions.has(section.version))
+      .flatMap((section) => contentLines(section.text)),
+  );
+  const held = new Set(published);
+  for (const section of extra) {
+    const now = sectionFor(current, section.version!);
+    if (now === undefined || now.text === section.text) continue;
+    const moved = uncarriedLinesMoved(section.text, now.text, carried, landed);
+    if (moved === undefined) continue;
+    held.add(section.version!);
+    notes.push(`${section.version} gives up ${moved.length} line(s) its tag never carried, now under a newer section: ${moved.join(" / ")}`);
+  }
+  return releasedProblems(base, baseText, current, held);
 }
 
 /** The one line a CI log reads first; the detail follows it. */

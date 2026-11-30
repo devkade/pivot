@@ -92,7 +92,8 @@ instance.
    If the person asks for a different number, that number wins; note why.
 
 3. **Prepare and commit.** Run `scripts/release-bump.sh <version>` (use `--dry-run` to preview), then run
-   `node scripts/release-changelog.mjs prepare <previous-tag> <new-tag> <YYYY-MM-DD>` from the repository root.
+   `node scripts/release-changelog.mjs prepare <previous-tag> <new-tag> <YYYY-MM-DD> --base origin/main` from the
+   repository root.
    Review the versions and CHANGELOG together, run `npm run check:changed`, and commit as `Release v<version>`.
    `node scripts/release-notes.ts --version <version> --body` previews the prepared notes before tagging.
 
@@ -136,6 +137,13 @@ passed. `check-changelog.ts --base <ref>` closes it: every released section the 
 too, and `.github/workflows/changelog.yml` passes the pull request's base (or, on a push to `main`, the commit the push
 replaced). A section recorded after its tag is therefore fixed from the moment it lands on `main`, the same as one a tag
 published. Run `npm run check:changelog -- --base origin/main` before pushing a branch that touches `CHANGELOG.md`.
+
+One change to such a section still passes, in both `check-changelog.ts --base` and `release-changelog.mjs --base`:
+moving out lines its tag never carried. #66 and #67 landed their lines under `## 0.2.0` after `v0.2.0`, which never
+shipped them; v0.3.0 moved them to its own section. A removed line must be absent from the tag's `CHANGELOG.md` and
+present in `## Unreleased` or the release being prepared (`uncarriedLinesMoved` in `scripts/changelog.ts`); any other
+edit fails as before. Without `--base`, `release-changelog.mjs` compares with the tag's `## Unreleased` text and
+refuses the wording `main` changed afterwards (#108 took run ids out).
 
 ## Gotchas
 

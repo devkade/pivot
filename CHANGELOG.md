@@ -138,6 +138,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - `node scripts/release-notes.ts --tag v<x.y.z>` prints one release's notes from the tag's own `CHANGELOG.md` (`--body`
   drops the heading, `--out FILE` writes them), so the announcement a person reads is the section the release published
   rather than a second text that drifts from it.
+- A changelog section recorded after its tag (`## 0.2.0`) can give up lines its tag never carried, moved to
+  `## Unreleased` or the release being prepared; any other edit to it still fails. `release-changelog.mjs` takes
+  `--base <ref>` to compare such a section with the base branch's record, as `check-changelog.ts --base` does
+  (`release-changelog.test.ts`, `check-changelog.test.ts`).
 
 ### Tests and verification
 

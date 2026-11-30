@@ -26,6 +26,11 @@ function fixture(t: TestContext, tagged: string) {
   git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--quiet", "-m", "Previous release");
   git("tag", "v0.2.0");
   return {
+    commit: (text: string) => {
+      writeFileSync(path, text);
+      git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--quiet", "-am", "Record");
+      git("branch", "--force", "base");
+    },
     write: (text: string) => writeFileSync(path, text),
     read: () => readFileSync(path, "utf8"),
     run: (mode: string, ...args: string[]) => spawnSync(process.execPath, [script, mode, "v0.2.0", "v0.3.0", ...args], { cwd, env, encoding: "utf8" }),
@@ -62,4 +67,33 @@ test("release preparation and check reject post-tag additions to the historical 
   assert.equal(f.run("check").status, 0);
   f.write(f.read().replace(previous, `${previous}- New addition after preparation.\n\n`));
   assert.equal(f.run("check").status, 1);
+});
+
+test("with --base, a section recorded after its tag keeps the base's wording and may move out lines the tag never carried", (t) => {
+  // v0.2.0's real shape: notes under Unreleased at the tag; main then recorded `## 0.2.0` with a run id reworded
+  // (#108) and two later fixes landed under it (#66, #67), which no 0.2.0 release shipped.
+  const f = fixture(t, `${intro}### Fixed\n\n- Shipped, verified by run 1234.\n\n${history}`);
+  const reworded = "### Fixed\n\n- Shipped, verified live.\n";
+  const additions = "- Misplaced compaction fix.\n- Misplaced authority fix.\n";
+  f.commit(`${intro}${notes}\n${previous}${reworded}${additions}\n${history}`);
+  const corrected = `${intro}${notes}${additions}\n${previous}${reworded}\n${history}`;
+  f.write(corrected);
+  const tagOnly = f.run("prepare", "2000-02-01");
+  assert.equal(tagOnly.status, 1, "against the tag alone the reworded line is a change");
+  assert.match(tagOnly.stderr, /historical section 0\.2\.0 differs/);
+  assert.equal(f.read(), corrected);
+  const prepared = f.run("prepare", "2000-02-01", "--base", "base");
+  assert.equal(prepared.status, 0, prepared.stderr);
+  assert.equal(f.run("check", "--base", "base").status, 0);
+  const ready = f.read();
+  // A line added under the recorded section, a carried line removed, or a misplaced line deleted instead of moved all
+  // still fail.
+  f.write(ready.replace(reworded, `${reworded}- New addition.\n`));
+  assert.equal(f.run("check", "--base", "base").status, 1);
+  f.write(ready.replace("- Shipped, verified live.\n", ""));
+  assert.equal(f.run("check", "--base", "base").status, 1);
+  f.write(ready.replace("- Misplaced authority fix.\n", ""));
+  assert.equal(f.run("check", "--base", "base").status, 1);
+  f.write(ready);
+  assert.equal(f.run("check", "--base", "nowhere").status, 1, "a base that does not exist fails");
 });

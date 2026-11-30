@@ -131,6 +131,43 @@ export function releasedProblems(tag: string, tagged: string, current: string, s
   return problems;
 }
 
+/** A section's lines that say something, trimmed: how a correction is compared, whatever its indentation or blank lines. */
+export function contentLines(text: string): readonly string[] {
+  return text.split("\n").map((line) => line.trim()).filter((line) => line !== "");
+}
+
+/**
+ * The one change a section recorded after its tag may still take: moving out lines its tag never carried. `## 0.2.0`
+ * was recorded on `main` after `v0.2.0` (#96), and two later fixes (#66, #67) landed their lines under it although no
+ * 0.2.0 release ever shipped them. Holding that record fixed would make the next release's notes say 0.2.0 shipped
+ * them; letting the section change freely would drop the guard the base comparison exists for.
+ *
+ * So `after` passes when it is `before` with lines removed and nothing added or reordered, every removed line is absent
+ * from `carried` (the tag's own CHANGELOG.md: what the release did publish stays), and every removed line is in
+ * `landed` (Unreleased or the release being prepared: a correction moves a line, it does not delete it). Returns the
+ * removed lines, or undefined when the change is anything else.
+ */
+export function uncarriedLinesMoved(
+  before: string,
+  after: string,
+  carried: ReadonlySet<string>,
+  landed: ReadonlySet<string>,
+): readonly string[] | undefined {
+  const was = contentLines(before);
+  const now = contentLines(after);
+  const removed: string[] = [];
+  let kept = 0;
+  for (const line of was) {
+    if (kept < now.length && now[kept] === line) {
+      kept += 1;
+      continue;
+    }
+    if (carried.has(line) || !landed.has(line)) return undefined;
+    removed.push(line);
+  }
+  return kept === now.length && removed.length > 0 ? removed : undefined;
+}
+
 /** The lines only one side has, `+` for added and `-` for removed, each indented under the section it is in. */
 export function changedLines(before: string, after: string, version: string, limit = 40): readonly string[] {
   const counts = new Map<string, number>();
