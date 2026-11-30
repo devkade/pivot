@@ -173,7 +173,7 @@ const keySort = (a, b) => a.name.localeCompare(b.name);
 const out = {
   repo: 'openclaw/openclaw',
   sha: 'aee313609a4d3d01185905f60089daa744fec7c2',
-  command: 'node ' + resolve(import.meta.url.replaceAll('%20', ' ').replace('file://', '')) + ' ' + REPO,
+  command: 'node architecture-deps.mjs <checkout>',
   units: units.sort(keySort).map((u) => ({
     name: u.name, path: u.bases[0] || '.', kind: u.kind,
     files: filesByUnit.get(u).length, loc: locByUnit.get(u), entrypoints: entryByUnit.get(u),
@@ -193,7 +193,5 @@ const out = {
     'Entry points: package.json bin/main/exports targets and src/entry.ts found on disk for packages; lib.rs/main.rs for crates.',
   ],
 };
-// deterministic command line
-out.command = `node /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/research/agent-systems/openclaw/architecture-deps.mjs ${REPO}`;
 const sorted = Object.fromEntries(Object.keys(out).sort().map((k) => [k, out[k]]));
 console.log(JSON.stringify(sorted, null, 2));

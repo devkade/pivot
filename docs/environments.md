@@ -1,17 +1,17 @@
 # Environments: prod, dev, lab
 
-One Mac, three instances. Each has its own state, so none can touch another's database or Executor work.
+Use separate state directories for release, development and lab instances so they cannot share a database or Executor work.
 
 | | prod | dev | lab |
 |---|---|---|---|
 | Purpose | the always-on Pivot | code work, `verify-pivot` | research, benchmarks |
-| Code | `~/pivot-prod`, pinned to a release tag | a worktree | a worktree |
+| Code | `<install dir>`, pinned to a release tag | any development checkout | any lab checkout |
 | State | `~/.pivot/{bot,agent}` | `PIVOT_HOME=~/.pivot-dev` | `PIVOT_HOME=~/.pivot-lab` |
-| Runs under | launchd (`ai.pivot.bot`) | by hand | by hand |
+| Runs under | launchd (default label `ai.pivot.bot`) | foreground | foreground |
 | Discord | its own bot | another bot, a test channel | none |
 | Model logins | Pi's (`~/.pi/agent`) | Pi's, shared | Pi's, shared |
 
-Verification runs write under the **dev** home, never prod: `verify-pivot` runs in `~/.pivot-dev/verify/<run>` and `verify-environments` runs in `~/.pivot-dev/verify-env/<run>`. A run directory is evidence, not instance state; prod's `~/.pivot` gains nothing from a verification, and both skills refuse a run root inside it. Both are overridable (`PIVOT_VERIFY_ROOT`, `PIVOT_ENVCHK_ROOT`).
+Verification runs keep evidence outside the default instance's home. See `verify-pivot` and `verify-environments` for their run roots (`PIVOT_VERIFY_ROOT` and `PIVOT_ENVCHK_ROOT`).
 
 ## Start and restart
 
@@ -125,7 +125,7 @@ gate and rollback cover a change that opens and then misbehaves.
 
 The console process, its own LaunchAgent and the old Unix socket it talked to are gone (structure 11): one
 process serves the page, the API and the webhook routes on one port. `server.tailscale.enabled: true` publishes that
-one port on this machine's tailnet, which is how a phone reaches Pivot.
+one port on the configured tailnet for remote access.
 
 The supervisor owns the mapping (`packages/host/src/supervisor-cli.ts`, `tailnet.ts`), because its proxy holds the
 public port for the supervisor's whole life: once the proxy binds, `tailscale serve --bg --yes --https=<port>
@@ -162,11 +162,14 @@ After `npm ci`, `deploy.sh` copies `bot/config.json` into the same backup direct
 
 ## First time on prod
 
-```
-git clone <repo> ~/pivot-prod && cd ~/pivot-prod && git checkout <tag> && npm ci --ignore-scripts
-# log in to the model provider with pi, put config.json in ~/.pivot/bot, then:
+```bash
+git clone '<repo URL>' '<install dir>'
+cd '<install dir>'
+git checkout '<tag>'
+npm ci --ignore-scripts
+# Configure a model provider in Pi and put the instance's config.json in ~/.pivot/bot, then:
 npm run check-config -w @pivot/host
 npm run launchd -w @pivot/host -- install --yes
 ```
 
-Run `launchd install` from `~/pivot-prod`: the plist points at the checkout it was installed from. If a LaunchAgent already points at a dev worktree, `uninstall --yes` first.
+Install from the intended release checkout: the generated plist starts Pivot from that checkout.

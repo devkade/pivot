@@ -12,6 +12,7 @@ grep -q "pivotPaths" "$REPO/packages/host/src/paths.ts" && ok "paths.ts has PIVO
 [[ -z "${PIVOT_HOME:-}" ]] && ok "PIVOT_HOME is unset in this shell" || bad "PIVOT_HOME=$PIVOT_HOME is set; scripts that must see the default instance will refuse"
 echo "info  checkout: $(git -C "$REPO" rev-parse --short HEAD) on $(git -C "$REPO" branch --show-current), $(git -C "$REPO" status --porcelain | wc -l | tr -d ' ') changed files"
 
+# The product's default LaunchAgent; its checkout is read from the installed plist.
 plist="$REAL_HOME/Library/LaunchAgents/ai.pivot.bot.plist"
 if [[ -f "$plist" ]]; then
   prog="$(grep -A3 ProgramArguments "$plist" | grep -oE '/[^<]*(supervisor-cli|main)\.ts' | head -1)"
@@ -20,7 +21,6 @@ if [[ -f "$plist" ]]; then
 else
   warn "no prod LaunchAgent installed"
 fi
-[[ -d "$REAL_HOME/pivot-prod" ]] && ok "~/pivot-prod exists" || warn "~/pivot-prod does not exist yet (first deploy not done)"
 
 if cur="$(resolve_run 2>/dev/null)"; then
   pid="$(run_pid "$cur")"

@@ -40,7 +40,7 @@ process.env.PWD = root;
 const sha = git("rev-parse", "--short", "HEAD");
 const dirty = git("status", "--porcelain").split("\n").filter(Boolean);
 const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-const out = resolve(values.out ?? join(homedir(), ".pivot-dev", "verify-codebase", `${stamp}-${sha}`));
+const out = resolve(values.out ?? join(homedir(), ".local", "state", "pivot", "verify-codebase", `${stamp}-${sha}`));
 mkdirSync(out, { recursive: true });
 
 const files = git("ls-files").split("\n").filter(Boolean);
@@ -239,6 +239,7 @@ const branches: Branch[] = [
     run: { mode: "fast", argv: ["npm", "run", "-s", "check:deps"] },
   },
   { id: "check:stale-paths", command: "npm run check:stale-paths", touches: "source and doc text (S1-S4)", inCi: "every PR", run: { mode: "fast", argv: ["npm", "run", "-s", "check:stale-paths"] } },
+  { id: "check:internal-config", command: "npm run check:internal-config", touches: "repository text (machine-specific configuration)", inCi: "check workflow", run: { mode: "fast", argv: ["npm", "run", "-s", "check:internal-config"] } },
   { id: "check:tests", command: "npm run check:tests", touches: "test source text (assertions that cannot fail, fakes nothing receives), against a baseline", inCi: "every PR", run: { mode: "fast", argv: ["npm", "run", "-s", "check:tests"] } },
   { id: "check:size", command: "npm run check:size", touches: "source text (file and function lengths), against a baseline", inCi: "every PR", run: { mode: "fast", argv: ["npm", "run", "-s", "check:size"] } },
   ...unitAreas(root).map(

@@ -6,7 +6,7 @@
 //   node packages/e2e/eval/codemode/run.ts --dry                      offline: a scripted Executor, no model, no network
 //   node packages/e2e/eval/codemode/run.ts --yes [--n 2] [--budget 3] [--turns 30] [--out <dir>]
 //
-// --yes calls the Executor model configured in ~/.pivot/bot/config.json (PIVOT_CONFIG_PATH overrides), read through
+// --yes calls the Executor model configured in ~/.pivot/bot/config.json (PIVOT_CONFIG overrides), read through
 // `loadPivotConfig`/`openPiModels`/`buildModels` exactly as the other evals do. Main is scripted (create the Ticket, answer the
 // report) so no Main token is spent and the A/B measures the Executor alone. Nothing here writes to that directory, runs the
 // live host, or touches Discord.

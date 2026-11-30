@@ -3,7 +3,7 @@
 ## 범위와 방법
 
 - 대상: `report.md`, `architecture.md`, `architecture-deps.json`, `architecture-deps.mjs`. 이 파일들은 읽기만 했고 수정하지 않았다.
-- 체크아웃 SHA: `git -C /Users/devkade/src/lab/supervisor-bot/openmausbot rev-parse HEAD` = `7e28ea4174e1bd8e23175293862f011c469eb453`. 일치.
+- Revision check: `git rev-parse HEAD` in the source checkout matched `7e28ea4174e1bd8e23175293862f011c469eb453`.
 - 근거는 이 체크아웃의 소스, 문서, 테스트, 설정으로만 한정했다. 웹과 외부 저장소는 쓰지 않았다.
 - 테스트 파일은 읽기만 했고 실행하지 않았다. 테스트 근거는 "test assertion"으로 표시했다.
 - 근거 종류는 셋으로 나눴다. documented intent(문서/주석), reachable source path(실제 호출 경로), test assertion(읽은 테스트가 단언하는 내용).
@@ -12,7 +12,7 @@
 
 ### deps 재현
 
-`node architecture-deps.mjs /Users/devkade/src/lab/supervisor-bot/openmausbot > /tmp/sb-verify-openmausbot.json` 를 실행한 뒤 `cmp`로 `architecture-deps.json`과 비교했다. 결과는 바이트 단위로 동일했다(`cmp_exit=0`).
+From this report directory with `checkout` set to the pinned source checkout, run `node architecture-deps.mjs "$checkout" > deps-reproduced.json`. In the original verification, `cmp deps-reproduced.json architecture-deps.json` exited 0.
 
 JSON 요약: units 11, edges 21, SCC 1개 `[companion, electron, scripts, server, shared, src]`, 가중치 합 2074.
 
@@ -32,7 +32,7 @@ JSON 요약: units 11, edges 21, SCC 1개 `[companion, electron, scripts, server
 | 10 | `composeReport`는 담당자 본인의 보고로 프레이밍된다 | **확인** | 프레이밍만 확인했다. [composeReport](https://github.com/milind-soni/OpenMausBot/blob/7e28ea4174e1bd8e23175293862f011c469eb453/server/runtime/envelope.ts#L134-L146)는 담당자 본인의 계정으로 적는다. 모델이 이를 따르는지는 항목 11이다. |
 | 11 | 모델이 담당자 보고를 검증한다 | **미해결** | 이 검증에서 근거를 찾지 못했다. 소스는 프레이밍만 보여 준다. |
 | 12 | ACP 세션에서 취소를 무시하면 공유 프로세스가 끝난다 | **확인** | [endUncancelled](https://github.com/milind-soni/OpenMausBot/blob/7e28ea4174e1bd8e23175293862f011c469eb453/server/drivers/acp/core.ts#L402-L454)는 `cancel-timeout`으로 세션을 닫고, 같은 호스트의 다른 세션도 닫는다. 주석이 같은 동작을 적는다. |
-| 13 | 보고서의 그래프 edge 개수 | **반박** | `architecture.md` L93은 "JSON에 edge는 22개 있고 모두 그렸다"라고 적는다. [architecture-deps.json](file:///Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/research/agent-systems/openmausbot/architecture-deps.json)의 `edges` 배열은 21개다. 같은 파일의 mermaid 화살표도 21개다. "모두 그렸다"는 맞고 개수 22는 틀리다. 이 파일은 저장소 밖 산출물이라 GitHub permalink가 없다. 재실행 결과도 `cmp_exit=0`으로 같다. |
+| 13 | 보고서의 그래프 edge 개수 | **반박** | `architecture.md` L93 says all 22 edges are shown. [architecture-deps.json](./architecture-deps.json) and the Mermaid diagram each contain 21 edges. The diagram is complete, but the reported count was incorrect. The original regeneration matched the archived measurement (`cmp` exit 0). |
 | 14 | 프로세스 토폴로지 표의 Electron 줄 범위 | **한정** | `electron/main.mjs`의 [utilityProcess.fork](https://github.com/milind-soni/OpenMausBot/blob/7e28ea4174e1bd8e23175293862f011c469eb453/electron/main.mjs#L1211-L1214)는 L1211에 있다. 표가 인용한 범위 L1195-L1225 안에 들어간다. 창 로드(`loadURL`, L361)와 preload 줄 범위는 이 검증에서 읽지 않았다. |
 | 15 | S02 중복 brief는 기존 행을 돌려주고 rework는 새 행을 만든다 | **확인** | test assertion: [scenarios.test.ts](https://github.com/milind-soni/OpenMausBot/blob/7e28ea4174e1bd8e23175293862f011c469eb453/server/runtime/scenarios.test.ts#L229-L262)는 중복 enqueue에 `duplicate: true`와 같은 id를, `rework: true`에 새 행을 단언한다. 실행하지 않았다. |
 | 16 | 루틴 원본 프롬프트를 사용자 요청으로 인용하지 않고, 완료된 담당자에게 반복 작업을 주지 않는다 | **확인** | test assertion: [comms.test.ts](https://github.com/milind-soni/OpenMausBot/blob/7e28ea4174e1bd8e23175293862f011c469eb453/server/comms.test.ts#L609-L639)는 envelope에 `ROUTINE_LINEAGE`, `asked:`, `outside content`가 없고, 완료된 담당자 재지시에 "This agent already completed your assignment"로 응답한다고 단언한다. 실행하지 않았다. |

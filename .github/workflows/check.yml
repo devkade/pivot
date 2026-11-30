@@ -39,6 +39,7 @@ jobs:
       - run: npm run lint
       - run: npm run check:deps
       - run: npm run check:stale-paths
+      - run: npm run check:internal-config
       - run: npm run check:tests
       - run: npm run check:size
       # A pull request runs the unit tests its change reaches; a push runs all of them, as deploy.sh does.

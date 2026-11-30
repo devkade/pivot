@@ -116,7 +116,7 @@ const CARD_PINS: Record<string, string> = {
   noteText: "b1bb694b78bdf8db70fec873f02dab7b9233bc10723ff2ac54878c32a11075da",
   // The sentence placed after a mid-transcript instructions update in Main's request (instructions-notice.ts).
   instructionsUpdated: "076a30805f60526b522b1d8241bdcd31fe97bb374b25952b8ac774c787cd257f",
-  // 07: the line every Executor's instructions gain naming its own Ticket's directory (verify-pivot 20261112-172741).
+  // 07: the line every Executor's instructions gain naming its own Ticket's directory.
   workDir: "3b751af2575dc2252c8bf2e3c24bf915b7e645bfa20dd94079a281bee1b58463",
 };
 

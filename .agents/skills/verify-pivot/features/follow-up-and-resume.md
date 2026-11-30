@@ -19,12 +19,12 @@ Preconditions:
 
 - Baseline from `README.md`. Run `new-ticket.md` up to **Result**, so `MID`, `TICKET` and `ACK_ID` are set and the Ticket is Completed.
 
-- **Resume.** Ask for more work on the same thing. Run `F1=$($S/say.sh --in "$MID" --plain "Also append a second line 'there' to hello.txt.")`. Then run `NOTE=$($S/wait-for.sh "$MID" . --after "$F1" --timeout 600)`: that first post is Main's own note that it handed the work on ("Adding 'there' as a second line — I'll report back"), not the result. Then run `$S/wait-ticket.sh "$MID" "$TICKET" "$(echo "$NOTE" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).id')" --timeout 1800` for the result in the same thread.
-- **No new Ticket.** Run `node $S/messages.ts "$MID"`. There is no second `On it:` post. Run `node $S/messages.ts 1567571108138319872 5`. There is no new thread.
+- **Resume.** Run `F1=$($S/say.sh --in "$MID" --plain "Also append a second line 'there' to hello.txt.")`. Use `$S/wait-for.sh "$MID" . --after "$F1" --timeout 600` to observe the first response, which can be a progress note. Check that the resumed Ticket has ended and then read the result in the same thread. If the first response was a note, pass its id to `wait-ticket.sh`; if it was already the result, do not wait for another one.
+- **No new Ticket.** Run `node "$S/messages.ts" "$MID"`. There is no second `On it:` post. Run `node "$S/messages.ts" "$PIVOT_VERIFY_CHANNEL" 5`. There is no new thread.
 - **Chat.** Thank Pivot. Run `F2=$($S/say.sh --in "$MID" --plain "thanks!")` and `$S/wait-for.sh "$MID" . --after "$F2" --timeout 180`. Pivot answers, or posts nothing; either is allowed. A new `On it:` is not allowed.
 - **Proof.** Run `$S/transcript.sh "$MID" follow-up` and `$S/spans.sh`, then `$S/stop.sh`.
   - `spans.txt` has a `pivot.deliver` span for `<TICKET>` after F1 with `"result":"resumed"`, and one more `pivot.ticket` span for the same ticket id, `"outcome":"completed"` (count them per ticket id, not by position). `host.log` has `disposition ... resumed tickets=<TICKET>`.
-  - F2 has no `pivot.deliver` span and no `resumed` line. If Main answered it, the answer is a `reply` in the thread: one `pivot.outbox.send` with `messageId` `r_...` after F2 (a turn's own text reaches nobody since `8caa427`, so there is no `pivot.main-answer` span); if it posted nothing, there is no send.
+  - F2 has no `pivot.deliver` span and no `resumed` line. If Main answered, look for one `pivot.outbox.send` with `messageId` `r_...` after F2, not a `pivot.main-answer` span.
   - `evidence/work/<TICKET>/hello.txt` has two lines, `hi` and `there`. The same directory proves the same Ticket.
 
 ## Gotchas
@@ -32,4 +32,4 @@ Preconditions:
 - The Main Session decides between deliver, create and reply. A vague follow-up ("ok") may get only a reply. Make the follow-up ask for work on the same artifact.
 - A follow-up posted before the first result arrives goes to the open period (`follow-deliver`), not a resume. Wait for the result first when testing `follow-resume`.
 - After a host restart, the messenger detects Pivot's threads by the thread owner (the bot) rather than from memory. A follow-up right after `launch.sh --restart` tests that path.
-- Chat replies are Main's and can arrive out of order: in run `20261110-094717` a "thanks!" was answered ("Anytime!") after a later question was posted, and the question's answer came one post later. Read the thread, do not assume the first reply answers the latest message.
+- Chat replies can arrive out of order. Read the transcript rather than assuming the first reply answers the latest message.

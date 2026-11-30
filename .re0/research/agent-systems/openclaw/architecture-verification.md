@@ -2,7 +2,7 @@
 
 ## 범위와 방법
 
-대상은 `openclaw/openclaw` 저장소의 고정 커밋 `aee313609a4d3d01185905f60089daa744fec7c2`다. 로컬 checkout `/tmp/ragna-github-research/openclaw`의 HEAD가 이 SHA와 일치함을 `git rev-parse HEAD`로 확인했다. 검증 대상은 `architecture.md`, `architecture-deps.json`, `architecture-deps.mjs`이며 문서의 모든 진술을 이 checkout의 파일과 대조했다. 외부 웹, 외부 문서, 의존성 저장소는 사용하지 않았다.
+Verification covered `architecture.md`, `architecture-deps.json`, and `architecture-deps.mjs` against `openclaw/openclaw` at `aee313609a4d3d01185905f60089daa744fec7c2`. `git rev-parse HEAD` matched the pin. Claims were checked against checkout files, without relying on external websites, documentation, or dependency repositories.
 
 - 테스트: assertion을 읽기만 했다. 테스트, 빌드, 설치, 스크립트는 실행하지 않았다.
 - 증거 구분: 문서 의도(docs/주석), source 경로(실제 호출/생성 코드), 테스트 assertion(읽은 내용)을 나누어 적었다.
@@ -80,8 +80,8 @@
 
 ## deps 재현
 
-- 실행: `node architecture-deps.mjs /tmp/ragna-github-research/openclaw > /tmp/sb-verify-openclaw.json`. 종료 코드 0, stderr 비어 있음.
-- 비교: `cmp /tmp/sb-verify-openclaw.json architecture-deps.json`. 종료 코드 0이며 두 파일은 바이트 단위로 동일하다.
+- From this report’s directory, with `checkout` set to the pinned source checkout: `node architecture-deps.mjs "$checkout" > deps-reproduced.json`. The original run exited 0 with empty stderr.
+- `cmp deps-reproduced.json architecture-deps.json` exited 0 in the original verification; the files were byte-identical.
 - 측정값: 29개 unit, 79개 edge, SCC 1개(17 unit).
 
 ## 링크 점검

@@ -25,3 +25,15 @@ Ragna 관점의 일곱 공식 저장소 비교. 외부 출처 없이 각 pinned 
 7. 각 저장소의 `slice-1.md`–`slice-6.md`: 근거 수집 노트. 이들은 pinned source를 대신하지 않는다.
 
 비교 범위는 지정된 네 commit과 조사된 source/docs/tests/schema 경로로 제한되며 exhaustive repo audit이나 runtime 검증이 아니다. 중요한 부정 진술은 “inspected paths에서 확인되지 않음”으로 한정한다. RAM/performance/security 보장이나 테스트 통과를 주장하지 않는다. Ragna M1은 chat+single task+기본 operational/chat/status/trace observability, M2는 합의된 independent lanes와 criteria 기반 pre/post 검증 및 changed-criteria propagation 요구, M3의 독립 lightweight profile gateways는 잠정 범위다. Lane supervisor/subagents 및 heterogeneous executors는 후보, integrations의 M2/M3 배치는 미결이다. 이 자료는 채택 계획이 아니다.
+
+## Reproduce a dependency graph
+
+In the system’s report directory, set `checkout` to a local copy of the upstream repository at the pinned revision and run:
+
+```sh
+git -C "$checkout" rev-parse HEAD  # Compare with the sha in the artifact.
+node architecture-deps.mjs "$checkout" > deps-reproduced.json
+cmp deps-reproduced.json architecture-deps.json
+```
+
+Each `architecture-deps.json` records the upstream `repo`, the source revision `sha`, and a portable `command` template. Substitute the path to your checkout for `<checkout>`; the template does not record an actual invocation or host path. The `units`, `edges`, `cycles`, `external_top`, and `notes` fields describe the measurement. The scanners read upstream files as text rather than running upstream code.

@@ -257,7 +257,7 @@ async function handOver(
     return { taken: false, result: { output: [{ type: "text", text }], structuredOutput: { output: retained.text, truncated: how.capped || retained.truncated, exitCode: -1 }, isError: true } };
   }
   const jobId = result.jobId;
-  // Main kept probing for 17 s after a detach in verify-pivot run 20261117-141547 while a person's message waited; the
+  // In release verification, Main kept probing after a detach while a person's message waited; the
   // result says plainly that there is nothing to check and the next message comes first.
   const next = "Do not look for it or wait on it: end your turn now, and answer the next message.";
   const text =

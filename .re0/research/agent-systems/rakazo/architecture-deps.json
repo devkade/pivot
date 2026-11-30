@@ -1,5 +1,5 @@
 {
-  "command": "node /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/research/agent-systems/rakazo/architecture-deps.mjs /Users/devkade/src/lab/supervisor-bot/rakazo",
+  "command": "node architecture-deps.mjs <checkout>",
   "cycles": [
     [
       "@rakazo/api",

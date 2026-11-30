@@ -5,7 +5,7 @@ description: "Prove that Pivot's prod, dev and lab environments are really separ
 
 # Verify environments
 
-Pivot runs as prod (default `~/.pivot`, launchd), dev and lab (`PIVOT_HOME=<dir>`, by hand) on one Mac ([docs/environments.md](../../../docs/environments.md)). This skill proves two things without touching the running prod:
+Pivot can run separate release, development and lab instances ([docs/environments.md](../../../docs/environments.md)). This skill proves two things without changing the default instance:
 
 1. **`PIVOT_HOME` isolates a whole instance.** A real host process starts under a sandbox `PIVOT_HOME` and everything it writes lands there; prod's directories gain and lose no names.
 2. **`scripts/deploy.sh` deploys, refuses and rolls back correctly.** It runs against a fixture: temp `HOME`, a local bare git remote with tags, a tiny npm workspace project, a fake `launchctl` on `PATH`.
@@ -27,14 +27,14 @@ Scripts are in `.agents/skills/verify-environments/scripts/` (run from anywhere;
 ```bash
 S=.agents/skills/verify-environments/scripts
 $S/doctor.sh        # expect only ok/info lines, warns are explained below
-$S/launch.sh        # "ready", then the run dir (~/.pivot-dev/verify-env/<YYYYMMDD-HHMMSS>)
+$S/launch.sh        # "ready", then the run directory
 ```
 
 Ready means the host logged `pivot: open (attempt 1)`: Durable opened and Recovery ran against the empty sandbox state. It needs `node_modules` (`npm ci` once) and refuses when `PIVOT_HOME` is already set in your shell or another sandbox host of this skill is alive.
 
 ## Doctor
 
-`doctor.sh` is read-only. Run it first, and whenever a script refuses. A `warn` that the prod LaunchAgent runs this very checkout means prod is not separated yet; that is information, not a failure of this skill. A `BAD` line stops you: fix it first.
+`doctor.sh` is read-only. Run it first, and whenever a script refuses. It warns if the default LaunchAgent uses the checkout under test. A `BAD` line stops you: fix it first.
 
 ## Drive
 
@@ -47,7 +47,7 @@ What each asserts is in `features/`. Read the evidence, not only the exit code.
 
 ## Evidence
 
-Everything is under `~/.pivot-dev/verify-env/<run>/evidence/` and survives `stop.sh`:
+Evidence lives in `<run>/evidence/` and survives `stop.sh`. The run root defaults to `$HOME/.local/state/pivot/verify-env`; override it with `PIVOT_ENVCHK_ROOT`.
 
 | File | Proves |
 |---|---|
@@ -55,7 +55,7 @@ Everything is under `~/.pivot-dev/verify-env/<run>/evidence/` and survives `stop
 | `isolation.txt` | every assertion, PASS or FAIL, and the totals |
 | `host-env.txt` | the host process's environment: `PIVOT_HOME=<run>/pivot`, `HOME` unchanged |
 | `prod-before.txt`, `prod-after.txt` | names in `~/.pivot/bot` and `~/.pivot/agent` before the launch and after the drive |
-| `prod-root-before.txt`, `prod-root-after.txt` | names in `~/.pivot` itself: the run root is under the dev home, so prod gains no `verify/` or `verify-env/` |
+| `prod-root-before.txt`, `prod-root-after.txt` | names in the default instance's home, which must remain unchanged |
 | `check-config.txt`, `status.txt`, `config-override.txt` | the CLIs' own output, naming the sandbox paths |
 | `relative-home.txt`, `launchd-guard.txt` | the two refusals, with exit codes |
 | `host.log` | host stdout and stderr |
@@ -77,11 +77,11 @@ Proof standards:
 $S/stop.sh        # SIGTERM to our pid (checked by command line and PIVOT_HOME), SIGKILL after 30 s; sandbox state deleted
 ```
 
-`deploy-sandbox.sh` deletes its fixture itself (an `EXIT` trap), also after a failure. Run `stop.sh` after every failed isolation attempt so no sandbox host keeps running. Never kill by process name. Old runs under `~/.pivot-dev/verify-env/` are only evidence; deleting them is safe. An older version left runs under `~/.pivot/verify-env/`: they are evidence too, they are listed, and this skill never deletes them.
+`deploy-sandbox.sh` deletes its fixture itself (an `EXIT` trap), also after a failure. Run `stop.sh` after every failed isolation attempt so no sandbox host keeps running. Never kill by process name.
 
 ## Not covered (verify on the real target)
 
-The fake `launchctl` records calls and plays the service. These stay unverified until a real first deploy: `launchctl kickstart -k` and `bootout`/`bootstrap` against the real `ai.pivot.bot`, `npm ci` and `npm run check` on the real repo (the fixture's are trivial), `sqlite3 .backup` on a live WAL database, and the plist pointing at `~/pivot-prod`. Watch the first real deploy by hand.
+The fixture does not verify a real LaunchAgent restart, dependency installation and checks on a release checkout, a SQLite backup during live writes, or that the installed plist points to the intended checkout.
 
 ## Gotchas
 

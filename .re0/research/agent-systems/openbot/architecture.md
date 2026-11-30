@@ -2,7 +2,7 @@
 
 ## 커밋과 범위
 
-- 저장소: nightly-labs/openbot, 로컬 checkout `/Users/devkade/src/lab/supervisor-bot/openbot`
+- Source: `nightly-labs/openbot`.
 - SHA: `5a3d08067ccda426ca16b05830ba5030f1555110` (`git rev-parse HEAD`로 확인)
 - 읽은 것: `architecture-deps.json`(측정된 import 그래프, 17 units, 53 edges, cycles 없음), 루트 `package.json`, `biome.json`, `tsconfig.json`, `knip.config.ts`, `docs/ARCHITECTURE.md`, `remote/README.md`, `docker/compose.yaml`, `apps/auth-api/wrangler.jsonc`, `src/main`·`src/preload`·`src/backend`·`src/renderer`의 진입점과 프로세스 경계 파일들.
 - 아무것도 실행하지 않았습니다. 빌드, 테스트, 스크립트 모두 돌리지 않았고, 테스트 파일도 읽기만 했습니다.

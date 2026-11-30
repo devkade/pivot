@@ -13,7 +13,7 @@ const TURN = [
   entry({ id: "1.0", kind: "thinking", text: "Let me check the fold rules again\nsecond line of the same thought" }),
   entry({ id: "1.1", kind: "tool_call", tool: "bash", callId: "c1", args: JSON.stringify({ command: "grep -rn fold packages" }) }),
   entry({ id: "2", kind: "tool_result", tool: "bash", callId: "c1", text: "12 matches" }),
-  entry({ id: "1.2", kind: "tool_call", tool: "read", callId: "c2", args: JSON.stringify({ path: "/Users/devkade/x.ts" }) }),
+  entry({ id: "1.2", kind: "tool_call", tool: "read", callId: "c2", args: JSON.stringify({ path: "/tmp/test-project/x.ts" }) }),
   entry({ id: "3", kind: "tool_result", tool: "read", callId: "c2", text: "const a = 1;" }),
   entry({ id: "1.3", kind: "tool_call", tool: "bash", callId: "c3", args: JSON.stringify({ command: "sqlite3 pivot.sqlite 'select kind'" }) }),
   entry({ id: "4", kind: "tool_result", tool: "bash", callId: "c3", isError: true, text: "Error: no such table: entries\n  at Database.prepare" }),

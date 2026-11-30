@@ -3,9 +3,10 @@
 # reply targets and thread starts. Also prints the .txt.
 #   transcript.sh <thread-or-channel-id> <name>
 source "$(dirname "$0")/env.sh"
+require_discord_settings
 RUN="$(resolve_run)"
 target="$1"; name="$2"
-PIVOT_VERIFY_DRIVER="$DRIVER_BOT" AGENT_MESSENGER_CONFIG_DIR="$MESSENGER_DIR" node "$SKILL_DIR/scripts/messages.ts" "$target" > "$RUN/evidence/transcript-$name.json"
+node "$SKILL_DIR/scripts/messages.ts" "$target" > "$RUN/evidence/transcript-$name.json"
 node -e '
   const [file, pivot] = process.argv.slice(1);
   for (const m of JSON.parse(require("fs").readFileSync(file, "utf8"))) {

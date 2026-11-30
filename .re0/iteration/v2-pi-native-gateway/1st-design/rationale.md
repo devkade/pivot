@@ -89,7 +89,7 @@ notify (작은 코드) ──▶ Surface.deliver                         ← 진
 
 ## Defect fixes (재실행으로 확인)
 
-명령은 `/tmp/arch-1st/r5cN/proofs`(사본은 `proofs-r5/cN/`, 실행에는 `node_modules`가 있는 원래 위치가 필요)에서 `node <file>.ts`.
+재현 스크립트는 [`proofs-r5/cN/`](proofs-r5/) 아래에 있다. 각 디렉터리에서 `node <file>.ts`를 실행하려면 당시 패키지 의존성이 필요하다.
 
 | 결함 | 수정 | 증명 | 출력 (재실행 결과) |
 | --- | --- | --- | --- |

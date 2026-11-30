@@ -9,18 +9,18 @@
 - `deploy-backup` the backup is taken before the restart and holds only pre-deploy data.
 - `deploy-settings` a config.json on an old settings key (`plugins`, from before the Extension rename) is migrated to `extensions` before check-config reads it, so new code never meets an old key; the pre-migration copy is in the backup directory.
 
-The console is no longer a separate service (structure 11 folded it into the host's server), so a deploy restarts `ai.pivot.bot` alone.
+A deploy restarts only the default instance's LaunchAgent.
 
 ## How to get to it (user POV)
 
-On the prod checkout (`~/pivot-prod`): `scripts/deploy.sh v1.2.0`.
+In the release checkout: `scripts/deploy.sh <tag>`.
 
 ## Driving it with the verify-environments scripts
 
 Preconditions: `sqlite3` present. The scenario needs no real instance: `deploy-sandbox.sh` builds a throwaway fixture (temp `HOME`, a bare git remote with tags, a fake `launchctl` on `PATH`) and deletes it afterwards.
 
 - **Run the scenario.** `$S/deploy-sandbox.sh success`. The fixture's prod checkout starts at `v1` with a database holding row `before`.
-- **Expect.** `RESULT  10 passed, 0 failed`. In `evidence/deploy-success.txt`: exit 0; the checkout is `v2`; the fake launchctl log has a `kickstart -k` (the fixture's plist is `ai.pivot.bot`); the pause marker was present at that kickstart and is gone at the end; the backup directory holds `pivot.sqlite` with `before` and without `new-service-write`; the live database has both (the pre-deploy row and the restarted service's own write); `status ok` is in the output.
+- **Expect.** `RESULT  10 passed, 0 failed`. In `evidence/deploy-success.txt`: exit 0; the checkout is `v2`; the fake launchctl log records `kickstart -k`; the pause marker was present at that kickstart and is gone at the end; the backup directory holds `pivot.sqlite` with `before` and without `new-service-write`; the live database has both rows; `status ok` is in the output.
 - **Run the settings scenario.** `$S/deploy-sandbox.sh settings`. The fixture's `npm run migrate -w @pivot/host` is the repository's real migrate CLI pointed at the fixture home, so the rewrite under test is the one the host ships.
 - **Expect.** `RESULT  9 passed, 0 failed` (5 for the deploy, 4 for the rollback half in `rollback.md`). In `evidence/deploy-settings-migrated.txt`: exit 0; `renamed "plugins" to "extensions"` before check-config; `config.json` on `extensions`; the backup directory's `config.json` still on `plugins`.
 

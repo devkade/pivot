@@ -1,6 +1,6 @@
 # OpenClaw slice 6 — observability-test-evidence
 
-기준 저장소는 `/tmp/ragna-github-research/openclaw`, 확인한 HEAD는 `aee313609a4d3d01185905f60089daa744fec7c2`이다. 아래 링크는 모두 이 immutable SHA의 GitHub blob이며, 코드·테스트를 읽었을 뿐 실행하지 않았다. 범위는 `src/entry.ts`에서 시작해 `src/cli/startup-trace.ts`, `src/infra/diagnostics-timeline.ts`, 해당 테스트 및 직접 연결되는 설정까지다.
+The checkout was verified at `aee313609a4d3d01185905f60089daa744fec7c2`. Links cite immutable blobs at that commit. The inspection followed `src/entry.ts` through `src/cli/startup-trace.ts`, `src/infra/diagnostics-timeline.ts`, and directly related tests and configuration. Code and tests were read, not run.
 
 ## 책임 지도 / 자원 소유자
 

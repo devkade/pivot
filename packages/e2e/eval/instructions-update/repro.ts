@@ -9,12 +9,11 @@
 // an instructions section update (dist/utils/text.js), switching the rule to "MANGO", then a new
 // user question. Four arms share this history and differ only in what follows the update.
 // instructionRole (api/openai-completions.js ~887) is computed from the live model, not assumed:
-// for opencodex/opencode-go/deepseek-v4.1-flash, model.reasoning is true but
-// compat.supportsDeveloperRole is false (set on the opencodex provider in models.json), so
-// instructionRole is "system". Checked once at startup and asserted against what this script sends.
+// for a reasoning model with compat.supportsDeveloperRole disabled, instructionRole is "system".
+// Checked once at startup and asserted against what this script sends.
 // Never part of npm test.
 //
-//   PIVOT_CONFIG_PATH=~/.pivot-dev/bot/config.json node packages/e2e/eval/instructions-update/repro.ts [--n 20]
+//   PIVOT_CONFIG='<config file>' node packages/e2e/eval/instructions-update/repro.ts [--n 20]
 import { parseArgs } from "node:util";
 import { renderSystemMessageUpdate } from "@earendil-works/pi-ai";
 import { readFileSync } from "node:fs";

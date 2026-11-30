@@ -1,6 +1,6 @@
 # hermes-agent slice 2 — 위임·감독·팬아웃·집계·완료
 
-기준 저장소 `/tmp/ragna-github-research/hermes-agent`, HEAD `63d0b94120027d487c9a5235b9ec64b696af1b26` 확인. 본 문서는 이 pinned 공식 저장소만 읽고 작성했으며, 링크는 모두 불변 blob SHA를 사용한다. 프로젝트 코드/테스트를 실행하지 않았고 패키지 설치·서비스 실행도 하지 않았다. 아래 구분은 의도(스키마/문서), 도달 가능한 코드 경로, 읽은 테스트의 커버리지, 미확인 런타임 동작을 분리한다.
+The official checkout was verified at `63d0b94120027d487c9a5235b9ec64b696af1b26`; all source links use this immutable revision. No code, tests, installation, or services were run. The inspection distinguishes documented intent, statically reachable code, test coverage, and unverified runtime behavior.
 
 ## 책임 지도
 

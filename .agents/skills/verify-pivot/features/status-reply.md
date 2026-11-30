@@ -9,7 +9,7 @@ A person asks Pivot about the state of the work. The Main Session answers: `find
 
 ## How to get to it (user POV)
 
-- In #pivot-verify, write `@pivot what are you working on?`.
+- In the configured verification channel, mention the verification bot and ask what it is working on.
 - In a Ticket's thread, ask "how is this going?".
 
 ## Driving it with verify-pivot scripts
@@ -19,11 +19,11 @@ Preconditions:
 - Baseline from `README.md`. At least one Ticket exists in this run: run `new-ticket.md` first, so the answer has something to name.
 
 - **Ask.** Run `Q=$($S/say.sh "What are you working on right now, and what did you finish?")`.
-- **Answer.** The reply goes in the channel as a Discord reply to `$Q` (no thread opens: `messages.ts "$Q"` fails, as it should). Wait in the **channel**, not on `$Q`: `$S/wait-for.sh 1567571108138319872 . --after "$Q" --timeout 180`. Pivot's answer names the earlier Ticket by the title its ack showed (the model's `create_ticket` title, so take it from the ack rather than expecting `Write hello.txt` word for word); on a weak model it can take minutes (run `20261110-112818`: about 3.5 minutes, so a 180 s wait timed out before the answer; run `20261113-032205`: 4 s).
+- **Answer.** Run `$S/wait-for.sh "$PIVOT_VERIFY_CHANNEL" . --after "$Q" --timeout 180`. Pivot should reply to `$Q` in the channel and name the earlier Ticket by the title from its ack. Use that title rather than expecting the words of the request verbatim.
 - **No Ticket.** In the channel there is no `On it:` post for `$Q`, and `messages.ts "$Q"` finds no thread.
-- **Proof.** Run `$S/transcript.sh 1567571108138319872 status` and `$S/spans.sh`, then `$S/stop.sh`. `spans.txt` has `pivot.receive`/`pivot.route` for the question, one `pivot.outbox.send` for Main's `reply` to it (`messageId` `r_...`; since `8caa427` a turn's own text would answer nobody, and the card's `reply-channel` section is what asks for the `reply` call), no `pivot.main-answer` span (core posts nothing on Main's behalf), no new `ack:` send, and no new `pivot.ticket` span. A long answer stays one Receipt and one span, but reaches the channel as several posts (the messenger cuts at 1,900 characters), so `wait-for.sh` gives the first piece and the transcript has them all.
+- **Proof.** Run `$S/transcript.sh "$PIVOT_VERIFY_CHANNEL" status` and `$S/spans.sh`, then `$S/stop.sh`. Look for `pivot.receive`/`pivot.route` for the question and one `pivot.outbox.send` for Main's `reply` (`messageId` `r_...`). There should be no `pivot.main-answer`, new `ack:` send, or new `pivot.ticket` span. Use the transcript for a long reply split across posts.
 
 ## Gotchas
 
-- A top-level question is answered in the channel, as a reply to the question (confirmed in runs `20261107-222030` and `20261110-094717`); only a question inside a Pivot thread is answered in that thread. `wait-for.sh "$Q"` times out because no thread exists: wait in the channel.
+- Wait on the channel for a top-level question. The question's message ID does not become a thread.
 - The answer is model-written. Assert that the title appears and that nothing new started, not on exact wording.

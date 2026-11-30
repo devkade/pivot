@@ -2,7 +2,7 @@
 
 ## 커밋과 조사 범위
 
-- 저장소: `elie222/rakazo`, 로컬 체크아웃 `/Users/devkade/src/lab/supervisor-bot/rakazo`
+- Source: `elie222/rakazo`.
 - 고정 커밋: `ee157300cf5ef2bfc1ae5fd7ba08ea7423a94e08`. 작업 전 `git rev-parse HEAD`가 이 값과 같음을 확인했다. 체크아웃은 수정하지 않았다.
 - 입력: `slice-1.md`부터 `slice-6.md`, `architecture.md`. slice 내용은 주장으로만 다루었고, 아래에 남긴 주요 주장은 고정 SHA의 로컬 파일을 다시 열어 줄 범위를 맞춰 보았다.
 - 근거 종류는 셋으로 나눈다. **문서 의도**(docs/주석), **도달 경로**(소스에서 따라간 호출), **테스트 단언**(읽은 테스트가 assert하는 것). 테스트는 읽기만 했고 실행하지 않았다. 빌드, 설치, 스크립트 실행도 하지 않았다.

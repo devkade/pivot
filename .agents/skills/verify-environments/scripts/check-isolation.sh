@@ -19,9 +19,11 @@ has() { grep -q -- "$2" "$EV/$1.txt"; }
   echo "# isolation run $RUN at head $(git rev-parse --short HEAD)"
 
   # 1. The host process carries PIVOT_HOME, and HOME was not rewritten.
-  ps eww -p "$pid" -o command= > "$EV/host-env.txt" 2>&1 || true
-  assert "host runs with PIVOT_HOME=$RUN/pivot" grep -q "PIVOT_HOME=$RUN/pivot" "$EV/host-env.txt"
-  assert "HOME is the real home (agent-messenger's store stays put)" grep -q "HOME=$REAL_HOME[ ]" "$EV/host-env.txt"
+  host_env="$(ps eww -p "$pid" -o command=)"
+  printf '%s\n' "$host_env" | grep -oF "PIVOT_HOME=$RUN/pivot" > "$EV/host-env.txt" || true
+  printf '%s\n' "$host_env" | grep -oF " HOME=$REAL_HOME " >> "$EV/host-env.txt" || true
+  assert "host runs with the sandbox PIVOT_HOME" grep -qF "PIVOT_HOME=$RUN/pivot" "$EV/host-env.txt"
+  assert "HOME is unchanged" grep -qF " HOME=$REAL_HOME " "$EV/host-env.txt"
 
   # 2. State landed under the sandbox.
   assert "pivot.sqlite is under <PIVOT_HOME>/bot/state" test -f "$RUN/pivot/bot/state/pivot.sqlite"

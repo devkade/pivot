@@ -3,7 +3,7 @@
 ## 커밋과 조사 범위
 
 - 공식 저장소: [`milind-soni/OpenMausBot`](https://github.com/milind-soni/OpenMausBot)
-- 고정 커밋: `7e28ea4174e1bd8e23175293862f011c469eb453`. 로컬 checkout `/Users/devkade/src/lab/supervisor-bot/openmausbot`의 HEAD가 이 SHA와 일치함을 `git rev-parse HEAD`로 확인했다. Checkout은 수정하지 않았다.
+- Pinned revision: `7e28ea4174e1bd8e23175293862f011c469eb453`, confirmed by `git rev-parse HEAD`. The checkout was not modified.
 - 입력: `slice-1.md`부터 `slice-6.md`, `architecture.md`. 이 문서들은 주장으로만 다뤘고, 아래에 남긴 주요 주장은 고정 SHA의 로컬 파일에서 줄 범위를 다시 읽고 인용했다. 다시 읽지 못한 주장은 빼거나 한계를 붙였다.
 - 테스트는 읽기만 했고 실행하지 않았다. 빌드, 설치, 스크립트, 서버 실행도 하지 않았다. RAM, 성능, 보안 보장은 구조나 문서에서 끌어내지 않는다.
 
@@ -135,7 +135,7 @@ server
 
 ## 독립 검증 반영
 
-[./verification.md](./verification.md)의 **반박**·**한정** 항목을 `/Users/devkade/src/lab/supervisor-bot/openmausbot`(HEAD `7e28ea4174e1bd8e23175293862f011c469eb453`)에서 다시 읽어 판정했다. 읽기만 했고 아무것도 실행하지 않았다. 번호는 verification.md 판정표의 번호다.
+The contradictions and qualifications in [verification.md](verification.md) were rechecked against `7e28ea4174e1bd8e23175293862f011c469eb453` by reading files only. The row numbers match the verification table.
 
 | 번호 | claim | verdict | action taken | evidence link |
 |---|---|---|---|---|

@@ -2,7 +2,7 @@
 
 ## 커밋과 범위
 
-- 저장소: `openclaw/openclaw`, 커밋 `aee313609a4d3d01185905f60089daa744fec7c2`. 로컬 clone `/tmp/ragna-github-research/openclaw`의 HEAD가 이 SHA임을 `git rev-parse HEAD`로 확인했다.
+- Source: `openclaw/openclaw` at `aee313609a4d3d01185905f60089daa744fec7c2`, confirmed by `git rev-parse HEAD`.
 - 입력: `architecture-deps.json` (측정된 import graph; 29개 unit, 79개 edge, cycle 1개). 단위는 pnpm workspace 디렉터리이며 `extensions/*`는 하나로 묶였고 `apps/*` 네이티브 앱은 graph에서 빠졌다(JSON `notes`).
 - 읽은 것: `report.md`, `verification.md`(어휘와 검증된 사실 기준), 그리고 이 문서에 인용한 source/config/docs 파일. 프로세스 경계는 `rg`/`sed`로 찾은 진입점과 전송 코드를 읽어 정했다.
 - 아무것도 실행하지 않았다. 설치, 빌드, 테스트 실행, 서비스 시작은 없었다. 테스트는 언급할 때도 읽기만 했다.
@@ -247,7 +247,7 @@ sequenceDiagram
 
 ## 독립 검증 반영
 
-`architecture-verification.md`의 반박·한정·미해결 행을 로컬 checkout `/tmp/ragna-github-research/openclaw`(HEAD `aee313609a4d3d01185905f60089daa744fec7c2`)에서 다시 읽고 처리했다. 아무것도 실행하지 않았고 목록 확인과 파일 읽기만 했다. 수치는 측정값이라 permalink로 표현할 수 없는 부분은 측정 방법을 적었다.
+The contradictions, qualifications, and unresolved claims in `architecture-verification.md` were rechecked against `aee313609a4d3d01185905f60089daa744fec7c2` by listing and reading files only. The measurement method is given where measured values have no source permalink.
 
 | 주장 | 판정 | 조치 | 근거 link |
 |---|---|---|---|

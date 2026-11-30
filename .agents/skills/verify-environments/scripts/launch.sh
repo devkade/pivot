@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Start a sandbox Pivot host under its own PIVOT_HOME: offline (a fake provider, no messenger extension), empty state.
 # Prints the run directory last. Never touches ~/.pivot/bot or ~/.pivot/agent.
-# Run directories live under the dev home (~/.pivot-dev/verify-env), never inside prod's ~/.pivot.
+# Run directories live outside the default instance's home.
 source "$(dirname "$0")/env.sh"
 
 if [[ -n "${PIVOT_HOME:-}" ]]; then echo "refusing: PIVOT_HOME is already set in this shell ($PIVOT_HOME)" >&2; exit 1; fi
 case "${ENVCHK_ROOT%/}" in
-  "$PROD_ROOT"|"$PROD_ROOT"/*) echo "refusing: ENVCHK_ROOT ($ENVCHK_ROOT) is inside prod's home; runs belong under the dev home ($REAL_HOME/.pivot-dev/verify-env)" >&2; exit 1;;
+  "$PROD_ROOT"|"$PROD_ROOT"/*) echo "refusing: set PIVOT_ENVCHK_ROOT to a directory outside the default instance's home" >&2; exit 1;;
 esac
 cur="$(readlink "$ENVCHK_ROOT/current" 2>/dev/null || true)"
 if [[ -n "$cur" && -d "$cur" && -n "$(run_pid "$cur")" ]]; then echo "refusing: run $cur is still alive; run stop.sh" >&2; exit 1; fi

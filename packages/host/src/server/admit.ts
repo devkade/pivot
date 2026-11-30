@@ -28,8 +28,7 @@ export const proxied = (headers: Headers): boolean => FORWARDED.some((key) => he
 // 127.0.0.1 (DNS rebinding) is same-origin to the browser, but its Host is still that domain.
 const loopbackHost = (host: string | undefined, port: number): boolean => host === `127.0.0.1:${port}` || host === `localhost:${port}`;
 
-// A browser drops HTTPS's default port: on 443 it sends `box.tail.ts.net` as Host and `https://box.tail.ts.net` as
-// Origin, while a client that keeps the port sends `box.tail.ts.net:443`. Both name the same authority.
+// A browser drops HTTPS's default port; the bare Host and the Host with :443 name the same authority.
 const tailnetHost = (host: string | undefined, dns: string, port: number): boolean => host === `${dns}:${port}` || (port === 443 && host === dns);
 const HTTPS = "https://";
 

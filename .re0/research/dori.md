@@ -4,7 +4,7 @@
 
 ## 읽은 범위 (증거의 한계)
 
-읽음: `~/.dori` 최상위 목록과 `config.json`, `roles.json`, `bot.ts`, `inbox.ts`, `relay.ts`, `discord-inbound.ts`, `discord-reply.ts`, `supervisor.ts`, `prompts/lead.md`·`duty.md`, `state/`의 supervisor.json·discord-startup.md·discord-session-handoff.md·last-handoff.json, `lanes/`의 상태 집계, `dori-mode` 스킬 SKILL.md, `~/src/github.com/sisyphuslabs/dori-superagent`(README, `src/store.ts`, `harness.ts`, `loop.ts` 앞부분, `prompts/lane-footer.md`, `docs/hourly-loop.md`).
+읽음: `~/.dori` 최상위 목록과 `config.json`, `roles.json`, `bot.ts`, `inbox.ts`, `relay.ts`, `discord-inbound.ts`, `discord-reply.ts`, `supervisor.ts`, `prompts/lead.md`·`duty.md`, supervisor 상태와 시작·인수 절차의 개요, `lanes/`의 상태 집계, `dori-mode` 스킬 SKILL.md, dori-superagent 소스(README, `src/store.ts`, `harness.ts`, `loop.ts` 앞부분, `prompts/lane-footer.md`, `docs/hourly-loop.md`).
 읽지 않음: `dori-mode/scripts` 본문과 references(sessions, done-protocol 등), `telemetry.ts`, `herdr.ts`, lane 안의 omo 세션 대화, `research/`·`runs/`·`briefs/`의 내용, `dori-superagent/test`.
 실행한 것: 없다. 파일을 읽기만 했다. "동작한다"는 문서·코드·파일 상태 기준이다.
 
@@ -20,9 +20,9 @@
 | 반복 작업 | 없음 | hourly loop(backlog에서 다음 항목을 시작) |
 | 사람과의 접점 | Discord(agent-messenger) | 같음. Gateway 리스너는 `~/.dori/discord-inbound.ts`가 따로 담당 |
 
-2026-11-02에 세대 1에서 2로 "cutover"를 했다(`archive/cutover-20261102`, `archive/dori-mode-backup-20261102`: 옛 plist, 백업 config, 커밋 안 된 diff). `~/.dori`의 Discord 스크립트들(`discord-inbound.ts`, `inbox.ts`, `relay.ts`)은 세대와 무관하게 남아 있고, harness의 lead 프롬프트(`prompts/lead.md`)가 그 스크립트의 응답 규칙을 직접 가리킨다.
+세대 1에서 2로 전환했다. 충돌을 피하려고 이전 서비스 설정을 보관했다. `~/.dori`의 Discord 스크립트들(`discord-inbound.ts`, `inbox.ts`, `relay.ts`)은 세대와 무관하게 남아 있고, harness의 lead 프롬프트(`prompts/lead.md`)가 그 스크립트의 응답 규칙을 직접 가리킨다.
 
-관찰한 불일치(읽은 시점, 원인은 모른다): `config.json`의 `leadPane`(`w4H:p41`)과 `roles.json`의 `lead`(`w4V:p1`)가 서로 다르다. lead pane의 출처가 두 곳이다. `backlog/`, `receipts/`, `loop/runs/`는 읽은 시점에 비어 있었다(세대 2의 backlog·merge 게이트·hourly loop를 이 설치에서는 아직 쓰지 않았거나 지웠다는 뜻일 수 있으나, 어느 쪽인지 확인하지 못했다).
+관찰한 불일치(읽은 시점, 원인은 모른다): `config.json`의 `leadPane`과 `roles.json`의 `lead`가 서로 다른 pane을 가리켰다. lead pane의 출처가 두 곳이다. `backlog/`, `receipts/`, `loop/runs/`는 읽은 시점에 비어 있었다(세대 2의 backlog·merge 게이트·hourly loop를 이 설치에서는 아직 쓰지 않았거나 지웠다는 뜻일 수 있으나, 어느 쪽인지 확인하지 못했다).
 
 ## 2. 디렉터리 지도 (사실)
 
@@ -37,7 +37,7 @@
   receipts/ backlog/ loop/runs/   머지 영수증, 작업 백로그, hourly loop 기록(읽은 시점 비어 있음)
   runs/ research/        lane이 남긴 산출물·초안·조사 결과 (각 80여 개 항목)
   state/                 세대 1 상태: lanes/ 165건, discord-inbox.json, 배치별 *.reply 파일, alerts.log, supervisor.json,
-                         startup·handoff 런북, 이전 설정 백업, deferred-work.md 등 1,100여 파일
+                         시작·인수 기록과 이전 설정 백업 등 1,100여 파일
   discord-inbound.ts discord-reply.ts inbox.ts relay.ts bot.ts backfill.ts   Discord Gateway 쪽 스크립트
   supervisor.ts          alerts.log로 단위 프로세스를 감시·재시작
   tools/ src/ archive/ .omo/   보조 도구, 옛 스킬 소스 복사본, 보관, omo 작업 메모
@@ -60,9 +60,9 @@
 - 즉 "보내기 전에 플랫폼에서 찾기"(Pots의 `findSent`, Pivot의 Receipt와 같은 문제)를 **소스 메시지 참조**를 키로 풀었다. 키는 하나의 배치이지 메시지마다가 아니다.
 
 ### 3.3 프로세스 관리는 supervisor와 런북이다
-- `supervisor.ts`는 `state/supervisor.json`의 단위 목록(watch, dead, guard, freshness 등)을 띄우고, 종료하면 5초 후 다시 띄우며, 출력 중 정규식에 맞는 줄만 `alerts.log`에 남긴다. pid로 싱글턴을 지킨다. `discord-startup.md`는 알려진 구멍을 적어둔다: supervisor를 `kill -9` 하면 자식이 고아가 되고 launchd가 두 번째 묶음을 띄운다.
-- 두 LaunchAgent(`dev.dori.listener`, `dev.dori.supervisor`)가 프로세스를 맡는다. 읽은 시점 `~/Library/LaunchAgents`에는 `dev.dori.listener.plist`만 남아 있다(supervisor plist는 `archive/cutover`로 옮겨졌다).
-- lead가 바뀌는 일은 실제로 있고 별도 런북이 있다(`discord-session-handoff.md`). 핵심 규칙: **"takeover ready"는 교체 세션의 신원·입력 준비·실제 수신 구독·바인딩 일치·Gateway 건강·답이 없는 배치 처리가 전부 읽어서 확인된 상태**이고, 명령 종료 코드나 로그 한 줄은 증거가 아니다. 자연 이벤트로 끝까지 받아본 뒤에야 "수신 확인"이라고 말한다.
+- `supervisor.ts`는 상태 파일의 단위 목록을 띄우고, 자식이 종료하면 5초 후 다시 띄운다. 패턴에 맞는 출력만 경보 로그에 남기며 PID로 단일 실행을 지킨다. 강제 종료 시 자식이 고아가 되어 서비스 관리자가 두 번째 묶음을 띄울 수 있다.
+- 리스너와 supervisor는 별개의 LaunchAgent로 관리하도록 설계되었지만, 조사 시점에는 리스너만 등록되어 있었다.
+- Lead 교체에는 수동 인수 절차가 있었다. 핵심 교훈은 입력 준비와 경로의 일치만으로 충분하지 않으며, 실제 이벤트가 끝까지 전달되는지 확인해야 한다는 것이다. 종료 코드나 로그 한 줄만으로는 복구를 입증하지 못한다.
 
 ### 3.4 완료와 병합은 lead의 검증이다
 - harness의 lead 프롬프트: "완료(완료 버킷)는 lane의 말이 아니라 실제 파일이나 실행 출력으로 확인한 뒤에만". `ready`는 증거 링크가 없으면 거부한다.
@@ -75,7 +75,7 @@
 
 ### 3.6 개인화와 산출물
 - 성격/지시: `prompts/lead.md`(역할, Discord 응답 규칙, 존댓말, 보고 3버킷 미작업/작업/완료)와 스킬 SKILL.md의 "Writing to the owner"(이모지 금지, 사용자의 말투에 맞춤, 짧게 여러 메시지로 나눔). 파일 하나가 아니라 **역할 프롬프트 + 스킬 본문**이다. 이름은 처음에 사용자에게 묻고 메모리에서 읽는다고 스킬에 적혀 있다.
-- 작업 공간: lane마다 `cwd`가 있고(brief와 함께 lane 레코드에 저장), 에이전트가 자유롭게 산출물을 두는 곳이 `~/.dori/runs/`, `research/`, `briefs/`다(`deferred-work.md`가 "초안은 `~/.dori/runs/` 아래"라고 규칙으로 적는다). 즉 Dori에는 Pots의 `workspace/` 같은 단일 폴더는 없고, **홈 아래에 용도별 산출물 폴더가 여럿 있다**.
+- 작업 공간: lane마다 `cwd`가 있고(brief와 함께 lane 레코드에 저장), 산출물은 Dori 홈 아래 `runs/`, `research/`, `briefs/`로 나뉜다. Pots의 `workspace/` 같은 단일 폴더는 없다.
 
 ## 4. 교훈
 
