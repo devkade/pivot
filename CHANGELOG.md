@@ -94,6 +94,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
   reload also follows the link when it is pointed elsewhere (#104; `hot-reload.test.ts`).
 - Setup keeps entry options when reconfiguring the same package, but resets `provides`, `description`, and `model`
   when replacing the package so it starts with its own attach points (#106; `79-extension-entry.test.ts`).
+- Retrying a Discord reply after the nonce window no longer sends a duplicate when the original is beyond the
+  catch-up limit; recovery reads until every chunk is found or it reaches the end of history (#100; `send-retry.test.ts`).
+- A background descendant of a Main shell command can still write to inherited output after Main returns. The
+  collector drains and discards that output without delaying the result or growing the capture (#101;
+  `59-main-shell-output.test.ts`).
+- A console follow that disconnects while its watch is opening stops the watch and frees its stream slot as soon as
+  the open settles (#102; `46-follow-stream-bound.test.ts`).
 
 ## 0.2.0 — 2026-11-30
 
