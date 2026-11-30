@@ -10,6 +10,8 @@ import {
   type WatchdogReader,
 } from "@pivot/extension-api";
 import type { Receipt, S4Core, TicketView } from "./api.ts";
+import { CoreError } from "./errors.ts";
+import type { RunningPivot } from "./options.ts";
 
 // A Watchdog's scoped read of the core API: four reads, narrowed to the snapshots the extension-api names. It holds no
 // write path and no full TicketView.
@@ -78,46 +80,109 @@ export interface WatchdogHost {
 }
 
 export interface RunningWatchdogs {
-  // Stops every Watchdog this start built, once; the session's close calls it too. Resolves after each start settled.
+  // Stops this generation once. Rejects if any cleanup failed or did not finish by its deadline.
   stop(): Promise<void>;
 }
 
-// Builds and starts each Watchdog for one open. A factory that throws, a start that rejects, or a stop that rejects
-// reaches onError and never keeps the others from running.
+type SessionEnd = Awaited<RunningPivot["closed"]>;
+
+export function closeWithWatchdogs(ended: Promise<SessionEnd>, current: () => RunningWatchdogs): Promise<SessionEnd> {
+  return ended.then(
+    async (end) => {
+      try {
+        await current().stop();
+        return end;
+      } catch (error) {
+        // Cleanup reports its own errors; a storage failure is still the cause of this session ending.
+        return end.kind === "failed" ? end : { kind: "failed", error };
+      }
+    },
+    async (error: unknown) => {
+      await current().stop().catch(() => undefined);
+      throw error;
+    },
+  );
+}
+
+export async function closeWatchdogs(closed: Promise<SessionEnd>, watchdogs: RunningWatchdogs): Promise<void> {
+  const end = await closed;
+  // A failed session needs no further error from close() unless Watchdog cleanup also failed.
+  await watchdogs.stop().catch(() => {
+    if (end.kind === "failed") throw end.error;
+  });
+}
+
+const WATCHDOG_SHUTDOWN_MS = 10_000;
+
+class WatchdogShutdownTimeout extends Error {
+  constructor(name: string, phase: string) {
+    super(`Watchdog ${name}: ${phase} timed out during shutdown`);
+    this.name = "WatchdogShutdownTimeout";
+  }
+}
+
+// Builds and starts each Watchdog for one open or reload. Startup failure is reported but does not leave a handle to stop.
 export function startWatchdogs(host: WatchdogHost): RunningWatchdogs {
-  const starts: Promise<ExtensionHandle | undefined>[] = [];
+  let stopped: Promise<void> | undefined;
+  const receive: Receive = async (trigger) => {
+    if (stopped) throw new CoreError("unavailable", "This Watchdog generation has stopped");
+    await host.core.receive(trigger);
+  };
+  const report = (error: unknown): void => {
+    try {
+      host.onError(error);
+    } catch {
+      // A reporting hook must not change the lifecycle outcome or interrupt another Watchdog's cleanup.
+    }
+  };
+  const cleanups: (() => Promise<void>)[] = [];
   for (const factory of host.factories) {
     let extension: WatchdogExtension;
     try {
       extension = factory(watchdogReaderOf(host.core));
     } catch (error) {
-      host.onError(error);
+      report(error);
       continue;
     }
-    starts.push(startWatchdog(extension, host));
+    const started = Promise.resolve()
+      .then(() => extension.start(receive, readOnlySourceContext()))
+      .catch(report);
+    cleanups.push(() => stopWatchdog(extension.name, started, report));
   }
-  let stopped: Promise<void> | undefined;
   const stop = (): Promise<void> => {
-    stopped ??= (async () => {
-      for (const handle of await Promise.all(starts)) {
-        if (handle) await Promise.resolve().then(() => handle.stop()).catch(host.onError);
-      }
-    })();
+    stopped ??= Promise.resolve().then(async () => {
+      const results = await Promise.allSettled(cleanups.map((cleanup) => cleanup()));
+      const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []));
+      if (failures.length > 0) throw new AggregateError(failures, "Watchdog cleanup incomplete");
+    });
     return stopped;
   };
-  void host.closed.then(stop, stop);
+  // The session caller observes the same stop result through closed. This automatic trigger owns no second rejection.
+  void host.closed.then(stop, stop).catch(() => undefined);
   return { stop };
 }
 
-async function startWatchdog(extension: WatchdogExtension, host: WatchdogHost): Promise<ExtensionHandle | undefined> {
-  const receive: Receive = async (trigger) => {
-    await host.core.receive(trigger);
-  };
-  return Promise.resolve()
-    .then(() => extension.start(receive, readOnlySourceContext()))
-    .then((result): ExtensionHandle | undefined => result || undefined)
+async function stopWatchdog(name: string, started: Promise<ExtensionHandle | void>, report: (error: unknown) => void): Promise<void> {
+  let phase = "start";
+  // Keep this continuation after the deadline: a late start still hands us a handle that must be stopped once.
+  const cleanup = started
+    .then(async (handle) => {
+      phase = "stop";
+      await handle?.stop();
+    })
     .catch((error: unknown) => {
-      host.onError(error);
-      return undefined;
+      report(error);
+      throw error;
     });
+  const deadline = Promise.withResolvers<never>();
+  const timer = setTimeout(() => {
+    const error = new WatchdogShutdownTimeout(name, phase);
+    deadline.reject(error);
+    report(error);
+  }, WATCHDOG_SHUTDOWN_MS);
+  try {
+    await Promise.race([cleanup, deadline.promise]);
+  } finally {
+    clearTimeout(timer);
+  }
 }

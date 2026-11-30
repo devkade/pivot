@@ -46,7 +46,7 @@ import { listCursors, seedCursor } from "./source-cursors.ts";
 import { stop } from "./stop.ts";
 import { createTicketSpans } from "./telemetry.ts";
 import { createTicketTasks } from "./ticket-task.ts";
-import { startWatchdogs } from "./watchdogs.ts";
+import { closeWatchdogs, closeWithWatchdogs, startWatchdogs } from "./watchdogs.ts";
 import { builtinExecutorExtensions, createBuiltinExecutor } from "./builtin-executor.ts";
 import { checkExecutorOptions, createExecutorSet } from "./executors.ts";
 import type { TicketInput } from "./ticket-types.ts";
@@ -441,7 +441,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     const watchdogsFrom = (factories: readonly WatchdogFactory[]) => startWatchdogs({ core: api, closed: ended, factories, onError: options.onWatchdogError ?? runtime.reportExtension });
     let watchdogs = watchdogsFrom(options.watchdogs ?? []);
     // The Watchdogs stop on `ended` and `closed` waits for that stop, so neither waits on the other. It reads `watchdogs` after flags.ended is set, when a reload no longer replaces it.
-    const closed = ended.finally(() => watchdogs.stop());
+    const closed = closeWithWatchdogs(ended, () => watchdogs);
 
     // Reloads run one at a time; close waits for the one in flight, so no handle it starts outlives the session.
     let restarting: Promise<void> = Promise.resolve();
@@ -479,7 +479,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
           } catch (error) {
             if (!flags.ended) throw error;
           }
-          await closed;
+          await closeWatchdogs(closed, watchdogs);
         })();
         return closing;
       },

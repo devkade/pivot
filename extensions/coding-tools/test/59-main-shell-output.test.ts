@@ -12,18 +12,20 @@ import { mainShell } from "../src/main-shell.ts";
 const CAP = 50 * 1024;
 const burst = "head -c 131072 /dev/zero | tr '\\000' x; printf 'command-finished\\n' > finished";
 
-async function shell(t: TestContext, options: { now?: () => number; limitSeconds?: number } = {}) {
+async function shell(t: TestContext, options: { now?: () => number; limitSeconds?: number; refuse?: boolean } = {}) {
   const jobsDir = await mkdtemp(join(tmpdir(), "pivot-main-output-"));
   t.after(() => rm(jobsDir, { recursive: true, force: true }));
   const tool = mainShell(createBashTool(), { limitSeconds: options.limitSeconds ?? 5, jobsDir, env: { PATH: process.env.PATH ?? "" } });
   const chunks: string[] = [];
+  const attempts: { pid: number; out: string; exit: string }[] = [];
   const api = {
     agent: async () => ({ extensions: [{ name: CORE_EXTENSION_NAMES.main }], cwd: jobsDir }),
     now: options.now ?? Date.now,
     watchDoc: async () => undefined,
     output: (text: string) => chunks.push(text),
     retainedOutput: () => ({ text: chunks.join(""), truncated: false }),
-    executeTool: async (_name: string, args: { pid: number; out: string }) => {
+    executeTool: async (_name: string, args: (typeof attempts)[number]) => {
+      attempts.push(args);
       t.after(() => {
         try {
           process.kill(-args.pid, "SIGKILL");
@@ -31,10 +33,12 @@ async function shell(t: TestContext, options: { now?: () => number; limitSeconds
           // The test command already ended.
         }
       });
+      if (options.refuse) return { isError: true, diagnostics: [{ severity: "error", message: "job adoption refused" }] };
       return { structuredOutput: { jobId: "j1" } };
     },
   };
   return {
+    attempts,
     chunks,
     jobsDir,
     run: (args: { command: string; timeout?: number }, context = BACKGROUND_CONTEXT) => tool.execute(args, api as never, context),
@@ -112,4 +116,16 @@ test("Main keeps all output that exactly fits the capture budget", async (t) => 
   const result = await run({ command: `head -c ${CAP} /dev/zero | tr '\\000' x` });
   assert.deepEqual(result.structuredOutput, { output: "x".repeat(CAP), truncated: false, exitCode: 0 });
   assert.equal(chunks.join("").length, CAP);
+});
+
+test("#105: Main stops and removes a command when the core refuses adoption", { timeout: 10_000 }, async (t) => {
+  const { attempts, run } = await shell(t, { limitSeconds: 1, refuse: true });
+  const result = await run({ command: "echo not-adopted; sleep 30" });
+  assert.equal(result.isError, true);
+  assert.match(JSON.stringify(result.output), /so it was stopped: job adoption refused/);
+  assert.equal(attempts.length, 1);
+  const { pid, out, exit } = attempts[0]!;
+  await t.waitFor(() => assert.throws(() => process.kill(pid, 0), { code: "ESRCH" }));
+  await assert.rejects(stat(out), { code: "ENOENT" });
+  await assert.rejects(stat(exit), { code: "ENOENT" });
 });

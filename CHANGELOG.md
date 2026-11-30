@@ -23,6 +23,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
   once more that the answer was not delivered, and Main posts it with `reply` itself. If that also ends without
   `reply`, the host log says `pivot: answer not sent threads=…`. Long runs are checked through their final answer;
   a `progress` heartbeat is not asked about (`reply-nudge.test.ts` RN1-RN6, #109).
+- A retry refused because its Executor is full no longer uses an Assignment number or prevents a later retry after a
+  slot frees. A start that fails gives back a slot it only reserved (#99; `executor-sessions.test.ts`).
+- A Main shell command keeps running as a background job once its record and observer are committed, even when the
+  immediate handover to a Ticket or the Ticket lookup fails (#105; `jobs.test.ts`).
+- A Watchdog that never finishes starting or stopping no longer holds shutdown or in-process reopen indefinitely.
+  Other Watchdogs still stop, and Pivot reports incomplete cleanup (#107; `watchdogs.test.ts` W9, `open-loop.test.ts`).
 - The in-process Watchdog no longer lets notices whose thread does not exist yet (a notify channel nobody posted in)
   take its per-tick notice budget: five of them ahead of a valid notice held it back on every tick. They are skipped
   without using a slot, and the Watchdog's `tick` health turns `degraded` while any are skipped (`safety.test.ts` T17).

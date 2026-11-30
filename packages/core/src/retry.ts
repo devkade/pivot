@@ -1,15 +1,16 @@
-import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
+import type { ConversationId, TaskId, Tx } from "@earendil-works/pi-durable";
 import type { RetryInput, RetryResult, TicketStatus } from "./api.ts";
 import { applyDelivery, statusOf } from "./attention.ts";
-import { startRetry } from "./assignment.ts";
+import { reportSessionLimit, startRetry } from "./assignment.ts";
 import { CTX } from "./ctx.ts";
 import { REPORT_SEQ_STRIDE } from "./deliver.ts";
-import { AssignmentCountDoc, TicketStateDoc } from "./docs.ts";
+import { AssignmentCountDoc, TicketStateDoc, type TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
+import { reserveSessionIn, type SessionAdmission, type SessionLimit } from "./executor-sessions.ts";
 import { retryFaultText, retrySwitchText, retryText, SWITCHED_RESULT_TEXT } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { extensionStop } from "./stop.ts";
-import { checkpointOf, endedOf, inputOf, laneIn, periodsIn, resultOf } from "./ticket-lookup.ts";
+import { checkpointOf, endedOf, inputOf, laneIn, periodsIn, resultOf, type TicketRecord } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
 type Outcome =
@@ -17,6 +18,8 @@ type Outcome =
   | { readonly kind: "stopped" }
   | { readonly kind: "refused"; readonly status: TicketStatus }
   | { readonly kind: "repeat"; readonly number: number }
+  | { readonly kind: "capacity"; readonly executor: SessionLimit }
+  | { readonly kind: "missing_executor" }
   | {
       readonly kind: "period";
       readonly number: number;
@@ -28,7 +31,36 @@ type Outcome =
       readonly entry: { readonly number: number; readonly text: string };
       readonly input: TicketInput;
       readonly lane: number | null;
+      readonly session: Extract<SessionAdmission, { kind: "admitted" }>;
     };
+
+async function recordRetry(
+  rt: Runtime,
+  tx: Tx,
+  period: TicketRecord,
+  input: TicketInput,
+  state: TicketStateValue,
+  report: NonNullable<TicketStateValue["latestReport"]>,
+): Promise<Outcome> {
+  const last = state.retries?.at(-1);
+  if (last && last.afterReportSeq === state.reportSeq) return { kind: "repeat", number: last.number };
+
+  // A repeated capacity refusal can leave reportSeq unchanged, so record only retries admitted to start.
+  const executor = rt.executors.of(input);
+  if (!executor) return { kind: "missing_executor" };
+  const session = await reserveSessionIn(rt, tx, executor, input.ticketId);
+  if (session.kind === "full") return { kind: "capacity", executor };
+
+  const entry = { number: input.base + state.assignments + 1, text: retryText(report) };
+  state.assignments += 1;
+  // A retry is a new Assignment, so the heartbeat clock (S10) starts again.
+  state.assignmentStartedAt = rt.now();
+  state.retries ??= [];
+  state.retries.push({ ...entry, at: rt.now(), afterReportSeq: state.reportSeq });
+  (await tx.doc(AssignmentCountDoc, input.ticketId, null)).latest = entry.number;
+  applyDelivery(state);
+  return { kind: "open", entry, input, lane: await laneIn(tx, period), session };
+}
 
 export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
   const ticketId: unknown = input?.ticketId;
@@ -105,18 +137,7 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
           counter.latest = base + 1;
           return { kind: "period", number: base + 1, ended: { taskId: latest.id as number, latch: checkpoint.latch, input: previous, lane } };
         }
-        const last = state.retries?.at(-1);
-        if (last && last.afterReportSeq === state.reportSeq) return { kind: "repeat", number: last.number };
-
-        const entry = { number: previous.base + state.assignments + 1, text: retryText(state.latestReport) };
-        state.assignments += 1;
-        // A retry is a new Assignment, so the heartbeat clock (S10) starts again.
-        state.assignmentStartedAt = rt.now();
-        state.retries ??= [];
-        state.retries.push({ ...entry, at: rt.now(), afterReportSeq: state.reportSeq });
-        (await tx.doc(AssignmentCountDoc, ticketId, null)).latest = entry.number;
-        applyDelivery(state);
-        return { kind: "open", entry, input: previous, lane: await laneIn(tx, latest) };
+        return recordRetry(rt, tx, latest, previous, state, state.latestReport);
       }, CTX);
 
       switch (outcome.kind) {
@@ -128,6 +149,11 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
           return { result: "not_retryable", ticketId, status: outcome.status };
         case "repeat":
           return { result: "retried", ticketId, assignment: outcome.number };
+        case "capacity":
+          await reportSessionLimit(rt, ticketId, outcome.executor);
+          throw new CoreError("unavailable", `retry: the Executor "${outcome.executor.id}" is at capacity`);
+        case "missing_executor":
+          throw new CoreError("unavailable", "retry: the Ticket's Executor is not available");
         case "period":
           await rt.failpoint("retry.after-commit");
           if (outcome.ended) {
@@ -138,7 +164,7 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
           return { result: "retried", ticketId, assignment: outcome.number };
         case "open":
           await rt.failpoint("retry.after-commit");
-          await startRetry(rt, outcome.input, outcome.entry, (outcome.lane ?? undefined) as ConversationId | undefined, (error) => rt.reportExtension(error));
+          await startRetry(rt, outcome.input, outcome.entry, (outcome.lane ?? undefined) as ConversationId | undefined, (error) => rt.reportExtension(error), outcome.session);
           await rt.failpoint("retry.after-handoff");
           return { result: "retried", ticketId, assignment: outcome.entry.number };
       }
