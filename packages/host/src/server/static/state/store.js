@@ -58,6 +58,8 @@ export function initialState(saved = {}) {
     // the primary sidebar sits on (Main sits on the other). The phone has no sidebars and ignores them.
     mainHidden: saved.mainHidden === true,
     mainWide: false,
+    // The phone: whether the list of conversations lies over the open one. Not kept: opening anything clears it.
+    phoneList: false,
     sidebarHidden: saved.sidebarHidden === true,
     sidebarSide: saved.sidebarSide === "right" ? "right" : "left",
     // What the title bar's search entry holds: the Ticket list shows only the Tickets whose title has it.

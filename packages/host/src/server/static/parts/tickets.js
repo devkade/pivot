@@ -1,5 +1,5 @@
 // The list of views a person can open: Main, All, the Tickets in flight and, folded, the finished ones. Picking one
-// opens it through the actions; `onPick` lets the shell that placed the list follow the pick (the phone leaves its list).
+// opens it through the actions (on the phone, opening also takes the list away: `actions.open`).
 
 import { TICKET_SECTION } from "../state/model.js";
 import { ALL, MAIN, sameView } from "../state/store.js";
@@ -22,7 +22,7 @@ const STATES = {
 };
 
 /** Mounts the list into `box`; returns `{ destroy() }`. */
-export function mountTicketList(box, { store, actions }, { onPick } = {}) {
+export function mountTicketList(box, { store, actions }) {
   const { state } = store;
   const nav = el("nav", "nav-items");
   nav.setAttribute("aria-label", "대화");
@@ -36,10 +36,7 @@ export function mountTicketList(box, { store, actions }, { onPick } = {}) {
     const look = status ? (STATES[status] ?? { icon: "\u00b7", tone: "muted" }) : undefined;
     button.append(el("span", look ? `state ${look.tone}` : "state", look ? look.icon : ""), el("span", "nav-title", label), el("span", "nav-age", age ?? ""));
     if (status) button.title = `${label} \u00b7 ${stateLabel(status)}`;
-    button.addEventListener("click", () => {
-      actions.open(view);
-      onPick?.(view);
-    });
+    button.addEventListener("click", () => actions.open(view));
     return button;
   }
 

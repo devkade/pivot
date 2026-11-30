@@ -132,12 +132,13 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
     store.emit("frame");
   }
 
-  // Not kept between visits: a fresh open decides it (`firstScreen`).
-  function setMainWide(wide) {
-    if (state.mainWide === wide) return;
-    state.mainWide = wide;
+  // A frame field not kept between visits (Main enlarged, the phone's list): a fresh open decides it (`firstScreen`).
+  function setUnsaved(field, on) {
+    if (state[field] === on) return;
+    state[field] = on;
     store.emit("frame");
   }
+  const setMainWide = (wide) => setUnsaved("mainWide", wide);
 
   // The panel (Jobs, Models, Extensions) sits in the body on the desktop, under an enlarged Main: the two exclude each
   // other, so a panel that says it is open is one that can be seen and used.
@@ -347,6 +348,8 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
       if (view.kind === "main") setFrame("mainHidden", MAIN_HIDDEN_KEY, false);
       // A tab opened from an enlarged Main (a Ticket link, say) has to show: Main goes back to its sidebar.
       else setMainWide(false);
+      // Opening anything on the phone closes the list over it, so what was opened is what shows.
+      setUnsaved("phoneList", false);
       if (sameView(view, state.view)) return;
       state.view = view;
       setTabs(withTab(state.tabs, view));
@@ -388,6 +391,8 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
       }
       setMainWide(wide);
     },
+    /** The phone: lays the list of conversations over the open one, or takes it away (Back, the activity bar). */
+    setPhoneList: (open) => setUnsaved("phoneList", open),
     setSidebarHidden: (hidden) => setFrame("sidebarHidden", SIDEBAR_HIDDEN_KEY, hidden),
     /** Puts the primary sidebar on `side` ("left" or "right"); Main moves to the other side. */
     setSidebarSide(side) {

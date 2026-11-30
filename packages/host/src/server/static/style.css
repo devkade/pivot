@@ -112,7 +112,18 @@ kbd { font: var(--fs-1) var(--mono); }
    the same in both, and a rule for one shell only names it with [data-shell]. */
 #app { height: 100%; }
 .frame { height: 100%; display: flex; }
-[data-shell="phone"] .frame { flex-direction: column; }
+/* The phone frame follows the visual viewport (phone.js sizes it), so it is fixed to the top rather than sized by the
+   page: only the content inside it scrolls, and the on-screen keyboard shortens it from below. */
+[data-shell="phone"] .frame {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: 48px minmax(0, 1fr);
+  grid-template-areas: "top top" "act screens";
+}
 
 /* The desktop frame (shells/desktop.js): a title bar over an activity bar, the primary sidebar, the body and Main's
    sidebar, with a status bar under all of them. The primary sidebar and Main swap sides together. */
@@ -390,18 +401,24 @@ details.tool.pinned { border-left: 2px solid var(--line); }
 .composer-send:disabled { opacity: 0.6; }
 .composer-send.sending { animation: spin 1s linear infinite; }
 
-/* The phone shell: a bar, then one screen. The list of conversations lies over the open one (phone.js keeps which). */
-[data-shell="phone"] .topbar { gap: 8px; padding: env(safe-area-inset-top) 4px 0; height: calc(48px + env(safe-area-inset-top)); }
+/* The phone shell: a top bar over a narrow activity bar and one screen to its right. The list of conversations lies
+   over the open one (phone.js keeps which). */
+[data-shell="phone"] .topbar { grid-area: top; gap: 8px; padding: env(safe-area-inset-top) 4px 0; height: calc(48px + env(safe-area-inset-top)); }
+[data-shell="phone"] .activitybar { padding-bottom: env(safe-area-inset-bottom); }
+[data-shell="phone"] .act { width: var(--target); height: var(--target); }
+[data-shell="phone"] .act[aria-expanded="true"], [data-shell="phone"] .act[aria-current="page"] { color: var(--ink); background: var(--block); }
 /* No health line to take the slack on the phone: the title (the page's h1) does, keeping the controls at the edge. */
 .phone-heading { flex: 1 1 auto; min-width: 0; margin: 0; font: inherit; display: flex; }
 .phone-back[hidden] + .phone-heading { padding-left: 8px; }
 /* The keyboard hint is for a keyboard; on a phone its room goes to the input's own controls. */
 [data-shell="phone"] .composer-hints { display: none; }
 [data-shell="phone"] .view-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.phone-back { flex: none; display: grid; place-items: center; color: var(--ink); font-size: var(--fs-4); line-height: 1; }
-.phone-screens { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.phone-back { flex: none; display: grid; place-items: center; color: var(--ink); }
+.phone-back .icon { width: 22px; height: 22px; }
+.phone-screens { grid-area: screens; min-width: 0; min-height: 0; position: relative; display: flex; flex-direction: column; }
 .phone-item { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .phone-list { position: absolute; inset: 0; z-index: 5; background: var(--chrome); overflow-y: auto; padding-bottom: env(safe-area-inset-bottom); }
+.phone-search { display: block; width: calc(100% - 24px); margin: 8px 12px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--paper); }
 [data-shell="phone"] .conv-column { padding-left: 12px; padding-right: 12px; }
 [data-shell="phone"] .steps-body { padding-left: 8px; }
 /* A run's error line is the one thing that may wrap: an ellipsis would hide the message the fold exists to show. */
@@ -467,8 +484,9 @@ details.tool.pinned { border-left: 2px solid var(--line); }
 .panel-toggle { display: grid; place-items: center; border-radius: var(--r-sm); padding: 0 8px; color: var(--mute); font-size: var(--fs-2); line-height: 1; }
 .panel-toggle:hover { color: var(--ink); background: var(--block); }
 .panel-toggle.active { color: var(--ink); background: var(--block); }
-/* On the phone the panel covers the screen. */
-[data-shell="phone"] .panel { position: fixed; inset: 0; z-index: 20; padding-top: env(safe-area-inset-top); }
+/* On the phone the panel covers everything under the top bar; the bar, with the page's heading and the panel's own
+   toggle, stays. It sits in the frame, so it follows the visual viewport with it. */
+[data-shell="phone"] .panel { position: absolute; top: calc(48px + env(safe-area-inset-top)); left: 0; right: 0; bottom: 0; z-index: 20; }
 
 /* The shortcuts sheet (Cmd+Shift+/): a dialog over a dimmed page, searchable, two columns of groups. */
 .shortcuts { position: fixed; inset: 0; z-index: 50; display: grid; place-items: start center; padding-top: 12vh; background: rgb(0 0 0 / 0.4); }

@@ -40,6 +40,14 @@ message says why and which tests or runs stand behind it. Releases are identifie
   enlarging Main closes the panel. A fresh open with nothing in the address shows Main enlarged; an address that names
   a view opens that view (`console-state.test.ts`, `packages/e2e/test/console/desktop.e2e.test.ts` at 1440 and 1280
   wide).
+- On the phone, the console keeps a top bar and a narrow activity bar (the list of conversations, Main) and shows one
+  thing at a time beside it: the open Ticket, All or Main full screen, or the list over it with the search entry.
+  Opening anything takes the list away, Back returns to it at the same scroll position, and whatever lies under the
+  list or the panel cannot be reached until it closes. The composer stays above the on-screen keyboard, long words
+  wrap instead of widening the page, and every control is a 44 px target. A bare
+  address still opens Main first; whether the phone opens on the Inbox or Main is decision D10, still open
+  (`console-state.test.ts`, `packages/e2e/test/console/phone.e2e.test.ts` at 390×844 and 320×640 in light and dark,
+  `look.e2e.test.ts`).
 
 ## 0.3.0 — 2026-12-01
 

@@ -202,7 +202,7 @@ test("an answer that carries its usage draws the usage line from the history, fr
   }
 });
 
-test("a search typed on the desktop does not hide the phone's list, which has no entry to clear it with", async () => {
+test("a search typed on the desktop shows in the phone's own search entry, where clearing it brings the list back", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, DESKTOP);
   try {
     await page.fill(".title-search", "no Ticket is called this");
@@ -210,6 +210,8 @@ test("a search typed on the desktop does not hide the phone's list, which has no
     await page.setViewportSize(PHONE);
     await page.waitForSelector('#app[data-shell="phone"]');
     await page.click(".phone-back");
+    assert.equal(await page.inputValue(".phone-search"), "no Ticket is called this", "the filter is in sight");
+    await page.fill(".phone-search", "");
     await page.waitForSelector('.phone-list .nav-item:has-text("Fix the build")');
     assert.ok(await page.isVisible('.phone-list .nav-item:has-text("Main")'));
   } finally {
