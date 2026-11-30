@@ -21,6 +21,9 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 - The settings schema setup writes next to `config.json` (`config.schema.json`) accepts `main` and `home`, so an
   editor no longer flags `main.codemode` or `home.channel`, which Pivot itself reads; its root keys now come from the
   loader's own schema (`config-schema.test.ts`).
+- A reply holding one character longer than Discord's limit (a letter with thousands of combining marks is one
+  character) is delivered in several messages instead of failing after eight attempts: `splitText` cuts such a
+  character between code points, so every piece fits (`text.test.ts` G4-G7).
 
 ## 0.2.0 — 2026-11-30
 
