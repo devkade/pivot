@@ -2,7 +2,7 @@
 // group, with its output and its exit code in files, so it outlives the call that started it and Pivot itself. This
 // module owns the record and the process; `job-task.ts` owns the state machine that watches and delivers one.
 import { execFile } from "node:child_process";
-import { readFile, rm } from "node:fs/promises";
+import { open, readFile, rm } from "node:fs/promises";
 import { promisify } from "node:util";
 import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
 import { CTX } from "./ctx.ts";
@@ -47,7 +47,7 @@ export const KILLED_BY_TICKET_END = "ticket ended";
 /** How many jobs the index keeps after they ended, so the page and `npm run status` can still show a recent one. */
 export const JOBS_KEPT = 20;
 
-/** Characters of a job's output the delivered message carries; the rest stays in the output file, whose path it names. */
+/** Bytes of a job's captured output the delivered message carries. */
 export const JOB_TAIL_BYTES = 4_000;
 
 const run = promisify(execFile);
@@ -107,11 +107,22 @@ export async function readExitCode(path: string): Promise<number | undefined> {
   }
 }
 
-/** The last `JOB_TAIL_BYTES` characters of the output file; "" when it is gone. */
+/** The last `JOB_TAIL_BYTES` bytes of the output file, decoded as UTF-8; "" when the file is gone. */
 export async function readTail(path: string): Promise<string> {
   try {
-    const text = await readFile(path, "utf8");
-    return text.length <= JOB_TAIL_BYTES ? text : text.slice(-JOB_TAIL_BYTES);
+    const file = await open(path, "r");
+    try {
+      const { size } = await file.stat();
+      const position = Math.max(0, size - JOB_TAIL_BYTES);
+      const tail = Buffer.alloc(size - position);
+      const { bytesRead } = await file.read(tail, 0, tail.length, position);
+      let start = 0;
+      // Seeking can land inside a UTF-8 character whose first byte was outside the window.
+      if (position > 0) while (start < bytesRead && (tail.readUInt8(start) & 0xc0) === 0x80) start += 1;
+      return tail.toString("utf8", start, bytesRead);
+    } finally {
+      await file.close();
+    }
   } catch {
     return "";
   }

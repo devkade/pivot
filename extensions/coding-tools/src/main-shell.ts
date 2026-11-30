@@ -9,6 +9,8 @@ import { closeSync, existsSync, mkdirSync, openSync } from "node:fs";
 import { open, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { StringDecoder } from "node:string_decoder";
+import { setTimeout as delay } from "node:timers/promises";
 import type { Context } from "@earendil-works/chord";
 import { InboxDoc, type ToolExecutionApi, type ToolExecutionResult, type ToolRegistration } from "@earendil-works/pi-durable";
 import { agentRole } from "@pivot/extension-api";
@@ -20,6 +22,46 @@ const BASH = existsSync("/bin/bash") ? "/bin/bash" : "bash";
 
 /** How often the runner reads new output and looks for the exit file. */
 const POLL_MS = 100;
+
+// Match Durable's default byte retention without relying on its private truncation module.
+const OUTPUT_BYTES = 50 * 1024;
+const OUTPUT_LIMIT_NOTICE = `\n[output truncated at ${OUTPUT_BYTES / 1024} KiB]\n`;
+
+// The detached collector owns the job and its cap even after Pivot exits. Drain after reaching the cap so exceeding it
+// does not send SIGPIPE. Keep the notice's worth of bytes back until we know whether they fit or the notice is needed.
+const COLLECT_OUTPUT = `
+  const { spawn } = require('node:child_process');
+  const { writeFileSync, writeSync } = require('node:fs');
+  const [bash, command, exit, notice, cap] = process.argv.slice(1);
+  const limit = Number(cap);
+  const room = limit - Buffer.byteLength(notice);
+  let written = 0;
+  let extra = Buffer.alloc(0);
+  let capped = false;
+  const child = spawn(bash, ['-c', 'exec "$0" -c "$1" 2>&1', bash, command], { stdio: ['ignore', 'pipe', 'inherit'] });
+  child.stdout.on('data', (chunk) => {
+    if (capped) return;
+    const kept = Math.min(room - written, chunk.length);
+    if (kept > 0) written += writeSync(1, chunk.subarray(0, kept));
+    if (kept === chunk.length) return;
+    if (written + extra.length + chunk.length - kept <= limit) {
+      extra = Buffer.concat([extra, chunk.subarray(kept)]);
+    } else {
+      writeSync(1, notice);
+      capped = true;
+    }
+  });
+  child.on('error', () => writeFileSync(exit, '127'));
+  child.on('exit', (code, signal) => {
+    // Give the pipe its I/O turn, but do not wait for EOF: a background descendant may still hold its write end.
+    setImmediate(() => setImmediate(() => {
+      if (!capped && extra.length > 0) writeSync(1, extra);
+      capped = true;
+      child.stdout.unref();
+      writeFileSync(exit, String(code ?? 128 + require('node:os').constants.signals[signal]));
+    }));
+  });
+`;
 
 /** Queued input that frees Main at once: a person's message or an Executor's Report (both `followUp`), or a steer. */
 const FREEING_MODES = new Set(["followUp", "steer"]);
@@ -34,12 +76,13 @@ export interface MainShellOptions {
 }
 
 /**
- * Wraps `bash` so that in Main it runs through the job runner, keeping the plain tool's name, description, parameters
- * and output shape. An Executor's call, and any conversation outside Pivot, passes through untouched.
+ * Wraps `bash` in Main without changing its arguments. An Executor's call, and any conversation outside Pivot, passes
+ * through untouched.
  */
 export function mainShell(tool: ToolRegistration, options: MainShellOptions): ToolRegistration {
   return {
     ...tool,
+    description: `${tool.description} In Main, the runner captures only the first ${OUTPUT_BYTES / 1024} KiB (including any truncation notice). For detached jobs, capturedOutputPath points to this bounded capture, not the complete output.`,
     async execute(args, api, context) {
       if (agentRole(await api.agent(context)) !== "main") return tool.execute(args, api, context);
       return runInMain(args as { command: string; timeout?: number }, api, context, options);
@@ -47,7 +90,7 @@ export function mainShell(tool: ToolRegistration, options: MainShellOptions): To
   };
 }
 
-type Stop = { readonly kind: "exit"; readonly code: number } | { readonly kind: "arrival" } | { readonly kind: "limit" } | { readonly kind: "deadline" };
+type Stop = { readonly kind: "exit"; readonly code: number } | { readonly kind: "arrival" } | { readonly kind: "limit" } | { readonly kind: "deadline" } | { readonly kind: "abort" };
 
 async function runInMain(
   args: { readonly command: string; readonly timeout?: number },
@@ -103,41 +146,21 @@ async function follow(
   });
   inspect(inbox?.value);
 
-  let offset = 0;
-  const stream = async (): Promise<void> => {
-    const handle = await open(job.out, "r").catch(() => undefined);
-    if (handle === undefined) return;
-    try {
-      const { size } = await handle.stat();
-      if (size <= offset) return;
-      const buffer = Buffer.alloc(size - offset);
-      await handle.read(buffer, 0, buffer.length, offset);
-      offset = size;
-      api.output(buffer.toString("utf8"));
-    } finally {
-      await handle.close();
-    }
+  const output = streamOutput(job.out, api);
+  const cancelled = (): "abort" | "deadline" | undefined => {
+    if (context.abortSignal?.aborted === true) return "abort";
+    if (deadlineMs !== undefined && api.now() - startedAtMs >= deadlineMs) return "deadline";
+    return undefined;
   };
-
-  let stop: Stop | undefined;
-  while (stop === undefined) {
-    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-    await stream();
-    const code = await readExit(job.exit);
-    if (code !== undefined) stop = { kind: "exit", code };
-    else if (context.abortSignal?.aborted === true) break;
-    else if (arrived) stop = { kind: "arrival" };
-    else if (deadlineMs !== undefined && api.now() - startedAtMs >= deadlineMs) stop = { kind: "deadline" };
-    else if (api.now() - startedAtMs >= limit * 1000) stop = { kind: "limit" };
-  }
-  await inbox?.stop();
+  const stop = await poll(job, output.read, cancelled, () => arrived, () => api.now() - startedAtMs >= limit * 1000)
+    .finally(() => inbox?.stop());
 
   // The person asked to stop, or the deadline they set passed: the process ends with the call, nothing is left running.
-  if (stop === undefined) throw new Error("the command was aborted");
+  if (stop.kind === "abort") throw new Error("the command was aborted");
   if (stop.kind === "deadline") {
     const result: ToolExecutionResult = {
       output: [{ type: "text", text: `${api.retainedOutput().text}\nStopped after ${args.timeout} s, the timeout this call asked for.` }],
-      structuredOutput: { output: api.retainedOutput().text, truncated: api.retainedOutput().truncated, exitCode: -1 },
+      structuredOutput: { output: api.retainedOutput().text, truncated: output.capped() || api.retainedOutput().truncated, exitCode: -1 },
       isError: true,
     };
     return { released: false, result };
@@ -145,22 +168,71 @@ async function follow(
 
   let code = stop.kind === "exit" ? stop.code : undefined;
   if (code === undefined) {
-    const handoff = await handOver(job, { command: args.command, startedAtMs, limit, arrival: stop.kind === "arrival" }, api, context);
+    const handoff = await handOver(job, { command: args.command, startedAtMs, limit, arrival: stop.kind === "arrival", capped: output.capped() }, api, context);
     if (handoff.taken) return { released: true, result: handoff.result };
     // The core refuses a pid that is gone, so the likeliest refusal is a command that ended after the last poll: its
     // result is right here. Any other refusal is what Main is told, and the process ends with the call.
     code = await readExit(job.exit);
     if (code === undefined) return { released: false, result: handoff.result };
-    await stream();
+    if (cancelled() === undefined) await output.read();
   }
+  output.end();
   await remove(job);
   const retained = api.retainedOutput();
   const result: ToolExecutionResult = {
     output: [{ type: "text", text: retained.text }],
-    structuredOutput: { output: retained.text, truncated: retained.truncated, exitCode: code },
+    structuredOutput: { output: retained.text, truncated: output.capped() || retained.truncated, exitCode: code },
     ...(code === 0 ? {} : { isError: true as const }),
   };
   return { released: true, result };
+}
+
+async function poll(
+  job: RunningJob,
+  read: () => Promise<void>,
+  cancelled: () => "abort" | "deadline" | undefined,
+  arrived: () => boolean,
+  limitReached: () => boolean,
+): Promise<Stop> {
+  for (;;) {
+    await delay(POLL_MS);
+    const code = await readExit(job.exit);
+    const why = cancelled();
+    if (why === "abort" || (code === undefined && why === "deadline")) return { kind: why };
+    await read();
+    if (code !== undefined) return { kind: "exit", code };
+    if (arrived()) return { kind: "arrival" };
+    if (limitReached()) return { kind: "limit" };
+  }
+}
+
+function streamOutput(path: string, api: ToolExecutionApi) {
+  let offset = 0;
+  let suffix = "";
+  const decoder = new StringDecoder("utf8");
+  return {
+    async read(): Promise<void> {
+      const handle = await open(path, "r").catch(() => undefined);
+      if (handle === undefined) return;
+      try {
+        const { size } = await handle.stat();
+        if (size <= offset) return;
+        const buffer = Buffer.alloc(Math.min(size - offset, OUTPUT_BYTES));
+        const { bytesRead } = await handle.read(buffer, 0, buffer.length, offset);
+        offset += bytesRead;
+        const text = decoder.write(buffer.subarray(0, bytesRead));
+        suffix = `${suffix}${text.slice(-OUTPUT_LIMIT_NOTICE.length)}`.slice(-OUTPUT_LIMIT_NOTICE.length);
+        if (text !== "") api.output(text);
+      } finally {
+        await handle.close();
+      }
+    },
+    end(): void {
+      const text = decoder.end();
+      if (text !== "") api.output(text);
+    },
+    capped: () => offset === OUTPUT_BYTES && suffix === OUTPUT_LIMIT_NOTICE,
+  };
 }
 
 /**
@@ -169,7 +241,7 @@ async function follow(
  */
 async function handOver(
   job: RunningJob,
-  how: { readonly command: string; readonly startedAtMs: number; readonly limit: number; readonly arrival: boolean },
+  how: { readonly command: string; readonly startedAtMs: number; readonly limit: number; readonly arrival: boolean; readonly capped: boolean },
   api: ToolExecutionApi,
   context: Context,
 ): Promise<{ readonly taken: boolean; readonly result: ToolExecutionResult }> {
@@ -182,7 +254,7 @@ async function handOver(
     const errors = opened.diagnostics.filter((diagnostic) => diagnostic.severity === "error").map((diagnostic) => diagnostic.message);
     const why = errors.length > 0 ? errors.join("; ") : "shell_job_open returned no job id";
     const text = `${retained.text}\nThe command could not be handed over as a background job, so it was stopped: ${why}`;
-    return { taken: false, result: { output: [{ type: "text", text }], structuredOutput: { output: retained.text, truncated: retained.truncated, exitCode: -1 }, isError: true } };
+    return { taken: false, result: { output: [{ type: "text", text }], structuredOutput: { output: retained.text, truncated: how.capped || retained.truncated, exitCode: -1 }, isError: true } };
   }
   const jobId = result.jobId;
   // Main kept probing for 17 s after a detach in verify-pivot run 20261117-141547 while a person's message waited; the
@@ -196,7 +268,7 @@ async function handOver(
         : `Job ${jobId} keeps running in the background; its result arrives as a message. ${next}`;
   return {
     taken: true,
-    result: { output: [{ type: "text", text: `${retained.text}\n${text}` }], structuredOutput: { output: retained.text, truncated: retained.truncated, exitCode: -1, fullOutputPath: job.out } },
+    result: { output: [{ type: "text", text: `${retained.text}\nCaptured output: ${job.out}\n${text}` }], structuredOutput: { output: retained.text, truncated: how.capped || retained.truncated, exitCode: -1, capturedOutputPath: job.out } },
   };
 }
 
@@ -213,13 +285,11 @@ function start(command: string, where: { readonly cwd: string; readonly jobsDir:
   const exit = join(where.jobsDir, `${id}.exit`);
   const fd = openSync(out, "a");
   try {
-    // The inner shell is bash, as the tool's name and Durable's own bash promise; `/bin/sh` would reject `[[`, arrays and
-    // `source` that the model writes for bash.
-    const child = spawn("/bin/sh", ["-c", '"$0" -c "$1"; printf %s "$?" > "$2"', BASH, command, exit], {
+    const child = spawn(process.execPath, ["-e", COLLECT_OUTPUT, "--", BASH, command, exit, OUTPUT_LIMIT_NOTICE, String(OUTPUT_BYTES)], {
       cwd: where.cwd,
       env: where.env,
       detached: true,
-      stdio: ["ignore", fd, fd],
+      stdio: ["ignore", fd, "ignore"],
     });
     const pid = child.pid;
     if (pid === undefined) throw new Error(`the shell for ${JSON.stringify(command)} could not start`);

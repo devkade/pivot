@@ -10,7 +10,7 @@
     "scripts/check-deps.ts": 607
   },
   "functions": {
-    "extensions/coding-tools/src/main-shell.ts:follow": 79,
+    "extensions/coding-tools/src/main-shell.ts:follow": 60,
     "extensions/messenger/src/index.ts:createDiscordMessenger": 179,
     "extensions/messenger/src/receiver.ts:createReceiver": 188,
     "extensions/messenger/src/receiver.ts:createReceiver.start": 139,

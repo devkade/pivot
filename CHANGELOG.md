@@ -59,6 +59,9 @@ message says why and which tests or runs stand behind it. Releases are git tags 
   the next retry still looks back to the first attempt, instead of to the failed one, both after a restart (where it
   missed the earlier post) and in a running process (where the messenger trusted a nonce older than its 120 s window)
   (#57; `recovery-outbox.test.ts`).
+- Main's shell captures at most 50 KiB per command, including after handoff. It marks cut output without stopping
+  the command, and completed jobs read only the final 4,000 bytes of the captured output (#59;
+  `59-main-shell-output.test.ts`, `59-job-output-tail.test.ts`).
 
 ## 0.2.0 — 2026-11-30
 
