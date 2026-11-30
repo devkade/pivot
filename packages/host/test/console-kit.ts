@@ -108,6 +108,16 @@ export interface Usage {
 }
 export const cacheHitRate = model.cacheHitRate as unknown as (usage: Usage) => number;
 export const contextUsePercent = model.contextUsePercent as unknown as (usage: Usage, contextWindow?: number) => number | undefined;
+export type View = { readonly kind: "main" } | { readonly kind: "all" } | { readonly kind: "ticket"; readonly id: string };
+export interface ComposerRoute {
+  readonly destination: "executor" | "main";
+  readonly executorAvailable: boolean;
+  readonly chip: string | undefined;
+  readonly hint: string;
+  readonly placeholder: string;
+  readonly note: string | undefined;
+}
+export const composerRoute = model.composerRoute as unknown as (view: View, status: string | undefined, target: "ticket" | "main") => ComposerRoute;
 
 /** A conversation entry as the core serves it: `entry({ id: "1.1", kind: "tool_call", tool: "bash" })`. */
 export const entry = (over: Partial<Entry> & Pick<Entry, "id" | "kind">): Entry => ({ at: 1_000, ...over });

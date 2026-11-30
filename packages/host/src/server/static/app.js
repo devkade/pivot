@@ -1,6 +1,6 @@
 // No build step: plain ES modules, loaded by index.html. One `state` object; every render reads it fresh.
 
-import { buildRows, cacheHitRate, contextTone, contextUsePercent, defaultLevel, formatContext, formatCost, formatPrice, formatUsage, nextLevel, shortModel, TICKET_SECTION, toggleFold } from "./model.js";
+import { buildRows, cacheHitRate, composerRoute, contextTone, contextUsePercent, defaultLevel, formatContext, formatCost, formatPrice, formatUsage, nextLevel, shortModel, TICKET_SECTION, toggleFold } from "./model.js";
 import { el, renderRows } from "./transcript.js";
 import { mountExtensions } from "./extensions.js";
 import { mountJobs } from "./jobs.js";
@@ -21,6 +21,7 @@ const els = {
   loadOlder: document.getElementById("loadOlder"),
   hints: document.getElementById("hints"),
   targetChip: document.getElementById("targetChip"),
+  composerNote: document.getElementById("composerNote"),
   working: document.getElementById("working"),
   workingText: document.getElementById("workingText"),
   stopMain: document.getElementById("stopMain"),
@@ -69,7 +70,7 @@ const state = {
   sending: false,
   // "ticket": the composer reaches the shown Ticket's Executor through /api/deliver. "main": it reaches Main,
   // through /api/say (with ticketId when the view is a Ticket, so Main answers in that Ticket's own thread). Only a
-  // Ticket view offers the choice.
+  // Ticket view offers the choice, and a Stopped one sends to Main whatever was chosen (`composerRoute`).
   target: "main",
   // { settings, catalogue } for the shown conversation, from GET /api/agents; undefined on the All view.
   agent: undefined,
@@ -393,6 +394,8 @@ async function refreshTickets() {
     const page = await api("/api/tickets");
     state.tickets = page.items;
     renderSidebar();
+    // A Ticket that stops while it is open loses its Executor route here, not at the next send's 409.
+    renderComposerMeta();
   } catch (error) {
     setConnected(false, error.message ?? String(error));
   }
@@ -627,15 +630,24 @@ document.addEventListener("keydown", (event) => {
   void applyAgentChange({ thinkingLevel: next });
 });
 
-// The one control that can put text in the wrong place: the chip and the hint both name where it goes.
+// The one control that can put text in the wrong place: the chip, the hint and the placeholder all name where it goes,
+// read from one `composerRoute`, and the send follows the same route.
+function route() {
+  const status = state.view.kind === "ticket" ? state.tickets.find((ticket) => ticket.ticketId === state.view.id)?.status : undefined;
+  return composerRoute(state.view, status, state.target);
+}
+
 function renderComposerMeta() {
-  const ticket = state.view.kind === "ticket";
-  els.targetChip.hidden = !ticket;
-  if (ticket) els.targetChip.textContent = state.target === "ticket" ? "\u2192 Main" : "\u2192 this ticket";
-  const destination = !ticket ? "to Main" : state.target === "ticket" ? "to this ticket" : "to Main";
+  const { chip, executorAvailable, hint, placeholder, note } = route();
+  els.targetChip.hidden = chip === undefined;
+  els.targetChip.textContent = chip ?? "";
+  els.targetChip.disabled = !executorAvailable;
+  els.targetChip.title = executorAvailable ? "switch where this message goes" : "";
+  els.composerNote.hidden = note === undefined;
+  els.composerNote.textContent = note ?? "";
   // The rest of the keys live in the shortcuts sheet; the hint names its key and opens it on a click.
-  els.hints.textContent = `\u21b5 send ${destination} \u00b7 ${modKey()}\u21e7/ shortcuts`;
-  els.input.placeholder = !ticket ? "Message Main" : state.target === "ticket" ? "Message this ticket's Executor" : "Message Main about this ticket";
+  els.hints.textContent = `\u21b5 ${hint} \u00b7 ${modKey()}\u21e7/ shortcuts`;
+  els.input.placeholder = placeholder;
 }
 
 const draftKey = (view) => `pivot.draft.${viewKey(view)}`;
@@ -779,7 +791,7 @@ els.composer.addEventListener("submit", async (event) => {
   els.input.readOnly = true;
   els.error.textContent = "";
   try {
-    if (state.view.kind === "ticket" && state.target === "ticket") {
+    if (route().destination === "executor") {
       await api("/api/deliver", {
         method: "POST",
         body: JSON.stringify({ ticketId: state.view.id, text, clientMessageId: crypto.randomUUID() }),

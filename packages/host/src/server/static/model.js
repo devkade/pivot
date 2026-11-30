@@ -58,6 +58,28 @@ export const TICKET_SECTION = {
   stopped: "finished",
 };
 
+/**
+ * Where the composer sends, said once so the chip, the hint and the placeholder cannot name different places. `view` is
+ * the open view, `status` the open Ticket's status, `target` the person's choice in a Ticket view (`"ticket"` for its
+ * Executor, `"main"`). A Stopped Ticket never resumes and `/api/deliver` refuses it, so it sends to Main whatever the
+ * choice, and `note` says why. Completed and Dropped Tickets keep the choice: what sending to them does is still open.
+ * Only a Ticket view has a chip (`chip` undefined otherwise); a click on it switches the target when `executorAvailable`.
+ */
+export function composerRoute(view, status, target) {
+  const inTicket = view.kind === "ticket";
+  const executorAvailable = inTicket && status !== "stopped";
+  const destination = executorAvailable && target === "ticket" ? "executor" : "main";
+  const place = destination === "executor" ? "Executor" : "Main";
+  return {
+    destination,
+    executorAvailable,
+    chip: inTicket ? `To: ${place}` : undefined,
+    hint: `send to ${place}`,
+    placeholder: destination === "executor" ? "Message this ticket's Executor" : inTicket ? "Message Main about this ticket" : "Message Main",
+    note: inTicket && !executorAvailable ? "This Ticket was stopped and does not resume. Messages go to Main." : undefined,
+  };
+}
+
 /** `"<provider>/<model>"` to the model id alone, for the toolbar, the picker and the transcript. */
 export function shortModel(model) {
   if (!model) return "";

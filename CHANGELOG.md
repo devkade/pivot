@@ -5,6 +5,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Fixed
+
+- In a console Ticket view, the target chip names where the message goes ("To: Executor" or "To: Main"), as the hint
+  and the placeholder do; it used to name the place a click would switch to. On a Stopped Ticket the composer sends to
+  Main with the Ticket's id instead of to its Executor, which answered 409 `ticket_stopped`; the chip cannot switch
+  there, and a line says the Ticket does not resume (#147; `console-composer.test.ts`, not yet tried in a browser).
+
 ## 0.3.0 — 2026-12-01
 
 ### Added
