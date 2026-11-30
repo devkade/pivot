@@ -26,6 +26,8 @@ message says why and which tests or runs stand behind it. Releases are git tags 
   character between code points, so every piece fits (`text.test.ts` G4-G7).
 - Removing `executors.builtin.maxTurns` from `config.json` restores the default for new Assignments without restarting
   Pivot (`77-reload-max-turns.test.ts`).
+- A failed file-watch registration logs the directory and error and retries once, so a transient failure no longer
+  leaves config or prompt changes unnoticed (`78-watch-registration.test.ts`).
 
 ## 0.2.0 — 2026-11-30
 
