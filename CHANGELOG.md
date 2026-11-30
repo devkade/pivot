@@ -24,6 +24,8 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 - A reply holding one character longer than Discord's limit (a letter with thousands of combining marks is one
   character) is delivered in several messages instead of failing after eight attempts: `splitText` cuts such a
   character between code points, so every piece fits (`text.test.ts` G4-G7).
+- Removing `executors.builtin.maxTurns` from `config.json` restores the default for new Assignments without restarting
+  Pivot (`77-reload-max-turns.test.ts`).
 
 ## 0.2.0 — 2026-11-30
 
