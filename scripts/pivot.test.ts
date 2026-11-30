@@ -1,291 +1,410 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
+import { createHash } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const cli = fileURLToPath(new URL("./pivot.mjs", import.meta.url));
+const source = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+const launcher = source("./pivot.mjs");
+const builder = source("./build-release.mjs");
+const archive = "pivot-runtime.tar.gz";
+const metadata = "pivot-release.json";
 
-function fixture(t: TestContext) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "pivot-cli-")));
+interface Sandbox {
+  home: string;
+  install: string;
+  current: string;
+  config: string;
+  plist: string;
+  label: string;
+  loaded: string;
+  repo: string;
+  published: string;
+  run(command: string, args: string[], extra?: Record<string, string>): SpawnSyncReturns<string>;
+  git(...args: string[]): string;
+  pivot(args: string[], extra?: Record<string, string>): SpawnSyncReturns<string>;
+  serviceCalls(): string;
+  shim(name: string, body: string): void;
+  rows(path?: string): unknown[];
+  publish(tag: string, behavior?: string, annotated?: boolean): { commit: string; oid: string };
+  configure(): void;
+}
+
+function sandbox(t: TestContext): Sandbox {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "pivot-artifacts-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const home = join(root, "test home");
-  const checkout = join(home, "pivot-prod");
-  const state = join(home, ".pivot/bot");
-  const config = join(state, "config.json");
-  const plist = join(home, "Library/LaunchAgents/ai.pivot.bot.plist");
-  const upstream = join(root, "upstream");
+  const install = join(home, "runtime install");
+  const current = join(install, "current");
+  const state = join(home, ".pivot/bot/state");
+  const config = join(home, ".pivot/bot/config.json");
+  const db = join(state, "pivot.sqlite");
+  const label = "example.pivot.test";
+  const plist = join(home, "Library/LaunchAgents", `${label}.plist`);
+  const loaded = join(root, "loaded");
+  const calls = join(root, "service-calls");
+  const repo = join(root, "upstream");
+  const published = join(root, "published");
   const bin = join(root, "bin");
-  const calls = join(root, "calls");
-  const env = {
-    HOME: home,
-    PATH: `${bin}:${process.env.PATH}`,
-    GIT_CONFIG_NOSYSTEM: "1",
-    CALLS: calls,
-    PLIST: plist,
-    REPO: checkout,
-    TMPDIR: root,
-  };
-  mkdirSync(home);
-  mkdirSync(upstream);
-  mkdirSync(bin);
-  copyFileSync(cli, join(bin, "pivot"));
+  for (const dir of [repo, published, bin, state]) mkdirSync(dir, { recursive: true });
+  copyFileSync(launcher, join(bin, "pivot"));
   writeFileSync(calls, "");
-  const run = (command: string, args: string[], cwd: string, extra = {}) => {
-    const result = spawnSync(command, args, { cwd, env: { ...env, ...extra }, encoding: "utf8", timeout: 20_000 });
+  const env = {
+    HOME: home, PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_NOSYSTEM: "1", TMPDIR: root,
+    PIVOT_INSTALL_DIR: install, PIVOT_LAUNCH_AGENT_LABEL: label, PIVOT_DEPLOY_OPEN_TIMEOUT: "1",
+    PUBLISHED: published, REMOTE: repo, CALLS: calls, LOADED: loaded, PLIST: plist, CONFIG: config, DB: db,
+    GIT_AUTHOR_NAME: "Fixture", GIT_COMMITTER_NAME: "Fixture",
+    GIT_AUTHOR_EMAIL: "fixture@example.invalid", GIT_COMMITTER_EMAIL: "fixture@example.invalid",
+  };
+  function run(command: string, args: string[], extra = {}) {
+    const result = spawnSync(command, args, { cwd: repo, env: { ...env, ...extra }, encoding: "utf8", timeout: 20_000 });
     assert.ifError(result.error);
     return result;
-  };
-  const git = (cwd: string, ...args: string[]) => {
-    const result = run("git", args, cwd);
+  }
+  function git(...args: string[]) {
+    const result = run("git", args);
     assert.equal(result.status, 0, result.stderr);
     return result.stdout.trim();
-  };
-  git(root, "config", "--global", `url.${upstream}.insteadOf`, "https://github.com/devkade/pivot.git");
-  git(upstream, "init", "--quiet");
-  git(upstream, "config", "user.name", "Fixture");
-  git(upstream, "config", "user.email", "fixture@example.invalid");
-  git(upstream, "config", "commit.gpgSign", "false");
-  mkdirSync(join(upstream, "scripts"));
-  writeFileSync(join(upstream, "scripts/deploy.sh"), `printf 'deploy %s in %s\\n' "$1" "$PWD" >> "$CALLS"
-[ -z "\${DEPLOY_FAIL:-}" ] || exit 42
-git fetch --quiet --tags && git checkout --quiet --detach "refs/tags/$1"
-`);
-  const host = join(upstream, "packages/host/src");
-  mkdirSync(host, { recursive: true });
-  writeFileSync(join(upstream, "package.json"), '{"type":"module"}');
-  for (const name of ["setup", "migrate", "prompts", "status", "check-config", "launchd", "supervisor"]) {
-    writeFileSync(join(host, `${name}-cli.ts`), `import { appendFileSync, writeFileSync } from 'node:fs';
-const args = process.argv.slice(2);
-appendFileSync(process.env.CALLS!, '${name} ' + JSON.stringify(args) + '\\n');
-switch ('${name}') {
-  case 'check-config': process.exitCode = process.env.BAD_CONFIG ? 78 : 0; break;
-  case 'prompts': process.exitCode = process.env.BAD_CONFIG ? 78 : 0; break;
-  case 'setup': process.exitCode = process.env.SETUP_FAIL ? 1 : 0; break;
-  case 'launchd':
-    if (args.includes('invalid')) process.exitCode = 2;
-    if (args.join(' ') === 'install --yes') writeFileSync(process.env.PLIST!, process.env.REPO! + '\\n');
-    break;
-  case 'supervisor': console.log('supervisor cwd=' + process.cwd() + ' instance=' + (process.env.PIVOT_HOME ?? 'default')); break;
-  case 'status':
-    console.log('snapshot of ' + (process.env.PIVOT_HOME ?? process.env.HOME + '/.pivot') + '/bot/state/pivot.sqlite');
-    process.exitCode = Number(process.env.STATUS_EXIT ?? 0);
-    break;
+  }
+  const pivot = (args: string[], extra = {}) => run("pivot", args, extra);
+  const serviceCalls = () => readFileSync(calls, "utf8");
+  function shim(name: string, body: string) {
+    writeFileSync(join(bin, name), `#!/bin/sh\nset -eu\n${body}\n`, { mode: 0o755 });
+  }
+  function rows(path = db) {
+    const database = new DatabaseSync(path, { readOnly: true });
+    try { return database.prepare("select value from events order by rowid").all().map((row) => row.value); }
+    finally { database.close(); }
+  }
+  function publish(tag: string, behavior = "open", annotated = true) {
+    writeFileSync(join(repo, "packages/host/src/behavior"), behavior);
+    git("add", ".");
+    git("commit", "--quiet", "--allow-empty", "-m", tag);
+    git("tag", ...(annotated ? ["-am", tag] : []), tag);
+    const result = run(process.execPath, [builder, tag, join(published, tag)]);
+    assert.equal(result.status, 0, result.stderr);
+    return { commit: git("rev-parse", `${tag}^{commit}`), oid: git("rev-parse", tag) };
+  }
+  function configure() {
+    writeFileSync(config, '{"plugins":{}}\n');
+    const database = new DatabaseSync(db);
+    database.exec("pragma journal_mode=wal; create table events(value); insert into events values('before');");
+    database.close();
+  }
+  return { home, install, current, config, plist, label, loaded, repo, published, run, git, pivot, serviceCalls, shim, rows, publish, configure };
 }
+
+function seedRuntime(f: Sandbox) {
+  f.git("config", "--global", `url.${f.repo}.insteadOf`, "https://github.com/devkade/pivot.git");
+  f.git("init", "--quiet");
+  const host = join(f.repo, "packages/host");
+  const entries = join(host, "src");
+  const launchd = join(host, "launchd");
+  for (const dir of [entries, launchd, join(host, "test"), join(f.repo, "extensions/sample"), join(f.repo, "scripts")]) mkdirSync(dir, { recursive: true });
+  copyFileSync(source("./deploy.sh"), join(f.repo, "scripts/deploy.sh"));
+  for (const path of ["src/launchd-cli.ts", "src/launchd.ts", "src/paths.ts", "launchd/ai.pivot.bot.plist.in"]) {
+    copyFileSync(source(`../packages/host/${path}`), join(host, path));
+  }
+  writeFileSync(join(f.repo, "package.json"), '{"name":"fixture","private":true,"type":"module","workspaces":["packages/*","extensions/*"]}');
+  writeFileSync(join(host, "package.json"), '{"name":"@pivot/host","version":"1.0.0","type":"module"}');
+  writeFileSync(join(f.repo, "extensions/sample/package.json"), '{"name":"@pivot/sample","version":"1.0.0","type":"module"}');
+  writeFileSync(join(host, "test/local.test.ts"), "not for distribution\n");
+  writeFileSync(join(f.repo, "internal.txt"), "not for distribution\n");
+  const dependencies = f.run("npm", ["install", "--package-lock-only", "--ignore-scripts", "--offline"]);
+  assert.equal(dependencies.status, 0, dependencies.stderr);
+  writeFileSync(join(entries, "migrate-cli.ts"), `import { readFileSync, writeFileSync } from 'node:fs';
+if (process.argv[2] !== '--settings-only') process.exit(2);
+const config = process.env.CONFIG!;
+writeFileSync(config, readFileSync(config, 'utf8').replace('plugins', 'extensions'));
+`);
+  writeFileSync(join(entries, "check-config-cli.ts"), `import { readFileSync } from 'node:fs';
+if (process.env.BAD_CONFIG || readFileSync(new URL('./behavior', import.meta.url), 'utf8') === 'bad-config' ||
+    !('extensions' in JSON.parse(readFileSync(process.env.CONFIG!, 'utf8')))) process.exit(78);
+`);
+  for (const name of ["status", "prompts", "setup", "supervisor"]) {
+    writeFileSync(join(entries, `${name}-cli.ts`), `console.log('${name}', JSON.stringify(process.argv.slice(2)), process.cwd(), process.env.PIVOT_HOME ?? 'default');
+process.exitCode = Number(process.env.FIXTURE_EXIT ?? 0);
 `);
   }
-  git(upstream, "add", ".");
-  git(upstream, "commit", "--quiet", "-m", "First release");
-  git(upstream, "tag", "v0.9.0");
-  const publish = (tag: string) => {
-    git(upstream, "commit", "--quiet", "--allow-empty", "-m", tag);
-    git(upstream, "tag", "-am", tag, tag);
-  };
-  publish("v0.10.0");
-  publish("v0.10.0-rc.1");
-  publish("v99.0.0-rc.1");
-  git(upstream, "tag", "adr-archive");
-
-  const fake = (name: string, body: string) => writeFileSync(join(bin, name), `#!/bin/sh\nset -eu\n${body}\n`, { mode: 0o755 });
-  fake("npm", `printf 'npm %s\\n' "$*" >> "$CALLS"; test "$*" = 'ci --ignore-scripts'`);
-  fake("launchctl", `test "$1" = print
-[ -f "$PLIST" ] && [ -z "\${NOT_LOADED:-}" ] || exit 1
-printf 'working directory = %s\\nstate = running\\npid = 123\\n' "\${LOADED_REPO:-$REPO}"`);
-  fake("plutil", 'test "$*" = "-extract WorkingDirectory raw -o - $PLIST"; cat "$PLIST"');
-
-  const pivot = (args: string[], extra = {}) => run("pivot", args, upstream, extra);
-  const commandLog = () => readFileSync(calls, "utf8");
-  const install = () => {
-    mkdirSync(state, { recursive: true });
-    writeFileSync(config, '{"ownedBy":"person"}');
-    const result = pivot(["install"]);
-    assert.equal(result.status, 0, result.stderr);
-  };
-  return { checkout, commandLog, config, git, install, pivot, plist, publish, upstream };
 }
 
-test("pivot --help lists the operations available before any install", (t) => {
-  const f = fixture(t);
+function simulateServices(f: Sandbox) {
+  f.shim("gh", `
+if [ "$1" = api ]; then
+  for dir in "$PUBLISHED"/*; do [ -d "$dir" ] && basename "$dir"; done
+else
+  test "$1 $2" = 'release download'
+  tag="$3"; shift 3
+  while [ "$1" != --dir ]; do shift; done
+  cp "$PUBLISHED/$tag/${archive}" "$PUBLISHED/$tag/${metadata}" "$2/"
+fi`);
+  f.shim("launchctl", `
+case "$1" in
+  print) test -f "$LOADED"; printf 'working directory = %s\\nstate = running\\npid = 99999999\\n' "$(cat "$LOADED")"; exit;;
+  bootstrap|kickstart|bootout) printf '%s\\n' "$1" >> "$CALLS";;
+  *) exit 3;;
+esac
+case "$1" in
+  bootout) rm "$LOADED"; exit;;
+  bootstrap)
+    plutil -extract WorkingDirectory raw -o - "$3" > "$LOADED"
+    test "$(plutil -extract ProgramArguments.1 raw -o - "$3")" = "$(cat "$LOADED")/packages/host/src/supervisor-cli.ts";;
+esac
+working="$(cat "$LOADED")"
+log="$HOME/.pivot/bot/state/logs/pivot.out.log"
+mkdir -p "$(dirname "$log")"
+# The old service has no artifact marker. It remains startable after a failed cutover.
+if [ ! -f "$working/packages/host/src/behavior" ]; then exit; fi
+if [ "$(cat "$working/packages/host/src/behavior")" = never-open ]; then
+  node --input-type=module -e 'import { DatabaseSync } from "node:sqlite"; new DatabaseSync(process.env.DB).prepare("insert into events values(?)").run("failed-release-write");'
+  echo starting >> "$log"
+else
+  echo 'pivot: open (attempt 1)' >> "$log"
+fi`);
+  // Use the system plist parser on macOS; the fixture emits a deterministic XML template.
+  if (process.platform !== "darwin") {
+    f.shim("plutil", `node --input-type=module -e '
+import { readFileSync } from "node:fs";
+const [key, file] = process.argv.slice(1);
+const xml = readFileSync(file, "utf8");
+const match = key === "WorkingDirectory" ? /<key>WorkingDirectory<\\/key>\\s*<string>([^<]*)/ : /<key>ProgramArguments<\\/key>\\s*<array>\\s*<string>[^<]*<\\/string>\\s*<string>([^<]*)/;
+const value = match.exec(xml)?.[1];
+if (!value) process.exit(1);
+console.log(value);' "$2" "$6"`);
+  }
+}
+
+function fixture(t: TestContext) {
+  const f = sandbox(t);
+  seedRuntime(f);
+  simulateServices(f);
+  const first = f.publish("v0.9.0", "open", false);
+  const stable = f.publish("v0.10.0");
+  // These exist as tags but do not have published runtime assets.
+  f.git("tag", "v1.0.0");
+  f.git("tag", "v9.0.0-rc.1");
+  return { ...f, first, stable };
+}
+
+function installFirst(f: Sandbox) {
+  f.configure();
+  const installed = f.pivot(["install"]);
+  assert.equal(installed.status, 0, installed.stderr);
+  assert.equal(readlinkSync(f.current), "releases/v0.10.0");
+}
+
+test("pivot help and invalid argument exits do not create an installation", (t) => {
+  const f = sandbox(t);
   const help = f.pivot(["--help"]);
   assert.equal(help.status, 0, help.stderr);
-  assert.match(help.stdout, /^usage: pivot <command>/);
   const commands = Array.from(help.stdout.matchAll(/^ {2}(\S+)/gm), (line) => line[1]);
   assert.deepEqual(commands, ["install", "update", "status", "--version", "start", "setup", "check-config", "launchd", "migrate", "prompts", "instructions", "-h,"]);
-  for (const command of commands.slice(0, -1)) {
-    const result = f.pivot([command!, "--help"]);
-    assert.equal(result.status, 0, result.stderr);
-    assert.ok(result.stdout.startsWith(`usage: pivot ${command}`));
-  }
-  const unknown = f.pivot(["unknown"]);
-  assert.equal(unknown.status, 2);
-  assert.match(unknown.stderr, /usage: pivot <command>[\s\S]*unknown command: unknown/);
-  assert.equal(existsSync(f.checkout), false);
-  assert.equal(f.commandLog(), "");
+  for (const name of commands.slice(0, -1)) assert.equal(f.pivot([name!, "--help"]).status, 0);
+  assert.equal(f.pivot(["unknown"]).status, 2);
+  assert.equal(f.pivot(["update", "main"]).status, 2);
+  assert.equal(f.pivot(["update", "--dry-run", "--dry-run"]).status, 2);
+  assert.equal(f.pivot(["install"], { PIVOT_HOME: "/other-instance" }).status, 1);
+  assert.equal(f.pivot(["update"], { PIVOT_CONFIG: "/other-config.json" }).status, 1);
+  assert.equal(existsSync(f.install), false);
 });
 
-test("install pins a stable release, stops for config, and resumes without switching the tag", (t) => {
+test("install pins a published artifact and resumes at its tag after model or config setup", (t) => {
   const f = fixture(t);
   const first = f.pivot(["install"]);
   assert.equal(first.status, 1);
-  assert.match(first.stderr, /log in to the model provider with pi.*config\.json.*rerun pivot install/);
-  assert.equal(f.git(f.checkout, "rev-parse", "HEAD"), f.git(f.upstream, "rev-parse", "v0.10.0^{commit}"));
-  assert.equal(f.commandLog(), "npm ci --ignore-scripts\n");
+  assert.match(first.stderr, /put config\.json.*rerun pivot install/);
+  assert.equal(readlinkSync(join(f.install, "pending")), "releases/v0.10.0");
+  assert.equal(existsSync(f.current), false);
   assert.equal(existsSync(f.plist), false);
-
+  const staged = join(f.install, "releases/v0.10.0");
+  assert.equal(existsSync(join(staged, ".git")), false);
+  assert.equal(existsSync(join(staged, "internal.txt")), false);
+  assert.equal(existsSync(join(staged, "packages/host/test/local.test.ts")), false);
+  assert.equal(realpathSync(join(staged, "node_modules/@pivot/host")), join(staged, "packages/host"));
   f.publish("v0.11.0");
-  writeFileSync(f.config, '{"ownedBy":"person"}');
+  f.configure();
   const invalid = f.pivot(["install"], { BAD_CONFIG: "1" });
-  assert.equal(invalid.status, 78);
-  assert.match(invalid.stderr, /fix the configuration or model login/);
-  assert.equal(existsSync(f.plist), false);
-
+  assert.equal(invalid.status, 78, invalid.stderr);
+  assert.equal(f.serviceCalls(), "");
+  assert.equal(readFileSync(f.config, "utf8"), '{"plugins":{}}\n');
   const resumed = f.pivot(["install"]);
   assert.equal(resumed.status, 0, resumed.stderr);
-  assert.match(resumed.stdout, /^checkout: v0\.10\.0 \([0-9a-f]+\)$/m);
-  assert.match(f.commandLog(), /check-config \[\]\nlaunchd \["install","--yes"\]\n$/);
-  assert.equal(readFileSync(f.config, "utf8"), '{"ownedBy":"person"}');
-  const installedAgain = f.pivot(["install"]);
-  assert.equal(installedAgain.status, 1);
-  assert.match(installedAgain.stderr, /LaunchAgent already exists/);
+  assert.match(resumed.stdout, /^active: v0\.10\.0 /m);
+  assert.equal(readlinkSync(f.current), "releases/v0.10.0");
+  assert.equal(existsSync(join(f.install, "pending")), false);
+  assert.equal(readFileSync(f.config, "utf8"), '{"extensions":{}}\n');
+  assert.match(readFileSync(f.plist, "utf8"), /<string>example\.pivot\.test<\/string>/);
+  assert.equal(readFileSync(f.loaded, "utf8").trim(), f.current);
+  assert.deepEqual(f.rows(), ["before"]);
+  assert.match(f.pivot(["install"]).stderr, /already exists/);
 });
 
-test("update selects the remote release, supports a named pin, and returns deploy failures", (t) => {
+test("preview is read-only and update keeps the previous release; an explicit lightweight tag also works", (t) => {
   const f = fixture(t);
-  f.install();
-  f.publish("v0.11.0");
-  f.git(f.checkout, "tag", "v99.0.0");
-  const latest = f.pivot(["update"]);
-  assert.equal(latest.status, 0, latest.stderr);
-  assert.ok(f.commandLog().includes(`deploy v0.11.0 in ${f.checkout}\n`));
-  const before = f.commandLog();
-  const current = f.pivot(["update"]);
-  assert.equal(current.status, 0, current.stderr);
-  assert.match(current.stdout, /already on v0\.11\.0/);
-  assert.equal(f.commandLog(), before);
-
-  const failed = f.pivot(["update", "v0.9.0"], { DEPLOY_FAIL: "1" });
-  assert.equal(failed.status, 42);
-  assert.ok(f.commandLog().endsWith(`deploy v0.9.0 in ${f.checkout}\n`));
-  const named = f.pivot(["update", "v0.9.0"]);
-  assert.equal(named.status, 0, named.stderr);
-  assert.equal(f.git(f.checkout, "rev-parse", "HEAD"), f.git(f.upstream, "rev-parse", "v0.9.0"));
-});
-
-test("dry-run resolves the latest or requested release without modifying the checkout or running deploy", (t) => {
-  const f = fixture(t);
-  f.install();
-  f.publish("v0.11.0");
-  writeFileSync(join(f.checkout, "local-file"), "leave this intact");
-  const before = f.commandLog();
-  const head = f.git(f.checkout, "rev-parse", "HEAD");
-  const tags = f.git(f.checkout, "tag", "--list");
-  const config = readFileSync(f.config, "utf8");
+  installFirst(f);
+  const next = f.publish("v0.11.0");
+  const before = f.serviceCalls();
   const plist = readFileSync(f.plist, "utf8");
-  for (const [args, target] of [
-    [["--dry-run"], "v0.11.0"],
-    [["v0.9.0", "--dry-run"], "v0.9.0"],
-  ] as const) {
-    const result = f.pivot(["update", ...args], { NOT_LOADED: "1" });
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(result.stdout.trim().split("\n"), [`checkout: v0.10.0 (${f.git(f.checkout, "rev-parse", "--short", "HEAD")})`, `target: ${target}`]);
-  }
-  assert.equal(f.git(f.checkout, "rev-parse", "HEAD"), head);
-  assert.equal(f.git(f.checkout, "tag", "--list"), tags);
-  assert.equal(f.git(f.checkout, "status", "--porcelain"), "?? local-file");
-  assert.equal(readFileSync(join(f.checkout, "local-file"), "utf8"), "leave this intact");
-  assert.equal(readFileSync(f.config, "utf8"), config);
+  const config = readFileSync(f.config, "utf8");
+  const preview = f.pivot(["update", "--dry-run"]);
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.deepEqual(preview.stdout.trim().split("\n"), [
+    `installed: v0.10.0 (${f.stable.commit})`, `target: v0.11.0 (${next.commit}; tag object ${next.oid})`,
+  ]);
+  assert.equal(f.serviceCalls(), before);
   assert.equal(readFileSync(f.plist, "utf8"), plist);
-  assert.equal(f.commandLog(), before);
+  assert.equal(readFileSync(f.config, "utf8"), config);
+  assert.equal(existsSync(join(f.install, "releases/v0.11.0")), false);
+  assert.equal(f.pivot(["update"]).status, 0);
+  assert.equal(readlinkSync(f.current), "releases/v0.11.0");
+  assert.ok(existsSync(join(f.install, "releases/v0.10.0/node_modules")));
+  assert.match(f.pivot(["update"]).stdout, /already on v0\.11\.0/);
+  assert.equal(f.pivot(["update", "v0.9.0"]).status, 0);
+  assert.equal(f.pivot(["--version"]).stdout.trim(), `installed: v0.9.0 (${f.first.commit})`);
 });
 
-test("operator commands forward to the checkout's host scripts and start the chosen instance", (t) => {
+test("a tag moved during download is rejected before npm, settings migration or service changes", (t) => {
   const f = fixture(t);
-  f.install();
-  const commands = [
-    ["setup", "chat"],
-    ["check-config"],
-    ["launchd", "print"],
-    ["launchd", "status"],
-    ["launchd", "uninstall", "--yes"],
-    ["migrate", "--settings-only"],
-    ["prompts"],
-    ["instructions"],
-  ];
-  for (const [command, ...args] of commands) {
-    const result = f.pivot([command, ...args]);
+  installFirst(f);
+  const tag = "v0.11.0";
+  f.publish(tag);
+  f.shim("gh", `
+if [ "$1" = api ]; then echo ${tag}; exit; fi
+new="$PUBLISHED/moved"
+mkdir -p "$new"
+git -C "$REMOTE" tag -f "$3" v0.9.0 >&2
+shift 3; while [ "$1" != --dir ]; do shift; done
+git -C "$REMOTE" archive --format=tar.gz --output="$new/${archive}" v0.9.0
+node --input-type=module -e 'import { readFileSync, writeFileSync } from "node:fs"; import { createHash } from "node:crypto";
+  const [path, tag, commit] = process.argv.slice(1);
+  const sha256 = createHash("sha256").update(readFileSync(path + "/${archive}")).digest("hex");
+  writeFileSync(path + "/${metadata}", JSON.stringify({format: 1, tag, oid: commit, commit, sha256}));' "$new" ${tag} "$(git -C "$REMOTE" rev-parse v0.9.0)"
+cp "$new/${archive}" "$new/${metadata}" "$2/"`);
+  const before = f.serviceCalls();
+  const config = readFileSync(f.config, "utf8");
+  const result = f.pivot(["update"]);
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /no longer matches the selected tag object and commit/);
+  assert.equal(readlinkSync(f.current), "releases/v0.10.0");
+  assert.equal(existsSync(join(f.install, "releases", tag)), false);
+  assert.equal(readFileSync(f.config, "utf8"), config);
+  assert.equal(f.serviceCalls(), before);
+});
+
+test("a wrong checksum or a matching checksum over an archive from another commit is rejected", (t) => {
+  const f = fixture(t);
+  installFirst(f);
+  const tag = "v0.11.0";
+  f.publish(tag);
+  const dir = join(f.published, tag);
+  const before = f.serviceCalls();
+  copyFileSync(join(f.published, "v0.9.0", archive), join(dir, archive));
+  const mismatch = f.pivot(["update"]);
+  assert.equal(mismatch.status, 1);
+  assert.match(mismatch.stderr, /checksum mismatch/);
+  const manifest = JSON.parse(readFileSync(join(dir, metadata), "utf8"));
+  manifest.sha256 = createHash("sha256").update(readFileSync(join(dir, archive))).digest("hex");
+  writeFileSync(join(dir, metadata), JSON.stringify(manifest));
+  const wrongCommit = f.pivot(["update"]);
+  assert.equal(wrongCommit.status, 1);
+  assert.match(wrongCommit.stderr, /archive commit does not match/);
+  assert.equal(readlinkSync(f.current), "releases/v0.10.0");
+  assert.equal(f.serviceCalls(), before);
+});
+
+test("update refuses a mismatched LaunchAgent and a staged identity that differs from the remote pin", (t) => {
+  const f = fixture(t);
+  installFirst(f);
+  const next = f.publish("v0.11.0");
+  const before = f.serviceCalls();
+  writeFileSync(f.loaded, `${f.repo}\n`);
+  const wrong = f.pivot(["update"]);
+  assert.equal(wrong.status, 1);
+  assert.match(wrong.stderr, /loaded LaunchAgent does not point at/);
+  assert.equal(f.serviceCalls(), before);
+  writeFileSync(f.loaded, `${f.current}\n`);
+  const staged = join(f.install, "releases/v0.11.0", metadata);
+  writeFileSync(staged, JSON.stringify({ format: 1, tag: "v0.11.0", ...next, oid: f.stable.oid, sha256: "0".repeat(64) }));
+  const moved = f.pivot(["update"]);
+  assert.equal(moved.status, 1);
+  assert.match(moved.stderr, /no longer matches the selected tag object and commit/);
+  assert.equal(f.serviceCalls(), before);
+});
+
+test("a config failure restarts the old release and a readiness failure also restores SQLite", (t) => {
+  const f = fixture(t);
+  installFirst(f);
+  f.publish("v0.11.0", "bad-config");
+  f.publish("v0.12.0", "never-open");
+  const config = '{"plugins":{},"ownedBy":"operator"}\n';
+  writeFileSync(f.config, config);
+  const stopped = f.pivot(["update", "v0.11.0"]);
+  assert.equal(stopped.status, 78, stopped.stderr);
+  assert.match(stopped.stderr, /rollback completed/);
+  assert.equal(readFileSync(f.config, "utf8"), config);
+  assert.deepEqual(f.rows(), ["before"]);
+  const late = f.pivot(["update", "v0.12.0"]);
+  assert.equal(late.status, 1);
+  assert.match(late.stderr, /did not log 'pivot: open'[\s\S]*rollback completed/);
+  assert.equal(readlinkSync(f.current), "releases/v0.10.0");
+  assert.equal(readFileSync(f.config, "utf8"), config);
+  assert.deepEqual(f.rows(), ["before"]);
+  assert.match(f.serviceCalls(), /bootout\nbootstrap\nbootout\nbootstrap\nbootout\nbootstrap\n$/);
+  const backup = late.stdout.match(/^backup: (.*)$/m)?.[1];
+  assert.ok(backup);
+  assert.deepEqual(f.rows(join(backup, "pivot.sqlite")), ["before"]);
+});
+
+test("a prepared install can replace a stopped legacy checkout without moving instance state", (t) => {
+  const f = fixture(t);
+  f.configure();
+  const staging = join(f.home, "first release staging");
+  f.git("clone", "--quiet", "--branch", "v0.9.0", f.repo, f.install);
+  mkdirSync(join(f.home, "Library/LaunchAgents"), { recursive: true });
+  const legacy = `<?xml version="1.0"?><plist version="1.0"><dict>
+<key>WorkingDirectory</key><string>${f.install}</string>
+<key>ProgramArguments</key><array><string>node</string><string>${f.install}/packages/host/src/supervisor-cli.ts</string></array>
+</dict></plist>\n`;
+  writeFileSync(f.plist, legacy);
+  writeFileSync(f.loaded, `${f.install}\n`);
+  const prepare = f.pivot(["install", "v0.10.0", "--prepare"], { PIVOT_INSTALL_DIR: staging });
+  assert.equal(prepare.status, 0, prepare.stderr);
+  assert.equal(f.serviceCalls(), "");
+  assert.ok(existsSync(join(f.install, ".git")));
+  assert.match(f.pivot(["install", "--prepare"]).stderr, /dedicated installation directory/);
+  assert.equal(f.run("launchctl", ["bootout", `gui/${process.getuid?.()}/${f.label}`]).status, 0);
+  renameSync(f.plist, `${f.plist}.legacy`);
+  renameSync(f.install, `${f.install}.legacy`);
+  renameSync(staging, f.install);
+  const cutover = f.pivot(["install", "v0.10.0"]);
+  assert.equal(cutover.status, 0, cutover.stderr);
+  assert.ok(existsSync(join(`${f.install}.legacy`, ".git")));
+  assert.equal(readFileSync(`${f.plist}.legacy`, "utf8"), legacy);
+  assert.equal(readFileSync(f.loaded, "utf8").trim(), f.current);
+  assert.deepEqual(f.rows(), ["before"]);
+});
+
+test("host commands dispatch from the active release and status distinguishes loaded, unloaded and mismatched jobs", (t) => {
+  const f = fixture(t);
+  installFirst(f);
+  for (const args of [["setup", "example"], ["prompts"], ["instructions"], ["check-config"], ["launchd", "print"], ["migrate", "--settings-only"]]) {
+    const result = f.pivot(args);
     assert.equal(result.status, 0, result.stderr);
-    assert.ok(f.commandLog().endsWith(`${command === "instructions" ? "prompts" : command} ${JSON.stringify(args)}\n`));
   }
-  const duplicate = f.pivot(["launchd", "install", "--yes"]);
-  assert.equal(duplicate.status, 1);
-  assert.match(duplicate.stderr, /LaunchAgent already exists/);
-  const prodStart = f.pivot(["start"]);
-  assert.equal(prodStart.status, 1);
-  assert.match(prodStart.stderr, /default instance is managed by launchd/);
-  const devStart = f.pivot(["start"], { PIVOT_HOME: "/dev-instance" });
-  assert.equal(devStart.status, 0, devStart.stderr);
-  assert.equal(devStart.stdout.trim(), `supervisor cwd=${f.checkout} instance=/dev-instance`);
-});
-
-test("dispatch preserves the existing host exit codes", (t) => {
-  const f = fixture(t);
-  f.install();
+  assert.equal(f.pivot(["setup", "example"], { FIXTURE_EXIT: "42" }).status, 42);
   assert.equal(f.pivot(["check-config"], { BAD_CONFIG: "1" }).status, 78);
-  assert.equal(f.pivot(["instructions"], { BAD_CONFIG: "1" }).status, 78);
-  assert.equal(f.pivot(["setup", "chat"], { SETUP_FAIL: "1" }).status, 1);
   assert.equal(f.pivot(["launchd", "invalid"]).status, 2);
-  assert.equal(f.pivot(["launchd", "print"], { PIVOT_HOME: "/dev-instance" }).status, 2);
-});
-
-test("status distinguishes a loaded service on this checkout from stopped or mismatched services", (t) => {
-  const f = fixture(t);
-  f.install();
-  const status = f.pivot(["status"]);
-  assert.equal(status.status, 0, status.stderr);
-  assert.match(status.stdout, /checkout: v0\.10\.0 \([0-9a-f]+\)[\s\S]*state = running\npid = 123/);
-  assert.match(status.stdout, /snapshot of .*\/bot\/state\/pivot\.sqlite/);
-  const dev = f.pivot(["status"], { PIVOT_HOME: "/dev-instance" });
-  assert.equal(dev.status, 0, dev.stderr);
-  assert.match(dev.stdout, /snapshot of \/dev-instance\/bot\/state\/pivot\.sqlite/);
-  assert.doesNotMatch(dev.stdout, /LaunchAgent:/);
-  assert.equal(f.pivot(["status"], { STATUS_EXIT: "42" }).status, 42);
-  const stopped = f.pivot(["status"], { NOT_LOADED: "1" });
-  assert.equal(stopped.status, 0, stopped.stderr);
-  assert.match(stopped.stdout, /LaunchAgent: not loaded/);
-  const other = f.pivot(["status"], { LOADED_REPO: f.upstream });
-  assert.equal(other.status, 0, other.stderr);
-  assert.match(other.stdout, /LaunchAgent: points away from/);
-  const version = f.pivot(["--version"], { NOT_LOADED: "1" });
-  assert.equal(version.status, 0, version.stderr);
-  assert.match(version.stdout, /^checkout: v0\.10\.0/);
-});
-
-test("update refuses unsafe inputs before invoking deploy", (t) => {
-  const f = fixture(t);
-  f.install();
-  const before = f.commandLog();
-  const refuse = (args: string[], message: RegExp, extra = {}, code = 1) => {
-    const result = f.pivot(args, extra);
-    assert.equal(result.status, code, result.stderr);
-    assert.match(result.stderr, message);
-    assert.equal(f.commandLog(), before);
-  };
-  refuse(["update", "main"], /usage:/, {}, 2);
-  refuse(["update", "--dry-run", "--dry-run"], /usage:/, {}, 2);
-  refuse(["update", "v0.9.0", "v0.10.0"], /usage:/, {}, 2);
-  refuse(["update"], /unset PIVOT_HOME/, { PIVOT_HOME: "/dev-instance" });
-  refuse(["update"], /unset PIVOT_CONFIG/, { PIVOT_CONFIG: "/dev-config.json" });
-  refuse(["update"], /not loaded/, { NOT_LOADED: "1" });
-  refuse(["update"], /loaded .*does not point at/, { LOADED_REPO: f.upstream });
-  writeFileSync(f.plist, `${f.upstream}\n`);
-  refuse(["update"], /plist does not point at/);
-  writeFileSync(f.plist, `${f.checkout}\n`);
-  f.git(f.checkout, "tag", "v0.12.0");
-  refuse(["update", "v0.12.0"], /no remote release tag/);
-  f.git(f.checkout, "tag", "-f", "v0.9.0", "HEAD");
-  refuse(["update", "v0.9.0"], /refusing to deploy a moved tag/);
-  writeFileSync(join(f.checkout, "local-file"), "leave this intact");
-  refuse(["update"], /local changes/);
+  assert.match(f.pivot(["launchd", "print"]).stdout, /\/current\/packages\/host\/src\/supervisor-cli\.ts/);
+  assert.match(f.pivot(["status"]).stdout, /installed: v0\.10\.0[\s\S]*state = running[\s\S]*status \[\]/);
+  assert.doesNotMatch(f.pivot(["status"], { PIVOT_HOME: "/other-instance" }).stdout, /LaunchAgent:/);
+  assert.match(f.pivot(["start"]).stderr, /default instance is managed by launchd/);
+  assert.match(f.pivot(["start"], { PIVOT_HOME: "/other-instance" }).stdout, /\/releases\/v0\.10\.0 \/other-instance/);
+  writeFileSync(f.loaded, "/unrelated installation\n");
+  assert.match(f.pivot(["status"]).stdout, /LaunchAgent: points away/);
+  rmSync(f.loaded);
+  assert.match(f.pivot(["status"]).stdout, /LaunchAgent: not loaded/);
 });

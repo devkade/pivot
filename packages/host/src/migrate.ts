@@ -22,9 +22,7 @@ export interface MigrateDeps {
   readonly isHostRunning?: (pidPath: string) => Promise<boolean>;
   // The backup directory's name; injected so a test does not depend on the clock.
   readonly stamp?: string;
-  // Rewrite the settings keys that moved and stop there. Nothing under the home is read or moved, so this is the one
-  // mode that is safe while a host runs on it: scripts/deploy.sh uses it between `npm ci` and check-config, with the
-  // service still up.
+  // Rewrite only settings keys, without moving instance files or opening the database.
   readonly settingsOnly?: boolean;
   readonly log: (line: string) => void;
   readonly error: (line: string) => void;

@@ -66,11 +66,11 @@ export const CONFIG_PATH = join(BOT_DIR, "config.json");
 export const STORAGE_PATH = join(STATE_DIR, "pivot.sqlite");
 export const TELEMETRY_PATH = join(STATE_DIR, "telemetry.sqlite");
 export const PID_PATH = pidFileOf(STATE_DIR);
-// While this file exists the supervisor sees changes to the checkout but does not apply them: scripts/deploy.sh writes it
-// around the switch to a release tag, so a half-checked-out tree is never applied.
+// Retained for callers that explicitly pause a development supervisor.
 export const SUPERVISOR_PAUSE_PATH = join(STATE_DIR, "supervisor.paused");
 // The per-user LaunchAgent (launchd does not create LOG_DIR, so install creates it). Only the default instance (prod) has one.
 export const LOG_DIR = join(STATE_DIR, "logs");
 
-export const LAUNCH_AGENT_LABEL = "ai.pivot.bot";
+export const LAUNCH_AGENT_LABEL = process.env.PIVOT_LAUNCH_AGENT_LABEL ?? "ai.pivot.bot";
+if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(LAUNCH_AGENT_LABEL)) throw new Error("invalid PIVOT_LAUNCH_AGENT_LABEL");
 export const LAUNCH_AGENT_PATH = join(homedir(), "Library", "LaunchAgents", `${LAUNCH_AGENT_LABEL}.plist`);

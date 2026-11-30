@@ -5,7 +5,7 @@
     "packages/core/src/tools.ts": 401,
     "packages/extension-api/src/testing/fake-messenger.ts": 510,
     "packages/host/src/config.ts": 555,
-    "packages/host/src/migrate.ts": 407,
+    "packages/host/src/migrate.ts": 405,
     "packages/host/src/supervisor.ts": 412,
     "scripts/check-deps.ts": 607
   },

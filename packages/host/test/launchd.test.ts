@@ -13,7 +13,7 @@ const template = await readFile(new URL("../launchd/ai.pivot.bot.plist.in", impo
 const dir = await mkdtemp(join(tmpdir(), "pivot-launchd-"));
 after(() => rm(dir, { recursive: true, force: true }));
 
-const vars = launchdVars({ HOME: "/Users/tester", PATH: "/usr/bin:/bin" }, "/opt/node/bin/node", "/repo/pivot");
+const vars = { ...launchdVars({ HOME: "/Users/tester", PATH: "/usr/bin:/bin" }, "/opt/node/bin/node", "/repo/pivot"), LABEL: "ai.pivot.bot" };
 
 function fakeDeps(overrides: Partial<LaunchdDeps> = {}) {
   const calls: string[][] = [];
@@ -54,7 +54,7 @@ test("KeepAlive restarts only on an unsuccessful exit", () => {
 });
 
 test("the log paths sit under LOG_DIR", () => {
-  const rendered = renderPlist(template, launchdVars({ HOME: homedir(), PATH: "/usr/bin" }, "/opt/node/bin/node", "/repo/pivot"));
+  const rendered = renderPlist(template, { ...vars, HOME: homedir() });
   assert.ok(rendered.includes(`<string>${join(LOG_DIR, "pivot.out.log")}</string>`));
   assert.ok(rendered.includes(`<string>${join(LOG_DIR, "pivot.err.log")}</string>`));
 });

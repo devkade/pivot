@@ -1,15 +1,16 @@
 # Changelog
 
 What changed for a person running Pivot, release by release. Each line names the commit that carries it; the commit
-message says why and which tests or runs stand behind it. Releases are git tags (`scripts/deploy.sh <tag>` deploys one).
+message says why and which tests or runs stand behind it. Releases are identified by Git tags.
 
 ## Unreleased
 
 ### Added
 
-- One `pivot` command now handles install, update (with a read-only `--dry-run`), status and version, and exposes
-  the existing setup, config check, prompt, supervisor, LaunchAgent and migration commands. Updates still use
-  the existing backup and rollback procedure (`scripts/pivot.test.ts`).
+- Use `pivot` to install and update a published runtime artifact without a Git checkout. `update --dry-run` prints the
+  pinned target without activating it. A failed activation restores the prior release and its backed-up state.
+  `pivot` also exposes status, version, setup, config checks, prompts, the supervisor, LaunchAgent controls and migration
+  (`scripts/pivot.test.ts`).
 
 - A Ticket's thread is named in the person's own language, and its id keeps a readable English slug that Main passes
   as `create_ticket`'s `slug` (`로그인 폼 버그 수정` → `login-bug-<id>`); a title with no English and no slug shows the bare

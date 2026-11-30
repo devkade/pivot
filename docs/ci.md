@@ -60,11 +60,9 @@ The SIGKILL tests are 245 of the e2e suite's 253 s of test time. Most of their k
   Executor killed inside its own call, a kill inside a model call or a codemode script, a message posted while the host
   is down) plus one or two per area so the real assembly is still exercised. The other kill tests are skipped and
   reported as `soak only`. `npm run check`, `scripts/e2e-affected.ts` and the PR tier use it.
-- `PIVOT_KILL_SET=all` (also the default when unset): every kill test. The nightly soak, `npm run check:soak` and
-  `scripts/deploy.sh` use it.
+- `PIVOT_KILL_SET=all` (also the default when unset): every kill test. The nightly soak and the release candidate's `npm run check:soak` use it.
 
-When to run what: `npm run check:changed` before each commit (the hook); `npm run check` once before a merge; every kill
-test nightly and before a deploy.
+When to run what: `npm run check:changed` before each commit (the hook); `npm run check` once before a merge; every kill test nightly and before tagging a release.
 
 Measured locally on 10 cores, e2e at `PIVOT_KILL_REPEATS=1` with the compile cache, other sessions running: before
 the sets and the deletions (2026-11-16), 34.2 s wall, about 303 s of CPU, 137 tests. After core crash kits took over
