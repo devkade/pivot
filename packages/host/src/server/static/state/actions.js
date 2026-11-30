@@ -132,6 +132,13 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
     store.emit("frame");
   }
 
+  // Not kept between visits: a fresh open decides it (`firstScreen`).
+  function setMainWide(wide) {
+    if (state.mainWide === wide) return;
+    state.mainWide = wide;
+    store.emit("frame");
+  }
+
   function addEntries(view, entries) {
     const conversation = conversationIn(state, view);
     conversation.loaded = true;
@@ -328,6 +335,8 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
      */
     open(view) {
       if (view.kind === "main") setFrame("mainHidden", MAIN_HIDDEN_KEY, false);
+      // A tab opened from an enlarged Main (a Ticket link, say) has to show: Main goes back to its sidebar.
+      else setMainWide(false);
       if (sameView(view, state.view)) return;
       state.view = view;
       setTabs(withTab(state.tabs, view));
@@ -353,7 +362,18 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
     },
 
     /** Hides or shows Main's sidebar (the title bar's toggle, Alt+M). Its draft and reading position stay as they were. */
-    setMainHidden: (hidden) => setFrame("mainHidden", MAIN_HIDDEN_KEY, hidden),
+    setMainHidden(hidden) {
+      if (hidden) setMainWide(false);
+      setFrame("mainHidden", MAIN_HIDDEN_KEY, hidden);
+    },
+    /**
+     * Enlarges Main over the body, or shrinks it back to its sidebar. The body's tabs, the open tab and every draft and
+     * reading position stay as they were underneath. Only a person does this: nothing that arrives enlarges Main.
+     */
+    setMainWide(wide) {
+      if (wide) setFrame("mainHidden", MAIN_HIDDEN_KEY, false);
+      setMainWide(wide);
+    },
     setSidebarHidden: (hidden) => setFrame("sidebarHidden", SIDEBAR_HIDDEN_KEY, hidden),
     /** Puts the primary sidebar on `side` ("left" or "right"); Main moves to the other side. */
     setSidebarSide(side) {

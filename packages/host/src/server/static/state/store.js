@@ -54,9 +54,10 @@ export function initialState(saved = {}) {
     panelOpen: saved.panelOpen === true,
     panelTab: saved.panelTab,
     finishedOpen: saved.finishedOpen === true,
-    // The desktop frame: Main's sidebar hidden, the primary sidebar collapsed, and the side the primary sidebar sits on
-    // (Main sits on the other). The phone has no sidebars and ignores them.
+    // The desktop frame: Main's sidebar hidden, Main enlarged over the body, the primary sidebar collapsed, and the side
+    // the primary sidebar sits on (Main sits on the other). The phone has no sidebars and ignores them.
     mainHidden: saved.mainHidden === true,
+    mainWide: false,
     sidebarHidden: saved.sidebarHidden === true,
     sidebarSide: saved.sidebarSide === "right" ? "right" : "left",
     // What the title bar's search entry holds: the Ticket list shows only the Tickets whose title has it.

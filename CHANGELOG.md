@@ -33,6 +33,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
   thinking toggles name the picker they open, and Escape closes a picker or the panel from any focus and returns
   focus to what opened it (`packages/e2e/test/console/look.e2e.test.ts` at 1440, 1280 and 390 wide in light and
   dark, `console-state.test.ts`, `console-time.test.ts`).
+- On the desktop, Main's header has an Enlarge button ("크게 보기", pressed while enlarged) that spreads Main over the
+  body and back; the tabs, the open tab, Main's draft and the line being read stay as they were. Opening a tab while
+  Main is enlarged shrinks it so the tab shows; nothing enlarges Main by itself. A fresh open with nothing in the
+  address shows Main enlarged; an address that names a view opens that view (`console-state.test.ts`,
+  `packages/e2e/test/console/desktop.e2e.test.ts` at 1440 and 1280 wide).
 
 ## 0.3.0 — 2026-12-01
 

@@ -88,6 +88,11 @@ export function mountDesktop(root, ctx) {
   hideMain.title = "Main 숨기기 (Alt+M)";
   hideMain.setAttribute("aria-label", "Main 숨기기");
   hideMain.append(icon("close"));
+  // Enlarge spreads Main over the body; pressed again it goes back to its sidebar. The tabs stay open underneath.
+  const wideMain = el("button", "tb mainbar-wide");
+  wideMain.type = "button";
+  const wideIcon = el("span", "mainbar-wide-icon");
+  wideMain.append(wideIcon, el("span", undefined, "크게 보기"));
   mainHead.append(el("h2", "mainbar-title", "Main"));
   const mainConversation = el("div", "center-conversation");
   const mainComposer = el("div", "center-composer");
@@ -131,7 +136,7 @@ export function mountDesktop(root, ctx) {
     mountTailnet(statusbar, ctx),
   ];
   titlebar.append(search, toggles);
-  mainHead.append(hideMain);
+  mainHead.append(wideMain, hideMain);
   placeBody();
 
   // Under NARROW_QUERY the frame has no room for the primary sidebar as a column beside the body and Main: there the
@@ -148,20 +153,28 @@ export function mountDesktop(root, ctx) {
 
   function placeFrame() {
     const shown = sidebarShown();
+    const wide = state.mainWide && !state.mainHidden;
     frame.dataset.side = state.sidebarSide;
     frame.dataset.narrow = String(narrow.matches);
+    frame.dataset.mainWide = String(wide);
     sidebar.hidden = !shown;
     mainbar.hidden = state.mainHidden;
+    // Under an enlarged Main the body keeps its tabs, drafts and reading positions, out of sight and out of reach.
+    body.inert = wide;
     bottom.hidden = !state.panelOpen;
     sidebarToggle.setAttribute("aria-pressed", String(shown));
     ticketsView.setAttribute("aria-pressed", String(shown));
     panelToggle.setAttribute("aria-expanded", String(state.panelOpen));
     mainToggle.setAttribute("aria-pressed", String(!state.mainHidden));
+    wideMain.setAttribute("aria-pressed", String(wide));
+    wideMain.title = wide ? "Main을 사이드바로 되돌리기" : "Main을 본문 위로 넓히기";
+    wideIcon.replaceChildren(icon(wide ? "shrink" : "expand"));
     sideToggle.title = state.sidebarSide === "left" ? "사이드바는 오른쪽으로, Main은 왼쪽으로 이동" : "사이드바는 왼쪽으로, Main은 오른쪽으로 이동";
     sideToggle.setAttribute("aria-label", sideToggle.title);
-    // Focus never stays inside a region that just went away.
+    // Focus never stays inside a region that just went away or went under Main.
     if (state.mainHidden && mainbar.contains(document.activeElement)) mainToggle.focus();
     if (!shown && sidebar.contains(document.activeElement)) sidebarToggle.focus();
+    if (wide && body.contains(document.activeElement)) mainComposer.querySelector(".composer-input")?.focus();
   }
   const closePeek = () => {
     if (!peek) return;
@@ -186,13 +199,14 @@ export function mountDesktop(root, ctx) {
   sideToggle.addEventListener("click", () => actions.setSidebarSide(state.sidebarSide === "left" ? "right" : "left"));
   mainToggle.addEventListener("click", () => actions.setMainHidden(!state.mainHidden));
   hideMain.addEventListener("click", () => actions.setMainHidden(true));
+  wideMain.addEventListener("click", () => actions.setMainWide(!state.mainWide));
   search.addEventListener("input", () => {
     actions.setQuery(search.value);
     if (!sidebarShown()) setSidebarShown(true);
   });
 
   return {
-    input: () => (state.view.kind === "main" ? mainComposer : bodyComposer).querySelector(".composer-input"),
+    input: () => (state.view.kind === "main" || state.mainWide ? mainComposer : bodyComposer).querySelector(".composer-input"),
     destroy() {
       offView();
       narrow.removeEventListener("change", onNarrow);
