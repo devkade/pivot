@@ -55,6 +55,10 @@ message says why and which tests or runs stand behind it. Releases are git tags 
   Pivot's messages in the thread had the same words: the in-doubt lookup matches a message to its Receipt by the nonce
   it was posted with whenever this process saw it (#56; `send-retry.test.ts`). A message posted before a restart is
   still matched by its text alone.
+- An answer whose first attempt may have posted is no longer sent twice when a later retry's history lookup fails:
+  the next retry still looks back to the first attempt, instead of to the failed one, both after a restart (where it
+  missed the earlier post) and in a running process (where the messenger trusted a nonce older than its 120 s window)
+  (#57; `recovery-outbox.test.ts`).
 
 ## 0.2.0 — 2026-11-30
 
