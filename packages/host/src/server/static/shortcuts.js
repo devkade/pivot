@@ -25,6 +25,16 @@ export const SHORTCUTS = [
 ];
 
 /**
+ * Whether a keydown in the composer sends: Enter without Shift, and never while an input method is composing. The Enter
+ * that commits a Korean, Japanese or Chinese syllable arrives with `isComposing` set, or as `keyCode` 229 in Safari, and
+ * sending on it would send the message early or cut its last syllable off.
+ */
+export function isSendKey(event) {
+  if (event.isComposing || event.keyCode === 229) return false;
+  return event.key === "Enter" && !event.shiftKey;
+}
+
+/**
  * Cmd+Shift+/ or Ctrl+Shift+/, either on any platform; only the drawn label follows the platform (`modKey`). Shift turns
  * "/" into "?" on a US layout and into other characters elsewhere, so the physical key (`code`) decides, with `key` as
  * the fallback for a browser that leaves `code` empty.

@@ -5,6 +5,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Fixed
+
+- In the console, the Enter that commits a Korean, Japanese or Chinese syllable no longer sends the message early or
+  cuts its last syllable off: the composer does not send while an input method is still composing (#145;
+  `console-shortcuts.test.ts`, not yet tried in a browser).
+
 ## 0.3.0 — 2026-12-01
 
 ### Added

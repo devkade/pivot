@@ -5,7 +5,7 @@ import { el, renderRows } from "./transcript.js";
 import { mountExtensions } from "./extensions.js";
 import { mountJobs } from "./jobs.js";
 import { mountModels } from "./models.js";
-import { isSheetKey, modKey, renderShortcuts } from "./shortcuts.js";
+import { isSendKey, isSheetKey, modKey, renderShortcuts } from "./shortcuts.js";
 
 const els = {
   nav: document.getElementById("navItems"),
@@ -806,7 +806,7 @@ els.composer.addEventListener("submit", async (event) => {
 });
 
 els.input.addEventListener("keydown", (event) => {
-  if (event.key === "Enter" && !event.shiftKey) {
+  if (isSendKey(event)) {
     event.preventDefault();
     els.composer.requestSubmit();
   }

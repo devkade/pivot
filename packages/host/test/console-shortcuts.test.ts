@@ -14,6 +14,7 @@ interface Group {
   readonly items: readonly { readonly label: string; readonly keys: readonly string[] }[];
 }
 const isSheetKey = shortcuts.isSheetKey as unknown as (event: Partial<KeyboardEvent>) => boolean;
+const isSendKey = shortcuts.isSendKey as unknown as (event: Partial<KeyboardEvent>) => boolean;
 const filterShortcuts = shortcuts.filterShortcuts as unknown as (query: string) => Group[];
 const renderShortcuts = shortcuts.renderShortcuts as unknown as (box: Fake, query: string, mac: boolean) => void;
 const box = (): Fake => (globalThis as unknown as { document: { createElement(tag: string): Fake } }).document.createElement("div");
@@ -32,11 +33,18 @@ test("Cmd+/ alone, Shift+/ alone, Alt and another key do not", () => {
   assert.equal(isSheetKey({ metaKey: true, shiftKey: true, code: "Period", key: ">" }), false);
 });
 
+test("Enter sends; Shift+Enter and the Enter that ends an input method's composition do not", () => {
+  assert.equal(isSendKey({ key: "Enter" }), true, "plain Enter sends");
+  assert.equal(isSendKey({ key: "Enter", shiftKey: true }), false, "Shift+Enter is a new line");
+  assert.equal(isSendKey({ key: "Enter", isComposing: true }), false, "Enter while a syllable is still being composed");
+  assert.equal(isSendKey({ key: "Enter", keyCode: 229 }), false, "Safari's Enter that commits the composition");
+});
+
 test("the sheet lists only keys the page answers: each one appears in app.js's handlers", async () => {
   const app = await readFile(fileURLToPath(new URL("../src/server/static/app.js", import.meta.url)), "utf8");
   const handled: Record<string, RegExp> = {
-    Send: /event\.key === "Enter" && !event\.shiftKey/,
-    "New line": /event\.key === "Enter" && !event\.shiftKey/,
+    Send: /isSendKey\(event\)/,
+    "New line": /isSendKey\(event\)/,
     "Cycle the thinking level (in a conversation, not All)": /event\.key !== "Tab" \|\| !event\.shiftKey/,
     "Settings and panels": /event\.key === "\." && \(event\.metaKey \|\| event\.ctrlKey\)/,
     "Close a popover or the panel": /event\.key === "Escape"/,
