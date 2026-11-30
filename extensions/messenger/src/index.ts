@@ -64,9 +64,11 @@ export interface DiscordMessengerConfig {
   // When set, start fails if the token belongs to another bot.
   readonly expectedBotId?: string;
   readonly catchUp?: {
-    // Messages read per Thread in one catch-up (and per in-doubt history lookup) at most. Default 500.
+    // Messages read per Thread in one catch-up pass (and per in-doubt history lookup) at most; a Thread with more left
+    // is read again in another pass after retryMs. Default 500.
     readonly maxPerThread?: number;
-    // Delay before a Thread whose delivery was rejected is caught up again. Default 5000.
+    // Delay before a Thread whose delivery was rejected, or whose catch-up stopped at maxPerThread, is caught up
+    // again. Default 5000.
     readonly retryMs?: number;
     // Runs `fn` after `ms`; tests inject one so no real timer is needed. Default setTimeout (unref'd).
     readonly schedule?: (fn: () => void, ms: number) => void;

@@ -45,6 +45,10 @@ message says why and which tests or runs stand behind it. Releases are git tags 
   `catch-up.test.ts`).
 - Rerunning setup or migrating legacy Executor skills keeps extension entry options such as `enabled: false`,
   `provides`, `description`, and `model` (`79-extension-entry.test.ts`).
+- Messages posted while Pivot was down are no longer lost past `catchUpMaxPerThread` in one channel or thread: a
+  catch-up that stops at the cap holds that thread behind and reads the rest in another pass about 5 s later, so the
+  next live message cannot move the cursor past them, and health reads "behind" until the rest is in (#55;
+  `catch-up.test.ts`).
 
 ## 0.2.0 — 2026-11-30
 

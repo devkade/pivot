@@ -12,8 +12,8 @@
   "functions": {
     "extensions/coding-tools/src/main-shell.ts:follow": 79,
     "extensions/messenger/src/index.ts:createDiscordMessenger": 192,
-    "extensions/messenger/src/receiver.ts:createReceiver": 192,
-    "extensions/messenger/src/receiver.ts:createReceiver.start": 143,
+    "extensions/messenger/src/receiver.ts:createReceiver": 187,
+    "extensions/messenger/src/receiver.ts:createReceiver.start": 138,
     "extensions/messenger/src/rest.ts:createDiscordRest": 90,
     "extensions/watchdog/src/testing.ts:createFakeReader": 41,
     "extensions/watchdog/src/watchdog.ts:createWatchdog": 141,
