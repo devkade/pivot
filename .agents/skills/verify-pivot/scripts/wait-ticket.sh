@@ -1,21 +1,22 @@
 #!/usr/bin/env bash
 # Wait for a Ticket's result post, and show the Ticket's stage while waiting.
-#   wait-ticket.sh <thread-id> <ticket-id> <ack-message-id> [--timeout <seconds, default 1800>] [--interval <seconds, default 5>]
+#   wait-ticket.sh <thread-id> <ticket-id> <after-message-id> [--timeout <seconds, default 1800>] [--interval <seconds, default 5>]
+# <after-message-id>: only Pivot posts newer than it count. The thread's own id (the person's message) takes every post in it.
 # Prints the result message as JSON (see messages.ts) and exits 0; on timeout prints the Ticket's stage and exits 1.
 # A post before the Ticket ends can be a note or heartbeat, not the result. Poll the run's stage so
 # a long wait or a timeout reports whether the Ticket is still working.
 source "$(dirname "$0")/env.sh"
 require_discord_settings
-thread="$1"; ticket="$2"; ack="$3"; shift 3
+thread="$1"; ticket="$2"; after="$3"; shift 3
 timeout=1800; interval=5
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --timeout) timeout="$2"; shift 2 ;;
     --interval) interval="$2"; shift 2 ;;
-    *) echo "usage: wait-ticket.sh <thread-id> <ticket-id> <ack-message-id> [--timeout s] [--interval s]" >&2; exit 2 ;;
+    *) echo "usage: wait-ticket.sh <thread-id> <ticket-id> <after-message-id> [--timeout s] [--interval s]" >&2; exit 2 ;;
   esac
 done
-[[ -n "$thread" && -n "$ticket" && -n "$ack" ]] || { echo "usage: wait-ticket.sh <thread-id> <ticket-id> <ack-message-id> [--timeout s] [--interval s]" >&2; exit 2; }
+[[ -n "$thread" && -n "$ticket" && -n "$after" ]] || { echo "usage: wait-ticket.sh <thread-id> <ticket-id> <after-message-id> [--timeout s] [--interval s]" >&2; exit 2; }
 
 RUN="$(resolve_run)"
 check_run_discord_settings "$RUN"
@@ -26,14 +27,14 @@ stage_of() {
     | grep -m1 -E "^  ([a-z0-9-]+-)?$ticket  " | awk '{print $2}' || true
 }
 
-read_post() { # the newest Pivot post after the ack, as JSON
+read_post() { # the newest Pivot post after <after-message-id>, as JSON
   node "$SKILL_DIR/scripts/messages.ts" "$thread" 2>/dev/null | node -e '
     const [bot, after] = process.argv.slice(1);
     let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
       let msgs; try { msgs = JSON.parse(s); } catch { return; }
       const m = msgs.filter(m => m.author.id === bot && BigInt(m.id) > BigInt(after)).at(-1);
       if (m) console.log(JSON.stringify(m));
-    });' "$PIVOT_BOT" "$ack"
+    });' "$PIVOT_BOT" "$after"
 }
 
 started=$(date +%s)
