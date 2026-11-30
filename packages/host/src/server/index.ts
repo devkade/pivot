@@ -11,7 +11,7 @@ import { handle, type HandleDeps, type ServerIdentity } from "./handle.ts";
 import type { EntriesPanel } from "../entries-panel.ts";
 import type { ModelsPanel } from "../models-panel.ts";
 import { BOUNDS, parseRequest, statusOf, webhookRequest, type ApiError, type Request } from "./request.ts";
-import { openStream } from "./stream.ts";
+import { openStream, type OpenStream } from "./stream.ts";
 import { mountWebhooks } from "./webhooks.ts";
 
 // The whole web tier behind one call: routing, admission, validation, the operations, SSE, the page and the push
@@ -96,6 +96,38 @@ function readBody(req: IncomingMessage, maxBytes: number): Promise<Buffer> {
   });
 }
 
+async function serveFollow(res: ServerResponse, opening: Promise<OpenStream>, release: () => void): Promise<void> {
+  let heartbeat: NodeJS.Timeout | undefined;
+  const stream = await opening.catch((error: unknown) => {
+    // No watch was opened, but its reservation still needs to be released.
+    release();
+    throw error;
+  });
+  let done = false;
+  const cleanup = (): void => {
+    if (done) return;
+    done = true;
+    res.off("close", cleanup);
+    release();
+    clearInterval(heartbeat);
+    void stream.stop().catch(() => undefined);
+  };
+  // The response tracks disconnects during the uncancellable open. Keep counting the watch until it settles.
+  if (res.destroyed) return cleanup();
+  res.once("close", cleanup);
+  // Node buffers writeHead until the first write; flush the headers before the first heartbeat.
+  res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive", "x-accel-buffering": "no" });
+  res.flushHeaders();
+  heartbeat = setInterval(() => res.write(": ping\n\n"), HEARTBEAT_MS);
+  stream.start({
+    entries: (entries) => void res.write(`data: ${JSON.stringify({ type: "entries", entries })}\n\n`),
+    end: () => {
+      cleanup();
+      res.end();
+    },
+  });
+}
+
 export async function startHostServer(options: HostServerOptions): Promise<HostServer> {
   const mounted = mountWebhooks(options.webhooks ?? new Map());
   let door: Door = options.door;
@@ -124,37 +156,13 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
     }
   };
 
-  const serveStream = async (req: IncomingMessage, res: ServerResponse, follow: { readonly conversation: ConversationRef; readonly after?: string }): Promise<void> => {
+  const serveStream = async (res: ServerResponse, follow: { readonly conversation: ConversationRef; readonly after?: string }): Promise<void> => {
     const core = options.core();
     if (core === undefined) return sendError(res, { code: "unavailable", message: "Pivot is not open" });
     if (streams >= maxStreams) return sendError(res, { code: "too_many", message: "too many open streams" });
     // The slot is taken before the watch opens, so a follow that arrives during the await already counts it.
     streams += 1;
-    const stream = await openStream(core, follow.conversation, follow.after).catch((error: unknown) => {
-      streams -= 1;
-      throw error;
-    });
-    // Node buffers writeHead until the first write; a browser's EventSource must see the 200 well before the first
-    // heartbeat, so the headers are flushed immediately.
-    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive", "x-accel-buffering": "no" });
-    res.flushHeaders();
-    const heartbeat = setInterval(() => res.write(": ping\n\n"), HEARTBEAT_MS);
-    let done = false;
-    const cleanup = (): void => {
-      if (done) return;
-      done = true;
-      streams -= 1;
-      clearInterval(heartbeat);
-      void stream.stop().catch(() => undefined);
-    };
-    req.on("close", cleanup);
-    stream.start({
-      entries: (entries) => void res.write(`data: ${JSON.stringify({ type: "entries", entries })}\n\n`),
-      end: () => {
-        cleanup();
-        res.end();
-      },
-    });
+    await serveFollow(res, openStream(core, follow.conversation, follow.after), () => { streams -= 1; });
   };
 
   const requestOf = async (req: IncomingMessage, res: ServerResponse, url: URL): Promise<Request | undefined> => {
@@ -229,7 +237,7 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
         if (reply.kind === "asset") return void (await serveAsset(res, reply.name));
         if (reply.kind === "stream") {
           answered();
-          return void (await serveStream(req, res, reply));
+          return void (await serveStream(res, reply));
         }
         sendJson(res, reply.status, reply.body);
       } catch (error) {

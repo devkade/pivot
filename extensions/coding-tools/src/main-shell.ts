@@ -27,8 +27,8 @@ const POLL_MS = 100;
 const OUTPUT_BYTES = 50 * 1024;
 const OUTPUT_LIMIT_NOTICE = `\n[output truncated at ${OUTPUT_BYTES / 1024} KiB]\n`;
 
-// The detached collector owns the job and its cap even after Pivot exits. Drain after reaching the cap so exceeding it
-// does not send SIGPIPE. Keep the notice's worth of bytes back until we know whether they fit or the notice is needed.
+// The detached collector owns the job and its cap even after Pivot exits. Keep reading until EOF so descendants
+// can write without SIGPIPE, but stop saving after the cap or foreground exit. Reserve space for the notice.
 const COLLECT_OUTPUT = `
   const { spawn } = require('node:child_process');
   const { writeFileSync, writeSync } = require('node:fs');
@@ -53,11 +53,10 @@ const COLLECT_OUTPUT = `
   });
   child.on('error', () => writeFileSync(exit, '127'));
   child.on('exit', (code, signal) => {
-    // Give the pipe its I/O turn, but do not wait for EOF: a background descendant may still hold its write end.
+    // Let pending output drain this turn, then report the foreground exit without waiting for descendants' EOF.
     setImmediate(() => setImmediate(() => {
       if (!capped && extra.length > 0) writeSync(1, extra);
       capped = true;
-      child.stdout.unref();
       writeFileSync(exit, String(code ?? 128 + require('node:os').constants.signals[signal]));
     }));
   });

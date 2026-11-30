@@ -54,15 +54,36 @@ describe("discord messenger restart-safe send", () => {
     await b.handle.stop();
   });
 
-  it("after the window posts once when the history shows the attempt never landed", async () => {
+  it("after the window finds a landed reply beyond the recovery history cap (#100)", async (t) => {
     const transport = createFakeTransport();
     const at = transport.now();
+    for (let i = 0; i < 500; i++) await transport.post(CHANNEL_ID, { content: "other message" });
+    const a = await startOn(transport);
+    try {
+      await a.extension.send(thread, "result", "reply:past-cap");
+    } finally {
+      await a.handle.stop();
+    }
+    transport.expireNonces();
+    transport.advance(10 * 60_000);
+    const b = await startOn(transport);
+    t.after(() => b.handle.stop());
+    assert.equal(await b.extension.send(thread, "result", "reply:past-cap", { earlierAttemptAt: at }), "sent");
+    assert.deepEqual(botTexts(transport), ["result"]);
+  });
+
+  it("after the window posts once when a short page confirms the attempt never landed", async (t) => {
+    const transport = createFakeTransport();
+    const at = transport.now();
+    for (let i = 0; i < 100; i++) await transport.post(CHANNEL_ID, { content: "other message" });
     transport.advance(10 * 60_000);
     const { extension, handle } = await startOn(transport);
+    t.after(() => handle.stop());
+    const readsBefore = transport.historyReads.length;
     assert.equal(await extension.send(thread, "never landed", "reply:2", { earlierAttemptAt: at }), "sent");
     assert.equal(await extension.send(thread, "never landed", "reply:2", { earlierAttemptAt: at }), "sent");
     assert.deepEqual(botTexts(transport), ["never landed"]);
-    await handle.stop();
+    assert.equal(transport.historyReads.length - readsBefore, 2);
   });
 
   // Issue #56: the history lookup matched on author and text only, so a short reply that never landed was taken for

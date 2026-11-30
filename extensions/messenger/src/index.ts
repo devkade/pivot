@@ -63,8 +63,8 @@ export interface DiscordMessengerConfig {
   // When set, start fails if the token belongs to another bot.
   readonly expectedBotId?: string;
   readonly catchUp?: {
-    // Messages read per Thread in one catch-up pass (and per in-doubt history lookup) at most; a Thread with more left
-    // is read again in another pass after retryMs. Default 500.
+    // Messages read per Thread in one catch-up pass at most; a Thread with more left is read again after retryMs.
+    // Default 500.
     readonly maxPerThread?: number;
     // Delay before a Thread whose delivery was rejected, or whose catch-up stopped at maxPerThread, is caught up
     // again. Default 5000.
@@ -236,7 +236,7 @@ export function createDiscordMessenger(
         // chunk by chunk. A failed lookup throws: never post blind.
         const landed =
           earlier !== undefined && now() - earlier > nonceWindowMs
-            ? await findOwnChunks({ transport, botUserId, maxPerThread, postedNonces }, channelId, chunks, earlier - LOOKUP_SKEW_MS)
+            ? await findOwnChunks({ transport, botUserId, postedNonces }, channelId, chunks, earlier - LOOKUP_SKEW_MS)
             : new Map<number, string>();
         const replyTo = replyTarget.get(channelId);
         for (const [index, chunk] of chunks.entries()) {
