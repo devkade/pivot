@@ -39,6 +39,10 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 - A background job stopped from the page, or by its Ticket ending, is stopped for real even when Pivot dies between
   recording the kill and signalling the process group: the reopened Pivot signals the group again instead of leaving
   the command running under a `killed` record (#47; `jobs.test.ts` JB11).
+- A Discord message in a Pivot thread is no longer lost when the lookup of its channel fails for a moment: the thread
+  is held behind and caught up from its cursor, so a later message cannot move the cursor past it, and a lookup that
+  fails during catch-up no longer skips every channel after it while health reads "caught up" (#54;
+  `catch-up.test.ts`).
 
 ## 0.2.0 — 2026-11-30
 
