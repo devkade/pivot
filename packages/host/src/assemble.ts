@@ -7,7 +7,7 @@ import { createPivotCore, type BuiltinExecutorOptions, type ExecutorEntryOptions
 import type { WatchdogFactory } from "@pivot/extension-api";
 import { startHostServer, type HostServer, type HostServerOptions } from "./server/index.ts";
 import { runPivot, type RunPivotOptions } from "./open-loop.ts";
-import { loadPivotRegistry, type NamedFacet } from "./registry.ts";
+import { loadPivotRegistry, type NamedFacet, type PivotRegistry } from "./registry.ts";
 
 // Maps a conversation's agent cwd (the Executor profile's workDir) to a local ExecutionEnv; creates the directory.
 export const workDirEnv: NonNullable<HarnessOptions["env"]> = async (target) => {
@@ -78,9 +78,8 @@ export interface PivotHost {
   // Applies live settings to the running core (models, thinking level, the built-in Executor's turn limit).
   reconfigure(live: LiveSettings): Promise<void>;
   // Hot reload of the extension code: swaps the facets, then restarts the messengers and Watchdogs on the new objects.
-  // Main, the Harness and running Tickets keep going. Throws ReloadNeedsRestart when the reload would change what the
-  // core was built with (a messenger or Executor extension added, removed or renamed): only a restart applies that. Any
-  // other failure puts the previous extensions back and rethrows.
+  // Main, the Harness and running Tickets keep going. Throws ReloadNeedsRestart if the new shape needs a restart or
+  // if the previous extensions cannot be restored. A failure with a successful rollback rethrows the original error.
   reloadExtensions(next: ExtensionSet): Promise<void>;
   // Graceful shutdown: closes the core (stops extensions, closes the Harness), then the Chord host.
   close(): Promise<void>;
@@ -108,8 +107,8 @@ export interface ExtensionSet {
 
 // An extension reload this process cannot apply: a new process can. Its message names no settings value.
 export class ReloadNeedsRestart extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = "ReloadNeedsRestart";
   }
 }
@@ -121,6 +120,24 @@ function shapeChange(from: ExtensionSet, to: ExtensionSet): string | undefined {
   if (!same(from.executors ?? {}, to.executors ?? {})) return "the executor entries";
   if ((from.watchdogs ?? []).length !== (to.watchdogs ?? []).length) return "the Watchdogs";
   return undefined;
+}
+
+async function replaceExtensions(loaded: PivotRegistry, running: RunningPivot, previous: ExtensionSet, next: ExtensionSet): Promise<void> {
+  try {
+    await loaded.reload(next.extensions);
+    await running.restartSources({ watchdogs: next.watchdogs ?? [] });
+  } catch (error) {
+    try {
+      await loaded.reload(previous.extensions);
+      await running.restartSources({ watchdogs: previous.watchdogs ?? [] });
+    } catch (rollbackError) {
+      // A Watchdog that failed to stop may still be active, even though it can no longer deliver Triggers.
+      throw new ReloadNeedsRestart("the extension reload failed and rollback could not restore the previous extensions", {
+        cause: new AggregateError([error, rollbackError]),
+      });
+    }
+    throw error;
+  }
 }
 
 const reportWatchdogError = (error: unknown): void =>
@@ -254,16 +271,8 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
         if (change !== undefined) throw new ReloadNeedsRestart(`the extension reload changes ${change}; only a restart applies it`);
         const running = current;
         if (closing || running === undefined) throw new ReloadNeedsRestart("Pivot is not open");
-        const previous = installed;
-        try {
-          await loaded.reload(next.extensions);
-          await running.restartSources({ watchdogs: next.watchdogs ?? [] });
-          installed = next;
-        } catch (error) {
-          await loaded.reload(previous.extensions).catch(() => undefined);
-          await running.restartSources({ watchdogs: previous.watchdogs ?? [] }).catch(() => undefined);
-          throw error;
-        }
+        await replaceExtensions(loaded, running, installed, next);
+        installed = next;
       });
       reloading = run.catch(() => undefined);
       return run;

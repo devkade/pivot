@@ -28,7 +28,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - A Main shell command keeps running as a background job once its record and observer are committed, even when the
   immediate handover to a Ticket or the Ticket lookup fails (#105; `jobs.test.ts`).
 - A Watchdog that never finishes starting or stopping no longer holds shutdown or in-process reopen indefinitely.
-  Other Watchdogs still stop, and Pivot reports incomplete cleanup (#107; `watchdogs.test.ts` W9, `open-loop.test.ts`).
+  Other Watchdogs still stop, and Pivot reports incomplete cleanup. If that prevents hot reload from restoring the
+  previous Watchdogs, the supervisor attempts a process swap (#107; `watchdogs.test.ts` W9, `open-loop.test.ts`,
+  `extension-reload.test.ts`).
 - The in-process Watchdog no longer lets notices whose thread does not exist yet (a notify channel nobody posted in)
   take its per-tick notice budget: five of them ahead of a valid notice held it back on every tick. They are skipped
   without using a slot, and the Watchdog's `tick` health turns `degraded` while any are skipped (`safety.test.ts` T17).
