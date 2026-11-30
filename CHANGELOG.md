@@ -13,6 +13,16 @@ message says why and which tests or runs stand behind it. Releases are identifie
   view is in the address (`#/main`, `#/all`, `#/ticket/<id>`), so a reload, Back and a copied link open the same
   thing in either layout; a link to a Ticket the host does not know opens Main (`console-state.test.ts`,
   `packages/e2e/test/console/shells.e2e.test.ts`).
+- The console's desktop layout is an editor-like frame: a title bar with the search entry and the toggles, an activity
+  bar, the Ticket list in a sidebar that collapses and can sit on either side, a body of tabs, Main in its own sidebar
+  on the other side, the Jobs, Models and Extensions panel under the body, and a status bar. Main stays in sight
+  while a Ticket is read, and its conversation is never opened as a tab; Alt+M or the title bar's Main toggle hides
+  and shows it with its draft and reading position kept. A Ticket or All opens as a tab (opening it again focuses
+  that tab), the tab strip answers ArrowLeft, ArrowRight and Delete, closing the open tab opens its neighbour, and a
+  reload restores the tabs and the open one. All now shows the open Tickets only, without Main's entries. The
+  composer's input has a visible label, and its placeholder is an example (`console-tabs.test.ts`,
+  `console-state.test.ts`, `console-shortcuts.test.ts`, `packages/e2e/test/console/desktop.e2e.test.ts` at 1440 and
+  1280 wide).
 
 ## 0.3.0 — 2026-12-01
 

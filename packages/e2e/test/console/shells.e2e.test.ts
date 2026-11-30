@@ -34,28 +34,31 @@ after(async () => {
 });
 
 const shellOf = (page: Page) => page.getAttribute("#app", "data-shell");
+// The open Ticket's own transcript and composer, wherever the shell placed them (the desktop also shows Main's).
+const TICKET_CONV = '.conv[data-view="ticket:T1"]';
+const TICKET_INPUT = '.composer[data-view="ticket:T1"] .composer-input';
 
 /** The key of the first row whose bottom is below the transcript's top edge: the line the person is reading. */
 const readingRow = (page: Page) =>
-  page.evaluate(() => {
-    const scroller = document.querySelector(".conv-scroller")!;
+  page.evaluate((conv) => {
+    const scroller = document.querySelector(`${conv} .conv-scroller`)!;
     const top = scroller.getBoundingClientRect().top;
-    const row = [...document.querySelectorAll(".conv-rows > [data-row-key]")].find((node) => node.getBoundingClientRect().bottom > top + 1);
+    const row = [...document.querySelectorAll(`${conv} .conv-rows > [data-row-key]`)].find((node) => node.getBoundingClientRect().bottom > top + 1);
     return row?.getAttribute("data-row-key");
-  });
+  }, TICKET_CONV);
 
-/** What a swap must keep, read from whichever shell is mounted. */
+/** What a swap must keep, read from whichever shell is mounted: the desktop names the open item on its tab, the phone in its bar. */
 const kept = (page: Page) =>
-  page.evaluate(() => {
-    const input = document.querySelector<HTMLTextAreaElement>(".composer-input")!;
+  page.evaluate((selector) => {
+    const input = document.querySelector<HTMLTextAreaElement>(selector)!;
     return {
       hash: location.hash,
-      title: document.querySelector(".view-title")?.textContent,
+      title: document.querySelector('[role="tab"][aria-selected="true"], .view-title')?.textContent,
       draft: input.value,
       selection: [input.selectionStart, input.selectionEnd],
       focused: document.activeElement === input,
     };
-  });
+  }, TICKET_INPUT);
 
 test("the same URL opens the same Ticket in the desktop shell and in the phone shell", async () => {
   for (const [viewport, shell] of [
@@ -65,9 +68,9 @@ test("the same URL opens the same Ticket in the desktop shell and in the phone s
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
     try {
       assert.equal(await shellOf(page), shell);
-      await page.waitForSelector(".conv-rows >> text=ticket entry 40");
-      assert.equal(await page.textContent(".view-title"), "Fix the build", `${shell}: the Ticket is what is open`);
-      assert.equal(await page.getAttribute(".composer-input", "placeholder"), "Message this ticket's Executor", `${shell}: the composer writes to that Ticket`);
+      await page.waitForSelector(`${TICKET_CONV} >> text=ticket entry 40`);
+      assert.equal((await kept(page)).title, "Fix the build", `${shell}: the Ticket is what is open`);
+      assert.equal(await page.textContent(`.composer[data-view="ticket:T1"] .composer-label`), "Message this ticket's Executor", `${shell}: the composer writes to that Ticket`);
       assert.equal(new URL(page.url()).hash, "#/ticket/T1");
     } finally {
       await context.close();
@@ -78,15 +81,15 @@ test("the same URL opens the same Ticket in the desktop shell and in the phone s
 test("crossing the width threshold swaps the shell and keeps the open item, the draft, the selection and the reading position", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, DESKTOP);
   try {
-    await page.waitForSelector(".conv-rows >> text=ticket entry 40");
-    await page.fill(".composer-input", "half a thought about the build");
-    await page.evaluate(() => document.querySelector<HTMLTextAreaElement>(".composer-input")!.setSelectionRange(5, 11));
+    await page.waitForSelector(`${TICKET_CONV} >> text=ticket entry 40`);
+    await page.fill(TICKET_INPUT, "half a thought about the build");
+    await page.evaluate((selector) => document.querySelector<HTMLTextAreaElement>(selector)!.setSelectionRange(5, 11), TICKET_INPUT);
     // Read from the middle of the transcript, not its end, so keeping the place is not the same as scrolling down.
-    await page.evaluate(() => {
-      const scroller = document.querySelector(".conv-scroller")!;
-      const row = document.querySelector('.conv-rows > [data-row-key="ticket.30"]')!;
+    await page.evaluate((conv) => {
+      const scroller = document.querySelector(`${conv} .conv-scroller`)!;
+      const row = document.querySelector(`${conv} .conv-rows > [data-row-key="ticket.30"]`)!;
       scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-    });
+    }, TICKET_CONV);
     const before = await kept(page);
     assert.deepEqual(before, { hash: "#/ticket/T1", title: "Fix the build", draft: "half a thought about the build", selection: [5, 11], focused: true });
     assert.equal(await readingRow(page), "ticket.30");
@@ -160,12 +163,12 @@ test("an item picked in the phone shell is what the desktop shell opens after a 
     assert.equal(new URL(page.url()).hash, "#/main", "an empty fragment opens Main and says so");
     await page.click(".phone-back");
     await page.click('.nav-item:has-text("Fix the build")');
-    await page.waitForSelector(".conv-rows >> text=ticket entry 40");
+    await page.waitForSelector(`${TICKET_CONV} >> text=ticket entry 40`);
     assert.equal(new URL(page.url()).hash, "#/ticket/T1");
     await page.setViewportSize(DESKTOP);
     await page.waitForSelector('#app[data-shell="desktop"]');
-    assert.equal(await page.textContent(".view-title"), "Fix the build");
-    await page.waitForSelector(".conv-rows >> text=ticket entry 40");
+    assert.equal((await kept(page)).title, "Fix the build");
+    await page.waitForSelector(`${TICKET_CONV} >> text=ticket entry 40`);
   } finally {
     await context.close();
   }

@@ -17,7 +17,10 @@ export const openTickets = (tickets) => tickets.filter((ticket) => !FINISHED.has
 /** A fresh state. `saved` holds what the person chose on an earlier visit (read from storage by the caller). */
 export function initialState(saved = {}) {
   return {
+    // What is open: a Ticket, All, or Main. The URL names it; each shell places it its own way.
     view: MAIN,
+    // The views open as body tabs on the desktop, in their order; Main is never one. Kept between visits.
+    tabs: saved.tabs ?? [],
     tickets: [],
     // keyed by viewKey: { entries: Map<id, entry>, oldest, exhausted, loaded, error }
     conversations: new Map(),
@@ -41,18 +44,26 @@ export function initialState(saved = {}) {
     // GET /api/health's entries; `null` when the last read failed, `undefined` before the first.
     health: undefined,
     access: undefined,
+    // The panel of Jobs, Models and Extensions.
     panelOpen: saved.panelOpen === true,
     panelTab: saved.panelTab,
     finishedOpen: saved.finishedOpen === true,
+    // The desktop frame: Main's sidebar hidden, the primary sidebar collapsed, and the side the primary sidebar sits on
+    // (Main sits on the other). The phone has no sidebars and ignores them.
+    mainHidden: saved.mainHidden === true,
+    sidebarHidden: saved.sidebarHidden === true,
+    sidebarSide: saved.sidebarSide === "right" ? "right" : "left",
+    // What the title bar's search entry holds: the Ticket list shows only the Tickets whose title has it.
+    query: "",
     // The shortcuts sheet (Cmd+Shift+/), over whichever shell is mounted.
     sheetOpen: false,
   };
 }
 
 /**
- * `{ state, on(topic, listener) -> off, emit(topic, detail) }`. Topics: `view`, `tickets`, `conversation` (detail: the
- * viewKey), `connection`, `health`, `access`, `agent` (viewKey), `composer` (viewKey), `sent` (viewKey), `picker`,
- * `panel`, `sidebar`, `sheet`.
+ * `{ state, on(topic, listener) -> off, emit(topic, detail) }`. Topics: `view`, `tabs`, `tickets`, `conversation`
+ * (detail: the viewKey), `connection`, `health`, `access`, `agent` (viewKey), `composer` (viewKey), `sent` (viewKey),
+ * `picker`, `panel`, `sidebar`, `frame`, `query`, `sheet`.
  */
 export function createStore(state = initialState()) {
   const listeners = new Map();
@@ -65,7 +76,9 @@ export function createStore(state = initialState()) {
       return () => set.delete(listener);
     },
     emit(topic, detail) {
-      for (const listener of [...(listeners.get(topic) ?? [])]) listener(detail);
+      const set = listeners.get(topic);
+      // A listener a previous one removed (a part its shell just took down) is not called.
+      for (const listener of [...(set ?? [])]) if (set.has(listener)) listener(detail);
     },
   };
 }

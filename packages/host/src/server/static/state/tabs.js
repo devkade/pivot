@@ -1,0 +1,31 @@
+// The desktop body's tabs as plain values: which views are open as tabs, in what order, and which one a close or an
+// arrow key lands on. No DOM; the desktop shell draws what these return. Main is never a tab: it lives in its own
+// sidebar, so a route that names Main opens no tab.
+
+import { sameView } from "./store.js";
+
+/** `tabs` with `view` open: unchanged when it already has a tab (opening it again focuses that tab), else appended. */
+export function withTab(tabs, view) {
+  if (view.kind === "main" || tabs.some((tab) => sameView(tab, view))) return tabs;
+  return [...tabs, view];
+}
+
+/**
+ * Closes `view`'s tab. `active` is the tab shown now (or `undefined`); the answer's `active` is the tab shown after:
+ * closing another tab keeps the shown one, closing the shown one shows its right neighbour, else its left one, else
+ * nothing.
+ */
+export function closeTab(tabs, active, view) {
+  const at = tabs.findIndex((tab) => sameView(tab, view));
+  if (at === -1) return { tabs, active };
+  const rest = tabs.filter((_, index) => index !== at);
+  if (!sameView(view, active)) return { tabs: rest, active };
+  return { tabs: rest, active: rest[at] ?? rest[at - 1] };
+}
+
+/** The tab `step` places from `view` (ArrowRight: 1, ArrowLeft: -1), wrapping at either end. */
+export function stepTab(tabs, view, step) {
+  if (tabs.length === 0) return undefined;
+  const at = tabs.findIndex((tab) => sameView(tab, view));
+  return tabs[(((at === -1 ? 0 : at + step) % tabs.length) + tabs.length) % tabs.length];
+}

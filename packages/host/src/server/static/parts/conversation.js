@@ -4,7 +4,7 @@
 
 import { conversationsOf, cardsFor, entriesOfView, overridesFor } from "../state/actions.js";
 import { buildRows } from "../state/model.js";
-import { viewKey } from "../state/store.js";
+import { openTickets, viewKey } from "../state/store.js";
 import { el, renderRows } from "./transcript.js";
 
 const NEAR_BOTTOM_PX = 80;
@@ -12,7 +12,8 @@ const rowSelector = (key) => `[data-row-key="${CSS.escape(key)}"]`;
 
 // Why the transcript is empty: it is loading, it is empty, or it could not be read.
 function placeholder(state, view) {
-  const conversation = state.conversations.get(viewKey(view.kind === "all" ? { kind: "main" } : view));
+  if (view.kind === "all") return el("div", "placeholder", openTickets(state.tickets).length === 0 ? "no Ticket in flight" : "no entries yet");
+  const conversation = state.conversations.get(viewKey(view));
   if (conversation?.error !== undefined) {
     const node = el("div", "placeholder placeholder-error");
     node.append(el("div", undefined, `could not load this conversation: ${conversation.error}`), el("div", "placeholder-note", "retrying…"));
@@ -69,6 +70,7 @@ export function mountConversation(box, { store, actions }, { of }) {
 
   /** `keepRow`: a row whose place on screen must not move (one just opened or closed). */
   function render(keepRow) {
+    wrap.dataset.view = viewKey(view);
     const wasAtBottom = atBottom();
     const before = keepRow === undefined ? undefined : rows.querySelector(rowSelector(keepRow))?.getBoundingClientRect().top;
     const built = buildRows(entriesOfView(state, view));
@@ -118,12 +120,13 @@ export function mountConversation(box, { store, actions }, { of }) {
     store.on("view", () => {
       const next = of();
       if (viewKey(next) === viewKey(view)) return;
+      // Each view keeps its own reading position: coming back to a tab finds the line it was left at.
+      actions.rememberScroll(view, anchorOf(scroller, rows));
       release();
       view = next;
       release = actions.watch(view);
       render();
-      scrollToBottom();
-      updateToBottom();
+      restore();
     }),
   ];
 

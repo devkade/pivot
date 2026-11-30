@@ -11,11 +11,13 @@ const STATIC_FILES: Readonly<Record<string, string>> = {
   "state/model.js": JS,
   "state/route.js": JS,
   "state/store.js": JS,
+  "state/tabs.js": JS,
   "state/tools.js": JS,
   "parts/composer.js": JS,
   "parts/conversation.js": JS,
   "parts/extensions.js": JS,
   "parts/header.js": JS,
+  "parts/icons.js": JS,
   "parts/jobs.js": JS,
   "parts/markdown.js": JS,
   "parts/models.js": JS,
@@ -26,6 +28,7 @@ const STATIC_FILES: Readonly<Record<string, string>> = {
   "parts/transcript.js": JS,
   "parts/usage.js": JS,
   "shells/desktop.js": JS,
+  "shells/desktop-tabs.js": JS,
   "shells/phone.js": JS,
 };
 

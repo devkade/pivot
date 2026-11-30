@@ -9,7 +9,7 @@ const isMac = () => /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "")
 // The platform's own modifier glyph, so the sheet reads the way the keyboard is labelled.
 export const modKey = (mac = isMac()) => (mac ? "\u2318" : "Ctrl");
 
-/** The page's shortcuts, grouped. `mod` stands for the platform modifier (Cmd on a Mac, Ctrl elsewhere). */
+/** The page's shortcuts, grouped. `mod` stands for the platform modifier (Cmd on a Mac, Ctrl elsewhere), `alt` for Option or Alt. */
 export const SHORTCUTS = [
   { group: "Composer", items: [
     { label: "Send", keys: ["\u21b5"] },
@@ -18,8 +18,13 @@ export const SHORTCUTS = [
   { group: "Model", items: [
     { label: "Cycle the thinking level (in a conversation, not All)", keys: ["\u21e7", "\u21e5"] },
   ] },
+  { group: "Tabs", items: [
+    { label: "Next or previous tab (in the tab strip)", keys: ["\u2190", "\u2192"] },
+    { label: "Close the focused tab", keys: ["del"] },
+  ] },
   { group: "Panels", items: [
-    { label: "Settings and panels", keys: ["mod", "."] },
+    { label: "Show or hide Main", keys: ["alt", "M"] },
+    { label: "The panel: Jobs, Models, Extensions", keys: ["mod", "."] },
     { label: "Close a popover or the panel", keys: ["esc"] },
     { label: "Shortcuts", keys: ["mod", "\u21e7", "/"] },
   ] },
@@ -57,7 +62,7 @@ export function renderShortcuts(box, query, mac = isMac()) {
     for (const item of items) {
       const row = el("div", "shortcut");
       const keys = el("span", "shortcut-keys");
-      keys.append(...item.keys.map((key) => el("kbd", undefined, key === "mod" ? modKey(mac) : key)));
+      keys.append(...item.keys.map((key) => el("kbd", undefined, key === "mod" ? modKey(mac) : key === "alt" ? (mac ? "\u2325" : "Alt") : key)));
       row.append(el("span", "shortcut-label", item.label), keys);
       section.append(row);
     }

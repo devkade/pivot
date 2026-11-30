@@ -3,7 +3,9 @@
 // either shell lands in the one state both read. `client` is the only way out to the server (`client.js`).
 
 import { defaultLevel, nextLevel, toggleFold } from "./model.js";
+import { formatRoute, parseRoute } from "./route.js";
 import { conversationParam, MAIN, openTickets, sameView, viewKey } from "./store.js";
+import { closeTab, withTab } from "./tabs.js";
 
 // At most this many manual expansions are remembered; the oldest go first, so a long session cannot grow without end.
 const OVERRIDE_MAX = 200;
@@ -12,11 +14,35 @@ const RETRY_MS = 2000;
 const PANEL_OPEN_KEY = "pivot.panel.open";
 const PANEL_TAB_KEY = "pivot.panel.tab";
 const FINISHED_OPEN_KEY = "pivot.sidebar.finishedOpen";
+const TABS_KEY = "pivot.tabs";
+const MAIN_HIDDEN_KEY = "pivot.main.hidden";
+const SIDEBAR_HIDDEN_KEY = "pivot.sidebar.hidden";
+const SIDEBAR_SIDE_KEY = "pivot.sidebar.side";
 const draftKey = (view) => `pivot.draft.${viewKey(view)}`;
+
+// The tabs as the routes that name them; anything stored that names no view is dropped.
+function readTabs(raw) {
+  try {
+    const routes = JSON.parse(raw ?? "[]");
+    // Each saved route stands alone: one that is not a string or not a route is dropped, not the whole list.
+    const views = Array.isArray(routes) ? routes.filter((route) => typeof route === "string").map(parseRoute) : [];
+    return views.filter((view) => view !== undefined).reduce(withTab, []);
+  } catch {
+    return [];
+  }
+}
 
 /** What an earlier visit chose, read from `storage` (a `localStorage`), for `initialState`. */
 export function savedChoices(storage) {
-  return { panelOpen: storage.getItem(PANEL_OPEN_KEY) === "1", panelTab: storage.getItem(PANEL_TAB_KEY) ?? undefined, finishedOpen: storage.getItem(FINISHED_OPEN_KEY) === "1" };
+  return {
+    panelOpen: storage.getItem(PANEL_OPEN_KEY) === "1",
+    panelTab: storage.getItem(PANEL_TAB_KEY) ?? undefined,
+    finishedOpen: storage.getItem(FINISHED_OPEN_KEY) === "1",
+    tabs: readTabs(storage.getItem(TABS_KEY)),
+    mainHidden: storage.getItem(MAIN_HIDDEN_KEY) === "1",
+    sidebarHidden: storage.getItem(SIDEBAR_HIDDEN_KEY) === "1",
+    sidebarSide: storage.getItem(SIDEBAR_SIDE_KEY) ?? undefined,
+  };
 }
 
 const roleOfView = (view) => (view.kind === "main" ? "main" : "executor");
@@ -35,18 +61,19 @@ function conversationIn(state, view) {
   return conversation;
 }
 
-/** The entries a view shows, oldest first. All mixes Main and every open Ticket, each entry tagged with where it came from. */
+/**
+ * The entries a view shows, oldest first. All mixes every open Ticket's conversation, each entry tagged with its Ticket;
+ * it leaves Main's out, because Main's conversation has one place and All is not it.
+ */
 export function entriesOfView(state, view) {
   if (view.kind !== "all") return sortedEntries(conversationIn(state, view));
-  const main = sortedEntries(conversationIn(state, MAIN)).map((entry) => ({ ...entry, tag: "main", role: "main" }));
-  const tickets = openTickets(state.tickets).flatMap((ticket) =>
-    sortedEntries(conversationIn(state, { kind: "ticket", id: ticket.ticketId })).map((entry) => ({ ...entry, tag: `T-${ticket.ticketId}`, role: "executor" })),
-  );
-  return [...main, ...tickets].sort((a, b) => a.at - b.at);
+  return openTickets(state.tickets)
+    .flatMap((ticket) => sortedEntries(conversationIn(state, { kind: "ticket", id: ticket.ticketId })).map((entry) => ({ ...entry, tag: `T-${ticket.ticketId}`, role: "executor" })))
+    .sort((a, b) => a.at - b.at);
 }
 
-/** The views whose conversations a view reads: All reads Main and the open Tickets, any other view its own. */
-export const conversationsOf = (state, view) => (view.kind === "all" ? [MAIN, ...openTickets(state.tickets).map((ticket) => ({ kind: "ticket", id: ticket.ticketId }))] : [view]);
+/** The views whose conversations a view reads: All reads the open Tickets, any other view its own. */
+export const conversationsOf = (state, view) => (view.kind === "all" ? openTickets(state.tickets).map((ticket) => ({ kind: "ticket", id: ticket.ticketId })) : [view]);
 
 function prefixed(map, view) {
   const prefix = `${viewKey(view)}:`;
@@ -88,6 +115,21 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
     state.connected = connected;
     state.connDetail = connected ? undefined : detail;
     store.emit("connection");
+  }
+
+  function setTabs(tabs, emit = true) {
+    if (tabs === state.tabs) return;
+    state.tabs = tabs;
+    storage.setItem(TABS_KEY, JSON.stringify(tabs.map(formatRoute)));
+    if (emit) store.emit("tabs");
+  }
+
+  // One of the desktop frame's on/off choices, kept for the next visit.
+  function setFrame(field, key, on) {
+    if (state[field] === on) return;
+    state[field] = on;
+    storage.setItem(key, on ? "1" : "0");
+    store.emit("frame");
   }
 
   function addEntries(view, entries) {
@@ -266,17 +308,48 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
     applyAgentChange,
     setPicker,
 
-    /** Opens `view`: the one thing both shells show as open, and what the URL names. */
+    /**
+     * Opens `view`: the one thing both shells show as open, and what the URL names. A Ticket or All also opens as a body
+     * tab (or focuses the tab it has); Main opens in its own sidebar, which opening it shows.
+     */
     open(view) {
+      if (view.kind === "main") setFrame("mainHidden", MAIN_HIDDEN_KEY, false);
       if (sameView(view, state.view)) return;
       state.view = view;
+      setTabs(withTab(state.tabs, view));
       // A view opens as it did the first time: its composer sends to its default, with no error left from before.
-      state.targets.clear();
-      state.errors.clear();
+      state.targets.delete(viewKey(view));
+      state.errors.delete(viewKey(view));
       const picker = state.openPicker !== undefined;
       state.openPicker = undefined;
       store.emit("view");
       if (picker) store.emit("picker");
+    },
+
+    /** Closes `view`'s body tab; closing the open one opens its neighbour, or Main when it was the last. */
+    closeTab(view) {
+      const next = closeTab(state.tabs, state.view.kind === "main" ? undefined : state.view, view);
+      if (next.tabs === state.tabs) return;
+      // The shown view moves first, so nothing is ever drawn showing a tab that is already gone.
+      setTabs(next.tabs, false);
+      if (!sameView(next.active ?? MAIN, state.view)) this.open(next.active ?? MAIN);
+      store.emit("tabs");
+    },
+
+    /** Hides or shows Main's sidebar (the title bar's toggle, Alt+M). Its draft and reading position stay as they were. */
+    setMainHidden: (hidden) => setFrame("mainHidden", MAIN_HIDDEN_KEY, hidden),
+    setSidebarHidden: (hidden) => setFrame("sidebarHidden", SIDEBAR_HIDDEN_KEY, hidden),
+    /** Puts the primary sidebar on `side` ("left" or "right"); Main moves to the other side. */
+    setSidebarSide(side) {
+      if (state.sidebarSide === side) return;
+      state.sidebarSide = side;
+      storage.setItem(SIDEBAR_SIDE_KEY, side);
+      store.emit("frame");
+    },
+    setQuery(query) {
+      if (state.query === query) return;
+      state.query = query;
+      store.emit("query");
     },
 
     /** `view`, or Main when it names a Ticket the host does not know: a link to a deleted or mistyped Ticket opens Main. */

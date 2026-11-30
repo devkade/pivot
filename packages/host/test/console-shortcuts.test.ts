@@ -32,15 +32,19 @@ test("Cmd+/ alone, Shift+/ alone, Alt and another key do not", () => {
   assert.equal(isSheetKey({ metaKey: true, shiftKey: true, code: "Period", key: ">" }), false);
 });
 
-test("the sheet lists only keys the page answers: each one appears in the handlers of the page's boot or its composer", async () => {
+test("the sheet lists only keys the page answers: each one appears in the handlers of the page's boot, its composer or the tab strip", async () => {
   const read = (path: string) => readFile(fileURLToPath(new URL(`../src/server/static/${path}`, import.meta.url)), "utf8");
   const app = await read("app.js");
   const composer = await read("parts/composer.js");
+  const tabs = await read("shells/desktop-tabs.js");
   const handled: Record<string, [string, RegExp]> = {
     Send: [composer, /event\.key === "Enter" && !event\.shiftKey/],
     "New line": [composer, /event\.key === "Enter" && !event\.shiftKey/],
     "Cycle the thinking level (in a conversation, not All)": [app, /event\.key !== "Tab" \|\| !event\.shiftKey/],
-    "Settings and panels": [app, /event\.key === "\." && \(event\.metaKey \|\| event\.ctrlKey\)/],
+    "Next or previous tab (in the tab strip)": [tabs, /event\.key === "ArrowRight" \|\| event\.key === "ArrowLeft"/],
+    "Close the focused tab": [tabs, /event\.key === "Delete"/],
+    "Show or hide Main": [app, /event\.altKey && !event\.metaKey && !event\.ctrlKey && event\.code === "KeyM"/],
+    "The panel: Jobs, Models, Extensions": [app, /event\.key === "\." && \(event\.metaKey \|\| event\.ctrlKey\)/],
     "Close a popover or the panel": [app, /event\.key === "Escape"/],
     Shortcuts: [app, /isSheetKey\(event\)/],
   };
@@ -58,11 +62,17 @@ test("a search keeps the matching rows, a group name keeps the whole group, and 
   assert.match(empty.textContent, /No shortcut matches/);
 });
 
-test("the modifier is drawn as the platform labels it", () => {
+test("the modifiers are drawn as the platform labels them", () => {
   const mac = box();
-  renderShortcuts(mac, "settings", true);
+  renderShortcuts(mac, "jobs", true);
   assert.equal(tagged(mac, "shortcut-keys")[0]!.textContent, "\u2318.");
   const other = box();
-  renderShortcuts(other, "settings", false);
+  renderShortcuts(other, "jobs", false);
   assert.equal(tagged(other, "shortcut-keys")[0]!.textContent, "Ctrl.");
+  const option = box();
+  renderShortcuts(option, "show or hide main", true);
+  assert.equal(tagged(option, "shortcut-keys")[0]!.textContent, "\u2325M");
+  const alt = box();
+  renderShortcuts(alt, "show or hide main", false);
+  assert.equal(tagged(alt, "shortcut-keys")[0]!.textContent, "AltM");
 });
