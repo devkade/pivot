@@ -36,6 +36,9 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 - A Ticket refused because its Executor already ran `maxSessions` Tickets no longer holds one of those sessions: it
   stays open but never started, so once the running Ticket ends the next one starts, and two refused Tickets no longer
   block each other's retry (#50; `executor-sessions.test.ts`).
+- A background job stopped from the page, or by its Ticket ending, is stopped for real even when Pivot dies between
+  recording the kill and signalling the process group: the reopened Pivot signals the group again instead of leaving
+  the command running under a `killed` record (#47; `jobs.test.ts` JB11).
 
 ## 0.2.0 — 2026-11-30
 

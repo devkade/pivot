@@ -2,13 +2,14 @@
 // keeps running after the call lets go of it, and its end reaches whoever owns it by then.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Started } from "./kit.ts";
+import type { StartConfig, Started } from "./kit.ts";
 import { call, say, scripted, startPivot, withTimeout, type Last } from "./kit.ts";
-import { profileExecutor } from "./recovery-kit.ts";
+import { crashAt, fell, profileExecutor, shield } from "./recovery-kit.ts";
 
 const TEST_OPTIONS = { timeout: 60_000 };
 const LIMIT_SECONDS = 2;
@@ -41,7 +42,7 @@ function mainThatRuns() {
   });
 }
 
-async function startJobs(options: { readonly storage?: Started["storage"]; readonly limitSeconds?: number } = {}) {
+async function startJobs(options: { readonly storage?: Started["storage"]; readonly limitSeconds?: number; readonly testHooks?: StartConfig["testHooks"] } = {}) {
   const executor = profileExecutor({ submit: true });
   const exec = scripted(() => say("working"));
   const main = mainThatRuns();
@@ -51,6 +52,7 @@ async function startJobs(options: { readonly storage?: Started["storage"]; reado
     executor: executor.extension,
     codingTools: [{ tool: "bash", scope: "main", mainCommandSeconds: options.limitSeconds ?? LIMIT_SECONDS }],
     ...(options.storage === undefined ? {} : { storage: options.storage }),
+    ...(options.testHooks === undefined ? {} : { testHooks: options.testHooks }),
   });
   return { pivot, executor, exec, main };
 }
@@ -252,4 +254,31 @@ test("JB10: an ended job that falls out of the recent list is queued for its fil
   assert.deepEqual(index.dropped, ["j1", "j2"], "the two oldest ended jobs leave the list and wait for their files to go");
   retire(index, `j${JOBS_KEPT + 2}`);
   assert.deepEqual(index.dropped, ["j1", "j2"], "retiring the same job again drops nothing more");
+});
+
+test("JB11: a Pivot that dies after recording a kill and before the kill stops the process group when it reopens", TEST_OPTIONS, async () => {
+  // The kill is committed before the group is signalled; a crash in between leaves a `killed` record over a live group
+  // (issue #47). The reopened Pivot's job task must finish that kill from the record.
+  const base = new MemoryStorage();
+  const crash = crashAt("job.after-kill-commit");
+  let pid = 0;
+  {
+    const { pivot } = await startJobs({ storage: crash.wrap(base), testHooks: crash.hooks });
+    await pivot.messenger.emit({ text: "RUN sleep 60", addressed: true });
+    await pivot.messenger.emit({ text: "detach it", addressed: true });
+    await until(async () => (await runningJob(pivot)) !== undefined, "the job record");
+    const job = (await runningJob(pivot))!;
+    pid = job.pid;
+    await pivot.core.killJob({ jobId: job.id }).catch(() => undefined);
+    await fell(pivot, crash);
+  }
+  const { pivot } = await startJobs({ storage: shield(base) });
+  try {
+    await until(async () => !alive(pid), "the reopened Pivot to kill the group its record says was killed");
+    const [record] = await pivot.core.jobs();
+    assert.equal(record?.state.kind, "killed");
+  } finally {
+    kill(pid);
+    await pivot.stop();
+  }
 });
