@@ -59,6 +59,35 @@ describe("raising rules", () => {
     assert.equal(r.rx.duplicates.length, 0);
   });
 
+  it("floors a fractional notice budget passed to the constructor", async () => {
+    const r = rig();
+    addTicket(r, ticket("A"));
+    addTicket(r, ticket("B"));
+    const { wd } = await r.start({ maxNoticesPerTick: 1.5 });
+    await wd.tick();
+    r.clock.advance(STALL);
+    assert.deepEqual((await wd.tick()).raised, ["stalled:A:1:none"]);
+    assert.deepEqual((await wd.tick()).raised, ["stalled:B:1:none"]);
+  });
+
+  it("T17 unknown-Thread candidates do not take the notice budget and show in health", async () => {
+    const r = rig();
+    for (let i = 0; i < 5; i++) r.reader.tickets.push(ticket(`A${i}`));
+    addTicket(r, ticket("Z"));
+    const { wd } = await r.start({ maxNoticesPerTick: 5 });
+    await wd.tick();
+    assert.deepEqual(wd.health().map((e) => e.status), ["ok"]);
+    r.clock.advance(STALL);
+    await wd.tick();
+    assert.deepEqual(r.rx.accepted.map((t) => t.triggerId), ["stalled:Z:1:none"]);
+    assert.equal(r.events.filter((e) => e.type === "skipped-unknown-thread").length, 5);
+    assert.deepEqual(wd.health().map((e) => e.status), ["degraded"]);
+    for (let i = 0; i < 5; i++) r.reader.threads.add(`discord:t-A${i}`);
+    await wd.tick();
+    assert.equal(r.rx.accepted.length, 6);
+    assert.deepEqual(wd.health().map((e) => e.status), ["ok"]);
+  });
+
   it("T16 hooks run around receive; a throwing hook marks by whether receive accepted", async () => {
     const r = rig();
     addTicket(r, ticket("A"));
