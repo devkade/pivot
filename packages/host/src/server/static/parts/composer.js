@@ -140,6 +140,10 @@ export function mountComposer(box, { store, actions }, { of }) {
     store.on("composer", (key) => {
       if (mine(key)) renderMeta();
     }),
+    // A sent message leaves the stored draft; reloading it clears this composer even when another one sent it.
+    store.on("sent", (key) => {
+      if (mine(key)) loadDraft();
+    }),
     store.on("agent", (key) => {
       if (mine(key)) renderAgent();
     }),
@@ -167,13 +171,7 @@ export function mountComposer(box, { store, actions }, { of }) {
   });
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const from = view;
-    if (await actions.send(from, input.value)) {
-      if (viewKey(from) === viewKey(view)) {
-        input.value = "";
-        autosize();
-      }
-    }
+    await actions.send(view, input.value);
     input.focus();
   });
   targetChip.addEventListener("click", () => actions.toggleTarget(view));

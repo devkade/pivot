@@ -49,7 +49,11 @@ function fakeCore(fixture: ConsoleFixture, sent: ConsoleServer["sent"]): Console
     read: async (query: { kind: string; ticketId?: string; conversation?: unknown }) => {
       if (query.kind === "health") return [];
       if (query.kind === "tickets") return { items: fixture.tickets, total: fixture.tickets.length, counts: {}, asOf: 0 };
-      if (query.kind === "ticket") return fixture.tickets.find((ticket) => ticket.ticketId === query.ticketId);
+      if (query.kind === "ticket") {
+        // A delivery is addressed to the Ticket's start Thread, so a Ticket the page can write to has one.
+        const ticket = fixture.tickets.find((each) => each.ticketId === query.ticketId);
+        return ticket && { ...ticket, startThread: `fake-thread-${ticket.ticketId}` };
+      }
       if (query.kind === "agent") return undefined;
       return undefined;
     },
@@ -61,12 +65,9 @@ function fakeCore(fixture: ConsoleFixture, sent: ConsoleServer["sent"]): Console
       return { items: all.slice(start, end), next: start > 0 ? all[start]!.id : undefined };
     },
     watchEntries: async () => ({ stop: async () => undefined, closed: new Promise<void>(() => undefined) }),
-    receive: async (input: unknown) => {
-      sent.push({ route: "say", body: input });
-      return { result: "accepted" };
-    },
-    deliver: async (input: unknown) => {
-      sent.push({ route: "deliver", body: input });
+    // The host hands both a message to Main and a delivery to a Ticket to `receive`; a delivery names its Ticket.
+    receive: async (input: unknown, options?: { deliverTo?: string }) => {
+      sent.push({ route: options?.deliverTo === undefined ? "say" : "deliver", body: input });
       return { result: "accepted" };
     },
     jobs: async () => [],
