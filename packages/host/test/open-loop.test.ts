@@ -106,6 +106,8 @@ test("a failed session reopens the same SQLite file; replays and resubmits relay
   const firstAnswered = deferred();
   const host = await startPivotHost({
     ...fauxModels(main),
+    // This test counts Main's requests one per Trigger; its Main answers in text, which the reply nudge would ask about.
+    replyNudge: false,
     openStorage: async () => {
       const storage = await openNodeSqliteStorage(path);
       return failing(

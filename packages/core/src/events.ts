@@ -34,4 +34,8 @@ export type PivotEvent =
       readonly final?: boolean;
     }
   /** A Ticket reached an end: its period ended, a person stopped it, or its Executor reported (or Recovery found) a failure. */
-  | { readonly kind: "ticket-finished"; readonly ticketId: string; readonly outcome: "completed" | "dropped" | "stopped" | "failed" };
+  | { readonly kind: "ticket-finished"; readonly ticketId: string; readonly outcome: "completed" | "dropped" | "stopped" | "failed" }
+  /** A Main run that was asked to answer in these threads ended in text without calling `reply`; Main was asked once more. */
+  | { readonly kind: "reply-nudged"; readonly threadKeys: readonly string[] }
+  /** The run that nudge started also ended without `reply`: the person in these threads got no answer. */
+  | { readonly kind: "answer-not-sent"; readonly threadKeys: readonly string[] };

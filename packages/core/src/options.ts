@@ -89,6 +89,10 @@ export interface PivotCoreOptions {
   mainPromptSuffix?: string;
   executorPromptSuffix?: string;
   testHooks?: PivotTestHooks;
+  // The reply nudge (reply-nudge.ts): a Main run asked to answer in a messenger thread that ends in text without `reply`
+  // is asked once more. Off in the core, so a scripted Main that ends its turns with filler text sees nothing new; the
+  // host turns it on.
+  replyNudge?: boolean;
   restartLimit?: number;
   // Durable's compaction policy for the Main Session (`settings.compaction`). Absent: Durable's defaults. @slice S8
   compaction?: CompactionSettings;

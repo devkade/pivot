@@ -19,6 +19,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- When Main writes an answer as text and never calls `reply`, the person no longer just gets silence: Pivot asks Main
+  once more that the answer was not delivered, and Main posts it with `reply` itself. If that also ends without
+  `reply`, the host log says `pivot: answer not sent threads=…`. Long runs are checked through their final answer;
+  a `progress` heartbeat is not asked about (`reply-nudge.test.ts` RN1-RN6, #109).
 - The in-process Watchdog no longer lets notices whose thread does not exist yet (a notify channel nobody posted in)
   take its per-tick notice budget: five of them ahead of a valid notice held it back on every tick. They are skipped
   without using a slot, and the Watchdog's `tick` health turns `degraded` while any are skipped (`safety.test.ts` T17).

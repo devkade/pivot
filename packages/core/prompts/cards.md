@@ -36,3 +36,6 @@ Your instructions were just replaced. The new instance context quoted below hold
 
 ## work-dir
 Put every file this Ticket creates in this directory, under a relative path. An absolute path or one that reaches outside it is wrong even where nothing refuses it.
+
+## reply-nudge
+Your last message was not delivered: text you write in this conversation reaches no one. Send your answer with the reply tool now. If no answer is needed, end your turn with no text.
