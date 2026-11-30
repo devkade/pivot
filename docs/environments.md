@@ -151,20 +151,23 @@ state is in the supervisor's log.
 
 Ordinary PRs use local regression checks and GitHub CI. Record live `verify-pivot` as not run (release only); do not send Discord test messages or invoke a model for PR verification.
 
-1. Fetch tags. Run `node scripts/release-changelog.mjs prepare <previous-tag> <new-tag> <YYYY-MM-DD>`. If it reports entries under a previous version, move those entries to `Unreleased` by hand and rerun. Review and commit the result.
-2. After merging, run `node scripts/release-changelog.mjs check <previous-tag> <new-tag>` and `npm run check:soak` on the exact candidate. For host, core, messenger or Executor changes, also run the matching live `verify-pivot` journeys on that commit. Record the commit and evidence before tagging.
-3. Tag the verified commit, build the assets locally, then publish the tag and release. The builder reads the tagged tree, not local changes. Never move a published tag or replace its assets; cut a new version instead.
+1. Fetch tags. Run `.agents/skills/release-tag/scripts/release-bump.sh <version>` and `node scripts/release-changelog.mjs prepare <previous-tag> <new-tag> <YYYY-MM-DD>`. If the changelog tool reports entries under a previous version, move those entries to `Unreleased` by hand and rerun. Review and commit the result. See the [release-tag skill](../.agents/skills/release-tag/SKILL.md) for choosing a version and getting approval.
+2. After merging, run `node scripts/release-changelog.mjs check <previous-tag> <new-tag>`, `npm run check:changelog -- --base origin/main`, and `npm run check:soak` on the exact candidate. For host, core, messenger or Executor changes, also run the matching live `verify-pivot` journeys on that commit. Record the commit and evidence before tagging. Use the commit subject `Release v<x.y.z>` and the heading `## <x.y.z> — <YYYY-MM-DD>`.
+3. Tag the verified commit, run the tag checks, build the assets locally, then publish the tag and release. The builder reads the tagged tree, not local changes. Never move a published tag or replace its assets; cut a new version instead.
 
 ```bash
-# Set tag, verified_commit, and a new output directory outside the checkout first.
+# Set tag, verified_commit, notes, and a new output directory outside the checkout first.
 git tag -a "$tag" "$verified_commit" -m "$tag" &&
+  node scripts/check-release.ts --tag "$tag" &&
+  node scripts/check-changelog.ts --tag "$tag" &&
+  node scripts/release-notes.ts --tag "$tag" --body --out "$notes" &&
   node scripts/build-release.mjs "$tag" "$out" &&
   git push origin "refs/tags/$tag" &&
   gh release create "$tag" --verify-tag --title "$tag" --notes-file "$notes" \
     "$out/pivot-runtime.tar.gz" "$out/pivot-release.json"
 ```
 
-Set `notes` to a file with the new version's changelog entries. Tags without both published assets are not installable.
+`notes` is the output file for the new version's changelog entries. Tags without both published assets are not installable. Check the tag workflow's result before activating the release.
 
 `pivot check` compares the installed tag with the latest stable release that has both assets, or with `--tag vX.Y.Z`. It changes nothing: exit `0` means no newer target, `3` means a newer release is available, and `1` means the check failed (`2` for invalid arguments). `pivot update --dry-run` prints the pinned target without staging or restarting anything.
 

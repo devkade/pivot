@@ -1,7 +1,8 @@
 # CI
 
-Two workflows. `check.yml` is the per-commit gate. `soak.yml` is a low-frequency full-repeat
-safety net.
+Four workflows. `check.yml` is the per-commit gate, `changelog.yml` is the released-CHANGELOG gate
+(`check.yml` skips a markdown-only change), `release.yml` verifies a release tag, and `soak.yml` is a
+low-frequency full-repeat safety net.
 
 ## check.yml: what runs when
 
@@ -35,6 +36,44 @@ configured in-repo today, so nothing is broken by this change. If branch protect
 later with `unit` or `e2e` as required, either keep those names out of the required list, or stop
 using trigger-level `paths-ignore` and instead skip the expensive step inside the job with an
 `if:` so the job still runs (fast) and still reports.
+
+## changelog.yml: the released sections of CHANGELOG.md
+
+Triggers: `push` to `main` and `pull_request`, both narrowed to `paths: ["CHANGELOG.md"]`.
+
+`check.yml`'s `paths-ignore` skips `**/*.md`, and the one accident `scripts/check-changelog.ts` exists for is
+markdown-only: a merge that lands an entry under a heading a release already published. That edit never reaches
+`check.yml`, so this workflow is the gate's own trigger. It runs `node scripts/check-changelog.ts --base "$BASE"` on
+Node 24 with no `npm ci` (the script reads git and one file): the newest release tag's `CHANGELOG.md` against the working
+tree, every section that tag published compared character for character, and then every released section the base
+already carries — `origin/<base_ref>` on a pull request, `github.event.before` on a push. The base is what holds a
+section recorded after its tag (`## 0.2.0`, #96), which no tag carries. A tag that published no section of its own (`v0.2.0` left
+its notes under `## Unreleased`) is a `NOTE` on stdout, not a failure; a change to a published section is a failure with
+the changed lines and the section they are in.
+
+Locally: `npm run check:changelog` (0.05 s). A checkout with no release tag exits 2 and says to fetch one, so a
+tagless clone cannot pass by accident.
+
+## release.yml: the tag
+
+Triggers: `push` of a tag matching `v*.*.*`, nothing else. The workflow verifies the tagged tree and runs the full
+release test set. It does not publish or activate artifacts; see [Release and deploy](environments.md#release-and-deploy).
+
+`concurrency: release-<ref>` with `cancel-in-progress: false`: a release tag is never re-run into a cancellation, because
+a cancelled run leaves the tag unverified and a pushed tag cannot be retried under the same name.
+
+Two jobs, in order (`check` has `needs: verify`), each on `actions/checkout@v7` with `fetch-depth: 0` — the gates read
+the tag's tree and the tag before it, which a shallow clone does not have:
+
+- `verify` (seconds, no `npm ci`): `node scripts/check-release.ts --tag "$GITHUB_REF_NAME"` then
+  `node scripts/check-changelog.ts --tag "$GITHUB_REF_NAME"`. The first asserts the tag is `vX.Y.Z`, every
+  `package.json` at the tag says that version, every `@pivot/*` pin names it (or `*`), `CHANGELOG.md` at the tag carries
+  `## X.Y.Z — <date>` with a body, and the sections the previous release published are unchanged. The second is the same
+  comparison `changelog.yml` runs, pinned to the tag instead of the newest one.
+- `check`: `npm ci --ignore-scripts` then `npm run check` at `PIVOT_KILL_SET=all`, the release test set.
+
+A red `verify` means the tag on `origin` names a tree that is not a release: cut a new patch tag. Deleting and re-tagging
+is what the release policy forbids (a tag on `origin` always names what was attempted).
 
 ## soak.yml: the full-repeat run
 
@@ -75,7 +114,10 @@ no cache, 92.6 s at 5 with the cache, 25.4 s at 1 with no cache and 19.5 s at 1 
 
 Revert `.github/workflows/check.yml`, `.github/workflows/soak.yml`, and the `test:unit` /
 `test:e2e` additions to `package.json`; the single `check` job and `npm run check` keep working
-exactly as before this change.
+exactly as before this change. For the release gates, revert `.github/workflows/release.yml`,
+`.github/workflows/changelog.yml`, the `check:changelog` / `check:release` / `release:notes` scripts in
+`package.json`, and `scripts/{changelog,release-git,check-changelog,check-release,release-notes}.ts` with their tests;
+nothing else reads them.
 
 ## Compile cache
 
