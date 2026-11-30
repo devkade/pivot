@@ -384,7 +384,8 @@ test("the status line says what a send, a stop and a level change did, says noth
   await actions.send(MAIN, "refused");
   await actions.stopMain();
   await actions.applyAgentChange(ticket("T1"), { thinkingLevel: "high" });
-  await actions.applyAgentChange(ticket("T1"), { model: "anthropic/opus" });
+  // The object the model picker passes (composer.js), not a string.
+  await actions.applyAgentChange(ticket("T1"), { model: { provider: "anthropic", model: "opus" } });
   assert.deepEqual(said, ["이 Ticket의 Executor에게 보냈습니다", "Main에게 보냈습니다", "Main의 실행을 멈췄습니다", "사고 수준을 높음(으)로 바꿨습니다", "모델을 anthropic/opus(으)로 바꿨습니다"]);
   actions.open(MAIN);
   assert.equal(store.state.status, "");

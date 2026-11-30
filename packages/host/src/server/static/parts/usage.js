@@ -2,7 +2,7 @@
 // on the All view: there is no one conversation to read it from.
 
 import { sortedEntries } from "../state/actions.js";
-import { cacheHitRate, contextTone, contextUsePercent, formatContext, formatCost, formatUsage, shortModel } from "../state/model.js";
+import { cacheHitRate, contextTone, contextUsePercent, formatContext, formatCost, formatUsage, shortModel, thinkingLabel } from "../state/model.js";
 import { viewKey } from "../state/store.js";
 import { el } from "./transcript.js";
 

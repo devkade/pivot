@@ -11,8 +11,8 @@ import { launchBrowser, openConsole, startConsole, type ConsoleServer, type Fake
 const T0 = Date.now() - 3_600_000;
 const at = (minute: number) => T0 + minute * 60_000;
 
-// One of every kind of row the page draws: a person's message, an answer in markdown, a thought, tool steps (one
-// failed), and a report.
+// One of every kind of row the page draws: a person's message, an answer in markdown (with its turn's usage, so the
+// usage line under the composer is measured too), a thought, tool steps (one failed), and a report.
 const ticketEntries: FakeEntry[] = [
   { id: "t.1", at: at(0), kind: "trigger", text: "빌드를 고쳐 줘" },
   { id: "t.2", at: at(1), kind: "thinking", text: "The build fails in the linker step; read the log first." },
@@ -25,6 +25,9 @@ const ticketEntries: FakeEntry[] = [
     at: at(6),
     kind: "assistant",
     text: "## Cause\n\nThe lockfile names a package the registry removed. Run `npm ci` after the fix:\n\n- pin the version\n- rebuild\n\n```sh\nnpm ci\n```\n\nSee [the log](https://example.invalid/log).",
+    model: "test/model",
+    thinkingLevel: "medium",
+    usage: { input: 12_400, output: 820, cacheRead: 9_600, cacheWrite: 0, totalTokens: 22_820, cost: 0.0312 },
   },
   { id: "t.8", at: at(7), kind: "report", text: "Ready\n\nThe build passes again; the lockfile pins 1.3.0." },
   // A tool still running: the one motion that holds while nothing changes, a spinner.

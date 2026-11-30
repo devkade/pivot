@@ -158,6 +158,50 @@ test("a message still sending when the shell swaps leaves the new shell's compos
   }
 });
 
+test("an answer that carries its usage draws the usage line from the history, from a live update and after a shell swap", async () => {
+  // An assistant line as the core writes it (core/src/entries.ts): the model, the level and the turn's usage.
+  const answer = (id: string, thinkingLevel: string, input: number): FakeEntry => ({
+    id,
+    at: 2_000_000,
+    kind: "assistant",
+    text: `answer ${id}`,
+    model: "test/model",
+    thinkingLevel,
+    usage: { input, output: 300, cacheRead: 800, cacheWrite: 0, totalTokens: input + 1100, cost: 0.0123 },
+  });
+  const costly = await startConsole({
+    tickets: [{ ticketId: "T1", title: "Fix the build", status: "working", updatedAt: Date.now() }],
+    entries: { main: [], T1: [{ id: "u1", at: 1_000_000, kind: "user", text: "how much?" }, answer("a1", "low", 1200)] },
+  });
+  try {
+    const { context, page } = await openConsole(browser, `${costly.url}#/ticket/T1`, DESKTOP);
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    const usage = '.center-composer:has(> .composer[data-view="ticket:T1"]) > .usage';
+    const titled = (text: string) => page.waitForFunction(([selector, want]) => document.querySelector(selector!)?.getAttribute("title")?.includes(want!) === true, [usage, text]);
+    try {
+      await page.waitForSelector(`${usage}:visible`);
+      await titled("사고 수준 낮음");
+      assert.match((await page.textContent(usage)) ?? "", /적중률/);
+
+      costly.push("T1", [answer("a2", "high", 5000)]);
+      await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=answer a2');
+      await titled("사고 수준 높음");
+      await titled("입력 5,000");
+
+      await page.setViewportSize(PHONE);
+      await page.waitForSelector('#app[data-shell="phone"]');
+      await page.waitForSelector(`${usage}:visible`);
+      await titled("사고 수준 높음");
+      assert.deepEqual(errors, [], "no script error drawing the usage line");
+    } finally {
+      await context.close();
+    }
+  } finally {
+    await costly.close();
+  }
+});
+
 test("a search typed on the desktop does not hide the phone's list, which has no entry to clear it with", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, DESKTOP);
   try {

@@ -286,7 +286,8 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
         const settings = await client.post("/api/agent", { conversation: conversationParam(view), ...change });
         state.agents.set(key, { ...agent, settings });
       }
-      announce(change.model === undefined ? `사고 수준을 ${thinkingLabel(change.thinkingLevel)}(으)로 바꿨습니다` : `모델을 ${change.model}(으)로 바꿨습니다`);
+      // A model is `{ provider, model }`, as the picker passes it and the host takes it; it reads as "provider/model".
+      announce(change.model === undefined ? `사고 수준을 ${thinkingLabel(change.thinkingLevel)}(으)로 바꿨습니다` : `모델을 ${change.model.provider}/${change.model.model}(으)로 바꿨습니다`);
     } catch (error) {
       setError(view, message(error));
     }
