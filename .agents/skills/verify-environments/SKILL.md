@@ -1,6 +1,6 @@
 ---
 name: verify-environments
-description: "Prove that Pivot's prod, dev and lab environments are really separated and that scripts/deploy.sh deploys and rolls back safely: run a sandbox host under its own PIVOT_HOME and show prod's ~/.pivot gained nothing, then drive deploy.sh against a throwaway git remote, temp HOME and fake launchctl. Use after changing packages/host/src/paths.ts, launchd-cli.ts, scripts/deploy.sh or docs/environments.md, before the first real deploy, or when asked whether the state separation works."
+description: "Verify that an isolated Pivot instance keeps its state separate and that release artifacts install, update and roll back in a temporary HOME. Use after changing host paths, LaunchAgent wiring, the deployment scripts or the environment runbook."
 ---
 
 # Verify environments
@@ -8,7 +8,7 @@ description: "Prove that Pivot's prod, dev and lab environments are really separ
 Pivot can run separate release, development and lab instances ([docs/environments.md](../../../docs/environments.md)). This skill proves two things without changing the default instance:
 
 1. **`PIVOT_HOME` isolates a whole instance.** A real host process starts under a sandbox `PIVOT_HOME` and everything it writes lands there; prod's directories gain and lose no names.
-2. **`scripts/deploy.sh` deploys, refuses and rolls back correctly.** It runs against a fixture: temp `HOME`, a local bare git remote with tags, a tiny npm workspace project, a fake `launchctl` on `PATH`.
+2. **Release artifacts install, update and roll back.** The launcher tests build real archives and use local tags, npm, and SQLite, with simulated GitHub downloads and launchd in a temporary HOME.
 
 `npm run check` covers the unit tests (`packages/host/test/paths.test.ts`); this runs the real processes and the real script. For Discord end to end use `verify-pivot`; this skill needs no Discord, no model and no network.
 
@@ -16,10 +16,10 @@ Scripts are in `.agents/skills/verify-environments/scripts/` (run from anywhere;
 
 | Script | Does |
 |---|---|
-| `doctor.sh` | Read-only: node, sqlite3, node_modules, the branch has `pivotPaths`, where the prod LaunchAgent points, sandbox host alive |
+| `doctor.sh` | Read-only: Node.js, node_modules, the branch has `pivotPaths`, where the LaunchAgent points, sandbox host alive |
 | `launch.sh` | Start the sandbox host (offline: fake provider, no messenger extension, empty state) under `PIVOT_HOME=<run>/pivot`; prints the run dir last |
 | `check-isolation.sh` | Drive the running sandbox: 20 assertions, evidence in `<run>/evidence/`, exit 1 on any FAIL |
-| `deploy-sandbox.sh [all\|success\|check-fails\|host-fails\|refusals\|settings]` | Self-contained: build the fixture, run `deploy.sh` through the scenario, assert, delete the fixture |
+| `deploy-sandbox.sh` | Run the artifact activation tests and keep their test report |
 | `stop.sh` | Stop the sandbox host, keep evidence, delete the sandbox state |
 
 ## Launch
@@ -40,7 +40,7 @@ Ready means the host logged `pivot: open (attempt 1)`: Durable opened and Recove
 
 ```bash
 $S/check-isolation.sh          # against the sandbox host
-$S/deploy-sandbox.sh all       # five scenarios (43 assertions), about a minute, no host needed
+$S/deploy-sandbox.sh            # no running host needed
 ```
 
 What each asserts is in `features/`. Read the evidence, not only the exit code.
@@ -60,16 +60,15 @@ Evidence lives in `<run>/evidence/` and survives `stop.sh`. The run root default
 | `relative-home.txt`, `launchd-guard.txt` | the two refusals, with exit codes |
 | `host.log` | host stdout and stderr |
 | `state/` | `pivot.sqlite` and `telemetry.sqlite` copied at stop |
-| `deploy-<scenario>.txt`, `deploy-summary.txt` | `deploy.sh` output and exit code, the fake launchctl calls, the checkout's tag, database rows, backups |
-| `deploy-settings-migrated.txt`, `deploy-settings-rollback.txt` | The settings migration a deploy runs, and the settings file a rollback puts back |
+| `deploy-summary.txt` | Artifact activation and rollback test report |
 
 Proof standards:
 
-- Run the real host and the real `deploy.sh`. Do not stub `paths.ts` or call `pivotPaths` from a script: the unit test does that already.
+- Run the real host for isolation and the real launcher and activation script against the release fixture.
 - Check where files landed (sandbox) and that prod did not change (name lists), not only that the sandbox has files.
 - A rollback is proven by the database rows: the failed release's write must be gone and the pre-deploy row back, not by the exit code.
 - A check that cannot fail proves nothing. After editing `deploy.sh` or an assertion, break `deploy.sh` on purpose (for example turn the `cp -p "$backup/pivot.sqlite" "$db"` restore into `true`) and see the matching assertion FAIL, then restore it. Never break `paths.ts` while a sandbox is launched: the host would write to the real `~/.pivot`.
-- Never point these scripts at the real `~/.pivot/bot`. `deploy-sandbox.sh` sets its own `HOME`; `launch.sh` refuses a set `PIVOT_HOME`.
+- The activation tests set their own HOME. `launch.sh` refuses a set `PIVOT_HOME`.
 
 ## Cleanup
 
@@ -77,15 +76,15 @@ Proof standards:
 $S/stop.sh        # SIGTERM to our pid (checked by command line and PIVOT_HOME), SIGKILL after 30 s; sandbox state deleted
 ```
 
-`deploy-sandbox.sh` deletes its fixture itself (an `EXIT` trap), also after a failure. Run `stop.sh` after every failed isolation attempt so no sandbox host keeps running. Never kill by process name.
+The activation tests remove their temporary homes. Run `stop.sh` after the isolation checks, including failed runs, so the sandbox host does not stay running. The evidence folder is retained. Never kill by process name.
 
 ## Not covered (verify on the real target)
 
-The fixture does not verify a real LaunchAgent restart, dependency installation and checks on a release checkout, a SQLite backup during live writes, or that the installed plist points to the intended checkout.
+These tests do not exercise a published asset downloaded with live GitHub credentials, a real launchd service, or the production config. Check those at the first authorized activation.
 
 ## Gotchas
 
 - `prod-before/after` compare names, not sizes: the live prod rewrites its SQLite files constantly. A new name in prod during the run (a log file, a socket) shows up as a false FAIL; rerun and read the diff.
 - `status` prints the database path it snapshotted; that line is the proof it read the sandbox, not prod.
 - The sandbox config has no messenger extension and the fake provider's port is closed, so no Ticket can run. That is intended: this skill proves paths and deploy mechanics.
-- `deploy.sh` waits `PIVOT_DEPLOY_OPEN_TIMEOUT` seconds (default 60) for `pivot: open`; the sandbox sets 4.
+- Activation waits for a new `pivot: open` log entry. The fixture shortens the readiness timeout.

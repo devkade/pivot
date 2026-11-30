@@ -39,6 +39,8 @@ const LABEL_PATHS = new Set([
   "scripts/check-internal-config.ts",
   "packages/host/test/launchd.test.ts",
   "scripts/deploy.sh",
+  "scripts/pivot.mjs",
+  "scripts/pivot.test.ts",
 ]);
 const SAMPLES: Readonly<Record<string, readonly string[]>> = {
   "extensions/coding-tools/test/bash.test.ts": ["/Users/me"],

@@ -33,6 +33,10 @@ test("reports categories and lines without echoing the values", () => {
 
 test("only documented defaults and exact synthetic values are exempt at their expected paths", () => {
   assert.deepEqual(scan("packages/host/src/paths.ts", 'const label = "ai.pivot.bot";'), []);
+  assert.deepEqual(scan("scripts/pivot.mjs", 'const label = "ai.pivot.bot";'), []);
+  assert.deepEqual(scan("scripts/pivot.test.ts", '"launchd/ai.pivot.bot.plist.in"'), []);
+  assert.equal(scan("scripts/pivot.mjs", samples[6][1]).length, 1);
+  assert.equal(scan("docs/example.md", samples[7][1]).length, 1);
   assert.deepEqual(scan("extensions/messenger/test/references.test.ts", '"123456789012345678"'), []);
   assert.equal(scan("extensions/messenger/test/references.test.ts", `"${"314"}159265358979323"`).length, 1);
   assert.equal(scan("docs/example.md", samples[12][1]).length, 1);

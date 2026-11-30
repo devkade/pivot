@@ -12,6 +12,7 @@ import { keepTailnet, publicPortOf, TAILNET_ENV, tailnetSettingsOf, type Tailnet
 // What launchd (and `npm start`) runs: the supervisor around main.ts. See supervisor.ts for what it does.
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
 const MAIN = fileURLToPath(new URL("./main.ts", import.meta.url));
+const installed = existsSync(join(REPO, "pivot-release.json"));
 
 const stamp = (line: string): string => `${logStamp()} ${line}`;
 
@@ -133,8 +134,10 @@ const supervisor = createSupervisor({
   spawn: spawnMain,
   ...(proxy === undefined ? {} : { proxy }),
   async gate() {
-    const types = await run(process.execPath, [join(REPO, "node_modules/typescript/bin/tsc"), "-p", "tsconfig.json"]);
-    if (!types.ok) return { ok: false, output: `type check failed:\n${types.output}` };
+    if (!installed) {
+      const types = await run(process.execPath, [join(REPO, "node_modules/typescript/bin/tsc"), "-p", "tsconfig.json"]);
+      if (!types.ok) return { ok: false, output: `type check failed:\n${types.output}` };
+    }
     const config = await run(process.execPath, [join(REPO, "packages/host/src/check-config-cli.ts")]);
     return config.ok ? { ok: true, output: "" } : { ok: false, output: `check-config failed:\n${config.output}` };
   },
@@ -145,17 +148,17 @@ const supervisor = createSupervisor({
   logError: (line) => console.error(stamp(line)),
 });
 
-const watcher = watch(REPO, { recursive: true }, (_event, file) => {
+const watcher = installed ? undefined : watch(REPO, { recursive: true }, (_event, file) => {
   if (file) supervisor.changed(relative(REPO, join(REPO, file.toString())).split(sep).join("/"));
 });
-watcher.on("error", (error) => console.error(stamp(`pivot-supervisor: the file watcher failed (${error.name}); changes are no longer applied`)));
+watcher?.on("error", (error) => console.error(stamp(`pivot-supervisor: the file watcher failed (${error.name}); changes are no longer applied`)));
 
 let stopping = false;
 async function shutdown(signal: string): Promise<void> {
   if (stopping) return;
   stopping = true;
   console.log(stamp(`pivot-supervisor: ${signal}, closing`));
-  watcher.close();
+  watcher?.close();
   await supervisor.stop();
   await tailnet?.close();
   await proxy?.close();

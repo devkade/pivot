@@ -3,7 +3,7 @@
 Reach for the doc that answers the question:
 
 - Term or concept (Ticket, Router, Executor): `GLOSSARY.md`.
-- What changed for a person, release by release: `CHANGELOG.md` (add a line under Unreleased with a person-visible change; a release tag moves it under a version).
+- What changed for a person, release by release: `CHANGELOG.md`. Add entries under Unreleased; see [Release and deploy](docs/environments.md#release-and-deploy) to promote them.
 - Why a decision was made: `git log` on the files involved (commit messages carry the reasons). The decision records this repo kept until 2026-11-10 are at the `adr-archive` tag.
 - Structure and which dependency does what (durable, chord, telemetry): `docs/architecture/overview.md`.
 - Scope and slices: `docs/roadmap.md`. Open work and what blocks it: GitHub Issues, read through `npm run issues` (and `npm run issues:frontier` for what can start now).
@@ -12,7 +12,7 @@ Reach for the doc that answers the question:
 - Model providers and logins are Pi's own (`~/.pi/agent/auth.json`, `models.json`).
 - Runtime files of a deployment (`~/.pivot/bot/config.json`, `AGENTS.md`, state under `~/.pivot/bot/state/`; Executor work dirs under `~/.pivot/agent/tickets/`) and what a running Pivot is doing: `npm run status -w @pivot/host` (read-only: open and recent Tickets, pending Receipts, last Trigger per Thread) and `npm run check-config -w @pivot/host` (offline check of config, auth, models and each extension; exit 78 on failure) and `npm run prompts -w @pivot/host` (prints the prompt layers Main and the Executor would start with; `npm run instructions` is its deprecated alias).
 
-Write all docs in English. Before each commit run `npm run check:changed` (the pre-commit hook runs it): the whole-tree cheap checks plus the unit tests your change reaches (`scripts/affected.ts`; `--list` shows why). Do not run e2e while you work. Run it once before a merge: `npm run check` runs every unit test and the e2e suite with only the merge set of SIGKILL tests (`packages/e2e/test/kill-set.ts`); `npm run check:dev -- --base main` runs only what the branch reaches. Every SIGKILL test runs in the nightly soak, `npm run check:soak` and `scripts/deploy.sh`. Enable the hook with `git config core.hooksPath .githooks`.
+Write all docs in English. Before each commit run `npm run check:changed` (the pre-commit hook runs it): the whole-tree cheap checks plus the unit tests your change reaches (`scripts/affected.ts`; `--list` shows why). Do not run e2e while you work. Run `npm run check` before a merge for every unit test and the merge set of SIGKILL tests (`packages/e2e/test/kill-set.ts`), or `npm run check:dev -- --base main` for what the branch reaches. Run every SIGKILL test in the nightly soak and before tagging a release (`npm run check:soak`), not on installed artifacts. Enable the hook with `git config core.hooksPath .githooks`.
 
 Keep machine-specific operating details out of the repository, commit messages, PRs, and shared evidence. Use placeholders, configurable values, or documented product defaults. Keep actual paths, service labels, hosts, accounts, bot and channel IDs, run IDs, and machine-specific runbooks outside the repository. Use synthetic test fixtures. Run `npm run check:internal-config`; also review prose and attachments for details the check cannot recognize.
 

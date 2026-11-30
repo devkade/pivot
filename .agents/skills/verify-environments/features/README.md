@@ -5,9 +5,11 @@ This directory is the maintained source for verifying the prod/dev/lab separatio
 | Feature | File |
 |---|---|
 | A sandbox instance keeps all state under its own `PIVOT_HOME` | [pivot-home.md](pivot-home.md) |
-| Deploy a release tag | [release-deploy.md](release-deploy.md) |
-| Roll back a failed deploy | [rollback.md](rollback.md) |
-| Refuse unsafe deploys | [deploy-refusals.md](deploy-refusals.md) |
+| Install and update a release artifact | [release-deploy.md](release-deploy.md) |
+| Roll back a failed activation | [rollback.md](rollback.md) |
+| Refuse unsafe activations | [deploy-refusals.md](deploy-refusals.md) |
+
+Unverified here: real launchd and the first production activation, live messaging and model access, and dev/lab running side by side with prod.
 
 ## Baseline preconditions
 
