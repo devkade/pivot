@@ -190,3 +190,38 @@ test("the frame names its landmarks and has one h1", async () => {
     await context.close();
   }
 });
+
+test("Shift+Tab changes the thinking level of the conversation in focus: Main's beside a Ticket tab, the Ticket's in its own composer", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, LAPTOP);
+  try {
+    // Every conversation runs a model with two levels; each change is recorded by the route it goes to.
+    const changes: string[] = [];
+    const settings = { model: { provider: "test", model: "two-levels" }, thinkingLevel: "off" };
+    await page.route("**/api/agents?*", (route) =>
+      route.fulfill({ json: { settings, catalogue: { items: [{ provider: "test", model: "two-levels", contextWindow: 1, thinkingLevels: ["off", "low"], cost: { input: 0, output: 0 } }] } } }),
+    );
+    for (const path of ["models", "agent"]) {
+      await page.route(`**/api/${path}`, (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        changes.push(`${path} ${JSON.parse(route.request().postData() ?? "{}").thinkingLevel}`);
+        return route.fulfill({ json: path === "agent" ? { ...settings, thinkingLevel: "low" } : {} });
+      });
+    }
+    await page.reload();
+    await page.waitForSelector('.composer[data-view="ticket:T1"] .thinking-toggle:has-text("off")');
+    await page.waitForSelector('.composer[data-view="main"] .thinking-toggle:has-text("off")');
+
+    const posted = (path: string) => page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === path);
+    await page.focus(MAIN_INPUT);
+    let sent = posted("/api/models");
+    await page.keyboard.press("Shift+Tab");
+    await sent;
+    await page.focus('.composer[data-view="ticket:T1"] .composer-input');
+    sent = posted("/api/agent");
+    await page.keyboard.press("Shift+Tab");
+    await sent;
+    assert.deepEqual(changes, ["models low", "agent low"], "Main's change goes to Main's settings, the Ticket's to the Ticket's");
+  } finally {
+    await context.close();
+  }
+});

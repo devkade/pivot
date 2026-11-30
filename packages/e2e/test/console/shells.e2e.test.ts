@@ -157,6 +157,21 @@ test("a message still sending when the shell swaps leaves the new shell's compos
   }
 });
 
+test("a search typed on the desktop does not hide the phone's list, which has no entry to clear it with", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, DESKTOP);
+  try {
+    await page.fill(".title-search", "no Ticket is called this");
+    await page.waitForSelector('.sidebar .nav-item:has-text("Fix the build")', { state: "detached" });
+    await page.setViewportSize(PHONE);
+    await page.waitForSelector('#app[data-shell="phone"]');
+    await page.click(".phone-back");
+    await page.waitForSelector('.phone-list .nav-item:has-text("Fix the build")');
+    assert.ok(await page.isVisible('.phone-list .nav-item:has-text("Main")'));
+  } finally {
+    await context.close();
+  }
+});
+
 test("an item picked in the phone shell is what the desktop shell opens after a resize", async () => {
   const { context, page } = await openConsole(browser, server.url, PHONE);
   try {

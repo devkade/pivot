@@ -8,7 +8,7 @@
 import { createActions, savedChoices } from "./state/actions.js";
 import { createClient } from "./state/client.js";
 import { formatRoute, parseRoute } from "./state/route.js";
-import { createStore, initialState, MAIN, sameView } from "./state/store.js";
+import { createStore, initialState, MAIN, sameView, viewOfKey } from "./state/store.js";
 import { mountShortcutsSheet } from "./parts/sheet.js";
 import { isSheetKey } from "./parts/shortcuts.js";
 import { mountDesktop } from "./shells/desktop.js";
@@ -94,13 +94,17 @@ document.addEventListener("keydown", (event) => {
     return;
   }
   if (event.key !== "Tab" || !event.shiftKey) return;
-  if (actions.cycleThinking(state.view)) event.preventDefault();
+  // The level that changes is the conversation in focus: on the desktop Main's composer sits beside an open Ticket tab.
+  const focused = viewOfKey(document.activeElement?.closest(".composer[data-view], .conv[data-view]")?.dataset.view);
+  if (actions.cycleThinking(focused ?? state.view)) event.preventDefault();
 });
 
 window.addEventListener("focus", () => void actions.refreshTickets());
 setInterval(() => void actions.refreshHealth(), HEALTH_EVERY_MS);
 
 await actions.refreshTickets();
+// Main's entries are how the page hears that the Tickets changed, so Main is followed for the whole visit.
+actions.followTicketChanges();
 void actions.refreshHealth();
 void actions.refreshAccess();
 actions.open(await routedView());

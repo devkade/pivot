@@ -301,6 +301,11 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
     request: client.request,
     setConnected,
     watch,
+    /**
+     * Follows Main until the returned release is called, whatever is open. Main's new entries are the page's signal that
+     * the Tickets changed (one started, one finished): All and a Ticket view do not show Main, yet still need it.
+     */
+    followTicketChanges: () => followOne(MAIN),
     refreshTickets,
     refreshHealth,
     refreshAccess,
