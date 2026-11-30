@@ -41,42 +41,43 @@ export function mountDesktop(root, ctx) {
   const frame = el("div", "frame desk");
 
   // Title bar: the one h1, the instance, the search entry and the toggles.
-  const titlebar = region("header", "titlebar", "Title bar");
+  const titlebar = region("header", "titlebar", "제목 표시줄");
   const brand = el("h1", "brand", "Pivot");
   const search = el("input", "title-search");
   search.type = "search";
-  search.placeholder = "e.g. build";
-  search.setAttribute("aria-label", "Search Tickets");
+  search.placeholder = "예: 빌드";
+  search.setAttribute("aria-label", "Ticket 검색");
   search.value = state.query;
   const toggles = el("div", "tbs");
-  const sidebarToggle = toggle("toggle-sidebar", "Primary sidebar", "sidebar");
-  const panelToggle = toggle("toggle-panel", "Panel: Jobs, Models, Extensions (\u2318. / Ctrl+.)", "panel");
-  const sideToggle = toggle("toggle-side", "Swap the sidebar and Main", "swap");
-  const mainToggle = toggle("toggle-main", "Show or hide Main (Alt+M)", "main", "Main");
+  const sidebarToggle = toggle("toggle-sidebar", "기본 사이드바", "sidebar");
+  const panelToggle = toggle("toggle-panel", "패널: 작업, 모델, Extension (\u2318. / Ctrl+.)", "panel");
+  panelToggle.setAttribute("aria-controls", "panel");
+  const sideToggle = toggle("toggle-side", "사이드바와 Main 위치 바꾸기", "swap");
+  const mainToggle = toggle("toggle-main", "Main 표시 또는 숨기기 (Alt+M)", "main", "Main");
   toggles.append(sidebarToggle, panelToggle, sideToggle, mainToggle);
   titlebar.append(brand);
 
-  const activity = region("nav", "activitybar", "Activity bar");
+  const activity = region("nav", "activitybar", "활동 표시줄");
   const ticketsView = el("button", "act");
   ticketsView.type = "button";
-  ticketsView.title = "Tickets";
-  ticketsView.setAttribute("aria-label", "Tickets");
+  ticketsView.title = "Ticket";
+  ticketsView.setAttribute("aria-label", "Ticket");
   ticketsView.append(icon("tickets"));
   activity.append(ticketsView);
 
-  const sidebar = region("aside", "sidebar", "Primary sidebar");
-  sidebar.append(el("h2", "side-title", "Tickets"));
+  const sidebar = region("aside", "sidebar", "기본 사이드바");
+  sidebar.append(el("h2", "side-title", "Ticket"));
 
-  const body = region("main", "body", "Body");
+  const body = region("main", "body", "본문");
   const tabs = el("div", "body-tabs");
   const tabpanel = el("div", "body-panel");
   tabpanel.id = BODY_PANEL_ID;
   tabpanel.setAttribute("role", "tabpanel");
-  const empty = el("div", "body-empty", "Main is beside this. Open a Ticket from the list to read it here.");
+  const empty = el("div", "body-empty", "Main은 옆에 있습니다. 목록에서 Ticket을 열면 여기에 표시됩니다.");
   const bodyConversation = el("div", "center-conversation");
   const bodyComposer = el("div", "center-composer");
   tabpanel.append(empty, bodyConversation, bodyComposer);
-  const bottom = region("section", "bottom-panel", "Panel");
+  const bottom = region("section", "bottom-panel", "패널");
   bottom.id = "panel";
   body.append(tabs, tabpanel, bottom);
 
@@ -84,15 +85,15 @@ export function mountDesktop(root, ctx) {
   const mainHead = el("header", "mainbar-head");
   const hideMain = el("button", "tb mainbar-hide");
   hideMain.type = "button";
-  hideMain.title = "Hide Main (Alt+M)";
-  hideMain.setAttribute("aria-label", "Hide Main");
+  hideMain.title = "Main 숨기기 (Alt+M)";
+  hideMain.setAttribute("aria-label", "Main 숨기기");
   hideMain.append(icon("close"));
   mainHead.append(el("h2", "mainbar-title", "Main"));
   const mainConversation = el("div", "center-conversation");
   const mainComposer = el("div", "center-composer");
   mainbar.append(mainHead, mainConversation, mainComposer);
 
-  const statusbar = region("footer", "statusbar", "Status bar");
+  const statusbar = region("footer", "statusbar", "상태 표시줄");
   frame.append(titlebar, activity, sidebar, body, mainbar, statusbar);
   root.append(frame);
 
@@ -154,9 +155,9 @@ export function mountDesktop(root, ctx) {
     bottom.hidden = !state.panelOpen;
     sidebarToggle.setAttribute("aria-pressed", String(shown));
     ticketsView.setAttribute("aria-pressed", String(shown));
-    panelToggle.setAttribute("aria-pressed", String(state.panelOpen));
+    panelToggle.setAttribute("aria-expanded", String(state.panelOpen));
     mainToggle.setAttribute("aria-pressed", String(!state.mainHidden));
-    sideToggle.title = state.sidebarSide === "left" ? "Move the sidebar right and Main left" : "Move the sidebar left and Main right";
+    sideToggle.title = state.sidebarSide === "left" ? "사이드바는 오른쪽으로, Main은 왼쪽으로 이동" : "사이드바는 왼쪽으로, Main은 오른쪽으로 이동";
     sideToggle.setAttribute("aria-label", sideToggle.title);
     // Focus never stays inside a region that just went away.
     if (state.mainHidden && mainbar.contains(document.activeElement)) mainToggle.focus();

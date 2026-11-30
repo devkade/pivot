@@ -7,17 +7,18 @@
 // Every redraw comes from the host's answer, never from what was clicked: a refused write re-reads the file and leaves
 // the model that is actually there on screen, with the host's reason under it.
 
+import { thinkingLabel } from "../state/model.js";
 import { el } from "./transcript.js";
 
-const ROLES = { main: "Main", executor: "Executor (new Tickets)" };
+const ROLES = { main: "Main", executor: "Executor (새 Ticket)" };
 
 const APPLIED = {
-  live: "saved; this Pivot took it now",
-  restart: "saved; nothing is running to take it, so the next start reads it",
-  unchanged: "already so; nothing written",
+  live: "저장했습니다. 실행 중인 Pivot에 바로 적용했습니다.",
+  restart: "저장했습니다. 실행 중인 Pivot이 없어 다음 시작 시 적용됩니다.",
+  unchanged: "이미 같은 설정이라 변경하지 않았습니다.",
 };
 
-const attribution = (row) => (row.inEffect ? `from ${row.path}, in effect` : `from ${row.path}, not yet in effect`);
+const attribution = (row) => (row.inEffect ? `${row.path} · 적용 중` : `${row.path} · 아직 적용되지 않음`);
 
 /**
  * Renders the view into `box` and returns a refresh function. `api(path, init)` is the page's own fetch helper.
@@ -65,14 +66,14 @@ export function mountModels(box, api) {
 
   function modelSelect(row) {
     const select = el("select", "model-select");
-    select.setAttribute("aria-label", `${ROLES[row.role] ?? row.role} model`);
+    select.setAttribute("aria-label", `${ROLES[row.role] ?? row.role} 모델`);
     select.disabled = busy;
     const byProvider = new Map();
     for (const item of catalogue) byProvider.set(item.provider, [...(byProvider.get(item.provider) ?? []), item]);
     // A model the catalogue no longer lists (its provider stopped offering it) is still what the file holds: name it,
     // so the control never shows a model that is not the one in force.
     if (!catalogue.some((item) => item.provider === row.model.provider && item.model === row.model.model)) {
-      const stale = el("option", undefined, `${row.model.provider}/${row.model.model} (not offered now)`);
+      const stale = el("option", undefined, `${row.model.provider}/${row.model.model} (현재 제공되지 않음)`);
       stale.value = `${row.model.provider}/${row.model.model}`;
       stale.selected = true;
       select.append(stale);
@@ -81,7 +82,7 @@ export function mountModels(box, api) {
       const group = el("optgroup");
       group.label = provider;
       for (const item of items) {
-        const option = el("option", undefined, `${item.model} \u00b7 ${item.contextWindow.toLocaleString()} ctx`);
+        const option = el("option", undefined, `${item.model} \u00b7 ${item.contextWindow.toLocaleString("ko-KR")} 토큰`);
         option.value = `${item.provider}/${item.model}`;
         option.selected = row.model.provider === item.provider && row.model.model === item.model;
         group.append(option);
@@ -102,14 +103,14 @@ export function mountModels(box, api) {
     if (row.role !== "main") return undefined;
     const model = catalogue.find((item) => item.provider === row.model.provider && item.model === row.model.model);
     const select = el("select", "model-select");
-    select.setAttribute("aria-label", "Main thinking level");
+    select.setAttribute("aria-label", "Main 사고 수준");
     select.disabled = busy;
-    const fallback = el("option", undefined, `default level${row.thinkingLevel === undefined ? "" : ` (${row.thinkingLevel})`}`);
+    const fallback = el("option", undefined, `기본 사고 수준${row.thinkingLevel === undefined ? "" : ` (${thinkingLabel(row.thinkingLevel)})`}`);
     fallback.value = "";
     fallback.selected = row.thinkingLevel === undefined;
     select.append(fallback);
     for (const level of model?.thinkingLevels ?? []) {
-      const option = el("option", undefined, level);
+      const option = el("option", undefined, thinkingLabel(level));
       option.value = level;
       option.selected = row.thinkingLevel === level;
       select.append(option);
@@ -140,7 +141,7 @@ export function mountModels(box, api) {
       el(
         "p",
         "ext-lead",
-        "Main's model and the Executor's are the settings file's. A change is checked the way a start checks it, then the running Pivot takes it at once \u2014 and a restart reads the same value back. Main's thinking level is the same file's one default level: Main uses it, and so does any Executor that sets none.",
+        "Main과 Executor의 모델은 Settings 파일에서 정합니다. 시작할 때와 같은 검사를 거친 뒤 실행 중인 Pivot에 바로 적용하며, 다시 시작해도 같은 값을 사용합니다. Main의 사고 수준은 이 파일의 기본값입니다. Main과 별도 수준을 지정하지 않은 Executor가 이 값을 사용합니다.",
       ),
     );
     if (note) frag.append(el("p", "ext-note", note));
@@ -150,7 +151,7 @@ export function mountModels(box, api) {
       el(
         "p",
         "ext-lead",
-        "A Ticket that is already running keeps the model of its own period; the Executor's model here is what its next period and every new Ticket use.",
+        "이미 실행 중인 Ticket은 현재 실행의 모델을 유지합니다. 여기서 고른 Executor 모델은 이 Ticket의 다음 실행과 모든 새 Ticket에 적용됩니다.",
       ),
     );
     box.replaceChildren(frag);

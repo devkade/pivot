@@ -370,3 +370,23 @@ test("the search entry and the frame's toggles tell their listeners once per cha
   assert.equal(store.state.query, "build");
   assert.deepEqual(heard, ["query", "frame", "frame"]);
 });
+
+// ---- the status line ----------------------------------------------------------------------------------------------
+
+test("the status line says what a send, a stop and a level change did, says nothing for a refused send, and clears when another view opens", async () => {
+  const { actions, store } = harness((call) => (call.path === "/api/say" && (call.body as { text: string }).text === "refused" ? { status: 409, body: { error: "busy" } } : undefined));
+  const said: string[] = [];
+  store.on("status", () => said.push(store.state.status));
+  actions.open(ticket("T1"));
+  await actions.send(ticket("T1"), "run the tests");
+  actions.toggleTarget(ticket("T1"));
+  await actions.send(ticket("T1"), "what is running?");
+  await actions.send(MAIN, "refused");
+  await actions.stopMain();
+  await actions.applyAgentChange(ticket("T1"), { thinkingLevel: "high" });
+  await actions.applyAgentChange(ticket("T1"), { model: "anthropic/opus" });
+  assert.deepEqual(said, ["이 Ticket의 Executor에게 보냈습니다", "Main에게 보냈습니다", "Main의 실행을 멈췄습니다", "사고 수준을 높음(으)로 바꿨습니다", "모델을 anthropic/opus(으)로 바꿨습니다"]);
+  actions.open(MAIN);
+  assert.equal(store.state.status, "");
+  assert.equal(said.length, 6, "cleared once");
+});

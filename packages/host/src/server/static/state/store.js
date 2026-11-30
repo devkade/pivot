@@ -63,13 +63,15 @@ export function initialState(saved = {}) {
     query: "",
     // The shortcuts sheet (Cmd+Shift+/), over whichever shell is mounted.
     sheetOpen: false,
+    // What the last action did, said on the page's one status line.
+    status: "",
   };
 }
 
 /**
  * `{ state, on(topic, listener) -> off, emit(topic, detail) }`. Topics: `view`, `tabs`, `tickets`, `conversation`
  * (detail: the viewKey), `connection`, `health`, `access`, `agent` (viewKey), `composer` (viewKey), `sent` (viewKey),
- * `picker`, `panel`, `sidebar`, `frame`, `query`, `sheet`.
+ * `picker`, `panel`, `sidebar`, `frame`, `query`, `sheet`, `status`.
  */
 export function createStore(state = initialState()) {
   const listeners = new Map();

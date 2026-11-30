@@ -22,14 +22,14 @@ export function mountUsage(box, { store }, { of }) {
     const hit = cacheHitRate(usage);
     const contextWindow = state.agents.get(viewKey(view))?.catalogue.items.find((item) => `${item.provider}/${item.model}` === entry.model)?.contextWindow;
     const ctx = contextUsePercent(usage, contextWindow);
-    const parts = [el("span", undefined, formatUsage(usage)), el("span", undefined, `${hit.toFixed(1)}% hit`), el("span", undefined, formatCost(usage.cost))];
+    const parts = [el("span", undefined, formatUsage(usage)), el("span", undefined, `적중률 ${hit.toFixed(1)}%`), el("span", undefined, formatCost(usage.cost))];
     if (ctx !== undefined) parts.push(el("span", contextTone(ctx), formatContext(ctx, contextWindow)));
     line.append(...parts);
     line.title = [
-      `${shortModel(entry.model)} \u00b7 thinking ${entry.thinkingLevel ?? "off"}`,
-      `input ${usage.input} \u00b7 output ${usage.output} \u00b7 cache read ${usage.cacheRead} \u00b7 cache write ${usage.cacheWrite}`,
-      `${hit.toFixed(1)}% cache hit \u00b7 cost $${usage.cost.toFixed(4)}`,
-      ...(ctx === undefined ? [] : [`${ctx.toFixed(1)}% of ${contextWindow.toLocaleString()} tokens`]),
+      `${shortModel(entry.model)} \u00b7 사고 수준 ${thinkingLabel(entry.thinkingLevel)}`,
+      `입력 ${usage.input.toLocaleString("ko-KR")} \u00b7 출력 ${usage.output.toLocaleString("ko-KR")} \u00b7 캐시 읽기 ${usage.cacheRead.toLocaleString("ko-KR")} \u00b7 캐시 쓰기 ${usage.cacheWrite.toLocaleString("ko-KR")}`,
+      `캐시 적중률 ${hit.toFixed(1)}% \u00b7 비용 $${usage.cost.toFixed(4)}`,
+      ...(ctx === undefined ? [] : [`${contextWindow.toLocaleString("ko-KR")} 토큰 중 ${ctx.toFixed(1)}% 사용`]),
     ].join("\n");
   }
 

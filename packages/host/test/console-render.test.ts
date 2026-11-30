@@ -24,8 +24,8 @@ test("Main folded: one line per run, and it still says the counts and the error,
   assert.equal(rows.length, 1);
   assert.equal(tagged(root, "steps-body").length, 0, "a folded run builds no body at all");
   const head = only(root, "steps-head");
-  assert.match(head.textContent, /4 steps · 3 tools · 1 thought/, "the counts are on the line, not only in a preview");
-  assert.match(head.textContent, /1 error in bash/, "the error is named at the collapsed level");
+  assert.match(head.textContent, /4단계 · 도구 3개 · 사고 1개/, "the counts are on the line, not only in a preview");
+  assert.match(head.textContent, /bash에서 오류 1건/, "the error is named at the collapsed level");
   assert.match(head.textContent, /Error: no such table: entries/, "and its own first output line, so it is never only a count");
   assert.doesNotMatch(root.textContent, /Let me check the fold rules/, "a folded run shows no thought's text");
   assert.equal(head.getAttribute("aria-expanded"), "false");
@@ -37,8 +37,8 @@ test("an Executor's run starts folded too: one line, no body, until a click open
   const { root } = draw(TURN, { role: "executor" });
   assert.equal(tagged(root, "steps-body").length, 0, "a folded run builds no body at all");
   assert.equal(only(root, "steps-head").getAttribute("aria-expanded"), "false");
-  assert.match(only(root, "steps-head").textContent, /4 steps · 3 tools · 1 thought/);
-  assert.match(only(root, "steps-head").textContent, /1 error in bash/, "the error is still named while shut");
+  assert.match(only(root, "steps-head").textContent, /4단계 · 도구 3개 · 사고 1개/);
+  assert.match(only(root, "steps-head").textContent, /bash에서 오류 1건/, "the error is still named while shut");
 });
 
 test("an opened Executor run: every step in order, a thought shut with its text behind the open, an error open by default", () => {
@@ -56,14 +56,14 @@ test("an opened Executor run: every step in order, a thought shut with its text 
 
   const thought = only(body, "thought");
   assert.doesNotMatch(only(thought, "thought-head").textContent, /Let me check the fold rules/, "a shut thought's head carries no text");
-  assert.match(only(thought, "thought-head").textContent, /thinking/);
+  assert.match(only(thought, "thought-head").textContent, /사고/);
   assert.equal(thought.open, false);
   assert.match(only(thought, "thought-body").textContent, /second line of the same thought/, "the whole text is one click away");
 
   const head = only(root, "steps-head");
   assert.equal(head.getAttribute("aria-expanded"), "true");
-  assert.match(head.textContent, /4 steps · 3 tools · 1 thought/);
-  assert.match(head.textContent, /1 error in bash/);
+  assert.match(head.textContent, /4단계 · 도구 3개 · 사고 1개/);
+  assert.match(head.textContent, /bash에서 오류 1건/);
 });
 
 test("at lines, every card and thought inside a run starts shut except an errored card", () => {
@@ -79,7 +79,7 @@ test("a shut thought row says it is thinking and how long, and shows its text on
     const { root } = draw(thoughtOnly, { role });
     const head = only(root, "thought-head");
     assert.doesNotMatch(head.textContent, /I should read the fold rules first/, `a shut head carries no text, role ${role}`);
-    assert.match(head.textContent, /thinking\s*34 chars/, "the head is a label and its size, not a bare count");
+    assert.match(head.textContent, /사고\s*34자/, "the head is a label and its size, not a bare count");
     assert.equal(only(root, "thought-row").open, false);
     assert.match(only(root, "thought-body").textContent, /I should read the fold rules first/, "the text is one click away");
   }
@@ -89,7 +89,7 @@ test("a whitespace-only thinking part draws no row and no blank line", () => {
   const { root, rows } = draw([entry({ id: "1.0", kind: "thinking", text: " " })]);
   assert.equal(rows.length, 0);
   assert.equal(tagged(root, "thought-head").length, 0);
-  assert.equal(root.textContent.includes("chars"), false);
+  assert.doesNotMatch(root.textContent, /\d+자/);
 });
 
 test("a run bigger than any preview keeps every step at lines, and hides none of it at folded", () => {
@@ -104,9 +104,9 @@ test("a run bigger than any preview keeps every step at lines, and hides none of
 
   const folded = draw(many, { role: "main" });
   const head = only(folded.root, "steps-head");
-  assert.match(head.textContent, /30 steps · 30 tools/);
-  assert.doesNotMatch(head.textContent, /thought/, "a run with no thought does not say `0 thoughts`");
-  assert.match(head.textContent, /1 error in bash/, "an error 28 items from the end is still named");
+  assert.match(head.textContent, /30단계 · 도구 30개/);
+  assert.doesNotMatch(head.textContent, /사고/, "a run with no thought does not say `0 thoughts`");
+  assert.match(head.textContent, /bash에서 오류 1건/, "an error 28 items from the end is still named");
   assert.match(head.textContent, /the third failed/);
 });
 
@@ -177,10 +177,10 @@ test("a thought row toggles shut to open and back, one click each way", () => {
 
 test("a run that ended is never drawn as working", () => {
   const finished = draw(TURN);
-  assert.doesNotMatch(only(finished.root, "steps-head").textContent, /working/);
+  assert.doesNotMatch(only(finished.root, "steps-head").textContent, /진행 중/);
 
   const running = draw(TURN.slice(0, -1));
-  assert.match(only(running.root, "steps-head").textContent, /working · 4 steps/, "an unanswered call is the one thing that may say working");
+  assert.match(only(running.root, "steps-head").textContent, /진행 중 · 4단계/, "an unanswered call is the one thing that may say working");
 });
 
 test("a 12 kB output shows its head and offers the rest, and the button is the whole of it", () => {
@@ -188,12 +188,12 @@ test("a 12 kB output shows its head and offers the rest, and the button is the w
   const entries = [entry({ id: "1.1", kind: "tool_call", tool: "bash", callId: "c1", args: JSON.stringify({ command: "cat big" }) }), entry({ id: "2", kind: "tool_result", tool: "bash", callId: "c1", text: big })];
   const { root } = draw(entries, { role: "executor", level: "lines" });
   const card = only(root, "tool");
-  const output = tagged(card, "tool-section").find((section) => section.textContent.startsWith("Output"));
+  const output = tagged(card, "tool-section").find((section) => section.textContent.startsWith("출력"));
   assert.notEqual(output, undefined);
   const code = only(output!, "code");
   assert.equal(code.textContent.length, 2_000, "the head of the body, not all of it");
   const button = only(output!, "show-all");
-  assert.equal(button.textContent, `show all ${(12_352).toLocaleString()} chars`);
+  assert.equal(button.textContent, "전체 12,352자 보기");
   button.click();
   assert.equal(code.textContent.length, 12_352, "one click gives the whole output");
   assert.equal(tagged(output!, "show-all").length, 0, "and the button is gone, not left as a dead control");
@@ -211,7 +211,7 @@ test("the progress heartbeat rides on the folded line and is pinned at lines", (
     entry({ id: "3", kind: "tool_result", tool: "progress", callId: "c2", text: "noted" }),
   ];
   const folded = draw(entries);
-  assert.match(only(folded.root, "step-progress").textContent, /last: “Checking the DB for thinking parts”/);
+  assert.match(only(folded.root, "step-progress").textContent, /마지막 진행: “Checking the DB for thinking parts”/);
   const lines = draw(entries, { role: "executor", level: "lines" });
   const body = only(lines.root, "steps-body");
   assert.equal(body.children[0]?.className.includes("pinned"), true, "the heartbeat sits directly under the run line");
@@ -224,7 +224,7 @@ test("a report is never folded, and a failed one carries the error tone", () => 
   const { root } = draw([ready, failed]);
   const reports = tagged(root, "report");
   assert.equal(reports.length, 2, "a report is its own row at every level");
-  assert.match(reports[0]!.textContent, /ready/);
+  assert.equal(only(reports[0]!, "chip").textContent, "Ready");
   assert.match(reports[0]!.textContent, /Write-up: done/, "the whole body, not a one-liner");
   assert.equal(reports[1]!.className.includes("report-failed"), true);
   assert.equal(tagged(reports[1]!, "chip").some((chip) => chip.className.includes("chip-failed")), true);
@@ -234,12 +234,12 @@ test("an answer's time and model line are one footer line, not two", () => {
   const { root } = draw([entry({ id: "7.0", kind: "assistant", text: "done", model: "faux/main-1", thinkingLevel: "medium" })]);
   const foot = only(root, "row-foot");
   assert.deepEqual(foot.children.map((child) => child.tagName.toLowerCase()), ["time", "span"], "the time, then the model line, side by side");
-  assert.match(only(root, "meta").textContent, /main-1 · thinking medium/);
+  assert.match(only(root, "meta").textContent, /main-1 · 사고 수준 중간/);
 });
 
 test("the error phrase on a run's line is one unbreakable label, apart from the output line that may be cut", () => {
   const { root } = draw(TURN);
-  assert.equal(only(root, "steps-error-label").textContent, "1 error in bash");
+  assert.equal(only(root, "steps-error-label").textContent, "bash에서 오류 1건");
 });
 
 test("a card or thought opened by hand inside a run is drawn open again on the next redraw, and shut stays shut", () => {

@@ -11,22 +11,22 @@ export const modKey = (mac = isMac()) => (mac ? "\u2318" : "Ctrl");
 
 /** The page's shortcuts, grouped. `mod` stands for the platform modifier (Cmd on a Mac, Ctrl elsewhere), `alt` for Option or Alt. */
 export const SHORTCUTS = [
-  { group: "Composer", items: [
-    { label: "Send", keys: ["\u21b5"] },
-    { label: "New line", keys: ["\u21e7", "\u21b5"] },
+  { group: "메시지 작성", items: [
+    { label: "보내기", keys: ["\u21b5"] },
+    { label: "줄바꿈", keys: ["\u21e7", "\u21b5"] },
   ] },
-  { group: "Model", items: [
-    { label: "Cycle the thinking level (in a conversation, not All)", keys: ["\u21e7", "\u21e5"] },
+  { group: "모델", items: [
+    { label: "사고 수준 순환 (전체를 제외한 대화)", keys: ["\u21e7", "\u21e5"] },
   ] },
-  { group: "Tabs", items: [
-    { label: "Next or previous tab (in the tab strip)", keys: ["\u2190", "\u2192"] },
-    { label: "Close the focused tab", keys: ["del"] },
+  { group: "탭", items: [
+    { label: "다음 또는 이전 탭으로 이동 (탭 목록에서)", keys: ["\u2190", "\u2192"] },
+    { label: "포커스된 탭 닫기", keys: ["del"] },
   ] },
-  { group: "Panels", items: [
-    { label: "Show or hide Main", keys: ["alt", "M"] },
-    { label: "The panel: Jobs, Models, Extensions", keys: ["mod", "."] },
-    { label: "Close a popover or the panel", keys: ["esc"] },
-    { label: "Shortcuts", keys: ["mod", "\u21e7", "/"] },
+  { group: "패널", items: [
+    { label: "Main 표시 또는 숨기기", keys: ["alt", "M"] },
+    { label: "패널: 작업, 모델, Extension", keys: ["mod", "."] },
+    { label: "팝오버 또는 패널 닫기", keys: ["esc"] },
+    { label: "단축키", keys: ["mod", "\u21e7", "/"] },
   ] },
 ];
 
@@ -53,7 +53,7 @@ export function filterShortcuts(query, groups = SHORTCUTS) {
 export function renderShortcuts(box, query, mac = isMac()) {
   const shown = filterShortcuts(query);
   if (shown.length === 0) {
-    box.replaceChildren(el("div", "shortcuts-empty", "No shortcut matches."));
+    box.replaceChildren(el("div", "shortcuts-empty", "일치하는 단축키가 없습니다."));
     return;
   }
   box.replaceChildren(...shown.map(({ group, items }) => {

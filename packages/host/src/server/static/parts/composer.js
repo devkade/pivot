@@ -3,7 +3,7 @@
 // the store, so a shell swap or a view switch gives back what was being written.
 
 import { currentCatalogueModel, targetOf } from "../state/actions.js";
-import { formatPrice } from "../state/model.js";
+import { formatPrice, thinkingLabel } from "../state/model.js";
 import { viewKey } from "../state/store.js";
 import { modKey } from "./shortcuts.js";
 import { el } from "./transcript.js";
@@ -36,21 +36,25 @@ export function mountComposer(box, { store, actions }, { of }) {
   const modelToggle = button("model-toggle");
   modelToggle.setAttribute("aria-haspopup", "true");
   const modelPicker = el("div", "agent-popover model-picker");
+  modelPicker.id = `model-picker-${mounted}`;
+  modelToggle.setAttribute("aria-controls", modelPicker.id);
   modelControl.append(modelToggle, modelPicker);
   const thinkingControl = el("div", "agent-control");
   const thinkingToggle = button("thinking-toggle");
   thinkingToggle.setAttribute("aria-haspopup", "true");
   const thinkingPicker = el("div", "agent-popover thinking-picker");
+  thinkingPicker.id = `thinking-picker-${mounted}`;
+  thinkingToggle.setAttribute("aria-controls", thinkingPicker.id);
   thinkingControl.append(thinkingToggle, thinkingPicker);
   agentBar.append(modelControl, thinkingControl);
   const targetChip = button("target-chip");
   const error = el("span", "composer-error");
   const hints = button("composer-hints");
-  hints.title = "all shortcuts";
+  hints.title = "모든 단축키";
   const send = el("button", "composer-send", "\u2191");
   send.type = "submit";
-  send.title = "send";
-  send.setAttribute("aria-label", "send");
+  send.title = "보내기";
+  send.setAttribute("aria-label", "보내기");
   foot.append(agentBar, targetChip, error, hints, send);
   frame.append(label, input, foot);
   form.append(frame);
@@ -71,10 +75,10 @@ export function mountComposer(box, { store, actions }, { of }) {
     const ticket = view.kind === "ticket";
     const toTicket = ticket && targetOf(state, view) === "ticket";
     targetChip.hidden = !ticket;
-    targetChip.textContent = toTicket ? "\u2192 Main" : "\u2192 this ticket";
-    hints.textContent = `\u21b5 send ${toTicket ? "to this ticket" : "to Main"} \u00b7 ${modKey()}\u21e7/ shortcuts`;
-    label.textContent = !ticket ? "Message Main" : toTicket ? "Message this ticket's Executor" : "Message Main about this ticket";
-    input.placeholder = !ticket ? "e.g. what is running now?" : toTicket ? "e.g. run the failing test again" : "e.g. why did this stop?";
+    targetChip.textContent = toTicket ? "\u2192 Main" : "\u2192 이 Ticket";
+    hints.textContent = `\u21b5 ${toTicket ? "이 Ticket의 Executor에게" : "Main에게"} 보내기 \u00b7 ${modKey()}\u21e7/ 단축키`;
+    label.textContent = !ticket ? "Main에게" : toTicket ? "이 Ticket의 Executor에게" : "Main에게 (이 Ticket에 대해)";
+    input.placeholder = !ticket ? "예: 지금 뭐가 실행 중이야?" : toTicket ? "예: 실패한 테스트를 다시 돌려 줘" : "예: 왜 멈췄어?";
     const sending = state.sending.has(viewKey(view));
     send.disabled = sending;
     send.classList.toggle("sending", sending);
@@ -96,7 +100,7 @@ export function mountComposer(box, { store, actions }, { of }) {
         const current = settings?.model?.provider === item.provider && settings?.model?.model === item.model;
         const row = button(`agent-row${current ? " current" : ""}`);
         const meta = el("span", "agent-row-meta", "");
-        meta.append(el("span", undefined, `${item.contextWindow.toLocaleString()} ctx`), el("span", undefined, formatPrice(item.cost)));
+        meta.append(el("span", undefined, `${item.contextWindow.toLocaleString("ko-KR")} 토큰`), el("span", undefined, formatPrice(item.cost)));
         row.append(el("span", undefined, item.model), meta);
         row.addEventListener("click", () => void actions.applyAgentChange(view, { model: { provider: item.provider, model: item.model } }));
         modelPicker.append(row);
@@ -108,7 +112,7 @@ export function mountComposer(box, { store, actions }, { of }) {
   function renderThinkingPicker(agent) {
     thinkingPicker.replaceChildren();
     for (const level of currentCatalogueModel(agent)?.thinkingLevels ?? []) {
-      const row = button(`agent-row${agent.settings?.thinkingLevel === level ? " current" : ""}`, level);
+      const row = button(`agent-row${agent.settings?.thinkingLevel === level ? " current" : ""}`, thinkingLabel(level));
       row.addEventListener("click", () => void actions.applyAgentChange(view, { thinkingLevel: level }));
       thinkingPicker.append(row);
     }
@@ -124,8 +128,8 @@ export function mountComposer(box, { store, actions }, { of }) {
     thinkingToggle.setAttribute("aria-expanded", String(open === "thinking"));
     if (!agent) return;
     const { settings } = agent;
-    modelToggle.textContent = settings?.model ? `(${settings.model.provider}) ${settings.model.model}` : "default model";
-    thinkingToggle.textContent = settings?.thinkingLevel ?? "off";
+    modelToggle.textContent = settings?.model ? `(${settings.model.provider}) ${settings.model.model}` : "기본 모델";
+    thinkingToggle.textContent = thinkingLabel(settings?.thinkingLevel);
     renderModelPicker(agent);
     renderThinkingPicker(agent);
   }

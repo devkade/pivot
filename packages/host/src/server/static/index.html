@@ -1,14 +1,18 @@
 <!doctype html>
-<html lang="en">
+<html lang="ko">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>Pivot console</title>
+<title>Pivot</title>
 <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
+<!-- The first stop: past the frame's controls to the body (app.js moves focus; the fragment is the page's route). -->
+<a class="skip-link" href="#body">본문으로 건너뛰기</a>
 <!-- The shell (desktop or phone, by the viewport's width) builds everything inside #app; see app.js. -->
 <div id="app"></div>
+<!-- The one status line: what an action did. Nothing else on the page is a live region. -->
+<div class="status-line" role="status"></div>
 <script type="module" src="/app.js"></script>
 </body>
 </html>

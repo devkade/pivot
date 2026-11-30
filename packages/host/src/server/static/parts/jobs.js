@@ -6,22 +6,25 @@ import { el } from "./transcript.js";
 
 const age = (startedAtMs, now) => {
   const seconds = Math.max(0, Math.round((now - startedAtMs) / 1000));
-  if (seconds < 60) return `${seconds}s`;
-  if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
-  return `${Math.round(seconds / 3600)}h`;
+  if (seconds < 60) return `${seconds}초`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)}분`;
+  return `${Math.round(seconds / 3600).toLocaleString("ko-KR")}시간`;
 };
 
-const ownerOf = (job) => (job.owner.kind === "main" ? "main" : `ticket ${job.owner.ticketId}`);
+const ownerOf = (job) => (job.owner.kind === "main" ? "Main" : `Ticket ${job.owner.ticketId}`);
 
 const stateOf = (job) => {
-  if (job.state.kind === "running") return "running";
-  if (job.state.kind === "finished") return `exit ${job.state.exitCode}`;
-  if (job.state.kind === "killed") return `killed: ${job.state.reason}`;
-  return "lost";
+  if (job.state.kind === "running") return "실행 중";
+  if (job.state.kind === "finished") return `종료 코드 ${job.state.exitCode.toLocaleString("ko-KR")}`;
+  if (job.state.kind === "killed") return `강제 종료: ${job.state.reason}`;
+  return "유실";
 };
 
-/** Renders the list into `box` and returns a refresh function. `api(path, init)` is the page's own fetch helper. */
-export function mountJobs(box, api) {
+/**
+ * Renders the list into `box` and returns a refresh function. `api(path, init)` is the page's own fetch helper;
+ * `announce(text)` says on the status line what a kill did.
+ */
+export function mountJobs(box, api, announce) {
   let items = [];
   let error = "";
   let busy;
@@ -32,6 +35,7 @@ export function mountJobs(box, api) {
     render();
     try {
       await api(`/api/jobs/${encodeURIComponent(id)}/kill`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      announce(`${id} 작업을 강제 종료했습니다`);
     } catch (failure) {
       error = `${id}: ${failure.message ?? String(failure)}`;
     }
@@ -46,7 +50,7 @@ export function mountJobs(box, api) {
     name.append(el("span", "job-meta", `${ownerOf(job)} \u00b7 ${stateOf(job)} \u00b7 ${age(job.startedAtMs, now)} \u00b7 ${job.out}`));
     line.append(name);
     if (job.state.kind === "running") {
-      const button = el("button", "job-kill", "kill");
+      const button = el("button", "job-kill", "강제 종료");
       button.type = "button";
       button.disabled = busy !== undefined;
       button.addEventListener("click", () => void kill(job.id));
@@ -58,9 +62,9 @@ export function mountJobs(box, api) {
   function render() {
     const now = Date.now();
     const frag = document.createDocumentFragment();
-        frag.append(el("p", "ext-lead", "Commands still running after the call that started them. A job Main owns moves to a ticket of its own."));
+    frag.append(el("p", "ext-lead", "도구 호출이 끝난 뒤에도 실행 중인 명령입니다. Main에서 시작한 작업은 별도 Ticket으로 옮겨집니다."));
     if (error) frag.append(el("p", "ext-error", error));
-    if (items.length === 0) frag.append(el("p", "ext-note", "no jobs"));
+    if (items.length === 0) frag.append(el("p", "ext-note", "작업이 없습니다"));
     for (const job of items) frag.append(row(job, now));
     box.replaceChildren(frag);
   }

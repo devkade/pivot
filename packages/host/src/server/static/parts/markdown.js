@@ -27,7 +27,7 @@ function inline(raw) {
 
 function codeBlock(language, body) {
   const label = `<span class="code-lang">${escapeHtml(language)}</span>`;
-  return `<div class="code-block">${label}<button class="copy" type="button" data-copy>copy</button><pre><code>${escapeHtml(body)}</code></pre></div>`;
+  return `<div class="code-block">${label}<button class="copy" type="button" data-copy>복사</button><pre><code>${escapeHtml(body)}</code></pre></div>`;
 }
 
 const HEADING = /^(#{1,6})\s+(.*)$/;

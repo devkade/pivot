@@ -2,7 +2,7 @@
 // row. Each action writes the store and emits the topic that changed; none touches the DOM, so the same answer given in
 // either shell lands in the one state both read. `client` is the only way out to the server (`client.js`).
 
-import { defaultLevel, nextLevel, toggleFold } from "./model.js";
+import { defaultLevel, nextLevel, thinkingLabel, toggleFold } from "./model.js";
 import { formatRoute, parseRoute } from "./route.js";
 import { conversationParam, MAIN, openTickets, sameView, viewKey } from "./store.js";
 import { closeTab, withTab } from "./tabs.js";
@@ -280,12 +280,13 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
     try {
       if (view.kind === "main") {
         const model = change.model ?? agent?.settings?.model;
-        if (!model) throw new Error("this conversation has no model to change");
+        if (!model) throw new Error("이 대화에는 변경할 모델이 없습니다");
         await client.post("/api/models", { role: "main", model, ...(change.thinkingLevel === undefined ? {} : { thinkingLevel: change.thinkingLevel }) });
       } else {
         const settings = await client.post("/api/agent", { conversation: conversationParam(view), ...change });
         state.agents.set(key, { ...agent, settings });
       }
+      announce(change.model === undefined ? `사고 수준을 ${thinkingLabel(change.thinkingLevel)}(으)로 바꿨습니다` : `모델을 ${change.model}(으)로 바꿨습니다`);
     } catch (error) {
       setError(view, message(error));
     }
@@ -296,10 +297,17 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
     store.emit("panel");
   }
 
+  /** Says what an action just did, on the page's one status line; focus stays where it is. */
+  function announce(text) {
+    state.status = text;
+    store.emit("status");
+  }
+
   return {
     /** The client's own request, for a part that lists what a host route returns (the panel's Jobs, Models, Extensions). */
     request: client.request,
     setConnected,
+    announce,
     watch,
     /**
      * Follows Main until the returned release is called, whatever is open. Main's new entries are the page's signal that
@@ -329,6 +337,8 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
       state.openPicker = undefined;
       store.emit("view");
       if (picker) store.emit("picker");
+      // The status line never speaks of a view that is no longer in front.
+      if (state.status !== "") announce("");
     },
 
     /** Closes `view`'s body tab; closing the open one opens its neighbour, or Main when it was the last. */
@@ -413,6 +423,7 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
         if (storage.getItem(draftKey(view)) === text) storage.removeItem(draftKey(view));
         // The conversation that was written to shows its newest entry, where the answer will land.
         store.emit("sent", key);
+        announce(view.kind === "ticket" && targetOf(state, view) === "ticket" ? "이 Ticket의 Executor에게 보냈습니다" : "Main에게 보냈습니다");
         return true;
       } catch (error) {
         state.errors.set(key, message(error));
@@ -437,6 +448,7 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
     async stopMain() {
       try {
         await client.post("/api/abort", { target: "main" });
+        announce("Main의 실행을 멈췄습니다");
       } catch (error) {
         setError(MAIN, message(error));
       }

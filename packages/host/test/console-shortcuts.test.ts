@@ -38,15 +38,15 @@ test("the sheet lists only keys the page answers: each one appears in the handle
   const composer = await read("parts/composer.js");
   const tabs = await read("shells/desktop-tabs.js");
   const handled: Record<string, [string, RegExp]> = {
-    Send: [composer, /event\.key === "Enter" && !event\.shiftKey/],
-    "New line": [composer, /event\.key === "Enter" && !event\.shiftKey/],
-    "Cycle the thinking level (in a conversation, not All)": [app, /event\.key !== "Tab" \|\| !event\.shiftKey/],
-    "Next or previous tab (in the tab strip)": [tabs, /event\.key === "ArrowRight" \|\| event\.key === "ArrowLeft"/],
-    "Close the focused tab": [tabs, /event\.key === "Delete"/],
-    "Show or hide Main": [app, /event\.altKey && !event\.metaKey && !event\.ctrlKey && event\.code === "KeyM"/],
-    "The panel: Jobs, Models, Extensions": [app, /event\.key === "\." && \(event\.metaKey \|\| event\.ctrlKey\)/],
-    "Close a popover or the panel": [app, /event\.key === "Escape"/],
-    Shortcuts: [app, /isSheetKey\(event\)/],
+    "보내기": [composer, /event\.key === "Enter" && !event\.shiftKey/],
+    "줄바꿈": [composer, /event\.key === "Enter" && !event\.shiftKey/],
+    "사고 수준 순환 (전체를 제외한 대화)": [app, /event\.key !== "Tab" \|\| !event\.shiftKey/],
+    "다음 또는 이전 탭으로 이동 (탭 목록에서)": [tabs, /event\.key === "ArrowRight" \|\| event\.key === "ArrowLeft"/],
+    "포커스된 탭 닫기": [tabs, /event\.key === "Delete"/],
+    "Main 표시 또는 숨기기": [app, /event\.altKey && !event\.metaKey && !event\.ctrlKey && event\.code === "KeyM"/],
+    "패널: 작업, 모델, Extension": [app, /event\.key === "\." && \(event\.metaKey \|\| event\.ctrlKey\)/],
+    "팝오버 또는 패널 닫기": [app, /event\.key === "Escape"/],
+    "단축키": [app, /isSheetKey\(event\)/],
   };
   const labels = filterShortcuts("").flatMap((group) => group.items.map((item) => item.label));
   assert.deepEqual(labels.toSorted(), Object.keys(handled).toSorted(), "a new shortcut needs its line here and a handler");
@@ -54,25 +54,25 @@ test("the sheet lists only keys the page answers: each one appears in the handle
 });
 
 test("a search keeps the matching rows, a group name keeps the whole group, and nothing matching says so", () => {
-  assert.deepEqual(filterShortcuts("THINK").map((group) => [group.group, group.items.map((item) => item.label)]), [["Model", ["Cycle the thinking level (in a conversation, not All)"]]]);
-  assert.deepEqual(filterShortcuts("composer").map((group) => group.items.length), [2]);
+  assert.deepEqual(filterShortcuts("사고 수준").map((group) => [group.group, group.items.map((item) => item.label)]), [["모델", ["사고 수준 순환 (전체를 제외한 대화)"]]]);
+  assert.deepEqual(filterShortcuts("메시지 작성").map((group) => group.items.length), [2]);
   const empty = box();
   renderShortcuts(empty, "zzz", true);
   assert.equal(tagged(empty, "shortcut").length, 0);
-  assert.match(empty.textContent, /No shortcut matches/);
+  assert.match(empty.textContent, /일치하는 단축키가 없습니다/);
 });
 
 test("the modifiers are drawn as the platform labels them", () => {
   const mac = box();
-  renderShortcuts(mac, "jobs", true);
+  renderShortcuts(mac, "작업", true);
   assert.equal(tagged(mac, "shortcut-keys")[0]!.textContent, "\u2318.");
   const other = box();
-  renderShortcuts(other, "jobs", false);
+  renderShortcuts(other, "작업", false);
   assert.equal(tagged(other, "shortcut-keys")[0]!.textContent, "Ctrl.");
   const option = box();
-  renderShortcuts(option, "show or hide main", true);
+  renderShortcuts(option, "MAIN 표시 또는 숨기기", true);
   assert.equal(tagged(option, "shortcut-keys")[0]!.textContent, "\u2325M");
   const alt = box();
-  renderShortcuts(alt, "show or hide main", false);
+  renderShortcuts(alt, "MAIN 표시 또는 숨기기", false);
   assert.equal(tagged(alt, "shortcut-keys")[0]!.textContent, "AltM");
 });

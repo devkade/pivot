@@ -12,8 +12,9 @@
 // - a thought's text is drawn only once it is opened: a shut thought is a label and its size, never an excerpt.
 
 import { renderMarkdown } from "./markdown.js";
-import { defaultLevel, formatUsage, shortModel } from "../state/model.js";
-import { clipBody, prettyArgs } from "../state/tools.js";
+import { defaultLevel, formatUsage, shortModel, thinkingLabel } from "../state/model.js";
+import { clock } from "../state/time.js";
+import { clipBody, prettyArgs, stateLabel } from "../state/tools.js";
 
 const ICONS = { running: "\u25cc", done: "\u2713", error: "\u2717" };
 // A Report that is not ready must not be quieter than one that is.
@@ -26,26 +27,17 @@ export function el(tag, className, text) {
   return node;
 }
 
-function clock(at) {
-  if (!at) return "";
-  const date = new Date(at);
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-}
-
 function stamp(at) {
-  const node = el("time", "ts", clock(at));
+  const node = el("time", "ts", clock(at, Date.now()));
   if (at) node.dateTime = new Date(at).toISOString();
   return node;
 }
 
-const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
-
-/** `12 steps · 9 tools · 2 thoughts`: read off the run's own summary, never off a preview of it. A kind with none is
- * left out (`2 steps · 2 tools`, not `· 0 thoughts`); the step count always shows. */
+/** Counts come from the run's own summary, never off a preview. Kinds with none are left out, except steps. */
 function countsText(summary) {
-  const parts = [plural(summary.steps, "step")];
-  if (summary.tools > 0) parts.push(plural(summary.tools, "tool"));
-  if (summary.thoughts > 0) parts.push(plural(summary.thoughts, "thought"));
+  const parts = [`${summary.steps.toLocaleString("ko-KR")}단계`];
+  if (summary.tools > 0) parts.push(`도구 ${summary.tools.toLocaleString("ko-KR")}개`);
+  if (summary.thoughts > 0) parts.push(`사고 ${summary.thoughts.toLocaleString("ko-KR")}개`);
   return parts.join(" \u00b7 ");
 }
 
@@ -61,7 +53,7 @@ function bodySection(label, text, tone) {
   const pre = el("pre", "code", clip.text);
   const box = section(label, pre, tone);
   if (!clip.clipped) return box;
-  const button = el("button", "show-all", `show all ${clip.total.toLocaleString()} chars`);
+  const button = el("button", "show-all", `전체 ${clip.total.toLocaleString("ko-KR")}자 보기`);
   button.type = "button";
   button.addEventListener("click", () => {
     pre.textContent = text;
@@ -79,29 +71,31 @@ function remember(box, item, open, options) {
   box.addEventListener("toggle", () => options.onCard?.(item.id, box.open));
 }
 
+const toolLabel = (tool) => (tool === "tool" ? "도구" : tool);
+
 function toolCard(item, open, options = {}) {
   const card = el("details", `tool tool-${item.status}${options.pinned ? " pinned" : ""}`);
   // An error is never behind a second click: a folded run names it, and a drawn card opens on it.
   remember(card, item, open || item.status === "error", options);
   const head = el("summary", "tool-head");
-  head.append(el("span", `status status-${item.status}`, ICONS[item.status] ?? ICONS.done), el("span", "tool-name", item.tool), el("span", "tool-summary", item.summary), stamp(item.at), el("span", "chevron", "\u203a"));
+  head.append(el("span", `status status-${item.status}`, ICONS[item.status] ?? ICONS.done), el("span", "tool-name", toolLabel(item.tool)), el("span", "tool-summary", item.summary), stamp(item.at), el("span", "chevron", "\u203a"));
   card.append(head);
 
   if (item.args) {
     const { text, truncated, pretty } = prettyArgs(item.args);
     const body = el("pre", pretty ? "code args" : "code args raw", text);
-    const box = section("Arguments", body);
-    if (truncated) box.append(el("div", "note", "truncated by the core"));
+    const box = section("인수", body);
+    if (truncated) box.append(el("div", "note", "코어에서 일부를 잘랐습니다"));
     card.append(box);
   }
-  if (item.result) card.append(bodySection(item.result.isError ? "Error" : "Output", item.result.text, item.result.isError ? "error" : undefined));
+  if (item.result) card.append(bodySection(item.result.isError ? "오류" : "출력", item.result.text, item.result.isError ? "error" : undefined));
   return card;
 }
 
-/** A shut thought's head: `› ∵ thinking · 412 chars`. The text is in the body, drawn only when opened. */
+/** A shut thought's head shows its label and size. The text is in the body, drawn only when opened. */
 function thoughtHead(chars, at) {
   const head = el("summary", "thought-head");
-  head.append(el("span", "chevron", "\u203a"), el("span", "status status-thinking", "\u2235"), el("span", "thought-label", "thinking"), el("span", "thought-count", `${chars.toLocaleString()} chars`), stamp(at));
+  head.append(el("span", "chevron", "\u203a"), el("span", "status status-thinking", "\u2235"), el("span", "thought-label", "사고"), el("span", "thought-count", `${chars.toLocaleString("ko-KR")}자`), stamp(at));
   return head;
 }
 
@@ -115,7 +109,7 @@ function thoughtLine(item, open, options = {}) {
 
 function errorLine(summary) {
   const line = el("span", "steps-error");
-  line.append(el("span", "status status-error", ICONS.error), el("span", "steps-error-label", `${plural(summary.errors, "error")} in ${summary.error.tool}`));
+  line.append(el("span", "status status-error", ICONS.error), el("span", "steps-error-label", `${toolLabel(summary.error.tool)}에서 오류 ${summary.errors.toLocaleString("ko-KR")}건`));
   if (summary.error.line) line.append(el("code", undefined, summary.error.line));
   return line;
 }
@@ -128,8 +122,8 @@ function stepsRow(row, level, options) {
   const head = el("button", "steps-head");
   head.type = "button";
   head.setAttribute("aria-expanded", String(level !== "folded"));
-  head.title = level === "folded" ? "open this run" : "change how this run is shown";
-  head.append(el("span", `chevron${level === "folded" ? "" : " open"}`, "\u203a"), el("span", running ? "steps-label working" : "steps-label", `${running ? "working \u00b7 " : ""}${countsText(summary)}`));
+  head.title = level === "folded" ? "이번 실행 펼치기" : "이번 실행 접기";
+  head.append(el("span", `chevron${level === "folded" ? "" : " open"}`, "\u203a"), el("span", running ? "steps-label working" : "steps-label", `${running ? "진행 중 \u00b7 " : ""}${countsText(summary)}`));
   if (summary.errors > 0 && summary.error) head.append(errorLine(summary));
   head.append(stamp(row.at));
   head.addEventListener("click", () => options.onToggle?.(row.key ?? row.id, row.role, "steps"));
@@ -140,7 +134,7 @@ function stepsRow(row, level, options) {
     // drawn as one. What the run thought stays behind the open: the counts line already says it thought.
     if (summary.lastProgress) {
       const line = el("div", "step-progress");
-      line.append(el("span", "step-dot", "\u25cf"), el("span", "thought-excerpt", `last: \u201c${summary.lastProgress}\u201d`));
+      line.append(el("span", "step-dot", "\u25cf"), el("span", "thought-excerpt", `마지막 진행: \u201c${summary.lastProgress}\u201d`));
       box.append(line);
     }
     return box;
@@ -187,7 +181,7 @@ function assistantMeta(row) {
   if (!row.model && !row.thinkingLevel && !row.usage) return undefined;
   const parts = [];
   if (row.model) parts.push(shortModel(row.model));
-  if (row.thinkingLevel) parts.push(`thinking ${row.thinkingLevel}`);
+  if (row.thinkingLevel) parts.push(`사고 수준 ${thinkingLabel(row.thinkingLevel)}`);
   if (row.usage) parts.push(formatUsage(row.usage), `$${row.usage.cost.toFixed(4)}`);
   return parts.join(" \u00b7 ");
 }
@@ -198,7 +192,7 @@ function reportRow(row) {
   const tone = REPORT_TONE[row.reportState] ?? "progress";
   const box = el("div", `row report report-${tone}`);
   const meta = el("div", "report-meta");
-  meta.append(el("span", `chip chip-${tone}`, row.reportState ?? "report"));
+  meta.append(el("span", `chip chip-${tone}`, stateLabel(row.reportState) ?? "Report"));
   if (row.tag) meta.append(el("span", "tag", row.tag));
   meta.append(stamp(row.at));
   const body = row.reportBody && row.reportBody.trim() !== "" ? row.reportBody : row.text;

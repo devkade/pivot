@@ -59,19 +59,26 @@ const collapse = (text) => text.replace(/\s+/g, " ").trim();
 
 const cut = (text) => (text.length > SUMMARY_MAX ? `${text.slice(0, SUMMARY_MAX - 1)}\u2026` : text);
 
+const STATE_LABELS = {
+  working: "진행 중", progress: "Progress", ready: "Ready", attention: "Attention", blocked: "Blocked",
+  idle: "Idle", completed: "Completed", dropped: "Dropped", stopped: "Stopped", failed: "실패", faulted: "오류",
+};
+
+export const stateLabel = (state) => (Object.hasOwn(STATE_LABELS, state) ? STATE_LABELS[state] : state);
+
 const SUMMARIES = {
   bash: (v) => `$ ${firstLine(v.command)}`,
   read: (v) => shortPath(v.path ?? v.file_path ?? v.filePath),
   write: (v) => shortPath(v.path ?? v.file_path ?? v.filePath),
   edit: (v) => shortPath(v.path ?? v.file_path ?? v.filePath),
   create_ticket: (v) => (typeof v.title === "string" && v.title !== "" ? v.title : firstLine(v.brief)),
-  deliver: (v) => `ticket ${v.ticketId ?? ""}`.trim(),
+  deliver: (v) => `Ticket ${v.ticketId ?? ""}`.trim(),
   reply: (v) => firstLine(v.text),
-  report: (v) => `${v.state ?? "report"}: ${firstLine(v.text)}`,
+  report: (v) => `${stateLabel(v.state) ?? "Report"}: ${firstLine(v.text)}`,
   progress: (v) => firstLine(v.step),
-  stop_ticket: (v) => `ticket ${v.ticketId ?? ""}`.trim(),
-  retry_ticket: (v) => `ticket ${v.ticketId ?? ""}`.trim(),
-  read_ticket: (v) => `ticket ${v.ticketId ?? ""}`.trim(),
+  stop_ticket: (v) => `Ticket ${v.ticketId ?? ""}`.trim(),
+  retry_ticket: (v) => `Ticket ${v.ticketId ?? ""}`.trim(),
+  read_ticket: (v) => `Ticket ${v.ticketId ?? ""}`.trim(),
   find_tickets: (v) => pairs(v),
   list_tickets: (v) => pairs(v),
 };

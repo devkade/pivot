@@ -15,6 +15,11 @@ export interface FakeEntry {
   readonly at: number;
   readonly kind: string;
   readonly text?: string;
+  // A tool step's fields, as the core writes them.
+  readonly tool?: string;
+  readonly args?: string;
+  readonly callId?: string;
+  readonly isError?: boolean;
 }
 
 export interface FakeTicket {
@@ -115,9 +120,17 @@ export const PHONE: Viewport = { width: 390, height: 844 };
 // Every wait in these tests is for the page to draw what one local request returns; far longer means it never will.
 const DRAW_TIMEOUT_MS = 10_000;
 
-/** A fresh page (its own storage) at `viewport`, opened on `url`, with the shell drawn. A script error fails it. */
-export async function openConsole(browser: Browser, url: string, viewport: Viewport): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ viewport });
+/**
+ * A fresh page (its own storage) at `viewport`, opened on `url`, with the shell drawn. A script error fails it. `media`
+ * sets the appearance and the motion preference the page reads from the system.
+ */
+export async function openConsole(
+  browser: Browser,
+  url: string,
+  viewport: Viewport,
+  media: { colorScheme?: "light" | "dark"; reducedMotion?: "reduce" | "no-preference" } = {},
+): Promise<{ context: BrowserContext; page: Page }> {
+  const context = await browser.newContext({ viewport, ...media });
   context.setDefaultTimeout(DRAW_TIMEOUT_MS);
   const page = await context.newPage();
   const errors: string[] = [];

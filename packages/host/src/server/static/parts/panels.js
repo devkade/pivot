@@ -8,9 +8,9 @@ import { mountModels } from "./models.js";
 import { el } from "./transcript.js";
 
 const SECTIONS = [
-  { id: "jobs", label: "Jobs", mount: mountJobs },
-  { id: "models", label: "Models", mount: mountModels },
-  { id: "extensions", label: "Extensions", mount: mountExtensions },
+  { id: "jobs", label: "작업", mount: mountJobs },
+  { id: "models", label: "모델", mount: mountModels },
+  { id: "extensions", label: "Extension", mount: mountExtensions },
 ];
 
 /** The tab a stored id names, or the first when nothing (or a tab since removed) was stored. */
@@ -21,12 +21,12 @@ export function mountPanels(box, { store, actions }) {
   const head = el("header", "panel-head");
   const close = el("button", "panel-close", "\u00d7");
   close.type = "button";
-  close.title = "Close (Esc)";
-  close.setAttribute("aria-label", "Close the panel");
-  head.append(el("span", "panel-title", "Panels"), close);
+  close.title = "닫기 (Esc)";
+  close.setAttribute("aria-label", "패널 닫기");
+  head.append(el("span", "panel-title", "패널"), close);
   const tabs = el("div", "panel-tabs");
   tabs.setAttribute("role", "tablist");
-  tabs.setAttribute("aria-label", "Panel tabs");
+  tabs.setAttribute("aria-label", "패널 탭");
   const body = el("div", "panel-body");
   box.append(head, tabs, body);
 
@@ -36,7 +36,7 @@ export function mountPanels(box, { store, actions }) {
     node.setAttribute("role", "tabpanel");
     node.setAttribute("aria-labelledby", `panel-tab-${section.id}`);
     body.append(node);
-    return { ...section, node, refresh: section.mount(node, actions.request) };
+    return { ...section, node, refresh: section.mount(node, actions.request, actions.announce) };
   });
 
   function render() {

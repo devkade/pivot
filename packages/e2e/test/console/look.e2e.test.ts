@@ -1,0 +1,209 @@
+// The console's look and keyboard rules (#160), measured in Chrome at 1440, 1280 and 390 wide, in light and in dark:
+// contrast, the type scale, the spacing grid, target sizes, no sideways overflow, one h1, one status line and no other
+// live region, no uppercase transforms or background images, the skip link first, a 2 px ring on every stop, and no
+// running animation under reduced motion. A failure names every element that broke a rule.
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import type { Browser, Page } from "playwright-core";
+import { focusRing, measureLook, type LookReport, type LookRules } from "./look.ts";
+import { launchBrowser, openConsole, startConsole, type ConsoleServer, type FakeEntry, type Viewport } from "./page.ts";
+
+const T0 = Date.now() - 3_600_000;
+const at = (minute: number) => T0 + minute * 60_000;
+
+// One of every kind of row the page draws: a person's message, an answer in markdown, a thought, tool steps (one
+// failed), and a report.
+const ticketEntries: FakeEntry[] = [
+  { id: "t.1", at: at(0), kind: "trigger", text: "빌드를 고쳐 줘" },
+  { id: "t.2", at: at(1), kind: "thinking", text: "The build fails in the linker step; read the log first." },
+  { id: "t.3", at: at(2), kind: "tool_call", tool: "bash", args: JSON.stringify({ command: "npm run build" }), callId: "c1" },
+  { id: "t.4", at: at(3), kind: "tool_result", tool: "bash", callId: "c1", text: "error: cannot find module 'left-pad'\n".repeat(3), isError: true },
+  { id: "t.5", at: at(4), kind: "tool_call", tool: "read", args: JSON.stringify({ path: "package.json" }), callId: "c2" },
+  { id: "t.6", at: at(5), kind: "tool_result", tool: "read", callId: "c2", text: '{ "name": "demo" }' },
+  {
+    id: "t.7",
+    at: at(6),
+    kind: "assistant",
+    text: "## Cause\n\nThe lockfile names a package the registry removed. Run `npm ci` after the fix:\n\n- pin the version\n- rebuild\n\n```sh\nnpm ci\n```\n\nSee [the log](https://example.invalid/log).",
+  },
+  { id: "t.8", at: at(7), kind: "report", text: "Ready\n\nThe build passes again; the lockfile pins 1.3.0." },
+  // A tool still running: the one motion that holds while nothing changes, a spinner.
+  { id: "t.9", at: at(8), kind: "tool_call", tool: "bash", args: JSON.stringify({ command: "npm test" }), callId: "c3" },
+];
+
+const mainEntries: FakeEntry[] = Array.from({ length: 8 }, (_, i) => ({
+  id: `m.${i + 1}`,
+  at: at(10 + i),
+  kind: i % 2 === 0 ? "user" : "assistant",
+  text: i % 2 === 0 ? `질문 ${i + 1}: 지금 무엇이 돌고 있나요?` : `T1 is working on the build; ${i + 1} steps so far.`,
+}));
+
+let server: ConsoleServer;
+let browser: Browser;
+before(async () => {
+  server = await startConsole({
+    tickets: [
+      { ticketId: "T1", title: "Fix the build", status: "working", updatedAt: at(7) },
+      { ticketId: "T3", title: "Write the release notes", status: "blocked", updatedAt: at(2) },
+      { ticketId: "T2", title: "An earlier report", status: "completed", updatedAt: T0 - 86_400_000 },
+    ],
+    entries: { main: mainEntries, T1: ticketEntries },
+  });
+  browser = await launchBrowser();
+});
+after(async () => {
+  await browser?.close();
+  await server?.close();
+});
+
+const DESKTOP_RULES: LookRules = { scale: [12, 13.5, 15, 18, 22], target: 24 };
+const PHONE_RULES: LookRules = { scale: [13, 15, 16, 20, 24], target: 44, fieldPx: 16 };
+const SIZES: readonly [Viewport, LookRules][] = [
+  [{ width: 1440, height: 900 }, DESKTOP_RULES],
+  [{ width: 1280, height: 800 }, DESKTOP_RULES],
+  [{ width: 390, height: 844 }, PHONE_RULES],
+];
+
+/** Every broken rule in one state of the page, as lines; empty when the state follows them all. */
+function broken(state: string, report: LookReport): string[] {
+  const lines = (rule: string, items: readonly string[]) => items.map((item) => `${state}: ${rule}: ${item}`);
+  return [
+    ...lines("contrast", report.contrast),
+    ...lines("type scale", report.type),
+    ...lines("spacing grid", report.spacing),
+    ...lines("target size", report.targets),
+    ...lines("sideways overflow", report.overflow),
+    ...lines("live region besides the status line", report.liveRegions),
+    ...lines("uppercase transform", report.uppercase),
+    ...lines("background image", report.backgrounds),
+    ...lines("control without a name", report.unnamed),
+    ...(report.h1 === 1 ? [] : [`${state}: ${report.h1} h1 elements`]),
+    ...(report.statusLines === 1 ? [] : [`${state}: ${report.statusLines} status lines`]),
+  ];
+}
+
+async function measure(page: Page, rules: LookRules, state: string): Promise<string[]> {
+  // A row fading in is measured once it has arrived, not half transparent: wait for every animation that ends.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished)));
+  const report = await page.evaluate(measureLook, rules);
+  assert.ok(report.checked.text > 10 && report.checked.targets > 3, `${state}: the page drew something to measure`);
+  return broken(state, report);
+}
+
+for (const [viewport, rules] of SIZES) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`${viewport.width} wide, ${colorScheme}: every rule holds with a Ticket open, its list, and the panel`, async () => {
+      const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport, { colorScheme });
+      try {
+        await page.waitForSelector('.conv[data-view="ticket:T1"] .conv-rows >> text=1.3.0');
+        const phone = viewport.width <= 720;
+        const found = await measure(page, rules, "a Ticket open");
+        if (phone) {
+          await page.click(".phone-back");
+          found.push(...(await measure(page, rules, "the list")));
+          await page.click('.nav-item:has-text("Fix the build")');
+        }
+        await page.keyboard.press("Control+Period");
+        await page.waitForSelector(".panel-body", { state: "visible" });
+        found.push(...(await measure(page, rules, "the panel open")));
+        assert.deepEqual(found, []);
+      } finally {
+        await context.close();
+      }
+    });
+  }
+
+  test(`${viewport.width} wide: the skip link is the first stop, and every stop after it shows a 2 px ring that nothing clips`, async () => {
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
+    try {
+      await page.waitForSelector('.conv[data-view="ticket:T1"] .conv-rows >> text=1.3.0');
+      await page.keyboard.press("Tab");
+      assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("skip-link")), true, "the first Tab lands on the skip link");
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent), "본문으로 건너뛰기");
+      const missing: string[] = [];
+      const ring = await page.evaluate(focusRing);
+      if (ring) missing.push(ring);
+      // Walk the stops until focus leaves the page for the browser's own controls, or 40 stops.
+      let stops = 1;
+      for (; stops < 40; stops += 1) {
+        await page.keyboard.press("Tab");
+        const problem = await page.evaluate(focusRing);
+        if (problem === "nothing focused") break;
+        if (problem) missing.push(problem);
+      }
+      assert.ok(stops >= 5, `only ${stops} stops`);
+      assert.deepEqual(missing, []);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test(`${viewport.width} wide: the skip link moves focus to the body`, async () => {
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
+    try {
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Enter");
+      assert.equal(await page.evaluate(() => document.activeElement?.closest("main") !== null), true);
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+for (const [viewport] of [SIZES[1]!, SIZES[2]!]) {
+  test(`${viewport.width} wide: Escape closes the panel or a picker from any focus, and focus returns to what opened it`, async () => {
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
+    try {
+      const input = '.composer[data-view="ticket:T1"] .composer-input';
+      const focusedIs = (selector: string) => page.evaluate((s) => document.activeElement === document.querySelector(s), selector);
+      await page.focus(input);
+      await page.keyboard.press("Control+Period");
+      await page.focus('#panel [role="tab"] >> nth=1');
+      await page.keyboard.press("Escape");
+      assert.equal(await page.isVisible("#panel"), false, "the panel closed with focus inside it");
+      assert.equal(await focusedIs(input), true, "focus is back in the composer that opened it");
+
+      const toggle = '.composer[data-view="ticket:T1"] .model-toggle';
+      await page.click(toggle);
+      assert.equal(await page.getAttribute(toggle, "aria-expanded"), "true");
+      const popover = await page.getAttribute(toggle, "aria-controls");
+      assert.ok(popover && (await page.isVisible(`#${popover}`)), "the toggle names the picker it opens");
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+      await page.keyboard.press("Escape");
+      assert.equal(await page.getAttribute(toggle, "aria-expanded"), "false");
+      assert.equal(await focusedIs(toggle), true, "focus is back on the toggle");
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+test("with reduced motion, nothing animates: drawn, a run opened, the panel opened; without it, a running tool spins", async () => {
+  for (const [viewport] of SIZES) {
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport, { reducedMotion: "reduce" });
+    try {
+      await page.waitForSelector('.conv[data-view="ticket:T1"] .conv-rows >> text=1.3.0');
+      const running: string[] = [];
+      const look = async (state: string) => running.push(...(await page.evaluate(measureLook, DESKTOP_RULES)).animations.map((name) => `${viewport.width} ${state}: ${name}`));
+      await look("drawn");
+      await page.click('.conv[data-view="ticket:T1"] .steps-head >> nth=0');
+      await look("a run opened");
+      await page.keyboard.press("Control+Period");
+      await look("the panel opened");
+      assert.deepEqual(running, []);
+    } finally {
+      await context.close();
+    }
+  }
+  // The same page with motion allowed: the probe sees the spinner, so an empty list above is not a blind probe.
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, SIZES[0]![0], { reducedMotion: "no-preference" });
+  try {
+    await page.waitForSelector('.conv[data-view="ticket:T1"] .conv-rows >> text=1.3.0');
+    await page.click('.conv[data-view="ticket:T1"] .steps-head >> nth=-1');
+    await page.waitForSelector('.conv[data-view="ticket:T1"] .status-running');
+    const animations = (await page.evaluate(measureLook, DESKTOP_RULES)).animations;
+    assert.ok(animations.some((name) => name.includes("status-running")), animations.join("; "));
+  } finally {
+    await context.close();
+  }
+});
