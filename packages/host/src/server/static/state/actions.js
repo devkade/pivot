@@ -314,7 +314,11 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
       else storage.setItem(draftKey(view), text);
     },
 
-    /** Sends `text` from the composer of `view`: to the Ticket's Executor or to Main, as `targetOf` says. */
+    /**
+     * Sends `text` from the composer of `view`: to the Ticket's Executor or to Main, as `targetOf` says. Once sent, the
+     * stored draft is the one source every mounted composer reloads on `sent` (a shell swap may have replaced the one
+     * that sent it), so the sent text leaves it, and only if nothing was typed since.
+     */
     async send(view, text) {
       const key = viewKey(view);
       const body = text.trim();
@@ -328,7 +332,7 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
         } else {
           await client.post("/api/say", { text: body, clientMessageId: randomId(), ...(view.kind === "ticket" ? { ticketId: view.id } : {}) });
         }
-        storage.removeItem(draftKey(view));
+        if (storage.getItem(draftKey(view)) === text) storage.removeItem(draftKey(view));
         // The conversation that was written to shows its newest entry, where the answer will land.
         store.emit("sent", key);
         return true;

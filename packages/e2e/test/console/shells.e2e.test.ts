@@ -107,6 +107,36 @@ test("crossing the width threshold swaps the shell and keeps the open item, the 
   }
 });
 
+test("a message still sending when the shell swaps leaves the new shell's composer once it is sent, and goes out once", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, DESKTOP);
+  try {
+    // The server holds the delivery until the shell has swapped, as a slow one would.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/api/deliver", async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.waitForSelector(".conv-rows >> text=ticket entry 40");
+    const before = server.sent.length;
+    await page.fill(".composer-input", "run the tests");
+    const request = page.waitForRequest("**/api/deliver");
+    await page.press(".composer-input", "Enter");
+    await request;
+    await page.setViewportSize(PHONE);
+    await page.waitForSelector('#app[data-shell="phone"]');
+    assert.equal(await page.inputValue(".composer-input"), "run the tests", "still sending: the new composer shows the draft");
+    const answered = page.waitForResponse("**/api/deliver");
+    release();
+    await answered;
+    await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>(".composer-input")?.value === "");
+    await page.press(".composer-input", "Enter");
+    assert.equal(server.sent.length - before, 1, "the sent text cannot go out a second time");
+  } finally {
+    await context.close();
+  }
+});
+
 test("an item picked in the phone shell is what the desktop shell opens after a resize", async () => {
   const { context, page } = await openConsole(browser, server.url, PHONE);
   try {

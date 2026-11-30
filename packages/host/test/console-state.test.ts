@@ -48,7 +48,9 @@ class FakeEventSource {
   }
 }
 
-type Route = (call: Call) => { status: number; body: unknown } | undefined;
+type Answer = { status: number; body: unknown } | undefined;
+// A route may answer later (a promise), as a slow server would.
+type Route = (call: Call) => Answer | Promise<Answer>;
 
 function harness(route: Route = () => undefined) {
   FakeEventSource.streams = new Streams();
@@ -63,7 +65,7 @@ function harness(route: Route = () => undefined) {
   const fetch = async (url: URL, init?: { method?: string; body?: string }) => {
     const call: Call = { method: init?.method ?? "GET", path: `${url.pathname}${url.search}`, ...(init?.body === undefined ? {} : { body: JSON.parse(init.body) }) };
     calls.push(call);
-    const answer = route(call) ?? { status: 200, body: call.path.startsWith("/api/history") ? { items: [], next: undefined } : { result: "accepted" } };
+    const answer = (await route(call)) ?? { status: 200, body: call.path.startsWith("/api/history") ? { items: [], next: undefined } : { result: "accepted" } };
     return { ok: answer.status < 400, status: answer.status, json: async () => answer.body };
   };
   const client = createClient({ fetch, EventSource: FakeEventSource, origin: "http://console.test" });
@@ -141,6 +143,34 @@ test("a sent message clears its draft; a refused one keeps the draft and says wh
   assert.equal(store.state.errors.get("main"), "Pivot is not open");
   assert.equal(await actions.send(MAIN, "   "), false);
   assert.equal(calls.length, 2, "the blank one never left");
+});
+
+test("a sent message leaves the draft and tells every composer of its view; text typed while it was sending stays", async () => {
+  let gate = Promise.resolve();
+  const { actions, store } = harness(async (call) => {
+    if (call.path === "/api/deliver") await gate;
+    return undefined;
+  });
+  const sent: string[] = [];
+  store.on("sent", (key: string) => sent.push(`${key}:${actions.draftOf(ticket("T1"))}`));
+  let release = () => {};
+  gate = new Promise((resolve) => (release = resolve));
+  actions.setDraft(ticket("T1"), "run the tests");
+  const first = actions.send(ticket("T1"), "run the tests");
+  await settle();
+  release();
+  assert.equal(await first, true);
+  assert.deepEqual(sent, ["ticket:T1:"], "the draft is already empty when the composers hear of it");
+
+  gate = new Promise((resolve) => (release = resolve));
+  actions.setDraft(ticket("T1"), "and then");
+  const second = actions.send(ticket("T1"), "and then");
+  await settle();
+  actions.setDraft(ticket("T1"), "and then the lint");
+  release();
+  assert.equal(await second, true);
+  assert.equal(actions.draftOf(ticket("T1")), "and then the lint", "what was typed while it was sending is kept");
+  assert.deepEqual(sent, ["ticket:T1:", "ticket:T1:and then the lint"]);
 });
 
 test("a followed conversation merges its history, then streams after its newest entry; Main's entries refresh the Tickets", async () => {
