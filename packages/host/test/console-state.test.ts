@@ -373,6 +373,28 @@ test("the search entry and the frame's toggles tell their listeners once per cha
 
 // ---- the status line ----------------------------------------------------------------------------------------------
 
+test("a send names where it went, even when the target chip was flipped while the request was out", async () => {
+  const releases: (() => void)[] = [];
+  // The server answers each send only when the test lets it.
+  const { actions, calls, store } = harness((call) =>
+    call.path === "/api/deliver" || call.path === "/api/say" ? new Promise((resolve) => releases.push(() => resolve(undefined))) : undefined,
+  );
+  const T1 = ticket("T1");
+  actions.open(T1);
+  for (const [expected, path] of [
+    ["이 Ticket의 Executor에게 보냈습니다", "/api/deliver"],
+    ["Main에게 보냈습니다", "/api/say"],
+  ] as const) {
+    const sent = actions.send(T1, `to ${path}`);
+    await settle();
+    actions.toggleTarget(T1);
+    releases.shift()!();
+    assert.equal(await sent, true);
+    assert.equal(calls.at(-1)!.path, path);
+    assert.equal(store.state.status, expected, `sent to ${path}, announced as such`);
+  }
+});
+
 test("the status line says what a send, a stop and a level change did, says nothing for a refused send, and clears when another view opens", async () => {
   const { actions, store } = harness((call) => (call.path === "/api/say" && (call.body as { text: string }).text === "refused" ? { status: 409, body: { error: "busy" } } : undefined));
   const said: string[] = [];
