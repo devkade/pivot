@@ -100,6 +100,13 @@ body {
 }
 [data-shell="desktop"] .frame:has(> .sidebar[hidden]) { --side-w: 0px; }
 [data-shell="desktop"] .frame:has(> .mainbar[hidden]) { --main-w: 0px; }
+/* A narrow desktop (desktop.js NARROW_QUERY): the primary sidebar takes no column and lies over the body when opened,
+   and Main's column gives up width first, so the body keeps room to read and write in. */
+[data-shell="desktop"] .frame[data-narrow="true"] { --side-w: 0px; --main-w: clamp(240px, 32vw, 380px); }
+[data-shell="desktop"] .frame[data-narrow="true"] > .sidebar { grid-area: body; justify-self: start; z-index: 5; width: min(18rem, 100%); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); }
+[data-shell="desktop"] .frame[data-narrow="true"][data-side="right"] > .sidebar { justify-self: end; }
+/* Main's narrowed composer gives the keyboard hint's room to its model and level controls. */
+[data-shell="desktop"] .frame[data-narrow="true"] > .mainbar .composer-hints { display: none; }
 .titlebar { grid-area: title; display: flex; align-items: center; gap: 12px; padding: 0 8px 0 12px; background: var(--card); border-bottom: 1px solid color-mix(in oklab, var(--border) 70%, transparent); min-width: 0; }
 .brand { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: -0.01em; }
 .titlebar .identity { flex-direction: row; align-items: baseline; gap: 8px; padding: 0; border: none; min-width: 0; }

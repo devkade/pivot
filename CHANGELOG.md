@@ -19,10 +19,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
   while a Ticket is read, and its conversation is never opened as a tab; Alt+M or the title bar's Main toggle hides
   and shows it with its draft and reading position kept. A Ticket or All opens as a tab (opening it again focuses
   that tab), the tab strip answers ArrowLeft, ArrowRight and Delete, closing the open tab opens its neighbour, and a
-  reload restores the tabs and the open one. All now shows the open Tickets only, without Main's entries. The
-  composer's input has a visible label, and its placeholder is an example (`console-tabs.test.ts`,
-  `console-state.test.ts`, `console-shortcuts.test.ts`, `packages/e2e/test/console/desktop.e2e.test.ts` at 1440 and
-  1280 wide).
+  reload restores the tabs and the open one. All now shows the open Tickets only, without Main's entries. In a
+  window under 1100 px the Ticket list lies over the body while opened and closes on a pick, and Main's sidebar
+  narrows, so the body keeps room to read and write in down to 721 px. The composer's input has a visible label, and
+  its placeholder is an example (`console-tabs.test.ts`, `console-state.test.ts`, `console-shortcuts.test.ts`,
+  `packages/e2e/test/console/desktop.e2e.test.ts` at 1440, 1280, 800, 768 and 721 wide).
 
 ## 0.3.0 — 2026-12-01
 
