@@ -26,6 +26,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - The in-process Watchdog no longer lets notices whose thread does not exist yet (a notify channel nobody posted in)
   take its per-tick notice budget: five of them ahead of a valid notice held it back on every tick. They are skipped
   without using a slot, and the Watchdog's `tick` health turns `degraded` while any are skipped (`safety.test.ts` T17).
+- The Ticket creation entry now tells Main that Pivot sends the start notice in the Ticket thread and not to send
+  another one in the request channel (`94-ticket-start-notice.test.ts`, #94).
 - A console or script request whose Ticket, job or entry id in the path is not valid percent-encoding
   (`/api/tickets/%E0%A4%A`, `/api/jobs/%ZZ/kill`) is answered 400 `invalid_input` instead of 500 `internal`
   (`server-request.test.ts`, `server-http.test.ts`).

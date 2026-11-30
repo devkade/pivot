@@ -26,6 +26,7 @@ const PINNED = {
   // The continue a run the Host cut off (turn_limit, model_error) gets; written with the turn-cap fix (ticket 4d1a98966bb7e16e).
   continue: "87f154cb7005c1efaad2e7d9e61e694dead9fbe6edd389adb32bed0c64b778a5",
   executorDescription: "3e28a2f9f58a51ef995f324d2276444657d0c772dc7a927d38e85fec3347fb20",
+  ticketStartNotice: "ef3f69c32e917f41c159bde87296e4a1413f54b2c03a1c0fff6837635a49a316",
 };
 
 const TOOL_PINS: Record<string, string> = {
@@ -47,6 +48,7 @@ test("the core's prompt texts are exactly the pinned wording", () => {
   assert.equal(sha(MAIN_PROMPT), PINNED.main);
   assert.equal(sha(builtinExecutorPrompt()), PINNED.executor);
   assert.equal(sha(SELF_CHECK_TEXT), PINNED.selfCheck);
+  assert.equal(sha(readPrompt("ticket-start-notice.md")), PINNED.ticketStartNotice);
 });
 
 // The nudge of the self-check loop and the description Main chooses an Executor by are prompt text like the rest: in a file,
@@ -64,7 +66,7 @@ test("the self-check nudge, the continue and the built-in Executor's description
 test("every prompts/*.md file ends with one newline, has no carriage return and no trailing blank line", () => {
   const dir = new URL("../prompts/", import.meta.url);
   const names = readdirSync(dir).filter((name) => name.endsWith(".md"));
-  assert.deepEqual(names.sort(), ["cards.md", "executor-description.md", "executor.md", "main.md", "self-check-continue.md", "self-check-nudge.md", "self-check.md"]);
+  assert.deepEqual(names.sort(), ["cards.md", "executor-description.md", "executor.md", "main.md", "self-check-continue.md", "self-check-nudge.md", "self-check.md", "ticket-start-notice.md"]);
   for (const name of names) {
     const text = readFileSync(new URL(name, dir), "utf8");
     assert.ok(text.endsWith("\n") && !text.endsWith("\n\n"), `${name} ends with exactly one newline`);
