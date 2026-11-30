@@ -92,6 +92,47 @@ test("reloadExtensions puts the previous extensions back when the new messenger 
   }
 });
 
+// #107: a generation with incomplete cleanup cannot be replaced in this process, even by a rollback.
+test("reloadExtensions requests a restart when Watchdog cleanup prevents rollback", OPTIONS, async () => {
+  const { config, messenger } = setup();
+  const failure = new Error("watchdog could not stop");
+  const errors: unknown[] = [];
+  let healthyStarts = 0;
+  let healthyStops = 0;
+  const watchdogs: NonNullable<HostConfig["watchdogs"]> = [
+    () => ({
+      kind: "watchdog",
+      name: "broken",
+      start: async () => ({
+        stop: async () => {
+          throw failure;
+        },
+      }),
+    }),
+    () => ({
+      kind: "watchdog",
+      name: "healthy",
+      start: async () => {
+        healthyStarts++;
+        return {
+          stop: async () => {
+            healthyStops++;
+          },
+        };
+      },
+    }),
+  ];
+  const host = await startPivotHost({ ...config, watchdogs, onWatchdogError: (error) => errors.push(error) });
+  try {
+    await assert.rejects(host.reloadExtensions({ ...set(config, messenger.restart()), watchdogs }), ReloadNeedsRestart);
+    assert.equal(healthyStarts, 1, "no overlapping Watchdog generation starts");
+    assert.equal(healthyStops, 1, "a failed peer does not prevent healthy cleanup");
+    assert.deepEqual(errors, [failure]);
+  } finally {
+    await host.close().catch(() => undefined); // Shutdown reports the same incomplete cleanup.
+  }
+});
+
 test("extensionModules: after bump a marked package and the files it imports load anew; other packages stay shared", OPTIONS, async () => {
   const root = join(dir, "extension");
   const shared = join(dir, "shared");
