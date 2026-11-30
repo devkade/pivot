@@ -13,6 +13,8 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 - A console or script request whose Ticket, job or entry id in the path is not valid percent-encoding
   (`/api/tickets/%E0%A4%A`, `/api/jobs/%ZZ/kill`) is answered 400 `invalid_input` instead of 500 `internal`
   (`server-request.test.ts`, `server-http.test.ts`).
+- Closing Pivot waits for each Watchdog to finish stopping (an in-flight tick included) before `close()` and `closed`
+  settle, and a session end that fails still stops them (#51; `watchdogs.test.ts` W7, W8).
 
 ## 0.2.0 — 2026-11-30
 
