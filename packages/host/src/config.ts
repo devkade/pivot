@@ -9,7 +9,7 @@ import { ConfigError } from "./config-error.ts";
 import { MIGRATE_COMMAND } from "./home-layout.ts";
 import { CONFIG_PATH } from "./paths.ts";
 import { DEFAULT_MAX_PENDING as DEFAULT_SERVER_MAX_PENDING } from "./proxy.ts";
-import { DEFAULT_TAILNET_PORT, publicPortOf } from "./tailnet.ts";
+import { DEFAULT_TAILNET_PORT, publicPortOf, tailnetSettingsOf } from "./tailnet.ts";
 
 export const CONFIG_VERSION = 1;
 // sysexits EX_CONFIG: the process manager sees a configuration failure, not a crash.
@@ -360,13 +360,31 @@ function builtinConfigOf(schema: Static<typeof builtinExecutorSchema> | undefine
   };
 }
 
-export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<LoadedConfig> {
-  const path = options.path ?? configPath(options.env);
-  const importPackage = options.importPackage ?? ((specifier: string) => import(specifier));
+async function readValidatedRoot(path: string): Promise<Static<typeof rootSchema>> {
   const root = await readRoot(path);
   if (!validateRoot.check(root)) {
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${issues(validateRoot.errors(root), "")}`);
   }
+  return root;
+}
+
+function serverConfigOf(input: Static<typeof serverSchema> | undefined): ServerConfig {
+  const { enabled = true, tailscale, maxStreams, maxPending } = input ?? {};
+  const port = publicPortOf(input);
+  return { enabled, ...(port === undefined ? {} : { port }), ...(tailscale === undefined ? {} : { tailscale: tailnetSettingsOf(input) }),
+    ...(maxStreams === undefined ? {} : { maxStreams }), ...(maxPending === undefined ? {} : { maxPending }) };
+}
+
+// Status reports these settings without importing extension packages or opening a serving host.
+export async function readStatusSettings(path = configPath()): Promise<{ timeZone: string; server: ServerConfig }> {
+  const root = await readValidatedRoot(path);
+  return { timeZone: timeZoneOf(root, path), server: serverConfigOf(root.server) };
+}
+
+export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<LoadedConfig> {
+  const path = options.path ?? configPath(options.env);
+  const importPackage = options.importPackage ?? ((specifier: string) => import(specifier));
+  const root = await readValidatedRoot(path);
   const promptSource = promptSourceOf(root, path);
   // The host's own agent entries join the file's before anything is imported, so a settings file that names none still
   // gets today's tools and `enabled: false` on one of them is the way to drop one (agent-entries.ts).
@@ -391,9 +409,6 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\nexecutors.default: names no executor entry in "extensions"`);
   }
   const builtin = builtinConfigOf(root.executors?.builtin);
-  // The fixed default port with the tailnet on, so `https://<dns>:<port>` survives a restart; the supervisor reads
-  // the same rule off the raw JSON, because the port it binds is the one Serve names.
-  const serverPort = publicPortOf(root.server);
   return {
     path,
     instance: root.instance,
@@ -405,20 +420,7 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
       ...(root.main?.codemode?.inlineBudget === undefined ? {} : { codemodeInlineBudget: root.main.codemode.inlineBudget }),
     },
     models: promptSource.models,
-    server: {
-      enabled: root.server?.enabled ?? true,
-      ...(serverPort === undefined ? {} : { port: serverPort }),
-      ...(root.server?.tailscale === undefined
-        ? {}
-        : {
-            tailscale: {
-              enabled: root.server.tailscale.enabled ?? false,
-              ...(root.server.tailscale.allow === undefined ? {} : { allow: root.server.tailscale.allow }),
-            },
-          }),
-      ...(root.server?.maxStreams === undefined ? {} : { maxStreams: root.server.maxStreams }),
-      ...(root.server?.maxPending === undefined ? {} : { maxPending: root.server.maxPending }),
-    },
+    server: serverConfigOf(root.server),
     ...(root.home?.channel === undefined ? {} : { home: { channel: root.home.channel } }),
     runtime: root.runtime ?? {},
     prompts: promptSource.prompts,
@@ -454,10 +456,7 @@ export interface LiveConfig {
 const LIVE_KEYS = new Set(["models", "$schema"]);
 
 export async function loadLiveConfig(path: string, previousRoot: Readonly<Record<string, unknown>>): Promise<LiveConfig> {
-  const root = await readRoot(path);
-  if (!validateRoot.check(root)) {
-    throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${issues(validateRoot.errors(root), "")}`);
-  }
+  const root = await readValidatedRoot(path);
   const next = root as unknown as Record<string, unknown>;
   const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   const restartKeys = [...new Set([...Object.keys(next), ...Object.keys(previousRoot)])]

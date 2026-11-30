@@ -4,7 +4,7 @@
     "packages/core/src/runtime.ts": 488,
     "packages/core/src/tools.ts": 401,
     "packages/extension-api/src/testing/fake-messenger.ts": 510,
-    "packages/host/src/config.ts": 556,
+    "packages/host/src/config.ts": 555,
     "packages/host/src/migrate.ts": 407,
     "packages/host/src/supervisor.ts": 412,
     "scripts/check-deps.ts": 607
@@ -69,7 +69,7 @@
     "packages/host/src/check-config.ts:checkConfig": 77,
     "packages/host/src/compose.ts:composeFromConfig": 165,
     "packages/host/src/config.ts:loadExtensionEntries": 68,
-    "packages/host/src/config.ts:loadPivotConfig": 65,
+    "packages/host/src/config.ts:loadPivotConfig": 46,
     "packages/host/src/entries-panel.ts:createEntriesPanel": 62,
     "packages/host/src/hot-reload.ts:startHotReload": 61,
     "packages/host/src/launchd.ts:runLaunchdCommand": 63,

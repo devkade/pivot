@@ -7,9 +7,9 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ### Added
 
-- The `pivot` command installs the latest stable tag on a Mac, resumes after model login and config setup, updates
-  through the existing backup and rollback procedure, and shows the checked-out release and LaunchAgent status
-  (`scripts/pivot.test.ts`).
+- One `pivot` command now handles install, update (with a read-only `--dry-run`), status and version, and exposes
+  the existing setup, config check, prompt, supervisor, LaunchAgent and migration commands. Updates still use
+  the existing backup and rollback procedure (`scripts/pivot.test.ts`).
 
 - A Ticket's thread is named in the person's own language, and its id keeps a readable English slug that Main passes
   as `create_ticket`'s `slug` (`로그인 폼 버그 수정` → `login-bug-<id>`); a title with no English and no slug shows the bare

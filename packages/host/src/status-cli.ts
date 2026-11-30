@@ -1,4 +1,4 @@
-import { loadPivotConfig, systemTimeZone } from "./config.ts";
+import { readStatusSettings, systemTimeZone } from "./config.ts";
 import { STORAGE_PATH } from "./paths.ts";
 import { formatStatus, readStatusOf, StatusError, type StatusServer } from "./status.ts";
 
@@ -7,8 +7,7 @@ import { formatStatus, readStatusOf, StatusError, type StatusServer } from "./st
 // zone, the default an unset `timeZone` has too.
 async function configured(): Promise<{ readonly timeZone: string; readonly server?: StatusServer }> {
   try {
-    const config = await loadPivotConfig();
-    return { timeZone: config.timeZone, server: config.server };
+    return await readStatusSettings();
   } catch {
     return { timeZone: systemTimeZone() };
   }
