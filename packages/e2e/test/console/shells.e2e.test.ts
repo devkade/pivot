@@ -107,6 +107,23 @@ test("crossing the width threshold swaps the shell and keeps the open item, the 
   }
 });
 
+test("a picker left open across a shell swap still closes on a click outside it", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, DESKTOP);
+  try {
+    await page.waitForSelector(".conv-rows >> text=ticket entry 40");
+    await page.click(".composer .model-toggle");
+    await page.waitForSelector(".composer .model-picker", { state: "visible" });
+    await page.setViewportSize(PHONE);
+    await page.waitForSelector('#app[data-shell="phone"]');
+    await page.waitForSelector(".composer .model-picker", { state: "visible" });
+    await page.click(".conv-rows >> text=ticket entry 40");
+    await page.waitForSelector(".composer .model-picker", { state: "hidden" });
+    assert.equal(await page.getAttribute(".composer .model-toggle", "aria-expanded"), "false");
+  } finally {
+    await context.close();
+  }
+});
+
 test("a message still sending when the shell swaps leaves the new shell's composer once it is sent, and goes out once", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, DESKTOP);
   try {
