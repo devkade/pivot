@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ACK_PREFIX, askMessage, callsIn, isRecoverTag, type Loaded } from "./assertions.ts";
+import { isStartLine, askMessage, callsIn, isRecoverTag, type Loaded } from "./assertions.ts";
 import { HELLO } from "./scenarios.ts";
 
 export interface PointContext {
@@ -25,8 +25,10 @@ export interface KillPoint {
 const recoverCalls = (p: PointContext) => callsIn(p.ctx, isRecoverTag);
 const sendsOf = (p: PointContext, match: (text: string) => boolean, tags: (tag: string) => boolean = isRecoverTag) =>
   callsIn(p.ctx, tags).flatMap((call) => (call.kind === "send" && match(call.text) ? [call] : []));
-const isAck = (text: string): boolean => text.startsWith(ACK_PREFIX);
+const isAck = isStartLine;
 
+// The first send of the story is Main's own start line in the new thread (the core posts nothing at creation); K-O3a and
+// K-O3c match it exactly (isAck), not by any wording.
 // The send was in doubt after the kill; the nonce (window open) must have answered the repost.
 function repostedByNonce(match: (text: string) => boolean): (p: PointContext) => void {
   return (p) => {
@@ -54,7 +56,9 @@ function foundInHistory(match: (text: string) => boolean): (p: PointContext) => 
 // .scratch/ci-rules/delete-check.md has the evidence.
 export const KILL_POINTS: readonly KillPoint[] = [
   { id: "K-R2", row: "CP-R2", scenario: "single", killAt: "receive.after-commit#1" },
-  { id: "K-R3b", row: "CP-R3", scenario: "single", killAt: "main.call:3" },
+  // Call 4: Main's opening turn makes one more model call than it used to (its own start line in the new thread, then the
+  // reply's result), so the relay of the Report is the fourth.
+  { id: "K-R3b", row: "CP-R3", scenario: "single", killAt: "main.call:4" },
   {
     id: "K-E1",
     row: "CP-E1",

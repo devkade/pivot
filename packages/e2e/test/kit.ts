@@ -40,6 +40,13 @@ export function parseTrigger(text: string): { ref: string; thread: string; body:
   const match = /^\[trigger (\S+)\] .* in thread (\S+)\n?([\s\S]*)$/.exec(text);
   return match ? { ref: match[1]!, thread: match[2]!, body: match[3]!.trim() } : undefined;
 }
+// The Ticket a Main call was just told it opened: create_ticket's result, or the core's `[ticket … created …]` entry that
+// follows it in the same request (whichever a scripted Main sees last). Only a new Ticket, never `already existed`.
+export function openedIn(last: { readonly role: string; readonly text: string }): { readonly thread: string } | undefined {
+  const match =
+    last.role === "toolResult" ? /^ticket \S+ created; its thread is (\S+);/.exec(last.text) : last.role === "user" ? /^\[ticket \S+ created from \S+; its thread is (\S+)\]/.exec(last.text) : null;
+  return match ? { thread: match[1]! } : undefined;
+}
 export function parseReport(text: string): { ticketId: string; thread: string; body: string } | undefined {
   const match = /^\[report ticket (\S+)\] state: \w+; reply in thread (\S+)\n([^\n]*)/.exec(text);
   // The header shows `<slug>-<ticketId>`; the bare id is what the core and the assertions name.

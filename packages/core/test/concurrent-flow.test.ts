@@ -7,7 +7,9 @@ import { createFakeMessenger } from "@pivot/extension-api/testing";
 import { ticketIdOf } from "../src/ids.ts";
 import {
   askFor,
+  askOf,
   assertAllCompleted,
+  MAIN_START,
   mainForAsks,
   profileExecutorPerTicket,
   resultOf,
@@ -47,7 +49,7 @@ test("CF1: two Tickets run at once, each in its own thread, and neither sees the
     ] as const) {
       const texts = textsIn(pivot.messenger, own.thread);
       assert.equal(texts.length, 2);
-      assert.ok(texts[0]!.startsWith("On it:"));
+      assert.equal(texts[0], MAIN_START, "Main's own start line opens the thread");
       assert.equal(texts[1], resultOf(own.name));
       assert.ok(!texts.includes(resultOf(other.name)));
     }
@@ -98,11 +100,12 @@ test("CF2: five Tickets run at once and finish independently in reverse order", 
     let replies = 0;
     for (const ask of asks) {
       for (const post of pivot.messenger.posts(ask.thread)) {
-        if (post.messageId!.startsWith("ack:")) acks += 1;
+        if (post.text === MAIN_START) acks += 1;
         if (post.messageId!.startsWith("r_")) replies += 1;
       }
     }
-    assert.deepEqual([acks, replies], [5, 5]);
+    // Every post is Main's own `reply`: its start line and the relayed result. Nothing was posted by the core.
+    assert.deepEqual([acks, replies], [5, 10]);
   });
 });
 
@@ -154,7 +157,7 @@ test("CF3: one Trigger can start two Tickets in one Main message; they share one
         return texts.includes(resultOf("a")) && texts.includes(resultOf("b"));
       });
       const texts = textsIn(pivot.messenger, threadA);
-      assert.equal(texts.filter((text) => text.startsWith("On it:")).length, 2);
+      assert.ok(!texts.some((text) => text.startsWith("On it:")), "the core posted no start notice for either Ticket");
       assert.equal(texts.filter((text) => text === resultOf("a")).length, 1);
       assert.equal(texts.filter((text) => text === resultOf("b")).length, 1);
     },
@@ -171,15 +174,22 @@ test("CF4: a slow Main turn never blocks a Ticket; the results wait in Main's qu
       const b = await askFor(pivot, telemetry, "b");
       await cluster.exec.whenAllFirstCalls(["a", "b"]);
       await pivot.messenger.emit({ text: "quick hold" });
-      await withTimeout(cluster.main.whenCalls(5), "Main to start the held turn");
+      await withTimeout(
+        (async () => {
+          // Main also says a start line per Ticket, so the held turn is found by its card, not by a call count.
+          while (!cluster.main.calls.some((last) => last.text.startsWith("[trigger ") && askOf(last.text).includes("hold"))) await new Promise((r) => setTimeout(r, 10));
+        })(),
+        "Main to start the held turn",
+      );
 
       cluster.exec.releaseAll();
       await until(telemetry, "both Tickets to complete while Main is held", async () => {
         const stages = await Promise.all([a, b].map(async (ask) => (await pivot.core.read({ kind: "ticket", ticketId: ask.ticketId }))?.stage));
         return stages.every((stage) => stage === "completed");
       });
-      assert.equal(cluster.main.calls.length, 5, "no report reached Main while its turn was held");
-      for (const ask of [a, b]) assert.equal(textsIn(pivot.messenger, ask.thread).length, 1, "only the ack so far");
+      const heldAt = cluster.main.calls.findIndex((last) => last.text.startsWith("[trigger ") && askOf(last.text).includes("hold"));
+      assert.equal(cluster.main.calls.length, heldAt + 1, "no report reached Main while its turn was held");
+      for (const ask of [a, b]) assert.deepEqual(textsIn(pivot.messenger, ask.thread), [MAIN_START], "only Main's start line so far");
       assert.deepEqual(textsIn(pivot.messenger, pivot.messenger.channel), []);
 
       hold.resolve();
@@ -218,7 +228,8 @@ test("CF5: five receives and five createTicket calls at once lose no update", TE
 
     assert.deepEqual(await pivot.probe.pendingReceipts(), [], "no pending Receipt, no lost outbox update");
     for (const [index, result] of created.entries()) {
-      assert.equal((await pivot.core.read({ kind: "receipt", messageId: `ack:${result.ticketId}` }))?.status, "sent");
+      // Creation through the API posts nothing: only the held line exists, waiting for silence it may never see.
+      assert.equal((await pivot.core.read({ kind: "receipt", messageId: `open:${result.ticketId}` }))?.status, "pending");
       assert.deepEqual((await pivot.core.read({ kind: "thread", threadKey: result.startThread }))?.tickets, [result.ticketId], "a thread subscribes its own Ticket only");
       const disposition = await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: triggers[index]!.triggerId });
       assert.deepEqual(disposition?.kind === "main-session" ? disposition.started : undefined, [result.ticketId]);

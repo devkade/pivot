@@ -28,7 +28,7 @@ import {
   type Variant,
 } from "../follow-kit.ts";
 import { assertMainNoDuplicates, assertQuietReopen, crashAt, fell, profileExecutor, shield, TEST_OPTIONS } from "../recovery-kit.ts";
-import { ctx, observedTelemetry, quiesce, startPivot, SOURCE } from "../kit.ts";
+import { ctx, observedTelemetry, quiesce, startPivot, SOURCE, subscriptionsOf } from "../kit.ts";
 
 type Period = { reason: "start" | "resume"; hasPrev: boolean; status: string };
 const START_DONE: Period = { reason: "start", hasPrev: false, status: "completed" };
@@ -58,7 +58,8 @@ async function assertRecovered(recovered: FollowRecovered, variant: Variant): Pr
 
   const posts = postedTexts(pivot, startThread);
   const resultPosts = postedTexts(pivot, resultThread);
-  assert.equal(countIn(posts, "On it:"), 1, "one acknowledgement");
+  // Opened through the core API: nothing was posted at creation.
+  assert.equal(countIn(posts, "On it:"), 0, "no core start notice");
   if (variant === "stopped") {
     assert.equal(countIn(posts, RESULT2), 0);
     assert.equal(countIn(exec.requests.flat(), NEEDLE[variant]), 0, "the Executor never saw the message");
@@ -87,7 +88,7 @@ async function assertRecovered(recovered: FollowRecovered, variant: Variant): Pr
     }
   }
   if (variant === "attach") {
-    assert.deepEqual(await pivot.core.read({ kind: "thread", threadKey: threadKey(OTHER_THREAD) }), { threadKey: OTHER_THREAD, tickets: [ticketId] });
+    assert.deepEqual(subscriptionsOf(await pivot.core.read({ kind: "thread", threadKey: threadKey(OTHER_THREAD) })), { threadKey: OTHER_THREAD, tickets: [ticketId] });
     assert.deepEqual(view?.threads, [startThread, OTHER_THREAD]);
   }
 }

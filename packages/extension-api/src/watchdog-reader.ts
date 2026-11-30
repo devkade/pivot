@@ -11,23 +11,24 @@ export interface TicketSnapshot {
   readonly startThread: string;
   readonly brief: string;
   readonly assignments: number;
+  // The start Trigger's `receivedAt`: when this Ticket's work began. 0 when the Trigger's record is absent.
+  readonly startedAt: number;
   readonly latestReport?: { readonly state: string; readonly text: string; readonly receivedAt: number };
 }
 
-export interface ReceiptSnapshot {
-  readonly messageId: string;
-  readonly threadKey: string;
-  readonly status: string;
-  readonly attempts: number;
-  readonly updatedAt: number;
+export interface ThreadSnapshot {
+  readonly tickets: readonly string[];
+  // When a message last landed in this Thread; 0 when nothing was ever posted there.
+  readonly lastMessageAt: number;
 }
 
-// A Watchdog's whole authority to look at Pivot: four reads, nothing else. The host implements it on top of core reads.
+// A Watchdog's whole authority to look at Pivot: three reads, nothing else. The host implements it on top of core reads.
+// It reads no Receipt: a Watchdog watches whether the work and the words are moving, and a Ticket's Thread is where the
+// words are (detect.ts).
 export interface WatchdogReader {
   health(): Promise<readonly HealthEntry[]>;
   openTickets(): Promise<readonly TicketSnapshot[]>;
-  thread(key: string): Promise<{ readonly tickets: readonly string[] } | undefined>;
-  receipt(messageId: string): Promise<ReceiptSnapshot | undefined>;
+  thread(key: string): Promise<ThreadSnapshot | undefined>;
 }
 
 // What a Watchdog definition builds: the host calls it once per open with a read-only reader over that open.

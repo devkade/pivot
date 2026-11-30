@@ -31,8 +31,7 @@ import {
   type MainQ,
 } from "../attention-kit.ts";
 import { post, postedTexts } from "../follow-kit.ts";
-import { observedTelemetry, shownAs, SOURCE, startPivot, type Started, withTimeout } from "../kit.ts";
-import { ackText } from "../../src/messages.ts";
+import { observedTelemetry, SOURCE, startPivot, type Started, withTimeout } from "../kit.ts";
 import { assertExactPosts, assertMainNoDuplicates, assertQuietReopen, assertRecovered, crashAndReopen, homeChannelEmpty, shield, TEST_OPTIONS } from "../recovery-kit.ts";
 
 const postsOf = (recovered: AttentionRecovered): string[] => postedTexts(recovered.pivot, recovered.startThread);
@@ -74,14 +73,15 @@ function assertWaitingStatusRelayedOnce(recovered: AttentionRecovered, variant: 
   assert.equal(statuses.filter((value) => value === other).length, 0, `the other waiting status "${other}" appeared; saw ${JSON.stringify(statuses)}`);
 }
 
-// The e2e twin's exact-text check (assertResolved): the ask or block variants end with exactly the start
-// acknowledgement (I2, posted independently of Main), the question relay (the Report's body plus the ask line), the
-// answer's acknowledgement, and the result, in that order.
+// The e2e twin's exact-text check (assertResolved): the ask or block variants end with exactly the question relay (the
+// Report's body plus the ask line), the answer's acknowledgement, and the result, in that order. The story opens its
+// Ticket through the core API, and creating a Ticket posts nothing (create-ticket.ts).
 function expectedPosts(recovered: AttentionRecovered, variant: AttentionVariant): string[] {
   const asking = askingVariant(variant);
   const body = asking ? ASK_BODY : BLOCK_BODY;
   const text = asking ? QUESTION : BLOCKING_QUESTION;
-  return [ackText(shownAs(recovered.ticketId, "work"), "work"), `${body}\n${askLine("q1", text)}`, ACK, resultFor("work")];
+  void recovered;
+  return [`${body}\n${askLine("q1", text)}`, ACK, resultFor("work")];
 }
 
 // A reopenable over a raw pivot/messenger pair for stories (QR10) that never built an `AttentionRecovered`-shaped

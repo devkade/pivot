@@ -1,6 +1,6 @@
-import type { HealthEntry, ReceiptSnapshot, TicketSnapshot } from "@pivot/extension-api";
+import type { HealthEntry, TicketSnapshot } from "@pivot/extension-api";
 
-export type FindingKind = "connection" | "stalled-ticket" | "receipt-pending";
+export type FindingKind = "connection" | "stalled-ticket" | "ticket-silent";
 
 export interface Finding {
   readonly kind: FindingKind;
@@ -10,7 +10,6 @@ export interface Finding {
   readonly ticketId?: string;
   // What a person reads instead of the bare id: `<slug>-<ticketId>`. Absent when the finding has no Ticket view.
   readonly displayId?: string;
-  readonly messageId?: string;
   readonly base: number;
   readonly fields: Readonly<Record<string, string | number>>;
 }
@@ -34,9 +33,14 @@ export interface ConnectionContext extends Timing {
   readonly notifyThread?: string;
 }
 
-export interface ReceiptContext extends Timing {
-  readonly receiptPendingMs: number;
-  readonly ackPrefix: string;
+// A Ticket whose Thread has said nothing since the Ticket opened. `silence` is what the Watchdog read: the Ticket's own
+// start time and whether its Thread ever heard from anyone. The Ticket itself may be perfectly healthy (an Executor that
+// has not reported yet is `stalled-ticket`'s business); what this catches is the person never being told the work started.
+export interface SilentContext extends Timing {
+  readonly watchStages: readonly string[];
+  readonly silentThreadMs: number;
+  // Whether the Ticket's Start Thread ever got a message (ThreadDoc.lastMessageAt above zero).
+  readonly threadHeard: (ticket: TicketSnapshot) => boolean;
 }
 
 export function firstSeenKey(ticket: TicketSnapshot): string {
@@ -90,21 +94,26 @@ export function detectConnection(board: readonly HealthEntry[], ctx: ConnectionC
   return findings;
 }
 
-export function detectPendingReceipts(receipts: readonly ReceiptSnapshot[], ctx: ReceiptContext): Finding[] {
+// A Ticket's Thread that has never heard from anyone, `silentThreadMs` after the Ticket opened. The core posts nothing at
+// creation any more: Main's own reply is what a person sees, so a Thread still empty this long after the work started means
+// that reply never came (or never arrived), and nobody else will say anything until the Executor reports.
+// The finding's identity carries the Ticket's own start time and its Thread, so it is raised once per silence and not
+// again on every tick.
+export function detectSilentTickets(tickets: readonly TicketSnapshot[], ctx: SilentContext): Finding[] {
   const findings: Finding[] = [];
-  for (const receipt of receipts) {
-    if (receipt.status !== "pending") continue;
-    const base = Math.max(receipt.updatedAt, ctx.startedAt);
-    if (ctx.now - base < ctx.receiptPendingMs) continue;
-    const ticketId = receipt.messageId.startsWith(ctx.ackPrefix) ? receipt.messageId.slice(ctx.ackPrefix.length) : undefined;
+  for (const ticket of tickets) {
+    if (!ctx.watchStages.includes(ticket.stage)) continue;
+    if (ctx.threadHeard(ticket)) continue;
+    const base = Math.max(ticket.startedAt, ctx.startedAt);
+    if (ctx.now - base < ctx.silentThreadMs) continue;
     findings.push({
-      kind: "receipt-pending",
-      id: `receipt:${receipt.messageId}:${receipt.updatedAt}`,
-      threadKey: receipt.threadKey,
-      messageId: receipt.messageId,
-      ...(ticketId === undefined ? {} : { ticketId }),
+      kind: "ticket-silent",
+      id: `silent:${ticket.ticketId}:${ticket.startedAt}`,
+      threadKey: ticket.startThread,
+      ticketId: ticket.ticketId,
+      ...(ticket.displayId === undefined ? {} : { displayId: ticket.displayId }),
       base,
-      fields: { messageId: receipt.messageId, attempts: receipt.attempts, ...(ticketId === undefined ? {} : { ticketId }) },
+      fields: { ticketId: ticket.ticketId, ...(ticket.displayId === undefined ? {} : { displayId: ticket.displayId }), thread: ticket.startThread, silent: "since open" },
     });
   }
   return findings;

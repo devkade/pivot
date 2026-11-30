@@ -1,4 +1,4 @@
-import type { Clock, HealthEntry, Receive, ReceiptSnapshot, TicketSnapshot, Trigger, WatchdogReader } from "@pivot/extension-api";
+import type { Clock, HealthEntry, Receive, TicketSnapshot, Trigger, WatchdogReader } from "@pivot/extension-api";
 
 export interface ManualClock extends Clock {
   // Moves time forward and runs every interval callback that falls due, in time order, synchronously.
@@ -60,13 +60,14 @@ export function createDedupingReceive(): {
   };
 }
 
-export type ReaderOp = "health" | "openTickets" | "thread" | "receipt";
+export type ReaderOp = "health" | "openTickets" | "thread";
 
 export interface FakeReader extends WatchdogReader {
   tickets: TicketSnapshot[];
   board: HealthEntry[];
-  receipts: Map<string, ReceiptSnapshot>;
   threads: Set<string>;
+  // When a message last landed in each known Thread (the core's ThreadDoc.lastMessageAt); absent reads as `never`.
+  lastMessageAt: Map<string, number>;
   readonly calls: ReaderOp[];
   failNext(op: ReaderOp, error?: unknown): void;
   // Holds the next call of `op` until release() is called; `entered` resolves when that call starts.
@@ -91,8 +92,8 @@ export function createFakeReader(): FakeReader {
   const reader: FakeReader = {
     tickets: [],
     board: [],
-    receipts: new Map(),
     threads: new Set(),
+    lastMessageAt: new Map(),
     calls: [],
     failNext(op, error = new Error(`fake ${op} failure`)) {
       const list = failures.get(op) ?? [];
@@ -109,8 +110,7 @@ export function createFakeReader(): FakeReader {
     },
     health: () => call("health", () => [...reader.board]),
     openTickets: () => call("openTickets", () => [...reader.tickets]),
-    thread: (key) => call("thread", () => (reader.threads.has(key) ? { tickets: [] } : undefined)),
-    receipt: (id) => call("receipt", () => reader.receipts.get(id)),
+    thread: (key) => call("thread", () => (reader.threads.has(key) ? { tickets: [], lastMessageAt: reader.lastMessageAt.get(key) ?? 0 } : undefined)),
   };
   return reader;
 }

@@ -72,6 +72,7 @@ import {
   stopExecRouter,
   stopMainRouter,
   STOP_TEXT,
+  START_LINE,
   type Scenario,
 } from "./scenarios.ts";
 
@@ -373,6 +374,15 @@ const personMessages = () => discord.messages(CHANNEL_ID).filter((m) => m.author
 const writeAsks = () => personMessages().filter((m) => WRITE_ASK.test(m.content));
 const threadBotTexts = (id: string): string[] | undefined => discord.state().channels[id]?.messages.filter((m) => m.author.id === BOT_ID).map((m) => m.content);
 
+// Whether Main's start line reached the Ticket's thread: "sent" once it is there. The core posts nothing at creation, so
+// this, not a core Receipt, is how a story knows the person was told the work started.
+async function startLineStatus(ticketId: string): Promise<string | null> {
+  const view = await core().read({ kind: "ticket", ticketId });
+  if (!view) return null;
+  const threadId = view.startThread.slice(view.startThread.indexOf(":") + 1);
+  return (threadBotTexts(threadId) ?? []).includes(START_LINE) ? "sent" : null;
+}
+
 async function startedTicket(triggerId: string): Promise<string | undefined> {
   const disposition = await core().read({ kind: "disposition", source: SOURCE, triggerId });
   return disposition?.kind === "main-session" ? disposition.started[0] : undefined;
@@ -389,7 +399,7 @@ async function ticketsDone(): Promise<boolean> {
     const ticketId = await startedTicket(ask.id);
     if (ticketId === undefined) return false;
     if ((await core().read({ kind: "ticket", ticketId }))?.stage !== "completed") return false;
-    if ((await core().read({ kind: "receipt", messageId: `ack:${ticketId}` }))?.status !== "sent") return false;
+    if ((await startLineStatus(ticketId)) !== "sent") return false;
     const file = WRITE_ASK.exec(ask.content)![1]!;
     if (!threadBotTexts(ask.id)?.includes(resultFor(file))) return false;
   }
@@ -448,7 +458,7 @@ async function waitingDone(kind: "attention" | "blocked"): Promise<boolean> {
   const view = await core().read({ kind: "ticket", ticketId });
   if (view?.status !== kind || view.questions.length === 0) return false;
   if (!threadBotTexts(ask.id)?.includes(questionFor(kind === "attention" ? ASK_QUESTION : BLOCKED_TEXT))) return false;
-  if ((await core().read({ kind: "receipt", messageId: `ack:${ticketId}` }))?.status !== "sent") return false;
+  if ((await startLineStatus(ticketId)) !== "sent") return false;
   if (!readAttentionEvents(dir).some((e) => e.t === "exec.idle") || runsSubmitted !== runsEnded) return false;
   return (await theProbe().pendingReceipts()).length === 0;
 }
@@ -463,7 +473,7 @@ async function answeredDone(): Promise<boolean> {
   if (ticketId === undefined) return false;
   if (!threadBotTexts(ask.id)?.includes(resultFor(WORLD.file))) return false;
   if ((await core().read({ kind: "ticket", ticketId }))?.stage !== "completed") return false;
-  if ((await core().read({ kind: "receipt", messageId: `ack:${ticketId}` }))?.status !== "sent") return false;
+  if ((await startLineStatus(ticketId)) !== "sent") return false;
   for (const answer of answers) {
     const disposition = await core().read({ kind: "disposition", source: SOURCE, triggerId: answer.id });
     if (disposition?.kind !== "main-session" || !disposition.delivered.includes(ticketId)) return false;
@@ -497,7 +507,7 @@ async function stoppedDone(): Promise<boolean> {
     const ticketId = disposition?.kind === "main-session" ? disposition.started[0] : undefined;
     if (ticketId === undefined) return false;
     ticketOfAsk.set(ask.id, ticketId);
-    if ((await core().read({ kind: "receipt", messageId: `ack:${ticketId}` }))?.status !== "sent") return false;
+    if ((await startLineStatus(ticketId)) !== "sent") return false;
     const stage = (await core().read({ kind: "ticket", ticketId }))?.stage;
     if (stage === "stopped") stopped += 1;
     else if (stage === "completed") {
@@ -530,7 +540,7 @@ async function retriedDone(): Promise<boolean> {
   const file = WRITE_ASK.exec(ask.content)![1]!;
   if (!texts.includes(FAILED_TEXT) || !texts.includes(resultFor(file))) return false;
   if ((await core().read({ kind: "ticket", ticketId }))?.stage !== "completed") return false;
-  if ((await core().read({ kind: "receipt", messageId: `ack:${ticketId}` }))?.status !== "sent") return false;
+  if ((await startLineStatus(ticketId)) !== "sent") return false;
   for (const retry of retries) {
     const disposition = await core().read({ kind: "disposition", source: SOURCE, triggerId: retry.id });
     if (disposition?.kind !== "main-session") return false;
@@ -765,7 +775,7 @@ async function collect(): Promise<
   for (const ticketId of [...ticketIds].sort()) {
     const view = await core().read({ kind: "ticket", ticketId });
     if (!view) throw new Error(`Ticket ${ticketId} is in a Disposition but unreadable`);
-    const ack = await core().read({ kind: "receipt", messageId: `ack:${ticketId}` });
+    const ack = await startLineStatus(ticketId);
     let seal: TicketResult["seal"] = null;
     if (view.stage === "completed") {
       const execCallsBefore = execCalls;
@@ -778,7 +788,7 @@ async function collect(): Promise<
       stage: view.stage,
       assignments: view.assignments,
       outcome: view.outcome ? { text: view.outcome.text, evidence: view.outcome.evidence ?? null } : null,
-      ack: ack?.status ?? null,
+      ack,
       seal,
     });
   }

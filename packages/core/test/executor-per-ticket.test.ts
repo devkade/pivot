@@ -332,7 +332,7 @@ test("X1: a crash at create.after-commit#1 with an external Executor, carried th
   assert.equal(messages.filter((m) => m.role === "user" && m.text.startsWith("[report ticket ")).length, 1, `the external Executor's report ("${PROGRESS_TEXT}") reached Main once`);
 
   assert.deepEqual(await pivot.probe.pendingReceipts(), [], "no Receipt is pending");
-  assert.equal(await pivot.core.read({ kind: "receipt", messageId: `ack:${ticketId}` }), undefined, "no ack Receipt exists (messengerless, as the e2e child's own two-Executor host runs with no messenger)");
+  assert.equal(await pivot.core.read({ kind: "receipt", messageId: `open:${ticketId}` }), undefined, "no opening Receipt exists (messengerless, as the e2e child's own two-Executor host runs with no messenger)");
 
   await pivot.stop();
 });

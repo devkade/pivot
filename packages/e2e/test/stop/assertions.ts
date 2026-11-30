@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { ACK_PREFIX, askMessage, isRecoverTag, type AskSpec } from "../recovery/assertions.ts";
+import { isStartLine, askMessage, isRecoverTag, type AskSpec } from "../recovery/assertions.ts";
 import { BOT_ID, CHANNEL_ID } from "../recovery/discord-persistent.ts";
 import type { ChildResult } from "../recovery/events.ts";
 import { FAILED_TEXT, followAckFor, HELLO, resultFor, stopConfirmFor } from "../recovery/scenarios.ts";
@@ -81,7 +81,7 @@ export function assertStop(ctx: StopContext, expectation: StopExpectation): void
 
   const where = botTexts(ctx, askMessage(ctx, target).id);
   assert.equal(count(where, (t) => t === stopConfirmFor(ticketId)), 1, `one confirmation; thread holds ${JSON.stringify(where)}`);
-  assert.equal(count(where, (t) => t.startsWith(ACK_PREFIX)), 1, `one acknowledgement; thread holds ${JSON.stringify(where)}`);
+  assert.equal(count(where, isStartLine), 1, `one start line; thread holds ${JSON.stringify(where)}`);
   assert.equal(count(where, (t) => t === resultFor(target.file)), resumed ? 1 : 0, `the first result once for a resumed Ticket, none otherwise; thread holds ${JSON.stringify(where)}`);
   assert.equal(count(where, (t) => t === followAckFor(ticketId)), resumed ? 1 : 0);
   assert.equal(where.length, resumed ? 4 : 2, `no other bot message; thread holds ${JSON.stringify(where)}`);
@@ -127,7 +127,7 @@ export function assertRetry(ctx: StopContext, expectation: RetryExpectation = {}
   assert.deepEqual(follow.periods[ticketId]?.map((p) => [p.reason, p.hasPrev, p.status]), [["start", false, "completed"]], "the retry stays inside the open period");
 
   const where = botTexts(ctx, askId);
-  assert.equal(count(where, (t) => t.startsWith(ACK_PREFIX)), 1, `one acknowledgement; thread holds ${JSON.stringify(where)}`);
+  assert.equal(count(where, isStartLine), 1, `one start line; thread holds ${JSON.stringify(where)}`);
   assert.equal(count(where, (t) => t === FAILED_TEXT), 1, `the failure relayed once; thread holds ${JSON.stringify(where)}`);
   // Retry no longer goes through Main (the retry_ticket tool is gone), so Main never acknowledges it in the thread.
   assert.equal(count(where, (t) => t === resultFor(HELLO.file)), 1, `the result once; thread holds ${JSON.stringify(where)}`);

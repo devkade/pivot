@@ -1,15 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { HealthEntry, ReceiptSnapshot, TicketSnapshot } from "@pivot/extension-api";
-import {
-  ACK_MESSAGE_PREFIX,
-  DEFAULT_WATCHDOG_CONFIG,
-  detectConnection,
-  detectPendingReceipts,
-  detectStalled,
-  resolveConfig,
-  triggerOf,
-} from "../src/index.ts";
+import type { HealthEntry, TicketSnapshot } from "@pivot/extension-api";
+import { DEFAULT_WATCHDOG_CONFIG, detectConnection, detectSilentTickets, detectStalled, resolveConfig, triggerOf } from "../src/index.ts";
 import { HOUR, ticket } from "./helpers.ts";
 
 const NOW = 1_800_000_000_000;
@@ -19,25 +11,27 @@ const tickets: TicketSnapshot[] = [
 ];
 const firstSeen = new Map([["A:1", NOW - HOUR]]);
 const board: HealthEntry[] = [{ key: "discord/connection", status: "down", detail: "x", updatedAt: NOW - HOUR }];
-const receipts: ReceiptSnapshot[] = [{ messageId: "ack:A", threadKey: "discord:t-A", status: "pending", attempts: 8, updatedAt: NOW - HOUR }];
+// Ticket A opened an hour ago and its Thread heard nothing; B is the same, but its Start Thread got a message.
+const silent: TicketSnapshot[] = [ticket("A", { startedAt: NOW - HOUR }), ticket("B2", { startedAt: NOW - HOUR })];
 const timing = { now: NOW, startedAt: NOW - 2 * HOUR };
+const threadHeard = (t: TicketSnapshot): boolean => t.ticketId !== "A";
 
 function all() {
   return [
     ...detectConnection(board, { ...timing, ...DEFAULT_WATCHDOG_CONFIG, notifyThread: "discord:chan" }),
     ...detectStalled(tickets, { ...timing, ...DEFAULT_WATCHDOG_CONFIG, firstSeen }),
-    ...detectPendingReceipts(receipts, { ...timing, ...DEFAULT_WATCHDOG_CONFIG, ackPrefix: ACK_MESSAGE_PREFIX }),
+    ...detectSilentTickets(silent, { ...timing, ...DEFAULT_WATCHDOG_CONFIG, threadHeard }),
   ];
 }
 
 describe("detectors and notices", () => {
   it("T13 detectors are pure", () => {
-    const before = structuredClone({ tickets, board, receipts, firstSeen: [...firstSeen] });
+    const before = structuredClone({ tickets, silent, board, firstSeen: [...firstSeen] });
     const one = all();
     const two = all();
     assert.deepEqual(one, two);
     assert.equal(one.length, 4);
-    assert.deepEqual(structuredClone({ tickets, board, receipts, firstSeen: [...firstSeen] }), before);
+    assert.deepEqual(structuredClone({ tickets, silent, board, firstSeen: [...firstSeen] }), before);
   });
 
   it("T14 config validation and defaults", () => {
@@ -49,12 +43,12 @@ describe("detectors and notices", () => {
     assert.equal(DEFAULT_WATCHDOG_CONFIG.maxNoticesPerTick, 5);
     assert.equal(DEFAULT_WATCHDOG_CONFIG.stalledAfterMs, 1_800_000);
     assert.equal(DEFAULT_WATCHDOG_CONFIG.connectionDownMs, 120_000);
-    assert.equal(DEFAULT_WATCHDOG_CONFIG.receiptPendingMs, 900_000);
+    assert.equal(DEFAULT_WATCHDOG_CONFIG.silentThreadMs, 900_000);
     assert.deepEqual(DEFAULT_WATCHDOG_CONFIG.watchStages, ["open"]);
     assert.deepEqual(DEFAULT_WATCHDOG_CONFIG.quietReportStates, ["blocked", "failed"]);
     assert.deepEqual(DEFAULT_WATCHDOG_CONFIG.healthKeySuffixes, ["/connection"]);
     assert.equal(DEFAULT_WATCHDOG_CONFIG.notifyThread, undefined);
-    for (const field of ["tickMs", "maxNoticesPerTick", "stalledAfterMs", "connectionDownMs", "receiptPendingMs"]) {
+    for (const field of ["tickMs", "maxNoticesPerTick", "stalledAfterMs", "connectionDownMs", "silentThreadMs"]) {
       for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
         assert.throws(() => resolveConfig({ entry: "x", [field]: bad }), TypeError, `${field}=${bad}`);
       }
@@ -64,7 +58,7 @@ describe("detectors and notices", () => {
 
   it("T15 every Trigger passes the core's validation rules", () => {
     const findings = all();
-    assert.deepEqual(new Set(findings.map((f) => f.kind)), new Set(["connection", "stalled-ticket", "receipt-pending"]));
+    assert.deepEqual(new Set(findings.map((f) => f.kind)), new Set(["connection", "stalled-ticket", "ticket-silent"]));
     for (const f of findings) {
       const t = triggerOf(f, { entry: "main", now: NOW });
       for (const s of [t.source.entry, t.triggerId, t.author.id, t.text]) {

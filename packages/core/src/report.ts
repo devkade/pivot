@@ -90,7 +90,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     const startThread = inputOf(record).startThread;
     const threads = (await tx.doc(TicketThreadsDoc, input.ticketId, null)).threads;
     const attached = threads.filter((thread) => thread.kind === "attached").map((thread) => thread.threadKey);
-    const latestMessage = state.deliveries?.at(-1)?.threadKey ?? inputOf(record).resume?.threadKey;
+    const latestMessage = latestMessageOf(input.state, state.deliveries?.at(-1)?.threadKey ?? inputOf(record).resume?.threadKey);
     const threadsLine = [
       `threads: start ${startThread}`,
       ...(attached.length > 0 ? [`attached ${attached.join(", ")}`] : []),
@@ -137,4 +137,10 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
   else if (committed.kind === "accepted" && committed.attention === true) await rt.failpoint("report.after-attention-commit");
   if (committed.latch !== undefined) await rt.harness.abortTask(committed.latch as TaskId, CTX);
   return { result: committed.kind, stage: committed.stage };
+}
+
+// A progress Report (a heartbeat or a note) belongs in the Ticket's own threads: naming where the person last wrote sent
+// heartbeats to that thread, which can be the channel the request came from. Only a Report that answers names it.
+function latestMessageOf(state: string, thread: string | undefined): string | undefined {
+  return state === "progress" ? undefined : thread;
 }

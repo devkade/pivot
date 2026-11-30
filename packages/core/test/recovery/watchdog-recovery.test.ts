@@ -12,18 +12,16 @@ import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { entryId, threadKey, type Clock, type WatchdogFactory } from "@pivot/extension-api";
 import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
-import { ACK_MESSAGE_PREFIX, createWatchdog, DEFAULT_WATCHDOG_CONFIG, type Watchdog, type WatchdogEvent } from "@pivot/extension-watchdog";
+import { createWatchdog, DEFAULT_WATCHDOG_CONFIG, type Watchdog, type WatchdogEvent } from "@pivot/extension-watchdog";
 import { createManualClock, type ManualClock } from "@pivot/extension-watchdog/testing";
 import type { FailpointName } from "../../src/index.ts";
-import { call, observedTelemetry, parseTrigger, quiesce, say, scripted, startPivot, type ObservedTelemetry, type Scripted, type Started } from "../kit.ts";
-import { assertMainNoDuplicates, assertQuietReopen, crashAt, fell, homeChannelEmpty, profileExecutor, shield, TICKET_ID, TEST_OPTIONS } from "../recovery-kit.ts";
+import { call, observedTelemetry, openedIn, parseTrigger, quiesce, say, scripted, startPivot, type ObservedTelemetry, type Scripted, type Started } from "../kit.ts";
+import { assertMainNoDuplicates, assertQuietReopen, crashAt, fell, homeChannelEmpty, MAIN_START, profileExecutor, shield, TICKET_ID, TEST_OPTIONS } from "../recovery-kit.ts";
 
 const ASK = "please write hello.txt";
 const MARKER = "WD-MARKER";
 const WATCH_ENTRY = "watchdog-core-test";
-const ACK_PREFIX = "On it:";
 const STALL_MS = DEFAULT_WATCHDOG_CONFIG.stalledAfterMs + 60 * 60_000;
-const ACK_MESSAGE_ID = `${ACK_MESSAGE_PREFIX}${TICKET_ID}`;
 
 // The `key: value` lines of a notice body: the same shape the real Watchdog's `noticeText` writes
 // (extensions/watchdog/src/notice.ts). The header lines above it never match (they hold spaces before the colon),
@@ -44,7 +42,15 @@ interface Notice {
 }
 
 function watchdogMain(notices: Notice[]): Scripted {
+  let answered = false;
   return scripted((last) => {
+    // Main answers in the Ticket's new thread itself, once: the core posts nothing there at creation.
+    const opened = openedIn(last);
+    if (opened !== undefined) {
+      if (answered) return say("ok");
+      answered = true;
+      return call("reply", { threadKey: opened.thread, text: MAIN_START });
+    }
     if (last.role === "toolResult") return say("ok");
     const trigger = parseTrigger(last.text);
     if (!trigger) return say("ok");
@@ -75,7 +81,8 @@ interface WatchdogWorld {
 async function readyToStall(pivot: Started): Promise<boolean> {
   const view = await pivot.core.read({ kind: "ticket", ticketId: TICKET_ID });
   if (view?.stage !== "open") return false;
-  return (await pivot.core.read({ kind: "receipt", messageId: ACK_MESSAGE_ID }))?.status === "sent";
+  // Main's own line landed in the Ticket's thread: the Ticket is open and the person was told.
+  return ((await pivot.core.read({ kind: "thread", threadKey: threadKey(view.startThread) }))?.lastMessageAt ?? 0) > 0;
 }
 
 // One idle tick, then the tick that raises or re-raises the finding (its own `raised` array, never thrown): the
@@ -176,7 +183,7 @@ async function assertWatchdogRecovered(world: WatchdogWorld): Promise<string> {
   assert.equal(view?.latestReport, undefined, "the Ticket never reported");
   assert.deepEqual((await world.pivot.core.read({ kind: "open-tickets" })).map((t) => t.ticketId), [TICKET_ID], "open-tickets still lists it");
   assert.deepEqual(await world.pivot.probe.pendingReceipts(), [], "no pending Receipt");
-  assert.equal((await world.pivot.core.read({ kind: "receipt", messageId: ACK_MESSAGE_ID }))?.status, "sent", "the acknowledgement Receipt is sent");
+  assert.ok(((await world.pivot.core.read({ kind: "thread", threadKey: threadKey(world.startThread) }))?.lastMessageAt ?? 0) > 0, "the Ticket's thread heard from Main");
 
   const findingIds = world.events.flatMap((event) => (event.type === "raised" ? [event.id] : []));
   assert.ok(findingIds.length >= 1, "the Watchdog raised a finding");
@@ -192,7 +199,7 @@ async function assertWatchdogRecovered(world: WatchdogWorld): Promise<string> {
 
   const posted = world.messenger.posts(threadKey(world.startThread)).map((post) => post.text);
   const isMarker = (text: string) => text.startsWith(`${MARKER} stalled-ticket `);
-  assert.equal(posted.filter((text) => text.startsWith(ACK_PREFIX)).length, 1, `one acknowledgement; thread holds ${JSON.stringify(posted)}`);
+  assert.equal(posted.filter((text) => text === MAIN_START).length, 1, `one start line, from Main; thread holds ${JSON.stringify(posted)}`);
   assert.equal(posted.filter(isMarker).length, 1, `the marker is in the Ticket thread exactly once; thread holds ${JSON.stringify(posted)}`);
   assert.equal(posted.length, 2, `no other bot message; thread holds ${JSON.stringify(posted)}`);
   homeChannelEmpty(world.messenger);
@@ -228,8 +235,9 @@ test("W3: crash at receive.after-commit#2 (the Watchdog's own notice): the findi
   }
 });
 
-test("W4: crash at reply.after-receipt-commit#1 (the notice's reply)", TEST_OPTIONS, async () => {
-  let world = await playWatchdogStall("reply.after-receipt-commit", 1);
+// Hit 2: Main's own start line in the new thread is the first `reply` (the core posts nothing at creation).
+test("W4: crash at reply.after-receipt-commit#2 (the notice's reply)", TEST_OPTIONS, async () => {
+  let world = await playWatchdogStall("reply.after-receipt-commit", 2);
   try {
     await driveRecovery(world);
     await assertWatchdogRecovered(world);

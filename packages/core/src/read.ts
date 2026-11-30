@@ -104,7 +104,7 @@ async function readAny(rt: Runtime, query: ReadQuery): Promise<unknown> {
     case "thread": {
       const doc = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(query.threadKey), CTX);
       if (!doc) return undefined;
-      return { threadKey: query.threadKey, tickets: doc.subscriptions.map((subscription) => subscription.ticketId) };
+      return { threadKey: query.threadKey, tickets: doc.subscriptions.map((subscription) => subscription.ticketId), lastMessageAt: doc.lastMessageAt ?? 0 };
     }
     case "receipt": {
       const doc = await rt.harness.snapshot(ReceiptDoc, query.messageId, CTX);

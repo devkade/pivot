@@ -34,10 +34,12 @@ test("a Ticket opened from one entry's Trigger is answered through another entry
     assert.equal(created.created, true);
 
     // The source (GitHub) has no channel; the home channel (the fake messenger, standing in for Discord) opened the
-    // Thread and sent the acknowledgement, instead of the Ticket answering nowhere.
+    // Thread, instead of the Ticket answering nowhere. Creation posts nothing there, but the held fallback line is written
+    // for that channel, so a silent thread would still be told the Ticket exists.
     assert.equal(messenger.openedThreads.length, 1);
     assert.equal(created.startThread, messenger.openedThreads[0]!.threadKey);
-    assert.ok(messenger.sent.some((message) => message.messageId === `ack:${created.ticketId}`));
+    assert.deepEqual(messenger.sent, [], "creation posted nothing");
+    assert.equal((await core.read({ kind: "receipt", messageId: `open:${created.ticketId}` }))?.threadKey, created.startThread);
 
     // The Ticket's result is answered through that same channel, not in plain text in Main: a Thread's answerer,
     // recorded once at creation, outlives the trigger that opened it.

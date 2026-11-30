@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
 import type { PivotEvent } from "../src/events.ts";
-import { call, consoleTrigger, parseTrigger, say, scripted, SOURCE, withPivot } from "./kit.ts";
+import { call, consoleTrigger, observedTelemetry, parseTrigger, say, scripted, SOURCE, whenAssigned, withPivot } from "./kit.ts";
 
 // The reply nudge (reply-nudge.ts): a Main run asked to answer in a messenger thread that ends in text without `reply`
 // is asked once more, and Main answers with `reply` itself. The core never posts the text on its own (8caa427).
@@ -70,10 +70,13 @@ test("RN3: a run that called reply, or ended with no text, is not nudged", OPTIO
 
 test("RN4: a ready Report passed on in text only is nudged; a progress heartbeat is not", OPTIONS, async () => {
   const main = scripted((last) => (parseTrigger(last.text) ? say("") : say("Done: wrote hello.txt.")));
-  await withPivot({ main, executor: createFakeExecutor(), replyNudge: true }, async ({ messenger, probe, core }) => {
+  const telemetry = observedTelemetry();
+  await withPivot({ main, executor: createFakeExecutor(), replyNudge: true, telemetry }, async (pivot) => {
+    const { messenger, probe, core } = pivot;
     const trigger = await messenger.emit({ text: "write hello.txt" });
     await probe.mainIdle();
     const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "write hello.txt" });
+    await whenAssigned(pivot, telemetry, ticketId);
     await core.report({ ticketId, state: "progress", text: "halfway" });
     await probe.mainIdle();
     assert.equal(main.calls.filter((c) => NUDGE.test(c.text)).length, 0, "a heartbeat asks for no nudge");

@@ -78,9 +78,12 @@ test("crash at exec.after-submit#1: the first user turn ran at most twice", TEST
 
 // e2e's cascade (packages/e2e/test/recovery/cascade.kill.test.ts): four different failpoints chained across
 // successive opens of the same Ticket, below the default restart limit, then one clean open finishes the story.
-// On the "swapped" chain the middle pair trades places, as the e2e test does on its odd repeats.
-const CASCADE_CHAIN = ["create.after-commit", "outbox.after-send", "exec.after-submit", "report.after-commit"] as const;
-const CASCADE_SWAPPED = [CASCADE_CHAIN[0], CASCADE_CHAIN[2], CASCADE_CHAIN[1], CASCADE_CHAIN[3]] as const;
+// Each point must still lie ahead of the story when its open starts. The first send is no longer a core start notice
+// that always precedes the Executor's submit: it is Main's own start line, which races the submit, so a send point comes
+// last, where it is either that line or the relayed result. The second chain ends at the send's other half, as the e2e
+// test alternates on its odd repeats.
+const CASCADE_CHAIN = ["create.after-commit", "exec.after-submit", "report.after-commit", "outbox.after-send"] as const;
+const CASCADE_SWAPPED = [CASCADE_CHAIN[0], CASCADE_CHAIN[1], CASCADE_CHAIN[2], "outbox.after-attempt-commit"] as const;
 
 for (const chain of [CASCADE_CHAIN, CASCADE_SWAPPED]) {
   test(`cascade: crashes chained at ${chain.join(" > ")}, then a clean recover, complete the story`, TEST_OPTIONS, async () => {

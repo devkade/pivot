@@ -2,7 +2,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { entryId } from "@pivot/extension-api";
 import { parseCards } from "../follow/cards.ts";
 import { ticketIdFrom } from "@pivot/core";
-import { call, parseReport, parseTrigger, say, type Msg } from "../kit.ts";
+import { call, openedIn, parseReport, parseTrigger, say, type Msg } from "../kit.ts";
 
 export const SOURCE = { entry: entryId("discord") };
 export const GUILD_ID = "guild-kill";
@@ -117,6 +117,11 @@ export const SCENARIOS: Readonly<Record<string, Scenario>> = {
 // scenarios count only the replies they script.
 export function mainRouter(messages: readonly Msg[]): AssistantMessage {
   const last = messages.at(-1)!;
+  // create_ticket's result: Main says its one start line in the new thread, as the real one is told to. The core posts
+  // nothing there at creation, so this is the thread's first post. A repeat (`already existed`) says nothing again.
+  const opened = openedIn(last);
+  if (opened) return call("reply", { threadKey: opened.thread, text: START_LINE });
+  if (last.role === "toolResult") return say("");
   const report = parseReport(last.text);
   if (report) return call("reply", { threadKey: report.thread, text: report.body });
   const fault = parseFault(last.text);
@@ -160,6 +165,10 @@ export function followMainRouter(messages: readonly Msg[]): AssistantMessage {
   }
   return mainRouter(messages);
 }
+
+// What Main says in a new Ticket's thread. A fixed test string, so the assertions match it exactly instead of any wording
+// the core used to post (the removed `On it:` start notice).
+export const START_LINE = "started on it";
 
 // S5: what the Executor asks, what Main asks the person, and the person's answer.
 export const ASK_PROGRESS = "first file done; the second file needs your answer";
@@ -381,6 +390,7 @@ export function compactMainRouter(messages: readonly Msg[]): AssistantMessage {
   const trigger = lastTrigger(messages);
   const lines = trigger?.body.split("\n") ?? [];
   if (last.role === "toolResult") {
+    if (/^ticket \S+ created; /.test(last.text)) return mainRouter(messages);
     if (!trigger) return say("ok");
     if (last.text.startsWith("tickets:")) {
       const listed = [...last.text.matchAll(/^ticket (\S+) \((\S+)\)/gm)];
