@@ -5,6 +5,8 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ## Unreleased
 
+## 0.2.0 — 2026-11-30
+
 ### Added
 
 - A Ticket's thread is named in the person's own language, and its id keeps a readable English slug that Main passes
