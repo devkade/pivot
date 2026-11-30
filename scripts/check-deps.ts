@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-export type Rule = "B1" | "B2" | "B3" | "B3'" | "B4" | "B5" | "B6" | "B7" | "B9" | "B10" | "B11" | "B12" | "B13" | "B14" | "B15" | "B16" | "B17";
+export type Rule = "B1" | "B2" | "B3" | "B3'" | "B4" | "B5" | "B6" | "B7" | "B9" | "B10" | "B11" | "B12" | "B13" | "B14" | "B15" | "B16" | "B17" | "B18";
 export interface Offender {
   readonly file: string;
   readonly line: number;
@@ -72,6 +72,13 @@ const WEBHOOK_PREFIX_ALLOWED = join("packages", "host", "src", "server", "webhoo
 // B9: outside packages/core/src, Pivot state is reached only through the core API: no document family, no transaction doc, no Harness commit, no import of the core's document module.
 const PIVOT_STATE_WRITE_RE = /\bdefineDoc(?:Family)?\b|\btx\s*\.\s*doc\s*\(|\bharness\s*\.\s*commit\s*\(/g;
 const CORE_DOCS_MODULE_RE = /(?:^|\/)docs(?:\.[cm]?[jt]s)?$/;
+
+// B18: the console page's three layers (static/app.js): state/ holds the store, the client and the actions with no
+// DOM; parts/ render into a box they are given; shells/ place the parts, one per device. A part never knows which shell
+// it is in, so nothing below the shells imports one; the state imports only the state; and a shell reaches the server
+// only through the actions, so it names no network primitive of its own.
+const CONSOLE_STATIC = join("packages", "host", "src", "server", "static");
+const CONSOLE_NETWORK_RE = /\bfetch\s*\(|\bEventSource\b|\bXMLHttpRequest\b|\bWebSocket\b|\bsendBeacon\b/g;
 
 // B17: one owner per shared name. Each module below owns every name it exports: no other src file declares a top-level
 // binding or type of that name, so a copy cannot drift from its owner. A directory entry means each of its top-level
@@ -431,6 +438,31 @@ function cyclesIn({ edges }: ImportGraph): string[][] {
   return found;
 }
 
+// B18: every import across the page's layers that goes the wrong way, and every network primitive a shell names. A
+// module's layer is the first directory below static/, or "boot" for app.js.
+async function consoleLayers(root: string, seen: Set<string>): Promise<Offender[]> {
+  const base = join(root, CONSOLE_STATIC);
+  const offenders: Offender[] = [];
+  for (const entry of existsSync(base) ? await readdir(base, { recursive: true, withFileTypes: true }) : []) {
+    if (!entry.isFile() || !entry.name.endsWith(".js")) continue;
+    const file = join(entry.parentPath, entry.name);
+    const path = relative(base, file).split(sep);
+    const layer = path.length > 1 ? path[0]! : "boot";
+    seen.add(file);
+    const { code } = lex(await readFile(file, "utf8"));
+    const at = (index: number, reason: string, spec?: string): void =>
+      void offenders.push({ file: relative(root, file), line: lineOf(code, index), rule: "B18", reason, ...(spec !== undefined ? { spec } : {}) });
+    for (const m of code.matchAll(SPEC_RE)) {
+      const spec = m[1] ?? "";
+      const target = relative(base, resolve(dirname(file), spec)).split(sep)[0];
+      if (target === "shells" && layer !== "shells" && layer !== "boot") at(m.index ?? 0, `a ${layer === "parts" ? "part" : `${layer} module`} imports a shell; a part never knows which shell it is in`, spec);
+      if (layer === "state" && target !== "state") at(m.index ?? 0, "the state layer imports only the state layer: it has no DOM", spec);
+    }
+    if (layer === "shells") for (const m of code.matchAll(CONSOLE_NETWORK_RE)) at(m.index ?? 0, `a shell reaches the server itself ("${m[0].trim()}"); it goes through the actions`);
+  }
+  return offenders;
+}
+
 export async function checkTree(root: string): Promise<CheckResult> {
   const offenders: Offender[] = [];
   const seen = new Set<string>();
@@ -575,7 +607,7 @@ export async function checkTree(root: string): Promise<CheckResult> {
       }
     }
   }
-  offenders.push(...(await canonicalCopies(root)));
+  offenders.push(...(await canonicalCopies(root)), ...(await consoleLayers(root, seen)));
   // B16: a runtime import cycle, reported on every module of the cycle at the line that closes it.
   const graph = await importGraph(root);
   for (const component of cyclesIn(graph)) {

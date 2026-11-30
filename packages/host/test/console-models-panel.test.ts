@@ -1,11 +1,11 @@
-// The panel's Models view is browser code (static/models.js, no build), so it is driven here against the DOM stand-in:
+// The panel's Models view is browser code (static/parts/models.js, no build), so it is driven here against the DOM stand-in:
 // the paths it asks the server for, and the rows it draws from the answers. A route the server now validates but this
 // view called without its query left the section a paragraph and an error, which no server-side test could see.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { installDocument, tagged, walk, type Fake } from "./console-kit.ts";
-import { mountModels } from "../src/server/static/models.js";
+import { mountModels } from "../src/server/static/parts/models.js";
 
 installDocument();
 

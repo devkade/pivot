@@ -6,7 +6,7 @@
     "packages/extension-api/src/testing/fake-messenger.ts": 512,
     "packages/host/src/config.ts": 555,
     "packages/host/src/migrate.ts": 406,
-    "scripts/check-deps.ts": 607
+    "scripts/check-deps.ts": 639
   },
   "functions": {
     "extensions/coding-tools/src/main-shell.ts:follow": 60,

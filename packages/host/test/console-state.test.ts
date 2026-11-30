@@ -1,0 +1,236 @@
+// The console's shared state layer (static/state/): the store, the URL's view, the API client and the actions, driven
+// with no DOM. Both shells (desktop and phone) read this one state, so what is tested here holds in either.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { setImmediate } from "node:timers/promises";
+import { createActions } from "../src/server/static/state/actions.js";
+import { createClient } from "../src/server/static/state/client.js";
+import { formatRoute, parseRoute } from "../src/server/static/state/route.js";
+import { createStore, initialState } from "../src/server/static/state/store.js";
+
+type View = { kind: "main" } | { kind: "all" } | { kind: "ticket"; id: string };
+const MAIN: View = { kind: "main" };
+const ticket = (id: string): View => ({ kind: "ticket", id });
+
+// ---- the server the client talks to: answers by route, records every request, streams on demand ----------------------
+
+interface Call {
+  readonly method: string;
+  readonly path: string;
+  readonly body?: unknown;
+}
+
+class Streams {
+  readonly open: FakeEventSource[] = [];
+  opened = 0;
+}
+
+class FakeEventSource {
+  static streams = new Streams();
+  onopen: (() => void) | null = null;
+  onmessage: ((event: { data: string }) => void) | null = null;
+  onerror: (() => void) | null = null;
+  closed = false;
+  readonly url: URL;
+  constructor(url: string) {
+    this.url = new URL(url);
+    FakeEventSource.streams.open.push(this);
+    FakeEventSource.streams.opened += 1;
+  }
+  close(): void {
+    this.closed = true;
+    const at = FakeEventSource.streams.open.indexOf(this);
+    if (at !== -1) FakeEventSource.streams.open.splice(at, 1);
+  }
+  push(entries: unknown[]): void {
+    this.onmessage?.({ data: JSON.stringify({ type: "entries", entries }) });
+  }
+}
+
+type Route = (call: Call) => { status: number; body: unknown } | undefined;
+
+function harness(route: Route = () => undefined) {
+  FakeEventSource.streams = new Streams();
+  const calls: Call[] = [];
+  const timers: (() => void)[] = [];
+  const stored = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => void stored.set(key, value),
+    removeItem: (key: string) => void stored.delete(key),
+  };
+  const fetch = async (url: URL, init?: { method?: string; body?: string }) => {
+    const call: Call = { method: init?.method ?? "GET", path: `${url.pathname}${url.search}`, ...(init?.body === undefined ? {} : { body: JSON.parse(init.body) }) };
+    calls.push(call);
+    const answer = route(call) ?? { status: 200, body: call.path.startsWith("/api/history") ? { items: [], next: undefined } : { result: "accepted" } };
+    return { ok: answer.status < 400, status: answer.status, json: async () => answer.body };
+  };
+  const client = createClient({ fetch, EventSource: FakeEventSource, origin: "http://console.test" });
+  const store = createStore(initialState());
+  const topics: string[] = [];
+  for (const topic of ["view", "tickets", "conversation", "connection", "composer", "agent", "panel"]) store.on(topic, (detail?: string) => topics.push(detail === undefined ? topic : `${topic}:${detail}`));
+  const actions = createActions({ store, client, storage, setTimeout: (fn: () => void) => void timers.push(fn), randomId: () => "m-1" });
+  return { store, actions, calls, timers, stored, topics, streams: FakeEventSource.streams };
+}
+
+// Lets the fake fetch's promises and the actions' awaits behind them run out before the next assertion.
+const settle = () => setImmediate();
+
+// ---- the URL ------------------------------------------------------------------------------------------------------
+
+test("a view written into the URL reads back as the same view, for every kind", () => {
+  for (const view of [MAIN, { kind: "all" } as View, ticket("T-42"), ticket("a/b?c#d %e")]) {
+    assert.deepEqual(parseRoute(formatRoute(view)), view, formatRoute(view));
+  }
+  assert.equal(formatRoute(ticket("a/b?c#d %e")), "#/ticket/a%2Fb%3Fc%23d%20%25e", "an id that needs encoding stays one segment");
+});
+
+test("an empty or malformed fragment names no view, so the page opens its default", () => {
+  for (const hash of ["", "#", "#/", "#/nope", "#/ticket/", "#/ticket/a/b", "#/ticket/%E0%A4%A", "#main"]) assert.equal(parseRoute(hash), undefined, hash);
+});
+
+// ---- the store ----------------------------------------------------------------------------------------------------
+
+test("a listener hears its topic until it unsubscribes", () => {
+  const store = createStore(initialState());
+  const heard: unknown[] = [];
+  const off = store.on("view", (detail: unknown) => heard.push(detail));
+  store.emit("view", 1);
+  store.emit("tickets", 2);
+  off();
+  store.emit("view", 3);
+  assert.deepEqual(heard, [1]);
+});
+
+// ---- the actions --------------------------------------------------------------------------------------------------
+
+test("opening a view changes the one state both shells read, and opening it again changes nothing", () => {
+  const { store, actions, topics } = harness();
+  actions.open(ticket("T1"));
+  actions.open(ticket("T1"));
+  assert.deepEqual(store.state.view, ticket("T1"));
+  assert.deepEqual(topics, ["view"]);
+});
+
+test("a Ticket's composer sends to its Executor by default, to Main once switched, and Main's to Main", async () => {
+  const { actions, calls, store } = harness();
+  assert.equal(await actions.send(ticket("T1"), "  fix it  "), true);
+  actions.toggleTarget(ticket("T1"));
+  assert.equal(await actions.send(ticket("T1"), "what is T1 doing?"), true);
+  assert.equal(await actions.send(MAIN, "hello"), true);
+  assert.deepEqual(
+    calls.map((call) => [call.path, call.body]),
+    [
+      ["/api/deliver", { ticketId: "T1", text: "fix it", clientMessageId: "m-1" }],
+      ["/api/say", { text: "what is T1 doing?", clientMessageId: "m-1", ticketId: "T1" }],
+      ["/api/say", { text: "hello", clientMessageId: "m-1" }],
+    ],
+  );
+  assert.equal(store.state.sending.size, 0);
+});
+
+test("a sent message clears its draft; a refused one keeps the draft and says why; blank text is not sent", async () => {
+  const { actions, calls, store } = harness((call) => (call.path === "/api/say" ? { status: 503, body: { message: "Pivot is not open" } } : undefined));
+  actions.setDraft(ticket("T1"), "for the Executor");
+  actions.setDraft(MAIN, "for Main");
+  assert.equal(await actions.send(ticket("T1"), "for the Executor"), true);
+  assert.equal(actions.draftOf(ticket("T1")), "");
+  assert.equal(await actions.send(MAIN, "for Main"), false);
+  assert.equal(actions.draftOf(MAIN), "for Main");
+  assert.equal(store.state.errors.get("main"), "Pivot is not open");
+  assert.equal(await actions.send(MAIN, "   "), false);
+  assert.equal(calls.length, 2, "the blank one never left");
+});
+
+test("a followed conversation merges its history, then streams after its newest entry; Main's entries refresh the Tickets", async () => {
+  const { actions, calls, store, streams } = harness((call) =>
+    call.path.startsWith("/api/history") ? { status: 200, body: { items: [{ id: "1", at: 1, kind: "user", text: "hi" }], next: undefined } } : call.path === "/api/tickets" ? { status: 200, body: { items: [{ ticketId: "T1" }] } } : undefined,
+  );
+  const release = actions.watch(MAIN);
+  await settle();
+  assert.equal(streams.open.length, 1);
+  assert.equal(streams.open[0]!.url.searchParams.get("after"), "1", "the stream starts after what the history page gave");
+  streams.open[0]!.push([{ id: "2", at: 2, kind: "assistant", text: "hello" }]);
+  await settle();
+  assert.deepEqual([...store.state.conversations.get("main")!.entries.keys()], ["1", "2"]);
+  assert.deepEqual(store.state.tickets, [{ ticketId: "T1" }]);
+  assert.ok(calls.some((call) => call.path === "/api/tickets"));
+  release();
+});
+
+test("a follow that cannot read its history says so, and tries again after the retry delay", async () => {
+  let fail = true;
+  const { actions, store, timers, streams } = harness((call) => (call.path.startsWith("/api/history") && fail ? { status: 503, body: { message: "Pivot is not open" } } : undefined));
+  const release = actions.watch(ticket("T1"));
+  await settle();
+  assert.equal(store.state.connected, false);
+  assert.equal(store.state.conversations.get("ticket:T1")?.error, "Pivot is not open");
+  assert.equal(streams.opened, 0);
+  fail = false;
+  assert.equal(timers.length, 1);
+  timers.shift()!();
+  await settle();
+  assert.equal(streams.open.length, 1);
+  assert.equal(store.state.conversations.get("ticket:T1")?.error, undefined);
+  release();
+});
+
+test("a conversation released and taken again in one turn keeps its stream, as a shell swap does; released for good, it closes", async () => {
+  const { actions, streams } = harness();
+  const first = actions.watch(ticket("T1"));
+  await settle();
+  assert.equal(streams.opened, 1);
+  first();
+  const second = actions.watch(ticket("T1"));
+  await settle();
+  assert.equal(streams.opened, 1, "the swap did not reopen it");
+  assert.equal(streams.open.length, 1);
+  second();
+  await settle();
+  assert.equal(streams.open.length, 0);
+});
+
+test("two parts watching the same conversation share one stream until both let go", async () => {
+  const { actions, streams } = harness();
+  const one = actions.watch(MAIN);
+  const two = actions.watch(MAIN);
+  await settle();
+  assert.equal(streams.opened, 1);
+  one();
+  one();
+  await settle();
+  assert.equal(streams.open.length, 1, "a second release of the same watch does nothing");
+  two();
+  await settle();
+  assert.equal(streams.open.length, 0);
+});
+
+test("a Ticket link opens its Ticket when the host knows it, and Main when the host says there is none", async () => {
+  const { actions, store } = harness((call) => (call.path === "/api/tickets/gone" ? { status: 404, body: { message: "no such Ticket" } } : call.path === "/api/tickets/down" ? { status: 503, body: {} } : undefined));
+  const listed: { tickets: unknown[] } = store.state;
+  listed.tickets = [{ ticketId: "listed" }];
+  assert.deepEqual(await actions.resolve(ticket("listed")), ticket("listed"));
+  assert.deepEqual(await actions.resolve(ticket("old")), ticket("old"), "a Ticket past the list's first page");
+  assert.deepEqual(await actions.resolve(ticket("gone")), MAIN);
+  assert.deepEqual(await actions.resolve(ticket("down")), ticket("down"), "a host that is down is no answer about the Ticket");
+  assert.deepEqual(await actions.resolve(MAIN), MAIN);
+});
+
+test("a row opened by hand stays open across views, and putting it back drops the override", () => {
+  const { actions, store } = harness();
+  actions.toggleRow(ticket("T1"), "r1", "executor", "steps");
+  assert.equal(store.state.rowOverrides.get("ticket:T1:r1"), "lines");
+  actions.toggleRow(ticket("T1"), "r1", "executor", "steps");
+  assert.equal(store.state.rowOverrides.has("ticket:T1:r1"), false);
+});
+
+test("the panel's open state and tab, and the finished list's fold, are kept for the next visit", () => {
+  const { actions, stored, topics } = harness();
+  actions.setPanelOpen(true);
+  actions.selectPanelTab("models");
+  actions.selectPanelTab("models");
+  actions.setFinishedOpen(true);
+  assert.deepEqual(Object.fromEntries(stored), { "pivot.panel.open": "1", "pivot.panel.tab": "models", "pivot.sidebar.finishedOpen": "1" });
+  assert.deepEqual(topics, ["panel", "panel"]);
+});

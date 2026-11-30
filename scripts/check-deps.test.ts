@@ -201,6 +201,39 @@ describe("check:deps rules, each with a violating fixture", () => {
   });
 });
 
+// The console page's layers: a shell over a part over the state (static/app.js).
+const STATIC = "packages/host/src/server/static";
+const PAGE_CLEAN = {
+  ...CLEAN,
+  [`${STATIC}/app.js`]: 'import { mountDesktop } from "./shells/desktop.js";\nimport { createClient } from "./state/client.js";\nvoid mountDesktop; void createClient({ fetch });\n',
+  [`${STATIC}/state/client.js`]: 'import { x } from "./store.js";\nexport const createClient = ({ fetch }) => ({ request: (p) => fetch(p), x });\n',
+  [`${STATIC}/state/store.js`]: "export const x = 1;\n",
+  [`${STATIC}/parts/composer.js`]: 'import { x } from "../state/store.js";\nimport { el } from "./transcript.js";\nexport const mountComposer = () => [x, el];\n',
+  [`${STATIC}/parts/transcript.js`]: "export const el = 1;\n",
+  [`${STATIC}/shells/desktop.js`]: '// a shell never calls fetch( itself\nimport { mountComposer } from "../parts/composer.js";\nexport const mountDesktop = (root, ctx) => mountComposer(root, ctx);\n',
+};
+
+describe("B18: the console page's layers", () => {
+  it("a page whose shells sit over parts over the state passes, comments naming fetch included", async () => {
+    assert.deepEqual(await rulesOf(PAGE_CLEAN), []);
+  });
+
+  it("a part that imports a shell fails, by a relative path or a climbing one", async () => {
+    assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${STATIC}/parts/composer.js`]: 'import { mountDesktop } from "../shells/desktop.js";\nexport const mountComposer = () => mountDesktop;\n' }), ["B18"]);
+    assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${STATIC}/parts/composer.js`]: 'import { mountDesktop } from "../parts/../shells/desktop.js";\nexport const mountComposer = () => mountDesktop;\n' }), ["B18"]);
+  });
+
+  it("a shell that calls fetch, opens an EventSource or any other network primitive itself fails", async () => {
+    for (const call of ["fetch(\"/api/say\")", "new EventSource(\"/api/follow\")", "new XMLHttpRequest()", "new WebSocket(\"ws://x\")", "navigator.sendBeacon(\"/x\")", "window.fetch (\"/api/tickets\")"]) {
+      assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${STATIC}/shells/phone.js`]: `export const mountPhone = () => ${call};\n` }), ["B18"], call);
+    }
+  });
+
+  it("the state layer imports nothing but the state layer", async () => {
+    assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${STATIC}/state/store.js`]: 'import { el } from "../parts/transcript.js";\nexport const x = el;\n' }), ["B18"]);
+  });
+});
+
 describe("check:deps lexer", () => {
   it("blanks comments without moving anything and keeps strings and regex literals", () => {
     const src = 'const a = "x // not a comment"; // gone\nconst r = /["\']\\/\\d+[/]/g; /* gone */ const b = `t ${1 / 2}`;\n';

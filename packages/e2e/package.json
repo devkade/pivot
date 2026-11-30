@@ -28,5 +28,8 @@
     "@pivot/extension-messenger": "0.3.0",
     "@pivot/extension-watchdog": "0.3.0",
     "@pivot/host": "0.3.0"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.1"
   }
 }

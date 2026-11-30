@@ -5,6 +5,15 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Changed
+
+- The console picks its layout from the window's width: at 720 px and under it shows the phone layout, one screen at a
+  time with a way back to the list of conversations; wider, the desktop layout. Rotating a phone or resizing the
+  window swaps the layout in place and keeps what is open, the draft, the caret and the reading position. The open
+  view is in the address (`#/main`, `#/all`, `#/ticket/<id>`), so a reload, Back and a copied link open the same
+  thing in either layout; a link to a Ticket the host does not know opens Main (`console-state.test.ts`,
+  `packages/e2e/test/console/shells.e2e.test.ts`).
+
 ## 0.3.0 — 2026-12-01
 
 ### Added

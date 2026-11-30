@@ -32,8 +32,11 @@ test("parseRequest: the routes a person has, and the bounds on each", () => {
 
   // A GET outside /api/ is an asset request; the allowlist, not the parser, decides whether that file exists.
   assert.deepEqual(get("/app.js"), { ok: true, request: { kind: "asset", name: "app.js" } });
-  const nested = get("/static/../secret");
-  assert.equal(nested.ok === false && nested.error.code, "not_found", "an asset name never holds a path");
+  assert.deepEqual(get("/parts/composer.js"), { ok: true, request: { kind: "asset", name: "parts/composer.js" } }, "one of the page's layers");
+  for (const path of ["/static/../secret", "/parts/../secret", "/a/b/c.js", "/.hidden", "/parts/.hidden", "//x.js"]) {
+    const refused = get(path);
+    assert.equal(refused.ok === false && refused.error.code, "not_found", `${path}: an asset name is one directory deep at most and never climbs`);
+  }
   assert.equal(post("/api/health", {}).ok, false, "a read route does not take a POST");
 });
 

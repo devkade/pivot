@@ -12,8 +12,8 @@
 // - a thought's text is drawn only once it is opened: a shut thought is a label and its size, never an excerpt.
 
 import { renderMarkdown } from "./markdown.js";
-import { defaultLevel, formatUsage, shortModel } from "./model.js";
-import { clipBody, prettyArgs } from "./tools.js";
+import { defaultLevel, formatUsage, shortModel } from "../state/model.js";
+import { clipBody, prettyArgs } from "../state/tools.js";
 
 const ICONS = { running: "\u25cc", done: "\u2713", error: "\u2717" };
 // A Report that is not ready must not be quieter than one that is.
@@ -124,7 +124,6 @@ function stepsRow(row, level, options) {
   const summary = row.summary ?? { steps: row.items.length, tools: 0, errors: 0, thoughts: 0, thoughtChars: 0, lastProgress: "", error: undefined };
   const running = row.id === options.runningRowId;
   const box = el("div", `steps level-${level}`);
-  box.setAttribute("data-row-key", row.key ?? row.id);
 
   const head = el("button", "steps-head");
   head.type = "button";
@@ -168,7 +167,6 @@ function stepsRow(row, level, options) {
 function thoughtRow(row, level, options) {
   const box = el("details", `thought thought-row`);
   box.open = level === "lines";
-  box.setAttribute("data-row-key", row.key ?? row.id);
   const head = thoughtHead(row.chars ?? row.text.length, row.at);
   head.addEventListener("click", (event) => {
     event.preventDefault();
@@ -254,6 +252,11 @@ function renderRow(row, options) {
  */
 export function renderRows(rows, options = {}) {
   const frag = document.createDocumentFragment();
-  for (const row of rows) frag.append(renderRow(row, options));
+  for (const row of rows) {
+    const node = renderRow(row, options);
+    // Every row carries its key, so a fold, a scroll anchor or a shell swap can find the same line again.
+    node.setAttribute("data-row-key", row.key ?? row.id);
+    frag.append(node);
+  }
   return frag;
 }

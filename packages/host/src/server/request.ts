@@ -229,7 +229,14 @@ export function webhookRequest(
   return { kind: "webhook", entry: match.entry, route: match.route, path: match.path, ...input };
 }
 
-const asset = (pathname: string): string | undefined => (pathname === "/" || pathname === "/index.html" ? "index.html" : pathname.startsWith("/api/") ? undefined : pathname.slice(1));
+// The asset a GET outside /api/ names, or `undefined`. One directory deep at most and never `.` or `..`: the page's
+// layers live in state/, parts/ and shells/. The allowlist (assets.ts), not this check, decides whether the file exists.
+const ASSET_NAME_RE = /^(?:[\w-][\w.-]*\/)?[\w-][\w.-]*$/;
+function asset(pathname: string): string | undefined {
+  if (pathname === "/" || pathname === "/index.html") return "index.html";
+  const name = pathname.slice(1);
+  return pathname.startsWith("/api/") || !ASSET_NAME_RE.test(name) ? undefined : name;
+}
 
 // A path id is percent-encoded by the client; an escape that does not decode is the caller's input, not a fault.
 function pathId(segment: string, what: string): string {
@@ -248,7 +255,7 @@ export function parseRequest(raw: RawRequest): Parsed {
   return parsed((): Request => {
     if (method === "GET" && !path.startsWith("/api/")) {
       const name = asset(path);
-      if (name === undefined || name.includes("/")) throw new RequestError("not_found", "no such route");
+      if (name === undefined) throw new RequestError("not_found", "no such route");
       return { kind: "asset", name };
     }
     const limit = (name: string, max: number): number | undefined => {

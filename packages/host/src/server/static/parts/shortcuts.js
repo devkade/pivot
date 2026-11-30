@@ -1,6 +1,7 @@
 // The shortcuts sheet: one list of the keys the page answers, shown on Cmd+Shift+/ or Ctrl+Shift+/ instead of spelled out
-// under the input. The list names only keys app.js handles: console-shortcuts.test.ts fails when a listed key has no
-// handler there, so a key added to app.js is added here, with its handler pattern in that test, in the same change.
+// under the input. The list names only keys the page handles (app.js, or the composer for Enter):
+// console-shortcuts.test.ts fails when a listed key has no handler, so a new key is added here, with its handler pattern
+// in that test, in the same change.
 
 import { el } from "./transcript.js";
 
