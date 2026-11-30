@@ -33,6 +33,9 @@ message says why and which tests or runs stand behind it. Releases are git tags 
   the command and says why. A call that ends before the handoff (an abort, a throw) takes its process and files with it
   instead of leaving them running with no job record (#58; `main-limit.test.ts`). A job's record and the task that
   watches it are now written in one commit; no test fails a write between them, `jobs.test.ts` shows jobs still run.
+- A Ticket refused because its Executor already ran `maxSessions` Tickets no longer holds one of those sessions: it
+  stays open but never started, so once the running Ticket ends the next one starts, and two refused Tickets no longer
+  block each other's retry (#50; `executor-sessions.test.ts`).
 
 ## 0.2.0 — 2026-11-30
 

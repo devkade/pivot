@@ -1,33 +1,42 @@
 import { join } from "node:path";
+import type { TaskId } from "@earendil-works/pi-durable";
 import { CTX } from "./ctx.ts";
+import { TicketStateDoc } from "./docs.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { workRootOf } from "./executor-context.ts";
-import { inputOf, isEnded, scanTickets } from "./ticket-lookup.ts";
-
-// P7's count limit, counted where the count lives: the open Tickets of one Executor entry. Counted by the core from the
-// stored Tickets rather than by the extension, so a restart needs no counter to rebuild and a crashed generation
-// leaves nothing behind.
-export async function liveElsewhere(rt: Runtime, executorId: string, ticketId: string): Promise<number> {
-  const records = await rt.harness.commit((tx) => scanTickets(tx), CTX);
-  let live = 0;
-  for (const record of records) {
-    if (isEnded(record)) continue;
-    const input = inputOf(record);
-    if (input.ticketId === ticketId) continue;
-    if (rt.executors.idOf(input) === executorId) live++;
-  }
-  return live;
-}
+import { inputOf, isEnded, scanTickets, type TicketRecord } from "./ticket-lookup.ts";
 
 export function mayStart(live: number, limit: number): boolean {
   return live < limit;
 }
 
-// True when this Executor already runs its limit of other Tickets. The Ticket being started is not counted against
-// itself, so a restart of the same Assignment (Recovery calls `start` again) is never refused.
+// P7's count limit, counted where the count lives: the open Tickets of one Executor entry that hold a session. Counted by
+// the core from the stored Tickets rather than by the extension, so a restart needs no counter to rebuild and a crashed
+// generation leaves nothing behind. True when this Executor already runs its limit of other Tickets. The Ticket being
+// started is not counted against itself, so a restart of the same Assignment (Recovery calls `start` again) is never
+// refused. A Ticket refused before it ever started stays open but holds no session (issue #50), so the count skips it.
+// The verdict is written to the starting Ticket in the commit that counts, and a Ticket not checked yet counts, so two
+// starts never both take the last session.
 export async function overLimit(rt: Runtime, executor: { readonly id: string; readonly maxSessions: number }, ticketId: string): Promise<boolean> {
   if (executor.maxSessions === Number.POSITIVE_INFINITY) return false;
-  return !mayStart(await liveElsewhere(rt, executor.id, ticketId), executor.maxSessions);
+  return rt.harness.commit(async (tx) => {
+    let live = 0;
+    let own: TicketRecord | undefined;
+    for (const record of await scanTickets(tx)) {
+      if (isEnded(record)) continue;
+      const input = inputOf(record);
+      if (input.ticketId === ticketId) own = record;
+      else if (rt.executors.idOf(input) === executor.id && (await tx.doc(TicketStateDoc, record.id as TaskId)).holdsSession !== false) live++;
+    }
+    const over = !mayStart(live, executor.maxSessions);
+    if (own !== undefined) {
+      const state = await tx.doc(TicketStateDoc, own.id as TaskId);
+      // A refused retry keeps the session an earlier Assignment of the period started.
+      if (!over) state.holdsSession = true;
+      else if (state.holdsSession !== true) state.holdsSession = false;
+    }
+    return over;
+  }, CTX);
 }
 
 // P6's reconcile, run once per open after Recovery: an external Executor names its panes from the Ticket id, so a
