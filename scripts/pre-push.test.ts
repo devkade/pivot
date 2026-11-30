@@ -64,6 +64,16 @@ test("pre-push allows clean updates, new branches and deletions without rechecki
   assert.equal(repo.git(["ls-remote", "origin", "refs/heads/topic"]), "");
 });
 
+test("pre-push lets an existing ref advance to history another destination ref already has", (t) => {
+  const repo = repository(t);
+  const legacy = repo.commit("contributor@example");
+  // A branch shared before the hook existed carries the machine-local commit.
+  repo.git(["-c", "core.hooksPath=/dev/null", "push", "origin", "HEAD:refs/heads/legacy"]);
+  const result = repo.push("main");
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(repo.git(["ls-remote", "origin", "refs/heads/main"]), `${legacy}\trefs/heads/main`);
+});
+
 for (const [role, suffix, ref] of [
   ["author", ".local", "main"],
   ["committer", ".LAN", "HEAD:refs/heads/topic"],

@@ -5,26 +5,29 @@ format='%H%n:%ae%n:%ce'
 while read -r _local_ref local_oid remote_ref remote_oid; do
     case "$local_oid" in *[!0]*) ;; *) continue ;; esac # Ref deletion.
 
+    # An existing ref's old tip must be present locally; otherwise the hook cannot tell what is new.
+    exclude=
     case "$remote_oid" in
         *[!0]*)
-            if ! commits=$(git --no-replace-objects log --no-show-signature --format="$format" "$remote_oid..$local_oid" --); then
+            if ! git cat-file -e "$remote_oid^{commit}" 2>/dev/null; then
                 printf 'pre-push: Could not inspect the update to %s. Fetch from the destination and retry.\n' "$remote_ref" >&2
                 exit 1
             fi
-            ;;
-        *)
-            # A new ref has no old tip. Use live destination refs, not possibly stale remote-tracking refs.
-            if [ -z "${remote_refs_loaded:-}" ]; then
-                remote_refs=$(git ls-remote -- "$2" </dev/null) || exit 1
-                remote_refs_loaded=yes
-            fi
-            if ! commits=$(printf '%s\n' "$remote_refs" | awk 'NF { print "^" $1 }' |
-                git --no-replace-objects log --no-show-signature --format="$format" --ignore-missing --stdin "$local_oid" --); then
-                printf 'pre-push: Could not inspect the new ref %s.\n' "$remote_ref" >&2
-                exit 1
-            fi
+            exclude="^$remote_oid"
             ;;
     esac
+
+    # Check only commits the destination does not already have, for new and existing refs alike.
+    # Use live destination refs, not possibly stale remote-tracking refs.
+    if [ -z "${remote_refs_loaded:-}" ]; then
+        remote_refs=$(git ls-remote -- "$2" </dev/null) || exit 1
+        remote_refs_loaded=yes
+    fi
+    if ! commits=$({ [ -z "$exclude" ] || printf '%s\n' "$exclude"; printf '%s\n' "$remote_refs" | awk 'NF { print "^" $1 }'; } |
+        git --no-replace-objects log --no-show-signature --format="$format" --ignore-missing --stdin "$local_oid" --); then
+        printf 'pre-push: Could not inspect the update to %s.\n' "$remote_ref" >&2
+        exit 1
+    fi
 
     [ -n "$commits" ] || continue
     printf '%s\n' "$commits" | LC_ALL=C awk '
