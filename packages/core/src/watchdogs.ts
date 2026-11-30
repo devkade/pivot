@@ -71,7 +71,7 @@ export function readOnlySourceContext(): SourceContext {
 
 export interface WatchdogHost {
   readonly core: Pick<S4Core, "read" | "receive">;
-  // Settles when the session ends; the Watchdogs stop then.
+  // Settles when the session ends, either way; the Watchdogs stop then.
   readonly closed: Promise<unknown>;
   readonly factories: readonly WatchdogFactory[];
   readonly onError: (error: unknown) => void;
@@ -105,7 +105,7 @@ export function startWatchdogs(host: WatchdogHost): RunningWatchdogs {
     })();
     return stopped;
   };
-  void host.closed.then(stop);
+  void host.closed.then(stop, stop);
   return { stop };
 }
 
