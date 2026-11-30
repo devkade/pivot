@@ -65,6 +65,59 @@ describe("discord messenger restart-safe send", () => {
     await handle.stop();
   });
 
+  // Issue #56: the history lookup matched on author and text only, so a short reply that never landed was taken for
+  // another Receipt's message with the same words.
+  it("after the window another Receipt's message with the same text does not count as this one", async () => {
+    const transport = createFakeTransport();
+    const { extension, handle } = await startOn(transport);
+    const at = transport.now();
+    transport.advance(1_000);
+    assert.equal(await extension.send(thread, "Done.", "reply:other"), "sent");
+    transport.advance(10 * 60_000);
+    assert.equal(await extension.send(thread, "Done.", "reply:mine", { earlierAttemptAt: at }), "sent");
+    assert.deepEqual(botTexts(transport), ["Done.", "Done."]);
+    await handle.stop();
+  });
+
+  it("after the window another Receipt's message whose send answer was lost is known by the gateway's nonce", async () => {
+    const transport = createFakeTransport();
+    const { extension, handle } = await startOn(transport);
+    const at = transport.now();
+    transport.advance(1_000);
+    const post = transport.sendMessage.bind(transport);
+    transport.sendMessage = async (channelId, text, nonce, replyTo) => {
+      await post(channelId, text, nonce, replyTo);
+      throw new Error("socket hang up");
+    };
+    await assert.rejects(extension.send(thread, "Done.", "reply:other"), /socket hang up/);
+    transport.sendMessage = post;
+    transport.advance(10 * 60_000);
+    assert.equal(await extension.send(thread, "Done.", "reply:mine", { earlierAttemptAt: at }), "sent");
+    assert.deepEqual(botTexts(transport), ["Done.", "Done."]);
+    await handle.stop();
+  });
+
+  it("after the window finds its own landed message among same-text messages of other Receipts", async () => {
+    const transport = createFakeTransport();
+    const { extension, handle } = await startOn(transport);
+    assert.equal(await extension.send(thread, "Done.", "reply:other"), "sent");
+    const at = transport.now();
+    const post = transport.sendMessage.bind(transport);
+    transport.sendMessage = async (channelId, text, nonce, replyTo) => {
+      await post(channelId, text, nonce, replyTo);
+      throw new Error("socket hang up");
+    };
+    await assert.rejects(extension.send(thread, "Done.", "reply:mine"), /socket hang up/);
+    transport.sendMessage = post;
+    transport.expireNonces();
+    transport.advance(10 * 60_000);
+    const sendsBefore = transport.sends.length;
+    assert.equal(await extension.send(thread, "Done.", "reply:mine", { earlierAttemptAt: at }), "sent");
+    assert.equal(transport.sends.length, sendsBefore);
+    assert.deepEqual(botTexts(transport), ["Done.", "Done."]);
+    await handle.stop();
+  });
+
   it("a failed history lookup throws and posts nothing", async () => {
     const transport = createFakeTransport();
     const at = transport.now();

@@ -51,6 +51,10 @@ message says why and which tests or runs stand behind it. Releases are git tags 
   `catch-up.test.ts`).
 - Setup and migration check a staged config before replacing `config.json`, and back up the previous file so a
   failed write leaves the original intact (`80-settings-write.test.ts`).
+- A short answer that failed to post (a "Done.") is posted on retry instead of being marked sent because another of
+  Pivot's messages in the thread had the same words: the in-doubt lookup matches a message to its Receipt by the nonce
+  it was posted with whenever this process saw it (#56; `send-retry.test.ts`). A message posted before a restart is
+  still matched by its text alone.
 
 ## 0.2.0 — 2026-11-30
 

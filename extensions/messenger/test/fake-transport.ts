@@ -131,7 +131,8 @@ export function createFakeTransport(): FakeTransport {
       };
       target.messages.push(event);
       nonces.set(`${channelId}:${nonce}`, event.id);
-      await deliver(event);
+      // As on Discord: the gateway's create event carries the nonce, a history read of the same message does not.
+      await deliver({ ...event, nonce });
       return { id: event.id };
     },
 

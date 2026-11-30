@@ -17,10 +17,9 @@ import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { createAgentMessengerTransport } from "./agent-messenger-transport.ts";
 import { agentMessengerTokenSource, type BotTokenSource } from "./bot-token.ts";
 import { channelOf, discordThreadKey } from "./keys.ts";
-import { readPagesAfter } from "./paging.ts";
+import { findOwnChunks } from "./own-chunks.ts";
 import { referencesIn } from "./references.ts";
 import { createReceiver } from "./receiver.ts";
-import { snowflakeAt } from "./rest.ts";
 import { messengerSettings, type MessengerSettings } from "./settings.ts";
 import { threadNameOf } from "./thread-name.ts";
 import { DiscordGoneError, type DiscordMessageEvent, type DiscordTransport } from "./transport.ts";
@@ -135,6 +134,9 @@ export function createDiscordMessenger(
   const isTop = (channelId: string): boolean => topChannels.includes(channelId);
   const openedThreads = new Map<string, string>();
   const botMessageIds = new Set<string>();
+  // The nonce of each of Pivot's own messages this process posted or saw come in live, by message id. Memory only, like
+  // botMessageIds: it tells the in-doubt lookup which Receipt a message with a common text belongs to.
+  const postedNonces = new Map<string, string>();
   const sentIds = new Set<string>();
   // The newest message addressed to Pivot per channel: what Pivot's next post there replies to (used once). Memory only; after a
   // restart the first post is a plain message until the next one arrives.
@@ -196,26 +198,6 @@ export function createDiscordMessenger(
     return botUserId !== undefined && event.author.id === botUserId;
   }
 
-  // Which chunks of one message already landed: the thread is read once and each of Pivot's messages is matched to the
-  // earliest chunk not yet accounted for, so a repeated text pairs with the right index and a chunk whose post failed is
-  // never taken for its neighbour.
-  async function findOwnChunks(channelId: string, chunks: readonly string[], since: number): Promise<Map<number, string>> {
-    if (botUserId === undefined) throw new Error("discord messenger: cannot verify an earlier send before start");
-    const landed = new Map<number, string>();
-    let from = 0;
-    await readPagesAfter((after, limit) => transport.getMessagesAfter(channelId, after, limit), snowflakeAt(since), maxPerThread, (message) => {
-      if (message.author.id === botUserId) {
-        const index = chunks.findIndex((chunk, at) => at >= from && !landed.has(at) && chunk === message.content);
-        if (index >= 0) {
-          landed.set(index, message.id);
-          from = index + 1;
-        }
-      }
-      return true;
-    });
-    return landed;
-  }
-
   const receiver = createReceiver({
     source,
     transport,
@@ -232,6 +214,9 @@ export function createDiscordMessenger(
       botUserId = id;
     },
     addressed: (channelId, messageId) => void replyTarget.set(channelId, messageId),
+    posted: (event) => {
+      if (event.nonce !== undefined) postedNonces.set(event.id, event.nonce);
+    },
   });
 
   const extension: DiscordMessenger = {
@@ -244,14 +229,14 @@ export function createDiscordMessenger(
     async send(key, text, messageId, attempt?: SendAttempt) {
       if (sentIds.has(messageId)) return "sent";
       const channelId = channelOf(key);
-      const chunks = splitText(text, DISCORD_CHUNK_LIMIT);
+      const chunks = splitText(text, DISCORD_CHUNK_LIMIT).map((piece, index) => ({ text: piece, nonce: chunkNonce(messageId, index) }));
       try {
         const earlier = attempt?.earlierAttemptAt;
         // Inside the window each chunk's nonce dedupes a landed chunk; after it, look for our own messages in the thread,
         // chunk by chunk. A failed lookup throws: never post blind.
         const landed =
           earlier !== undefined && now() - earlier > nonceWindowMs
-            ? await findOwnChunks(channelId, chunks, earlier - LOOKUP_SKEW_MS)
+            ? await findOwnChunks({ transport, botUserId, maxPerThread, postedNonces }, channelId, chunks, earlier - LOOKUP_SKEW_MS)
             : new Map<number, string>();
         const replyTo = replyTarget.get(channelId);
         for (const [index, chunk] of chunks.entries()) {
@@ -261,8 +246,9 @@ export function createDiscordMessenger(
             continue;
           }
           // Only the answer's first chunk is a reply to the person's message; the rest are plain messages after it.
-          const posted = await transport.sendMessage(channelId, chunk, chunkNonce(messageId, index), index === 0 ? replyTo : undefined);
+          const posted = await transport.sendMessage(channelId, chunk.text, chunk.nonce, index === 0 ? replyTo : undefined);
           botMessageIds.add(posted.id);
+          postedNonces.set(posted.id, chunk.nonce);
         }
         // One reply per call: later posts for the same request (progress, notices) are plain messages.
         replyTarget.delete(channelId);

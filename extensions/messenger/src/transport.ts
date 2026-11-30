@@ -19,6 +19,9 @@ export interface DiscordMessageEvent {
   readonly mentions: readonly string[];
   // Set when the message replies to another message.
   readonly reference?: { readonly messageId?: string; readonly authorId?: string };
+  // The nonce the message was posted with. Only a live (gateway) event carries it: Discord does not return a nonce for
+  // a message read from history.
+  readonly nonce?: string;
 }
 
 export interface DiscordChannelInfo {
