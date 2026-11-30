@@ -35,9 +35,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
   dark, `console-state.test.ts`, `console-time.test.ts`).
 - On the desktop, Main's header has an Enlarge button ("크게 보기", pressed while enlarged) that spreads Main over the
   body and back; the tabs, the open tab, Main's draft and the line being read stay as they were. Opening a tab while
-  Main is enlarged shrinks it so the tab shows; nothing enlarges Main by itself. A fresh open with nothing in the
-  address shows Main enlarged; an address that names a view opens that view (`console-state.test.ts`,
-  `packages/e2e/test/console/desktop.e2e.test.ts` at 1440 and 1280 wide).
+  Main is enlarged shrinks it so the tab shows; nothing enlarges Main by itself. The Jobs, Models and Extensions
+  panel and an enlarged Main exclude each other: opening the panel (its toggle or Cmd/Ctrl+.) shrinks Main, and
+  enlarging Main closes the panel. A fresh open with nothing in the address shows Main enlarged; an address that names
+  a view opens that view (`console-state.test.ts`, `packages/e2e/test/console/desktop.e2e.test.ts` at 1440 and 1280
+  wide).
 
 ## 0.3.0 — 2026-12-01
 

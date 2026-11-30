@@ -163,6 +163,32 @@ for (const viewport of [WIDE, LAPTOP]) {
   });
 }
 
+test("the panel opens over an enlarged Main from the title bar and from Ctrl+Period, shrinking Main so it can be used", async () => {
+  const { context, page } = await openConsole(browser, server.url, WIDE);
+  const panel = 'section[aria-label="패널"]';
+  const usable = () => page.locator(panel).evaluate((node) => node.checkVisibility() && node.closest("[inert]") === null);
+  try {
+    await page.waitForSelector(`${MAIN_CONV} >> text=main entry 30`);
+    for (const open of [() => page.click(".toggle-panel"), () => page.keyboard.press("Control+Period")]) {
+      // The fresh open starts enlarged; the second round enlarges Main again.
+      if ((await page.getAttribute(".mainbar-wide", "aria-pressed")) !== "true") await page.click(".mainbar-wide");
+      assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "true");
+      await open();
+      await page.waitForSelector(panel, { state: "visible" });
+      assert.equal(await usable(), true, "the panel is in sight and reachable");
+      assert.equal(await page.getAttribute(".toggle-panel", "aria-expanded"), "true");
+      assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "false", "Main went back to its sidebar");
+      await page.click(`.bottom-panel [role="tab"]:has-text("모델")`);
+      assert.equal(await page.getAttribute(`.bottom-panel [role="tab"]:has-text("모델")`, "aria-selected"), "true");
+    }
+    // Enlarging Main again closes the panel rather than leaving it open under Main.
+    await page.click(".mainbar-wide");
+    assert.equal(await page.getAttribute(".toggle-panel", "aria-expanded"), "false");
+  } finally {
+    await context.close();
+  }
+});
+
 test("a fresh open with no view in the address shows Main enlarged; opening a Ticket from it shrinks Main so the tab shows", async () => {
   const { context, page } = await openConsole(browser, server.url, WIDE);
   try {
