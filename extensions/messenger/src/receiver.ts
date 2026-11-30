@@ -50,8 +50,8 @@ export function createReceiver(deps: ReceiverDeps): Receiver {
   // High-water mark per channel of what this object delivered: drops a message seen both live and in a catch-up. The
   // persisted truth is the core's cursor (SourceContext.cursors).
   const cursor = new Map<string, string>();
-  // Channels whose delivery the core rejected: live events for them are dropped until a catch-up from the cursor
-  // delivers in order again (CP-D3).
+  // Channels whose delivery the core rejected, or whose catch-up stopped at maxPerThread with more unread: live events
+  // for them are dropped until a catch-up from the cursor delivers in order again (CP-D3).
   const behind = new Set<string>();
   let catchUpAt = now();
   let queue: Promise<void> = Promise.resolve();
@@ -133,7 +133,7 @@ export function createReceiver(deps: ReceiverDeps): Receiver {
         };
         // "" is "from the start of the Thread": a thread's id is its start message id; the channel starts at 0.
         const start = from !== "" ? from : isTop(channelId) ? "0" : channelId;
-        await readPagesAfter(read, start, maxPerThread, async (message) => active && (await ingest(message)));
+        if ((await readPagesAfter(read, start, maxPerThread, async (m) => active && (await ingest(m)))) && active) markBehind(channelId);
       }
 
       // Every listed Thread, or only `only` (a retry). A channel with no listed cursor resumes from what this object

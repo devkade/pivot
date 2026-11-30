@@ -60,7 +60,7 @@ describe("discord messenger catch-up", () => {
     assert.equal(followUp.addressed, true);
   });
 
-  it("pages through more than one page up to maxPerThread", async () => {
+  it("pages through more than one page up to maxPerThread, then reads the rest in another pass", async () => {
     const transport = createFakeTransport();
     const cursors = createMemoryCursors();
     const seen: string[] = [];
@@ -68,11 +68,40 @@ describe("discord messenger catch-up", () => {
     for (let i = 0; i < 130; i++) await transport.post(CHANNEL_ID, { content: `m${i}` });
     const readsBefore = transport.historyReads.length;
     await (await startOn(transport, cursors, async (t) => void seen.push(t.text), testConfig({ catchUp: { schedule: queueMicrotask, maxPerThread: 120 } }))).handle.stop();
-    assert.equal(seen.length, 120);
+    assert.equal(seen.length, 130);
     assert.equal(seen[0], "m0");
     assert.equal(seen[119], "m119");
+    assert.equal(seen[129], "m129");
     const reads = transport.historyReads.slice(readsBefore).filter((r) => r.channelId === CHANNEL_ID).map((r) => r.limit);
-    assert.deepEqual(reads, [100, 20]);
+    assert.deepEqual(reads, [100, 20, 100]);
+  });
+
+  it("a catch-up cut at maxPerThread holds the channel behind and reads the rest before a live message", async () => {
+    const transport = createFakeTransport();
+    const cursors = createMemoryCursors();
+    const pending: (() => void)[] = [];
+    const config = testConfig({ catchUp: { schedule: (fn) => void pending.push(fn), maxPerThread: 4 } });
+    await (await startOn(transport, cursors, async () => {}, config)).handle.stop();
+    for (let i = 1; i <= 6; i++) await transport.post(CHANNEL_ID, { content: `m${i}`, mentions: [BOT_ID] });
+    const seen: string[] = [];
+    // Not startOn: its whenIdle waits for the scheduled pass, which this test runs by hand.
+    const extension = createDiscordMessenger(config, transport);
+    const handle = (await extension.start(async (t) => {
+      seen.push(t.text);
+      cursors.record(t);
+    }, { core: { report: async () => {} }, cursors })) as ExtensionHandle;
+    assert.deepEqual(seen, ["m1", "m2", "m3", "m4"]);
+    assert.equal(extension.health().find((e) => e.key === "catch-up")!.status, "degraded");
+    assert.equal(pending.length, 1);
+    // Live while the rest is unread: taking it would move the cursor past m5 and m6.
+    await transport.post(CHANNEL_ID, { content: "m7", mentions: [BOT_ID] });
+    assert.deepEqual(seen, ["m1", "m2", "m3", "m4"]);
+    pending.shift()!();
+    await extension.whenIdle();
+    assert.deepEqual(seen, ["m1", "m2", "m3", "m4", "m5", "m6", "m7"]);
+    assert.equal(extension.health().find((e) => e.key === "catch-up")!.status, "ok");
+    assert.equal(pending.length, 0);
+    await handle.stop();
   });
 
   it("skips a thread that is gone and still catches up the rest", async () => {
