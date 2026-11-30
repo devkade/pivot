@@ -139,18 +139,19 @@ test("a message still sending when the shell swaps leaves the new shell's compos
     });
     await page.waitForSelector(".conv-rows >> text=ticket entry 40");
     const before = server.sent.length;
-    await page.fill(".composer-input", "run the tests");
+    // The desktop shows Main's composer too: every step names the Ticket's.
+    await page.fill(TICKET_INPUT, "run the tests");
     const request = page.waitForRequest("**/api/deliver");
-    await page.press(".composer-input", "Enter");
+    await page.press(TICKET_INPUT, "Enter");
     await request;
     await page.setViewportSize(PHONE);
     await page.waitForSelector('#app[data-shell="phone"]');
-    assert.equal(await page.inputValue(".composer-input"), "run the tests", "still sending: the new composer shows the draft");
+    assert.equal(await page.inputValue(TICKET_INPUT), "run the tests", "still sending: the new composer shows the draft");
     const answered = page.waitForResponse("**/api/deliver");
     release();
     await answered;
-    await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>(".composer-input")?.value === "");
-    await page.press(".composer-input", "Enter");
+    await page.waitForFunction((selector) => document.querySelector<HTMLTextAreaElement>(selector)?.value === "", TICKET_INPUT);
+    await page.press(TICKET_INPUT, "Enter");
     assert.equal(server.sent.length - before, 1, "the sent text cannot go out a second time");
   } finally {
     await context.close();
