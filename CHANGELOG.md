@@ -5,6 +5,17 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ## Unreleased
 
+### Fixed
+
+- The in-process Watchdog no longer lets notices whose thread does not exist yet (a notify channel nobody posted in)
+  take its per-tick notice budget: five of them ahead of a valid notice held it back on every tick. They are skipped
+  without using a slot, and the Watchdog's `tick` health turns `degraded` while any are skipped (`safety.test.ts` T17).
+- A console or script request whose Ticket, job or entry id in the path is not valid percent-encoding
+  (`/api/tickets/%E0%A4%A`, `/api/jobs/%ZZ/kill`) is answered 400 `invalid_input` instead of 500 `internal`
+  (`server-request.test.ts`, `server-http.test.ts`).
+
+## 0.2.0 — 2026-11-30
+
 ### Added
 
 - A Ticket's thread is named in the person's own language, and its id keeps a readable English slug that Main passes
@@ -41,6 +52,9 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ### Fixed
 
+- After Main's conversation is compacted, its summary keeps the Executor's news reports in the digest of what was said;
+  before, a `progress` Report sent as a note was left out and only heartbeats showed (#48; `compaction-summary.test.ts`
+  CP5).
 - A request that arrives while the supervisor swaps generations is answered by the next generation instead of being
   reset ("socket hang up"): the proxy sends it again when the departing generation closed it unanswered (`3371fde`;
   `proxy.test.ts`, the swap e2e 0 of 48 failed against 5 of 48 before).
@@ -66,9 +80,9 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 - Model requests record `pi.ai.request` spans and the `pi.ai.tokens` and `pi.ai.cost` metrics again; they had stopped
   on 2026-11-10 when the host started handing Durable pi-coding-agent's `ModelRuntime` (`690dd80`; seen live in verify
   run `20261119-133518`).
-- A console or script request whose Ticket, job or entry id in the path is not valid percent-encoding
-  (`/api/tickets/%E0%A4%A`, `/api/jobs/%ZZ/kill`) is answered 400 `invalid_input` instead of 500 `internal`
-  (`server-request.test.ts`, `server-http.test.ts`).
+- A console served on the tailnet at port 443 admits a browser that names it without the port
+  (`https://box.tail.ts.net`): its Host and Origin used to be refused as "not this tailnet authority", which only the
+  `:443` form passed (`server-admit.test.ts`).
 
 ### Tests and verification
 
