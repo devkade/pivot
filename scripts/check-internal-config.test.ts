@@ -47,15 +47,18 @@ test("the CLI checks tracked and unignored files, respects Git ignores, and neve
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const repo = join(root, "repo");
   mkdirSync(repo);
-  execFileSync("git", ["init", "-q", repo]);
+  // A commit hook can set GIT_INDEX_FILE and other repository-local overrides for the caller.
+  const env = { ...process.env };
+  for (const key of execFileSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf8" }).trim().split("\n")) delete env[key];
+  execFileSync("git", ["init", "-q", repo], { env });
   writeFileSync(join(repo, ".gitignore"), "private*\nignored.md\n");
   writeFileSync(join(repo, "private-tracked.md"), samples[0][1]);
-  execFileSync("git", ["-C", repo, "add", "-f", "private-tracked.md"]);
+  execFileSync("git", ["-C", repo, "add", "-f", "private-tracked.md"], { env });
   writeFileSync(join(repo, "untracked.md"), samples[11][1]);
   writeFileSync(join(repo, "ignored.md"), samples[0][1]);
   writeFileSync(join(root, "outside.txt"), samples[0][1]);
   symlinkSync("../outside.txt", join(repo, "link.md"));
-  const result = spawnSync(process.execPath, [fileURLToPath(new URL("./check-internal-config.ts", import.meta.url)), repo], { encoding: "utf8" });
+  const result = spawnSync(process.execPath, [fileURLToPath(new URL("./check-internal-config.ts", import.meta.url)), repo], { encoding: "utf8", env });
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stdout, /private-tracked\.md:1: absolute home path/);
   assert.match(result.stdout, /untracked\.md:1: private hostname/);
