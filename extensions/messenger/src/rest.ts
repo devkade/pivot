@@ -52,6 +52,8 @@ interface RawMessage {
   mentions?: { id: string }[];
   message_reference?: { message_id?: string };
   referenced_message?: { author?: { id: string } } | null;
+  // Discord sends an integer or a string, and only in the create response and the gateway's create event.
+  nonce?: string | number | null;
 }
 
 export function messageEventFromRaw(raw: RawMessage): DiscordMessageEvent {
@@ -68,6 +70,7 @@ export function messageEventFromRaw(raw: RawMessage): DiscordMessageEvent {
     ...(refId !== undefined || refAuthor !== undefined
       ? { reference: { ...(refId !== undefined ? { messageId: refId } : {}), ...(refAuthor !== undefined ? { authorId: refAuthor } : {}) } }
       : {}),
+    ...(raw.nonce !== undefined && raw.nonce !== null ? { nonce: String(raw.nonce) } : {}),
   };
 }
 

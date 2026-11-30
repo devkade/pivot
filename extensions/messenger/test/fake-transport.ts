@@ -33,6 +33,8 @@ export interface FakeTransport extends DiscordTransport {
   // The `n`th message posted from now on throws, as a 5xx would: a long text's first piece lands and the second fails.
   failPost(n: number): void;
   failNextHistory(error: Error): void;
+  // The next channel lookup of `channelId` throws, as a 5xx or a timeout would.
+  failNextChannelLookup(channelId: string, error: Error): void;
   // Events are recorded on the platform but not delivered to the extension (a dropped gateway).
   dropGatewayEvents(on: boolean): void;
   // Discord forgets every nonce (the window passed): a repost with the same nonce posts again.
@@ -52,6 +54,7 @@ export function createFakeTransport(): FakeTransport {
   let nextSendError: Error | undefined;
   let postFailureAt: number | undefined;
   let nextHistoryError: Error | undefined;
+  const channelLookupErrors = new Map<string, Error>();
   let dropping = false;
   const historyReads: FakeTransport["historyReads"] = [];
   // Snowflake-like: time in the high bits, so `after` bounds from snowflakeAt work on the fake as on Discord.
@@ -128,7 +131,8 @@ export function createFakeTransport(): FakeTransport {
       };
       target.messages.push(event);
       nonces.set(`${channelId}:${nonce}`, event.id);
-      await deliver(event);
+      // As on Discord: the gateway's create event carries the nonce, a history read of the same message does not.
+      await deliver({ ...event, nonce });
       return { id: event.id };
     },
 
@@ -156,6 +160,11 @@ export function createFakeTransport(): FakeTransport {
     },
 
     async getChannel(channelId) {
+      const lookupError = channelLookupErrors.get(channelId);
+      if (lookupError) {
+        channelLookupErrors.delete(channelId);
+        throw lookupError;
+      }
       const c = channel(channelId);
       return {
         id: channelId,
@@ -202,6 +211,10 @@ export function createFakeTransport(): FakeTransport {
 
     failNextHistory(error) {
       nextHistoryError = error;
+    },
+
+    failNextChannelLookup(channelId, error) {
+      channelLookupErrors.set(channelId, error);
     },
 
     dropGatewayEvents(on) {

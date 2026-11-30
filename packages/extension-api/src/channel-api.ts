@@ -4,7 +4,8 @@ import type { ThreadKey } from "./thread.ts";
 import type { Trigger } from "./trigger.ts";
 
 // Set when an earlier attempt to send this messageId may have reached the Channel (a crash or an error between the
-// send and its confirmation). Milliseconds since the Unix epoch, taken from the core's clock.
+// send and its confirmation). The time the first attempt began, not the latest: any attempt may have posted, so nothing
+// of this message on the platform is older. Milliseconds since the Unix epoch, taken from the core's clock.
 export interface SendAttempt {
   readonly earlierAttemptAt?: number;
 }

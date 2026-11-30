@@ -118,7 +118,7 @@ const builtinExecutorSchema = obj({
 // `default`: the Executor entry that new Tickets run on; omitted, the built-in Executor.
 // `maxTurns` is the old location of the built-in Executor's turn limit; it is refused after parsing with the migration
 // command, which rewrites it under `builtin` (`pivot migrate`). It stays in the schema so the refusal can say that.
-export const executorsSchema = obj({
+const executorsSchema = obj({
   default: opt(str({ minLength: 1 })),
   maxTurns: opt(int({ minimum: 1 })),
   builtin: opt(builtinExecutorSchema),
@@ -148,7 +148,7 @@ export const DEFAULT_SERVER_MAX_STREAMS = 32;
 // `server`: the one HTTP server the host runs. `port` is the public port, bound by the supervisor's proxy (structure
 // 10); absent means an ephemeral port, so two Pivots on one machine never collide. Pin it to reach the same port
 // every restart.
-export const serverSchema = obj({
+const serverSchema = obj({
   enabled: opt(bool({ description: "Serve the HTTP API and the webhook routes. Default true. False: nothing listens on the port." })),
   port: opt(
     int({
@@ -194,7 +194,7 @@ const mainSchema = obj({
 
 // Runtime tuning. Every key is optional and omitted means the Durable default (restartLimit 5; compaction enabled, reserveTokens
 // 16384, keepRecentTokens 20000, backgroundTokens 32768). Only a restart applies a change. Counts and token sizes only: no durations.
-export const runtimeSchema = obj({
+const runtimeSchema = obj({
   restartLimit: opt(int({ minimum: 1, description: "How many times in a row a task may be cut off by a crash before it ends instead of running again. Default 5." })),
   compaction: opt(
     obj({
@@ -208,11 +208,11 @@ export const runtimeSchema = obj({
 
 // Prompt layers. Each entry must be an absolute path, checked after the schema (pi-schema has no path
 // format), so the file-not-found case from a relative path never masquerades as a missing project.
-export const promptsSchema = obj({ projects: opt(arr(str({ minLength: 1 }))) });
+const promptsSchema = obj({ projects: opt(arr(str({ minLength: 1 }))) });
 
 // The zone text times are shown in. An IANA name such as "Asia/Seoul"; pi-schema has no enum of them, so the loader
 // checks it with Intl after the schema (like prompts.projects' absolute-path check).
-export const timeZoneSchema = str({
+const timeZoneSchema = str({
   minLength: 1,
   description: `Zone every time in text a person or a model reads is shown in, as an IANA name (e.g. Asia/Seoul). Machine-readable times stay UTC. Default: the machine's own zone (${DEFAULT_TIME_ZONE} when the OS names none).`,
 });
@@ -228,7 +228,7 @@ const extensionEntrySchema = obj({
   ),
 });
 
-const rootSchema = obj({
+export const rootSchema = obj({
   $schema: opt(str()),
   version: lit(CONFIG_VERSION),
   instance: str({ minLength: 1 }),

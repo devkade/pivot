@@ -1,4 +1,5 @@
-import { existsSync, watch, type FSWatcher } from "node:fs";
+// Reload files after saves and recover a failed directory watch registration.
+import { existsSync, type FSWatcher, watch } from "node:fs";
 import { dirname, relative, sep } from "node:path";
 
 // One observer over a set of files: it loads them again whenever one of them changes, and it carries a generation
@@ -13,9 +14,9 @@ import { dirname, relative, sep } from "node:path";
 // A failed load keeps the last valid state: the file is read once more after a short wait (a half-written save is
 // the common case) and only then reported through `onError`.
 
-// Fixed by the code, not tunables: how long a burst of saves is gathered, and how long a file that failed to load is
-// given before it is read once more.
+/** Gather filesystem events from a burst of saves into one load. */
 export const SETTLE_MS = 50;
+/** Give a failed read or watch registration time to recover before trying once more. */
 export const RETRY_INVALID_MS = 200;
 
 export interface ObserveInput<T> {
@@ -24,7 +25,7 @@ export interface ObserveInput<T> {
   // Reads and validates the files. Throws on an invalid read; the value it returns is what `apply` receives.
   load(): Promise<T>;
   apply(value: T): void | Promise<void>;
-  // Called once per failed load, after the second read failed too.
+  // Called after a failed watch registration or after both attempts to load have failed.
   onError(error: unknown): void;
   // Every wait goes through this, so a test drives the settle and retry waits instead of sleeping.
   delay(ms: number): Promise<void>;
@@ -41,6 +42,13 @@ export interface Observer {
   close(): Promise<void>;
 }
 
+/** A directory could not be watched, independently of whether its files can be loaded. */
+export class WatchRegistrationError extends Error {
+  constructor(dir: string, cause: unknown) {
+    super(`could not watch ${dir}: ${String(cause)}`, { cause });
+  }
+}
+
 // The directory to watch for `path` and the name under it to filter events by: the file itself when its directory
 // exists, otherwise the first missing segment under the nearest existing ancestor.
 function watchTarget(path: string): { readonly dir: string; readonly name: string } {
@@ -49,6 +57,35 @@ function watchTarget(path: string): { readonly dir: string; readonly name: strin
   return { dir, name: relative(dir, path).split(sep)[0] ?? path };
 }
 
+function registerWatches(
+  input: Pick<ObserveInput<unknown>, "paths" | "onError">,
+  watchers: FSWatcher[],
+  changed: () => void,
+): boolean {
+  const seen = new Set<string>();
+  let complete = true;
+  for (const path of input.paths()) {
+    const { dir, name } = watchTarget(path);
+    const key = `${dir}\u0000${name}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    try {
+      // A platform that reports no file name cannot tell us which entry moved, so any event in the directory counts.
+      const watcher = watch(dir, (_event, file) => {
+        if (file === null || file === undefined || file === name) changed();
+      });
+      // A watch that dies (its directory was removed) is re-established by the load this change triggers.
+      watcher.on("error", changed);
+      watchers.push(watcher);
+    } catch (error) {
+      complete = false;
+      input.onError(new WatchRegistrationError(dir, error));
+    }
+  }
+  return complete;
+}
+
+/** Observe files and reload them on changes or an explicit request. */
 export function observeFiles<T>(input: ObserveInput<T>): Observer {
   const settleMs = input.settleMs ?? SETTLE_MS;
   const retryMs = input.retryMs ?? RETRY_INVALID_MS;
@@ -60,6 +97,7 @@ export function observeFiles<T>(input: ObserveInput<T>): Observer {
   // only bumps the counter, and the running cycle loads again rather than queueing a second settle wait.
   let scheduled = false;
   let work: Promise<void> = Promise.resolve();
+  let watchRetryGeneration = -1;
 
   function stopWatching(): void {
     for (const watcher of watchers.splice(0)) watcher.close();
@@ -68,24 +106,17 @@ export function observeFiles<T>(input: ObserveInput<T>): Observer {
   function startWatching(): void {
     stopWatching();
     if (closed) return;
-    const seen = new Set<string>();
-    for (const path of input.paths()) {
-      const { dir, name } = watchTarget(path);
-      const key = `${dir}\u0000${name}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      try {
-        // A platform that reports no file name cannot tell us which entry moved, so any event in the directory counts.
-        const watcher = watch(dir, (_event, file) => {
-          if (file === null || file === undefined || file === name) bump();
-        });
-        // A watch that dies (its directory was removed) is re-established by the load this bump triggers.
-        watcher.on("error", () => bump());
-        watchers.push(watcher);
-      } catch {
-        // A directory that cannot be watched right now is picked up by the next load, which watches it again.
-      }
-    }
+    const at = generation;
+    if (!registerWatches(input, watchers, bump) && at !== watchRetryGeneration) scheduleWatchRetry(at);
+  }
+
+  function scheduleWatchRetry(at: number): void {
+    // A newer change re-arms the watchers itself. A retry must not schedule another retry.
+    void input.delay(retryMs).then(() => {
+      if (closed || generation !== at) return;
+      watchRetryGeneration = at + 1;
+      bump();
+    }, input.onError);
   }
 
   function bump(): void {

@@ -96,6 +96,11 @@ export type ReceiptState = {
   updatedAt: number;
   createdAt: number;
   lastAttemptAt: number;
+  // When the first attempt began. Any attempt may have posted (a send that failed cannot tell a lookup that failed
+  // before posting from a piece that landed), so nothing of this Receipt on the platform is older than this, and the
+  // Channel measures its doubt from it, not from lastAttemptAt, which every attempt moves. Absent before the first
+  // attempt and on rows written before this field existed (no migration: the next attempt takes lastAttemptAt).
+  firstAttemptAt?: number;
   // Why the last send failed, as the Channel worded it. Absent on a Receipt that never failed, and on rows written
   // before this field existed (no migration: absent reads as "no error recorded").
   lastError?: string;
@@ -221,6 +226,12 @@ export type TicketStateValue = {
   // from the newest Report's time, because a stall is a silent Executor, not a Ticket that stopped answering. Absent
   // until the first accepted progress.
   lastProgressAt?: number;
+  // P7's count limit: whether this period holds one of its Executor's sessions, written by the limit check in the same
+  // commit that counts the other Tickets (executor-sessions.ts). True once an Assignment of the period was let start;
+  // false while every one so far was refused over the limit, which leaves the period open (a `failed` Report ends
+  // nothing) without a session. Absent until the first check and on records written before this field: both count, so a
+  // start in flight keeps its place.
+  holdsSession?: boolean;
 };
 
 export const TicketStateDoc = defineDoc<TicketStateValue>({

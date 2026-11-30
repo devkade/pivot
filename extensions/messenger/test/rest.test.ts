@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createDiscordRest, DISCORD_API, DISCORD_EPOCH_MS, DiscordHttpError, snowflakeAt } from "../src/rest.ts";
+import { createDiscordRest, DISCORD_API, DISCORD_EPOCH_MS, DiscordHttpError, messageEventFromRaw, snowflakeAt } from "../src/rest.ts";
 import { DiscordGoneError } from "../src/transport.ts";
 
 interface Call {
@@ -86,6 +86,13 @@ describe("discord REST helpers", () => {
       mentions: ["bot"],
       reference: { messageId: "1" },
     });
+  });
+
+  it("keeps the nonce a gateway create event carries, as a string", () => {
+    const raw = { id: "3", channel_id: "c1", author: { id: "bot", username: "Pivot", bot: true }, content: "Done.", timestamp: "2026-01-01T00:00:00.000Z" };
+    assert.equal(messageEventFromRaw({ ...raw, nonce: "abc" }).nonce, "abc");
+    assert.equal(messageEventFromRaw({ ...raw, nonce: 42 }).nonce, "42");
+    assert.equal("nonce" in messageEventFromRaw(raw), false);
   });
 
   it("looks up a channel's parent once and caches it", async () => {
