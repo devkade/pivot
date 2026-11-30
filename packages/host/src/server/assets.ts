@@ -1,17 +1,32 @@
 // An allowlist, never a path join of whatever was asked for: the page is these files and nothing else. Moved as is
 // from the console's server (`/server.ts` and `/../package.json` are 404, not reads).
+const JS = "text/javascript; charset=utf-8";
 const STATIC_FILES: Readonly<Record<string, string>> = {
   "index.html": "text/html; charset=utf-8",
   "style.css": "text/css; charset=utf-8",
-  "app.js": "text/javascript; charset=utf-8",
-  "extensions.js": "text/javascript; charset=utf-8",
-  "jobs.js": "text/javascript; charset=utf-8",
-  "markdown.js": "text/javascript; charset=utf-8",
-  "model.js": "text/javascript; charset=utf-8",
-  "models.js": "text/javascript; charset=utf-8",
-  "shortcuts.js": "text/javascript; charset=utf-8",
-  "tools.js": "text/javascript; charset=utf-8",
-  "transcript.js": "text/javascript; charset=utf-8",
+  "app.js": JS,
+  // The three layers of the page (app.js): shared state, shared parts, and one shell per device.
+  "state/actions.js": JS,
+  "state/client.js": JS,
+  "state/model.js": JS,
+  "state/route.js": JS,
+  "state/store.js": JS,
+  "state/tools.js": JS,
+  "parts/composer.js": JS,
+  "parts/conversation.js": JS,
+  "parts/extensions.js": JS,
+  "parts/header.js": JS,
+  "parts/jobs.js": JS,
+  "parts/markdown.js": JS,
+  "parts/models.js": JS,
+  "parts/panels.js": JS,
+  "parts/sheet.js": JS,
+  "parts/shortcuts.js": JS,
+  "parts/tickets.js": JS,
+  "parts/transcript.js": JS,
+  "parts/usage.js": JS,
+  "shells/desktop.js": JS,
+  "shells/phone.js": JS,
 };
 
 export interface Asset {

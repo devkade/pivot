@@ -7,8 +7,8 @@
 // pixels.
 
 import assert from "node:assert/strict";
-import * as model from "../src/server/static/model.js";
-import * as transcript from "../src/server/static/transcript.js";
+import * as model from "../src/server/static/state/model.js";
+import * as transcript from "../src/server/static/parts/transcript.js";
 
 export interface Entry {
   readonly id: string;

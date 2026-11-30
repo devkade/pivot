@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { installDocument, tagged, type Fake } from "./console-kit.ts";
-import * as shortcuts from "../src/server/static/shortcuts.js";
+import * as shortcuts from "../src/server/static/parts/shortcuts.js";
 
 installDocument();
 
@@ -32,19 +32,21 @@ test("Cmd+/ alone, Shift+/ alone, Alt and another key do not", () => {
   assert.equal(isSheetKey({ metaKey: true, shiftKey: true, code: "Period", key: ">" }), false);
 });
 
-test("the sheet lists only keys the page answers: each one appears in app.js's handlers", async () => {
-  const app = await readFile(fileURLToPath(new URL("../src/server/static/app.js", import.meta.url)), "utf8");
-  const handled: Record<string, RegExp> = {
-    Send: /event\.key === "Enter" && !event\.shiftKey/,
-    "New line": /event\.key === "Enter" && !event\.shiftKey/,
-    "Cycle the thinking level (in a conversation, not All)": /event\.key !== "Tab" \|\| !event\.shiftKey/,
-    "Settings and panels": /event\.key === "\." && \(event\.metaKey \|\| event\.ctrlKey\)/,
-    "Close a popover or the panel": /event\.key === "Escape"/,
-    Shortcuts: /isSheetKey\(event\)/,
+test("the sheet lists only keys the page answers: each one appears in the handlers of the page's boot or its composer", async () => {
+  const read = (path: string) => readFile(fileURLToPath(new URL(`../src/server/static/${path}`, import.meta.url)), "utf8");
+  const app = await read("app.js");
+  const composer = await read("parts/composer.js");
+  const handled: Record<string, [string, RegExp]> = {
+    Send: [composer, /event\.key === "Enter" && !event\.shiftKey/],
+    "New line": [composer, /event\.key === "Enter" && !event\.shiftKey/],
+    "Cycle the thinking level (in a conversation, not All)": [app, /event\.key !== "Tab" \|\| !event\.shiftKey/],
+    "Settings and panels": [app, /event\.key === "\." && \(event\.metaKey \|\| event\.ctrlKey\)/],
+    "Close a popover or the panel": [app, /event\.key === "Escape"/],
+    Shortcuts: [app, /isSheetKey\(event\)/],
   };
   const labels = filterShortcuts("").flatMap((group) => group.items.map((item) => item.label));
   assert.deepEqual(labels.toSorted(), Object.keys(handled).toSorted(), "a new shortcut needs its line here and a handler");
-  for (const [label, handler] of Object.entries(handled)) assert.match(app, handler, `${label} has a handler in app.js`);
+  for (const [label, [source, handler]] of Object.entries(handled)) assert.match(source, handler, `${label} has a handler`);
 });
 
 test("a search keeps the matching rows, a group name keeps the whole group, and nothing matching says so", () => {
