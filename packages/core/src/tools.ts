@@ -366,21 +366,21 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       const job = { pid: args.pid, startedAt: args.startedAt, out: args.out, exit: args.exit };
       if (!(await isJobGroupLeader(job))) return text(`Refused: pid ${args.pid} is not a running process group the shell runner started.`, true);
       const handoverAtMs = args.startedAtMs + args.limitSeconds * 1000;
-      const jobId = await api.commit(
-        async (tx) =>
-          openJobIn(tx, {
-            command: args.command,
-            process: job,
-            owner: { kind: "main" },
-            origin: await originOf(tx, api.conversationId),
-            startedAtMs: args.startedAtMs,
-            handoverAtMs,
-          }),
-        context,
-      );
-      // Never abandoned on a restart (the default for a tool that is not replay-safe): re-adopting the process from
-      // its record after a restart is the whole restart story of a job.
-      await api.createTask(tasks.Job, { jobId }, { ownership: { kind: "conversation" }, background: true, abandonOnRestart: false }, context);
+      // The record and the task that watches it go in one commit: a running Job that no task watches never ends. Never
+      // abandoned on a restart (the default for a tool that is not replay-safe): re-adopting the process from its record
+      // after a restart is the whole restart story of a job.
+      const jobId = await api.commit(async (tx) => {
+        const id = await openJobIn(tx, {
+          command: args.command,
+          process: job,
+          owner: { kind: "main" },
+          origin: await originOf(tx, api.conversationId),
+          startedAtMs: args.startedAtMs,
+          handoverAtMs,
+        });
+        await tx.createTask(tasks.Job, { jobId: id }, { ownership: { kind: "conversation" }, background: true, abandonOnRestart: false });
+        return id;
+      }, context);
       // Already past the threshold when the call let go: the same handover the watch phase would make a second later,
       // made here so the result can name the Ticket a person is about to see a start notice for.
       const handed = runtime.now() >= handoverAtMs ? await handoverJob(runtime, jobId, async (id) => id) : undefined;

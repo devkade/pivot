@@ -231,6 +231,16 @@ export function webhookRequest(
 
 const asset = (pathname: string): string | undefined => (pathname === "/" || pathname === "/index.html" ? "index.html" : pathname.startsWith("/api/") ? undefined : pathname.slice(1));
 
+// A path id is percent-encoded by the client; an escape that does not decode is the caller's input, not a fault.
+function pathId(segment: string, what: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch (error) {
+    if (error instanceof URIError) throw new RequestError("invalid_input", `the ${what} id is not valid percent-encoding`);
+    throw error;
+  }
+}
+
 /** The only parser of a person's HTTP request. Unknown route or method: `not_found`. */
 export function parseRequest(raw: RawRequest): Parsed {
   const { method, path, query } = raw;
@@ -256,7 +266,7 @@ export function parseRequest(raw: RawRequest): Parsed {
     };
     const entry = /^\/api\/entries\/([^/]+)$/.exec(path);
     if (method === "POST" && entry) {
-      const id = decodeURIComponent(entry[1]!);
+      const id = pathId(entry[1]!, "entry");
       if (id.length > BOUNDS.id) throw new RequestError("invalid_input", `the entry id must be at most ${BOUNDS.id} characters`);
       const enabled = body.enabled;
       if (enabled !== undefined && typeof enabled !== "boolean") throw new RequestError("invalid_input", "enabled must be true or false");
@@ -266,10 +276,10 @@ export function parseRequest(raw: RawRequest): Parsed {
       return { kind: "entry", id, ...(enabled === undefined ? {} : { enabled }), ...(scope === undefined ? {} : { scope: scope as Scope }) };
     }
     const ticket = /^\/api\/tickets\/([^/]+)$/.exec(path);
-    if (method === "GET" && ticket) return { kind: "ticket", ticketId: decodeURIComponent(ticket[1]!) };
+    if (method === "GET" && ticket) return { kind: "ticket", ticketId: pathId(ticket[1]!, "Ticket") };
     const killJob = /^\/api\/jobs\/([^/]+)\/kill$/.exec(path);
     if (method === "POST" && killJob) {
-      const jobId = decodeURIComponent(killJob[1]!);
+      const jobId = pathId(killJob[1]!, "job");
       if (jobId.length === 0 || jobId.length > BOUNDS.id) throw new RequestError("invalid_input", `the job id must be at most ${BOUNDS.id} characters`);
       return { kind: "kill-job", jobId };
     }

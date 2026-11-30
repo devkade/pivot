@@ -5,6 +5,40 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ## Unreleased
 
+### Fixed
+
+- The in-process Watchdog no longer lets notices whose thread does not exist yet (a notify channel nobody posted in)
+  take its per-tick notice budget: five of them ahead of a valid notice held it back on every tick. They are skipped
+  without using a slot, and the Watchdog's `tick` health turns `degraded` while any are skipped (`safety.test.ts` T17).
+- A console or script request whose Ticket, job or entry id in the path is not valid percent-encoding
+  (`/api/tickets/%E0%A4%A`, `/api/jobs/%ZZ/kill`) is answered 400 `invalid_input` instead of 500 `internal`
+  (`server-request.test.ts`, `server-http.test.ts`).
+- Closing Pivot waits for each Watchdog to finish stopping (an in-flight tick included) before `close()` and `closed`
+  settle, and a session end that fails still stops them (#51; `watchdogs.test.ts` W7, W8).
+- `server.maxStreams` holds when follow requests arrive together: two console tabs opened at once against the last free
+  slot both got a live stream, because a follow took its slot only after its watch had opened; it now takes the slot
+  first and gives it back when the watch fails to open (#46; `46-follow-stream-bound.test.ts`).
+- The settings schema setup writes next to `config.json` (`config.schema.json`) accepts `main` and `home`, so an
+  editor no longer flags `main.codemode` or `home.channel`, which Pivot itself reads; its root keys now come from the
+  loader's own schema (`config-schema.test.ts`).
+- A reply holding one character longer than Discord's limit (a letter with thousands of combining marks is one
+  character) is delivered in several messages instead of failing after eight attempts: `splitText` cuts such a
+  character between code points, so every piece fits (`text.test.ts` G4-G7).
+- Removing `executors.builtin.maxTurns` from `config.json` restores the default for new Assignments without restarting
+  Pivot (`77-reload-max-turns.test.ts`).
+- A failed file-watch registration logs the directory and error and retries once, so a transient failure no longer
+  leaves config or prompt changes unnoticed (`78-watch-registration.test.ts`).
+- A Main shell command whose handoff to a background job fails no longer leaves Main waiting for a result that never
+  comes: a command that ended just before the handoff returns its own output and exit code, and any other refusal stops
+  the command and says why. A call that ends before the handoff (an abort, a throw) takes its process and files with it
+  instead of leaving them running with no job record (#58; `main-limit.test.ts`). A job's record and the task that
+  watches it are now written in one commit; no test fails a write between them, `jobs.test.ts` shows jobs still run.
+- A Ticket refused because its Executor already ran `maxSessions` Tickets no longer holds one of those sessions: it
+  stays open but never started, so once the running Ticket ends the next one starts, and two refused Tickets no longer
+  block each other's retry (#50; `executor-sessions.test.ts`).
+
+## 0.2.0 — 2026-11-30
+
 ### Added
 
 - A Ticket's thread is named in the person's own language, and its id keeps a readable English slug that Main passes
@@ -41,9 +75,9 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 
 ### Fixed
 
-- A Ticket refused because its Executor already ran `maxSessions` Tickets no longer holds one of those sessions: it
-  stays open but never started, so once the running Ticket ends the next one starts, and two refused Tickets no longer
-  block each other's retry (#50; `executor-sessions.test.ts`).
+- After Main's conversation is compacted, its summary keeps the Executor's news reports in the digest of what was said;
+  before, a `progress` Report sent as a note was left out and only heartbeats showed (#48; `compaction-summary.test.ts`
+  CP5).
 - A request that arrives while the supervisor swaps generations is answered by the next generation instead of being
   reset ("socket hang up"): the proxy sends it again when the departing generation closed it unanswered (`3371fde`;
   `proxy.test.ts`, the swap e2e 0 of 48 failed against 5 of 48 before).
@@ -69,6 +103,9 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 - Model requests record `pi.ai.request` spans and the `pi.ai.tokens` and `pi.ai.cost` metrics again; they had stopped
   on 2026-11-10 when the host started handing Durable pi-coding-agent's `ModelRuntime` (`690dd80`; seen live in verify
   run `20261119-133518`).
+- A console served on the tailnet at port 443 admits a browser that names it without the port
+  (`https://box.tail.ts.net`): its Host and Origin used to be refused as "not this tailnet authority", which only the
+  `:443` form passed (`server-admit.test.ts`).
 
 ### Tests and verification
 

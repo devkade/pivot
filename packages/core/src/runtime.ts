@@ -205,13 +205,13 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
   }
 
   async function reconfigure(live: LiveSettings): Promise<void> {
-    if (live.maxTurns !== undefined && (!Number.isInteger(live.maxTurns) || live.maxTurns < 1)) {
+    if (live.maxTurns != null && (!Number.isInteger(live.maxTurns) || live.maxTurns < 1)) {
       throw new RangeError("maxTurns must be an integer of 1 or more");
     }
     if (live.mainModel) options.mainModel = live.mainModel;
     if (live.executorModel) options.executorModel = live.executorModel;
     if (live.thinkingLevel) options.thinkingLevel = live.thinkingLevel;
-    if (live.maxTurns !== undefined && options.builtinExecutor) options.builtinExecutor = { ...options.builtinExecutor, maxTurns: live.maxTurns };
+    if (live.maxTurns !== undefined && options.builtinExecutor) options.builtinExecutor = { ...options.builtinExecutor, maxTurns: live.maxTurns ?? undefined };
     // ticket-task.ts reads `options.executorPromptSuffix` at each Assignment, so this reaches Tickets that start later.
     if (live.mainPromptSuffix !== undefined) options.mainPromptSuffix = live.mainPromptSuffix;
     if (live.executorPromptSuffix !== undefined) options.executorPromptSuffix = live.executorPromptSuffix;
@@ -379,7 +379,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       await sweeper?.stop();
     };
 
-    const closed = harness.closed.then(async (end) => {
+    const ended = harness.closed.then(async (end) => {
       flags.ended = true;
       await stopSweeper();
       await stopExtensions();
@@ -434,12 +434,13 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       await stopSweeper();
       await stopExtensions();
       await harness.close(CTX);
-      await closed;
+      await ended;
       throw error;
     }
-    const watchdogsFrom = (factories: readonly WatchdogFactory[]) =>
-      startWatchdogs({ core: api, closed, factories, onError: options.onWatchdogError ?? runtime.reportExtension });
+    const watchdogsFrom = (factories: readonly WatchdogFactory[]) => startWatchdogs({ core: api, closed: ended, factories, onError: options.onWatchdogError ?? runtime.reportExtension });
     let watchdogs = watchdogsFrom(options.watchdogs ?? []);
+    // The Watchdogs stop on `ended` and `closed` waits for that stop, so neither waits on the other. It reads `watchdogs` after flags.ended is set, when a reload no longer replaces it.
+    const closed = ended.finally(() => watchdogs.stop());
 
     // Reloads run one at a time; close waits for the one in flight, so no handle it starts outlives the session.
     let restarting: Promise<void> = Promise.resolve();
