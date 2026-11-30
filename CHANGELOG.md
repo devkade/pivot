@@ -111,9 +111,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - The release gates are tested both ways on throwaway git repositories with real tags: unchanged passes, a line added
   under a released heading fails, a deleted section fails, a reordered pair fails, a duplicate version fails, a heading in
   another form fails, a tag whose tree says `0.0.0` fails, a stale `@pivot/*` pin fails, a tag with no section for its own
-  version fails, a line merged under a section recorded after its tag fails with `--base`, and a missing tag exits 2
-  rather than passing (`scripts/{changelog,check-changelog,check-release,release-notes}.test.ts`;
-  63 tests, one of them run under a git hook's `GIT_DIR` so a fixture cannot write into the real repository).
+  version fails, and a line merged under a section recorded after its tag fails with `--base`. A missing explicit
+  `--tag` exits 1, while automatic selection without any release tags exits 2. The bump tests also check that
+  `--root-only` leaves pins and the lockfile untouched and that a failed npm check does not write the manifest.
 
 ## 0.2.0 — 2026-11-30
 
