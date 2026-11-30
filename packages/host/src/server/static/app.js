@@ -54,8 +54,37 @@ store.on("access", () => {
 
 mountShortcutsSheet(document.body, ctx, { fallbackFocus: () => shell?.input() });
 
-// Escape closes whichever popover is open, then the panel. ⌘. / Ctrl+. toggles the panel. Shift+Tab cycles the open
-// conversation's thinking level, like Pi; the browser's own focus shift is prevented only when there is a level to go to.
+// The skip link moves focus to the shell's body (its <main>), past the frame's controls; the fragment stays the route.
+document.querySelector(".skip-link").addEventListener("click", (event) => {
+  event.preventDefault();
+  const body = root.querySelector("main");
+  body.tabIndex = -1;
+  body.focus();
+});
+
+// The one status line says what the last action did (the actions clear it when another view opens).
+const statusLine = document.querySelector(".status-line");
+store.on("status", () => (statusLine.textContent = state.status));
+
+// Focus goes back to what opened the panel once it closes, when focus was in it (and so would fall to the page).
+let panelOpener;
+store.on("panel", () => {
+  if (state.panelOpen) {
+    panelOpener ??= document.activeElement;
+    return;
+  }
+  const opener = panelOpener;
+  panelOpener = undefined;
+  const focused = document.activeElement;
+  if (focused === document.body || document.getElementById("panel")?.contains(focused)) {
+    if (opener?.isConnected && opener !== document.body) opener.focus();
+    else shell?.input()?.focus();
+  }
+});
+
+// Escape closes whichever popover is open, then the panel, from any focus, and focus returns to what opened it.
+// ⌘. / Ctrl+. toggles the panel. Shift+Tab cycles the open conversation's thinking level, like Pi; the browser's own
+// focus shift is prevented only when there is a level to go to.
 document.addEventListener("keydown", (event) => {
   if (isSheetKey(event)) {
     event.preventDefault();
@@ -72,10 +101,13 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     if (state.openPicker !== undefined) {
       event.preventDefault();
+      const popover = [...root.querySelectorAll(".agent-popover")].find((node) => !node.hidden);
+      const toggle = popover && root.querySelector(`[aria-controls="${popover.id}"]`);
       actions.setPicker(state.view, undefined);
+      toggle?.focus();
       return;
     }
-    if (state.panelOpen && event.target === document.body) {
+    if (state.panelOpen) {
       event.preventDefault();
       actions.setPanelOpen(false);
     }

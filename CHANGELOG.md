@@ -24,6 +24,15 @@ message says why and which tests or runs stand behind it. Releases are identifie
   narrows, so the body keeps room to read and write in down to 721 px. The composer's input has a visible label, and
   its placeholder is an example (`console-tabs.test.ts`, `console-state.test.ts`, `console-shortcuts.test.ts`,
   `packages/e2e/test/console/desktop.e2e.test.ts` at 1440, 1280, 800, 768 and 721 wide).
+- The console reads in Korean, with Pivot's own nouns (Ticket, Executor, Main, Report and the rest of the glossary)
+  kept in English; ages read "n분 전", "어제" for yesterday. Its look follows fixed rules in light and dark, after the
+  system's appearance: a five-step type scale (nothing under 12 px, 13 px on a phone, 16 px phone inputs), spacing
+  in steps of 4 px, text at 4.5:1 contrast or more, targets of 24 px (44 px on a phone), a 2 px focus ring inside
+  every control, and no animation under reduced motion; red marks only errors. A skip link is the first stop, one
+  status line says what a send, a stop, a model change or a job kill did, icon buttons are named, the model and
+  thinking toggles name the picker they open, and Escape closes a picker or the panel from any focus and returns
+  focus to what opened it (`packages/e2e/test/console/look.e2e.test.ts` at 1440, 1280 and 390 wide in light and
+  dark, `console-state.test.ts`, `console-time.test.ts`).
 
 ## 0.3.0 — 2026-12-01
 

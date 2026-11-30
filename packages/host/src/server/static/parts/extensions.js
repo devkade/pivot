@@ -4,12 +4,12 @@
 
 import { el } from "./transcript.js";
 
-const SCOPE_LABELS = { both: "both", main: "main", executor: "executor" };
+const SCOPE_LABELS = { both: "둘 다", main: "Main", executor: "Executor" };
 
 const APPLIED = {
-  swapping: "saved; the supervisor was asked for a new process, and the change applies when it opens",
-  restart: "saved; no supervisor runs this Pivot, so the change applies at the next start",
-  unchanged: "already so; nothing changed",
+  swapping: "저장했습니다. 감독 프로세스에 새 프로세스 시작을 요청했습니다. 새 프로세스가 시작되면 적용됩니다.",
+  restart: "저장했습니다. 이 Pivot을 관리하는 감독 프로세스가 없어 다음 시작 시 적용됩니다.",
+  unchanged: "이미 같은 설정이라 변경하지 않았습니다.",
 };
 
 /**
@@ -44,12 +44,12 @@ export function mountExtensions(box, api) {
   function row(item) {
     const line = el("div", `ext-row${item.enabled ? "" : " off"}`);
     const name = el("div", "ext-name");
-    name.append(el("span", "ext-id", item.id), el("span", "ext-package", item.builtin ? `${item.package} \u00b7 built in` : item.package));
+    name.append(el("span", "ext-id", item.id), el("span", "ext-package", item.builtin ? `${item.package} \u00b7 내장` : item.package));
     const controls = el("div", "ext-controls");
     if (item.scopes.length > 0) {
       const group = el("div", "ext-scope");
       group.setAttribute("role", "radiogroup");
-      group.setAttribute("aria-label", `${item.id} serves`);
+      group.setAttribute("aria-label", `${item.id} 적용 대상`);
       for (const scope of item.scopes) {
         const button = el("button", `ext-scope-option${item.scope === scope ? " active" : ""}`, SCOPE_LABELS[scope] ?? scope);
         button.type = "button";
@@ -68,7 +68,7 @@ export function mountExtensions(box, api) {
     input.type = "checkbox";
     input.checked = item.enabled;
     input.disabled = busy !== undefined;
-    input.setAttribute("aria-label", `${item.id} on`);
+    input.setAttribute("aria-label", `${item.id} 켜기`);
     input.addEventListener("change", () => void change(item.id, { enabled: input.checked }));
     toggle.append(input, el("span", "ext-switch"));
     controls.append(toggle);
@@ -78,7 +78,7 @@ export function mountExtensions(box, api) {
 
   function render() {
     const frag = document.createDocumentFragment();
-    frag.append(el("p", "ext-lead", "Saved to the settings file after a start's own check; Main and the Executor pick it up when the new process opens."));
+    frag.append(el("p", "ext-lead", "시작할 때와 같은 검사를 거친 뒤 Settings 파일에 저장합니다. 새 프로세스가 시작되면 Main과 Executor에 적용됩니다."));
     if (note) frag.append(el("p", "ext-note", note));
     if (error) frag.append(el("p", "ext-error", error));
     for (const item of items) frag.append(row(item));

@@ -34,7 +34,7 @@ export function mountIdentity(box, { store }) {
 }
 
 /** The open view's name: Main, All or the Ticket's title. */
-export const titleOf = (state, view) => (view.kind === "main" ? "Main" : view.kind === "all" ? "All" : state.tickets.find((ticket) => ticket.ticketId === view.id)?.title || view.id);
+export const titleOf = (state, view) => (view.kind === "main" ? "Main" : view.kind === "all" ? "전체" : state.tickets.find((ticket) => ticket.ticketId === view.id)?.title || view.id);
 
 export function mountTitle(box, { store }) {
   const title = el("span", "view-title");
@@ -51,7 +51,7 @@ export function mountHealth(box, { store }) {
   box.append(health);
   const render = () => {
     const entries = store.state.health;
-    health.textContent = entries === null ? "health unavailable" : (entries ?? []).map((entry) => `${entry.key}: ${entry.status}`).join("  \u2022  ");
+    health.textContent = entries === null ? "Health board를 불러오지 못했습니다" : (entries ?? []).map((entry) => `${entry.key}: ${entry.status}`).join("  \u2022  ");
   };
   render();
   return mounted(health, [store.on("health", render)]);
@@ -65,7 +65,7 @@ export function mountTailnet(box, { store }) {
     const access = store.state.access;
     tailnet.replaceChildren();
     if (access?.state !== "ready" || !access.url) return;
-    const copy = el("button", undefined, "copy");
+    const copy = el("button", undefined, "복사");
     copy.type = "button";
     copy.addEventListener("click", () => void navigator.clipboard?.writeText(`${access.url}/`));
     tailnet.append(el("span", undefined, access.url), copy);
@@ -82,7 +82,7 @@ export function mountConnection(box, { store }) {
   const render = () => {
     const { connected, connDetail } = store.state;
     conn.classList.toggle("down", !connected);
-    text.textContent = connected ? "live" : (connDetail ?? "reconnecting\u2026");
+    text.textContent = connected ? "연결됨" : (connDetail ?? "다시 연결하는 중…");
   };
   render();
   return mounted(conn, [store.on("connection", render)]);
@@ -93,9 +93,9 @@ export function mountConnection(box, { store }) {
  * beside Main's conversation, always in sight; without it, it shows only while Main is the open view.
  */
 export function mountStopMain(box, { store, actions }, { withMain = false } = {}) {
-  const stop = el("button", "stop-main", "stop");
+  const stop = el("button", "stop-main", "중지");
   stop.type = "button";
-  stop.title = "Stop Main's run; the messages waiting behind it stay and are answered next";
+  stop.title = "Main의 실행을 중지합니다. 대기 중인 메시지는 그대로 남아 다음에 답합니다.";
   box.append(stop);
   const render = () => {
     stop.hidden = !((withMain || sameView(store.state.view, MAIN)) && buildRows(entriesOfView(store.state, MAIN)).working);
@@ -118,8 +118,8 @@ export function mountStopMain(box, { store, actions }, { withMain = false } = {}
 export function mountPanelToggle(box, { store, actions }) {
   const toggle = el("button", "panel-toggle", "\u2630");
   toggle.type = "button";
-  toggle.title = "Settings and panels (\u2318. / Ctrl+.)";
-  toggle.setAttribute("aria-label", "Settings and panels");
+  toggle.title = "Settings 및 패널 (\u2318. / Ctrl+.)";
+  toggle.setAttribute("aria-label", "Settings 및 패널");
   toggle.setAttribute("aria-controls", "panel");
   box.append(toggle);
   const render = () => {

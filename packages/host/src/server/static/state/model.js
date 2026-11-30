@@ -134,10 +134,14 @@ export function contextTone(percent) {
   return undefined;
 }
 
+const THINKING_LABELS = { off: "끔", minimal: "최소", low: "낮음", medium: "중간", high: "높음", xhigh: "매우 높음" };
+
+export const thinkingLabel = (level = "off") => (Object.hasOwn(THINKING_LABELS, level) ? THINKING_LABELS[level] : level);
+
 function dividerText(prev, next) {
   const parts = [];
-  if (prev.model !== next.model) parts.push(`model ${shortModel(prev.model)} \u2192 ${shortModel(next.model)}`);
-  if (prev.thinkingLevel !== next.thinkingLevel) parts.push(`thinking ${prev.thinkingLevel ?? "off"} \u2192 ${next.thinkingLevel ?? "off"}`);
+  if (prev.model !== next.model) parts.push(`모델 ${shortModel(prev.model)} \u2192 ${shortModel(next.model)}`);
+  if (prev.thinkingLevel !== next.thinkingLevel) parts.push(`사고 수준 ${thinkingLabel(prev.thinkingLevel)} \u2192 ${thinkingLabel(next.thinkingLevel)}`);
   return parts.join(" \u00b7 ");
 }
 

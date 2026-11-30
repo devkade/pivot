@@ -34,12 +34,12 @@ test("the Models panel asks /api/agents with the conversation its route requires
   assert.equal(tagged(box, "ext-error").length, 0, "no refusal is drawn");
   const selects = tagged(box, "model-select");
   assert.equal(selects.length, 3, "a model per role and Main's level; the Executor's level is its own entry's");
-  assert.deepEqual(selects.map((select) => select.getAttribute("aria-label")), ["Main model", "Main thinking level", "Executor (new Tickets) model"]);
+  assert.deepEqual(selects.map((select) => select.getAttribute("aria-label")), ["Main 모델", "Main 사고 수준", "Executor (새 Ticket) 모델"]);
   // The catalogue comes from the agents answer's `catalogue.items`, one <optgroup> per provider: read from the wrong
   // field, the list held only the "(not offered now)" row and no thinking level at all.
   const offered = walk(box).filter((node) => node.tagName === "optgroup").map((group) => (group as unknown as { label: string }).label);
   assert.deepEqual([...new Set(offered)], ["anthropic", "opencodex"], "both providers of the catalogue are offered");
-  assert.equal(walk(box).filter((node) => node.tagName === "option").some((option) => option.textContent.includes("not offered now")), false, "the file's models are in the catalogue");
+  assert.equal(walk(box).filter((node) => node.tagName === "option").some((option) => option.textContent.includes("현재 제공되지 않음")), false, "the file's models are in the catalogue");
   assert.deepEqual(walk(box).filter((node) => node.tagName === "option").map((option) => (option as unknown as { value: string }).value), ["anthropic/claude-opus-5-5", "opencodex/combo/deepseek-v4.1-flash", "", "off", "low", "medium", "high", "anthropic/claude-opus-5-5", "opencodex/combo/deepseek-v4.1-flash"]);
 });
 

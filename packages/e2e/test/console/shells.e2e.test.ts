@@ -70,7 +70,7 @@ test("the same URL opens the same Ticket in the desktop shell and in the phone s
       assert.equal(await shellOf(page), shell);
       await page.waitForSelector(`${TICKET_CONV} >> text=ticket entry 40`);
       assert.equal((await kept(page)).title, "Fix the build", `${shell}: the Ticket is what is open`);
-      assert.equal(await page.textContent(`.composer[data-view="ticket:T1"] .composer-label`), "Message this ticket's Executor", `${shell}: the composer writes to that Ticket`);
+      assert.equal(await page.textContent(`.composer[data-view="ticket:T1"] .composer-label`), "이 Ticket의 Executor에게", `${shell}: the composer writes to that Ticket`);
       assert.equal(new URL(page.url()).hash, "#/ticket/T1");
     } finally {
       await context.close();

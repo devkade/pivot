@@ -19,18 +19,20 @@ export function mountPhone(root, ctx) {
   const topbar = el("header", "topbar");
   const back = el("button", "phone-back", "\u2039");
   back.type = "button";
-  back.title = "All conversations";
-  back.setAttribute("aria-label", "All conversations");
+  back.title = "모든 대화";
+  back.setAttribute("aria-label", "모든 대화");
   const main = el("main", "phone-screens");
   const list = el("section", "phone-list");
-  list.setAttribute("aria-label", "Conversations");
+  list.setAttribute("aria-label", "대화");
   const item = el("section", "phone-item");
   const conversation = el("div", "center-conversation");
   const composer = el("div", "center-composer");
   const panel = el("aside", "panel");
   panel.id = "panel";
-  panel.setAttribute("aria-label", "Panels");
-  topbar.append(back);
+  panel.setAttribute("aria-label", "패널");
+  // The page's one heading names what is open.
+  const heading = el("h1", "phone-heading");
+  topbar.append(back, heading);
   item.append(conversation, composer);
   main.append(list, item);
   frame.append(topbar, main, panel);
@@ -46,7 +48,7 @@ export function mountPhone(root, ctx) {
   show("item");
 
   const parts = [
-    mountTitle(topbar, ctx),
+    mountTitle(heading, ctx),
     mountStopMain(topbar, ctx),
     mountConnection(topbar, ctx),
     mountPanelToggle(topbar, ctx),

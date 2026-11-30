@@ -6,7 +6,7 @@ export function createClient({ fetch, EventSource, origin }) {
   async function request(path, init) {
     const res = await fetch(new URL(path, origin), init);
     const body = await res.json().catch(() => undefined);
-    if (!res.ok) throw Object.assign(new Error(body?.message ?? `request failed: ${res.status}`), { status: res.status });
+    if (!res.ok) throw Object.assign(new Error(body?.message ?? `요청 실패: ${res.status}`), { status: res.status });
     return body;
   }
   return {

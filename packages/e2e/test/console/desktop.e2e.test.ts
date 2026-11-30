@@ -65,7 +65,7 @@ for (const viewport of [WIDE, LAPTOP]) {
       assert.equal(await page.locator(`${BODY_TAB}[aria-selected="true"]`).count(), 0);
       assert.ok(await page.isVisible(".body-empty"));
       // All shows the Tickets, never Main's entries, and has no composer of its own to reach Main through.
-      await page.click('.sidebar .nav-item:has-text("All")');
+      await page.click('.sidebar .nav-item:has-text("전체")');
       await page.waitForSelector('.conv[data-view="all"] >> text=notes entry 4');
       assert.equal(await page.locator('.conv[data-view="all"] >> text=main entry').count(), 0);
       assert.equal(await page.isVisible('.composer[data-view="all"]'), false);
@@ -106,18 +106,18 @@ for (const viewport of [WIDE, LAPTOP]) {
   test(`${viewport.width} wide: the Jobs, Models and Extensions tabs work from the bottom panel`, async () => {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
     try {
-      assert.equal(await page.isVisible('section[aria-label="Panel"]'), false);
+      assert.equal(await page.isVisible('section[aria-label="패널"]'), false);
       await page.click(".toggle-panel");
-      assert.ok(await page.isVisible('section[aria-label="Panel"]'));
-      for (const name of ["Models", "Extensions", "Jobs"]) {
+      assert.ok(await page.isVisible('section[aria-label="패널"]'));
+      for (const [name, id] of [["모델", "models"], ["Extension", "extensions"], ["작업", "jobs"]]) {
         await page.click(`.bottom-panel [role="tab"]:has-text("${name}")`);
         assert.equal(await page.getAttribute(`.bottom-panel [role="tab"]:has-text("${name}")`, "aria-selected"), "true");
         // Read the section's own state: the fake core serves no models, so a shown section may still be empty.
         const shown = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".bottom-panel [role=tabpanel]")].filter((node) => !node.hidden).map((node) => node.id));
-        assert.deepEqual(shown, [`panel-${name.toLowerCase()}`], `${name} shows its section and only it`);
+        assert.deepEqual(shown, [`panel-${id}`], `${name} shows its section and only it`);
       }
       await page.keyboard.press("Control+Period");
-      assert.equal(await page.isVisible('section[aria-label="Panel"]'), false, "the panel's key closes it");
+      assert.equal(await page.isVisible('section[aria-label="패널"]'), false, "the panel's key closes it");
     } finally {
       await context.close();
     }
@@ -146,23 +146,23 @@ test("the tab strip answers the arrow keys and Delete, and each close button is 
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, LAPTOP);
   try {
     await page.click('.sidebar .nav-item:has-text("Write the notes")');
-    await page.click('.sidebar .nav-item:has-text("All")');
-    assert.deepEqual(await tabNames(page), ["Fix the build", "Write the notes", "All"]);
-    assert.deepEqual(await page.locator(".tab-close").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label"))), ["Close Fix the build", "Close Write the notes", "Close All"]);
-    await page.focus(`${BODY_TAB}:has-text("All")`);
+    await page.click('.sidebar .nav-item:has-text("전체")');
+    assert.deepEqual(await tabNames(page), ["Fix the build", "Write the notes", "전체"]);
+    assert.deepEqual(await page.locator(".tab-close").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label"))), ["Fix the build 닫기", "Write the notes 닫기", "전체 닫기"]);
+    await page.focus(`${BODY_TAB}:has-text("전체")`);
     await page.keyboard.press("ArrowRight");
     assert.equal(await selectedTab(page), "Fix the build", "the arrows wrap");
     assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Fix the build");
     await page.keyboard.press("ArrowRight");
     assert.equal(await selectedTab(page), "Write the notes");
     await page.keyboard.press("Delete");
-    assert.deepEqual(await tabNames(page), ["Fix the build", "All"]);
-    assert.equal(await selectedTab(page), "All", "closing the open tab opens its neighbour");
-    assert.equal(await page.evaluate(() => document.activeElement?.textContent), "All", "and focus lands on it");
-    await page.click('[aria-label="Close Fix the build"]');
-    assert.deepEqual(await tabNames(page), ["All"]);
-    assert.equal(await selectedTab(page), "All", "closing another tab keeps the open one");
-    await page.click('[aria-label="Close All"]');
+    assert.deepEqual(await tabNames(page), ["Fix the build", "전체"]);
+    assert.equal(await selectedTab(page), "전체", "closing the open tab opens its neighbour");
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), "전체", "and focus lands on it");
+    await page.click('[aria-label="Fix the build 닫기"]');
+    assert.deepEqual(await tabNames(page), ["전체"]);
+    assert.equal(await selectedTab(page), "전체", "closing another tab keeps the open one");
+    await page.click('[aria-label="전체 닫기"]');
     assert.deepEqual(await tabNames(page), []);
     assert.equal(new URL(page.url()).hash, "#/main", "with no tab left, Main is what is open");
   } finally {
@@ -177,7 +177,7 @@ test("the frame names its landmarks and has one h1", async () => {
     const landmarks = await page.evaluate(() =>
       [...document.querySelectorAll("header.titlebar, nav.activitybar, aside.sidebar, main, aside.mainbar, footer.statusbar")].map((node) => `${node.tagName.toLowerCase()}:${node.getAttribute("aria-label")}`),
     );
-    assert.deepEqual(landmarks, ["header:Title bar", "nav:Activity bar", "aside:Primary sidebar", "main:Body", "aside:Main", "footer:Status bar"]);
+    assert.deepEqual(landmarks, ["header:제목 표시줄", "nav:활동 표시줄", "aside:기본 사이드바", "main:본문", "aside:Main", "footer:상태 표시줄"]);
     // The sidebar and Main swap sides together, and the choice survives a reload.
     const leftOf = (selector: string) => page.locator(selector).evaluate((node) => node.getBoundingClientRect().left);
     assert.ok((await leftOf("aside.sidebar")) < (await leftOf("aside.mainbar")));
@@ -208,8 +208,9 @@ test("Shift+Tab changes the thinking level of the conversation in focus: Main's 
       });
     }
     await page.reload();
-    await page.waitForSelector('.composer[data-view="ticket:T1"] .thinking-toggle:has-text("off")');
-    await page.waitForSelector('.composer[data-view="main"] .thinking-toggle:has-text("off")');
+    // "끔" is the "off" level's label.
+    await page.waitForSelector('.composer[data-view="ticket:T1"] .thinking-toggle:has-text("끔")');
+    await page.waitForSelector('.composer[data-view="main"] .thinking-toggle:has-text("끔")');
 
     const posted = (path: string) => page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === path);
     await page.focus(MAIN_INPUT);

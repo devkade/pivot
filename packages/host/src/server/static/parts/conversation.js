@@ -12,16 +12,16 @@ const rowSelector = (key) => `[data-row-key="${CSS.escape(key)}"]`;
 
 // Why the transcript is empty: it is loading, it is empty, or it could not be read.
 function placeholder(state, view) {
-  if (view.kind === "all") return el("div", "placeholder", openTickets(state.tickets).length === 0 ? "no Ticket in flight" : "no entries yet");
+  if (view.kind === "all") return el("div", "placeholder", openTickets(state.tickets).length === 0 ? "진행 중인 Ticket이 없습니다" : "아직 대화 기록이 없습니다");
   const conversation = state.conversations.get(viewKey(view));
   if (conversation?.error !== undefined) {
     const node = el("div", "placeholder placeholder-error");
-    node.append(el("div", undefined, `could not load this conversation: ${conversation.error}`), el("div", "placeholder-note", "retrying…"));
+    node.append(el("div", undefined, `대화를 불러오지 못했습니다: ${conversation.error}`), el("div", "placeholder-note", "다시 시도하는 중…"));
     return node;
   }
   // A Ticket with no Executor conversation yet is not an error: the Executor is created on its first message.
-  if (view.kind === "ticket" && !conversation?.loaded) return el("div", "placeholder", "no Executor conversation yet");
-  return el("div", "placeholder", conversation?.loaded ? "no entries yet" : "loading…");
+  if (view.kind === "ticket" && !conversation?.loaded) return el("div", "placeholder", "아직 Executor 대화가 없습니다");
+  return el("div", "placeholder", conversation?.loaded ? "아직 대화 기록이 없습니다" : "불러오는 중…");
 }
 
 /** The first row whose bottom is below the scroller's top, and how far its top sits from that edge. */
@@ -42,7 +42,7 @@ export function mountConversation(box, { store, actions }, { of }) {
   const wrap = el("div", "conv");
   const scroller = el("div", "conv-scroller");
   const column = el("div", "conv-column");
-  const older = el("button", "conv-older", "load older");
+  const older = el("button", "conv-older", "이전 기록 불러오기");
   older.type = "button";
   const rows = el("div", "conv-rows");
   const working = el("div", "conv-working");
@@ -50,8 +50,8 @@ export function mountConversation(box, { store, actions }, { of }) {
   working.append(el("span", "dot"), workingText);
   const toBottom = el("button", "conv-bottom", "\u2193");
   toBottom.type = "button";
-  toBottom.title = "scroll to the newest";
-  toBottom.setAttribute("aria-label", "scroll to the newest");
+  toBottom.title = "최신 기록으로 이동";
+  toBottom.setAttribute("aria-label", "최신 기록으로 이동");
   column.append(older, rows, working);
   scroller.append(column);
   wrap.append(scroller, toBottom);
@@ -93,7 +93,7 @@ export function mountConversation(box, { store, actions }, { of }) {
     const ticket = view.kind === "ticket" ? state.tickets.find((item) => item.ticketId === view.id) : undefined;
     // Only a tool call with no result is work in progress, and the model says which run that is.
     working.hidden = !(built.working || ticket?.status === "working");
-    workingText.textContent = built.working ? "working…" : "the ticket is working…";
+    workingText.textContent = built.working ? "진행 중…" : "Ticket 진행 중…";
     older.hidden = view.kind === "all" || state.conversations.get(viewKey(view))?.exhausted === true;
     updateToBottom();
   }
@@ -139,9 +139,9 @@ export function mountConversation(box, { store, actions }, { of }) {
     const code = button?.parentElement?.querySelector("code");
     if (!code) return;
     void navigator.clipboard?.writeText(code.textContent ?? "");
-    button.textContent = "copied";
+    button.textContent = "복사됨";
     setTimeout(() => {
-      button.textContent = "copy";
+      button.textContent = "복사";
     }, 1200);
   });
 

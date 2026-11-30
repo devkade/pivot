@@ -15,7 +15,7 @@ export function mountTabStrip(box, { store, actions }) {
   const { state } = store;
   const strip = el("div", "tabs");
   strip.setAttribute("role", "tablist");
-  strip.setAttribute("aria-label", "Open tabs");
+  strip.setAttribute("aria-label", "열린 탭");
   box.append(strip);
 
   function render() {
@@ -40,8 +40,8 @@ export function mountTabStrip(box, { store, actions }) {
         const close = el("button", "tab-close");
         close.type = "button";
         close.tabIndex = -1;
-        close.setAttribute("aria-label", `Close ${title}`);
-        close.title = `Close ${title}`;
+        close.setAttribute("aria-label", `${title} 닫기`);
+        close.title = `${title} 닫기`;
         close.append(icon("close"));
         close.addEventListener("click", () => actions.closeTab(view));
         wrap.append(tab, close);
