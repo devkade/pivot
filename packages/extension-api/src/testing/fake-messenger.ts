@@ -6,7 +6,7 @@ import type { ExtensionHandle } from "../handle.ts";
 import type { TriggerAPI } from "../trigger-api.ts";
 import { splitText, textLength, type TextLimit } from "../text.ts";
 import { threadKey, type ThreadKey } from "../thread.ts";
-import type { Author, Receive, Trigger } from "../trigger.ts";
+import type { Author, Receive, ReplyTarget, Trigger } from "../trigger.ts";
 import type { SurfaceContractAdapter } from "./surface-driver.ts";
 
 // The limit the fake platform carries: what a real Channel would declare. Tests that need a small one pass their own.
@@ -38,6 +38,7 @@ export interface FakePost {
   readonly addressed?: boolean;
   readonly inThread?: ThreadKey;
   readonly author?: Author;
+  readonly replyTo?: ReplyTarget; // the post is a platform reply to this message
 }
 
 // Provides both TriggerAPI and ChannelAPI from one fake (issue 04: "fake-messenger.ts splits with it or provides
@@ -409,6 +410,7 @@ function build(platform: Platform): FakeMessenger {
         receivedAt: now(),
         addressed: post.addressed ?? true,
         raw: { messageId: triggerId },
+        ...(post.replyTo === undefined ? {} : { replyTo: post.replyTo }),
       };
       record(thread, trigger, false);
       if (platform.connected && platform.active) await platform.active.ingest(thread, trigger);

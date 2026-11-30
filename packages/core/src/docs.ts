@@ -13,6 +13,8 @@ export type DispositionState =
   // The user typed into this Ticket's Executor (`receive`'s `deliverTo`); Main never saw the Trigger as a message to route.
   | { kind: "ticket"; ticketId: string };
 
+export type ReplyState = { messageId: string; author: { id: string; name: string | null } | null; text: string | null; fromPivot: boolean };
+
 export type TriggerState = {
   received: boolean;
   source: { entry: EntryId };
@@ -26,6 +28,9 @@ export type TriggerState = {
   disposition: DispositionState | null;
   // Threads the text pointed at when it was received (the trigger's references), own Threads removed.
   references: string[];
+  // The message the Trigger replied to (`Trigger.replyTo`). Absent on a plain message and on every record written before
+  // the field existed, which read as a plain message: no migration is needed.
+  replyTo?: ReplyState;
   // Tickets this Trigger was delivered to. Records written before S4 lack the field, so readers default it to [].
   // `answers` (S5): the question ids that delivery closed; present only when the delivery named some.
   delivered: { ticketId: string; result: "delivered" | "resumed"; attached: boolean; answers?: string[] }[];

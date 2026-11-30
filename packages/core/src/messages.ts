@@ -115,9 +115,34 @@ export function handoverNoticeText(trigger: Trigger, ticketId: string, reason: s
   ].join("\n");
 }
 
+// How much of a replied-to message's text a card quotes. The whole text stays in the Trigger's record.
+export const REPLY_TEXT_MAX = 300;
+
+// What a person replied to, quoted on one line: Main and the Executor read which message the reply points at without
+// fetching it. Undefined for a plain message, so a card without a reply is byte for byte what it was.
+export function replyOf(trigger: Trigger): string | undefined {
+  const reply = trigger.replyTo;
+  if (reply === undefined) return undefined;
+  const who = reply.author === undefined ? undefined : (reply.author.name ?? reply.author.id);
+  const from = who === undefined ? (reply.fromPivot === true ? " from Pivot" : "") : ` from ${who}${reply.fromPivot === true ? " (Pivot's own message)" : ""}`;
+  const head = `message ${triggerRefOf(trigger.source, reply.messageId)}${from}`;
+  if (reply.text === undefined) return `${head} (its text could not be read)`;
+  const flat = reply.text.replace(/\s+/g, " ").trim();
+  if (flat === "") return `${head} (no text)`;
+  return `${head}: "${flat.length > REPLY_TEXT_MAX ? `${cutGrapheme(flat, REPLY_TEXT_MAX - 3)}...` : flat}"`;
+}
+
+// The trigger card's line for a reply.
+export function replyLine(trigger: Trigger): string | undefined {
+  const reply = replyOf(trigger);
+  return reply === undefined ? undefined : `in reply to: ${reply}`;
+}
+
 export function deliveryText(trigger: Trigger): string {
   const author = trigger.author.name ?? trigger.author.id;
-  return `The person (${author}) wrote in thread ${trigger.threadKeys[0]} (message ${triggerRefOf(trigger.source, trigger.triggerId)}): ${trigger.text}`;
+  const reply = replyOf(trigger);
+  const message = `message ${triggerRefOf(trigger.source, trigger.triggerId)}${reply === undefined ? "" : `, in reply to ${reply}`}`;
+  return `The person (${author}) wrote in thread ${trigger.threadKeys[0]} (${message}): ${trigger.text}`;
 }
 
 // The text of an answer: every answered question with its id and text, then the person's words.

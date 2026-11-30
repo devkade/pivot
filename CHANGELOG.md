@@ -7,6 +7,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- When a person answers a Discord message with Discord's reply, Main's trigger card gains an `in reply to:` line
+  naming the replied-to message, its author, whether it is Pivot's own, and its text (cut to 300 characters); a
+  delivery to an Executor carries the same. A target Discord did not embed is read once; a failed read still delivers
+  the message, without the text (`reply-target.test.ts` RT1-RT6, messenger `extension.test.ts` replyTo).
 - Use `pivot` to manage a published runtime artifact without a Git checkout. Check for updates without writing files,
   activate releases from downloads or a local folder, roll back to the previous release, verify installed files, or
   uninstall without removing config or state. Version reports runtime minimums without reading config. A failed

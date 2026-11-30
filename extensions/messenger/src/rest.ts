@@ -1,4 +1,4 @@
-import { DiscordGoneError, type DiscordChannelInfo, type DiscordMessageEvent } from "./transport.ts";
+import { DiscordGoneError, type DiscordAuthor, type DiscordChannelInfo, type DiscordMessageEvent, type DiscordReference } from "./transport.ts";
 
 export const DISCORD_API = "https://discord.com/api/v10";
 
@@ -10,6 +10,7 @@ export function snowflakeAt(ms: number): string {
   return String(BigInt(Math.max(0, Math.floor(ms - DISCORD_EPOCH_MS))) << 22n);
 }
 const THREAD_ALREADY_CREATED = 160004;
+const MESSAGE_REFERENCE_FORWARD = 1;
 
 export interface DiscordRestOptions {
   getToken(): Promise<string>;
@@ -43,33 +44,55 @@ function refusalOf(errors: unknown, depth = 0): string | undefined {
   return undefined;
 }
 
-interface RawMessage {
+type RawAuthor = { id: string; username?: string; global_name?: string | null; bot?: boolean };
+
+export interface RawMessage {
   id: string;
   channel_id: string;
-  author: { id: string; username?: string; global_name?: string | null; bot?: boolean };
+  author: RawAuthor;
   content: string;
   timestamp: string;
   mentions?: { id: string }[];
-  message_reference?: { message_id?: string };
-  referenced_message?: { author?: { id: string } } | null;
+  // `type` 1 is a forward; absent or 0 is a reply. The message's own `type` cannot tell: the pinned gateway client
+  // overwrites it with the event name.
+  message_reference?: { message_id?: string; channel_id?: string; type?: number };
+  // The replied-to message, embedded by Discord on a reply: null when the target was deleted.
+  referenced_message?: { author?: RawAuthor; content?: string } | null;
   // Discord sends an integer or a string, and only in the create response and the gateway's create event.
   nonce?: string | number | null;
 }
 
-export function messageEventFromRaw(raw: RawMessage): DiscordMessageEvent {
-  const name = raw.author.global_name ?? raw.author.username;
+function authorFromRaw(raw: RawAuthor): DiscordAuthor {
+  const name = raw.global_name ?? raw.username;
+  return { id: raw.id, ...(name ? { name } : {}), ...(raw.bot ? { bot: true } : {}) };
+}
+
+function referenceFromRaw(raw: RawMessage): DiscordReference | undefined {
   const refId = raw.message_reference?.message_id;
-  const refAuthor = raw.referenced_message?.author?.id;
+  const refChannel = raw.message_reference?.channel_id;
+  const target = raw.referenced_message;
+  const refAuthor = target?.author?.id;
+  if (refId === undefined && refAuthor === undefined) return undefined;
+  const message = target === null ? null : target?.author !== undefined ? { author: authorFromRaw(target.author), content: target.content ?? "" } : undefined;
+  return {
+    ...(refId !== undefined ? { messageId: refId } : {}),
+    ...(refChannel !== undefined ? { channelId: refChannel } : {}),
+    ...(refAuthor !== undefined ? { authorId: refAuthor } : {}),
+    ...(message !== undefined ? { message } : {}),
+    ...(raw.message_reference?.type === MESSAGE_REFERENCE_FORWARD ? { forward: true as const } : {}),
+  };
+}
+
+export function messageEventFromRaw(raw: RawMessage): DiscordMessageEvent {
+  const reference = referenceFromRaw(raw);
   return {
     id: raw.id,
     channelId: raw.channel_id,
-    author: { id: raw.author.id, ...(name ? { name } : {}), ...(raw.author.bot ? { bot: true } : {}) },
+    author: authorFromRaw(raw.author),
     content: raw.content,
     timestamp: Date.parse(raw.timestamp),
     mentions: (raw.mentions ?? []).map((m) => m.id),
-    ...(refId !== undefined || refAuthor !== undefined
-      ? { reference: { ...(refId !== undefined ? { messageId: refId } : {}), ...(refAuthor !== undefined ? { authorId: refAuthor } : {}) } }
-      : {}),
+    ...(reference !== undefined ? { reference } : {}),
     ...(raw.nonce !== undefined && raw.nonce !== null ? { nonce: String(raw.nonce) } : {}),
   };
 }
@@ -149,6 +172,8 @@ export function createDiscordRest(options: DiscordRestOptions) {
         .map(messageEventFromRaw)
         .sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : BigInt(a.id) > BigInt(b.id) ? 1 : 0));
     },
+
+    getMessage: async (channelId: string, messageId: string): Promise<DiscordMessageEvent> => messageEventFromRaw(await call<RawMessage>("GET", `/channels/${channelId}/messages/${messageId}`)),
 
     async getChannel(channelId: string): Promise<DiscordChannelInfo> {
       const cached = parents.get(channelId);

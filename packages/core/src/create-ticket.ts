@@ -1,4 +1,4 @@
-import type { Trigger, ThreadKey } from "@pivot/extension-api";
+import type { ReplyTarget, Trigger, ThreadKey } from "@pivot/extension-api";
 import { threadKey as makeThreadKey } from "@pivot/extension-api";
 import type { Tx } from "@earendil-works/pi-durable";
 import type { CreateTicketInput, CreateTicketResult } from "./api.ts";
@@ -11,6 +11,7 @@ import {
   TicketStateDoc,
   TicketThreadsDoc,
   TriggerDoc,
+  type ReplyState,
   type TriggerState,
 } from "./docs.ts";
 import type { ChannelAPI } from "@pivot/extension-api";
@@ -26,6 +27,15 @@ import type { TicketInput } from "./ticket-types.ts";
 
 const START_NOTICE_GUIDANCE = readPrompt("ticket-start-notice.md");
 
+function replyOf(state: ReplyState): ReplyTarget {
+  return {
+    messageId: state.messageId,
+    ...(state.author === null ? {} : { author: state.author.name === null ? { id: state.author.id } : { id: state.author.id, name: state.author.name } }),
+    ...(state.text === null ? {} : { text: state.text }),
+    ...(state.fromPivot ? { fromPivot: true } : {}),
+  };
+}
+
 export function triggerFromState(state: Readonly<TriggerState>): Trigger {
   const keys = state.threadKeys.map((key) => makeThreadKey(key));
   return {
@@ -36,6 +46,7 @@ export function triggerFromState(state: Readonly<TriggerState>): Trigger {
     text: state.text,
     addressed: state.addressed,
     receivedAt: state.receivedAt,
+    ...(state.replyTo === undefined ? {} : { replyTo: replyOf(state.replyTo) }),
     raw: state.raw,
   };
 }
