@@ -633,8 +633,8 @@ export interface Core {
   /**
    * Starts a new Assignment on a Ticket whose Executor reported `failed`, or whose newest period faulted. In an open period
    * the Assignment starts on the same Executor conversation; for a faulted period it starts a new period (like a Resume).
-   * Anything else is `not_retryable` with the Ticket's status. A repeat with nothing reported since returns the same
-   * Assignment number and starts nothing. Rejects `invalid_input`, `unknown_ticket`, `ticket_stopped`, `unavailable`.
+   * Other statuses return `not_retryable`. A repeat returns the same Assignment number and starts nothing. Rejects
+   * `invalid_input`, `unknown_ticket`, `ticket_stopped`, or `unavailable` (including no capacity for a same-period retry).
    *
    * @slice S6
    */

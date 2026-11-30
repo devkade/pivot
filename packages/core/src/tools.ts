@@ -345,8 +345,6 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     },
   });
 
-  // What the shell tool's Main runner hands over when a command outlives its call. Tool-only (`callers`), because it is
-  // the seam between an extension and the core's job records, never something a model decides to call.
   const shellJobOpenTool = defineTool({
     name: SHELL_JOB_OPEN,
     description: "Records a shell command that is already running as a background job owned by this conversation.",
@@ -366,9 +364,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       const job = { pid: args.pid, startedAt: args.startedAt, out: args.out, exit: args.exit };
       if (!(await isJobGroupLeader(job))) return text(`Refused: pid ${args.pid} is not a running process group the shell runner started.`, true);
       const handoverAtMs = args.startedAtMs + args.limitSeconds * 1000;
-      // The record and the task that watches it go in one commit: a running Job that no task watches never ends. Never
-      // abandoned on a restart (the default for a tool that is not replay-safe): re-adopting the process from its record
-      // after a restart is the whole restart story of a job.
+      // Adopt the process and its restart-safe observer atomically, or Main still owns cleanup.
       const jobId = await api.commit(async (tx) => {
         const id = await openJobIn(tx, {
           command: args.command,
@@ -381,10 +377,14 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         await tx.createTask(tasks.Job, { jobId: id }, { ownership: { kind: "conversation" }, background: true, abandonOnRestart: false });
         return id;
       }, context);
-      // Already past the threshold when the call let go: the same handover the watch phase would make a second later,
-      // made here so the result can name the Ticket a person is about to see a start notice for.
-      const handed = runtime.now() >= handoverAtMs ? await handoverJob(runtime, jobId, async (id) => id) : undefined;
-      const ticket = handed?.kind === "ticket" ? await shownId(runtime, handed.ticketId) : undefined;
+      let ticket: string | undefined;
+      try {
+        const handed = runtime.now() >= handoverAtMs ? await handoverJob(runtime, jobId, async (id) => id) : undefined;
+        if (handed?.kind === "ticket") ticket = await shownId(runtime, handed.ticketId);
+      } catch (error) {
+        // Adoption already committed; reporting optional work must not send Main down its cleanup path.
+        runtime.reportExtension(error);
+      }
       return { output: [{ type: "text", text: ticket === undefined ? jobId : `${jobId} ${ticket}` }], structuredOutput: { jobId, ...(ticket === undefined ? {} : { ticket }) } };
     },
   });

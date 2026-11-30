@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 import type { Storage } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { RunningPivot } from "@pivot/core";
-import { PersonError } from "@pivot/extension-api";
+import { entryId, PersonError, threadKey, type Receive } from "@pivot/extension-api";
 import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { startPivotHost } from "../src/assemble.ts";
@@ -163,6 +163,96 @@ test("a failed session reopens the same SQLite file; replays and resubmits relay
     await host.close();
   }
   await host.done;
+});
+
+test("#107: a failed session reopens after a watchdog timeout, but deliberate close reports failure without reopening", { timeout: 5_000 }, async (t) => {
+  const path = join(dir, "watchdog.sqlite");
+  const executor = createFakeExecutor();
+  const firstReceive = deferred<Receive>();
+  const firstStop = deferred();
+  const secondStop = deferred();
+  const releaseFirst = deferred();
+  const releaseSecond = deferred();
+  const reopened = deferred<RunningPivot>();
+  const awaitReopen = withTimeout(reopened.promise, "reopen despite the stuck watchdog", 2_000);
+  void awaitReopen.catch(() => undefined);
+  const errors: unknown[] = [];
+  const failures: unknown[] = [];
+  let opens = 0;
+  let starts = 0;
+  let armed = false;
+  const host = await startPivotHost({
+    ...fauxModels(scripted(() => say("noted"))),
+    openStorage: async () => failing(await openNodeSqliteStorage(path), () => armed && opens === 1, () => {}),
+    extensions: [{ name: "@pivot/test-executor", facet: definePivotExtensionFacet(executor, { entryId: executor.name }) }],
+    executors: { test: { extension: executor.name } },
+    defaultExecutor: "test",
+    messengers: [],
+    watchdogs: [
+      () => ({
+        kind: "watchdog",
+        name: "wedged",
+        async start(receive) {
+          const first = ++starts === 1;
+          if (first) firstReceive.resolve(receive);
+          return {
+            stop: async () => {
+              (first ? firstStop : secondStop).resolve();
+              await (first ? releaseFirst : releaseSecond).promise;
+            },
+          };
+        },
+      }),
+    ],
+    onWatchdogError: (error) => errors.push(error),
+    loop: {
+      sleep: async () => {},
+      onFailure: (error) => failures.push(error),
+      onOpen: (running, attempt) => {
+        opens++;
+        if (attempt === 2) reopened.resolve(running);
+      },
+    },
+  });
+  void host.done.catch(() => undefined);
+  const trigger = {
+    source: { entry: entryId("wedged") },
+    triggerId: "poke",
+    threadKeys: [threadKey("console:poke")] as const,
+    author: { id: "poke" },
+    text: "",
+    addressed: false,
+    receivedAt: 0,
+    raw: {},
+  };
+  try {
+    const oldReceive = await firstReceive.promise;
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    armed = true;
+    await assert.rejects(oldReceive(trigger));
+    await firstStop.promise;
+    t.mock.timers.tick(60_000);
+    const second = await awaitReopen;
+    assert.match(String(failures[0]), /disk I\/O error/);
+    assert.match(String(errors[0]), /wedged.*stop.*timed out/i);
+    await assert.rejects(oldReceive(trigger), /stopped/i);
+    assert.equal((await second.core.receive(trigger)).result, "accepted");
+
+    const closing = assert.rejects(host.close(), /watchdog cleanup incomplete/i);
+    void closing.catch(() => undefined);
+    await secondStop.promise;
+    t.mock.timers.tick(60_000);
+    await closing;
+    assert.equal((await second.closed).kind, "failed");
+    await host.done;
+    assert.equal(opens, 2);
+    assert.equal(failures.length, 1);
+    assert.equal(errors.length, 2);
+  } finally {
+    releaseFirst.resolve();
+    releaseSecond.resolve();
+    await host.close().catch(() => undefined);
+  }
 });
 
 test("describeFailure logs an PersonError's message and any other error by name only", () => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { threadKey, type ExtensionHandle, type WatchdogFactory, type WatchdogExtension, type WatchdogReader } from "@pivot/extension-api";
+import { threadKey, type ExtensionHandle, type Receive, type WatchdogFactory, type WatchdogExtension, type WatchdogReader } from "@pivot/extension-api";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { readOnlySourceContext, startWatchdogs, watchdogReaderOf } from "../src/watchdogs.ts";
 import { consoleTrigger, deferred, say, scripted, SOURCE, startPivot, withPivot, withTimeout } from "./kit.ts";
@@ -114,11 +114,16 @@ test("W5: a throw, a rejected start, and a rejected stop each reach onError whil
       },
     }));
 
-  startWatchdogs({ core: undefined as never, closed: closed.promise, factories: [throwing, startRejects, good, stopRejects], onError });
+  const watchdogs = startWatchdogs({ core: undefined as never, closed: closed.promise, factories: [throwing, startRejects, good, stopRejects], onError });
   await withTimeout(twoErrors.promise, "the throw and the rejected start");
   await withTimeout(goodStarted.promise, "the later factory to start");
   closed.resolve();
   await withTimeout(threeErrors.promise, "the rejected stop");
+  await assert.rejects(watchdogs.stop(), (error: unknown) => {
+    assert.ok(error instanceof AggregateError);
+    assert.deepEqual(error.errors, [errors[2]]);
+    return true;
+  });
   assert.deepEqual(
     errors.map((error) => (error instanceof Error ? error.message : String(error))),
     ["factory threw", "start rejected", "stop rejected"],
@@ -197,4 +202,82 @@ test("W8: a session end that rejects still stops each Watchdog", async () => {
   await withTimeout(started.promise, "the Watchdog to start");
   reject(new Error("a close step failed"));
   await withTimeout(stopped.promise, "the Watchdog to stop");
+});
+
+test("W9 (#107): stuck start and stop do not block peers, and late startup is stopped with receive disabled", OPTIONS, async (t) => {
+  const closed = deferred();
+  const lateStart = deferred<ExtensionHandle>();
+  const lateStopped = deferred();
+  const stuckStop = deferred();
+  const peerStopped = deferred();
+  const receiveFromLate = deferred<Receive>();
+  const received: string[] = [];
+  const errors: unknown[] = [];
+  let lateStops = 0;
+  const watchdogs = startWatchdogs({
+    core: {
+      read: async () => {
+        throw new Error("unexpected read");
+      },
+      receive: async (trigger) => {
+        received.push(trigger.triggerId);
+        return { result: "duplicate", disposition: { kind: "filtered", reason: "unaddressed" } };
+      },
+    },
+    closed: closed.promise,
+    factories: [
+      () => ({
+        kind: "watchdog",
+        name: "stuck-start",
+        async start(receive) {
+          receiveFromLate.resolve(receive);
+          return lateStart.promise;
+        },
+      }),
+      () => extension("stuck-stop", async () => ({ stop: () => stuckStop.promise })),
+      () => extension("peer", async () => ({ stop: async () => peerStopped.resolve() })),
+    ],
+    onError: (error) => errors.push(error),
+  });
+  const receive = await receiveFromLate.promise;
+  await receive(consoleTrigger("before-shutdown", "live"));
+  const peerCleanup = withTimeout(peerStopped.promise, "the peer to stop before the watchdog deadline", 1_000);
+  const shutdown = deferred<Promise<void>>();
+  const shutdownDone = withTimeout(shutdown.promise, "the bounded watchdog shutdown", 2_000);
+  void shutdownDone.catch(() => undefined);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const lateHandle = {
+    stop: async () => {
+      lateStops++;
+      lateStopped.resolve();
+    },
+  };
+  try {
+    closed.resolve();
+    const stopping = watchdogs.stop();
+    shutdown.resolve(stopping);
+    const failed = assert.rejects(shutdownDone, (error: unknown) => {
+      assert.ok(error instanceof AggregateError);
+      assert.match(String(error.errors[0]), /stuck-start.*start.*timed out/i);
+      assert.match(String(error.errors[1]), /stuck-stop.*stop.*timed out/i);
+      return true;
+    });
+    // Attach now so the assertion cannot become unhandled if the peer check fails first.
+    void failed.catch(() => undefined);
+    await peerCleanup;
+    // Let the successful peer clear its deadline before advancing the fake clock.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    t.mock.timers.tick(60_000);
+    await failed;
+    assert.equal(errors.length, 2);
+    assert.equal(watchdogs.stop(), stopping);
+    await assert.rejects(receive(consoleTrigger("after-shutdown", "stale")), /stopped/i);
+    assert.deepEqual(received, ["before-shutdown"]);
+    lateStart.resolve(lateHandle);
+    await lateStopped.promise;
+    assert.equal(lateStops, 1);
+  } finally {
+    lateStart.resolve(lateHandle);
+    stuckStop.resolve();
+  }
 });

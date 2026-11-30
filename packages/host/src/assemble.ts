@@ -126,6 +126,23 @@ function shapeChange(from: ExtensionSet, to: ExtensionSet): string | undefined {
 const reportWatchdogError = (error: unknown): void =>
   console.error(`pivot: watchdog error (${error instanceof Error ? error.name : "non-Error value"})`);
 
+async function shutdownHost(
+  server: HostServer | undefined,
+  stopCore: () => Promise<void> | undefined,
+  done: Promise<void>,
+  stopLate: () => Promise<void> | undefined,
+  stopRegistry: () => Promise<void>,
+): Promise<void> {
+  const [serverEnd] = await Promise.allSettled([server?.close()]);
+  const [coreEnd, loopEnd] = await Promise.allSettled([stopCore(), done]);
+  const [lateEnd] = await Promise.allSettled([stopLate()]);
+  const [registryEnd] = await Promise.allSettled([stopRegistry()]);
+  // Always shut down the registry, but keep the first shutdown failure as the cause.
+  for (const end of [serverEnd, coreEnd, lateEnd, loopEnd, registryEnd]) {
+    if (end.status === "rejected") throw end.reason;
+  }
+}
+
 // Prepare and open in one call: what a test, a script and a directly run main.ts want.
 export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
   return (await preparePivotHost(config)).go();
@@ -200,6 +217,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
   };
 
   async function open(): Promise<PivotHost> {
+    let lateClose: Promise<void> | undefined;
     const done = runPivot(
       async () => {
         if (closing) throw new Error("Pivot host is closing");
@@ -207,10 +225,14 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
       },
       {
         ...config.loop,
+        isClosing: () => closing,
         onOpen(running, attempt) {
           current = running;
           markOpen();
-          if (closing) void running.close();
+          if (closing) {
+            lateClose = running.close();
+            void lateClose.catch(() => undefined); // Joined by close() after the loop stops opening sessions.
+          }
           config.loop?.onOpen?.(running, attempt);
         },
       },
@@ -253,16 +275,8 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
       reconfigure: (live) => core.reconfigure(live),
       reloadExtensions,
       close() {
-        closed ??= (async () => {
-          closing = true;
-          await server?.close();
-          await current?.close();
-          try {
-            await done;
-          } finally {
-            await loaded.close();
-          }
-        })();
+        closing = true;
+        closed ??= shutdownHost(server, () => current?.close(), done, () => lateClose, () => loaded.close());
         return closed;
       },
     };

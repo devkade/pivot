@@ -227,11 +227,10 @@ export type TicketStateValue = {
   // until the first accepted progress.
   lastProgressAt?: number;
   // P7's count limit: whether this period holds one of its Executor's sessions, written by the limit check in the same
-  // commit that counts the other Tickets (executor-sessions.ts). True once an Assignment of the period was let start;
-  // false while every one so far was refused over the limit, which leaves the period open (a `failed` Report ends
-  // nothing) without a session. Absent until the first check and on records written before this field: both count, so a
-  // start in flight keeps its place.
-  holdsSession?: boolean;
+  // commit that counts the other Tickets (executor-sessions.ts). A reserved slot counts before dispatch and across a
+  // crash; a successful start changes it to true. False after a refusal or a failed start without an earlier session.
+  // An unchecked period (undefined) counts so concurrent starts cannot both take the last slot.
+  holdsSession?: boolean | "reserved";
 };
 
 export const TicketStateDoc = defineDoc<TicketStateValue>({

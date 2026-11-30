@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { TaskId } from "@earendil-works/pi-durable";
+import type { TaskId, Tx } from "@earendil-works/pi-durable";
 import { CTX } from "./ctx.ts";
 import { TicketStateDoc } from "./docs.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -10,32 +10,47 @@ export function mayStart(live: number, limit: number): boolean {
   return live < limit;
 }
 
-// P7's count limit, counted where the count lives: the open Tickets of one Executor entry that hold a session. Counted by
-// the core from the stored Tickets rather than by the extension, so a restart needs no counter to rebuild and a crashed
-// generation leaves nothing behind. True when this Executor already runs its limit of other Tickets. The Ticket being
-// started is not counted against itself, so a restart of the same Assignment (Recovery calls `start` again) is never
-// refused. A Ticket refused before it ever started stays open but holds no session (issue #50), so the count skips it.
-// The verdict is written to the starting Ticket in the commit that counts, and a Ticket not checked yet counts, so two
-// starts never both take the last session.
-export async function overLimit(rt: Runtime, executor: { readonly id: string; readonly maxSessions: number }, ticketId: string): Promise<boolean> {
-  if (executor.maxSessions === Number.POSITIVE_INFINITY) return false;
-  return rt.harness.commit(async (tx) => {
-    let live = 0;
-    let own: TicketRecord | undefined;
-    for (const record of await scanTickets(tx)) {
-      if (isEnded(record)) continue;
-      const input = inputOf(record);
-      if (input.ticketId === ticketId) own = record;
-      else if (rt.executors.idOf(input) === executor.id && (await tx.doc(TicketStateDoc, record.id as TaskId)).holdsSession !== false) live++;
-    }
-    const over = !mayStart(live, executor.maxSessions);
-    if (own !== undefined) {
-      const state = await tx.doc(TicketStateDoc, own.id as TaskId);
-      // A refused retry keeps the session an earlier Assignment of the period started.
-      if (!over) state.holdsSession = true;
-      else if (state.holdsSession !== true) state.holdsSession = false;
-    }
-    return over;
+export type SessionLimit = { readonly id: string; readonly maxSessions: number };
+export type SessionAdmission = { readonly kind: "full" } | { readonly kind: "admitted"; readonly reserved?: TaskId };
+
+// Count and reserve in the same commit. Unchecked periods count until their start decides, so parallel starts cannot
+// both take the last slot. A capacity-refused period holds no session unless an earlier Assignment already took one.
+export async function reserveSessionIn(rt: Runtime, tx: Tx, executor: SessionLimit, ticketId: string): Promise<SessionAdmission> {
+  if (executor.maxSessions === Number.POSITIVE_INFINITY) return { kind: "admitted" };
+  let live = 0;
+  let own: TicketRecord | undefined;
+  for (const record of await scanTickets(tx)) {
+    if (isEnded(record)) continue;
+    const input = inputOf(record);
+    if (input.ticketId === ticketId) own = record;
+    else if (rt.executors.idOf(input) === executor.id && (await tx.doc(TicketStateDoc, record.id as TaskId)).holdsSession !== false) live++;
+  }
+  const admission = mayStart(live, executor.maxSessions) ? "admitted" : "full";
+  if (own === undefined) return { kind: admission };
+  const taskId = own.id as TaskId;
+  const state = await tx.doc(TicketStateDoc, taskId);
+  if (state.holdsSession === true) return { kind: admission };
+  if (admission === "full") {
+    state.holdsSession = false;
+    return { kind: "full" };
+  }
+  state.holdsSession = "reserved";
+  return { kind: "admitted", reserved: taskId };
+}
+
+export async function reserveSession(rt: Runtime, executor: SessionLimit, ticketId: string): Promise<SessionAdmission> {
+  if (executor.maxSessions === Number.POSITIVE_INFINITY) return { kind: "admitted" };
+  return rt.harness.commit((tx) => reserveSessionIn(rt, tx, executor, ticketId), CTX);
+}
+
+// Finalize only a slot that was reserved, never one an earlier Assignment already held.
+export async function finishReservation(rt: Runtime, taskId: TaskId | undefined, started: boolean): Promise<void> {
+  if (taskId === undefined) return;
+  await rt.harness.commit(async (tx) => {
+    const record = await tx.task(taskId);
+    if (!record || isEnded(record)) return;
+    const state = await tx.doc(TicketStateDoc, taskId);
+    if (state.holdsSession === "reserved") state.holdsSession = started;
   }, CTX);
 }
 
