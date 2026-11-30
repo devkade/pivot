@@ -17,8 +17,6 @@ MESSENGER_DIR="${AGENT_MESSENGER_CONFIG_DIR:-$REAL_HOME/.config/agent-messenger}
 
 # #pivot-verify. Never the live or the standing dev instance's channel; launch.sh refuses both.
 VERIFY_CHANNEL="${PIVOT_VERIFY_CHANNEL:-1567571108138319872}"
-# The "person": the second registered bot, ManDori. Pivot drops only its own bot's messages, so this one counts as a person.
-DRIVER_BOT="${PIVOT_VERIFY_DRIVER:-1522155576123985950}"
 
 # Runs live here. <run>/pivot is scratch (removed by stop.sh); <run>/evidence survives.
 # Under the dev home, never inside prod's ~/.pivot: a run directory is evidence, not instance state, and prod's
@@ -47,6 +45,9 @@ DEV_MESSENGER="$(messenger_entry_id "$DEV_CONFIG")"
 LIVE_BOT="$(entry_get "$LIVE_CONFIG" "$LIVE_MESSENGER.settings.botId")"
 LIVE_CHANNEL="$(entry_get "$LIVE_CONFIG" "$LIVE_MESSENGER.settings.channelId")"
 DEV_CHANNEL="$(entry_get "$DEV_CONFIG" "$DEV_MESSENGER.settings.channelId")"
+
+# The live bot is the REST driver only; the verify host still uses the dev bot.
+DRIVER_BOT="${PIVOT_VERIFY_DRIVER:-$LIVE_BOT}"
 
 # The run to act on: $PIVOT_VERIFY_RUN, else the newest run (the `current` link).
 resolve_run() {

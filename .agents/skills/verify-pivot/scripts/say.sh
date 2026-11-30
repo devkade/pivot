@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Post as the "person" (ManDori). Mentions Pivot unless --plain. Prints the new message id.
+# Post as the driver bot in the verify channel or its threads. Mentions Pivot unless --plain. Prints the message id.
 #   say.sh [--in <thread-or-channel-id>] [--plain] [--reply <message-id>] <text>
 source "$(dirname "$0")/env.sh"
 RUN="$(resolve_run)"
