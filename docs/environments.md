@@ -154,19 +154,33 @@ Ordinary PRs use local regression checks and GitHub CI. Record live `verify-pivo
 
 1. In a dev worktree, run `npm run check` on the release candidate. If the release includes host, core, messenger or Executor changes, run the matching live `verify-pivot` journeys against the exact commit to be tagged. Record the verified commit and evidence before tagging. If a merge changes the candidate commit, verify the new candidate before tagging.
 2. After merging, tag the verified commit and publish only the release tag: `git tag v<x.y.z> <verified-commit> && git push origin v<x.y.z>`.
-3. On the prod checkout: `scripts/deploy.sh v<x.y.z>`.
+3. On the prod Mac, run `~/.local/bin/pivot-release update v<x.y.z>` to deploy that tag, or `~/.local/bin/pivot-release update` to deploy the highest stable `vX.Y.Z` tag on `origin`. The command skips an already checked-out target and otherwise runs `scripts/deploy.sh` from `~/pivot-prod`.
 
-After `npm ci`, `deploy.sh` copies `bot/config.json` into the same backup directory and runs `npm run migrate -w @pivot/host -- --settings-only`, which rewrites the settings keys that moved (today `extensions` to `extensions`) and touches no state, so the release's own `check-config` reads a file it understands and a deploy never leaves the service stopped on exit 78. It is idempotent: a file already on the new keys is left as it is.
+After `npm ci`, `deploy.sh` backs up `bot/config.json` and runs `npm run migrate -w @pivot/host -- --settings-only`. This rewrites renamed settings keys before the release's own `check-config` runs. It leaves state alone and does not rewrite an already current file.
 
 `deploy.sh` stops on any failure and goes back to the previous commit and to the settings file it copied; if the service had restarted it also restores the `pivot.sqlite` backup it took (`~/.pivot/bot/state/backups/<time>/`), which drops Ticket activity since the deploy.
 
 ## First time on prod
 
-```
-git clone <repo> ~/pivot-prod && cd ~/pivot-prod && git checkout <tag> && npm ci --ignore-scripts
-# log in to the model provider with pi, put config.json in ~/.pivot/bot, then:
-npm run check-config -w @pivot/host
-npm run launchd -w @pivot/host -- install --yes
+Use the logged-in macOS user (not `sudo`), with Git, Node.js 24 or newer, npm, and access to the private GitHub repository. Leave `PIVOT_HOME` and `PIVOT_CONFIG` unset. For the commands below, sign in with `gh auth login`; if Git does not already have HTTPS access to the repo, run `gh auth setup-git`.
+
+Save the release command outside the prod checkout. Get it from `main`, not a release tag: this also works when the latest release predates the command. Repeat this download if you need a newer copy of the command itself.
+
+```bash
+mkdir -p "$HOME/.local/bin" &&
+  gh api -H 'Accept: application/vnd.github.raw+json' 'repos/devkade/pivot/contents/scripts/pivot-release.sh?ref=main' > "$HOME/.local/bin/pivot-release.new" &&
+  chmod +x "$HOME/.local/bin/pivot-release.new" &&
+  mv "$HOME/.local/bin/pivot-release.new" "$HOME/.local/bin/pivot-release"
+
+# Then on a fresh Mac:
+~/.local/bin/pivot-release install
 ```
 
-Run `launchd install` from `~/pivot-prod`: the plist points at the checkout it was installed from. If a LaunchAgent already points at a dev worktree, `uninstall --yes` first.
+The first run clones `~/pivot-prod` at the highest stable `vX.Y.Z` tag and installs its dependencies. Log in to your model provider with `pi`, put your `config.json` in `~/.pivot/bot`, then run `~/.local/bin/pivot-release install` again. The command resumes from the same tag, checks config and model access offline, and installs the `ai.pivot.bot` LaunchAgent. Check `~/.pivot/bot/state/logs/pivot.out.log` for `pivot: open (attempt 1)` to confirm the host opened.
+
+```bash
+~/.local/bin/pivot-release status       # checkout tag and commit; LaunchAgent state and PID when loaded
+~/.local/bin/pivot-release --version    # checkout tag and commit, even when the service is stopped
+```
+
+The tag identifies the checkout, not the health of the host process. `status` reports an unloaded LaunchAgent or one pointing at a different checkout. Run `update` on an existing prod installation; `install` will not replace a LaunchAgent. If a prior install failed after writing the plist, inspect the launchd error and clear that installation before retrying. For a loaded LaunchAgent on the wrong checkout, run `npm run launchd -w @pivot/host -- uninstall --yes` from that checkout first. Uninstall leaves `~/.pivot` state alone.
