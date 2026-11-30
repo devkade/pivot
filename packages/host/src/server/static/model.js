@@ -107,16 +107,23 @@ export function nextLevel(levels, current) {
   return levels[(at + 1) % levels.length];
 }
 
-/** `cacheRead / (input + cacheRead)` in percent; 0 with no tokens at all, never NaN. */
+/** Every prompt token of one response: `input + cacheRead + cacheWrite`. The Anthropic API counts only the tokens after
+ * the last cache breakpoint as `input` and reports the ones written to the cache this turn as `cacheWrite`, so leaving
+ * `cacheWrite` out reads a cold prefix as a hit (#120). A provider that reports no cache write gives 0 there. */
+function promptTokens(usage) {
+  return usage.input + usage.cacheRead + usage.cacheWrite;
+}
+
+/** `cacheRead / (input + cacheRead + cacheWrite)` in percent; 0 with no prompt tokens at all, never NaN. */
 export function cacheHitRate(usage) {
-  const base = usage.input + usage.cacheRead;
+  const base = promptTokens(usage);
   return base === 0 ? 0 : (usage.cacheRead / base) * 100;
 }
 
-/** `(input + cacheRead) / contextWindow` in percent; `undefined` with no known window, never a guess. */
+/** `(input + cacheRead + cacheWrite) / contextWindow` in percent; `undefined` with no known window, never a guess. */
 export function contextUsePercent(usage, contextWindow) {
   if (!contextWindow) return undefined;
-  return ((usage.input + usage.cacheRead) / contextWindow) * 100;
+  return (promptTokens(usage) / contextWindow) * 100;
 }
 
 /** The status line's tone class past the warning and error thresholds; `undefined` below both. */

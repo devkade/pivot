@@ -100,6 +100,14 @@ export const defaultLevel = model.defaultLevel as unknown as (kind: string, role
 export const toggleFold = model.toggleFold as unknown as (level: string) => string;
 export const reportState = model.reportState as unknown as (text: unknown) => string | undefined;
 export const reportBody = model.reportBody as unknown as (text: unknown) => string;
+export interface Usage {
+  readonly input: number;
+  readonly output: number;
+  readonly cacheRead: number;
+  readonly cacheWrite: number;
+}
+export const cacheHitRate = model.cacheHitRate as unknown as (usage: Usage) => number;
+export const contextUsePercent = model.contextUsePercent as unknown as (usage: Usage, contextWindow?: number) => number | undefined;
 
 /** A conversation entry as the core serves it: `entry({ id: "1.1", kind: "tool_call", tool: "bash" })`. */
 export const entry = (over: Partial<Entry> & Pick<Entry, "id" | "kind">): Entry => ({ at: 1_000, ...over });
