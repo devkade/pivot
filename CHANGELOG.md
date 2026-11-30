@@ -49,6 +49,8 @@ message says why and which tests or runs stand behind it. Releases are git tags 
   catch-up that stops at the cap holds that thread behind and reads the rest in another pass about 5 s later, so the
   next live message cannot move the cursor past them, and health reads "behind" until the rest is in (#55;
   `catch-up.test.ts`).
+- Setup and migration check a staged config before replacing `config.json`, and back up the previous file so a
+  failed write leaves the original intact (`80-settings-write.test.ts`).
 
 ## 0.2.0 — 2026-11-30
 
