@@ -18,6 +18,9 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 - `server.maxStreams` holds when follow requests arrive together: two console tabs opened at once against the last free
   slot both got a live stream, because a follow took its slot only after its watch had opened; it now takes the slot
   first and gives it back when the watch fails to open (#46; `46-follow-stream-bound.test.ts`).
+- The settings schema setup writes next to `config.json` (`config.schema.json`) accepts `main` and `home`, so an
+  editor no longer flags `main.codemode` or `home.channel`, which Pivot itself reads; its root keys now come from the
+  loader's own schema (`config-schema.test.ts`).
 
 ## 0.2.0 — 2026-11-30
 
