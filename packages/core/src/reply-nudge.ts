@@ -24,7 +24,6 @@ import type { Runtime } from "./runtime-context.ts";
 // answer entry, so a hook that runs again after a crash queues nothing twice.
 
 export const REPLY_NUDGE_ENTRY = "pivot.reply-nudge";
-const RUN_MAX = 400;
 const PAGE = 100;
 const QUIET_REPORT_STATES: ReadonlySet<string> = new Set(["progress", "idle"]);
 
@@ -51,44 +50,38 @@ export function threadsAskedIn(entry: EntryRecord, text: string): string[] {
   return found;
 }
 
-async function runEntries(api: HookApi, run: RunSummary, context: Context): Promise<EntryRecord[]> {
-  const entries: EntryRecord[] = [];
-  let cursor: Parameters<HookApi["entries"]>[2];
-  do {
-    const page = await api.entries({ minEntryId: run.first, maxEntryId: run.last, order: "ascending" }, PAGE, cursor, context);
-    entries.push(...page.items);
-    cursor = page.next;
-  } while (cursor !== undefined && entries.length < RUN_MAX);
-  return entries;
-}
-
 // What one run was asked, what it answered with `reply`, and what an earlier nudge in it already asked for.
-function readRun(entries: readonly EntryRecord[]): { asked: Set<string>; nudged: Set<string>; replied: Set<string> } {
+async function readRun(api: HookApi, run: RunSummary, context: Context) {
   const asked = new Set<string>();
   const nudged = new Set<string>();
   const replied = new Set<string>();
-  for (const entry of entries) {
-    if (entry.kind === REPLY_NUDGE_ENTRY) {
-      const threads = (entry.data as { threadKeys?: unknown } | undefined)?.threadKeys;
-      if (Array.isArray(threads)) for (const thread of threads) if (typeof thread === "string") nudged.add(thread);
-    }
-    for (const message of entry.model ?? []) {
-      if (message.role === "user") for (const thread of threadsAskedIn(entry, textOf(message))) asked.add(thread);
-      if (message.role !== "assistant") continue;
-      for (const part of message.content) {
-        if (part.type !== "toolCall" || part.name !== "reply") continue;
-        const thread = (part.arguments as { threadKey?: unknown } | undefined)?.threadKey;
-        if (typeof thread === "string") replied.add(thread);
+  let cursor: Parameters<HookApi["entries"]>[2];
+  do {
+    const page = await api.entries({ minEntryId: run.first, maxEntryId: run.last, order: "ascending" }, PAGE, cursor, context);
+    for (const entry of page.items) {
+      if (entry.kind === REPLY_NUDGE_ENTRY) {
+        const threads = (entry.data as { threadKeys?: unknown } | undefined)?.threadKeys;
+        if (Array.isArray(threads)) for (const thread of threads) if (typeof thread === "string") nudged.add(thread);
+      }
+      for (const message of entry.model ?? []) {
+        if (message.role === "user") for (const thread of threadsAskedIn(entry, textOf(message))) asked.add(thread);
+        if (message.role !== "assistant") continue;
+        for (const part of message.content) {
+          if (part.type !== "toolCall" || part.name !== "reply") continue;
+          const thread = (part.arguments as { threadKey?: unknown } | undefined)?.threadKey;
+          if (typeof thread === "string") replied.add(thread);
+        }
       }
     }
-  }
+    cursor = page.next;
+  } while (cursor !== undefined);
   return { asked, nudged, replied };
 }
 
-async function settleRun(rt: Runtime, run: RunSummary, entries: readonly EntryRecord[]): Promise<void> {
-  const answer = entries.find((entry) => entry.id === run.answer)?.model?.find((message) => message.role === "assistant");
+async function settleRun(rt: Runtime, api: HookApi, run: RunSummary, context: Context): Promise<void> {
+  const answer = (await api.entry(run.answer, context))?.model?.find((message) => message.role === "assistant");
   if (answer === undefined || textOf(answer).trim() === "") return;
-  const { asked, nudged, replied } = readRun(entries);
+  const { asked, nudged, replied } = await readRun(api, run, context);
   // Already nudged once and still no `reply`: say so where an operator looks, and ask nothing more.
   const lost = [...nudged].filter((thread) => !replied.has(thread));
   if (lost.length > 0) rt.emit({ kind: "answer-not-sent", threadKeys: lost });
@@ -113,7 +106,7 @@ export function createReplyNudgeHook(runtimeOf: () => Runtime): HookRegistration
       if (run.reason !== "answer") return undefined;
       const rt = runtimeOf();
       try {
-        await settleRun(rt, run, await runEntries(api, run, context));
+        await settleRun(rt, api, run, context);
       } catch (error) {
         rt.reportExtension(error);
       }

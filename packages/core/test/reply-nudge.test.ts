@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
 import type { PivotEvent } from "../src/events.ts";
 import { call, consoleTrigger, parseTrigger, say, scripted, SOURCE, withPivot } from "./kit.ts";
@@ -91,5 +92,23 @@ test("RN5: a card that says to answer in plain text is not nudged", OPTIONS, asy
     await core.receive(consoleTrigger("m1", "how many tickets are open?"));
     await probe.mainIdle();
     assert.equal(main.calls.length, 1);
+  });
+});
+
+// #109 / PR #111: 40 rounds of 10 tool results put the final answer beyond the old 400-entry cutoff.
+test("RN6: an answer after the first 400 run entries still gets a nudge", OPTIONS, async () => {
+  const events: PivotEvent[] = [];
+  const main = scripted((last, index) => {
+    if (NUDGE.test(last.text)) return say("Still no reply.");
+    if (index >= 40) return say("There are no open tickets.");
+    return fauxAssistantMessage(Array.from({ length: 10 }, () => fauxToolCall("find_tickets", {})), { stopReason: "toolUse" });
+  });
+  await withPivot({ main, executor: createFakeExecutor(), replyNudge: true, onEvent: (event) => events.push(event) }, async ({ messenger, probe }) => {
+    await messenger.emit({ text: "how many tickets are open?" });
+    await probe.mainIdle();
+    assert.equal((await probe.mainMessages()).filter((message) => message.role === "toolResult").length, 400);
+    assert.deepEqual(events.filter((event) => event.kind === "reply-nudged"), [{ kind: "reply-nudged", threadKeys: [messenger.channel] }]);
+    assert.equal(main.calls.filter((request) => NUDGE.test(request.text)).length, 1);
+    assert.deepEqual(events.filter((event) => event.kind === "answer-not-sent"), [{ kind: "answer-not-sent", threadKeys: [messenger.channel] }]);
   });
 });
