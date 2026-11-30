@@ -21,7 +21,11 @@ head_run="$(sed -n 's/^head=//p' "$RUN/evidence/meta.txt" | tail -1)"
 [[ "$(json_get "$RUN/config.json" extensions.discord.settings.botId)" == "$PIVOT_BOT" && "$PIVOT_BOT" != "$LIVE_BOT" ]] && ok "runs as the dev bot $PIVOT_BOT, live runs as $LIVE_BOT" || bad "run config bot is not $PIVOT_BOT, or equals the live bot"
 
 who="$(agent-discordbot --bot "$PIVOT_BOT" whoami 2>&1)"; echo "$who" | grep -q "\"id\":\"$PIVOT_BOT\"" && ok "dev bot token valid" || bad "dev bot: $who"
-who="$(agent-discordbot --bot "$DRIVER_BOT" whoami 2>&1)"; echo "$who" | grep -q "\"id\":\"$DRIVER_BOT\"" && ok "driver bot (ManDori) token valid" || bad "driver bot: $who"
+if who="$(agent-discordbot --bot "$DRIVER_BOT" whoami 2>&1)" && echo "$who" | grep -q "\"id\":\"$DRIVER_BOT\""; then
+  ok "driver bot token valid"
+else
+  bad "driver bot: $who"
+fi
 agent-discordbot --bot "$DRIVER_BOT" message list "$VERIFY_CHANNEL" --limit 1 >/dev/null 2>&1 && ok "driver can read the verify channel" || bad "driver cannot read the verify channel"
 
 # The chosen providers live in Pi's models.json; only their id and baseUrl are read, never a key.
