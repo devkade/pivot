@@ -154,7 +154,7 @@ Ordinary PRs use local regression checks and GitHub CI. Record live `verify-pivo
 
 1. In a dev worktree, run `npm run check` on the release candidate. If the release includes host, core, messenger or Executor changes, run the matching live `verify-pivot` journeys against the exact commit to be tagged. Record the verified commit and evidence before tagging. If a merge changes the candidate commit, verify the new candidate before tagging.
 2. After merging, tag the verified commit and publish only the release tag: `git tag v<x.y.z> <verified-commit> && git push origin v<x.y.z>`.
-3. On the prod Mac, run `pivot update v<x.y.z>` to deploy that tag, or `pivot update` to deploy the highest stable `vX.Y.Z` tag on `origin`. The command skips an already checked-out target and otherwise runs `scripts/deploy.sh` from `~/pivot-prod`.
+3. On the prod Mac, run `pivot update --dry-run` to see the current release and the highest stable `vX.Y.Z` tag on `origin` without fetching into the checkout or touching the service. Run `pivot update` to deploy it, or `pivot update v<x.y.z>` to deploy a named tag. An already checked-out target is skipped; other updates use `scripts/deploy.sh` from `~/pivot-prod`.
 
 After `npm ci`, `deploy.sh` backs up `bot/config.json` and runs `npm run migrate -w @pivot/host -- --settings-only`. This rewrites renamed settings keys before the release's own `check-config` runs. It leaves state alone and does not rewrite an already current file.
 
@@ -164,14 +164,14 @@ After `npm ci`, `deploy.sh` backs up `bot/config.json` and runs `npm run migrate
 
 Use the logged-in macOS user (not `sudo`), with Git, Node.js 24 or newer, npm, and access to the private GitHub repository. Leave `PIVOT_HOME` and `PIVOT_CONFIG` unset. For the commands below, sign in with `gh auth login`; if Git does not already have HTTPS access to the repo, run `gh auth setup-git`.
 
-Save the `pivot` command outside the prod checkout. Get it from `main`, not a release tag: this also works when the latest release predates the command. Repeat this download if you need a newer copy of the command itself.
+Save the `pivot` command outside the prod checkout. Download the standalone entry from the exact commit in the command below, not a moving branch. It also works when the installed release predates the CLI. To replace the CLI itself, repeat this step with a newer verified pin.
 
 ```bash
 mkdir -p "$HOME/.local/bin" &&
-  gh api -H 'Accept: application/vnd.github.raw+json' 'repos/devkade/pivot/contents/scripts/pivot?ref=main' > "$HOME/.local/bin/pivot.new" &&
+  gh api -H 'Accept: application/vnd.github.raw+json' 'repos/devkade/pivot/contents/scripts/pivot.mjs?ref=6a2b9bccbca6c5ff55bc9e0dc9cea2f6001cdffd' > "$HOME/.local/bin/pivot.new" &&
   chmod +x "$HOME/.local/bin/pivot.new" &&
-  mv "$HOME/.local/bin/pivot.new" "$HOME/.local/bin/pivot"
-export PATH="$HOME/.local/bin:$PATH"
+  mv "$HOME/.local/bin/pivot.new" "$HOME/.local/bin/pivot" &&
+  export PATH="$HOME/.local/bin:$PATH"
 ```
 
 Add the `export PATH` line to your shell startup file if `~/.local/bin` is not already on your PATH. For a fresh installation, run:
@@ -183,8 +183,28 @@ pivot install
 The first run clones `~/pivot-prod` at the highest stable `vX.Y.Z` tag and installs its dependencies. Log in to your model provider with `pi`, put your `config.json` in `~/.pivot/bot`, then run `pivot install` again. The command resumes from the same tag, checks config and model access offline, and installs the `ai.pivot.bot` LaunchAgent. Check `~/.pivot/bot/state/logs/pivot.out.log` for `pivot: open (attempt 1)` to confirm the host opened.
 
 ```bash
-pivot status       # checkout tag and commit; LaunchAgent state and PID when loaded
+pivot status       # checkout tag and commit, LaunchAgent state, and the host's status snapshot
 pivot --version    # checkout tag and commit, even when the service is stopped
 ```
 
-The tag identifies the checkout, not the health of the host process. `status` reports an unloaded LaunchAgent or one pointing at a different checkout. Run `update` on an existing prod installation; `install` will not replace a LaunchAgent. If a prior install failed after writing the plist, inspect the launchd error and clear that installation before retrying. For a loaded LaunchAgent on the wrong checkout, run `npm run launchd -w @pivot/host -- uninstall --yes` from that checkout first. Uninstall leaves `~/.pivot` state alone.
+The tag identifies the checkout, not the version running in the host process. `status` also reports whether the default LaunchAgent is loaded and points to this checkout. `install` will not replace an existing LaunchAgent. If a prior install failed after writing the plist, inspect the launchd error and clear that installation before retrying. If the loaded LaunchAgent belongs to a different checkout, uninstall it from that checkout first (`npm run launchd -w @pivot/host -- uninstall --yes`); this leaves `~/.pivot` state alone.
+
+## Operator commands
+
+The `pivot` command runs the host tools from `~/pivot-prod`, using that checkout's dependencies. The existing npm scripts still work from their own checkouts.
+
+| Command | What it does |
+|---|---|
+| `pivot install` | Clone the latest stable tag, install dependencies, validate config, and install the LaunchAgent. |
+| `pivot update [vX.Y.Z] [--dry-run]` | Deploy a selected stable tag, or preview it without changing anything. |
+| `pivot status` / `pivot --version` | Show the checkout version with or without instance status. |
+| `pivot setup <entryId>` | Write settings for an extension through its setup prompts. |
+| `pivot check-config` | Validate settings, model access and extensions offline. |
+| `pivot prompts` / `pivot instructions` | Print the composed prompts for Main and the Executor. |
+| `pivot start` | Run the supervisor in the foreground; refuses the default instance while its LaunchAgent is loaded. |
+| `pivot launchd print` / `pivot launchd status` | Show the LaunchAgent definition or its current state. |
+| `pivot launchd install --yes` / `pivot launchd uninstall --yes` | Install or remove the default LaunchAgent. |
+| `pivot migrate [--settings-only]` | Migrate the current instance, or rewrite only its config keys. |
+| `pivot --help` | List all commands without requiring a checkout. |
+
+`PIVOT_HOME` can select a separate instance for the host commands, for example `PIVOT_HOME="$HOME/.pivot-dev" pivot start`. The code still comes from `~/pivot-prod`; use the npm scripts to run code from a dev worktree. `install`, `update` and `launchd` only target the default instance and refuse overrides. Each command accepts `--help`. `scripts/pivot.test.ts` covers command dispatch and dry-run against a temporary HOME and local Git tags.
