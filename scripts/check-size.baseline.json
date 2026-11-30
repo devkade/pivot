@@ -82,7 +82,7 @@
     "packages/host/src/proxy.ts:createPortProxy": 137,
     "packages/host/src/proxy.ts:createPortProxy.pipeTo": 55,
     "packages/host/src/server/handle.ts:handle": 110,
-    "packages/host/src/server/index.ts:startHostServer": 169,
+    "packages/host/src/server/index.ts:startHostServer": 173,
     "packages/host/src/server/index.ts:startHostServer.requestOf": 45,
     "packages/host/src/server/request.ts:parseRequest": 120,
     "packages/host/src/server/request.ts:parseRequest.parsed()": 116,

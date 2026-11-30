@@ -15,6 +15,9 @@ message says why and which tests or runs stand behind it. Releases are git tags 
   (`server-request.test.ts`, `server-http.test.ts`).
 - Closing Pivot waits for each Watchdog to finish stopping (an in-flight tick included) before `close()` and `closed`
   settle, and a session end that fails still stops them (#51; `watchdogs.test.ts` W7, W8).
+- `server.maxStreams` holds when follow requests arrive together: two console tabs opened at once against the last free
+  slot both got a live stream, because a follow took its slot only after its watch had opened; it now takes the slot
+  first and gives it back when the watch fails to open (#46; `46-follow-stream-bound.test.ts`).
 
 ## 0.2.0 — 2026-11-30
 
