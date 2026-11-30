@@ -2,7 +2,7 @@ import { join } from "node:path";
 import type { Models } from "@earendil-works/pi-ai";
 import type { LiveSettings } from "@pivot/core";
 import type { PromptSource } from "./config.ts";
-import { observeFiles, type Observer } from "./observe.ts";
+import { observeFiles, type Observer, WatchRegistrationError } from "./observe.ts";
 import { executorPromptFileOf, mainPromptFileOf } from "./paths.ts";
 import { loadPromptsFromConfig, type LoadedPrompts } from "./prompts.ts";
 import { applyLive, liveLine, type LiveReload } from "./reload.ts";
@@ -57,6 +57,11 @@ function describeFiles(before: LoadedPrompts, after: LoadedPrompts): string {
   return named.length > 0 ? named.join(", ") : after.files.map((file) => `${file.path} (${file.chars} chars)`).join(", ") || "no file";
 }
 
+function reloadError(error: unknown, rejection: string): string {
+  if (error instanceof WatchRegistrationError) return `pivot: ${error.message}`;
+  return `pivot: ${rejection}: ${error instanceof Error ? error.message : "unknown error"}`;
+}
+
 export function startHotReload(input: HotReloadInput): HotReload {
   const delay = input.delay ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref?.()));
   let prompts = input.prompts;
@@ -78,7 +83,7 @@ export function startHotReload(input: HotReloadInput): HotReload {
     },
     // An unreadable file or one over the cap: this process keeps the text it is running on.
     onError: (error) =>
-      input.log(`pivot: the prompt files were rejected, the previous text stays: ${error instanceof Error ? error.message : "unknown error"}`),
+      input.log(reloadError(error, "the prompt files were rejected, the previous text stays")),
     delay,
   });
 
@@ -102,7 +107,7 @@ export function startHotReload(input: HotReloadInput): HotReload {
       }
       if (next.restartKeys.length > 0) input.restartNeeded(next.restartKeys);
     },
-    onError: (error) => input.log(`pivot: reload rejected, nothing changed: ${error instanceof Error ? error.message : "unknown error"}`),
+    onError: (error) => input.log(reloadError(error, "reload rejected, nothing changed")),
     delay,
   });
 
