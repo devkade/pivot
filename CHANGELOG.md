@@ -80,6 +80,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - Main's shell captures at most 50 KiB per command, including after handoff. It marks cut output without stopping
   the command, and completed jobs read only the final 4,000 bytes of the captured output (#59;
   `59-main-shell-output.test.ts`, `59-job-output-tail.test.ts`).
+- A deployment pause that arrives during the supervisor's checks stops new reloads and swaps; a replacement that is
+  still preparing is discarded without releasing the serving process (#90; `supervisor.test.ts`).
+- A replacement that exits before taking over is never promoted; if the old process has already begun releasing the
+  database, the supervisor starts a fresh process after release (#91; `supervisor.test.ts`).
+- Stopping the supervisor also terminates any replacement still preparing and waits for it to exit (#92;
+  `supervisor.test.ts`).
 
 ## 0.2.0 — 2026-11-30
 

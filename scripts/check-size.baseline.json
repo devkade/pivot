@@ -6,7 +6,6 @@
     "packages/extension-api/src/testing/fake-messenger.ts": 510,
     "packages/host/src/config.ts": 555,
     "packages/host/src/migrate.ts": 406,
-    "packages/host/src/supervisor.ts": 412,
     "scripts/check-deps.ts": 607
   },
   "functions": {
@@ -88,7 +87,7 @@
     "packages/host/src/server/request.ts:parseRequest.parsed()": 116,
     "packages/host/src/setup.ts:runSetup": 44,
     "packages/host/src/status.ts:formatStatus": 48,
-    "packages/host/src/supervisor.ts:createSupervisor": 280,
+    "packages/host/src/supervisor.ts:createSupervisor": 254,
     "packages/host/src/supervisor.ts:createSupervisor.launch": 45,
     "packages/host/src/tailnet.ts:keepTailnet": 45,
     "packages/host/src/tailnet.ts:startTailnet": 77,

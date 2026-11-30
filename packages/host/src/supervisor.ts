@@ -1,5 +1,6 @@
 import type { Stall } from "./proxy.ts";
-import type { ChildMessage, SupervisorMessage } from "./supervisor-protocol.ts";
+import { type ChildProcess, release, type Running, stopChild } from "./supervisor-child.ts";
+import type { ChildMessage } from "./supervisor-protocol.ts";
 
 // The supervisor keeps one Pivot process (main.ts) running and applies a change to the checkout while it runs:
 // - a change to an extension package's code reloads the extensions inside the running process (main.ts reloadExtensions);
@@ -21,6 +22,7 @@ export type ChangeKind = "extension" | "core";
 const SUPERVISOR_OWN_FILES = new Set([
   "packages/host/src/supervisor-cli.ts",
   "packages/host/src/supervisor.ts",
+  "packages/host/src/supervisor-child.ts",
   "packages/host/src/supervisor-protocol.ts",
   "packages/host/src/proxy.ts",
   "packages/host/src/tailnet.ts",
@@ -48,14 +50,6 @@ export function classifyChange(path: string): ChangeKind | undefined {
   return undefined;
 }
 
-export interface ChildProcess {
-  send(message: SupervisorMessage): void;
-  // Signals the process; resolves nothing. `exited` settles once it is gone.
-  kill(signal: NodeJS.Signals): void;
-  readonly exited: Promise<{ readonly code: number | null; readonly signal: NodeJS.Signals | null }>;
-  onMessage(listener: (message: ChildMessage) => void): void;
-}
-
 // What the supervisor needs of the public port (proxy.ts). Absent: `server.enabled: false`, so nothing is bound at
 // all and no connection exists to hold (structure 01, answer 4b).
 export interface ProxyControl {
@@ -69,7 +63,7 @@ export interface SupervisorDeps {
   readonly proxy?: ProxyControl;
   // Offline settings check, with a type check when running from a checkout.
   gate(): Promise<{ readonly ok: boolean; readonly output: string }>;
-  // While paused, changes are seen but not applied.
+  // Blocks new reloads and swaps, but does not interrupt a database handover already in progress.
   paused(): boolean;
   delay(ms: number): Promise<void>;
   log(line: string): void;
@@ -80,30 +74,14 @@ export interface SupervisorDeps {
   restartOnlySettingsChanged?(): readonly string[];
 }
 
-// Fixed by the code, not tunables: how long a burst of saves is gathered, how long a closing process may take before it is
-// killed (launchd's ExitTimeOut is 30 s), how long a reload may take, and the crash restart delays.
+// How long to gather a burst of saves, wait for a reload or preparation, and delay after a crash.
 export const SETTLE_MS = 300;
-export const STOP_GRACE_MS = 25_000;
 export const RELOAD_WAIT_MS = 60_000;
 // How long the next generation may take to load its settings, compose its extensions and bind its port.
 export const PREPARE_WAIT_MS = 60_000;
 const RESTART_DELAYS_MS = [1_000, 2_000, 4_000];
 const FAILED_BOOTS_BEFORE_WAITING = 3;
 const CONFIG_EXIT_CODE = 78;
-
-interface Running {
-  readonly child: ChildProcess;
-  readonly generation: number;
-  ready: boolean;
-  // The loopback port it serves on, null when it serves nothing; undefined until it says `prepared`.
-  listenPort?: number | null;
-  // True once the supervisor itself asked it to stop: its exit is not a crash.
-  stopping: boolean;
-  // Settles true when the generation says `prepared`, false when it exits first.
-  readonly prepared: Promise<boolean>;
-  // Settles once the generation no longer holds the database: it said `released`, or it is gone.
-  readonly released: Promise<void>;
-}
 
 interface Signal<T> {
   readonly promise: Promise<T>;
@@ -120,7 +98,7 @@ export interface Supervisor {
   start(): void;
   // A file under the repository changed (relative path).
   changed(path: string): void;
-  // Stops the process and resolves once it is gone. Nothing restarts after this.
+  // Stops the serving and preparing processes and resolves once both are gone. Nothing restarts after this.
   stop(): Promise<void>;
   signal(signal: NodeJS.Signals): void;
   // Something only a new generation picks up changed in the supervisor (the tailnet came up late): swap after the
@@ -157,6 +135,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     else deps.proxy?.stall({ kind: "disabled" });
   }
 
+  // A live launch has no previous database owner to wait for: `prepared` can send `go` directly.
   function launch(role: "live" | "next"): Running {
     generation += 1;
     const child = deps.spawn();
@@ -167,10 +146,10 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     else next = entry;
     deps.log(`pivot-supervisor: started process ${entry.generation}${role === "next" ? " to take over" : ""}`);
     child.onMessage((message) => {
+      if ((stopped || entry.stopping) && (message.type === "prepared" || message.type === "ready")) return;
       if (message.type === "prepared") {
         entry.listenPort = message.listenPort;
         prepared.resolve(true);
-        // Nothing to overlap with (a first start or a crash restart): it may open the database at once.
         if (running === entry) child.send({ type: "go" });
         return;
       }
@@ -205,8 +184,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
 
   function exited(entry: Running, exit: { code: number | null; signal: NodeJS.Signals | null }): void {
     const how = exit.signal ? `signal ${exit.signal}` : `exit ${exit.code}`;
-    // A generation that died while being prepared never held anything: the one that serves keeps serving, and `swap`
-    // says so. Its exit is not a crash of Pivot.
+    // The swap handles a candidate's exit; only the live generation uses the crash policy here.
     if (next === entry) {
       next = undefined;
       return;
@@ -242,45 +220,15 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     });
   }
 
-  // The old generation gives up the database while the next one waits: it closes the core, answers `released` and
-  // exits on its own. A generation that does not answer in the grace period is killed, because the next one cannot
-  // open a database a dead-but-present process may still hold.
-  async function release(entry: Running): Promise<void> {
-    entry.stopping = true;
-    entry.child.send({ type: "release" });
-    const freed = await Promise.race([entry.released.then(() => true), deps.delay(STOP_GRACE_MS).then(() => false)]);
-    if (!freed) {
-      deps.logError(`pivot-supervisor: process ${entry.generation} did not release the database in ${STOP_GRACE_MS} ms; killing it`);
-      entry.child.kill("SIGKILL");
-      await entry.child.exited;
-      return;
-    }
-    void ensureGone(entry);
-  }
-
-  // A released generation still has its own teardown to finish (telemetry, extensions). It holds nothing the next one
-  // needs, so the swap does not wait for it; it is only killed if it never leaves.
-  async function ensureGone(entry: Running): Promise<void> {
-    const gone = await Promise.race([entry.child.exited.then(() => true), deps.delay(STOP_GRACE_MS).then(() => false)]);
-    if (gone) return;
-    deps.logError(`pivot-supervisor: process ${entry.generation} released the database but did not exit in ${STOP_GRACE_MS} ms; killing it`);
-    entry.child.kill("SIGKILL");
-  }
-
-  async function stopChild(): Promise<void> {
-    const entry = running;
-    if (!entry) return;
-    entry.stopping = true;
-    entry.child.kill("SIGTERM");
-    const gone = await Promise.race([entry.child.exited.then(() => true), deps.delay(STOP_GRACE_MS).then(() => false)]);
-    if (!gone) {
-      deps.logError(`pivot-supervisor: process ${entry.generation} did not close in ${STOP_GRACE_MS} ms; killing it`);
-      entry.child.kill("SIGKILL");
-      await entry.child.exited;
-    }
+  function changeBlocked(reason: string): boolean {
+    if (stopped) return true;
+    if (!deps.paused()) return false;
+    deps.log(`pivot-supervisor: ${reason} while deploy holds the pause marker; not applying it`);
+    return true;
   }
 
   async function swap(reason: string): Promise<void> {
+    if (changeBlocked(reason)) return;
     deps.log(`pivot-supervisor: ${reason}; swapping the process`);
     const stale = deps.restartOnlySettingsChanged?.() ?? [];
     if (stale.length > 0)
@@ -289,7 +237,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     // Nothing is serving, so there is nothing to overlap with: start one and hold the port until it opens.
     if (old === undefined || !old.ready) {
       deps.proxy?.hold();
-      await stopChild();
+      await stopChild(deps, old);
       if (stopped) return;
       waitingForChange = false;
       failedBoots = 0;
@@ -298,25 +246,34 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     }
     const candidate = launch("next");
     const prepared = await Promise.race([candidate.prepared, deps.delay(PREPARE_WAIT_MS).then(() => false)]);
-    if (!prepared || stopped) {
-      next = undefined;
-      candidate.stopping = true;
-      candidate.child.kill("SIGKILL");
-      if (!stopped) deps.logError(`pivot-supervisor: process ${candidate.generation} never prepared; process ${old.generation} keeps serving`);
+    if (stopped) return;
+    if (!prepared || next !== candidate) {
+      if (next === candidate) await stopChild(deps, candidate, "SIGKILL");
+      const failure = prepared ? "exited after preparing" : "never prepared";
+      if (!stopped) deps.logError(`pivot-supervisor: process ${candidate.generation} ${failure}; process ${old.generation} keeps serving`);
       return;
     }
-    // Past here the change has loaded, composed and bound. Only the database is left to hand over.
+    if (changeBlocked(reason)) {
+      await stopChild(deps, candidate);
+      return;
+    }
+    // Once the old process starts releasing, a pause must not leave the port held with nobody to serve it.
     deps.proxy?.hold();
-    await release(old);
-    next = undefined;
-    if (stopped) {
-      candidate.stopping = true;
-      candidate.child.kill("SIGTERM");
-      return;
-    }
-    running = candidate;
+    await release(deps, old);
+    finishHandover(candidate);
+  }
+
+  function finishHandover(candidate: Running): void {
+    if (stopped) return;
     waitingForChange = false;
     failedBoots = 0;
+    if (next !== candidate) {
+      deps.logError(`pivot-supervisor: process ${candidate.generation} exited during handover; starting a fresh process`);
+      launch("live");
+      return;
+    }
+    next = undefined;
+    running = candidate;
     candidate.child.send({ type: "go" });
   }
 
@@ -324,11 +281,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
   // the gate must not ride in on a settings click. The settings file is already written either way, and the next swap
   // that passes applies it.
   async function requestedSwap(reason: string): Promise<void> {
-    if (stopped) return;
-    if (deps.paused()) {
-      deps.log(`pivot-supervisor: ${reason} while deploy holds the pause marker; not applying it`);
-      return;
-    }
+    if (changeBlocked(reason)) return;
     const gate = await deps.gate();
     if (!gate.ok) {
       deps.logError(`pivot-supervisor: ${reason}, but the code on disk fails the gate; the running process stays as it is\n${gate.output.trim()}`);
@@ -352,10 +305,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     if (!change.extension && !change.core) return;
     if (stopped) return;
     if (change.ownCode) deps.log(`pivot-supervisor: its own code changed; ${SUPERVISOR_RESTART_HINT} to apply it`);
-    if (deps.paused()) {
-      deps.log("pivot-supervisor: a change arrived while deploy holds the pause marker; not applying it");
-      return;
-    }
+    if (changeBlocked("a change arrived")) return;
     const gate = await deps.gate();
     if (!gate.ok) {
       deps.logError(`pivot-supervisor: the change fails the gate; the running process stays as it is\n${gate.output.trim()}`);
@@ -366,6 +316,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       await swap(change.core ? "the core changed" : entry === undefined ? "no process is running" : "the process is not open yet");
       return;
     }
+    if (changeBlocked("an extension change arrived")) return;
     const result = await reload(entry);
     if (result.type !== "reload-result") return;
     if (result.outcome === "reloaded") deps.log(`pivot-supervisor: extensions reloaded in process ${entry.generation}`);
@@ -375,6 +326,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
 
   return {
     start() {
+      if (stopped) return;
       deps.proxy?.hold();
       launch("live");
     },
@@ -392,7 +344,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     async stop() {
       stopped = true;
       deps.proxy?.hold();
-      await stopChild();
+      await Promise.all([stopChild(deps, running), stopChild(deps, next)]);
     },
     signal(signal) {
       running?.child.kill(signal);
