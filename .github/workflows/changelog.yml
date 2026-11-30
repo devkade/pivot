@@ -1,0 +1,38 @@
+name: changelog
+
+# `check.yml` ignores a change that touches only markdown (`paths-ignore: **/*.md`), and the one accident the released
+# CHANGELOG gate exists for — an edit landing a line under a heading a release already published — is exactly such a
+# change. This workflow is that gate's own trigger: it runs when CHANGELOG.md changes, and nothing else.
+on:
+  push:
+    branches: [main]
+    paths: ["CHANGELOG.md"]
+  pull_request:
+    paths: ["CHANGELOG.md"]
+
+concurrency:
+  group: changelog-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  released:
+    runs-on: ubuntu-latest
+    steps:
+      # A full history and every tag: the gate compares CHANGELOG.md with the newest release tag's copy, and the fetch
+      # below is what puts that tag in a checkout that has none.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # No `npm ci`: the gate reads git and one file, and runs on the Node the setup step installs.
+      # The base holds the sections recorded after their tag (`## 0.2.0`, #96), which no tag carries: the pull request's
+      # target branch, or on a push to main the commit the push replaced.
+      - name: released sections are unchanged
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+        run: node scripts/check-changelog.ts --base "$BASE"

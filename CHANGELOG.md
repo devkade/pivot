@@ -87,6 +87,34 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - Stopping the supervisor also terminates any replacement still preparing and waits for it to exit (#92;
   `supervisor.test.ts`).
 
+### Changed
+
+- A release is checked against its own tag, not the working tree: `npm run check:release -- --tag v<x.y.z>`
+  (`scripts/check-release.ts`) asserts the tag is `v<x.y.z>`, every `package.json` at the tag says that version, every
+  `@pivot/*` pin names it, `CHANGELOG.md` at the tag carries `## <x.y.z> — <date>`, and the sections released before it
+  are unchanged; `.github/workflows/release.yml` runs it, then `npm run check` at `PIVOT_KILL_SET=all`, on every tag push.
+- A section of `CHANGELOG.md` that a release already published cannot change: `npm run check:changelog`
+  (`scripts/check-changelog.ts`) compares every released section with the newest tag's copy character for character, and
+  with `--base <ref>` also every released section the base branch carries, which holds a section recorded after its tag
+  (`## 0.2.0`, #96). `.github/workflows/changelog.yml` runs it against the pull request's base on any change to the file,
+  which `check.yml` skips as a markdown-only change.
+- A tag is lightweight and its commit subject is `Release v<x.y.z>`; a CHANGELOG heading is `## <x.y.z> — <YYYY-MM-DD>`
+  (em dash). Both are written down in the `release-tag` skill and checked, where before they were prose — and the two
+  released tags disagree with the first rule (`v0.1.0` is annotated, `v0.2.0` was cut from an ordinary commit), which the
+  check reports as a note rather than a failure because neither can be renamed.
+- `node scripts/release-notes.ts --tag v<x.y.z>` prints one release's notes from the tag's own `CHANGELOG.md` (`--body`
+  drops the heading, `--out FILE` writes them), so the announcement a person reads is the section the release published
+  rather than a second text that drifts from it.
+
+### Tests and verification
+
+- The release gates are tested both ways on throwaway git repositories with real tags: unchanged passes, a line added
+  under a released heading fails, a deleted section fails, a reordered pair fails, a duplicate version fails, a heading in
+  another form fails, a tag whose tree says `0.0.0` fails, a stale `@pivot/*` pin fails, a tag with no section for its own
+  version fails, a line merged under a section recorded after its tag fails with `--base`, and a missing tag exits 2
+  rather than passing (`scripts/{changelog,check-changelog,check-release,release-notes}.test.ts`;
+  63 tests, one of them run under a git hook's `GIT_DIR` so a fixture cannot write into the real repository).
+
 ## 0.2.0 — 2026-11-30
 
 ### Added

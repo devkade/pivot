@@ -3,12 +3,13 @@
 Reach for the doc that answers the question:
 
 - Term or concept (Ticket, Router, Executor): `GLOSSARY.md`.
-- What changed for a person, release by release: `CHANGELOG.md`. Add entries under Unreleased; see [Release and deploy](docs/environments.md#release-and-deploy) to promote them.
+- What changed for a person, release by release: `CHANGELOG.md`. Add entries under Unreleased; see [Release and deploy](docs/environments.md#release-and-deploy) to promote them. `npm run check:changelog` protects released sections.
 - Why a decision was made: `git log` on the files involved (commit messages carry the reasons). The decision records this repo kept until 2026-11-10 are at the `adr-archive` tag.
 - Structure and which dependency does what (durable, chord, telemetry): `docs/architecture/overview.md`.
 - Scope and slices: `docs/roadmap.md`. Open work and what blocks it: GitHub Issues, read through `npm run issues` (and `npm run issues:frontier` for what can start now).
 - Earlier reasoning and research evidence: `.re0/` (Korean).
 - How big and how tangled the code is, which verification branches exist, what each touches and costs, and what a change did to them: the `verify-codebase` skill (`node .agents/skills/verify-codebase/scripts/metrics.ts`).
+- Which version the next release is, and how a tag becomes the running prod: the `release-tag` skill (`.agents/skills/release-tag/SKILL.md`).
 - Model providers and logins are Pi's own (`~/.pi/agent/auth.json`, `models.json`).
 - Runtime files of a deployment (`~/.pivot/bot/config.json`, `AGENTS.md`, state under `~/.pivot/bot/state/`; Executor work dirs under `~/.pivot/agent/tickets/`) and what a running Pivot is doing: `npm run status -w @pivot/host` (read-only: open and recent Tickets, pending Receipts, last Trigger per Thread) and `npm run check-config -w @pivot/host` (offline check of config, auth, models and each extension; exit 78 on failure) and `npm run prompts -w @pivot/host` (prints the prompt layers Main and the Executor would start with; `npm run instructions` is its deprecated alias).
 
