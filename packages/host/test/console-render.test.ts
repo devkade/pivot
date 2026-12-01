@@ -224,7 +224,7 @@ test("a report is never folded, and a failed one carries the error tone", () => 
   const { root } = draw([ready, failed]);
   const reports = tagged(root, "report");
   assert.equal(reports.length, 2, "a report is its own row at every level");
-  assert.equal(only(reports[0]!, "chip").textContent, "Ready");
+  assert.equal(only(reports[0]!, "chip").textContent, "완료 보고");
   assert.match(reports[0]!.textContent, /Write-up: done/, "the whole body, not a one-liner");
   assert.equal(reports[1]!.className.includes("report-failed"), true);
   assert.equal(tagged(reports[1]!, "chip").some((chip) => chip.className.includes("chip-failed")), true);

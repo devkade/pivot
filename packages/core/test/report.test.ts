@@ -24,7 +24,9 @@ test("report records and relays states, ignores repeats and ends the Ticket only
     const picture = structuredClone(REPORT_SURFACE);
     Object.assign(picture.messages[2].updateDataModel.value.picture, { type: "unknown" });
     const preview = structuredClone(REPORT_SURFACE);
-    Object.assign(preview.messages[2].updateDataModel.value.next.options[0]!, { preview: { type: "unknown" } });
+    const option = preview.messages[2].updateDataModel.value.next?.options[0];
+    assert.ok(option);
+    Object.assign(option, { preview: { type: "unknown" } });
     const component = structuredClone(REPORT_SURFACE);
     Object.assign(component.messages[1].updateComponents.components[0], { component: "HTML" });
     for (const surface of [picture, preview, component]) {

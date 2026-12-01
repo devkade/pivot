@@ -7,9 +7,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
-- The console can show an Executor Report as a fixed set of details: what happened, how, changed files, a picture,
-  checked commands, display-only next choices, and differences from the brief. Messengers and older Executors
-  still use the text summary (`flow.test.ts`, `report.e2e.test.ts`).
+- The console distinguishes Reports that need an answer from completion Reports. A Report can show display-only
+  choices when it needs an answer; a completion Report shows none. A structured lead replaces only the summary,
+  leaving questions and evidence visible. Messengers and older Executors still use the text summary
+  (`flow.test.ts`, `report.e2e.test.ts`).
 
 - The console picks its layout from the window's width: at 720 px and under it shows the phone layout, one screen at a
   time with a way back to the list of conversations; wider, the desktop layout. Rotating a phone or resizing the

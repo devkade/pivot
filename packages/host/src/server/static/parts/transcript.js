@@ -12,8 +12,8 @@
 // - a thought's text is drawn only once it is opened: a shut thought is a label and its size, never an excerpt.
 
 import { renderMarkdown } from "./markdown.js";
-import { renderReportSurface } from "./report-surface.js";
-import { defaultLevel, formatUsage, shortModel, thinkingLabel } from "../state/model.js";
+import { renderReportSurface, reportModel } from "./report-surface.js";
+import { defaultLevel, formatUsage, reportBodyWithLead, reportKind, shortModel, thinkingLabel } from "../state/model.js";
 import { clock } from "../state/time.js";
 import { clipBody, prettyArgs, stateLabel } from "../state/tools.js";
 
@@ -190,14 +190,21 @@ function assistantMeta(row) {
 // The `[report ticket X] state: ready; reply in thread …` header stays available as the row's tooltip; what a person
 // wrote is the row. A state chip is the part that must not be missed.
 function reportRow(row) {
-  const tone = REPORT_TONE[row.reportState] ?? "progress";
+  const kind = reportKind(row.reportState, row.reportBody);
+  const tone = kind === "choice" ? "blocked" : REPORT_TONE[row.reportState] ?? "progress";
+  const label = kind === "choice" ? "답이 필요합니다" : kind === "complete" ? "완료 보고" : stateLabel(row.reportState) ?? "Report";
   const box = el("div", `row report report-${tone}`);
   const meta = el("div", "report-meta");
-  meta.append(el("span", `chip chip-${tone}`, stateLabel(row.reportState) ?? "Report"));
+  meta.append(el("span", `chip chip-${tone}`, label));
   if (row.tag) meta.append(el("span", "tag", row.tag));
   meta.append(stamp(row.at));
   const body = row.reportBody && row.reportBody.trim() !== "" ? row.reportBody : row.text;
-  box.append(meta, renderReportSurface(el, row.surface) ?? el("div", "report-text", body));
+  const model = reportModel(row.surface);
+  const visibleBody = reportBodyWithLead(body, Boolean(model?.lead.trim()));
+  const text = visibleBody === "" ? null : el("div", "report-text", visibleBody);
+  box.append(meta);
+  if (model) box.append(renderReportSurface(el, model, kind, text));
+  else if (text) box.append(text);
   box.title = (row.text.split("\n")[0] ?? "").trim();
   return box;
 }

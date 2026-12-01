@@ -317,7 +317,9 @@ kbd { font: var(--fs-1) var(--mono); }
 .report-column { display: grid; gap: 4px; min-width: 0; list-style: none; padding: 0; }
 .report-route { display: inline-block; margin-right: 8px; }
 .report-choice .report-data { margin-top: 4px; }
-.report-failed, .report-blocked, .report-attention { border-left-color: var(--error); }
+.report-blocked .report-next { border: 1px solid var(--error); border-radius: var(--r-sm); padding: 8px; }
+.report-blocked .report-next h3 { color: var(--error); }
+.row.report:is(.report-failed, .report-blocked, .report-attention) { border-left-color: var(--error); }
 .chip { font: var(--fs-1) var(--mono); border: 1px solid var(--soft); border-radius: var(--r-sm); padding: 0 8px; background: var(--paper); color: var(--mute); }
 .chip-ready { color: var(--ok); border-color: currentColor; }
 .chip-failed, .chip-blocked, .chip-attention { color: var(--error); border-color: currentColor; background: var(--error-bg); }

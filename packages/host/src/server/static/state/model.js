@@ -45,6 +45,17 @@ export function reportBody(text) {
   return match === null ? raw : raw.slice(match[0].length);
 }
 
+export function reportKind(state, body) {
+  if (state === "blocked" || /^question \S+ \(blocking\): /m.test(body)) return "choice";
+  if (state === "ready") return "complete";
+}
+
+export function reportBodyWithLead(body, hasLead) {
+  if (!hasLead) return body;
+  const newline = body.indexOf("\n");
+  return newline === -1 ? "" : body.slice(newline + 1);
+}
+
 // One lookup from a Ticket's status to its sidebar section, so a status is read in exactly one place instead of a
 // second boolean repeating the same split.
 export const TICKET_SECTION = {

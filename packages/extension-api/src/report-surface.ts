@@ -17,14 +17,14 @@ const picture = union([
 const args = obj({
   lead: str({ description: "What happened, in one sentence" }),
   how: str({ description: "How it was done, briefly" }),
-  changed: obj({ lines, files: arr(str()) }, { description: "File-tree diff with + / - / ~ markers, and file paths to open" }),
+  changed: opt(obj({ lines, files: arr(str()) }, { description: "File-tree diff with + / - / ~ markers, and file paths to open" })),
   picture,
-  commands: arr(obj({ command: str(), output: lines }), { description: "Commands checked and their actual output" }),
-  next: obj({
+  commands: opt(arr(obj({ command: str(), output: lines }), { description: "Commands checked and their actual output" })),
+  next: opt(obj({
     question: str(),
     options: arr(obj({ label: str(), result: str({ description: "Predicted result" }), recommended: opt(bool()), preview: opt(picture) })),
-  }, { description: "Display-only next choices; use report.question separately to request an answer" }),
-  differences: str({ description: "One line on differences from the brief, or 'none'" }),
+  }, { description: "Display-only next choices; omit when there is no choice. Use report.question separately to request an answer" })),
+  differences: opt(str({ description: "One line on differences from the brief, if any" })),
 });
 
 const createSurface = obj({ version: lit(VERSION), createSurface: obj({ surfaceId: lit(SURFACE_ID), catalogId: lit(REPORT_CATALOG_ID) }) });
@@ -35,7 +35,7 @@ const reportMacro = obj({ version: lit(VERSION), updateComponents: obj({
 
 // The macro call is the only layout the Executor may submit. pi-schema closes every object in this catalog.
 export const reportSurfaceSchema = obj({ messages: tuple([createSurface, reportMacro, updateDataModel]) }, {
-  description: "Pivot Report catalog (A2UI v0.9 style). Send createSurface, updateComponents with one root Report macro, then updateDataModel with the macro arguments at '/'. Pivot draws them in this fixed order: lead, how, changed, picture, commands checked, next choices, differences from the brief. Keep text as the standalone messenger fallback.",
+  description: "Pivot Report catalog (A2UI v0.9 style). Send createSurface, updateComponents with one root Report macro, then updateDataModel with the macro arguments at '/'. Include lead, how, and picture; omit changed, commands, next, or differences when not applicable. Keep text as the standalone messenger fallback.",
 });
 export type ReportSurfaceInput = Static<typeof reportSurfaceSchema>;
 
@@ -61,7 +61,8 @@ export function expandReportSurface(input: unknown): ReportSurface {
   }
   // Take a JSON snapshot before the caller can mutate the validated data during the commit.
   const [create, , model] = JSON.parse(JSON.stringify(input)).messages as ReportSurfaceInput["messages"];
-  const column: Column = { id: ROOT_ID, component: "Column", children: parts.map(([id]) => id) };
-  const children = parts.map(([id, component]): Part => ({ id, component, value: { path: `/${id}` } }));
+  const boundParts = parts.filter(([id]) => model.updateDataModel.value[id] !== undefined);
+  const column: Column = { id: ROOT_ID, component: "Column", children: boundParts.map(([id]) => id) };
+  const children = boundParts.map(([id, component]): Part => ({ id, component, value: { path: `/${id}` } }));
   return { messages: [create, { version: VERSION, updateComponents: { surfaceId: SURFACE_ID, components: [column, ...children] } }, model] };
 }

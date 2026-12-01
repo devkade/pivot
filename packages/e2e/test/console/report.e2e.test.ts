@@ -3,8 +3,8 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { expandReportSurface, REPORT_CATALOG_ID, type ReportSurfaceInput } from "@pivot/extension-api";
-import type { Browser, Locator } from "playwright-core";
-import { launchBrowser, openConsole, PHONE, startConsole, type ConsoleServer } from "./page.ts";
+import type { Browser, Locator, Page } from "playwright-core";
+import { launchBrowser, openConsole, PHONE, startConsole, type ConsoleServer, type Viewport } from "./page.ts";
 
 const LEAD = "The build passes again: the lockfile now pins left-pad 1.3.0, which the registry still serves.";
 const HOW = "Read the failing install log, found the registry had removed 1.3.1, pinned the last published version and rebuilt from a clean cache.";
@@ -20,44 +20,54 @@ const COMMANDS = [
   { command: "npm ci", output: ["added 412 packages in 9s"] },
   { command: "npm test", output: ["tests 128, pass 128, fail 0"] },
 ];
-const QUESTION = "Keep the pin, or move off left-pad?";
-const PREVIEW = ['- import leftPad from "left-pad"', "+ const pad = (s, n) => s.padStart(n)"];
-const PIN = { label: "Keep the pin", result: "Done now; the pin needs a bump when 1.3.x moves.", recommended: true };
-const REPLACE = { label: "Replace left-pad with String.prototype.padStart", result: "One more Assignment, ~6 files change.", preview: { type: "diff" as const, lines: PREVIEW } };
+const QUESTION = "Keep the left-pad pin, or replace left-pad with String.prototype.padStart?";
+const QUESTION_LINE = `question q1 (blocking): ${QUESTION}`;
+const CHOICE_LEAD = "The pin works, but left-pad is unmaintained. I need your choice before changing more code.";
+const CHOICE_HOW = "Searched the repo for left-pad: 6 call sites in 4 files, all padding version strings to a fixed width.";
+const TREE = ["src/", "  version.ts      (3 calls)", "  report.ts       (1 call)", "scripts/", "  release.ts      (1 call)", "  check-lock.ts   (1 call)"];
+const PREVIEW = ['- import leftPad from "left-pad"', "+ const pad = (s: string, n: number) => s.padStart(n)"];
+const PIN = { label: "Keep the pin", result: "Nothing changes now; the pin needs a bump when 1.3.x moves." };
+const REPLACE = {
+  label: "Replace with padStart", result: "One more Assignment; 4 files change and left-pad leaves package.json.",
+  recommended: true, preview: { type: "diff" as const, lines: PREVIEW },
+};
 const DIFFERENCES = "Added scripts/check-lock.ts, which the brief did not ask for, so CI catches a removed pin next time.";
 const SUMMARY = "Ready: the build passes again; the lockfile pins left-pad 1.3.0.";
 
-const INPUT: ReportSurfaceInput = {
-  messages: [
+function surface(value: ReportSurfaceInput["messages"][2]["updateDataModel"]["value"]) {
+  return expandReportSurface({ messages: [
     { version: "v0.9", createSurface: { surfaceId: "report", catalogId: REPORT_CATALOG_ID } },
     { version: "v0.9", updateComponents: { surfaceId: "report", components: [{ id: "root", component: "Report" }] } },
-    {
-      version: "v0.9",
-      updateDataModel: {
-        surfaceId: "report", path: "/",
-        value: {
-          lead: LEAD, how: HOW, changed: { lines: CHANGED, files: FILES },
-          picture: { type: "sequence", actors: ACTORS, messages: MESSAGES },
-          commands: COMMANDS, next: { question: QUESTION, options: [PIN, REPLACE] }, differences: DIFFERENCES,
-        },
-      },
-    },
-  ],
-};
+    { version: "v0.9", updateDataModel: { surfaceId: "report", path: "/", value } },
+  ] });
+}
 
-const TICKET = { ticketId: "T7", title: "Fix the flaky build", status: "completed", updatedAt: Date.now() };
+const COMPLETE = { ticketId: "T7", title: "Fix the flaky build", status: "completed", updatedAt: Date.now() };
+const CHOICE = { ticketId: "T9", title: "Move off left-pad", status: "blocked", updatedAt: COMPLETE.updatedAt };
+const CHOICE_SUMMARY = "Blocked: left-pad is unmaintained; keep the pin or replace it?";
+const TEXT_ONLY = "<b>Text-only report</b>\nevidence: install log checked";
+const LITERAL = "<b>Literal report lead</b>";
 let server: ConsoleServer;
 let browser: Browser;
 before(async () => {
   server = await startConsole({
-    tickets: [TICKET],
+    tickets: [COMPLETE, CHOICE],
     entries: {
-      [TICKET.ticketId]: [{
-        id: "report.1",
-        kind: "report",
-        at: TICKET.updatedAt,
-        text: `[report ticket ${TICKET.ticketId}] state: ready; answer in plain text in this conversation\n${SUMMARY}`,
-        surface: expandReportSurface(INPUT),
+      T7: [{
+        id: "report.1", kind: "report", at: COMPLETE.updatedAt,
+        text: `[report ticket T7] state: ready; reply in thread fake-thread-T7\n${SUMMARY}`,
+        surface: surface({
+          lead: LEAD, how: HOW, changed: { lines: CHANGED, files: FILES },
+          picture: { type: "sequence", actors: ACTORS, messages: MESSAGES }, commands: COMMANDS, differences: DIFFERENCES,
+        }),
+      }],
+      T9: [{
+        id: "report.2", kind: "report", at: CHOICE.updatedAt,
+        text: `[report ticket T9] state: blocked; reply in thread fake-thread-T9\n${CHOICE_SUMMARY}\n${QUESTION_LINE}`,
+        surface: surface({
+          lead: CHOICE_LEAD, how: CHOICE_HOW, picture: { type: "tree", lines: TREE },
+          next: { question: QUESTION, options: [PIN, REPLACE] },
+        }),
       }],
     },
   });
@@ -88,46 +98,99 @@ async function assertFits(report: Locator): Promise<void> {
   assert.deepEqual(overflow, [], "the report and its containers fit without sideways scrolling or clipping");
 }
 
+async function assertReport(report: Locator, label: string, headings: string[], expected: string[]): Promise<void> {
+  await report.getByText(label, { exact: true }).waitFor();
+  assert.deepEqual(await report.getByRole("heading").allTextContents(), headings);
+  const text = await report.textContent();
+  assert.ok(text, "the report has readable content");
+  let end = 0;
+  for (const part of expected) {
+    const at = text.indexOf(part, end);
+    assert.notEqual(at, -1, `missing or out of order: ${part}`);
+    end = at + part.length;
+  }
+  await assertFits(report);
+}
+
+async function exportScreenshots(page: Page, report: Locator, kind: string, viewport: Viewport): Promise<void> {
+  const directory = process.env.PIVOT_REPORT_SCREENSHOTS;
+  if (!directory) return;
+  await mkdir(directory, { recursive: true });
+  const stem = `a2ui-${kind}-${viewport.width}`;
+  const capture = async (suffix: string) => {
+    await report.evaluate((node) => node.scrollIntoView({ block: "start", inline: "nearest" }));
+    await page.evaluate(() => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      return promise;
+    });
+    await page.screenshot({ path: join(directory, `${stem}${suffix}.png`), animations: "disabled" });
+  };
+  await capture("");
+  await page.setViewportSize({ width: viewport.width, height: viewport === PHONE ? 2600 : 2000 });
+  await capture("-full");
+}
+
 for (const viewport of [{ width: 1440, height: 900 }, PHONE]) {
-  test(`synthetic Report at ${viewport.width}×${viewport.height} in light mode`, async () => {
-    const { context, page } = await openConsole(browser, `${server.url}#/ticket/${TICKET.ticketId}`, viewport, { colorScheme: "light", reducedMotion: "reduce" });
+  for (const [kind, ticket] of [["complete", COMPLETE], ["choice", CHOICE]] as const) {
+    test(`${kind} Report at ${viewport.width}×${viewport.height} in light mode`, async () => {
+      const { context, page } = await openConsole(browser, `${server.url}#/ticket/${ticket.ticketId}`, viewport, { colorScheme: "light", reducedMotion: "reduce" });
+      try {
+        await page.getByRole(viewport === PHONE ? "heading" : "tab", { name: ticket.title, exact: true }).waitFor();
+        const report = page.locator(`.report[title^='[report ticket ${ticket.ticketId}]']`);
+        if (kind === "complete") {
+          await assertReport(report, "완료 보고", ["① how", "② changed", "③ picture", "commands checked", "differences from the brief"], [
+            LEAD, HOW, ...CHANGED, "Files to open", ...FILES, ...ACTORS,
+            ...MESSAGES.flatMap(({ from, to, label }) => [`${from} → ${to}`, label]),
+            ...COMMANDS.flatMap(({ command, output }) => [`$ ${command}`, ...output]), DIFFERENCES,
+          ]);
+          assert.equal(await report.locator(".report-choices, .chip-blocked, .chip-attention").count(), 0);
+          assert.equal(await report.getByText("답이 필요합니다", { exact: true }).count(), 0);
+          assert.equal(await report.getByText(SUMMARY, { exact: true }).count(), 0);
+        } else {
+          await assertReport(report, "답이 필요합니다", ["① how", "③ picture", "④ next choices"], [
+            CHOICE_LEAD, QUESTION_LINE, CHOICE_HOW, ...TREE, QUESTION, PIN.label, PIN.result,
+            REPLACE.label, "Recommended", REPLACE.result, ...PREVIEW,
+          ]);
+          await report.locator(".report-text").getByText(QUESTION_LINE, { exact: true }).waitFor();
+          await report.locator(".chip-blocked").filter({ hasText: "답이 필요합니다" }).waitFor();
+          const edge = await report.evaluate((node) => getComputedStyle(node).borderLeftColor);
+          const chip = await report.locator(".chip-blocked").evaluate((node) => getComputedStyle(node).color);
+          assert.equal(edge, chip, "the report and its label use the same attention tone");
+          assert.equal(await report.getByText("Recommended", { exact: true }).count(), 1);
+          assert.equal(await report.locator(".report-choice").count(), 2);
+          assert.equal(await report.getByRole("button").count(), 0, "next choices are display-only");
+          assert.equal(await report.getByText(CHOICE_SUMMARY, { exact: true }).count(), 0);
+        }
+        await exportScreenshots(page, report, kind, viewport);
+      } finally {
+        await context.close();
+      }
+    });
+  }
+}
+
+test("reports keep literal text and a standalone text fallback", async () => {
+  const tail = "question q2 withdrawn: Old question\nevidence: tests pass";
+  const fallbackServer = await startConsole({ tickets: [], entries: { main: [
+    { id: "report.3", kind: "report", at: COMPLETE.updatedAt, text: `[report ticket T7] state: progress\n${TEXT_ONLY}` },
+    { id: "report.4", kind: "report", at: COMPLETE.updatedAt, text: `[report ticket T7] state: progress\nSummary\n${tail}`, surface: surface({
+      lead: LITERAL, how: "Checked", picture: { type: "code", lines: ["<script>Literal output</script>"] },
+    }) },
+  ] } });
+  try {
+    const { context, page } = await openConsole(browser, fallbackServer.url, PHONE);
     try {
-      await page.getByRole(viewport === PHONE ? "heading" : "tab", { name: TICKET.title, exact: true }).waitFor();
-      const lead = page.getByText(LEAD, { exact: true });
-      await lead.waitFor();
-      const report = page.locator(".report").filter({ has: lead });
-      const headings = ["① how", "② changed", "③ picture", "commands checked", "④ next choices", "differences from the brief"];
-      const labels = await report.getByRole("heading").allInnerTexts();
-      assert.deepEqual(labels.map((text) => text.trim().toLowerCase()), headings);
-
-      const text = await report.textContent();
-      assert.ok(text, "the report has readable content");
-      const expected = [
-        LEAD, headings[0]!, HOW, headings[1]!, ...CHANGED.map((line) => line.trimStart()), "Files to open", ...FILES,
-        headings[2]!, ...ACTORS, ...MESSAGES.flatMap(({ from, to, label }) => [`${from} → ${to}`, label]),
-        headings[3]!, ...COMMANDS.flatMap(({ command, output }) => [`$ ${command}`, ...output]),
-        headings[4]!, QUESTION, PIN.label, "Recommended", PIN.result, REPLACE.label, REPLACE.result, ...PREVIEW,
-        headings[5]!, DIFFERENCES,
-      ];
-      let end = 0;
-      for (const part of expected) {
-        const at = text.toLowerCase().indexOf(part.toLowerCase(), end);
-        assert.notEqual(at, -1, `missing or out of order: ${part}`);
-        end = at + part.length;
-      }
-      await report.getByText(/^recommended$/i).waitFor();
-      assert.equal(await report.getByRole("button").count(), 0, "next choices are display-only");
-      await assertFits(report);
-
-      const directory = process.env.PIVOT_REPORT_SCREENSHOTS;
-      if (directory) {
-        await mkdir(directory, { recursive: true });
-        // The transcript starts at the newest content; show the lead first when the report is taller than the viewport.
-        await report.evaluate((node) => node.scrollIntoView({ block: "start", inline: "nearest" }));
-        await page.screenshot({ path: join(directory, `a2ui-${viewport.width}.png`), animations: "disabled" });
-      }
+      await page.getByText(LITERAL, { exact: true }).waitFor();
+      assert.equal(await page.locator(".report-surface .report-text").textContent(), tail);
+      await page.getByText("<script>Literal output</script>", { exact: true }).waitFor();
+      const fallback = page.locator(".report-text").filter({ hasText: "Text-only report" });
+      await fallback.waitFor();
+      assert.equal(await fallback.textContent(), TEXT_ONLY);
     } finally {
       await context.close();
     }
-  });
-}
+  } finally {
+    await fallbackServer.close();
+  }
+});
