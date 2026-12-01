@@ -40,6 +40,14 @@ class EvidenceReplayTests(unittest.TestCase):
         self.assertEqual(rows[0]['requirement']['id'], 'R1')
         self.assertEqual(rows[0]['observations'][0]['exit_code'], 1)
 
+    def test_a_finding_marked_note_never_blocks_even_with_a_command_and_output(self):
+        self.traces['trace.json']['reviews'][0]['verdict']['findings'][0]['kind'] = 'note'
+        rows = self.replay()['reviews'][0]['findings']
+        self.assertEqual(rows[0]['disposition'], 'note')
+        self.assertFalse(rows[0]['block'])
+        self.assertEqual(rows[0]['evidence_level'], 'unverified')
+        self.assertFalse(self.replay('declared')['reviews'][0]['findings'][0]['block'])
+
     def test_no_artifact_identity_inferred_from_review_digest(self):
         self.dataset['reviews'][0]['call_artifacts'] = {}
         finding = self.replay()['reviews'][0]['findings'][0]
