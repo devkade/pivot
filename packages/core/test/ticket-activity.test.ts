@@ -44,7 +44,8 @@ async function activityWhen(pivot: Started, ticketId: string, done: (activity: T
 test("TA1: a tool call in flight shows with its argument and its age, in the detail and in the list, by slug-id and bare id", TEST_OPTIONS, async () => {
   const dir = mkdtempSync(join(tmpdir(), "pivot-activity-"));
   const gate = join(dir, "go");
-  const command = `while [ ! -f '${gate}' ]; do sleep 0.05; done; echo built`;
+  // Longer than ACTIVITY_ARGUMENT_MAX on every platform: the temporary directory's length differs (short on Linux).
+  const command = `while [ ! -f '${gate}' ]; do sleep 0.05; done; echo built ${"x".repeat(ACTIVITY_ARGUMENT_MAX)}`;
   try {
     const clock = clockAt(T0);
     const main = mainForReads();
