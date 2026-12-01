@@ -14,6 +14,7 @@ interface Group {
   readonly items: readonly { readonly label: string; readonly keys: readonly string[] }[];
 }
 const isSheetKey = shortcuts.isSheetKey as unknown as (event: Partial<KeyboardEvent>) => boolean;
+const isSendKey = shortcuts.isSendKey as unknown as (event: Partial<KeyboardEvent>) => boolean;
 const filterShortcuts = shortcuts.filterShortcuts as unknown as (query: string) => Group[];
 const renderShortcuts = shortcuts.renderShortcuts as unknown as (box: Fake, query: string, mac: boolean) => void;
 const box = (): Fake => (globalThis as unknown as { document: { createElement(tag: string): Fake } }).document.createElement("div");
@@ -32,14 +33,21 @@ test("Cmd+/ alone, Shift+/ alone, Alt and another key do not", () => {
   assert.equal(isSheetKey({ metaKey: true, shiftKey: true, code: "Period", key: ">" }), false);
 });
 
+test("Enter sends; Shift+Enter and the Enter that ends an input method's composition do not", () => {
+  assert.equal(isSendKey({ key: "Enter" }), true, "plain Enter sends");
+  assert.equal(isSendKey({ key: "Enter", shiftKey: true }), false, "Shift+Enter is a new line");
+  assert.equal(isSendKey({ key: "Enter", isComposing: true }), false, "Enter while a syllable is still being composed");
+  assert.equal(isSendKey({ key: "Enter", keyCode: 229 }), false, "Safari's Enter that commits the composition");
+});
+
 test("the sheet lists only keys the page answers: each one appears in the handlers of the page's boot, its composer or the tab strip", async () => {
   const read = (path: string) => readFile(fileURLToPath(new URL(`../src/server/static/${path}`, import.meta.url)), "utf8");
   const app = await read("app.js");
   const composer = await read("parts/composer.js");
   const tabs = await read("shells/desktop-tabs.js");
   const handled: Record<string, [string, RegExp]> = {
-    "보내기": [composer, /event\.key === "Enter" && !event\.shiftKey/],
-    "줄바꿈": [composer, /event\.key === "Enter" && !event\.shiftKey/],
+    "보내기": [composer, /isSendKey\(event\)/],
+    "줄바꿈": [composer, /isSendKey\(event\)/],
     "사고 수준 순환 (전체를 제외한 대화)": [app, /event\.key !== "Tab" \|\| !event\.shiftKey/],
     "다음 또는 이전 탭으로 이동 (탭 목록에서)": [tabs, /event\.key === "ArrowRight" \|\| event\.key === "ArrowLeft"/],
     "포커스된 탭 닫기": [tabs, /event\.key === "Delete"/],

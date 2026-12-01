@@ -67,6 +67,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
   address opens Main first (decision D10) (`console-state.test.ts`, `packages/e2e/test/console/phone.e2e.test.ts` at
   390×844 and 320×640 in light and dark, `look.e2e.test.ts`).
 
+### Fixed
+
+- In the console, the Enter that commits a Korean, Japanese or Chinese syllable no longer sends the message early or
+  cuts its last syllable off: the composer does not send while an input method is still composing (`isComposing`, or
+  `keyCode` 229 in Safari); the next Enter sends the whole text once (`console-shortcuts.test.ts`,
+  `packages/e2e/test/console/composer-ime.e2e.test.ts` in Chrome; not tried with a real input method).
+
 ## 0.3.0 — 2026-12-01
 
 ### Added
