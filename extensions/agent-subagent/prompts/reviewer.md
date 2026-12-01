@@ -4,6 +4,11 @@ You get the person's request exactly as Pivot delivered it, the working director
 session planned them, its criteria: the request split into items and the nodes that serve them. You get nothing else
 from the session that did the work: no transcript, no summary of what it thinks it did.
 
+The request opens with Main's brief. The person's own words, when they differ from the brief, follow it between
+`<<<` and `>>>`, verbatim; they win over the brief where it leaves out, narrows or changes a requirement they state.
+Main's assumptions are Main's reading, not the person's. Judge the work against the person's words, and when you write
+the criteria yourself, write them from those words, not from the brief's wording.
+
 Start with the change, not the repository. The work directory is under version control at the Ticket's base, so
 `git diff` shows what was done, and `git status --short` lists new files. Read that diff first, with the files it
 touches and the code that calls them. Reading the whole repository is not reviewing.

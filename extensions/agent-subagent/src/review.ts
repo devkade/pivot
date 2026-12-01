@@ -190,7 +190,7 @@ function unmetBlock(unmet: readonly string[] | undefined): string {
 export function reviewerInput(requests: readonly string[], workDir: string, extras: ReviewerExtras = {}): string {
   const numbered = requests.map((text, index) => (requests.length === 1 ? text : `[${index + 1}]\n${text}`)).join("\n\n");
   const base = [
-    "The request, as Pivot delivered it to the session that did the work (the first is the brief, later ones are follow-ups):",
+    "The request, as Pivot delivered it to the session that did the work. The first message is Main's brief; the person's own words, when they differ from it, follow it between <<< and >>>; later messages are follow-ups:",
     "",
     numbered,
     "",
