@@ -6,11 +6,12 @@
 //   node packages/e2e/live/discord-live.ts
 //
 // A bot cannot address itself (the messenger drops its own messages), so a person posts the message: the script waits
-// for one addressed Trigger in the channel, then expects Pivot's thread with an ack and the result, and finally checks
-// that repeating the Trigger and createTicket creates nothing new. It never prints a credential.
+// for one addressed Trigger, then checks for two Main replies in the Ticket's thread and replays the Trigger.
+// The operator verifies that the first reply announces the start and the second reports the result.
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { buildModels, composeFromConfig, loadPivotConfig, openPiModels, startPivotHost } from "@pivot/host";
 import type { Trigger } from "@pivot/extension-api";
@@ -18,16 +19,23 @@ import type { Trigger } from "@pivot/extension-api";
 const WAIT_MS = 10 * 60_000;
 
 function fail(message: string): never {
-  console.error(`live check FAILED: ${message}`);
-  process.exit(1);
+  throw new Error(`live check FAILED: ${message}`);
 }
 
 function within<T>(promise: Promise<T>, what: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), WAIT_MS);
-  });
+  const { promise: timeout, reject } = Promise.withResolvers<never>();
+  const timer = setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), WAIT_MS);
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+async function waitFor<T>(read: () => Promise<T | undefined>, what: string): Promise<T> {
+  const until = Date.now() + WAIT_MS;
+  while (Date.now() < until) {
+    const value = await read();
+    if (value !== undefined) return value;
+    await delay(2_000);
+  }
+  return fail(`timed out waiting for ${what}`);
 }
 
 const config = await loadPivotConfig();
@@ -35,10 +43,7 @@ const models = await buildModels(config, await openPiModels());
 const scratch = await mkdtemp(join(tmpdir(), "pivot-live-"));
 
 // The configured messengers, observed: the first addressed Trigger is kept so it can be replayed.
-let resolveFirst!: (trigger: Trigger) => void;
-const firstTrigger = new Promise<Trigger>((resolve) => {
-  resolveFirst = resolve;
-});
+const { promise: firstTrigger, resolve: resolveFirst } = Promise.withResolvers<Trigger>();
 const composed = composeFromConfig({
   config,
   agentDir: scratch,
@@ -52,13 +57,22 @@ const composed = composeFromConfig({
   }),
 });
 
+const confirmedPosts = new Map<string, Set<string>>();
+
 const host = await startPivotHost({
   ...models,
   openStorage: () => openNodeSqliteStorage(join(scratch, "pivot.sqlite")),
   extensions: composed.extensions,
+  builtinExecutor: composed.builtinExecutor,
   executors: composed.executors,
   ...(composed.defaultExecutor ? { defaultExecutor: composed.defaultExecutor } : {}),
   messengers: composed.messengers,
+  onEvent(event) {
+    if (event.kind !== "receipt" || event.result !== "sent" || event.messageId.startsWith("open:")) return;
+    const ids = confirmedPosts.get(event.threadKey) ?? new Set<string>();
+    ids.add(event.messageId);
+    confirmedPosts.set(event.threadKey, ids);
+  },
 });
 
 try {
@@ -67,33 +81,20 @@ try {
   const trigger = await within(firstTrigger, "an addressed message");
   console.log(`received message ${trigger.triggerId}`);
 
-  const ticketId = await within(
-    (async () => {
-      for (;;) {
-        const disposition = await core.read({ kind: "disposition", source: trigger.source, triggerId: trigger.triggerId });
-        if (disposition?.kind === "main-session" && disposition.started.length > 0) return disposition.started[0]!;
-        await new Promise((resolve) => setTimeout(resolve, 2_000));
-      }
-    })(),
-    "a Ticket",
-  );
-  const ack = await core.read({ kind: "receipt", messageId: `ack:${ticketId}` });
-  if (ack?.status !== "sent") fail(`ack receipt is ${ack?.status ?? "missing"}`);
-  console.log(`Ticket ${ticketId} opened; ack sent in ${ack.threadKey}`);
+  const ticketId = await waitFor(async () => {
+    const disposition = await core.read({ kind: "disposition", source: trigger.source, triggerId: trigger.triggerId });
+    return disposition?.kind === "main-session" ? disposition.started[0] : undefined;
+  }, "a Ticket");
 
-  const done = await within(
-    (async () => {
-      for (;;) {
-        const view = await core.read({ kind: "ticket", ticketId });
-        if (view && view.stage !== "open") return view;
-        await new Promise((resolve) => setTimeout(resolve, 2_000));
-      }
-    })(),
-    "the Ticket to end",
-  );
+  const done = await waitFor(async () => {
+    const view = await core.read({ kind: "ticket", ticketId });
+    return view && view.stage !== "open" ? view : undefined;
+  }, "the Ticket to end");
   if (done.stage !== "completed") fail(`Ticket ended ${done.stage}`);
   console.log(`Ticket completed: ${done.outcome?.text ?? ""}`);
-  console.log("Check the thread in Discord: one ack, then the result.");
+  await waitFor(async () => (confirmedPosts.get(done.startThread)?.size ?? 0) >= 2 ? true : undefined,
+    `two Main replies in ${done.startThread}`);
+  console.log(`In ${done.startThread}, verify Main's start announcement comes before the result.`);
 
   const replay = await core.receive(trigger);
   if (replay.result !== "duplicate") fail(`replayed Trigger was ${replay.result}`);
@@ -101,7 +102,7 @@ try {
   if (again.created || again.ticketId !== ticketId) fail("repeating createTicket made a new Ticket");
   const open = await core.read({ kind: "open-tickets" });
   if (open.length !== 0) fail(`${open.length} Ticket(s) still open after the replay`);
-  console.log("live check PASSED: replay created nothing new");
+  console.log("Automated checks passed: two Main replies reached the Ticket thread and replay created nothing new. Verify message content and order in Discord.");
 } finally {
   await host.close();
 }
