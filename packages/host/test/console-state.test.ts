@@ -721,6 +721,11 @@ test("a Ticket that ends or resumes between the in-flight and the finished answe
   versions = { inFlight: [{ ticketId: "T1", status: "working", updatedAt: 3 }], finished: [{ ticketId: "T1", status: "completed", updatedAt: 2 }] };
   await actions.refreshTickets();
   assert.deepEqual(store.state.tickets, [{ ticketId: "T1", status: "working", updatedAt: 3 }]);
+
+  // Stopping can drop the live progress timestamp from the summary; the Ticket still cannot resume.
+  versions = { inFlight: [{ ticketId: "T1", status: "working", updatedAt: 3 }], finished: [{ ticketId: "T1", status: "stopped", updatedAt: 1 }] };
+  await actions.refreshTickets();
+  assert.deepEqual(store.state.tickets, [{ ticketId: "T1", status: "stopped", updatedAt: 1 }]);
 });
 
 test("when a conversation's first page is told, whether older entries remain is already known, so a summary's cost is not called partial", async () => {
