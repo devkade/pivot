@@ -250,20 +250,21 @@ export function createDiscordMessenger(
             : undefined;
         const replyTo = replyTarget.get(channelId);
         for (const [index, chunk] of chunks.entries()) {
-          let posted: DiscordPostedMessage | undefined = landed?.get(index);
-          if (posted === undefined) {
+          const match = landed?.get(index);
+          let posted: DiscordPostedMessage;
+          if (match === undefined) {
             // Only the first chunk replies to the person; the rest are plain messages.
             posted = await transport.sendMessage(channelId, chunk.text, chunk.nonce, index === 0 ? replyTo : undefined);
             postedNonces.set(posted.id, chunk.nonce);
-          }
+          } else posted = match.message;
           botMessageIds.add(posted.id);
           // A missing middle piece can land after the final piece. Compare Snowflakes, not chunk indexes or times.
-          if (newest === undefined || BigInt(posted.id) > BigInt(newest.id)) newest = posted;
+          if (match?.nonceVerified !== false && (newest === undefined || BigInt(posted.id) > BigInt(newest.id))) newest = posted;
         }
-        if (newest === undefined) throw new Error("discord messenger: no message pieces to send");
+        if (chunks.length === 0) throw new Error("discord messenger: no message pieces to send");
         // One reply per call: later posts for the same request (progress, notices) are plain messages.
         replyTarget.delete(channelId);
-        const result: Exclude<ChannelSendResult, "gone"> = newest.timestamp === undefined
+        const result: Exclude<ChannelSendResult, "gone"> = newest?.timestamp === undefined
           ? "sent"
           : { status: "sent", post: { order: newest.id, postedAt: newest.timestamp } };
         sent.set(messageId, result);

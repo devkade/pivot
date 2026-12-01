@@ -19,6 +19,7 @@ type RouteData = {
   state?: unknown;
   triggerRef?: unknown;
   text?: unknown;
+  evidence?: unknown;
   hasChannel?: unknown;
 };
 
@@ -58,8 +59,6 @@ export async function cardThreadsOf(tx: Tx, conversationId: ConversationId): Pro
   if (first === undefined) return undefined;
   const allowed = new Set<string>();
   let restricted = false;
-  const triggerRefs = new Set<string>();
-  const created: TicketReply[] = [];
   const records: LegacyRecords = {
     ticketThreads: (ticketId) => tx.doc(TicketThreadsDoc, ticketId, null),
     thread: (threadKey) => tx.doc(ThreadDoc, threadDocKeyOf(threadKey), null),
@@ -72,13 +71,10 @@ export async function cardThreadsOf(tx: Tx, conversationId: ConversationId): Pro
       const route = await replyRoute(entry, records);
       restricted ||= route.restricted;
       for (const thread of route.threads) allowed.add(thread);
-      const ref = triggerRefIn(entry);
-      if (ref !== undefined) triggerRefs.add(ref);
       const ticket = ticketReplyOf(entry);
-      if (ticket !== undefined) created.push(ticket);
+      if (ticket !== undefined) allowed.add(ticket.startThread);
     }
   } while (cursor !== undefined);
-  for (const { triggerRef, startThread } of created) if (triggerRefs.has(triggerRef)) allowed.add(startThread);
   return restricted ? allowed : undefined;
 }
 
@@ -92,9 +88,14 @@ const SEPARATOR = ", ";
 async function legacyReportThreads(content: unknown, start: string, data: RouteData, records: LegacyRecords): Promise<string[]> {
   if (typeof content !== "string") return [];
   const prefix = `\nthreads: start ${start}`;
-  // Skip the Report's body; if a key itself repeats the footer marker, do not pick a suffix of it.
-  const bodyAt = typeof data.text === "string" ? content.indexOf("\n") + 1 : 0;
-  const at = content.indexOf(prefix, bodyAt + (typeof data.text === "string" ? data.text.length : 0));
+  // The old writer records unescaped report text and evidence ahead of the footer.
+  const replyHeader = /^[^\n]*; reply in thread /.exec(content);
+  const bodyAt = replyHeader && content.startsWith(`${start}\n`, replyHeader[0].length)
+    ? replyHeader[0].length + start.length + 1
+    : content.indexOf("\n") + 1;
+  const textLength = typeof data.text === "string" ? data.text.length : 0;
+  const evidenceLength = typeof data.evidence === "string" ? "\nevidence: ".length + data.evidence.length : 0;
+  const at = content.indexOf(prefix, bodyAt + textLength + evidenceLength);
   if (at === -1 || content.indexOf(prefix, at + prefix.length) !== -1) return [];
   const tail = content.slice(at + prefix.length);
   const includeLatest = data.state !== "progress";

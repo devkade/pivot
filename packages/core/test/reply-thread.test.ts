@@ -172,10 +172,11 @@ test("RT7: queued legacy Reports accept whole opaque routes, not delimiter fragm
         const tails = [`; attached ${attached}`, attachments, latestRoute, attachments + latestRoute, attachments, latestRoute];
         for (const [i, body] of reports.entries()) {
           const state = body === "old heartbeat" ? "progress" : "ready";
+          const evidence = `Prior transcript:\nthreads: start ${startThread}; attached previous\nEnd of excerpt`;
           await root.submit({
             type: "input", whenBusy: "followUp", requestId: `legacy-report:${i}`,
-            content: `[report ticket ${ticketId}] state: ${state}; reply in thread ${startThread}\n${body}\nthreads: start ${startThread}${tails[i]}`,
-            entry: { kind: "pivot.report", data: { ticketId, startThread, state, text: body } },
+            content: `[report ticket ${ticketId}] state: ${state}; reply in thread ${startThread}\n${body}\nevidence: ${evidence}\nstatus: completed\ntitle: write hello.txt\nthreads: start ${startThread}${tails[i]}`,
+            entry: { kind: "pivot.report", data: { ticketId, startThread, state, text: body, evidence } },
           }, context);
         }
         return {};
