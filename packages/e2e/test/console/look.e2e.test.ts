@@ -104,14 +104,14 @@ for (const [viewport, rules] of SIZES) {
         const phone = viewport.width <= 720;
         const found = await measure(page, rules, "a Ticket open");
         if (phone) {
-          await page.click(".phone-back");
+          await page.click(".phone-list-toggle");
           found.push(...(await measure(page, rules, "the list")));
           await page.click('.nav-item:has-text("Fix the build")');
         }
         await page.keyboard.press("Control+Period");
         await page.waitForSelector(".panel-body", { state: "visible" });
-        // On the phone the panel covers the content, which is inert under it: what is measured is the top bar (back,
-        // heading, connection, panel toggle) and the panel (title, close, three tabs).
+        // On the phone the panel covers the content, which is inert under it: what is measured is the top bar (list,
+        // heading, Main, connection, panel toggle) and the panel (title, close, three tabs).
         found.push(...(await measure(page, rules, "the panel open", phone ? { text: 5, targets: 5 } : undefined)));
         assert.deepEqual(found, []);
       } finally {

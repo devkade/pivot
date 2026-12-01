@@ -209,7 +209,7 @@ test("a search typed on the desktop shows in the phone's own search entry, where
     await page.waitForSelector('.sidebar .nav-item:has-text("Fix the build")', { state: "detached" });
     await page.setViewportSize(PHONE);
     await page.waitForSelector('#app[data-shell="phone"]');
-    await page.click(".phone-back");
+    await page.click(".phone-list-toggle");
     assert.equal(await page.inputValue(".phone-search"), "no Ticket is called this", "the filter is in sight");
     await page.fill(".phone-search", "");
     await page.waitForSelector('.phone-list .nav-item:has-text("Fix the build")');
@@ -223,7 +223,7 @@ test("an item picked in the phone shell is what the desktop shell opens after a 
   const { context, page } = await openConsole(browser, server.url, PHONE);
   try {
     assert.equal(new URL(page.url()).hash, "#/main", "an empty fragment opens Main and says so");
-    await page.click(".phone-back");
+    await page.click(".phone-list-toggle");
     await page.click('.nav-item:has-text("Fix the build")');
     await page.waitForSelector(`${TICKET_CONV} >> text=ticket entry 40`);
     assert.equal(new URL(page.url()).hash, "#/ticket/T1");

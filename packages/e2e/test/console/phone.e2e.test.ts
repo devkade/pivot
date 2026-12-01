@@ -1,6 +1,7 @@
-// The phone shell (#151), at 390×844 and 320×640 in light and dark: one thing on screen at a time, the list of
-// conversations over the open one, the content under an overlay inert, Back to the list at the same scroll position,
-// nothing wider than the screen, and the composer above the on-screen keyboard.
+// The phone shell (#151, #195), at 390×844 and 320×640 in light and dark: one thing on screen at a time, the list of
+// conversations over the open one, the navigation in the top bar with no column beside the content, the content under an
+// overlay inert, the list at the same scroll position when it comes back, no element past the screen's edge, and the
+// composer above the on-screen keyboard.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
@@ -10,12 +11,20 @@ const NOW = Date.now();
 // A token no line can break at, to show that it wraps rather than widening the page.
 const LONG_TOKEN = `https://example.invalid/${"a".repeat(160)}`;
 
+// Every answer carries its turn's model, level and usage, so the line under it is as long as a real one.
 function turns(prefix: string, count: number): FakeEntry[] {
   return Array.from({ length: count }, (_, i) => ({
     id: `${prefix}.${i + 1}`,
     at: NOW - (count - i) * 60_000,
     kind: i % 2 === 0 ? "user" : "assistant",
     text: i === count - 2 ? `${prefix} entry ${i + 1}: ${LONG_TOKEN}` : `${prefix} entry ${i + 1}: a sentence long enough to wrap on a phone.`,
+    ...(i % 2 === 0
+      ? {}
+      : {
+          model: "anthropic/claude-sonnet-4-5-20250929",
+          thinkingLevel: "medium",
+          usage: { input: 182_400, output: 12_820, cacheRead: 169_600, cacheWrite: 4_096, totalTokens: 368_916, cost: 1.2345 },
+        }),
   }));
 }
 
@@ -38,7 +47,29 @@ const PHONES: readonly Viewport[] = [
   { width: 320, height: 640 },
 ];
 
-const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+/**
+ * Every drawn element that reaches past the screen's left or right edge, by name; empty when nothing does. A scroller
+ * does not excuse what overflows it (the conversation's own scroller is how the line under an answer escaped the page's
+ * width), except a code block, which scrolls sideways by design. A box clipped by an ancestor that itself fits is not
+ * seen past the edge (an ellipsis).
+ */
+const overflowing = (page: Page) =>
+  page.evaluate(() => {
+    const width = document.documentElement.clientWidth;
+    const out: string[] = [];
+    if (document.documentElement.scrollWidth > width) out.push(`the page scrolls sideways: ${document.documentElement.scrollWidth} > ${width}`);
+    const fitsWidth = (box: DOMRect) => box.left >= -0.5 && box.right <= width + 0.5;
+    for (const node of document.querySelectorAll("#app *")) {
+      if (!node.checkVisibility() || node.closest("pre")) continue;
+      const box = node.getBoundingClientRect();
+      if ((box.width === 0 && box.height === 0) || fitsWidth(box)) continue;
+      let clipped = false;
+      for (let up = node.parentElement; up && !clipped; up = up.parentElement) clipped = /hidden|clip/.test(getComputedStyle(up).overflowX) && fitsWidth(up.getBoundingClientRect());
+      if (!clipped) out.push(`${node.localName}.${[...node.classList].join(".")} "${(node.textContent ?? "").slice(0, 40)}": ${box.left.toFixed(0)}..${box.right.toFixed(0)}`);
+    }
+    return out;
+  });
+const listToggle = '.topbar [aria-label="목록"]';
 const heading = (page: Page) => page.locator("h1").textContent();
 /** Whether `selector`'s box lies wholly inside the visual viewport. */
 const inView = (page: Page, selector: string) =>
@@ -57,42 +88,68 @@ const onTop = (page: Page) =>
 
 for (const viewport of PHONES) {
   for (const colorScheme of ["light", "dark"] as const) {
-    test(`${viewport.width}×${viewport.height} ${colorScheme}: at load the connection and Main's newest entry show, and no screen is wider than the phone`, async () => {
+    test(`${viewport.width}×${viewport.height} ${colorScheme}: at load the connection and Main's newest entry show, and no element reaches past the screen's edge`, async () => {
       const { context, page } = await openConsole(browser, server.url, viewport, { colorScheme });
       try {
         await page.waitForSelector('.conv[data-view="main"] >> text=main entry 30');
-        assert.equal(await heading(page), "Main", "the first screen is Main until decision D10");
+        assert.equal(await heading(page), "Main", "the first screen is Main (decision D10)");
         assert.ok(await inView(page, ".conn"), "the connection state is in view");
         assert.ok(await inView(page, '.conv[data-view="main"] .conv-rows > [data-row-key="main.30"]'), "Main's newest entry is in view without scrolling");
+        assert.ok(await inView(page, '.conv[data-view="main"] .conv-rows > [data-row-key="main.30"] .meta'), "the line under the newest answer is drawn inside the screen");
         assert.equal(await page.locator(".mainbar-wide").count(), 0, "the phone has no Enlarge");
-        assert.ok(await fits(page), "Main");
-        await page.click('.activitybar [aria-label="목록"]');
-        assert.ok(await fits(page), "the list");
+        const found = (await overflowing(page)).map((line) => `Main: ${line}`);
+        await page.click(listToggle);
+        found.push(...(await overflowing(page)).map((line) => `the list: ${line}`));
         await page.click('.nav-item:has-text("Ticket number 1")');
         await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 20');
         assert.ok(await page.isVisible(`text=${LONG_TOKEN.slice(0, 40)}`), "the long token is drawn");
-        assert.ok(await fits(page), "a Ticket with a long token");
-        await page.click('.activitybar [aria-label="목록"]');
+        found.push(...(await overflowing(page)).map((line) => `a Ticket with a long token: ${line}`));
+        await page.click(listToggle);
         await page.click('.nav-item:has-text("전체")');
-        assert.ok(await fits(page), "All");
+        found.push(...(await overflowing(page)).map((line) => `All: ${line}`));
         await page.click(".panel-toggle");
-        assert.ok(await fits(page), "the panel");
+        found.push(...(await overflowing(page)).map((line) => `the panel: ${line}`));
+        assert.deepEqual(found, []);
       } finally {
         await context.close();
       }
     });
   }
 
+  test(`${viewport.width} wide: the content takes the full width, and the list and Main are each one tap away from the top bar`, async () => {
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
+    try {
+      await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 20');
+      assert.equal(await page.locator(".activitybar").count(), 0, "no column of icons beside the content");
+      const screens = await page.locator(".phone-screens").boundingBox();
+      assert.deepEqual([screens?.x, screens?.width], [0, viewport.width], "the screens span the phone's width");
+      await page.click('.topbar [aria-label="Main"]');
+      assert.equal(await heading(page), "Main");
+      assert.equal(await page.getAttribute('.topbar [aria-label="Main"]', "aria-current"), "page");
+      await page.click(listToggle);
+      assert.equal(await onTop(page), "list");
+      assert.equal(await page.getAttribute(listToggle, "aria-expanded"), "true");
+      await page.click('.topbar [aria-label="Main"]');
+      assert.equal(await page.isVisible(".phone-list"), false, "Main from the list takes the list away");
+      await page.click(".panel-toggle");
+      await page.click(listToggle);
+      assert.equal(await page.isVisible("#panel"), false, "the list from the panel closes the panel");
+      assert.equal(await onTop(page), "list");
+    } finally {
+      await context.close();
+    }
+  });
+
   test(`${viewport.width} wide: every list item opens in two taps from an open item, shows that item, and leaves no overlay over it`, async () => {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
     try {
       await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 20');
-      await page.click(".phone-back");
+      await page.click(listToggle);
       const names = await page.locator(".phone-list .nav-item .nav-title").allInnerTexts();
       assert.equal(names.length, 32, "Main, All and the thirty Tickets");
       await page.click(".phone-list .nav-item >> nth=0");
       for (const [index, name] of names.entries()) {
-        await page.click(".phone-back"); // tap one
+        await page.click(listToggle); // tap one
         assert.equal(await onTop(page), "list");
         assert.equal(await page.locator(".phone-item").evaluate((node) => (node as HTMLElement).inert), true, "the item under the list is inert");
         await page.locator(".phone-list .nav-item").nth(index).click(); // tap two
@@ -106,16 +163,16 @@ for (const viewport of PHONES) {
   });
 }
 
-test("Back returns to the list at the scroll position it was left at", async () => {
+test("the list comes back at the scroll position it was left at", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, PHONES[1]!);
   try {
-    await page.click('.activitybar [aria-label="목록"]');
+    await page.click(listToggle);
     await page.locator(".phone-list").evaluate((list) => (list.scrollTop = list.scrollHeight));
     const left = await page.locator(".phone-list").evaluate((list) => list.scrollTop);
     assert.ok(left > 200, "the list scrolled");
     await page.click('.nav-item:has-text("Ticket number 30")');
     await page.waitForSelector('.conv[data-view="ticket:T30"] >> text=last entry 4');
-    await page.click(".phone-back");
+    await page.click(listToggle);
     assert.equal(await page.locator(".phone-list").evaluate((list) => list.scrollTop), left);
     assert.ok(await inView(page, '.nav-item:has-text("Ticket number 30")'), "the Ticket just left is where it was");
   } finally {
@@ -126,17 +183,17 @@ test("Back returns to the list at the scroll position it was left at", async () 
 test("while the panel or the list lies over the content, the content is inert; Escape takes the list away", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, PHONES[0]!);
   try {
-    const inert = () => page.evaluate(() => [".topbar", ".activitybar", ".phone-screens", ".phone-item"].map((selector) => (document.querySelector(selector) as HTMLElement).inert));
-    assert.deepEqual(await inert(), [false, false, false, false]);
+    const inert = () => page.evaluate(() => [".topbar", ".phone-screens", ".phone-item"].map((selector) => (document.querySelector(selector) as HTMLElement).inert));
+    assert.deepEqual(await inert(), [false, false, false]);
     await page.click(".panel-toggle");
-    assert.deepEqual(await inert(), [false, true, true, false], "the activity bar and the content under the panel; the top bar stays");
+    assert.deepEqual(await inert(), [false, true, false], "the content under the panel; the top bar stays");
     await page.click(".panel-close");
-    assert.deepEqual(await inert(), [false, false, false, false]);
-    await page.click(".phone-back");
-    assert.deepEqual(await inert(), [false, false, false, true], "the item under the list");
+    assert.deepEqual(await inert(), [false, false, false]);
+    await page.click(listToggle);
+    assert.deepEqual(await inert(), [false, false, true], "the item under the list");
     await page.keyboard.press("Escape");
     assert.equal(await page.isVisible(".phone-list"), false);
-    assert.deepEqual(await inert(), [false, false, false, false]);
+    assert.deepEqual(await inert(), [false, false, false]);
   } finally {
     await context.close();
   }
@@ -178,7 +235,7 @@ test("with the on-screen keyboard open, the composer stays above it and only the
     assert.ok(await inView(page, ".composer"), "the composer is inside what the keyboard leaves");
     assert.ok(await inView(page, ".topbar"), "the bar stays at the top of what shows");
     assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("composer-input")), true, "the input keeps focus");
-    assert.ok(await fits(page));
+    assert.deepEqual(await overflowing(page), []);
   } finally {
     await context.close();
   }
