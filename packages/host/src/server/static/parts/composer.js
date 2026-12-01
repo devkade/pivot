@@ -6,7 +6,7 @@ import { currentCatalogueModel, targetOf, ticketOf } from "../state/actions.js";
 import { formatPrice, thinkingLabel } from "../state/model.js";
 import { resumesOnSend } from "../state/outcome.js";
 import { viewKey } from "../state/store.js";
-import { modKey } from "./shortcuts.js";
+import { isSendKey, modKey } from "./shortcuts.js";
 import { el } from "./transcript.js";
 
 const INPUT_MAX_PX = 320;
@@ -190,7 +190,7 @@ export function mountComposer(box, { store, actions }, { of }) {
     actions.setDraft(view, input.value);
   });
   input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" && !event.shiftKey) {
+    if (isSendKey(event)) {
       event.preventDefault();
       form.requestSubmit();
     }

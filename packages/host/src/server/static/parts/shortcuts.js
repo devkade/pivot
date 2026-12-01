@@ -40,6 +40,16 @@ export function isSheetKey(event) {
   return event.code === "Slash" || (!event.code && (event.key === "/" || event.key === "?"));
 }
 
+/**
+ * Whether a keydown in the composer sends: Enter without Shift, and never while an input method is composing. The Enter
+ * that commits a Korean, Japanese or Chinese syllable arrives with `isComposing` set, or as `keyCode` 229 in Safari, and
+ * sending on it would send the message early or cut its last syllable off (#145).
+ */
+export function isSendKey(event) {
+  if (event.isComposing || event.keyCode === 229) return false;
+  return event.key === "Enter" && !event.shiftKey;
+}
+
 /** The groups whose label or group name holds `query` (case-insensitive), each with only its matching items. */
 export function filterShortcuts(query, groups = SHORTCUTS) {
   const q = query.trim().toLowerCase();
