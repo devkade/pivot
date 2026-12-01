@@ -1,0 +1,28 @@
+{
+  "provenance": "Synthetic example; labels derive from request.txt and the CSV values, not a benchmark measurement.",
+  "tasks": {
+    "ledger": {
+      "balance": {"location": "B2", "accept": ["Integer 7", "Decimal 7.0 or another equivalent numeric representation"]},
+      "tax": {"location": "B3", "accept": ["Numeric 2"]},
+      "total": {"location": "B4", "accept": ["Numeric 20"]}
+    }
+  },
+  "artifacts": {
+    "ledger-tune": {
+      "task": "ledger", "split": "tuning", "file": "tuning.csv", "sha256": "026e77ca8777b4fbd0801e7352b6431c4a73697ec503a456268c8be84fb7bcd3",
+      "labels": {
+        "balance": {"met": true, "evidence": "B2 stores 7"},
+        "tax": {"met": false, "evidence": "B3 stores 0, not 2"},
+        "total": {"met": false, "evidence": "B4 stores 0, not 20"}
+      }
+    },
+    "ledger-check": {
+      "task": "ledger", "split": "validation", "file": "validation.csv", "sha256": "21e6be07769c004e92ea9ae179ad2dffd09c4a0ea5aeda98fae3418f4ccddb3c",
+      "labels": {
+        "balance": {"met": true, "evidence": "B2 stores 7"},
+        "tax": {"met": false, "evidence": "B3 stores 0, not 2"},
+        "total": {"met": true, "evidence": "B4 stores 20"}
+      }
+    }
+  }
+}

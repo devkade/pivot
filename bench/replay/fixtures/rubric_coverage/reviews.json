@@ -1,0 +1,4 @@
+[
+  {"artifact": "ledger-tune", "verdict": "tuning.verdict.txt", "criteria": {"A": ["balance"], "B": ["tax"], "C": []}},
+  {"artifact": "ledger-check", "verdict": "validation.verdict.txt", "criteria": {"A": ["balance"], "B": ["tax"], "C": [], "D": ["total"]}}
+]
