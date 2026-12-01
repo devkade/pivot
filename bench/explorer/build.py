@@ -414,7 +414,10 @@ def load_trial(td: Path, bundle: Path, arm: str) -> Trial:
     t.exception = (h.get("exception_info") or {}) if isinstance(h.get("exception_info"), dict) else h.get("exception_info")
     rw = rel_rewards(td / "verifier/reward.json")
     t.reward = rw.get("item-1")
-    t.verr = (td / "verifier/verifier-errors.txt").exists()
+    # The bundle's test.sh names an item whose verifier wrote no reward in verifier-errors.txt and gives it 0: that 0 is
+    # not a score.
+    errors = td / "verifier/verifier-errors.txt"
+    t.verr = errors.exists() and "item-1" in errors.read_text().split()
     if t.harness == "pivot":
         r = jload(td / "agent/pivot/result.json", {}) or {}
         t.result = r
@@ -443,12 +446,14 @@ def load_trial(td: Path, bundle: Path, arm: str) -> Trial:
 
 def trial_class(t) -> str:
     """The one classification every cell, detail line and count uses. A trial with no reward is not evidence that the
-    work was wrong: it is `verifier_error` when the verifier recorded an error, else `unscored`, and both stay out of the
-    correctness denominators (`SCORED`)."""
+    work was wrong, and neither is the 0 the bundle writes for an item whose verifier recorded an error: the first is
+    `unscored`, the second `verifier_error`, and both stay out of the correctness denominators (`SCORED`)."""
     if t.invalid:
         return "invalid"
+    if t.verr:
+        return "verifier_error"
     if t.reward is None:
-        return "verifier_error" if t.verr else "unscored"
+        return "unscored"
     if t.reward >= 1:
         return "pass"
     return "wrong_ready" if t.outcome == "ready" else "fail"
