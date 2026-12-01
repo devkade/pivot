@@ -9,6 +9,7 @@ import { mountConversation } from "../parts/conversation.js";
 import { mountConnection, mountIdentity, mountPanelToggle, mountStopMain, mountTailnet, mountTitle } from "../parts/header.js";
 import { icon } from "../parts/icons.js";
 import { mountPanels } from "../parts/panels.js";
+import { mountTicketHead } from "../parts/ticket-head.js";
 import { mountTicketList } from "../parts/tickets.js";
 import { mountUsage } from "../parts/usage.js";
 import { el } from "../parts/transcript.js";
@@ -72,6 +73,7 @@ export function mountPhone(root, ctx) {
     mountTicketList(list, ctx),
     mountIdentity(list, ctx),
     mountTailnet(list, ctx),
+    mountTicketHead(conversation, ctx, openView),
     mountConversation(conversation, ctx, openView),
     mountComposer(composer, ctx, openView),
     mountUsage(composer, ctx, openView),

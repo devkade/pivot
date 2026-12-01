@@ -219,6 +219,9 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
       await need().abortMain();
       return json({ ok: true });
 
+    case "stop-ticket":
+      return json(await need().stop({ ticketId: request.ticketId }));
+
     case "history": {
       const { conversation, before, limit } = request;
       return json(await need().entries({ conversation, ...(limit === undefined ? {} : { limit }), ...(before === undefined ? {} : { before }) }));

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Models } from "@earendil-works/pi-ai";
-import type { ConsoleCore } from "@pivot/core";
+import { CoreError, type ConsoleCore } from "@pivot/core";
 import { entryId, threadKey, verifyHmac, type WebhookAPI, type WebhookTrigger } from "@pivot/extension-api";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { startPivotHost } from "../src/assemble.ts";
@@ -35,6 +35,12 @@ function fakeCore(): ConsoleCore {
     jobs: async () => [{ id: "j1", command: "sleep 60", owner: { kind: "main" }, state: { kind: "running" }, startedAtMs: 1000, out: "/tmp/j1.out", pid: 4242 }],
     killJob: async (input: { jobId: string }) => void jobCalls.push(`kill ${input.jobId}`),
     abortMain: async () => void jobCalls.push("abortMain"),
+    // The core's own answer for a Ticket it does not know; any other id stops.
+    stop: async (input: { ticketId: string }) => {
+      jobCalls.push(`stop ${input.ticketId}`);
+      if (input.ticketId !== "T1") throw new CoreError("unknown_ticket", `stop: no Ticket ${input.ticketId}`);
+      return { result: "stopped", ticketId: input.ticketId };
+    },
     setAgent: unexpected("setAgent"),
   } as unknown as ConsoleCore;
 }
@@ -104,6 +110,25 @@ test("the job routes read the jobs, kill one and stop Main, each as a person's w
     const ticket = await send(server.port, "/api/tickets/%E0%A4%A", { headers: loopback(server) });
     assert.equal(ticket.status, 400);
     assert.equal((ticket.json() as { error: string }).error, "invalid_input");
+  });
+});
+
+test("a Ticket's stop route reaches the core's stop once, answers 404 for an unknown Ticket, and is refused on a foreign Origin", async () => {
+  jobCalls.length = 0;
+  await withServer({}, async (server) => {
+    const post = (path: string, origin: string) => send(server.port, path, { method: "POST", headers: loopback(server, { "content-type": "application/json", origin }), body: "{}" });
+    const own = `http://127.0.0.1:${server.port}`;
+    assert.equal((await post("/api/tickets/T1/stop", "http://evil.example")).status, 403, "a foreign Origin");
+    assert.deepEqual(jobCalls, [], "refused before the core");
+
+    const stopped = await post("/api/tickets/T1/stop", own);
+    assert.equal(stopped.status, 200);
+    assert.deepEqual(stopped.json(), { result: "stopped", ticketId: "T1" });
+    assert.deepEqual(jobCalls, ["stop T1"], "one stop");
+
+    const unknown = await post("/api/tickets/T404/stop", own);
+    assert.equal(unknown.status, 404);
+    assert.equal((unknown.json() as { error: string }).error, "unknown_ticket");
   });
 });
 

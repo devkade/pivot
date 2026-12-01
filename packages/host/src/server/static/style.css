@@ -434,8 +434,16 @@ details.tool.pinned { border-left: 2px solid var(--line); }
 .job-id, .ext-id { font: var(--fs-1) var(--mono); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .job-command { font: var(--fs-1) var(--mono); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .job-meta, .ext-package { font-size: var(--fs-1); color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.job-kill, .stop-main { flex-shrink: 0; padding: 0 8px; border: 1px solid var(--soft); border-radius: var(--r-sm); color: var(--ink); font-size: var(--fs-1); }
-.job-kill:disabled, .stop-main:disabled { opacity: 0.6; }
+.job-kill, .stop-main, .ticket-head button { flex-shrink: 0; padding: 0 8px; border: 1px solid var(--soft); border-radius: var(--r-sm); color: var(--ink); font-size: var(--fs-1); }
+.job-kill:disabled, .stop-main:disabled, .ticket-head button:disabled { opacity: 0.6; }
+
+/* Over a Ticket's conversation: its state and Stop, which asks once before it stops for good (parts/ticket-head.js). */
+.ticket-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 12px; border-bottom: 1px solid var(--hair); background: var(--chrome); }
+[data-shell="desktop"] .ticket-head { padding-left: 24px; padding-right: 24px; }
+.ticket-head button { min-height: var(--target); }
+.ticket-stop-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ticket-stop-ask[hidden], .ticket-head[hidden] { display: none; }
+.ticket-stop-why { font-size: var(--fs-1); color: var(--ink); }
 
 /* The Extensions view: one row per settings entry, a scope choice and an on/off switch. */
 .ext-lead { color: var(--mute); margin: 8px 0 12px; }
