@@ -5,6 +5,15 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Added
+
+- A Ticket's view in the console shows the Ticket's state over its conversation and, while the Ticket is in flight,
+  a Stop button. The first press asks once and says that a Stopped Ticket never reopens; the second stops it through
+  the same core `stop` that Main's `stop_ticket` calls (`POST /api/tickets/<id>/stop`, a person's write that a
+  foreign Origin cannot make). The status line says what the core answered, and the view and the list then read
+  Stopped (`server-request.test.ts`, `server-http.test.ts`, `console-state.test.ts`,
+  `packages/e2e/test/console/ticket-stop.e2e.test.ts` at 1280 and 390 wide).
+
 ### Changed
 
 - The console picks its layout from the window's width: at 720 px and under it shows the phone layout, one screen at a

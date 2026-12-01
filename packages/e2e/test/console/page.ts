@@ -4,7 +4,7 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Models } from "@earendil-works/pi-ai";
-import type { ConsoleCore } from "@pivot/core";
+import { CoreError, type ConsoleCore } from "@pivot/core";
 import { startHostServer, type HostServer } from "@pivot/host";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 
@@ -43,6 +43,8 @@ export interface ConsoleServer {
   readonly url: string;
   /** The bodies of every POST /api/say and /api/deliver, in order. */
   readonly sent: { readonly route: "say" | "deliver"; readonly body: unknown }[];
+  /** The Ticket id of every stop the core was asked for, in order. */
+  readonly stopped: string[];
   /** Hands `entries` to every open follow of `conversation` ("main" or a Ticket id), as the core does when one is written. */
   push(conversation: string, entries: readonly FakeEntry[]): void;
   close(): Promise<void>;
@@ -57,18 +59,30 @@ function keyOf(conversation: unknown): string {
 
 type Listener = { readonly key: string; readonly listener: (entries: readonly FakeEntry[]) => void };
 
-function fakeCore(fixture: ConsoleFixture, sent: ConsoleServer["sent"], listeners: Set<Listener>): ConsoleCore {
+function fakeCore(fixture: ConsoleFixture, sent: ConsoleServer["sent"], stopped: string[], listeners: Set<Listener>): ConsoleCore {
+  // A stop changes a Ticket's status, so the core keeps its own copy of the list.
+  const tickets: { -readonly [K in keyof FakeTicket]: FakeTicket[K] }[] = fixture.tickets.map((ticket) => ({ ...ticket }));
   return {
     read: async (query: { kind: string; ticketId?: string; conversation?: unknown }) => {
       if (query.kind === "health") return [];
-      if (query.kind === "tickets") return { items: fixture.tickets, total: fixture.tickets.length, counts: {}, asOf: 0 };
+      if (query.kind === "tickets") return { items: tickets, total: tickets.length, counts: {}, asOf: 0 };
       if (query.kind === "ticket") {
         // A delivery is addressed to the Ticket's start Thread, so a Ticket the page can write to has one.
-        const ticket = fixture.tickets.find((each) => each.ticketId === query.ticketId);
+        const ticket = tickets.find((each) => each.ticketId === query.ticketId);
         return ticket && { ...ticket, startThread: `fake-thread-${ticket.ticketId}` };
       }
       if (query.kind === "agent") return undefined;
       return undefined;
+    },
+    // The core's answers: an open Ticket stops, a Stopped one is already stopped, any other ended one is left as it is.
+    stop: async (input: { ticketId: string }) => {
+      stopped.push(input.ticketId);
+      const ticket = tickets.find((each) => each.ticketId === input.ticketId);
+      if (ticket === undefined) throw new CoreError("unknown_ticket", `stop: no Ticket ${input.ticketId}`);
+      if (ticket.status === "stopped") return { result: "already_stopped", ticketId: ticket.ticketId };
+      if (ticket.status === "completed" || ticket.status === "dropped") return { result: "already_ended", ticketId: ticket.ticketId, status: ticket.status };
+      ticket.status = "stopped";
+      return { result: "stopped", ticketId: ticket.ticketId };
     },
     // Newest last, `limit` from the end, `before` an entry id: the core's own paging, enough for the page's reads.
     entries: async (input: { conversation: unknown; before?: string; limit?: number }) => {
@@ -96,8 +110,9 @@ const noModels = (): Models => ({ getAvailable: async () => [], getModel: () => 
 
 export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServer> {
   const sent: ConsoleServer["sent"] = [];
+  const stopped: string[] = [];
   const listeners = new Set<Listener>();
-  const core = fakeCore(fixture, sent, listeners);
+  const core = fakeCore(fixture, sent, stopped, listeners);
   const server: HostServer = await startHostServer({
     core: () => core,
     models: noModels,
@@ -108,7 +123,7 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
   const push = (conversation: string, entries: readonly FakeEntry[]) => {
     for (const each of listeners) if (each.key === conversation) each.listener(entries);
   };
-  return { url: `http://127.0.0.1:${server.port}/`, sent, push, close: () => server.close() };
+  return { url: `http://127.0.0.1:${server.port}/`, sent, stopped, push, close: () => server.close() };
 }
 
 /**

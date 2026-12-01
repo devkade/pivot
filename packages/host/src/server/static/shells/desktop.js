@@ -8,6 +8,7 @@ import { mountConversation } from "../parts/conversation.js";
 import { mountConnection, mountHealth, mountIdentity, mountStopMain, mountTailnet } from "../parts/header.js";
 import { icon } from "../parts/icons.js";
 import { mountPanels } from "../parts/panels.js";
+import { mountTicketHead } from "../parts/ticket-head.js";
 import { mountTicketList } from "../parts/tickets.js";
 import { mountUsage } from "../parts/usage.js";
 import { el } from "../parts/transcript.js";
@@ -113,7 +114,12 @@ export function mountDesktop(root, ctx) {
     if (tab) tabpanel.setAttribute("aria-labelledby", tabId(state.view));
     else tabpanel.removeAttribute("aria-labelledby");
     if (tab && bodyParts === undefined) {
-      bodyParts = [mountConversation(bodyConversation, ctx, openView), mountComposer(bodyComposer, ctx, openView), mountUsage(bodyComposer, ctx, openView)];
+      bodyParts = [
+        mountTicketHead(bodyConversation, ctx, openView),
+        mountConversation(bodyConversation, ctx, openView),
+        mountComposer(bodyComposer, ctx, openView),
+        mountUsage(bodyComposer, ctx, openView),
+      ];
     } else if (!tab && bodyParts !== undefined) {
       for (const part of bodyParts) part.destroy();
       bodyParts = undefined;

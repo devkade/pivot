@@ -1,11 +1,13 @@
-// What a person can do, for both shells: open a view, send, load older entries, change the model, stop Main, fold a
-// row. Each action writes the store and emits the topic that changed; none touches the DOM, so the same answer given in
-// either shell lands in the one state both read. `client` is the only way out to the server (`client.js`).
+// What a person can do, for both shells: open a view, send, load older entries, change the model, stop Main or a
+// Ticket, fold a row. Each action writes the store and emits the topic that changed; none touches the DOM, so the same
+// answer given in either shell lands in the one state both read. `client` is the only way out to the server
+// (`client.js`).
 
 import { defaultLevel, nextLevel, thinkingLabel, toggleFold } from "./model.js";
 import { formatRoute, parseRoute } from "./route.js";
 import { conversationParam, MAIN, openTickets, sameView, viewKey } from "./store.js";
 import { closeTab, withTab } from "./tabs.js";
+import { stateLabel } from "./tools.js";
 
 // At most this many manual expansions are remembered; the oldest go first, so a long session cannot grow without end.
 const OVERRIDE_MAX = 200;
@@ -487,7 +489,7 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
       addEntries(view, page.items);
     },
 
-    /** Only Main's own run can be stopped from the page; a Ticket is stopped with stop_ticket. */
+    /** Stops Main's own run; Main answers its waiting messages next. */
     async stopMain() {
       try {
         await client.post("/api/abort", { target: "main" });
@@ -495,6 +497,22 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
       } catch (error) {
         setError(MAIN, message(error));
       }
+    },
+
+    /**
+     * Stops a Ticket for good (#152): the core's `stop`, as Main's stop_ticket calls it. The status line says what the
+     * core answered, and the list is read again, so the view and the sidebar show the Ticket as it now is.
+     */
+    async stopTicket(view) {
+      try {
+        const result = await client.post(`/api/tickets/${encodeURIComponent(view.id)}/stop`, {});
+        if (result.result === "stopped") announce("Ticket을 중지했습니다");
+        else if (result.result === "already_stopped") announce("이미 중지된 Ticket입니다");
+        else announce(`이미 끝난 Ticket이라 중지하지 않았습니다: ${stateLabel(result.status)}`);
+      } catch (error) {
+        setError(view, message(error));
+      }
+      await refreshTickets();
     },
 
     /** One row's own line opens it or shuts it. Landing on the default drops the override, so the policy governs it again. */

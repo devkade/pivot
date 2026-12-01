@@ -496,3 +496,37 @@ test("the status line says what a send, a stop and a level change did, says noth
   assert.equal(store.state.status, "");
   assert.equal(said.length, 6, "cleared once");
 });
+
+// ---- stopping a Ticket from its view (#152) -----------------------------------------------------------------------
+
+test("stopping a Ticket posts its stop once, says what the core answered, and reads the list again so it shows Stopped", async () => {
+  let status = "working";
+  const answers: Answer[] = [
+    { status: 200, body: { result: "stopped", ticketId: "T 1" } },
+    { status: 200, body: { result: "already_stopped", ticketId: "T 1" } },
+    { status: 200, body: { result: "already_ended", ticketId: "T 1", status: "completed" } },
+    { status: 404, body: { error: "unknown_ticket", message: "no such Ticket" } },
+  ];
+  const { actions, calls, store } = harness((call) => {
+    if (call.path === "/api/tickets") return { status: 200, body: { items: [{ ticketId: "T 1", status }] } };
+    if (call.path.endsWith("/stop")) {
+      status = "stopped";
+      return answers.shift();
+    }
+    return undefined;
+  });
+  const said: string[] = [];
+  store.on("status", () => said.push(store.state.status));
+  await actions.stopTicket(ticket("T 1"));
+  assert.deepEqual(
+    calls.filter((call) => call.method === "POST").map((call) => call.path),
+    ["/api/tickets/T%201/stop"],
+    "one stop, the id escaped",
+  );
+  assert.deepEqual(store.state.tickets, [{ ticketId: "T 1", status: "stopped" }], "the list read after the stop");
+  await actions.stopTicket(ticket("T 1"));
+  await actions.stopTicket(ticket("T 1"));
+  assert.deepEqual(said, ["Ticket을 중지했습니다", "이미 중지된 Ticket입니다", "이미 끝난 Ticket이라 중지하지 않았습니다: Completed"]);
+  await actions.stopTicket(ticket("T 1"));
+  assert.equal(store.state.errors.get(viewKey(ticket("T 1"))), "no such Ticket", "a refused stop is the view's error");
+});

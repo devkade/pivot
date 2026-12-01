@@ -29,6 +29,13 @@ test("parseRequest: the routes a person has, and the bounds on each", () => {
   assert.deepEqual(post("/api/abort", { target: "main" }), { ok: true, request: { kind: "abort", target: "main" } });
   const target = post("/api/abort", { target: "everything" });
   assert.equal(target.ok === false && target.error.code, "invalid_input", "only Main's run can be stopped from the page");
+  assert.deepEqual(post("/api/tickets/t-1/stop", {}), { ok: true, request: { kind: "stop-ticket", ticketId: "t-1" } });
+  assert.deepEqual(post("/api/tickets/t%2D1/stop", {}), { ok: true, request: { kind: "stop-ticket", ticketId: "t-1" } }, "the id decodes");
+  const longStop = post(`/api/tickets/${"t".repeat(BOUNDS.id + 1)}/stop`, {});
+  assert.equal(longStop.ok === false && longStop.error.code, "invalid_input", "a Ticket id past its bound");
+  const emptyStop = post("/api/tickets//stop", {});
+  assert.equal(emptyStop.ok === false && emptyStop.error.code, "not_found", "no Ticket id: no such route");
+  assert.equal(get("/api/tickets/t-1/stop").ok, false, "a stop is a POST");
 
   // A GET outside /api/ is an asset request; the allowlist, not the parser, decides whether that file exists.
   assert.deepEqual(get("/app.js"), { ok: true, request: { kind: "asset", name: "app.js" } });

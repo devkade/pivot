@@ -33,6 +33,8 @@ export type Request =
   | { readonly kind: "jobs" }
   | { readonly kind: "kill-job"; readonly jobId: string }
   | { readonly kind: "abort"; readonly target: "main" }
+  // A person stops one Ticket for good: the core's `stop`, the call Main's stop_ticket makes.
+  | { readonly kind: "stop-ticket"; readonly ticketId: string }
   | { readonly kind: "say"; readonly text: string; readonly clientMessageId: string; readonly ticketId?: string }
   | { readonly kind: "deliver"; readonly ticketId: string; readonly text: string; readonly clientMessageId: string }
   | {
@@ -74,6 +76,7 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   jobs: false,
   "kill-job": true,
   abort: true,
+  "stop-ticket": true,
   say: true,
   deliver: true,
   configure: true,
@@ -100,6 +103,7 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   jobs: "person",
   "kill-job": "person",
   abort: "person",
+  "stop-ticket": "person",
   say: "person",
   deliver: "person",
   configure: "person",
@@ -248,6 +252,24 @@ function pathId(segment: string, what: string): string {
   }
 }
 
+// A path id that names something the request acts on: decoded, and within the id bound.
+function boundedPathId(segment: string, what: string): string {
+  const id = pathId(segment, what);
+  if (id.length === 0 || id.length > BOUNDS.id) throw new RequestError("invalid_input", `the ${what} id must be at most ${BOUNDS.id} characters`);
+  return id;
+}
+
+// The routes that carry a Ticket's or a job's id in the path; `undefined` for any other path.
+function idRoute(method: string, path: string): Request | undefined {
+  const ticket = /^\/api\/tickets\/([^/]+)$/.exec(path);
+  if (method === "GET" && ticket) return { kind: "ticket", ticketId: pathId(ticket[1]!, "Ticket") };
+  const killJob = /^\/api\/jobs\/([^/]+)\/kill$/.exec(path);
+  if (method === "POST" && killJob) return { kind: "kill-job", jobId: boundedPathId(killJob[1]!, "job") };
+  const stopTicket = /^\/api\/tickets\/([^/]+)\/stop$/.exec(path);
+  if (method === "POST" && stopTicket) return { kind: "stop-ticket", ticketId: boundedPathId(stopTicket[1]!, "Ticket") };
+  return undefined;
+}
+
 /** The only parser of a person's HTTP request. Unknown route or method: `not_found`. */
 export function parseRequest(raw: RawRequest): Parsed {
   const { method, path, query } = raw;
@@ -282,14 +304,8 @@ export function parseRequest(raw: RawRequest): Parsed {
       if (enabled === undefined && scope === undefined) throw new RequestError("invalid_input", "say enabled, scope or both");
       return { kind: "entry", id, ...(enabled === undefined ? {} : { enabled }), ...(scope === undefined ? {} : { scope: scope as Scope }) };
     }
-    const ticket = /^\/api\/tickets\/([^/]+)$/.exec(path);
-    if (method === "GET" && ticket) return { kind: "ticket", ticketId: pathId(ticket[1]!, "Ticket") };
-    const killJob = /^\/api\/jobs\/([^/]+)\/kill$/.exec(path);
-    if (method === "POST" && killJob) {
-      const jobId = pathId(killJob[1]!, "job");
-      if (jobId.length === 0 || jobId.length > BOUNDS.id) throw new RequestError("invalid_input", `the job id must be at most ${BOUNDS.id} characters`);
-      return { kind: "kill-job", jobId };
-    }
+    const routed = idRoute(method, path);
+    if (routed !== undefined) return routed;
     if (method === "GET") {
       if (path === "/api/access") return { kind: "access" };
       if (path === "/api/entries") return { kind: "entries" };

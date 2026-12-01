@@ -26,6 +26,7 @@ const STATIC_FILES: Readonly<Record<string, string>> = {
   "parts/panels.js": JS,
   "parts/sheet.js": JS,
   "parts/shortcuts.js": JS,
+  "parts/ticket-head.js": JS,
   "parts/tickets.js": JS,
   "parts/transcript.js": JS,
   "parts/usage.js": JS,
