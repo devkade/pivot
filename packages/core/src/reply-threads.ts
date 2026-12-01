@@ -16,24 +16,36 @@ export async function cardThreadsOf(tx: Tx, conversationId: ConversationId): Pro
     const page = await tx.scanEntries({ conversationId, minEntryId: first, order: "ascending" }, 40, cursor);
     cursor = page.next;
     for (const entry of page.items) {
-      const data = entry.data as { startThread?: unknown; replyThreads?: unknown; threadKey?: unknown; threadKeys?: unknown } | undefined;
+      const data = entry.data as { startThread?: unknown; replyThreads?: unknown; threadKey?: unknown; threadKeys?: unknown; restrictReply?: unknown } | undefined;
       switch (entry.kind) {
         case "pivot.report":
         case "pivot.fault":
           restricted = true;
           if (Array.isArray(data?.replyThreads)) for (const thread of data.replyThreads) add(thread);
-          else add(data?.startThread); // Faults and pre-upgrade Reports carry only a start thread.
+          else {
+            add(data?.startThread);
+            if (entry.kind === "pivot.report") for (const thread of legacyReportThreads(entry.model?.[0]?.content)) add(thread);
+          }
           break;
         case "pivot.trigger":
           add(data?.threadKey);
           break;
         case REPLY_NUDGE_ENTRY:
+          restricted ||= data?.restrictReply === true;
           if (Array.isArray(data?.threadKeys)) for (const thread of data.threadKeys) add(thread);
           break;
       }
     }
   } while (cursor !== undefined);
   return restricted ? allowed : undefined;
+}
+
+// Older queued Reports have no routing array, but their last line is always the core's footer, after the body and evidence.
+function legacyReportThreads(content: unknown): string[] {
+  if (typeof content !== "string") return [];
+  const line = content.slice(content.lastIndexOf("\n") + 1);
+  if (!line.startsWith("threads: start ")) return [];
+  return line.split("; ").slice(1).flatMap((part) => /^(?:attached|latest message from) (.+)$/.exec(part)?.[1]?.split(", ") ?? []);
 }
 
 export function wrongThread(allowed: ReadonlySet<string> | undefined, thread: string): string | undefined {
