@@ -551,3 +551,38 @@ test("a Ticket past the list's page is read on its own, and the view's Ticket is
   (state as { tickets: unknown[] }).tickets = [{ ticketId: "T 1", status: "stopped" }];
   assert.deepEqual(ticketOf(state, ticket("T 1")), { ticketId: "T 1", status: "stopped" }, "the list wins over an older read");
 });
+
+// ---- an ended Ticket's view (#153) ----------------------------------------------------------------------------------
+
+test("sending to an ended Ticket that the core resumes says so and reads the list again; an open Ticket's send does not", async () => {
+  let status = "completed";
+  const { actions, calls, store } = harness((call) => {
+    if (call.path === "/api/tickets") return { status: 200, body: { items: [{ ticketId: "T1", status }] } };
+    if (call.path === "/api/deliver") {
+      const delivery = status === "completed" ? "resumed" : "delivered";
+      status = "working";
+      return { status: 200, body: { result: "accepted", delivery, ticketId: "T1", status } };
+    }
+    return undefined;
+  });
+  actions.open(ticket("T1"));
+  assert.equal(await actions.send(ticket("T1"), "one more thing"), true);
+  await settle();
+  assert.equal(store.state.status, "보냈고, 이 Ticket이 다시 열렸습니다");
+  assert.deepEqual(store.state.tickets, [{ ticketId: "T1", status: "working" }], "the list read after the resume");
+  const reads = calls.filter((call) => call.path === "/api/tickets").length;
+  assert.equal(await actions.send(ticket("T1"), "and another"), true);
+  await settle();
+  assert.equal(store.state.status, "이 Ticket의 Executor에게 보냈습니다");
+  assert.equal(calls.filter((call) => call.path === "/api/tickets").length, reads, "a plain delivery reads nothing more");
+});
+
+test("when a conversation's first page is told, whether older entries remain is already known, so a summary's cost is not called partial", async () => {
+  const { actions, store } = harness((call) => (call.path.startsWith("/api/history") ? { status: 200, body: { items: [{ id: "1", at: 1, kind: "assistant", text: "a" }], next: undefined } } : undefined));
+  const seen: (boolean | undefined)[] = [];
+  store.on("conversation", (key: string) => seen.push(store.state.conversations.get(key)?.exhausted));
+  const release = actions.watch(ticket("T1"));
+  await settle();
+  assert.deepEqual(seen, [true]);
+  release();
+});
