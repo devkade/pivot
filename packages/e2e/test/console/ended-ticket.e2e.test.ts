@@ -77,7 +77,9 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
       assert.equal(await page.textContent(".ticket-head .ticket-outcome"), "중지된 Ticket입니다. 다시 열리지 않습니다.");
       assert.equal(await page.isVisible(".ticket-head .ticket-evidence"), false, "no evidence to show");
       assert.equal(await page.isVisible(".ticket-head .ticket-stop"), false);
-      assert.equal(await label(page, "T7"), "이 Ticket의 Executor에게");
+      // Its Executor never resumes, so its composer sends to Main and says why (#147).
+      assert.equal(await label(page, "T7"), "Main에게 (이 Ticket에 대해)");
+      assert.equal(await page.textContent('.composer[data-view="ticket:T7"] .composer-note'), "중지된 Ticket은 다시 열리지 않습니다. 메시지는 Main으로 갑니다.");
     } finally {
       await context.close();
     }

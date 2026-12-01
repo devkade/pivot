@@ -35,6 +35,8 @@ export interface FakeTicket {
   readonly startedAt?: number;
   readonly assignments?: number;
   readonly outcome?: { readonly state: "ready" | "dropped"; readonly text: string; readonly evidence?: string; readonly endedAt: number };
+  /** The entry that started it: the console's own source ("user") unless a messenger's is named. */
+  readonly source?: string;
 }
 
 export interface ConsoleFixture {
@@ -79,9 +81,10 @@ function fakeCore(fixture: ConsoleFixture, tickets: CoreTicket[], sent: ConsoleS
         return { items, total: tickets.length, counts: {}, asOf: 0 };
       }
       if (query.kind === "ticket") {
-        // A delivery is addressed to the Ticket's start Thread, so a Ticket the page can write to has one.
+        // A delivery is addressed to the Ticket's start Thread, so a Ticket the page can write to has one; the source
+        // that started it decides where Main answers a message about it.
         const ticket = tickets.find((each) => each.ticketId === query.ticketId);
-        return ticket && { ...ticket, startThread: `fake-thread-${ticket.ticketId}` };
+        return ticket && { ...ticket, startThread: `${ticket.source ?? "user"}:t-${ticket.ticketId}`, start: { source: { entry: ticket.source ?? "user" } } };
       }
       if (query.kind === "agent") return undefined;
       return undefined;

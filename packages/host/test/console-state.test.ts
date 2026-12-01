@@ -141,6 +141,17 @@ test("a Ticket's composer sends to its Executor by default, to Main once switche
   assert.equal(store.state.sending.size, 0);
 });
 
+test("a Stopped Ticket's composer sends to Main about it, whatever was picked, and its pick cannot be switched", async () => {
+  const { actions, calls, store } = harness();
+  const listed: { tickets: unknown[] } = store.state;
+  listed.tickets = [{ ticketId: "T1", status: "stopped" }];
+  actions.toggleTarget(ticket("T1"));
+  assert.equal(store.state.targets.size, 0, "no switch to make");
+  assert.equal(await actions.send(ticket("T1"), "why did it stop?"), true);
+  assert.deepEqual(calls.map((call) => [call.path, call.body]), [["/api/say", { text: "why did it stop?", clientMessageId: "m-1", ticketId: "T1" }]]);
+  assert.equal(store.state.status, "Main에게 보냈습니다");
+});
+
 test("a sent message clears its draft; a refused one keeps the draft and says why; blank text is not sent", async () => {
   const { actions, calls, store } = harness((call) => (call.path === "/api/say" ? { status: 503, body: { message: "Pivot is not open" } } : undefined));
   actions.setDraft(ticket("T1"), "for the Executor");

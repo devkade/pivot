@@ -3,6 +3,7 @@
 // answer given in either shell lands in the one state both read. `client` is the only way out to the server
 // (`client.js`).
 
+import { destination } from "./destination.js";
 import { defaultLevel, nextLevel, thinkingLabel, toggleFold } from "./model.js";
 import { formatRoute, parseRoute } from "./route.js";
 import { conversationParam, MAIN, openTickets, sameView, viewKey } from "./store.js";
@@ -93,7 +94,7 @@ function remember(map, key, value) {
   while (map.size > OVERRIDE_MAX) map.delete(map.keys().next().value);
 }
 
-/** Where the composer of a view sends: a Ticket view defaults to its own Executor, everything else to Main. */
+/** The person's pick in the composer of a view: a Ticket view defaults to its own Executor, everything else to Main. */
 export const targetOf = (state, view) => (view.kind === "ticket" ? (state.targets.get(viewKey(view)) ?? "ticket") : "main");
 
 /**
@@ -108,6 +109,9 @@ export function ticketOf(state, view) {
   const read = state.ticketViews.get(view.id);
   return read?.error === undefined ? read : undefined;
 }
+
+/** Where the composer of a view sends and the words for it: the pick, unless the Ticket's status rules it out. */
+export const destinationOf = (state, view) => destination(view, ticketOf(state, view)?.status, targetOf(state, view));
 
 /** The catalogue entry of the model a conversation runs now, or `undefined`. */
 export function currentCatalogueModel(agent) {
@@ -448,7 +452,7 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
     },
 
     toggleTarget(view) {
-      if (view.kind !== "ticket") return;
+      if (!destinationOf(state, view).switchable) return;
       state.targets.set(viewKey(view), targetOf(state, view) === "ticket" ? "main" : "ticket");
       store.emit("composer", viewKey(view));
     },
@@ -472,7 +476,7 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
       state.errors.delete(key);
       store.emit("composer", key);
       // Where it goes is read once, when it is sent: the chip may be flipped while the request is out.
-      const toExecutor = view.kind === "ticket" && targetOf(state, view) === "ticket";
+      const toExecutor = destinationOf(state, view).to === "ticket";
       try {
         let resumed = false;
         if (toExecutor) {

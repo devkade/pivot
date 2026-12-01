@@ -8,6 +8,7 @@ const STATIC_FILES: Readonly<Record<string, string>> = {
   // The three layers of the page (app.js): shared state, shared parts, and one shell per device.
   "state/actions.js": JS,
   "state/client.js": JS,
+  "state/destination.js": JS,
   "state/frame.js": JS,
   "state/model.js": JS,
   "state/outcome.js": JS,
