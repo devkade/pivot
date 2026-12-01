@@ -21,6 +21,7 @@ import json
 import re
 import shutil
 import sqlite3
+import statistics
 import subprocess
 import sys
 import zipfile
@@ -330,9 +331,19 @@ class Trial:
 
 
 def bundle_of(trial_dir: Path) -> Path | None:
+    """The trial's bundle inside this bench directory. Harbor records the path it was given, relative to the bench
+    directory or absolute on the host that ran it; a tree copied elsewhere is read at its own `bundles/`, not there."""
     cfg = jload(trial_dir / "config.json", {})
     p = (cfg.get("task") or {}).get("path")
-    return Path(p) if p else None
+    if not p:
+        return None
+    p = Path(p)
+    if not p.is_absolute():
+        return BENCH / p
+    if "bundles" in p.parts:
+        i = len(p.parts) - 1 - p.parts[::-1].index("bundles")
+        return BENCH.joinpath(*p.parts[i:])
+    return p
 
 
 def job_roots() -> list[Path]:
@@ -387,7 +398,11 @@ def load_trial(td: Path, bundle: Path, arm: str) -> Trial:
     t.jobrel = str(td.parent.relative_to(JOBS))
     t.primary, t.note = False, ""
     t.num = int(bundle.name[:2]) if bundle.name[:2].isdigit() else 0
-    sess = jload(bundle / "environment/session.json", {}) or {}
+    sess = jload(bundle / "environment/session.json", None)
+    if sess is None:
+        print(f"WARNING {td.name}: no session at {bundle / 'environment/session.json'}; its task is named after the bundle", file=sys.stderr)
+        t.note = f"번들 메타데이터 없음: {bundle.name}/environment/session.json을 찾지 못해 과제 이름을 번들 이름으로 대신함"
+    sess = sess or {}
     items = sess.get("items") or []
     t.source = items[0]["source"] if items else bundle.name
     msgs = sess.get("messages") or []
@@ -1538,10 +1553,10 @@ def arm_stats(primary, k) -> dict:
     for t in ts:
         for role, v in ((getattr(t, "tok_by", None) or {}) if t.has_db else {}).items():
             tok[{"u": "child"}.get(role, role)] += v
-    work = sorted(t.work_ms for t in ts if t.work_ms)
+    work = [t.work_ms for t in ts if t.work_ms]
     models = sorted({x["model"].split("/")[-1].split(" ")[0] for t in ts for x in (getattr(t, "rv", None) or {}).get("reviewers", {}).values()})
     return {"n": len(ts), "pass": len(ok), "wr": len(wr), "other": len(ts) - len(ok) - len(wr), "pass11": sum(1 for t in ok if t.source in VALID11),
-            "n11": sum(1 for t in ts if t.source in VALID11), "tok": tok, "work_med": work[len(work) // 2] / 60000 if work else 0,
+            "n11": sum(1 for t in ts if t.source in VALID11), "tok": tok, "work_med": statistics.median(work) / 60000 if work else 0,
             "work_sum": sum(work) / 3600000, "models": models}
 
 
@@ -2164,7 +2179,7 @@ def render_reviewer(primary, ctx):
              + row("첫 리뷰가 받은 기준: 없음 → 스스로 씀", lambda k: str(first_src[k]["own"]))
              + row("첫 리뷰가 받은 기준: Executor 그래프", lambda k: str(first_src[k]["given"]))
              + row("그래프를 리뷰어에게 넘긴 트라이얼", lambda k: f"{graph_trials[k]}/{len(reviewed[k])}")
-             + row("첫 리뷰의 기준 개수 (중앙값)", lambda k: str(sorted(ncrit[k])[len(ncrit[k]) // 2]) if ncrit[k] else "-")
+             + row("첫 리뷰의 기준 개수 (중앙값)", lambda k: f"{statistics.median(ncrit[k]):g}" if ncrit[k] else "-")
              + row("모든 리뷰에서 added로 덧붙인 기준", lambda k: str(added_crit[k]))
              + "</table></div>")
     b.append(f"<details open><summary>근거가 되는 글 (그대로)</summary>"
