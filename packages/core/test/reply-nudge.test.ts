@@ -109,12 +109,14 @@ test("RN7: retrying a Report reply cannot post in the original channel", OPTIONS
 });
 
 test("RN8: a Report retry keeps the latest-message destination", OPTIONS, async () => {
+  const events: PivotEvent[] = [];
   const main = scripted((last) => {
     if (NUDGE.test(last.text)) return call("reply", { threadKey: "fake:channel", text: "wrote hello.txt" });
+    if (last.role === "toolResult") return say("Sent.");
     return last.text.startsWith("[report ") ? say("wrote hello.txt") : say("");
   });
   const telemetry = observedTelemetry();
-  await withPivot({ main, executor: createFakeExecutor(), replyNudge: true, telemetry }, async (pivot) => {
+  await withPivot({ main, executor: createFakeExecutor(), replyNudge: true, telemetry, onEvent: (event) => events.push(event) }, async (pivot) => {
     const { messenger, probe, core } = pivot;
     const trigger = await messenger.emit({ text: "write hello.txt" });
     await probe.mainIdle();
@@ -126,6 +128,7 @@ test("RN8: a Report retry keeps the latest-message destination", OPTIONS, async 
     await core.report({ ticketId, state: "ready", text: "wrote hello.txt" });
     await probe.mainIdle();
     assert.deepEqual(messenger.posts(messenger.channel).map((post) => post.text), ["wrote hello.txt"]);
+    assert.equal(events.some((event) => event.kind === "answer-not-sent"), false);
   });
 });
 
