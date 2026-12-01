@@ -109,7 +109,8 @@ test("fake messenger can fail sends and drop a thread", async () => {
   const fake = createFakeMessenger();
   fake.failNextSends(1);
   await assert.rejects(fake.send(fake.channel, "x", "m1"), /send failed/);
-  assert.equal(await fake.send(fake.channel, "x", "m1"), "sent");
+  const sent = await fake.send(fake.channel, "x", "m1");
+  assert.equal(typeof sent === "string" ? sent : sent.status, "sent");
   const other = threadKey("fake:other");
   fake.deleteThread(other);
   assert.equal(await fake.send(other, "x", "m2"), "gone");

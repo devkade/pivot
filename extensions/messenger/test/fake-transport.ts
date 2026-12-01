@@ -12,6 +12,10 @@ import {
 export const BOT_ID = "bot-1";
 export const CHANNEL_ID = "100";
 
+export function sentEvidence(message: DiscordMessageEvent) {
+  return { status: "sent", post: { order: message.id, postedAt: message.timestamp } };
+}
+
 interface Channel {
   parentId?: string;
   ownerId?: string;
@@ -50,7 +54,7 @@ export interface FakeTransport extends DiscordTransport {
 
 export function createFakeTransport(): FakeTransport {
   const channels = new Map<string, Channel>([[CHANNEL_ID, { messages: [], gone: false }]]);
-  const nonces = new Map<string, string>();
+  const nonces = new Map<string, DiscordMessageEvent>();
   let handlers: TransportHandlers | undefined;
   let seq = 1000;
   let clock = 1_700_000_000_000;
@@ -124,7 +128,7 @@ export function createFakeTransport(): FakeTransport {
       const target = channel(channelId);
       sends.push({ channelId, text, nonce, ...(replyToMessageId !== undefined ? { replyTo: replyToMessageId } : {}) });
       const existing = nonces.get(`${channelId}:${nonce}`);
-      if (existing) return { id: existing };
+      if (existing) return existing;
       ++clock;
       const event: DiscordMessageEvent = {
         id: nextId(),
@@ -135,10 +139,10 @@ export function createFakeTransport(): FakeTransport {
         mentions: [],
       };
       target.messages.push(event);
-      nonces.set(`${channelId}:${nonce}`, event.id);
+      nonces.set(`${channelId}:${nonce}`, event);
       // As on Discord: the gateway's create event carries the nonce, a history read of the same message does not.
       await deliver({ ...event, nonce });
-      return { id: event.id };
+      return event;
     },
 
     async createThreadFromMessage(channelId, messageId, name) {

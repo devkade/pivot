@@ -10,7 +10,7 @@ export const NO_TIMER = 1_000 * HOUR;
 
 export function ticket(id: string, extra: Partial<TicketSnapshot> = {}): TicketSnapshot {
   const startedAt = extra.startedAt ?? Date.now();
-  return { ticketId: id, stage: "open", startThread: `discord:t-${id}`, brief: `brief ${id}`, assignments: 1, startedAt, openingAt: startedAt, ...extra };
+  return { ticketId: id, stage: "open", startThread: `discord:t-${id}`, brief: `brief ${id}`, assignments: 1, startedAt, openingAt: startedAt, openingAfter: null, ...extra };
 }
 
 export function readOnlyContext(onCall: (what: string) => void = () => {}): SourceContext {
@@ -73,8 +73,8 @@ export function rig(): Rig {
 export function addTicket(r: Rig, t: TicketSnapshot, options: { readonly silent?: boolean } = {}): TicketSnapshot {
   r.reader.tickets.push(t);
   r.reader.threads.add(t.startThread);
-  if (options.silent === true) r.reader.lastMessageAt.delete(t.startThread);
-  else r.reader.lastMessageAt.set(t.startThread, Math.max(r.clock.now(), t.openingAt ?? 0));
+  if (options.silent === true) r.reader.lastPost.delete(t.startThread);
+  else r.reader.lastPost.set(t.startThread, { order: "1", postedAt: r.clock.now() });
   return t;
 }
 

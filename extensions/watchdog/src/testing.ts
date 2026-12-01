@@ -66,8 +66,7 @@ export interface FakeReader extends WatchdogReader {
   tickets: TicketSnapshot[];
   board: HealthEntry[];
   threads: Set<string>;
-  // When a message last landed in each known Thread (the core's ThreadDoc.lastMessageAt); absent reads as `never`.
-  lastMessageAt: Map<string, number>;
+  lastPost: Map<string, { order: string; postedAt: number }>;
   readonly calls: ReaderOp[];
   failNext(op: ReaderOp, error?: unknown): void;
   // Holds the next call of `op` until release() is called; `entered` resolves when that call starts.
@@ -93,7 +92,7 @@ export function createFakeReader(): FakeReader {
     tickets: [],
     board: [],
     threads: new Set(),
-    lastMessageAt: new Map(),
+    lastPost: new Map(),
     calls: [],
     failNext(op, error = new Error(`fake ${op} failure`)) {
       const list = failures.get(op) ?? [];
@@ -110,7 +109,13 @@ export function createFakeReader(): FakeReader {
     },
     health: () => call("health", () => [...reader.board]),
     openTickets: () => call("openTickets", () => [...reader.tickets]),
-    thread: (key) => call("thread", () => (reader.threads.has(key) ? { tickets: [], lastMessageAt: reader.lastMessageAt.get(key) ?? 0 } : undefined)),
+    thread: (key) => call("thread", () => threadSnapshot(reader, key)),
   };
   return reader;
+}
+
+function threadSnapshot(reader: FakeReader, key: string) {
+  if (!reader.threads.has(key)) return undefined;
+  const post = reader.lastPost.get(key);
+  return post === undefined ? { tickets: [], lastMessageAt: 0 } : { tickets: [], lastMessageAt: post.postedAt, lastMessageOrder: post.order };
 }

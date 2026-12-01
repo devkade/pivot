@@ -62,7 +62,7 @@ describe("read-only authority", () => {
     r.reader.threads.add("discord:chan");
     r.reader.board = [{ key: "discord/connection", status: "down", updatedAt: r.clock.now() }];
     // A's Thread has nothing in it: besides the stall, this also counts as a Ticket nobody ever announced.
-    r.reader.lastMessageAt.delete("discord:t-A");
+    r.reader.lastPost.delete("discord:t-A");
     let calls = 0;
     const wd = createWatchdog({ reader: r.reader, clock: r.clock, config: { entry: "main", tickMs: 1e15, notifyThread: "discord:chan" } });
     await wd.start(async (t) => {

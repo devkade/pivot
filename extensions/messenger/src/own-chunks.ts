@@ -1,6 +1,6 @@
 import { readPagesAfter } from "./paging.ts";
 import { snowflakeAt } from "./rest.ts";
-import type { DiscordTransport } from "./transport.ts";
+import type { DiscordMessageEvent, DiscordTransport } from "./transport.ts";
 
 // What the in-doubt lookup reads: the thread's history, Pivot's own id and the nonce of each own message this process saw.
 export interface OwnHistory {
@@ -21,10 +21,10 @@ export interface Chunk {
 // another message's identical text (a second "Done.") is not taken for it; one posted while this process was not
 // watching (before a restart) can only be matched by its text, because a history read carries no nonce.
 // Only a short page proves that an unmatched chunk did not land; a full page needs another read.
-export async function findOwnChunks(history: OwnHistory, channelId: string, chunks: readonly Chunk[], since: number): Promise<Map<number, string>> {
+export async function findOwnChunks(history: OwnHistory, channelId: string, chunks: readonly Chunk[], since: number): Promise<Map<number, DiscordMessageEvent>> {
   const { transport, botUserId, postedNonces } = history;
   if (botUserId === undefined) throw new Error("discord messenger: cannot verify an earlier send before start");
-  const landed = new Map<number, string>();
+  const landed = new Map<number, DiscordMessageEvent>();
   let from = 0;
   await readPagesAfter((after, limit) => transport.getMessagesAfter(channelId, after, limit), snowflakeAt(since), Infinity, (message) => {
     if (message.author.id === botUserId) {
@@ -33,7 +33,7 @@ export async function findOwnChunks(history: OwnHistory, channelId: string, chun
         (chunk, at) => at >= from && !landed.has(at) && chunk.text === message.content && (nonce === undefined || nonce === chunk.nonce),
       );
       if (index >= 0) {
-        landed.set(index, message.id);
+        landed.set(index, message);
         from = index + 1;
       }
     }

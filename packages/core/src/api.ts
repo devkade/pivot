@@ -334,6 +334,8 @@ export interface TicketView {
   readonly startThread: ThreadKey;
   /** When the Ticket opened with an answer channel. Absent when no opening announcement was tracked. */
   readonly openingAt?: number;
+  /** Last observed platform post at opening: null for known empty, absent when unknown. */
+  readonly openingAfter?: string | null;
   /** Subscriptions: the Start Thread first, then Attached Threads in the order they were attached. */
   readonly threads: readonly ThreadKey[];
   readonly brief: string;
@@ -413,6 +415,7 @@ export interface ThreadView {
   readonly tickets: readonly TicketId[];
   /** When Pivot last posted in this Thread (ms since the epoch); 0 when it never did. @slice S1a */
   readonly lastMessageAt: number;
+  readonly lastMessageOrder?: string;
 }
 
 /** One Health board entry; `key` is namespaced by the extension name (`<extension>/<entry key>`). */

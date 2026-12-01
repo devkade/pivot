@@ -17,7 +17,7 @@ describe("raising rules", () => {
     // Known now, and it has a message in it: an empty Thread would also raise the silent-Ticket finding, which this case
     // is not about.
     r.reader.threads.add("discord:t-A");
-    r.reader.lastMessageAt.set("discord:t-A", r.clock.now());
+    r.reader.lastPost.set("discord:t-A", { order: "1", postedAt: r.clock.now() });
     await wd.tick();
     assert.deepEqual(r.rx.accepted.map((t) => t.triggerId), ["stalled:A:1:none"]);
   });
@@ -86,7 +86,11 @@ describe("raising rules", () => {
     assert.deepEqual(r.rx.accepted.map((t) => t.triggerId), ["stalled:Z:1:none"]);
     assert.equal(r.events.filter((e) => e.type === "skipped-unknown-thread").length, 5);
     assert.deepEqual(wd.health().map((e) => e.status), ["degraded"]);
-    for (let i = 0; i < 5; i++) r.reader.threads.add(`discord:t-A${i}`);
+    for (let i = 0; i < 5; i++) {
+      const key = `discord:t-A${i}`;
+      r.reader.threads.add(key);
+      r.reader.lastPost.set(key, { order: "1", postedAt: r.clock.now() });
+    }
     await wd.tick();
     assert.equal(r.rx.accepted.length, 6);
     assert.deepEqual(wd.health().map((e) => e.status), ["ok"]);

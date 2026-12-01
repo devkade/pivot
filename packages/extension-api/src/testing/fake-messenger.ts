@@ -1,5 +1,5 @@
 import { entryId } from "../entry.ts";
-import type { ChannelAPI } from "../channel-api.ts";
+import type { ChannelAPI, ChannelPost } from "../channel-api.ts";
 import type { HealthEntry } from "../health.ts";
 import type { SourceCursors } from "../context.ts";
 import type { ExtensionHandle } from "../handle.ts";
@@ -129,6 +129,10 @@ function sequenceOf(id: string): number {
   return match ? Number(match[1]) : 0;
 }
 
+function postEvidence(entry: Entry): ChannelPost {
+  return { order: String(sequenceOf(entry.trigger.triggerId)), postedAt: entry.postedAt };
+}
+
 export function createFakeMessenger(options: FakeMessengerOptions = {}): FakeMessenger {
   const now = options.now ?? Date.now;
   const channel = threadKey("fake:channel");
@@ -162,7 +166,7 @@ function build(platform: Platform): FakeMessenger {
   // Extension memory: lost on restart.
   let receive: Receive | undefined;
   let cursors: SourceCursors | undefined;
-  const sentIds = new Set<string>();
+  const sentIds = new Map<string, ChannelPost>();
   const behind = new Set<ThreadKey>();
   // One serialized ingest queue for live events and catch-up, so order holds.
   let queue: Promise<void> = Promise.resolve();
@@ -172,17 +176,19 @@ function build(platform: Platform): FakeMessenger {
     return next;
   };
 
-  function record(thread: ThreadKey, trigger: Trigger, bot: boolean): void {
+  function record(thread: ThreadKey, trigger: Trigger, bot: boolean): Entry {
     const list = platform.history.get(thread) ?? [];
-    list.push({ trigger, bot, postedAt: now() });
+    const entry = { trigger, bot, postedAt: now() };
+    list.push(entry);
     platform.history.set(thread, list);
+    return entry;
   }
 
-  function postBot(thread: ThreadKey, text: string, messageId?: string): void {
+  function postBot(thread: ThreadKey, text: string, messageId?: string): Entry {
     const posted = platform.botPosts.get(thread) ?? [];
     posted.push(messageId === undefined ? { text } : { text, messageId });
     platform.botPosts.set(thread, posted);
-    record(
+    return record(
       thread,
       {
         source,
@@ -311,7 +317,8 @@ function build(platform: Platform): FakeMessenger {
         if (platform.sendFailures > 0) platform.sendFailures--;
         throw new Error("fake messenger: send failed");
       }
-      if (sentIds.has(messageId)) return "sent";
+      const known = sentIds.get(messageId);
+      if (known !== undefined) return { status: "sent", post: known };
       // What the platform carries: a longer text goes out as several messages, in order, each within the declared limit.
       const pieces = splitText(text, platform.textLimit);
       if (attempt?.earlierAttemptAt !== undefined) {
@@ -323,8 +330,9 @@ function build(platform: Platform): FakeMessenger {
         // Every piece has to be there, in order: a text that fits is one message and keeps the exact-text check it had
         // before the platform knew about limits. A partially posted text answers "not landed" and is posted again.
         let from = 0;
+        const history = platform.history.get(thread) ?? [];
         const landed = pieces.every((piece) => {
-          const found = (platform.history.get(thread) ?? []).findIndex(
+          const found = history.findIndex(
             (entry, index) => index >= from && entry.bot && entry.postedAt >= since && entry.trigger.text === piece,
           );
           if (found < 0) return false;
@@ -333,10 +341,12 @@ function build(platform: Platform): FakeMessenger {
         });
         // An empty text is carried as no message at all: nothing landed is nothing to confirm.
         if (landed && pieces.length > 0) {
-          sentIds.add(messageId);
-          return "sent";
+          const post = postEvidence(history[from - 1]!);
+          sentIds.set(messageId, post);
+          return { status: "sent", post };
         }
       }
+      let last: Entry | undefined;
       for (const piece of pieces) {
         const size = textLength(piece, platform.textLimit.unit);
         if (size > platform.textLimit.max) {
@@ -349,11 +359,18 @@ function build(platform: Platform): FakeMessenger {
             throw new Error("fake messenger: post failed");
           }
         }
-        postBot(thread, piece, messageId);
+        last = postBot(thread, piece, messageId);
       }
-      sentIds.add(messageId);
       platform.sent.push({ threadKey: thread, text, messageId });
-      return "sent";
+      if (last === undefined) return "sent";
+      const post = postEvidence(last);
+      sentIds.set(messageId, post);
+      return { status: "sent", post };
+    },
+
+    async latestPost(thread) {
+      const last = platform.history.get(thread)?.at(-1);
+      return last === undefined ? null : postEvidence(last);
     },
 
     async openThread(trigger, title) {

@@ -74,11 +74,9 @@ export type ThreadState = {
   channel?: EntryId;
   subscriptions: Subscription[];
   lastTriggerId: string;
-  // When a message last landed in this Thread: outbox.ts stamps it on every send the Channel accepted (a result and a
-  // heartbeat alike), so it is the record of "this Thread heard from someone". The held opening line of a new Ticket
-  // reads it to decide the Thread is no longer silent (outbox.ts `sweepOpenings`). Absent on rows written before this
-  // field existed, which reads as "never": a held line then sends, exactly as it does for a Thread nothing reached.
+  // Actual time and order of the newest confirmed Pivot post, not when a retry confirmed it.
   lastMessageAt?: number;
+  lastMessageOrder?: string;
 };
 
 export const THREAD_DOC_KIND = "pivot.thread";
@@ -118,6 +116,8 @@ export type ReceiptState = {
   lastError?: string;
   // The first fallback attempt settled; do not emit another opening event on a retry.
   openingDispatched?: boolean;
+  // Last platform post observed at opening. Null means known empty; absent means unknown.
+  openingAfter?: string | null;
 };
 
 export const ReceiptDoc = defineDocFamily<ReceiptState, null>({
@@ -174,6 +174,7 @@ export type TicketThreadsState = {
   threads: { threadKey: string; kind: "start" | "attached"; at: number }[];
   // Set only for Tickets that opened with an answer channel, using the start subscription's timestamp.
   openingAt?: number;
+  openingAfter?: string | null;
 };
 
 // Every Thread a Ticket is subscribed to, the Start Thread first. The Ticket-side twin of ThreadDoc.subscriptions.

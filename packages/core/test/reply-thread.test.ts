@@ -3,8 +3,11 @@
 // wrote, so a heartbeat is passed on in the Ticket's own thread.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { defineExtension, defineTool } from "@earendil-works/pi-durable";
+import { obj } from "@earendil-works/pi-schema";
 import { threadKey } from "@pivot/extension-api";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
+import type { CreateTicketResult } from "../src/api.ts";
 import { call, deferred, type ObservedTelemetry, observedTelemetry, parseReport, say, scripted, SOURCE, type Started, whenAssigned, withPivot, withTimeout } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
@@ -142,5 +145,67 @@ test("RT6: an attached thread remains available when the Report describes worker
     await pivot.core.report({ ticketId, state: "progress", text: "Load test update\nthreads: all eight workers are healthy" });
     await pivot.probe.mainIdle();
     assert.deepEqual(pivot.messenger.posts(attached).map((post) => post.text), ["Load test update"]);
+  });
+});
+
+test("RT7: queued legacy Reports accept whole opaque routes, not delimiter fragments", OPTIONS, async () => {
+  const telemetry = observedTelemetry();
+  const attached = threadKey("load test\twest\nmorning");
+  const delimited = threadKey("load, east; latest message from north");
+  const latest = threadKey("last reply; with, spaces");
+  const fragment = threadKey("north");
+  const destinations = [attached, delimited, latest, latest, fragment, latest];
+  const reports = ["simple attachment", "ambiguous attachment", "latest", "latest with attachments", "fragment", "old heartbeat"];
+  let ticket: CreateTicketResult;
+  const legacy = defineExtension({
+    name: "pivot.test.legacy-report",
+    tools: [defineTool({
+      name: "queue_legacy_report",
+      description: "Queues the old Report entry format",
+      parameters: obj({}),
+      async execute(_args, api, context) {
+        const root = await api.conversation(api.conversationId, context);
+        assert.ok(root);
+        const { ticketId, startThread } = ticket;
+        const attachments = `; attached ${attached}, ${delimited}`;
+        const latestRoute = `; latest message from ${latest}`;
+        const tails = [`; attached ${attached}`, attachments, latestRoute, attachments + latestRoute, attachments, latestRoute];
+        for (const [i, body] of reports.entries()) {
+          const state = body === "old heartbeat" ? "progress" : "ready";
+          await root.submit({
+            type: "input", whenBusy: "followUp", requestId: `legacy-report:${i}`,
+            content: `[report ticket ${ticketId}] state: ${state}; reply in thread ${startThread}\n${body}\nthreads: start ${startThread}${tails[i]}`,
+            entry: { kind: "pivot.report", data: { ticketId, startThread, state, text: body } },
+          }, context);
+        }
+        return {};
+      },
+    })],
+  });
+  const main = scripted((last) => {
+    if (last.text.endsWith("queue reports")) return call("queue_legacy_report", {});
+    const report = parseReport(last.text);
+    if (report) {
+      const destination = destinations[reports.indexOf(report.body)];
+      assert.ok(destination);
+      return call("reply", { threadKey: destination, text: report.body });
+    }
+    return say("");
+  });
+  await withPivot({ main, mainAgent: legacy, executor: createFakeExecutor(), telemetry }, async (pivot) => {
+    const { core, messenger, probe } = pivot;
+    ticket = await openOne(pivot, telemetry);
+    for (const inThread of [attached, delimited, latest, fragment]) {
+      const trigger = await messenger.emit({ text: `follow-up for {thread:${ticket.startThread}}`, inThread });
+      await probe.mainIdle();
+      const attachThread = inThread === attached || inThread === delimited;
+      if (inThread === fragment) continue;
+      const delivered = await core.deliver({ ticketId: ticket.ticketId, source: SOURCE, triggerId: trigger.triggerId, attachThread });
+      assert.equal(delivered.attached, attachThread);
+    }
+    await messenger.emit({ text: "queue reports" });
+    await probe.mainIdle();
+    assert.deepEqual(messenger.sent.map(({ threadKey, text }) => [threadKey, text]), [[attached, reports[0]], [delimited, reports[1]], [latest, reports[2]], [latest, reports[3]]]);
+    assert.equal(main.calls.filter((result) => result.role === "toolResult" && result.text.startsWith("wrong_thread:")).length, 2);
   });
 });

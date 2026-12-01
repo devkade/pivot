@@ -4,7 +4,7 @@ import type { ExtensionHandle } from "@pivot/extension-api";
 import { createMemoryCursors } from "@pivot/extension-api/testing";
 import { createDiscordMessenger, discordThreadKey } from "../src/index.ts";
 import { DiscordGoneError } from "../src/transport.ts";
-import { BOT_ID, CHANNEL_ID, createFakeTransport, testConfig, type FakeTransport } from "./fake-transport.ts";
+import { BOT_ID, CHANNEL_ID, createFakeTransport, sentEvidence, testConfig, type FakeTransport } from "./fake-transport.ts";
 
 const thread = discordThreadKey(CHANNEL_ID);
 
@@ -25,10 +25,17 @@ describe("discord messenger restart-safe send", () => {
     const a = await startOn(transport);
     const at = transport.now();
     await a.extension.send(thread, "ack", "ack:t1");
+    const original = transport.messagesIn(CHANNEL_ID)[0]!;
     await a.handle.stop();
+    transport.advance(1_000);
+    await transport.post(CHANNEL_ID, { content: "newer message" });
     const b = await startOn(transport);
     const readsBefore = transport.historyReads.length;
-    assert.equal(await b.extension.send(thread, "ack", "ack:t1", { earlierAttemptAt: at }), "sent");
+    transport.getMessages = async () => {
+      throw new Error("nonce deduplication must not read channel history");
+    };
+    transport.failNextMessageLookup(new Error("nonce deduplication must not read the posted message"));
+    assert.deepEqual(await b.extension.send(thread, "ack", "ack:t1", { earlierAttemptAt: at }), sentEvidence(original));
     assert.deepEqual(botTexts(transport), ["ack"]);
     assert.equal(transport.historyReads.length, readsBefore);
     await b.handle.stop();
@@ -39,17 +46,19 @@ describe("discord messenger restart-safe send", () => {
     const a = await startOn(transport);
     const at = transport.now();
     await a.extension.send(thread, "result", "reply:1");
+    const original = transport.messagesIn(CHANNEL_ID)[0]!;
     await a.handle.stop();
     transport.expireNonces();
     transport.advance(10 * 60_000);
+    await transport.post(CHANNEL_ID, { content: "newer message" });
     const b = await startOn(transport);
     const sendsBefore = transport.sends.length;
-    assert.equal(await b.extension.send(thread, "result", "reply:1", { earlierAttemptAt: at }), "sent");
+    assert.deepEqual(await b.extension.send(thread, "result", "reply:1", { earlierAttemptAt: at }), sentEvidence(original));
     assert.equal(transport.sends.length, sendsBefore);
     assert.deepEqual(botTexts(transport), ["result"]);
     // Repeated: answered from memory, no second lookup.
     const reads = transport.historyReads.length;
-    assert.equal(await b.extension.send(thread, "result", "reply:1", { earlierAttemptAt: at }), "sent");
+    assert.deepEqual(await b.extension.send(thread, "result", "reply:1", { earlierAttemptAt: at }), sentEvidence(original));
     assert.equal(transport.historyReads.length, reads);
     await b.handle.stop();
   });
@@ -68,7 +77,7 @@ describe("discord messenger restart-safe send", () => {
     transport.advance(10 * 60_000);
     const b = await startOn(transport);
     t.after(() => b.handle.stop());
-    assert.equal(await b.extension.send(thread, "result", "reply:past-cap", { earlierAttemptAt: at }), "sent");
+    assert.deepEqual(await b.extension.send(thread, "result", "reply:past-cap", { earlierAttemptAt: at }), sentEvidence(transport.messagesIn(CHANNEL_ID)[500]!));
     assert.deepEqual(botTexts(transport), ["result"]);
   });
 
@@ -80,8 +89,9 @@ describe("discord messenger restart-safe send", () => {
     const { extension, handle } = await startOn(transport);
     t.after(() => handle.stop());
     const readsBefore = transport.historyReads.length;
-    assert.equal(await extension.send(thread, "never landed", "reply:2", { earlierAttemptAt: at }), "sent");
-    assert.equal(await extension.send(thread, "never landed", "reply:2", { earlierAttemptAt: at }), "sent");
+    const posted = await extension.send(thread, "never landed", "reply:2", { earlierAttemptAt: at });
+    assert.deepEqual(posted, sentEvidence(transport.messagesIn(CHANNEL_ID)[100]!));
+    assert.deepEqual(await extension.send(thread, "never landed", "reply:2", { earlierAttemptAt: at }), posted);
     assert.deepEqual(botTexts(transport), ["never landed"]);
     assert.equal(transport.historyReads.length - readsBefore, 2);
   });
@@ -93,9 +103,10 @@ describe("discord messenger restart-safe send", () => {
     const { extension, handle } = await startOn(transport);
     const at = transport.now();
     transport.advance(1_000);
-    assert.equal(await extension.send(thread, "Done.", "reply:other"), "sent");
+    await extension.send(thread, "Done.", "reply:other");
     transport.advance(10 * 60_000);
-    assert.equal(await extension.send(thread, "Done.", "reply:mine", { earlierAttemptAt: at }), "sent");
+    const posted = await extension.send(thread, "Done.", "reply:mine", { earlierAttemptAt: at });
+    assert.deepEqual(posted, sentEvidence(transport.messagesIn(CHANNEL_ID)[1]!));
     assert.deepEqual(botTexts(transport), ["Done.", "Done."]);
     await handle.stop();
   });
@@ -113,7 +124,8 @@ describe("discord messenger restart-safe send", () => {
     await assert.rejects(extension.send(thread, "Done.", "reply:other"), /socket hang up/);
     transport.sendMessage = post;
     transport.advance(10 * 60_000);
-    assert.equal(await extension.send(thread, "Done.", "reply:mine", { earlierAttemptAt: at }), "sent");
+    const posted = await extension.send(thread, "Done.", "reply:mine", { earlierAttemptAt: at });
+    assert.deepEqual(posted, sentEvidence(transport.messagesIn(CHANNEL_ID)[1]!));
     assert.deepEqual(botTexts(transport), ["Done.", "Done."]);
     await handle.stop();
   });
@@ -121,7 +133,7 @@ describe("discord messenger restart-safe send", () => {
   it("after the window finds its own landed message among same-text messages of other Receipts", async () => {
     const transport = createFakeTransport();
     const { extension, handle } = await startOn(transport);
-    assert.equal(await extension.send(thread, "Done.", "reply:other"), "sent");
+    await extension.send(thread, "Done.", "reply:other");
     const at = transport.now();
     const post = transport.sendMessage.bind(transport);
     transport.sendMessage = async (channelId, text, nonce, replyTo) => {
@@ -133,7 +145,7 @@ describe("discord messenger restart-safe send", () => {
     transport.expireNonces();
     transport.advance(10 * 60_000);
     const sendsBefore = transport.sends.length;
-    assert.equal(await extension.send(thread, "Done.", "reply:mine", { earlierAttemptAt: at }), "sent");
+    assert.deepEqual(await extension.send(thread, "Done.", "reply:mine", { earlierAttemptAt: at }), sentEvidence(transport.messagesIn(CHANNEL_ID)[1]!));
     assert.equal(transport.sends.length, sendsBefore);
     assert.deepEqual(botTexts(transport), ["Done.", "Done."]);
     await handle.stop();

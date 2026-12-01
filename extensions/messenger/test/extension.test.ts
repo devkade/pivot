@@ -4,7 +4,7 @@ import type { ExtensionHandle, Trigger } from "@pivot/extension-api";
 import { createMemoryCursors } from "@pivot/extension-api/testing";
 import { createDiscordMessenger, discordThreadKey, nonceFor } from "../src/index.ts";
 import { DiscordGoneError } from "../src/transport.ts";
-import { BOT_ID, CHANNEL_ID, createFakeTransport, testConfig } from "./fake-transport.ts";
+import { BOT_ID, CHANNEL_ID, createFakeTransport, sentEvidence, testConfig } from "./fake-transport.ts";
 
 async function started() {
   const transport = createFakeTransport();
@@ -168,8 +168,64 @@ describe("discord messenger", () => {
     assert.equal(await extension.send(thread, "x", "a"), "gone");
     transport.failNextSend(new Error("rate limited"));
     await assert.rejects(extension.send(thread, "x", "b"), /rate limited/);
-    assert.equal(await extension.send(thread, "x", "b"), "sent");
+    const posted = await extension.send(thread, "x", "b");
+    assert.deepEqual(posted, sentEvidence(transport.messagesIn(CHANNEL_ID)[0]!));
     await handle.stop();
+  });
+
+  it("confirms delivery without evidence when the transport supplies no timestamp", async () => {
+    const transport = createFakeTransport();
+    const post = transport.sendMessage.bind(transport);
+    transport.sendMessage = async (...args) => ({ id: (await post(...args)).id });
+    const extension = createDiscordMessenger(testConfig(), transport);
+    const thread = discordThreadKey(CHANNEL_ID);
+    assert.equal(await extension.send(thread, "hi", "legacy"), "sent");
+    assert.equal(await extension.send(thread, "hi", "legacy"), "sent");
+    assert.deepEqual(transport.messagesIn(CHANNEL_ID).map((message) => message.content), ["hi"]);
+  });
+
+  it("latestPost reads actual messages, including a newer person post at the same timestamp", async (t) => {
+    const { transport, extension, handle } = await started();
+    t.after(() => handle.stop());
+    const thread = discordThreadKey(CHANNEL_ID);
+    const sent = await extension.send(thread, "earlier", "first");
+    assert.ok(typeof sent === "object");
+    assert.deepEqual(await extension.latestPost(thread), sent.post);
+
+    transport.advance(-1);
+    const person = await transport.post(CHANNEL_ID, { content: "newer" });
+    const latest = await extension.latestPost(thread);
+    assert.ok(latest);
+    assert.deepEqual(latest, { order: person.id, postedAt: person.timestamp });
+    assert.equal(latest.postedAt, sent.post.postedAt);
+    assert.ok(BigInt(latest.order) > BigInt(sent.post.order));
+  });
+
+  it("latestPost cannot distinguish a Discord empty result from hidden history", async () => {
+    const extension = createDiscordMessenger(testConfig(), createFakeTransport());
+    assert.equal(await extension.latestPost(discordThreadKey(CHANNEL_ID)), undefined);
+  });
+
+  it("uses a fresh channel marker when history alone cannot prove emptiness", async () => {
+    const transport = createFakeTransport();
+    const extension = createDiscordMessenger(testConfig(), transport);
+    const thread = discordThreadKey(CHANNEL_ID);
+    const previous = await transport.post(CHANNEL_ID, { content: "earlier" });
+    transport.getMessages = async () => [];
+    transport.lastMessageId = async () => previous.id;
+    assert.deepEqual(await extension.latestPost(thread), { order: previous.id, postedAt: previous.timestamp });
+    transport.lastMessageId = async () => null;
+    assert.equal(await extension.latestPost(thread), null);
+  });
+
+  it("latestPost propagates unknown history rather than calling it empty", async () => {
+    const transport = createFakeTransport();
+    const extension = createDiscordMessenger(testConfig(), transport);
+    const error = new Error("history unavailable");
+    transport.getMessages = async () => {
+      throw error;
+    };
+    await assert.rejects(extension.latestPost(discordThreadKey(CHANNEL_ID)), error);
   });
 
   it("opens one thread per start Trigger even when asked twice", async () => {

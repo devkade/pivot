@@ -28,21 +28,29 @@ function stub(responses: { status: number; body?: unknown }[]) {
 
 describe("discord REST helpers", () => {
   it("sends a message with nonce and enforce_nonce", async () => {
-    const { rest, calls } = stub([{ status: 200, body: { id: "m1" } }]);
-    assert.deepEqual(await rest.sendMessage("c1", "hi", "n1"), { id: "m1" });
+    const timestamp = "2026-01-01T00:00:00.123Z";
+    const id = snowflakeAt(Date.parse(timestamp));
+    const { rest, calls } = stub([{ status: 200, body: { id, timestamp } }]);
+    assert.deepEqual(await rest.sendMessage("c1", "hi", "n1"), { id, timestamp: Date.parse(timestamp) });
     assert.equal(calls[0]!.url, `${DISCORD_API}/channels/c1/messages`);
     assert.equal(calls[0]!.method, "POST");
     assert.equal(calls[0]!.headers.Authorization, "Bot tok");
     assert.deepEqual(calls[0]!.body, { content: "hi", nonce: "n1", enforce_nonce: true, allowed_mentions: { parse: [] } });
+    assert.equal(calls.length, 1);
   });
 
   it("sends a reply with a message_reference, and reacts with an encoded emoji", async () => {
-    const { rest, calls } = stub([{ status: 200, body: { id: "m2" } }, { status: 204 }]);
+    const { rest, calls } = stub([{ status: 200, body: { id: "2", timestamp: "2026-01-01T00:00:00.000Z" } }, { status: 204 }]);
     await rest.sendMessage("c1", "hi", "n1", "m1");
     assert.deepEqual((calls[0]!.body as Record<string, unknown>).message_reference, { message_id: "m1", fail_if_not_exists: false });
     await rest.addReaction("c1", "m1", "\u{1F440}");
     assert.equal(calls[1]!.method, "PUT");
     assert.equal(calls[1]!.url, `${DISCORD_API}/channels/c1/messages/m1/reactions/%F0%9F%91%80/@me`);
+  });
+
+  it("rejects malformed post evidence from Discord instead of returning bare success", async () => {
+    const { rest } = stub([{ status: 200, body: { id: snowflakeAt(Date.UTC(2026, 0, 1)) } }]);
+    await assert.rejects(rest.sendMessage("c1", "hi", "n1"), /invalid message id or timestamp/);
   });
 
   it("starts a thread from a message, and returns the message id when the thread already exists", async () => {

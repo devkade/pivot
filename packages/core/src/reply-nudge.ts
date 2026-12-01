@@ -1,9 +1,11 @@
 import type { Context } from "@earendil-works/chord";
 import type { Message } from "@earendil-works/pi-ai";
-import { GenerationTask, hook, type EntryRecord, type HookApi, type HookRegistration, type RunSummary } from "@earendil-works/pi-durable";
+import { GenerationTask, hook, type HookApi, type HookRegistration, type RunSummary } from "@earendil-works/pi-durable";
 import { CTX } from "./ctx.ts";
+import { ThreadDoc, TicketThreadsDoc } from "./docs.ts";
+import { threadDocKeyOf } from "./ids.ts";
 import { replyNudgeText } from "./messages.ts";
-import { REPLY_NUDGE_ENTRY, replyRoute } from "./reply-threads.ts";
+import { REPLY_NUDGE_ENTRY, replyRoute, ticketReplyOf, triggerRefIn } from "./reply-threads.ts";
 import type { Runtime } from "./runtime-context.ts";
 
 // The reply nudge: a Main run that was asked to answer in a messenger thread, ended with text, and never called `reply`
@@ -33,47 +35,57 @@ function textOf(message: Message): string {
   return content.flatMap((part) => (part.type === "text" ? [part.text ?? ""] : [])).join("");
 }
 
-// The threads one card entry asks Main to answer in. A trigger relay may join several cards; only an addressed person's
-// message whose source has a messenger asks (a plain-text card says "answer in plain text" and never matches).
-export function threadsAskedIn(entry: EntryRecord, text: string): string[] {
-  const found: string[] = [];
-  if (entry.kind === "pivot.trigger") {
-    for (const card of text.split("\n\n---\n\n")) {
-      const thread = /^answer: in thread (\S+) \(/m.exec(card)?.[1];
-      if (thread !== undefined && /^addressed to Pivot: yes$/m.test(card)) found.push(thread);
-    }
-  }
-  if (entry.kind === "pivot.report") {
-    const [, state, thread] = /^\[report ticket \S+\] state: (\w+)[^\n]*; reply in thread (\S+)$/m.exec(text) ?? [];
-    if (state !== undefined && thread !== undefined && !QUIET_REPORT_STATES.has(state)) found.push(thread);
-  }
-  return found;
+function triggerAskedIn(text: string, thread: string): boolean {
+  const answer = `\naddressed to Pivot: yes\nanswer: in thread ${thread} (`;
+  const at = text.indexOf(answer);
+  const body = text.indexOf("\n\n");
+  return at !== -1 && (body === -1 || at < body);
+}
+
+function reportAskedIn(text: string, thread: string): boolean {
+  const header = /^\[report ticket \S+\] state: (\w+)(?: \([^\n]*\))?; reply in thread /.exec(text);
+  const state = header?.[1];
+  return header !== null && state !== undefined && !QUIET_REPORT_STATES.has(state) && text.startsWith(`${thread}\n`, header[0].length);
 }
 
 // What one run was asked, what it answered with `reply`, and what an earlier nudge in it already asked for.
 async function readRun(api: HookApi, run: RunSummary, context: Context) {
   const asked = new Set<string>();
   const obligations: { thread: string; alternatives: string[] }[] = [];
+  const triggers = new Map<string, { thread: string; asked: boolean }>();
+  const created = new Map<string, string[]>();
   const authorized = new Set<string>();
   const nudged = new Map<string, readonly string[]>();
   const replied = new Set<string>();
   let restrictReply = false;
+  const records = {
+    ticketThreads: (ticketId: string) => api.snapshot(TicketThreadsDoc, ticketId, context),
+    thread: (thread: string) => api.snapshot(ThreadDoc, threadDocKeyOf(thread), context),
+  };
   let cursor: Parameters<HookApi["entries"]>[2];
   do {
     const page = await api.entries({ minEntryId: run.first, maxEntryId: run.last, order: "ascending" }, PAGE, cursor, context);
     for (const entry of page.items) {
-      const route = replyRoute(entry);
+      const route = await replyRoute(entry, records);
       restrictReply ||= route.restricted;
       for (const thread of route.threads) authorized.add(thread);
+      const ref = triggerRefIn(entry);
+      const ticket = ticketReplyOf(entry);
+      if (ticket !== undefined) {
+        const threads = created.get(ticket.triggerRef) ?? [];
+        threads.push(ticket.startThread);
+        created.set(ticket.triggerRef, threads);
+      }
       if (entry.kind === REPLY_NUDGE_ENTRY) {
         const data = entry.data as { threadKeys?: string[]; obligations?: { thread: string; alternatives: string[] }[] } | undefined;
         for (const thread of data?.threadKeys ?? []) nudged.set(thread, [thread]);
         for (const { thread, alternatives } of data?.obligations ?? []) nudged.set(thread, alternatives);
       }
       for (const message of entry.model ?? []) {
-        if (message.role === "user") for (const thread of threadsAskedIn(entry, textOf(message))) {
-          if (entry.kind === "pivot.report") obligations.push({ thread, alternatives: route.threads });
-          else asked.add(thread);
+        if (message.role === "user") {
+          const thread = route.threads[0];
+          if (ref !== undefined && thread !== undefined) triggers.set(ref, { thread, asked: triggerAskedIn(textOf(message), thread) });
+          if (entry.kind === "pivot.report" && thread !== undefined && reportAskedIn(textOf(message), thread)) obligations.push({ thread, alternatives: route.threads });
         }
         if (message.role !== "assistant") continue;
         for (const part of message.content) {
@@ -85,6 +97,16 @@ async function readRun(api: HookApi, run: RunSummary, context: Context) {
     }
     cursor = page.next;
   } while (cursor !== undefined);
+  // A creation changes only the obligation for the Trigger it took, even if another Trigger used the same channel.
+  for (const [ref, trigger] of triggers) {
+    const starts = created.get(ref);
+    if (starts !== undefined) {
+      for (const start of starts) {
+        authorized.add(start);
+        asked.add(start);
+      }
+    } else if (trigger.asked) asked.add(trigger.thread);
+  }
   for (const { thread, alternatives } of obligations) if (!alternatives.some((key) => replied.has(key))) asked.add(thread);
   return { asked, nudged, replied, restrictReply, authorized, obligations };
 }

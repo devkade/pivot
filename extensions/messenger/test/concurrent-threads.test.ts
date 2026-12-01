@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { entryId, type ExtensionHandle, type Receive, type Trigger } from "@pivot/extension-api";
 import { createMemoryCursors, type MemoryCursors } from "@pivot/extension-api/testing";
 import { createDiscordMessenger, discordThreadKey, nonceFor } from "../src/index.ts";
-import { BOT_ID, CHANNEL_ID, createFakeTransport, TEST_CONFIG, testConfig, type FakeTransport } from "./fake-transport.ts";
+import { BOT_ID, CHANNEL_ID, createFakeTransport, sentEvidence, TEST_CONFIG, testConfig, type FakeTransport } from "./fake-transport.ts";
 
 // The messenger's own Trigger source is the entry id it is configured with (TEST_CONFIG.entry), not its package's name.
 const SOURCE = { entry: entryId(TEST_CONFIG.entry) };
@@ -122,11 +122,12 @@ describe("discord messenger concurrent threads", () => {
     ]);
     assert.equal(one.status, "rejected");
     assert.equal((one.reason as Error).message, "send failed");
-    assert.deepEqual(two, { status: "fulfilled", value: "sent" });
+    assert.deepEqual(two, { status: "fulfilled", value: sentEvidence(transport.messagesIn(THREAD_B)[0]!) });
     assert.deepEqual(transport.sends, [{ channelId: THREAD_B, text: "two", nonce: nonceFor("m2") }]);
 
-    assert.equal(await extension.send(KEY_A, "one", "m1"), "sent");
-    assert.equal(await extension.send(KEY_A, "one", "m1"), "sent");
+    const posted = await extension.send(KEY_A, "one", "m1");
+    assert.deepEqual(posted, sentEvidence(transport.messagesIn(THREAD_A)[0]!));
+    assert.deepEqual(await extension.send(KEY_A, "one", "m1"), posted);
     assert.deepEqual(transport.sends, [
       { channelId: THREAD_B, text: "two", nonce: nonceFor("m2") },
       { channelId: THREAD_A, text: "one", nonce: nonceFor("m1") },

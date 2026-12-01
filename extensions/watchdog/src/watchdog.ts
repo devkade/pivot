@@ -1,4 +1,5 @@
 import {
+  postIsAfter,
   systemClock,
   type Clock,
   type HealthEntry,
@@ -55,7 +56,7 @@ async function heardTickets(reader: WatchdogReader, open: readonly TicketSnapsho
   for (const ticket of open) {
     if (ticket.openingAt === undefined) continue;
     const thread = await reader.thread(ticket.startThread);
-    if (thread === undefined || (thread.lastMessageAt > 0 && thread.lastMessageAt >= ticket.openingAt)) heard.add(ticket.ticketId);
+    if (thread === undefined || postIsAfter(thread.lastMessageOrder, ticket.openingAfter)) heard.add(ticket.ticketId);
   }
   return heard;
 }

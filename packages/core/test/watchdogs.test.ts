@@ -56,11 +56,12 @@ test("W3: the reader narrows a TicketView and a ThreadView to their snapshots", 
     assignments: 2,
     startedAt: 3,
     openingAt: 4,
+    openingAfter: "11",
     latestReport: { state: "progress", text: "half", receivedAt: 5, extra: "dropped" },
     outcome: { text: "dropped" },
     executor: "dropped",
   };
-  const thread = { threadKey: "discord:c1", tickets: ["t1"], lastMessageAt: 7, extra: "dropped" };
+  const thread = { threadKey: "discord:c1", tickets: ["t1"], lastMessageAt: 7, lastMessageOrder: "12", extra: "dropped" };
   const core = { read: async (query: { kind: string }) => (query.kind === "open-tickets" ? [ticket] : query.kind === "thread" ? thread : undefined) };
   const reader = watchdogReaderOf(core as never);
   const [snapshot] = await reader.openTickets();
@@ -73,9 +74,10 @@ test("W3: the reader narrows a TicketView and a ThreadView to their snapshots", 
     assignments: 2,
     startedAt: 3,
     openingAt: 4,
+    openingAfter: "11",
     latestReport: { state: "progress", text: "half", receivedAt: 5 },
   });
-  assert.deepEqual(await reader.thread("discord:c1"), { tickets: ["t1"], lastMessageAt: 7 });
+  assert.deepEqual(await reader.thread("discord:c1"), { tickets: ["t1"], lastMessageAt: 7, lastMessageOrder: "12" });
 });
 
 test("W4: the read-only context rejects every report and never lists or keeps cursors", async () => {
