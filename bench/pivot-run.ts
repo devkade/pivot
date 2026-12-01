@@ -16,15 +16,17 @@ import { execFile } from "node:child_process";
 import type { Models } from "@earendil-works/pi-ai";
 import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import type { PivotEvent } from "@pivot/core";
-import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
+import { defineAgentFacet, definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { createFakeMessenger } from "@pivot/extension-api/testing";
 // A type-only import: it is erased, so it loads nothing before PIVOT_HOME is set below.
 import type { PivotHost } from "../packages/host/src/assemble.ts";
 import { runSession, SESSION_SOURCE, ticketIdsFor, type SessionResult, type SessionScript, type TurnCounter } from "./runner/session.ts";
 import { usageFromPivotDatabase, type UsageSplit } from "./runner/usage.ts";
+import { archiveWorkspace, reviewSnapshotExtension } from "./runner/review-snapshots.ts";
+import { ConfigError } from "../packages/host/src/config-error.ts";
 
 const USAGE = `usage: node bench/pivot-run.ts --script <session.json> --config <config.json> --home <dir> --out <dir>
-       [--turn-limit <turns>] [--wall-ms <ms>]`;
+       [--turn-limit <turns>] [--wall-ms <ms>] [--review-round-snapshots]`;
 
 function fail(message: string): never {
   console.error(`pivot-run: ${message}`);
@@ -45,6 +47,7 @@ const { values } = parseArgs({
     // Without a channel the core tells Main to answer "in plain text in this conversation", which a deployment with a
     // messenger never sees; the default is a fake messenger on the session's source, so Main reads production's cards.
     "no-channel": { type: "boolean" },
+    "review-round-snapshots": { type: "boolean" },
   },
   strict: true,
 });
@@ -97,7 +100,7 @@ const CONFIG_EXIT_CODE = 78;
 
 // A settings failure exits 78, as `main.ts` does, so a run that never started is distinguishable from a failed session.
 function dieOnConfigError(error: unknown): never {
-  if (error instanceof configModule.ConfigError) {
+  if (error instanceof ConfigError) {
     console.error(`pivot-run: ${error.message}`);
     process.exit(CONFIG_EXIT_CODE);
   }
@@ -149,6 +152,12 @@ const emit = (event: PivotEvent): void => {
 // The fake messenger is registered under the session's own source entry, so the Triggers the runner hands the core
 // come from a source with a channel: Main's cards say "reply in thread", and what it sends is recorded in `sent`.
 const channel = values["no-channel"] ? undefined : createFakeMessenger({ name: SESSION_SOURCE.entry });
+const captureWork = values["review-round-snapshots"] ? script.items[0]?.workDir : undefined;
+if (values["review-round-snapshots"] && (script.items.length !== 1 || captureWork === undefined)) fail("snapshot capture requires one item");
+const captureDir = join(outDir, "review-rounds");
+const snapshotExtension = captureWork === undefined ? undefined : reviewSnapshotExtension(await realpath(captureWork), captureDir);
+const extensions = channel === undefined ? composed.extensions : [...composed.extensions, { name: "@pivot-bench/channel", facet: definePivotExtensionFacet(channel, { entryId: channel.name }) }];
+const executorExtensions = snapshotExtension === undefined ? bundles.executor : [...bundles.executor, snapshotExtension.name];
 
 const prepared = await host.preparePivotHost({
   openStorage: () => sqliteStorage.openSqliteStorage(paths.STORAGE_PATH),
@@ -157,12 +166,12 @@ const prepared = await host.preparePivotHost({
   executorModel: built.executorModel,
   thinkingLevel: (values.thinking ?? built.thinkingLevel) as typeof built.thinkingLevel,
   telemetry: telemetry.context,
-  extensions: channel === undefined ? composed.extensions : [...composed.extensions, { name: "@pivot-bench/channel", facet: definePivotExtensionFacet(channel, { entryId: channel.name }) }],
+  extensions: snapshotExtension === undefined ? extensions : [...extensions, { name: "@pivot-bench/review-snapshots", facet: defineAgentFacet(snapshotExtension) }],
   ...(composed.executors === undefined ? {} : { executors: composed.executors }),
   ...(composed.defaultExecutor === undefined ? {} : { defaultExecutor: composed.defaultExecutor }),
   builtinExecutor: {
     ...composed.builtinExecutor,
-    ...(bundles.executor.length === 0 ? {} : { agentExtensions: bundles.executor }),
+    ...(executorExtensions.length === 0 ? {} : { agentExtensions: executorExtensions }),
     ...(bundles.executorNotes.length === 0 ? {} : { assignmentNotes: bundles.executorNotes }),
   },
   messengers: channel === undefined ? composed.messengers : [...composed.messengers, channel.name],
@@ -222,6 +231,12 @@ try {
   } finally {
     await telemetry.close();
   }
+}
+
+if (captureWork !== undefined) {
+  await archiveWorkspace(captureWork, join(captureDir, "terminal.tar")).catch((error: unknown) => {
+    console.error(`terminal review snapshot: ${String(error)}`);
+  });
 }
 
 // Copied after every handle closed: a verifier never reads these, and a trial keeps them beside its own logs. The

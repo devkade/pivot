@@ -17,6 +17,10 @@ rm -f /bench/session.json /bench/collect.sh
 limits=()
 [ -z "${PIVOT_TURN_LIMIT:-}" ] || limits+=(--turn-limit "$PIVOT_TURN_LIMIT")
 [ -z "${PIVOT_WALL_MS:-}" ] || limits+=(--wall-ms "$PIVOT_WALL_MS")
+if [ -f /bench/review-round-snapshots ]; then
+  limits+=(--review-round-snapshots)
+  rm -f /bench/review-round-snapshots
+fi
 node bench/pivot-run.ts \
   --script /dev/fd/3 \
   --config /opt/pivot/bench/harbor/pivot-config.json \

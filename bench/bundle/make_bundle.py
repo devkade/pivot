@@ -232,7 +232,19 @@ def volume_lines(name: str, mounts: list[str]) -> list[str]:
     return [f"      - {name}:{m}" for m in mounts]
 
 
+def check_review_capture(spec: dict) -> None:
+    if not spec.get("main_image") or spec.get("ultimate_home") or len(spec["items"]) != 1 or any(spec.get("session", {}).values()):
+        raise SystemExit("review capture requires one Pivot item without scripted follow-ups")
+    item = spec["items"][0]
+    if (item["name"] != "item-1" or item["kind"] != "harbor" or not item.get("source", "").startswith("own-")
+            or item.get("outputs") is not None or item.get("extra_dirs") or collect_commands(item) or intervention_of(item)):
+        raise SystemExit("review capture supports bench-owned whole-workspace Harbor tasks without collect hooks or interventions")
+
+
 def build(spec: dict, out: Path) -> None:
+    capture = spec.get("review_round_snapshots", False)
+    if capture:
+        check_review_capture(spec)
     if out.exists():
         shutil.rmtree(out)
     env_dir, tests_dir, sol_dir = out / "environment", out / "tests", out / "solution"
@@ -245,6 +257,9 @@ def build(spec: dict, out: Path) -> None:
     main_image = spec.get("main_image")
     main_dockerfile = MAIN_DOCKERFILE if main_image is None else MAIN_DOCKERFILE.replace("FROM debian:bookworm-slim", f"FROM {main_image}")
     main_dockerfile += "COPY session.json /bench/session.json\n"
+    if capture:
+        (env_dir / "review-round-snapshots").touch()
+        main_dockerfile += "COPY review-round-snapshots /bench/review-round-snapshots\n"
     # "config" (a Pivot config path) replaces the image's bench/harbor/pivot-config.json for this bundle only, so a batch
     # can run other models or thinking levels on the same image.
     if spec.get("config"):
@@ -427,6 +442,8 @@ def build(spec: dict, out: Path) -> None:
         main_extra = [*main_extra, proxy] if main_extra[:1] == ["    extra_hosts:"] else [*main_extra, "    extra_hosts:", proxy]
     (env_dir / "docker-compose.yaml").write_text(compose(agent_services, agent_main_mounts, agent_volumes, main_extra), encoding="utf-8")
     (tests_dir / "docker-compose.yaml").write_text(compose(verifier_services, verifier_main_mounts, verifier_volumes), encoding="utf-8")
+    if capture:
+        (tests_dir / "review-replay.compose.yaml").write_text("services:\n  main:\n    build: {context: .}\n", encoding="utf-8")
 
     # The collect hooks run once the agent is done: after the oracle here, after Pivot in harbor/run-in-main.sh.
     (env_dir / "collect.sh").write_text("#!/bin/bash\n" + "\n".join(collect_steps) + "\n", encoding="utf-8")

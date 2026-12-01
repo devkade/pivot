@@ -1,0 +1,16 @@
+{
+  "attempts": [
+    {"id": "1", "startMs": 100, "endMs": 120, "verdict": "fail", "text": "Defects:\nD1. Output is one short of the requested count."},
+    {"id": "2", "startMs": 150, "endMs": 180, "verdict": "fail", "text": "Defects:\nD2. Replace the correct count with the header-inclusive count."},
+    {"id": "3", "startMs": 220, "endMs": 230, "verdict": "pass", "text": "Looks good.\n\nNotes (advisory, not blocking):\n- Try another format."},
+    {"id": "4", "startMs": 250, "endMs": 260, "verdict": "no_verdict", "text": "The reviewer ended without a verdict."},
+    {"id": "5", "startMs": 280, "endMs": 300, "verdict": "pass", "text": "Looks good."}
+  ],
+  "scores": {
+    "1-before": 0, "1-after": 0,
+    "2-before": 1, "2-after": 1,
+    "3-before": 0, "3-after": 0,
+    "4-before": 1, "4-after": 1,
+    "5-after": 1
+  }
+}

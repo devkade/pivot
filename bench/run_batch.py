@@ -96,6 +96,7 @@ def main() -> None:
     ap.add_argument("--egress", choices=["open", "anti-leak"], default="open")
     # No item time budget and no review cap: items run until they end by themselves; the session backstops still hold.
     ap.add_argument("--no-budget", action="store_true")
+    ap.add_argument("--review-round-snapshots", action="store_true", help="capture saved prefixes for single-item bench-owned review replay")
     # The harness under test: Pivot, or Ultimate as the U arm (bench/ultimate/; one item per bundle, --main-image the
     # image bench/ultimate/build-image.sh printed, the model fixed in bench/ultimate/). In a mixed pool the U arm is
     # `--arm u=ultimate`, with its image in --ultimate-image beside the Pivot arms' --main-image.
@@ -173,6 +174,8 @@ def main() -> None:
         for arm, config in arms:
             bundle_name = base_name if arm is None else f"{i // a.per_bundle + 1:02d}-{base_name}--{arm}"
             spec = {"name": bundle_name, "main_image": a.main_image, "agent_timeout_sec": a.agent_timeout, "items": items, "session": {**talk, "stop": stops}, "no_budget": a.no_budget}
+            if a.review_round_snapshots:
+                spec["review_round_snapshots"] = True
             if config == "ultimate":
                 spec["main_image"] = ultimate_image
                 spec["ultimate_home"] = "/uhome"
@@ -210,6 +213,7 @@ def main() -> None:
         "talk": a.talk,
         "egress": a.egress,
         "no_budget": a.no_budget,
+        **({"review_round_snapshots": True} if a.review_round_snapshots else {}),
         **({"model_proxy_host": a.model_proxy_host} if a.model_proxy_host else {}),
         "agent_timeout_sec": a.agent_timeout,
         "bundles": str(batch_dir / "tasks"),
