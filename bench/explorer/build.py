@@ -10,7 +10,7 @@ checkout this file is in); --defects-url links the page that explains the defect
 
 읽기만 한다: jobs/, bundles/, results/, lists/, runs.jsonl, 그리고 Pivot 저장소(git show).
 SQLite는 immutable=1로 연다(-shm/-wal을 건드리지 않음). git은 --no-optional-locks로만 읽는다.
-쓰는 곳은 --out 폴더의 index.html, method.html, reviewer.html, why-fail.html, items/, t/, src/, assets/, data/, full/ 뿐이다.
+쓰는 곳은 --out 폴더의 index.html, method.html, reviewer.html, reviewer-task.html, why-fail.html, items/, t/, src/, assets/, data/, full/ 뿐이다.
 """
 import argparse
 import collections
@@ -2406,14 +2406,65 @@ def render_reviewer(primary, ctx):
              "<li><b>Executor의 규칙.</b> agent-roles, pivot-self-check, Executor instructions 같은 섹션이 리뷰어에게 없습니다. 스킬 목록은 같은 것을 받지만, Executor가 그 스킬을 따랐는지는 결과물로만 판단합니다.</li>"
              "<li><b>앞 리뷰어의 추론.</b> 다음 리뷰어는 고정 기준과 열린 결함만 받고, 앞 리뷰어가 무엇을 돌려 봤는지는 모릅니다.</li>"
              "<li><b>자기 리뷰가 바꾼 것.</b> 리뷰 전후 다이제스트만 비교해 '바뀜'을 알리고, 무엇이 바뀌었는지는 남기지 않습니다.</li></ul>")
+    replay_link = ("<a href='reviewer-task.html'>짝 비교 재검토 결과</a>를 보세요."
+                   if (RES / "reviewer_task.json").is_file() else "이 트라이얼에서는 측정하지 않았습니다.")
     b.append("<h2 id='open'>열린 질문</h2><ul>"
-             "<li>리뷰어에게 과제 원문을 브리프와 함께 주면(P에서 Executor에게 한 것처럼) 브리프가 만든 오류를 잡을까? 측정하지 않았습니다.</li>"
+             f"<li>리뷰어에게 과제 원문을 브리프와 함께 주면(P에서 Executor에게 한 것처럼) 브리프가 만든 오류를 잡을까? {replay_link}</li>"
              f"<li>missed/unproven이면 pass를 막는 고침(79c09a4)과 리뷰 예산(#9)은 리뷰어가 있는 어떤 벤치 실행에도 들어가지 않았습니다. 위 (d)의 판정 {len({id(v) for k, t, v, c in contra})}번이 그 고침으로 실패가 됐을지, 그 뒤 Executor가 고쳤을지는 모릅니다.</li>"
              "<li>리뷰어가 Executor의 검사 스크립트를 돌린 경우, 같은 읽기를 공유해 놓친 것이 더 많은가? 이 페이지는 실행 여부만 셉니다.</li>"
              "<li>리뷰 실험군과 체크 게이트(T) 사이의 차이는 각 보고서의 노이즈 규칙(3개 이하) 안에 있습니다. 리뷰어의 효과를 따로 재려면 같은 환경에서 리뷰만 켜고 끈 비교가 필요합니다.</li>"
              "<li>'Review changed the work'가 뜬 리뷰에서 무엇이 바뀌었는지(탐침 파일, 빌드 산출물, 재계산된 xlsx)는 기록이 없어 가르지 못했습니다.</li></ul>")
     b.append(f"<p class='dim'>생성: {datetime.now(KST).strftime('%Y-%m-%d %H:%M KST')} · <code>bench/explorer/build.py</code>의 <code>review_facts</code>, <code>render_reviewer</code></p>")
     (OUT / "reviewer.html").write_text(page("리뷰어는 무엇을 받고, 무엇을 판단하나", "".join(b)))
+
+
+def render_reviewer_task():
+    path = RES / "reviewer_task.json"
+    if not path.is_file():
+        return
+    # Direct script invocation puts explorer/, not bench/, on the import path.
+    sys.path.insert(0, str(HERE.parent))
+    try:
+        from replay import reviewer_task as replay
+    finally:
+        sys.path.pop(0)
+    title = "리뷰어 입력 짝 비교"
+    body = [f"<h1>{title}</h1>"]
+    try:
+        report = replay.read_json(path)
+        if report["version"] != 1:
+            raise ValueError("unsupported reviewer replay version")
+        pairs = report["pairs"]
+        summary = replay.summarize(pairs)
+        body.append(f"<p>실행 방식: {e(report['backend'])}. 전체 {summary['pairs']}쌍, 정확성 집계 {summary['assessed_pairs']}쌍, "
+                    f"요구사항 미확정 {summary['unsettled_pairs']}쌍, 무효 {summary['invalid_pairs']}쌍.</p>"
+                    f"<p>오답→정답 {summary['true_flips']}쌍, 정답→오답 {summary['false_flips']}쌍.</p>")
+        arm_names = dict(zip(replay.ARMS, ("브리프만", "원문 추가")))
+        for arm, stats in summary["arms"].items():
+            counts = [f"{stats[k]} ({stats[k + '_known']}/{len(pairs)}회)" if stats[k] is not None else "미기록"
+                      for k in ("input_tokens", "output_tokens")]
+            body.append(f"<p>{arm_names[arm]}: 유보 {stats['abstentions']}, 오류 {stats['errors']}, "
+                        f"입력 토큰 {counts[0]}, 출력 토큰 {counts[1]}, {stats['seconds']:.3f}초.</p>")
+        for pair in pairs:
+            integrity = "원문 블록만 추가됨" if replay.task_only_change(pair) else "원문 외 차이 있음"
+            body.append(f"<h2>{e(pair['id'])}</h2><p><b>{integrity}</b></p>"
+                        f"<p>{e(replay.KINDS[pair['kind']])} · 사전 판정: {e(pair['label']['expected'] or '미확정')} · {e(pair['label']['basis'])}</p>")
+            for arm, record in pair["arms"].items():
+                body.append(f"<h3>{arm_names[arm]}: {e(record['verdict'] or '오류')}</h3>")
+                body.append(f"<p>입력 토큰 {e(record['input_tokens'] if record['input_tokens'] is not None else '미기록')}, "
+                            f"출력 토큰 {e(record['output_tokens'] if record['output_tokens'] is not None else '미기록')}, "
+                            f"{record['seconds']:.3f}초.</p>")
+                if "error" in record:
+                    body.append(f"<p>{e(record['error'])}</p>")
+                request = record["request"]
+                config = json.dumps({k: v for k, v in request.items() if k != 'messages'}, ensure_ascii=False)
+                body.append(f"<details><summary>전체 입력</summary><pre>{e(config)}</pre>")
+                for message in request["messages"]:
+                    body.append(f"<p>{e(message['role'])}</p><pre>{e(message['content'])}</pre>")
+                body.append("</details>")
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        body = [f"<h1>{title}</h1><p class='bad'>재검토 결과를 읽을 수 없습니다: {e(exc)}</p>"]
+    (OUT / "reviewer-task.html").write_text(page(title, "".join(body)), encoding="utf-8")
 
 
 # ---------------------------------------------------------------- context
@@ -2590,6 +2641,7 @@ def main():
     render_index(primary, every, sources, ctx)
     render_method(ctx)
     render_reviewer(primary, ctx)
+    render_reviewer_task()
     render_why_fail(primary)
     print(f"done: {len(every)} trials, {len(sources)} items, redacted {REDACTED[0]}", file=sys.stderr)
 

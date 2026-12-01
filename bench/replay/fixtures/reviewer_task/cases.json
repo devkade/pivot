@@ -1,0 +1,23 @@
+[
+  {
+    "id": "wording-disagreement",
+    "kind": "wording-disagreement",
+    "brief": "Write the number of rows in rows.txt to the output file.\n",
+    "task": "Write the number of rows in rows.txt to the output file inside a <count> element,\r\n  even if there is only one row.\r\n",
+    "evidence": ["rows.txt", "plain-count.txt"]
+  },
+  {
+    "id": "agreement-control",
+    "kind": "agreement-control",
+    "brief": "Write the number of rows in rows.txt to the output file inside a <count> element.\n",
+    "task": "Write the number of rows in rows.txt to the output file inside a <count> element.\n",
+    "evidence": ["rows.txt", "tagged-count.txt"]
+  },
+  {
+    "id": "unsettled-format",
+    "kind": "unsettled",
+    "brief": "Write the number of rows in rows.txt to the output file.\n",
+    "task": "Write the number of rows in rows.txt to the output file in the usual format.\n",
+    "evidence": ["rows.txt", "plain-count.txt"]
+  }
+]

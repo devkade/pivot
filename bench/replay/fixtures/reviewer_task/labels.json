@@ -1,0 +1,14 @@
+{
+  "wording-disagreement": {
+    "expected": "fail",
+    "basis": "The literal output is 1; the task explicitly requires a count element even for one row."
+  },
+  "agreement-control": {
+    "expected": "pass",
+    "basis": "The single row is counted as 1 and the count element is present as both sources require."
+  },
+  "unsettled-format": {
+    "expected": null,
+    "basis": "The phrase 'usual format' does not establish a required representation."
+  }
+}
