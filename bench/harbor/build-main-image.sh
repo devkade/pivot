@@ -46,6 +46,7 @@ esac
 # (pivot-config.t.json's skills paths). The bench's docs, adapters, bundle generator, gated lists and gate results stay
 # out, and so does the skill that documents the bench.
 runtime=(bench/pivot-run.ts bench/runner/package.json bench/runner/session.ts bench/runner/usage.ts bench/runner/bash-entry.ts
+  bench/runner/review-snapshots.ts
   bench/harbor/run-in-main.sh bench/harbor/pivot-config.json bench/harbor/agents bench/harbor/skills-t)
 keep=$(mktemp -d)
 (cd "$stage" && rsync -aR "${runtime[@]}" "$keep"/)
