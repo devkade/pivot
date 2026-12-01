@@ -134,6 +134,15 @@ Benchmark data never goes into the repo: the datasets carry a "never in training
    python3 bench/report.py ~/.pivot-dev/bench/jobs/<date>__<batch> [more jobs…] [--json out.json]
    ```
 
+6. **Explore trials** in a static site: one page per trial (outcome, reward, every conversation), per item across arms, and the method and reviewer pages. It only reads the bench directory and this checkout (`git show`), and writes only to `--out`:
+
+   ```sh
+   python3 bench/explorer/build.py ~/.pivot-dev/bench [--out <dir>] [--defects-url <url>]
+   python3 -m http.server 8768 --directory ~/.pivot-dev/bench/results/explorer
+   ```
+
+   Which jobs make up each arm is the `ARMS` table at the top of `build.py`; a job in a second host's folder under `jobs/` is found by its name. The audits and tables the reports cite are in `bench/tools/`; each prints its arguments in its first lines.
+
 **A change mid-work (InterventionBench).** The person changes an AppWorld task in its Ticket's thread once the item's Executor made half the requests the same task took alone. Build the AppWorld image, the sample and the gated lists; run A and B; let `set-k` read the A runs; then run A->B. The recipe and what each number means are in `.agents/skills/verify-bench/features/intervention.md`.
 
 ```sh
