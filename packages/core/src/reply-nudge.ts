@@ -73,7 +73,6 @@ async function readRun(api: HookApi, run: RunSummary, context: Context) {
   const triggers = new Map<string, { thread: string; asked: boolean }>();
   const created = new Set<string>();
   const openingOwed = new Set<string>();
-  const authorized = new Set<string>();
   const nudged: ReplyObligation[] = [];
   const replied = new Set<string>();
   let restrictReply = false;
@@ -87,12 +86,10 @@ async function readRun(api: HookApi, run: RunSummary, context: Context) {
     for (const entry of page.items) {
       const route = await replyRoute(entry, records);
       restrictReply ||= route.restricted;
-      for (const thread of route.threads) authorized.add(thread);
       const ref = triggerRefIn(entry);
       const ticket = ticketReplyOf(entry);
       if (ticket !== undefined) {
         created.add(ticket.triggerRef);
-        authorized.add(ticket.startThread);
         openingOwed.add(ticket.startThread);
       }
       if (entry.kind === REPLY_NUDGE_ENTRY) nudged.push(...queuedObligations(entry.data as Parameters<typeof queuedObligations>[0]));
@@ -120,13 +117,13 @@ async function readRun(api: HookApi, run: RunSummary, context: Context) {
   const owed = [...openingOwed].map(exactReply);
   for (const [ref, { thread, asked }] of triggers) if (asked && !created.has(ref) && !replied.has(thread)) owed.push(exactReply(thread));
   for (const report of reports) if (!answered(report, replied)) owed.push(report);
-  return { owed, nudged, replied, restrictReply, authorized };
+  return { owed, nudged, replied, restrictReply };
 }
 
 async function settleRun(rt: Runtime, api: HookApi, run: RunSummary, context: Context): Promise<void> {
   const answer = (await api.entry(run.answer, context))?.model?.find((message) => message.role === "assistant");
   if (answer === undefined || textOf(answer).trim() === "") return;
-  const { owed: obligations, nudged, replied, restrictReply, authorized } = await readRun(api, run, context);
+  const { owed: obligations, nudged, replied, restrictReply } = await readRun(api, run, context);
   // Newly owed answers come from this run's inputs and openings, not from the earlier nudge.
   const lost = [...new Set(nudged.filter((item) => !answered(item, replied)).map(({ thread }) => thread))];
   if (lost.length > 0) rt.emit({ kind: "answer-not-sent", threadKeys: lost });
@@ -139,7 +136,7 @@ async function settleRun(rt: Runtime, api: HookApi, run: RunSummary, context: Co
       content: replyNudgeText(threadKeys),
       requestId: `reply-nudge:${run.answer}`,
       whenBusy: "followUp",
-      entry: { kind: REPLY_NUDGE_ENTRY, data: { threadKeys, restrictReply, replyThreads: [...authorized], obligations } },
+      entry: { kind: REPLY_NUDGE_ENTRY, data: { threadKeys, restrictReply, replyThreads: [...new Set(obligations.flatMap(({ alternatives }) => alternatives))], obligations } },
     },
     CTX,
   );
