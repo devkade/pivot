@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Tables for results/fixed-env-baseline-and-terra.md: R, R-terra, D (Pivot jobs) and U (Ultimate job) on the
-fixed-environment 20-item set, per item and in totals over all 20 and over the valid 11, with the definitions of
-results/measurement-audit-20261126.md.
+fixed-environment 20-item set. Per-arm totals are descriptive; the primary paired table uses the evaluation manifest.
 
 usage: fixenv-table.py --job R=<job>[,<rerun job>] --job RT=<job> --job D=<job> --job U=<job> [--job Rold=<job>,...]
                        [--u-claims claims.json] [--invalid <trial> ...] [--intervened <trial> ...] [--stats stats.tsv]
@@ -16,7 +15,7 @@ Definitions (audit findings 5, 6, 7, 8, 10, 19, 20):
   blocked, no-claim -> none. A Pivot ready passed a harness gate; a U claim is a classification of its last message.
 - load = mean number of trials running in this arm's job while it ran (sum of trial walls / span), and the host's mean
   running trial count (all jobs) from the sampler over that span.
-- pairwise: exact McNemar on passed, items where both arms are valid; noise rule (difference <= 3 items) beside it.
+- pairwise: exact McNemar on passed for scored, eligible trials with matching input and verifier versions.
 - a later job in ARM=job,rerun replaces the earlier trial of the same item (infra-fail reruns); --invalid trials are shown
   and left out of totals; --intervened trials (a hung tool command ended) stay in, marked.
 """
@@ -35,12 +34,10 @@ from pathlib import Path
 
 WT = Path(os.environ.get("BENCH_REPO", Path(__file__).resolve().parents[2])).resolve()
 BENCH = Path(os.environ.get("BENCH_HOME", Path.home() / ".pivot-dev" / "bench"))
-# results/item-validity-20261126.md, "Valid list" (owner's C1-C4 rule); the other 9 stay in the main table (owner: dataset defects).
-VALID = {"sb-llm-prefix-cache-replay", "template-08-03", "swe-pro-v2-vuls-514eb714", "swe-pro-v2-tutanota-dac77208", "sb-exceltable-in-ppt",
-         "template-14-06", "template-06-04", "template-06-21", "swe-pro-v2-ansible-a870e7d0", "swe-pro-v2-navidrome-8a56584a", "swe-pro-v2-flipt-962f8d02"}
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from replay import evaluation
 ORDER = ["T", "P", "R", "RT", "D", "U", "Rold"]
 LABEL = {"T": "T", "P": "P", "R": "R", "RT": "R-terra", "D": "D", "U": "U", "Rold": "R (old gate, reference)"}
-COMPARED = ["T", "P", "R", "RT", "D", "U"]
 
 spec = importlib.util.spec_from_file_location("ureport", WT / "bench/ultimate/report.py")
 ureport = importlib.util.module_from_spec(spec)
@@ -66,17 +63,21 @@ def all_tokens(db: Path) -> int:
     return total
 
 
-def pivot_rows(job: Path) -> dict[str, dict]:
+def pivot_rows(job: Path, manifest, suffix: str) -> dict[str, dict]:
     with tempfile.NamedTemporaryFile(suffix=".json") as out:
         subprocess.run([sys.executable, str(WT / "bench/report.py"), str(job), "--json", out.name], check=True, capture_output=True, cwd=WT)
         items = json.load(open(out.name))["items"]
     rows = {}
     for r in items:
+        if not r["bundle"].endswith("--" + suffix):
+            continue
         if r["outcome"] == "none" and r["source"] in rows:
             continue
         db = job / r["trial"] / "agent" / "pivot" / "pivot.sqlite"
+        bundle = evaluation.bundle_path(job / r["trial"])
         rows[r["source"]] = {
             "trial": r["trial"], "outcome": r["outcome"], "reward": r["reward"],
+            "key": manifest.bundle_key(r["source"], bundle, r["item"]),
             "work": r["work_ms"] and r["work_ms"] / 60000, "review": (r["review_ms"] or 0) / 60000,
             "review_calls": r["review_rounds"], "reviewer_tokens": r["reviewer_tokens"],
             "start": parse(r.get("trial_start")), "end": parse(r.get("trial_end")),
@@ -85,7 +86,7 @@ def pivot_rows(job: Path) -> dict[str, dict]:
     return rows
 
 
-def u_rows(job: Path, claims: dict) -> dict[str, dict]:
+def u_rows(job: Path, claims: dict, manifest) -> dict[str, dict]:
     outcome = {"claims-done": "ready", "says-blocked-or-unsure": "blocked", "no-claim": "none"}
     rows = {}
     for source, u in ureport.u_rows(job).items():
@@ -93,6 +94,7 @@ def u_rows(job: Path, claims: dict) -> dict[str, dict]:
         harbor = json.loads((job / u["trial"] / "result.json").read_text()) if (job / u["trial"] / "result.json").exists() else {}
         rows[source] = {
             "trial": u["trial"], "outcome": outcome.get(claims.get(source), "?"), "reward": u["reward"],
+            "key": manifest.bundle_key(source, evaluation.bundle_path(job / u["trial"])),
             "work": res.get("workMs") and res["workMs"] / 60000, "review": 0.0, "review_calls": None, "reviewer_tokens": 0,
             "start": parse(harbor.get("started_at")), "end": parse(harbor.get("finished_at")),
             "tools": u["tool_calls"], "tokens": res.get("tokens", 0), "trace_tokens": res.get("traceTokens"),
@@ -160,13 +162,21 @@ def main():
     # Trials scored as failed whatever the verifier said (owner's call for a trial stopped in a review loop).
     ap.add_argument("--force-fail", action="append", default=[])
     ap.add_argument("--stats", default=str(BENCH / "stats/fixenv.tsv"))
+    ap.add_argument("--manifest", type=Path, default=evaluation.DEFAULT_MANIFEST)
     a = ap.parse_args()
+    manifest = evaluation.Manifest.load(a.manifest)
+    suffixes = {"T": "t", "P": "p", "R": "r", "RT": "rterra", "D": "d", "Rold": "r"}
     data = {}
     for spec_ in a.job:
         arm, paths = spec_.split("=", 1)
         data[arm] = {}
         for path in (Path(p).resolve() for p in paths.split(",")):
-            data[arm].update(u_rows(path, json.loads(Path(a.u_claims).read_text()) if a.u_claims else {}) if arm == "U" else pivot_rows(path))
+            rows = (u_rows(path, json.loads(Path(a.u_claims).read_text()) if a.u_claims else {}, manifest)
+                    if arm == "U" else pivot_rows(path, manifest, suffixes[arm]))
+            for task, row in rows.items():
+                previous = data[arm].get(task)
+                if row["outcome"] != "none" or previous is None or previous["outcome"] == "none":
+                    data[arm][task] = row
         for r in data[arm].values():
             r["invalid"] = r["trial"] in a.invalid
             r["intervened"] = r["trial"] in a.intervened or r["trial"] in a.force_fail
@@ -176,7 +186,7 @@ def main():
     items = sorted(set().union(*(data[x].keys() for x in arms)))
 
     print("### Per item\n")
-    print("✓ ready and passed; ✗r ready and failed (wrong ready); b✓/b✗ blocked (U: says blocked or unsure) and passed/failed; a✓/a✗ Main answered without a Ticket; inv invalid (harness exposure); n/s no score; ⁱ intervened (a hung tool command, no CPU for 30 min, was ended). Then work minutes including review. † not in the valid 11 (results/item-validity-20261126.md; kept in the main table as dataset defects).\n")
+    print("✓ ready and passed; ✗r ready and failed (wrong ready); b✓/b✗ blocked (U: says blocked or unsure) and passed/failed; a✓/a✗ Main answered without a Ticket; inv invalid (harness exposure); n/s no score; ⁱ intervened (a hung tool command, no CPU for 30 min, was ended). Then work minutes including review. † outside the historical fixed-environment validity slice (descriptive only).\n")
     print("| item | " + " | ".join(LABEL[x] for x in arms) + " |")
     print("|---|" + "---|" * len(arms))
     for it in items:
@@ -184,10 +194,13 @@ def main():
         for x in arms:
             r = data[x].get(it)
             cells.append(mark(r) if r is None else f"{mark(r)}{'ⁱ' if r['intervened'] else ''} {fmt(r['work'])}")
-        print(f"| {it}{'' if it in VALID else ' †'} | " + " | ".join(cells) + " |")
+        print(f"| {it}{'' if it in manifest.historical_valid else ' †'} | " + " | ".join(cells) + " |")
 
     all_items = set(items)
-    for label, keep in (("all 20", all_items), ("valid 11 (results/item-validity-20261126.md)", VALID)):
+    for label, keep in ((f"all {len(all_items)}", all_items),
+                        (f"valid {len(manifest.historical_valid)} (results/item-validity-20261126.md)", manifest.historical_valid)):
+        if not keep:
+            continue
         drop = all_items - keep
         print(f"\n### Totals, {label}\n")
         print("Columns: n = scored valid trials; ready ✓ / wrong ready (Pivot `ready`, U claims-done); blocked; answered (Main, no Ticket); review calls; work min with / excluding review (sum, median with review); tokens M every conversation with / excluding reviewers; tokens per passed with / excluding reviewers; tool calls.\n")
@@ -205,18 +218,21 @@ def main():
                   f"{sum(r['outcome'] == 'blocked' for r in rows)} | {sum(r['outcome'] == 'answered' for r in rows)} | {fmt(rc, 'd')} | {sum(work):.0f} | {sum(own):.0f} | "
                   f"{fmt(statistics.median(work) if work else None)} | {tok:.1f} | {tok_x:.1f} | {fmt(tok / passed if passed else None, '.2f')} | {fmt(tok_x / passed if passed else None, '.2f')} | {sum(r['tools'] or 0 for r in rows)} |")
 
-        print(f"\nPairwise on passed ({label}): items where both arms have a valid scored trial; b = only the first passed, c = only the second; exact two-sided McNemar p; noise rule: |difference| <= 3 items is noise.\n")
-        print("| pair | items | first passed | second passed | b | c | McNemar p | noise rule |")
-        print("|---|---|---|---|---|---|---|---|")
-        present = [x for x in COMPARED if x in data]
-        for i, x in enumerate(present):
-            for y in present[i + 1:]:
-                common = [it for it in keep if it in data[x] and it in data[y] and not data[x][it]["invalid"] and not data[y][it]["invalid"]
-                          and data[x][it]["reward"] is not None and data[y][it]["reward"] is not None]
-                px = {it for it in common if data[x][it]["reward"] >= 1}
-                py = {it for it in common if data[y][it]["reward"] >= 1}
-                b, c = len(px - py), len(py - px)
-                print(f"| {LABEL[x]} vs {LABEL[y]} | {len(common)} | {len(px)} | {len(py)} | {b} | {c} | {mcnemar(b, c):.2f} | {'noise' if abs(len(px) - len(py)) <= 3 else 'beyond noise'} |")
+    observations = {LABEL[arm]: {task: evaluation.Observation(r["key"], r["reward"], r["invalid"])
+                                 for task, r in data[arm].items()}
+                    for arm in evaluation.COMPARISON_ARMS if data.get(arm)}
+    pairs = evaluation.compare(manifest, observations)
+    print("\n" + evaluation.pairs_markdown(pairs))
+    print("\n### Primary pair statistics\n")
+    print("Exact two-sided McNemar test: b = only the first passed, c = only the second passed. Historical noise rule: |b − c| ≤ 3.\n")
+    print("| pair | items | first passed | second passed | b | c | McNemar p | noise rule |")
+    print("|---|---|---|---|---|---|---|---|")
+    for pair in pairs:
+        label, n, _, first, second = evaluation.summary_row(pair)
+        b, c = pair["b"], pair["c"]
+        p = f"{mcnemar(b, c):.2f}" if n else "-"
+        noise = ("noise" if abs(b - c) <= 3 else "beyond noise") if n else "-"
+        print(f"| {label} | {n} | {first} | {second} | {b} | {c} | {p} | {noise} |")
 
     print("\n### Load per arm\n")
     print("| arm | trials | first start (UTC) | last end (UTC) | span min | mean trials of this job running | mean trials on the host (all jobs) |")
@@ -230,13 +246,13 @@ def main():
         busy = sum((r["end"] - r["start"]).total_seconds() / 60 for r in rows)
         print(f"| {LABEL[x]} | {len(rows)} | {start:%Y-%m-%d %H:%M} | {end:%H:%M} | {span:.0f} | {busy / span:.1f} | {fmt(host_load(Path(a.stats), start, end), '.1f')} |")
 
-    print("\n### Split items (the compared arms disagree on passed; the old-gate reference column is shown, not compared)\n")
+    print("\n### Split items (descriptive; differences not screened for pairing eligibility)\n")
     print("| item | " + " | ".join(LABEL[x] for x in arms) + " |")
     print("|---|" + "---|" * len(arms))
     for it in items:
         passes = {data[x][it]["reward"] >= 1 for x in arms if x != "Rold" and it in data[x] and data[x][it]["reward"] is not None and not data[x][it]["invalid"]}
         if len(passes) > 1:
-            print(f"| {it}{'' if it in VALID else ' †'} | " + " | ".join(mark(data[x].get(it)) for x in arms) + " |")
+            print(f"| {it}{'' if it in manifest.historical_valid else ' †'} | " + " | ".join(mark(data[x].get(it)) for x in arms) + " |")
 
     print("\n### Per trial\n")
     print("wall = Harbor trial wall clock; work = with review; excl = work minus `review` time (the Executor's wait in the call); rev = review calls; tok = every conversation (Main included); rv = reviewers' tokens.\n")
