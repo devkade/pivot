@@ -1640,7 +1640,7 @@ def overview_html(primary) -> str:
 
 
 def render_paired(primary):
-    arms = {ARM_LABEL[arm]: {task: evaluation.Observation(t.evaluation_key, t.reward, bool(t.invalid))
+    arms = {ARM_LABEL[arm]: {task: evaluation.Observation(t.evaluation_key, t.reward, bool(t.invalid), t.verr)
                              for task, t in primary[arm].items()}
             for arm in evaluation.COMPARISON_ARMS if primary.get(arm)}
     return evaluation.pairs_html(evaluation.compare(EVALUATION, arms))
