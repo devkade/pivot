@@ -3,6 +3,7 @@ import type { Message } from "@earendil-works/pi-ai";
 import { GenerationTask, hook, type EntryRecord, type HookApi, type HookRegistration, type RunSummary } from "@earendil-works/pi-durable";
 import { CTX } from "./ctx.ts";
 import { replyNudgeText } from "./messages.ts";
+import { REPLY_NUDGE_ENTRY, replyRoute } from "./reply-threads.ts";
 import type { Runtime } from "./runtime-context.ts";
 
 // The reply nudge: a Main run that was asked to answer in a messenger thread, ended with text, and never called `reply`
@@ -23,7 +24,6 @@ import type { Runtime } from "./runtime-context.ts";
 // and a stop in that window makes the next process ask the model again (6ad1af2). The nudge's requestId is the run's
 // answer entry, so a hook that runs again after a crash queues nothing twice.
 
-export const REPLY_NUDGE_ENTRY = "pivot.reply-nudge";
 const PAGE = 100;
 const QUIET_REPORT_STATES: ReadonlySet<string> = new Set(["progress", "idle"]);
 
@@ -53,6 +53,8 @@ export function threadsAskedIn(entry: EntryRecord, text: string): string[] {
 // What one run was asked, what it answered with `reply`, and what an earlier nudge in it already asked for.
 async function readRun(api: HookApi, run: RunSummary, context: Context) {
   const asked = new Set<string>();
+  const obligations: { thread: string; alternatives: string[] }[] = [];
+  const authorized = new Set<string>();
   const nudged = new Set<string>();
   const replied = new Set<string>();
   let restrictReply = false;
@@ -60,13 +62,18 @@ async function readRun(api: HookApi, run: RunSummary, context: Context) {
   do {
     const page = await api.entries({ minEntryId: run.first, maxEntryId: run.last, order: "ascending" }, PAGE, cursor, context);
     for (const entry of page.items) {
-      restrictReply ||= entry.kind === "pivot.report" || entry.kind === "pivot.fault";
+      const route = replyRoute(entry);
+      restrictReply ||= route.restricted;
+      for (const thread of route.threads) authorized.add(thread);
       if (entry.kind === REPLY_NUDGE_ENTRY) {
         const threads = (entry.data as { threadKeys?: unknown } | undefined)?.threadKeys;
         if (Array.isArray(threads)) for (const thread of threads) if (typeof thread === "string") nudged.add(thread);
       }
       for (const message of entry.model ?? []) {
-        if (message.role === "user") for (const thread of threadsAskedIn(entry, textOf(message))) asked.add(thread);
+        if (message.role === "user") for (const thread of threadsAskedIn(entry, textOf(message))) {
+          if (entry.kind === "pivot.report") obligations.push({ thread, alternatives: route.threads });
+          else asked.add(thread);
+        }
         if (message.role !== "assistant") continue;
         for (const part of message.content) {
           if (part.type !== "toolCall" || part.name !== "reply") continue;
@@ -77,13 +84,14 @@ async function readRun(api: HookApi, run: RunSummary, context: Context) {
     }
     cursor = page.next;
   } while (cursor !== undefined);
-  return { asked, nudged, replied, restrictReply };
+  for (const { thread, alternatives } of obligations) if (!alternatives.some((key) => replied.has(key))) asked.add(thread);
+  return { asked, nudged, replied, restrictReply, authorized };
 }
 
 async function settleRun(rt: Runtime, api: HookApi, run: RunSummary, context: Context): Promise<void> {
   const answer = (await api.entry(run.answer, context))?.model?.find((message) => message.role === "assistant");
   if (answer === undefined || textOf(answer).trim() === "") return;
-  const { asked, nudged, replied, restrictReply } = await readRun(api, run, context);
+  const { asked, nudged, replied, restrictReply, authorized } = await readRun(api, run, context);
   // Already nudged once and still no `reply`: say so where an operator looks, and ask nothing more.
   const lost = [...nudged].filter((thread) => !replied.has(thread));
   if (lost.length > 0) rt.emit({ kind: "answer-not-sent", threadKeys: lost });
@@ -96,7 +104,7 @@ async function settleRun(rt: Runtime, api: HookApi, run: RunSummary, context: Co
       content: replyNudgeText(owed),
       requestId: `reply-nudge:${run.answer}`,
       whenBusy: "followUp",
-      entry: { kind: REPLY_NUDGE_ENTRY, data: { threadKeys: owed, restrictReply } },
+      entry: { kind: REPLY_NUDGE_ENTRY, data: { threadKeys: owed, restrictReply, replyThreads: [...authorized] } },
     },
     CTX,
   );
