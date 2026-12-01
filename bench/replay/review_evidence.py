@@ -162,7 +162,7 @@ def judge_finding(i, finding, review, calls, design, bindings, evidence, label, 
         raise ValueError(f'finding {i}: unknown adjudication status')
     if defect is not None and label.get('status') != 'valid':
         raise ValueError(f'finding {i}: only valid findings may match a known defect')
-    argued_execution = bool(finding.get('command') and finding.get('output'))
+    argued_execution = bool(finding.get('command') and finding.get('output')) and finding.get('kind') != 'note'
     declared = 'defect' if review['verdict']['verdict'] == 'fail' and argued_execution else 'note'
     observation_rows = []
     if argued_execution:
