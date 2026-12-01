@@ -29,6 +29,16 @@ import type { Runtime } from "./runtime-context.ts";
 const PAGE = 100;
 const QUIET_REPORT_STATES: ReadonlySet<string> = new Set(["progress", "idle"]);
 
+type ReplyObligation = { thread: string; alternatives: string[] };
+
+function answered({ alternatives }: ReplyObligation, replied: ReadonlySet<string>): boolean {
+  return alternatives.some((key) => replied.has(key));
+}
+
+function exactReply(thread: string): ReplyObligation {
+  return { thread, alternatives: [thread] };
+}
+
 function textOf(message: Message): string {
   const content = message.content as string | readonly { type: string; text?: string }[];
   if (typeof content === "string") return content;
@@ -50,13 +60,12 @@ function reportAskedIn(text: string, thread: string): boolean {
 
 // What one run was asked, what it answered with `reply`, and what an earlier nudge in it already asked for.
 async function readRun(api: HookApi, run: RunSummary, context: Context) {
-  const asked = new Set<string>();
-  const obligations: { thread: string; alternatives: string[] }[] = [];
+  const reports: ReplyObligation[] = [];
   const triggers = new Map<string, { thread: string; asked: boolean }>();
   const created = new Set<string>();
   const openingOwed = new Set<string>();
   const authorized = new Set<string>();
-  const nudged = new Map<string, readonly string[]>();
+  const nudged: ReplyObligation[] = [];
   const replied = new Set<string>();
   let restrictReply = false;
   const records = {
@@ -78,15 +87,15 @@ async function readRun(api: HookApi, run: RunSummary, context: Context) {
         openingOwed.add(ticket.startThread);
       }
       if (entry.kind === REPLY_NUDGE_ENTRY) {
-        const data = entry.data as { threadKeys?: string[]; obligations?: { thread: string; alternatives: string[] }[] } | undefined;
-        for (const thread of data?.threadKeys ?? []) nudged.set(thread, [thread]);
-        for (const { thread, alternatives } of data?.obligations ?? []) nudged.set(thread, alternatives);
+        const data = entry.data as { threadKeys?: string[]; obligations?: ReplyObligation[] } | undefined;
+        nudged.push(...(data?.obligations ?? data?.threadKeys?.map(exactReply) ?? []));
       }
       for (const message of entry.model ?? []) {
         if (message.role === "user") {
           const thread = route.threads[0];
-          if (ref !== undefined && thread !== undefined) triggers.set(ref, { thread, asked: triggerAskedIn(textOf(message), thread) });
-          if (entry.kind === "pivot.report" && thread !== undefined && reportAskedIn(textOf(message), thread)) obligations.push({ thread, alternatives: route.threads });
+          const replyOwed = (entry.data as { replyOwed?: unknown } | undefined)?.replyOwed;
+          if (ref !== undefined && thread !== undefined) triggers.set(ref, { thread, asked: typeof replyOwed === "boolean" ? replyOwed : triggerAskedIn(textOf(message), thread) });
+          if (entry.kind === "pivot.report" && thread !== undefined && reportAskedIn(textOf(message), thread)) reports.push({ thread, alternatives: route.threads });
         }
         if (message.role !== "assistant") continue;
         for (const part of message.content) {
@@ -101,29 +110,32 @@ async function readRun(api: HookApi, run: RunSummary, context: Context) {
     }
     cursor = page.next;
   } while (cursor !== undefined);
-  // A creation changes only the obligation for the Trigger it took, even if another Trigger used the same channel.
-  for (const [ref, trigger] of triggers) if (trigger.asked && !created.has(ref)) asked.add(trigger.thread);
-  for (const { thread, alternatives } of obligations) if (!alternatives.some((key) => replied.has(key))) asked.add(thread);
-  return { asked, openingOwed, nudged, replied, restrictReply, authorized, obligations };
+  // A creation takes only its own Trigger's answer, even if another Trigger used the same channel.
+  const owed = [...openingOwed].map(exactReply);
+  for (const [ref, { thread, asked }] of triggers) if (asked && !created.has(ref) && !replied.has(thread)) owed.push(exactReply(thread));
+  for (const report of reports) if (!answered(report, replied)) owed.push(report);
+  return { owed, nudged, replied, restrictReply, authorized };
 }
 
 async function settleRun(rt: Runtime, api: HookApi, run: RunSummary, context: Context): Promise<void> {
   const answer = (await api.entry(run.answer, context))?.model?.find((message) => message.role === "assistant");
   if (answer === undefined || textOf(answer).trim() === "") return;
-  const { asked, openingOwed, nudged, replied, restrictReply, authorized, obligations } = await readRun(api, run, context);
-  // Already nudged once and still no `reply`: say so where an operator looks, and ask nothing more.
-  const lost = [...nudged].filter(([, alternatives]) => !alternatives.some((key) => replied.has(key))).map(([thread]) => thread);
+  const { owed, nudged, replied, restrictReply, authorized } = await readRun(api, run, context);
+  // One retry per answer. A Report's alternatives cannot settle a separate opening in the same thread.
+  const lost = [...new Set(nudged.filter((item) => !answered(item, replied)).map(({ thread }) => thread))];
   if (lost.length > 0) rt.emit({ kind: "answer-not-sent", threadKeys: lost });
-  const owed = [...new Set([...openingOwed, ...[...asked].filter((thread) => !replied.has(thread))])].filter((thread) => !nudged.has(thread));
-  if (owed.length === 0) return;
-  rt.emit({ kind: "reply-nudged", threadKeys: owed });
+  const retried = new Set(nudged.map(({ thread }) => thread));
+  const obligations = owed.filter(({ thread }) => !retried.has(thread));
+  const threadKeys = [...new Set(obligations.map(({ thread }) => thread))];
+  if (threadKeys.length === 0) return;
+  rt.emit({ kind: "reply-nudged", threadKeys });
   await rt.root.submit(
     {
       type: "input",
-      content: replyNudgeText(owed),
+      content: replyNudgeText(threadKeys),
       requestId: `reply-nudge:${run.answer}`,
       whenBusy: "followUp",
-      entry: { kind: REPLY_NUDGE_ENTRY, data: { threadKeys: owed, restrictReply, replyThreads: [...authorized], obligations: obligations.filter(({ thread }) => owed.includes(thread)) } },
+      entry: { kind: REPLY_NUDGE_ENTRY, data: { threadKeys, restrictReply, replyThreads: [...authorized], obligations } },
     },
     CTX,
   );

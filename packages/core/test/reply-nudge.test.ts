@@ -43,6 +43,16 @@ test("RN1: a run that answers a person in text only is nudged once, and Main's r
   });
 });
 
+test("an addressed Trigger owes a reply even with a multiline author name", OPTIONS, async () => {
+  const events: PivotEvent[] = [];
+  const main = scripted(() => say("There are 2 open tickets."));
+  await withPivot({ main, executor: createFakeExecutor(), replyNudge: true, onEvent: (event) => events.push(event) }, async ({ messenger, probe }) => {
+    await messenger.emit({ text: "how many tickets are open?", author: { id: "person-1", name: "First\n\nLast" } });
+    await probe.mainIdle();
+    assert.deepEqual(events.filter((e) => e.kind === "reply-nudged"), [{ kind: "reply-nudged", threadKeys: [messenger.channel] }]);
+  });
+});
+
 test("RN2: a nudge that is ignored is reported once and never asked again", OPTIONS, async () => {
   const events: PivotEvent[] = [];
   const main = scripted(() => say("There are 2 open tickets."));
@@ -158,6 +168,22 @@ test("RN6: a reply after the first 400 run entries settles the answer", OPTIONS,
     assert.equal((await probe.mainMessages()).filter((message) => message.role === "toolResult").length, 401);
     assert.deepEqual(messenger.posts(messenger.channel).map(({ text }) => text), ["There are no open tickets."]);
     assert.deepEqual(events.filter((event) => event.kind === "reply-nudged"), []);
+  });
+});
+
+// The same long run must still be nudged if Main never calls reply (#109 / PR #111).
+test("RN6b: an unanswered Trigger still gets a nudge beyond 400 entries", OPTIONS, async () => {
+  const events: PivotEvent[] = [];
+  const main = scripted((last, index) => {
+    if (NUDGE.test(last.text) || index >= 40) return say("There are no open tickets.");
+    return fauxAssistantMessage(Array.from({ length: 10 }, () => fauxToolCall("read_tickets", {})), { stopReason: "toolUse" });
+  });
+  await withPivot({ main, executor: createFakeExecutor(), replyNudge: true, onEvent: (event) => events.push(event) }, async ({ messenger, probe }) => {
+    await messenger.emit({ text: "how many tickets are open?" });
+    await probe.mainIdle();
+    assert.equal((await probe.mainMessages()).filter((message) => message.role === "toolResult").length, 400);
+    assert.deepEqual(events.filter((event) => event.kind === "reply-nudged"), [{ kind: "reply-nudged", threadKeys: [messenger.channel] }]);
+    assert.deepEqual(events.filter((event) => event.kind === "answer-not-sent"), [{ kind: "answer-not-sent", threadKeys: [messenger.channel] }]);
   });
 });
 
@@ -318,5 +344,44 @@ test("a Report run can announce a Ticket created from an older Trigger", OPTIONS
     await probe.mainIdle();
     assert.equal(messenger.openedThreads.length, 2);
     assert.deepEqual(messenger.sent.map(({ threadKey, text }) => [threadKey, text]), [[messenger.openedThreads[1]!.threadKey, "Follow-up started."]]);
+  });
+});
+
+test("a Report's alternative destination cannot settle a new Ticket's start", OPTIONS, async () => {
+  const events: PivotEvent[] = [];
+  const telemetry = observedTelemetry();
+  let ref: string;
+  let phase: "waiting" | "reported" | "opening" | "retry" = "waiting";
+  const main = scripted((last) => {
+    if (NUDGE.test(last.text)) {
+      phase = "retry";
+      return call("reply", { threadKey: "fake:channel", text: "The Report was sent." });
+    }
+    const trigger = parseTrigger(last.text);
+    if (trigger && last.text.endsWith("first task")) ref = trigger.ref;
+    if (last.text.startsWith("[report ")) {
+      phase = "reported";
+      return call("reply", { threadKey: "fake:channel", text: "First task done." });
+    }
+    if (last.role === "toolResult" && phase === "reported") {
+      phase = "opening";
+      return call("create_ticket", { triggerRef: ref, brief: "second task", index: 1 });
+    }
+    if (phase === "opening" || phase === "retry") return say("Second task started.");
+    return say("");
+  });
+  await withPivot({ main, executor: createFakeExecutor(), telemetry, replyNudge: true, onEvent: (event) => events.push(event) }, async (pivot) => {
+    const { core, messenger, probe } = pivot;
+    const first = await messenger.emit({ text: "first task" });
+    await probe.mainIdle();
+    const { ticketId, startThread } = await core.createTicket({ source: SOURCE, triggerId: first.triggerId, brief: "first task" });
+    await whenAssigned(pivot, telemetry, ticketId);
+    const follow = await messenger.emit({ text: "please confirm when done" });
+    await probe.mainIdle();
+    await core.deliver({ ticketId, source: SOURCE, triggerId: follow.triggerId });
+    await core.report({ ticketId, state: "ready", text: "First task done." });
+    await probe.mainIdle();
+    assert.deepEqual(messenger.posts(messenger.channel).map(({ text }) => text), ["First task done.", "The Report was sent."]);
+    assert.deepEqual(events.filter(({ kind }) => kind === "answer-not-sent"), [{ kind: "answer-not-sent", threadKeys: [startThread] }]);
   });
 });
