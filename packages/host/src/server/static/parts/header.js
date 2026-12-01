@@ -4,7 +4,7 @@
 
 import { MAIN, sameView, viewKey } from "../state/store.js";
 import { buildRows } from "../state/model.js";
-import { entriesOfView } from "../state/actions.js";
+import { entriesOfView, ticketOf } from "../state/actions.js";
 import { el } from "./transcript.js";
 
 function mounted(node, offs) {
@@ -33,8 +33,8 @@ export function mountIdentity(box, { store }) {
   return mounted(header, [store.on("access", render)]);
 }
 
-/** The open view's name: Main, All or the Ticket's title. */
-export const titleOf = (state, view) => (view.kind === "main" ? "Main" : view.kind === "all" ? "전체" : state.tickets.find((ticket) => ticket.ticketId === view.id)?.title || view.id);
+/** The open view's name: Main, All or the Ticket's title (a Ticket past the list's page by the read of its own). */
+export const titleOf = (state, view) => (view.kind === "main" ? "Main" : view.kind === "all" ? "전체" : ticketOf(state, view)?.title || view.id);
 
 export function mountTitle(box, { store }) {
   const title = el("span", "view-title");
@@ -43,7 +43,7 @@ export function mountTitle(box, { store }) {
     title.textContent = titleOf(store.state, store.state.view);
   };
   render();
-  return mounted(title, [store.on("view", render), store.on("tickets", render)]);
+  return mounted(title, [store.on("view", render), store.on("tickets", render), store.on("ticket", render)]);
 }
 
 export function mountHealth(box, { store }) {
