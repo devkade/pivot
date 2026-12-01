@@ -1,5 +1,6 @@
+import { setTimeout as delay } from "node:timers/promises";
 import type { Context } from "@earendil-works/chord";
-import { configure, defineTool, type ConversationId, type ToolExecutionApi, type ToolRegistration } from "@earendil-works/pi-durable";
+import { configure, defineTool, type ConversationId, type EntryRecord, type ToolExecutionApi, type ToolRegistration } from "@earendil-works/pi-durable";
 import { arr, obj, opt, str, type Static } from "@earendil-works/pi-schema";
 import { baseOf } from "./base.ts";
 import { changedPaths, changeBlock, sinceBlock, snapshotTree, writesCover } from "./change.ts";
@@ -22,6 +23,7 @@ export interface ReviewOutcome {
 const CHANGED_LINE = "Review changed the work: files differ from before the review. This verdict covers the work as the reviewer left it.";
 
 const HEAD = /^review (pass|fail) ([0-9a-f]{64})$/;
+const NONE_HEAD = /^review none [0-9a-f]{64}$/;
 
 export function parseReviewHead(text: string): ReviewOutcome | undefined {
   const [, verdict, digest] = HEAD.exec(text.split("\n", 1)[0] ?? "") ?? [];
@@ -29,27 +31,59 @@ export function parseReviewHead(text: string): ReviewOutcome | undefined {
   return { verdict, digest };
 }
 
+export function isNoVerdict(text: string): boolean {
+  return NONE_HEAD.test(text.split("\n", 1)[0] ?? "");
+}
+
 export interface ReviewHistory {
   readonly latest: ReviewOutcome | undefined;
   readonly reviews: number;
+  readonly unjudged: number;
 }
 
-export function reviewHistory(results: readonly { toolName: string; isError: boolean; text: string }[]): ReviewHistory {
+// allow-comment: an answer or follow-up from the person is new work, so it opens a fresh review budget
+// The index into toolResults(entries) where the current budget starts: right after the latest message from the person.
+export function budgetStart(entries: readonly EntryRecord[]): number {
+  let results = 0;
+  let start = 0;
+  for (const entry of entries) {
+    if (entry.kind === "pi.tool-result") results += toolResults([entry]).length;
+    else if (entry.kind === "pi.user" && personRequests(userTexts([entry])).length > 0) start = results;
+  }
+  return start;
+}
+
+export function reviewHistory(results: readonly { toolName: string; isError: boolean; text: string }[], from = 0): ReviewHistory {
   let latest: ReviewOutcome | undefined;
   let reviews = 0;
-  for (const result of results) {
-    if (result.toolName !== REVIEW_TOOL || result.isError) continue;
+  let unjudged = 0;
+  results.forEach((result, index) => {
+    if (result.toolName !== REVIEW_TOOL || result.isError) return;
+    if (isNoVerdict(result.text)) {
+      if (index >= from) unjudged += 1;
+      return;
+    }
     const outcome = parseReviewHead(result.text);
-    if (outcome === undefined) continue;
+    if (outcome === undefined) return;
     latest = outcome;
-    reviews += 1;
-  }
-  return { latest, reviews };
+    if (index >= from) reviews += 1;
+  });
+  return { latest, reviews, unjudged };
 }
 
-export function budgetRefusal(reviews: number, rounds: number): string | undefined {
-  if (reviews < rounds) return undefined;
-  return `review refused: this Ticket has had ${reviews} reviews, which is the limit (${rounds}). Report now: ready if the latest review passed and no file changed since, otherwise blocked, naming the defects that remain.`;
+export function reviewsWord(n: number): string {
+  return `${n} review${n === 1 ? "" : "s"}`;
+}
+
+// allow-comment: a reviewer that cannot produce a verdict must not loop the Ticket either, so non-verdicts are bounded apart from rounds
+export const UNJUDGED_LIMIT = 3;
+
+export function budgetRefusal(history: Pick<ReviewHistory, "reviews" | "unjudged">, rounds: number): string | undefined {
+  if (history.unjudged >= UNJUDGED_LIMIT) {
+    return `review refused: the reviewer ended without a verdict ${history.unjudged} times on this request, which is the limit (${UNJUDGED_LIMIT}). Report blocked, saying the review could not judge this work. A new message from the person starts a new count.`;
+  }
+  if (history.reviews < rounds) return undefined;
+  return `review refused: this request has had ${reviewsWord(history.reviews)} with a verdict, which is the limit (${rounds}). Report now: ready if the latest review passed and no file changed since, otherwise blocked, naming the defects and unmet criteria that remain. A new message from the person starts a new count.`;
 }
 
 const NOTES_HEADING = "Notes (advisory, not blocking):";
@@ -93,6 +127,10 @@ export function reviewText(verdict: Verdict, digest: string, ledger: Ledger = EM
   const unmetBlock = unmet.length === 0 ? "" : `\n\nCriteria missed or unproven. Fix the work so each is met, or show with a command that it already is:\n${unmet.map((item) => `- ${item.id} (${item.result}): ${indented(item.statement)} - ${indented(item.evidence)}`).join("\n")}`;
   const defectBlock = listed === "" && unmet.length > 0 ? "" : ` Defects:\n${listed}`;
   return `${head}${criteria}${previous}\nThe reviewer failed the work.${defectBlock}${unmetBlock}${noteBlock}`;
+}
+
+export function noVerdictText(digest: string): string {
+  return `review none ${digest}\nThe reviewer ended without a verdict: no successful \`verdict\` call in its transcript. This review judged nothing and is not counted. Call \`review\` again.`;
 }
 
 export interface OpenForReview {
@@ -218,6 +256,10 @@ async function lastVerdict(api: ToolExecutionApi, childId: ConversationId, conte
 
 const RETRY_INPUT = "The previous attempt failed at the model provider. Continue the review where you stopped and end with one `verdict` call.";
 
+export const PROVIDER_RETRY_DELAYS_MS: readonly number[] = [30_000, 120_000, 300_000];
+
+export const retryWait: { sleep: (ms: number) => Promise<void> } = { sleep: (ms) => delay(ms) };
+
 async function endedInProviderError(api: ToolExecutionApi, childId: ConversationId, context: Context): Promise<boolean> {
   const entries = await entriesOf(api, childId, context);
   for (let index = entries.length - 1; index >= 0; index -= 1) {
@@ -238,7 +280,7 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
       "from disk, never your account, and writes its own checks. Only a defect it showed by running a command, or a criterion it judges missed or unproven, fails the work;",
       "its other findings are notes. After a failed review, `rebuttals` may answer defects by id (D1, D2, as printed in the failed review) with a command and its",
       "output; the next reviewer decides them again. A file the reviewer changes during review is recorded in the result, not refused. A `ready` Report is refused until the latest review passed and no file",
-      `changed since. A Ticket gets ${deps.rounds} reviews, passed or failed; after that \`review\` is refused, and unless the latest passed on the files as they are, the Report is blocked.`,
+      `changed since. Each request from the person gets ${reviewsWord(deps.rounds)} with a verdict, passed or failed (an answer or follow-up starts a new count); after that \`review\` is refused, and unless the latest passed on the files as they are, the Report is blocked. A review that ends without a verdict is not counted.`,
     ].join(" "),
     parameters: reviewParameters,
     replay: "safe",
@@ -248,8 +290,9 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
         return { output: [{ type: "text", text: "This conversation has no working directory, so there is nothing to review." }], isError: true };
       }
       const entries = await entriesOf(api, api.conversationId, context);
-      const done = reviewHistory(toolResults(entries)).reviews;
-      const spent = budgetRefusal(done, deps.rounds);
+      const history = reviewHistory(toolResults(entries), budgetStart(entries));
+      const done = history.reviews;
+      const spent = budgetRefusal(history, deps.rounds);
       if (spent !== undefined) return { output: [{ type: "text", text: spent }], isError: true };
       const ledger = ledgerOf(toolResults(entries));
       const refusal = rebuttalError(args, ledger);
@@ -298,23 +341,21 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
       }
       const request = { type: "input" as const, content: reviewerInput(requests, cwd, { change: await changeBlock(cwd, baseOf(toolResults(entries))), unowned, ...(since === undefined ? {} : { since }), scratch: `/tmp/pivot-review-${childId}`, ...(graph === undefined ? {} : { graph }), frozen, open }), requestId: `review:${childId}` };
       await (await handle.submit(request, context)).wait(context);
-      if ((await lastVerdict(api, childId, context)) === undefined && (await endedInProviderError(api, childId, context))) {
-        await (await handle.submit({ type: "input", content: RETRY_INPUT, requestId: `review:${childId}:retry` }, context)).wait(context);
+      for (const wait of PROVIDER_RETRY_DELAYS_MS) {
+        if ((await lastVerdict(api, childId, context)) !== undefined || !(await endedInProviderError(api, childId, context))) break;
+        await retryWait.sleep(wait);
+        await (await handle.submit({ type: "input", content: RETRY_INPUT, requestId: `review:${childId}:retry:${wait}` }, context)).wait(context);
       }
 
       const after = await workDigest(cwd);
       const given = await lastVerdict(api, childId, context);
-      const verdict: Verdict = given ?? {
-        verdict: "fail",
-        findings: [{ claim: "The reviewer ended without a verdict.", evidence: "no successful `verdict` call in the reviewer's transcript" }],
-      };
       const snapshot = given?.verdict === "pass" ? await snapshotTree(cwd) : undefined;
-      const next = given === undefined ? ledger : nextLedger(ledger, verdict, graph !== undefined, snapshot);
+      const next = given === undefined ? ledger : nextLedger(ledger, given, graph !== undefined, snapshot);
       const changed = after !== before;
-      const [head, ...rest] = reviewText(verdict, after, ledger).split("\n");
+      const [head, ...rest] = (given === undefined ? noVerdictText(after) : reviewText(given, after, ledger)).split("\n");
       const reviewed = changed ? [head, CHANGED_LINE, ...rest].join("\n") : [head, ...rest].join("\n");
       const flagged = unowned.length === 0 ? reviewed : `${reviewed}\n\n${unownedLine(unowned)}`;
-      const text = `${flagged}\n\nReviews used: ${done + 1} of ${deps.rounds} for this Ticket.`;
+      const text = `${flagged}\n\nReviews used: ${given === undefined ? done : done + 1} of ${deps.rounds} for this request.`;
       return { output: [{ type: "text", text }], details: { conversationId: childId, subagent: reviewer.name, ledger: next, ...(changed ? { changed: true } : {}) } };
     },
   });

@@ -22,7 +22,25 @@ test("only successful results of the review tool count; the latest decides and e
     review("pass"),
     review("fail"),
   ]);
-  assert.deepEqual(history, { latest: { verdict: "fail", digest: D1 }, reviews: 3 });
+  assert.deepEqual(history, { latest: { verdict: "fail", digest: D1 }, reviews: 3, unjudged: 0 });
+});
+
+const none = { toolName: "review", isError: false, text: `review none ${D1}\nThe reviewer ended without a verdict.` };
+
+test("a review that ends without a verdict is not a review: it spends no round and leaves the latest outcome alone", () => {
+  assert.deepEqual(reviewHistory([review("fail"), none, none]), { latest: { verdict: "fail", digest: D1 }, reviews: 1, unjudged: 2 });
+  assert.deepEqual(reviewHistory([none]), { latest: undefined, reviews: 0, unjudged: 1 });
+  assert.equal(parseReviewHead(none.text), undefined);
+  assert.equal(refusalText("ready", reviewHistory([none, none]), undefined, 3)?.startsWith("report ready refused: no independent review has judged"), true);
+});
+
+test("three non-verdicts end the review the way a spent budget does, with or without an earlier verdict", () => {
+  const three = [none, none, none];
+  assert.match(String(refusalText("ready", reviewHistory(three), undefined, 3)), /the reviewer ended without a verdict 3 times, which is the limit\. Report blocked instead/);
+  assert.match(String(refusalText("ready", reviewHistory([review("fail"), ...three]), undefined, 3)), /ended without a verdict 3 times/);
+  assert.equal(refusalText("ready", reviewHistory([review("pass"), ...three]), D1, 3), undefined, "a clean pass still stands");
+  assert.match(String(budgetRefusal({ reviews: 0, unjudged: 3 }, 3)), /^review refused: the reviewer ended without a verdict 3 times on this request, which is the limit \(3\)/);
+  assert.equal(budgetRefusal({ reviews: 0, unjudged: 2 }, 3), undefined);
 });
 
 test("only ready is gated: progress, blocked, failed and dropped never wait on a review", () => {
@@ -34,7 +52,7 @@ test("only ready is gated: progress, blocked, failed and dropped never wait on a
 test("ready needs the latest review passed on exactly the files there are now, and says how many reviews are left", () => {
   const passed = reviewHistory([review("fail"), review("pass")]);
   assert.equal(refusalText("ready", passed, D1, 3), undefined);
-  assert.match(String(refusalText("ready", passed, D2, 3)), /files changed after the review passed\. .* 1 review left for this Ticket\.$/);
+  assert.match(String(refusalText("ready", passed, D2, 3)), /files changed after the review passed\. .* 1 review left for this request\.$/);
   assert.match(String(refusalText("ready", reviewHistory([review("fail")]), undefined, 3)), /latest review failed\. .* 2 reviews left/);
 });
 
@@ -48,11 +66,18 @@ test("with the budget spent, a failed or edited latest review turns ready into a
   const edited = reviewHistory([review("fail"), review("fail"), review("pass")]);
   assert.match(String(refusalText("ready", edited, D2, 3)), /used all 3 reviews, .* the latest passed, but files changed after it\. Report blocked instead/);
   assert.match(String(refusalText("ready", reviewHistory([review("fail"), review("fail")]), undefined, 2)), /used all 2 reviews/);
+  assert.match(String(refusalText("ready", reviewHistory([review("fail")]), undefined, 1)), /used all 1 review, which/);
 });
 
-test("the review tool's own refusal starts at the budget and not before", () => {
-  assert.equal(budgetRefusal(2, 3), undefined);
-  assert.match(String(budgetRefusal(3, 3)), /^review refused: this Ticket has had 3 reviews, which is the limit \(3\)\. Report now: ready if .*otherwise blocked/);
+test("only reviews after the given start count toward the budget, and the latest outcome still comes from all of them", () => {
+  const history = reviewHistory([review("fail"), review("fail"), review("pass", D2)], 2);
+  assert.deepEqual(history, { latest: { verdict: "pass", digest: D2 }, reviews: 1, unjudged: 0 });
+});
+
+test("the review tool's own refusal starts at the budget and not before, and reads in the singular for one", () => {
+  assert.equal(budgetRefusal({ reviews: 2, unjudged: 0 }, 3), undefined);
+  assert.match(String(budgetRefusal({ reviews: 3, unjudged: 0 }, 3)), /^review refused: this request has had 3 reviews with a verdict, which is the limit \(3\)\. Report now: ready if .*otherwise blocked.*A new message from the person starts a new count\.$/);
+  assert.match(String(budgetRefusal({ reviews: 1, unjudged: 0 }, 1)), /has had 1 review with a verdict, which/);
 });
 
 test("a verdict reads back only from its own prefix and shape", () => {

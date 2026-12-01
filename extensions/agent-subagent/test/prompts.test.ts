@@ -6,7 +6,7 @@ import { DELEGATION_TEXT, REVIEWER_TEXT } from "../src/index.ts";
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
 
 test("the delegation prompt is exactly the pinned wording", () => {
-  assert.equal(sha(DELEGATION_TEXT), "de68541ad396ed43ea2fc39a4ba3118fb9535b3cf96ab2cd4b102ec7f68a2863");
+  assert.equal(sha(DELEGATION_TEXT), "3f650060f629fc8b78a7b396ad889d1ace13d4084f42c4aef20515b0e5444ccd");
 });
 
 test("the reviewer prompt is exactly the pinned wording", () => {
@@ -34,7 +34,7 @@ test("the delegation prompt keeps the files as they are after a pass, sends note
 
 test("the delegation prompt tells the session the reviews are limited and what to report when they are used up", () => {
   const flat = DELEGATION_TEXT.replace(/\s+/g, " ");
-  assert.ok(flat.includes("A Ticket gets a fixed number of reviews, passed or failed"));
+  assert.ok(flat.includes("Each request gets a fixed number of reviews with a verdict, passed or failed (one that ends without a verdict is not counted), and an answer or follow-up from the person starts a new count"));
   assert.ok(flat.includes("When the reviews are used up and the latest did not pass on the files as they are, report blocked"));
 });
 
