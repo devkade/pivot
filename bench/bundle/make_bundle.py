@@ -422,6 +422,7 @@ def build(spec: dict, out: Path) -> None:
                 **({} if budget is None else {"budgetMs": int(budget * 1000)}),
                 **({} if turn_budget is None else {"budgetTurns": turn_budget}),
                 **({"reviewBudgetMs": None} if no_budget else {} if item.get("review_budget_sec") is None else {"reviewBudgetMs": int(float(item["review_budget_sec"]) * 1000)}),
+                **{key: item[key] for key in ("input_version", "verifier_version") if key in item},
             }
         )
 

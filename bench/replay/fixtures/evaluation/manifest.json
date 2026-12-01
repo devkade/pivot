@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "pairing": "exact-version-scored",
+  "entries": [
+    {"task":"specified","input_version":"text-v1","verifier_version":"checks-v1","oracle":1,"nop":0,"no_leak":true,"derivable":true,"consistent":true,"evidence":"The task states the required output and the checker accepts it."},
+    {"task":"revised","input_version":"text-v1","verifier_version":"checks-v1","oracle":1,"nop":0,"no_leak":true,"derivable":true,"consistent":true,"evidence":"The first instruction states its requirements."},
+    {"task":"revised","input_version":"text-v2","verifier_version":"checks-v1","oracle":1,"nop":0,"no_leak":true,"derivable":true,"consistent":true,"evidence":"The revised instruction discloses an additional hint without changing the expected result."},
+    {"task":"rounding","input_version":"text-v1","verifier_version":"checks-v1","oracle":1,"nop":0,"no_leak":true,"derivable":false,"consistent":null,"evidence":"The verifier assumes a tie-breaking convention absent from the task."}
+  ]
+}

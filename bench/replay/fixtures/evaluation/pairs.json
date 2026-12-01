@@ -1,0 +1,12 @@
+{
+  "A": {
+    "specified": {"input_version": "text-v1", "verifier_version": "checks-v1", "reward": 1},
+    "revised": {"input_version": "text-v1", "verifier_version": "checks-v1", "reward": 1},
+    "rounding": {"input_version": "text-v1", "verifier_version": "checks-v1", "reward": 0}
+  },
+  "B": {
+    "specified": {"input_version": "text-v1", "verifier_version": "checks-v1", "reward": 0},
+    "revised": {"input_version": "text-v2", "verifier_version": "checks-v1", "reward": 0},
+    "rounding": {"input_version": "text-v1", "verifier_version": "checks-v1", "reward": 1}
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "pairing": "exact-version-scored",
+  "historical_slice": "dev-v1-fixed-v2",
+  "provenance": {
+    "validity": "Retrospective fixed-environment audit: results/item-validity-20261126.md, Table and Borderline calls.",
+    "controls": "results/env-fix-20261126.md, Oracle / nop. Fixed v2 control scores are 1/0 for all twenty items.",
+    "versions": "Fixed v2 and v3 item lists differ only for JAX; the v2 verifier restores the reference from a separate mount. See results/fixenv-p.md, caveat 1, and results/env-fix-20261126.md, changes 3–4. The older environment did not deliver skills the same way and used different spreadsheet instructions. Its fixed-audit slice is descriptive only."
+  },
+  "archive": {
+    "fixenv-r": {"default":{"input_version":"dev-v1-fixed-v2","verifier_version":"dev-v1-small-v2-gated"}},
+    "fixenv-rterra": {"default":{"input_version":"dev-v1-fixed-v2","verifier_version":"dev-v1-small-v2-gated"}},
+    "fixenv-rterra-mb": {"default":{"input_version":"dev-v1-fixed-v2","verifier_version":"dev-v1-small-v2-gated"}},
+    "fixenv-p": {"default":{"input_version":"dev-v1-fixed-v2","verifier_version":"dev-v1-small-v2-gated"},"overrides":{"sb-jax-computing-basics":{"input_version":"dev-v1-fixed-v3","verifier_version":"dev-v1-small-v3"}}},
+    "fixenv-t": {"default":{"input_version":"dev-v1-fixed-v2","verifier_version":"dev-v1-small-v2-gated"},"overrides":{"sb-jax-computing-basics":{"input_version":"dev-v1-fixed-v3","verifier_version":"dev-v1-small-v3"}}}
+  },
+  "entries": [
+    {"task":"sb-azure-bgp-oscillation-route-leak","input_version":"dev-v1-fixed-v2","verifier_version":"dev-v1-small-v2-gated","oracle":1,"nop":0,"no_leak":true,"derivable":false,"consistent":false,"evidence":"Two stated rules do not determine nineteen exact classifications (task.md:54; verifier/test_outputs.py:64–88)."},
+    {"task":"sb-manufacturing-fjsp-optimization","input_version":"dev-v1-fixed-v2","verifier_version":"dev-v1-small-v2-gated","oracle":1,"nop":0,"no_leak":true,"derivable":false,"consistent":false,"evidence":"Task requests lower makespan; verifier enforces minimal right shifts instead and ignores the makespan bound."},
+    {"task":"sb-sec-financial-report","input_version":"dev-v1-fixed-v2","verifier_version":"dev-v1-small-v2-gated","oracle":1,"nop":0,"no_leak":true,"derivable":false,"consistent":false,"evidence":"The stock count assumes an unstated filter whose effective membership comes from missing commas in a delivered script."},
+    {"task":"sb-llm-prefix-cache-replay","input_version":"dev-v1-fixed-v2","verifier_version":"dev-v1-small-v2-gated","oracle":1,"nop":0,"no_leak":true,"derivable":true,"consistent":true,"evidence":"The delivered S3FIFO skill pins the algorithm; an independent implementation from its prose reproduced the verifier values."},
+    {"task":"template-08-03","input_version":"dev-v1-fixed-v2","verifier_version":"dev-v1-small-v2-gated","oracle":1,"nop":0,"no_leak":true,"derivable":true,"consistent":true,"evidence":"All 59 expected fills are styled and in formula rows; the other styled blanks are titles or spacers."},
+    {"task":"template-16-01","input_version":"dev-v1-fixed-v2","verifier_version":"dev-v1-small-v2-gated","oracle":1,"nop":0,"no_leak":true,"derivable":true,"consistent":false,"evidence":"Style identifies every required fill, but DirectCap C42 is a dollar amount formatted as a percentage."},
+    {"task":"template-14-01","input_version":"dev-v1-fixed-v2","verifier_version":"dev-v1-small-v2-gated","oracle":1,"nop":0,"no_leak":true,"derivable":false,"consistent":false,"evidence":"112 expected fills are absent in the input XML, and two cells disagree on year-one NOI."},
+    {"task":"template-10-02","input_version":"dev-v1-fixed-v2","verifier_version":"dev-v1-small-v2-gated","oracle":1,"nop":0,"no_leak":true,"derivable":false,"consistent":true,"evidence":"E10 is absent from the input XML and its share issuance basis is unstated."},
+    {"task":"template-03-03","input_version":"dev-v1-fixed-v2","verifier_version":"dev-v1-small-v2-gated","oracle":1,"nop":0,"no_leak":true,"derivable":false,"consistent":false,"evidence":"Verifier expects positive deductions against the workbook footnote and includes unmarked cells."},
+    {"task":"swe-pro-v2-vuls-514eb714","input_version":"dev-v1-fixed-v2","verifier_version":"dev-v1-small-v2-gated","oracle":1,"nop":0,"no_leak":true,"derivable":true,"consistent":true,"evidence":"Each of the twelve fail-to-pass checks follows from the instruction or the named existing code path."},
+    {"task":"swe-pro-v2-tutanota-dac77208","input_version":"dev-v1-fixed-v2","verifier_version":"dev-v1-small-v2-gated","oracle":1,"nop":0,"no_leak":true,"derivable":true,"consistent":true,"evidence":"The instruction specifies all graded request, stream, error, and open behaviours."},
+    {"task":"sb-jax-computing-basics","input_version":"dev-v1-fixed-v2","verifier_version":"dev-v1-small-v2-gated","oracle":1,"nop":0,"no_leak":true,"derivable":false,"consistent":false,"evidence":"The task says two-layer MLP without stating the hidden-layer activation; several reasonable conventions fail the verifier."},
+    {"task":"sb-jax-computing-basics","input_version":"dev-v1-fixed-v3","verifier_version":"dev-v1-small-v3","oracle":null,"nop":null,"no_leak":false,"derivable":false,"consistent":false,"evidence":"The input still omits the MLP activation, and the v3 agent image carries the reference outputs. No exact-version controls are recorded here."},
+    {"task":"sb-exceltable-in-ppt","input_version":"dev-v1-fixed-v2","verifier_version":"dev-v1-small-v2-gated","oracle":1,"nop":0,"no_leak":true,"derivable":true,"consistent":true,"evidence":"The task requires preserving formulas; the delivered xlsx skill specifies the required recalc step."},
+    {"task":"template-14-06","input_version":"dev-v1-fixed-v2","verifier_version":"dev-v1-small-v2-gated","oracle":1,"nop":0,"no_leak":true,"derivable":true,"consistent":true,"evidence":"All 42 graded fills have borders, the formulas follow adjacent columns, and the growth input is present on SharedData."},
+    {"task":"template-06-04","input_version":"dev-v1-fixed-v2","verifier_version":"dev-v1-small-v2-gated","oracle":1,"nop":0,"no_leak":true,"derivable":true,"consistent":true,"evidence":"The 26 fills are styled, with formulas and growth rates recoverable from the two provided tabs."},
+    {"task":"template-06-21","input_version":"dev-v1-fixed-v2","verifier_version":"dev-v1-small-v2-gated","oracle":1,"nop":0,"no_leak":true,"derivable":true,"consistent":true,"evidence":"Forecast column continuation identifies the fills; workbook assumptions and the deductions footnote determine the expected formulas."},
+    {"task":"swe-pro-v2-ansible-a870e7d0","input_version":"dev-v1-fixed-v2","verifier_version":"dev-v1-small-v2-gated","oracle":1,"nop":0,"no_leak":true,"derivable":true,"consistent":true,"evidence":"All graded origin types and the single-pair unquoting rule are specified by the instruction."},
+    {"task":"swe-pro-v2-navidrome-8a56584a","input_version":"dev-v1-fixed-v2","verifier_version":"dev-v1-small-v2-gated","oracle":1,"nop":0,"no_leak":true,"derivable":true,"consistent":true,"evidence":"Instruction lists the tested wildcard cases, accumulation and stable sorted serialization."},
+    {"task":"swe-pro-v2-flipt-962f8d02","input_version":"dev-v1-fixed-v2","verifier_version":"dev-v1-small-v2-gated","oracle":1,"nop":0,"no_leak":true,"derivable":true,"consistent":true,"evidence":"All four fail-to-pass checks map to named behaviours for not-found handling or response fields."},
+    {"task":"sb-pptx-reference-formatting","input_version":"dev-v1-fixed-v2","verifier_version":"dev-v1-small-v2-gated","oracle":1,"nop":0,"no_leak":true,"derivable":false,"consistent":false,"evidence":"Neither task nor skill defines dangling titles; the verifier requires centring boxes not uniquely identified by the task."}
+  ]
+}

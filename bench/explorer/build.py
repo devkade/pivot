@@ -30,6 +30,10 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from replay import evaluation
+
+EVALUATION = None  # Loaded by configure() before reading trials.
 # Set from the command line in main().
 BENCH = JOBS = RES = OUT = REPO = Path()
 DEFECTS_URL = None
@@ -82,8 +86,6 @@ INVALID = {
 INTERVENED = {
     "20-sb-jax-computing-basics--rter__dwNzJiK": "리뷰 루프(terra 리뷰어 48회 실패)로 14:29에 중단, 소유자 판단으로 실패 처리. 데이터베이스가 저장되지 않음 (fixenv-rterra-jax-stopped.md).",
 }
-VALID11 = {"sb-llm-prefix-cache-replay", "template-08-03", "swe-pro-v2-vuls-514eb714", "swe-pro-v2-tutanota-dac77208", "sb-exceltable-in-ppt",
-           "template-14-06", "template-06-04", "template-06-21", "swe-pro-v2-ansible-a870e7d0", "swe-pro-v2-navidrome-8a56584a", "swe-pro-v2-flipt-962f8d02"}
 DEFECT_ANCHOR = {"sb-sec-financial-report": "sec", "sb-manufacturing-fjsp-optimization": "man"}
 SRC_DOCS = ["fixenv-t", "fixenv-p", "fixed-env-baseline-and-terra", "dev-v1-dag-forced", "dev-v1-ultimate", "dev-v1-nobudget",
             "item-validity-20261126", "measurement-audit-20261126", "answer-search-audit", "harness-exposure-audit", "env-fix-20261126",
@@ -406,6 +408,7 @@ def load_trial(td: Path, bundle: Path, arm: str) -> Trial:
     sess = sess or {}
     items = sess.get("items") or []
     t.source = items[0]["source"] if items else bundle.name
+    t.evaluation_key = EVALUATION.bundle_key(t.source, bundle, session=sess)
     msgs = sess.get("messages") or []
     t.message = msgs[0]["text"] if msgs else None
     t.harness = "ultimate" if (td / "agent/ultimate").is_dir() else "pivot"
@@ -440,6 +443,7 @@ def load_trial(td: Path, bundle: Path, arm: str) -> Trial:
         t.session_start = iso_ms(r.get("startedAt"))
     if td.name in INTERVENED:
         t.outcome = "stopped"
+        t.reward = 0
     t.invalid = INVALID.get(td.name)
     t.intervened = INTERVENED.get(td.name)
     return t
@@ -1376,9 +1380,10 @@ def render_trial(t, ctx):
         src_, hits = exp
         tnote = " T는 스킬이 /opt/pivot/bench/harbor/skills-t 아래 있어 20개 모두 걸리며, fixenv-t.md는 하나씩 보고 0개 무효로 판정했습니다." if t.arm == "T" else ""
         body.append(f"<p class='dim'>출처: {e(src_)}. 인자만 보는 패턴 검사라 걸렸다고 무효는 아닙니다(각 보고서에서 하나씩 판정).{tnote}</p>" + pg.block(json.dumps(hits, ensure_ascii=False, indent=1), 6000))
-    v = ctx["validity"].get(t.source)
-    body.append(f"<h4>과제 유효성</h4><p>{'유효 11개에 포함' if t.source in VALID11 else '<span class=warn>유효 11개에서 제외(데이터셋 결함)</span>'}"
-                f"{': ' + e(v[0]) if v else ''} · <a href='../../src/item-validity-20261126.html'>item-validity-20261126.md</a></p>")
+    key = t.evaluation_key
+    audit = EVALUATION.audit(key)
+    version = f"{key.input_version} / {key.verifier_version}" if key else "버전 미기록"
+    body.append(f"<h4>과제 유효성</h4><p>{e(version)}: {e('; '.join(audit)) if audit else '매니페스트 기준 충족'}</p>")
     (folder / "index.html").write_text(page(f"{t.source} · {ARM_LABEL[t.arm]} · {t.name}", "".join(body), 2))
     # compact record for the item page / compare
     _, brief, _ = brief_of(t) if t.harness == "pivot" and t.has_db else (None, None, None)
@@ -1495,12 +1500,10 @@ def render_item(source, trials_by_arm, others, ctx):
     any_t = next(iter(trials_by_arm.values()))
     num = any_t.num
     body = [f"<h1>{num:02d}. {e(source)}</h1>"]
-    valid = source in VALID11
-    v = ctx["validity"].get(source)
-    body.append(f"<p>{'<span class=ok>유효 11개에 포함</span>' if valid else '<span class=warn>유효 11개에서 제외 (데이터셋 결함; 본 표에는 남김)</span>'}"
-                + (f" · 판정: {e(v[0])}" if v else "") + "</p>")
-    if v:
-        body.append(f"<details><summary>유효성 근거 (item-validity-20261126.md)</summary><p>{md_inline(v[1])}</p></details>")
+    count = len(EVALUATION.historical_valid)
+    valid = source in EVALUATION.historical_valid
+    body.append(f"<p>고정 환경 과거 감사(기술 통계): 유효 {count}개에 {'포함' if valid else '포함되지 않음'}. "
+                "실험군 간 비교 판정은 <a href='../index.html#paired-comparison'>쌍별 비교</a>에 있습니다.</p>")
     if not valid and DEFECTS_URL:
         body.append(f'<p class="dim">결함 설명 페이지: <a href="{e(DEFECTS_URL)}{"#" + DEFECT_ANCHOR[source] if source in DEFECT_ANCHOR else ""}">벤치 결함 과제 9개</a></p>')
     body.append('<nav class="toc">이 페이지: <a href="#results">실험군별 결과</a><a href="#compare">나란히 비교</a><a href="#task">과제 원문</a><a href="#grading">채점 방법</a></nav>')
@@ -1556,7 +1559,7 @@ def counts(trials: dict, only=None) -> collections.Counter:
     """Trials per trial_class (invalid ones included), plus `unscored_ready` and `scored`, the correctness denominator."""
     c = collections.Counter()
     for s, t in trials.items():
-        if only and s not in only:
+        if only is not None and s not in only:
             continue
         k = trial_class(t)
         c[k] += 1
@@ -1580,12 +1583,12 @@ ARM_DAG = {"D": "도구만 (선택)", "DF": "필수"}
 LEGEND = [("✓", "c-ok", "ready라고 했고 채점 통과"), ("✗r", "c-bad", "ready라고 했는데 채점 실패 (틀린 ready)"), ("b✓ b✗", "c-blk", "blocked 보고"),
           ("a✓ a✗", "c-ans", "Main이 Ticket 없이 직접 답함"), ("중단✗", "c-none", "개입으로 멈춤, 실패 처리"), ("무효", "c-none", "하네스 노출로 제외"),
           ("채점 없음 (r)", "c-none", "보상 없음: 틀린 것이 아님, 분모에서 제외 (r = ready였음)"), ("채점기 오류", "c-none", "보상 없이 채점기 오류 기록, 분모에서 제외"),
-          ("†", "", "유효 11개 밖 과제 (데이터셋 결함)")]
+          ("†", "", "고정 환경 과거 감사에서 유효하지 않은 과제 (기술 통계)")]
 
 
 def arm_stats(primary, k) -> dict:
     ts = [t for t in primary[k].values() if not t.invalid]
-    c, c11 = counts(primary[k]), counts(primary[k], VALID11)
+    c, c11 = counts(primary[k]), counts(primary[k], EVALUATION.historical_valid)
     tok = collections.Counter()
     for t in ts:
         for role, v in ((getattr(t, "tok_by", None) or {}) if t.has_db else {}).items():
@@ -1593,7 +1596,7 @@ def arm_stats(primary, k) -> dict:
     work = [t.work_ms for t in ts if t.work_ms]
     models = sorted({x["model"].split("/")[-1].split(" ")[0] for t in ts for x in (getattr(t, "rv", None) or {}).get("reviewers", {}).values()})
     return {"n": c["scored"], "pass": c["pass"], "wr": c["wrong_ready"], "other": c["fail"], "unscored": c["unscored"] + c["verifier_error"],
-            "counts": c, "pass11": c11["pass"], "n11": c11["scored"], "tok": tok, "work_med": statistics.median(work) / 60000 if work else 0,
+            "counts": c, "historical_pass": c11["pass"], "historical_n": c11["scored"], "tok": tok, "work_med": statistics.median(work) / 60000 if work else 0,
             "work_sum": sum(work) / 3600000, "models": models}
 
 
@@ -1606,14 +1609,14 @@ def overview_html(primary) -> str:
                     ("report", "ready(완료) 또는 blocked", "pivot"), ("채점", "새 컨테이너에서 과제 자신의 테스트. 보상 1만 통과", "grade")]),
          flow_html([("U (비교군)", "Pivot 대신 단일 에이전트 하나가 원문을 직접 받음", "u"), ("마지막 답", "'완료 주장'인지 규칙으로 분류", "warn"),
                     ("채점", "같은 채점기", "grade")]),
-         "<p class='callout'><b>틀린 ready</b> = 완료라고 보고했는데 채점 0. 이 벤치가 가장 줄이고 싶은 결과입니다. 리뷰어가 있는 실험군에서는 마지막 리뷰가 통과시킨 것만 ready가 되므로 틀린 ready는 곧 리뷰어가 놓친 것입니다. "
-         "<a href='reviewer.html'>리뷰어가 무엇을 받고 무엇을 못 보는지</a> · <a href='method.html'>벤치 방법</a></p>",
-         "<h2>실험군: 무엇이 다른가</h2><div class='tw'><table><tr><th>실험군</th><th>환경</th><th>완료를 판단하는 쪽</th><th>리뷰어 모델</th><th>DAG</th><th>통과</th><th>유효 11 중</th><th>틀린 ready</th></tr>"]
+         "<p class='callout'><b>틀린 ready</b> = 완료라고 보고했는데 채점 0. 이 기술 통계는 데이터셋 결함이나 비교 불가능한 입력을 구분하지 않으므로 리뷰 실패로 해석할 수 없습니다. "
+         "<a href='#paired-comparison'>주 비교와 제외 쌍</a> · <a href='reviewer.html'>리뷰어가 받는 입력</a> · <a href='method.html'>벤치 방법</a></p>",
+         f"<h2>실험군: 무엇이 다른가</h2><div class='tw'><table><tr><th>실험군</th><th>환경</th><th>완료를 판단하는 쪽</th><th>리뷰어 모델</th><th>DAG</th><th>통과</th><th>과거 감사 유효 {len(EVALUATION.historical_valid)} 중 (기술 통계)</th><th>틀린 ready</th></tr>"]
     for k, env, label, *_ in ARMS:
         s = st[k]
         h.append(f"<tr id='arm-{k}'><td><b title='{e(ARM_DESC[k])}'>{e(label)}</b></td><td>{e(ENVS[env][0].split(' (')[0])}</td><td>{e(ARM_GATE[k])}</td><td>{e(', '.join(s['models']) or '-')}</td>"
-                 f"<td>{e(ARM_DAG.get(k, '-'))}</td><td>{tally_html(s['counts'])}</td><td>{s['pass11']}/{s['n11']}</td><td class='{'bad' if s['wr'] else ''}'>{s['wr']}</td></tr>")
-    h.append("</table></div><p class='dim'>같은 환경 안에서만 비교합니다. 각 보고서는 실험군 차이 3개 이하를 노이즈로 봅니다. 실험군의 자세한 설명은 맨 아래 표에 있습니다.</p>")
+                 f"<td>{e(ARM_DAG.get(k, '-'))}</td><td>{tally_html(s['counts'])}</td><td>{s['historical_pass']}/{s['historical_n']}</td><td class='{'bad' if s['wr'] else ''}'>{s['wr']}</td></tr>")
+    h.append("</table></div><p class='dim'>과거 감사 수치는 이전 환경도 같은 과제 이름으로 집계한 기술 통계입니다. 주 비교에는 입력과 채점기 버전이 모두 확인되어야 합니다.</p>")
     h.append("<h3>결과 구성 (과제 20개, 무효 제외)</h3>" + bars_html(
         [(lab(k), [(st[k]["pass"], "ok", "채점 통과"), (st[k]["wr"], "bad", "틀린 ready"), (st[k]["other"], "warn", "실패: blocked·중단 등, 채점됨"),
                    (st[k]["unscored"], "gray", "채점 없음·채점기 오류 (분모 밖)")],
@@ -1636,20 +1639,28 @@ def overview_html(primary) -> str:
     return "".join(h)
 
 
+def render_paired(primary):
+    arms = {ARM_LABEL[arm]: {task: evaluation.Observation(t.evaluation_key, t.reward, bool(t.invalid))
+                             for task, t in primary[arm].items()}
+            for arm in evaluation.COMPARISON_ARMS if primary.get(arm)}
+    return evaluation.pairs_html(evaluation.compare(EVALUATION, arms))
+
+
 def render_index(primary, every, sources, ctx):
     body = ["<h1>Pivot 벤치 트라이얼 탐색기</h1>",
             "<p class='lead'>dev 20개 과제를 8개 실험군으로 한 번씩 돌린 기록입니다. 아래 그림과 표가 요약이고, 맨 아래 큰 표의 칸 하나가 트라이얼 하나입니다. "
             "트라이얼 페이지에는 입력, Main의 브리프, Executor 대화와 생각, 리뷰·체크 게이트·DAG 기록, 최종 diff, 채점 출력이 있습니다.</p>",
             "<p class='callout'><b>왜 틀렸나</b>: 고친 환경의 4개 실험군(R, R-terra, P, T)에서 채점 0이 나온 트라이얼을 하나씩 뜯어 본 결과는 <a href='why-fail.html'>실패 원인 페이지</a>에 있습니다.</p>",
             overview_html(primary),
-            "<h2>트라이얼 표</h2><p class='dim'>표기: ✓ ready이고 통과 · ✗r ready인데 실패(거짓 완료) · b✓/b✗ blocked 보고 · a✓/a✗ Main이 Ticket 없이 직접 답함 · 중단✗ 개입으로 멈춤 · 무효 하네스 노출로 제외 · † 유효 11개 밖(데이터셋 결함). 숫자는 작업 분 / 토큰 M. 새로 셌으며 보고서와의 대조는 아래에 있습니다.</p>"]
+            render_paired(primary),
+            "<h2>트라이얼 표</h2><p class='dim'>표기: ✓ ready이고 통과 · ✗r ready인데 실패 · b✓/b✗ blocked 보고 · a✓/a✗ Main이 Ticket 없이 직접 답함 · 중단✗ 개입으로 멈춤 · 무효 하네스 노출로 제외 · † 고정 환경 과거 감사에서 유효하지 않은 과제. 숫자는 작업 분 / 토큰 M.</p>"]
     for env in ("fix", "old"):
         arms = [a for a in ARMS if a[1] == env]
         body.append(f"<h2>{e(ENVS[env][0])}</h2><p class='dim'>{e(ENVS[env][1])}</p>")
         body.append('<div class="tw"><table class="main"><tr><th>#</th><th>과제</th>' + "".join(f"<th title='{e(ARM_DESC[a[0]])}'>{e(a[2])}</th>" for a in arms) + "</tr>")
         for s in sources:
             num = next((t.num for k in primary for x, t in primary[k].items() if x == s), 0)
-            row = f"<tr><td>{num:02d}</td><td><a href='{item_href(s)}'>{e(s)}</a>{'' if s in VALID11 else ' †'}</td>"
+            row = f"<tr><td>{num:02d}</td><td><a href='{item_href(s)}'>{e(s)}</a>{'' if s in EVALUATION.historical_valid else ' †'}</td>"
             for a in arms:
                 t = primary[a[0]].get(s)
                 if t is None:
@@ -1660,7 +1671,7 @@ def render_index(primary, every, sources, ctx):
                 row += (f"<td class='cell {cls}'><a href='{trial_href(t)}' title='{e(t.name)}'>{e(m)} <span class='dim'>{mins(t.work_ms)}′ · {mtok(t.tokens) if t.has_db else '-'}</span></a>"
                         + (f"<a class='dim' href='{item_href(s)}'>+{len(oth)} 시도</a>" if oth else "") + "</td>")
             body.append(row + "</tr>")
-        for label, only in (("통과 / 채점됨 (모든 20)", None), ("통과 / 채점됨 (유효 11)", VALID11)):
+        for label, only in (("통과 / 채점됨 (전체)", None), (f"통과 / 채점됨 (과거 감사 유효 {len(EVALUATION.historical_valid)}, 기술 통계)", EVALUATION.historical_valid)):
             row = f"<tr><td></td><td><b>{label}</b></td>"
             for a in arms:
                 row += f"<td>{tally_html(counts(primary[a[0]], only))}</td>"
@@ -1672,7 +1683,7 @@ def render_index(primary, every, sources, ctx):
                 + "</table></div>")
     body.append(f"<p class='dim'>생성: {datetime.now(KST).strftime('%Y-%m-%d %H:%M KST')} · <code>bench/explorer/build.py</code> · 가린 비밀값 {REDACTED[0]}곳</p>")
     (OUT / "index.html").write_text(page("Pivot 벤치 트라이얼 탐색기", "".join(body)))
-    ib = ["<h1>과제별 비교</h1><ul>"] + [f"<li><a href='{s}.html'>{e(s)}</a>{'' if s in VALID11 else ' †'}</li>" for s in sources] + ["</ul>"]
+    ib = ["<h1>과제별 비교</h1><ul>"] + [f"<li><a href='{s}.html'>{e(s)}</a>{'' if s in EVALUATION.historical_valid else ' †'}</li>" for s in sources] + ["</ul>"]
     (OUT / "items/index.html").write_text(page("과제별 비교", "".join(ib), 1))
 
 
@@ -1740,7 +1751,7 @@ def render_method(ctx):
          f"<li><b>SWE 히스토리 컷</b>: SWE 이미지에는 기준 트리 하나의 고아 커밋(<code>refs/bench-base</code>)만 남기고, 정답 패치는 <code>solution/</code>에만 둡니다. 히스토리를 남겼을 때 tutanota에서 <code>HEAD^</code>로 답이 새었습니다. ({S('bench-README', 'L42')})</li>",
          f"<li><b>환경 수정(2026-11-26)</b>: 하네스 파일을 이미지에서 빼고, SkillsBench 스킬을 업스트림 방식으로 <code>/skills</code>에 전달하고, jax의 <code>/app/reference</code>를 에이전트 이미지에서만 지우고, SB2에 붙던 보존 문장을 뺐습니다. ({S('env-fix-20261126')})</li>",
          f"<li><b>주의</b>: T와 P는 목록 v3로 돌아 jax 에이전트 이미지에 <code>/app/reference</code>가 있었습니다. jax는 T/P와 R 사이에 비교할 수 없습니다. ({S('fixenv-t')}, {S('fixenv-p')})</li>",
-         f"<li><b>무효 판정 규칙(C1–C4)</b>: 누출 없음, 입력만으로 답을 낼 수 있음, 정답이 유일하고 과제와 모순 없음, 실험군끼리 같은 입력. 20개 중 11개가 유효합니다. ({S('item-validity-20261126')})</li>",
+         f"<li><b>주 비교</b>: 누출 없음, 입력만으로 답을 낼 수 있음, 정답이 유일하고 과제와 모순 없음, oracle 통과 및 nop 실패가 필요합니다. 두 실험군의 입력과 채점기 버전도 일치해야 합니다. ({S('item-validity-20261126')})</li>",
          "</ul><h2>4. 감사</h2><ul>",
          f"<li><b>하네스 노출 감사</b>: 도구 호출 인자에서 벤치 소스, 실행 기록, 프로바이더 설정을 읽은 흔적을 찾습니다. 걸린 트라이얼은 하나씩 판정합니다. 이 탐색기는 같은 스크립트(<code>tools/harness-exposure-audit.py</code>)를 모든 잡에 다시 돌려 트라이얼마다 보여 줍니다. ({S('harness-exposure-audit')}, {S('fixenv-r.exposure')}, {S('fixenv-rterra.exposure')})</li>",
          f"<li><b>정답 찾기 검색 감사</b>: 루트(<code>/</code>)부터 정답 같은 이름(answer, golden, expected …)을 찾는 명령을 셉니다. 인자만 보고 출력은 보지 않습니다. 이 탐색기는 같은 스크립트(<code>tools/answer-search-audit.py</code>)를 아래 모든 잡에 다시 돌려 트라이얼마다 보여 줍니다. ({S('answer-search-audit')})</li>",
@@ -2295,8 +2306,8 @@ def render_reviewer(primary, ctx):
              "<div class='tw'><table><tr><th></th>" + th + "</tr>"
              + row("리뷰된 트라이얼", lambda k: str(len(reviewed[k])))
              + row("마지막 리뷰 pass → ready → 채점 실패", lambda k: f"<b>{len(pass_fail[k])}</b>")
-             + row("그중 유효 11개 과제", lambda k: str(sum(1 for t in pass_fail[k] if t.source in VALID11)))
-             + row("트라이얼", lambda k: " ".join(f"<a href='{trial_href(t)}'>{e(t.source.replace('swe-pro-v2-', '').replace('sb-', '')[:16])}</a>{'' if t.source in VALID11 else '†'}" for t in pass_fail[k]))
+             + row("그중 버전별 유효성 확인됨", lambda k: str(sum(1 for t in pass_fail[k] if not EVALUATION.audit(t.evaluation_key))))
+             + row("트라이얼 (†: 버전별 유효성 미충족)", lambda k: " ".join(f"<a href='{trial_href(t)}'>{e(t.source.replace('swe-pro-v2-', '').replace('sb-', '')[:16])}</a>{'†' if EVALUATION.audit(t.evaluation_key) else ''}" for t in pass_fail[k]))
              + "</table></div>")
     wf = _why_fail_review_table()
     if wf:
@@ -2483,12 +2494,6 @@ def load_ctx(every):
         else:  # older records name the batch; their job dir is <date>__<batch>
             for jd in JOBS.glob(f"*__{d.get('batch')}"):
                 ctx["runs"].setdefault(jd.name, d)
-    # validity table
-    ctx["validity"] = {}
-    for m in re.finditer(r"^\| ([a-z0-9-]+) \| (.*)$", (RES / "item-validity-20261126.md").read_text(), re.M):
-        cells = [c.strip() for c in m.group(2).split(" | ")]
-        if len(cells) >= 6:
-            ctx["validity"][m.group(1)] = (cells[4].strip("*"), cells[5])
     # harness exposure: recomputed over every trial with the existing tool (it globs <dir>/*/*__*)
     ctx["exposure"] = {}
     for n, d in enumerate(job_roots()):
@@ -2594,14 +2599,16 @@ def render_why_fail(primary):
 
 
 def configure(argv: list[str]) -> None:
-    global BENCH, JOBS, RES, OUT, REPO, DEFECTS_URL, RUBRIC_COVERAGE
+    global BENCH, JOBS, RES, OUT, REPO, DEFECTS_URL, RUBRIC_COVERAGE, EVALUATION
     ap = argparse.ArgumentParser(description="Build the bench trial explorer, a static site.")
     ap.add_argument("bench", type=Path, help="the bench directory: jobs/, bundles/, results/, lists/, runs.jsonl")
     ap.add_argument("--out", type=Path, help="where the site goes (default <bench>/results/explorer)")
     ap.add_argument("--repo", type=Path, default=HERE.parents[1], help="the Pivot checkout to read with git show")
     ap.add_argument("--defects-url", help="the page that explains the defective items, linked from their pages")
     ap.add_argument("--rubric-coverage", type=Path, help="rubric audit JSON (default <bench>/results/rubric_coverage.json)")
+    ap.add_argument("--manifest", type=Path, default=evaluation.DEFAULT_MANIFEST)
     a = ap.parse_args(argv)
+    EVALUATION = evaluation.Manifest.load(a.manifest)
     BENCH = a.bench.expanduser().resolve()
     JOBS, RES = BENCH / "jobs", BENCH / "results"
     OUT = (a.out or RES / "explorer").expanduser().resolve()

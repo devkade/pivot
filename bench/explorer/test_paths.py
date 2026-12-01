@@ -15,8 +15,7 @@ class CopiedBenchTree(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        build.BENCH = Path(self.tmp.name) / "copy"
-        build.JOBS = build.BENCH / "jobs"
+        build.configure([str(Path(self.tmp.name) / "copy")])
         self.trial = build.JOBS / "2026-11-20__10-00-00" / "01-x--t__abc"
         self.trial.mkdir(parents=True)
 
@@ -53,6 +52,11 @@ def stub(work_ms):
 
 
 class Median(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        build.configure([tmp.name])
+
     def test_an_even_sample_takes_the_mean_of_the_middle_two(self):
         primary = {"t": {i: stub(ms) for i, ms in enumerate([60000, 120000, 180000, 600000])}}
         self.assertEqual(build.arm_stats(primary, "t")["work_med"], 2.5)
