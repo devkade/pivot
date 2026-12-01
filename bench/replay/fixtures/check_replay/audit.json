@@ -1,0 +1,36 @@
+{
+  "artifacts": [
+    {"id": "before", "role": "base", "path": "base", "label_evidence": "Unchanged workspace: no result yet."},
+    {"id": "answer", "role": "correct", "path": "correct", "label_evidence": "The task requires the exact line ready: 42."},
+    {"id": "off-by-one", "role": "near-miss", "path": "near-miss", "label_evidence": "The line has the right format but gives 41 instead of 42."}
+  ],
+  "checks": [
+    {
+      "id": "prefix",
+      "authorship": "builder-authored",
+      "command": "sh check.sh",
+      "file": "check.sh",
+      "archived_file": "weak.sh",
+      "sha256": "800503f4b702c4a7a44428dec1a23995ab71da85bf8850de9e076e289cb5fc7c",
+      "assertion_exit": 1
+    },
+    {
+      "id": "wrong-expectation",
+      "authorship": "independently-specified",
+      "command": "sh check.sh",
+      "file": "check.sh",
+      "archived_file": "strict.sh",
+      "sha256": "8f6b13a1f335d7fb8c5ba3cdf3a575a67458d3f1c6faf95135bca1e481f3716a",
+      "assertion_exit": 1
+    },
+    {
+      "id": "not-saved",
+      "authorship": "builder-authored",
+      "command": "sh check.sh",
+      "file": "check.sh",
+      "archived_file": "lost.sh",
+      "sha256": "800503f4b702c4a7a44428dec1a23995ab71da85bf8850de9e076e289cb5fc7c",
+      "assertion_exit": 1
+    }
+  ]
+}
