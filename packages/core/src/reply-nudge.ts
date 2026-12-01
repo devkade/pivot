@@ -55,7 +55,7 @@ async function readRun(api: HookApi, run: RunSummary, context: Context) {
   const asked = new Set<string>();
   const obligations: { thread: string; alternatives: string[] }[] = [];
   const authorized = new Set<string>();
-  const nudged = new Set<string>();
+  const nudged = new Map<string, readonly string[]>();
   const replied = new Set<string>();
   let restrictReply = false;
   let cursor: Parameters<HookApi["entries"]>[2];
@@ -66,8 +66,9 @@ async function readRun(api: HookApi, run: RunSummary, context: Context) {
       restrictReply ||= route.restricted;
       for (const thread of route.threads) authorized.add(thread);
       if (entry.kind === REPLY_NUDGE_ENTRY) {
-        const threads = (entry.data as { threadKeys?: unknown } | undefined)?.threadKeys;
-        if (Array.isArray(threads)) for (const thread of threads) if (typeof thread === "string") nudged.add(thread);
+        const data = entry.data as { threadKeys?: string[]; obligations?: { thread: string; alternatives: string[] }[] } | undefined;
+        for (const thread of data?.threadKeys ?? []) nudged.set(thread, [thread]);
+        for (const { thread, alternatives } of data?.obligations ?? []) nudged.set(thread, alternatives);
       }
       for (const message of entry.model ?? []) {
         if (message.role === "user") for (const thread of threadsAskedIn(entry, textOf(message))) {
@@ -85,15 +86,15 @@ async function readRun(api: HookApi, run: RunSummary, context: Context) {
     cursor = page.next;
   } while (cursor !== undefined);
   for (const { thread, alternatives } of obligations) if (!alternatives.some((key) => replied.has(key))) asked.add(thread);
-  return { asked, nudged, replied, restrictReply, authorized };
+  return { asked, nudged, replied, restrictReply, authorized, obligations };
 }
 
 async function settleRun(rt: Runtime, api: HookApi, run: RunSummary, context: Context): Promise<void> {
   const answer = (await api.entry(run.answer, context))?.model?.find((message) => message.role === "assistant");
   if (answer === undefined || textOf(answer).trim() === "") return;
-  const { asked, nudged, replied, restrictReply, authorized } = await readRun(api, run, context);
+  const { asked, nudged, replied, restrictReply, authorized, obligations } = await readRun(api, run, context);
   // Already nudged once and still no `reply`: say so where an operator looks, and ask nothing more.
-  const lost = [...nudged].filter((thread) => !replied.has(thread));
+  const lost = [...nudged].filter(([, alternatives]) => !alternatives.some((key) => replied.has(key))).map(([thread]) => thread);
   if (lost.length > 0) rt.emit({ kind: "answer-not-sent", threadKeys: lost });
   const owed = [...asked].filter((thread) => !replied.has(thread) && !nudged.has(thread));
   if (owed.length === 0) return;
@@ -104,7 +105,7 @@ async function settleRun(rt: Runtime, api: HookApi, run: RunSummary, context: Co
       content: replyNudgeText(owed),
       requestId: `reply-nudge:${run.answer}`,
       whenBusy: "followUp",
-      entry: { kind: REPLY_NUDGE_ENTRY, data: { threadKeys: owed, restrictReply, replyThreads: [...authorized] } },
+      entry: { kind: REPLY_NUDGE_ENTRY, data: { threadKeys: owed, restrictReply, replyThreads: [...authorized], obligations: obligations.filter(({ thread }) => owed.includes(thread)) } },
     },
     CTX,
   );
