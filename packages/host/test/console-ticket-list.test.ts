@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { TicketStatus } from "@pivot/core";
-import { collectPages, lookOf, SECTION_STATUSES, sortInFlight, TICKET_LOOK, TICKET_SECTION } from "../src/server/static/state/model.js";
+import { collectPages, joinReads, lookOf, SECTION_STATUSES, sortInFlight, TICKET_LOOK, TICKET_SECTION } from "../src/server/static/state/model.js";
 
 // Every status the core has, as a record, so a status added to the core and not here fails to compile.
 const EVERY: Record<TicketStatus, true> = { working: true, attention: true, blocked: true, idle: true, completed: true, dropped: true, stopped: true, faulted: true };
@@ -63,4 +63,12 @@ test("a list in pages is read to its end, or until enough, and a cursor that doe
   const stuck = async () => ({ items: ["x"], next: "same", counts: {} });
   const repeated = await collectPages(async (cursor: string | undefined) => (cursor === undefined ? stuck() : { items: ["y"], next: "same", counts: {} }));
   assert.deepEqual(repeated, { items: ["x", "y"], next: undefined, counts: {} });
+});
+
+test("the list's reads join into one Ticket each: the newest activity wins, at its first place; a tie goes to the later read", () => {
+  const at = (ticketId: string, status: string, updatedAt: number) => ({ ticketId, status, updatedAt });
+  assert.deepEqual(joinReads([at("A", "working", 5), at("B", "working", 4)], [at("A", "completed", 6), at("C", "dropped", 1)]), [at("A", "completed", 6), at("B", "working", 4), at("C", "dropped", 1)]);
+  assert.deepEqual(joinReads([at("A", "working", 7)], [at("A", "completed", 6)]), [at("A", "working", 7)], "resumed after the finished read");
+  assert.deepEqual(joinReads([at("A", "working", 6)], [at("A", "stopped", 6)]), [at("A", "stopped", 6)]);
+  assert.deepEqual(joinReads([at("A", "working", 2), at("A", "working", 3)]), [at("A", "working", 3)], "met twice in one paged read");
 });

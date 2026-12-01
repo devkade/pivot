@@ -706,6 +706,23 @@ test("a list read answered after a newer one started is dropped, so a late answe
   assert.deepEqual(store.state.tickets, [{ ticketId: "R1", status: "working" }]);
 });
 
+test("a Ticket that ends or resumes between the in-flight and the finished answer is listed once, as its newest self", async () => {
+  let versions: Record<"inFlight" | "finished", object[]> = { inFlight: [], finished: [] };
+  const { actions, store } = harness((call) => {
+    if (!call.path.startsWith("/api/tickets?")) return undefined;
+    const finished = new URL(call.path, "http://console.test").searchParams.getAll("status").includes("completed");
+    return { status: 200, body: { items: finished ? versions.finished : versions.inFlight, counts: {} } };
+  });
+  // The in-flight read saw T1 working; by the finished read, it had completed.
+  versions = { inFlight: [{ ticketId: "T1", status: "working", updatedAt: 1 }, { ticketId: "T2", status: "working", updatedAt: 1 }], finished: [{ ticketId: "T1", status: "completed", updatedAt: 2 }] };
+  await actions.refreshTickets();
+  assert.deepEqual(store.state.tickets, [{ ticketId: "T1", status: "completed", updatedAt: 2 }, { ticketId: "T2", status: "working", updatedAt: 1 }]);
+  // The other way: the finished read saw T1 completed; a message resumed it before the in-flight read.
+  versions = { inFlight: [{ ticketId: "T1", status: "working", updatedAt: 3 }], finished: [{ ticketId: "T1", status: "completed", updatedAt: 2 }] };
+  await actions.refreshTickets();
+  assert.deepEqual(store.state.tickets, [{ ticketId: "T1", status: "working", updatedAt: 3 }]);
+});
+
 test("when a conversation's first page is told, whether older entries remain is already known, so a summary's cost is not called partial", async () => {
   const { actions, store } = harness((call) => (call.path.startsWith("/api/history") ? { status: 200, body: { items: [{ id: "1", at: 1, kind: "assistant", text: "a" }], next: undefined } } : undefined));
   const seen: (boolean | undefined)[] = [];

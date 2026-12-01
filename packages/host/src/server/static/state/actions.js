@@ -4,7 +4,7 @@
 // (`client.js`).
 
 import { destination } from "./destination.js";
-import { collectPages, defaultLevel, nextLevel, SECTION_STATUSES, thinkingLabel, toggleFold } from "./model.js";
+import { collectPages, defaultLevel, joinReads, nextLevel, SECTION_STATUSES, thinkingLabel, toggleFold } from "./model.js";
 import { formatRoute, parseRoute } from "./route.js";
 import { conversationParam, MAIN, openTickets, sameView, viewKey, viewOfKey } from "./store.js";
 import { closeTab, withTab } from "./tabs.js";
@@ -289,7 +289,7 @@ export function createActions({ store, client, storage, setTimeout, randomId, no
         collectPages(ticketPage(SECTION_STATUSES.finished, FINISHED_PAGE), (items) => items.length < wanted),
       ]);
       if (read !== listReads) return;
-      state.tickets = [...open.items, ...done.items];
+      state.tickets = joinReads(open.items, done.items);
       state.finished = { total: SECTION_STATUSES.finished.reduce((sum, status) => sum + (done.counts?.[status] ?? 0), 0), more: done.next !== undefined };
       state.ticketsRead = { failed: false, readAt: now() };
     } catch {

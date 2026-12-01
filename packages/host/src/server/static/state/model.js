@@ -114,6 +114,21 @@ export async function collectPages(readPage, more = () => true) {
   }
 }
 
+/**
+ * The list's reads joined into one, a Ticket once. The in-flight and finished reads run side by side (and a paged read
+ * can meet a Ticket twice when its activity moves it), so a Ticket that ended or resumed between two answers comes in
+ * both: the version with the newest activity stays, at the place it was first seen; on a tie the later read's does.
+ * @param {...{ ticketId: string, updatedAt: number }[]} reads in the order they were asked
+ */
+export function joinReads(...reads) {
+  const byId = new Map();
+  for (const ticket of reads.flat()) {
+    const seen = byId.get(ticket.ticketId);
+    if (seen === undefined || ticket.updatedAt >= seen.updatedAt) byId.set(ticket.ticketId, ticket);
+  }
+  return [...byId.values()];
+}
+
 /** `"<provider>/<model>"` to the model id alone, for the toolbar, the picker and the transcript. */
 export function shortModel(model) {
   if (!model) return "";
