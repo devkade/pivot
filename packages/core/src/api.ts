@@ -300,6 +300,8 @@ export interface QuestionView {
  * the Unix epoch): the reader subtracts its own clock, so nothing here goes stale in storage.
  */
 export interface TicketActivity {
+  /** Present when the Executor runs outside a conversation the core can observe. */
+  readonly unavailable?: true;
   /** Present while a run is in flight on the Ticket's Executor conversation. */
   readonly run?: {
     /** Tool rounds the run has taken (`pi.live.run.turns`). */
@@ -345,7 +347,7 @@ export interface TicketView {
   readonly latestReport?: Report & { readonly receivedAt: number };
   /** The newest delivery of the open period on which Main added context or a pointer: what it told the Executor. */
   readonly deliveryContext?: { readonly context?: string; readonly pointsAt?: string; readonly at: number };
-  /** What the Executor is doing now; only when the read asked for it, for a Ticket that has not ended and has run. */
+  /** Requested activity for an open Ticket: recorded run details, or an indication the Executor cannot be observed. */
   readonly activity?: TicketActivity;
   /** Set once the Ticket ended with a result (Completed with Ready; Dropped with Dropped). */
   readonly outcome?: {

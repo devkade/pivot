@@ -3,12 +3,12 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createFakeMessenger } from "@pivot/extension-api/testing";
+import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
 import type { TicketActivity, TicketView } from "../src/api.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import { ticketIdFrom } from "../src/slug.ts";
 import { ACTIVITY_ARGUMENT_MAX, ACTIVITY_TEXT_MAX, activityText, ageOf, formatPage, formatTicket, TOOL_OUTPUT_MAX } from "../src/view-text.ts";
-import { call, say, scripted, SOURCE, startPivot, withTimeout, workDirEnv, type Started } from "./kit.ts";
+import { call, deferred, say, scripted, SOURCE, startPivot, withTimeout, workDirEnv, type Started } from "./kit.ts";
 import { parseTicketDetail, parseTicketList } from "./read-format.ts";
 import { clockAt, mainForReads, T0, type MainReads } from "./read-kit.ts";
 import { profileExecutor, TEST_OPTIONS } from "./recovery-kit.ts";
@@ -122,6 +122,36 @@ test("TA2: a run the turn cap cut off reads as no run in flight, ended turn_limi
     assert.equal(listed.find((item) => item.ticketId === capped)?.activity, "idle; last run ended turn_limit (1 turn)");
     assert.equal(listed.find((item) => item.ticketId === quiet)?.activity, "idle; last run answered");
   } finally {
+    await pivot.stop();
+  }
+});
+
+test("an external Executor in flight reports unavailable activity in both list and detail", TEST_OPTIONS, async () => {
+  const main = mainForReads();
+  const started = deferred();
+  const finish = deferred();
+  const external = createFakeExecutor();
+  const executor = {
+    ...external,
+    async start(...args: Parameters<typeof external.start>) {
+      await external.start(...args);
+      started.resolve();
+    },
+  };
+  const pivot = await startPivot({ main, executor });
+  try {
+    const trigger = await pivot.messenger.emit({ text: "work externally", addressed: false });
+    const ticketId = ticketIdOf(SOURCE, trigger.triggerId, 0);
+    external.script(ticketId, [{ state: "progress", text: "external work" }], { gate: finish.promise });
+    await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "Run external work" });
+    await withTimeout(started.promise, "the external Executor to start");
+
+    const detail = parseTicketDetail(await readTickets(pivot, main, { ticketId }));
+    const listed = parseTicketList(await readTickets(pivot, main)).items.find((item) => item.ticketId === ticketId);
+    assert.deepEqual([detail.activity, listed?.activity], ["activity unavailable", "activity unavailable"]);
+  } finally {
+    finish.resolve();
+    await external.settle();
     await pivot.stop();
   }
 });

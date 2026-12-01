@@ -5,7 +5,7 @@ import { AgentDoc, type ConversationId, LiveDoc, type LiveState, type TaskId, ty
 import type { TicketActivity } from "./api.ts";
 import { CTX } from "./ctx.ts";
 import type { ReadRuntime } from "./runtime-context.ts";
-import { isEnded, laneIn, type TicketRecord } from "./ticket-lookup.ts";
+import { checkpointOf, isEnded, laneIn, type TicketRecord } from "./ticket-lookup.ts";
 import { ACTIVITY_ARGUMENT_MAX, clip } from "./view-text.ts";
 
 // The argument that says what a call is doing, by the names the coding tools use; else the first string argument.
@@ -54,14 +54,14 @@ async function ranBefore(rt: ReadRuntime, lane: ConversationId): Promise<boolean
 }
 
 /**
- * The activity of an open Ticket's Executor conversation; undefined once the period ended, and before the conversation
- * exists, or while it has not started a run yet. A conversation that is not busy reports how its newest run ended: Durable
- * keeps `runFailure` until the next run starts, so no failure on a conversation that ran before means the newest run answered.
+ * The activity of an open Ticket's Executor conversation. If the start phase settled without one, the Executor's
+ * activity is unavailable. A conversation that ran before and is not busy reports how its newest run ended: Durable
+ * keeps `runFailure` until the next run starts, so no failure means the newest run answered.
  */
 export async function activityOf(rt: ReadRuntime, record: TicketRecord): Promise<TicketActivity | undefined> {
   if (isEnded(record)) return undefined;
   const lane = (await rt.harness.commit((tx) => laneIn(tx, record), CTX)) as ConversationId | null;
-  if (lane === null) return undefined;
+  if (lane === null) return checkpointOf(record)?.phase === "settle" ? { unavailable: true } : undefined;
   const state = await rt.harness.snapshot(LiveDoc, lane, CTX);
   if (state === undefined) return undefined;
   const run = state.run;
