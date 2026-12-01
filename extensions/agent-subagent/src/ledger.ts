@@ -8,7 +8,8 @@ const DEFECT_ID = "^D[0-9]+$";
 
 const criterionSchema = obj({ id: str(), statement: str(), added: opt(str()) });
 const openDefectSchema = obj({ id: str({ pattern: DEFECT_ID }), finding: findingSchema });
-const ledgerSchema = obj({ criteria: arr(criterionSchema), open: arr(openDefectSchema), raised: int({ minimum: 0 }), passed: opt(str()) });
+const unmetSchema = obj({ id: str(), evidence: str() });
+const ledgerSchema = obj({ criteria: arr(criterionSchema), open: arr(openDefectSchema), raised: int({ minimum: 0 }), unmet: opt(arr(unmetSchema)), passed: opt(str()) });
 
 export const judgedSchema = obj({
   id: str({ description: "The criterion's id, as given in the criteria" }),
@@ -121,5 +122,6 @@ export function nextLedger(ledger: Ledger, judgement: Judgement, graphExists: bo
   );
   const criteria = graphExists ? ledger.criteria : ledger.criteria.length === 0 ? own : [...ledger.criteria, ...added];
   const passed = judgement.verdict === "pass" ? snapshot : ledger.passed;
-  return { criteria, open: defectsOf(ledger, judgement), raised: ledger.raised + freshFindings(judgement).length, ...(passed === undefined ? {} : { passed }) };
+  const unmet = unmetCriteria(judgement.criteria).map((item) => ({ id: item.id, evidence: item.evidence }));
+  return { criteria, open: defectsOf(ledger, judgement), raised: ledger.raised + freshFindings(judgement).length, ...(unmet.length === 0 ? {} : { unmet }), ...(passed === undefined ? {} : { passed }) };
 }

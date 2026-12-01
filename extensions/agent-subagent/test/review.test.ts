@@ -512,10 +512,10 @@ const failStep = (): Step[] => [
 ];
 
 test("rebuttals with no failed review are ignored", async () => {
-  const none = await run([call("review", { rebuttals: [{ defect: "D1", evidence: "e" }] }), call("verdict", { verdict: "pass" }), say("reviewer done"), say("end")]);
+  const none = await run([call("review", { rebuttals: [{ defect: "D1", command: "c", output: "o" }] }), call("verdict", { verdict: "pass" }), say("reviewer done"), say("end")]);
   assert.match(resultsOf(none, "review")[0]!, /^review pass /);
   assert.ok(!none.reviewerSaw[0]!.includes("Rebuttal evidence"));
-  const passed = await run([call("review"), call("verdict", { verdict: "pass" }), say("reviewer done"), call("review", { rebuttals: [{ defect: "D1", evidence: "e" }] }), call("verdict", { verdict: "pass" }), say("reviewer done"), say("end")]);
+  const passed = await run([call("review"), call("verdict", { verdict: "pass" }), say("reviewer done"), call("review", { rebuttals: [{ defect: "D1", command: "c", output: "o" }] }), call("verdict", { verdict: "pass" }), say("reviewer done"), say("end")]);
   assert.match(resultsOf(passed, "review")[1]!, /^review pass /);
   assert.ok(!passed.reviewerSaw.some((seen) => seen.includes("Rebuttal evidence")));
 });
@@ -523,22 +523,42 @@ test("rebuttals with no failed review are ignored", async () => {
 test("rebuttals after a failed review reach the next reviewer with the earlier finding, and a second failure still counts", async () => {
   const r = await run([
     ...failStep(),
-    call("review", { rebuttals: [{ defect: "D2", evidence: "REBUT-EVIDENCE ran it" }] }),
+    call("review", { rebuttals: [{ defect: "D2", command: "REBUT-CMD", output: "REBUT-OUT" }] }),
     call("verdict", { verdict: "fail", findings: [{ claim: "still wrong", evidence: "z", ...WITNESS }], previous: [OPEN("D1"), OPEN("D2")] }),
     say("reviewer done"),
     call("report", { state: "ready", text: "done" }),
     say("end"),
   ]);
   assert.equal(r.reviewerSaw.length, 2);
-  assert.ok(r.reviewerSaw[1]!.includes("SECOND-CLAIM wrong") && r.reviewerSaw[1]!.includes("REBUT-EVIDENCE ran it"));
-  assert.ok(r.reviewerSaw[1]!.includes("D1. FIRST-CLAIM wrong") && r.reviewerSaw[1]!.includes("D2. SECOND-CLAIM wrong"));
+  assert.ok(r.reviewerSaw[1]!.includes("REBUT-CMD") && r.reviewerSaw[1]!.includes("REBUT-OUT"));
+  assert.ok(r.reviewerSaw[1]!.includes("D1.") && r.reviewerSaw[1]!.includes("D2."));
+  assert.ok(!r.reviewerSaw[1]!.includes("SECOND-CLAIM wrong") && !r.reviewerSaw[1]!.includes("FIRST-CLAIM wrong"), "the earlier reviewer's sentences are withheld");
   assert.ok(!r.reviewerSaw[1]!.includes("NOTE-CLAIM"), "defect ids count defects only");
   assert.match(resultsOf(r, "review")[1]!, /^review fail /);
   assert.match(resultsOf(r, "report")[0]!, /refused: the latest review failed/);
 });
 
+test("a re-review gets the open ids, commands and outputs, and the record keeps what was withheld", async () => {
+  const r = await run([
+    call("touch", { path: "hello.txt", text: "bye" }),
+    call("review"),
+    call("verdict", { verdict: "fail", criteria: [{ id: "C1", result: "missed", statement: "S", evidence: "e" }], findings: [{ criterion: "C1", claim: "VERDICT-SENTENCE says bye", evidence: "REVIEWER-PROSE", ...WITNESS }] }),
+    say("reviewer done"),
+    call("review", { rebuttals: [{ defect: "D1", command: "cat hello.txt", output: "REBUT-OUT" }] }),
+    call("verdict", { verdict: "pass", criteria: [{ id: "C1", result: "met", statement: "S", evidence: "e" }], previous: [{ id: "D1", status: "invalid", evidence: "x" }] }),
+    say("reviewer done"),
+    say("end"),
+  ]);
+  const seen = r.reviewerSaw[1]!;
+  assert.match(seen, /D1\. \[C1\]\n {3}Earlier run: cat hello\.txt\n {3}Printed: bye\n {3}The worker ran in answer: cat hello\.txt\n {3}Printed: REBUT-OUT/);
+  assert.ok(!seen.includes("VERDICT-SENTENCE") && !seen.includes("REVIEWER-PROSE") && !seen.includes("Rebuttal from the worker"));
+  assert.ok(seen.includes("C1: S"), "the open criterion id is still given");
+  const second = r.results.filter((result) => result.name === "review")[1]!;
+  assert.deepEqual((second.details as { withheld: unknown }).withheld, [{ id: "D1", claim: "VERDICT-SENTENCE says bye", evidence: "REVIEWER-PROSE" }]);
+});
+
 test("a rebuttal naming a finding that does not exist is refused", async () => {
-  const r = await run([...failStep(), call("review", { rebuttals: [{ defect: "D3", evidence: "e" }] }), say("end")]);
+  const r = await run([...failStep(), call("review", { rebuttals: [{ defect: "D3", command: "c", output: "o" }] }), say("end")]);
   assert.match(resultsOf(r, "review")[1]!, /open defects are D1, D2; there is no open defect D3/);
 });
 
@@ -721,7 +741,7 @@ test("defects keep their ids across rounds, every open one must be accounted for
     call("review"),
     call("verdict", { verdict: "fail", findings: [defect("FIRST-CLAIM"), defect("SECOND-CLAIM")] }),
     say("reviewer done"),
-    call("review", { rebuttals: [{ defect: "D1", evidence: "REBUT-ONE ran it" }] }),
+    call("review", { rebuttals: [{ defect: "D1", command: "REBUT-CMD", output: "REBUT-OUT" }] }),
     refusedBy(log, "verdict", { verdict: "fail", findings: [defect("NEW-CLAIM")], previous: [fixed("D1")] }),
     refusedBy(log, "verdict", { verdict: "fail", previous: [{ id: "D1", status: "fixed", evidence: "looks fine" }, OPEN("D2")] }),
     refusedBy(log, "verdict", { verdict: "pass", previous: [fixed("D1"), OPEN("D2")] }),
@@ -736,8 +756,9 @@ test("defects keep their ids across rounds, every open one must be accounted for
     say("end"),
   ]);
   const seen = r.reviewerSaw[1]!;
-  assert.match(seen, /D1\. FIRST-CLAIM[^\n]*\n {3}Ran: cat hello\.txt\n {3}Printed: bye\n {3}Rebuttal from the worker: REBUT-ONE ran it/);
-  assert.match(seen, /D2\. SECOND-CLAIM[^\n]*\n {3}Ran: cat hello\.txt\n {3}Printed: bye(\n\n|$)/);
+  assert.match(seen, /D1\.\n {3}Earlier run: cat hello\.txt\n {3}Printed: bye\n {3}The worker ran in answer: REBUT-CMD\n {3}Printed: REBUT-OUT/);
+  assert.match(seen, /D2\.\n {3}Earlier run: cat hello\.txt\n {3}Printed: bye(\n\n|$)/);
+  assert.ok(!seen.includes("FIRST-CLAIM") && !seen.includes("SECOND-CLAIM"), "no verdict sentence of the earlier reviewer reaches the next one");
   assert.match(log[0]!, /Account for every open defect in `previous`\. Missing: D2/);
   assert.match(log[1]!, /fixed and open each need `command` and `output`/);
   assert.match(log[2]!, /A pass is refused while a previous defect is still open/);
@@ -747,8 +768,8 @@ test("defects keep their ids across rounds, every open one must be accounted for
   assert.match(second, /^review fail [0-9a-f]{64}\nPrevious defects:\nD1: fixed\nD2: open\nThe reviewer failed the work\. Defects:\nD2\. SECOND-CLAIM[\s\S]*\nD3\. NEW-CLAIM/);
   assert.ok(!second.includes("D1. FIRST-CLAIM"), "a fixed defect is not a defect of this review");
   assert.match(resultsOf(r, "report")[0]!, /refused: the latest review failed/);
-  assert.ok(r.reviewerSaw[2]!.includes("D2. SECOND-CLAIM") && r.reviewerSaw[2]!.includes("D3. NEW-CLAIM"));
-  assert.ok(!r.reviewerSaw[2]!.includes("FIRST-CLAIM"), "a closed defect is not carried");
+  assert.ok(r.reviewerSaw[2]!.includes("D2.") && r.reviewerSaw[2]!.includes("D3."));
+  assert.ok(!r.reviewerSaw[2]!.includes("D1."), "a closed defect is not carried");
   assert.match(resultsOf(r, "review")[2]!, /^review pass [0-9a-f]{64}\nPrevious defects:\nD2: fixed\nD3: fixed\n/);
 });
 
@@ -773,7 +794,7 @@ test("invalid closes a defect with evidence and it is not carried on, and a fail
   assert.match(log[0]!, /invalid needs `evidence`/);
   assert.match(resultsOf(r, "review")[1]!, /^review fail [0-9a-f]{64}\nPrevious defects:\nD1: open\nThe reviewer failed the work\. Defects:\nD1\. ONLY-CLAIM/);
   assert.match(resultsOf(r, "review")[2]!, /^review pass [0-9a-f]{64}\nPrevious defects:\nD1: invalid\n/);
-  assert.ok(r.reviewerSaw[2]!.includes("D1. ONLY-CLAIM"));
+  assert.ok(r.reviewerSaw[2]!.includes("D1.") && !r.reviewerSaw[2]!.includes("ONLY-CLAIM"));
   assert.ok(!r.reviewerSaw[3]!.includes("ONLY-CLAIM") && !r.reviewerSaw[3]!.includes("Account for each one"), "nothing is carried to the review after it closed");
 });
 
