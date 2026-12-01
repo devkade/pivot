@@ -116,15 +116,25 @@ export async function collectPages(readPage, more = () => true) {
 
 /**
  * The list's reads joined into one, a Ticket once. The in-flight and finished reads run side by side (and a paged read
- * can meet a Ticket twice when its activity moves it), so a Ticket that ended or resumed between two answers comes in
- * both: the version with the newest activity stays, at the place it was first seen; on a tie the later read's does.
- * @param {...{ ticketId: string, updatedAt: number }[]} reads in the order they were asked
+ * can meet a Ticket twice when its activity moves it). A Stopped Ticket cannot resume, and its summary can lose the
+ * live progress timestamp, so Stopped wins over other states. Otherwise prefer the newest activity, breaking ties in
+ * favor of the last copy. The Ticket keeps its first position in the list.
+ * @template {{ ticketId: string, status: string, updatedAt: number }} Ticket
+ * @param {...Ticket[]} reads
+ * @returns {Ticket[]}
  */
 export function joinReads(...reads) {
+  /** @type {Map<string, Ticket>} */
   const byId = new Map();
   for (const ticket of reads.flat()) {
     const seen = byId.get(ticket.ticketId);
-    if (seen === undefined || ticket.updatedAt >= seen.updatedAt) byId.set(ticket.ticketId, ticket);
+    if (seen === undefined) {
+      byId.set(ticket.ticketId, ticket);
+      continue;
+    }
+    const stopped = ticket.status === "stopped";
+    const seenStopped = seen.status === "stopped";
+    if (stopped !== seenStopped ? stopped : ticket.updatedAt >= seen.updatedAt) byId.set(ticket.ticketId, ticket);
   }
   return [...byId.values()];
 }
