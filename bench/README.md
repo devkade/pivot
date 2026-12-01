@@ -64,6 +64,7 @@ A SWE image holds one orphan commit with exactly the base tree (ref `refs/bench-
 | `run_batch.py` | Draws items by seed, builds bundles, runs them through Harbor, appends to the run log |
 | `report.py` | Joins rewards with outcomes per group and dataset: false completion rate with precision and recall of `ready` (bootstrap over items), `deadline` and `answered` apart, each false completion's class from `~/.pivot-dev/bench/audits/<batch>.json`, missed block rate, routing |
 | `check_outcomes.py` | Recomputes each item's outcome from the trial's own records (Pivot's status reader, the last Report, the runner's budget stops) and lists any item where it differs from the runner's |
+| `merge_jobs.py` | Joins the jobs of one batch run on several hosts (`run_batch.py --shard`) into one job directory, with `merged.json` naming each trial's host |
 
 Outside the repo, under `~/.pivot-dev/bench/`:
 
@@ -122,6 +123,10 @@ Benchmark data never goes into the repo: the datasets carry a "never in training
    ```
 
    `--items` can be given more than once; the sample is drawn from all lists together. `--dry` builds the bundles and prints the record without running. A new `--name` is required for every batch.
+
+   `--heavy-concurrency N` caps heavy bundles (any SWE item) at N under the total `--concurrency`: the runner then starts each bundle as its own `harbor trial start` in one job directory, and a free slot goes to the first waiting bundle the caps allow, so light items keep running while a SWE item waits. `--holdable` starts trials the same way with no heavy cap, and `--host-cap N` (which implies it) starts a trial only while the host runs fewer than N trial `main` containers in all, this batch's and other jobs'. In this mode a guard pauses new starts by creating `<batch>/HOLD` (deleting it resumes); running trials go on. Without any of the three the batch is one `harbor run -n <concurrency>`, as before.
+
+   `--shard K/N` runs share K of N of the seeded sample on this host (heavy and light bundles dealt round-robin apart), for a batch split across machines. Run the same command with `--shard 0/2` on one host and `--shard 1/2` on the other, copy the second job back, and join both with `python3 bench/merge_jobs.py <jobs>/<date>__<batch> mini=<job> macbook=<job>`; the merged job reads like one for `report.py` and `check_outcomes.py`. The setup of the second host is in `~/.pivot-dev/bench/results/two-host-setup.md`.
 
 5. **Report:**
 
