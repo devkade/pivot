@@ -20,10 +20,10 @@ export function refusalText(state: string, history: ReviewHistory, digestNow: st
   if (latest.verdict === "pass" && digestNow === latest.digest) return undefined;
   if (reviews >= rounds) {
     const why = latest.verdict === "fail" ? "failed" : "passed, but files changed after it";
-    return `report ready refused: this Ticket has used all ${rounds} reviews, which is the limit, and the latest ${why}. Report blocked instead, naming the defects that remain.`;
+    return `report ready refused: this Ticket has used all ${rounds} reviews, which is the limit, and the latest ${why}. Report blocked instead, naming the defects and unmet criteria that remain.`;
   }
   if (latest.verdict === "fail") {
-    return `report ready refused: the latest review failed. Fix the defects it named, call \`review\` again, then report.${left(rounds, reviews)}`;
+    return `report ready refused: the latest review failed. Fix the defects and unmet criteria it named, call \`review\` again, then report.${left(rounds, reviews)}`;
   }
   return `report ready refused: files changed after the review passed. Call \`review\` again, then report.${left(rounds, reviews)}`;
 }

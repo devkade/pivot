@@ -13,8 +13,8 @@ const ledgerSchema = obj({ criteria: arr(criterionSchema), open: arr(openDefectS
 export const judgedSchema = obj({
   id: str({ description: "The criterion's id, as given in the criteria" }),
   statement: str({ description: "What the criterion asserts, in one sentence" }),
-  result: oneOf(["met", "missed", "unproven"] as const, { description: "unproven is not met" }),
-  evidence: str({ description: "The command you ran and what it printed, or the file and line you read" }),
+  result: oneOf(["met", "missed", "unproven"] as const, { description: "unproven is not met. A pass needs every criterion met" }),
+  evidence: str({ description: "The command you ran and what it printed, or the file and line you read. For missed or unproven: why it is not met, or what would show it met" }),
   added: opt(str({ minLength: 1, description: "Only for a criterion the given list leaves out: why the request needs it" })),
 });
 
@@ -53,6 +53,10 @@ export function ledgerOf(results: readonly ToolResultText[]): Ledger {
   return ledger;
 }
 
+export function unmetCriteria(criteria: readonly Judged[] | undefined): Judged[] {
+  return (criteria ?? []).filter((item) => item.result !== "met");
+}
+
 export function criteriaToJudge(ledger: Ledger, graphExists: boolean): readonly Criterion[] {
   return graphExists ? [] : ledger.criteria;
 }
@@ -79,6 +83,10 @@ export function verdictRefusal(judgement: Judgement, ledger: Ledger, graphExists
   const unexplained = previous.filter((item) => item.status === "invalid" && item.evidence.trim() === "").map((item) => item.id);
   if (unexplained.length > 0) return `${unexplained.join(", ")}: invalid needs \`evidence\`, what shows it was never a defect.`;
   if (judgement.verdict === "pass" && previous.some((item) => item.status === "open")) return "A pass is refused while a previous defect is still open. Give a fail verdict, or show the defect is fixed or invalid.";
+  const unmet = unmetCriteria(judgement.criteria);
+  if (judgement.verdict === "pass" && unmet.length > 0) return `A pass is refused while criteria are missed or unproven: ${unmet.map((item) => item.id).join(", ")}. Show each met, or give a fail verdict.`;
+  const unexplainedUnmet = unmet.filter((item) => item.evidence.trim() === "").map((item) => item.id);
+  if (unexplainedUnmet.length > 0) return `${unexplainedUnmet.join(", ")}: a missed or unproven criterion needs \`evidence\`, what you ran or read and why it is not met, or what would show it met.`;
   return undefined;
 }
 
