@@ -6,7 +6,7 @@
 import { destination } from "./destination.js";
 import { defaultLevel, nextLevel, thinkingLabel, toggleFold } from "./model.js";
 import { formatRoute, parseRoute } from "./route.js";
-import { conversationParam, MAIN, openTickets, sameView, viewKey } from "./store.js";
+import { conversationParam, MAIN, openTickets, sameView, viewKey, viewOfKey } from "./store.js";
 import { closeTab, withTab } from "./tabs.js";
 import { stateLabel } from "./tools.js";
 
@@ -123,16 +123,20 @@ const message = (error) => error?.message ?? String(error);
 
 /**
  * The actions over `store`. `client` reaches the server, `storage` keeps drafts and choices between visits,
- * `setTimeout` schedules a follow's retry and `randomId` names a sent message.
+ * `setTimeout` schedules a follow's retry, `randomId` names a sent message and `now` stamps when Pivot was last heard
+ * from and when a list was read.
  */
-export function createActions({ store, client, storage, setTimeout, randomId }) {
+export function createActions({ store, client, storage, setTimeout, randomId, now = () => Date.now() }) {
   const { state } = store;
   // keyed by viewKey: { count, holder } for each conversation followed now.
   const follows = new Map();
 
+  // A follow opened, or an attempt to open one failed: the failures count up until one opens again.
   function setConnected(connected, detail) {
     state.connected = connected;
-    state.connDetail = connected ? undefined : detail;
+    state.connFailures = connected ? 0 : state.connFailures + 1;
+    state.connDetail = connected ? undefined : (detail ?? state.connDetail);
+    if (connected) state.lastEventAt = now();
     store.emit("connection");
   }
 
@@ -212,6 +216,7 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
       holder.stream = client.follow(conversationParam(view), newest, {
         onOpen: () => setConnected(true),
         onEntries: (entries) => {
+          state.lastEventAt = now();
           addEntries(view, entries);
           if (view.kind === "main" && entries.length > 0) void refreshTickets();
         },
@@ -257,23 +262,37 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
     };
   }
 
+  // A failed read keeps the list it had and marks it stale; it says nothing about the follows' connection.
   async function refreshTickets() {
     try {
       const page = await client.request("/api/tickets");
       state.tickets = page.items;
-      store.emit("tickets");
-    } catch (error) {
-      setConnected(false, message(error));
+      state.ticketsRead = { failed: false, readAt: now() };
+    } catch {
+      if (state.ticketsRead.failed) return;
+      state.ticketsRead = { ...state.ticketsRead, failed: true };
     }
+    store.emit("tickets");
   }
 
+  // A failed read keeps the entries of the last read that worked, and says so.
   async function refreshHealth() {
     try {
-      state.health = (await client.request("/api/health")).entries;
+      state.health = { entries: (await client.request("/api/health")).entries, failed: false, readAt: now() };
     } catch {
-      state.health = null;
+      state.health = { ...state.health, failed: true };
     }
     store.emit("health");
+  }
+
+  /** Retry now: every follow reopens at once instead of after its delay, and the list and the Health board are read. */
+  function reconnect() {
+    for (const [key, entry] of follows) {
+      entry.holder.close();
+      entry.holder = openFollow(viewOfKey(key));
+    }
+    void refreshTickets();
+    void refreshHealth();
   }
 
   async function refreshAccess() {
@@ -347,6 +366,7 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
     /** The client's own request, for a part that lists what a host route returns (the panel's Jobs, Models, Extensions). */
     request: client.request,
     setConnected,
+    reconnect,
     announce,
     watch,
     /**

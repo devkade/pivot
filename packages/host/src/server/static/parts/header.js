@@ -5,6 +5,7 @@
 import { MAIN, sameView, viewKey } from "../state/store.js";
 import { buildRows } from "../state/model.js";
 import { entriesOfView, ticketOf } from "../state/actions.js";
+import { connectionWords, healthSummary } from "../state/status.js";
 import { el } from "./transcript.js";
 
 function mounted(node, offs) {
@@ -46,12 +47,31 @@ export function mountTitle(box, { store }) {
   return mounted(title, [store.on("view", render), store.on("tickets", render), store.on("ticket", render)]);
 }
 
+// One line for the whole board (all ok, or how many need attention); the entries open under it, those not ok first. A
+// failed read keeps the last state and says when it was read.
 export function mountHealth(box, { store }) {
-  const health = el("span", "health");
+  const health = el("details", "health");
+  const summary = el("summary", "health-summary");
+  const list = el("ul", "health-list");
+  health.append(summary, list);
   box.append(health);
+  // The bar clips what overflows it, so the list is placed over the page, above where its line sits.
+  health.addEventListener("toggle", () => {
+    if (health.open) list.style.left = `${summary.getBoundingClientRect().left}px`;
+  });
   const render = () => {
-    const entries = store.state.health;
-    health.textContent = entries === null ? "Health board를 불러오지 못했습니다" : (entries ?? []).map((entry) => `${entry.key}: ${entry.status}`).join("  \u2022  ");
+    const words = healthSummary(store.state.health, Date.now());
+    health.hidden = words.label === "";
+    health.classList.toggle("attention", words.attention);
+    health.classList.toggle("stale", store.state.health.failed);
+    summary.textContent = words.label;
+    list.replaceChildren(
+      ...words.entries.map((entry) => {
+        const row = el("li", entry.status === "ok" ? "health-entry" : "health-entry attention");
+        row.append(el("span", "health-key", entry.key), el("span", "health-status", entry.status), el("span", "health-detail", entry.detail ?? ""));
+        return row;
+      }),
+    );
   };
   render();
   return mounted(health, [store.on("health", render)]);
@@ -74,15 +94,26 @@ export function mountTailnet(box, { store }) {
   return mounted(tailnet, [store.on("access", render)]);
 }
 
-export function mountConnection(box, { store }) {
+// Live, reconnecting, or cannot reach Pivot with a Retry; the raw error sits in its own detail, never in the label.
+export function mountConnection(box, { store, actions }) {
   const conn = el("span", "conn");
   const text = el("span", "conn-text");
-  conn.append(el("span", "dot"), text);
+  const detail = el("span", "conn-detail");
+  const retry = el("button", "conn-retry", "다시 시도");
+  retry.type = "button";
+  retry.addEventListener("click", () => actions.reconnect());
+  conn.append(el("span", "dot"), text, detail, retry);
   box.append(conn);
   const render = () => {
-    const { connected, connDetail } = store.state;
-    conn.classList.toggle("down", !connected);
-    text.textContent = connected ? "연결됨" : (connDetail ?? "다시 연결하는 중…");
+    const { connected, connFailures, lastEventAt, connDetail } = store.state;
+    const words = connectionWords({ connected, failures: connFailures, lastEventAt, detail: connDetail }, Date.now());
+    conn.dataset.state = words.state;
+    conn.classList.toggle("down", words.state !== "live");
+    text.textContent = words.label;
+    detail.textContent = words.detail ?? "";
+    detail.hidden = words.detail === undefined;
+    conn.title = words.detail ?? "";
+    retry.hidden = !words.retry;
   };
   render();
   return mounted(conn, [store.on("connection", render)]);

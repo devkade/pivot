@@ -45,6 +45,8 @@ export interface ConsoleFixture {
   readonly entries: Readonly<Record<string, readonly FakeEntry[]>>;
   /** Page the Ticket list as the core does: newest first, `limit` of them. Unset, every Ticket is on the one page. */
   readonly paged?: boolean;
+  /** The Health board's entries; unset, it has none. */
+  readonly health?: readonly { readonly key: string; readonly status: string; readonly detail: string; readonly updatedAt: number }[];
 }
 
 export interface ConsoleServer {
@@ -57,6 +59,8 @@ export interface ConsoleServer {
   push(conversation: string, entries: readonly FakeEntry[]): void;
   /** Changes a Ticket as the core holds it (its status, outcome, activity), as a period starting or ending would. */
   update(ticketId: string, change: Partial<FakeTicket>): void;
+  /** Ends every open follow, as a host that goes away does; a page then reopens its follows on its own. */
+  dropFollows(): void;
   close(): Promise<void>;
 }
 
@@ -67,7 +71,7 @@ function keyOf(conversation: unknown): string {
   throw new Error(`not a conversation: ${JSON.stringify(conversation)}`);
 }
 
-type Listener = { readonly key: string; readonly listener: (entries: readonly FakeEntry[]) => void };
+type Listener = { readonly key: string; readonly listener: (entries: readonly FakeEntry[]) => void; readonly end: () => void };
 
 type CoreTicket = { -readonly [K in keyof FakeTicket]: FakeTicket[K] };
 
@@ -75,7 +79,7 @@ type CoreTicket = { -readonly [K in keyof FakeTicket]: FakeTicket[K] };
 function fakeCore(fixture: ConsoleFixture, tickets: CoreTicket[], sent: ConsoleServer["sent"], stopped: string[], listeners: Set<Listener>): ConsoleCore {
   return {
     read: async (query: { kind: string; ticketId?: string; conversation?: unknown; limit?: number }) => {
-      if (query.kind === "health") return [];
+      if (query.kind === "health") return fixture.health ?? [];
       if (query.kind === "tickets") {
         const items = fixture.paged === true ? [...tickets].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, query.limit) : tickets;
         return { items, total: tickets.length, counts: {}, asOf: 0 };
@@ -106,11 +110,12 @@ function fakeCore(fixture: ConsoleFixture, tickets: CoreTicket[], sent: ConsoleS
       const start = Math.max(0, end - (input.limit ?? 50));
       return { items: all.slice(start, end), next: start > 0 ? all[start]!.id : undefined };
     },
-    // A follow hears what `push` hands it, until it stops.
+    // A follow hears what `push` hands it, until it stops or `dropFollows` ends it.
     watchEntries: async (input: { conversation: unknown }, listener: Listener["listener"]) => {
-      const watch: Listener = { key: keyOf(input.conversation), listener };
+      const { promise: closed, resolve: end } = Promise.withResolvers<void>();
+      const watch: Listener = { key: keyOf(input.conversation), listener, end };
       listeners.add(watch);
-      return { stop: async () => void listeners.delete(watch), closed: new Promise<void>(() => undefined) };
+      return { stop: async () => void listeners.delete(watch), closed };
     },
     // The host hands both a message to Main and a delivery to a Ticket to `receive`; a delivery names its Ticket. As the
     // core does, a delivery resumes a Completed or Dropped Ticket and is refused by a Stopped one.
@@ -150,7 +155,13 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
     if (ticket === undefined) throw new Error(`update: no Ticket ${ticketId}`);
     Object.assign(ticket, change);
   };
-  return { url: `http://127.0.0.1:${server.port}/`, sent, stopped, push, update, close: () => server.close() };
+  const dropFollows = () => {
+    for (const each of [...listeners]) {
+      listeners.delete(each);
+      each.end();
+    }
+  };
+  return { url: `http://127.0.0.1:${server.port}/`, sent, stopped, push, update, dropFollows, close: () => server.close() };
 }
 
 /**
