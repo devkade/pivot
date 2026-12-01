@@ -44,7 +44,7 @@ def main() -> None:
               "commit": subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip(),
               "job": str(job_dir)}
     print(json.dumps(record, indent=1), flush=True)
-    record["trial_exits"] = run_batch.run_held(a.bundles, a.concurrency, launch, held=lambda: (batch_dir / "HOLD").exists())
+    record["trial_exits"] = run_batch.run_weighted(a.bundles, set(), a.concurrency, None, launch, held=lambda: (batch_dir / "HOLD").exists())
     record["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     with open(BENCH / "runs.jsonl", "a") as f:
         f.write(json.dumps(record) + "\n")
