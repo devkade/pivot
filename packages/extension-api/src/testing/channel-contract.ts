@@ -109,6 +109,7 @@ export function channelContractCases(makeAdapter: MakeSurfaceAdapter): readonly 
           if (!restart) return { skip: "adapter has no restart" };
           const thread = adapter.driver.channelThread();
           const earlierAttemptAt = Date.now();
+          sent(await adapter.extension.send(thread, "landed once", "other-receipt"));
           const first = await adapter.extension.send(thread, "landed once", "in-doubt-1");
           sent(first);
           await handle?.stop();
@@ -119,7 +120,7 @@ export function channelContractCases(makeAdapter: MakeSurfaceAdapter): readonly 
             const retried = await extension.send(thread, "landed once", "in-doubt-1", { earlierAttemptAt });
             sent(retried);
             if (typeof first === "object" && typeof retried === "object") assert.deepEqual(retried.post, first.post);
-            assert.deepEqual((await adapter.driver.posts(thread)).map((p) => p.text), ["landed once"]);
+            assert.deepEqual((await adapter.driver.posts(thread)).map((p) => p.text), ["landed once", "landed once"]);
           } finally {
             await next?.stop();
           }

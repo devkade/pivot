@@ -44,6 +44,7 @@ function ticketSnapshot(ticket: TicketView): TicketSnapshot {
     startedAt: ticket.startedAt,
     ...(ticket.openingAt === undefined ? {} : { openingAt: ticket.openingAt }),
     ...(ticket.openingAfter === undefined ? {} : { openingAfter: ticket.openingAfter }),
+    ...(ticket.openingFallbackSent === true ? { openingFallbackSent: true } : {}),
     ...(report ? { latestReport: { state: report.state, text: report.text, receivedAt: report.receivedAt } } : {}),
   };
 }

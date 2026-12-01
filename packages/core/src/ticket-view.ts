@@ -3,8 +3,8 @@ import { threadKey as makeThreadKey } from "@pivot/extension-api";
 import type { TicketView } from "./api.ts";
 import { questionViews, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
-import { TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
-import { triggerKeyOf } from "./ids.ts";
+import { ReceiptDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
+import { openingMessageId, triggerKeyOf } from "./ids.ts";
 import { titleOf } from "./messages.ts";
 import type { ReadRuntime } from "./runtime-context.ts";
 import { displayIdOf, slugOfTicket } from "./slug.ts";
@@ -37,6 +37,9 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord): Promise
     startThread: makeThreadKey(input.startThread),
     ...(attached?.openingAt === undefined ? {} : { openingAt: attached.openingAt }),
     ...(attached?.openingAfter === undefined ? {} : { openingAfter: attached.openingAfter }),
+    ...(attached?.openingAt !== undefined && (await rt.harness.snapshot(ReceiptDoc, openingMessageId(input.ticketId), CTX))?.status === "sent"
+      ? { openingFallbackSent: true }
+      : {}),
     threads: attached && attached.threads.length > 0 ? attached.threads.map((thread) => makeThreadKey(thread.threadKey)) : [makeThreadKey(input.startThread)],
     brief: input.brief,
     title: titleOf(input.brief),

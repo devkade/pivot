@@ -18,7 +18,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - The Watchdog's `receipt-pending` finding is now `ticket-silent`: an open Ticket with a tracked messenger opening whose
   thread got no message `silentThreadMs` (default 900000) after it opened. The `receiptPendingMs` setting is
   replaced by `silentThreadMs`; a settings file that still names `receiptPendingMs` fails validation, and the
-  Watchdog no longer reads Receipts (`connection-silent.test.ts` T7, T7b; `watchdog.e2e.test.ts` E-SILENT).
+  Watchdog reads Ticket and Thread snapshots rather than Receipts. A confirmed fallback settles its own Ticket even
+  when the channel cannot establish post order (`connection-silent.test.ts`, `watchdog.e2e.test.ts` E-SILENT).
 - A thread read (`read({ kind: "thread" })`) carries `lastMessageAt` and `lastMessageOrder` when the channel can prove
   when Pivot last posted there (`watchdogs.test.ts` W3).
 - While Main answers a Report or a fault note, its `reply` uses a destination from the current input, not an earlier

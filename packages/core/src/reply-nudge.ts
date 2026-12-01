@@ -45,11 +45,20 @@ function textOf(message: Message): string {
   return content.flatMap((part) => (part.type === "text" ? [part.text ?? ""] : [])).join("");
 }
 
-function triggerAskedIn(text: string, thread: string): boolean {
-  const answer = `\naddressed to Pivot: yes\nanswer: in thread ${thread} (`;
-  const at = text.indexOf(answer);
-  const body = text.indexOf("\n\n");
-  return at !== -1 && (body === -1 || at < body);
+function triggerAskedIn(text: string, thread: string, body: unknown): boolean {
+  const suffix = `\n\n${typeof body === "string" ? body : ""}`;
+  const end = typeof body === "string" && text.endsWith(suffix) ? text.length - suffix.length : text.indexOf("\n\n");
+  const header = end === -1 ? text : text.slice(0, end);
+  const route = ` in thread ${thread}\naddressed to Pivot: `;
+  const start = header.lastIndexOf(route);
+  return start !== -1 && header.startsWith(`yes\nanswer: in thread ${thread} (`, start + route.length);
+}
+
+function queuedObligations(data: { threadKeys?: string[]; obligations?: ReplyObligation[] } | undefined): ReplyObligation[] {
+  const obligations = data?.obligations ?? [];
+  const represented = new Set(obligations.map(({ thread }) => thread));
+  // Older nudges listed every thread but serialized alternatives only for Reports.
+  return [...obligations, ...(data?.threadKeys ?? []).filter((thread) => !represented.has(thread)).map(exactReply)];
 }
 
 function reportAskedIn(text: string, thread: string): boolean {
@@ -86,15 +95,12 @@ async function readRun(api: HookApi, run: RunSummary, context: Context) {
         authorized.add(ticket.startThread);
         openingOwed.add(ticket.startThread);
       }
-      if (entry.kind === REPLY_NUDGE_ENTRY) {
-        const data = entry.data as { threadKeys?: string[]; obligations?: ReplyObligation[] } | undefined;
-        nudged.push(...(data?.obligations ?? data?.threadKeys?.map(exactReply) ?? []));
-      }
+      if (entry.kind === REPLY_NUDGE_ENTRY) nudged.push(...queuedObligations(entry.data as Parameters<typeof queuedObligations>[0]));
       for (const message of entry.model ?? []) {
         if (message.role === "user") {
           const thread = route.threads[0];
-          const replyOwed = (entry.data as { replyOwed?: unknown } | undefined)?.replyOwed;
-          if (ref !== undefined && thread !== undefined) triggers.set(ref, { thread, asked: typeof replyOwed === "boolean" ? replyOwed : triggerAskedIn(textOf(message), thread) });
+          const data = entry.data as { replyOwed?: unknown; text?: unknown } | undefined;
+          if (ref !== undefined && thread !== undefined) triggers.set(ref, { thread, asked: typeof data?.replyOwed === "boolean" ? data.replyOwed : triggerAskedIn(textOf(message), thread, data?.text) });
           if (entry.kind === "pivot.report" && thread !== undefined && reportAskedIn(textOf(message), thread)) reports.push({ thread, alternatives: route.threads });
         }
         if (message.role !== "assistant") continue;

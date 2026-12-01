@@ -327,13 +327,13 @@ function build(platform: Platform): FakeMessenger {
           throw new Error("fake messenger: history lookup failed");
         }
         const since = attempt.earlierAttemptAt - FAKE_LOOKUP_SKEW_MS;
-        // Every piece has to be there, in order: a text that fits is one message and keeps the exact-text check it had
-        // before the platform knew about limits. A partially posted text answers "not landed" and is posted again.
+        // Verify the receipt as well as the text; a different receipt can post the same pieces.
+        // A partially posted text answers "not landed" and is posted again.
         let from = 0;
         const history = platform.history.get(thread) ?? [];
         const landed = pieces.every((piece) => {
           const found = history.findIndex(
-            (entry, index) => index >= from && entry.bot && entry.postedAt >= since && entry.trigger.text === piece,
+            (entry, index) => index >= from && entry.bot && entry.postedAt >= since && entry.trigger.raw.messageId === messageId && entry.trigger.text === piece,
           );
           if (found < 0) return false;
           from = found + 1;
