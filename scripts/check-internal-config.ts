@@ -66,6 +66,7 @@ const PUBLIC_NAMES: Readonly<Record<string, readonly string[]>> = {
   "bench/bundle/make_bundle.py": [DOCKER_HOST],
   "bench/harbor/run-in-main.sh": [DOCKER_HOST],
   "bench/ultimate/run-in-main.sh": [DOCKER_HOST],
+  "bench/tools/leak-scan.py": [DOCKER_HOST],
   ...Object.fromEntries(
     ["candidates.json", "queue_full.json", "queue_regate.json", ...["results", "results_before_fix"].flatMap((dir) => ["agentops", "google-auto"].map((name) => `${dir}/sb-fix-build-${name}.json`))].map((file) => [`bench/gate/${file}`, DATASET_HOME_DIRS]),
   ),
