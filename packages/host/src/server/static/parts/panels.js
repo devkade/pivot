@@ -7,10 +7,12 @@ import { mountJobs } from "./jobs.js";
 import { mountModels } from "./models.js";
 import { el } from "./transcript.js";
 
+// Each section takes only the actions it uses: Jobs says a kill on the status line, Models tells the page a role's model
+// changed so Main's composer reads it again.
 const SECTIONS = [
-  { id: "jobs", label: "작업", mount: mountJobs },
-  { id: "models", label: "모델", mount: mountModels },
-  { id: "extensions", label: "Extension", mount: mountExtensions },
+  { id: "jobs", label: "작업", mount: (node, actions) => mountJobs(node, actions.request, actions.announce) },
+  { id: "models", label: "모델", mount: (node, actions) => mountModels(node, actions.request, actions.modelSaved) },
+  { id: "extensions", label: "Extension", mount: (node, actions) => mountExtensions(node, actions.request) },
 ];
 
 /** The tab a stored id names, or the first when nothing (or a tab since removed) was stored. */
@@ -36,7 +38,7 @@ export function mountPanels(box, { store, actions }) {
     node.setAttribute("role", "tabpanel");
     node.setAttribute("aria-labelledby", `panel-tab-${section.id}`);
     body.append(node);
-    return { ...section, node, refresh: section.mount(node, actions.request, actions.announce) };
+    return { ...section, node, refresh: section.mount(node, actions) };
   });
 
   function render() {

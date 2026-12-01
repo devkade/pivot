@@ -21,9 +21,10 @@ const APPLIED = {
 const attribution = (row) => (row.inEffect ? `${row.path} · 적용 중` : `${row.path} · 아직 적용되지 않음`);
 
 /**
- * Renders the view into `box` and returns a refresh function. `api(path, init)` is the page's own fetch helper.
+ * Renders the view into `box` and returns a refresh function. `api(path, init)` is the page's own fetch helper;
+ * `saved(role)` is told after the host took a role's new model, so a view showing that role's settings reads them again.
  */
-export function mountModels(box, api) {
+export function mountModels(box, api, saved) {
   let roles = [];
   let catalogue = [];
   let note = "";
@@ -43,6 +44,7 @@ export function mountModels(box, api) {
       });
       roles = roles.map((row) => (row.role === result.row.role ? result.row : row));
       note = `${ROLES[result.row.role] ?? result.row.role}: ${APPLIED[result.applied] ?? result.applied}${result.warning === undefined ? "" : ` \u2014 ${result.warning}`}`;
+      void saved?.(result.row.role);
     } catch (failure) {
       error = `${ROLES[role] ?? role}: ${failure.message ?? String(failure)}`;
       // A refused write changed nothing: show what the file really holds.

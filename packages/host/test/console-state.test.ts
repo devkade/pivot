@@ -614,6 +614,36 @@ test("the status line says what a send, a stop and a level change did, says noth
   assert.equal(said.length, 6, "cleared once");
 });
 
+test("Main's level-only change keeps the model the settings file holds now, and a Models view save makes Main's composer read it again", async () => {
+  const A = { provider: "test", model: "a" };
+  const B = { provider: "test", model: "b" };
+  // The settings file: the Models view replaces A with B after the composer has read Main's settings.
+  let file = { model: A, thinkingLevel: "off" };
+  const { actions, calls, store } = harness((call) => {
+    if (call.path === "/api/agents?conversation=main") return { status: 200, body: { settings: file, catalogue: { items: [] } } };
+    if (call.path === "/api/models" && call.method === "GET") return { status: 200, body: { roles: [{ role: "main", ...file }] } };
+    if (call.path === "/api/models" && call.method === "POST") {
+      const { model, thinkingLevel } = call.body as { model: typeof A; thinkingLevel?: string };
+      file = { model, thinkingLevel: thinkingLevel ?? file.thinkingLevel };
+      return { status: 200, body: {} };
+    }
+    return undefined;
+  });
+  await actions.loadAgent(MAIN);
+  assert.deepEqual(store.state.agents.get("main")?.settings.model, A);
+
+  file = { ...file, model: B };
+  await actions.modelSaved("main");
+  assert.deepEqual(store.state.agents.get("main")?.settings.model, B, "the composer shows the model the Models view saved");
+
+  // Read A once more into the composer, as a page that missed the save would hold it: the write still names B.
+  store.state.agents.set("main", { settings: { model: A, thinkingLevel: "off" }, catalogue: { items: [] } });
+  await actions.applyAgentChange(MAIN, { thinkingLevel: "low" });
+  const write = calls.filter((call) => call.path === "/api/models" && call.method === "POST").at(-1);
+  assert.deepEqual(write?.body, { role: "main", model: B, thinkingLevel: "low" });
+  assert.deepEqual(file, { model: B, thinkingLevel: "low" }, "the level changed and the saved model stayed");
+});
+
 // ---- stopping a Ticket from its view (#152) -----------------------------------------------------------------------
 
 test("stopping a Ticket posts its stop once, says what the core answered, and reads the list again so it shows Stopped", async () => {

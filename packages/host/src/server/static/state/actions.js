@@ -379,7 +379,9 @@ export function createActions({ store, client, storage, setTimeout, randomId, no
     const agent = state.agents.get(key);
     try {
       if (view.kind === "main") {
-        const model = change.model ?? agent?.settings?.model;
+        // The host takes a role's model with every write, so a level-only change names the model the settings file holds
+        // now: the one this page read earlier may have been replaced since, from the Models view or another page.
+        const model = change.model ?? (await client.request("/api/models")).roles.find((row) => row.role === "main")?.model;
         if (!model) throw new Error("이 대화에는 변경할 모델이 없습니다");
         await client.post("/api/models", { role: "main", model, ...(change.thinkingLevel === undefined ? {} : { thinkingLevel: change.thinkingLevel }) });
       } else {
@@ -396,6 +398,12 @@ export function createActions({ store, client, storage, setTimeout, randomId, no
     else store.emit("agent", key);
     // The Models view names the same choice; a change made from the toolbar is not left looking absent there.
     store.emit("panel");
+  }
+
+  // The Models view wrote a role's model to the settings file. Main's composer shows Main's settings and offers that
+  // model's levels, so it reads them again; the Executor's choice reaches only Tickets that start after it.
+  async function modelSaved(role) {
+    if (role === "main") await loadAgent(MAIN);
   }
 
   /**
@@ -425,6 +433,7 @@ export function createActions({ store, client, storage, setTimeout, randomId, no
     refreshAccess,
     loadAgent,
     applyAgentChange,
+    modelSaved,
     setPicker,
 
     /**

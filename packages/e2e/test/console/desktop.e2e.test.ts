@@ -311,7 +311,8 @@ test("Shift+Tab changes the thinking level of the conversation in focus: Main's 
     );
     for (const path of ["models", "agent"]) {
       await page.route(`**/api/${path}`, (route) => {
-        if (route.request().method() !== "POST") return route.fallback();
+        // Main's level-only change reads the model the settings file holds before it writes.
+        if (route.request().method() !== "POST") return path === "models" ? route.fulfill({ json: { roles: [{ role: "main", ...settings }] } }) : route.fallback();
         changes.push(`${path} ${JSON.parse(route.request().postData() ?? "{}").thinkingLevel}`);
         return route.fulfill({ json: path === "agent" ? { ...settings, thinkingLevel: "low" } : {} });
       });
@@ -331,6 +332,40 @@ test("Shift+Tab changes the thinking level of the conversation in focus: Main's 
     await page.keyboard.press("Shift+Tab");
     await sent;
     assert.deepEqual(changes, ["models low", "agent low"], "Main's change goes to Main's settings, the Ticket's to the Ticket's");
+  } finally {
+    await context.close();
+  }
+});
+
+test("a model saved in the Models view reaches Main's composer, and a level change there keeps it", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, LAPTOP);
+  try {
+    // The settings file the host reads and writes, and a catalogue of two models with the same two levels.
+    const item = (model: string) => ({ provider: "test", model, contextWindow: 1, thinkingLevels: ["off", "low"], cost: { input: 0, output: 0 } });
+    let file = { model: { provider: "test", model: "a" }, thinkingLevel: "off" };
+    const writes: unknown[] = [];
+    await page.route("**/api/agents?*", (route) => route.fulfill({ json: { settings: file, catalogue: { items: [item("a"), item("b")] } } }));
+    await page.route("**/api/models", (route) => {
+      const row = () => ({ role: "main", ...file, source: "settings", path: "settings.json", inEffect: true });
+      if (route.request().method() !== "POST") return route.fulfill({ json: { roles: [row()] } });
+      const body = JSON.parse(route.request().postData() ?? "{}");
+      writes.push(body);
+      file = { model: body.model, thinkingLevel: body.thinkingLevel ?? file.thinkingLevel };
+      return route.fulfill({ json: { row: row(), applied: "live" } });
+    });
+    await page.reload();
+    await page.waitForSelector('.composer[data-view="main"] .model-toggle:has-text("(test) a")');
+
+    await page.click(".toggle-panel");
+    await page.click('.bottom-panel [role="tab"]:has-text("모델")');
+    await page.selectOption('select[aria-label="Main 모델"]', "test/b");
+    await page.waitForSelector('.composer[data-view="main"] .model-toggle:has-text("(test) b")');
+
+    await page.focus(MAIN_INPUT);
+    const sent = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === "/api/models");
+    await page.keyboard.press("Shift+Tab");
+    await sent;
+    assert.deepEqual(writes.at(-1), { role: "main", model: { provider: "test", model: "b" }, thinkingLevel: "low" }, "the level changes and the saved model stays");
   } finally {
     await context.close();
   }
