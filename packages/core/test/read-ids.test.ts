@@ -142,7 +142,7 @@ test("RI4: the create_ticket result keeps its old prefix, then title \"<title>\"
     const result = await main.whenResult((text) => text.startsWith("ticket "));
     const old = /^ticket (\S+) created; its thread is (\S+?);/.exec(result);
     assert.ok(old, "the earlier prefix parses as before");
-    const full = /^ticket (\S+) created; its thread is (\S+); title (".*")\nnext: nothing has been posted in \2 yet\. Reply there now/.exec(result);
+    const full = /^ticket (\S+) created; its thread is (\S+); title (".*")\nnext: Reply in thread \2 now/.exec(result);
     assert.ok(full, result);
     assert.equal(full[1], `new-name-${ticketIdFrom(full[1]!)}`, "the result's id is the title's slug plus the id");
     const view = await pivot.core.read({ kind: "ticket", ticketId: ticketIdFrom(full[1]!) });

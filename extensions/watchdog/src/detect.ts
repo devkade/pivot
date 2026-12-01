@@ -39,7 +39,7 @@ export interface ConnectionContext extends Timing {
 export interface SilentContext extends Timing {
   readonly watchStages: readonly string[];
   readonly silentThreadMs: number;
-  // Whether the Ticket's Start Thread ever got a message (ThreadDoc.lastMessageAt above zero).
+  // Whether a post reached the Start Thread after the Ticket opened.
   readonly threadHeard: (ticket: TicketSnapshot) => boolean;
 }
 
@@ -102,13 +102,12 @@ export function detectConnection(board: readonly HealthEntry[], ctx: ConnectionC
 export function detectSilentTickets(tickets: readonly TicketSnapshot[], ctx: SilentContext): Finding[] {
   const findings: Finding[] = [];
   for (const ticket of tickets) {
-    if (!ctx.watchStages.includes(ticket.stage)) continue;
-    if (ctx.threadHeard(ticket)) continue;
-    const base = Math.max(ticket.startedAt, ctx.startedAt);
+    if (ticket.openingAt === undefined || !ctx.watchStages.includes(ticket.stage) || ctx.threadHeard(ticket)) continue;
+    const base = Math.max(ticket.openingAt, ctx.startedAt);
     if (ctx.now - base < ctx.silentThreadMs) continue;
     findings.push({
       kind: "ticket-silent",
-      id: `silent:${ticket.ticketId}:${ticket.startedAt}`,
+      id: `silent:${ticket.ticketId}:${ticket.openingAt}`,
       threadKey: ticket.startThread,
       ticketId: ticket.ticketId,
       ...(ticket.displayId === undefined ? {} : { displayId: ticket.displayId }),

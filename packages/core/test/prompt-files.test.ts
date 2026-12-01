@@ -22,7 +22,7 @@ const PINNED = {
   // read_tickets: find_tickets and read_ticket merged into one tool; the status bullet adds that a quiet ticket's activity,
   // not the age of its last report, says whether anything is still running.
   // 14: the core no longer posts a start notice; after create_ticket Main says one short line in the new thread itself.
-  main: "8b765521190c87c190fb8a801b2e57615ef6957f83939e985cc1a2ed2787da93",
+  main: "87c8124eed936b080cc4e78157060e08b6439d028761e8e277e6b06a39520527",
   executor: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
@@ -34,7 +34,7 @@ const PINNED = {
 const TOOL_PINS: Record<string, string> = {
   // The title is the person's language; the id's English words come from a translated `slug` Main passes.
   // 14: creating a ticket posts nothing in its thread; Main's own reply there is what the person sees.
-  create_ticket: "19b613f045a1f6ac77707ebe66c5615090bdc2b3e069c21ad02b5bc2e22cbea6",
+  create_ticket: "60f7f95429893ec779e73485fbf59e23179d902cdd6d7da2a69b9aa650e15326",
   // The optional context and pointsAt: when a message points back at something, Main adds its reading beside it.
   deliver: "52d1f304aa6cf7dde1d00ca02ce6833bf3a52552098cc385972892a4062fad48",
   reply: "e862933c37e354909f0ca01033769c44fa89c7e5bed80a3cf0ea745f4c6dde73",

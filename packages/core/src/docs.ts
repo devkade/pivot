@@ -116,6 +116,8 @@ export type ReceiptState = {
   // Why the last send failed, as the Channel worded it. Absent on a Receipt that never failed, and on rows written
   // before this field existed (no migration: absent reads as "no error recorded").
   lastError?: string;
+  // The first fallback attempt settled; do not emit another opening event on a retry.
+  openingDispatched?: boolean;
 };
 
 export const ReceiptDoc = defineDocFamily<ReceiptState, null>({
@@ -170,6 +172,8 @@ export const SourceDoc = defineDocFamily<SourceState, null>({
 
 export type TicketThreadsState = {
   threads: { threadKey: string; kind: "start" | "attached"; at: number }[];
+  // Set only for Tickets that opened with an answer channel, using the start subscription's timestamp.
+  openingAt?: number;
 };
 
 // Every Thread a Ticket is subscribed to, the Start Thread first. The Ticket-side twin of ThreadDoc.subscriptions.

@@ -38,6 +38,7 @@ function ticketSnapshot(ticket: TicketView): TicketSnapshot {
     brief: ticket.brief,
     assignments: ticket.assignments,
     startedAt: ticket.startedAt,
+    ...(ticket.openingAt === undefined ? {} : { openingAt: ticket.openingAt }),
     ...(report ? { latestReport: { state: report.state, text: report.text, receivedAt: report.receivedAt } } : {}),
   };
 }

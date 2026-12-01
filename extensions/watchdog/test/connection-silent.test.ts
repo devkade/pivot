@@ -66,7 +66,7 @@ describe("ticket-silent", () => {
     r.clock.advance(silentMs);
     // N is created inside the window, so it has not been silent long enough yet.
     const fresh = r.reader.tickets.find((t) => t.ticketId === "N")!;
-    r.reader.tickets[r.reader.tickets.indexOf(fresh)] = { ...fresh, startedAt: r.clock.now() };
+    r.reader.tickets[r.reader.tickets.indexOf(fresh)] = { ...fresh, openingAt: r.clock.now() };
     await wd.tick();
     assert.deepEqual(r.rx.accepted.map((t) => t.raw.kind), ["ticket-silent"], "only the Ticket whose thread is empty and old raises");
     const t = r.rx.accepted[0]!;
@@ -92,5 +92,16 @@ describe("ticket-silent", () => {
     r.reader.lastMessageAt.set("discord:t-S", r.clock.now() - MIN);
     await wd.tick();
     assert.equal(r.rx.accepted.length, 0);
+  });
+
+  it("T7c a Ticket without a tracked messenger opening never raises silence", async () => {
+    const r = rig();
+    const old = r.clock.now() - 2 * HOUR;
+    const { openingAt: _untracked, ...untracked } = ticket("U", { startedAt: old, latestReport: quiet });
+    addTicket(r, untracked, { silent: true });
+    const { wd } = await r.start();
+    r.clock.advance(900_000);
+    await wd.tick();
+    assert.deepEqual(r.rx.accepted, []);
   });
 });

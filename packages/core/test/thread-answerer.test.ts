@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { entryId, threadKey, type Trigger } from "@pivot/extension-api";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
-import { say, scripted, withPivot } from "./kit.ts";
+import { call, openedIn, parseCreateResult, parseTrigger, say, scripted, withPivot } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
 
@@ -45,6 +45,34 @@ test("a Ticket opened from one entry's Trigger is answered through another entry
     // recorded once at creation, outlives the trigger that opened it.
     await core.reply({ threadKey: created.startThread, text: "all done", idempotencyKey: "result-1" });
     assert.ok(messenger.posts(created.startThread).some((post) => post.text === "all done"));
+  });
+});
+
+test("Main announces a new Ticket through its actual answerer and does not announce it again on repeat", OPTIONS, async () => {
+  let repeated = false;
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: "fix the thing" });
+    const opened = last.role === "user" ? openedIn(last) : undefined;
+    if (opened) return call("reply", { threadKey: opened.thread, text: "Started the fix" });
+    if (last.role === "toolResult" && last.text.startsWith("message ") && !repeated) {
+      repeated = true;
+      return call("create_ticket", { triggerRef: "github:gh1", brief: "fix the thing" });
+    }
+    return say("");
+  });
+  await withPivot({ main, executor: createFakeExecutor(), homeChannel: "fake-messenger" }, async ({ core, messenger, probe }) => {
+    await core.receive(githubTrigger("gh1", "fix the thing"));
+    await probe.mainIdle();
+    const [opened] = messenger.openedThreads;
+    assert.ok(opened);
+    assert.deepEqual(messenger.posts(opened.threadKey).map((post) => post.text), ["Started the fix"]);
+    const created = main.conversations.flat().find((entry) => entry.role === "toolResult" && entry.text.startsWith("ticket ") && entry.text.includes(" created;"));
+    assert.equal(parseCreateResult(created?.text ?? "")?.thread, opened.threadKey);
+    assert.ok(created?.text.includes(`next: Reply in thread ${opened.threadKey}`));
+    const repeat = main.conversations.flat().find((entry) => entry.role === "toolResult" && entry.text.includes("already existed"));
+    assert.ok(repeat);
+    assert.doesNotMatch(repeat.text, /\nnext:/);
   });
 });
 

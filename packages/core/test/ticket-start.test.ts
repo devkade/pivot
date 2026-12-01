@@ -4,10 +4,13 @@
 // fact-only line, after OPEN_NOTICE_DELAY_MS.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createFakeExecutor } from "@pivot/extension-api/testing";
+import { setImmediate } from "node:timers/promises";
+import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
 import { openingMessageId, ticketIdOf } from "../src/ids.ts";
 import type { PivotEvent } from "../src/index.ts";
-import { call, openedIn, parseCreateResult, parseTrigger, say, scripted, SOURCE, withPivot } from "./kit.ts";
+import { call, deferred, observedTelemetry, openedIn, parseCreateResult, parseTrigger, say, scripted, SOURCE, startPivot, withPivot, withTimeout } from "./kit.ts";
+import { crashAt, fell, shield } from "./recovery-kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
 const START = "started on it";
@@ -36,7 +39,7 @@ test("TS1: create_ticket's result tells Main the ticket, its title and its empty
     const parsed = parseCreateResult(result.text)!;
     assert.equal(parsed.thread, opened.threadKey, "it names the thread the messenger opened");
     assert.match(result.text, /title "Write the example"/, "and the title");
-    assert.match(result.text, new RegExp(`\\nnext: nothing has been posted in ${opened.threadKey} yet\\. Reply there now`), "and asks Main to answer there");
+    assert.ok(result.text.includes(`\nnext: Reply in thread ${opened.threadKey} now`), "and asks Main to answer there");
     // Nothing about a start notice anywhere Main reads it: the core posts none.
     for (const entry of main.conversations.flat()) assert.doesNotMatch(entry.text, /start notice/i);
     assert.deepEqual(messenger.sent, [], "creating a Ticket posted nothing");
@@ -86,5 +89,162 @@ test("TS4: inside the delay the held line waits; it never goes out before Main h
     await probe.mainIdle();
     await probe.sweepOutbox();
     assert.deepEqual(messenger.sent, [], "a silent thread inside the delay stays silent");
+  });
+});
+
+test("TS5: a queued opening waits for Main's in-flight reply and is dropped without dispatch", OPTIONS, async () => {
+  const messenger = createFakeMessenger();
+  const mainSending = deferred();
+  const releaseMain = deferred();
+  const telemetry = observedTelemetry();
+  const events: PivotEvent[] = [];
+  const send = messenger.send.bind(messenger);
+  messenger.send = async (thread, text, messageId, attempt) => {
+    if (text === START) {
+      mainSending.resolve();
+      await releaseMain.promise;
+    }
+    return send(thread, text, messageId, attempt);
+  };
+  const config = { main: mainThat(true), executor: createFakeExecutor(), messenger, openNoticeDelayMs: 0, outboxSweepMs: 0 };
+  await withPivot({ ...config, now: () => 1_000, telemetry, onEvent: (event) => events.push(event) }, async ({ core, probe }) => {
+    await telemetry.waitEnded("pivot.recovery.outbox");
+    const trigger = await messenger.emit({ text: "Write the example" });
+    await withTimeout(mainSending.promise, "Main to enter Channel.send");
+    const messageId = openingMessageId(ticketIdOf(SOURCE, trigger.triggerId, 0));
+    let waiting = true;
+    const sweep = probe.sweepOutbox();
+    try {
+      await withTimeout((async () => {
+        while (waiting && !(await probe.pendingReceipts()).includes(messageId)) await setImmediate();
+      })(), "the sweep to queue the opening while Main is sending");
+    } finally {
+      waiting = false;
+      releaseMain.resolve();
+      await sweep;
+    }
+    await probe.mainIdle();
+    assert.deepEqual(messenger.posts(messenger.openedThreads[0]!.threadKey).map((post) => post.text), [START]);
+    const opening = await core.read({ kind: "receipt", messageId });
+    assert.equal(opening?.status, "gone");
+    assert.equal(opening?.attempts, 0, "Main's confirmation preempted the first fallback attempt");
+    assert.deepEqual(await probe.pendingReceipts(), []);
+    assert.deepEqual(events.filter((event) => event.kind === "ticket-unanswered"), []);
+  });
+});
+
+for (const attempts of [1, 8]) {
+  test(`TS6: after ${attempts} failed opening attempt(s), Main's reply suppresses the opening`, OPTIONS, async () => {
+    const messenger = createFakeMessenger();
+    const events: PivotEvent[] = [];
+    let clock = 1_000;
+    await withPivot({
+      main: mainThat(false), executor: createFakeExecutor(), messenger, openNoticeDelayMs: 0, outboxSweepMs: 0,
+      now: () => clock, onEvent: (event) => events.push(event),
+    }, async ({ core, probe }) => {
+      const trigger = await messenger.emit({ text: "Write the example" });
+      await probe.mainIdle();
+      const threadKey = messenger.openedThreads[0]!.threadKey;
+      const ticketId = ticketIdOf(SOURCE, trigger.triggerId, 0);
+      const messageId = openingMessageId(ticketId);
+      messenger.failNextSends(attempts);
+      for (let count = 0; count < attempts; count += 1) {
+        await probe.sweepOutbox();
+        clock += 600_000;
+      }
+      assert.deepEqual(await probe.pendingReceipts(), [messageId]);
+      assert.equal((await core.read({ kind: "receipt", messageId }))?.attempts, attempts);
+      assert.equal((await core.reply({ threadKey, text: START, idempotencyKey: "late-main" })).receipt.status, "sent");
+      const confirmedAt = clock;
+      clock += 600_000;
+      await probe.sweepOutbox();
+      const opening = await core.read({ kind: "receipt", messageId });
+      assert.equal(opening?.status, "gone", "a superseded opening is not a lost reply, even at the attempt limit");
+      assert.equal(opening?.attempts, attempts, "no further attempt, not even a Channel dedupe lookup");
+      assert.deepEqual(messenger.posts(threadKey).map((post) => post.text), [START]);
+      assert.deepEqual(await probe.pendingReceipts(), []);
+      assert.equal((await core.read({ kind: "thread", threadKey }))?.lastMessageAt, confirmedAt);
+      assert.deepEqual(events.filter((event) => event.kind === "ticket-unanswered"), [{ kind: "ticket-unanswered", ticketId, threadKey }]);
+    });
+  });
+}
+
+test("TS7: a still-silent opening dedupes from its original attempt after a crash", OPTIONS, async () => {
+  const base = new MemoryStorage();
+  const crash = crashAt("outbox.after-send");
+  let clock = 1_000;
+  const messenger = createFakeMessenger({ now: () => clock });
+  const config = { main: mainThat(false), executor: createFakeExecutor(), openNoticeDelayMs: 0, outboxSweepMs: 0, now: () => clock };
+  const first = await startPivot({ ...config, messenger, storage: crash.wrap(base), testHooks: crash.hooks });
+  const trigger = await messenger.emit({ text: "Write the example" });
+  await first.probe.mainIdle();
+  const threadKey = messenger.openedThreads[0]!.threadKey;
+  const ticketId = ticketIdOf(SOURCE, trigger.triggerId, 0);
+  const messageId = openingMessageId(ticketId);
+  const attemptedAt = clock;
+  void first.probe.sweepOutbox().catch(() => undefined);
+  await fell(first, crash);
+  assert.deepEqual(messenger.posts(threadKey).map((post) => post.messageId), [messageId]);
+
+  clock += 600_000;
+  const platform = messenger.restart();
+  const send = platform.send.bind(platform);
+  const attempts: (number | undefined)[] = [];
+  platform.send = async (thread, text, id, attempt) => {
+    if (id === messageId) attempts.push(attempt?.earlierAttemptAt);
+    return send(thread, text, id, attempt);
+  };
+  const confirmed = deferred();
+  await withPivot({
+    ...config, messenger: platform, storage: shield(base),
+    onEvent: (event) => {
+      if (event.kind === "receipt" && event.messageId === messageId && event.result === "sent") confirmed.resolve();
+    },
+  }, async ({ core, probe }) => {
+    await withTimeout(confirmed.promise, "Recovery to confirm the opening");
+    assert.deepEqual(attempts, [attemptedAt]);
+    assert.deepEqual(platform.posts(threadKey).map((post) => post.messageId), [messageId]);
+    assert.equal((await core.read({ kind: "receipt", messageId }))?.attempts, 2);
+    assert.deepEqual(await probe.pendingReceipts(), []);
+  });
+});
+
+test("TS8: a Channel's gone reply does not mark the Thread heard or suppress the opening", OPTIONS, async () => {
+  const messenger = createFakeMessenger();
+  const send = messenger.send.bind(messenger);
+  messenger.send = async (thread, text, id, attempt) => text === START ? "gone" : send(thread, text, id, attempt);
+  await withPivot({ main: mainThat(true), executor: createFakeExecutor(), messenger, openNoticeDelayMs: 0 }, async ({ core, probe }) => {
+    const trigger = await messenger.emit({ text: "Write the example" });
+    await probe.mainIdle();
+    const threadKey = messenger.openedThreads[0]!.threadKey;
+    assert.equal((await core.read({ kind: "thread", threadKey }))?.lastMessageAt, 0);
+    await probe.sweepOutbox();
+    assert.deepEqual(messenger.posts(threadKey).map((post) => post.messageId), [openingMessageId(ticketIdOf(SOURCE, trigger.triggerId, 0))]);
+  });
+});
+
+test("TS9: Recovery confirms a landed Main reply before considering the opening", OPTIONS, async () => {
+  const base = new MemoryStorage();
+  const crash = crashAt("outbox.after-send");
+  let clock = 1_000;
+  const messenger = createFakeMessenger({ now: () => clock });
+  const config = { main: mainThat(true), executor: createFakeExecutor(), outboxSweepMs: 0, now: () => clock };
+  const first = await startPivot({ ...config, messenger, storage: crash.wrap(base), testHooks: crash.hooks });
+  const trigger = await messenger.emit({ text: "Write the example" });
+  await fell(first, crash);
+  const threadKey = messenger.openedThreads[0]!.threadKey;
+  assert.deepEqual(messenger.posts(threadKey).map((post) => post.text), [START]);
+
+  clock += 600_000;
+  const platform = messenger.restart();
+  const telemetry = observedTelemetry();
+  await withPivot({ ...config, messenger: platform, telemetry, storage: shield(base) }, async ({ core, probe }) => {
+    await telemetry.waitEnded("pivot.recovery.outbox");
+    await probe.mainIdle();
+    const messageId = openingMessageId(ticketIdOf(SOURCE, trigger.triggerId, 0));
+    const opening = await core.read({ kind: "receipt", messageId });
+    assert.equal(opening?.status, "gone");
+    assert.equal(opening?.attempts, 0);
+    assert.deepEqual(platform.posts(threadKey).map((post) => post.text), [START]);
   });
 });

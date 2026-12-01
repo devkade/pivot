@@ -46,6 +46,14 @@ export function replyNudgeText(threadKeys: readonly string[]): string {
   return `[pivot] ${card("reply-nudge")}\nthreads: ${threadKeys.join(", ")}`;
 }
 
+// The tool result names the new Ticket's real answer destination, which can differ from the Trigger's.
+export function createdText(shown: string, created: boolean, thread: string, title: string, hasChannel: boolean): string {
+  const line = `ticket ${shown} ${created ? "created" : "already existed"}; its thread is ${thread}; title ${JSON.stringify(title)}`;
+  if (!created) return line;
+  const where = hasChannel ? `Reply in thread ${thread}` : "Answer in plain text in this conversation";
+  return `${line}\nnext: ${where} now, in the person's language, with one short line naming the work by its title and saying you have started it. Do not wait for the executor.`;
+}
+
 // The one line the core may write into a new Ticket's Thread, and only when nobody else did: the Ticket exists and its
 // id is in it, for a Thread that stayed silent past OPEN_NOTICE_DELAY_MS because the Main run that opened the Ticket
 // answered nothing (outbox.ts `sweepOpenings`). It is not a start notice posted on every Ticket -- the normal path is

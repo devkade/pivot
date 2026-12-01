@@ -9,7 +9,8 @@ export const STALL = 1_800_000;
 export const NO_TIMER = 1_000 * HOUR;
 
 export function ticket(id: string, extra: Partial<TicketSnapshot> = {}): TicketSnapshot {
-  return { ticketId: id, stage: "open", startThread: `discord:t-${id}`, brief: `brief ${id}`, assignments: 1, startedAt: Date.now(), ...extra };
+  const startedAt = extra.startedAt ?? Date.now();
+  return { ticketId: id, stage: "open", startThread: `discord:t-${id}`, brief: `brief ${id}`, assignments: 1, startedAt, openingAt: startedAt, ...extra };
 }
 
 export function readOnlyContext(onCall: (what: string) => void = () => {}): SourceContext {

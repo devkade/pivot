@@ -3,8 +3,9 @@
 // wrote, so a heartbeat is passed on in the Ticket's own thread.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { threadKey } from "@pivot/extension-api";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
-import { call, observedTelemetry, parseReport, say, scripted, SOURCE, whenAssigned, withPivot, withTimeout } from "./kit.ts";
+import { call, deferred, type ObservedTelemetry, observedTelemetry, parseReport, say, scripted, SOURCE, type Started, whenAssigned, withPivot, withTimeout } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
 const until = async (what: string, check: () => boolean) =>
@@ -25,10 +26,10 @@ function mainReplyingIn(target: (report: { readonly thread: string }, channel: s
   });
 }
 
-async function openOne(pivot: Parameters<Parameters<typeof withPivot>[1]>[0], telemetry: ReturnType<typeof observedTelemetry>) {
-  const trigger = await pivot.messenger.emit({ text: "write hello.txt" });
+async function openOne(pivot: Started, telemetry: ObservedTelemetry, brief = "write hello.txt") {
+  const trigger = await pivot.messenger.emit({ text: brief });
   await pivot.probe.mainIdle();
-  const created = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "write hello.txt" });
+  const created = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief });
   await whenAssigned(pivot, telemetry, created.ticketId);
   return created;
 }
@@ -57,18 +58,22 @@ test("RT2: the same reply in the Ticket's thread goes out", OPTIONS, async () =>
   });
 });
 
-test("RT3: after a person's message the reply may go anywhere (a chat answer in the channel)", OPTIONS, async () => {
-  const main = scripted((last) => (last.role === "user" && last.text.startsWith("[trigger ") ? call("reply", { threadKey: "fake:channel", text: "hi back" }) : say("")));
+test("RT3: a Trigger-only run may reply in a different known thread", OPTIONS, async () => {
+  const main = scripted((last) =>
+    last.role === "user" && last.text.endsWith("please answer in the channel") ? call("reply", { threadKey: "fake:channel", text: "hi back" }) : say(""),
+  );
   await withPivot({ main, executor: createFakeExecutor() }, async ({ messenger, probe }) => {
     await messenger.emit({ text: "hello" });
+    await probe.mainIdle();
+    await messenger.emit({ text: "please answer in the channel", inThread: threadKey("fake:thread:chat") });
     await probe.mainIdle();
     assert.deepEqual(messenger.posts(messenger.channel).map((post) => post.text), ["hi back"]);
   });
 });
 
-test("RT4: a progress Report names no 'latest message from' thread; a ready one still does after a follow-up", OPTIONS, async () => {
+test("RT4: progress cannot reply where the latest message came from, but ready can", OPTIONS, async () => {
   const telemetry = observedTelemetry();
-  const main = scripted(() => say(""));
+  const main = mainReplyingIn((_report, channel) => channel, "fake:channel");
   await withPivot({ main, executor: createFakeExecutor(), telemetry }, async (pivot) => {
     const { ticketId } = await openOne(pivot, telemetry);
     const follow = await pivot.messenger.emit({ text: "and also this" });
@@ -79,9 +84,63 @@ test("RT4: a progress Report names no 'latest message from' thread; a ready one 
     const progress = main.calls.find((c) => c.text.startsWith("[report ") && c.text.includes("state: progress"));
     assert.ok(progress);
     assert.doesNotMatch(progress.text, /latest message from/);
+    assert.match(main.calls.find((c) => c.role === "toolResult")!.text, /^wrong_thread: /);
+    assert.deepEqual(pivot.messenger.posts(pivot.messenger.channel), []);
     await pivot.core.report({ ticketId, state: "ready", text: "done" });
-    await until("the ready relay", () => main.calls.some((c) => c.text.startsWith("[report ") && c.text.includes("state: ready")));
+    await pivot.probe.mainIdle();
     const ready = main.calls.find((c) => c.text.startsWith("[report ") && c.text.includes("state: ready"))!;
     assert.match(ready.text, /latest message from fake:channel/);
+    assert.deepEqual(pivot.messenger.posts(pivot.messenger.channel).map((post) => post.text), ["done"]);
+  });
+});
+
+test("RT5: back-to-back Report runs do not share Ticket destinations", OPTIONS, async () => {
+  const telemetry = observedTelemetry();
+  const firstReport = deferred();
+  const releaseFirst = deferred();
+  let firstThread: string;
+  const main = scripted(async (last) => {
+    const report = parseReport(last.text);
+    if (!report) return say("");
+    if (report.body === "first task is done") {
+      firstReport.resolve();
+      await releaseFirst.promise;
+    }
+    return call("reply", { threadKey: firstThread, text: report.body });
+  });
+  await withPivot({ main, executor: createFakeExecutor(), telemetry }, async (pivot) => {
+    const first = await openOne(pivot, telemetry, "write hello.txt");
+    const second = await openOne(pivot, telemetry, "write goodbye.txt");
+    firstThread = first.startThread;
+    try {
+      await pivot.core.report({ ticketId: first.ticketId, state: "ready", text: "first task is done" });
+      await withTimeout(firstReport.promise, "Main reading the first Report");
+      await pivot.core.report({ ticketId: second.ticketId, state: "ready", text: "second task is done" });
+    } finally {
+      releaseFirst.resolve();
+    }
+    await pivot.probe.mainIdle();
+    const results = main.calls.filter((c) => c.role === "toolResult");
+    assert.equal(results.length, 2);
+    assert.match(results[0]!.text, / is sent$/);
+    assert.match(results[1]!.text, /^wrong_thread: /);
+    assert.ok(results[1]!.text.includes(second.startThread), "the refusal points to the current Ticket");
+    assert.deepEqual(pivot.messenger.posts(first.startThread).map((post) => post.text), ["first task is done"]);
+  });
+});
+
+test("RT6: an attached thread remains available when the Report describes worker threads", OPTIONS, async () => {
+  const telemetry = observedTelemetry();
+  const attached = threadKey("fake:thread:load-test");
+  const main = mainReplyingIn(() => attached, "fake:channel");
+  await withPivot({ main, executor: createFakeExecutor(), telemetry }, async (pivot) => {
+    const { ticketId, startThread } = await openOne(pivot, telemetry);
+    const follow = await pivot.messenger.emit({ text: `include the load test for {thread:${startThread}}`, inThread: attached });
+    await pivot.probe.mainIdle();
+    const delivered = await pivot.core.deliver({ ticketId, source: SOURCE, triggerId: follow.triggerId, attachThread: true });
+    assert.equal(delivered.attached, true);
+    await pivot.core.report({ ticketId, state: "progress", text: "Load test update\nthreads: all eight workers are healthy" });
+    await pivot.probe.mainIdle();
+    assert.deepEqual(pivot.messenger.posts(attached).map((post) => post.text), ["Load test update"]);
   });
 });

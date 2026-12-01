@@ -20,9 +20,8 @@ export type PivotEvent =
   /** A Ticket was created, in the Thread the messenger opened for it (or the Trigger's own). */
   | { readonly kind: "ticket-opened"; readonly ticketId: string; readonly startThread: ThreadKey }
   /**
-   * A Ticket's Thread was still silent `OPEN_NOTICE_DELAY_MS` after the Ticket opened, so the core wrote its held opening
-   * line (outbox.ts `sweepOpenings`). The Main run that opened the Ticket never told the person: the answer that should
-   * have been a `reply` is missing, which is a fault of that run, not the normal way a Ticket opens.
+   * The Start Thread remained silent past the opening deadline. The core attempted its held fallback; the Receipt
+   * event separately records whether that send reached the Channel.
    */
   | { readonly kind: "ticket-unanswered"; readonly ticketId: string; readonly threadKey: ThreadKey }
   /**

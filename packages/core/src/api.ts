@@ -332,6 +332,8 @@ export interface TicketView {
   readonly questions: readonly QuestionView[];
   readonly start: { readonly source: SourceInstance; readonly triggerId: string; readonly index: number };
   readonly startThread: ThreadKey;
+  /** When the Ticket opened with an answer channel. Absent when no opening announcement was tracked. */
+  readonly openingAt?: number;
   /** Subscriptions: the Start Thread first, then Attached Threads in the order they were attached. */
   readonly threads: readonly ThreadKey[];
   readonly brief: string;
