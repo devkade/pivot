@@ -1,0 +1,11 @@
+{
+  "tests": [
+    {"name": "fix", "status": "PASSED"},
+    {"name": "legacy", "status": "FAILED"},
+    {"name": "stable", "status": "PASSED"},
+    {"name": "skipped", "status": "SKIPPED"},
+    {"name": "conflicting", "status": "FAILED"},
+    {"name": "conflicting", "status": "PASSED"},
+    {"name": "outside-verifier-lists", "status": "FAILED"}
+  ]
+}

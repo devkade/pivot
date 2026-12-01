@@ -1,0 +1,5 @@
+{
+  "fail_to_pass": "['fix']",
+  "pass_to_pass": ["legacy", "stable", "skipped", "conflicting", "unreported"],
+  "selected_test_files_to_run": ["tests/unit.py"]
+}

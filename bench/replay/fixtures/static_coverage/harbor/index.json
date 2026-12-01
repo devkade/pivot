@@ -1,0 +1,13 @@
+{
+  "profile": {"typecheck": "types-v1", "lint": "lint-v1"},
+  "patches": [
+    {
+      "patch_id": "archive-patch",
+      "task_id": "example-task",
+      "trial": "trial",
+      "item": "item-1",
+      "config": "bundle/tests/items/item-1/config.json",
+      "static": {"lint": {"status": "pass", "seconds": 2}}
+    }
+  ]
+}
