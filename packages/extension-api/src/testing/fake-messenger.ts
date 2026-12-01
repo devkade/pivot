@@ -184,7 +184,7 @@ function build(platform: Platform): FakeMessenger {
     return entry;
   }
 
-  function postBot(thread: ThreadKey, text: string, messageId?: string): Entry {
+  function postBot(thread: ThreadKey, text: string, messageId?: string, finalChunk?: boolean): Entry {
     const posted = platform.botPosts.get(thread) ?? [];
     posted.push(messageId === undefined ? { text } : { text, messageId });
     platform.botPosts.set(thread, posted);
@@ -198,7 +198,7 @@ function build(platform: Platform): FakeMessenger {
         text,
         receivedAt: now(),
         addressed: false,
-        raw: messageId === undefined ? {} : { messageId },
+        raw: messageId === undefined ? {} : { messageId, finalChunk },
       },
       true,
     );
@@ -327,27 +327,18 @@ function build(platform: Platform): FakeMessenger {
           throw new Error("fake messenger: history lookup failed");
         }
         const since = attempt.earlierAttemptAt - FAKE_LOOKUP_SKEW_MS;
-        // Verify the receipt as well as the text; a different receipt can post the same pieces.
-        // A partially posted text answers "not landed" and is posted again.
-        let from = 0;
-        const history = platform.history.get(thread) ?? [];
-        const landed = pieces.every((piece) => {
-          const found = history.findIndex(
-            (entry, index) => index >= from && entry.bot && entry.postedAt >= since && entry.trigger.raw.messageId === messageId && entry.trigger.text === piece,
-          );
-          if (found < 0) return false;
-          from = found + 1;
-          return true;
-        });
-        // An empty text is carried as no message at all: nothing landed is nothing to confirm.
-        if (landed && pieces.length > 0) {
-          const post = postEvidence(history[from - 1]!);
+        // Each attempt posts in order; only the final piece proves that an entire attempt landed.
+        const complete = platform.history.get(thread)?.findLast((entry) =>
+          entry.bot && entry.postedAt >= since && entry.trigger.raw.messageId === messageId && entry.trigger.raw.finalChunk === true,
+        );
+        if (complete !== undefined) {
+          const post = postEvidence(complete);
           sentIds.set(messageId, post);
           return { status: "sent", post };
         }
       }
       let last: Entry | undefined;
-      for (const piece of pieces) {
+      for (const [index, piece] of pieces.entries()) {
         const size = textLength(piece, platform.textLimit.unit);
         if (size > platform.textLimit.max) {
           throw new Error(`fake messenger: a piece of ${size} ${platform.textLimit.unit} is over the declared limit of ${platform.textLimit.max}`);
@@ -359,7 +350,7 @@ function build(platform: Platform): FakeMessenger {
             throw new Error("fake messenger: post failed");
           }
         }
-        last = postBot(thread, piece, messageId);
+        last = postBot(thread, piece, messageId, index === pieces.length - 1);
       }
       platform.sent.push({ threadKey: thread, text, messageId });
       if (last === undefined) return "sent";

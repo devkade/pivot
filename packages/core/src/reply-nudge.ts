@@ -126,12 +126,10 @@ async function readRun(api: HookApi, run: RunSummary, context: Context) {
 async function settleRun(rt: Runtime, api: HookApi, run: RunSummary, context: Context): Promise<void> {
   const answer = (await api.entry(run.answer, context))?.model?.find((message) => message.role === "assistant");
   if (answer === undefined || textOf(answer).trim() === "") return;
-  const { owed, nudged, replied, restrictReply, authorized } = await readRun(api, run, context);
-  // One retry per answer. A Report's alternatives cannot settle a separate opening in the same thread.
+  const { owed: obligations, nudged, replied, restrictReply, authorized } = await readRun(api, run, context);
+  // Newly owed answers come from this run's inputs and openings, not from the earlier nudge.
   const lost = [...new Set(nudged.filter((item) => !answered(item, replied)).map(({ thread }) => thread))];
   if (lost.length > 0) rt.emit({ kind: "answer-not-sent", threadKeys: lost });
-  const retried = new Set(nudged.map(({ thread }) => thread));
-  const obligations = owed.filter(({ thread }) => !retried.has(thread));
   const threadKeys = [...new Set(obligations.map(({ thread }) => thread))];
   if (threadKeys.length === 0) return;
   rt.emit({ kind: "reply-nudged", threadKeys });
