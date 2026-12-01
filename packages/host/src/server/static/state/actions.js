@@ -191,10 +191,11 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
       try {
         const page = await client.request(`/api/history?conversation=${encodeURIComponent(conversationParam(view))}`);
         if (holder.closed) return;
-        addEntries(view, page.items);
+        // Where the paging stands is set before the entries are told, so a part that reads both sees them together.
         const conversation = conversationIn(state, view);
         if (conversation.oldest === undefined && !conversation.exhausted) conversation.oldest = page.next;
         if (page.next === undefined) conversation.exhausted = true;
+        addEntries(view, page.items);
       } catch (error) {
         if (holder.closed) return;
         conversationIn(state, view).error = message(error);
@@ -473,15 +474,19 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
       // Where it goes is read once, when it is sent: the chip may be flipped while the request is out.
       const toExecutor = view.kind === "ticket" && targetOf(state, view) === "ticket";
       try {
+        let resumed = false;
         if (toExecutor) {
-          await client.post("/api/deliver", { ticketId: view.id, text: body, clientMessageId: randomId() });
+          const delivered = await client.post("/api/deliver", { ticketId: view.id, text: body, clientMessageId: randomId() });
+          // The core reopened an ended Ticket (GLOSSARY: Resume): say so, and read the list so its status follows.
+          resumed = delivered?.delivery === "resumed";
         } else {
           await client.post("/api/say", { text: body, clientMessageId: randomId(), ...(view.kind === "ticket" ? { ticketId: view.id } : {}) });
         }
         if (storage.getItem(draftKey(view)) === text) storage.removeItem(draftKey(view));
         // The conversation that was written to shows its newest entry, where the answer will land.
         store.emit("sent", key);
-        announce(toExecutor ? "이 Ticket의 Executor에게 보냈습니다" : "Main에게 보냈습니다");
+        announce(resumed ? "보냈고, 이 Ticket이 다시 열렸습니다" : toExecutor ? "이 Ticket의 Executor에게 보냈습니다" : "Main에게 보냈습니다");
+        if (resumed) void refreshTickets();
         return true;
       } catch (error) {
         state.errors.set(key, message(error));
@@ -529,8 +534,8 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
     },
 
     /**
-     * Reads one Ticket's view (`/api/tickets/<id>`) into `ticketViews`, for a Ticket the list's page does not hold. A
-     * failed read is kept as `{ error }`.
+     * Reads one Ticket's view (`/api/tickets/<id>`: its status, outcome, times and Assignments) into `ticketViews`, for
+     * a Ticket the list's page does not hold and for an ended Ticket's summary. A failed read is kept as `{ error }`.
      */
     async loadTicket(view) {
       try {

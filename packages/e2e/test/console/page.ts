@@ -31,6 +31,10 @@ export interface FakeTicket {
   readonly title: string;
   readonly status: string;
   readonly updatedAt: number;
+  // The rest of the core's Ticket view, for an ended Ticket's summary.
+  readonly startedAt?: number;
+  readonly assignments?: number;
+  readonly outcome?: { readonly state: "ready" | "dropped"; readonly text: string; readonly evidence?: string; readonly endedAt: number };
 }
 
 export interface ConsoleFixture {
@@ -102,10 +106,16 @@ function fakeCore(fixture: ConsoleFixture, sent: ConsoleServer["sent"], stopped:
       listeners.add(watch);
       return { stop: async () => void listeners.delete(watch), closed: new Promise<void>(() => undefined) };
     },
-    // The host hands both a message to Main and a delivery to a Ticket to `receive`; a delivery names its Ticket.
+    // The host hands both a message to Main and a delivery to a Ticket to `receive`; a delivery names its Ticket. As the
+    // core does, a delivery resumes a Completed or Dropped Ticket and is refused by a Stopped one.
     receive: async (input: unknown, options?: { deliverTo?: string }) => {
+      const ticket = options?.deliverTo === undefined ? undefined : tickets.find((each) => each.ticketId === options.deliverTo);
+      if (ticket?.status === "stopped") throw new CoreError("ticket_stopped", `receive: Ticket ${ticket.ticketId} was stopped and never resumes`);
       sent.push({ route: options?.deliverTo === undefined ? "say" : "deliver", body: input });
-      return { result: "accepted" };
+      if (ticket === undefined) return { result: "accepted" };
+      const resumed = ticket.status === "completed" || ticket.status === "dropped";
+      if (resumed) ticket.status = "working";
+      return { result: "accepted", delivery: resumed ? "resumed" : "delivered" };
     },
     jobs: async () => [],
   } as unknown as ConsoleCore;

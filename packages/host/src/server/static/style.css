@@ -445,6 +445,15 @@ details.tool.pinned { border-left: 2px solid var(--line); }
 .ticket-stop-ask[hidden], .ticket-head[hidden] { display: none; }
 .ticket-stop-why { font-size: var(--fs-1); color: var(--ink); }
 
+/* An ended Ticket's summary (#153): the facts beside its state, then the outcome and its evidence under them. The text
+   is held to a few lines' height so the conversation keeps the screen; it scrolls inside. */
+.ticket-facts { font: var(--fs-1) var(--mono); color: var(--mute); min-width: 0; overflow-wrap: anywhere; }
+.ticket-summary { flex: 1 0 100%; display: flex; flex-direction: column; gap: 4px; padding-bottom: 4px; }
+.ticket-outcome { margin: 0; max-height: 120px; overflow-y: auto; line-height: 1.6; white-space: pre-wrap; word-break: break-word; color: var(--ink); }
+.ticket-evidence > summary { font-size: var(--fs-1); color: var(--mute); cursor: pointer; min-height: var(--target); display: flex; align-items: center; }
+.ticket-evidence .code { max-height: 160px; }
+.ticket-summary[hidden], .ticket-facts[hidden], .ticket-outcome[hidden], .ticket-evidence[hidden] { display: none; }
+
 /* The Extensions view: one row per settings entry, a scope choice and an on/off switch. */
 .ext-lead { color: var(--mute); margin: 8px 0 12px; }
 .ext-note { color: var(--ok); margin: 0 0 12px; }

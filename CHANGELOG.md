@@ -14,6 +14,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
   Stopped. A Ticket older than the list's first page, opened by a link or a kept tab, is read on its own, so its
   state and Stop show too (`server-request.test.ts`, `server-http.test.ts`, `console-state.test.ts`,
   `packages/e2e/test/console/ticket-stop.e2e.test.ts` at 1280 and 390 wide).
+- An ended Ticket's view in the console opens on its outcome: over the conversation, the outcome in a word, when it
+  ended, how long it ran, its Assignments, what its answers cost (marked as a lower bound while older entries are not
+  loaded), and the outcome text with its evidence folded under it. A Stopped Ticket, which has no outcome and no end
+  time, uses its last activity and says it never reopens. A Completed or Dropped Ticket's composer stays live and its
+  label says that sending reopens it; when the core resumes it, the status line says so and the view reads it as in
+  flight again (`console-outcome.test.ts`, `console-state.test.ts`,
+  `packages/e2e/test/console/ended-ticket.e2e.test.ts` at 1280 and 390 wide).
 
 ### Changed
 

@@ -41,7 +41,8 @@ export function initialState(saved = {}) {
     sending: new Set(),
     errors: new Map(),
     agents: new Map(),
-    // GET /api/tickets/<id> per Ticket id, read for a Ticket the list's page does not hold: the view, or `{ error }`.
+    // GET /api/tickets/<id> per Ticket id, read for a Ticket the list's page does not hold and for an ended Ticket's
+    // summary: the view, or `{ error }` when it failed.
     ticketViews: new Map(),
     // `{ key, which: "model" | "thinking" }` while a picker is open, at most one at a time.
     openPicker: undefined,

@@ -10,6 +10,7 @@ const STATIC_FILES: Readonly<Record<string, string>> = {
   "state/client.js": JS,
   "state/frame.js": JS,
   "state/model.js": JS,
+  "state/outcome.js": JS,
   "state/route.js": JS,
   "state/store.js": JS,
   "state/tabs.js": JS,
