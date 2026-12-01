@@ -1,6 +1,6 @@
 import type { Tx } from "@earendil-works/pi-durable";
 import type { Receipt } from "./api.ts";
-import { threadKey as makeThreadKey } from "@pivot/extension-api";
+import { type ChannelAPI, type ChannelPost, postIsAfter, threadKey as makeThreadKey } from "@pivot/extension-api";
 import { CTX } from "./ctx.ts";
 import { OutboxDoc, OUTBOX_FAILED_KEPT, ReceiptDoc, type ReceiptState, ThreadDoc, threadChannelOf } from "./docs.ts";
 import { threadDocKeyOf } from "./ids.ts";
@@ -29,7 +29,22 @@ type SendResult = "sent" | "gone" | "failed";
 // make an old piece on the platform look recent.
 // Hold the Thread lock from the silence check through the result commit, so an opening waits for an in-flight reply
 // and sees whether it landed. The receipt lock also excludes the sweeper's terminal failure for this messageId.
-const threadSendLock = (threadKey: string): string => `outbox:thread:${threadDocKeyOf(threadKey)}`;
+export const threadSendLock = (threadKey: string): string => `outbox:thread:${threadDocKeyOf(threadKey)}`;
+
+export async function openingBoundary(rt: Runtime, channel: ChannelAPI | undefined, threadKey: string): Promise<string | null | undefined> {
+  if (!channel?.latestPost) return undefined;
+  try {
+    const latest = await channel.latestPost(makeThreadKey(threadKey));
+    if (latest === undefined) return undefined;
+    if (latest !== null && !postIsAfter(latest.order, null)) return undefined;
+    const previous = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(threadKey), CTX);
+    const order = latest?.order ?? null;
+    return postIsAfter(previous?.lastMessageOrder, order) ? previous?.lastMessageOrder : order;
+  } catch (error) {
+    rt.reportExtension(error);
+    return undefined;
+  }
+}
 
 export function deliverReceipt(rt: Runtime, messageId: string): Promise<Receipt> {
   return rt.lock(`receipt:${messageId}`, async () => {
@@ -46,7 +61,7 @@ function sendInThread(rt: Runtime, messageId: string, receipt: Readonly<ReceiptS
     const opening = isOpeningReceipt(messageId);
     const thread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(receipt.threadKey), CTX);
     // Even an in-doubt opening must stop here: the Channel's dedupe may post if it finds nothing.
-    if (opening && hasHeard(thread?.lastMessageAt, receipt.createdAt)) {
+    if (opening && postIsAfter(thread?.lastMessageOrder, receipt.openingAfter)) {
       return rt.harness.commit(async (tx) => dropOpening(tx, messageId, await tx.doc(ReceiptDoc, messageId, null), rt.now()), CTX);
     }
     if (opening && await hasUnconfirmedReply(rt, receipt.threadKey)) return toReceipt(messageId, receipt);
@@ -61,14 +76,17 @@ function sendInThread(rt: Runtime, messageId: string, receipt: Readonly<ReceiptS
     await rt.failpoint("outbox.after-attempt-commit");
 
     let answer: SendResult = "failed";
+    let post: ChannelPost | undefined;
     let failure: string | undefined;
     try {
-      answer = await channel.send(
+      const result = await channel.send(
         makeThreadKey(receipt.threadKey),
         receipt.text,
         messageId,
         begun.earlier === undefined ? undefined : { earlierAttemptAt: begun.earlier },
       );
+      answer = typeof result === "string" ? result : result.status;
+      post = typeof result === "string" ? undefined : result.post;
     } catch (error) {
       failure = error instanceof Error ? error.message : String(error);
       span.setStatus({ status: "error", error: { name: "SendFailed", message: failure } });
@@ -76,7 +94,7 @@ function sendInThread(rt: Runtime, messageId: string, receipt: Readonly<ReceiptS
     span.setAttributes({ result: answer });
     await rt.failpoint("outbox.after-send");
 
-    const settled = await settleSend(rt, messageId, answer, failure);
+    const settled = await settleSend(rt, messageId, answer, failure, post);
     if (opening && !receipt.openingDispatched) {
       rt.emit({ kind: "ticket-unanswered", ticketId: messageId.slice(OPENING_PREFIX.length), threadKey: settled.threadKey });
     }
@@ -118,7 +136,7 @@ function beginSend(rt: Runtime, messageId: string): Promise<Started> {
   }, CTX);
 }
 
-function settleSend(rt: Runtime, messageId: string, answer: SendResult, failure: string | undefined): Promise<Receipt> {
+function settleSend(rt: Runtime, messageId: string, answer: SendResult, failure: string | undefined, post: ChannelPost | undefined): Promise<Receipt> {
   return rt.harness.commit(async (tx) => {
     const doc = await tx.doc(ReceiptDoc, messageId, null);
     if (doc.status !== "pending") return toReceipt(messageId, doc);
@@ -130,9 +148,12 @@ function settleSend(rt: Runtime, messageId: string, answer: SendResult, failure:
       doc.status = answer;
       delete doc.lastError;
       await removePending(tx, messageId);
-      if (answer === "sent") {
+      if (answer === "sent" && post !== undefined) {
         const thread = await tx.doc(ThreadDoc, threadDocKeyOf(doc.threadKey), null);
-        if (thread.threadKey !== "") thread.lastMessageAt = doc.updatedAt;
+        if (thread.threadKey !== "" && postIsAfter(post.order, thread.lastMessageOrder ?? null)) {
+          thread.lastMessageAt = post.postedAt;
+          thread.lastMessageOrder = post.order;
+        }
       }
     }
     return toReceipt(messageId, doc);
@@ -182,7 +203,7 @@ function finalizeExhausted(rt: Runtime, messageId: string): Promise<Receipt | un
     if (doc.status !== "pending") return undefined;
     if (isOpeningReceipt(messageId)) {
       const thread = await tx.doc(ThreadDoc, threadDocKeyOf(doc.threadKey), null);
-      if (hasHeard(thread.lastMessageAt, doc.createdAt)) return dropOpening(tx, messageId, doc, rt.now());
+      if (postIsAfter(thread.lastMessageOrder, doc.openingAfter)) return dropOpening(tx, messageId, doc, rt.now());
     }
     doc.status = "failed";
     await removePending(tx, messageId);
@@ -223,7 +244,7 @@ export function sweepOpenings(rt: Runtime, deferredThreads?: ReadonlySet<string>
         }
         const thread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(receipt.threadKey), CTX);
         const shouldWait = deferredThreads?.has(receipt.threadKey) || rt.now() - receipt.createdAt < delay;
-        if (shouldWait && !hasHeard(thread?.lastMessageAt, receipt.createdAt)) {
+        if (shouldWait && !postIsAfter(thread?.lastMessageOrder, receipt.openingAfter)) {
           counts.waiting += 1;
           continue;
         }
@@ -241,10 +262,6 @@ export function sweepOpenings(rt: Runtime, deferredThreads?: ReadonlySet<string>
 // The messageId of an opening line is `open:<ticketId>` (ids.ts `openingMessageId`).
 const OPENING_PREFIX = "open:";
 export const isOpeningReceipt = (messageId: string): boolean => messageId.startsWith(OPENING_PREFIX);
-// A timestamp before this Ticket opened does not answer for its opening.
-function hasHeard(lastMessageAt: number | undefined, createdAt: number): boolean {
-  return lastMessageAt !== undefined && lastMessageAt >= createdAt;
-}
 
 // Takes one line out of the held list, queuing it for delivery if its Receipt is still pending.
 function releaseOpening(rt: Runtime, messageId: string, queue: boolean): Promise<void> {

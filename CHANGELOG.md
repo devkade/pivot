@@ -13,11 +13,14 @@ message says why and which tests or runs stand behind it. Releases are identifie
   the core posts one fact-only line, `ticket <id> opened: <title>`, and the host logs `pivot: ticket unanswered`
   (`ticket-start.test.ts` TS1-TS4, `create-ticket.test.ts` C15-C17, `s1a.e2e.test.ts`). This replaces 0.3.0's
   instruction that Pivot sends the start notice (#94).
+  An earlier Discord post confirmed during a retry does not cancel the fallback. A channel that cannot prove a post
+  came after the opening may get the fallback as well as Main's reply (`ticket-start.test.ts`, shared-thread cases).
 - The Watchdog's `receipt-pending` finding is now `ticket-silent`: an open Ticket with a tracked messenger opening whose
   thread got no message `silentThreadMs` (default 900000) after it opened. The `receiptPendingMs` setting is
   replaced by `silentThreadMs`; a settings file that still names `receiptPendingMs` fails validation, and the
   Watchdog no longer reads Receipts (`connection-silent.test.ts` T7, T7b; `watchdog.e2e.test.ts` E-SILENT).
-- A thread read (`read({ kind: "thread" })`) carries `lastMessageAt`, when Pivot last posted there (`watchdogs.test.ts` W3).
+- A thread read (`read({ kind: "thread" })`) carries `lastMessageAt` and `lastMessageOrder` when the channel can prove
+  when Pivot last posted there (`watchdogs.test.ts` W3).
 - While Main answers a Report or a fault note, its `reply` uses a destination from the current input, not an earlier
   turn. A reply elsewhere is refused with `wrong_thread` and nothing is posted (`reply-thread.test.ts`).
 - A `progress` Report (heartbeat or note) no longer carries a `latest message from` thread, so Main passes it on in the

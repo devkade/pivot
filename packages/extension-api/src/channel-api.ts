@@ -10,6 +10,20 @@ export interface SendAttempt {
   readonly earlierAttemptAt?: number;
 }
 
+/** One confirmed platform post. `order` is a positive decimal integer comparable within the same Thread. */
+export interface ChannelPost {
+  readonly order: string;
+  readonly postedAt: number;
+}
+
+export type ChannelSendResult = "sent" | "gone" | { readonly status: "sent"; readonly post: ChannelPost };
+
+/** Unknown boundaries never justify suppressing an opening notice. */
+export function postIsAfter(order: string | undefined, boundary: string | null | undefined): boolean {
+  if (order === undefined || boundary === undefined || !/^[1-9][0-9]*$/.test(order)) return false;
+  return boundary === null || (/^[1-9][0-9]*$/.test(boundary) && BigInt(order) > BigInt(boundary));
+}
+
 // Outbound (issue 04 splits this out of today's fused MessengerExtension). A surface with a trigger and no channel
 // answers in the request itself: no Receipt is ever queued for it (create-ticket.ts and reply.ts check
 // `rt.channel(entry)` before queuing one).
@@ -23,7 +37,11 @@ export interface ChannelAPI {
   // `messageId` is stable per outgoing message so a retry after Recovery does not post twice. "gone": the Thread no
   // longer exists. When `attempt.earlierAttemptAt` is set the extension must first establish whether that attempt
   // landed and answer "sent" without posting if it did. If it cannot establish that, it throws; it never posts blind.
-  send(threadKey: ThreadKey, text: string, messageId: string, attempt?: SendAttempt): Promise<"sent" | "gone">;
+  // Return the newest actual piece when its order and time are known, including on deduplication. Bare "sent"
+  // confirms delivery without proving when it happened.
+  send(threadKey: ThreadKey, text: string, messageId: string, attempt?: SendAttempt): Promise<ChannelSendResult>;
+  // The newest platform post at observation; null is confirmed empty, undefined or an error is unknown.
+  latestPost?(threadKey: ThreadKey): Promise<ChannelPost | null | undefined>;
   // Takes the start Trigger, not a key: Discord opens the thread from the message id and Slack replies to the
   // original ts, and both live in trigger.raw (e4). Idempotent per start Trigger.
   openThread?(trigger: Trigger, title: string): Promise<ThreadKey>;

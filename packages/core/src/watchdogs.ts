@@ -23,7 +23,11 @@ export function watchdogReaderOf(core: Pick<S4Core, "read">): WatchdogReader {
     },
     async thread(key) {
       const view = await core.read({ kind: "thread", threadKey: threadKey(key) });
-      return view === undefined ? undefined : { tickets: view.tickets, lastMessageAt: view.lastMessageAt };
+      return view === undefined ? undefined : {
+        tickets: view.tickets,
+        lastMessageAt: view.lastMessageAt,
+        ...(view.lastMessageOrder === undefined ? {} : { lastMessageOrder: view.lastMessageOrder }),
+      };
     },
   };
 }
@@ -39,6 +43,7 @@ function ticketSnapshot(ticket: TicketView): TicketSnapshot {
     assignments: ticket.assignments,
     startedAt: ticket.startedAt,
     ...(ticket.openingAt === undefined ? {} : { openingAt: ticket.openingAt }),
+    ...(ticket.openingAfter === undefined ? {} : { openingAfter: ticket.openingAfter }),
     ...(report ? { latestReport: { state: report.state, text: report.text, receivedAt: report.receivedAt } } : {}),
   };
 }

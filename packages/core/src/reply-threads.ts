@@ -1,18 +1,54 @@
 import { LiveDoc, type ConversationId, type Cursor, type EntryRecord, type Tx } from "@earendil-works/pi-durable";
+import { ThreadDoc, TicketThreadsDoc, type ThreadState, type TicketThreadsState } from "./docs.ts";
+import { threadDocKeyOf } from "./ids.ts";
 
 export const REPLY_NUDGE_ENTRY = "pivot.reply-nudge";
 
-/** Structured destinations carried by a Report, fault, Trigger, or previously restricted run's nudge. */
-export function replyRoute(entry: EntryRecord): { restricted: boolean; threads: string[] } {
-  const data = entry.data as { startThread?: unknown; replyThreads?: unknown; threadKey?: unknown; threadKeys?: unknown; restrictReply?: unknown } | undefined;
+type LegacyRecords = {
+  ticketThreads(ticketId: string): Promise<Readonly<TicketThreadsState> | undefined>;
+  thread(threadKey: string): Promise<Readonly<ThreadState> | undefined>;
+};
+
+type RouteData = {
+  startThread?: unknown;
+  replyThreads?: unknown;
+  threadKey?: unknown;
+  threadKeys?: unknown;
+  restrictReply?: unknown;
+  ticketId?: unknown;
+  state?: unknown;
+  triggerRef?: unknown;
+  text?: unknown;
+  hasChannel?: unknown;
+};
+
+type TicketReply = { triggerRef: string; startThread: string };
+
+/** Destinations carried by a Report, fault, Trigger, or previously restricted run's nudge. */
+export async function replyRoute(entry: EntryRecord, records: LegacyRecords): Promise<{ restricted: boolean; threads: string[] }> {
+  const data = entry.data as RouteData | undefined;
   const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item !== "") : [];
   if (entry.kind === "pivot.report" || entry.kind === "pivot.fault") {
-    const start = typeof data?.startThread === "string" ? [data.startThread] : [];
-    return { restricted: true, threads: Array.isArray(data?.replyThreads) ? strings(data.replyThreads) : [...start, ...legacyReportThreads(entry.model?.[0]?.content, start[0])] };
+    if (Array.isArray(data?.replyThreads)) return { restricted: true, threads: strings(data.replyThreads) };
+    if (typeof data?.startThread !== "string" || data.startThread === "") return { restricted: true, threads: [] };
+    const legacy = entry.kind === "pivot.report" ? await legacyReportThreads(entry.model?.[0]?.content, data.startThread, data, records) : [];
+    return { restricted: true, threads: [data.startThread, ...legacy] };
   }
   if (entry.kind === "pivot.trigger" && typeof data?.threadKey === "string") return { restricted: false, threads: [data.threadKey] };
   if (entry.kind === REPLY_NUDGE_ENTRY) return { restricted: data?.restrictReply === true, threads: strings(data?.replyThreads ?? data?.threadKeys) };
   return { restricted: false, threads: [] };
+}
+
+export function triggerRefIn(entry: EntryRecord): string | undefined {
+  const ref = (entry.data as RouteData | undefined)?.triggerRef;
+  return entry.kind === "pivot.trigger" && typeof ref === "string" ? ref : undefined;
+}
+
+export function ticketReplyOf(entry: EntryRecord): TicketReply | undefined {
+  if (entry.kind !== "pivot.ticket-created") return undefined;
+  const data = entry.data as RouteData | undefined;
+  const { triggerRef, startThread } = data ?? {};
+  return data?.hasChannel === true && typeof triggerRef === "string" && typeof startThread === "string" && startThread !== "" ? { triggerRef, startThread } : undefined;
 }
 
 // The run's first placed entry is a durable boundary. Current entries carry structured routes.
@@ -22,28 +58,76 @@ export async function cardThreadsOf(tx: Tx, conversationId: ConversationId): Pro
   if (first === undefined) return undefined;
   const allowed = new Set<string>();
   let restricted = false;
-  const add = (entry: EntryRecord) => {
-    const route = replyRoute(entry);
-    restricted ||= route.restricted;
-    for (const thread of route.threads) allowed.add(thread);
+  const triggerRefs = new Set<string>();
+  const created: TicketReply[] = [];
+  const records: LegacyRecords = {
+    ticketThreads: (ticketId) => tx.doc(TicketThreadsDoc, ticketId, null),
+    thread: (threadKey) => tx.doc(ThreadDoc, threadDocKeyOf(threadKey), null),
   };
   let cursor: Cursor | undefined;
   do {
     const page = await tx.scanEntries({ conversationId, minEntryId: first, order: "ascending" }, 40, cursor);
     cursor = page.next;
-    for (const entry of page.items) add(entry);
+    for (const entry of page.items) {
+      const route = await replyRoute(entry, records);
+      restricted ||= route.restricted;
+      for (const thread of route.threads) allowed.add(thread);
+      const ref = triggerRefIn(entry);
+      if (ref !== undefined) triggerRefs.add(ref);
+      const ticket = ticketReplyOf(entry);
+      if (ticket !== undefined) created.push(ticket);
+    }
   } while (cursor !== undefined);
+  for (const { triggerRef, startThread } of created) if (triggerRefs.has(triggerRef)) allowed.add(startThread);
   return restricted ? allowed : undefined;
 }
 
-// Old cards did not escape delimiters. Accept only unambiguous legacy keys, not fragments of an opaque key.
-function legacyReportThreads(content: unknown, start: string | undefined): string[] {
-  if (typeof content !== "string" || start === undefined) return [];
-  const line = content.slice(content.lastIndexOf("\n") + 1);
-  const prefix = `threads: start ${start}`;
-  if (!line.startsWith(prefix)) return [];
-  const route = /^(?:; attached ([^\s,;]+(?:, [^\s,;]+)*))?(?:; latest message from ([^\s,;]+))?$/.exec(line.slice(prefix.length));
-  return [...(route?.[1]?.split(", ") ?? []), ...(route?.[2] === undefined ? [] : [route[2]])];
+const ATTACHED = "; attached ";
+const LATEST = "; latest message from ";
+const SEPARATOR = ", ";
+
+// Main's old Report writer did not escape keys or delimiters. The Start Thread anchors the footer; its values
+// are never trimmed or tokenized on whitespace. Attachments are appended, so a queued card can name an older
+// prefix of the Ticket's attachment list, but cannot name new attachments absent from the card.
+async function legacyReportThreads(content: unknown, start: string, data: RouteData, records: LegacyRecords): Promise<string[]> {
+  if (typeof content !== "string") return [];
+  const prefix = `\nthreads: start ${start}`;
+  // Skip the Report's body; if a key itself repeats the footer marker, do not pick a suffix of it.
+  const bodyAt = typeof data.text === "string" ? content.indexOf("\n") + 1 : 0;
+  const at = content.indexOf(prefix, bodyAt + (typeof data.text === "string" ? data.text.length : 0));
+  if (at === -1 || content.indexOf(prefix, at + prefix.length) !== -1) return [];
+  const tail = content.slice(at + prefix.length);
+  const includeLatest = data.state !== "progress";
+  if (tail.startsWith(LATEST)) return includeLatest && tail.length > LATEST.length ? [tail.slice(LATEST.length)] : [];
+  if (!tail.startsWith(ATTACHED)) return [];
+  const body = tail.slice(ATTACHED.length);
+  if (body === "") return [];
+  if (!body.includes(SEPARATOR) && !body.includes(LATEST)) return [body];
+  if (typeof data.ticketId !== "string") return [];
+  const ticket = await records.ticketThreads(data.ticketId);
+  if (ticket?.threads[0]?.threadKey !== start) return [];
+  return corroboratedThreads(body, ticket, records, includeLatest);
+}
+
+async function corroboratedThreads(body: string, ticket: Readonly<TicketThreadsState>, records: LegacyRecords, includeLatest: boolean): Promise<string[]> {
+  const attached: string[] = [];
+  let suffix = body;
+  let latest: string | undefined;
+  for (const { threadKey, kind } of ticket.threads) {
+    if (kind !== "attached") continue;
+    if (!suffix.startsWith(threadKey)) break;
+    suffix = suffix.slice(threadKey.length);
+    attached.push(threadKey);
+    if (suffix === "") return attached;
+    if (suffix.startsWith(LATEST)) {
+      latest = suffix.slice(LATEST.length);
+      break;
+    }
+    if (!suffix.startsWith(SEPARATOR)) break;
+    suffix = suffix.slice(SEPARATOR.length);
+  }
+  if (latest === undefined || latest === "" || (await records.thread(latest))?.threadKey !== latest) return [];
+  return includeLatest ? [...attached, latest] : attached;
 }
 
 export function wrongThread(allowed: ReadonlySet<string> | undefined, thread: string): string | undefined {

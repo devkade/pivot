@@ -18,6 +18,7 @@ import type { ChannelAPI } from "@pivot/extension-api";
 import { CoreError } from "./errors.ts";
 import { openingMessageId, sourceKeyOf, threadDocKeyOf, ticketIdOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { openingText, titleOf } from "./messages.ts";
+import { openingBoundary, threadSendLock } from "./outbox.ts";
 import { displayIdOf, slugFor } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { findTicketIn, inputOf } from "./ticket-lookup.ts";
@@ -55,7 +56,7 @@ type Created = { readonly created: boolean; readonly startThread: string };
 // just did (the create_ticket tool result carries the same facts into the same turn, which is what Main answers from), and
 // the only message a Ticket's Thread may get on the core's behalf is the held opening line `hasChannel` controls: with no
 // messenger nothing could ever send one, so none is written (pi-durable 1.5.0 needs no new mechanism for this).
-async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: string, hasChannel: boolean, answerEntry: string | undefined): Promise<Created> {
+async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: string, hasChannel: boolean, answerEntry: string | undefined, openingAfter: string | null | undefined): Promise<Created> {
   const existing = await findTicketIn(tx, ticket.ticketId);
   if (existing) return { created: false, startThread: inputOf(existing).startThread };
 
@@ -68,7 +69,7 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
     requestId: `ticket:${ticket.ticketId}`,
     entry: {
       kind: "pivot.ticket-created",
-      data: { ticketId: ticket.ticketId, startThread: ticket.startThread, title },
+      data: { ticketId: ticket.ticketId, startThread: ticket.startThread, title, triggerRef: triggerRefOf(ticket.source, ticket.triggerId), hasChannel },
       model: [
         {
           role: "user",
@@ -98,7 +99,10 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
   thread.subscriptions.push({ ticketId: ticket.ticketId, kind: "start", at: openedAt });
   const ticketThreads = await tx.doc(TicketThreadsDoc, ticket.ticketId, null);
   ticketThreads.threads.push({ threadKey: ticket.startThread, kind: "start", at: openedAt });
-  if (hasChannel) ticketThreads.openingAt = openedAt;
+  if (hasChannel) {
+    ticketThreads.openingAt = openedAt;
+    if (openingAfter !== undefined) ticketThreads.openingAfter = openingAfter;
+  }
 
   const cursors = await tx.doc(SourceDoc, sourceKeyOf(ticket.source), null);
   if (cursors.entry === "") {
@@ -110,12 +114,12 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
   const disposition = trigger.disposition;
   if (disposition !== null && disposition.kind === "main-session") disposition.started.push(ticket.ticketId);
 
-  if (hasChannel) await holdOpening(tx, ticket, title, openedAt);
+  if (hasChannel) await holdOpening(tx, ticket, title, openedAt, openingAfter);
   return { created: true, startThread: ticket.startThread };
 }
 
 // The held opening line (outbox.ts `sweepOpenings`): written now, sent only if the Thread is still silent after the delay.
-async function holdOpening(tx: Tx, ticket: TicketInput, title: string, now: number): Promise<void> {
+async function holdOpening(tx: Tx, ticket: TicketInput, title: string, now: number, openingAfter: string | null | undefined): Promise<void> {
   const messageId = openingMessageId(ticket.ticketId);
   const receipt = await tx.doc(ReceiptDoc, messageId, null);
   receipt.threadKey = ticket.startThread;
@@ -124,6 +128,7 @@ async function holdOpening(tx: Tx, ticket: TicketInput, title: string, now: numb
   receipt.attempts = 0;
   receipt.updatedAt = now;
   receipt.createdAt = now;
+  if (openingAfter !== undefined) receipt.openingAfter = openingAfter;
   const outbox = await tx.doc(OutboxDoc);
   outbox.opening = [...(outbox.opening ?? []).filter((id) => id !== messageId), messageId];
 }
@@ -194,31 +199,26 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
 
     await rt.failpoint("create.after-open-thread");
 
-    const created = await rt.harness.commit(
-      (tx) =>
-        createTicketIn(
-          tx,
-          rt,
-          {
-            ticketId,
-            source: { entry: input.source.entry },
-            triggerId: input.triggerId,
-            index,
-            startThread,
-            brief: input.brief,
-            slug,
-            executor,
-            prev: null,
-            lane: null,
-            base: 0,
-            resume: null,
-          },
-          title,
-          channel !== undefined,
-          answerEntry,
-        ),
-      CTX,
-    );
+    const created = await rt.lock(threadSendLock(startThread), async () => {
+      const openingAfter = await openingBoundary(rt, channel, startThread);
+      return rt.harness.commit(
+        (tx) => createTicketIn(tx, rt, {
+          ticketId,
+          source: { entry: input.source.entry },
+          triggerId: input.triggerId,
+          index,
+          startThread,
+          brief: input.brief,
+          slug,
+          executor,
+          prev: null,
+          lane: null,
+          base: 0,
+          resume: null,
+        }, title, channel !== undefined, answerEntry, openingAfter),
+        CTX,
+      );
+    });
     if (created.created) {
       const source = { entry: input.source.entry };
       rt.emit({ kind: "disposition", source, triggerId: input.triggerId, outcome: "started", ticketIds: [ticketId] });

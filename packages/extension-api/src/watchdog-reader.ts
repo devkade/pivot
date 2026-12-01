@@ -15,6 +15,8 @@ export interface TicketSnapshot {
   readonly startedAt: number;
   /** When this Ticket opened with an answer channel. Absent when no announcement was tracked. */
   readonly openingAt?: number;
+  /** Last observed platform post at opening: null for known empty, absent when unknown. */
+  readonly openingAfter?: string | null;
   readonly latestReport?: { readonly state: string; readonly text: string; readonly receivedAt: number };
 }
 
@@ -22,6 +24,7 @@ export interface ThreadSnapshot {
   readonly tickets: readonly string[];
   // When a message last landed in this Thread; 0 when nothing was ever posted there.
   readonly lastMessageAt: number;
+  readonly lastMessageOrder?: string;
 }
 
 // A Watchdog's whole authority to look at Pivot: three reads, nothing else. The host implements it on top of core reads.

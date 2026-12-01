@@ -149,7 +149,7 @@ export function createPersistentDiscord(path: string, options: PersistentDiscord
       if (existing && Date.now() - existing.at < state.nonceWindowMs) {
         options.onCall?.({ kind: "send", channelId, text, nonce, result: "deduped" });
         changed();
-        return { id: existing.id };
+        return target.messages.find((message) => message.id === existing.id)!;
       }
       const timestamp = nextTimestamp(state);
       const event: DiscordMessageEvent = {
@@ -166,7 +166,7 @@ export function createPersistentDiscord(path: string, options: PersistentDiscord
       options.onCall?.({ kind: "send", channelId, text, nonce, result: "posted" });
       await deliver(event);
       changed();
-      return { id: event.id };
+      return event;
     },
     async createThreadFromMessage(channelId, messageId) {
       // Discord refuses to start a thread from a message that is itself in a thread.
@@ -201,6 +201,9 @@ export function createPersistentDiscord(path: string, options: PersistentDiscord
     async getChannel(channelId) {
       const c = channel(channelId);
       return { id: channelId, ...(c.parentId !== undefined ? { parentId: c.parentId } : {}), ...(c.ownerId !== undefined ? { ownerId: c.ownerId } : {}) };
+    },
+    async lastMessageId(channelId) {
+      return channel(channelId).messages.at(-1)?.id ?? null;
     },
     async post(channelId, content, postOptions = {}) {
       const event = appendPersonMessage(state, channelId, content, postOptions);

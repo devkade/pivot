@@ -89,9 +89,22 @@ describe("ticket-silent", () => {
     const { wd } = await r.start();
     r.clock.advance(900_000);
     // Main's own reply landed: the Thread has heard from someone, so nothing is missing.
-    r.reader.lastMessageAt.set("discord:t-S", r.clock.now() - MIN);
+    r.reader.lastPost.set("discord:t-S", { order: "1", postedAt: r.clock.now() - MIN });
     await wd.tick();
     assert.equal(r.rx.accepted.length, 0);
+  });
+
+  it("only a post ordered after opening counts when both share a timestamp", async () => {
+    const r = rig();
+    const at = r.clock.now();
+    for (const [id, order] of [["A", "9"], ["B", "10"]] as const) {
+      const t = addTicket(r, ticket(id, { startedAt: at, openingAfter: "9", latestReport: quiet }), { silent: true });
+      r.reader.lastPost.set(t.startThread, { order, postedAt: at });
+    }
+    const { wd } = await r.start();
+    r.clock.advance(900_000);
+    await wd.tick();
+    assert.deepEqual(r.rx.accepted.map((trigger) => trigger.triggerId), [`silent:A:${at}`]);
   });
 
   it("T7c a Ticket without a tracked messenger opening never raises silence", async () => {

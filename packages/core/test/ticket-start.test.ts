@@ -147,9 +147,9 @@ test(`TS5: fallback waits for Main's in-flight reply (confirmation lost: ${lostC
 
 for (const attempts of [1, 8]) {
   test(`TS6: after ${attempts} failed opening attempt(s), Main's reply suppresses the opening`, OPTIONS, async () => {
-    const messenger = createFakeMessenger();
-    const events: PivotEvent[] = [];
     let clock = 1_000;
+    const messenger = createFakeMessenger({ now: () => clock });
+    const events: PivotEvent[] = [];
     await withPivot({
       main: mainThat(false), executor: createFakeExecutor(), messenger, openNoticeDelayMs: 0, outboxSweepMs: 0,
       now: () => clock, onEvent: (event) => events.push(event),
@@ -260,3 +260,43 @@ test("TS9: Recovery confirms a landed Main reply before considering the opening"
     assert.deepEqual(platform.posts(threadKey).map((post) => post.text), [START]);
   });
 });
+
+for (const mode of ["confirmed", "reconfirmed", "unknown"] as const) {
+  test(`a previous post does not settle a new Ticket in the same thread (${mode})`, OPTIONS, async () => {
+    let clock = 1_000;
+    const messenger = createFakeMessenger({ openThreads: false, now: () => clock });
+    const send = messenger.send.bind(messenger);
+    let lostConfirmation = mode === "reconfirmed";
+    messenger.send = async (...args) => {
+      const result = await send(...args);
+      if (lostConfirmation) {
+        lostConfirmation = false;
+        throw new Error("confirmation lost after posting");
+      }
+      return mode === "unknown" && typeof result !== "string" ? result.status : result;
+    };
+    await withPivot({
+      main: scripted(() => say("")), executor: createFakeExecutor(), messenger, now: () => clock,
+      openNoticeDelayMs: 0, outboxSweepMs: 0,
+    }, async ({ core, probe }) => {
+      const thread = messenger.channel;
+      const trigger = await messenger.emit({ text: "Write the example" });
+      await probe.mainIdle();
+      const previous = await core.reply({ threadKey: thread, text: "Earlier answer", idempotencyKey: "earlier" });
+      assert.equal(previous.receipt.status, mode === "reconfirmed" ? "pending" : "sent");
+      const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "Write the example" });
+      const start = mode === "unknown"
+        ? (await core.reply({ threadKey: thread, text: START, idempotencyKey: "unevidenced-start" })).receipt
+        : undefined;
+      if (mode === "reconfirmed") clock += 60_000;
+      await probe.sweepOutbox();
+      const opening = openingMessageId(ticketId);
+      assert.equal((await core.read({ kind: "receipt", messageId: opening }))?.status, "sent");
+      assert.deepEqual(messenger.posts(thread).map((post) => post.messageId), [
+        previous.receipt.messageId,
+        ...(start === undefined ? [] : [start.messageId]),
+        opening,
+      ]);
+    });
+  });
+}

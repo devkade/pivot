@@ -101,11 +101,8 @@ async function readAny(rt: Runtime, query: ReadQuery): Promise<unknown> {
       if (!doc?.received || doc.disposition === null) return undefined;
       return toDisposition(doc.disposition) satisfies Disposition;
     }
-    case "thread": {
-      const doc = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(query.threadKey), CTX);
-      if (!doc) return undefined;
-      return { threadKey: query.threadKey, tickets: doc.subscriptions.map((subscription) => subscription.ticketId), lastMessageAt: doc.lastMessageAt ?? 0 };
-    }
+    case "thread":
+      return readThread(rt, query.threadKey);
     case "receipt": {
       const doc = await rt.harness.snapshot(ReceiptDoc, query.messageId, CTX);
       return doc ? toReceipt(query.messageId, doc) : undefined;
@@ -119,4 +116,15 @@ async function readAny(rt: Runtime, query: ReadQuery): Promise<unknown> {
     default:
       throw new CoreError("invalid_input", "read: unknown query kind");
   }
+}
+
+async function readThread(rt: Runtime, threadKey: string) {
+  const doc = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(threadKey), CTX);
+  if (!doc) return undefined;
+  return {
+    threadKey,
+    tickets: doc.subscriptions.map((subscription) => subscription.ticketId),
+    lastMessageAt: doc.lastMessageAt ?? 0,
+    ...(doc.lastMessageOrder === undefined ? {} : { lastMessageOrder: doc.lastMessageOrder }),
+  };
 }
