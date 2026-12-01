@@ -12,7 +12,7 @@ import { loadSubagents, type LoadedSubagents } from "./subagents.ts";
 
 export { loadSubagents, parseFrontmatter, subagentFromText, type LoadedSubagent, type LoadedSubagents } from "./subagents.ts";
 export { gateWrap, refusalText, GATED_TOOL } from "./gate.ts";
-export { reviewTool, reviewText, reviewerInput, parseReviewHead, reviewHistory, budgetRefusal, findingsLine, REVIEW_TOOL, type ReviewOutcome, type ReviewHistory } from "./review.ts";
+export { reviewTool, reviewText, reviewerInput, parseReviewHead, reviewHistory, budgetStart, budgetRefusal, reviewsWord, isNoVerdict, noVerdictText, UNJUDGED_LIMIT, findingsLine, REVIEW_TOOL, type ReviewOutcome, type ReviewHistory } from "./review.ts";
 export { verdictTool, parseVerdict, failsWithoutDefect, isDefect, type Finding, type Verdict } from "./verdict.ts";
 export { workDigest, DIGEST_SKIPPED } from "./digest.ts";
 export { delegateTool, delegateParameters, describeSubagents, judges, type DelegatedChild, type DelegateArgs } from "./delegate.ts";
@@ -27,7 +27,7 @@ export const subagentSettings = obj({
   subagentsDir: opt(str({ minLength: 1, description: "Directory of subagent files (`*.md`, one per subagent). Default: <agentDir>/agents, the Executor's own, which travels with the Ticket's agent home." })),
   maxTurns: opt(int({ minimum: 1, description: "Ceiling on any role's turn count, whatever its file says. Default 50: a role that asks for more is clamped, so a mistyped 2000 cannot run away." })),
   reviewerModel: opt(obj({ provider: str({ minLength: 1 }), modelId: str({ minLength: 1 }) }, { description: "Model of the built-in reviewer. Default: the Executor's own. A reviewer on the worker's model shares its blind spots, so set another one. A subagent file whose tools include `verdict` replaces the built-in reviewer." })),
-  rounds: opt(int({ minimum: 1, description: "Reviews a Ticket may run, passed or failed. Once they are used, `review` is refused, and a ready Report needs the latest review passed with no file changed since; otherwise the session reports blocked. Default 3." })),
+  rounds: opt(int({ minimum: 1, description: "Reviews one request may run that end with a verdict, passed or failed; the count restarts at each message from the person (an answer or a follow-up). With the default 3 the Executor has two fix rounds, and a third failing review is the last. A review that ends without a verdict is not counted, but 3 of them end the review the same way. Once the reviews are used, `review` is refused, and a ready Report needs the latest review passed with no file changed since; otherwise the session reports blocked. Default 3." })),
 });
 export type SubagentSettings = Static<typeof subagentSettings>;
 

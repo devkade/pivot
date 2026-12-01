@@ -41,7 +41,7 @@ test("review wrapper saves different artifact bytes on either side without chang
 
 test("synthetic review failure is infrastructure, not a witnessed defect", () => {
   assert.equal(reviewReading(fail).verdict, "fail");
-  assert.equal(reviewReading({ output: [{ type: "text", text: `${head}\nThe reviewer failed the work. Defects:\n- The reviewer ended without a verdict. - no successful \`verdict\` call in the reviewer's transcript` }] }).verdict, "no_verdict");
+  assert.equal(reviewReading({ output: [{ type: "text", text: `review none ${"a".repeat(64)}\nThe reviewer ended without a verdict: no successful \`verdict\` call in its transcript. This review judged nothing and is not counted. Call \`review\` again.` }] }).verdict, "no_verdict");
   assert.equal(reviewReading({ ...fail, isError: true }).verdict, "no_verdict");
-  assert.equal(reviewReading({ output: [{ type: "text", text: "review refused: this Ticket has had 3 reviews" }], isError: true }).verdict, "refused");
+  assert.equal(reviewReading({ output: [{ type: "text", text: "review refused: this request has had 3 reviews with a verdict, which is the limit (3)." }], isError: true }).verdict, "refused");
 });

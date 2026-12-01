@@ -17,8 +17,10 @@ When the task is a node of your graph, pass its id as `node`: delegate records t
 
 Judging is not delegated. Before you report ready, call `review`: a reviewer in a fresh context reads the person's
 request from the Ticket, your criteria if you planned them, and the files from disk. It returns pass, with notes, or fail
-with defects it showed by running a command. A Ticket gets a fixed number of reviews, passed or failed; each result says
-how many are used. After a pass, do not change the files for a note: notes are advisory, so write each one into your
+with defects it showed by running a command, or with criteria it judged missed or unproven. Each request gets a fixed
+number of reviews with a verdict, passed or failed (one that ends without a verdict is not counted), and an answer or
+follow-up from the person starts a new count; each result says how many are used. After a pass, do not change the
+files for a note: notes are advisory, so write each one into your
 report for the person. Any change after a pass needs another review. Fix files only for a defect of a failed review,
 then call `review` again. A ready Report is refused while the latest review failed or files changed after it passed.
 When you believe a defect is wrong, answer it once in `review`'s `rebuttals` with a command and its output; the next

@@ -19,7 +19,7 @@ import { builtinReviewer, pivotExtension } from "../src/index.ts";
 import { workDigest } from "../src/digest.ts";
 import { failsWithoutDefect } from "../src/verdict.ts";
 import { changeBlock } from "../src/change.ts";
-import { reviewText, reviewerInput } from "../src/review.ts";
+import { retryWait, reviewText, reviewerInput } from "../src/review.ts";
 
 type Step = (context: ModelContext) => ReturnType<typeof fauxAssistantMessage>;
 
@@ -96,7 +96,7 @@ const coreReportStandIn = defineExtension({
 
 async function run(
   steps: readonly Step[],
-  options: { agentsDir?: string; setup?: (work: string) => Promise<void>; brief?: string; extra?: readonly Extension[]; rounds?: number } = {},
+  options: { agentsDir?: string; setup?: (work: string) => Promise<void>; brief?: string; extra?: readonly Extension[]; rounds?: number; followUps?: readonly string[] } = {},
 ): Promise<Run> {
   const dir = await mkdtemp(join(tmpdir(), "pivot-review-"));
   const ctx = BACKGROUND_CONTEXT;
@@ -133,6 +133,7 @@ async function run(
     const root = await harness.root(ctx, { agent: { model: { provider: "faux", modelId: "faux-1" }, extensions: [coreReportStandIn, extension, ...(options.extra ?? [])], cwd: work } });
     harness.resume();
     await (await root.submit({ type: "input", content: options.brief ?? BRIEF }, ctx)).wait(ctx);
+    for (const text of options.followUps ?? []) await (await root.submit({ type: "input", content: text }, ctx)).wait(ctx);
     const page = await harness.commit((tx) => tx.scanEntries({ conversationId: root.id, order: "ascending" }, 500), ctx);
     for (const entry of page.items) {
       if (entry.kind !== "pi.tool-result") continue;
@@ -253,9 +254,10 @@ test("a reviewer that writes nothing leaves no changed line and no changed detai
   assert.equal(resultsOf(r, "report")[0], "accepted ready");
 });
 
-test("a reviewer that ends without a verdict fails the review", async () => {
-  const silent = await run([call("review"), say("I think it is fine"), say("end")]);
-  assert.match(resultsOf(silent, "review")[0]!, /^review fail [\s\S]*without a verdict/);
+test("a reviewer that ends without a verdict judges nothing: the head says none and the gate sees no review", async () => {
+  const silent = await run([call("review"), say("I think it is fine"), call("report", { state: "ready", text: "done" }), say("end")]);
+  assert.match(resultsOf(silent, "review")[0]!, /^review none [0-9a-f]{64}\n[\s\S]*without a verdict[\s\S]*not counted[\s\S]*Reviews used: 0 of 3 for this request\./);
+  assert.match(resultsOf(silent, "report")[0]!, /refused: no independent review has judged this work/);
 });
 
 test("a fail with only notes is refused, and a fail with a witnessed defect gates ready", async () => {
@@ -303,7 +305,7 @@ test("the built-in reviewer has no turn cap, and a reviewer with many rounds sti
   assert.match(resultsOf(r, "review")[0]!, /^review pass /);
 });
 
-test("a Ticket gets three reviews: a fourth is refused, and ready without a clean last pass turns into blocked", async () => {
+test("a request gets three reviews: a fourth is refused, and ready without a clean last pass turns into blocked", async () => {
   const fail = (previous: JsonObject[]): Step[] => [call("review"), call("verdict", { verdict: "fail", findings: [{ claim: "wrong", evidence: "x", ...WITNESS }], previous }), say("reviewer done")];
   const r = await run([
     ...fail([]),
@@ -316,10 +318,69 @@ test("a Ticket gets three reviews: a fourth is refused, and ready without a clea
   ]);
   const reviews = resultsOf(r, "review");
   assert.equal(reviews.length, 4);
-  assert.match(reviews[2]!, /\n\nReviews used: 3 of 3 for this Ticket\.$/);
-  assert.match(reviews[3]!, /^review refused: this Ticket has had 3 reviews, which is the limit \(3\)/);
+  assert.match(reviews[2]!, /\n\nReviews used: 3 of 3 for this request\.$/);
+  assert.match(reviews[3]!, /^review refused: this request has had 3 reviews with a verdict, which is the limit \(3\)/);
   assert.equal(r.reviewerSaw.length, 3, "the refused call opens no reviewer");
   assert.match(resultsOf(r, "report")[0]!, /used all 3 reviews, which is the limit, and the latest failed\. Report blocked/);
+  assert.equal(resultsOf(r, "report")[1], "accepted blocked");
+});
+
+const failingRound = (open: number): Step[] => [
+  call("review"),
+  call("verdict", {
+    verdict: "fail",
+    findings: [{ claim: `wrong ${open + 1}`, evidence: "x", ...WITNESS }],
+    previous: Array.from({ length: open }, (_, index) => ({ id: `D${index + 1}`, status: "open", evidence: "e", ...WITNESS })),
+  }),
+  say("reviewer done"),
+];
+
+test("an Executor that keeps calling review is stopped at the third failing review, not after 48", async () => {
+  const r = await run([
+    ...failingRound(0),
+    ...failingRound(1),
+    ...failingRound(2),
+    ...Array.from({ length: 45 }, () => call("review")),
+    call("report", { state: "ready", text: "done" }),
+    call("report", { state: "blocked", text: "stuck" }),
+    say("end"),
+  ]);
+  const reviews = resultsOf(r, "review");
+  assert.equal(reviews.length, 48);
+  assert.equal(reviews.filter((text) => text.startsWith("review fail ")).length, 3);
+  assert.ok(reviews.slice(3).every((text) => text.startsWith("review refused: this request has had 3 reviews with a verdict")));
+  assert.equal(r.reviewerSaw.length, 3, "no later call opens a reviewer");
+  assert.match(resultsOf(r, "report")[0]!, /used all 3 reviews, which is the limit, and the latest failed\. Report blocked instead/);
+  assert.equal(resultsOf(r, "report")[1], "accepted blocked");
+});
+
+test("a review that ends without a verdict is not a round: three failing reviews still follow two of them", async () => {
+  const silent = (): Step[] => [call("review"), say("I think it is fine")];
+  const r = await run([
+    ...silent(),
+    ...silent(),
+    ...failingRound(0),
+    ...failingRound(1),
+    ...failingRound(2),
+    call("review"),
+    call("report", { state: "ready", text: "done" }),
+    say("end"),
+  ]);
+  const reviews = resultsOf(r, "review");
+  assert.deepEqual(reviews.map((text) => text.split(" ")[1]), ["none", "none", "fail", "fail", "fail", "refused:"]);
+  assert.match(reviews[1]!, /Reviews used: 0 of 3 for this request\./);
+  assert.match(reviews[2]!, /Reviews used: 1 of 3 for this request\./);
+  assert.match(reviews[4]!, /Reviews used: 3 of 3 for this request\./);
+  assert.match(resultsOf(r, "report")[0]!, /used all 3 reviews, which is the limit, and the latest failed\. Report blocked instead/);
+});
+
+test("a reviewer that never gives a verdict is refused after three tries, and ready turns into blocked", async () => {
+  const silent = (): Step[] => [call("review"), say("I think it is fine")];
+  const r = await run([...Array.from({ length: 3 }, silent).flat(), call("review"), call("report", { state: "ready", text: "done" }), call("report", { state: "blocked", text: "no review" }), say("end")]);
+  const reviews = resultsOf(r, "review");
+  assert.deepEqual(reviews.map((text) => text.split(" ")[1]), ["none", "none", "none", "refused:"]);
+  assert.match(reviews[3]!, /ended without a verdict 3 times on this request, which is the limit \(3\)\. Report blocked/);
+  assert.match(resultsOf(r, "report")[0]!, /refused: the reviewer ended without a verdict 3 times, which is the limit\. Report blocked instead/);
   assert.equal(resultsOf(r, "report")[1], "accepted blocked");
 });
 
@@ -334,8 +395,46 @@ test("passes count toward the budget too: a pass that is then edited, with no re
     call("report", { state: "ready", text: "done" }),
     say("end"),
   ], { rounds: 1 });
-  assert.match(resultsOf(r, "review")[1]!, /^review refused: this Ticket has had 1 reviews/);
-  assert.match(resultsOf(r, "report")[0]!, /used all 1 reviews, .* the latest passed, but files changed after it\. Report blocked/);
+  assert.match(resultsOf(r, "review")[1]!, /^review refused: this request has had 1 review with a verdict, which/);
+  assert.match(resultsOf(r, "report")[0]!, /used all 1 review, .* the latest passed, but files changed after it\. Report blocked/);
+});
+
+test("after the budget is spent and the session reports blocked, the person's answer starts a new count: review runs again and ready goes through", async () => {
+  const r = await run([
+    call("touch", { path: "hello.txt", text: "bye" }),
+    call("review"),
+    call("verdict", { verdict: "fail", findings: [{ claim: "says bye", evidence: "ran it", ...WITNESS }] }),
+    say("reviewer done"),
+    call("review"),
+    call("report", { state: "blocked", text: "the review says bye is wrong; which word do you want?" }),
+    say("waiting for the person"),
+    call("touch", { path: "hello.txt", text: "hello" }),
+    call("review"),
+    call("verdict", { verdict: "pass", previous: [{ id: "D1", status: "fixed", evidence: "now hello", command: "cat hello.txt", output: "hello" }] }),
+    say("reviewer done"),
+    call("report", { state: "ready", text: "done" }),
+    say("end"),
+  ], { rounds: 1, followUps: ["Use hello."] });
+  const reviews = resultsOf(r, "review");
+  assert.match(reviews[1]!, /^review refused: this request has had 1 review/);
+  assert.equal(resultsOf(r, "report")[0], "accepted blocked");
+  assert.match(reviews[2]!, /^review pass [\s\S]*Reviews used: 1 of 1 for this request\.$/);
+  assert.equal(resultsOf(r, "report")[1], "accepted ready");
+});
+
+test("a background job's end is not the person: it does not start a new count, and review stays refused", async () => {
+  const r = await run([
+    call("touch", { path: "hello.txt", text: "bye" }),
+    call("review"),
+    call("verdict", { verdict: "fail", findings: [{ claim: "says bye", evidence: "ran it", ...WITNESS }] }),
+    say("reviewer done"),
+    say("waiting on the job"),
+    call("review"),
+    say("end"),
+  ], { rounds: 1, followUps: ["[job 1 finished] exit 0\nlast lines: done"] });
+  const reviews = resultsOf(r, "review");
+  assert.equal(reviews.length, 2);
+  assert.match(reviews[1]!, /^review refused: this request has had 1 review/);
 });
 
 test("files tools write on their own after a pass do not void it; a change to the work still does", async () => {
@@ -514,20 +613,49 @@ test("a builder child gets none of the Executor's sections either", async () => 
 
 const providerError = (): Step => () => fauxAssistantMessage([], { stopReason: "error", errorMessage: "The provider failed to complete the request" });
 
-test("a reviewer request that fails at the provider is resubmitted once, and the retry's verdict counts", async () => {
-  const r = await run([call("review"), providerError(), call("verdict", { verdict: "pass" }), say("reviewer done"), say("end")]);
-  assert.match(resultsOf(r, "review")[0]!, /^review pass /);
-  assert.match(r.reviewerInputs.at(-1) ?? "", /^The previous attempt failed at the model provider\./);
+const withSleeps = async <T>(body: (waits: number[]) => Promise<T>): Promise<T> => {
+  const waits: number[] = [];
+  const real = retryWait.sleep;
+  retryWait.sleep = async (ms) => {
+    waits.push(ms);
+  };
+  try {
+    return await body(waits);
+  } finally {
+    retryWait.sleep = real;
+  }
+};
+
+test("a reviewer request that fails at the provider is resubmitted after a wait, and the retry's verdict counts", async () => {
+  await withSleeps(async (waits) => {
+    const r = await run([call("review"), providerError(), call("verdict", { verdict: "pass" }), say("reviewer done"), say("end")]);
+    assert.match(resultsOf(r, "review")[0]!, /^review pass .*Reviews used: 1 of 3/s);
+    assert.match(r.reviewerInputs.at(-1) ?? "", /^The previous attempt failed at the model provider\./);
+    assert.deepEqual(waits, [30_000]);
+  });
 });
 
-test("two provider errors fail the review with the no-verdict text, and a third is not requested", async () => {
-  const r = await run([call("review"), providerError(), providerError(), say("end")]);
-  assert.match(resultsOf(r, "review")[0]!, /^review fail [\s\S]*ended without a verdict/);
+test("a reviewer that ends on a provider error is retried three times with 30 s, 120 s and 300 s waits, then ends as a non-verdict that spends no round", async () => {
+  await withSleeps(async (waits) => {
+    const r = await run([call("review"), providerError(), providerError(), providerError(), providerError(), call("report", { state: "ready", text: "done" }), say("end")]);
+    assert.deepEqual(waits, [30_000, 120_000, 300_000]);
+    assert.equal(r.reviewerInputs.filter((input) => input.startsWith("The previous attempt failed at the model provider.")).length, 3);
+    assert.match(resultsOf(r, "review")[0]!, /^review none [0-9a-f]{64}\n[\s\S]*ended without a verdict[\s\S]*Reviews used: 0 of 3 for this request\./);
+    assert.match(resultsOf(r, "report")[0]!, /refused: no independent review has judged this work/);
+  });
+});
+
+test("the third retry's verdict still counts as one review", async () => {
+  await withSleeps(async (waits) => {
+    const r = await run([call("review"), providerError(), providerError(), providerError(), call("verdict", { verdict: "pass" }), say("reviewer done"), say("end")]);
+    assert.deepEqual(waits, [30_000, 120_000, 300_000]);
+    assert.match(resultsOf(r, "review")[0]!, /^review pass .*Reviews used: 1 of 3/s);
+  });
 });
 
 test("a reviewer that stops without a verdict and without an error is not retried", async () => {
   const r = await run([call("review"), say("I think it is fine"), say("end")]);
-  assert.match(resultsOf(r, "review")[0]!, /^review fail [\s\S]*ended without a verdict/);
+  assert.match(resultsOf(r, "review")[0]!, /^review none [\s\S]*ended without a verdict/);
   assert.equal(r.reviewerInputs.length, 1);
 });
 
@@ -867,7 +995,7 @@ test("the gate and digests do not depend on the snapshot: a pass is voided by a 
   );
   assert.match(resultsOf(r, "report")[0]!, /refused: files changed after the review passed/);
   const review = resultsOf(r, "review")[0]!;
-  assert.match(review, /^review pass [0-9a-f]{64}\nThe reviewer passed the work as it stands now\. Changing any file after this needs another review\.\n\nReviews used: 1 of 3 for this Ticket\.$/);
+  assert.match(review, /^review pass [0-9a-f]{64}\nThe reviewer passed the work as it stands now\. Changing any file after this needs another review\.\n\nReviews used: 1 of 3 for this request\.$/);
   assert.ok(!review.includes("tree"));
 });
 
@@ -998,7 +1126,7 @@ test("with a graph, a changed file no node's writes cover is listed in the revie
   assert.ok(input.includes(`${UNOWNED} c.txt. Judge whether each belongs to the request; it is not by itself a defect.`));
   assert.ok(input.indexOf(GIT_HEADING) < input.indexOf(UNOWNED));
   assert.ok(input.indexOf(UNOWNED) < input.indexOf("Scratch directory for this review"));
-  assert.ok(resultsOf(r, "review")[0]!.endsWith(`\n\n${UNOWNED} c.txt.\n\nReviews used: 1 of 3 for this Ticket.`));
+  assert.ok(resultsOf(r, "review")[0]!.endsWith(`\n\n${UNOWNED} c.txt.\n\nReviews used: 1 of 3 for this request.`));
 });
 
 test("with a graph whose writes cover every change, the input and the result say nothing about it", async () => {
