@@ -1,0 +1,1 @@
+Fill in the sample ledger. Enter the numeric balance 7 in B2, the numeric tax 2 in B3, and the numeric total 20 in B4. Equivalent numeric representations are acceptable.

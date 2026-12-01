@@ -1,0 +1,1 @@
+verdict {"verdict":"pass","criteria":[{"id":"A","statement":"B2 is 7","result":"met","evidence":"B2 is 7"},{"id":"B","statement":"B3 is 2","result":"met","evidence":"B3 was checked"},{"id":"C","statement":"B5 is USD","result":"met","evidence":"B5 is USD"}]}

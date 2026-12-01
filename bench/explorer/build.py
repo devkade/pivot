@@ -33,6 +33,7 @@ HERE = Path(__file__).resolve().parent
 # Set from the command line in main().
 BENCH = JOBS = RES = OUT = REPO = Path()
 DEFECTS_URL = None
+RUBRIC_COVERAGE = None
 KST = timezone(timedelta(hours=9))
 
 # ---------------------------------------------------------------- arms and trial selection
@@ -2075,6 +2076,37 @@ def _why_fail_review_table() -> list:
     return rows
 
 
+def rubric_coverage_section():
+    path = RUBRIC_COVERAGE or RES / "rubric_coverage.json"
+    if RUBRIC_COVERAGE is None and not path.exists():
+        return ""
+    report = json.loads(path.read_text(encoding="utf-8"))
+    splits = {"tuning": "조정", "validation": "검증 (별도 산출물)"}
+    judgments = {"correct": "판정 일치", "error": "판정 오류", "unproven": "미입증", "out-of-scope": "범위 밖 기준"}
+
+    def table(heads, rows):
+        header = "".join(f"<th>{e(h)}</th>" for h in heads)
+        body = "".join("<tr>" + "".join(f"<td>{e(v)}</td>" for v in row) + "</tr>" for row in rows)
+        return f"<div class='tw'><table class='main'><tr>{header}</tr>{body}</table></div>"
+
+    parts = ["<h2 id='rubric-coverage'>루브릭 범위와 리뷰 판정</h2>", f"<p>{e(report['provenance'])}</p>",
+             "<p>독립 산출물 라벨이 있는 표본만 집계합니다. 필수 요건의 누락·범위 밖 기준과, 연결된 기준의 판정 오류를 따로 셉니다. "
+             "미입증은 별도 집계하며 전체 통과 판정은 채점하지 않습니다.</p>"]
+    parts.append(table(("표본", "리뷰", "필수 요건", "포함", "필수 요건 누락", "범위 밖 기준", "비교 가능 판정", "판정 오류", "미입증"),
+                       ((splits[s], *(c[k] for k in ("reviews", "required", "covered", "missing", "added", "decided", "errors", "unproven")))
+                        for s, c in report["totals"].items())))
+    for sample in report["samples"]:
+        reqs = sample["requirements"]
+        parts.append(f"<h3>{e(splits[sample['split']])}: {e(sample['artifact'])} / {e(sample['review'])} ({e(sample['overall'])})</h3>")
+        parts.append(table(("필수 요건", "위치", "허용 대안", "산출물 라벨", "산출물 근거", "루브릭 범위"),
+                           ((rid, req["location"], "; ".join(req["accept"]), "met" if req["met"] else "missed", req["evidence"],
+                             "필수 요건 누락" if rid in sample["missing"] else "포함") for rid, req in reqs.items())))
+        parts.append(table(("기준", "기준 내용", "연결 요건", "실제 판정", "기대 판정", "비교", "리뷰 근거"),
+                           ((c["id"], c["statement"], ", ".join(c["requirements"]) or "—", c["result"],
+                             c["expected"] or "—", judgments[c["comparison"]], c["evidence"] or "—") for c in sample["criteria"])))
+    return "".join(parts)
+
+
 def render_reviewer(primary, ctx):
     pg = Page(OUT, "reviewer-")
     S = lambda name, anchor="", text=None: f"<a href='src/{name}.html{('#' + anchor) if anchor else ''}'>{e(text or name)}</a>"
@@ -2119,6 +2151,7 @@ def render_reviewer(primary, ctx):
          f"<code>{REVIEWER_REF}</code>에서 <code>git show</code>로 읽었습니다.</p>",
          "<nav class='toc'>이 페이지: <a href='#answers'>여섯 질문의 답</a><a href='#q1'>1. 들어가는 것</a><a href='#q2'>2. 기준</a><a href='#q3'>3. 기준 밖</a>"
          "<a href='#q4'>4. 역할</a><a href='#blind'>못 보는 것</a><a href='#open'>열린 질문</a></nav>"]
+    b.append(rubric_coverage_section())
 
     # ---- the six answers
     tot = lambda d: sum(d[k] for k in REVIEW_ARMS)
@@ -2510,16 +2543,18 @@ def render_why_fail(primary):
 
 
 def configure(argv: list[str]) -> None:
-    global BENCH, JOBS, RES, OUT, REPO, DEFECTS_URL
+    global BENCH, JOBS, RES, OUT, REPO, DEFECTS_URL, RUBRIC_COVERAGE
     ap = argparse.ArgumentParser(description="Build the bench trial explorer, a static site.")
     ap.add_argument("bench", type=Path, help="the bench directory: jobs/, bundles/, results/, lists/, runs.jsonl")
     ap.add_argument("--out", type=Path, help="where the site goes (default <bench>/results/explorer)")
     ap.add_argument("--repo", type=Path, default=HERE.parents[1], help="the Pivot checkout to read with git show")
     ap.add_argument("--defects-url", help="the page that explains the defective items, linked from their pages")
+    ap.add_argument("--rubric-coverage", type=Path, help="rubric audit JSON (default <bench>/results/rubric_coverage.json)")
     a = ap.parse_args(argv)
     BENCH = a.bench.expanduser().resolve()
     JOBS, RES = BENCH / "jobs", BENCH / "results"
     OUT = (a.out or RES / "explorer").expanduser().resolve()
+    RUBRIC_COVERAGE = a.rubric_coverage
     REPO, DEFECTS_URL = a.repo.expanduser().resolve(), a.defects_url
 
 
