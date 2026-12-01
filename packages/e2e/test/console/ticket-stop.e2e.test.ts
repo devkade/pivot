@@ -49,7 +49,8 @@ for (const [name, viewport, id] of [["desktop", DESKTOP, "T1"], ["phone", PHONE,
       if (name === "phone") await page.click(".phone-list-toggle");
       const finished = page.locator(".nav-section-toggle:visible");
       if ((await finished.getAttribute("aria-expanded")) !== "true") await finished.click();
-      assert.match((await page.getAttribute(`.nav-item:visible[title^="${id === "T1" ? "Fix the build" : "Write the notes"}"]`, "title")) ?? "", /Stopped$/, "the list reads Stopped");
+      const row = `.nav-item:visible[aria-label^="${id === "T1" ? "Fix the build" : "Write the notes"}, "]`;
+      assert.match((await page.getAttribute(row, "aria-label")) ?? "", /, 중지됨, /, "the list reads Stopped");
     } finally {
       server.stopped.length = 0;
       await context.close();
@@ -70,12 +71,11 @@ test("an ended Ticket has no Stop, and Main has no Ticket head", async () => {
   }
 });
 
-test("an older Ticket in flight, past the list's first page, still shows its state and stops from its view", async () => {
-  // Twenty newer ended Tickets fill the list's first page (the host asks for 20), so T0 is reached only by its link.
+test("an older Ticket in flight, behind newer ones, shows its state and stops from its view", async () => {
+  // Twenty newer ended Tickets fill the finished section's first page; the in-flight section is read whole (#149).
   const newer = Array.from({ length: 20 }, (_, i) => ({ ticketId: `N${i}`, title: `Newer ${i}`, status: "completed", updatedAt: NOW - i * 1000 }));
   const paged = await startConsole({
     tickets: [...newer, { ticketId: "T0", title: "An older Ticket", status: "working", updatedAt: NOW - 86_400_000 }],
-    paged: true,
     entries: { main: said("main"), T0: said("zero") },
   });
   const { context, page } = await openConsole(browser, `${paged.url}#/ticket/T0`, DESKTOP);

@@ -37,17 +37,20 @@ export interface FakeTicket {
   readonly outcome?: { readonly state: "ready" | "dropped"; readonly text: string; readonly evidence?: string; readonly endedAt: number };
   /** The entry that started it: the console's own source ("user") unless a messenger's is named. */
   readonly source?: string;
+  /** Its open questions, oldest first, as the core lists them. */
+  readonly questions?: readonly { readonly id: string; readonly text: string; readonly blocking: boolean; readonly askedAt: number }[];
 }
 
 export interface ConsoleFixture {
   readonly tickets: readonly FakeTicket[];
   /** Entries per conversation: `main`, or a Ticket's id. */
   readonly entries: Readonly<Record<string, readonly FakeEntry[]>>;
-  /** Page the Ticket list as the core does: newest first, `limit` of them. Unset, every Ticket is on the one page. */
-  readonly paged?: boolean;
   /** The Health board's entries; unset, it has none. */
   readonly health?: readonly { readonly key: string; readonly status: string; readonly detail: string; readonly updatedAt: number }[];
 }
+
+// The core's list cursor: `<updatedAt>:<ticketId>` of a page's last item.
+const cursorOf = (ticket: { updatedAt: number; ticketId: string }) => `${ticket.updatedAt}:${ticket.ticketId}`;
 
 export interface ConsoleServer {
   readonly url: string;
@@ -78,11 +81,18 @@ type CoreTicket = { -readonly [K in keyof FakeTicket]: FakeTicket[K] };
 // A stop, a resume or a test's `update` changes a Ticket, so the core keeps its own copy of the list.
 function fakeCore(fixture: ConsoleFixture, tickets: CoreTicket[], sent: ConsoleServer["sent"], stopped: string[], listeners: Set<Listener>): ConsoleCore {
   return {
-    read: async (query: { kind: string; ticketId?: string; conversation?: unknown; limit?: number }) => {
+    read: async (query: { kind: string; ticketId?: string; conversation?: unknown; limit?: number; cursor?: string; where?: { status?: string[] } }) => {
       if (query.kind === "health") return fixture.health ?? [];
+      // As the core pages: the `status` filter, newest activity first, `limit` of them after the cursor, and the counts
+      // per status of every Ticket.
       if (query.kind === "tickets") {
-        const items = fixture.paged === true ? [...tickets].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, query.limit) : tickets;
-        return { items, total: tickets.length, counts: {}, asOf: 0 };
+        const matching = tickets.filter((ticket) => query.where?.status?.includes(ticket.status) ?? true).sort((a, b) => b.updatedAt - a.updatedAt || b.ticketId.localeCompare(a.ticketId));
+        const start = query.cursor === undefined ? 0 : matching.findIndex((ticket) => cursorOf(ticket) === query.cursor) + 1;
+        const items = matching.slice(start, start + (query.limit ?? 10));
+        const counts: Record<string, number> = {};
+        for (const ticket of tickets) counts[ticket.status] = (counts[ticket.status] ?? 0) + 1;
+        const next = start + items.length < matching.length ? cursorOf(items.at(-1)!) : undefined;
+        return { items, total: matching.length, counts, asOf: 0, ...(next === undefined ? {} : { next }) };
       }
       if (query.kind === "ticket") {
         // A delivery is addressed to the Ticket's start Thread, so a Ticket the page can write to has one; the source

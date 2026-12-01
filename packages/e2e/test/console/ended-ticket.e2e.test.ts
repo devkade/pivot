@@ -126,11 +126,10 @@ test("a Ticket that resumes and ends again shows its new outcome, not the one re
 });
 
 test("an ended Ticket past the list's first page says in its composer that sending reopens it", async () => {
-  // Twenty newer Tickets fill the list's first page (the host asks for 20), so T0 is read on its own.
-  const newer = Array.from({ length: 20 }, (_, i) => ({ ticketId: `N${i}`, title: `Newer ${i}`, status: "working", updatedAt: Date.now() - i * 1000 }));
+  // Twenty newer finished Tickets fill the finished section's first page (the page reads 20), so T0 is read on its own.
+  const newer = Array.from({ length: 20 }, (_, i) => ({ ticketId: `N${i}`, title: `Newer ${i}`, status: "completed", updatedAt: Date.now() - i * 1000 }));
   const paged = await startConsole({
     tickets: [...newer, { ticketId: "T0", title: "An older Ticket", status: "completed", startedAt: STARTED, updatedAt: STARTED + 30 * MINUTE, assignments: 1, outcome: { state: "ready", text: "Done long ago.", endedAt: STARTED + 30 * MINUTE } }],
-    paged: true,
     entries: { main: answers("main", [undefined]), T0: answers("zero", [0.1]) },
   });
   const { context, page } = await openConsole(browser, `${paged.url}#/ticket/T0`, DESKTOP);
