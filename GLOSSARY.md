@@ -76,6 +76,10 @@ A Sidecar agent session, beside Pivot's process and started by its supervisor, t
 The observation surface built by each part of Pivot writing its status into its own entry only.
 _Avoid_: 관측면, health surface
 
+## Console
+
+For names of on-screen locations and their UI Pattern Atlas counterparts, see [Console UI names](docs/architecture/console-ui-names.md).
+
 ## Messages and conversations
 
 **Source**:
