@@ -8,6 +8,7 @@ import { collectPages, defaultLevel, joinReads, nextLevel, SECTION_STATUSES, thi
 import { formatRoute, parseRoute } from "./route.js";
 import { conversationParam, MAIN, openTickets, sameView, viewKey, viewOfKey } from "./store.js";
 import { closeTab, withTab } from "./tabs.js";
+import { answerWords, connectionWords } from "./status.js";
 import { stateLabel } from "./tools.js";
 
 // At most this many manual expansions are remembered; the oldest go first, so a long session cannot grow without end.
@@ -134,13 +135,20 @@ export function createActions({ store, client, storage, setTimeout, randomId, no
   // keyed by viewKey: { count, holder } for each conversation followed now.
   const follows = new Map();
 
-  // A follow opened, or an attempt to open one failed: the failures count up until one opens again.
+  const connectionNow = () => connectionWords({ connected: state.connected, failures: state.connFailures, lastEventAt: state.lastEventAt, detail: state.connDetail }, now());
+
+  // A follow opened, or an attempt to open one failed: the failures count up until one opens again. A change of state
+  // (live, reconnecting, cannot reach) is said once on the status line, the page's one live region (#160); another
+  // failed attempt in the same state is not.
   function setConnected(connected, detail) {
+    const before = connectionNow().state;
     state.connected = connected;
     state.connFailures = connected ? 0 : state.connFailures + 1;
     state.connDetail = connected ? undefined : (detail ?? state.connDetail);
     if (connected) state.lastEventAt = now();
     store.emit("connection");
+    const after = connectionNow();
+    if (after.state !== before) announce(after.label);
   }
 
   function setTabs(tabs, emit = true) {
@@ -221,6 +229,8 @@ export function createActions({ store, client, storage, setTimeout, randomId, no
         onEntries: (entries) => {
           state.lastEventAt = now();
           addEntries(view, entries);
+          // A finished answer is said once, as the stream brings it; a history page read on (re)open is never said.
+          for (const entry of entries) if (entry.kind === "assistant" && entry.text?.trim()) announce(answerWords(view.kind === "main" ? "Main" : (ticketOf(state, view)?.title || view.id), entry.text));
           if (view.kind === "main" && entries.length > 0) void refreshTickets();
         },
         // Leaving a view closes its follow, and the browser reports that as an error: it is not a lost connection.
@@ -386,7 +396,10 @@ export function createActions({ store, client, storage, setTimeout, randomId, no
     store.emit("panel");
   }
 
-  /** Says what an action just did, on the page's one status line; focus stays where it is. */
+  /**
+   * Says on the page's one status line (#160) what an action just did, or what came on its own: a finished answer, a
+   * change of the connection's state. Focus stays where it is.
+   */
   function announce(text) {
     state.status = text;
     store.emit("status");

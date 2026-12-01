@@ -42,3 +42,13 @@ export function listWords({ failed, readAt }, now) {
   if (!failed) return undefined;
   return readAt ? `목록을 새로 읽지 못했습니다 \u00b7 ${clock(readAt, now)}에 읽은 목록` : "목록을 읽지 못했습니다";
 }
+
+// A said answer is its first line, cut: enough to tell which answer came, not the answer read aloud whole.
+const SPOKEN_MAX = 140;
+
+/** What the announcer says for a finished answer: whose it is, then its first non-empty line, cut at whole characters. */
+export function answerWords(name, text) {
+  const line = text.split("\n").find((each) => each.trim() !== "")?.trim() ?? "";
+  const chars = [...line];
+  return `${name} 답변: ${chars.length > SPOKEN_MAX ? `${chars.slice(0, SPOKEN_MAX - 1).join("")}\u2026` : line}`;
+}

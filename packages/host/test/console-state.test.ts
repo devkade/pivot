@@ -284,6 +284,37 @@ test("failed attempts count up until a follow opens, and Retry reopens every fol
   release();
 });
 
+test("the status line says each change of the connection's state once, and each answer the stream brings, never a history page", async () => {
+  let fail = true;
+  const { actions, store, streams } = harness((call) =>
+    call.path.startsWith("/api/history") ? (fail ? { status: 503, body: { message: "Pivot is not open" } } : { status: 200, body: { items: [{ id: "a0", at: 1, kind: "assistant", text: "an old answer" }], next: undefined } }) : undefined,
+  );
+  const said: string[] = [];
+  store.on("status", () => said.push(store.state.status));
+  const release = actions.watch(MAIN);
+  await settle();
+  actions.reconnect();
+  await settle();
+  actions.reconnect();
+  await settle();
+  actions.reconnect();
+  await settle();
+  assert.equal(store.state.connFailures, 4);
+  assert.deepEqual(said.map((text) => text.split(" \u00b7 ")[0]), ["다시 연결하는 중", "Pivot에 연결할 수 없습니다"], "one word per state, not per attempt");
+  fail = false;
+  actions.reconnect();
+  await settle();
+  streams.open[0]!.onopen?.();
+  assert.equal(said.at(-1), "연결됨");
+  streams.open[0]!.push([
+    { id: "u1", at: 2, kind: "user", text: "how is it going?" },
+    { id: "a1", at: 3, kind: "assistant", text: "" },
+    { id: "a2", at: 4, kind: "assistant", text: "It is going well.\nMore below." },
+  ]);
+  assert.deepEqual(said.slice(3), ["Main 답변: It is going well."], "the person's own line and an empty step are not said; the history's answer never was");
+  release();
+});
+
 test("a failed Ticket list read keeps the list and marks it stale, and leaves the connection alone; the next read clears it", async () => {
   let fail = false;
   const { actions, store } = harness((call) =>
