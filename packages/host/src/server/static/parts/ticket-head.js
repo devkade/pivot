@@ -6,7 +6,7 @@
 
 import { entriesOfView, ticketOf } from "../state/actions.js";
 import { formatCost, TICKET_SECTION } from "../state/model.js";
-import { endedSummary } from "../state/outcome.js";
+import { endedSummary, readKey } from "../state/outcome.js";
 import { sameView, viewKey } from "../state/store.js";
 import { ago } from "../state/time.js";
 import { stateLabel } from "../state/tools.js";
@@ -54,13 +54,14 @@ export function mountTicketHead(box, { store, actions }, { of }) {
     if (again || !state.ticketViews.has(view.id)) void actions.loadTicket(view);
   }
 
-  // The Ticket view last asked for, by id and status, so a status change (a resume, a stop) reads it again once.
+  // The read last asked for, by `readKey`: a status change (a resume, a stop) or newer activity (a Ticket that resumed
+  // and ended again) reads the Ticket again, once. A read that already matches the Ticket is not read again.
   let requested;
   function renderSummary(view, ticket) {
     const read = view.kind === "ticket" ? state.ticketViews.get(view.id) : undefined;
     const ended = ticket !== undefined && TICKET_SECTION[ticket.status] === "finished";
-    const wanted = ended ? `${view.id}\u0000${ticket.status}` : undefined;
-    if (wanted !== undefined && wanted !== requested && read?.status !== ticket.status) {
+    const wanted = ended ? readKey(ticket) : undefined;
+    if (wanted !== undefined && wanted !== requested && readKey(read) !== wanted) {
       requested = wanted;
       void actions.loadTicket(view);
     }

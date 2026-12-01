@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { duration, endedSummary } from "../src/server/static/state/outcome.js";
+import { duration, endedSummary, readKey } from "../src/server/static/state/outcome.js";
 
 const STARTED = Date.UTC(2026, 11, 1, 9, 0);
 const MINUTE = 60_000;
@@ -57,4 +57,12 @@ test("the cost sums the answers that carry usage, skips the rest, and is a lower
   assert.equal(all?.cost, 0.75);
   assert.equal(all?.partial, false);
   assert.equal(endedSummary(view("completed"), entries, false)?.partial, true);
+});
+
+test("a read is good for one status and one last activity: a Ticket that resumed and ended again needs a new read", () => {
+  const first = view("completed");
+  assert.equal(readKey(first), readKey({ ...first, outcome: { state: "ready", text: "x", endedAt: 1 } }), "the rest of the view does not matter");
+  assert.notEqual(readKey(first), readKey(view("working")), "a resume");
+  assert.notEqual(readKey(first), readKey(view("completed", { updatedAt: STARTED + 90 * MINUTE })), "ended again");
+  assert.equal(readKey(undefined), undefined);
 });

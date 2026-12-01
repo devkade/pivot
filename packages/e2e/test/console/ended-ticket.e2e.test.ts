@@ -32,8 +32,9 @@ before(async () => {
       { ticketId: "T5", title: "Fix the build", ...done, outcome: { state: "ready", text: "The build passes again; the lockfile pins 1.3.0.", evidence: "npm test: 128 pass, 0 fail", endedAt: STARTED + 192 * MINUTE } },
       { ticketId: "T6", title: "Write the notes", ...done, outcome: { state: "ready", text: "The notes are written.", endedAt: STARTED + 192 * MINUTE } },
       { ticketId: "T7", title: "Rewrite the parser", status: "stopped", startedAt: STARTED, updatedAt: STARTED + 50 * MINUTE, assignments: 1 },
+      { ticketId: "T8", title: "Tidy the docs", ...done, outcome: { state: "ready", text: "The first pass is done.", endedAt: STARTED + 192 * MINUTE } },
     ],
-    entries: { main: answers("main", [undefined]), T5: answers("five", [0.25, undefined, 0.5]), T6: answers("six", [0.1]), T7: answers("seven", [0.2]) },
+    entries: { main: answers("main", [undefined]), T5: answers("five", [0.25, undefined, 0.5]), T6: answers("six", [0.1]), T7: answers("seven", [0.2]), T8: answers("eight", [0.1]) },
   });
   browser = await launchBrowser();
 });
@@ -100,5 +101,42 @@ test("sending to a Completed Ticket resumes it: the status line says so, and the
     );
   } finally {
     await context.close();
+  }
+});
+
+test("a Ticket that resumes and ends again shows its new outcome, not the one read before it reopened", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T8`, DESKTOP);
+  try {
+    await page.waitForSelector(".ticket-head .ticket-outcome >> text=The first pass is done.");
+    await page.fill('.composer[data-view="ticket:T8"] .composer-input', "a second pass, please");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".ticket-head .ticket-status >> text=진행 중");
+    // The second period ends with another outcome; Main's next entry has the page read the list again.
+    const ended = Date.now();
+    server.update("T8", { status: "completed", updatedAt: ended, assignments: 3, outcome: { state: "ready", text: "The second pass is done.", endedAt: ended } });
+    server.push("main", [{ id: "main.next", at: ended, kind: "assistant", text: "T8 finished again" }]);
+    await page.waitForSelector(".ticket-head .ticket-status >> text=Completed");
+    await page.waitForSelector(".ticket-head .ticket-outcome >> text=The second pass is done.");
+    assert.match((await page.textContent(".ticket-head .ticket-facts")) ?? "", /Assignment 3개/);
+  } finally {
+    await context.close();
+  }
+});
+
+test("an ended Ticket past the list's first page says in its composer that sending reopens it", async () => {
+  // Twenty newer Tickets fill the list's first page (the host asks for 20), so T0 is read on its own.
+  const newer = Array.from({ length: 20 }, (_, i) => ({ ticketId: `N${i}`, title: `Newer ${i}`, status: "working", updatedAt: Date.now() - i * 1000 }));
+  const paged = await startConsole({
+    tickets: [...newer, { ticketId: "T0", title: "An older Ticket", status: "completed", startedAt: STARTED, updatedAt: STARTED + 30 * MINUTE, assignments: 1, outcome: { state: "ready", text: "Done long ago.", endedAt: STARTED + 30 * MINUTE } }],
+    paged: true,
+    entries: { main: answers("main", [undefined]), T0: answers("zero", [0.1]) },
+  });
+  const { context, page } = await openConsole(browser, `${paged.url}#/ticket/T0`, DESKTOP);
+  try {
+    await page.waitForSelector(".ticket-head .ticket-outcome >> text=Done long ago.");
+    assert.equal(await label(page, "T0"), "이 Ticket의 Executor에게 (보내면 Ticket이 다시 열립니다)");
+  } finally {
+    await context.close();
+    await paged.close();
   }
 });
