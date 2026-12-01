@@ -1090,8 +1090,9 @@ def render_trial(t, ctx):
     ]
     if others:
         rows.append(("같은 실험군의 다른 시도", ", ".join(f'<a href="../{e(o.name)}/index.html">{e(o.name)}</a> ({e(mark(o)[0])}{"; " + e(o.note) if o.note else ""})' for o in others)))
-    ok_ = t.reward is not None and t.reward >= 1
-    cards = [(e(OUTCOME_KO.get(t.outcome, t.outcome)).split("(")[0], "하네스 결과"), (f"<span class='{'ok' if ok_ else 'bad'}'>{e(t.reward)}</span>", "채점 보상 (1만 통과)"),
+    kind = trial_class(t)
+    reward_card = e(t.reward) + (" · 채점기 오류" if kind == "verifier_error" else "")
+    cards = [(e(OUTCOME_KO.get(t.outcome, t.outcome)).split("(")[0], "하네스 결과"), (f"<span class='{'ok' if kind == 'pass' else 'bad' if kind in SCORED else 'dim'}'>{reward_card}</span>", "채점 보상 (1만 통과)"),
              (f"{mins(t.work_ms)}′", "작업 분" + (f" (리뷰 {mins(t.review_ms)}′)" if t.review_ms else "")), (f"{mtok(t.tokens) if t.has_db else '-'}", "토큰 M (모든 대화)"),
              (str(t.tool_calls) if t.has_db else "-", "도구 호출"), (str(len(t.convs)) if t.has_db else "-", "대화 수")]
     body.append(flow_strip(t) + '<div class="cards">' + "".join(f'<div class="card"><b>{v}</b><span>{k}</span></div>' for v, k in cards) + "</div>")
@@ -2012,10 +2013,23 @@ def seq_chips(t) -> str:
     return "".join(chip(sym[c], tone[c], title=f"리뷰 {k}: {CODE_KO[c]}") for k, c in enumerate(rseq(t), 1))
 
 
+def false_completions(trials) -> tuple[list, int]:
+    """The wrong readies among reviewed trials that the last review passed, and how many wrong readies there are. A wrong
+    ready is the shared classification's: a verifier error's synthetic 0 is not the reviewer's miss."""
+    wrong = [t for t in trials if trial_class(t) == "wrong_ready"]
+    return [t for t in wrong if rseq(t)[-1:] == "P"], len(wrong)
+
+
+def grade_chip(t) -> str:
+    """The grade as a chip, toned by the shared classification: a verifier error's 0 and a missing reward are gray."""
+    cls = trial_class(t)
+    label = "채점기 오류" if cls == "verifier_error" else f"채점 {e(t.reward if t.reward is not None else '없음')}"
+    return chip(label, "ok" if cls == "pass" else ("bad" if cls in SCORED else "gray"))
+
+
 def flow_strip(t) -> str:
     """One line: who did what in this trial, from the task text to the grade."""
     rv = getattr(t, "rv", None) or {}
-    ok = t.reward is not None and t.reward >= 1
     parts = [chip("과제 원문", "person")]
     if t.harness == "ultimate":
         parts += [chip("U 에이전트 한 명", "u"), chip(f"마지막 답 분류: {e(t.claim or '없음')}", "warn" if t.claim != "claims-done" else "info")]
@@ -2035,7 +2049,7 @@ def flow_strip(t) -> str:
             if refused:
                 parts.append(chip(f"ready 거절 {refused}회", "bad"))
             parts.append(chip(f"report {e(t.outcome)}", "ok" if t.outcome == "ready" else "warn"))
-    parts.append(chip(f"채점 {e(t.reward if t.reward is not None else '없음')}", "ok" if ok else ("bad" if t.reward is not None else "gray")))
+    parts.append(grade_chip(t))
     return '<div class="strip">' + '<span class="sa">›</span>'.join(parts) + "</div>"
 
 
@@ -2087,7 +2101,7 @@ def render_reviewer(primary, ctx):
     notes = {k: sum(v["notes"] for t, v in verd[k]) for k in REVIEW_ARMS}
     added_crit = {k: sum(1 for t, v in verd[k] for c in v["criteria"] if c["added"]) for k in REVIEW_ARMS}
     ok = lambda t: t.reward is not None and t.reward >= 1
-    pass_fail = {k: [t for t in reviewed[k] if rseq(t)[-1] == "P" and t.outcome == "ready" and t.reward is not None and not ok(t)] for k in REVIEW_ARMS}
+    pass_fail = {k: false_completions(reviewed[k])[0] for k in REVIEW_ARMS}
     loops = {k: [t for t in reviewed[k] if re.search(r"[FN].*P", rseq(t))] for k in REVIEW_ARMS}
     endfail = {k: [t for t in reviewed[k] if rseq(t)[-1] in "FN"] for k in REVIEW_ARMS}
     onlyp = {k: [t for t in reviewed[k] if set(rseq(t)) == {"P"}] for k in REVIEW_ARMS}
@@ -2108,7 +2122,7 @@ def render_reviewer(primary, ctx):
 
     # ---- the six answers
     tot = lambda d: sum(d[k] for k in REVIEW_ARMS)
-    n_pf, n_rev_ready_fail = sum(len(pass_fail[k]) for k in REVIEW_ARMS), sum(1 for k in REVIEW_ARMS for t in reviewed[k] if t.outcome == "ready" and t.reward is not None and not ok(t))
+    n_pf, n_rev_ready_fail = sum(len(pass_fail[k]) for k in REVIEW_ARMS), sum(false_completions(reviewed[k])[1] for k in REVIEW_ARMS)
     b.append("<h2 id='answers'>여섯 질문, 짧은 답</h2><ol class='answers'>"
              f"<li><b>지시는 어떻게 들어가나?</b> Executor가 인자 없는 <code>review</code>를 부르면 Pivot이 새 대화를 열고, 시스템 프롬프트에 <code>reviewer.md</code>(모든 리뷰어 대화 {len(allrev)}개에서 같은 글, {', '.join(hashes)}), "
              f"첫 메시지에 Pivot이 조립한 글을 넣습니다. 그 글의 '요청'은 <b>Main이 쓴 Ticket 브리프</b>입니다({tot(req_brief)}/{n_rt} 트라이얼에서 브리프와 한 글자도 다르지 않음). 과제 원문은 {tot(req_msg)}/{n_rt}. <a href='#q1'>→ 1</a></li>"
@@ -2265,7 +2279,7 @@ def render_reviewer(primary, ctx):
              + "</table></div><ul>")
     for k, lab in arms:
         for t in loops[k] + endfail[k]:
-            b.append(f"<li>{e(lab)} · <a href='{trial_href(t)}#review'>{e(t.source)}</a> {seq_chips(t)} → {e(t.outcome)}, 채점 {chip(e(t.reward), 'ok' if ok(t) else 'bad')}</li>")
+            b.append(f"<li>{e(lab)} · <a href='{trial_href(t)}#review'>{e(t.source)}</a> {seq_chips(t)} → {e(t.outcome)}, {grade_chip(t)}</li>")
     b.append("</ul>" + f"<p>통과 뒤에도 루프가 돕니다. DF에서는 pass와 함께 온 메모를 고치느라 파일을 바꿔 통과가 무효가 되고 다시 리뷰한 일이 7개 트라이얼, 14번 있었습니다({S('dev-v1-dag-forced', 'L173', 'dev-v1-dag-forced.md:173-202')}). "
                       f"상한이 사실상 없어서 R-terra jax는 48번 실패하고 손으로 멈췄습니다(실패 3번부터 ready 거절 문구가 blocked를 요구할 뿐, review는 계속 부를 수 있음: {S('gate-ts', 'L31', 'gate.ts:31-36')}).</p>")
 

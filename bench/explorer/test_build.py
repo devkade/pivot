@@ -89,6 +89,14 @@ class ProducedRewards(unittest.TestCase):
         self.assertEqual(build.trial_class(self.load({"item-1": 0})), "wrong_ready")
         self.assertEqual(build.trial_class(self.load({"item-1": 0, "item-2": 0}, "item-2\n")), "wrong_ready")
 
+    def test_the_reviewer_page_does_not_blame_a_passing_review_for_a_verifier_error(self):
+        errored, wrong = self.load({"item-1": 0}, "item-1\n"), self.load({"item-1": 0})
+        for t in (errored, wrong):
+            t.rv = {"reviews": [{"code": "F"}, {"code": "P"}]}
+        self.assertEqual(build.false_completions([errored, wrong]), ([wrong], 1))
+        self.assertIn("채점기 오류", build.grade_chip(errored))
+        self.assertIn("gray", build.grade_chip(errored))
+
 
 if __name__ == "__main__":
     unittest.main()
