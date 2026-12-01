@@ -74,7 +74,7 @@ export function addTicket(r: Rig, t: TicketSnapshot, options: { readonly silent?
   r.reader.tickets.push(t);
   r.reader.threads.add(t.startThread);
   if (options.silent === true) r.reader.lastMessageAt.delete(t.startThread);
-  else r.reader.lastMessageAt.set(t.startThread, r.clock.now());
+  else r.reader.lastMessageAt.set(t.startThread, Math.max(r.clock.now(), t.openingAt ?? 0));
   return t;
 }
 
