@@ -20,6 +20,7 @@ import { clipBody, prettyArgs, stateLabel } from "../state/tools.js";
 const ICONS = { running: "\u25cc", done: "\u2713", error: "\u2717" };
 // A Report that is not ready must not be quieter than one that is.
 const REPORT_TONE = { failed: "failed", faulted: "failed", blocked: "blocked", attention: "attention", ready: "ready", progress: "progress" };
+const REPORT_KIND_LABEL = { blocked: "Blocked · 답이 필요합니다", attention: "Attention · 추천안으로 진행 중", complete: "완료 보고" };
 
 export function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -191,8 +192,8 @@ function assistantMeta(row) {
 // wrote is the row. A state chip is the part that must not be missed.
 function reportRow(row) {
   const kind = reportKind(row.reportState, row.reportBody);
-  const tone = kind === "choice" ? "blocked" : REPORT_TONE[row.reportState] ?? "progress";
-  const label = kind === "choice" ? "답이 필요합니다" : kind === "complete" ? "완료 보고" : stateLabel(row.reportState) ?? "Report";
+  const tone = REPORT_TONE[kind === "blocked" || kind === "attention" ? kind : row.reportState] ?? "progress";
+  const label = REPORT_KIND_LABEL[kind] ?? stateLabel(row.reportState) ?? "Report";
   const box = el("div", `row report report-${tone}`);
   const meta = el("div", "report-meta");
   meta.append(el("span", `chip chip-${tone}`, label));

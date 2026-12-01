@@ -319,10 +319,12 @@ kbd { font: var(--fs-1) var(--mono); }
 .report-choice .report-data { margin-top: 4px; }
 .report-blocked .report-next { border: 1px solid var(--error); border-radius: var(--r-sm); padding: 8px; }
 .report-blocked .report-next h3 { color: var(--error); }
-.row.report:is(.report-failed, .report-blocked, .report-attention) { border-left-color: var(--error); }
+.row.report:is(.report-failed, .report-blocked) { border-left-color: var(--error); }
+.row.report.report-attention { border-left-color: var(--warn); }
 .chip { font: var(--fs-1) var(--mono); border: 1px solid var(--soft); border-radius: var(--r-sm); padding: 0 8px; background: var(--paper); color: var(--mute); }
 .chip-ready { color: var(--ok); border-color: currentColor; }
-.chip-failed, .chip-blocked, .chip-attention { color: var(--error); border-color: currentColor; background: var(--error-bg); }
+.chip-failed, .chip-blocked { color: var(--error); border-color: currentColor; background: var(--error-bg); }
+.chip-attention { color: var(--warn); border-color: currentColor; }
 
 /* Timestamps: always readable, a little quieter than the text they date. */
 .ts { font: var(--fs-1) var(--mono); font-variant-numeric: tabular-nums; color: var(--faint); margin-left: 8px; flex: none; }

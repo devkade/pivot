@@ -46,7 +46,8 @@ export function reportBody(text) {
 }
 
 export function reportKind(state, body) {
-  if (state === "blocked" || /^question \S+ \(blocking\): /m.test(body)) return "choice";
+  if (state === "blocked" || /^question \S+ \(blocking\): /m.test(body)) return "blocked";
+  if (/^question \S+ \(non-blocking\): /m.test(body)) return "attention";
   if (state === "ready") return "complete";
 }
 

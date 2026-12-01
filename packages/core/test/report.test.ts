@@ -22,7 +22,9 @@ test("report records and relays states, ignores repeats and ends the Ticket only
       (error: unknown) => error instanceof CoreError && error.code === "invalid_input",
     );
     const picture = structuredClone(REPORT_SURFACE);
-    Object.assign(picture.messages[2].updateDataModel.value.picture, { type: "unknown" });
+    const pictureValue = picture.messages[2].updateDataModel.value.picture;
+    assert.ok(pictureValue);
+    Object.assign(pictureValue, { type: "unknown" });
     const preview = structuredClone(REPORT_SURFACE);
     const option = preview.messages[2].updateDataModel.value.next?.options[0];
     assert.ok(option);

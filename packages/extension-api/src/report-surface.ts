@@ -18,7 +18,7 @@ const args = obj({
   lead: str({ description: "What happened, in one sentence" }),
   how: str({ description: "How it was done, briefly" }),
   changed: opt(obj({ lines, files: arr(str()) }, { description: "File-tree diff with + / - / ~ markers, and file paths to open" })),
-  picture,
+  picture: opt(picture),
   commands: opt(arr(obj({ command: str(), output: lines }), { description: "Commands checked and their actual output" })),
   next: opt(obj({
     question: str(),
@@ -35,7 +35,7 @@ const reportMacro = obj({ version: lit(VERSION), updateComponents: obj({
 
 // The macro call is the only layout the Executor may submit. pi-schema closes every object in this catalog.
 export const reportSurfaceSchema = obj({ messages: tuple([createSurface, reportMacro, updateDataModel]) }, {
-  description: "Pivot Report catalog (A2UI v0.9 style). Send createSurface, updateComponents with one root Report macro, then updateDataModel with the macro arguments at '/'. Include lead, how, and picture; omit changed, commands, next, or differences when not applicable. Keep text as the standalone messenger fallback.",
+  description: "Pivot Report catalog (A2UI v0.9 style). Send createSurface, updateComponents with one root Report macro, then updateDataModel with the macro arguments at '/'. Include lead and how; omit the other parts when not applicable. Keep text as the standalone messenger fallback.",
 });
 export type ReportSurfaceInput = Static<typeof reportSurfaceSchema>;
 

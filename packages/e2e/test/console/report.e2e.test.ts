@@ -33,6 +33,15 @@ const REPLACE = {
 };
 const DIFFERENCES = "Added scripts/check-lock.ts, which the brief did not ask for, so CI catches a removed pin next time.";
 const SUMMARY = "Ready: the build passes again; the lockfile pins left-pad 1.3.0.";
+const EVIDENCE = "evidence: npm test: 128 pass, 0 fail";
+const WITHDRAWN = "question q0 withdrawn: Old question";
+const ATTENTION_SUMMARY = "Going ahead with the recommended option; tell me if you want the other one.";
+const ATTENTION_LEAD = "Carrying on with the recommended option: keep the name, and split the script into two steps.";
+const ATTENTION_HOW = "The script both builds and uploads; I am splitting it so a failed upload can be retried alone.";
+const ATTENTION_QUESTION = "Rename scripts/release.ts to scripts/publish.ts, or keep the name?";
+const ATTENTION_LINE = `question q2 (non-blocking): ${ATTENTION_QUESTION}`;
+const KEEP_NAME = { label: "Keep the name", result: "Nothing else changes; callers keep working.", recommended: true };
+const RENAME = { label: "Rename to publish.ts", result: "3 callers and the CI job change in the next Assignment." };
 
 function surface(value: ReportSurfaceInput["messages"][2]["updateDataModel"]["value"]) {
   return expandReportSurface({ messages: [
@@ -44,6 +53,7 @@ function surface(value: ReportSurfaceInput["messages"][2]["updateDataModel"]["va
 
 const COMPLETE = { ticketId: "T7", title: "Fix the flaky build", status: "completed", updatedAt: Date.now() };
 const CHOICE = { ticketId: "T9", title: "Move off left-pad", status: "blocked", updatedAt: COMPLETE.updatedAt };
+const ATTENTION = { ticketId: "T10", title: "Tidy the release script", status: "attention", updatedAt: COMPLETE.updatedAt };
 const CHOICE_SUMMARY = "Blocked: left-pad is unmaintained; keep the pin or replace it?";
 const TEXT_ONLY = "<b>Text-only report</b>\nevidence: install log checked";
 const LITERAL = "<b>Literal report lead</b>";
@@ -51,7 +61,7 @@ let server: ConsoleServer;
 let browser: Browser;
 before(async () => {
   server = await startConsole({
-    tickets: [COMPLETE, CHOICE],
+    tickets: [COMPLETE, CHOICE, ATTENTION],
     entries: {
       T7: [{
         id: "report.1", kind: "report", at: COMPLETE.updatedAt,
@@ -67,6 +77,14 @@ before(async () => {
         surface: surface({
           lead: CHOICE_LEAD, how: CHOICE_HOW, picture: { type: "tree", lines: TREE },
           next: { question: QUESTION, options: [PIN, REPLACE] },
+        }),
+      }],
+      T10: [{
+        id: "report.5", kind: "report", at: ATTENTION.updatedAt,
+        text: `[report ticket T10] state: progress; reply in thread fake-thread-T10\n${ATTENTION_SUMMARY}\n${ATTENTION_LINE}`,
+        surface: surface({
+          lead: ATTENTION_LEAD, how: ATTENTION_HOW,
+          next: { question: ATTENTION_QUESTION, options: [KEEP_NAME, RENAME] },
         }),
       }],
     },
@@ -99,7 +117,9 @@ async function assertFits(report: Locator): Promise<void> {
 }
 
 async function assertReport(report: Locator, label: string, headings: string[], expected: string[]): Promise<void> {
-  await report.getByText(label, { exact: true }).waitFor();
+  const badge = report.locator(".report-meta .chip");
+  await badge.waitFor();
+  assert.equal(await badge.textContent(), label);
   assert.deepEqual(await report.getByRole("heading").allTextContents(), headings);
   const text = await report.textContent();
   assert.ok(text, "the report has readable content");
@@ -110,6 +130,19 @@ async function assertReport(report: Locator, label: string, headings: string[], 
     end = at + part.length;
   }
   await assertFits(report);
+}
+
+async function assertReportTone(report: Locator, tone: string, token: string): Promise<void> {
+  const { edge, chip, expected } = await report.evaluate((node, { tone, token }) => {
+    const sample = document.createElement("span");
+    sample.style.color = `var(${token})`;
+    node.append(sample);
+    const expected = getComputedStyle(sample).color;
+    sample.remove();
+    return { edge: getComputedStyle(node).borderLeftColor, chip: getComputedStyle(node.querySelector(`.chip-${tone}`)!).color, expected };
+  }, { tone, token });
+  assert.equal(edge, chip, `the ${tone} report and its label share a tone`);
+  assert.equal(edge, expected, `the ${tone} tone uses ${token}`);
 }
 
 async function exportScreenshots(page: Page, report: Locator, kind: string, viewport: Viewport): Promise<void> {
@@ -132,7 +165,7 @@ async function exportScreenshots(page: Page, report: Locator, kind: string, view
 }
 
 for (const viewport of [{ width: 1440, height: 900 }, PHONE]) {
-  for (const [kind, ticket] of [["complete", COMPLETE], ["choice", CHOICE]] as const) {
+  for (const [kind, ticket] of [["complete", COMPLETE], ["choice", CHOICE], ["attention", ATTENTION]] as const) {
     test(`${kind} Report at ${viewport.width}×${viewport.height} in light mode`, async () => {
       const { context, page } = await openConsole(browser, `${server.url}#/ticket/${ticket.ticketId}`, viewport, { colorScheme: "light", reducedMotion: "reduce" });
       try {
@@ -145,22 +178,27 @@ for (const viewport of [{ width: 1440, height: 900 }, PHONE]) {
             ...COMMANDS.flatMap(({ command, output }) => [`$ ${command}`, ...output]), DIFFERENCES,
           ]);
           assert.equal(await report.locator(".report-choices, .chip-blocked, .chip-attention").count(), 0);
-          assert.equal(await report.getByText("답이 필요합니다", { exact: true }).count(), 0);
           assert.equal(await report.getByText(SUMMARY, { exact: true }).count(), 0);
-        } else {
-          await assertReport(report, "답이 필요합니다", ["① how", "③ picture", "④ next choices"], [
+        } else if (kind === "choice") {
+          await assertReport(report, "Blocked · 답이 필요합니다", ["① how", "③ picture", "④ next choices"], [
             CHOICE_LEAD, QUESTION_LINE, CHOICE_HOW, ...TREE, QUESTION, PIN.label, PIN.result,
             REPLACE.label, "Recommended", REPLACE.result, ...PREVIEW,
           ]);
           await report.locator(".report-text").getByText(QUESTION_LINE, { exact: true }).waitFor();
-          await report.locator(".chip-blocked").filter({ hasText: "답이 필요합니다" }).waitFor();
-          const edge = await report.evaluate((node) => getComputedStyle(node).borderLeftColor);
-          const chip = await report.locator(".chip-blocked").evaluate((node) => getComputedStyle(node).color);
-          assert.equal(edge, chip, "the report and its label use the same attention tone");
+          await assertReportTone(report, "blocked", "--error");
           assert.equal(await report.getByText("Recommended", { exact: true }).count(), 1);
           assert.equal(await report.locator(".report-choice").count(), 2);
           assert.equal(await report.getByRole("button").count(), 0, "next choices are display-only");
           assert.equal(await report.getByText(CHOICE_SUMMARY, { exact: true }).count(), 0);
+        } else {
+          await assertReport(report, "Attention · 추천안으로 진행 중", ["① how", "④ next choices"], [
+            ATTENTION_LEAD, ATTENTION_LINE, ATTENTION_HOW, ATTENTION_QUESTION,
+            KEEP_NAME.label, "Recommended", KEEP_NAME.result, RENAME.label, RENAME.result,
+          ]);
+          await report.locator(".report-text").getByText(ATTENTION_LINE, { exact: true }).waitFor();
+          await report.locator(".report-choice").filter({ hasText: KEEP_NAME.label }).getByText("Recommended", { exact: true }).waitFor();
+          assert.equal(await report.getByText("Recommended", { exact: true }).count(), 1);
+          await assertReportTone(report, "attention", "--warn");
         }
         await exportScreenshots(page, report, kind, viewport);
       } finally {
@@ -171,18 +209,23 @@ for (const viewport of [{ width: 1440, height: 900 }, PHONE]) {
 }
 
 test("reports keep literal text and a standalone text fallback", async () => {
-  const tail = "question q2 withdrawn: Old question\nevidence: tests pass";
+  const tail = `${EVIDENCE}\n${WITHDRAWN}`;
   const fallbackServer = await startConsole({ tickets: [], entries: { main: [
     { id: "report.3", kind: "report", at: COMPLETE.updatedAt, text: `[report ticket T7] state: progress\n${TEXT_ONLY}` },
-    { id: "report.4", kind: "report", at: COMPLETE.updatedAt, text: `[report ticket T7] state: progress\nSummary\n${tail}`, surface: surface({
+    { id: "report.4", kind: "report", at: COMPLETE.updatedAt, text: `[report ticket T7] state: ready\n${SUMMARY}\n${tail}`, surface: surface({
       lead: LITERAL, how: "Checked", picture: { type: "code", lines: ["<script>Literal output</script>"] },
+      changed: { lines: [], files: [] }, commands: [], next: { question: "Old question", options: [] }, differences: "none",
     }) },
   ] } });
   try {
     const { context, page } = await openConsole(browser, fallbackServer.url, PHONE);
     try {
-      await page.getByText(LITERAL, { exact: true }).waitFor();
-      assert.equal(await page.locator(".report-surface .report-text").textContent(), tail);
+      const structured = page.locator(".report-surface").filter({ hasText: LITERAL });
+      await structured.getByText(LITERAL, { exact: true }).waitFor();
+      const body = structured.locator(".report-text");
+      assert.ok(await body.isVisible(), "evidence and withdrawal are visible beside the lead");
+      assert.equal(await body.textContent(), tail);
+      assert.equal(await structured.getByText(SUMMARY, { exact: true }).count(), 0);
       await page.getByText("<script>Literal output</script>", { exact: true }).waitFor();
       const fallback = page.locator(".report-text").filter({ hasText: "Text-only report" });
       await fallback.waitFor();

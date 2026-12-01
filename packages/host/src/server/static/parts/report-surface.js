@@ -40,7 +40,8 @@ export function reportModel(surface) {
   const [create, update, data] = [messages[0].createSurface, messages[1].updateComponents, messages[2].updateDataModel];
   if (create?.catalogId !== CATALOG || [create, update, data].some((message) => message?.surfaceId !== "report") || data.path !== "/") return null;
   const value = data.value;
-  if (typeof value?.lead !== "string" || typeof value.how !== "string" || !validPicture(value.picture)) return null;
+  if (typeof value?.lead !== "string" || typeof value.how !== "string") return null;
+  if (value.picture !== undefined && !validPicture(value.picture)) return null;
   if (value.changed !== undefined && (!strings(value.changed?.lines) || !strings(value.changed?.files))) return null;
   if (value.commands !== undefined && (!Array.isArray(value.commands) || !value.commands.every((cmd) => typeof cmd?.command === "string" && strings(cmd.output)))) return null;
   if (value.next !== undefined && !validChoices(value.next)) return null;

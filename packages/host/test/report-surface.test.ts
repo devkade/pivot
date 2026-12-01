@@ -44,14 +44,17 @@ test("the macro and the page accept an omitted Next without a dangling binding",
   assert.deepEqual(reportModel(surface), value);
 });
 
-test("report kind comes from the state or a canonical blocking question", () => {
-  const question = "question q1 (blocking): Which option?";
+test("report kind gives Blocked priority over Attention, and Attention priority over completion", () => {
+  const blocking = "question q1 (blocking): Which option?";
+  const nonBlocking = "question q2 (non-blocking): Which option?";
   assert.equal(model.reportKind("ready", "Done"), "complete");
-  assert.equal(model.reportKind("blocked", "Waiting"), "choice");
-  assert.equal(model.reportKind("ready", `Summary\n${question}`), "choice");
-  assert.equal(model.reportKind("progress", question), "choice");
-  assert.equal(model.reportKind("progress", "question q1 (non-blocking): Which option?\nquestion q2 withdrawn: Old question"), undefined);
-  assert.equal(model.reportKind("ready", `Evidence quotes ${question}`), "complete");
+  assert.equal(model.reportKind("blocked", nonBlocking), "blocked");
+  assert.equal(model.reportKind("ready", `Summary\n${nonBlocking}\n${blocking}`), "blocked");
+  assert.equal(model.reportKind("progress", blocking), "blocked");
+  assert.equal(model.reportKind("progress", `Summary\n${nonBlocking}`), "attention");
+  assert.equal(model.reportKind("ready", nonBlocking), "attention");
+  assert.equal(model.reportKind("progress", "question q0 withdrawn: Old question"), undefined);
+  assert.equal(model.reportKind("ready", `Evidence quotes ${blocking}`), "complete");
 });
 
 test("a lead replaces just the summary, not the question, withdrawal or evidence", () => {
