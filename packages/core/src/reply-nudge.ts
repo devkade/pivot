@@ -55,10 +55,12 @@ async function readRun(api: HookApi, run: RunSummary, context: Context) {
   const asked = new Set<string>();
   const nudged = new Set<string>();
   const replied = new Set<string>();
+  let restrictReply = false;
   let cursor: Parameters<HookApi["entries"]>[2];
   do {
     const page = await api.entries({ minEntryId: run.first, maxEntryId: run.last, order: "ascending" }, PAGE, cursor, context);
     for (const entry of page.items) {
+      restrictReply ||= entry.kind === "pivot.report" || entry.kind === "pivot.fault";
       if (entry.kind === REPLY_NUDGE_ENTRY) {
         const threads = (entry.data as { threadKeys?: unknown } | undefined)?.threadKeys;
         if (Array.isArray(threads)) for (const thread of threads) if (typeof thread === "string") nudged.add(thread);
@@ -75,13 +77,13 @@ async function readRun(api: HookApi, run: RunSummary, context: Context) {
     }
     cursor = page.next;
   } while (cursor !== undefined);
-  return { asked, nudged, replied };
+  return { asked, nudged, replied, restrictReply };
 }
 
 async function settleRun(rt: Runtime, api: HookApi, run: RunSummary, context: Context): Promise<void> {
   const answer = (await api.entry(run.answer, context))?.model?.find((message) => message.role === "assistant");
   if (answer === undefined || textOf(answer).trim() === "") return;
-  const { asked, nudged, replied } = await readRun(api, run, context);
+  const { asked, nudged, replied, restrictReply } = await readRun(api, run, context);
   // Already nudged once and still no `reply`: say so where an operator looks, and ask nothing more.
   const lost = [...nudged].filter((thread) => !replied.has(thread));
   if (lost.length > 0) rt.emit({ kind: "answer-not-sent", threadKeys: lost });
@@ -94,7 +96,7 @@ async function settleRun(rt: Runtime, api: HookApi, run: RunSummary, context: Co
       content: replyNudgeText(owed),
       requestId: `reply-nudge:${run.answer}`,
       whenBusy: "followUp",
-      entry: { kind: REPLY_NUDGE_ENTRY, data: { threadKeys: owed } },
+      entry: { kind: REPLY_NUDGE_ENTRY, data: { threadKeys: owed, restrictReply } },
     },
     CTX,
   );

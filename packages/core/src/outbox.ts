@@ -49,6 +49,7 @@ function sendInThread(rt: Runtime, messageId: string, receipt: Readonly<ReceiptS
     if (opening && hasHeard(thread?.lastMessageAt, receipt.createdAt)) {
       return rt.harness.commit(async (tx) => dropOpening(tx, messageId, await tx.doc(ReceiptDoc, messageId, null), rt.now()), CTX);
     }
+    if (opening && await hasUnconfirmedReply(rt, receipt.threadKey)) return toReceipt(messageId, receipt);
     const channel = thread ? rt.channel(threadChannelOf(thread)) : undefined;
     if (!channel) {
       span.setStatus({ status: "error", error: { name: "NoMessenger", message: "no messenger extension for the thread" } });
@@ -90,6 +91,17 @@ function sendInThread(rt: Runtime, messageId: string, receipt: Readonly<ReceiptS
     await rt.failpoint("outbox.after-status-commit");
     return settled;
   });
+}
+
+// Check after acquiring the Thread lock: an earlier send can have reached the Channel without being confirmed.
+async function hasUnconfirmedReply(rt: Runtime, threadKey: string): Promise<boolean> {
+  const index = await rt.harness.snapshot(OutboxDoc, CTX);
+  for (const id of index?.pending ?? []) {
+    if (isOpeningReceipt(id)) continue;
+    const reply = await rt.harness.snapshot(ReceiptDoc, id, CTX);
+    if (reply?.status === "pending" && reply.threadKey === threadKey && reply.attempts > 0) return true;
+  }
+  return false;
 }
 
 function beginSend(rt: Runtime, messageId: string): Promise<Started> {

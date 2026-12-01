@@ -92,22 +92,28 @@ test("TS4: inside the delay the held line waits; it never goes out before Main h
   });
 });
 
-test("TS5: a queued opening waits for Main's in-flight reply and is dropped without dispatch", OPTIONS, async () => {
+for (const lostConfirmation of [false, true]) {
+test(`TS5: fallback waits for Main's in-flight reply (confirmation lost: ${lostConfirmation})`, OPTIONS, async () => {
   const messenger = createFakeMessenger();
   const mainSending = deferred();
   const releaseMain = deferred();
   const telemetry = observedTelemetry();
   const events: PivotEvent[] = [];
+  let clock = 1_000;
+  let firstAttempt = true;
   const send = messenger.send.bind(messenger);
   messenger.send = async (thread, text, messageId, attempt) => {
-    if (text === START) {
+    const result = await send(thread, text, messageId, attempt);
+    if (text === START && firstAttempt) {
+      firstAttempt = false;
       mainSending.resolve();
       await releaseMain.promise;
+      if (lostConfirmation) throw new Error("confirmation lost after posting");
     }
-    return send(thread, text, messageId, attempt);
+    return result;
   };
   const config = { main: mainThat(true), executor: createFakeExecutor(), messenger, openNoticeDelayMs: 0, outboxSweepMs: 0 };
-  await withPivot({ ...config, now: () => 1_000, telemetry, onEvent: (event) => events.push(event) }, async ({ core, probe }) => {
+  await withPivot({ ...config, now: () => clock, telemetry, onEvent: (event) => events.push(event) }, async ({ core, probe }) => {
     await telemetry.waitEnded("pivot.recovery.outbox");
     const trigger = await messenger.emit({ text: "Write the example" });
     await withTimeout(mainSending.promise, "Main to enter Channel.send");
@@ -124,6 +130,11 @@ test("TS5: a queued opening waits for Main's in-flight reply and is dropped with
       await sweep;
     }
     await probe.mainIdle();
+    if (lostConfirmation) {
+      assert.equal((await core.read({ kind: "receipt", messageId }))?.status, "pending");
+      clock += 60_000;
+      await probe.sweepOutbox();
+    }
     assert.deepEqual(messenger.posts(messenger.openedThreads[0]!.threadKey).map((post) => post.text), [START]);
     const opening = await core.read({ kind: "receipt", messageId });
     assert.equal(opening?.status, "gone");
@@ -132,6 +143,7 @@ test("TS5: a queued opening waits for Main's in-flight reply and is dropped with
     assert.deepEqual(events.filter((event) => event.kind === "ticket-unanswered"), []);
   });
 });
+}
 
 for (const attempts of [1, 8]) {
   test(`TS6: after ${attempts} failed opening attempt(s), Main's reply suppresses the opening`, OPTIONS, async () => {
