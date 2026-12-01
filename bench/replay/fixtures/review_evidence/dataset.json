@@ -1,0 +1,55 @@
+{
+  "id": "review-evidence-demo",
+  "synthetic": true,
+  "variants": [{"id": "candidate"}],
+  "cases": [
+    {
+      "id": "broken",
+      "artifact": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "requirements": [
+        {"id": "R1", "statement": "The total of 2 and 3 is 5."},
+        {"id": "R2", "statement": "The total of an empty list is 0."}
+      ]
+    },
+    {
+      "id": "clean",
+      "artifact": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "requirements": [{"id": "R1", "statement": "The total of 2 and 3 is 5."}]
+    }
+  ],
+  "reviews": [
+    {
+      "checked_evidence": {
+        "0": {"requirement": "R1", "witness": {
+          "artifact": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "requirement": "R1", "command": "check-total 2 3", "output": "expected 5, got 4", "exit_code": 1,
+          "reference": "Synthetic assertion on the arithmetic result"
+        }},
+        "2": {"requirement": "R2"},
+        "3": {"requirement": "R1"},
+        "4": {"requirement": "R1", "static_trace": "The non-empty branch subtracts 1 from the computed sum."}
+      },
+      "id": "review-broken",
+      "variant": "candidate",
+      "case": "broken",
+      "trace": "trace.json",
+      "conversation": 7,
+      "verdict_id": "v7",
+      "call_artifacts": {
+        "total": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "list": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "print": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "older": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    },
+    {
+      "id": "review-clean",
+      "variant": "candidate",
+      "case": "clean",
+      "trace": "trace.json",
+      "conversation": 9,
+      "verdict_id": "v9",
+      "call_artifacts": {"clean-print": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+    }
+  ]
+}

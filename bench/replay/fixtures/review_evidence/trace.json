@@ -1,0 +1,32 @@
+{
+  "reviews": [
+    {
+      "conversation": 7, "verdict_id": "v7", "verdict_seq": 25,
+      "review_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "live_outcome": "fail",
+      "cost": {"tokens": 400, "duration_ms": 500, "tool_calls": 6},
+      "verdict": {"verdict": "fail", "findings": [
+        {"claim": "Total of 2 and 3 is wrong.", "criterion": "R1", "command": "check-total 2 3", "output": "expected 5, got 4"},
+        {"claim": "The list formatting could be cleaner.", "evidence": "The output has two columns."},
+        {"claim": "The empty input is handled incorrectly.", "criterion": "R2", "command": "printf 'error'", "output": "error"},
+        {"claim": "Total is negative in the submitted artifact.", "criterion": "R1", "command": "check-old-total", "output": "expected 5, got -5"},
+        {"claim": "The return expression is off by one for non-empty input.", "criterion": "R1", "evidence": "See total function."}
+      ]}
+    },
+    {
+      "conversation": 9, "verdict_id": "v9", "verdict_seq": 60,
+      "review_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "live_outcome": "fail",
+      "cost": {"tokens": 200, "duration_ms": 300, "tool_calls": 3},
+      "verdict": {"verdict": "fail", "findings": [
+        {"claim": "Total is 4.", "criterion": "R1", "command": "printf 'total=4'", "output": "total=4"},
+        {"claim": "Empty list fails.", "command": "check-empty", "output": "error"}
+      ]}
+    }
+  ],
+  "calls": [
+    {"id": "total", "conversation": 7, "start_seq": 1, "end_seq": 2, "command": "check-total 2 3", "output": "expected 5, got 4", "exit_code": 1, "truncated": false, "is_error": true},
+    {"id": "list", "conversation": 7, "start_seq": 3, "end_seq": 4, "command": "list", "output": "two columns", "exit_code": 0, "truncated": false, "is_error": false},
+    {"id": "print", "conversation": 7, "start_seq": 5, "end_seq": 6, "command": "printf 'error'", "output": "error", "exit_code": 0, "truncated": false, "is_error": false},
+    {"id": "older", "conversation": 7, "start_seq": 7, "end_seq": 8, "command": "check-old-total", "output": "expected 5, got -5", "exit_code": 1, "truncated": false, "is_error": true},
+    {"id": "clean-print", "conversation": 9, "start_seq": 51, "end_seq": 52, "command": "printf 'total=4'", "output": "total=4", "exit_code": 0, "truncated": false, "is_error": false}
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "dataset": "review-evidence-demo",
+  "reference": "Synthetic arithmetic fixture labels, not a measured holdout",
+  "cases": [
+    {
+      "id": "broken",
+      "artifact": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "complete": true,
+      "defects": [
+        {"id": "D1", "requirement": "R1", "reference": "Non-empty branch returns one less than the sum"},
+        {"id": "D2", "requirement": "R2", "reference": "Empty branch returns no number"}
+      ]
+    },
+    {
+      "id": "clean",
+      "artifact": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "complete": true,
+      "defects": []
+    }
+  ],
+  "findings": {
+    "review-broken": {
+      "0": {"status": "valid", "requirement": "R1", "defect": "D1"},
+      "1": {"status": "invalid"},
+      "2": {"status": "invalid", "requirement": "R2"},
+      "3": {"status": "invalid", "requirement": "R1"},
+      "4": {"status": "valid", "requirement": "R1", "defect": "D1"}
+    },
+    "review-clean": {
+      "0": {"status": "invalid", "requirement": "R1"},
+      "1": {"status": "invalid"}
+    }
+  }
+}
