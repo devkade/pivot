@@ -3,6 +3,7 @@
 
 import { TICKET_SECTION } from "../state/model.js";
 import { ALL, MAIN, sameView } from "../state/store.js";
+import { listWords } from "../state/status.js";
 import { ago } from "../state/time.js";
 import { stateLabel } from "../state/tools.js";
 import { el } from "./transcript.js";
@@ -45,6 +46,9 @@ export function mountTicketList(box, { store, actions }) {
   function render() {
     const now = Date.now();
     const frag = document.createDocumentFragment();
+    // A failed read of the list leaves the list it had; the line says how old it is.
+    const stale = listWords(state.ticketsRead, now);
+    if (stale !== undefined) frag.append(el("div", "nav-stale", stale));
     // A search narrows the list to the Tickets whose title or id holds it, finished ones included and unfolded.
     const query = state.query.trim().toLowerCase();
     const tickets = query === "" ? state.tickets : state.tickets.filter((ticket) => `${ticket.title ?? ""} ${ticket.ticketId}`.toLowerCase().includes(query));

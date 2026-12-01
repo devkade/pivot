@@ -202,6 +202,7 @@ kbd { font: var(--fs-1) var(--mono); }
 /* The Ticket list */
 .nav-items { overflow-y: auto; padding: 8px 0; display: flex; flex-direction: column; gap: 0; }
 .nav-empty { padding: 8px 16px; color: var(--mute); }
+.nav-stale { margin: 8px 16px 0; font-size: var(--fs-1); color: var(--warn); }
 .nav-item {
   margin: 0 8px;
   padding: 4px 8px;
@@ -234,13 +235,26 @@ kbd { font: var(--fs-1) var(--mono); }
 .view-title { color: var(--ink); font: 600 var(--fs-2) var(--sans); }
 .view-title:empty { display: none; }
 /* The health line is the one thing in a bar allowed to shrink: the title and the tailnet address keep their width. */
-.health { font: var(--fs-1) var(--sans); overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 auto; }
+.health { font: var(--fs-1) var(--sans); min-width: 0; flex: 1 1 auto; }
+.health-summary { list-style: none; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.health-summary::-webkit-details-marker { display: none; }
+.health.attention .health-summary, .health.stale .health-summary { color: var(--warn); }
+/* The bar clips what overflows it, so the open list is fixed over the page, just above the bar (left set on open). */
+.health-list { position: fixed; bottom: 32px; z-index: 20; margin: 0; padding: 8px 12px; list-style: none; max-width: min(640px, calc(100vw - 32px)); max-height: 50vh; overflow-y: auto; background: var(--paper); color: var(--ink); border: 1px solid var(--soft); border-radius: var(--r-md); box-shadow: 0 8px 24px -8px rgb(0 0 0 / 0.3); white-space: normal; }
+.health-entry { display: grid; grid-template-columns: auto auto 1fr; gap: 12px; padding: 2px 0; font: var(--fs-1) var(--mono); }
+.health-entry.attention .health-status { color: var(--warn); }
+.health-detail { color: var(--mute); overflow-wrap: anywhere; }
 .tailnet { margin-left: auto; color: var(--mute); font: var(--fs-1) var(--mono); }
 .tailnet button { margin-left: 8px; padding: 0 8px; border: 1px solid var(--soft); border-radius: var(--r-sm); font-size: var(--fs-1); }
-.conn { display: inline-flex; align-items: center; gap: 8px; font: var(--fs-1) var(--mono); }
-.conn .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.conn { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font: var(--fs-1) var(--mono); }
+.conn .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
 .conn.down { color: var(--warn); }
 .conn.down .dot { background: var(--warn); }
+.conn-text { overflow: hidden; text-overflow: ellipsis; }
+/* The raw error, apart from the words: muted, and the first thing to give way. */
+.conn-detail { color: var(--mute); overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+.conn-retry { flex: none; padding: 0 8px; border: 1px solid var(--soft); border-radius: var(--r-sm); color: var(--ink); font-size: var(--fs-1); }
+[data-shell="phone"] .conn-detail { display: none; }
 
 /* A conversation: the part draws into .conv, which holds its own scroller and the jump to the newest. */
 .conv { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }

@@ -28,13 +28,19 @@ export function initialState(saved = {}) {
     // The views open as body tabs on the desktop, in their order; Main is never one. Kept between visits.
     tabs: saved.tabs ?? [],
     tickets: [],
+    // Whether the latest read of the list failed, and when the list shown was read: a failed read keeps the list.
+    ticketsRead: { failed: false, readAt: undefined },
     // keyed by viewKey: { entries: Map<id, entry>, oldest, exhausted, loaded, error }
     conversations: new Map(),
     // Rows and cards a person opened by hand, keyed `<viewKey>:<rowId>`, kept across view switches and shell swaps.
     rowOverrides: new Map(),
     cardOpen: new Map(),
+    // The follows' link to Pivot: whether one is open, the failed attempts in a row since one last opened, the last
+    // error's text, and when Pivot was last heard from (a follow opened or brought entries).
     connected: true,
+    connFailures: 0,
     connDetail: undefined,
+    lastEventAt: undefined,
     // Per conversation, keyed by viewKey: where the composer sends (`"ticket"` or `"main"`), whether a send is in flight,
     // the last error, and the { settings, catalogue } GET /api/agents returned.
     targets: new Map(),
@@ -50,8 +56,9 @@ export function initialState(saved = {}) {
     scroll: new Map(),
     // The composer's caret when its part last went away, keyed by viewKey: `{ start, end, focused }`.
     caret: new Map(),
-    // GET /api/health's entries; `null` when the last read failed, `undefined` before the first.
-    health: undefined,
+    // GET /api/health: the entries of the last read that worked (`undefined` before one has), whether the latest read
+    // failed, and when the entries were read.
+    health: { entries: undefined, failed: false, readAt: undefined },
     access: undefined,
     // The panel of Jobs, Models and Extensions.
     panelOpen: saved.panelOpen === true,

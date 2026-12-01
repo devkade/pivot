@@ -24,6 +24,14 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- The console says its connection and the Health board in words. The connection is live, reconnecting, or, after
+  three failed attempts in a row, "Pivot에 연결할 수 없습니다" with a Retry; both down states give the time Pivot was
+  last heard from, and the raw error sits apart from the label. The Health board is one line ("점검 N개 모두 정상" or
+  "점검 N개 중 k개 주의 필요") whose entries open above the status bar, those not ok first; a failed read keeps the
+  last state and says when it was read. A failed read of the Ticket list keeps the list, marks it stale with the time
+  it was read, and no longer marks the connection down (`console-connection.test.ts`, `console-state.test.ts`,
+  `packages/e2e/test/console/status.e2e.test.ts` at 1280 wide).
+
 - The console's composer names one destination. The chip says where the text goes now ("받는 곳: Executor" or
   "받는 곳: Main") and a click switches it; the label, the hint and the placeholder name the same place. A Stopped
   Ticket's composer sends to Main, cannot switch, and says that the Ticket does not resume, instead of a delivery the

@@ -252,6 +252,58 @@ test("a follow that cannot read its history says so, and tries again after the r
   release();
 });
 
+test("failed attempts count up until a follow opens, and Retry reopens every follow at once, without its delay", async () => {
+  let fail = true;
+  const { actions, store, timers, streams } = harness((call) => (call.path.startsWith("/api/history") && fail ? { status: 503, body: { message: "Pivot is not open" } } : undefined));
+  const release = actions.watch(ticket("T1"));
+  await settle();
+  assert.deepEqual([store.state.connected, store.state.connFailures, store.state.connDetail], [false, 1, "Pivot is not open"]);
+  actions.reconnect();
+  await settle();
+  assert.equal(store.state.connFailures, 2, "Retry tried at once and failed again");
+  fail = false;
+  actions.reconnect();
+  await settle();
+  assert.equal(streams.open.length, 1);
+  streams.open[0]!.onopen?.();
+  assert.deepEqual([store.state.connected, store.state.connFailures, store.state.connDetail], [true, 0, undefined]);
+  assert.equal(typeof store.state.lastEventAt, "number", "an open is an event heard from Pivot");
+  // The retries the failed attempts had scheduled find their follows closed and open nothing more.
+  for (const fire of timers.splice(0)) fire();
+  await settle();
+  assert.equal(streams.opened, 1);
+  release();
+});
+
+test("a failed Ticket list read keeps the list and marks it stale, and leaves the connection alone; the next read clears it", async () => {
+  let fail = false;
+  const { actions, store } = harness((call) =>
+    call.path === "/api/tickets" ? (fail ? { status: 503, body: { message: "Pivot is not open" } } : { status: 200, body: { items: [{ ticketId: "T1" }] } }) : undefined,
+  );
+  await actions.refreshTickets();
+  const readAt = store.state.ticketsRead.readAt;
+  assert.equal(typeof readAt, "number");
+  fail = true;
+  await actions.refreshTickets();
+  assert.deepEqual(store.state.ticketsRead, { failed: true, readAt });
+  assert.deepEqual(store.state.tickets, [{ ticketId: "T1" }], "the list shown stays");
+  assert.deepEqual([store.state.connected, store.state.connFailures], [true, 0], "a list read is not the connection");
+  fail = false;
+  await actions.refreshTickets();
+  assert.equal(store.state.ticketsRead.failed, false);
+});
+
+test("a failed Health board read keeps the entries of the last read that worked", async () => {
+  let fail = false;
+  const entries = [{ key: "core/a", status: "ok", detail: "", updatedAt: 1 }];
+  const { actions, store } = harness((call) => (call.path === "/api/health" ? (fail ? { status: 503, body: {} } : { status: 200, body: { entries } }) : undefined));
+  await actions.refreshHealth();
+  const readAt = store.state.health.readAt;
+  fail = true;
+  await actions.refreshHealth();
+  assert.deepEqual(store.state.health, { entries, failed: true, readAt });
+});
+
 test("a conversation released and taken again in one turn keeps its stream, as a shell swap does; released for good, it closes", async () => {
   const { actions, streams } = harness();
   const first = actions.watch(ticket("T1"));
