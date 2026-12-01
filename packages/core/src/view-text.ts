@@ -73,12 +73,15 @@ function lastRunText(last: NonNullable<TicketActivity["lastRun"]>): string {
   return `last run ended ${clip(last.ended, ACTIVITY_NAME_MAX)}${last.detail === undefined ? "" : ` (${clip(last.detail, ACTIVITY_DETAIL_MAX)})`}`;
 }
 
+const ACTIVITY_UNAVAILABLE = "activity unavailable";
+
 /**
  * The detail view's `activity:` value: what the Executor is doing now, its age measured against `now`. Bounded by
  * ACTIVITY_TEXT_MAX: a tool name is cut at 40 characters, its argument at 80 and a failure detail at 120.
  */
 export function activityText(activity: TicketActivity | undefined, now: number): string {
   if (activity === undefined) return "no run yet";
+  if (activity.unavailable) return ACTIVITY_UNAVAILABLE;
   if (activity.run !== undefined) return `${turnsText(activity.run)}; in flight: ${stepText(activity.run, now)}`;
   return `no run in flight; ${activity.lastRun === undefined ? "no run recorded" : lastRunText(activity.lastRun)}`;
 }
@@ -86,6 +89,7 @@ export function activityText(activity: TicketActivity | undefined, now: number):
 /** The list's shorter fragment: the step in flight and its age first, or `idle` and how the last run ended. */
 function activityFragment(activity: TicketActivity | undefined, now: number): string {
   if (activity === undefined) return "no run yet";
+  if (activity.unavailable) return ACTIVITY_UNAVAILABLE;
   if (activity.run !== undefined) return `${stepText(activity.run, now)}; ${turnsText(activity.run)}`;
   return `idle; ${activity.lastRun === undefined ? "no run recorded" : lastRunText(activity.lastRun)}`;
 }
