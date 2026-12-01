@@ -391,13 +391,16 @@ details.tool.pinned { border-left: 2px solid var(--line); }
 .composer-frame { width: 100%; border: 1px solid var(--soft); border-radius: var(--r-md); background: var(--paper); }
 /* The label names where the text goes and stays in sight; the placeholder under it is only an example. */
 .composer-label { display: block; padding: 8px 12px 0; font-size: var(--fs-1); color: var(--mute); }
+.composer-note { margin: 0; padding: 2px 12px 0; font-size: var(--fs-1); color: var(--warn); }
 .composer-input { display: block; width: 100%; resize: none; background: none; border: none; color: var(--ink); font-size: var(--fs-3); line-height: 1.5; padding: 4px 12px; max-height: 320px; overflow-y: auto; }
 .composer-input:focus { outline: none; }
 .composer-foot { display: flex; align-items: center; gap: 8px; padding: 0 8px 8px; }
 .composer-hints { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--fs-1) var(--mono); color: var(--faint); }
 .composer-hints:hover { color: var(--ink); }
 .target-chip { flex: none; white-space: nowrap; padding: 0 8px; border: 1px solid var(--soft); border-radius: var(--r-sm); color: var(--mute); font: var(--fs-1) var(--mono); }
-.target-chip:hover { color: var(--ink); }
+.target-chip:hover:enabled { color: var(--ink); }
+/* A Stopped Ticket's chip names where the text goes but offers no other place. */
+.target-chip:disabled { border-style: dashed; }
 .composer-error { font: var(--fs-1) var(--mono); color: var(--error); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-send { flex: none; margin-left: auto; width: 32px; height: 32px; border-radius: var(--r-sm); background: var(--ink); color: var(--paper); font-size: var(--fs-3); }
 .composer-send:disabled { opacity: 0.6; }

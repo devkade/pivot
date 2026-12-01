@@ -280,16 +280,22 @@ test("a follow stream opens as SSE and is bounded by maxStreams", async () => {
   });
 });
 
-test("say and deliver refuse a Ticket that is missing or was not started by the user", async () => {
+test("say refuses a missing Ticket; about another source's Ticket it reaches Main in the console's home Thread, naming it", async () => {
   const tickets: Record<string, { start: { source: { entry: string } }; startThread: string }> = {
     forge1: { start: { source: { entry: "forge" } }, startThread: "forge:t-forge1" },
+    mine1: { start: { source: { entry: "user" } }, startThread: "user:t-mine1" },
   };
+  const received: { threadKeys: string[]; text: string }[] = [];
   const core = {
     ...fakeCore(),
     read: async (query: { kind: string; ticketId?: string }) => {
       if (query.kind === "ticket") return tickets[query.ticketId!];
       if (query.kind === "health") return [];
       return undefined;
+    },
+    receive: async (trigger: { threadKeys: string[]; text: string }) => {
+      received.push({ threadKeys: [...trigger.threadKeys], text: trigger.text });
+      return { result: "accepted" };
     },
   } as unknown as ConsoleCore;
   await withServer({ core: () => core }, async (server) => {
@@ -300,9 +306,15 @@ test("say and deliver refuse a Ticket that is missing or was not started by the 
     assert.equal(sayMissing.status, 404);
     assert.equal((sayMissing.json() as { error: string }).error, "unknown_ticket");
 
-    const sayOther = await post("/api/say", { text: "hi", clientMessageId: "m2", ticketId: "forge1" });
-    assert.equal(sayOther.status, 400);
-    assert.equal((sayOther.json() as { error: string }).error, "invalid_input", "Main would answer in a thread it does not own");
+    // A Stopped Ticket's composer can only send to Main (#147), whichever source started the Ticket.
+    const sayOther = await post("/api/say", { text: "why did it stop?", clientMessageId: "m2", ticketId: "forge1" });
+    assert.equal(sayOther.status, 200);
+    const sayMine = await post("/api/say", { text: "and this one?", clientMessageId: "m5", ticketId: "mine1" });
+    assert.equal(sayMine.status, 200);
+    assert.deepEqual(received, [
+      { threadKeys: ["user:home"], text: "About Ticket forge1:\nwhy did it stop?" },
+      { threadKeys: ["user:t-mine1"], text: "and this one?" },
+    ], "Main never answers in a Thread another source owns; the console's own Ticket keeps its Thread");
 
     const deliverMissing = await post("/api/deliver", { text: "hi", clientMessageId: "m3", ticketId: "nope" });
     assert.equal(deliverMissing.status, 404);

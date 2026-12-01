@@ -77,14 +77,19 @@ async function handleConfigure(request: Extract<Request, { kind: "configure" }>,
   );
 }
 
+// A person's message to Main. With a `ticketId`, it is about that Ticket: a Ticket the console started is answered in
+// its own Thread, which Main already reads as that Ticket's. A Ticket another source started has its Thread on that
+// source, where Main must not answer for the console, so the message goes to the console's home Thread and names the
+// Ticket in its first line instead (#147: a Stopped Ticket's composer can only send to Main).
 async function handleSay(request: Extract<Request, { kind: "say" }>, need: Need, now: () => number): Promise<Reply> {
   const core = need();
   let thread: string = SOURCE_HOME_THREAD;
+  let text = request.text;
   if (request.ticketId !== undefined) {
     const view = await core.read({ kind: "ticket", ticketId: request.ticketId });
     if (view === undefined) throw new RequestError("unknown_ticket", `no Ticket ${request.ticketId}`);
-    if (view.start.source.entry !== SOURCE_EXTENSION) throw new RequestError("invalid_input", `Ticket ${request.ticketId} was not started by the user`);
-    thread = view.startThread;
+    if (view.start.source.entry === SOURCE_EXTENSION) thread = view.startThread;
+    else text = `About Ticket ${request.ticketId}:\n${text}`;
   }
   return json(
     await core.receive({
@@ -92,7 +97,7 @@ async function handleSay(request: Extract<Request, { kind: "say" }>, need: Need,
       triggerId: request.clientMessageId,
       threadKeys: [threadKey(thread)],
       author: { id: SOURCE_EXTENSION },
-      text: request.text,
+      text,
       addressed: true,
       receivedAt: now(),
       raw: {},
@@ -101,7 +106,7 @@ async function handleSay(request: Extract<Request, { kind: "say" }>, need: Need,
 }
 
 // The user's own route into a Ticket's Executor: no Main turn in between. A Ticket the user did not start is still
-// fair game, unlike `say`, where Main would answer in a thread it does not own.
+// fair game: the Executor answers in the Ticket's own conversation, whatever Thread started it.
 async function handleDeliver(request: Extract<Request, { kind: "deliver" }>, need: Need, now: () => number): Promise<Reply> {
   const core = need();
   const before = await core.read({ kind: "ticket", ticketId: request.ticketId });

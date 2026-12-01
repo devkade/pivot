@@ -24,6 +24,14 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- The console's composer names one destination. The chip says where the text goes now ("받는 곳: Executor" or
+  "받는 곳: Main") and a click switches it; the label, the hint and the placeholder name the same place. A Stopped
+  Ticket's composer sends to Main, cannot switch, and says that the Ticket does not resume, instead of a delivery the
+  core refuses. `POST /api/say` about a Ticket that another source started no longer answers 400: Main gets it in the
+  console's home Thread, its first line naming the Ticket, so Main never answers in a Thread another source owns
+  (`console-destination.test.ts`, `console-state.test.ts`, `server-http.test.ts`,
+  `packages/e2e/test/console/composer-destination.e2e.test.ts` at 1280 and 390 wide).
+
 - The console's tab title names the open view first, then the instance (`Main · <instance>`, `<Ticket title> ·
   <instance>`, a long title cut at 60 characters), so tabs and the history list tell views apart. A reload while the
   host is down keeps a Ticket's address, and the next reload opens it (`console-state.test.ts`,
