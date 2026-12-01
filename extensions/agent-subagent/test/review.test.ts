@@ -1027,11 +1027,11 @@ const runB1 = (steps: readonly Step[], options: Parameters<typeof run>[1] = {}):
 
 test("a reviewer that ends without a verdict judges nothing: the head says none and the gate sees no review", async () => {
   const silent = await runB1([call("review"), say("I think it is fine"), call("report", { state: "ready", text: "done" }), say("end")]);
-  assert.match(resultsOf(silent, "review")[0]!, /^review none [0-9a-f]{64}\n[\s\S]*without a verdict[\s\S]*not counted[\s\S]*Reviews used: 0 of 3 for this request\./);
+  assert.match(resultsOf(silent, "review")[0]!, /^review none [0-9a-f]{64}\n[\s\S]*without a verdict[\s\S]*not counted[\s\S]*Failing reviews: 0 of 3 for this request\./);
   assert.match(resultsOf(silent, "report")[0]!, /refused: no independent review has judged this work/);
 });
 
-test("a request gets three reviews: a fourth is refused, and ready without a clean last pass turns into blocked", async () => {
+test("a request gets three failing reviews: a fourth is refused, and ready without a clean last pass turns into blocked", async () => {
   const fail = (previous: JsonObject[]): Step[] => [call("review"), call("verdict", { verdict: "fail", findings: [{ claim: "wrong", evidence: "x", ...WITNESS }], previous }), say("reviewer done")];
   const r = await runB1([
     ...fail([]),
@@ -1044,10 +1044,10 @@ test("a request gets three reviews: a fourth is refused, and ready without a cle
   ]);
   const reviews = resultsOf(r, "review");
   assert.equal(reviews.length, 4);
-  assert.match(reviews[2]!, /\n\nReviews used: 3 of 3 for this request\.$/);
-  assert.match(reviews[3]!, /^review refused: this request has had 3 reviews with a verdict, which is the limit \(3\)/);
+  assert.match(reviews[2]!, /\n\nFailing reviews: 3 of 3 for this request\.$/);
+  assert.match(reviews[3]!, /^review refused: this request has had 3 failing reviews, which is the limit \(3\)/);
   assert.equal(r.reviewerSaw.length, 3, "the refused call opens no reviewer");
-  assert.match(resultsOf(r, "report")[0]!, /used all 3 reviews, which is the limit, and the latest failed\. Report blocked/);
+  assert.match(resultsOf(r, "report")[0]!, /has had 3 failing reviews, which is the limit, and the latest failed\. Report blocked/);
   assert.equal(resultsOf(r, "report")[1], "accepted blocked");
 });
 
@@ -1074,9 +1074,9 @@ test("an Executor that keeps calling review is stopped at the third failing revi
   const reviews = resultsOf(r, "review");
   assert.equal(reviews.length, 48);
   assert.equal(reviews.filter((text) => text.startsWith("review fail ")).length, 3);
-  assert.ok(reviews.slice(3).every((text) => text.startsWith("review refused: this request has had 3 reviews with a verdict")));
+  assert.ok(reviews.slice(3).every((text) => text.startsWith("review refused: this request has had 3 failing reviews")));
   assert.equal(r.reviewerSaw.length, 3, "no later call opens a reviewer");
-  assert.match(resultsOf(r, "report")[0]!, /used all 3 reviews, which is the limit, and the latest failed\. Report blocked instead/);
+  assert.match(resultsOf(r, "report")[0]!, /has had 3 failing reviews, which is the limit, and the latest failed\. Report blocked instead/);
   assert.equal(resultsOf(r, "report")[1], "accepted blocked");
 });
 
@@ -1094,10 +1094,10 @@ test("a review that ends without a verdict is not a round: three failing reviews
   ]);
   const reviews = resultsOf(r, "review");
   assert.deepEqual(reviews.map((text) => text.split(" ")[1]), ["none", "none", "fail", "fail", "fail", "refused:"]);
-  assert.match(reviews[1]!, /Reviews used: 0 of 3 for this request\./);
-  assert.match(reviews[2]!, /Reviews used: 1 of 3 for this request\./);
-  assert.match(reviews[4]!, /Reviews used: 3 of 3 for this request\./);
-  assert.match(resultsOf(r, "report")[0]!, /used all 3 reviews, which is the limit, and the latest failed\. Report blocked instead/);
+  assert.match(reviews[1]!, /Failing reviews: 0 of 3 for this request\./);
+  assert.match(reviews[2]!, /Failing reviews: 1 of 3 for this request\./);
+  assert.match(reviews[4]!, /Failing reviews: 3 of 3 for this request\./);
+  assert.match(resultsOf(r, "report")[0]!, /has had 3 failing reviews, which is the limit, and the latest failed\. Report blocked instead/);
 });
 
 test("a reviewer that never gives a verdict is refused after three tries, and ready turns into blocked", async () => {
@@ -1110,19 +1110,27 @@ test("a reviewer that never gives a verdict is refused after three tries, and re
   assert.equal(resultsOf(r, "report")[1], "accepted blocked");
 });
 
-test("passes count toward the budget too: a pass that is then edited, with no review left, ends blocked (bundle 1)", async () => {
+test("a pass is not a round: a pass that is then edited can be reviewed again, and once the failing reviews are spent ready ends blocked (bundle 1)", async () => {
   const r = await runB1([
     call("touch", { path: "hello.txt", text: "hello" }),
     call("review"),
     call("verdict", { verdict: "pass" }),
     say("reviewer done"),
     call("touch", { path: "hello.txt", text: "edited after the pass" }),
+    call("report", { state: "ready", text: "done" }),
+    call("review"),
+    call("verdict", { verdict: "fail", findings: [{ claim: "the edit broke it", evidence: "ran it", ...WITNESS }] }),
+    say("reviewer done"),
     call("review"),
     call("report", { state: "ready", text: "done" }),
     say("end"),
   ], { rounds: 1 });
-  assert.match(resultsOf(r, "review")[1]!, /^review refused: this request has had 1 review with a verdict, which/);
-  assert.match(resultsOf(r, "report")[0]!, /used all 1 review, .* the latest passed, but files changed after it\. Report blocked/);
+  assert.match(resultsOf(r, "report")[0]!, /files changed after the review passed\. .* 1 failing review left for this request, the last one ends the review\.$/);
+  const reviews = resultsOf(r, "review");
+  assert.match(reviews[0]!, /Failing reviews: 0 of 1 for this request\.$/);
+  assert.match(reviews[1]!, /^review fail [\s\S]*Failing reviews: 1 of 1 for this request\.$/);
+  assert.match(reviews[2]!, /^review refused: this request has had 1 failing review, which/);
+  assert.match(resultsOf(r, "report")[1]!, /has had 1 failing review, which is the limit, and the latest failed\. Report blocked/);
 });
 
 test("after the budget is spent and the session reports blocked, the person's answer starts a new count: review runs again and ready goes through", async () => {
@@ -1142,9 +1150,9 @@ test("after the budget is spent and the session reports blocked, the person's an
     say("end"),
   ], { rounds: 1, followUps: ["Use hello."] });
   const reviews = resultsOf(r, "review");
-  assert.match(reviews[1]!, /^review refused: this request has had 1 review/);
+  assert.match(reviews[1]!, /^review refused: this request has had 1 failing review/);
   assert.equal(resultsOf(r, "report")[0], "accepted blocked");
-  assert.match(reviews[2]!, /^review pass [\s\S]*Reviews used: 1 of 1 for this request\.$/);
+  assert.match(reviews[2]!, /^review pass [\s\S]*Failing reviews: 0 of 1 for this request\.$/);
   assert.equal(resultsOf(r, "report")[1], "accepted ready");
 });
 
@@ -1160,7 +1168,7 @@ test("a background job's end is not the person: it does not start a new count, a
   ], { rounds: 1, followUps: ["[job 1 finished] exit 0\nlast lines: done"] });
   const reviews = resultsOf(r, "review");
   assert.equal(reviews.length, 2);
-  assert.match(reviews[1]!, /^review refused: this request has had 1 review/);
+  assert.match(reviews[1]!, /^review refused: this request has had 1 failing review/);
 });
 
 test("rebuttals with no failed review are ignored (bundle 1)", async () => {
@@ -1227,10 +1235,10 @@ const withSleeps = async <T>(body: (waits: number[]) => Promise<T>): Promise<T> 
   }
 };
 
-test("a reviewer request that fails at the provider is resubmitted after a wait, and the retry's verdict counts", async () => {
+test("a reviewer request that fails at the provider is resubmitted after a wait, and the retry's verdict is the review's verdict", async () => {
   await withSleeps(async (waits) => {
     const r = await runB1([call("review"), providerError(), call("verdict", { verdict: "pass" }), say("reviewer done"), say("end")]);
-    assert.match(resultsOf(r, "review")[0]!, /^review pass .*Reviews used: 1 of 3/s);
+    assert.match(resultsOf(r, "review")[0]!, /^review pass .*Failing reviews: 0 of 3/s);
     assert.match(r.reviewerInputs.at(-1) ?? "", /^The previous attempt failed at the model provider\./);
     assert.deepEqual(waits, [30_000]);
   });
@@ -1241,16 +1249,16 @@ test("a reviewer that ends on a provider error is retried three times with 30 s,
     const r = await runB1([call("review"), providerError(), providerError(), providerError(), providerError(), call("report", { state: "ready", text: "done" }), say("end")]);
     assert.deepEqual(waits, [30_000, 120_000, 300_000]);
     assert.equal(r.reviewerInputs.filter((input) => input.startsWith("The previous attempt failed at the model provider.")).length, 3);
-    assert.match(resultsOf(r, "review")[0]!, /^review none [0-9a-f]{64}\n[\s\S]*ended without a verdict[\s\S]*Reviews used: 0 of 3 for this request\./);
+    assert.match(resultsOf(r, "review")[0]!, /^review none [0-9a-f]{64}\n[\s\S]*ended without a verdict[\s\S]*Failing reviews: 0 of 3 for this request\./);
     assert.match(resultsOf(r, "report")[0]!, /refused: no independent review has judged this work/);
   });
 });
 
-test("the third retry's verdict still counts as one review", async () => {
+test("the third retry's verdict is the review's verdict", async () => {
   await withSleeps(async (waits) => {
     const r = await runB1([call("review"), providerError(), providerError(), providerError(), call("verdict", { verdict: "pass" }), say("reviewer done"), say("end")]);
     assert.deepEqual(waits, [30_000, 120_000, 300_000]);
-    assert.match(resultsOf(r, "review")[0]!, /^review pass .*Reviews used: 1 of 3/s);
+    assert.match(resultsOf(r, "review")[0]!, /^review pass .*Failing reviews: 0 of 3/s);
   });
 });
 
@@ -1381,7 +1389,7 @@ test("an unmet criterion is carried to the next review, and one that keeps faili
     assert.ok(r.reviewerSaw[index]!.includes("C42: STATEMENT-C42"), `review ${index + 1} is given C42`);
     assert.ok(r.reviewerSaw[index]!.includes("your verdict must judge every id"));
   }
-  assert.match(resultsOf(r, "report")[0]!, /used all 3 reviews, which is the limit, and the latest failed\. Report blocked instead, naming the defects and unmet criteria that remain/);
+  assert.match(resultsOf(r, "report")[0]!, /has had 3 failing reviews, which is the limit, and the latest failed\. Report blocked instead, naming the defects and unmet criteria that remain/);
   assert.equal(resultsOf(r, "report")[1], "accepted blocked");
 });
 
