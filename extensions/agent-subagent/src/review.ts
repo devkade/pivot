@@ -5,7 +5,7 @@ import { baseOf } from "./base.ts";
 import { changedPaths, changeBlock, sinceBlock, snapshotTree, writesCover } from "./change.ts";
 import { workDigest } from "./digest.ts";
 import { parseGraph, readGraphText } from "@pivot/extension-api";
-import { criteriaToJudge, defectsOf, EMPTY_LEDGER, ledgerOf, nextLedger, REVIEW_TOOL, type Criterion, type Ledger, type Raised } from "./ledger.ts";
+import { criteriaToJudge, defectsOf, EMPTY_LEDGER, ledgerOf, nextLedger, REVIEW_TOOL, unmetCriteria, type Criterion, type Ledger, type Raised } from "./ledger.ts";
 import type { LoadedSubagent } from "./subagents.ts";
 import { personRequests } from "./requests.ts";
 import { entriesOf, toolResults, userTexts } from "./transcript.ts";
@@ -82,13 +82,17 @@ export function reviewText(verdict: Verdict, digest: string, ledger: Ledger = EM
   const criteria = (verdict.criteria ?? []).map(criterionLine).join("");
   const previous = verdict.previous === undefined ? "" : `\nPrevious defects:${verdict.previous.map((item) => `\n${item.id}: ${item.status}`).join("")}`;
   const defects = defectsOf(ledger, verdict);
-  const notes = verdict.findings.filter((finding) => !defects.some((defect) => defect.finding === finding) && !(verdict.verdict === "fail" && defects.length === 0));
+  const unmet = unmetCriteria(verdict.criteria);
+  const noDefectFail = verdict.verdict === "fail" && defects.length === 0 && unmet.length === 0;
+  const notes = verdict.findings.filter((finding) => !defects.some((defect) => defect.finding === finding) && !noDefectFail);
   const noteBlock = notes.length === 0 ? "" : `${NOTES_MARKER}${notes.map((note) => `- ${findingLine(note)}`).join("\n")}`;
   if (verdict.verdict === "pass") {
     return `${head}${criteria}${previous}\nThe reviewer passed the work as it stands now. Changing any file after this needs another review.${noteBlock}`;
   }
-  const listed = defects.length === 0 ? verdict.findings.map((finding) => `- ${findingLine(finding)}`).join("\n") : findingsLine(defects);
-  return `${head}${criteria}${previous}\nThe reviewer failed the work. Defects:\n${listed}${noteBlock}`;
+  const listed = defects.length > 0 ? findingsLine(defects) : noDefectFail ? verdict.findings.map((finding) => `- ${findingLine(finding)}`).join("\n") : "";
+  const unmetBlock = unmet.length === 0 ? "" : `\n\nCriteria missed or unproven. Fix the work so each is met, or show with a command that it already is:\n${unmet.map((item) => `- ${item.id} (${item.result}): ${indented(item.statement)} - ${indented(item.evidence)}`).join("\n")}`;
+  const defectBlock = listed === "" && unmet.length > 0 ? "" : ` Defects:\n${listed}`;
+  return `${head}${criteria}${previous}\nThe reviewer failed the work.${defectBlock}${unmetBlock}${noteBlock}`;
 }
 
 export interface OpenForReview {
@@ -231,7 +235,7 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
     description: [
       "Have an independent reviewer judge the work in your working directory against the person's request.",
       "It takes no task text: the reviewer reads the request from the Ticket, your criteria if you planned them, and the files",
-      "from disk, never your account, and writes its own checks. Only a defect it showed by running a command fails the work;",
+      "from disk, never your account, and writes its own checks. Only a defect it showed by running a command, or a criterion it judges missed or unproven, fails the work;",
       "its other findings are notes. After a failed review, `rebuttals` may answer defects by id (D1, D2, as printed in the failed review) with a command and its",
       "output; the next reviewer decides them again. A file the reviewer changes during review is recorded in the result, not refused. A `ready` Report is refused until the latest review passed and no file",
       `changed since. A Ticket gets ${deps.rounds} reviews, passed or failed; after that \`review\` is refused, and unless the latest passed on the files as they are, the Report is blocked.`,
