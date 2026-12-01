@@ -36,6 +36,8 @@ class Observation:
     key: Key | None
     reward: float | None
     invalid: bool = False
+    # The bundle writes reward 0 for an item whose verifier wrote none and lists it in verifier-errors.txt: not a score.
+    verifier_error: bool = False
 
 
 def validity(row):
@@ -127,7 +129,9 @@ def pair_reasons(manifest, left, right):
         reasons.extend(manifest.audit(obs.key))
         if obs.invalid:
             reasons.append('invalid trial')
-        if obs.reward is None:
+        if obs.verifier_error:
+            reasons.append('verifier error')
+        elif obs.reward is None:
             reasons.append('unscored trial')
     return list(dict.fromkeys(reasons))
 
@@ -194,7 +198,7 @@ def main():
     args = parser.parse_args()
     manifest = Manifest.load(args.manifest)
     raw = json.loads(args.observations.read_text(encoding='utf-8'))
-    arms = {arm: {task: Observation(key_from(task, row), row['reward'], row.get('invalid', False))
+    arms = {arm: {task: Observation(key_from(task, row), row['reward'], row.get('invalid', False), row.get('verifier_error', False))
                   for task, row in rows.items()} for arm, rows in raw.items()}
     pairs = compare(manifest, arms)
     args.json.write_text(json.dumps(pairs, indent=2) + '\n', encoding='utf-8')

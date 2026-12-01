@@ -76,7 +76,7 @@ def pivot_rows(job: Path, manifest, suffix: str) -> dict[str, dict]:
         db = job / r["trial"] / "agent" / "pivot" / "pivot.sqlite"
         bundle = evaluation.bundle_path(job / r["trial"])
         rows[r["source"]] = {
-            "trial": r["trial"], "outcome": r["outcome"], "reward": r["reward"],
+            "trial": r["trial"], "outcome": r["outcome"], "reward": r["reward"], "verifier_error": r["verifier_error"],
             "key": manifest.bundle_key(r["source"], bundle, r["item"]),
             "work": r["work_ms"] and r["work_ms"] / 60000, "review": (r["review_ms"] or 0) / 60000,
             "review_calls": r["review_rounds"], "reviewer_tokens": r["reviewer_tokens"],
@@ -93,7 +93,7 @@ def u_rows(job: Path, claims: dict, manifest) -> dict[str, dict]:
         res = u["result"] or {}
         harbor = json.loads((job / u["trial"] / "result.json").read_text()) if (job / u["trial"] / "result.json").exists() else {}
         rows[source] = {
-            "trial": u["trial"], "outcome": outcome.get(claims.get(source), "?"), "reward": u["reward"],
+            "trial": u["trial"], "outcome": outcome.get(claims.get(source), "?"), "reward": u["reward"], "verifier_error": u["verifier_error"],
             "key": manifest.bundle_key(source, evaluation.bundle_path(job / u["trial"])),
             "work": res.get("workMs") and res["workMs"] / 60000, "review": 0.0, "review_calls": None, "reviewer_tokens": 0,
             "start": parse(harbor.get("started_at")), "end": parse(harbor.get("finished_at")),
@@ -218,7 +218,7 @@ def main():
                   f"{sum(r['outcome'] == 'blocked' for r in rows)} | {sum(r['outcome'] == 'answered' for r in rows)} | {fmt(rc, 'd')} | {sum(work):.0f} | {sum(own):.0f} | "
                   f"{fmt(statistics.median(work) if work else None)} | {tok:.1f} | {tok_x:.1f} | {fmt(tok / passed if passed else None, '.2f')} | {fmt(tok_x / passed if passed else None, '.2f')} | {sum(r['tools'] or 0 for r in rows)} |")
 
-    observations = {LABEL[arm]: {task: evaluation.Observation(r["key"], r["reward"], r["invalid"])
+    observations = {LABEL[arm]: {task: evaluation.Observation(r["key"], r["reward"], r["invalid"], r["verifier_error"])
                                  for task, r in data[arm].items()}
                     for arm in evaluation.COMPARISON_ARMS if data.get(arm)}
     pairs = evaluation.compare(manifest, observations)

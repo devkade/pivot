@@ -94,11 +94,13 @@ class EvaluationTest(unittest.TestCase):
             manifest = evaluation.Manifest.load(FIX / 'manifest.json')
             self.assertEqual(manifest.bundle_key('specified', bundle), evaluation.Key('specified', 'text-v1', 'checks-v1'))
 
-    def test_archived_jobs_drive_both_production_consumers(self):
+    def consumers(self, raw, verifier_errors=()):
+        """Writes `raw` (arm -> task -> observation) as archived Harbor trials and returns the report's and the
+        explorer's paired tables. A (arm, task) in verifier_errors is written as the bundle's test.sh leaves an item
+        whose verifier wrote no reward: reward 0 and the item listed in verifier-errors.txt."""
         spec = importlib.util.spec_from_file_location('explorer_build', BENCH / 'explorer/build.py')
         explorer = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(explorer)
-        raw = json.loads((FIX / 'pairs.json').read_text())
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             jobs = root / 'jobs'
@@ -118,15 +120,29 @@ class EvaluationTest(unittest.TestCase):
                     (trial / 'verifier').mkdir(parents=True)
                     (trial / 'config.json').write_text(json.dumps({'task': {'path': str(bundle)}}))
                     (trial / 'verifier/reward.json').write_text(json.dumps({'item-1': observation['reward']}))
+                    if (arm, task) in verifier_errors:
+                        (trial / 'verifier/verifier-errors.txt').write_text('item-1\n')
             manifest = FIX / 'manifest.json'
             report = subprocess.check_output([sys.executable, str(BENCH / 'tools/fixenv-table.py'),
                                               '--manifest', str(manifest), *args], text=True)
             explorer.configure([str(root), '--manifest', str(manifest)])
             explorer.ARMS = [('T', 'fix', 'T', 't', ['T'], ''), ('P', 'fix', 'P', 'p', ['P'], '')]
             selected, _ = explorer.discover()
-            html = explorer.render_paired(selected)
+            return report, explorer.render_paired(selected)
+
+    def test_archived_jobs_drive_both_production_consumers(self):
+        report, html = self.consumers(json.loads((FIX / 'pairs.json').read_text()))
         self.assertIn('| T vs P | 1 | 2 | 1 | 0 |', report)
         self.assertIn('<td>T vs P</td><td>1</td><td>2</td><td>1</td><td>0</td>', html)
         for reason in ('input version mismatch', 'tie-breaking convention'):
             self.assertIn(reason, report)
             self.assertIn(reason, html)
+
+    def test_a_verifier_error_zero_is_excluded_from_primary_pairs_in_both_consumers(self):
+        # The only eligible pair, with P's 0 written for a verifier error: it leaves the primary table for the audit
+        # table instead of counting as a discordant failure.
+        report, html = self.consumers(json.loads((FIX / 'pairs.json').read_text()), {('P', 'specified')})
+        self.assertIn('| T vs P | 0 | 3 | 0 | 0 |', report)
+        self.assertIn('<td>T vs P</td><td>0</td><td>3</td><td>0</td><td>0</td>', html)
+        self.assertIn('verifier error', report)
+        self.assertIn('verifier error', html)
