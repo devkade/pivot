@@ -419,8 +419,9 @@ test("a Report's alternative destination cannot settle a new Ticket's start", OP
     await core.deliver({ ticketId, source: SOURCE, triggerId: follow.triggerId });
     await core.report({ ticketId, state: "ready", text: "First task done." });
     await probe.mainIdle();
-    assert.deepEqual(messenger.posts(messenger.channel).map(({ text }) => text), ["First task done.", "The Report was sent."]);
+    assert.deepEqual(messenger.posts(messenger.channel).map(({ text }) => text), ["First task done."]);
     assert.deepEqual(events.filter(({ kind }) => kind === "answer-not-sent"), [{ kind: "answer-not-sent", threadKeys: [startThread] }]);
+    assert.ok(main.calls.some(({ role, text }) => role === "toolResult" && text.startsWith("wrong_thread:")));
   });
 });
 
@@ -428,12 +429,14 @@ test("a Ticket opened while retrying a Report gets its own nudge", OPTIONS, asyn
   const events: PivotEvent[] = [];
   const telemetry = observedTelemetry();
   let ref: string;
-  let phase: "waiting" | "report-reply" | "opening" | "opening-reply" = "waiting";
+  let openingThread: string;
+  let phase: "waiting" | "report-reply" | "opening" | "wrong-route" | "opening-reply" = "waiting";
   const main = scripted((last) => {
     if (NUDGE.test(last.text)) {
       if (phase === "opening") {
-        phase = "opening-reply";
-        return call("reply", { threadKey: lastLine(last.text).slice("threads: ".length), text: "Second task started." });
+        phase = "wrong-route";
+        openingThread = lastLine(last.text).slice("threads: ".length);
+        return call("reply", { threadKey: "fake:channel", text: "Second task started." });
       }
       phase = "report-reply";
       return call("reply", { threadKey: "fake:channel", text: "First task done." });
@@ -444,6 +447,11 @@ test("a Ticket opened while retrying a Report gets its own nudge", OPTIONS, asyn
     if (last.role === "toolResult" && phase === "report-reply") {
       phase = "opening";
       return call("create_ticket", { triggerRef: ref, brief: "second task", index: 1 });
+    }
+    if (last.role === "toolResult" && phase === "wrong-route") {
+      assert.match(last.text, /^wrong_thread:/);
+      phase = "opening-reply";
+      return call("reply", { threadKey: openingThread, text: "Second task started." });
     }
     return say(phase === "opening" ? "Second task started." : "");
   });
@@ -460,6 +468,7 @@ test("a Ticket opened while retrying a Report gets its own nudge", OPTIONS, asyn
     await probe.mainIdle();
     assert.deepEqual(events.filter(({ kind }) => kind === "reply-nudged"), Array.from({ length: 2 }, () => ({ kind: "reply-nudged", threadKeys: [startThread] })));
     assert.deepEqual(messenger.posts(startThread).map(({ text }) => text), ["Second task started."]);
+    assert.deepEqual(messenger.posts(messenger.channel).map(({ text }) => text), ["First task done."]);
   });
 });
 
