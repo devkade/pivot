@@ -312,6 +312,12 @@ test("the status line says each change of the connection's state once, and each 
     { id: "a2", at: 4, kind: "assistant", text: "It is going well.\nMore below." },
   ]);
   assert.deepEqual(said.slice(3), ["Main 답변: It is going well."], "the person's own line and an empty step are not said; the history's answer never was");
+  // Two answers in one event are said in one line, so the second does not overwrite the first before it is read.
+  streams.open[0]!.push([
+    { id: "a3", at: 5, kind: "assistant", text: "First answer." },
+    { id: "a4", at: 6, kind: "assistant", text: "Second answer." },
+  ]);
+  assert.deepEqual(said.slice(4), ["Main 답변 2개: First answer. \u00b7 Second answer."]);
   release();
 });
 

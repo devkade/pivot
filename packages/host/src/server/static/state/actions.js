@@ -229,8 +229,10 @@ export function createActions({ store, client, storage, setTimeout, randomId, no
         onEntries: (entries) => {
           state.lastEventAt = now();
           addEntries(view, entries);
-          // A finished answer is said once, as the stream brings it; a history page read on (re)open is never said.
-          for (const entry of entries) if (entry.kind === "assistant" && entry.text?.trim()) announce(answerWords(view.kind === "main" ? "Main" : (ticketOf(state, view)?.title || view.id), entry.text));
+          // The finished answers are said once, as the stream brings them, in one line for the batch (a later one would
+          // overwrite an earlier); a history page read on (re)open is never said.
+          const said = answerWords(view.kind === "main" ? "Main" : ticketOf(state, view)?.title || view.id, entries.filter((entry) => entry.kind === "assistant").map((entry) => entry.text ?? ""));
+          if (said !== undefined) announce(said);
           if (view.kind === "main" && entries.length > 0) void refreshTickets();
         },
         // Leaving a view closes its follow, and the browser reports that as an error: it is not a lost connection.
