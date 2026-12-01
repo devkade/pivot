@@ -24,11 +24,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
-- The console's status line, its one live region, now also says what happened on its own: each finished answer once,
-  as the stream brings it (whose it is and its first line), and each change of the connection's state, never an
-  answer already on the page or a second failed attempt in the same state. Every button that shows only a glyph
-  keeps a name of its own (`console-connection.test.ts`, `console-state.test.ts`,
-  `packages/e2e/test/console/announce.e2e.test.ts` at 1280 and 390 wide).
+- The console's status line, its one live region, now announces finished answers in one update per stream event,
+  with the first line of each answer, and announces each change in connection state. It does not announce answers
+  loaded from history or repeated failures in the same connection state. Browser tests also check that glyph-only
+  buttons have accessible names in both layouts.
 
 - The console's sidebar lists every Ticket in flight, however many newer ones there are: it reads them by status and
   follows the list's cursor to its end, where it used to read one page of 20 and lose a quiet Ticket past it. Blocked

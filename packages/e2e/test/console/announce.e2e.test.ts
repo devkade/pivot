@@ -46,7 +46,7 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
   });
 }
 
-test("the status line says an answer the stream brings, and not the answers already on the page", async () => {
+test("the status line says the answers the stream brings, all of one batch at once, and not the answers already on the page", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
   try {
     await page.waitForSelector(".statusbar .conn[data-state=live]");
@@ -54,6 +54,12 @@ test("the status line says an answer the stream brings, and not the answers alre
     assert.equal(await page.getAttribute(".status-line", "role"), "status", "a polite live region");
     server.push("main", [{ id: "m2", at: Date.now(), kind: "assistant", text: "The build passes now.\nDetails below." }]);
     await page.waitForFunction(() => document.querySelector(".status-line")?.textContent === "Main 답변: The build passes now.");
+    // Two answers in one event: the region keeps both, not only the last.
+    server.push("main", [
+      { id: "m3", at: Date.now(), kind: "assistant", text: "First answer." },
+      { id: "m4", at: Date.now() + 1, kind: "assistant", text: "Second answer." },
+    ]);
+    await page.waitForFunction(() => document.querySelector(".status-line")?.textContent === "Main 답변 2개: First answer. \u00b7 Second answer.");
   } finally {
     await context.close();
   }

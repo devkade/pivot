@@ -52,8 +52,9 @@ test("the Ticket list says it is stale only when its latest read failed, with th
   assert.equal(listWords({ failed: true, readAt: undefined }, NOW), "목록을 읽지 못했습니다");
 });
 
-test("a finished answer is said by whose it is and its first line, cut at whole characters", () => {
-  assert.equal(answerWords("Main", "\n  The build passes now.\nDetails follow."), "Main 답변: The build passes now.");
-  const long = answerWords("Fix the build", "가".repeat(150));
-  assert.equal(long, `Fix the build 답변: ${"가".repeat(139)}\u2026`);
+test("finished answers are said by whose they are and each one's first line, cut at whole characters, one line a batch", () => {
+  assert.equal(answerWords("Main", ["\n  The build passes now.\nDetails follow."]), "Main 답변: The build passes now.");
+  assert.equal(answerWords("Fix the build", ["가".repeat(150)]), `Fix the build 답변: ${"가".repeat(139)}\u2026`);
+  assert.equal(answerWords("Main", ["First answer.", "  ", "Second answer.\nMore."]), "Main 답변 2개: First answer. \u00b7 Second answer.", "an empty step is not an answer");
+  assert.equal(answerWords("Main", ["", " \n "]), undefined);
 });

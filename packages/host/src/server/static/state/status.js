@@ -46,9 +46,19 @@ export function listWords({ failed, readAt }, now) {
 // A said answer is its first line, cut: enough to tell which answer came, not the answer read aloud whole.
 const SPOKEN_MAX = 140;
 
-/** What the announcer says for a finished answer: whose it is, then its first non-empty line, cut at whole characters. */
-export function answerWords(name, text) {
+const firstLine = (text) => {
   const line = text.split("\n").find((each) => each.trim() !== "")?.trim() ?? "";
   const chars = [...line];
-  return `${name} 답변: ${chars.length > SPOKEN_MAX ? `${chars.slice(0, SPOKEN_MAX - 1).join("")}\u2026` : line}`;
+  return chars.length > SPOKEN_MAX ? `${chars.slice(0, SPOKEN_MAX - 1).join("")}\u2026` : line;
+};
+
+/**
+ * What the status line says for the finished answers one stream event brought: whose they are, then each answer's
+ * first non-empty line, cut at whole characters. One line for the whole batch, so no answer overwrites another before
+ * a screen reader reads it. Undefined when no answer has text.
+ */
+export function answerWords(name, texts) {
+  const lines = texts.filter((text) => text.trim() !== "").map(firstLine);
+  if (lines.length === 0) return undefined;
+  return lines.length === 1 ? `${name} 답변: ${lines[0]}` : `${name} 답변 ${lines.length}개: ${lines.join(" \u00b7 ")}`;
 }
