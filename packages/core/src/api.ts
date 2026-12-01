@@ -336,6 +336,8 @@ export interface TicketView {
   readonly openingAt?: number;
   /** Last observed platform post at opening: null for known empty, absent when unknown. */
   readonly openingAfter?: string | null;
+  /** This Ticket's own fallback reached its channel, even without platform ordering evidence. */
+  readonly openingFallbackSent?: boolean;
   /** Subscriptions: the Start Thread first, then Attached Threads in the order they were attached. */
   readonly threads: readonly ThreadKey[];
   readonly brief: string;

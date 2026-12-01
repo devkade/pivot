@@ -65,6 +65,44 @@ test("RN2: a nudge that is ignored is reported once and never asked again", OPTI
   });
 });
 
+test("queued legacy cards retain Trigger replies and exact retry destinations", OPTIONS, async () => {
+  const events: PivotEvent[] = [];
+  const body = "legacy question\n\naddressed to Pivot: no";
+  const oldCards = defineExtension({
+    name: "pivot.test.legacy-nudge",
+    tools: [defineTool({
+      name: "queue_legacy_cards",
+      description: "Places older durable reply cards in the current run",
+      parameters: obj({}),
+      async execute(_args, api, context) {
+        const root = await api.conversation(api.conversationId, context);
+        assert.ok(root);
+        await root.submit({
+          type: "input", whenBusy: "followUp",
+          content: `[trigger fake:old] from First\n\nLast in thread fake:question\naddressed to Pivot: yes\nanswer: in thread fake:question (reply here)\n\n${body}`,
+          entry: { kind: "pivot.trigger", data: { triggerRef: "fake:old", threadKey: "fake:question", text: body } },
+        }, context);
+        await root.submit({
+          type: "input", whenBusy: "followUp", content: "Old retry",
+          entry: { kind: "pivot.reply-nudge", data: { threadKeys: ["fake:retry"], obligations: [] } },
+        }, context);
+        return {};
+      },
+    })],
+  });
+  const main = scripted((last) => {
+    if (last.text.endsWith("load legacy cards")) return call("queue_legacy_cards", {});
+    if (NUDGE.test(last.text) || last.role === "toolResult") return say("");
+    return say("Answered.");
+  });
+  await withPivot({ main, mainAgent: oldCards, executor: createFakeExecutor(), replyNudge: true, onEvent: (event) => events.push(event) }, async ({ core, probe }) => {
+    await core.receive(consoleTrigger("legacy-cards", "load legacy cards"));
+    await probe.mainIdle();
+    assert.deepEqual(events.filter(({ kind }) => kind === "answer-not-sent"), [{ kind: "answer-not-sent", threadKeys: ["fake:retry"] }]);
+    assert.deepEqual(events.filter(({ kind }) => kind === "reply-nudged"), [{ kind: "reply-nudged", threadKeys: ["fake:question"] }]);
+  });
+});
+
 test("RN3: a run that called reply, or ended with no text, is not nudged", OPTIONS, async () => {
   const main = scripted((last, index) => {
     const trigger = parseTrigger(last.text);

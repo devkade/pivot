@@ -56,7 +56,7 @@ async function heardTickets(reader: WatchdogReader, open: readonly TicketSnapsho
   for (const ticket of open) {
     if (ticket.openingAt === undefined) continue;
     const thread = await reader.thread(ticket.startThread);
-    if (thread === undefined || postIsAfter(thread.lastMessageOrder, ticket.openingAfter)) heard.add(ticket.ticketId);
+    if (ticket.openingFallbackSent === true || thread === undefined || postIsAfter(thread.lastMessageOrder, ticket.openingAfter)) heard.add(ticket.ticketId);
   }
   return heard;
 }

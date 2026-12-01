@@ -9,6 +9,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
 import { openingMessageId, ticketIdOf } from "../src/ids.ts";
 import type { PivotEvent } from "../src/index.ts";
+import { watchdogReaderOf } from "../src/watchdogs.ts";
 import { call, deferred, observedTelemetry, openedIn, parseCreateResult, parseTrigger, say, scripted, SOURCE, startPivot, withPivot, withTimeout } from "./kit.ts";
 import { crashAt, fell, shield } from "./recovery-kit.ts";
 
@@ -79,6 +80,27 @@ test("TS3: a thread nobody wrote in gets one fact-only line after the delay, onc
       [{ kind: "ticket-unanswered", ticketId, threadKey: thread }],
       "the lifecycle says Main's run left the thread silent",
     );
+  });
+});
+
+test("a sent fallback reaches Watchdog without platform ordering evidence", OPTIONS, async () => {
+  const messenger = createFakeMessenger();
+  const send = messenger.send.bind(messenger);
+  messenger.latestPost = async () => undefined;
+  messenger.send = async (...args) => {
+    const result = await send(...args);
+    return typeof result === "string" ? result : result.status;
+  };
+  await withPivot({ main: mainThat(false), executor: createFakeExecutor(), messenger, openNoticeDelayMs: 0 }, async ({ core, probe }) => {
+    const trigger = await messenger.emit({ text: "Write the example" });
+    await probe.mainIdle();
+    const ticketId = ticketIdOf(SOURCE, trigger.triggerId, 0);
+    const snapshot = async () => (await watchdogReaderOf(core).openTickets()).find((ticket) => ticket.ticketId === ticketId);
+    assert.ok(await snapshot());
+    assert.equal((await snapshot())?.openingFallbackSent, undefined);
+    await probe.sweepOutbox();
+    assert.equal((await snapshot())?.openingAfter, undefined);
+    assert.equal((await snapshot())?.openingFallbackSent, true);
   });
 });
 

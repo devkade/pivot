@@ -107,6 +107,18 @@ describe("ticket-silent", () => {
     assert.deepEqual(r.rx.accepted.map((trigger) => trigger.triggerId), [`silent:A:${at}`]);
   });
 
+  it("a confirmed fallback settles only its own Ticket when post order is unknown", async () => {
+    const r = rig();
+    const at = r.clock.now();
+    const { openingAfter: _unknown, ...pending } = ticket("P", { startedAt: at, latestReport: quiet });
+    addTicket(r, pending, { silent: true });
+    r.reader.tickets.push({ ...pending, ticketId: "S", openingFallbackSent: true });
+    const { wd } = await r.start();
+    r.clock.advance(900_000);
+    await wd.tick();
+    assert.deepEqual(r.rx.accepted.map((trigger) => trigger.triggerId), [`silent:P:${at}`]);
+  });
+
   it("T7c a Ticket without a tracked messenger opening never raises silence", async () => {
     const r = rig();
     const old = r.clock.now() - 2 * HOUR;

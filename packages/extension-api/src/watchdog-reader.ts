@@ -17,6 +17,8 @@ export interface TicketSnapshot {
   readonly openingAt?: number;
   /** Last observed platform post at opening: null for known empty, absent when unknown. */
   readonly openingAfter?: string | null;
+  /** This Ticket's own fallback reached its channel, even without platform ordering evidence. */
+  readonly openingFallbackSent?: boolean;
   readonly latestReport?: { readonly state: string; readonly text: string; readonly receivedAt: number };
 }
 
