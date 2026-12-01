@@ -87,15 +87,20 @@ test("bundle 1: three non-verdicts end the review the way a spent budget does, w
   assert.equal(budgetRefusalB1({ latest: undefined, reviews: 0, unjudged: 2 }, 3), undefined);
 });
 
-test("bundle 1: only reviews after the given start count toward the budget, and the latest outcome still comes from all of them", () => {
-  assert.deepEqual(reviewHistory([review("fail"), review("fail"), review("pass", D2)], 2), { latest: { verdict: "pass", digest: D2 }, reviews: 1 });
+test("bundle 1: only failing reviews after the given start count toward the budget, and the latest outcome still comes from all of them", () => {
+  assert.deepEqual(reviewHistory([review("fail"), review("fail"), review("pass", D2), review("pass", D2)], 2, true), { latest: { verdict: "pass", digest: D2 }, reviews: 2, failures: 0 });
+  assert.deepEqual(reviewHistory([review("pass"), review("fail"), review("pass"), review("fail")], 0, true), { latest: { verdict: "fail", digest: D1 }, reviews: 4, failures: 2 });
 });
 
-test("bundle 1: the gate and the review tool's refusal speak of the request, name unmet criteria, and read in the singular for one", () => {
-  assert.match(String(refusalText("ready", reviewHistory([review("fail"), review("pass")]), D2, 3, true)), /files changed after the review passed\. .* 1 review left for this request\.$/);
-  assert.match(String(refusalText("ready", reviewHistory([review("fail")]), undefined, 3, true)), /latest review failed\. Fix the defects and unmet criteria it named, .* 2 reviews left for this request/);
-  assert.match(String(refusalText("ready", reviewHistory([review("fail")]), undefined, 1, true)), /this request has used all 1 review, which is the limit, and the latest failed\. Report blocked instead, naming the defects and unmet criteria that remain/);
-  assert.equal(budgetRefusalB1({ latest: undefined, reviews: 2 }, 3), undefined);
-  assert.match(String(budgetRefusalB1({ latest: undefined, reviews: 3 }, 3)), /^review refused: this request has had 3 reviews with a verdict, which is the limit \(3\)\. Report now: ready if .*otherwise blocked.*A new message from the person starts a new count\.$/);
-  assert.match(String(budgetRefusalB1({ latest: undefined, reviews: 1 }, 1)), /has had 1 review with a verdict, which/);
+test("bundle 1: the gate and the review tool's refusal count failing reviews of the request, name unmet criteria, and read in the singular for one", () => {
+  const passedAfterOne = reviewHistory([review("fail"), review("pass")], 0, true);
+  assert.match(String(refusalText("ready", passedAfterOne, D2, 3, true)), /files changed after the review passed\. .* 2 failing reviews left for this request, the last one ends the review\.$/);
+  assert.match(String(refusalText("ready", reviewHistory([review("fail")], 0, true), undefined, 3, true)), /latest review failed\. Fix the defects and unmet criteria it named, .* 2 failing reviews left for this request/);
+  assert.match(String(refusalText("ready", reviewHistory([review("fail")], 0, true), undefined, 1, true)), /this request has had 1 failing review, which is the limit, and the latest failed\. Report blocked instead, naming the defects and unmet criteria that remain/);
+  const spentOnPasses = reviewHistory([review("pass"), review("pass"), review("pass"), review("pass")], 0, true);
+  assert.match(String(refusalText("ready", spentOnPasses, D2, 3, true)), /files changed after the review passed\. Call `review` again/, "passes spend no round");
+  assert.equal(budgetRefusalB1(spentOnPasses, 3), undefined);
+  assert.equal(budgetRefusalB1({ latest: undefined, reviews: 2, failures: 2 }, 3), undefined);
+  assert.match(String(budgetRefusalB1({ latest: undefined, reviews: 3, failures: 3 }, 3)), /^review refused: this request has had 3 failing reviews, which is the limit \(3\)\. Report now: ready if .*otherwise blocked.*A new message from the person starts a new count\.$/);
+  assert.match(String(budgetRefusalB1({ latest: undefined, reviews: 1, failures: 1 }, 1)), /has had 1 failing review, which/);
 });

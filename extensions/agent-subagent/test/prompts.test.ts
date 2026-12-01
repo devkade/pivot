@@ -71,7 +71,7 @@ test("the reviewer prompt asks for every open defect to be accounted for and for
 test("the bundle 1 prompts are the pinned core text with the arm's rules appended, never replacing it", () => {
   assert.ok(REVIEWER_B1_TEXT.startsWith(REVIEWER_TEXT) && DELEGATION_B1_TEXT.startsWith(DELEGATION_TEXT));
   assert.equal(sha(REVIEWER_B1_TEXT), "43cc725e473201ece9cc51bf78bef16b6c00143701c0f51e34a74b7c67d2f7d7");
-  assert.equal(sha(DELEGATION_B1_TEXT), "6c36fdff7a82c01f6b6b82ff6e23775e1bc08bf5d5da67b934787907805e06d5");
+  assert.equal(sha(DELEGATION_B1_TEXT), "da2540bab6345a0dd5043ab0e448a503a11837a247cfb2557aecbf998871a285");
 });
 
 test("the bundle 1 reviewer prompt: pass only with every criterion met, the person's words win, no earlier sentences, a note never blocks", () => {
@@ -88,6 +88,6 @@ test("the bundle 1 reviewer prompt: pass only with every criterion met, the pers
 test("the bundle 1 delegation rules say what a rebuttal carries and what a spent count asks for", () => {
   const flat = DELEGATION_B1_TEXT.replace(/\s+/g, " ");
   assert.ok(flat.includes("as `command` and `output`: the next reviewer gets those, not your argument"));
-  assert.ok(flat.includes("a review that ends without a verdict is not counted"));
+  assert.ok(flat.includes("a fixed number of failing reviews, and the last one ends the review; a pass, and a review that ends without a verdict, are not counted"));
   assert.ok(flat.includes("naming the defects and unmet criteria that remain"));
 });

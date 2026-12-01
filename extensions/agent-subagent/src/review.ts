@@ -39,6 +39,7 @@ export function isNoVerdict(text: string): boolean {
 export interface ReviewHistory {
   readonly latest: ReviewOutcome | undefined;
   readonly reviews: number;
+  readonly failures?: number;
   readonly unjudged?: number;
 }
 
@@ -54,9 +55,10 @@ export function budgetStart(entries: readonly EntryRecord[]): number {
   return start;
 }
 
-export function reviewHistory(results: readonly { toolName: string; isError: boolean; text: string }[], from = 0): ReviewHistory {
+export function reviewHistory(results: readonly { toolName: string; isError: boolean; text: string }[], from = 0, bundle1 = false): ReviewHistory {
   let latest: ReviewOutcome | undefined;
   let reviews = 0;
+  let failures = 0;
   let unjudged = 0;
   results.forEach((result, index) => {
     if (result.toolName !== REVIEW_TOOL || result.isError) return;
@@ -67,13 +69,16 @@ export function reviewHistory(results: readonly { toolName: string; isError: boo
     const outcome = parseReviewHead(result.text);
     if (outcome === undefined) return;
     latest = outcome;
-    if (index >= from) reviews += 1;
+    if (index >= from) {
+      reviews += 1;
+      if (outcome.verdict === "fail") failures += 1;
+    }
   });
-  return { latest, reviews, ...(unjudged === 0 ? {} : { unjudged }) };
+  return { latest, reviews, ...(bundle1 ? { failures } : {}), ...(unjudged === 0 ? {} : { unjudged }) };
 }
 
 export function reviewsWord(n: number): string {
-  return `${n} review${n === 1 ? "" : "s"}`;
+  return `${n} failing review${n === 1 ? "" : "s"}`;
 }
 
 // allow-comment: a reviewer that cannot produce a verdict must not loop the Ticket either, so non-verdicts are bounded apart from rounds
@@ -89,8 +94,9 @@ export function budgetRefusalB1(history: ReviewHistory, rounds: number): string 
   if (unjudged >= UNJUDGED_LIMIT) {
     return `review refused: the reviewer ended without a verdict ${unjudged} times on this request, which is the limit (${UNJUDGED_LIMIT}). Report blocked, saying the review could not judge this work. A new message from the person starts a new count.`;
   }
-  if (history.reviews < rounds) return undefined;
-  return `review refused: this request has had ${reviewsWord(history.reviews)} with a verdict, which is the limit (${rounds}). Report now: ready if the latest review passed and no file changed since, otherwise blocked, naming the defects and unmet criteria that remain. A new message from the person starts a new count.`;
+  const failures = history.failures ?? 0;
+  if (failures < rounds) return undefined;
+  return `review refused: this request has had ${reviewsWord(failures)}, which is the limit (${rounds}). Report now: ready if the latest review passed and no file changed since, otherwise blocked, naming the defects and unmet criteria that remain. A new message from the person starts a new count.`;
 }
 
 const REBUTTAL_DEFECT = str({ pattern: "^D[0-9]+$", description: "The id of a defect in the latest failed review, as printed there (D1, D2, ...)" });
@@ -207,7 +213,7 @@ const DESCRIPTION_B1 = (rounds: number): string =>
     "from disk, never your account, and writes its own checks. Only a defect it showed by running a command, or a criterion it judges missed or unproven, fails the work;",
     "its other findings are notes. After a failed review, `rebuttals` may answer defects by id (D1, D2, as printed in the failed review) with a command and its",
     "output; the next reviewer decides them again. A file the reviewer changes during review is recorded in the result, not refused. A `ready` Report is refused until the latest review passed and no file",
-    `changed since. Each request from the person gets ${reviewsWord(rounds)} with a verdict, passed or failed (an answer or follow-up starts a new count); after that \`review\` is refused, and unless the latest passed on the files as they are, the Report is blocked. A review that ends without a verdict is not counted.`,
+    `changed since. Each request from the person may have ${reviewsWord(rounds)} (an answer or follow-up starts a new count); the last one is the end: after that \`review\` is refused, and unless the latest passed on the files as they are, the Report is blocked. A pass, and a review that ends without a verdict, are not counted.`,
   ].join(" ");
 
 const NO_VERDICT: Verdict = {
@@ -228,8 +234,8 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
       }
       const bundle1 = deps.bundle1 === true;
       const entries = await entriesOf(api, api.conversationId, context);
-      const history = reviewHistory(toolResults(entries), bundle1 ? budgetStart(entries) : 0);
-      const done = history.reviews;
+      const history = reviewHistory(toolResults(entries), bundle1 ? budgetStart(entries) : 0, bundle1);
+      const done = bundle1 ? history.failures ?? 0 : history.reviews;
       const spent = bundle1 ? budgetRefusalB1(history, deps.rounds) : budgetRefusal(done, deps.rounds);
       if (spent !== undefined) return { output: [{ type: "text", text: spent }], isError: true };
       const ledger = ledgerOf(toolResults(entries));
@@ -287,7 +293,7 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
       const [head, ...rest] = (verdict === undefined ? noVerdictText(after) : reviewText(verdict, after, ledger, bundle1)).split("\n");
       const reviewed = changed ? [head, CHANGED_LINE, ...rest].join("\n") : [head, ...rest].join("\n");
       const flagged = unowned.length === 0 ? reviewed : `${reviewed}\n\n${unownedLine(unowned)}`;
-      const text = bundle1 ? `${flagged}\n\nReviews used: ${given === undefined ? done : done + 1} of ${deps.rounds} for this request.` : `${flagged}\n\nReviews used: ${done + 1} of ${deps.rounds} for this Ticket.`;
+      const text = bundle1 ? `${flagged}\n\nFailing reviews: ${given?.verdict === "fail" ? done + 1 : done} of ${deps.rounds} for this request.` : `${flagged}\n\nReviews used: ${done + 1} of ${deps.rounds} for this Ticket.`;
       return { output: [{ type: "text", text }], details: { conversationId: childId, subagent: reviewer.name, ledger: next, ...(withheld.length === 0 ? {} : { withheld }), ...(changed ? { changed: true } : {}) } };
     },
   });
