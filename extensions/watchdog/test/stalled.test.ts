@@ -87,12 +87,12 @@ describe("stalled-ticket", () => {
 
     for (const state of ["idle", "progress"]) {
       const s = rig();
-      addTicket(s, ticket("X"));
+      const x = addTicket(s, ticket("X"));
       const run = await s.start();
       await run.wd.tick();
       s.clock.advance(STALL - 10 * MIN);
       const at = s.clock.now();
-      s.reader.tickets[0] = ticket("X", { latestReport: { state, text: state, receivedAt: at } });
+      s.reader.tickets[0] = { ...x, latestReport: { state, text: state, receivedAt: at } };
       s.clock.advance(10 * MIN);
       await run.wd.tick();
       assert.equal(s.rx.accepted.length, 0, state);
