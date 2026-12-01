@@ -423,3 +423,70 @@ test("a Report's alternative destination cannot settle a new Ticket's start", OP
     assert.deepEqual(events.filter(({ kind }) => kind === "answer-not-sent"), [{ kind: "answer-not-sent", threadKeys: [startThread] }]);
   });
 });
+
+test("a Ticket opened while retrying a Report gets its own nudge", OPTIONS, async () => {
+  const events: PivotEvent[] = [];
+  const telemetry = observedTelemetry();
+  let ref: string;
+  let phase: "waiting" | "report-reply" | "opening" | "opening-reply" = "waiting";
+  const main = scripted((last) => {
+    if (NUDGE.test(last.text)) {
+      if (phase === "opening") {
+        phase = "opening-reply";
+        return call("reply", { threadKey: lastLine(last.text).slice("threads: ".length), text: "Second task started." });
+      }
+      phase = "report-reply";
+      return call("reply", { threadKey: "fake:channel", text: "First task done." });
+    }
+    const trigger = parseTrigger(last.text);
+    if (trigger && last.text.endsWith("first task")) ref = trigger.ref;
+    if (last.text.startsWith("[report ")) return say("First task done.");
+    if (last.role === "toolResult" && phase === "report-reply") {
+      phase = "opening";
+      return call("create_ticket", { triggerRef: ref, brief: "second task", index: 1 });
+    }
+    return say(phase === "opening" ? "Second task started." : "");
+  });
+  await withPivot({ main, executor: createFakeExecutor(), telemetry, replyNudge: true, onEvent: (event) => events.push(event) }, async (pivot) => {
+    const { core, messenger, probe } = pivot;
+    const first = await messenger.emit({ text: "first task" });
+    await probe.mainIdle();
+    const { ticketId, startThread } = await core.createTicket({ source: SOURCE, triggerId: first.triggerId, brief: "first task" });
+    await whenAssigned(pivot, telemetry, ticketId);
+    const follow = await messenger.emit({ text: "please confirm when done" });
+    await probe.mainIdle();
+    await core.deliver({ ticketId, source: SOURCE, triggerId: follow.triggerId });
+    await core.report({ ticketId, state: "ready", text: "First task done." });
+    await probe.mainIdle();
+    assert.deepEqual(events.filter(({ kind }) => kind === "reply-nudged"), Array.from({ length: 2 }, () => ({ kind: "reply-nudged", threadKeys: [startThread] })));
+    assert.deepEqual(messenger.posts(startThread).map(({ text }) => text), ["Second task started."]);
+  });
+});
+
+test("a legacy retry cannot send the result outside its named Ticket thread", OPTIONS, async () => {
+  const oldNudge = defineExtension({
+    name: "pivot.test.legacy-retry-route",
+    tools: [defineTool({
+      name: "queue_legacy_retry",
+      description: "Queues a retry in the older format",
+      parameters: obj({}),
+      async execute(_args, api, context) {
+        const root = await api.conversation(api.conversationId, context);
+        assert.ok(root);
+        await root.submit({ type: "input", whenBusy: "followUp", content: "Old retry", entry: { kind: "pivot.reply-nudge", data: { threadKeys: ["fake:ticket"] } } }, context);
+        return {};
+      },
+    })],
+  });
+  const main = scripted((last) => {
+    if (last.text.endsWith("load old retry")) return call("queue_legacy_retry", {});
+    if (last.text === "Old retry") return call("reply", { threadKey: "fake:channel", text: "Ticket result." });
+    return say("");
+  });
+  await withPivot({ main, mainAgent: oldNudge, executor: createFakeExecutor(), replyNudge: true }, async ({ messenger, probe }) => {
+    await messenger.emit({ text: "load old retry" });
+    await probe.mainIdle();
+    assert.ok(main.calls.some(({ role, text }) => role === "toolResult" && text.startsWith("wrong_thread:")));
+    assert.deepEqual(messenger.posts(messenger.channel), []);
+  });
+});

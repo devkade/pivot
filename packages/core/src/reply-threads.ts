@@ -36,7 +36,8 @@ export async function replyRoute(entry: EntryRecord, records: LegacyRecords): Pr
     return { restricted: true, threads: [data.startThread, ...legacy] };
   }
   if (entry.kind === "pivot.trigger" && typeof data?.threadKey === "string") return { restricted: false, threads: [data.threadKey] };
-  if (entry.kind === REPLY_NUDGE_ENTRY) return { restricted: data?.restrictReply === true, threads: strings(data?.replyThreads ?? data?.threadKeys) };
+  // The old nudge stored only its named destinations; it did not distinguish Trigger from Report retries.
+  if (entry.kind === REPLY_NUDGE_ENTRY) return { restricted: data?.restrictReply !== false, threads: strings(data?.replyThreads ?? data?.threadKeys) };
   return { restricted: false, threads: [] };
 }
 
