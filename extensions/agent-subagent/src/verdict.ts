@@ -54,7 +54,7 @@ export function verdictTool(): ToolRegistration {
       "`pass` needs every criterion met and no defect standing. `fail` needs at least one defect: a finding with both",
       "`command` and `output`, what you ran and what it printed, or a previous defect you show is still open; or a",
       "criterion you judge `missed` or `unproven`, with `evidence` saying what you ran and why it is not met or what would",
-      "show it met. A finding without `command` and `output` is a note; notes ride along with a verdict and do not block.",
+      "show it met. A finding without `command` and `output`, or marked `kind: note` (it breaks no criterion), is a note; notes ride along with a verdict and do not block even when they carry a command and output.",
       "Judge every criterion you were given, and account for every defect left open by an earlier review in `previous`.",
       "Only a verdict given inside a `review` counts.",
     ].join(" "),

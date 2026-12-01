@@ -10,7 +10,7 @@ test("the delegation prompt is exactly the pinned wording", () => {
 });
 
 test("the reviewer prompt is exactly the pinned wording", () => {
-  assert.equal(sha(REVIEWER_TEXT), "d2ec522d5e25346be2ffe4ad5c2a976e8b7fe26c5e767cbf2c60ee8be54f6adc");
+  assert.equal(sha(REVIEWER_TEXT), "7ab9f080cd65469386fb61bd8c2caeb30785d969d8a1d6e67b867d41930ad82e");
 });
 
 test("the delegation prompt states all four conditions, and the cost test", () => {
