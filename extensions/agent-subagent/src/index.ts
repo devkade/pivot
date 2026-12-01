@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { defineExtension, section, type PromptInput } from "@earendil-works/pi-durable";
-import { int, obj, opt, str, type Static } from "@earendil-works/pi-schema";
+import { bool, int, obj, opt, str, type Static } from "@earendil-works/pi-schema";
 import { CORE_EXTENSION_NAMES, definePivotExtensionDefinition } from "@pivot/extension-api";
 import type { AgentAPI } from "@pivot/extension-api";
 import { delegateTool, judges, selfExtensionName } from "./delegate.ts";
@@ -12,7 +12,9 @@ import { loadSubagents, type LoadedSubagents } from "./subagents.ts";
 
 export { loadSubagents, parseFrontmatter, subagentFromText, type LoadedSubagent, type LoadedSubagents } from "./subagents.ts";
 export { gateWrap, refusalText, GATED_TOOL } from "./gate.ts";
-export { reviewTool, reviewText, reviewerInput, parseReviewHead, reviewHistory, budgetStart, budgetRefusal, reviewsWord, isNoVerdict, noVerdictText, UNJUDGED_LIMIT, findingsLine, REVIEW_TOOL, type ReviewOutcome, type ReviewHistory } from "./review.ts";
+export { reviewText, findingsLine } from "./review-text.ts";
+export { reviewerInput } from "./review-input.ts";
+export { reviewTool, parseReviewHead, reviewHistory, budgetStart, budgetRefusal, budgetRefusalB1, reviewsWord, isNoVerdict, UNJUDGED_LIMIT, REVIEW_TOOL, type ReviewOutcome, type ReviewHistory } from "./review.ts";
 export { verdictTool, parseVerdict, failsWithoutDefect, isDefect, type Finding, type Verdict } from "./verdict.ts";
 export { workDigest, DIGEST_SKIPPED } from "./digest.ts";
 export { delegateTool, delegateParameters, describeSubagents, judges, type DelegatedChild, type DelegateArgs } from "./delegate.ts";
@@ -22,12 +24,15 @@ export const ROLES_SECTION_KEY = "agent-roles";
 export const DELEGATION_SECTION_KEY = "agent-delegation";
 export const DELEGATION_TEXT = readFileSync(new URL("../prompts/delegation.md", import.meta.url), "utf8").trim();
 export const REVIEWER_TEXT = readFileSync(new URL("../prompts/reviewer.md", import.meta.url), "utf8").trim();
+export const DELEGATION_B1_TEXT = `${DELEGATION_TEXT}\n\n${readFileSync(new URL("../prompts/delegation-b1.md", import.meta.url), "utf8").trim()}`;
+export const REVIEWER_B1_TEXT = `${REVIEWER_TEXT}\n\n${readFileSync(new URL("../prompts/reviewer-b1.md", import.meta.url), "utf8").trim()}`;
 
 export const subagentSettings = obj({
   subagentsDir: opt(str({ minLength: 1, description: "Directory of subagent files (`*.md`, one per subagent). Default: <agentDir>/agents, the Executor's own, which travels with the Ticket's agent home." })),
   maxTurns: opt(int({ minimum: 1, description: "Ceiling on any role's turn count, whatever its file says. Default 50: a role that asks for more is clamped, so a mistyped 2000 cannot run away." })),
   reviewerModel: opt(obj({ provider: str({ minLength: 1 }), modelId: str({ minLength: 1 }) }, { description: "Model of the built-in reviewer. Default: the Executor's own. A reviewer on the worker's model shares its blind spots, so set another one. A subagent file whose tools include `verdict` replaces the built-in reviewer." })),
-  rounds: opt(int({ minimum: 1, description: "Reviews one request may run that end with a verdict, passed or failed; the count restarts at each message from the person (an answer or a follow-up). With the default 3 the Executor has two fix rounds, and a third failing review is the last. A review that ends without a verdict is not counted, but 3 of them end the review the same way. Once the reviews are used, `review` is refused, and a ready Report needs the latest review passed with no file changed since; otherwise the session reports blocked. Default 3." })),
+  rounds: opt(int({ minimum: 1, description: "Reviews a Ticket may run, passed or failed. Once they are used, `review` is refused, and a ready Report needs the latest review passed with no file changed since; otherwise the session reports blocked. Default 3." })),
+  reviewBundle1: opt(bool({ description: "Bench reviewer rules, off by default. On: a pass is refused while a criterion is missed or unproven; a finding marked as a note never blocks; `rounds` counts reviews that end with a verdict, per request from the person (with the default 3 the third failing review is the last), and a review that ends without a verdict is not counted but 3 of them end the review; a provider error is retried three times, after 30 s, 120 s and 300 s; a re-review gets the open defects' commands and outputs, not the earlier reviewer's sentences or the worker's argument; the reviewer's prompt says the person's words win over the brief. Off: none of this, byte for byte." })),
 });
 export type SubagentSettings = Static<typeof subagentSettings>;
 
@@ -37,13 +42,13 @@ const MAX_TURNS_CEILING = 50;
 
 const DEFAULT_ROUNDS = 3;
 
-export function builtinReviewer(model: SubagentSettings["reviewerModel"]): ReviewerSpec {
+export function builtinReviewer(model: SubagentSettings["reviewerModel"], bundle1 = false): ReviewerSpec {
   return {
     name: "reviewer",
     description: "Judges the work against the person's request, independently of the worker.",
     tools: ["read", "bash", "verdict"],
     maxTurns: null,
-    prompt: REVIEWER_TEXT,
+    prompt: bundle1 ? REVIEWER_B1_TEXT : REVIEWER_TEXT,
     ...(model === undefined ? {} : { model }),
     path: "(built in)",
   };
@@ -67,11 +72,13 @@ export const pivotExtension = definePivotExtensionDefinition<SubagentSettings>({
 
     const selfName = selfExtensionName(PACKAGE_NAME, services.entryId);
     const rounds = settings.rounds ?? DEFAULT_ROUNDS;
+    const bundle1 = settings.reviewBundle1 === true;
     const delegate = delegateTool({ subagents, removeExtensions: [selfName, ...COORDINATOR_EXTENSIONS] });
     const review = reviewTool({
-      reviewer: () => subagents().subagents.find(judges) ?? builtinReviewer(settings.reviewerModel),
+      reviewer: () => subagents().subagents.find(judges) ?? builtinReviewer(settings.reviewerModel, bundle1),
       removeExtensions: [CORE_EXTENSION_NAMES.executor, ...COORDINATOR_EXTENSIONS],
       rounds,
+      ...(bundle1 ? { bundle1 } : {}),
     });
 
     return {
@@ -80,8 +87,8 @@ export const pivotExtension = definePivotExtensionDefinition<SubagentSettings>({
         scope: "executor",
         durable: defineExtension({
           name: "pivot.agent.subagent",
-          tools: [delegate, review, verdictTool()],
-          wraps: [gateWrap(rounds), ...baseWraps()],
+          tools: [delegate, review, verdictTool(bundle1)],
+          wraps: [gateWrap(rounds, bundle1), ...baseWraps()],
           sections: [
             section(ROLES_SECTION_KEY, (input: PromptInput) => {
               const current = refresh();
@@ -91,7 +98,7 @@ export const pivotExtension = definePivotExtensionDefinition<SubagentSettings>({
               const problems =
                 current.warnings.length === 0 ? [] : ["", "Subagent files that need attention:", ...current.warnings.map((warning) => `- ${warning}`)];
               return [
-                DELEGATION_TEXT,
+                bundle1 ? DELEGATION_B1_TEXT : DELEGATION_TEXT,
                 "",
                 ...lines,
                 ...problems,

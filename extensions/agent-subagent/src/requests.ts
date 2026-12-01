@@ -5,9 +5,9 @@ const RUN_PROMPTS = [
 ];
 const JOB_END = /^\[job \S+ (finished|killed|lost)\]/;
 
-export function personRequests(texts: readonly string[]): string[] {
+export function personRequests(texts: readonly string[], bundle1 = false): string[] {
   return texts
-    .filter((text) => !RUN_PROMPTS.includes(text.trim()) && !JOB_END.test(text.trim()))
+    .filter((text) => !RUN_PROMPTS.includes(text.trim()) && !(bundle1 && JOB_END.test(text.trim())))
     .map((text) => {
       const at = text.indexOf(SELF_CHECK_HEAD);
       return (at < 0 ? text : text.slice(0, at)).trim();

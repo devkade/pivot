@@ -21,8 +21,10 @@ export async function archiveWorkspace(cwd: string, destination: string): Promis
 export function reviewReading(result: ToolExecutionResult) {
   const text = (result.output ?? []).flatMap((part) => part.type === "text" ? [part.text] : []).join("\n");
   const head = result.isError ? undefined : parseReviewHead(text);
-  if (text.startsWith("review refused: ")) return { verdict: "refused", text };
-  if (head === undefined) return { verdict: "no_verdict", text };
+  if (text.startsWith("review refused: this Ticket has had ") || text.startsWith("review refused: this request has had ") || text.startsWith("review refused: the reviewer ended without a verdict ")) return { verdict: "refused", text };
+  if (head === undefined || text.includes("- The reviewer ended without a verdict. - no successful `verdict` call in the reviewer's transcript")) {
+    return { verdict: "no_verdict", text };
+  }
   return { verdict: head.verdict, text };
 }
 
