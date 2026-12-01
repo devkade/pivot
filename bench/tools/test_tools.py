@@ -32,16 +32,17 @@ class Tools(unittest.TestCase):
         self.assertEqual(record["trial_exits"], {"01-x": 0, "02-y": 0})
         self.assertEqual(len((self.tmp / "bench/started").read_text().splitlines()), 2)
 
-    def test_stop_batch_signals_only_its_own_batch(self):
+    def test_stop_batch_signals_only_the_trials_of_its_job(self):
+        # 01-x--t__zzz99 is the same bundle run by another batch on the host: a bundle name is not enough.
         fake(self.bin, "docker", '''case "$1" in
-  ps) printf '%s\\n' 01-x--t__abc12__env-main-1 01-x--t-other__def34__env-main-1 09-z--r__ghi56__env-main-1 unrelated-db-1 ;;
+  ps) printf '%s\\n' 01-x--t__abc12__env-main-1 01-x--t__zzz99__env-main-1 09-z--r__ghi56__env-main-1 unrelated-db-1 ;;
   exec) echo "$2" >> "$BENCH_HOME/exec" ;;
 esac
 ''')
-        batch = self.tmp / "bench/bundles/mine"
-        for b in ("01-x--t", "02-y--t"):
-            (batch / "tasks" / b).mkdir(parents=True)
-        run = subprocess.run(["bash", str(TOOLS / "stop-batch.sh"), str(batch)], env=self.env, capture_output=True, text=True)
+        job = self.tmp / "bench/jobs/2026-11-20__10-00-00"
+        (job / "01-x--t__ABC12").mkdir(parents=True)
+        (job / "01-x--t.harbor.log").write_text("")
+        run = subprocess.run(["bash", str(TOOLS / "stop-batch.sh"), str(job)], env=self.env, capture_output=True, text=True)
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual((self.tmp / "bench/exec").read_text().split(), ["01-x--t__abc12__env-main-1"])
 
