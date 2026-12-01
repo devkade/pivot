@@ -1,0 +1,34 @@
+{
+  "profile": {
+    "typecheck": "fixed-types-v1",
+    "lint": "fixed-lint-v1",
+    "dependencies": "fixed-deps-v1"
+  },
+  "patches": [
+    {
+      "patch_id": "clean-static",
+      "task_id": "example-a",
+      "fail_to_pass": ["fix"],
+      "pass_to_pass": ["legacy", "stable"],
+      "static": {
+        "typecheck": {"status": "pass", "seconds": 1},
+        "lint": {"status": "pass", "seconds": 2},
+        "dependencies": {"status": "pass", "seconds": 1}
+      },
+      "full": {"source": "independent-full-a", "seconds": 8, "results": {"fix": "pass", "legacy": "fail", "stable": "pass"}}
+    },
+    {
+      "patch_id": "selector-miss",
+      "task_id": "example-b",
+      "fail_to_pass": ["fix"],
+      "pass_to_pass": ["unselected-legacy", "selected-stable"],
+      "static": {
+        "typecheck": {"status": "error", "seconds": 3, "detail": "checker crashed"},
+        "lint": {"status": "diagnostics", "seconds": 2, "detail": "unused import"},
+        "dependencies": {"status": "not_run", "detail": "toolchain unavailable"}
+      },
+      "full": {"source": "independent-full-b", "seconds": 10, "results": {"fix": "pass", "unselected-legacy": "fail", "selected-stable": "pass"}},
+      "selected": {"source": "independent-selected-b", "seconds": 4, "tests": ["selected-stable"], "results": {"selected-stable": "pass"}}
+    }
+  ]
+}
