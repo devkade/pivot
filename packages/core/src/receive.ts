@@ -223,6 +223,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: ReceiveOptions =
               data: {
                 triggerRef: triggerRefOf(trigger.source, trigger.triggerId),
                 threadKey: trigger.threadKeys[0],
+                replyOwed: trigger.addressed && channel !== undefined,
                 text: trigger.text,
               },
             },
