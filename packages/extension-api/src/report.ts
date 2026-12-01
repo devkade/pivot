@@ -1,3 +1,5 @@
+import type { ReportSurfaceInput } from "./report-surface.ts";
+
 export type ReportState = "progress" | "idle" | "ready" | "blocked" | "failed" | "dropped";
 
 export type AssignmentReason = "start" | "retry" | "resume";
@@ -16,6 +18,8 @@ export interface Report {
   readonly state: ReportState;
   // The summary a person reads.
   readonly text: string;
+  // Optional console presentation; only text reaches the messenger relay.
+  readonly surface?: ReportSurfaceInput;
   // On `ready`: what the Executor Session checked (commands run, results). The core stores it and never judges it.
   readonly evidence?: string;
   // A question for a person. Work that does not need the answer continues. Non-blocking unless `blocking` or state "blocked".

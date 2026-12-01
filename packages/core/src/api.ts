@@ -12,7 +12,7 @@
 // - A call that cannot be answered rejects with a `CoreError`. `retryable` says whether the same call may be repeated
 //   unchanged; every entry point is safe to repeat (see its idempotency note).
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
-import type { HealthEntry, Report, ReportState, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
+import type { HealthEntry, Report, ReportState, ReportSurface, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
 
 /** The deterministic id of a Ticket: `key(source instance, start Trigger id, index)`. 16 hex characters; the key of every record, task, Receipt, Thread subscription and work directory. Text a person reads shows `<slug>-<ticketId>` (`displayId`); the tools accept either form. */
 export type TicketId = string;
@@ -320,7 +320,7 @@ export interface TicketView {
   /** How many Assignments have started on this Ticket. */
   readonly assignments: number;
   /** The newest Report the Ticket took. */
-  readonly latestReport?: Report & { readonly receivedAt: number };
+  readonly latestReport?: Omit<Report, "surface"> & { readonly receivedAt: number; readonly surface?: ReportSurface };
   /** The newest delivery of the open period on which Main added context or a pointer: what it told the Executor. */
   readonly deliveryContext?: { readonly context?: string; readonly pointsAt?: string; readonly at: number };
   /** Set once the Ticket ended with a result (Completed with Ready; Dropped with Dropped). */
@@ -479,6 +479,8 @@ export interface ConversationEntry {
   readonly at: number;
   readonly kind: EntryKind;
   readonly text: string;
+  /** `report` only: the expanded Pivot Report catalog surface. */
+  readonly surface?: ReportSurface;
   /** `tool_call` and `tool_result` only: the tool's name. */
   readonly tool?: string;
   /** `tool_call` only: the arguments as JSON, whole. */

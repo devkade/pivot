@@ -1,4 +1,4 @@
-import type { EntryId } from "@pivot/extension-api";
+import type { EntryId, ReportSurface } from "@pivot/extension-api";
 import type { Ended } from "./ticket-lookup.ts";
 
 export type TicketInput = {
@@ -42,6 +42,7 @@ export type TicketCheckpoint = { phase: "start" } | { phase: "settle"; lane: num
 export type TicketResult = {
   state: "ready" | "dropped";
   text: string;
+  surface?: ReportSurface;
   evidence: string | null;
   endedAt: number;
   // This period's Assignments; a Ticket's total is `input.base` plus this.

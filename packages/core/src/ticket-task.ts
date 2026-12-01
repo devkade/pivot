@@ -136,7 +136,10 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
             status: "terminal",
             outcome: {
               status: "completed",
-              result: { state: result.state ?? "ready", text: result.text, evidence: result.evidence, endedAt: runtime.now(), assignments: state.assignments },
+              result: {
+                state: result.state ?? "ready", text: result.text, evidence: result.evidence, endedAt: runtime.now(), assignments: state.assignments,
+                ...(result.surface === undefined ? {} : { surface: result.surface }),
+              },
             },
           };
         }, context);

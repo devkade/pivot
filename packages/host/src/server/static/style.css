@@ -299,6 +299,24 @@ kbd { font: var(--fs-1) var(--mono); }
 .row.report { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--hair); border-left: 4px solid var(--line); border-radius: var(--r-sm); padding: 8px 12px; background: var(--page); }
 .report-meta { display: flex; align-items: center; gap: 8px; }
 .report-text { line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
+.report-surface { display: grid; gap: 12px; min-width: 0; overflow-wrap: anywhere; line-height: 1.5; }
+.report-surface p, .report-surface h3, .report-surface pre, .report-surface ul, .report-surface ol { margin: 0; }
+.report-lead { font-weight: 650; }
+.report-part { min-width: 0; border-top: 1px solid var(--hair); padding-top: 8px; }
+.report-part h3 { margin-bottom: 4px; color: var(--mute); font-size: var(--fs-1); letter-spacing: .03em; text-transform: uppercase; }
+.report-data { background: var(--paper); border: 1px solid var(--hair); border-radius: var(--r-sm); padding: 4px 8px; font: var(--fs-1)/1.5 var(--mono); white-space: pre-wrap; }
+.report-add { color: var(--ok); }
+.report-remove { color: var(--error); }
+.report-change { font-weight: 650; }
+.report-changed .report-files-label { margin-top: 4px; color: var(--mute); font-size: var(--fs-1); }
+.report-files, .report-sequence { padding-left: 20px; }
+.report-diagram, .report-commands, .report-choices { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.report-diagram, .report-choice { background: var(--paper); border: 1px solid var(--hair); border-radius: var(--r-sm); padding: 8px; }
+.report-actors, .report-structure, .report-choice-title { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.report-actor { min-width: 0; border: 1px solid var(--soft); border-radius: var(--r-sm); padding: 0 4px; font: var(--fs-1)/1.5 var(--mono); }
+.report-column { display: grid; gap: 4px; min-width: 0; list-style: none; padding: 0; }
+.report-route { display: inline-block; margin-right: 8px; }
+.report-choice .report-data { margin-top: 4px; }
 .report-failed, .report-blocked, .report-attention { border-left-color: var(--error); }
 .chip { font: var(--fs-1) var(--mono); border: 1px solid var(--soft); border-radius: var(--r-sm); padding: 0 8px; background: var(--paper); color: var(--mute); }
 .chip-ready { color: var(--ok); border-color: currentColor; }

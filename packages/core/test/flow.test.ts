@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ExecutorConversation, ExecutorExtension } from "@pivot/extension-api";
+import { expandReportSurface, type ExecutorConversation, type ExecutorExtension } from "@pivot/extension-api";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { ticketIdOf } from "../src/ids.ts";
 import { assertRecovered, crashAndReopen } from "./recovery-kit.ts";
 import { call, CONSOLE_SOURCE, consoleTrigger, mainThatAnswersInText, observedTelemetry, parseReport, parseTrigger, say, scripted, SOURCE, withPivot, withTimeout } from "./kit.ts";
+import { REPORT_SURFACE } from "./report-surface-fixture.ts";
 
 const OPTIONS = { timeout: 30_000 };
 
@@ -58,7 +59,7 @@ test("a Ticket flows from a Trigger to a relayed result and a sealed Executor co
   const exec = scripted((last) =>
     last.role === "toolResult"
       ? say("finished")
-      : call("report", { state: "ready", text: "hello.txt written", evidence: "cat hello.txt printed hi" }),
+      : call("report", { state: "ready", text: "hello.txt written", evidence: "cat hello.txt printed hi", surface: REPORT_SURFACE }),
   );
   const { extension, conversations } = profileExecutor({ submit: true });
   const telemetry = observedTelemetry();
@@ -79,6 +80,12 @@ test("a Ticket flows from a Trigger to a relayed result and a sealed Executor co
     assert.equal(view?.assignments, 1);
     assert.equal(view?.outcome?.text, "hello.txt written");
     assert.equal(view?.outcome?.evidence, "cat hello.txt printed hi");
+    const expanded = expandReportSurface(REPORT_SURFACE);
+    assert.deepEqual(view?.latestReport?.surface, expanded);
+    const relay = (await core.entries({ conversation: "main" })).items.find((entry) => entry.kind === "report");
+    assert.deepEqual(relay?.surface, expanded);
+    assert.doesNotMatch(relay?.text ?? "", /Private console lead/);
+    assert.deepEqual(expanded.messages[1].updateComponents.components[0].children, ["lead", "how", "changed", "picture", "commands", "next", "differences"]);
     assert.deepEqual(await core.read({ kind: "open-tickets" }), []);
 
     assert.equal((await core.read({ kind: "receipt", messageId: ack!.messageId! }))?.status, "sent");

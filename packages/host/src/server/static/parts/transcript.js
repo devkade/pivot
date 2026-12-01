@@ -12,6 +12,7 @@
 // - a thought's text is drawn only once it is opened: a shut thought is a label and its size, never an excerpt.
 
 import { renderMarkdown } from "./markdown.js";
+import { renderReportSurface } from "./report-surface.js";
 import { defaultLevel, formatUsage, shortModel, thinkingLabel } from "../state/model.js";
 import { clock } from "../state/time.js";
 import { clipBody, prettyArgs, stateLabel } from "../state/tools.js";
@@ -196,7 +197,7 @@ function reportRow(row) {
   if (row.tag) meta.append(el("span", "tag", row.tag));
   meta.append(stamp(row.at));
   const body = row.reportBody && row.reportBody.trim() !== "" ? row.reportBody : row.text;
-  box.append(meta, el("div", "report-text", body));
+  box.append(meta, renderReportSurface(el, row.surface) ?? el("div", "report-text", body));
   box.title = (row.text.split("\n")[0] ?? "").trim();
   return box;
 }

@@ -1,3 +1,4 @@
+import type { ReportSurface } from "@pivot/extension-api";
 import type { Message } from "@earendil-works/pi-ai";
 import { AssistantEntry, CompactionEntry, ResetEntry, SystemEntry, ToolResultEntry, UserEntry } from "@earendil-works/pi-durable";
 import type { EntryId, EntryRecord } from "@earendil-works/pi-durable";
@@ -37,7 +38,10 @@ function renderEntry(entry: EntryRecord): ConversationEntry[] {
   // The user's message went straight to a Ticket's Executor, not to Main: Main's own conversation holds only the notice, so it
   // reads as a note rather than as something a person said in a thread (pivot.trigger, above).
   if (entry.kind === "pivot.user-input") return [{ id, at, kind: "system", text: textOf(message) }];
-  if (entry.kind === "pivot.report") return [{ id, at, kind: "report", text: textOf(message) }];
+  if (entry.kind === "pivot.report") {
+    const surface = (entry.data as { surface?: ReportSurface } | undefined)?.surface;
+    return [{ id, at, kind: "report", text: textOf(message), ...(surface === undefined ? {} : { surface }) }];
+  }
   if (entry.kind === "pivot.ticket-created" || entry.kind === "pivot.fault") return [{ id, at, kind: "system", text: textOf(message) }];
   if (UserEntry.is(entry)) {
     const text = textOf(message);

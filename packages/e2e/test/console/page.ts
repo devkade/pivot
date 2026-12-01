@@ -5,6 +5,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Models } from "@earendil-works/pi-ai";
 import type { ConsoleCore } from "@pivot/core";
+import type { ReportSurface } from "@pivot/extension-api";
 import { startHostServer, type HostServer } from "@pivot/host";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 
@@ -15,6 +16,7 @@ export interface FakeEntry {
   readonly at: number;
   readonly kind: string;
   readonly text?: string;
+  readonly surface?: ReportSurface;
   // A tool step's fields, as the core writes them.
   readonly tool?: string;
   readonly args?: string;

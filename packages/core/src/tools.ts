@@ -1,7 +1,7 @@
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import type { Tx } from "@earendil-works/pi-durable";
 import { arr, bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
-import { CORE_EXTENSION_NAMES, threadKey } from "@pivot/extension-api";
+import { CORE_EXTENSION_NAMES, reportSurfaceSchema, threadKey } from "@pivot/extension-api";
 import { CoreError } from "./errors.ts";
 import { handoverJob, type JobTask } from "./job-task.ts";
 import { isJobGroupLeader, openJobIn, type JobOrigin } from "./jobs.ts";
@@ -275,6 +275,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     parameters: obj({
       state: oneOf(REPORT_STATES, { description: "progress, idle, ready, blocked, failed or dropped" }),
       text: str({ description: "The summary a person reads" }),
+      surface: opt(reportSurfaceSchema),
       evidence: opt(str({ description: "On ready: what you checked (commands run, results)" })),
       question: opt(str({ description: "A question for a person. Work that does not need the answer continues" })),
       blocking: opt(bool({ description: "With question: nothing more can happen until it is answered (implied by state blocked)" })),
@@ -290,6 +291,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ticketId,
           state: args.state,
           text: args.text,
+          ...(args.surface === undefined ? {} : { surface: args.surface }),
           ...(args.evidence === undefined ? {} : { evidence: args.evidence }),
           ...(args.question === undefined ? {} : { question: args.question }),
           ...(args.blocking === undefined ? {} : { blocking: args.blocking }),

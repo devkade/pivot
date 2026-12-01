@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { CoreError } from "../src/index.ts";
 import { observedTelemetry, parseReport, say, scripted, SOURCE, withPivot, withTimeout } from "./kit.ts";
+import { REPORT_SURFACE } from "./report-surface-fixture.ts";
 
 test("report records and relays states, ignores repeats and ends the Ticket only on the first ready", { timeout: 30_000 }, async () => {
   const main = scripted(() => say("ok"));
@@ -20,6 +21,16 @@ test("report records and relays states, ignores repeats and ends the Ticket only
       core.report({ ticketId, state: "nope" as never, text: "x" }),
       (error: unknown) => error instanceof CoreError && error.code === "invalid_input",
     );
+    const picture = structuredClone(REPORT_SURFACE);
+    Object.assign(picture.messages[2].updateDataModel.value.picture, { type: "unknown" });
+    const preview = structuredClone(REPORT_SURFACE);
+    Object.assign(preview.messages[2].updateDataModel.value.next.options[0]!, { preview: { type: "unknown" } });
+    const component = structuredClone(REPORT_SURFACE);
+    Object.assign(component.messages[1].updateComponents.components[0], { component: "HTML" });
+    for (const surface of [picture, preview, component]) {
+      await assert.rejects(core.report({ ticketId, state: "progress", text: "x", surface }),
+        (error: unknown) => error instanceof CoreError && error.code === "invalid_input");
+    }
 
     assert.deepEqual(await core.report({ ticketId, state: "progress", text: "halfway" }), { result: "accepted", stage: "open" });
     assert.deepEqual(await core.report({ ticketId, state: "progress", text: "halfway" }), { result: "ignored", stage: "open" });
@@ -27,6 +38,8 @@ test("report records and relays states, ignores repeats and ends the Ticket only
     const open = await core.read({ kind: "ticket", ticketId });
     assert.equal(open?.stage, "open");
     assert.equal(open?.latestReport?.state, "blocked");
+    assert.equal(open?.latestReport?.surface, undefined);
+    assert.ok((await core.entries({ conversation: "main" })).items.filter((entry) => entry.kind === "report").every((entry) => entry.surface === undefined));
     assert.equal(open?.outcome, undefined);
     await withTimeout(main.whenCalls(2), "the two relayed Reports");
     assert.deepEqual(

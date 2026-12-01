@@ -260,6 +260,7 @@ export function buildRows(entries, options = {}) {
         tag: entry.tag,
         role: roleOf(entry),
         ...(isReport ? { reportState: reportState(entry.text ?? ""), reportBody: reportBody(entry.text ?? "") } : {}),
+        ...(isReport && entry.surface !== undefined ? { surface: entry.surface } : {}),
       });
       continue;
     }

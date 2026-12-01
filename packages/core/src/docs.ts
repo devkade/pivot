@@ -1,6 +1,6 @@
 import { defineDoc, defineDocFamily } from "@earendil-works/pi-durable";
 import type { JsonObject } from "@earendil-works/pi-durable";
-import type { EntryId } from "@pivot/extension-api";
+import type { EntryId, ReportSurface } from "@pivot/extension-api";
 import type { JobOrigin, JobOwner, JobProcess, JobState } from "./jobs.ts";
 
 const CHECKPOINT_AFTER_DELTAS = 8;
@@ -177,6 +177,7 @@ export const TicketThreadsDoc = defineDocFamily<TicketThreadsState, null>({
 export type StoredReport = {
   state: string;
   text: string;
+  surface?: ReportSurface;
   evidence: string | null;
   receivedAt: number;
   question?: string | null;
@@ -204,7 +205,7 @@ export type TicketStateValue = {
   // How this period ended: its own Report, or `retry`'s synthetic `dropped` result when a switch ends it so the Ticket
   // can move to another Executor. Nothing reads which. A record stored with the `switched` flag F4f added carries a
   // field no reader asks for.
-  result: { state: "ready" | "dropped"; text: string; evidence: string | null; at: number } | null;
+  result: { state: "ready" | "dropped"; text: string; evidence: string | null; at: number; surface?: ReportSurface } | null;
   assignments: number;
   // null: no question was ever asked in this period. Records written before S5 hold null and lack `idle`.
   attention: AttentionState | null;

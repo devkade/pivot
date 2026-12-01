@@ -60,6 +60,8 @@ export type {
   WatchdogExtension,
 } from "./extension.ts";
 export type { Assignment, AssignmentReason, Report, ReportState } from "./report.ts";
+export { expandReportSurface, REPORT_CATALOG_ID, reportSurfaceSchema } from "./report-surface.ts";
+export type { ReportSurface, ReportSurfaceInput } from "./report-surface.ts";
 export { threadKey } from "./thread.ts";
 export type { ThreadKey } from "./thread.ts";
 export type { Author, Receive, ReplyTarget, SourceInstance, Trigger } from "./trigger.ts";

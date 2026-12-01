@@ -1,5 +1,6 @@
+import { isDeepStrictEqual } from "node:util";
 import type { TaskId } from "@earendil-works/pi-durable";
-import type { Report, ReportState } from "@pivot/extension-api";
+import { expandReportSurface, type Report, type ReportState, type ReportSurface } from "@pivot/extension-api";
 import type { ReportResult, TicketStage } from "./api.ts";
 import { applyReport, checkReportFields, sameReport, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
@@ -31,7 +32,7 @@ const endedStage = (state: "ready" | "dropped"): TicketStage => (state === "drop
 // Report.
 export type ReportInput = Report & { readonly heartbeat?: boolean; readonly note?: boolean };
 
-export async function report(rt: Runtime, input: ReportInput): Promise<ReportResult> {
+function validateReport(input: ReportInput): ReportSurface | undefined {
   if (
     typeof input?.ticketId !== "string" ||
     input.ticketId === "" ||
@@ -42,6 +43,18 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     throw new CoreError("invalid_input", "report: ticketId, a known state and text are required");
   }
   checkReportFields(input);
+  if (input.surface === undefined) return undefined;
+  try {
+    return expandReportSurface(input.surface);
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    throw new CoreError("invalid_input", `report: ${error.message}`);
+  }
+}
+
+export async function report(rt: Runtime, input: ReportInput): Promise<ReportResult> {
+  const surface = validateReport(input);
+  const presentation = surface === undefined ? {} : { surface };
   const evidence = input.evidence ?? null;
   const ending = input.state === "ready" || input.state === "dropped" ? input.state : undefined;
 
@@ -66,7 +79,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       if (ending === undefined || repeats) return { kind: "ignored", stage: endedStage(recordedState), latch };
     }
     const latest = state.latestReport;
-    if (recorded === null && sameReport(latest, input)) return { kind: "ignored", stage: "open" };
+    if (recorded === null && sameReport(latest, input) && isDeepStrictEqual(latest?.surface, surface)) return { kind: "ignored", stage: "open" };
 
     const now = rt.now();
     const seq = state.reportSeq + 1;
@@ -77,6 +90,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     state.latestReport = {
       state: input.state,
       text: input.text,
+      ...presentation,
       evidence,
       receivedAt: now,
       question: input.question?.trim() ?? null,
@@ -85,7 +99,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       ...(input.heartbeat === true ? { heartbeat: true } : {}),
       ...(input.note === true ? { note: true } : {}),
     };
-    if (ending !== undefined) state.result = { state: ending, text: input.text, evidence, at: now };
+    if (ending !== undefined) state.result = { state: ending, text: input.text, evidence, at: now, ...presentation };
 
     const startThread = inputOf(record).startThread;
     const threads = (await tx.doc(TicketThreadsDoc, input.ticketId, null)).threads;
@@ -120,7 +134,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       whenBusy: "followUp",
       entry: {
         kind: "pivot.report",
-        data: { ticketId: input.ticketId, state: input.state, text: input.text, evidence, seq, startThread },
+        data: { ticketId: input.ticketId, state: input.state, text: input.text, evidence, seq, startThread, ...(surface === undefined ? {} : { surface }) },
       },
     });
     const firstEnding = ending !== undefined && recorded === null;
