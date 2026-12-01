@@ -32,6 +32,26 @@ class Tools(unittest.TestCase):
         self.assertEqual(record["trial_exits"], {"01-x": 0, "02-y": 0})
         self.assertEqual(len((self.tmp / "bench/started").read_text().splitlines()), 2)
 
+    def test_rerun_bundles_records_a_failed_trial_and_each_retry(self):
+        # 02-y's harbor exits 3 the first time and succeeds on the retry; every attempt leaves its own record and log.
+        fake(self.bin, "harbor", '''bundle=$(basename "$4")
+echo "attempt $bundle"
+if [ "$bundle" = 02-y ] && [ ! -e "$BENCH_HOME/retried" ]; then echo "boom"; exit 3; fi
+''')
+        (self.tmp / "bench/bundles/b1/tasks").mkdir(parents=True)
+        rerun = lambda job, *bundles: subprocess.run([sys.executable, str(TOOLS / "rerun-bundles.py"), "b1", job, *bundles], env=self.env, capture_output=True, text=True)
+        first = rerun("again", "01-x", "02-y")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        (self.tmp / "bench/retried").touch()
+        retry = rerun("retry", "02-y")
+        self.assertEqual(retry.returncode, 0, retry.stderr)
+        records = [json.loads(line) for line in (self.tmp / "bench/runs.jsonl").read_text().splitlines()]
+        self.assertEqual([(r["batch"], r["rerun_of"], r["trial_exits"]) for r in records],
+                         [("again", "b1", {"01-x": 0, "02-y": 3}), ("retry", "b1", {"02-y": 0})])
+        failed_log = Path(records[0]["job"]) / "02-y.harbor.log"
+        self.assertEqual(failed_log.read_text().split(), ["attempt", "02-y", "boom"])
+        self.assertTrue(all("finished" in r for r in records))
+
     def test_stop_batch_signals_only_the_trials_of_its_job(self):
         # 01-x--t__zzz99 is the same bundle run by another batch on the host: a bundle name is not enough.
         fake(self.bin, "docker", '''case "$1" in
