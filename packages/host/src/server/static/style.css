@@ -210,7 +210,7 @@ kbd { font: var(--fs-1) var(--mono); }
   border-radius: var(--r-sm);
   text-align: left;
   display: grid;
-  grid-template-columns: 16px 1fr auto;
+  grid-template-columns: 16px 1fr auto auto;
   align-items: center;
   gap: 8px;
   transition: background-color 120ms ease;
@@ -218,11 +218,16 @@ kbd { font: var(--fs-1) var(--mono); }
 .nav-item:hover, .nav-item.active { background: var(--block); }
 .nav-item .nav-title { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-item .nav-age { font: var(--fs-1) var(--mono); color: var(--faint); font-variant-numeric: tabular-nums; }
+/* The state in words beside its glyph: the glyph alone said nothing to most readers (#149). */
+.nav-item .nav-word { font-size: var(--fs-1); color: var(--mute); white-space: nowrap; }
 .nav-item .state { font-size: var(--fs-1); text-align: center; color: var(--mute); }
 .nav-item .state.working { color: var(--ink); }
 .nav-item .state.completed { color: var(--ok); }
-.nav-item .state.failed { color: var(--error); }
+.nav-item .state.failed, .nav-item .state.blocked { color: var(--error); }
 .nav-item .state.attention { color: var(--warn); }
+.nav-item:has(.state.blocked) .nav-word { color: var(--error); }
+.nav-more { margin: 4px 16px; padding: 4px 8px; align-self: flex-start; border: 1px solid var(--soft); border-radius: var(--r-sm); font-size: var(--fs-1); color: var(--mute); }
+.nav-more:hover { color: var(--ink); }
 .nav-section { margin: 12px 16px 4px; font: var(--fs-1) var(--mono); color: var(--mute); }
 .nav-section-toggle { display: flex; align-items: center; gap: 4px; width: 100%; text-align: left; }
 .nav-section-toggle .chevron.open { transform: rotate(90deg); }

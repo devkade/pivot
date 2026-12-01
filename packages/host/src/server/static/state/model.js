@@ -58,6 +58,62 @@ export const TICKET_SECTION = {
   stopped: "finished",
 };
 
+/** The statuses of each section, for the list's reads: `status=` filters of `/api/tickets`. */
+export const SECTION_STATUSES = {
+  inFlight: Object.keys(TICKET_SECTION).filter((status) => TICKET_SECTION[status] === "inFlight"),
+  finished: Object.keys(TICKET_SECTION).filter((status) => TICKET_SECTION[status] === "finished"),
+};
+
+// How each status reads in a list row: a glyph, a tone and a short word, so the state is never a glyph alone (#149).
+// Blocked waits for a person's answer (GLOSSARY: Blocked); Attention has a question but carries on with its
+// recommendation (GLOSSARY: Attention): they share neither glyph nor tone.
+export const TICKET_LOOK = {
+  working: { icon: "\u25cf", tone: "working", word: "진행 중" },
+  idle: { icon: "\u25cb", tone: "muted", word: "대기 중" },
+  attention: { icon: "?", tone: "attention", word: "질문 있음" },
+  blocked: { icon: "!", tone: "blocked", word: "답 필요" },
+  faulted: { icon: "\u2717", tone: "failed", word: "오류" },
+  completed: { icon: "\u2713", tone: "completed", word: "완료" },
+  dropped: { icon: "\u2013", tone: "muted", word: "중단" },
+  stopped: { icon: "\u25a0", tone: "muted", word: "중지됨" },
+};
+
+/** A status the page does not know yet still reads as something: its own name, in a muted tone. */
+export const lookOf = (status) => (Object.hasOwn(TICKET_LOOK, status) ? TICKET_LOOK[status] : { icon: "\u00b7", tone: "muted", word: status });
+
+// The oldest open question's age decides among the Tickets that wait on a person; a Ticket with none sorts last.
+const oldestQuestion = (ticket) => Math.min(...(ticket.questions ?? []).map((question) => question.askedAt), Number.POSITIVE_INFINITY);
+const WAITS = { blocked: 0, attention: 1 };
+
+/**
+ * The in-flight section's order: Blocked, then Attention, each longest-waiting question first; then every other
+ * Ticket, newest activity first. A new array; `tickets` is left as it was.
+ */
+export function sortInFlight(tickets) {
+  const rank = (ticket) => WAITS[ticket.status] ?? 2;
+  return [...tickets].sort((a, b) => rank(a) - rank(b) || (rank(a) < 2 ? oldestQuestion(a) - oldestQuestion(b) : 0) || b.updatedAt - a.updatedAt);
+}
+
+/**
+ * Reads pages of a list until `more(items)` says enough or the cursor runs out: `readPage(cursor)` answers one page,
+ * `{ items, next, counts }`. A cursor that does not move ends the read as if exhausted, so a server that repeats one
+ * never loops it. Answers every item read, the cursor after them (`undefined` when none remain), and the last page's
+ * counts.
+ * @param {(cursor: string | undefined) => Promise<{ items: any[], next?: string, counts?: object }>} readPage
+ * @param {(items: any[]) => boolean} [more]
+ */
+export async function collectPages(readPage, more = () => true) {
+  const items = [];
+  let cursor;
+  for (;;) {
+    const page = await readPage(cursor);
+    items.push(...page.items);
+    const next = page.next === cursor ? undefined : page.next;
+    if (next === undefined || !more(items)) return { items, next, counts: page.counts };
+    cursor = next;
+  }
+}
+
 /** `"<provider>/<model>"` to the model id alone, for the toolbar, the picker and the transcript. */
 export function shortModel(model) {
   if (!model) return "";

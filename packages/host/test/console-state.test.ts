@@ -53,6 +53,15 @@ type Answer = { status: number; body: unknown } | undefined;
 // A route may answer later (a promise), as a slow server would.
 type Route = (call: Call) => Answer | Promise<Answer>;
 
+// The host's answer to the page's list reads, `status=` filter applied: one page, no cursor. A Ticket given without a
+// status is in flight.
+function listed(tickets: readonly { ticketId: string; status?: string }[], call: Call): Answer {
+  const url = new URL(call.path, "http://console.test");
+  if (url.pathname !== "/api/tickets") return undefined;
+  const statuses = url.searchParams.getAll("status");
+  return { status: 200, body: { items: tickets.filter((ticket) => statuses.includes(ticket.status ?? "working")), counts: {} } };
+}
+
 function harness(route: Route = () => undefined) {
   FakeEventSource.streams = new Streams();
   const calls: Call[] = [];
@@ -66,7 +75,7 @@ function harness(route: Route = () => undefined) {
   const fetch = async (url: URL, init?: { method?: string; body?: string }) => {
     const call: Call = { method: init?.method ?? "GET", path: `${url.pathname}${url.search}`, ...(init?.body === undefined ? {} : { body: JSON.parse(init.body) }) };
     calls.push(call);
-    const answer = (await route(call)) ?? { status: 200, body: call.path.startsWith("/api/history") ? { items: [], next: undefined } : { result: "accepted" } };
+    const answer = (await route(call)) ?? listed([], call) ?? { status: 200, body: call.path.startsWith("/api/history") ? { items: [], next: undefined } : { result: "accepted" } };
     return { ok: answer.status < 400, status: answer.status, json: async () => answer.body };
   };
   const client = createClient({ fetch, EventSource: FakeEventSource, origin: "http://console.test" });
@@ -195,7 +204,7 @@ test("a sent message leaves the draft and tells every composer of its view; text
 
 test("a followed conversation merges its history, then streams after its newest entry; Main's entries refresh the Tickets", async () => {
   const { actions, calls, store, streams } = harness((call) =>
-    call.path.startsWith("/api/history") ? { status: 200, body: { items: [{ id: "1", at: 1, kind: "user", text: "hi" }], next: undefined } } : call.path === "/api/tickets" ? { status: 200, body: { items: [{ ticketId: "T1" }] } } : undefined,
+    call.path.startsWith("/api/history") ? { status: 200, body: { items: [{ id: "1", at: 1, kind: "user", text: "hi" }], next: undefined } } : listed([{ ticketId: "T1" }], call),
   );
   const release = actions.watch(MAIN);
   await settle();
@@ -205,13 +214,13 @@ test("a followed conversation merges its history, then streams after its newest 
   await settle();
   assert.deepEqual([...store.state.conversations.get("main")!.entries.keys()], ["1", "2"]);
   assert.deepEqual(store.state.tickets, [{ ticketId: "T1" }]);
-  assert.ok(calls.some((call) => call.path === "/api/tickets"));
+  assert.ok(calls.some((call) => call.path.startsWith("/api/tickets?")));
   release();
 });
 
 test("with no Ticket open, All follows nothing of its own, and the follow of Main still hears a new Ticket", async () => {
   let tickets: unknown[] = [];
-  const { actions, store, streams } = harness((call) => (call.path === "/api/tickets" ? { status: 200, body: { items: tickets } } : undefined));
+  const { actions, store, streams } = harness((call) => listed(tickets as { ticketId: string; status?: string }[], call));
   actions.open(ALL);
   const releaseAll = actions.watch(ALL);
   await settle();
@@ -278,7 +287,7 @@ test("failed attempts count up until a follow opens, and Retry reopens every fol
 test("a failed Ticket list read keeps the list and marks it stale, and leaves the connection alone; the next read clears it", async () => {
   let fail = false;
   const { actions, store } = harness((call) =>
-    call.path === "/api/tickets" ? (fail ? { status: 503, body: { message: "Pivot is not open" } } : { status: 200, body: { items: [{ ticketId: "T1" }] } }) : undefined,
+    call.path.startsWith("/api/tickets?") && fail ? { status: 503, body: { message: "Pivot is not open" } } : listed([{ ticketId: "T1" }], call),
   );
   await actions.refreshTickets();
   const readAt = store.state.ticketsRead.readAt;
@@ -416,7 +425,7 @@ test("the tabs and the frame's choices are read back on the next visit; junk in 
 
 test("All shows the open Tickets' entries and never Main's: Main is read in its own sidebar", async () => {
   const { actions, store } = harness((call) => {
-    if (call.path === "/api/tickets") return { status: 200, body: { items: [{ ticketId: "T1", status: "working" }] } };
+    if (call.path.startsWith("/api/tickets?")) return listed([{ ticketId: "T1", status: "working" }], call);
     if (!call.path.startsWith("/api/history")) return undefined;
     const main = call.path.includes("conversation=main");
     return { status: 200, body: { items: [{ id: main ? "m1" : "t1", at: main ? 1 : 2, kind: "user", text: main ? "to Main" : "to T1" }], next: undefined } };
@@ -579,7 +588,7 @@ test("stopping a Ticket posts its stop once, says what the core answered, and re
     { status: 404, body: { error: "unknown_ticket", message: "no such Ticket" } },
   ];
   const { actions, calls, store } = harness((call) => {
-    if (call.path === "/api/tickets") return { status: 200, body: { items: [{ ticketId: "T 1", status }] } };
+    if (call.path.startsWith("/api/tickets?")) return listed([{ ticketId: "T 1", status }], call);
     if (call.path.endsWith("/stop")) {
       status = "stopped";
       return answers.shift();
@@ -628,7 +637,7 @@ test("a Ticket past the list's page is read on its own, and the view's Ticket is
 test("sending to an ended Ticket that the core resumes says so and reads the list again; an open Ticket's send does not", async () => {
   let status = "completed";
   const { actions, calls, store } = harness((call) => {
-    if (call.path === "/api/tickets") return { status: 200, body: { items: [{ ticketId: "T1", status }] } };
+    if (call.path.startsWith("/api/tickets?")) return listed([{ ticketId: "T1", status }], call);
     if (call.path === "/api/deliver") {
       const delivery = status === "completed" ? "resumed" : "delivered";
       status = "working";
@@ -641,11 +650,60 @@ test("sending to an ended Ticket that the core resumes says so and reads the lis
   await settle();
   assert.equal(store.state.status, "보냈고, 이 Ticket이 다시 열렸습니다");
   assert.deepEqual(store.state.tickets, [{ ticketId: "T1", status: "working" }], "the list read after the resume");
-  const reads = calls.filter((call) => call.path === "/api/tickets").length;
+  const reads = calls.filter((call) => call.path.startsWith("/api/tickets?")).length;
   assert.equal(await actions.send(ticket("T1"), "and another"), true);
   await settle();
   assert.equal(store.state.status, "이 Ticket의 Executor에게 보냈습니다");
-  assert.equal(calls.filter((call) => call.path === "/api/tickets").length, reads, "a plain delivery reads nothing more");
+  assert.equal(calls.filter((call) => call.path.startsWith("/api/tickets?")).length, reads, "a plain delivery reads nothing more");
+});
+
+// ---- the list's reads (#149) ----------------------------------------------------------------------------------------
+
+test("the list reads every in-flight page to its end, the finished ones a page at a time, and counts them all", async () => {
+  const inFlight = Array.from({ length: 30 }, (_, i) => ({ ticketId: `W${i}`, status: "working" }));
+  const finished = Array.from({ length: 45 }, (_, i) => ({ ticketId: `C${i}`, status: "completed" }));
+  const { actions, calls, store } = harness((call) => {
+    const url = new URL(call.path, "http://console.test");
+    if (url.pathname !== "/api/tickets") return undefined;
+    const open = url.searchParams.getAll("status").includes("working");
+    const all = open ? inFlight : finished;
+    const start = Number(url.searchParams.get("cursor") ?? 0);
+    const end = start + Number(url.searchParams.get("limit"));
+    return { status: 200, body: { items: all.slice(start, end), counts: { working: 30, completed: 45 }, ...(end < all.length ? { next: String(end) } : {}) } };
+  });
+  await actions.refreshTickets();
+  const ids = () => store.state.tickets.map((each: { ticketId: string }) => each.ticketId);
+  assert.equal(ids().filter((id: string) => id.startsWith("W")).length, 30, "every Ticket in flight, past the first page");
+  assert.equal(ids().filter((id: string) => id.startsWith("C")).length, 20, "one page of the finished ones");
+  assert.deepEqual(store.state.finished, { total: 45, more: true });
+  const reads = calls.length;
+  await actions.showMoreFinished();
+  assert.equal(ids().filter((id: string) => id.startsWith("C")).length, 40);
+  await actions.showMoreFinished();
+  assert.equal(ids().filter((id: string) => id.startsWith("C")).length, 45);
+  assert.deepEqual(store.state.finished, { total: 45, more: false });
+  assert.ok(calls.slice(reads).every((call) => /[?&]limit=(20|25)\b/.test(call.path)), "every read names its page size");
+});
+
+test("a list read answered after a newer one started is dropped, so a late answer never puts back an older list", async () => {
+  const pending: (() => void)[] = [];
+  let round = 0;
+  const { actions, store } = harness((call) => {
+    if (!call.path.startsWith("/api/tickets?")) return undefined;
+    const answer = listed([{ ticketId: `R${round}`, status: "working" }], call);
+    // The first read's answers wait; the second's come at once.
+    if (round !== 0) return answer;
+    const { promise, resolve } = Promise.withResolvers<Answer>();
+    pending.push(() => resolve(answer));
+    return promise;
+  });
+  const first = actions.refreshTickets();
+  await settle();
+  round = 1;
+  await actions.refreshTickets();
+  for (const release of pending.splice(0)) release();
+  await first;
+  assert.deepEqual(store.state.tickets, [{ ticketId: "R1", status: "working" }]);
 });
 
 test("when a conversation's first page is told, whether older entries remain is already known, so a summary's cost is not called partial", async () => {

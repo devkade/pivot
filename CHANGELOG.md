@@ -24,6 +24,14 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- The console's sidebar lists every Ticket in flight, however many newer ones there are: it reads them by status and
+  follows the list's cursor to its end, where it used to read one page of 20 and lose a quiet Ticket past it. Blocked
+  Tickets come first, then Attention, each longest-waiting question first, then the rest by newest activity. Each row
+  says its state in a word beside its glyph (진행 중, 대기 중, 질문 있음, 답 필요, 오류, 완료, 중단, 중지됨), and a reader hears
+  the title, the word and the age. The finished section counts every finished Ticket and shows them 20 at a time
+  behind "더 보기" (`console-ticket-list.test.ts`, `console-state.test.ts`,
+  `packages/e2e/test/console/sidebar.e2e.test.ts` at 1280 wide).
+
 - The console says its connection and the Health board in words. The connection is live, reconnecting, or, after
   three failed attempts in a row, "Pivot에 연결할 수 없습니다" with a Retry; both down states give the time Pivot was
   last heard from, and the raw error sits apart from the label. The Health board is one line ("점검 N개 모두 정상" or

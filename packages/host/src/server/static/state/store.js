@@ -64,6 +64,10 @@ export function initialState(saved = {}) {
     panelOpen: saved.panelOpen === true,
     panelTab: saved.panelTab,
     finishedOpen: saved.finishedOpen === true,
+    // The finished section: how many Tickets the core holds in it, whether more remain past those read, and how many
+    // pages of it the person asked for ("더 보기"). The in-flight section is always read whole.
+    finished: { total: 0, more: false },
+    finishedPages: 1,
     // The desktop frame: Main's sidebar hidden, Main enlarged over the body, the primary sidebar collapsed, and the side
     // the primary sidebar sits on (Main sits on the other). The phone has no sidebars and ignores them.
     mainHidden: saved.mainHidden === true,

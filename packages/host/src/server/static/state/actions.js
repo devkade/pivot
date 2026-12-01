@@ -4,7 +4,7 @@
 // (`client.js`).
 
 import { destination } from "./destination.js";
-import { defaultLevel, nextLevel, thinkingLabel, toggleFold } from "./model.js";
+import { collectPages, defaultLevel, nextLevel, SECTION_STATUSES, thinkingLabel, toggleFold } from "./model.js";
 import { formatRoute, parseRoute } from "./route.js";
 import { conversationParam, MAIN, openTickets, sameView, viewKey, viewOfKey } from "./store.js";
 import { closeTab, withTab } from "./tabs.js";
@@ -14,6 +14,9 @@ import { stateLabel } from "./tools.js";
 const OVERRIDE_MAX = 200;
 // A follow that failed (Pivot down: 503) is opened again after this long.
 const RETRY_MS = 2000;
+// The list reads: the in-flight section whole, in pages of the most the host allows; the finished one a page at a time.
+const IN_FLIGHT_PAGE = 25;
+const FINISHED_PAGE = 20;
 const PANEL_OPEN_KEY = "pivot.panel.open";
 const PANEL_TAB_KEY = "pivot.panel.tab";
 const FINISHED_OPEN_KEY = "pivot.sidebar.finishedOpen";
@@ -262,17 +265,44 @@ export function createActions({ store, client, storage, setTimeout, randomId, no
     };
   }
 
-  // A failed read keeps the list it had and marks it stale; it says nothing about the follows' connection.
+  // Each read of the list starts over; only the newest one started is applied, so an older answer arriving late (or a
+  // "더 보기" racing a refresh) never puts back a shorter list.
+  let listReads = 0;
+  const ticketPage = (statuses, limit) => (cursor) => {
+    const query = new URLSearchParams(statuses.map((status) => ["status", status]));
+    query.set("limit", String(limit));
+    if (cursor !== undefined) query.set("cursor", cursor);
+    return client.request(`/api/tickets?${query}`);
+  };
+
+  /**
+   * Reads the list: every in-flight Ticket, following the cursor to its end (a quiet one never drops off), and the
+   * finished ones up to the pages the person asked for, with how many there are in all (#149). A failed read keeps the
+   * list it had and marks it stale; it says nothing about the follows' connection.
+   */
   async function refreshTickets() {
+    const read = ++listReads;
+    const wanted = state.finishedPages * FINISHED_PAGE;
     try {
-      const page = await client.request("/api/tickets");
-      state.tickets = page.items;
+      const [open, done] = await Promise.all([
+        collectPages(ticketPage(SECTION_STATUSES.inFlight, IN_FLIGHT_PAGE)),
+        collectPages(ticketPage(SECTION_STATUSES.finished, FINISHED_PAGE), (items) => items.length < wanted),
+      ]);
+      if (read !== listReads) return;
+      state.tickets = [...open.items, ...done.items];
+      state.finished = { total: SECTION_STATUSES.finished.reduce((sum, status) => sum + (done.counts?.[status] ?? 0), 0), more: done.next !== undefined };
       state.ticketsRead = { failed: false, readAt: now() };
     } catch {
-      if (state.ticketsRead.failed) return;
+      if (read !== listReads || state.ticketsRead.failed) return;
       state.ticketsRead = { ...state.ticketsRead, failed: true };
     }
     store.emit("tickets");
+  }
+
+  /** "더 보기" under the finished section: one more page of it, read with the rest of the list. */
+  function showMoreFinished() {
+    state.finishedPages += 1;
+    return refreshTickets();
   }
 
   // A failed read keeps the entries of the last read that worked, and says so.
@@ -375,6 +405,7 @@ export function createActions({ store, client, storage, setTimeout, randomId, no
      */
     followTicketChanges: () => followOne(MAIN),
     refreshTickets,
+    showMoreFinished,
     refreshHealth,
     refreshAccess,
     loadAgent,
