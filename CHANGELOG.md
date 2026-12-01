@@ -11,7 +11,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
   a Stop button. The first press asks once and says that a Stopped Ticket never reopens; the second stops it through
   the same core `stop` that Main's `stop_ticket` calls (`POST /api/tickets/<id>/stop`, a person's write that a
   foreign Origin cannot make). The status line says what the core answered, and the view and the list then read
-  Stopped (`server-request.test.ts`, `server-http.test.ts`, `console-state.test.ts`,
+  Stopped. A Ticket older than the list's first page, opened by a link or a kept tab, is read on its own, so its
+  state and Stop show too (`server-request.test.ts`, `server-http.test.ts`, `console-state.test.ts`,
   `packages/e2e/test/console/ticket-stop.e2e.test.ts` at 1280 and 390 wide).
 
 ### Changed

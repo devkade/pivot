@@ -69,3 +69,26 @@ test("an ended Ticket has no Stop, and Main has no Ticket head", async () => {
     await context.close();
   }
 });
+
+test("an older Ticket in flight, past the list's first page, still shows its state and stops from its view", async () => {
+  // Twenty newer ended Tickets fill the list's first page (the host asks for 20), so T0 is reached only by its link.
+  const newer = Array.from({ length: 20 }, (_, i) => ({ ticketId: `N${i}`, title: `Newer ${i}`, status: "completed", updatedAt: NOW - i * 1000 }));
+  const paged = await startConsole({
+    tickets: [...newer, { ticketId: "T0", title: "An older Ticket", status: "working", updatedAt: NOW - 86_400_000 }],
+    paged: true,
+    entries: { main: said("main"), T0: said("zero") },
+  });
+  const { context, page } = await openConsole(browser, `${paged.url}#/ticket/T0`, DESKTOP);
+  try {
+    const head = ".ticket-head";
+    await page.waitForSelector(`${head} .ticket-status >> text=진행 중`);
+    await page.click(`${head} .ticket-stop`);
+    await page.click(`${head} .ticket-stop-confirm`);
+    await page.waitForSelector(`${head} .ticket-status >> text=Stopped`);
+    assert.deepEqual(paged.stopped, ["T0"]);
+    assert.equal(await page.isVisible(`${head} .ticket-stop`), false, "nothing left to stop");
+  } finally {
+    await context.close();
+    await paged.close();
+  }
+});

@@ -96,6 +96,19 @@ function remember(map, key, value) {
 /** Where the composer of a view sends: a Ticket view defaults to its own Executor, everything else to Main. */
 export const targetOf = (state, view) => (view.kind === "ticket" ? (state.targets.get(viewKey(view)) ?? "ticket") : "main");
 
+/**
+ * The Ticket a view names, as the list holds it, or else as it was read on its own (`loadTicket`): the list's page
+ * holds only the newest Tickets, and an older one opened by a link or a kept tab is still that Ticket. `undefined` for
+ * a view that is not a Ticket, one not read yet, or one whose read failed.
+ */
+export function ticketOf(state, view) {
+  if (view.kind !== "ticket") return undefined;
+  const listed = state.tickets.find((ticket) => ticket.ticketId === view.id);
+  if (listed !== undefined) return listed;
+  const read = state.ticketViews.get(view.id);
+  return read?.error === undefined ? read : undefined;
+}
+
 /** The catalogue entry of the model a conversation runs now, or `undefined`. */
 export function currentCatalogueModel(agent) {
   const { settings, catalogue } = agent ?? {};
@@ -513,6 +526,19 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
         setError(view, message(error));
       }
       await refreshTickets();
+    },
+
+    /**
+     * Reads one Ticket's view (`/api/tickets/<id>`) into `ticketViews`, for a Ticket the list's page does not hold. A
+     * failed read is kept as `{ error }`.
+     */
+    async loadTicket(view) {
+      try {
+        state.ticketViews.set(view.id, await client.request(`/api/tickets/${encodeURIComponent(view.id)}`));
+      } catch (error) {
+        state.ticketViews.set(view.id, { error: message(error) });
+      }
+      store.emit("ticket", view.id);
     },
 
     /** One row's own line opens it or shuts it. Landing on the default drops the override, so the policy governs it again. */

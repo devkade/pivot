@@ -2,6 +2,7 @@
 // is for good (GLOSSARY: Stopped never resumes), so the first press only asks, saying so; the second stops. The part
 // draws nothing over Main or All. It renders into the box a shell gives it, before the conversation.
 
+import { ticketOf } from "../state/actions.js";
 import { TICKET_SECTION } from "../state/model.js";
 import { sameView } from "../state/store.js";
 import { stateLabel } from "../state/tools.js";
@@ -32,9 +33,17 @@ export function mountTicketHead(box, { store, actions }, { of }) {
   // The view whose stop is being asked about; another view, or the Ticket ending, takes the question away.
   let asking;
   let stopping = false;
+  // A Ticket the list's page does not hold (an older one opened by a link or a kept tab) is read on its own when its
+  // view opens, and again each time the list is read, so its state and Stop follow it as they would on the list.
+  function readOffList(again) {
+    const view = of();
+    if (view.kind !== "ticket" || state.tickets.some((each) => each.ticketId === view.id)) return;
+    if (again || !state.ticketViews.has(view.id)) void actions.loadTicket(view);
+  }
+
   function render() {
     const view = of();
-    const ticket = view.kind === "ticket" ? state.tickets.find((each) => each.ticketId === view.id) : undefined;
+    const ticket = ticketOf(state, view);
     head.hidden = view.kind !== "ticket";
     status.textContent = ticket ? stateLabel(ticket.status) : "";
     status.hidden = ticket === undefined;
@@ -66,7 +75,18 @@ export function mountTicketHead(box, { store, actions }, { of }) {
     render();
   });
 
-  const offs = ["view", "tickets"].map((topic) => store.on(topic, render));
+  const offs = [
+    store.on("view", () => {
+      readOffList(false);
+      render();
+    }),
+    store.on("tickets", () => {
+      readOffList(true);
+      render();
+    }),
+    store.on("ticket", (id) => id === of().id && render()),
+  ];
+  readOffList(false);
   render();
   return {
     destroy() {
