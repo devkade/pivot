@@ -7,7 +7,7 @@ import { setImmediate } from "node:timers/promises";
 import { createActions, entriesOfView, savedChoices, ticketOf } from "../src/server/static/state/actions.js";
 import { createClient } from "../src/server/static/state/client.js";
 import { firstScreen } from "../src/server/static/state/frame.js";
-import { formatRoute, parseRoute } from "../src/server/static/state/route.js";
+import { formatRoute, pageTitle, parseRoute } from "../src/server/static/state/route.js";
 import { ALL, createStore, initialState, viewKey, viewOfKey } from "../src/server/static/state/store.js";
 
 type View = { kind: "main" } | { kind: "all" } | { kind: "ticket"; id: string };
@@ -91,6 +91,14 @@ test("a view written into the URL reads back as the same view, for every kind", 
 
 test("an empty or malformed fragment names no view, so the page opens its default", () => {
   for (const hash of ["", "#", "#/", "#/nope", "#/ticket/", "#/ticket/a/b", "#/ticket/%E0%A4%A", "#main"]) assert.equal(parseRoute(hash), undefined, hash);
+});
+
+test("the document title names the open view first, then the instance, and cuts a long title at whole characters", () => {
+  assert.equal(pageTitle("Main", "dev"), "Main \u00b7 dev");
+  assert.equal(pageTitle("Fix the build", undefined), "Fix the build \u00b7 Pivot", "before the instance is known");
+  const long = pageTitle("가".repeat(59) + "😀😀", "dev");
+  assert.equal(long, `${"가".repeat(59)}\u2026 \u00b7 dev`, "60 characters at most, the last one the ellipsis");
+  assert.equal(pageTitle("가".repeat(60), "dev"), `${"가".repeat(60)} \u00b7 dev`, "60 characters fit whole");
 });
 
 // ---- the store ----------------------------------------------------------------------------------------------------

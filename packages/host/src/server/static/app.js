@@ -7,9 +7,10 @@
 
 import { createActions, savedChoices } from "./state/actions.js";
 import { createClient } from "./state/client.js";
-import { formatRoute, parseRoute } from "./state/route.js";
+import { formatRoute, pageTitle, parseRoute } from "./state/route.js";
 import { firstScreen } from "./state/frame.js";
 import { createStore, initialState, MAIN, sameView, viewOfKey } from "./state/store.js";
+import { titleOf } from "./parts/header.js";
 import { mountShortcutsSheet } from "./parts/sheet.js";
 import { isSheetKey } from "./parts/shortcuts.js";
 import { mountDesktop } from "./shells/desktop.js";
@@ -47,11 +48,9 @@ function writeRoute(push) {
   else history.replaceState(null, "", hash);
 }
 
-// Shows which Pivot this console is attached to, so a dev page is never mistaken for prod.
-store.on("access", () => {
-  const instance = state.access?.identity?.instance;
-  if (instance !== undefined) document.title = `Pivot \u00b7 ${instance}`;
-});
+// The tab names the open view, then which Pivot this console is attached to, so a dev page is never mistaken for prod.
+const writeTitle = () => (document.title = pageTitle(titleOf(state, state.view), state.access?.identity?.instance));
+for (const event of ["access", "view", "tickets", "ticket"]) store.on(event, writeTitle);
 
 mountShortcutsSheet(document.body, ctx, { fallbackFocus: () => shell?.input() });
 

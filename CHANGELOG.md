@@ -24,6 +24,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- The console's tab title names the open view first, then the instance (`Main · <instance>`, `<Ticket title> ·
+  <instance>`, a long title cut at 60 characters), so tabs and the history list tell views apart. A reload while the
+  host is down keeps a Ticket's address, and the next reload opens it (`console-state.test.ts`,
+  `packages/e2e/test/console/view-url.e2e.test.ts`, which also checks reload, Back and Forward, a pasted address, and
+  one read for an unknown Ticket).
+
 - The console picks its layout from the window's width: at 720 px and under it shows the phone layout, one screen at a
   time with a way back to the list of conversations; wider, the desktop layout. Rotating a phone or resizing the
   window swaps the layout in place and keeps what is open, the draft, the caret and the reading position. The open
