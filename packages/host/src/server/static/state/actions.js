@@ -132,7 +132,8 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
     store.emit("frame");
   }
 
-  // A frame field not kept between visits (Main enlarged, the phone's list): a fresh open decides it (`firstScreen`).
+  // A frame field not kept between visits (Main enlarged, the phone's list): a fresh open starts without it, and only
+  // `firstScreen` enlarges Main.
   function setUnsaved(field, on) {
     if (state[field] === on) return;
     state[field] = on;
@@ -391,7 +392,7 @@ export function createActions({ store, client, storage, setTimeout, randomId }) 
       }
       setMainWide(wide);
     },
-    /** The phone: lays the list of conversations over the open one, or takes it away (Back, the activity bar). */
+    /** The phone: lays the list of conversations over the open one, or takes it away (the top bar's list button). */
     setPhoneList: (open) => setUnsaved("phoneList", open),
     setSidebarHidden: (hidden) => setFrame("sidebarHidden", SIDEBAR_HIDDEN_KEY, hidden),
     /** Puts the primary sidebar on `side` ("left" or "right"); Main moves to the other side. */

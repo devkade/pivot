@@ -149,13 +149,12 @@ await actions.refreshTickets();
 actions.followTicketChanges();
 void actions.refreshHealth();
 void actions.refreshAccess();
-// A fresh open shows the view the URL names; with none named, Main enlarged (the desktop draws it so) and, on the phone,
-// the screen PHONE_FIRST names (decision D10).
+// A fresh open shows the view the URL names; with none named, Main: enlarged on the desktop, full screen on the phone
+// (decision D10).
 const named = parseRoute(location.hash);
 const first = firstScreen(named === undefined ? undefined : await actions.resolve(named));
 if (first.mainWide) actions.setMainWide(true);
 actions.open(first.view);
-if (first.phoneList) actions.setPhoneList(true);
 writeRoute(false);
 store.on("view", () => writeRoute(true));
 window.addEventListener("hashchange", async () => {

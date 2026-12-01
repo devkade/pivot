@@ -121,8 +121,8 @@ kbd { font: var(--fs-1) var(--mono); }
   right: 0;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  grid-template-columns: 48px minmax(0, 1fr);
-  grid-template-areas: "top top" "act screens";
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "top" "screens";
 }
 
 /* The desktop frame (shells/desktop.js): a title bar over an activity bar, the primary sidebar, the body and Main's
@@ -308,7 +308,9 @@ kbd { font: var(--fs-1) var(--mono); }
 .ts { font: var(--fs-1) var(--mono); font-variant-numeric: tabular-nums; color: var(--faint); margin-left: 8px; flex: none; }
 .row-foot { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; }
 .row-foot .ts { margin-left: 0; }
-.row-foot .meta { color: var(--faint); font: var(--fs-1) var(--mono); }
+/* The line under an answer (model, level, tokens, cost) can outgrow a phone's width: it shrinks and wraps, never runs
+   past the screen. */
+.row-foot .meta { color: var(--faint); font: var(--fs-1) var(--mono); flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .row-foot .meta::before { content: "\00b7"; margin-right: 8px; }
 
 /* A shut thought is its label and size; its text is drawn only when opened. */
@@ -401,20 +403,16 @@ details.tool.pinned { border-left: 2px solid var(--line); }
 .composer-send:disabled { opacity: 0.6; }
 .composer-send.sending { animation: spin 1s linear infinite; }
 
-/* The phone shell: a top bar over a narrow activity bar and one screen to its right. The list of conversations lies
-   over the open one (phone.js keeps which). */
-[data-shell="phone"] .topbar { grid-area: top; gap: 8px; padding: env(safe-area-inset-top) 4px 0; height: calc(48px + env(safe-area-inset-top)); }
-[data-shell="phone"] .activitybar { padding-bottom: env(safe-area-inset-bottom); }
-[data-shell="phone"] .act { width: var(--target); height: var(--target); }
+/* The phone shell: a top bar that holds the navigation, over one screen at the full width (#195). The list of
+   conversations lies over the open one (phone.js keeps which). */
+[data-shell="phone"] .topbar { grid-area: top; gap: 4px; padding: env(safe-area-inset-top) 4px 0; height: calc(48px + env(safe-area-inset-top)); }
+[data-shell="phone"] .act { flex: none; width: var(--target); height: var(--target); }
 [data-shell="phone"] .act[aria-expanded="true"], [data-shell="phone"] .act[aria-current="page"] { color: var(--ink); background: var(--block); }
 /* No health line to take the slack on the phone: the title (the page's h1) does, keeping the controls at the edge. */
-.phone-heading { flex: 1 1 auto; min-width: 0; margin: 0; font: inherit; display: flex; }
-.phone-back[hidden] + .phone-heading { padding-left: 8px; }
+.phone-heading { flex: 1 1 auto; min-width: 0; margin: 0 0 0 4px; font: inherit; display: flex; }
 /* The keyboard hint is for a keyboard; on a phone its room goes to the input's own controls. */
 [data-shell="phone"] .composer-hints { display: none; }
 [data-shell="phone"] .view-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.phone-back { flex: none; display: grid; place-items: center; color: var(--ink); }
-.phone-back .icon { width: 22px; height: 22px; }
 .phone-screens { grid-area: screens; min-width: 0; min-height: 0; position: relative; display: flex; flex-direction: column; }
 .phone-item { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .phone-list { position: absolute; inset: 0; z-index: 5; background: var(--chrome); overflow-y: auto; padding-bottom: env(safe-area-inset-bottom); }

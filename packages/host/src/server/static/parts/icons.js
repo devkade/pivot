@@ -2,7 +2,7 @@
 // that carries it is named on its own.
 
 const PATHS = {
-  // The activity bar's Ticket list.
+  // The Ticket list: the desktop's activity bar and the phone's top bar.
   tickets: "M4 5h16M4 12h16M4 19h10",
   // The primary sidebar's toggle: a frame with its left column marked.
   sidebar: "M4 4h16v16H4zM9 4v16",
@@ -16,8 +16,6 @@ const PATHS = {
   // Main spreads over the body, and back.
   expand: "M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7",
   shrink: "M4 10h6V4M20 14h-6v6M10 10L4 4M14 14l6 6",
-  // The phone's way back to the list.
-  back: "M15 5l-7 7 7 7",
 };
 
 /** An `<svg>` drawing the icon `name`. */

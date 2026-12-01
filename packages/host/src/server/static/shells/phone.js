@@ -1,7 +1,8 @@
-// The phone shell, after prototype v15: a top bar, a narrow activity bar, and one thing on screen at a time to its
-// right: the open conversation (a Ticket, All or Main) full screen, or the list of conversations laid over it. The panel
-// covers all of it under the top bar. While something lies over the content, the content is inert. The parts are the
-// desktop's; this file only places them and follows the store's `phoneList` and `panelOpen`. It never reaches the server.
+// The phone shell, after prototype v15 with its navigation moved up (#195): a top bar that holds the way to the list of
+// conversations and to Main, and one thing on screen at a time under it, at the full width: the open conversation (a
+// Ticket, All or Main), or the list of conversations laid over it. The panel covers all of it under the top bar. While
+// something lies over the content, the content is inert. The parts are the desktop's; this file only places them and
+// follows the store's `phoneList` and `panelOpen`. It never reaches the server.
 
 import { mountComposer } from "../parts/composer.js";
 import { mountConversation } from "../parts/conversation.js";
@@ -32,18 +33,13 @@ export function mountPhone(root, ctx) {
 
   const topbar = el("header", "topbar");
   topbar.setAttribute("aria-label", "상단 표시줄");
-  const back = button("phone-back", "목록으로", "back");
-  back.setAttribute("aria-controls", LIST_ID);
+  // The list's one control: it opens the list over what is open and takes it away again.
+  const listButton = button("act phone-list-toggle", "목록", "tickets");
+  listButton.setAttribute("aria-controls", LIST_ID);
   // The page's one heading names what is open.
   const heading = el("h1", "phone-heading");
-  topbar.append(back, heading);
-
-  const activity = el("nav", "activitybar");
-  activity.setAttribute("aria-label", "활동 표시줄");
-  const listButton = button("act", "목록", "tickets");
-  listButton.setAttribute("aria-controls", LIST_ID);
   const mainButton = button("act", "Main", "main");
-  activity.append(listButton, mainButton);
+  topbar.append(listButton, heading, mainButton);
 
   const screens = el("main", "phone-screens");
   const item = el("section", "phone-item");
@@ -65,7 +61,7 @@ export function mountPhone(root, ctx) {
   const panel = el("aside", "panel");
   panel.id = "panel";
   panel.setAttribute("aria-label", "패널");
-  frame.append(topbar, activity, screens, panel);
+  frame.append(topbar, screens, panel);
   root.append(frame);
 
   const parts = [
@@ -82,7 +78,7 @@ export function mountPhone(root, ctx) {
     mountPanels(panel, ctx),
   ];
 
-  // The list keeps its own scroll position: hidden, it loses its layout, so Back puts the position back.
+  // The list keeps its own scroll position: hidden, it loses its layout, so bringing it back puts the position back.
   let listScroll = 0;
   function place() {
     const listShown = state.phoneList;
@@ -91,21 +87,27 @@ export function mountPhone(root, ctx) {
     list.hidden = !listShown;
     if (listShown && wasHidden) list.scrollTop = listScroll;
     item.inert = listShown;
-    back.hidden = listShown;
     listButton.setAttribute("aria-expanded", String(listShown));
     if (state.view.kind === "main") mainButton.setAttribute("aria-current", "page");
     else mainButton.removeAttribute("aria-current");
     panel.hidden = !state.panelOpen;
-    for (const under of [activity, screens]) under.inert = state.panelOpen;
+    screens.inert = state.panelOpen;
     // Focus never stays in what just went under the list.
     if (listShown && item.contains(document.activeElement)) listButton.focus();
   }
   const off = [store.on("frame", place), store.on("panel", place), store.on("view", place)];
   place();
 
-  back.addEventListener("click", () => actions.setPhoneList(true));
-  listButton.addEventListener("click", () => actions.setPhoneList(!state.phoneList));
-  mainButton.addEventListener("click", () => actions.open(MAIN));
+  // The top bar stays usable over the panel, so its two ways out close the panel first: what they open has to show.
+  listButton.addEventListener("click", () => {
+    const show = state.panelOpen || !state.phoneList;
+    actions.setPanelOpen(false);
+    actions.setPhoneList(show);
+  });
+  mainButton.addEventListener("click", () => {
+    actions.setPanelOpen(false);
+    actions.open(MAIN);
+  });
   search.addEventListener("input", () => actions.setQuery(search.value));
 
   // The on-screen keyboard shrinks the visual viewport, not the page: the frame follows the visual viewport, so the

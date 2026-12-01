@@ -40,14 +40,15 @@ message says why and which tests or runs stand behind it. Releases are identifie
   enlarging Main closes the panel. A fresh open with nothing in the address shows Main enlarged; an address that names
   a view opens that view (`console-state.test.ts`, `packages/e2e/test/console/desktop.e2e.test.ts` at 1440 and 1280
   wide).
-- On the phone, the console keeps a top bar and a narrow activity bar (the list of conversations, Main) and shows one
-  thing at a time beside it: the open Ticket, All or Main full screen, or the list over it with the search entry.
-  Opening anything takes the list away, Back returns to it at the same scroll position, and whatever lies under the
-  list or the panel cannot be reached until it closes. The composer stays above the on-screen keyboard, long words
-  wrap instead of widening the page, and every control is a 44 px target. A bare
-  address still opens Main first; whether the phone opens on the Inbox or Main is decision D10, still open
-  (`console-state.test.ts`, `packages/e2e/test/console/phone.e2e.test.ts` at 390×844 and 320×640 in light and dark,
-  `look.e2e.test.ts`).
+- On the phone, the console's top bar holds the navigation: the list of conversations at its left, then the open
+  view's name, Main, the connection and the panel toggle. Under it one thing shows at a time at the full width, with
+  no column beside it: the open Ticket, All or Main, or the list over it with the search entry. Opening anything
+  takes the list away, the list button brings it back at the same scroll position, the list and Main buttons close
+  the panel when it is open, and whatever lies under the list or the panel cannot be reached until it closes. The
+  composer stays above the on-screen keyboard, long words and the line under an answer (model, thinking level,
+  tokens, cost) wrap inside the screen instead of running past its edge, and every control is a 44 px target. A bare
+  address opens Main first (decision D10) (`console-state.test.ts`, `packages/e2e/test/console/phone.e2e.test.ts` at
+  390×844 and 320×640 in light and dark, `look.e2e.test.ts`).
 
 ## 0.3.0 — 2026-12-01
 
