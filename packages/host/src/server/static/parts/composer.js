@@ -2,7 +2,7 @@
 // and thinking pickers, the last error and the send button. Drafts live in storage per conversation and the caret in
 // the store, so a shell swap or a view switch gives back what was being written.
 
-import { currentCatalogueModel, targetOf } from "../state/actions.js";
+import { currentCatalogueModel, targetOf, ticketOf } from "../state/actions.js";
 import { formatPrice, thinkingLabel } from "../state/model.js";
 import { resumesOnSend } from "../state/outcome.js";
 import { viewKey } from "../state/store.js";
@@ -78,8 +78,9 @@ export function mountComposer(box, { store, actions }, { of }) {
     targetChip.hidden = !ticket;
     targetChip.textContent = toTicket ? "\u2192 Main" : "\u2192 이 Ticket";
     hints.textContent = `\u21b5 ${toTicket ? "이 Ticket의 Executor에게" : "Main에게"} 보내기 \u00b7 ${modKey()}\u21e7/ 단축키`;
-    // An ended Ticket's composer stays live (decision D4): the label says that sending reopens it.
-    const resumes = toTicket && resumesOnSend(state.tickets.find((each) => each.ticketId === view.id)?.status);
+    // An ended Ticket's composer stays live (decision D4): the label says that sending reopens it. The Ticket is the
+    // listed one, or one past the list's page read on its own.
+    const resumes = toTicket && resumesOnSend(ticketOf(state, view)?.status);
     label.textContent = !ticket ? "Main에게" : resumes ? "이 Ticket의 Executor에게 (보내면 Ticket이 다시 열립니다)" : toTicket ? "이 Ticket의 Executor에게" : "Main에게 (이 Ticket에 대해)";
     input.placeholder = !ticket ? "예: 지금 뭐가 실행 중이야?" : toTicket ? "예: 실패한 테스트를 다시 돌려 줘" : "예: 왜 멈췄어?";
     const sending = state.sending.has(viewKey(view));
@@ -170,6 +171,9 @@ export function mountComposer(box, { store, actions }, { of }) {
     store.on("picker", onPicker),
     // The label follows the Ticket's status: an ended Ticket's says that sending reopens it.
     store.on("tickets", renderMeta),
+    store.on("ticket", (id) => {
+      if (view.kind === "ticket" && id === view.id) renderMeta();
+    }),
     store.on("view", () => {
       const next = of();
       if (viewKey(next) === viewKey(view)) return;

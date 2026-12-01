@@ -24,6 +24,13 @@ export function duration(ms) {
 export const resumesOnSend = (status) => status === "completed" || status === "dropped";
 
 /**
+ * The key a Ticket's view read is good for: the Ticket's id, its status and its last activity, as the list (or a read
+ * on its own) gives them. A Ticket that resumed and ended again has the same id and status but newer activity, so the
+ * outcome read before it no longer holds. `undefined` for no Ticket.
+ */
+export const readKey = (ticket) => (ticket === undefined ? undefined : `${ticket.ticketId}\u0000${ticket.status}\u0000${ticket.updatedAt}`);
+
+/**
  * The summary of `ticket` (a TicketView) once it has ended, else `undefined`. `entries`: the conversation's entries the
  * page holds; `complete`: whether they reach back to the first one. The cost is summed over the answers that carry usage,
  * and is a lower bound (`partial`) while older entries are not loaded. A Stopped Ticket has no outcome and no stored end

@@ -53,6 +53,8 @@ export interface ConsoleServer {
   readonly stopped: string[];
   /** Hands `entries` to every open follow of `conversation` ("main" or a Ticket id), as the core does when one is written. */
   push(conversation: string, entries: readonly FakeEntry[]): void;
+  /** Changes a Ticket as the core holds it (its status, outcome, activity), as a period starting or ending would. */
+  update(ticketId: string, change: Partial<FakeTicket>): void;
   close(): Promise<void>;
 }
 
@@ -65,9 +67,10 @@ function keyOf(conversation: unknown): string {
 
 type Listener = { readonly key: string; readonly listener: (entries: readonly FakeEntry[]) => void };
 
-function fakeCore(fixture: ConsoleFixture, sent: ConsoleServer["sent"], stopped: string[], listeners: Set<Listener>): ConsoleCore {
-  // A stop changes a Ticket's status, so the core keeps its own copy of the list.
-  const tickets: { -readonly [K in keyof FakeTicket]: FakeTicket[K] }[] = fixture.tickets.map((ticket) => ({ ...ticket }));
+type CoreTicket = { -readonly [K in keyof FakeTicket]: FakeTicket[K] };
+
+// A stop, a resume or a test's `update` changes a Ticket, so the core keeps its own copy of the list.
+function fakeCore(fixture: ConsoleFixture, tickets: CoreTicket[], sent: ConsoleServer["sent"], stopped: string[], listeners: Set<Listener>): ConsoleCore {
   return {
     read: async (query: { kind: string; ticketId?: string; conversation?: unknown; limit?: number }) => {
       if (query.kind === "health") return [];
@@ -127,7 +130,8 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
   const sent: ConsoleServer["sent"] = [];
   const stopped: string[] = [];
   const listeners = new Set<Listener>();
-  const core = fakeCore(fixture, sent, stopped, listeners);
+  const tickets: CoreTicket[] = fixture.tickets.map((ticket) => ({ ...ticket }));
+  const core = fakeCore(fixture, tickets, sent, stopped, listeners);
   const server: HostServer = await startHostServer({
     core: () => core,
     models: noModels,
@@ -138,7 +142,12 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
   const push = (conversation: string, entries: readonly FakeEntry[]) => {
     for (const each of listeners) if (each.key === conversation) each.listener(entries);
   };
-  return { url: `http://127.0.0.1:${server.port}/`, sent, stopped, push, close: () => server.close() };
+  const update = (ticketId: string, change: Partial<FakeTicket>) => {
+    const ticket = tickets.find((each) => each.ticketId === ticketId);
+    if (ticket === undefined) throw new Error(`update: no Ticket ${ticketId}`);
+    Object.assign(ticket, change);
+  };
+  return { url: `http://127.0.0.1:${server.port}/`, sent, stopped, push, update, close: () => server.close() };
 }
 
 /**
