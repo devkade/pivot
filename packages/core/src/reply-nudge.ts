@@ -53,7 +53,8 @@ async function readRun(api: HookApi, run: RunSummary, context: Context) {
   const asked = new Set<string>();
   const obligations: { thread: string; alternatives: string[] }[] = [];
   const triggers = new Map<string, { thread: string; asked: boolean }>();
-  const created = new Map<string, string[]>();
+  const created = new Set<string>();
+  const openingOwed = new Set<string>();
   const authorized = new Set<string>();
   const nudged = new Map<string, readonly string[]>();
   const replied = new Set<string>();
@@ -72,9 +73,9 @@ async function readRun(api: HookApi, run: RunSummary, context: Context) {
       const ref = triggerRefIn(entry);
       const ticket = ticketReplyOf(entry);
       if (ticket !== undefined) {
-        const threads = created.get(ticket.triggerRef) ?? [];
-        threads.push(ticket.startThread);
-        created.set(ticket.triggerRef, threads);
+        created.add(ticket.triggerRef);
+        authorized.add(ticket.startThread);
+        openingOwed.add(ticket.startThread);
       }
       if (entry.kind === REPLY_NUDGE_ENTRY) {
         const data = entry.data as { threadKeys?: string[]; obligations?: { thread: string; alternatives: string[] }[] } | undefined;
@@ -91,34 +92,29 @@ async function readRun(api: HookApi, run: RunSummary, context: Context) {
         for (const part of message.content) {
           if (part.type !== "toolCall" || part.name !== "reply") continue;
           const thread = (part.arguments as { threadKey?: unknown } | undefined)?.threadKey;
-          if (typeof thread === "string") replied.add(thread);
+          if (typeof thread === "string") {
+            replied.add(thread);
+            openingOwed.delete(thread);
+          }
         }
       }
     }
     cursor = page.next;
   } while (cursor !== undefined);
   // A creation changes only the obligation for the Trigger it took, even if another Trigger used the same channel.
-  for (const [ref, trigger] of triggers) {
-    const starts = created.get(ref);
-    if (starts !== undefined) {
-      for (const start of starts) {
-        authorized.add(start);
-        asked.add(start);
-      }
-    } else if (trigger.asked) asked.add(trigger.thread);
-  }
+  for (const [ref, trigger] of triggers) if (trigger.asked && !created.has(ref)) asked.add(trigger.thread);
   for (const { thread, alternatives } of obligations) if (!alternatives.some((key) => replied.has(key))) asked.add(thread);
-  return { asked, nudged, replied, restrictReply, authorized, obligations };
+  return { asked, openingOwed, nudged, replied, restrictReply, authorized, obligations };
 }
 
 async function settleRun(rt: Runtime, api: HookApi, run: RunSummary, context: Context): Promise<void> {
   const answer = (await api.entry(run.answer, context))?.model?.find((message) => message.role === "assistant");
   if (answer === undefined || textOf(answer).trim() === "") return;
-  const { asked, nudged, replied, restrictReply, authorized, obligations } = await readRun(api, run, context);
+  const { asked, openingOwed, nudged, replied, restrictReply, authorized, obligations } = await readRun(api, run, context);
   // Already nudged once and still no `reply`: say so where an operator looks, and ask nothing more.
   const lost = [...nudged].filter(([, alternatives]) => !alternatives.some((key) => replied.has(key))).map(([thread]) => thread);
   if (lost.length > 0) rt.emit({ kind: "answer-not-sent", threadKeys: lost });
-  const owed = [...asked].filter((thread) => !replied.has(thread) && !nudged.has(thread));
+  const owed = [...new Set([...openingOwed, ...[...asked].filter((thread) => !replied.has(thread))])].filter((thread) => !nudged.has(thread));
   if (owed.length === 0) return;
   rt.emit({ kind: "reply-nudged", threadKeys: owed });
   await rt.root.submit(

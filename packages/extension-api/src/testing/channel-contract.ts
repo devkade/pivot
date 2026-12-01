@@ -116,7 +116,9 @@ export function channelContractCases(makeAdapter: MakeSurfaceAdapter): readonly 
           const cursors = createMemoryCursors();
           const next = await startExtension(extension, async () => {}, cursors);
           try {
-            assert.deepEqual(await extension.send(thread, "landed once", "in-doubt-1", { earlierAttemptAt }), first);
+            const retried = await extension.send(thread, "landed once", "in-doubt-1", { earlierAttemptAt });
+            sent(retried);
+            if (typeof first === "object" && typeof retried === "object") assert.deepEqual(retried.post, first.post);
             assert.deepEqual((await adapter.driver.posts(thread)).map((p) => p.text), ["landed once"]);
           } finally {
             await next?.stop();

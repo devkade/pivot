@@ -144,21 +144,20 @@ test("RN5: a card that says to answer in plain text is not nudged", OPTIONS, asy
   });
 });
 
-// #109 / PR #111: 40 rounds of 10 tool results put the final answer beyond the old 400-entry cutoff.
-test("RN6: an answer after the first 400 run entries still gets a nudge", OPTIONS, async () => {
+// #109 / PR #111: put the satisfying reply beyond the old 400-entry cutoff.
+test("RN6: a reply after the first 400 run entries settles the answer", OPTIONS, async () => {
   const events: PivotEvent[] = [];
   const main = scripted((last, index) => {
-    if (NUDGE.test(last.text)) return say("Still no reply.");
-    if (index >= 40) return say("There are no open tickets.");
+    if (last.role === "toolResult" && last.text.endsWith(" is sent")) return say("Sent.");
+    if (index >= 40) return call("reply", { threadKey: "fake:channel", text: "There are no open tickets." });
     return fauxAssistantMessage(Array.from({ length: 10 }, () => fauxToolCall("read_tickets", {})), { stopReason: "toolUse" });
   });
   await withPivot({ main, executor: createFakeExecutor(), replyNudge: true, onEvent: (event) => events.push(event) }, async ({ messenger, probe }) => {
     await messenger.emit({ text: "how many tickets are open?" });
     await probe.mainIdle();
-    assert.equal((await probe.mainMessages()).filter((message) => message.role === "toolResult").length, 400);
-    assert.deepEqual(events.filter((event) => event.kind === "reply-nudged"), [{ kind: "reply-nudged", threadKeys: [messenger.channel] }]);
-    assert.equal(main.calls.filter((request) => NUDGE.test(request.text)).length, 1);
-    assert.deepEqual(events.filter((event) => event.kind === "answer-not-sent"), [{ kind: "answer-not-sent", threadKeys: [messenger.channel] }]);
+    assert.equal((await probe.mainMessages()).filter((message) => message.role === "toolResult").length, 401);
+    assert.deepEqual(messenger.posts(messenger.channel).map(({ text }) => text), ["There are no open tickets."]);
+    assert.deepEqual(events.filter((event) => event.kind === "reply-nudged"), []);
   });
 });
 
@@ -263,5 +262,61 @@ test("RN11: a Ticket created without a messenger leaves its answer in Main", OPT
     await probe.mainIdle();
     assert.ok(main.calls.some((last) => openedIn(last) !== undefined));
     assert.equal(main.calls.some((last) => NUDGE.test(last.text)), false);
+  });
+});
+
+test("a reply before the second Ticket opens does not settle its start", OPTIONS, async () => {
+  let ref: string;
+  let thread: string;
+  let turn = 0;
+  const main = scripted((last) => {
+    if (NUDGE.test(last.text)) return call("reply", { threadKey: thread, text: "Second task started." });
+    const trigger = parseTrigger(last.text);
+    if (trigger) {
+      ref = trigger.ref;
+      return call("create_ticket", { triggerRef: ref, brief: "first task" });
+    }
+    const opened = openedIn(last);
+    if (opened && turn++ === 0) {
+      thread = opened.thread;
+      return call("reply", { threadKey: thread, text: "First task started." });
+    }
+    if (turn === 1 && last.role === "toolResult") return call("create_ticket", { triggerRef: ref, brief: "second task", index: 1 });
+    return say("Both tasks are running.");
+  });
+  await withPivot({ main, executor: createFakeExecutor(), replyNudge: true }, async ({ messenger, probe }) => {
+    await messenger.emit({ text: "start both tasks" });
+    await probe.mainIdle();
+    assert.equal(messenger.openedThreads.length, 1);
+    assert.deepEqual(messenger.posts(messenger.openedThreads[0]!.threadKey).map(({ text }) => text), ["First task started.", "Second task started."]);
+  });
+});
+
+test("a Report run can announce a Ticket created from an older Trigger", OPTIONS, async () => {
+  let priorRef: string;
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) {
+      if (last.text.endsWith("start later")) priorRef = trigger.ref;
+      return say("");
+    }
+    if (last.text.startsWith("[report ")) return call("create_ticket", { triggerRef: priorRef, brief: "follow-up task" });
+    const opened = openedIn(last);
+    if (opened) return call("reply", { threadKey: opened.thread, text: "Follow-up started." });
+    return say("");
+  });
+  const telemetry = observedTelemetry();
+  await withPivot({ main, executor: createFakeExecutor(), telemetry, replyNudge: true }, async (pivot) => {
+    const { core, messenger, probe } = pivot;
+    const trigger = await messenger.emit({ text: "current task" });
+    await probe.mainIdle();
+    const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "current task" });
+    await whenAssigned(pivot, telemetry, ticketId);
+    await messenger.emit({ text: "start later" });
+    await probe.mainIdle();
+    await core.report({ ticketId, state: "ready", text: "Current task done." });
+    await probe.mainIdle();
+    assert.equal(messenger.openedThreads.length, 2);
+    assert.deepEqual(messenger.sent.map(({ threadKey, text }) => [threadKey, text]), [[messenger.openedThreads[1]!.threadKey, "Follow-up started."]]);
   });
 });

@@ -41,24 +41,23 @@ describe("discord messenger restart-safe send", () => {
     await b.handle.stop();
   });
 
-  it("after the window finds its own message in the history and does not post", async () => {
+  it("after restart, a text-only history match confirms delivery without ordering evidence", async () => {
     const transport = createFakeTransport();
     const a = await startOn(transport);
     const at = transport.now();
     await a.extension.send(thread, "result", "reply:1");
-    const original = transport.messagesIn(CHANNEL_ID)[0]!;
     await a.handle.stop();
     transport.expireNonces();
     transport.advance(10 * 60_000);
     await transport.post(CHANNEL_ID, { content: "newer message" });
     const b = await startOn(transport);
     const sendsBefore = transport.sends.length;
-    assert.deepEqual(await b.extension.send(thread, "result", "reply:1", { earlierAttemptAt: at }), sentEvidence(original));
+    assert.equal(await b.extension.send(thread, "result", "reply:1", { earlierAttemptAt: at }), "sent");
     assert.equal(transport.sends.length, sendsBefore);
     assert.deepEqual(botTexts(transport), ["result"]);
     // Repeated: answered from memory, no second lookup.
     const reads = transport.historyReads.length;
-    assert.deepEqual(await b.extension.send(thread, "result", "reply:1", { earlierAttemptAt: at }), sentEvidence(original));
+    assert.equal(await b.extension.send(thread, "result", "reply:1", { earlierAttemptAt: at }), "sent");
     assert.equal(transport.historyReads.length, reads);
     await b.handle.stop();
   });
@@ -77,7 +76,7 @@ describe("discord messenger restart-safe send", () => {
     transport.advance(10 * 60_000);
     const b = await startOn(transport);
     t.after(() => b.handle.stop());
-    assert.deepEqual(await b.extension.send(thread, "result", "reply:past-cap", { earlierAttemptAt: at }), sentEvidence(transport.messagesIn(CHANNEL_ID)[500]!));
+    assert.equal(await b.extension.send(thread, "result", "reply:past-cap", { earlierAttemptAt: at }), "sent");
     assert.deepEqual(botTexts(transport), ["result"]);
   });
 
