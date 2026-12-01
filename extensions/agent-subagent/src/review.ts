@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { Context } from "@earendil-works/chord";
-import { configure, defineTool, type ConversationId, type EntryRecord, type ToolExecutionApi, type ToolRegistration } from "@earendil-works/pi-durable";
+import { configure, defineTool, type ConversationHandle, type ConversationId, type EntryRecord, type ToolExecutionApi, type ToolRegistration } from "@earendil-works/pi-durable";
 import { arr, obj, opt, str, type Static } from "@earendil-works/pi-schema";
 import { baseOf } from "./base.ts";
 import { changedPaths, changeBlock, sinceBlock, snapshotTree, writesCover } from "./change.ts";
@@ -136,13 +136,14 @@ export function noVerdictText(digest: string): string {
 export interface OpenForReview {
   readonly id: string;
   readonly finding: Finding;
-  readonly rebuttal?: string;
+  readonly answer?: { readonly command: string; readonly output: string };
 }
 
 export interface ReviewerExtras {
   readonly graph?: string;
   readonly frozen?: readonly Criterion[];
   readonly open?: readonly OpenForReview[];
+  readonly unmet?: readonly string[];
   readonly scratch?: string;
   readonly change?: string;
   readonly unowned?: readonly string[];
@@ -159,6 +160,31 @@ async function unownedChanges(cwd: string, graphText: string | undefined, base: 
   const now = await snapshotTree(cwd);
   const changed = now === undefined ? undefined : await changedPaths(cwd, base, now);
   return (changed ?? []).filter((path) => !graph.nodes.some((node) => writesCover(node.writes ?? [], path)));
+}
+
+function openLine(defect: OpenForReview): string {
+  const { finding } = defect;
+  const where = finding.file === undefined ? "" : ` (${finding.file}${finding.line === undefined ? "" : `:${finding.line}`})`;
+  const criterion = finding.criterion === undefined ? "" : ` [${finding.criterion}]`;
+  const ran = finding.command === undefined ? "" : `\n   Earlier run: ${indented(finding.command)}`;
+  const printed = finding.output === undefined ? "" : `\n   Printed: ${indented(finding.output)}`;
+  const answer = defect.answer === undefined ? "" : `\n   The worker ran in answer: ${indented(defect.answer.command)}\n   Printed: ${indented(defect.answer.output)}`;
+  return `${defect.id}.${criterion}${where}${ran}${printed}${answer}`;
+}
+
+function openBlock(open: readonly OpenForReview[] | undefined): string {
+  if (open === undefined || open.length === 0) return "";
+  return [
+    "",
+    "",
+    "Earlier reviews left these defects open. Account for each one in `previous` of your verdict, by its id. You get where each was found, what was run and what it printed, and what the worker ran in answer; the earlier reviewer's wording and the worker's argument are left out. Run each again and judge it yourself:",
+    ...open.flatMap((defect) => ["", openLine(defect)]),
+  ].join("\n");
+}
+
+function unmetBlock(unmet: readonly string[] | undefined): string {
+  if (unmet === undefined || unmet.length === 0) return "";
+  return `\n\nThese criteria were missed or unproven in the last review: ${unmet.join(", ")}. Judge each again from the work as it is.`;
 }
 
 export function reviewerInput(requests: readonly string[], workDir: string, extras: ReviewerExtras = {}): string {
@@ -201,20 +227,13 @@ export function reviewerInput(requests: readonly string[], workDir: string, extr
           "",
           ...extras.frozen.map((criterion) => `${criterion.id}: ${criterion.statement}${criterion.added === undefined ? "" : ` (added: ${criterion.added})`}`),
         ].join("\n");
-  const open =
-    extras.open === undefined || extras.open.length === 0
-      ? ""
-      : [
-          "",
-          "",
-          "Earlier reviews left these defects open. Account for each one in `previous` of your verdict, by its id:",
-          ...extras.open.flatMap((defect) => ["", `${defect.id}. ${findingLine(defect.finding)}`, ...(defect.rebuttal === undefined ? [] : [`   Rebuttal from the worker: ${indented(defect.rebuttal)}`])]),
-        ].join("\n");
+  const open = openBlock(extras.open);
+  const unmet = unmetBlock(extras.unmet);
   const scope =
-    frozen === "" && open === ""
+    frozen === "" && open === "" && unmet === ""
       ? ""
       : "\n\nThis review covers the criteria above, the open defects, regressions the fixes introduced, and new defects only when you show them by running something. Number a new defect after the ones already given.";
-  return `${base}${change}${unowned}${since}${scratch}${graph}${frozen}${open}${scope}`;
+  return `${base}${change}${unowned}${since}${scratch}${graph}${frozen}${open}${unmet}${scope}`;
 }
 
 const reviewParameters = obj({
@@ -222,7 +241,8 @@ const reviewParameters = obj({
     arr(
       obj({
         defect: str({ pattern: "^D[0-9]+$", description: "The id of a defect in the latest failed review, as printed there (D1, D2, ...)" }),
-        evidence: str({ description: "The command you ran and what it printed, showing the finding is wrong" }),
+        command: str({ minLength: 1, description: "The command you ran that shows the finding is wrong" }),
+        output: str({ minLength: 1, description: "What that command printed" }),
       }),
     ),
   ),
@@ -271,6 +291,23 @@ async function endedInProviderError(api: ToolExecutionApi, childId: Conversation
   return false;
 }
 
+async function retryProviderErrors(api: ToolExecutionApi, childId: ConversationId, handle: ConversationHandle, context: Context): Promise<void> {
+  for (const wait of PROVIDER_RETRY_DELAYS_MS) {
+    if ((await lastVerdict(api, childId, context)) !== undefined || !(await endedInProviderError(api, childId, context))) return;
+    await retryWait.sleep(wait);
+    await (await handle.submit({ type: "input", content: RETRY_INPUT, requestId: `review:${childId}:retry:${wait}` }, context)).wait(context);
+  }
+}
+
+function openForReview(ledger: Ledger, args: ReviewArgs) {
+  const open: OpenForReview[] = ledger.open.map((defect) => {
+    const answer = args.rebuttals?.find((item) => item.defect === defect.id);
+    return { id: defect.id, finding: defect.finding, ...(answer === undefined ? {} : { answer: { command: answer.command, output: answer.output } }) };
+  });
+  const withheld = ledger.open.map((defect) => ({ id: defect.id, claim: defect.finding.claim, evidence: defect.finding.evidence }));
+  return { open, withheld };
+}
+
 export function reviewTool(deps: ReviewDeps): ToolRegistration {
   return defineTool({
     name: REVIEW_TOOL,
@@ -300,10 +337,7 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
       const requests = personRequests(userTexts(entries));
       const graph = await readGraphText(cwd);
       const frozen = criteriaToJudge(ledger, graph !== undefined);
-      const open = ledger.open.map((defect) => {
-        const rebuttal = args.rebuttals?.find((item) => item.defect === defect.id);
-        return { ...defect, ...(rebuttal === undefined ? {} : { rebuttal: rebuttal.evidence }) };
-      });
+      const { open, withheld } = openForReview(ledger, args);
       const reviewer = deps.reviewer();
 
       const childId = await api.commit(async (tx) => {
@@ -339,13 +373,9 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
       if (handle === undefined) {
         return { output: [{ type: "text", text: "The reviewer could not be opened." }], isError: true };
       }
-      const request = { type: "input" as const, content: reviewerInput(requests, cwd, { change: await changeBlock(cwd, baseOf(toolResults(entries))), unowned, ...(since === undefined ? {} : { since }), scratch: `/tmp/pivot-review-${childId}`, ...(graph === undefined ? {} : { graph }), frozen, open }), requestId: `review:${childId}` };
+      const request = { type: "input" as const, content: reviewerInput(requests, cwd, { change: await changeBlock(cwd, baseOf(toolResults(entries))), unowned, ...(since === undefined ? {} : { since }), scratch: `/tmp/pivot-review-${childId}`, ...(graph === undefined ? {} : { graph }), frozen, open, unmet: (ledger.unmet ?? []).map((item) => item.id) }), requestId: `review:${childId}` };
       await (await handle.submit(request, context)).wait(context);
-      for (const wait of PROVIDER_RETRY_DELAYS_MS) {
-        if ((await lastVerdict(api, childId, context)) !== undefined || !(await endedInProviderError(api, childId, context))) break;
-        await retryWait.sleep(wait);
-        await (await handle.submit({ type: "input", content: RETRY_INPUT, requestId: `review:${childId}:retry:${wait}` }, context)).wait(context);
-      }
+      await retryProviderErrors(api, childId, handle, context);
 
       const after = await workDigest(cwd);
       const given = await lastVerdict(api, childId, context);
@@ -356,7 +386,7 @@ export function reviewTool(deps: ReviewDeps): ToolRegistration {
       const reviewed = changed ? [head, CHANGED_LINE, ...rest].join("\n") : [head, ...rest].join("\n");
       const flagged = unowned.length === 0 ? reviewed : `${reviewed}\n\n${unownedLine(unowned)}`;
       const text = `${flagged}\n\nReviews used: ${given === undefined ? done : done + 1} of ${deps.rounds} for this request.`;
-      return { output: [{ type: "text", text }], details: { conversationId: childId, subagent: reviewer.name, ledger: next, ...(changed ? { changed: true } : {}) } };
+      return { output: [{ type: "text", text }], details: { conversationId: childId, subagent: reviewer.name, ledger: next, ...(withheld.length === 0 ? {} : { withheld }), ...(changed ? { changed: true } : {}) } };
     },
   });
 }
