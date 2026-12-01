@@ -1283,3 +1283,42 @@ test("failsWithoutDefect does not count a note with a command and output", () =>
   assert.equal(failsWithoutDefect({ verdict: "fail", findings: [{ claim: "NOTE: fine", evidence: "e", command: "x", output: "y" }] }), true);
   assert.equal(failsWithoutDefect({ verdict: "fail", findings: [{ claim: "Note that the total is wrong", evidence: "e", command: "x", output: "y" }] }), false);
 });
+
+const PERSON = "PERSON-WORDS: make the cut strictly shorter, keep the file name <<odd>> as I wrote it";
+const FRAMED = [
+  "BRIEF-TEXT: write hello.txt",
+  "",
+  "The person's message, verbatim, as Pivot received it. Nobody rewrote it.",
+  "<<<",
+  PERSON,
+  ">>>",
+  "",
+  "Main's assumptions (Main's own reading, not the person's words; check each against the message before you rely on it):",
+  "ASSUMPTION-MAIN: keep it left-aligned",
+  "",
+  "You are working on one Ticket. When you believe the work is done, run your own checks first",
+].join("\n");
+
+test("the reviewer that writes the criteria and every later reviewer get the person's words verbatim beside the brief, and nothing of the Executor's self-check", async () => {
+  const r = await run(
+    [
+      call("touch", { path: "hello.txt", text: "bye" }),
+      call("review"),
+      call("verdict", { verdict: "fail", criteria: [{ id: "C1", result: "missed", statement: "S", evidence: "e" }] }),
+      say("reviewer done"),
+      call("review"),
+      call("verdict", { verdict: "pass", criteria: [{ id: "C1", result: "met", statement: "S", evidence: "e" }] }),
+      say("reviewer done"),
+      say("end"),
+    ],
+    { brief: FRAMED },
+  );
+  assert.equal(r.reviewerSaw.length, 2);
+  for (const seen of r.reviewerSaw) {
+    assert.ok(seen.includes(`<<<\n${PERSON}\n>>>`), "the person's text is there, byte for byte, inside its fence");
+    assert.ok(seen.includes("BRIEF-TEXT: write hello.txt") && seen.indexOf("BRIEF-TEXT") < seen.indexOf(PERSON), "the brief comes first");
+    assert.ok(seen.includes("The first message is Main's brief; the person's own words"), "the input says which is which");
+    assert.ok(seen.includes("ASSUMPTION-MAIN") && seen.includes("not the person's words"), "Main's reading stays labelled as Main's");
+    assert.ok(!seen.includes("run your own checks first"), "the Executor's self-check is cut");
+  }
+});
