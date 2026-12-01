@@ -35,6 +35,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord): Promise
     displayId: displayIdOf(input.ticketId, slugOfTicket(input)),
     start: { source: { ...input.source }, triggerId: input.triggerId, index: input.index },
     startThread: makeThreadKey(input.startThread),
+    ...(attached?.openingAt === undefined ? {} : { openingAt: attached.openingAt }),
     threads: attached && attached.threads.length > 0 ? attached.threads.map((thread) => makeThreadKey(thread.threadKey)) : [makeThreadKey(input.startThread)],
     brief: input.brief,
     title: titleOf(input.brief),

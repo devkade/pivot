@@ -13,6 +13,8 @@ export interface TicketSnapshot {
   readonly assignments: number;
   // The start Trigger's `receivedAt`: when this Ticket's work began. 0 when the Trigger's record is absent.
   readonly startedAt: number;
+  /** When this Ticket opened with an answer channel. Absent when no announcement was tracked. */
+  readonly openingAt?: number;
   readonly latestReport?: { readonly state: string; readonly text: string; readonly receivedAt: number };
 }
 

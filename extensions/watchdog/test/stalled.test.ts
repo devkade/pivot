@@ -51,17 +51,17 @@ describe("stalled-ticket", () => {
 
   it("T3 a new Report or a new Assignment is a new episode", async () => {
     const r = rig();
-    addTicket(r, ticket("A"));
+    const a = addTicket(r, ticket("A"));
     const { wd } = await r.start();
     await wd.tick();
     r.clock.advance(STALL);
     await wd.tick();
     const t1 = r.clock.now();
-    r.reader.tickets[0] = ticket("A", { latestReport: { state: "progress", text: "working", receivedAt: t1 } });
+    r.reader.tickets[0] = { ...a, latestReport: { state: "progress", text: "working", receivedAt: t1 } };
     await wd.tick();
     r.clock.advance(STALL);
     await wd.tick();
-    r.reader.tickets[0] = ticket("A", { assignments: 2 });
+    r.reader.tickets[0] = { ...a, assignments: 2 };
     await wd.tick();
     r.clock.advance(STALL);
     await wd.tick();

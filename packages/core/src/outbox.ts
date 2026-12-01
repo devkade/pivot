@@ -19,6 +19,7 @@ export function toReceipt(messageId: string, state: Readonly<ReceiptState>): Rec
 }
 
 type Started = { readonly started: false; readonly receipt: Receipt } | { readonly started: true; readonly earlier: number | undefined };
+type SendResult = "sent" | "gone" | "failed";
 
 // Sends the text of a pending Receipt through its Channel once and records the answer. A failed send is not an
 // error: the Receipt stays pending and the sweeper retries it, and the Channel's own words are kept so the failure can be
@@ -26,109 +27,130 @@ type Started = { readonly started: false; readonly receipt: Receipt } | { readon
 // Every send is preceded by a commit that counts the attempt, so a Receipt with attempts > 0 may have reached the
 // Channel and the messenger is told so, with the time of the first attempt: a later one that posted nothing must not
 // make an old piece on the platform look recent.
-// A message the Channel accepted is in the Thread: that is the fact `sweepOpenings` reads to decide a new Ticket's
-// silence is over. `gone` counts: the platform found its own message already there.
-async function markHeard(tx: Tx, threadKey: string, at: number): Promise<void> {
-  const thread = await tx.doc(ThreadDoc, threadDocKeyOf(threadKey), null);
-  if (thread.threadKey !== "") thread.lastMessageAt = at;
-}
+// Hold the Thread lock from the silence check through the result commit, so an opening waits for an in-flight reply
+// and sees whether it landed. The receipt lock also excludes the sweeper's terminal failure for this messageId.
+const threadSendLock = (threadKey: string): string => `outbox:thread:${threadDocKeyOf(threadKey)}`;
 
 export function deliverReceipt(rt: Runtime, messageId: string): Promise<Receipt> {
-  return rt.lock(`receipt:${messageId}`, () =>
-    rt.telemetry.startSpan({ name: "pivot.outbox.send", attributes: { messageId } }, async (span) => {
-      const receipt = await rt.harness.snapshot(ReceiptDoc, messageId, CTX);
-      if (!receipt) throw new Error(`no Receipt ${messageId}`);
-      if (receipt.status !== "pending") return toReceipt(messageId, receipt);
+  return rt.lock(`receipt:${messageId}`, async () => {
+    const receipt = await rt.harness.snapshot(ReceiptDoc, messageId, CTX);
+    if (!receipt) throw new Error(`no Receipt ${messageId}`);
+    if (receipt.status !== "pending") return toReceipt(messageId, receipt);
 
-      const thread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(receipt.threadKey), CTX);
-      const channel = thread ? rt.channel(threadChannelOf(thread)) : undefined;
-      if (!channel) {
-        span.setStatus({ status: "error", error: { name: "NoMessenger", message: "no messenger extension for the thread" } });
-        return toReceipt(messageId, receipt);
-      }
-
-      const begun = await rt.harness.commit(async (tx): Promise<Started> => {
-        const doc = await tx.doc(ReceiptDoc, messageId, null);
-        if (doc.status !== "pending") return { started: false, receipt: toReceipt(messageId, doc) };
-        const earlier = doc.attempts > 0 ? (doc.firstAttemptAt ?? doc.lastAttemptAt) : undefined;
-        const now = rt.now();
-        doc.attempts += 1;
-        doc.firstAttemptAt = earlier ?? now;
-        doc.lastAttemptAt = now;
-        doc.updatedAt = now;
-        return { started: true, earlier };
-      }, CTX);
-      if (!begun.started) return begun.receipt;
-      await rt.failpoint("outbox.after-attempt-commit");
-
-      let answer: "sent" | "gone" | "failed" = "failed";
-      let failure: string | undefined;
-      try {
-        answer = await channel.send(
-          makeThreadKey(receipt.threadKey),
-          receipt.text,
-          messageId,
-          begun.earlier === undefined ? undefined : { earlierAttemptAt: begun.earlier },
-        );
-      } catch (error) {
-        failure = error instanceof Error ? error.message : String(error);
-        span.setStatus({ status: "error", error: { name: "SendFailed", message: failure } });
-      }
-      span.setAttributes({ result: answer });
-      await rt.failpoint("outbox.after-send");
-
-      const settled = await rt.harness.commit(async (tx) => {
-        const doc = await tx.doc(ReceiptDoc, messageId, null);
-        if (doc.status === "pending") {
-          doc.updatedAt = rt.now();
-          if (answer !== "failed") {
-            doc.status = answer;
-            delete doc.lastError;
-            const outbox = await tx.doc(OutboxDoc);
-            const index = outbox.pending.indexOf(messageId);
-            if (index >= 0) outbox.pending.splice(index, 1);
-            await markHeard(tx, doc.threadKey, rt.now());
-          } else if (failure !== undefined) {
-            // The person's next question and Main's next turn are minutes away; the words Discord refused have to
-            // survive in the state, not only in a span.
-            doc.lastError = failure;
-          }
-        }
-        return toReceipt(messageId, doc);
-      }, CTX);
-      rt.emit({
-        kind: "receipt",
-        messageId,
-        threadKey: settled.threadKey,
-        result: answer,
-        attempts: settled.attempts,
-        ...(failure !== undefined ? { error: failure } : {}),
-      });
-      await rt.failpoint("outbox.after-status-commit");
-      return settled;
-    }),
-  );
+    return rt.lock(threadSendLock(receipt.threadKey), () => sendInThread(rt, messageId, receipt));
+  });
 }
 
-// Ends a Receipt that has used every attempt: `failed`, out of the outbox index, listed where the health board reads it.
-// Returns the ended Receipt, or `undefined` when it already left pending (another turn or the sweeper got there first).
+function sendInThread(rt: Runtime, messageId: string, receipt: Readonly<ReceiptState>): Promise<Receipt> {
+  return rt.telemetry.startSpan({ name: "pivot.outbox.send", attributes: { messageId } }, async (span) => {
+    const opening = isOpeningReceipt(messageId);
+    const thread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(receipt.threadKey), CTX);
+    // Even an in-doubt opening must stop here: the Channel's dedupe may post if it finds nothing.
+    if (opening && hasHeard(thread?.lastMessageAt, receipt.createdAt)) {
+      return rt.harness.commit(async (tx) => dropOpening(tx, messageId, await tx.doc(ReceiptDoc, messageId, null), rt.now()), CTX);
+    }
+    const channel = thread ? rt.channel(threadChannelOf(thread)) : undefined;
+    if (!channel) {
+      span.setStatus({ status: "error", error: { name: "NoMessenger", message: "no messenger extension for the thread" } });
+      return toReceipt(messageId, receipt);
+    }
+
+    const begun = await beginSend(rt, messageId);
+    if (!begun.started) return begun.receipt;
+    await rt.failpoint("outbox.after-attempt-commit");
+
+    let answer: SendResult = "failed";
+    let failure: string | undefined;
+    try {
+      answer = await channel.send(
+        makeThreadKey(receipt.threadKey),
+        receipt.text,
+        messageId,
+        begun.earlier === undefined ? undefined : { earlierAttemptAt: begun.earlier },
+      );
+    } catch (error) {
+      failure = error instanceof Error ? error.message : String(error);
+      span.setStatus({ status: "error", error: { name: "SendFailed", message: failure } });
+    }
+    span.setAttributes({ result: answer });
+    await rt.failpoint("outbox.after-send");
+
+    const settled = await settleSend(rt, messageId, answer, failure);
+    if (opening && !receipt.openingDispatched) {
+      rt.emit({ kind: "ticket-unanswered", ticketId: messageId.slice(OPENING_PREFIX.length), threadKey: settled.threadKey });
+    }
+    rt.emit({
+      kind: "receipt",
+      messageId,
+      threadKey: settled.threadKey,
+      result: answer,
+      attempts: settled.attempts,
+      ...(failure !== undefined ? { error: failure } : {}),
+    });
+    await rt.failpoint("outbox.after-status-commit");
+    return settled;
+  });
+}
+
+function beginSend(rt: Runtime, messageId: string): Promise<Started> {
+  return rt.harness.commit(async (tx) => {
+    const doc = await tx.doc(ReceiptDoc, messageId, null);
+    if (doc.status !== "pending") return { started: false, receipt: toReceipt(messageId, doc) };
+    const earlier = doc.attempts > 0 ? (doc.firstAttemptAt ?? doc.lastAttemptAt) : undefined;
+    const now = rt.now();
+    doc.attempts += 1;
+    doc.firstAttemptAt = earlier ?? now;
+    doc.lastAttemptAt = now;
+    doc.updatedAt = now;
+    return { started: true, earlier };
+  }, CTX);
+}
+
+function settleSend(rt: Runtime, messageId: string, answer: SendResult, failure: string | undefined): Promise<Receipt> {
+  return rt.harness.commit(async (tx) => {
+    const doc = await tx.doc(ReceiptDoc, messageId, null);
+    if (doc.status !== "pending") return toReceipt(messageId, doc);
+    doc.updatedAt = rt.now();
+    if (isOpeningReceipt(messageId) && !doc.openingDispatched) doc.openingDispatched = true;
+    if (answer === "failed") {
+      if (failure !== undefined) doc.lastError = failure;
+    } else {
+      doc.status = answer;
+      delete doc.lastError;
+      await removePending(tx, messageId);
+      if (answer === "sent") {
+        const thread = await tx.doc(ThreadDoc, threadDocKeyOf(doc.threadKey), null);
+        if (thread.threadKey !== "") thread.lastMessageAt = doc.updatedAt;
+      }
+    }
+    return toReceipt(messageId, doc);
+  }, CTX);
+}
+
+async function dropOpening(tx: Tx, messageId: string, doc: ReceiptState, now: number): Promise<Receipt> {
+  doc.status = "gone";
+  doc.updatedAt = now;
+  delete doc.lastError;
+  await removePending(tx, messageId);
+  return toReceipt(messageId, doc);
+}
+
+async function removePending(tx: Tx, messageId: string): Promise<void> {
+  const outbox = await tx.doc(OutboxDoc);
+  const index = outbox.pending.indexOf(messageId);
+  if (index >= 0) outbox.pending.splice(index, 1);
+}
+
+// A Receipt out of attempts leaves pending. Record an undelivered answer unless it was an opening the Thread no
+// longer needs. Returns undefined if another turn already finalized the Receipt.
 export function endFailedReceipt(rt: Runtime, messageId: string): Promise<Receipt | undefined> {
-  return rt.lock(`receipt:${messageId}`, () =>
-    rt.harness.commit(async (tx) => {
-      const doc = await tx.doc(ReceiptDoc, messageId, null);
-      if (doc.status !== "pending") return undefined;
-      doc.status = "failed";
-      doc.updatedAt = rt.now();
-      const outbox = await tx.doc(OutboxDoc);
-      const index = outbox.pending.indexOf(messageId);
-      if (index >= 0) outbox.pending.splice(index, 1);
-      const kept = (outbox.failed ?? []).filter((id) => id !== messageId);
-      const newest = [...kept, messageId].slice(-OUTBOX_FAILED_KEPT);
-      outbox.failed = newest;
-      return toReceipt(messageId, doc);
-    }, CTX),
-  ).then((ended) => {
-    if (ended === undefined) return undefined;
+  return rt.lock(`receipt:${messageId}`, async () => {
+    if (!isOpeningReceipt(messageId)) return finalizeExhausted(rt, messageId);
+    const receipt = await rt.harness.snapshot(ReceiptDoc, messageId, CTX);
+    if (receipt?.status !== "pending") return undefined;
+    return rt.lock(threadSendLock(receipt.threadKey), () => finalizeExhausted(rt, messageId));
+  }).then((ended) => {
+    if (ended?.status !== "failed") return ended;
     rt.emit({
       kind: "receipt",
       messageId,
@@ -140,6 +162,22 @@ export function endFailedReceipt(rt: Runtime, messageId: string): Promise<Receip
     });
     return ended;
   });
+}
+
+function finalizeExhausted(rt: Runtime, messageId: string): Promise<Receipt | undefined> {
+  return rt.harness.commit(async (tx) => {
+    const doc = await tx.doc(ReceiptDoc, messageId, null);
+    if (doc.status !== "pending") return undefined;
+    if (isOpeningReceipt(messageId)) {
+      const thread = await tx.doc(ThreadDoc, threadDocKeyOf(doc.threadKey), null);
+      if (hasHeard(thread.lastMessageAt, doc.createdAt)) return dropOpening(tx, messageId, doc, rt.now());
+    }
+    doc.status = "failed";
+    await removePending(tx, messageId);
+    const outbox = await tx.doc(OutboxDoc);
+    outbox.failed = [...(outbox.failed ?? []).filter((id) => id !== messageId), messageId].slice(-OUTBOX_FAILED_KEPT);
+    return toReceipt(messageId, doc);
+  }, CTX);
 }
 
 // How long a newly created Ticket's Thread may stay without a message before the core writes the one line that says the
@@ -155,9 +193,9 @@ export type OpeningCounts = { readonly sent: number; readonly dropped: number; r
 // forgets the ones that are no longer needed. A creation writes a held Receipt (`create-ticket.ts`) instead of posting
 // anything; this runs inside the outbox sweep, so no Main run has to finish for it: a run that answered nothing leaves
 // exactly this silence, which is what filling it is for.
-// A line is dropped without sending when the Thread got a message meanwhile (`lastMessageAt`, which every accepted send
-// stamps, Main's own `reply` included) or when the Receipt is no longer `pending` (the fallback already went out).
-export function sweepOpenings(rt: Runtime): Promise<OpeningCounts> {
+// The held list controls when a line can enter the outbox. `deliverReceipt` decides whether it may go out, even on a
+// retry. A heard Thread need not stay on the held list for the rest of the delay.
+export function sweepOpenings(rt: Runtime, deferredThreads?: ReadonlySet<string>): Promise<OpeningCounts> {
   return rt.lock("openings", () =>
     rt.telemetry.startSpan({ name: "pivot.outbox.opening" }, async (span) => {
       const index = await rt.harness.snapshot(OutboxDoc, CTX);
@@ -167,24 +205,20 @@ export function sweepOpenings(rt: Runtime): Promise<OpeningCounts> {
       for (const messageId of held) {
         const receipt = await rt.harness.snapshot(ReceiptDoc, messageId, CTX);
         if (receipt?.status !== "pending") {
-          await releaseOpening(rt, messageId, undefined);
+          await releaseOpening(rt, messageId, false);
           counts.dropped += 1;
           continue;
         }
         const thread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(receipt.threadKey), CTX);
-        if ((thread?.lastMessageAt ?? 0) >= receipt.createdAt) {
-          await releaseOpening(rt, messageId, "gone");
-          counts.dropped += 1;
-          continue;
-        }
-        if (rt.now() - receipt.createdAt < delay) {
+        const shouldWait = deferredThreads?.has(receipt.threadKey) || rt.now() - receipt.createdAt < delay;
+        if (shouldWait && !hasHeard(thread?.lastMessageAt, receipt.createdAt)) {
           counts.waiting += 1;
           continue;
         }
-        await releaseOpening(rt, messageId, undefined, "queue");
-        rt.emit({ kind: "ticket-unanswered", ticketId: openingTicketOf(messageId), threadKey: makeThreadKey(receipt.threadKey) });
+        await releaseOpening(rt, messageId, true);
         const delivered = await deliverReceipt(rt, messageId);
-        if (delivered.status === "sent" || delivered.status === "gone") counts.sent += 1;
+        if (delivered.status === "sent") counts.sent += 1;
+        else if (delivered.status === "gone") counts.dropped += 1;
       }
       span.setAttributes(counts);
       return counts;
@@ -194,21 +228,17 @@ export function sweepOpenings(rt: Runtime): Promise<OpeningCounts> {
 
 // The messageId of an opening line is `open:<ticketId>` (ids.ts `openingMessageId`).
 const OPENING_PREFIX = "open:";
-const openingTicketOf = (messageId: string): string => messageId.slice(OPENING_PREFIX.length);
+export const isOpeningReceipt = (messageId: string): boolean => messageId.startsWith(OPENING_PREFIX);
+// A timestamp before this Ticket opened does not answer for its opening.
+function hasHeard(lastMessageAt: number | undefined, createdAt: number): boolean {
+  return lastMessageAt !== undefined && lastMessageAt >= createdAt;
+}
 
-// Takes one opening line out of the held list. `status`: end it without sending (`gone`); `queue`: hand it to the outbox
-// as an ordinary pending message; both absent: forget it, since its Receipt is no longer pending.
-function releaseOpening(rt: Runtime, messageId: string, status: "gone" | undefined, queue?: "queue"): Promise<void> {
+// Takes one line out of the held list, queuing it for delivery if its Receipt is still pending.
+function releaseOpening(rt: Runtime, messageId: string, queue: boolean): Promise<void> {
   return rt.harness.commit(async (tx) => {
     const outbox = await tx.doc(OutboxDoc);
     outbox.opening = (outbox.opening ?? []).filter((id) => id !== messageId);
-    if (status !== undefined) {
-      const doc = await tx.doc(ReceiptDoc, messageId, null);
-      if (doc.status === "pending") {
-        doc.status = status;
-        doc.updatedAt = rt.now();
-      }
-    }
-    if (queue !== undefined && !outbox.pending.includes(messageId)) outbox.pending.push(messageId);
+    if (queue && !outbox.pending.includes(messageId)) outbox.pending.push(messageId);
   }, CTX);
 }

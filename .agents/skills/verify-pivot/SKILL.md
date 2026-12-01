@@ -20,7 +20,7 @@ All helpers are in `.agents/skills/verify-pivot/scripts/` (run them from anywher
 | `say.sh [--in <thread>] [--plain] [--reply <msg>] <text>` | Post as the driver bot; @mentions Pivot unless `--plain`; prints the message id |
 | `wait-for.sh <thread-or-channel> <regex> [--after <msg>] [--timeout <s>]` | Wait for a Pivot post matching the regex; prints it as JSON. A target that never becomes a channel or thread fails after `--grace` (default 60 s) instead of the timeout |
 | `ticket-id.sh <thread> [--timeout <s>]` | Wait until a Ticket has started in the thread and print its id, read from the run's `status` (Pivot posts no fixed line to match) |
-| `wait-ticket.sh <thread> <ticket> <after-id> [--timeout <s>]` | Wait for a Ticket's result: once the run's status shows the Ticket ended, print the newest Pivot post after `<after-id>` (the thread's own id takes every post in it) as JSON; prints the stage every minute meanwhile. Call it before the next message in that thread, or a later answer is returned |
+| `wait-ticket.sh <thread> <ticket> <after-id> [--timeout <s>]` | After the Ticket ends, print the newest Pivot post newer than `<after-id>` as JSON. Use the confirmed start post's id for new work. Inspect the transcript to distinguish the result from a note, heartbeat or subsequent answer. Prints the stage every minute meanwhile |
 | `messages.ts <thread-or-channel> [limit]` | Raw messages, oldest first, with author ids, reactions, reply targets, thread starts (`node messages.ts ...`) |
 | `transcript.sh <thread-or-channel> <name>` | Save a transcript into evidence |
 | `spans.sh [name-like]` | Save Pivot's telemetry spans into evidence |
@@ -82,7 +82,8 @@ Read the thread, not just one post:
 MID=$($S/say.sh "Write hello.txt containing hi and tell me when done.")
 TICKET=$($S/ticket-id.sh "$MID" --timeout 180)       # the Ticket that started in the thread, from status
 START=$($S/wait-for.sh "$MID" . --timeout 180)        # the thread's first post: Main's own start line, any wording
-$S/wait-ticket.sh "$MID" "$TICKET" "$MID" --timeout 1800 # the result, with the stage printed while it takes minutes
+START_ID=$(jq -er '.id' <<< "$START")
+$S/wait-ticket.sh "$MID" "$TICKET" "$START_ID" --timeout 1800
 # wait-for.sh "$MID" . returns the first post in the thread, which is Main's start line, not the result.
 # A result over 1,900 characters is several posts: wait-ticket.sh gives the last piece, the transcript has the whole text.
 ```

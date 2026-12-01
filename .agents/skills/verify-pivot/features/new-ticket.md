@@ -22,7 +22,7 @@ Preconditions:
 
 - **Ask.** Post the request as the person. Run `MID=$($S/say.sh "Write hello.txt containing hi and tell me when done.")`. A message id prints.
 - **Start.** Run `TICKET=$($S/ticket-id.sh "$MID" --timeout 180)` (the id, from `status`), then `START=$($S/wait-for.sh "$MID" . --timeout 180)`: Main's start line, any wording (see [Drive](../SKILL.md#drive)).
-- **Result.** Run `$S/wait-ticket.sh "$MID" "$TICKET" "$MID" --timeout 1800`. A post before the result can be Main's start line, a note or a heartbeat, and a long result can span several posts. Use the transcript for the full result.
+- **Result.** Run `START_ID=$(jq -er '.id' <<< "$START")` and `$S/wait-ticket.sh "$MID" "$TICKET" "$START_ID" --timeout 1800` so the start post cannot satisfy the wait. Read the transcript to confirm the next post is the result, not a note or heartbeat, and to read all pieces of a long result.
 - **Ignore.** Run `$S/say.sh --plain "just chatting, no request here"`. Wait 30 s. Run `node "$S/messages.ts" "$PIVOT_VERIFY_CHANNEL" 5`. The message has no 👀 reaction or `thread`, and Pivot posts no answer.
 - **Proof.** Run `$S/transcript.sh "$PIVOT_VERIFY_CHANNEL" channel`, `$S/transcript.sh "$MID" new-ticket`, and `$S/spans.sh`, then `$S/stop.sh`.
   - The channel transcript shows the request with `👀x1` and `thread <MID> "<title>" owner PIVOT`.

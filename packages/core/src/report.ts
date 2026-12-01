@@ -91,6 +91,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     const threads = (await tx.doc(TicketThreadsDoc, input.ticketId, null)).threads;
     const attached = threads.filter((thread) => thread.kind === "attached").map((thread) => thread.threadKey);
     const latestMessage = latestMessageOf(input.state, state.deliveries?.at(-1)?.threadKey ?? inputOf(record).resume?.threadKey);
+    const replyThreads = [startThread, ...attached, ...(latestMessage === undefined ? [] : [latestMessage])];
     const threadsLine = [
       `threads: start ${startThread}`,
       ...(attached.length > 0 ? [`attached ${attached.join(", ")}`] : []),
@@ -120,7 +121,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       whenBusy: "followUp",
       entry: {
         kind: "pivot.report",
-        data: { ticketId: input.ticketId, state: input.state, text: input.text, evidence, seq, startThread },
+        data: { ticketId: input.ticketId, state: input.state, text: input.text, evidence, seq, startThread, replyThreads },
       },
     });
     const firstEnding = ending !== undefined && recorded === null;

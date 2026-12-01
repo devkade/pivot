@@ -2,12 +2,15 @@ import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import type { Tx } from "@earendil-works/pi-durable";
 import { arr, bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { CORE_EXTENSION_NAMES, threadKey } from "@pivot/extension-api";
+import type { CreateTicketResult } from "./api.ts";
+import { CTX } from "./ctx.ts";
+import { ThreadDoc, threadChannelOf } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { handoverJob, type JobTask } from "./job-task.ts";
 import { isJobGroupLeader, openJobIn, type JobOrigin } from "./jobs.ts";
-import { parseTriggerRef } from "./ids.ts";
+import { parseTriggerRef, threadDocKeyOf } from "./ids.ts";
 import { resolveLegacyExtension } from "./migrate-identity.ts";
-import { titleOf } from "./messages.ts";
+import { createdText, titleOf } from "./messages.ts";
 import { ticketIdFrom } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { LIST_MAX_LIMIT, LIVE_STATUSES, TICKET_STATUSES } from "./search.ts";
@@ -15,7 +18,7 @@ import { NOTE_MAX } from "./progress.ts";
 import type { createTicketTasks } from "./ticket-task.ts";
 import { formatHealth, formatPage, formatTicket } from "./view-text.ts";
 import { readPrompt } from "./prompt-files.ts";
-import { cardThreadsOf, createdText, wrongThread } from "./reply-threads.ts";
+import { cardThreadsOf, wrongThread } from "./reply-threads.ts";
 
 const REPORT_STATES = ["progress", "idle", "ready", "blocked", "failed", "dropped"] as const;
 
@@ -97,6 +100,12 @@ async function shownId(runtime: Runtime, ticketId: string): Promise<string> {
   return (await runtime.api.read({ kind: "ticket", ticketId }))?.displayId ?? ticketId;
 }
 
+async function ticketOpeningResult(runtime: Runtime, result: CreateTicketResult, title: string): Promise<string> {
+  const thread = result.created ? await runtime.harness.snapshot(ThreadDoc, threadDocKeyOf(result.startThread), CTX) : undefined;
+  const hasChannel = thread !== undefined && runtime.channel(threadChannelOf(thread)) !== undefined;
+  return createdText(await shownId(runtime, result.ticketId), result.created, result.startThread, title, hasChannel);
+}
+
 export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType<typeof createTicketTasks> & { readonly Job: JobTask }) {
   const createTicketTool = defineTool({
     name: "create_ticket",
@@ -124,7 +133,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ...(args.index === undefined ? {} : { index: args.index }),
           ...(args.executor === undefined ? {} : { executor: args.executor }),
         });
-        return text(createdText(await shownId(runtime, result.ticketId), result.created, result.startThread, args.title ?? titleOf(args.brief)));
+        return text(await ticketOpeningResult(runtime, result, args.title?.trim() || titleOf(args.brief)));
       } catch (error) {
         return triggerFailure(error, args.triggerRef);
       }

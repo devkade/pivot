@@ -5,6 +5,7 @@ import {
   type ExtensionHandle,
   type Receive,
   type SourceContext,
+  type TicketSnapshot,
   type WatchdogExtension,
   type WatchdogReader,
 } from "@pivot/extension-api";
@@ -48,14 +49,13 @@ export interface Watchdog extends WatchdogExtension {
 
 const KIND_ORDER = { connection: 0, "stalled-ticket": 1, "ticket-silent": 2 } as const;
 
-// Which open Ticket's Start Thread ever heard from anyone. The core posts nothing when a Ticket is created, so an empty
-// Thread is the only visible sign that Main never told the person the work started (detect.ts). A Thread the Watchdog
-// cannot see is not evidence of silence: the unknown-Thread path speaks about those, so it counts as heard here.
-async function heardTickets(reader: WatchdogReader, open: readonly { readonly ticketId: string; readonly startThread: string }[]): Promise<Set<string>> {
+// A shared Thread can already have posts from older work. A missing Thread is not evidence of silence.
+async function heardTickets(reader: WatchdogReader, open: readonly TicketSnapshot[]): Promise<Set<string>> {
   const heard = new Set<string>();
   for (const ticket of open) {
+    if (ticket.openingAt === undefined) continue;
     const thread = await reader.thread(ticket.startThread);
-    if (thread === undefined || thread.lastMessageAt > 0) heard.add(ticket.ticketId);
+    if (thread === undefined || (thread.lastMessageAt > 0 && thread.lastMessageAt >= ticket.openingAt)) heard.add(ticket.ticketId);
   }
   return heard;
 }

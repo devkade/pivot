@@ -94,8 +94,11 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
     // written when they actually differ, so a Thread answered by its own entry stores nothing extra.
     if (answerEntry !== undefined && answerEntry !== trigger.source.entry) thread.channel = answerEntry as typeof thread.entry;
   }
-  thread.subscriptions.push({ ticketId: ticket.ticketId, kind: "start", at: rt.now() });
-  (await tx.doc(TicketThreadsDoc, ticket.ticketId, null)).threads.push({ threadKey: ticket.startThread, kind: "start", at: rt.now() });
+  const openedAt = rt.now();
+  thread.subscriptions.push({ ticketId: ticket.ticketId, kind: "start", at: openedAt });
+  const ticketThreads = await tx.doc(TicketThreadsDoc, ticket.ticketId, null);
+  ticketThreads.threads.push({ threadKey: ticket.startThread, kind: "start", at: openedAt });
+  if (hasChannel) ticketThreads.openingAt = openedAt;
 
   const cursors = await tx.doc(SourceDoc, sourceKeyOf(ticket.source), null);
   if (cursors.entry === "") {
@@ -107,7 +110,7 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
   const disposition = trigger.disposition;
   if (disposition !== null && disposition.kind === "main-session") disposition.started.push(ticket.ticketId);
 
-  if (hasChannel) await holdOpening(tx, ticket, title, rt.now());
+  if (hasChannel) await holdOpening(tx, ticket, title, openedAt);
   return { created: true, startThread: ticket.startThread };
 }
 

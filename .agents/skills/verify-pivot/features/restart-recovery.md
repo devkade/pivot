@@ -18,11 +18,11 @@ Preconditions:
 
 - Baseline from `README.md`. `crash.sh` and `launch.sh --restart` stand in for launchd's restart (the verify host is not a LaunchAgent).
 
-- **Start slow work.** Run `MID=$($S/say.sh "Run 'sleep 60' in the shell, then write done.txt containing done.")` then `TICKET=$($S/ticket-id.sh "$MID")` and wait for Main's start line (`$S/wait-for.sh "$MID" .`).
+- **Start slow work.** Run `MID=$($S/say.sh "Run 'sleep 60' in the shell, then write done.txt containing done.")`, `TICKET=$($S/ticket-id.sh "$MID")`, and `START_ID=$($S/wait-for.sh "$MID" . | jq -er '.id')` to capture Main's start post.
 - **Crash.** Run `$S/crash.sh`. The host is SIGKILLed and the state is kept.
 - **Talk while down.** Run `C1=$($S/say.sh "Write other.txt containing other.")`. No 👀 reaction appears yet.
 - **Restart.** Run `$S/launch.sh --restart` and `$S/doctor.sh`.
-- **Both finish.** Run `$S/wait-ticket.sh "$MID" "$TICKET" "$MID" --timeout 1800` for the first Ticket's result. A plain `wait-for.sh` can return a note posted before the crash. Run `T2=$($S/ticket-id.sh "$C1" --timeout 300)` for the caught-up request, then `wait-ticket.sh "$C1" "$T2" "$C1"`.
+- **Both finish.** Run `$S/wait-ticket.sh "$MID" "$TICKET" "$START_ID" --timeout 1800`. For the caught-up request, run `T2=$($S/ticket-id.sh "$C1" --timeout 300)`, `START2_ID=$($S/wait-for.sh "$C1" . | jq -er '.id')`, and `$S/wait-ticket.sh "$C1" "$T2" "$START2_ID"`. Verify both results in the transcripts: a note newer than the start can still be returned.
 - **Proof.** Run `$S/transcript.sh "$MID" recovery-1`, `$S/transcript.sh "$C1" recovery-2` and `$S/spans.sh`, then `$S/stop.sh`.
   - Each thread has Main's start line once and one result, and no `ticket <id> opened:` line.
   - `spans.txt` has a `pivot.recovery` span after the restart with `"assignments"` ≥ 1, and `pivot.ticket` `"outcome":"completed"` for both tickets. `assignments` counts only a Ticket whose Executor had started: a crash in the first seconds after the start can give `0`, so wait about 10 s after Main's start line before `crash.sh`.

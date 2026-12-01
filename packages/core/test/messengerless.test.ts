@@ -21,6 +21,9 @@ test("a Trigger from a source without a messenger runs a Ticket and its result i
 
     assert.match(main.calls[0]!.text, /answer: answer in plain text in this conversation/, "the card says how to answer");
     assert.doesNotMatch(main.calls[0]!.text, /reply in thread/);
+    const instruction = main.conversations.flat().find((entry) => entry.role === "toolResult" && entry.text.startsWith("ticket "));
+    assert.ok(instruction);
+    assert.match(instruction.text, /\nnext: Answer in plain text in this conversation/);
 
     const messages = await probe.mainMessages();
     const created = messages.find((message) => message.text.startsWith(`[ticket ${shownAs(ticketId, "write hello.txt containing hi")} created`));

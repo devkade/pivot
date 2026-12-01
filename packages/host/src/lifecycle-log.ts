@@ -21,8 +21,6 @@ export function lifecycleLine(event: PivotEvent): string {
     case "ticket-opened":
       return `pivot: ticket opened ticket=${event.ticketId} thread=${event.startThread}`;
     case "ticket-unanswered":
-      // Nobody wrote in the new Ticket's thread: the core's held line went out, so a silent start is visible in the log
-      // beside the end of the Main run that failed to answer.
       return `pivot: ticket unanswered ticket=${event.ticketId} thread=${event.threadKey}`;
     case "receipt":
       return `pivot: receipt ${event.result} message=${event.messageId} thread=${event.threadKey} attempts=${event.attempts}${event.error !== undefined ? ` error=${errorOf(event.error)}` : ""}${event.final === true ? " final" : ""}`;
