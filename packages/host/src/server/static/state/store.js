@@ -41,6 +41,8 @@ export function initialState(saved = {}) {
     sending: new Set(),
     errors: new Map(),
     agents: new Map(),
+    // GET /api/tickets/<id> per Ticket id, read for a Ticket the list's page does not hold: the view, or `{ error }`.
+    ticketViews: new Map(),
     // `{ key, which: "model" | "thinking" }` while a picker is open, at most one at a time.
     openPicker: undefined,
     // Where each conversation was scrolled to when its part last went away: `{ anchor, offset }` or `{ bottom: true }`.
@@ -72,9 +74,9 @@ export function initialState(saved = {}) {
 }
 
 /**
- * `{ state, on(topic, listener) -> off, emit(topic, detail) }`. Topics: `view`, `tabs`, `tickets`, `conversation`
- * (detail: the viewKey), `connection`, `health`, `access`, `agent` (viewKey), `composer` (viewKey), `sent` (viewKey),
- * `picker`, `panel`, `sidebar`, `frame`, `query`, `sheet`, `status`.
+ * `{ state, on(topic, listener) -> off, emit(topic, detail) }`. Topics: `view`, `tabs`, `tickets`, `ticket` (detail: the
+ * Ticket id), `conversation` (detail: the viewKey), `connection`, `health`, `access`, `agent` (viewKey), `composer`
+ * (viewKey), `sent` (viewKey), `picker`, `panel`, `sidebar`, `frame`, `query`, `sheet`, `status`.
  */
 export function createStore(state = initialState()) {
   const listeners = new Map();

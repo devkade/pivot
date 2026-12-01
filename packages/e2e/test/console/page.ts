@@ -37,6 +37,8 @@ export interface ConsoleFixture {
   readonly tickets: readonly FakeTicket[];
   /** Entries per conversation: `main`, or a Ticket's id. */
   readonly entries: Readonly<Record<string, readonly FakeEntry[]>>;
+  /** Page the Ticket list as the core does: newest first, `limit` of them. Unset, every Ticket is on the one page. */
+  readonly paged?: boolean;
 }
 
 export interface ConsoleServer {
@@ -63,9 +65,12 @@ function fakeCore(fixture: ConsoleFixture, sent: ConsoleServer["sent"], stopped:
   // A stop changes a Ticket's status, so the core keeps its own copy of the list.
   const tickets: { -readonly [K in keyof FakeTicket]: FakeTicket[K] }[] = fixture.tickets.map((ticket) => ({ ...ticket }));
   return {
-    read: async (query: { kind: string; ticketId?: string; conversation?: unknown }) => {
+    read: async (query: { kind: string; ticketId?: string; conversation?: unknown; limit?: number }) => {
       if (query.kind === "health") return [];
-      if (query.kind === "tickets") return { items: tickets, total: tickets.length, counts: {}, asOf: 0 };
+      if (query.kind === "tickets") {
+        const items = fixture.paged === true ? [...tickets].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, query.limit) : tickets;
+        return { items, total: tickets.length, counts: {}, asOf: 0 };
+      }
       if (query.kind === "ticket") {
         // A delivery is addressed to the Ticket's start Thread, so a Ticket the page can write to has one.
         const ticket = tickets.find((each) => each.ticketId === query.ticketId);

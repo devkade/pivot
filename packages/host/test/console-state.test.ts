@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { createActions, entriesOfView, savedChoices } from "../src/server/static/state/actions.js";
+import { createActions, entriesOfView, savedChoices, ticketOf } from "../src/server/static/state/actions.js";
 import { createClient } from "../src/server/static/state/client.js";
 import { firstScreen } from "../src/server/static/state/frame.js";
 import { formatRoute, parseRoute } from "../src/server/static/state/route.js";
@@ -529,4 +529,25 @@ test("stopping a Ticket posts its stop once, says what the core answered, and re
   assert.deepEqual(said, ["Ticket을 중지했습니다", "이미 중지된 Ticket입니다", "이미 끝난 Ticket이라 중지하지 않았습니다: Completed"]);
   await actions.stopTicket(ticket("T 1"));
   assert.equal(store.state.errors.get(viewKey(ticket("T 1"))), "no such Ticket", "a refused stop is the view's error");
+});
+
+test("a Ticket past the list's page is read on its own, and the view's Ticket is the listed one first, then the one read", async () => {
+  const { actions, store } = harness((call) => {
+    if (call.path === "/api/tickets/T%201") return { status: 200, body: { ticketId: "T 1", status: "working" } };
+    if (call.path === "/api/tickets/T2") return { status: 503, body: { error: "unavailable", message: "Pivot is not open" } };
+    return undefined;
+  });
+  const heard: string[] = [];
+  store.on("ticket", (id: string) => heard.push(id));
+  const { state } = store;
+  assert.equal(ticketOf(state, ticket("T 1")), undefined, "not read yet");
+  await actions.loadTicket(ticket("T 1"));
+  await actions.loadTicket(ticket("T2"));
+  assert.deepEqual(state.ticketViews.get("T2"), { error: "Pivot is not open" }, "a failed read is kept as an error");
+  assert.deepEqual(heard, ["T 1", "T2"]);
+  assert.deepEqual(ticketOf(state, ticket("T 1")), { ticketId: "T 1", status: "working" });
+  assert.equal(ticketOf(state, ticket("T2")), undefined, "a failed read names no Ticket");
+  assert.equal(ticketOf(state, MAIN), undefined);
+  (state as { tickets: unknown[] }).tickets = [{ ticketId: "T 1", status: "stopped" }];
+  assert.deepEqual(ticketOf(state, ticket("T 1")), { ticketId: "T 1", status: "stopped" }, "the list wins over an older read");
 });
