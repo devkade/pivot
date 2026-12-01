@@ -1,4 +1,6 @@
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -56,6 +58,36 @@ class TrialCounts(unittest.TestCase):
         self.assertIn("채점 없는 ready 1", html)
         self.assertIn("채점기 오류 1", html)
         self.assertIn("무효 1", html)
+
+
+class ProducedRewards(unittest.TestCase):
+    """Trials as the bundle's test.sh leaves them: an item whose verifier wrote no reward is listed in
+    verifier-errors.txt and gets 0 in reward.json."""
+
+    def load(self, reward, errors=None):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        build.configure([tmp.name])
+        td = build.JOBS / "2026-11-20__10-00-00" / "01-x--t__abc"
+        (td / "verifier").mkdir(parents=True)
+        (td / "verifier/reward.json").write_text(json.dumps(reward))
+        if errors is not None:
+            (td / "verifier/verifier-errors.txt").write_text(errors)
+        (td / "agent/pivot").mkdir(parents=True)
+        (td / "agent/pivot/result.json").write_text(json.dumps({"items": [{"outcome": "ready"}]}))
+        t = build.load_trial(td, build.BENCH / "bundles/fix/tasks/01-x--t", "t")
+        t.invalid = None
+        return t
+
+    def test_the_zero_written_for_a_verifier_error_is_not_a_wrong_ready(self):
+        t = self.load({"item-1": 0}, "item-1\n")
+        self.assertEqual(build.trial_class(t), "verifier_error")
+        c = build.counts({"x": t})
+        self.assertEqual((c["verifier_error"], c["wrong_ready"], c["scored"]), (1, 0, 0))
+
+    def test_a_zero_without_an_error_for_this_item_is_still_a_wrong_ready(self):
+        self.assertEqual(build.trial_class(self.load({"item-1": 0})), "wrong_ready")
+        self.assertEqual(build.trial_class(self.load({"item-1": 0, "item-2": 0}, "item-2\n")), "wrong_ready")
 
 
 if __name__ == "__main__":

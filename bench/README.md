@@ -163,7 +163,7 @@ npx tsc -p bench/tsconfig.json
 python3 -m unittest discover -s bench -p 'test_*.py'
 ```
 
-In the explorer, every count and every cell come from one classification (`trial_class` in `explorer/build.py`): a trial with no reward is `unscored` (or `verifier_error` when the verifier recorded one), never a wrong ready, and it stays out of the pass-rate denominator, which is the scored trials; the summary shows it apart.
+In the explorer, every count and every cell come from one classification (`trial_class` in `explorer/build.py`): a trial with no reward is `unscored`, and one whose item the verifier listed in `verifier-errors.txt` is `verifier_error` even though the bundle's `test.sh` wrote 0 for it. Neither is a wrong ready; both stay out of the pass-rate denominator, which is the scored trials, and the summary shows them apart.
 
 ## Arms
 

@@ -49,7 +49,7 @@ class CopiedBenchTree(unittest.TestCase):
 
 
 def stub(work_ms):
-    return SimpleNamespace(invalid=None, reward=1, outcome="ready", has_db=False, work_ms=work_ms, rv=None, source="s")
+    return SimpleNamespace(invalid=None, reward=1, verr=False, outcome="ready", has_db=False, work_ms=work_ms, rv=None, source="s")
 
 
 class Median(unittest.TestCase):
