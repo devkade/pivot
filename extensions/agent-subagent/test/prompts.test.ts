@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { DELEGATION_TEXT, REVIEWER_TEXT } from "../src/index.ts";
+import { DELEGATION_B1_TEXT, DELEGATION_TEXT, REVIEWER_B1_TEXT, REVIEWER_TEXT } from "../src/index.ts";
 
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
 
 test("the delegation prompt is exactly the pinned wording", () => {
-  assert.equal(sha(DELEGATION_TEXT), "3f650060f629fc8b78a7b396ad889d1ace13d4084f42c4aef20515b0e5444ccd");
+  assert.equal(sha(DELEGATION_TEXT), "de68541ad396ed43ea2fc39a4ba3118fb9535b3cf96ab2cd4b102ec7f68a2863");
 });
 
 test("the reviewer prompt is exactly the pinned wording", () => {
-  assert.equal(sha(REVIEWER_TEXT), "917ee4e7f714e2cbed4aa5f158733fc4cf8a5776269b1d7cce0d79f7ca5eeb44");
+  assert.equal(sha(REVIEWER_TEXT), "b8b609f18e13d925ac687ea5a60d058d1b6c11563311b751e5dea4c7988579b5");
 });
 
 test("the delegation prompt states all four conditions, and the cost test", () => {
@@ -34,7 +34,7 @@ test("the delegation prompt keeps the files as they are after a pass, sends note
 
 test("the delegation prompt tells the session the reviews are limited and what to report when they are used up", () => {
   const flat = DELEGATION_TEXT.replace(/\s+/g, " ");
-  assert.ok(flat.includes("Each request gets a fixed number of reviews with a verdict, passed or failed (one that ends without a verdict is not counted), and an answer or follow-up from the person starts a new count"));
+  assert.ok(flat.includes("A Ticket gets a fixed number of reviews, passed or failed"));
   assert.ok(flat.includes("When the reviews are used up and the latest did not pass on the files as they are, report blocked"));
 });
 
@@ -68,11 +68,26 @@ test("the reviewer prompt asks for every open defect to be accounted for and for
   assert.match(REVIEWER_TEXT, /do not write a new\s+list/);
 });
 
-test("the reviewer prompt passes only with every criterion met, and fails on a missed or unproven one with its evidence", () => {
-  const flat = REVIEWER_TEXT.replace(/\s+/g, " ");
-  assert.ok(flat.includes("`pass` only when every criterion is met and no witnessed defect stands"));
+test("the bundle 1 prompts are the pinned core text with the arm's rules appended, never replacing it", () => {
+  assert.ok(REVIEWER_B1_TEXT.startsWith(REVIEWER_TEXT) && DELEGATION_B1_TEXT.startsWith(DELEGATION_TEXT));
+  assert.equal(sha(REVIEWER_B1_TEXT), "43cc725e473201ece9cc51bf78bef16b6c00143701c0f51e34a74b7c67d2f7d7");
+  assert.equal(sha(DELEGATION_B1_TEXT), "6c36fdff7a82c01f6b6b82ff6e23775e1bc08bf5d5da67b934787907805e06d5");
+});
+
+test("the bundle 1 reviewer prompt: pass only with every criterion met, the person's words win, no earlier sentences, a note never blocks", () => {
+  const flat = REVIEWER_B1_TEXT.replace(/\s+/g, " ");
+  assert.ok(flat.includes("Pass only when every criterion is met and no witnessed defect stands"));
   assert.ok(flat.includes("A missed or unproven criterion means `fail`"));
-  assert.ok(flat.includes("what you ran or read and what would show it met"));
-  assert.ok(flat.includes("it is not a defect and takes no defect id"));
-  assert.ok(!flat.includes("otherwise `pass`"));
+  assert.ok(flat.includes("It is not a defect and takes no defect id"));
+  assert.ok(flat.includes("they win over the brief where it leaves out, narrows or changes a requirement they state"));
+  assert.ok(flat.includes("write them from those words, not from the brief's wording"));
+  assert.ok(flat.includes("You do not get the earlier reviewer's wording or the worker's argument"));
+  assert.ok(flat.includes("give it `kind: note`") && flat.includes("it never blocks, even with a command and its output"));
+});
+
+test("the bundle 1 delegation rules say what a rebuttal carries and what a spent count asks for", () => {
+  const flat = DELEGATION_B1_TEXT.replace(/\s+/g, " ");
+  assert.ok(flat.includes("as `command` and `output`: the next reviewer gets those, not your argument"));
+  assert.ok(flat.includes("a review that ends without a verdict is not counted"));
+  assert.ok(flat.includes("naming the defects and unmet criteria that remain"));
 });

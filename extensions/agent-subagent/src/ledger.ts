@@ -1,5 +1,5 @@
 import { arr, compile, int, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
-import { findingSchema, isDefect, type Finding } from "./finding.ts";
+import { findingSchemaB1, isDefect, type Finding } from "./finding.ts";
 import type { ToolResultText } from "./transcript.ts";
 
 export const REVIEW_TOOL = "review";
@@ -7,16 +7,28 @@ export const REVIEW_TOOL = "review";
 const DEFECT_ID = "^D[0-9]+$";
 
 const criterionSchema = obj({ id: str(), statement: str(), added: opt(str()) });
-const openDefectSchema = obj({ id: str({ pattern: DEFECT_ID }), finding: findingSchema });
+const openDefectSchema = obj({ id: str({ pattern: DEFECT_ID }), finding: findingSchemaB1 });
 const unmetSchema = obj({ id: str(), evidence: str() });
 const ledgerSchema = obj({ criteria: arr(criterionSchema), open: arr(openDefectSchema), raised: int({ minimum: 0 }), unmet: opt(arr(unmetSchema)), passed: opt(str()) });
 
+const JUDGED_ID = str({ description: "The criterion's id, as given in the criteria" });
+const JUDGED_STATEMENT = str({ description: "What the criterion asserts, in one sentence" });
+const JUDGED_ADDED = opt(str({ minLength: 1, description: "Only for a criterion the given list leaves out: why the request needs it" }));
+
 export const judgedSchema = obj({
-  id: str({ description: "The criterion's id, as given in the criteria" }),
-  statement: str({ description: "What the criterion asserts, in one sentence" }),
+  id: JUDGED_ID,
+  statement: JUDGED_STATEMENT,
+  result: oneOf(["met", "missed", "unproven"] as const, { description: "unproven is not met" }),
+  evidence: str({ description: "The command you ran and what it printed, or the file and line you read" }),
+  added: JUDGED_ADDED,
+});
+
+export const judgedSchemaB1 = obj({
+  id: JUDGED_ID,
+  statement: JUDGED_STATEMENT,
   result: oneOf(["met", "missed", "unproven"] as const, { description: "unproven is not met. A pass needs every criterion met" }),
   evidence: str({ description: "The command you ran and what it printed, or the file and line you read. For missed or unproven: why it is not met, or what would show it met" }),
-  added: opt(str({ minLength: 1, description: "Only for a criterion the given list leaves out: why the request needs it" })),
+  added: JUDGED_ADDED,
 });
 
 export const previousSchema = obj({
@@ -30,7 +42,7 @@ export const previousSchema = obj({
 export type Criterion = Static<typeof criterionSchema>;
 export type OpenDefect = Static<typeof openDefectSchema>;
 export type Ledger = Static<typeof ledgerSchema>;
-export type Judged = Static<typeof judgedSchema>;
+export type Judged = Static<typeof judgedSchemaB1>;
 export type Previous = Static<typeof previousSchema>;
 
 export interface Judgement {
@@ -62,7 +74,7 @@ export function criteriaToJudge(ledger: Ledger, graphExists: boolean): readonly 
   return graphExists ? [] : ledger.criteria;
 }
 
-export function verdictRefusal(judgement: Judgement, ledger: Ledger, graphExists: boolean): string | undefined {
+export function verdictRefusal(judgement: Judgement, ledger: Ledger, graphExists: boolean, bundle1 = false): string | undefined {
   const frozen = criteriaToJudge(ledger, graphExists);
   const judged = judgement.criteria ?? [];
   if (frozen.length > 0) {
@@ -84,6 +96,7 @@ export function verdictRefusal(judgement: Judgement, ledger: Ledger, graphExists
   const unexplained = previous.filter((item) => item.status === "invalid" && item.evidence.trim() === "").map((item) => item.id);
   if (unexplained.length > 0) return `${unexplained.join(", ")}: invalid needs \`evidence\`, what shows it was never a defect.`;
   if (judgement.verdict === "pass" && previous.some((item) => item.status === "open")) return "A pass is refused while a previous defect is still open. Give a fail verdict, or show the defect is fixed or invalid.";
+  if (!bundle1) return undefined;
   const unmet = unmetCriteria(judgement.criteria);
   if (judgement.verdict === "pass" && unmet.length > 0) return `A pass is refused while criteria are missed or unproven: ${unmet.map((item) => item.id).join(", ")}. Show each met, or give a fail verdict.`;
   const unexplainedUnmet = unmet.filter((item) => item.evidence.trim() === "").map((item) => item.id);
@@ -105,23 +118,23 @@ function stillOpen(ledger: Ledger, previous: readonly Previous[]): Raised[] {
   });
 }
 
-function freshFindings(judgement: Judgement): Finding[] {
-  return judgement.verdict === "fail" ? (judgement.findings ?? []).filter(isDefect) : [];
+function freshFindings(judgement: Judgement, bundle1: boolean): Finding[] {
+  return judgement.verdict === "fail" ? (judgement.findings ?? []).filter((finding) => isDefect(finding, bundle1)) : [];
 }
 
-export function defectsOf(ledger: Ledger, judgement: Judgement): Raised[] {
+export function defectsOf(ledger: Ledger, judgement: Judgement, bundle1 = false): Raised[] {
   if (judgement.verdict === "pass") return [];
-  const fresh = freshFindings(judgement).map((finding, index) => ({ id: `D${ledger.raised + index + 1}`, finding }));
+  const fresh = freshFindings(judgement, bundle1).map((finding, index) => ({ id: `D${ledger.raised + index + 1}`, finding }));
   return [...stillOpen(ledger, judgement.previous ?? []), ...fresh];
 }
 
-export function nextLedger(ledger: Ledger, judgement: Judgement, graphExists: boolean, snapshot?: string): Ledger {
+export function nextLedger(ledger: Ledger, judgement: Judgement, graphExists: boolean, snapshot?: string, bundle1 = false): Ledger {
   const own = (judgement.criteria ?? []).map((item) => ({ id: item.id, statement: item.statement }));
   const added = (judgement.criteria ?? []).flatMap((item) =>
     item.added === undefined || ledger.criteria.some((criterion) => criterion.id === item.id) ? [] : [{ id: item.id, statement: item.statement, added: item.added }],
   );
   const criteria = graphExists ? ledger.criteria : ledger.criteria.length === 0 ? own : [...ledger.criteria, ...added];
   const passed = judgement.verdict === "pass" ? snapshot : ledger.passed;
-  const unmet = unmetCriteria(judgement.criteria).map((item) => ({ id: item.id, evidence: item.evidence }));
-  return { criteria, open: defectsOf(ledger, judgement), raised: ledger.raised + freshFindings(judgement).length, ...(unmet.length === 0 ? {} : { unmet }), ...(passed === undefined ? {} : { passed }) };
+  const unmet = bundle1 ? unmetCriteria(judgement.criteria).map((item) => ({ id: item.id, evidence: item.evidence })) : [];
+  return { criteria, open: defectsOf(ledger, judgement, bundle1), raised: ledger.raised + freshFindings(judgement, bundle1).length, ...(unmet.length === 0 ? {} : { unmet }), ...(passed === undefined ? {} : { passed }) };
 }
