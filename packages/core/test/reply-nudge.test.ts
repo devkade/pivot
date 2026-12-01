@@ -108,6 +108,27 @@ test("RN7: retrying a Report reply cannot post in the original channel", OPTIONS
   });
 });
 
+test("RN8: a Report retry keeps the latest-message destination", OPTIONS, async () => {
+  const main = scripted((last) => {
+    if (NUDGE.test(last.text)) return call("reply", { threadKey: "fake:channel", text: "wrote hello.txt" });
+    return last.text.startsWith("[report ") ? say("wrote hello.txt") : say("");
+  });
+  const telemetry = observedTelemetry();
+  await withPivot({ main, executor: createFakeExecutor(), replyNudge: true, telemetry }, async (pivot) => {
+    const { messenger, probe, core } = pivot;
+    const trigger = await messenger.emit({ text: "write hello.txt" });
+    await probe.mainIdle();
+    const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "write hello.txt" });
+    await whenAssigned(pivot, telemetry, ticketId);
+    const follow = await messenger.emit({ text: "please confirm when done" });
+    await probe.mainIdle();
+    await core.deliver({ ticketId, source: SOURCE, triggerId: follow.triggerId });
+    await core.report({ ticketId, state: "ready", text: "wrote hello.txt" });
+    await probe.mainIdle();
+    assert.deepEqual(messenger.posts(messenger.channel).map((post) => post.text), ["wrote hello.txt"]);
+  });
+});
+
 test("RN5: a card that says to answer in plain text is not nudged", OPTIONS, async () => {
   const main = scripted(() => say("2 open tickets."));
   await withPivot({ main, executor: createFakeExecutor(), replyNudge: true, messengerless: true }, async ({ core, probe }) => {
