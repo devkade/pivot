@@ -18,7 +18,12 @@ import { clipBody, prettyArgs, stateLabel } from "../state/tools.js";
 
 const ICONS = { running: "\u25cc", done: "\u2713", error: "\u2717" };
 // A Report that is not ready must not be quieter than one that is.
-const REPORT_TONE = { failed: "failed", faulted: "failed", blocked: "blocked", attention: "attention", ready: "ready", progress: "progress" };
+const REPORT_TONE = { failed: "failed", faulted: "failed", attention: "failed", progress: "progress" };
+const REPORT_KIND = {
+  blocked: { tone: "blocked", label: "Blocked · 답이 필요합니다" },
+  attention: { tone: "attention", label: "Attention · 추천안으로 진행 중" },
+  complete: { tone: "ready", label: "완료 보고" },
+};
 
 export function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -383,7 +388,7 @@ function reportShowMe(input, kind) {
   const choices = kind !== "complete" && next !== null && typeof next === "object" && (asText(next.question).trim() !== "" || listOf(next.options).length > 0)
     ? reportPart("next", nextBody(next))
     : undefined;
-  if (kind === "choice" && choices) box.append(choices);
+  if ((kind === "blocked" || kind === "attention") && choices) box.append(choices);
   const how = asText(fields.how);
   if (how.trim() !== "") box.append(reportPart("how", el("p", "report-part-text", how)));
   const lines = listOf(fields.changed?.lines);
@@ -411,10 +416,11 @@ function reportShowMe(input, kind) {
 function reportRow(row) {
   const body = row.reportBody && row.reportBody.trim() !== "" ? row.reportBody : row.text;
   const kind = reportKind(row.reportState, body);
-  const tone = kind === "choice" ? "blocked" : REPORT_TONE[row.reportState] ?? "progress";
+  const presentation = REPORT_KIND[kind];
+  const tone = presentation?.tone ?? REPORT_TONE[row.reportState] ?? "progress";
   const box = el("div", `row report report-${tone}`);
   const meta = el("div", "report-meta");
-  const label = kind === "choice" ? "답이 필요합니다" : kind === "complete" ? "완료 보고" : stateLabel(row.reportState) ?? "Report";
+  const label = presentation?.label ?? stateLabel(row.reportState) ?? "Report";
   meta.append(el("span", `chip chip-${tone}`, label));
   if (row.tag) meta.append(el("span", "tag", row.tag));
   meta.append(stamp(row.at));

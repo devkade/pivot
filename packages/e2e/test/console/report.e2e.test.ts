@@ -52,6 +52,21 @@ const choiceFields = {
   },
 } as const satisfies ReportFields;
 
+const attentionTitle = "Tidy the release script";
+const attentionQuestion = "Rename scripts/release.ts to scripts/publish.ts, or keep the name?";
+const attentionLine = `question q2 (non-blocking): ${attentionQuestion}`;
+const attentionFields = {
+  lead: "Carrying on with the recommended option: keep the name, and split the script into two steps.",
+  how: "The script both builds and uploads; I am splitting it so a failed upload can be retried alone.",
+  next: {
+    question: attentionQuestion,
+    options: [
+      { label: "Keep the name", result: "Nothing else changes; callers keep working.", recommended: true },
+      { label: "Rename to publish.ts", result: "3 callers and the CI job change in the next Assignment." },
+    ],
+  },
+} as const satisfies ReportFields;
+
 // Keep markup-shaped input out of the screenshot fixture so it can be compared with the other carrier.
 const literal = '<em data-report-literal>plain **text**</em>';
 const plainFields = {
@@ -167,7 +182,7 @@ for (const viewport of viewports) {
     }
   });
 
-  test(`${viewport.width} wide: choice report calls for attention without answering controls`, async (t) => {
+  test(`${viewport.width} wide: Blocked report asks for a choice without answering controls`, async (t) => {
     const server = await startConsole({
       tickets: [{ ticketId: "T9", title: choiceTitle, status: "blocked", updatedAt: at }],
       entries: {
@@ -183,8 +198,8 @@ for (const viewport of viewports) {
       const report = page.locator('.conv[data-view="ticket:T9"] .report');
       await report.locator(".report-show-me").waitFor();
       await page.getByRole(viewport === PHONE ? "heading" : "tab", { name: choiceTitle, exact: true }).waitFor();
-      await assertVisibleText(report, "답이 필요합니다", questionLine, choiceFields.lead, choiceFields.how);
-      assert.equal(await report.evaluate((card) => getComputedStyle(card).borderLeftColor === getComputedStyle(card.querySelector(".chip-blocked")!).color), true, "attention accent matches the blocked chip");
+      await assertVisibleText(report, "Blocked · 답이 필요합니다", questionLine, choiceFields.lead, choiceFields.how);
+      assert.equal(await report.evaluate((card) => getComputedStyle(card).borderLeftColor === getComputedStyle(card.querySelector(".chip-blocked")!).color), true, "Blocked accent matches the Blocked chip");
       assert.deepEqual(await part(report, "picture").locator(".report-line").allTextContents(), choiceFields.picture.lines);
       const next = part(report, "next");
       assert.ok(await next.evaluate((section) => section.nextElementSibling?.getAttribute("data-report-part") === "how"), "choice is shown before supporting details");
@@ -200,7 +215,72 @@ for (const viewport of viewports) {
       await context.close();
     }
   });
+
+  test(`${viewport.width} wide: Attention report carries on with the recommended option`, async (t) => {
+    const server = await startConsole({
+      tickets: [{ ticketId: "T10", title: attentionTitle, status: "attention", updatedAt: at }],
+      entries: {
+        T10: [{
+          id: "t10.1", at, kind: "report", reportFields: attentionFields,
+          text: `[report ticket T10] state: progress; reply in thread fake-thread-T10\nGoing ahead with the recommended option; tell me if you want the other one.\n${attentionLine}`,
+        }],
+      },
+    });
+    t.after(() => server.close());
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T10`, viewport, { colorScheme: "light", reducedMotion: "reduce" });
+    try {
+      const report = page.locator('.conv[data-view="ticket:T10"] .report');
+      await report.locator(".report-show-me").waitFor();
+      await page.getByRole(viewport === PHONE ? "heading" : "tab", { name: attentionTitle, exact: true }).waitFor();
+      await assertVisibleText(report, "Attention · 추천안으로 진행 중", attentionLine, attentionFields.lead, attentionFields.how);
+      assert.equal(await report.evaluate((card) => {
+        const warn = getComputedStyle(card).getPropertyValue("--warn").trim();
+        const amber = new Option().style;
+        amber.color = warn;
+        const chip = card.querySelector(".chip-attention");
+        return chip !== null && getComputedStyle(card).borderLeftColor === getComputedStyle(chip).color && getComputedStyle(chip).color === amber.color;
+      }), true, "Attention uses the Console warning tone");
+      const next = part(report, "next");
+      const [keep, rename] = attentionFields.next.options;
+      await assertVisibleText(next, attentionQuestion);
+      await assertVisibleText(next.getByRole("listitem").filter({ hasText: keep.label }), keep.label, keep.result, "권장");
+      await assertVisibleText(next.getByRole("listitem").filter({ hasText: rename.label }), rename.label, rename.result);
+      assert.equal(await next.getByText("권장", { exact: true }).count(), 1);
+      await assertFitsHorizontally(report);
+      await exportScreenshots(t, page, report, "attention", viewport);
+    } finally {
+      await context.close();
+    }
+  });
 }
+
+test("Completion report keeps evidence and withdrawals when a lead replaces its summary", async (t) => {
+  const evidence = "evidence: npm test: 128 pass, 0 fail";
+  const withdrawal = "question q0 withdrawn: The retry is no longer needed.";
+  const server = await startConsole({
+    tickets: [{ ticketId: "T7", title: completeTitle, status: "completed", updatedAt: at }],
+    entries: {
+      T7: [
+        { id: "t7.1", at, kind: "report", text: `[report ticket T7] state: ready; reply in thread fake-thread-T7\n${summary}\n${evidence}`, reportFields: { lead: completeFields.lead } },
+        { id: "t7.2", at, kind: "report", text: `[report ticket T7] state: ready; reply in thread fake-thread-T7\n${withdrawal}`, reportFields: { lead: "No retry needed." } },
+      ],
+    },
+  });
+  t.after(() => server.close());
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T7`, PHONE);
+  try {
+    const reports = page.locator('.conv[data-view="ticket:T7"] .report');
+    const verified = reports.filter({ hasText: completeFields.lead });
+    const withdrawn = reports.filter({ hasText: "No retry needed." });
+    await part(verified, "lead").waitFor();
+    await part(withdrawn, "lead").waitFor();
+    await assertVisibleText(verified, evidence);
+    assert.equal(await verified.getByText(summary, { exact: true }).count(), 0);
+    await assertVisibleText(withdrawn, withdrawal);
+  } finally {
+    await context.close();
+  }
+});
 
 test("Report data and older text-only Reports display markup as literal text", async (t) => {
   const server = await startConsole({
@@ -221,7 +301,7 @@ test("Report data and older text-only Reports display markup as literal text", a
     const lead = part(structured, "lead");
     assert.ok(await lead.isVisible());
     assert.equal(await lead.textContent(), plainFields.lead);
-    await assertVisibleText(structured, "답이 필요합니다");
+    await assertVisibleText(structured, "Blocked · 답이 필요합니다");
     assert.equal(await structured.locator(".report-text").textContent(), `question q2 (blocking): ${literal}\nquestion q1 withdrawn: ${literal}\nevidence: ${literal}`);
     await assertVisibleText(structured, plainFields.how, ...plainFields.changed.lines, ...plainFields.changed.files, ...plainFields.picture.lines);
     await assertVisibleText(structured, ...plainFields.verified.flatMap(({ command, output }) => [`$ ${command}`, ...output]));

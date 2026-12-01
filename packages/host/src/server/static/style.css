@@ -307,7 +307,8 @@ kbd { font: var(--fs-1) var(--mono); }
 .row.report { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--hair); border-left: 4px solid var(--line); border-radius: var(--r-sm); padding: 8px 12px; background: var(--page); }
 .report-meta { display: flex; align-items: center; gap: 8px; }
 .report-text { line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
-.row.report:is(.report-failed, .report-blocked, .report-attention) { border-left-color: var(--error); }
+.row.report:is(.report-failed, .report-blocked) { border-left-color: var(--error); }
+.row.report-attention { border-left-color: var(--warn); }
 
 /* A Report's show-me parts: one column in the fixed order, each part a rule above it so the eye can find the lead, what
    changed and what to decide without reading everything. Every level carries min-width 0, because a flex item's default
@@ -383,7 +384,8 @@ kbd { font: var(--fs-1) var(--mono); }
 .report-divergence-text { color: var(--ink); }
 .chip { font: var(--fs-1) var(--mono); border: 1px solid var(--soft); border-radius: var(--r-sm); padding: 0 8px; background: var(--paper); color: var(--mute); }
 .chip-ready { color: var(--ok); border-color: currentColor; }
-.chip-failed, .chip-blocked, .chip-attention { color: var(--error); border-color: currentColor; background: var(--error-bg); }
+.chip-failed, .chip-blocked { color: var(--error); border-color: currentColor; background: var(--error-bg); }
+.chip-attention { color: var(--warn); border-color: currentColor; }
 
 /* Timestamps: always readable, a little quieter than the text they date. */
 .ts { font: var(--fs-1) var(--mono); font-variant-numeric: tabular-nums; color: var(--faint); margin-left: 8px; flex: none; }

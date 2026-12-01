@@ -125,13 +125,16 @@ test("a report's state comes from its header, and what was written is the body",
   assert.equal(reportBody("just a note"), "just a note");
 });
 
-test("a blocking state or canonical blocking question marks a report as a choice", () => {
-  assert.equal(reportKind("blocked", "Summary"), "choice");
-  assert.equal(reportKind("progress", "Summary\nquestion q1 (blocking): Choose?"), "choice");
-  assert.equal(reportKind("ready", "question q1 (blocking): Choose?"), "choice");
-  assert.equal(reportKind("ready", "Summary\nquestion q1 withdrawn: Choose?"), "complete");
-  assert.equal(reportKind("progress", "Summary\nquestion q1 (non-blocking): Choose?"), undefined);
-  assert.equal(reportKind("progress", "Evidence quotes question q1 (blocking): Choose?"), undefined);
+test("report kinds follow Blocked, Attention, then Completion precedence", () => {
+  const blocking = "question q1 (blocking): Choose?";
+  const nonBlocking = "question q2 (non-blocking): Continue?";
+  assert.equal(reportKind("blocked", nonBlocking), "blocked");
+  assert.equal(reportKind("progress", `Summary\n${blocking}`), "blocked");
+  assert.equal(reportKind("ready", `${nonBlocking}\n${blocking}`), "blocked");
+  assert.equal(reportKind("progress", `Summary\n${nonBlocking}`), "attention");
+  assert.equal(reportKind("ready", nonBlocking), "attention");
+  assert.equal(reportKind("ready", "Summary\nquestion q0 withdrawn: Choose?"), "complete");
+  assert.equal(reportKind("progress", `Evidence quotes ${blocking}\nor ${nonBlocking}`), undefined);
 });
 
 test("a lead replaces only the first body line, not questions, withdrawals or evidence", () => {
@@ -140,6 +143,12 @@ test("a lead replaces only the first body line, not questions, withdrawals or ev
   assert.equal(visibleReportBody(body, true), details);
   assert.equal(visibleReportBody("Summary", true), "");
   assert.equal(visibleReportBody(body, false), body);
+});
+
+test("a lead cannot replace a canonical detail when there is no summary", () => {
+  for (const line of ["question q2 (non-blocking): Continue?", "question q0 withdrawn: Choose?", "evidence: npm test: 128 pass, 0 fail"]) {
+    assert.equal(visibleReportBody(line, true), line);
+  }
 });
 
 test("a row that is not a run carries no items, so nothing can be drawn from a fold that has none", () => {

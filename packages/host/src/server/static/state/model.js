@@ -45,8 +45,12 @@ export function reportBody(text) {
   return match === null ? raw : raw.slice(match[0].length);
 }
 
+const BLOCKING_QUESTION = /^question \S+ \(blocking\):/m;
+const NON_BLOCKING_QUESTION = /^question \S+ \(non-blocking\):/m;
+
 export function reportKind(state, body) {
-  if (state === "blocked" || /^question \S+ \(blocking\):/m.test(body)) return "choice";
+  if (state === "blocked" || BLOCKING_QUESTION.test(body)) return "blocked";
+  if (NON_BLOCKING_QUESTION.test(body)) return "attention";
   if (state === "ready") return "complete";
   return undefined;
 }
@@ -54,6 +58,8 @@ export function reportKind(state, body) {
 export function visibleReportBody(body, hasLead) {
   if (!hasLead) return body;
   const newline = body.indexOf("\n");
+  const firstLine = newline === -1 ? body : body.slice(0, newline);
+  if (BLOCKING_QUESTION.test(firstLine) || NON_BLOCKING_QUESTION.test(firstLine) || /^(?:question \S+ withdrawn:|evidence:)/.test(firstLine)) return body;
   return newline === -1 ? "" : body.slice(newline + 1);
 }
 
