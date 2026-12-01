@@ -259,7 +259,8 @@ export function buildRows(entries, options = {}) {
         text: entry.text ?? "",
         tag: entry.tag,
         role: roleOf(entry),
-        ...(isReport ? { reportState: reportState(entry.text ?? ""), reportBody: reportBody(entry.text ?? "") } : {}),
+        // The Report's show-me parts travel whole: this layer never reads them, it only hands them to the renderer.
+        ...(isReport ? { reportState: reportState(entry.text ?? ""), reportBody: reportBody(entry.text ?? ""), reportFields: entry.reportFields } : {}),
       });
       continue;
     }

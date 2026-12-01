@@ -1,6 +1,7 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { AssistantEntry, CompactionEntry, ResetEntry, SystemEntry, ToolResultEntry, UserEntry } from "@earendil-works/pi-durable";
 import type { EntryId, EntryRecord } from "@earendil-works/pi-durable";
+import type { ReportFields } from "@pivot/extension-api";
 import type { ConversationEntry, EntriesPage, EntriesQuery, EntryKind, EntryWatch, WatchEntriesInput } from "./api.ts";
 import { conversationOf, validConversationRef } from "./conversations.ts";
 import { CTX } from "./ctx.ts";
@@ -25,6 +26,11 @@ function userKind(text: string): EntryKind {
   return "trigger";
 }
 
+function renderReport(id: string, at: number, text: string, data: unknown): ConversationEntry {
+  const reportFields = (data as { reportFields?: ReportFields } | undefined)?.reportFields;
+  return { id, at, kind: "report", text, ...(reportFields === undefined ? {} : { reportFields }) };
+}
+
 /** One stored entry as rendered lines, oldest first. Bookkeeping entries render to nothing. */
 function renderEntry(entry: EntryRecord): ConversationEntry[] {
   const message = entry.model?.[0];
@@ -37,7 +43,7 @@ function renderEntry(entry: EntryRecord): ConversationEntry[] {
   // The user's message went straight to a Ticket's Executor, not to Main: Main's own conversation holds only the notice, so it
   // reads as a note rather than as something a person said in a thread (pivot.trigger, above).
   if (entry.kind === "pivot.user-input") return [{ id, at, kind: "system", text: textOf(message) }];
-  if (entry.kind === "pivot.report") return [{ id, at, kind: "report", text: textOf(message) }];
+  if (entry.kind === "pivot.report") return [renderReport(id, at, textOf(message), entry.data)];
   if (entry.kind === "pivot.ticket-created" || entry.kind === "pivot.fault") return [{ id, at, kind: "system", text: textOf(message) }];
   if (UserEntry.is(entry)) {
     const text = textOf(message);

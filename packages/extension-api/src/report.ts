@@ -11,7 +11,26 @@ export interface Assignment {
   readonly brief: string;
 }
 
-export interface Report {
+export type ReportPicture =
+  | { readonly type: "tree" | "diff" | "code"; readonly lines: readonly string[] }
+  | { readonly type: "sequence"; readonly actors: readonly string[]; readonly messages: readonly { readonly from: string; readonly to: string; readonly label: string }[] }
+  | { readonly type: "structure"; readonly columns: readonly (readonly string[])[] };
+
+export interface ReportFields {
+  readonly lead?: string;
+  readonly how?: string;
+  readonly changed?: { readonly lines: readonly string[]; readonly files: readonly string[] };
+  readonly picture?: ReportPicture;
+  readonly verified?: readonly { readonly command: string; readonly output: readonly string[] }[];
+  // Display only. This does not open a Ticket question.
+  readonly next?: {
+    readonly question: string;
+    readonly options: readonly { readonly label: string; readonly result: string; readonly recommended?: boolean; readonly preview?: ReportPicture }[];
+  };
+  readonly divergence?: string;
+}
+
+export interface Report extends ReportFields {
   readonly ticketId: string;
   readonly state: ReportState;
   // The summary a person reads.

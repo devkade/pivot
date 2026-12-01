@@ -12,6 +12,7 @@ import { ticketIdFrom } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { LIST_MAX_LIMIT, LIVE_STATUSES, TICKET_STATUSES } from "./search.ts";
 import { NOTE_MAX } from "./progress.ts";
+import { reportFieldParameters } from "./report-fields.ts";
 import type { createTicketTasks } from "./ticket-task.ts";
 import { formatHealth, formatPage, formatTicket } from "./view-text.ts";
 import { readPrompt } from "./prompt-files.ts";
@@ -279,6 +280,9 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       question: opt(str({ description: "A question for a person. Work that does not need the answer continues" })),
       blocking: opt(bool({ description: "With question: nothing more can happen until it is answered (implied by state blocked)" })),
       withdraw: opt(arr(str(), { description: "Ids of your open questions you no longer need answered" })),
+      ...reportFieldParameters,
+    }, {
+      description: "Optional Console details are shown in this order: lead, how, changed, picture, verified commands, next choices, divergence from the brief. The messenger still gets the text summary, not these fields.",
     }),
     replay: "safe",
     async execute(args, api) {
@@ -286,15 +290,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       const ticketId = await runtime.ticketOfConversation(api.conversationId);
       if (ticketId === undefined) return text("invalid_input: this conversation is not the Executor Session of a ticket", true);
       try {
-        const result = await runtime.api.report({
-          ticketId,
-          state: args.state,
-          text: args.text,
-          ...(args.evidence === undefined ? {} : { evidence: args.evidence }),
-          ...(args.question === undefined ? {} : { question: args.question }),
-          ...(args.blocking === undefined ? {} : { blocking: args.blocking }),
-          ...(args.withdraw === undefined ? {} : { withdraw: args.withdraw }),
-        });
+        const result = await runtime.api.report({ ...args, ticketId });
         const view = await runtime.api.read({ kind: "ticket", ticketId });
         const tail =
           view === undefined

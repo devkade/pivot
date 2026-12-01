@@ -55,7 +55,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord): Promise
       status,
       questions: [],
       assignments: input.base + result.assignments,
-      latestReport: { ticketId: input.ticketId, state: result.state, text: result.text, ...evidence, receivedAt: result.endedAt },
+      latestReport: { ticketId: input.ticketId, state: result.state, text: result.text, ...evidence, ...result.reportFields, receivedAt: result.endedAt },
       outcome: { state: result.state, text: result.text, ...evidence, endedAt: result.endedAt },
     };
   }
@@ -85,7 +85,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord): Promise
             ticketId: input.ticketId,
             state: latest.state as TicketView["latestReport"] extends infer R ? (R extends { state: infer S } ? S : never) : never,
             text: latest.text,
-            ...(latest.evidence === null ? {} : { evidence: latest.evidence }),
+            ...(latest.evidence === null ? latest.reportFields : { evidence: latest.evidence, ...latest.reportFields }),
             receivedAt: latest.receivedAt,
           },
         }

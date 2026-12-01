@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { TaskId } from "@earendil-works/pi-durable";
 import type { Report, ReportState } from "@pivot/extension-api";
 import type { ReportResult, TicketStage } from "./api.ts";
@@ -8,6 +9,7 @@ import { CoreError } from "./errors.ts";
 import { answerHow, NOTE_MARK, titleOf } from "./messages.ts";
 import { recordProgress } from "./progress-latch.ts";
 import { displayIdOf, slugOfTicket } from "./slug.ts";
+import { readReportFields } from "./report-fields.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { checkpointOf, findTicketIn, inputOf, isEnded, stageOf } from "./ticket-lookup.ts";
 
@@ -31,7 +33,7 @@ const endedStage = (state: "ready" | "dropped"): TicketStage => (state === "drop
 // Report.
 export type ReportInput = Report & { readonly heartbeat?: boolean; readonly note?: boolean };
 
-export async function report(rt: Runtime, input: ReportInput): Promise<ReportResult> {
+function checkReportInput(input: ReportInput): void {
   if (
     typeof input?.ticketId !== "string" ||
     input.ticketId === "" ||
@@ -42,8 +44,14 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     throw new CoreError("invalid_input", "report: ticketId, a known state and text are required");
   }
   checkReportFields(input);
+}
+
+export async function report(rt: Runtime, input: ReportInput): Promise<ReportResult> {
+  checkReportInput(input);
+  const reportFields = readReportFields(input);
   const evidence = input.evidence ?? null;
   const ending = input.state === "ready" || input.state === "dropped" ? input.state : undefined;
+  const detail = reportFields === undefined ? {} : { reportFields };
 
   await rt.failpoint("report.before-commit");
   const committed = await rt.harness.commit(async (tx): Promise<Committed> => {
@@ -62,11 +70,10 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     const recorded = state.result;
     if (recorded !== null) {
       const recordedState = recorded.state ?? "ready";
-      const repeats = recordedState === input.state && recorded.text === input.text && recorded.evidence === evidence;
+      const repeats = recordedState === input.state && recorded.text === input.text && recorded.evidence === evidence && isDeepStrictEqual(recorded.reportFields, reportFields);
       if (ending === undefined || repeats) return { kind: "ignored", stage: endedStage(recordedState), latch };
     }
-    const latest = state.latestReport;
-    if (recorded === null && sameReport(latest, input)) return { kind: "ignored", stage: "open" };
+    if (recorded === null && sameReport(state.latestReport, input) && isDeepStrictEqual(state.latestReport?.reportFields, reportFields)) return { kind: "ignored", stage: "open" };
 
     const now = rt.now();
     const seq = state.reportSeq + 1;
@@ -84,8 +91,9 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       withdraw: [...(input.withdraw ?? [])],
       ...(input.heartbeat === true ? { heartbeat: true } : {}),
       ...(input.note === true ? { note: true } : {}),
+      ...detail,
     };
-    if (ending !== undefined) state.result = { state: ending, text: input.text, evidence, at: now };
+    if (ending !== undefined) state.result = { state: ending, text: input.text, evidence, at: now, ...detail };
 
     const startThread = inputOf(record).startThread;
     const threads = (await tx.doc(TicketThreadsDoc, input.ticketId, null)).threads;
@@ -120,7 +128,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       whenBusy: "followUp",
       entry: {
         kind: "pivot.report",
-        data: { ticketId: input.ticketId, state: input.state, text: input.text, evidence, seq, startThread },
+        data: { ticketId: input.ticketId, state: input.state, text: input.text, evidence, seq, startThread, ...(reportFields === undefined ? {} : { reportFields }) },
       },
     });
     const firstEnding = ending !== undefined && recorded === null;

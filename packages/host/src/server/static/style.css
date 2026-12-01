@@ -29,6 +29,10 @@
   --error-bg: #fef2f2;
   --ok: #15803d;
   --warn: #92400e;
+  /* A Report's diff marks: added, removed, and changed in place. Colour on a line, never on the text. */
+  --add-bg: #dcfce7;
+  --del-bg: #fee2e2;
+  --mod-bg: #fef9c3;
   --selection: #d4d4d8;
   --r-sm: 4px;
   --r-md: 8px;
@@ -53,6 +57,10 @@
     --error-bg: #3a1d1f;
     --ok: #4ade80;
     --warn: #facc15;
+    /* Tinted, not saturated: these sit under 12 px mono text that has to stay readable in the dark set. */
+    --add-bg: #173322;
+    --del-bg: #3a1d1f;
+    --mod-bg: #33290d;
     --selection: #3f3f46;
   }
 }
@@ -300,6 +308,78 @@ kbd { font: var(--fs-1) var(--mono); }
 .report-meta { display: flex; align-items: center; gap: 8px; }
 .report-text { line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
 .report-failed, .report-blocked, .report-attention { border-left-color: var(--error); }
+
+/* A Report's show-me parts: one column in the fixed order, each part a rule above it so the eye can find the lead, what
+   changed and what to decide without reading everything. Every level carries min-width 0, because a flex item's default
+   minimum is its content: one long path would otherwise widen the row past a phone and scroll the whole transcript. */
+.report-show-me { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+/* Every part after the first carries the rule above it, whichever part is first: a Report without a lead starts at how. */
+.report-show-me > * + * { border-top: 1px solid var(--hair); padding-top: 8px; }
+.report-lead { margin: 0; min-width: 0; font-size: var(--fs-3); line-height: 1.5; font-weight: 600; word-break: break-word; }
+.report-part { min-width: 0; }
+.report-part-label { display: block; margin-bottom: 4px; font: 600 var(--fs-1) var(--mono); color: var(--mute); }
+.report-part-text { margin: 0; font-size: var(--fs-2); line-height: 1.6; word-break: break-word; }
+.report-changed, .report-checks, .report-next { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+
+/* Pictures are lines of machine text. A line keeps its leading spaces (a tree's depth is a marker's indent) and wraps
+   inside the width it has: at 390 px a long command breaks instead of making the transcript scroll sideways. */
+.report-picture { margin: 0; min-width: 0; max-width: 100%; }
+.report-lines { margin: 0; padding: 4px 0; background: var(--chrome); border: 1px solid var(--hair); border-radius: var(--r-sm); font: var(--fs-1)/1.55 var(--mono); min-width: 0; max-width: 100%; }
+.report-line { display: block; padding: 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.report-line.add { background: var(--add-bg); }
+.report-line.del { background: var(--del-bg); }
+.report-line.mod { background: var(--mod-bg); }
+.report-line.hold { background: var(--block); }
+.report-line.cmd { font-weight: 700; }
+.report-line.ok { color: var(--ok); }
+.report-line.bad { color: var(--error); }
+.report-caption { margin-top: 4px; font: var(--fs-1) var(--mono); color: var(--faint); }
+
+/* Files to open, as names: the transcript has no file reader, so a name is text with its whole path as a tooltip. */
+.report-files { display: flex; flex-wrap: wrap; gap: 4px; }
+.report-file { max-width: 100%; min-width: 0; padding: 0 8px; border: 1px solid var(--soft); border-radius: var(--r-sm); background: var(--paper); color: var(--mute); font: var(--fs-1) var(--mono); overflow-wrap: anywhere; }
+
+/* A sequence is rows, not an SVG: an arrow between two names wraps at 390 px and stays a diagram at 1440. */
+.report-sequence { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.report-actors { display: flex; flex-wrap: wrap; gap: 4px; }
+.report-actor { max-width: 100%; min-width: 0; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--paper); color: var(--ink); font: 600 var(--fs-1) var(--mono); overflow-wrap: anywhere; }
+.report-messages { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.report-message { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; min-width: 0; }
+/* A name may shrink and break: `flex: none` would let one long actor push the row past a phone's width. */
+.report-msg-from, .report-msg-to { flex: 0 1 auto; min-width: 0; color: var(--ink); font: var(--fs-1) var(--mono); overflow-wrap: anywhere; }
+.report-msg-arrow { flex: 0 0 auto; color: var(--mute); font: var(--fs-1) var(--mono); }
+/* The label rides after the arrow while it fits and takes its own line when it does not, so one message is one row on a
+   desktop and still two readable lines on a phone. */
+.report-msg-label { flex: 1 1 120px; min-width: 0; color: var(--mute); font-size: var(--fs-2); word-break: break-word; }
+
+/* A structure is columns of boxes: side by side when they fit, stacked when they do not. */
+.report-columns { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.report-column { flex: 1 1 128px; min-width: 0; display: flex; flex-direction: column; gap: 4px; padding: 8px; border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--paper); }
+.report-cell { color: var(--ink); font: var(--fs-1) var(--mono); overflow-wrap: anywhere; }
+
+/* Verified commands: what was run, then what it printed. The `$` marks the line that may be copied by hand. */
+.report-check { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.report-cmd { align-self: flex-start; max-width: 100%; min-width: 0; padding: 0 8px; border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--paper); color: var(--ink); font: var(--fs-1) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.report-out { margin: 0; }
+
+/* Next choices: display-only, so an option is a bordered row that looks pressable only where it is (nowhere yet). The
+   recommended one is marked in words, not only in colour. */
+.report-question { margin: 0; min-width: 0; font-size: var(--fs-2); line-height: 1.6; word-break: break-word; }
+.report-options { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.report-option { padding: 8px; border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--paper); min-width: 0; }
+.report-option.recommended { border-color: var(--ok); }
+.report-option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
+.report-recommended { flex: none; padding: 0 4px; border: 1px solid currentColor; border-radius: var(--r-sm); color: var(--ok); font: 600 var(--fs-1) var(--mono); }
+.report-option-label { min-width: 0; font-size: var(--fs-2); font-weight: 600; color: var(--ink); word-break: break-word; }
+.report-option-arrow { color: var(--mute); font: var(--fs-1) var(--mono); }
+.report-option-result { min-width: 0; color: var(--mute); font-size: var(--fs-2); word-break: break-word; }
+.report-option-preview { margin-top: 8px; min-width: 0; }
+
+/* The last line, quieter than the rest by size and colour and never by being hidden. */
+.report-divergence { margin: 0; font-size: var(--fs-1); color: var(--mute); word-break: break-word; }
+.report-divergence-label { font: var(--fs-1) var(--mono); color: var(--faint); }
+.report-divergence-label::after { content: " \00b7 "; }
+.report-divergence-text { color: var(--ink); }
 .chip { font: var(--fs-1) var(--mono); border: 1px solid var(--soft); border-radius: var(--r-sm); padding: 0 8px; background: var(--paper); color: var(--mute); }
 .chip-ready { color: var(--ok); border-color: currentColor; }
 .chip-failed, .chip-blocked, .chip-attention { color: var(--error); border-color: currentColor; background: var(--error-bg); }
@@ -424,6 +504,9 @@ details.tool.pinned { border-left: 2px solid var(--line); }
 /* A run's error line is the one thing that may wrap: an ellipsis would hide the message the fold exists to show. */
 [data-shell="phone"] .steps-error code { max-width: 192px; }
 [data-shell="phone"] .step-progress { padding-left: 8px; }
+/* A Report's picture pads less on a phone: the row already spends 12 px a side, and 390 px of mono text needs the rest. */
+[data-shell="phone"] .report-line { padding: 0 8px; }
+[data-shell="phone"] .report-option-head { gap: 4px 8px; }
 /* 16 px keeps the browser from zooming into a field. */
 [data-shell="phone"] :is(input, textarea, select) { font-size: 16px; }
 [data-shell="phone"] .composer { border-top: 1px solid var(--hair); }

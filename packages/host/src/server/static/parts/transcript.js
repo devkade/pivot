@@ -186,8 +186,226 @@ function assistantMeta(row) {
   return parts.join(" \u00b7 ");
 }
 
+// ---- a Report's show-me parts (#165) -----------------------------------------------------------------------------
+//
+// Seven parts, always in this order: lead, how, changed, picture, verified, next, divergence. They arrive on the row as
+// data; this file only draws them. Every node here is built with `el()` and `textContent`, so a Report can never put
+// markup or a script on the page. A picture is a known type plus its own lines, actors or columns, and an unknown type
+// is refused (the part is simply not drawn) instead of guessed at.
+//
+// A part the Executor did not send is not drawn at all: an absent part must not become an empty heading. A Report that
+// carries no parts is drawn exactly as it always was, the chip and then the body, so older Executors keep working.
+
+const PART_LABEL = {
+  how: "① 어떻게 했나",
+  changed: "② 바뀐 것",
+  picture: "③ 구조 그림",
+  verified: "확인한 명령",
+  next: "④ 다음 선택 · 고르면 어떻게 되나",
+};
+
+const PICTURE_CAPTION = { tree: "파일 트리", diff: "diff", code: "명령과 출력", sequence: "순서 그림", structure: "구조" };
+const TREE_TONE = { "+": "add", "-": "del", "~": "mod", "?": "hold" };
+// A tree diff line is its marker after whatever box-drawing its indentation uses. A diff's is its first character.
+const TREE_MARK = /^[\s\u2502\u251c\u2514\u2500]*([+~?-])\s/;
+const CHECK_OK = /^\s*\u2713/;
+const CHECK_BAD = /^\s*\u2717/;
+
+const asText = (value) => (typeof value === "string" ? value : "");
+const listOf = (value) => (Array.isArray(value) ? value : []);
+
+/** The colour a line carries, from its picture's type and the line's own mark. */
+function lineTone(type, line) {
+  if (type === "code") {
+    if (line.startsWith("$ ")) return "cmd";
+    if (CHECK_OK.test(line)) return "ok";
+    if (CHECK_BAD.test(line)) return "bad";
+    return "";
+  }
+  if (type === "diff") return line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : "";
+  const mark = TREE_MARK.exec(line);
+  return mark === null ? "" : TREE_TONE[mark[1]] ?? "";
+}
+
+/** Lines as one span each, so a long path wraps and a diff mark keeps its colour without any of it being markup. */
+function reportLines(lines, type, extra = "") {
+  const pre = el("pre", extra === "" ? "report-lines" : `report-lines ${extra}`);
+  for (const raw of lines) {
+    const line = asText(raw);
+    const tone = lineTone(type, line);
+    pre.append(el("span", tone === "" ? "report-line" : `report-line ${tone}`, line));
+  }
+  return pre;
+}
+
+/** A picture as data, or undefined: an unknown type is refused rather than drawn as an empty frame. */
+function pictureOf(value) {
+  if (value === null || typeof value !== "object") return undefined;
+  if (!Object.hasOwn(PICTURE_CAPTION, value.type)) return undefined;
+  if (value.type === "sequence") {
+    return listOf(value.actors).length > 0 && Array.isArray(value.messages) ? value : undefined;
+  }
+  if (value.type === "structure") {
+    return Array.isArray(value.columns) ? value : undefined;
+  }
+  return listOf(value.lines).length > 0 ? value : undefined;
+}
+
+/** A sequence as rows: the actors, then each message as from → to and what it carried. A boxed diagram would need an
+ * SVG at a fixed width; rows wrap at 390 px and stay readable at 1440, and the message is still its own text. */
+function sequenceBody(picture) {
+  const box = el("div", "report-sequence");
+  const actors = el("div", "report-actors");
+  for (const actor of listOf(picture.actors)) actors.append(el("span", "report-actor", asText(actor)));
+  const messages = el("ol", "report-messages");
+  for (const message of listOf(picture.messages)) {
+    const arrow = el("span", "report-msg-arrow", "\u2192");
+    arrow.setAttribute("aria-hidden", "true");
+    const item = el("li", "report-message");
+    item.append(el("span", "report-msg-from", asText(message?.from)), arrow, el("span", "report-msg-to", asText(message?.to)), el("span", "report-msg-label", asText(message?.label)));
+    messages.append(item);
+  }
+  box.append(actors, messages);
+  return box;
+}
+
+/** A structure as columns of cells; the columns stack when there is no room for them side by side. */
+function structureBody(picture) {
+  const box = el("div", "report-columns");
+  for (const column of listOf(picture.columns)) {
+    const cell = el("div", "report-column");
+    for (const entry of listOf(column)) cell.append(el("span", "report-cell", asText(entry)));
+    box.append(cell);
+  }
+  return box;
+}
+
+/** One picture with its caption: the type is data, so it is also the element's hook for a test or a style. */
+function pictureFigure(picture) {
+  const figure = el("figure", "report-picture");
+  figure.setAttribute("data-picture", picture.type);
+  if (picture.type === "sequence") figure.append(sequenceBody(picture));
+  else if (picture.type === "structure") figure.append(structureBody(picture));
+  else figure.append(reportLines(listOf(picture.lines), picture.type));
+  figure.append(el("figcaption", "report-caption", PICTURE_CAPTION[picture.type]));
+  return figure;
+}
+
+/** One part: its label, then its own body. The name is the part's identity in the fixed order, not a style hook.
+ *
+ * The label is text, not a heading: a page of reports would otherwise put four headings each into the document outline,
+ * and heading navigation would stop telling a person where one report ends and the next begins. A part is not a section
+ * either, for the same reason: a named landmark per part would bury the frame's own landmarks. */
+function reportPart(name, body) {
+  const box = el("div", `report-part report-part-${name}`);
+  box.setAttribute("data-report-part", name);
+  box.append(el("span", "report-part-label", PART_LABEL[name]), body);
+  return box;
+}
+
+function changedBody(changed) {
+  const box = el("div", "report-changed");
+  const lines = listOf(changed.lines);
+  if (lines.length > 0) box.append(reportLines(lines, "tree"));
+  const files = listOf(changed.files);
+  if (files.length > 0) {
+    const row = el("div", "report-files");
+    for (const file of files) {
+      // No file opens from the transcript today: the name is text, and the whole path is its tooltip.
+      const path = asText(file);
+      const name = el("span", "report-file", path);
+      name.title = path;
+      row.append(name);
+    }
+    box.append(row);
+  }
+  return box;
+}
+
+function verifiedBody(checked) {
+  const box = el("div", "report-checks");
+  for (const check of checked) {
+    const row = el("div", "report-check");
+    row.append(el("code", "report-cmd", `$ ${asText(check?.command)}`), reportLines(listOf(check?.output), "code", "report-out"));
+    box.append(row);
+  }
+  return box;
+}
+
+/** A choice is display-only here: the question options of #162 are not landed, so this draws what would happen, and
+ * offers no control that could answer. */
+function optionItem(option) {
+  const item = el("li", "report-option");
+  const head = el("div", "report-option-head");
+  if (option?.recommended === true) {
+    item.classList.add("recommended");
+    item.setAttribute("data-recommended", "true");
+    head.append(el("span", "report-recommended", "권장"));
+  }
+  const arrow = el("span", "report-option-arrow", "\u2192");
+  arrow.setAttribute("aria-hidden", "true");
+  head.append(el("span", "report-option-label", asText(option?.label)), arrow, el("span", "report-option-result", asText(option?.result)));
+  item.append(head);
+  const preview = pictureOf(option?.preview);
+  if (preview !== undefined) {
+    const box = el("div", "report-option-preview");
+    box.append(pictureFigure(preview));
+    item.append(box);
+  }
+  return item;
+}
+
+function nextBody(next) {
+  const box = el("div", "report-next");
+  const question = asText(next?.question);
+  if (question.trim() !== "") box.append(el("p", "report-question", question));
+  const options = listOf(next?.options);
+  if (options.length > 0) {
+    const list = el("ul", "report-options");
+    for (const option of options) list.append(optionItem(option));
+    box.append(list);
+  }
+  return box;
+}
+
+/** The parts in their fixed order, or undefined when a Report carries none this page can draw. A `reportFields` that is
+ * not an object is treated as absent, so a core that sends something else never draws a broken row. */
+function reportShowMe(input) {
+  if (input === null || typeof input !== "object") return undefined;
+  const fields = input;
+  const box = el("div", "report-show-me");
+  const lead = asText(fields.lead);
+  if (lead.trim() !== "") {
+    const line = el("p", "report-part report-lead", lead);
+    line.setAttribute("data-report-part", "lead");
+    box.append(line);
+  }
+  const how = asText(fields.how);
+  if (how.trim() !== "") box.append(reportPart("how", el("p", "report-part-text", how)));
+  const lines = listOf(fields.changed?.lines);
+  const files = listOf(fields.changed?.files);
+  if (lines.length > 0 || files.length > 0) box.append(reportPart("changed", changedBody(fields.changed)));
+  const picture = pictureOf(fields.picture);
+  if (picture !== undefined) box.append(reportPart("picture", pictureFigure(picture)));
+  const checked = listOf(fields.verified);
+  if (checked.length > 0) box.append(reportPart("verified", verifiedBody(checked)));
+  const next = fields.next;
+  if (next !== null && typeof next === "object" && (asText(next.question).trim() !== "" || listOf(next.options).length > 0)) box.append(reportPart("next", nextBody(next)));
+  const divergence = asText(fields.divergence);
+  if (divergence.trim() !== "") {
+    const line = el("p", "report-divergence");
+    line.setAttribute("data-report-part", "divergence");
+    line.append(el("span", "report-divergence-label", "brief 와 다른 점"), el("span", "report-divergence-text", divergence));
+    box.append(line);
+  }
+  return box.children.length === 0 ? undefined : box;
+}
+
 // The `[report ticket X] state: ready; reply in thread …` header stays available as the row's tooltip; what a person
 // wrote is the row. A state chip is the part that must not be missed.
+//
+// A Report that carries parts draws its lead in the lead's own place, so the lead replaces the body (the same sentence
+// twice is noise); a Report without a lead keeps the body where it has always been, above the parts.
 function reportRow(row) {
   const tone = REPORT_TONE[row.reportState] ?? "progress";
   const box = el("div", `row report report-${tone}`);
@@ -196,7 +414,11 @@ function reportRow(row) {
   if (row.tag) meta.append(el("span", "tag", row.tag));
   meta.append(stamp(row.at));
   const body = row.reportBody && row.reportBody.trim() !== "" ? row.reportBody : row.text;
-  box.append(meta, el("div", "report-text", body));
+  const showMe = reportShowMe(row.reportFields);
+  const hasLead = showMe !== undefined && asText(row.reportFields.lead).trim() !== "";
+  box.append(meta);
+  if (!hasLead) box.append(el("div", "report-text", body));
+  if (showMe !== undefined) box.append(showMe);
   box.title = (row.text.split("\n")[0] ?? "").trim();
   return box;
 }

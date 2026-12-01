@@ -1,4 +1,5 @@
 import type { EntryId } from "@pivot/extension-api";
+import type { StoredReportFields } from "./report-fields.ts";
 import type { Ended } from "./ticket-lookup.ts";
 
 export type TicketInput = {
@@ -43,6 +44,7 @@ export type TicketResult = {
   state: "ready" | "dropped";
   text: string;
   evidence: string | null;
+  reportFields?: StoredReportFields;
   endedAt: number;
   // This period's Assignments; a Ticket's total is `input.base` plus this.
   assignments: number;
