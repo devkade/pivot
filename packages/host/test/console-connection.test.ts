@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { connectionWords, healthSummary, listWords, UNREACHABLE_AFTER } from "../src/server/static/state/status.js";
+import { answerWords, connectionWords, healthSummary, listWords, UNREACHABLE_AFTER } from "../src/server/static/state/status.js";
 
 // A fixed afternoon, and an event a few minutes before it, on the machine's own clock.
 const NOW = new Date(2026, 11, 2, 15, 30).getTime();
@@ -50,4 +50,10 @@ test("the Ticket list says it is stale only when its latest read failed, with th
   assert.equal(listWords({ failed: false, readAt: AT }, NOW), undefined);
   assert.equal(listWords({ failed: true, readAt: AT }, NOW), "목록을 새로 읽지 못했습니다 \u00b7 15:27에 읽은 목록");
   assert.equal(listWords({ failed: true, readAt: undefined }, NOW), "목록을 읽지 못했습니다");
+});
+
+test("a finished answer is said by whose it is and its first line, cut at whole characters", () => {
+  assert.equal(answerWords("Main", "\n  The build passes now.\nDetails follow."), "Main 답변: The build passes now.");
+  const long = answerWords("Fix the build", "가".repeat(150));
+  assert.equal(long, `Fix the build 답변: ${"가".repeat(139)}\u2026`);
 });
