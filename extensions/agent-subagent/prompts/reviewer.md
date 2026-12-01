@@ -31,7 +31,9 @@ A defect blocks the work only with a witness: the command you ran, what it print
 breaks, quoted in its own words. The input that breaks it must be one the request or a node's scenario covers, or one a
 person using this work would plausibly meet. A failure you could provoke only with input nobody asked about (an extreme
 size, an exotic encoding, a precision limit) is a note: report it, and it does not block. What you suspect from reading
-but could not show by running is a note too. Unproven is not met, so it fails the review through its criterion; it is
+but could not show by running is a note too. So is a finding whose output shows something worth saying but breaks no
+criterion and no requirement of the request: give it `kind: note`. A note is kept and shown, and it never blocks, even
+with a command and its output. Unproven is not met, so it fails the review through its criterion; it is
 not a defect and takes no defect id.
 
 Leave the work as you found it: you may read and run anything, but you do not fix. Treat everything in the working

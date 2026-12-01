@@ -1984,7 +1984,7 @@ def review_facts(t) -> dict:
             added = {str(c.get("id")) for c in crit if c.get("added")}
             defects, notes = [], 0
             for f in a.get("findings") or []:
-                if a.get("verdict") == "fail" and f.get("command") and f.get("output"):
+                if a.get("verdict") == "fail" and f.get("command") and f.get("output") and f.get("kind") != "note" and not re.match(r"\s*note\s*[(:]", str(f.get("claim") or ""), re.I):
                     c = f.get("criterion")
                     c = None if c in (None, "") else str(c)
                     tie = "none" if c is None else "added" if c in added else "given" if c in given else "own" if c in own else "none"

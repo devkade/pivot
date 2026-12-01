@@ -1235,3 +1235,51 @@ test("failsWithoutDefect counts an unmet criterion with evidence as a reason to 
   assert.equal(failsWithoutDefect({ verdict: "fail", criteria: [{ id: "c", statement: "s", result: "missed", evidence: " " }] }), true);
   assert.equal(failsWithoutDefect({ verdict: "fail", criteria: [{ id: "c", statement: "s", result: "met", evidence: "ran it" }] }), true);
 });
+
+test("a finding marked as a note never blocks, even with a command and output: the fail is refused and a pass carries it as a note", async () => {
+  const log: string[] = [];
+  const noted = { claim: "NOTE-ONE reads slowly", evidence: "ran it", kind: "note", ...WITNESS };
+  const r = await run([
+    call("touch", { path: "hello.txt", text: "hello" }),
+    call("review"),
+    refusedBy(log, "verdict", { verdict: "fail", findings: [noted] }),
+    refusedBy(log, "verdict", { verdict: "fail", findings: [{ claim: "NOTE (non-blocking): odd spacing", evidence: "ran it", ...WITNESS }] }),
+    refusedBy(log, "verdict", { verdict: "pass", findings: [noted, { claim: "NOTE (non-blocking): odd spacing", evidence: "ran it", ...WITNESS }] }),
+    say("reviewer done"),
+    call("report", { state: "ready", text: "done" }),
+    say("end"),
+  ]);
+  assert.match(log[0]!, /needs at least one defect/);
+  assert.match(log[1]!, /needs at least one defect/);
+  const review = resultsOf(r, "review")[0]!;
+  assert.match(review, /^review pass [0-9a-f]{64}\n/);
+  assert.match(review, /Notes \(advisory, not blocking\):\n- NOTE-ONE reads slowly[\s\S]*\n- NOTE \(non-blocking\): odd spacing/);
+  assert.match(review, /Ran: cat hello\.txt\n {3}Printed: bye/);
+  assert.equal(resultsOf(r, "report")[0], "accepted ready");
+});
+
+test("a note beside a defect rides along and takes no defect id", async () => {
+  const r = await run([
+    call("touch", { path: "hello.txt", text: "bye" }),
+    call("review"),
+    call("verdict", { verdict: "fail", findings: [{ claim: "NOTE-TWO style", evidence: "ran it", kind: "note", ...WITNESS }, { claim: "REAL-DEFECT wrong word", evidence: "ran it", ...WITNESS }] }),
+    say("reviewer done"),
+    call("review"),
+    call("verdict", { verdict: "pass", previous: [{ id: "D1", status: "fixed", evidence: "now fine", ...WITNESS }] }),
+    say("reviewer done"),
+    say("end"),
+  ]);
+  const first = resultsOf(r, "review")[0]!;
+  assert.match(first, /Defects:\nD1\. REAL-DEFECT wrong word/);
+  assert.ok(!first.includes("D2."), "the note has no defect id");
+  assert.match(first, /Notes \(advisory, not blocking\):\n- NOTE-TWO style/);
+  assert.match(resultsOf(r, "review")[1]!, /^review pass /);
+});
+
+test("failsWithoutDefect does not count a note with a command and output", () => {
+  const note = { claim: "c", evidence: "e", kind: "note" as const, command: "x", output: "y" };
+  assert.equal(failsWithoutDefect({ verdict: "fail", findings: [note] }), true);
+  assert.equal(failsWithoutDefect({ verdict: "fail", findings: [{ ...note, kind: "defect" as const }] }), false);
+  assert.equal(failsWithoutDefect({ verdict: "fail", findings: [{ claim: "NOTE: fine", evidence: "e", command: "x", output: "y" }] }), true);
+  assert.equal(failsWithoutDefect({ verdict: "fail", findings: [{ claim: "Note that the total is wrong", evidence: "e", command: "x", output: "y" }] }), false);
+});
