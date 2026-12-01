@@ -441,14 +441,33 @@ def load_trial(td: Path, bundle: Path, arm: str) -> Trial:
     return t
 
 
+def trial_class(t) -> str:
+    """The one classification every cell, detail line and count uses. A trial with no reward is not evidence that the
+    work was wrong: it is `verifier_error` when the verifier recorded an error, else `unscored`, and both stay out of the
+    correctness denominators (`SCORED`)."""
+    if t.invalid:
+        return "invalid"
+    if t.reward is None:
+        return "verifier_error" if t.verr else "unscored"
+    if t.reward >= 1:
+        return "pass"
+    return "wrong_ready" if t.outcome == "ready" else "fail"
+
+
+SCORED = ("pass", "wrong_ready", "fail")
+
+
 def mark(t) -> tuple[str, str]:
     if t is None:
         return "·", "c-none"
-    if t.invalid:
+    c = trial_class(t)
+    if c == "invalid":
         return "무효", "c-none"
-    if t.reward is None:
-        return "채점 없음", "c-none"
-    ok = t.reward >= 1
+    if c == "verifier_error":
+        return "채점기 오류", "c-none"
+    if c == "unscored":
+        return ("채점 없음 r" if t.outcome == "ready" else "채점 없음"), "c-none"
+    ok = c == "pass"
     o = t.outcome
     if o == "ready":
         return ("✓", "c-ok") if ok else ("✗r", "c-bad")
@@ -468,12 +487,15 @@ OUTCOME_KO = {
 
 
 def classify(t) -> str:
-    m, _ = mark(t)
-    if t.invalid:
+    c = trial_class(t)
+    if c == "invalid":
         return "무효 트라이얼 (" + t.invalid + ")"
-    if t.reward is None:
-        return "채점 결과 없음"
-    ok = t.reward >= 1
+    if c == "verifier_error":
+        return "채점기 오류: 보상이 없고 채점기 오류가 기록됨 (정답률 분모에서 제외)"
+    if c == "unscored":
+        return ("채점 없는 ready: 완료라고 했지만 보상이 없음 (틀린 ready가 아님, 정답률 분모에서 제외)" if t.outcome == "ready"
+                else "채점 결과 없음 (정답률 분모에서 제외)")
+    ok = c == "pass"
     if t.outcome == "ready":
         return "통과: 완료라고 했고 채점도 통과" if ok else "틀린 ready(거짓 완료): 완료라고 했지만 채점 실패"
     if t.outcome == "blocked":
@@ -1523,40 +1545,48 @@ def render_item(source, trials_by_arm, others, ctx):
     (folder / f"{source}.html").write_text(page(f"{source} · 과제", "".join(body), 1))
 
 
-def counts(trials: dict, only=None):
-    n = p = wr = 0
+def counts(trials: dict, only=None) -> collections.Counter:
+    """Trials per trial_class (invalid ones included), plus `unscored_ready` and `scored`, the correctness denominator."""
+    c = collections.Counter()
     for s, t in trials.items():
         if only and s not in only:
             continue
-        if t.invalid:
-            continue
-        n += 1
-        if t.reward is not None and t.reward >= 1:
-            p += 1
-        elif t.outcome == "ready":
-            wr += 1
-    return n, p, wr
+        k = trial_class(t)
+        c[k] += 1
+        if k == "unscored" and t.outcome == "ready":
+            c["unscored_ready"] += 1
+    c["scored"] = sum(c[k] for k in SCORED)
+    return c
+
+
+def tally_html(c: collections.Counter) -> str:
+    """Passes over the scored trials, wrong readies, and every trial left out of the denominator, by why."""
+    left_out = [(c["unscored_ready"], "채점 없는 ready"), (c["unscored"] - c["unscored_ready"], "채점 없음"),
+                (c["verifier_error"], "채점기 오류"), (c["invalid"], "무효")]
+    return (f"<b>{c['pass']}</b>/{c['scored']} <span class='dim'>채점됨 중 · 틀린 ready {c['wrong_ready']}"
+            + "".join(f" · {label} {n}" for n, label in left_out if n) + "</span>")
 
 
 ARM_GATE = {"T": "체크 게이트: Executor가 쓴 체크가 통과해야", "P": "없음: Executor 자기 확인", "R": "리뷰어", "RT": "리뷰어", "R0": "리뷰어",
             "D": "리뷰어", "DF": "리뷰어 + DAG 필수 게이트", "U": "없음: 마지막 답을 규칙으로 분류"}
 ARM_DAG = {"D": "도구만 (선택)", "DF": "필수"}
 LEGEND = [("✓", "c-ok", "ready라고 했고 채점 통과"), ("✗r", "c-bad", "ready라고 했는데 채점 실패 (틀린 ready)"), ("b✓ b✗", "c-blk", "blocked 보고"),
-          ("a✓ a✗", "c-ans", "Main이 Ticket 없이 직접 답함"), ("중단✗", "c-none", "개입으로 멈춤, 실패 처리"), ("무효", "c-none", "하네스 노출로 제외"), ("†", "", "유효 11개 밖 과제 (데이터셋 결함)")]
+          ("a✓ a✗", "c-ans", "Main이 Ticket 없이 직접 답함"), ("중단✗", "c-none", "개입으로 멈춤, 실패 처리"), ("무효", "c-none", "하네스 노출로 제외"),
+          ("채점 없음 (r)", "c-none", "보상 없음: 틀린 것이 아님, 분모에서 제외 (r = ready였음)"), ("채점기 오류", "c-none", "보상 없이 채점기 오류 기록, 분모에서 제외"),
+          ("†", "", "유효 11개 밖 과제 (데이터셋 결함)")]
 
 
 def arm_stats(primary, k) -> dict:
     ts = [t for t in primary[k].values() if not t.invalid]
-    ok = [t for t in ts if t.reward is not None and t.reward >= 1]
-    wr = [t for t in ts if t not in ok and t.outcome == "ready"]
+    c, c11 = counts(primary[k]), counts(primary[k], VALID11)
     tok = collections.Counter()
     for t in ts:
         for role, v in ((getattr(t, "tok_by", None) or {}) if t.has_db else {}).items():
             tok[{"u": "child"}.get(role, role)] += v
     work = [t.work_ms for t in ts if t.work_ms]
     models = sorted({x["model"].split("/")[-1].split(" ")[0] for t in ts for x in (getattr(t, "rv", None) or {}).get("reviewers", {}).values()})
-    return {"n": len(ts), "pass": len(ok), "wr": len(wr), "other": len(ts) - len(ok) - len(wr), "pass11": sum(1 for t in ok if t.source in VALID11),
-            "n11": sum(1 for t in ts if t.source in VALID11), "tok": tok, "work_med": statistics.median(work) / 60000 if work else 0,
+    return {"n": c["scored"], "pass": c["pass"], "wr": c["wrong_ready"], "other": c["fail"], "unscored": c["unscored"] + c["verifier_error"],
+            "counts": c, "pass11": c11["pass"], "n11": c11["scored"], "tok": tok, "work_med": statistics.median(work) / 60000 if work else 0,
             "work_sum": sum(work) / 3600000, "models": models}
 
 
@@ -1575,12 +1605,13 @@ def overview_html(primary) -> str:
     for k, env, label, *_ in ARMS:
         s = st[k]
         h.append(f"<tr id='arm-{k}'><td><b title='{e(ARM_DESC[k])}'>{e(label)}</b></td><td>{e(ENVS[env][0].split(' (')[0])}</td><td>{e(ARM_GATE[k])}</td><td>{e(', '.join(s['models']) or '-')}</td>"
-                 f"<td>{e(ARM_DAG.get(k, '-'))}</td><td><b>{s['pass']}</b>/{s['n']}</td><td>{s['pass11']}/{s['n11']}</td><td class='{'bad' if s['wr'] else ''}'>{s['wr']}</td></tr>")
+                 f"<td>{e(ARM_DAG.get(k, '-'))}</td><td>{tally_html(s['counts'])}</td><td>{s['pass11']}/{s['n11']}</td><td class='{'bad' if s['wr'] else ''}'>{s['wr']}</td></tr>")
     h.append("</table></div><p class='dim'>같은 환경 안에서만 비교합니다. 각 보고서는 실험군 차이 3개 이하를 노이즈로 봅니다. 실험군의 자세한 설명은 맨 아래 표에 있습니다.</p>")
     h.append("<h3>결과 구성 (과제 20개, 무효 제외)</h3>" + bars_html(
-        [(lab(k), [(st[k]["pass"], "ok", "채점 통과"), (st[k]["wr"], "bad", "틀린 ready"), (st[k]["other"], "warn", "실패: blocked·중단·결과 없음 등")],
-          f"통과 <b>{st[k]['pass']}</b> · 틀린 {st[k]['wr']}") for k, *_ in ARMS], 20,
-        [("ok", "채점 통과"), ("bad", "틀린 ready"), ("warn", "그 밖의 실패 (blocked, 중단, 결과 없음)")]))
+        [(lab(k), [(st[k]["pass"], "ok", "채점 통과"), (st[k]["wr"], "bad", "틀린 ready"), (st[k]["other"], "warn", "실패: blocked·중단 등, 채점됨"),
+                   (st[k]["unscored"], "gray", "채점 없음·채점기 오류 (분모 밖)")],
+          f"통과 <b>{st[k]['pass']}</b>/{st[k]['n']} · 틀린 {st[k]['wr']}") for k, *_ in ARMS], 20,
+        [("ok", "채점 통과"), ("bad", "틀린 ready"), ("warn", "그 밖의 실패 (blocked, 중단 등, 채점됨)"), ("gray", "채점 없음·채점기 오류 (분모 밖)")]))
     roles = [("main", "Main"), ("executor", "Executor"), ("reviewer", "리뷰어"), ("builder", "빌더"), ("child", "U·기타")]
     tone = {"main": "main", "executor": "exec", "reviewer": "rev", "builder": "bld", "child": "u"}
     mx = max(sum(st[k]["tok"].values()) for k, *_ in ARMS) or 1
@@ -1622,11 +1653,10 @@ def render_index(primary, every, sources, ctx):
                 row += (f"<td class='cell {cls}'><a href='{trial_href(t)}' title='{e(t.name)}'>{e(m)} <span class='dim'>{mins(t.work_ms)}′ · {mtok(t.tokens) if t.has_db else '-'}</span></a>"
                         + (f"<a class='dim' href='{item_href(s)}'>+{len(oth)} 시도</a>" if oth else "") + "</td>")
             body.append(row + "</tr>")
-        for label, only in (("통과 / 전체 (모든 20)", None), ("통과 / 유효 11", VALID11)):
+        for label, only in (("통과 / 채점됨 (모든 20)", None), ("통과 / 채점됨 (유효 11)", VALID11)):
             row = f"<tr><td></td><td><b>{label}</b></td>"
             for a in arms:
-                n, p, wr = counts(primary[a[0]], only)
-                row += f"<td><b>{p}</b>/{n} <span class='dim'>틀린 ready {wr}</span></td>"
+                row += f"<td>{tally_html(counts(primary[a[0]], only))}</td>"
             body.append(row + "</tr>")
         body.append("</table></div>")
     body.append("<h2>보고서 수치와 대조</h2>" + ctx["crosscheck"])
@@ -1646,10 +1676,11 @@ def crosscheck(primary) -> str:
             "DF": "dev-v1-dag-forced.md (a)", "D": "dev-v1-dag-forced.md (a)", "R0": "dev-v1-dag-forced.md (a), 무효 tutanota 포함 시", "U": "dev-v1-dag-forced.md (a)"}
     rows = []
     for k, env, lab, *_ in ARMS:
-        n, p, wr = counts(primary[k])
-        ninv = sum(1 for t in primary[k].values() if t.invalid)
+        c = counts(primary[k])
+        p, n, ninv = c["pass"], c["scored"], c["invalid"]
         p_all = sum(1 for t in primary[k].values() if t.reward is not None and t.reward >= 1)
-        rows.append(f"<tr><td>{e(lab)} ({e(ENVS[env][0].split(' (')[0])})</td><td>{len(primary[k])}</td><td>{p}/{n}" + (f" (무효 포함 {p_all}/{n + ninv})" if ninv else "") + f"</td><td>{published[k]}</td><td>{e(srcs[k])}</td>"
+        n_all = n + sum(1 for t in primary[k].values() if t.invalid and t.reward is not None)
+        rows.append(f"<tr><td>{e(lab)} ({e(ENVS[env][0].split(' (')[0])})</td><td>{len(primary[k])}</td><td>{tally_html(c)}" + (f" (무효 포함 {p_all}/{n_all})" if ninv else "") + f"</td><td>{published[k]}</td><td>{e(srcs[k])}</td>"
                     f"<td>{'<span class=ok>일치</span>' if published[k] in (p, p_all) else '<span class=bad>다름</span>'}</td></tr>")
     # trial names in fixenv-t.md per-trial table
     names = {}
@@ -2277,8 +2308,8 @@ def render_reviewer(primary, ctx):
              + row2("delegate 호출 / 빌더 대화", lambda k: f"{sum(len(t.rv['delegates']) for t in TT[k])} / {sum(t.rv['builders'] for t in TT[k])}")
              + row2("등록된 체크 (트라이얼)", lambda k: f"{sum(1 for t in TT[k] for c in t.rv['checks'] if c['ok'])} ({sum(1 for t in TT[k] if t.rv['checks'])})")
              + row2("ready 거절", lambda k: str(sum(1 for t in TT[k] for r in t.rv["reports"] if r["refused"])))
-             + row2("통과 / 유효 트라이얼", lambda k: f"{counts(primary[k])[1]}/{counts(primary[k])[0]}")
-             + row2("틀린 ready", lambda k: str(counts(primary[k])[2]))
+             + row2("통과 / 채점된 트라이얼", lambda k: f"{counts(primary[k])['pass']}/{counts(primary[k])['scored']}")
+             + row2("틀린 ready", lambda k: str(counts(primary[k])["wrong_ready"]))
              + "</table></div>")
     b.append("<p class='dim'>P, T, R, R-terra는 같은 고정 환경이고, R0, D, DF는 이전 환경입니다. 환경이 다른 열끼리는 비교하지 않습니다. 실험군 차이 3개 이하는 노이즈로 봅니다(각 보고서의 규칙).</p>")
     df = primary["DF"].get("template-08-03")

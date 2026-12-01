@@ -155,12 +155,15 @@ python3 bench/run_batch.py --items bench/adapters/interventionbench-passed-ab.js
 python3 bench/report.py <both jobs>
 ```
 
-Offline checks of the runner, with no model and no Docker:
+Offline checks of the runner, the explorer and the replay tools, with no model and no Docker:
 
 ```sh
 node --test bench/runner/*.test.ts
 npx tsc -p bench/tsconfig.json
+python3 -m unittest discover -s bench -p 'test_*.py'
 ```
+
+In the explorer, every count and every cell come from one classification (`trial_class` in `explorer/build.py`): a trial with no reward is `unscored` (or `verifier_error` when the verifier recorded one), never a wrong ready, and it stays out of the pass-rate denominator, which is the scored trials; the summary shows it apart.
 
 ## Arms
 
